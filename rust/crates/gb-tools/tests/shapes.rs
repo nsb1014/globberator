@@ -142,3 +142,49 @@ fn mistakes_are_named() {
     assert!(e.contains("no shape \"grin\"; shapes: pouch, cheek_L, cheek_R"), "{e}");
     assert!(fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1.5]]}}))).contains("from 0 to 1"));
 }
+
+/// A shape that follows a bend comes on in any clip that makes it, tracks or not.
+#[test]
+fn a_following_shape_comes_on_with_the_bend_and_adds_to_its_own_track() {
+    let folds = |tracks: Value| {
+        let mut s = json!({"rolls": {"follow": {"bones": ["chest"], "by": [40, 0, 0]}, "ops": [
+            {"op": "folds", "mask": {"capsule": [[0, 0.5, 0.0], [0, 0.5, 0.3]]}, "radius": 0.2, "falloff": 0.02, "size": 0.1, "strength": 0.03, "uneven": 0}]},
+            "side": {"pair": true, "follow": {"bones": ["chest"], "by": [0, 30, 0]}, "ops": shapes()["cheek"]["ops"]}});
+        s["rolls"]["note"] = json!("neck");
+        build(recipe(s, json!({"length": 2, "loop": false, "tracks": tracks}))).unwrap()
+    };
+    let b = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 40, 0, 0], [2, 40, 0, 0]]}));
+    for lod in 0..3 {
+        assert!(most(&b.moved(lod, 0.0), |_| true) < 1e-4);
+        let full = most(&b.moved(lod, 1.5), |_| true);
+        assert!((full - 0.03).abs() < 0.003, "level {lod}: {full}");
+        let half = most(&b.moved(lod, 0.5), |_| true);
+        assert!((0.3..0.7).contains(&(half / full)), "level {lod}: {half}");
+    }
+    assert_eq!(b.report["shapes"], json!({"rolls": [0.0, 1.0]}));
+    // The other way is not this bend.
+    assert!(folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, -40, 0, 0], [2, 0, 0, 0]]})).report["shapes"].get("rolls").is_none());
+    // Turning to one side brings on that side alone, and the other way the other.
+    let left = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, 30, 0], [2, 0, 30, 0]]}));
+    let right = folds(json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, -30, 0], [2, 0, -30, 0]]}));
+    assert_eq!((&left.report["shapes"], &right.report["shapes"]), (&json!({"side_L": [0.0, 1.0]}), &json!({"side_R": [0.0, 1.0]})));
+    // Half by its own track and half by the bend.
+    let both = folds(json!({"shape:rolls": [[0, 0.5], [2, 0.5]], "bone:chest.rotation": [[0, 0, 0, 0], [1, 20, 0, 0], [2, 20, 0, 0]]}));
+    assert_eq!(both.report["shapes"]["rolls"], json!([0.5, 1.0]));
+}
+
+#[test]
+fn a_mistake_in_a_follow_or_a_fold_is_named() {
+    for (shape, says) in [
+        (json!({"follow": {"bones": ["nope"], "by": [30, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "no bone nope"),
+        (json!({"follow": {"bones": ["chest"]}, "ops": shapes()["pouch"]["ops"]}), "/follow/by"),
+        (json!({"follow": {"bones": ["chest"], "by": [0, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "1 to 180"),
+        (json!({"follow": {"bones": ["chest"], "by": [30, 0, 0]}, "stretch": {"bones": ["chest"], "by": 1.2}}), "shape of their own"),
+        (json!({"ops": [{"op": "folds", "mask": {"sphere": UNDER}, "size": 0.1}]}), "side by side along a line"),
+        (json!({"ops": [{"op": "folds", "mask": {"capsule": [UNDER, SIDE]}, "size": 0.1, "strength": 0.06}]}), "half as high"),
+        (json!({"ops": [{"op": "inflate", "mask": {"sphere": UNDER}, "uneven": 0.3}]}), "uneven is for folds"),
+    ] {
+        let e = format!("{:#}", build(recipe(json!({"x": shape}), json!({"length": 1}))).err().expect("it built"));
+        assert!(e.contains(says), "{e}");
+    }
+}

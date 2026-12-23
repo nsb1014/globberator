@@ -25,7 +25,7 @@ flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are
 ## Write a shape
 
 - **`ops`** are the [sculpt ops](sculpting.md) that move a surface: `inflate`, `deflate`,
-  `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge` and `pinch`. Masks, frames, `falloff` and `protect` work the same way. `id`
+  `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge`, `pinch` and `folds`. Masks, frames, `falloff` and `protect` work the same way. `id`
   is optional. `smooth`, `noise` and `envelope` rework the clay, so they are refused.
 - **Ops run in order,** and each starts from where the last one left the skin. Masks are
   always read on the resting skin.
@@ -70,6 +70,30 @@ loses the joint movement. Turn on translations when you import. Thickness is exa
 Between them it is off by under 2% of the radius for `by` 1.5, about 5% for 2 and
 12% for 3.
 
+## Folds that come with a bend
+
+Skin bunches on the inside of a bend. Give the shape a `follow`, and it comes on as the joint
+turns, in every clip that turns it: tracks, drivers, gaits, springs and holds alike.
+
+```json
+"shapes": {
+  "nape": {"follow": {"bones": ["neck", "head"], "by": [-45, 0, 0]}, "ops": [
+    {"op": "folds", "size": 0.07, "strength": 0.02, "radius": 0.05, "falloff": 0.06,
+     "mask": {"path": [[0, 0.72, 0.5], [0, 0.86, 0.66]]}}]}
+}
+```
+
+- **`by`** is the turn from rest at which the shape is fully on, in degrees about x, y and z as in a
+  `bone:NAME.rotation` track. Half the turn gives half the shape. A turn the other way gives none.
+- **`bones`** lists the joints that share the bend. Their turns add up.
+- With `pair`, the right side follows the mirrored turn, so `"by": [0, 30, 0]` folds the left side on a
+  turn to the left and the right side on a turn to the right.
+- It adds to the shape's own tracks. A `stretch` can't follow, because it moves joints itself.
+- `rom` shows it too, so you can judge a bend without writing a clip.
+
+[`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
+one line. To show the folds a little at rest, put a shallow copy in `sculpt`.
+
 ## Move it
 
 - `"shape:NAME": [[t, value], ...]` works in a clip's `tracks` or `overlay`, and as a move in a
@@ -85,8 +109,8 @@ Render the clip at 0, 0.5 and 1. The skin travels in a straight line between its
 so a big turn, such as an eyelid closing over an eye, cuts the corner. Use a bone for that,
 or add a second shape for the halfway form.
 
-Renders and the checks on clips use the changed skin. `rom` bends joints with every shape
-off, and baked shading keeps the resting form.
+Renders and the checks on clips use the changed skin. `rom` bends joints with only the
+shapes that `follow` them on, and baked shading keeps the resting form.
 
 ## In the exported file
 

@@ -714,14 +714,22 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 }
 
 fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
-    if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
+    let follow = |asset: &Asset, clips: &mut Vec<Clip>| for c in clips { crate::follow::apply(asset, c) };
+    if asset.layout.spine.is_none() {
+        let mut clips = crate::core_body::record(asset,recipe,only)?;
+        follow(asset, &mut clips);
+        return Ok(clips);
+    }
     // A turned trunk is planned facing +Z and its clips turned back to the heading.
     if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {
         let mut clips = build_clips_facing_z(&c.asset, &c.recipe, only)?;
+        follow(&c.asset, &mut clips);
         let restored = clips.iter_mut().try_for_each(|clip| c.restore(clip));
         if restored.is_ok() { return Ok(clips); }
     }
-    build_clips_facing_z(asset, recipe, only)
+    let mut clips = build_clips_facing_z(asset, recipe, only)?;
+    follow(asset, &mut clips);
+    Ok(clips)
 }
 
 fn build_clips_facing_z(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {

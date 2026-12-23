@@ -40,6 +40,7 @@ the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
 | `noise` | Smooth value noise | Distance, default half a voxel | `size`, `seed` |
 | `crease`, `ridge` | Cuts or raises a sharp line, and draws the skin in beside it | Depth or height, default two voxels | `pinch`, 0–0.9 (default 0.5) |
 | `pinch` | Draws the surface toward the middle of the mask | 0–0.9, default 0.5 | |
+| `folds` | Broad, round rolls side by side along the mask's line | Height, default a quarter of `size` | `size`, `uneven`, `seed` |
 | `envelope` | A soft outer envelope over a group of regions: offsets their clay, then relaxes it | Offset, default two voxels | `group`, `iterations` (default 2) |
 
 Every op has an `id` made of letters, digits and `_`. Ids are unique in the
@@ -75,6 +76,25 @@ build joins them with a smooth line laid on it:
   or `sphere`. A union works
   only when every member has one. Use `intersect` to cut the mark short.
 - In a [shape](shapes.md) they make a fold that comes and goes, such as a frown.
+
+### Folds and rolls
+
+`folds` raises rounded rolls with a valley between each, such as neck collars, a fat belly or a
+rhino's skirts. For fine wrinkles use `crease`.
+
+```json
+{"id": "collars", "op": "folds", "size": 0.09, "strength": 0.025, "uneven": 0.4, "seed": 2,
+ "mask": {"capsule": [[0, 0.6, 0.35], [0, 0.75, 0.6]]}, "radius": 0.2}
+```
+
+- The rolls lie across a `capsule`, `curve` or `path` mask, from one end to the other. A capsule
+  through the middle of a neck, with a `radius` past the skin, makes full rings. A path on the skin
+  makes rolls as long as its `radius` and `falloff` are wide.
+- **`size`** is how wide a roll is, default eight voxels. It is adjusted a little so that a whole number fits.
+- **`strength`** is the height, at most half of `size`.
+- **`uneven`**, 0–1 (default 0.3), varies the widths and heights and lets the rolls wander. Change
+  `seed` for another set.
+- In a [shape](shapes.md#folds-that-come-with-a-bend) they can appear only when a joint bends.
 
 ### Envelopes
 

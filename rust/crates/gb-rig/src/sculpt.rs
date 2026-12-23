@@ -28,9 +28,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub const KEYS: [&str; 2] = ["protect", "ops"];
-pub const OP_KEYS: [&str; 20] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
-    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group", "pinch"];
-pub const OPS: [&str; 13] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope", "crease", "ridge", "pinch"];
+pub const OP_KEYS: [&str; 21] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
+    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group", "pinch", "uneven"];
+pub const OPS: [&str; 14] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope", "crease", "ridge", "pinch", "folds"];
 const MASK_KINDS: [&str; 10] = ["sphere", "capsule", "curve", "path", "plane", "region", "bone", "union", "intersect", "invert"];
 const PROTECT_KEYS: [&str; 6] = ["membrane", "region", "mask", "frame", "radius", "band"];
 
@@ -390,7 +390,25 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
 
 /// A surface the skin can move to and back while a clip plays.
 #[derive(Clone)]
-pub struct Shape { pub name: String, pub ops: Vec<Op>, pub stretch: Option<Stretch> }
+pub struct Shape { pub name: String, pub ops: Vec<Op>, pub stretch: Option<Stretch>, pub follow: Option<Follow> }
+
+/// Turn a shape on by how far `bones` have together turned from rest towards
+/// `by`: an axis times an angle in radians.
+#[derive(Clone, Debug)]
+pub struct Follow { pub bones: Vec<String>, pub by: V3 }
+
+fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
+    let Some(f) = v.get("follow") else { return Ok(None) };
+    let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
+    if !f.is_object() { return Err(bad("follow is an object")); }
+    unknown(f, &["bones", "by"], &format!("{root}/follow"), rid, "a follow")?;
+    if v.get("stretch").is_some() { return Err(err("recipe.invalidField", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "Put the ops that follow in a shape of their own")); }
+    let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
+    if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
+    let by = vec3(f.get("by").unwrap_or(&Value::Null), &format!("{root}/follow/by"), rid)?;
+    if !(1.0..=180.0).contains(&len(by)) { return Err(bad("by is the turn in degrees, about x, y and z, at which the shape is fully on: 1 to 180 in all")); }
+    Ok(Some(Follow { bones, by: scale(by, 1f64.to_radians()) }))
+}
 
 /// Make the skin on `bones` `by` times as long. `volume` is how much of its
 /// volume it keeps by growing thinner or fatter: 1 all of it, 0 none.
@@ -422,16 +440,17 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
         }
         if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
-        unknown(v, &["ops", "stretch", "protect", "pair", "note"], &root, rid, "a shape")?;
+        unknown(v, &["ops", "stretch", "follow", "protect", "pair", "note"], &root, rid, "a shape")?;
         let pair = v["pair"] == true;
         let long = stretch(v, &root, rid)?;
+        let turned = follow(v, &root, rid)?;
         let none = if long.is_some() { Value::Array(vec![]) } else { Value::Null };
         let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(none)});
         if let Some(p) = v.get("protect") { s["protect"] = p.clone(); }
         for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
             let kind = json::s(op, "op").unwrap_or("");
             if ["smooth", "noise", "envelope"].contains(&kind) {
-                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist, taper, crease, ridge or pinch"));
+                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist, taper, crease, ridge, pinch or folds"));
             }
             if !op.is_object() { continue; }
             if op.get("id").is_none() { op["id"] = Value::from(format!("op{i}")); }
@@ -441,7 +460,14 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
         if ops.is_empty() && long.is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
         for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
             out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
-                stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }) });
+                stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }),
+                follow: match &turned {
+                    None => None,
+                    Some(f) => Some(Follow { by: if side == "_R" { [f.by[0], -f.by[1], -f.by[2]] } else { f.by },
+                        // A bone on the middle line has no side of its own.
+                        bones: f.bones.iter().map(|b| [format!("{b}{side}"), b.clone()].into_iter().find(|b| scene.ctx.bones.iter().any(|x| x.name == *b))
+                            .ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/follow/bones"), format!("no bone {b}"), "Name bones from `describe`"))).collect::<Result<_>>()? }),
+                } });
         }
     }
     for (i, a) in out.iter().enumerate() {
@@ -484,6 +510,9 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         let falloff = number(v, "falloff", &path, id, if line { 4.0 } else { 2.0 } * scene.voxel, if line { 1e-6 } else { 0.0 }, 10.0)?;
         if v.get("pinch").is_some() && !["crease", "ridge"].contains(&name) {
             return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "Remove it, or add a pinch op"));
+        }
+        if v.get("uneven").is_some() && name != "folds" {
+            return Err(err("recipe.invalidField", id, format!("{path}/uneven"), format!("uneven is for folds, not {name}"), "Remove it"));
         }
         let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "Use e.g. 1"))? };
         let names: Vec<&str> = match v.get("group") {
@@ -546,6 +575,13 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 "taper" => Kind::Taper { scale: strength(0.8, 0.05, 20.0)?, length },
                 "envelope" => Kind::Envelope { offset: strength(2.0 * scene.voxel, 0.0, 1.0)?, iterations: number(v, "iterations", &path, id, 2.0, 0.0, 50.0)? as usize },
                 "crease" | "ridge" => Kind::Crease { raise: strength(2.0 * scene.voxel, 0.0, 1.0)? * if name == "crease" { -1.0 } else { 1.0 }, pinch: number(v, "pinch", &path, id, 0.5, 0.0, 0.9)? },
+                "folds" => {
+                    let size = number(v, "size", &path, id, 8.0 * scene.voxel, 1e-6, 10.0)?;
+                    let height = strength(0.25 * size, 0.0, 10.0)?;
+                    if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), "Lower strength, or raise size")); }
+                    if m.along([0.0; 3]).is_none() { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "folds lie side by side along a line".into(), "Use a capsule, curve or path mask, on its own or in an intersect")); }
+                    Kind::Folds { height, size, uneven: number(v, "uneven", &path, id, 0.3, 0.0, 1.0)?, seed }
+                }
                 "pinch" => Kind::Crease { raise: 0.0, pinch: strength(0.5, 0.0, 0.9)? },
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };

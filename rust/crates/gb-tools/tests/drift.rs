@@ -82,3 +82,65 @@ fn a_mistake_in_a_drift_is_named() {
         assert!(e.contains(says), "{e}");
     }
 }
+
+/// The clip as it is written to the file, at 240 frames a second.
+fn clip(clip: Value) -> anyhow::Result<gb_motion::clip::Clip> {
+    let mut r = recipe(clip);
+    r["motion"]["fps"] = json!(240);
+    let r = Recipe::from_value(r)?;
+    let asset = gb_rig::assemble(&r, &Default::default())?;
+    Ok(gb_motion::build_clips(&asset, &r, None)?.into_iter().find(|c| c.name == "act").unwrap())
+}
+
+/// The largest difference between any two tracks of a pair of clips.
+fn differ(a: &gb_motion::clip::Clip, b: &gb_motion::clip::Clip) -> f64 {
+    use gb_motion::clip::Channel;
+    let flat = |c: &gb_motion::clip::Clip| -> Vec<f32> { c.tracks.iter().flat_map(|t| match &t.channel {
+        Channel::Rotation(v) => v.iter().flatten().copied().collect::<Vec<_>>(),
+        Channel::Translation(v) | Channel::Scale(v) => v.iter().flatten().copied().collect(),
+    }).collect() };
+    let (a, b) = (flat(a), flat(b));
+    assert_eq!(a.len(), b.len());
+    a.iter().zip(b).map(|(a, b)| (a - b).abs() as f64).fold(0.0, f64::max)
+}
+
+/// Keys that fall between the drift's own are kept, in an action and over a base clip.
+#[test]
+fn drift_keeps_the_keys_a_clip_already_has() {
+    // One frame long, and between two steps of the drift.
+    let pulse = |at: f64, w: f64, end: f64| json!({"bone:chest.rotation": [[0, 0, 0, 0], [at - w, 0, 0, 0], [at, 20, 0, 0], [at + w, 0, 0, 0], [end, 0, 0, 0]]});
+    let action = json!({"length": 2, "loop": false, "tracks": pulse(1.0 + 1.0 / 240.0, 1.0 / 240.0, 2.0)});
+    let frames = (clip(json!({"base": "idle", "overlay": {}})).unwrap().times.len() - 1) as f64;
+    let at = ((0.5 * frames) as usize..).map(|i| i as f64 / frames).find(|p| { let x = (p * 480.0).fract(); x > 0.3 && x < 0.7 }).unwrap();
+    let restyled = json!({"base": "idle", "overlay": pulse(at, 1.0 / frames, 1.0)});
+    let bare = |c: &Value| { let mut c = c.clone(); for f in ["tracks", "overlay"] { if c[f].is_object() { c[f] = json!({}); } } c };
+    // A key past the end still shapes what comes before it.
+    let past = json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [2, 40, 0, 0]]}});
+    for c in [action, restyled, past] {
+        let plain = clip(c.clone()).unwrap();
+        assert!(differ(&plain, &clip(bare(&c)).unwrap()) > 0.1, "the keys do something");
+        let with = |by: Value| { let mut c = c.clone(); c["drift"] = json!({"bone:chest.rotation": {"by": by, "every": 0.25}}); clip(c).unwrap() };
+        assert_eq!(differ(&plain, &with(json!([0, 0, 0]))), 0.0);
+        let little = differ(&plain, &with(json!([0.1, 0.1, 0.1])));
+        assert!(little > 1e-5 && little < 2e-3, "{little}");
+    }
+}
+
+/// Drift doesn't hide what is wrong with the tracks under it.
+#[test]
+fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
+    for (mut c, says) in [
+        (json!({"length": 1, "loop": false, "tracks": []}), "expected an object"),
+        (json!({"base": "idle", "overlay": 3}), "expected an object"),
+        (json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[-0.5, 0, 0, 0], [1, 9, 0, 0]]}}), "at or after zero"),
+        (json!({"base": "idle", "overlay": {"bone:chest.rotation": [[0, 0, 0, 0], [1.5, 9, 0, 0]]}}), "0..1"),
+    ] {
+        let plain = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
+        c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
+        for by in [0, 1] {
+            c["drift"]["bone:chest.rotation"]["by"][0] = json!(by);
+            let e = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built, plain: {plain}")));
+            assert!(e.contains(says) && e == plain, "{e}\n{plain}");
+        }
+    }
+}

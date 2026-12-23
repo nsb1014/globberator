@@ -50,6 +50,25 @@ The recipe keeps one entry. The build makes ordinary parts named `scale_1`,
 `--views part:scale_4`. `--views part:scale` frames the whole row. In `connect`,
 the row's name means all of its pieces.
 
+## Make a row less even
+
+Nature rarely spaces things evenly. Add these to the `row`:
+
+```json
+{"uid": "whisker", "part": "prims", "at": 0.2, "dynamics": {"freq": 3, "damping": 0.3},
+ "params": {"joint": true, "yaw": 0, "shapes": [{"type": "plate", "length": 0.12, "width": 0.004}]},
+ "row": {"count": 12, "to": {"at": 0.8}, "seed": 2, "clump": {"size": 3, "by": 0.5},
+         "vary": {"params": {"yaw": 9, "shapes": [{"length": 0.03}]}, "dynamics": {"freq": 0.8}}}}
+```
+
+- **`vary`** is written like `to`. Each number is how far a piece's own may go either way, by chance. In a list,
+  use 0 for what stays.
+- **`clump`** draws the pieces together in groups of `size`. `by` is how far, from 0 to 0.9, default 0.5.
+- **`seed`** picks another set. The same recipe always gives the same one.
+- **To swing one after another,** give the pieces a joint and [`dynamics`](loose.md#ears-and-other-hanging-parts), and vary `freq`. Give
+  `freq` a value at the last piece in `to` for a ripple that runs along the row.
+- Mirrored rows match left and right. For sides that differ, write two rows with `"mirror": false`.
+
 ## Seat them well
 
 - Use `"orient": "flush"` for pieces that lie along the body. It follows the real

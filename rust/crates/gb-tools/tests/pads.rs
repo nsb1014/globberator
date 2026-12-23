@@ -207,3 +207,30 @@ fn pads_that_overlap_lift_shared_skin_only_as_far_as_the_ground() {
     }
     for pad in ["fore", "aft"] { assert!(b.report["pads"][pad]["pressed"].as_f64().unwrap() > 0.2, "{}", b.report["pads"]); }
 }
+
+/// A clip without `ground` takes it from what it is made of: a swim is off the
+/// ground, and an action that settles is on it.
+#[test]
+fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
+    let settle = json!([{"op": "settle", "id": "rest", "press": 0.5}]);
+    let swim = |ground: Value, ops: Value| {
+        let mut c = json!({"base": "swim", "ops": ops});
+        if !ground.is_null() { c["ground"] = ground; }
+        let mut r = recipe(belly(), c);
+        r["motion"]["locomotion"] = json!("axial_vertical");
+        build(r)
+    };
+    let e = format!("{:#}", swim(Value::Null, settle.clone()).err().expect("it built"));
+    assert!(e.contains("swim") && e.contains("rest") && e.contains("\"ground\": true"), "{e}");
+    assert_eq!(swim(Value::Null, json!([])).unwrap().report["grounded"], false);
+    // Said to be on the ground, it rests there and the pad goes flat.
+    let b = swim(json!(true), settle.clone()).unwrap();
+    assert_eq!(b.report["grounded"], true);
+    assert!(b.report["pads"]["belly"]["pressed"].as_f64().unwrap() > 0.1, "{}", b.report["pads"]);
+    assert!(b.lowest(0, 0.3).abs() < 0.004, "{}", b.lowest(0, 0.3));
+    // A hand-made action says it by settling, as one that plants a foot does.
+    let act = |ops: Value| build(recipe(belly(), json!({"length": 1, "tracks": {}, "ops": ops}))).unwrap().report;
+    let (with, without) = (act(settle), act(json!([])));
+    assert!(with["grounded"] == true && with["groundAssumed"].is_null(), "{with}");
+    assert_eq!(without["groundAssumed"], true);
+}

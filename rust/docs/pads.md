@@ -35,6 +35,9 @@ The skin flattens only where the clip takes it below the ground. You can key tha
 | `tilt` | false | `true` also pitches the body until its front and rear both rest. Leave it off when the front is held up. |
 | `start`, `end`, `ramp` | the whole clip | When it rests. The ramp lowers the body at the start and raises it at the end, so it can lie down and get up. |
 
+- **It works only while the clip is on the ground.** With `"ground": [[1, 2]]` the body comes down from 1 s on, over
+  the op's `ramp`, is up again by 2 s, and is left exactly as posed outside. Start the time when it should begin to
+  go down. A clip with `"ground": false` can't have a `settle` op.
 - **It moves the whole body,** after tracks and springs. Pose the legs and spine as they should be when lying.
 - **Holds come after it.** A foot [held](motion-ops.md) to the scene stays there while the body goes down.
 - **It stays down at the clip's ends.** An op that begins with the clip starts at rest, and one that runs to the end
@@ -51,7 +54,10 @@ Each clip in the report has a `pads` row:
 - **`touches`**: the share of the clip's keys with the pad on the ground.
 - **`stillUnder`**: how far skin is still below the ground, and when. Raise `depth`, or raise the body.
 
-`settled` has how far each `settle` op moved the body, and `tiltDeg`.
+`settled` has how far each `settle` op moved the body, and `tiltDeg`. `offTheGround` means none of the op's time
+is in the clip's `ground` times, so it did nothing.
+
+Pads may overlap. They are worked out together, so skin that two share is lifted only once.
 
 A clip's [`ground`](motion-controls.md) times decide when pads work. With `"ground": false`, nothing is
 flattened. Pads are exported as morph targets, `pad_NAME_1` and on, and only store the skin they move.

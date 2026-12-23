@@ -226,6 +226,11 @@ pub struct Animator {
     pub air_height: Option<f64>,
     pub humanoid: bool,
     pub walk_speed: f64,
+    /// What kept the walk below the speed the recipe asks for: a limb that
+    /// would lose its footing, or the longest step the legs take.
+    pub walk_limit: Option<String>,
+    /// How the walk's step rate changes for a stated speed.
+    pub walk_pace: f64,
     pub walk_plan: Option<WalkPlan>,
     pub(crate) correction: super::clearance::CorrectionFrame,
     pub run_speed: f64,
@@ -310,7 +315,7 @@ impl Animator {
             clip: "idle".into(), action: String::new(), action_t: 0.0, look_point: None, hop_from_plant: false,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
             gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
-            bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, run_speed: 0.0, step_boost: 1.0,
+            bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, walk_limit: None, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
             walk_plan: None, correction: Default::default(),
             walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
             path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
@@ -589,6 +594,8 @@ impl Animator {
         cap = cap.min(point_cap);
         let ks = self.rig.style.stride;
         let mut strides: [(&str, f64); 2] = [("walk", (0.6 * l * ks).min(cap)), ("run", (0.95 * l * ks).min(cap))];
+        // The longest walking step that keeps every sole down, and whose it is.
+        let mut footing: (f64, Option<String>) = (f64::INFINITY, None);
         if self.humanoid {
             for &si in &self.legs.clone() {
                 if self.st[si].knuckle_level.is_some() { continue; }
@@ -602,7 +609,9 @@ impl Animator {
                         let dy = (ankle[1] + MAX_PELVIS_DROP * l).min(0.0);
                         let room = (reach * reach - ankle[0] * ankle[0] - dy * dy).max(0.0).sqrt();
                         let half = (room - 1f64.copysign(*fraction) * ankle[2]) / fraction.abs();
-                        *stride = stride.min(2.0 * half.max(0.02 * l));
+                        let most = 2.0 * half.max(0.02 * l);
+                        *stride = stride.min(most);
+                        if *profile == "walk" && most < footing.0 { footing = (most, Some(self.limb(si).key.clone())); }
                     }
                     ankles.insert(if *profile == "walk" { "walk" } else { "run" }, samples);
                 }
@@ -610,6 +619,14 @@ impl Animator {
             }
         }
         self.walk_speed = strides[0].1 * self.freq("walk") / self.duty_of("walk");
+        // A slower or faster walk changes both how often it steps and how far,
+        // unless the recipe sets how often.
+        if let Some(speed) = self.rig.style.speed.or(self.rig.requested_walk_speed) {
+            if !self.rig.style.paced { self.walk_pace = (speed / self.walk_speed.max(1e-9)).sqrt().clamp(0.15, 1.6); }
+            let most = cap.min(footing.0) * self.freq("walk") / self.duty_of("walk");
+            self.walk_speed = speed.min(most);
+            self.walk_limit = (speed > most * (1.0 + 1e-9)).then(|| footing.1.filter(|_| footing.0 < cap).map_or("the longest step its legs take".into(), |k| format!("the reach of {k}")));
+        }
         self.run_speed = strides[1].1 * self.freq("run") / self.duty_of("run");
     }
 
@@ -772,15 +789,35 @@ impl Animator {
         if p == "walk" {
             if let Some(plan) = &self.walk_plan { return plan.frequency; }
         }
-        self.natural_freq(p) * self.rig.style.frequency
+        self.natural_freq(p) * self.rig.style.frequency * if p == "run" { 1.0 } else { self.walk_pace }
     }
 
     pub fn natural_freq(&self, p: &str) -> f64 {
         if p == "crawl" { return 0.67 * self.natural_freq("walk"); }
-        if self.humanoid { return 1.0 / ((if p == "run" { 0.77 } else { 1.1 }) * self.leg_len.sqrt()); }
+        // A leg swings like a pendulum, so a longer one steps less often. The
+        // recipe's unit counts as a metre unless it says how big the creature is.
+        let leg = self.leg_len * self.rig.sized.unwrap_or(1.0);
+        if self.humanoid { return 1.0 / ((if p == "run" { 0.77 } else { 1.1 }) * leg.sqrt()); }
         let mut s = (if p == "walk" { 1.1 } else { 1.75 }) * self.step_boost;
         if self.legs.len() == 1 { s *= 0.9; }
-        s / self.leg_len.sqrt()
+        s / leg.sqrt()
+    }
+
+    /// Seconds for one wingbeat, tail beat or paddle stroke.
+    pub fn stroke_length(&self, mode: &str) -> f64 {
+        let usual = match mode { "fly" | "glide" => air_motion(mode).0, _ => water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(1.0, |w| w.0) };
+        // A fin wave is a whole stroke the recipe wrote, so its rate is too.
+        let Some(meters) = self.rig.sized.filter(|_| self.fin_wave.is_none()) else { return usual };
+        // Small animals beat faster: a cruising thrush about 10 times a second and
+        // a 3 m albatross 2.5. A glide only rocks.
+        match mode {
+            "glide" => usual,
+            "fly" => {
+                let span = self.apps.iter().filter(|&&si| self.limb(si).role == "wing").map(|&si| 2.0 * self.st[si].rest_j.last().unwrap()[0].abs()).fold(0.0, f64::max);
+                if span > 0.0 { ((span * meters).powf(0.65) / 5.1).clamp(0.02, 2.0) } else { usual }
+            }
+            _ => usual * (self.rig.body_len * meters).powf(0.75).clamp(0.1, 10.0),
+        }
     }
 
     pub fn cycle_length(&self) -> f64 {
@@ -788,8 +825,8 @@ impl Animator {
             "rim_retract" => 0.73,
             "bell_pulse" => 1.6,
             // Authored style.frequency slows or quickens free strokes (1 = the runtime's period).
-            c if is_swim(c) => water_motion(self.locomotion.as_deref().unwrap_or("")).map(|w| w.0).unwrap_or(1.0) * if c == "swim_turn" { 2.0 } else { 1.0 } / self.rig.style.frequency,
-            "fly" | "glide" => air_motion(&self.clip).0 / self.rig.style.frequency,
+            c if is_swim(c) => self.stroke_length("swim") * if c == "swim_turn" { 2.0 } else { 1.0 } / self.rig.style.frequency,
+            "fly" | "glide" => self.stroke_length(&self.clip) / self.rig.style.frequency,
             c if air_transition(c).is_some() => AIR_TRANSITION_LENGTH,
             c if GROUND_CLIPS.contains(&c) && self.legs.is_empty() => 1.0 / self.slither_rate().max(0.05),
             _ => 1.0 / self.freq(&self.profile.clone()).max(0.01),
@@ -1144,7 +1181,10 @@ impl Animator {
 
     pub fn free_speed(&self, at: f64) -> f64 {
         if matches!(self.clip.as_str(), "bell_pulse" | "rim_retract") { return 0.0; }
-        let rate = if is_swim(&self.clip) { water_motion(self.locomotion.as_deref().unwrap_or("")).map(|w| w.1).unwrap_or(0.8) }
+        // The same distance for each stroke, however long one takes.
+        let often = if self.rig.sized.is_some() && self.fin_wave.is_none() { self.rig.style.frequency } else { 1.0 };
+        let air_motion = |mode: &str| { let (length, rate) = air_motion(mode); (length, rate * often * length / self.stroke_length(mode)) };
+        let rate = if is_swim(&self.clip) { water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(0.8, |w| w.1 * often * w.0 / self.stroke_length("swim")) }
             else if let Some((s, e)) = air_transition(&self.clip) {
                 let m = smooth(clamp(at / AIR_TRANSITION_LENGTH, 0.0, 1.0));
                 (1.0 - m) * air_motion(s).1 + m * air_motion(e).1

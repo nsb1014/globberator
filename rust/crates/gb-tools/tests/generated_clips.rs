@@ -1,0 +1,140 @@
+//! Generated clips: pace from the creature's real size and stated speed.
+use gb_core::Recipe;
+use serde_json::{json, Value};
+
+/// A trunk on `pairs` pairs of two-jointed legs.
+fn walker(pairs: usize, scale: Value, motion: Value) -> Value {
+    let mut r = gb_tools::ops::new_recipe("walker", "blank").unwrap();
+    r["version"] = json!(2);
+    r["clay"]["voxel"] = json!(0.03);
+    r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.6 + 0.3 * i as f64, "w": 0.12, "h": 0.1})).collect::<Vec<_>>());
+    r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
+    r["limbs"] = json!((0..pairs).map(|i| json!({"uid": format!("leg{i}"), "role": "leg", "mount": {"bind": ["r0", "r3", i as f64 / (pairs - 1).max(1) as f64], "theta": -20},
+        "segments": [[0.08, -0.16, 0.03], [0, -0.2, -0.03]], "radii": [0.04, 0.03, 0.03]})).collect::<Vec<_>>());
+    if !scale.is_null() { r["scale"] = scale; }
+    r["motion"] = motion;
+    r
+}
+
+fn clip(r: Value, name: &str) -> gb_motion::clip::Clip {
+    let r = Recipe::from_value(r).unwrap();
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    gb_motion::quadruped::build_clips(&asset, &r, None).unwrap().into_iter().find(|c| c.name == name).unwrap()
+}
+
+#[test]
+fn a_stated_size_sets_how_fast_the_legs_step_and_a_stated_speed_slows_them() {
+    let walk = |scale: Value, speed: Value| {
+        let mut m = json!({"include": ["walk"]});
+        if !speed.is_null() { m["walkSpeed"] = speed; }
+        let c = clip(walker(2, scale, m), "walk");
+        (c.duration, c.report["speed"].as_f64().unwrap())
+    };
+    let plain = walk(Value::Null, Value::Null);
+    let small = walk(json!({"metersPerUnit": 0.04}), Value::Null);
+    let large = walk(json!({"metersPerUnit": 4}), Value::Null);
+    assert!((small.0 / plain.0 - 0.2).abs() < 0.02 && (large.0 / plain.0 - 2.0).abs() < 0.1, "{plain:?} {small:?} {large:?}");
+    // A quarter of the speed: half as often, half as far.
+    let slow = walk(Value::Null, json!(plain.1 / 4.0));
+    assert!((slow.0 / plain.0 - 2.0).abs() < 0.1 && (slow.1 / plain.1 - 0.25).abs() < 0.02, "{plain:?} {slow:?}");
+}
+
+#[test]
+fn a_body_on_many_legs_moves_and_bob_zero_stills_it() {
+    let ride = |bob: f64| {
+        let c = clip(walker(4, Value::Null, json!({"include": ["walk"], "style": {"bob": bob}})), "walk");
+        let mut y = vec![];
+        for t in &c.tracks { if let gb_motion::clip::Channel::Translation(v) = &t.channel { let col: Vec<f32> = v.iter().map(|p| p[1]).collect(); y.push(col.iter().copied().fold(f32::MIN, f32::max) - col.iter().copied().fold(f32::MAX, f32::min)); } }
+        y.into_iter().fold(0.0, f32::max)
+    };
+    let (on, off) = (ride(1.0), ride(0.0));
+    assert!(on > 0.012 && off < 0.002, "{on} {off}");
+}
+
+/// An upright trunk on two legs with feet that roll. Limb directions follow the
+/// trunk, so down is its -z.
+fn upright(motion: Value) -> Value {
+    let mut r = walker(1, Value::Null, motion);
+    r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.62 + 0.12 * i as f64, "z": 0, "w": 0.11, "h": 0.09})).collect::<Vec<_>>());
+    r["limbs"] = json!([{"uid": "leg", "role": "leg", "mount": {"bind": ["r0", "r3", 0.02], "theta": -10},
+        "segments": [[0.05, -0.02, -0.27], [0, 0.02, -0.27], [0, -0.12, -0.03]], "radii": [0.05, 0.04, 0.03, 0.03]}]);
+    r
+}
+
+/// The same on flat feet that land on the heel and leave from the toe.
+fn on_soles(motion: Value) -> Value {
+    let mut r = upright(motion);
+    r["limbs"][0]["segments"] = json!([[0.05, -0.03, -0.25], [0, 0.03, -0.25]]);
+    r["limbs"][0]["radii"] = json!([0.05, 0.04, 0.035]);
+    r["limbs"][0]["stance"] = json!("plantigrade");
+    r["limbs"][0]["tip"] = json!({"part": "prims", "contactMode": "anatomical", "forward": [0, -1, 0], "up": [0, 0, 1], "params": {
+        "contacts": {"heel": [0, -0.09, -0.05], "sole": [0, -0.09, 0.05], "toe": [0, -0.09, 0.16]},
+        "shapes": [{"type": "ellipsoid", "center": [0, -0.055, 0.055], "radii": [0.045, 0.035, 0.11]},
+            {"type": "cone", "a": [0, 0.02, 0], "b": [0, -0.05, 0], "r": [0.035, 0.035]}]}});
+    r
+}
+
+/// The same on long feet held flat, whose ankles run out of reach first.
+fn on_long_feet(motion: Value) -> Value {
+    let mut r = on_soles(motion);
+    r["motion"]["style"]["footRoll"] = json!(0);
+    let tip = &mut r["limbs"][0]["tip"]["params"];
+    tip["contacts"] = json!({"heel": [0, -0.09, 0.1], "sole": [0, -0.09, 0.3], "toe": [0, -0.09, 0.45]});
+    tip["shapes"][0] = json!({"type": "ellipsoid", "center": [0, -0.055, 0.2], "radii": [0.045, 0.035, 0.26]});
+    r
+}
+
+/// The build report, and what the gate on planted feet found for each foot in
+/// the exported file.
+fn stance(r: Value) -> (Value, Value) {
+    let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() };
+    let r = Recipe::from_value(r).unwrap();
+    let b = gb_tools::build_asset(&r, &opts).unwrap();
+    let gates = gb_tools::gates::check(&b.glb, &r, &b.report["validation"], None).unwrap();
+    let feet = gates["gates"].as_array().unwrap().iter().find(|g| g["gate"].as_str().unwrap().starts_with("planted feet")).unwrap();
+    (b.report["clips"][0].clone(), feet["detail"]["clips"].as_object().unwrap().values().next().unwrap().clone())
+}
+
+#[test]
+fn feet_stay_planted_at_any_stated_speed_and_a_limit_is_told() {
+    for (name, make) in [("two", &(|m| upright(m)) as &dyn Fn(Value) -> Value), ("soles", &|m| on_soles(m)), ("long feet", &|m| on_long_feet(m)), ("four", &|m| walker(2, json!({"metersPerUnit": 0.3}), m)), ("eight", &|m| walker(4, json!({"metersPerUnit": 0.3}), m))] {
+        let walk = |speed: Value, style: Value| {
+            let mut m = json!({"include": ["walk"], "style": style});
+            if !speed.is_null() { m["walkSpeed"] = speed; }
+            let (clip, feet) = stance(make(m));
+            assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");
+            clip
+        };
+        let speed = |c: &Value| c["speed"].as_f64().unwrap();
+        let natural = walk(Value::Null, json!({}));
+        let slow = walk(json!(0.4 * speed(&natural)), json!({}));
+        assert!((speed(&slow) / speed(&natural) - 0.4).abs() < 0.01, "{name}: {slow}");
+        assert_eq!(slow["dispatch"]["controls"]["walkSpeed"]["clamped"], false, "{name}");
+        let fast = walk(json!(20.0 * speed(&natural)), json!({}));
+        let control = &fast["dispatch"]["controls"]["walkSpeed"];
+        assert!(control["clamped"] == true && control["limit"].is_string() && speed(&fast) < 3.0 * speed(&natural), "{name}: {control}");
+        assert!(fast["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.speedLimited"), "{name}: {}", fast["dispatch"]);
+        assert_eq!(control["limit"] == "the reach of leg_L", name == "long feet", "{name}: {control}");
+        // A stated rate of 1 is a stated rate.
+        let set = walk(json!(0.4 * speed(&natural)), json!({"frequency": 1}));
+        let same = |a: &Value, b: &Value| (a["duration"].as_f64().unwrap() / b["duration"].as_f64().unwrap() - 1.0).abs() < 0.03;
+        assert!(same(&set, &natural) && !same(&slow, &natural), "{name}: {} {} {}", set["duration"], slow["duration"], natural["duration"]);
+    }
+}
+
+/// A foot that dips for one key of a clip with 240 a second, between any two
+/// sixtieths.
+#[test]
+fn a_dip_one_key_long_is_seen() {
+    let go = |by: f64| {
+        let at = 0.5 + 1.0 / 240.0;
+        let mut r = walker(2, Value::Null, json!({"include": ["act"], "fps": 240, "clips": {"act": {"length": 1, "loop": false, "ground": true, "tracks": {
+            "bone:leg0_1_L.translation": [[0, 0, 0, 0], [at - 1.0 / 240.0, 0, 0, 0], [at, 0, -by, 0], [at + 1.0 / 240.0, 0, 0, 0], [1, 0, 0, 0]]}}}}));
+        r["expectations"] = json!({"clips": ["act"]});
+        stance(r).1
+    };
+    let (dip, still) = (go(0.1), go(0.0));
+    assert!(still.as_object().unwrap().values().all(|f| f["pass"] == true) && dip["leg0_L"]["pass"] == false, "{dip}\n{still}");
+    let at = dip.as_object().unwrap().values().map(|f| (f["sink"].as_f64().unwrap(), f["sinkTime"].as_f64().unwrap())).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    assert!((at.1 - 0.5 - 1.0 / 240.0).abs() < 1e-3 && at.0 > 0.05, "{at:?}");
+}

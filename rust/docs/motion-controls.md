@@ -49,6 +49,24 @@ bend to a dog's spine.
   the underlying gait. Review the rendered strip and run `check` on the
   exported motion before accepting changes.
 
+## Start from a generated clip
+
+`idle`, `walk`, `run`, `hop`, `fly`, `glide`, `swim` and the others that `animations list` offers are
+generated from the skeleton. They are starting points. They know the legs' lengths, not the animal's
+character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
+[write the gait](motion-ops.md) yourself.
+
+- **Give the creature its real size** with `scale`, for example `{"measure": "height", "meters": 0.12}`. Then
+  small animals step, flap and swim faster than large ones. Without it, one recipe unit counts as a metre.
+- **`motion.walkSpeed`** is the walk's speed in recipe units per second. A slower walk takes fewer and shorter
+  steps. A tortoise needs it, because its short legs would otherwise scurry. If `style.frequency` is set, it decides
+  how often the legs step, and only the length of the step follows the speed. A speed the legs
+  cannot reach is lowered, and the clip's `dispatch.controls.walkSpeed` says to what and why.
+- **`style.bob`** scales how far the body rides up and down. With five legs or more it also rocks and sways. Use 0
+  for a body that glides level.
+- **In flight the legs fold up along the belly.** For another pose, such as a heron's trailing legs, give the limb
+  an `air` pose in `articulation`.
+
 ## Small irregular motion
 
 Something alive is never quite still, and a repeated sway looks mechanical. `drift` lets any track wander a
@@ -271,7 +289,7 @@ actual timing, footfall events and speed in metres per second.
 On an axial creature with three or more ground supports, set
 `motion.wholeBody` to `true` and include `walk`. Two-legged walks keep
 their existing solver. `motion.walkSpeed` requests a positive forward
-speed in grounded recipe units per second. To move at 0.7 m/s on a rig
+speed in grounded recipe units per second, and the step rate follows it. To move at 0.7 m/s on a rig
 scaled to 0.5 m per unit, request 1.4. `motion.massCenter` overrides the
 uniform-density mesh estimate with a grounded [x, y, z] in recipe units.
 Use `motion plan` after changing the scale, stance, mass or supports.

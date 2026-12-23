@@ -95,8 +95,15 @@ fn overrides_and_dynamic_support_reach_the_recorder() {
     assert_eq!(&clip.report["dispatch"], dispatch);
     assert!((clip.report["speed"].as_f64().unwrap() - 1.4).abs() < 1e-8);
     r.0["motion"]["wholeBody"] = json!(false);
+    // Every walker takes its speed from here, whether or not it plans its body.
+    select(&a, &r, Some(&clips), true).unwrap();
+    let speed = |r: &Recipe| build_clips(&a, r, Some(&clips)).unwrap().remove(0).report["speed"].as_f64().unwrap();
+    let slow = { let mut r = r.clone(); r.0["motion"]["walkSpeed"] = json!(0.4); speed(&r) };
+    assert!((slow - 0.4).abs() < 1e-6 && speed(&r) > slow, "{slow}");
+    // A speed that can't be used is still an error.
+    r.0["motion"]["walkSpeed"] = json!(0);
     let err = select(&a, &r, Some(&clips), true).err().unwrap();
-    assert!(err.to_string().contains("/motion/walkSpeed"));
+    assert!(err.to_string().contains("/motion/walkSpeed"), "{err}");
 }
 
 #[test]

@@ -94,6 +94,8 @@ pub struct PartInfo {
 #[derive(Clone, Debug)]
 pub struct Style {
     pub stride: f64, pub lift: f64, pub frequency: f64, pub bob: f64, pub settle: f64,
+    /// The recipe set the frequency, so a stated speed leaves it alone.
+    pub paced: bool,
     pub duty_walk: Option<f64>, pub duty_run: Option<f64>,
     /// Phase offsets by limb key (fore_L) or uid (both sides): (walk, run).
     pub offsets: HashMap<String, (Option<f64>, Option<f64>)>,
@@ -106,7 +108,7 @@ pub struct Style {
     pub whole_body: Option<bool>,
 }
 impl Default for Style {
-    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new(), speed: None, foot_roll: 1.0, whole_body: None } }
+    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, paced: false, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new(), speed: None, foot_roll: 1.0, whole_body: None } }
 }
 impl Style {
     /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
@@ -162,7 +164,7 @@ impl Style {
                 _ => { record(&[key], false); continue; }
             };
             record(&[key], value.is_number());
-            if let Some(x) = value.as_f64() { *target = x; }
+            if let Some(x) = value.as_f64() { *target = x; self.paced |= key == "frequency"; }
         }
         self
     }
@@ -196,6 +198,8 @@ pub struct AnimRig {
     pub mass: super::gait::MassEstimate,
     pub requested_walk_speed: Option<f64>,
     pub meters_per_unit: f64,
+    /// Metres per unit when the recipe says how big the creature is.
+    pub sized: Option<f64>,
     pub rigid_trunk: bool,
     pub leg_len: f64,
     pub body_len: f64,
@@ -502,16 +506,16 @@ impl AnimRig {
         let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
-        let meters_per_unit = if motion["wholeBody"] == true {
-            gb_rig::scale::resolve_scale(asset, recipe, None).ok()
-                .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.).unwrap_or(1.)
-        } else { 1. };
+        let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
+            .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
+        let meters_per_unit = sized.filter(|_| motion["wholeBody"] == true).unwrap_or(1.);
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
             whole_body: motion["wholeBody"] == true,
             mass,
             requested_walk_speed: j::fo(motion, "walkSpeed").filter(|v| v.is_finite() && *v > 0.),
             meters_per_unit,
+            sized,
             rigid_trunk: motion["trunkFlexibility"]=="rigid",
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),

@@ -178,3 +178,25 @@ fn patches_break_a_layer_up_by_their_share_and_streaks_run_down() {
         assert!(e.contains(says), "{e}");
     }
 }
+
+/// A share holds on the skin the layer lies on, even where that is smaller than
+/// one patch, and the report says how much really shows.
+#[test]
+fn a_share_holds_on_a_small_area_and_soft_edges_are_measured() {
+    let of = |patches: Value, small: bool| {
+        let mut l = json!({"color": [1, 0, 0], "patches": patches});
+        if small { l["on"] = json!("horn"); }
+        build(&recipe(json!({"spot": l}))).unwrap().report["game"]["material"]["layers"][0].clone()
+    };
+    let n = |row: &Value, key: &str| row[key].as_f64().unwrap();
+    for seed in 0..4 {
+        for (small, size) in [(false, 0.1), (true, 0.8)] {
+            let row = of(json!({"size": size, "share": 0.4, "edge": 0, "seed": seed}), small);
+            assert!((n(&row, "patchShare") - 0.4).abs() < 0.03, "{seed} {small}: {row}");
+        }
+    }
+    // Under a wide soft edge far more skin is touched than fully shows.
+    let row = of(json!({"size": 0.1, "share": 0.4, "edge": 1}), false);
+    assert!(n(&row, "covers") > n(&row, "shows") + 0.15, "{row}");
+    assert!((n(&row, "shows") - n(&row, "patchShare")).abs() < 0.002 && (0.25..0.55).contains(&n(&row, "shows")), "{row}");
+}

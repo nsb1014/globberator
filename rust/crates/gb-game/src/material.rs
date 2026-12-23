@@ -86,9 +86,10 @@ fn vertex_flow(asset: &Asset, bones: usize) -> Vec<V3> {
 impl Layer<'_> {
     fn key(&self, p: V3) -> [i32; 3] { p.map(|x| (x / self.cell).floor() as i32) }
 
-    fn near(&self, p: V3) -> impl Iterator<Item = &Tile> {
-        let k = self.key(p);
-        (0..27).filter_map(move |d| self.grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1])).flatten().map(|&i| &self.tiles[i as usize])
+    /// Every tile within `reach` cells of a point, and some beyond.
+    fn near(&self, p: V3, reach: i32) -> impl Iterator<Item = &Tile> {
+        let (k, n) = (self.key(p), 2 * reach + 1);
+        (0..n * n * n).filter_map(move |d| self.grid.get(&[k[0] + d % n - reach, k[1] + d / n % n - reach, k[2] + d / (n * n) - reach])).flatten().map(|&i| &self.tiles[i as usize])
     }
 
     /// Where a point falls on a tile: along it and across it, in tiles.
@@ -130,7 +131,7 @@ impl Layer<'_> {
                 // Where the chosen direction points straight into the skin, any way will do.
                 let along = if len(along) > 1e-6 { norm(along) } else { norm(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] })) };
                 let on = surface[t[0] as usize];
-                if self.near(p).any(|q| { let (a, b) = self.on(q, p); hypot2(a, b) < APART && self.same(q, p, normal, on) }) { continue; }
+                if self.near(p, 1).any(|q| { let (a, b) = self.on(q, p); hypot2(a, b) < APART && self.same(q, p, normal, on) }) { continue; }
                 let key = self.key(p);
                 self.grid.entry(key).or_default().push(self.tiles.len() as u32);
                 self.tiles.push(Tile { at: p, normal, along, across: cross(normal, along), luck: chance(tried + 2), surface: on });
@@ -142,31 +143,14 @@ impl Layer<'_> {
     /// The tiles that can reach within `margin` of a point.
     fn close<'t>(&'t self, p: V3, normal: V3, surface: u32, margin: f64, out: &mut Vec<&'t Tile>) {
         out.clear();
-        out.extend(self.near(p).filter(|t| {
+        out.extend(self.near(p, 1).filter(|t| {
             let (a, b) = self.on(t, p);
-            // Creases lie halfway to the next plates, so those count too.
-            if self.cover.pattern == Pattern::Wrinkles { return hypot2(a, b) < 1.9 && self.same(t, p, normal, surface); }
             a.abs() < 0.9 + margin / self.length && b.abs() < 0.85 + margin / self.size && self.same(t, p, normal, surface)
         }));
     }
 
     /// How high the pattern stands at a point, 0 to 1, and the luck of the tile on top.
     fn height(&self, tiles: &[&Tile], p: V3) -> (f64, f64) {
-        if self.cover.pattern == Pattern::Wrinkles {
-            // Bent a little, or the creases would be ruled lines.
-            let q = scale(p, 1.6 / self.size);
-            let p = add(p, scale([0, 1, 2].map(|k| gb_clay::sculpt::noise(q, 71 + k)), 0.3 * self.size));
-            let away = |t: &Tile| { let (a, b) = self.on(t, p); hypot2(a, b) };
-            let Some((near, on)) = tiles.iter().map(|t| (away(t), *t)).min_by(|a, b| a.0.total_cmp(&b.0)) else { return (0.0, 0.5) };
-            // A crease between each two plates, some deep and some hardly there.
-            let crease = tiles.iter().filter(|t| !std::ptr::eq(**t, on)).map(|t| {
-                let gap = away(t) - near;
-                let deep = 0.15 + 0.85 * ((on.luck + t.luck) * 5.0).fract();
-                deep * (0.6 * (1.0 - smooth(gap / 0.16)) + 0.4 * (1.0 - smooth(gap / 0.8)))
-            }).fold(0.0, f64::max);
-            let fine = gb_clay::sculpt::noise(scale(q, 4.0), 74);
-            return ((0.9 - 0.8 * crease + 0.08 * fine).clamp(0.0, 1.0), on.luck);
-        }
         let mut best = (0.0, 0.5);
         for t in tiles {
             let (a, b) = self.on(t, p);
@@ -189,6 +173,36 @@ impl Layer<'_> {
         }
         best
     }
+
+    /// The same for creased skin near `spot`, a place on it with its normal and surface.
+    fn wrinkle(&self, p: V3, spot: (V3, V3, u32), plates: &mut Vec<(f64, f64)>) -> (f64, f64) {
+        // Bent a little, or the creases would be ruled lines.
+        let q = scale(p, 1.6 / self.size);
+        let bent = add(p, scale([0, 1, 2].map(|k| gb_clay::sculpt::noise(q, 71 + k)), 0.3 * self.size));
+        // The nearest plate is about a tile away at most, and the last that counts under one more.
+        plates.clear();
+        plates.extend(self.near(bent, 2).filter(|t| self.same(t, spot.0, spot.1, spot.2)).map(|t| { let (a, b) = self.on(t, bent); (hypot2(a, b), t.luck) }));
+        let (crease, luck) = crease(plates);
+        let fine = gb_clay::sculpt::noise(scale(q, 4.0), 74);
+        ((0.9 - 0.8 * crease + 0.08 * fine).clamp(0.0, 1.0), luck)
+    }
+}
+
+/// How deep the crease is among plates, each given by how far away it is and its
+/// luck, and the luck of the nearest. Every two plates near enough share a crease,
+/// some deep and some hardly there, so that none stops short where three meet.
+fn crease(plates: &mut Vec<(f64, f64)>) -> (f64, f64) {
+    let Some(on) = plates.iter().copied().min_by(|a, b| a.0.total_cmp(&b.0)) else { return (0.0, 0.5) };
+    plates.retain(|t| t.0 < on.0 + 0.8);
+    let mut most = 0.0f64;
+    for (i, a) in plates.iter().enumerate() {
+        for b in &plates[..i] {
+            let gap = a.0.max(b.0) - on.0;
+            let deep = 0.15 + 0.85 * ((a.1 + b.1) * 5.0).fract();
+            most = most.max(deep * (0.6 * (1.0 - smooth(gap / 0.16)) + 0.4 * (1.0 - smooth(gap / 0.8))));
+        }
+    }
+    (most, on.1)
 }
 
 impl<'a> Coat<'a> {
@@ -198,26 +212,43 @@ impl<'a> Coat<'a> {
         if covers.is_empty() { return Ok(None); }
         let start = std::time::Instant::now();
         let flow = if covers.iter().any(|c| c.pattern.tiled() && c.flow.is_none()) { vertex_flow(asset, bones) } else { vec![[0.0; 3]; asset.positions.len() / 3] };
+        let n = asset.positions.len() / 3;
+        // How much skin each vertex stands for.
+        let mut area = vec![0.0; n];
+        for t in asset.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| at(&asset.positions, t[k] as usize));
+            for &v in t { area[v as usize] += len(cross(sub(b, a), sub(c, a))) / 6.0; }
+        }
+        let all = area.iter().sum::<f64>().max(1e-12);
+        let mut rows: Vec<Value> = vec![];
         let mut layers = vec![];
         for (i, cover) in covers.iter().enumerate() {
-            let weight: Vec<f32> = (0..asset.positions.len() / 3).into_par_iter().map(|v| {
+            let spot = |v: usize| {
                 let p = scale(at(&asset.positions, v), 1.0 / meters);
                 // A cover is placed before any cage moves the skin.
                 let p = asset.rests.get(v).map_or(p, |r| [r[0], r[1] + ground, r[2]]);
-                cover.weight([p[0], p[1] - ground, p[2]], asset.region.get(v).map_or("body", |&r| &asset.regions[r as usize])) as f32
-            }).collect();
+                ([p[0], p[1] - ground, p[2]], asset.region.get(v).map_or("body", |&r| &asset.regions[r as usize]))
+            };
+            let weigh = |c: &Cover| -> Vec<f32> { (0..n).into_par_iter().map(|v| { let (p, on) = spot(v); c.weight(p, on) as f32 }).collect() };
+            let mean = |w: &[f32]| w.iter().zip(&area).map(|(w, a)| *w as f64 * a).sum::<f64>() / all;
+            let mut whole = cover.clone();
+            let patches = whole.patches.take();
+            let mut weight = weigh(&whole);
+            let full = mean(&weight);
+            if let Some(mut p) = patches {
+                p.fit(&(0..n).filter(|&v| weight[v] > 0.0).map(|v| (spot(v).0, area[v] * weight[v] as f64)).collect::<Vec<_>>());
+                whole.patches = Some(p);
+                weight = weigh(&whole);
+            }
+            let round = |x: f64| (x * 1000.0).round() / 1000.0;
+            let mut row = json!({"name": cover.name, "covers": round(weight.iter().filter(|w| **w > 0.0).count() as f64 / n.max(1) as f64), "shows": round(mean(&weight))});
+            if cover.patches.is_some() { row["patchShare"] = json!(round(mean(&weight) / full.max(1e-12))); }
             let (size, length) = (cover.size * meters, cover.length * meters);
             let mut layer = Layer { cover, weight, size, length, depth: cover.depth * meters, cell: size.max(length).max(1e-9), tiles: vec![], grid: HashMap::new() };
-            if cover.pattern.tiled() { layer.spread(asset, &flow, surface, i as u64 + 1)?; }
+            if cover.pattern.tiled() { layer.spread(asset, &flow, surface, i as u64 + 1)?; row["tiles"] = json!(layer.tiles.len()); }
+            rows.push(row);
             layers.push(layer);
         }
-        let n = (asset.positions.len() / 3).max(1);
-        let rows: Vec<Value> = layers.iter().map(|l| {
-            let covered = l.weight.iter().filter(|w| **w > 0.0).count() as f64 / n as f64;
-            let mut row = json!({"name": l.cover.name, "covers": (covered * 1000.0).round() / 1000.0});
-            if l.cover.pattern.tiled() { row["tiles"] = json!(l.tiles.len()); }
-            row
-        }).collect();
         Ok(Some(Coat { layers, surface, report: json!({"layers": rows, "ms": start.elapsed().as_millis() as u64}) }))
     }
 
@@ -234,7 +265,7 @@ impl<'a> Coat<'a> {
         let mut out = Shade { color, roughness, normal };
         // Light and shade in the pattern on top, kept apart so that a tint takes them on.
         let mut light = 1.0;
-        let mut tiles = vec![];
+        let (mut tiles, mut plates) = (vec![], vec![]);
         for l in &self.layers {
             let show = (0..3).map(|k| w[k] * l.weight[f[k] as usize] as f64).sum::<f64>().clamp(0.0, 1.0);
             if show <= 0.0 { continue; }
@@ -244,12 +275,15 @@ impl<'a> Coat<'a> {
             let (mut shine, mut bump) = (1.0, [0.0; 3]);
             if l.cover.pattern.tiled() {
                 let e = step.max(0.03 * l.size);
-                l.close(p, normal, self.surface[f[0] as usize], 1.01 * e, &mut tiles);
-                let (h, luck) = l.height(&tiles, p);
+                let on = self.surface[f[0] as usize];
+                let creased = l.cover.pattern == Pattern::Wrinkles;
+                if !creased { l.close(p, normal, on, 1.01 * e, &mut tiles); }
+                let mut height = |q: V3| if creased { l.wrinkle(q, (p, normal, on), &mut plates) } else { l.height(&tiles, q) };
+                let (h, luck) = height(p);
                 shine = (0.55 + 0.45 * smooth(h * 1.3)) * (1.0 + l.cover.vary * (2.0 * luck - 1.0));
                 let a = norm(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
                 let b = cross(normal, a);
-                let slope = |d: V3| (l.height(&tiles, add(p, scale(d, e))).0 - l.height(&tiles, sub(p, scale(d, e))).0) * l.depth / (2.0 * e);
+                let mut slope = |d: V3| (height(add(p, scale(d, e))).0 - height(sub(p, scale(d, e))).0) * l.depth / (2.0 * e);
                 bump = add(scale(a, slope(a)), scale(b, slope(b)));
             }
             light += (shine - light) * show;
@@ -269,5 +303,48 @@ mod tests {
         let all: Vec<f64> = (0..10_000).map(chance).collect();
         assert!((all.iter().sum::<f64>() / 1e4 - 0.5).abs() < 0.02 && all.iter().all(|x| (0.0..1.0).contains(x)));
         assert_eq!(all[7], chance(7));
+    }
+
+    /// Creases must not break off, however the plates are drawn out: each point
+    /// has to find the same plates as a search of them all, and its height must
+    /// run on from the point beside it.
+    #[test]
+    fn creases_run_on_across_drawn_out_plates() {
+        for (size, length) in [(0.05, 0.0125), (0.05, 0.05), (0.02, 0.4)] {
+            let cover = Cover { name: "hide".into(), on: vec![], masks: vec![], falloff: 0.0, protect: vec![], strength: 1.0, color: None, roughness: None, vary: 0.0,
+                pattern: Pattern::Wrinkles, size, length, depth: 0.01, flow: None, patches: None };
+            let (cell, up) = (f64::max(size, length), [0.0, 1.0, 0.0]);
+            let mut l = Layer { cover: &cover, weight: vec![], size, length, depth: 0.01, cell, tiles: vec![], grid: HashMap::new() };
+            let wide = 14.0 * cell;
+            for i in 0..(14.0 * wide * wide / (size * length)) as u64 {
+                let p = [wide * chance(3 * i), 0.0, wide * chance(3 * i + 1)];
+                if l.near(p, 1).any(|q| { let (a, b) = l.on(q, p); hypot2(a, b) < APART }) { continue; }
+                let key = l.key(p);
+                l.grid.entry(key).or_default().push(l.tiles.len() as u32);
+                l.tiles.push(Tile { at: p, normal: up, along: [0.0, 0.0, 1.0], across: [1.0, 0.0, 0.0], luck: chance(3 * i + 2), surface: 0 });
+            }
+            let mut found = vec![];
+            let small = size.min(length);
+            for i in 0..1500u64 {
+                let p = [wide * (0.4 + 0.2 * chance(9000 + 2 * i)), 0.0, wide * (0.4 + 0.2 * chance(9001 + 2 * i))];
+                l.wrinkle(p, (p, up, 0), &mut found);
+                let bent = add(p, scale([0, 1, 2].map(|k| gb_clay::sculpt::noise(scale(p, 1.6 / size), 71 + k)), 0.3 * size));
+                let mut all: Vec<(f64, f64)> = l.tiles.iter().map(|t| { let (a, b) = l.on(t, bent); (hypot2(a, b), t.luck) }).collect();
+                crease(&mut all);
+                assert_eq!(found.len(), all.len(), "{size} {length}: plates missed at {p:?}");
+            }
+            // Walk over many plates in small steps, looking for a sudden jump.
+            for i in 0..12u64 {
+                let from = [wide * (0.2 + 0.015 * i as f64), 0.0, wide * 0.2];
+                let mut last = None;
+                for k in 0..4000 {
+                    let on = 0.002 * small * k as f64;
+                    let p = add(from, if i % 2 == 0 { [on, 0.0, 0.0] } else { [0.0, 0.0, on] });
+                    let h = l.wrinkle(p, (p, up, 0), &mut found).0;
+                    if let Some(was) = last { let by: f64 = h - was; assert!(by.abs() < 0.06, "{size} {length}: a break of {by} at {p:?}"); }
+                    last = Some(h);
+                }
+            }
+        }
     }
 }

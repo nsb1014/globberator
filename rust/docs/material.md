@@ -61,7 +61,7 @@ An even layer looks like paint. `patches` lets it show only here and there, and 
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `size` | About how wide a patch is, in recipe units | Needed |
-| `share` | How much of the skin they cover, 0.02 to 0.98 | 0.5 |
+| `share` | How much of the layer's own skin they cover, 0.02 to 0.98 | 0.5 |
 | `edge` | 0 is a hard edge, 1 a very soft one | 0.4 |
 | `length` | How far they are drawn out. More than `size` makes streaks | `size` |
 | `along` | Which way they are drawn out, `[x, y, z]` | Down |
@@ -83,8 +83,9 @@ globberator render --glb DIR/NAME.glb --views side,three_quarter --out DIR/look
 `try`, `render RECIPE`, a `--dense` build and the Blender handoff show plain clay, so
 they run as fast as before.
 
-The build report lists each layer under `game.material`, with how much of the skin it
-`covers`. `texelsAcross` is the width of one scale or tuft in the texture. `check` warns
+The build report lists each layer under `game.material`. `covers` is how much of the skin it
+touches at all, and `shows` how much of it you see once soft edges and `strength` count. With
+patches, `patchShare` is how much of the layer they let through. `texelsAcross` is the width of one scale or tuft in the texture. `check` warns
 below 4, where the pattern blurs away. Raise `size` or `--texture`.
 
 ## Limits

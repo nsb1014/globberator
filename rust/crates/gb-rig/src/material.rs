@@ -41,6 +41,7 @@ pub struct Patches {
     level: f64,
     edge: f64,
     seed: u64,
+    share: f64,
 }
 
 impl Patches {
@@ -49,20 +50,32 @@ impl Patches {
         0.65 * n(1.0, 1) + 0.25 * n(2.3, 2) + 0.1 * n(5.1, 3)
     }
 
-    /// `share` is how much of the skin they cover.
+    /// `share` is how much of the skin they cover. The level is a guess until `fit`.
     fn new(size: f64, along: V3, length: f64, share: f64, edge: f64, seed: u64) -> Self {
         // The level that this share of the noise is above.
         let mut all: Vec<f64> = (0..4096).map(|i| Self::noise([0.37 * (i % 16) as f64, 0.41 * (i / 16 % 16) as f64, 0.43 * (i / 256) as f64], seed)).collect();
         all.sort_by(f64::total_cmp);
         let level = all[((1.0 - share) * 4095.0).round() as usize];
-        Patches { size, along, length, level, edge: (0.35 * edge).max(1e-6), seed }
+        Patches { size, along, length, level, edge: (0.35 * edge).max(1e-6), seed, share }
+    }
+
+    fn place(&self, p: V3) -> V3 {
+        let on = dot(p, self.along);
+        add(scale(sub(p, scale(self.along, on)), 1.0 / self.size), scale(self.along, on / self.length))
+    }
+
+    /// Set the level from the layer's own skin, given as places and their areas.
+    /// Otherwise a few large patches could miss a small area or swallow it.
+    pub fn fit(&mut self, skin: &[(V3, f64)]) {
+        let mut all: Vec<(f64, f64)> = skin.iter().map(|(p, area)| (Self::noise(self.place(*p), self.seed), *area)).collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut left = self.share * all.iter().map(|x| x.1).sum::<f64>();
+        for (n, area) in all { left -= area; if left <= 0.0 { self.level = n; return; } }
     }
 
     /// How much shows at a place, 0 to 1.
     fn at(&self, p: V3) -> f64 {
-        let on = dot(p, self.along);
-        let q = add(scale(sub(p, scale(self.along, on)), 1.0 / self.size), scale(self.along, on / self.length));
-        let x = ((Self::noise(q, self.seed) - self.level) / self.edge + 0.5).clamp(0.0, 1.0);
+        let x = ((Self::noise(self.place(p), self.seed) - self.level) / self.edge + 0.5).clamp(0.0, 1.0);
         x * x * (3.0 - 2.0 * x)
     }
 }

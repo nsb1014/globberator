@@ -63,10 +63,13 @@ Nature rarely spaces things evenly. Add these to the `row`:
 
 - **`vary`** is written like `to`. Each number is how far a piece's own may go either way, by chance. In a list,
   use 0 for what stays.
-- **`clump`** draws the pieces together in groups of `size`. `by` is how far, from 0 to 0.9, default 0.5.
+- **`clump`** draws the pieces together in groups of `size`. `by` is how far, from 0 to 0.9, default 0.5. Everything
+  in `to` gathers: pieces of a group also come out closer in size, turn and `freq`. The groups stand apart only if
+  `to` moves the pieces, with `at` or `mount`.
 - **`seed`** picks another set. The same recipe always gives the same one.
-- **To swing one after another,** give the pieces a joint and [`dynamics`](loose.md#ears-and-other-hanging-parts), and vary `freq`. Give
-  `freq` a value at the last piece in `to` for a ripple that runs along the row.
+- **To swing out of step,** give the pieces a joint and [`dynamics`](loose.md#ears-and-other-hanging-parts), and vary `freq`. If `to`
+  gives the last piece another `freq`, the stiffer end answers a sudden move first. `freq` is how springy a piece is,
+  not when it starts, so they only swing if something moves them. For an exact order, key the joints in a clip.
 - Mirrored rows match left and right. For sides that differ, write two rows with `"mirror": false`.
 
 ## Seat them well

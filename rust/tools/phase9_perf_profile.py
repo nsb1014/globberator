@@ -33,20 +33,21 @@ def run_timed(cmd, env=None, timeout=180.0):
     with tempfile.TemporaryFile(mode="w+b") as out_f, tempfile.TemporaryFile(mode="w+b") as err_f:
         proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, env=env)
 
+        done = threading.Event()
+
+        # Only `os.wait4` below may collect the child: `proc.wait` and even
+        # `proc.terminate` can collect it first, and then its usage is lost.
         def kill_child():
             nonlocal cancelled
             cancelled = True
-            try:
-                proc.terminate()
-            except ProcessLookupError:
-                return
-            try:
-                proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                if done.is_set():
+                    return
                 try:
-                    proc.kill()
+                    os.kill(proc.pid, sig)
                 except ProcessLookupError:
-                    pass
+                    return
+                done.wait(timeout=1.0)
 
         timer = threading.Timer(timeout, kill_child) if timeout is not None else None
         if timer is not None:
@@ -55,6 +56,7 @@ def run_timed(cmd, env=None, timeout=180.0):
         try:
             _, status, rusage = os.wait4(proc.pid, 0)
         finally:
+            done.set()
             if timer is not None:
                 timer.cancel()
         dt = time.perf_counter() - t0

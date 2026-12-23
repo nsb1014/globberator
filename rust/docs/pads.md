@@ -38,6 +38,7 @@ The skin flattens only where the clip takes it below the ground. You can key tha
 - **It works only while the clip is on the ground.** With `"ground": [[1, 2]]` the body comes down from 1 s on, over
   the op's `ramp`, is up again by 2 s, and is left exactly as posed outside. Start the time when it should begin to
   go down. A clip with `"ground": false` can't have a `settle` op.
+  Without `ground`, the op itself says the clip is on the ground. A clip based on a swim or a flight has to say so.
 - **It moves the whole body,** after tracks and springs. Pose the legs and spine as they should be when lying.
 - **Holds come after it.** A foot [held](motion-ops.md) to the scene stays there while the body goes down.
 - **It stays down at the clip's ends.** An op that begins with the clip starts at rest, and one that runs to the end

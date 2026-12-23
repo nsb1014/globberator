@@ -291,6 +291,14 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (mut meant, _) = held(&recipe, std::slice::from_ref(&a.clip));
     meant.extend(Meant::read(&recipe)?);
     let said: Said = meant.iter().map(|m| Ok((m, pairs(&l, &m.between[0], &m.between[1]).with_context(|| format!("{}/between", m.path))?))).collect::<Result<_>>()?;
+    let here = |m: &Meant| m.clips.is_empty() || m.clips.contains(&a.clip);
+    // What is meant for less than the time between two keys is looked at too: where it
+    // starts and ends, and half way.
+    let (grips, no_grip) = gb_motion::grips(&raw);
+    let mut marks: Vec<f64> = meant.iter().filter(|m| here(m)).map(|m| [m.span.0, m.span.1]).chain(grips.iter().flat_map(|g| g.firm.iter().copied()))
+        .map(|[x, y]| [x.max(0.0), y.min(d)]).filter(|s| s[0] <= s[1]).flat_map(|[x, y]| [x, 0.5 * (x + y), y]).collect();
+    marks.sort_by(f64::total_cmp);
+    marks.dedup();
     let judge = |s: &[Side; 2], p: &Pair| super::judge(s, Some(p), &said, 1.0, enough);
     let patches = Patches::default();
     let pair_of = |s: &[Side; 2]| pair_up(&l, &patches, s, None);
@@ -303,7 +311,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
     let named = !todo.is_empty();
     let middles = |k: &[f64]| -> Vec<f64> { k.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect() };
-    let mut times: Vec<f64> = keys.iter().copied().chain(middles(&keys)).chain(events.iter().copied()).chain([span.0, span.1]).filter(|t| *t >= span.0 && *t <= span.1).collect();
+    let mut times: Vec<f64> = keys.iter().copied().chain(middles(&keys)).chain(events.iter().copied()).chain(marks.iter().copied()).chain([span.0, span.1]).filter(|t| *t >= span.0 && *t <= span.1).collect();
     times.sort_by(f64::total_cmp);
     times.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
     // Every two parts, then each by itself, then what the recipe says of any others.
@@ -313,11 +321,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let one = |s: &Side| (0..l.groups.len()).any(|k| whole(&l, k).same(s));
     for p in said.iter().flat_map(|s| &s.1).chain(&todo) { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
     let made: Vec<_> = sides.into_par_iter().enumerate().map(|(k, s)| { let p = pair_of(&s); (k, s, p) }).collect();
-    let (mut every, mut parts, mut unmeasured): (Vec<Two>, usize, Vec<Value>) = (vec![], 0, vec![]);
+    let (mut every, mut parts, mut unmeasured): (Vec<Two>, usize, Vec<([Side; 2], Value)>) = (vec![], 0, vec![]);
     for (k, sides, pair) in made {
         match pair {
             Ok(pair) => { parts += (k < two_parts) as usize; let judge = judge(&sides, &pair); every.push(Two { sides, pair, judge }); }
-            Err(why) => for m in said.iter().filter(|(_, p)| p.iter().any(|p| same_two(p, &sides))) { unmeasured.push(json!({"between": [sides[0].name, sides[1].name], "path": m.0.path, "why": why})); },
+            Err(why) => for m in said.iter().filter(|(m, p)| here(m) && p.iter().any(|p| same_two(p, &sides))) { unmeasured.push((sides.clone(), json!({"between": [sides[0].name, sides[1].name], "path": m.0.path, "why": why}))); },
         }
     }
     // Two that overlap at rest need a change of shape or place, unless one is a limb, which a
@@ -355,7 +363,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             // The pairs that were asked for are told of under `pairs`.
             if key != "alreadyWrong" || !is_own(o.pair) { lists.entry(key).or_default().push(row(o)); }
         }
-        for u in &unmeasured { lists.entry("unmeasured").or_default().push(u.clone()); }
+        for (sides, u) in &unmeasured {
+            // Nothing changed between two that have no part in what was asked.
+            let shares = |s: &Side| own.iter().any(|(o, ..)| o.iter().any(|o| o.parts.iter().any(|p| s.parts.contains(p)) || o.bones.iter().any(|b| s.bones.contains(b))));
+            if (!named || report["changed"] != false || sides.iter().any(shares)) && report["cleared"] == true { report["cleared"] = Value::Null; }
+            lists.entry("unmeasured").or_default().push(u.clone());
+        }
         for (key, next) in [("seatTooDeep", "Past the limit in the seat where one is mounted on the other. motion clear can't mend that. Bend the part less, mount it less deep, or allow more depth in motion.touches."),
             ("apart", "They are meant to touch and are apart. motion clear only moves parts away. Use a hold or reach op to bring them together."),
             ("alreadyWrong", "These weren't as motion.touches says before this either. Name them with --between to clear them."),
@@ -436,14 +449,14 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let round = looped && (lo < 0.0 || hi > d);
     let window = if round { (0.0, d) } else { (lo.max(0.0), hi.min(d)) };
     // All of the time that the change may reach, which can be more than was asked about.
-    let mut all: Vec<f64> = times.iter().copied().chain(keys.iter().copied().chain(middles(&keys)).chain(events).chain([window.0, window.1]).filter(|t| *t >= window.0 && *t <= window.1)).collect();
+    let mut all: Vec<f64> = times.iter().copied().chain(keys.iter().copied().chain(middles(&keys)).chain(events).chain(marks.iter().copied()).chain([window.0, window.1]).filter(|t| *t >= window.0 && *t <= window.1)).collect();
     all.sort_by(f64::total_cmp);
     all.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
     let asked_for = |t: f64| t >= span.0 - 1e-9 && t <= span.1 + 1e-9;
     // A clip that ends must go on to the next one as before, unless told that it needn't.
     let ends = [!round && !(a.free_ends && lo <= 0.0), !round && !(a.free_ends && hi >= d)];
     // Between the keys it is checked at the end, and looked at too if it has to be.
-    let mut looks: Vec<f64> = all.iter().copied().filter(|t| *t >= window.0 && *t <= window.1 && (keys.iter().any(|k| (k - t).abs() < 1e-6) || bad.iter().filter(|b| times[b.0] == *t).any(|b| bad.iter().filter(|c| c.1 == b.1).count() < 4))).collect();
+    let mut looks: Vec<f64> = all.iter().copied().filter(|t| *t >= window.0 && *t <= window.1 && (keys.iter().chain(&marks).any(|k| (k - t).abs() < 1e-6) || bad.iter().filter(|b| times[b.0] == *t).any(|b| bad.iter().filter(|c| c.1 == b.1).count() < 4))).collect();
     let dofs = case.dofs();
     let mut labels: Vec<String> = own.iter().map(|(s, ..)| format!("{} against {}", s[0].name, s[1].name)).collect();
     let limit_label = labels.len();
@@ -686,11 +699,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         clip = gb_motion::build_clips(&asset, &saved, Some(std::slice::from_ref(&a.clip)))?.into_iter().next().context("clip")?;
     }
     let (first, last) = (survey(&before, &times), survey(&clip, &times));
-    let (grips, no_grip) = gb_motion::grips(&raw);
     let (mut others, mut folds, mut stayed) = (vec![], vec![], vec![]);
     if !curves.is_empty() {
         (others, folds) = kept.compare(&clip, &all, &|i, t| is_own(i) && asked_for(t));
-        stayed = kept.ground(&clip, &all, &standing);
+        stayed = kept.ground(&clip, &all, &floor, &standing);
         stayed.extend(kept.grips(&clip, &all, &grips));
         stayed.extend(kept.limits(&clip, &all));
     }

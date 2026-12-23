@@ -42,7 +42,7 @@ Bones keep their length. The pose changes only near the overlap: from `--ease` s
 long after the last. That can be outside `--from` and `--to`, and all of the above is kept there too.
 
 At the end the changed recipe is read back and posed afresh, with its shapes, links and holds, and measured at each
-key and between them. `cleared` is said of that, and not of what was tried on the way.
+key, between them, and where each touch or hold starts and ends. `cleared` is said of that, and not of what was tried on the way.
 
 ## Say what may move
 

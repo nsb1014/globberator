@@ -119,11 +119,11 @@ impl Kept<'_, '_> {
     }
 
     /// How far the skin that stood on the ground went, and how much deeper anything goes into it.
-    /// `stands` lists the corners of each part that stand there then.
-    pub fn ground(&self, clip: &Clip, times: &[f64], stands: &(dyn Fn(f64, &Posed) -> BTreeMap<u32, Vec<usize>> + Sync)) -> Vec<Stayed> {
+    /// `floor` tells when there is one, and `stands` lists the corners of each part that stand there then.
+    pub fn ground(&self, clip: &Clip, times: &[f64], floor: &(dyn Fn(f64) -> bool + Sync), stands: &(dyn Fn(f64, &Posed) -> BTreeMap<u32, Vec<usize>> + Sync)) -> Vec<Stayed> {
         let most = STAYS * self.enough;
         let mut out = vec![];
-        let seen: Vec<Vec<Stayed>> = times.par_iter().map(|&t| {
+        let seen: Vec<Vec<Stayed>> = times.par_iter().filter(|t| floor(**t)).map(|&t| {
             let (was, now) = (pose(self.case.asset, self.before, t).skin, pose(self.case.asset, clip, t).skin);
             let mut row: Vec<Stayed> = stands(t, &was).into_iter().map(|(region, vs)| Stayed { name: format!("the plant of {}", self.case.asset.regions[region as usize]), t, most, unit: "m",
                 off: vs.into_iter().map(|v| len(sub(corner(&now.p, v), corner(&was.p, v)))).fold(0.0, f64::max) }).collect();

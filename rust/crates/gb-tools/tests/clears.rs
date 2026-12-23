@@ -507,3 +507,68 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
     let (v, slips) = run(true);
     assert!(v["cleared"] == false && v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
 }
+
+/// What is asked for between two keys, for less than a hundredth of a second.
+#[test]
+fn what_is_meant_for_a_moment_between_two_keys_is_looked_at() {
+    let dir = scratch("clear-moment");
+    let ask = ["--between", "arm_L,ball", "--joints", "arm_0_L"];
+    let gap = |gap: f64, start: f64, end: f64| { let mut r = beside("bar", [-0.281, 0.045, 0.1], 0.03); r["motion"]["touches"] = json!([{"between": ["arm_L", "bar"], "as": "clear", "gap": gap, "start": start, "end": end}]); r };
+    // Where the way out of the ball comes too near, and only then.
+    let out = dir.join("near");
+    let v = clear(&save(&dir, "r.json", &gap(0.07, 0.5021, 0.5029)), "fold", &[&ask[..], &["--out", out.to_str().unwrap()]].concat()).unwrap();
+    let left = File::export(&common::read_json(&out.join("recipe.json")), "fold").gap("arm_L", "bar", 0.5025);
+    assert!(if v["cleared"] == true { left > 0.068 } else { v["madeWorse"].to_string().contains("too close") }, "{left} {v}");
+    // While it eases in, and never met: it was looked at if it is told of.
+    let v = clear(&save(&dir, "ease.json", &gap(5.0, 0.1821, 0.1829)), "fold", &ask).unwrap();
+    let told = &v["alreadyWrong"]["pairs"][0];
+    assert!((0.182..0.183).contains(&num(&told["time"])) && told["between"] == json!(["arm_L", "bar"]), "{v}");
+    // The two themselves: they may press, but not for this moment.
+    let mut r = flier();
+    r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2, "start": 0.33, "end": 0.67}, {"between": ["arm", "ball"], "as": "clear", "start": 0.5021, "end": 0.5029}]);
+    let out = dir.join("own");
+    let v = clear(&save(&dir, "own.json", &r), "fold", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
+    assert!(v["changed"] == true, "{v}");
+    let deep = File::export(&common::read_json(&out.join("recipe.json")), "fold").depth(0, "arm_L", 0.5025);
+    assert!(deep < 0.002, "{deep} {v}");
+}
+
+#[test]
+fn what_nobody_can_measure_is_never_called_clear() {
+    let dir = scratch("clear-unknown");
+    let run = |between: Value, still: bool, more: &[&str]| {
+        let mut r = flier();
+        if still { r["motion"]["clips"]["fold"]["tracks"] = json!({"bone:arm_0_L.rotation": [[0, 0, 0, 0], [1, 0, 0, -10]]}); }
+        r["motion"]["touches"] = json!([{"between": between, "as": "clear"}]);
+        clear(&save(&dir, "r.json", &r), "fold", more).unwrap()
+    };
+    // Two selections that share the ball can't be told apart.
+    let shared = json!(["arm_L+ball", "ball"]);
+    for still in [true, false] {
+        for more in [&[][..], &["--between", "arm_L,ball"]] {
+            let v = run(shared.clone(), still, more);
+            assert!(v["cleared"].is_null() && v["changed"] != still && v["unmeasured"]["pairs"][0]["path"] == "/motion/touches/0", "{still} {more:?} {v}");
+            let v = run(json!(["arm_L", "ball"]), still, more);
+            assert!(v["cleared"] == true && v["unmeasured"].is_null(), "{still} {more:?} {v}");
+        }
+    }
+    // It says nothing of two others that were asked for, while nothing changes.
+    let v = run(shared, true, &["--between", "arm_R,body"]);
+    assert!(v["cleared"] == true && v["unmeasured"].is_object(), "{v}");
+}
+
+/// Swimming below y = 0 there is no floor to go through.
+#[test]
+fn off_the_ground_a_part_may_go_lower() {
+    let dir = scratch("clear-low");
+    let mut r = flier();
+    // Something above and outside the arm, as it comes up from hanging.
+    r["parts"] = ball(0.6, [-0.25, 0.08, 0.0], [0.05, 0.05, 0.15]);
+    r["motion"]["clips"]["fold"]["tracks"] = json!({"bone:arm_0_L.rotation": [[0, 0, 0, -65], [0.5, 0, 0, -40], [1, 0, 0, -65]], "bone:pelvis.translation": [[0, 0, -1, 0], [1, 0, -1, 0]]});
+    let out = dir.join("out");
+    let v = clear(&save(&dir, "r.json", &r), "fold", &["--between", "arm_L,ball", "--joints", "arm_0_L", "--out", out.to_str().unwrap()]).unwrap();
+    let (a, b) = (File::export(&r, "fold"), File::export(&common::read_json(&out.join("recipe.json")), "fold"));
+    let low = |f: &File| f.part(0, "arm_L", 0.5).iter().flatten().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    assert!(low(&a) < 0.0 && low(&b) < low(&a) - 0.005, "the way out is down: {} {} {v}", low(&a), low(&b));
+    assert!(v["cleared"] == true && v["broken"].is_null(), "{v}");
+}

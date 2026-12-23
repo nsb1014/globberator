@@ -401,3 +401,164 @@ fn a_limb_beside_it_is_left_alone() {
     assert_eq!(flags.len(), 2, "{flags:?}");
     assert!(flags[0]["look"].as_str().unwrap().contains("near_0_L") && flags[0]["issue"] == "crowded", "{flags:?}");
 }
+
+/// Corrections come after the clip is recorded. A foot that stays is still where the clip
+/// has it, unless they turn the leg itself, and what is reported is what the file shows.
+#[test]
+fn a_foot_stays_through_corrections_to_the_glide_and_the_body() {
+    let with = |reach: f64, row: Value| {
+        let mut r = stalker();
+        r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-reach, reach]);
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.05, 0.0)}));
+        r["motion"]["corrections"] = json!([row]);
+        build(&r).unwrap()
+    };
+    let bump = |v: Value| json!([[0, 0, 0, 0], [0.6, v[0], v[1], v[2]], [2, 0, 0, 0]]);
+    let off = |f: &File, still: &File| (0..=100).map(|i| { let t = Some(i as f64 / 50.0); len(sub(f.joint("fore_3_L", t).0, still.joint("fore_3_L", t).0)) }).fold(0.0, f64::max);
+    let plain = with(0.09, json!({"id": "a", "clip": "slip", "amount": 0, "bones": {"ribs": bump(json!([0, 5, 0]))}}));
+    let root = |f: &File| len(sub(f.joint("fore_0_L", Some(0.6)).0, plain.joint("fore_0_L", Some(0.6)).0));
+    // Further along, and with the body turned under it.
+    let further = with(0.09, json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": [[0, 0, 0], [0.6, -0.08, 0.02], [2, 0, 0]]}}));
+    let turned = with(0.09, json!({"id": "a", "clip": "slip", "bones": {"ribs": bump(json!([0, 8, 0]))}}));
+    for (f, least) in [(&further, 0.05), (&turned, 0.008)] {
+        assert!(root(f) > least, "{}", root(f));
+        assert!(off(f, &plain) < 2e-3, "{}", off(f, &plain));
+        assert!(f.report["glides"]["fore_0_L"].get("endOff").is_none(), "{}", f.report["glides"]);
+        for w in ["fore_0_L", "fore_1_L", "fore_2_L", "fore_3_L"].windows(2) { for t in [0.3, 0.6, 1.2] {
+            let long = |t| len(sub(f.joint(w[0], t).0, f.joint(w[1], t).0));
+            assert!((long(Some(t)) - long(None)).abs() < 1e-5);
+        } }
+    }
+    // Turning the leg is meant to move its foot.
+    let lifted = with(0.09, json!({"id": "a", "clip": "slip", "bones": {"fore_1_L": bump(json!([25, 0, 0]))}}));
+    assert!(off(&lifted, &plain) > 0.05, "{}", off(&lifted, &plain));
+    // Too far for the leg, which it wasn't before: the row says as much as the file shows.
+    let long = with(0.17, json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": [[0, 0, 0], [0.5, 0.12, 0.05], [2, 0, 0]]}}));
+    let told = long.report["glides"]["fore_0_L"]["endOff"]["distance"].as_f64().unwrap_or(0.0);
+    assert!(told > 0.01 && (told - off(&long, &plain)).abs() < 0.003, "{told} {}", off(&long, &plain));
+    // And past its range, how much was cut off.
+    let cut = with(0.09, json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": [[0, 0, 0], [0.5, 0.06, 0], [2, 0, 0]]}}));
+    assert!((cut.report["glides"]["fore_0_L"]["cutShort"]["by"].as_f64().unwrap_or(0.0) - 0.02).abs() < 0.003, "{}", cut.report["glides"]);
+}
+
+/// The root rides on shapes of the part it goes over, also those that come on with a bend,
+/// and on no other part's.
+#[test]
+fn it_goes_out_with_its_own_host_and_not_with_a_neighbour() {
+    let swell = |mask: Value| json!({"ops": [{"op": "inflate", "mask": mask, "radius": 0.15, "falloff": 0.15, "strength": 0.05}]});
+    let turn = json!([[0, 0, 0, 0], [1, 0, 0, 0], [1.5, 0, 25, 0], [2, 0, 0, 0]]);
+    let base = |shape: Option<Value>, tracks: Value| {
+        let mut r = swimmer();
+        // Something else that swells, right over the place the root goes.
+        r["parts"] = json!([{"uid": "shell", "part": "prims", "surface": "separate", "mount": {"bind": ["r1", "r2", 0.5], "theta": 32, "depth": 1.35}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.07, 0.05, 0.07]}]}}]);
+        if let Some(s) = shape { r["shapes"] = json!({"swell": s}); }
+        let mut all = json!({"bone:fin_0_L.glide": [[0, 0.03], [2, 0.03]], "bone:tail.rotation": turn});
+        for (k, v) in tracks.as_object().unwrap() { all[k] = v.clone(); }
+        clip(&mut r, "row", all);
+        build(&r).unwrap()
+    };
+    let out = |f: &File, still: &File, t: f64| { let (a, b) = (f.joint("fin_0_L", Some(t)).0, still.joint("fin_0_L", Some(t)).0); len(sub(a, b)) };
+    let plain = base(None, json!({}));
+    let on = json!({"shape:swell": [[0, 0], [1.5, 1], [2, 0]]});
+    let near = |r: f64| json!({"sphere": [r, 0.6, 0.0]});
+    // The shell alone, by a mask that only its skin is in.
+    let mut only = swell(json!({"region": "shell"}));
+    only["ops"][0]["falloff"] = json!(0.004);
+    let shell = base(Some(only), on.clone());
+    let ((a, _), (b, _)) = (shell.skin(0, Some(1.5)), plain.skin(0, Some(1.5)));
+    let went = a.iter().zip(&b).map(|(a, b)| len(sub(*a, *b))).fold(0.0, f64::max);
+    assert!(went > 0.03, "the shell does not swell: {went}");
+    assert!(out(&shell, &plain, 1.5) < 1e-4, "{}", out(&shell, &plain, 1.5));
+    let body = base(Some(swell(near(0.2))), on);
+    let went = out(&body, &plain, 1.5);
+    assert!(went > 0.03 && went < 0.06, "{went}");
+    // The same swelling, brought on by the turn of a bone instead of a track.
+    let mut follows = swell(near(0.2));
+    follows["follow"] = json!({"bones": ["tail"], "by": [0, 25, 0]});
+    let bent = base(Some(follows), json!({}));
+    assert!((out(&bent, &plain, 1.5) - went).abs() < 2e-3, "{} {went}", out(&bent, &plain, 1.5));
+    assert!(out(&bent, &plain, 0.5) < 1e-4 && bent.report["glides"]["fin_0_L"].get("skinMovedAfter").is_none(), "{}", bent.report["glides"]);
+}
+
+/// How much each face near the limbs is drawn out and squeezed at the ends of the glide,
+/// against the start, over all of the skin and not only at its worst. Each is the share of
+/// the skin, by area, that is past it: a half, a tenth, a hundredth.
+struct Strain { out: [f64; 3], down: [f64; 3], worst: V3, turned: usize }
+fn strain(f: &File, lod: usize, near: &dyn Fn(V3) -> bool) -> Strain {
+    let (rest, faces) = f.skin(lod, Some(0.0));
+    let mut all: Vec<(f64, f64, f64, V3)> = vec![];
+    let mut turned = 0;
+    for t in [0.5, 1.5] {
+        let (now, _) = f.skin(lod, Some(t));
+        for face in faces.iter().filter(|f| f.iter().all(|v| near(rest[*v]))) {
+            let side = |p: &[V3]| (sub(p[face[1]], p[face[0]]), sub(p[face[2]], p[face[0]]));
+            let ((a, b), (c, d)) = (side(&rest), side(&now));
+            let (n, m) = (cross(a, b), cross(c, d));
+            // A sliver says how it was cut and not how the skin goes.
+            let long = dot(a, a).max(dot(b, b)).max(dot(sub(a, b), sub(a, b)));
+            if len(n) < 0.15 * long { continue; }
+            // The most and the least that it is drawn out in any direction.
+            let (aa, ab, bb) = (dot(a, a), dot(a, b), dot(b, b));
+            let trace = (bb * dot(c, c) - 2.0 * ab * dot(c, d) + aa * dot(d, d)) / dot(n, n);
+            let both = len(m) / len(n);
+            let most = (0.5 * (trace + (trace * trace - 4.0 * both * both).max(0.0).sqrt())).sqrt();
+            all.push((most, both / most, 0.5 * len(n), scale(add(add(rest[face[0]], rest[face[1]]), rest[face[2]]), 1.0 / 3.0)));
+            if dot(n, m) < 0.0 { turned += 1; }
+        }
+    }
+    let total: f64 = all.iter().map(|x| x.2).sum();
+    let past = |share: f64, all: &[(f64, f64, f64, V3)], k: usize| { let mut sum = 0.0; all.iter().find(|x| { sum += x.2; sum >= share * total }).map(|x| if k == 0 { x.0 } else { x.1 }).unwrap() };
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let out = [0.5, 0.1, 0.01].map(|q| past(q, &all, 0));
+    all.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let down = [0.5, 0.1, 0.01].map(|q| past(q, &all, 1));
+    Strain { out, down, worst: all[0].3, turned }
+}
+
+/// A short glide leaves nearly all of the skin as it was, and a longer one asks more of it.
+/// This holds what the skin does now. It isn't a limit on what a design may ask.
+#[test]
+fn a_longer_glide_strains_more_of_the_skin() {
+    let at = |a: f64| {
+        let mut r = stalker();
+        r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-a, a]);
+        r["rig"]["glides"]["scapula"]["end"] = json!("free");
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(a, 0.0)}));
+        build(&r).unwrap()
+    };
+    let near = |p: V3| p[0] > 0.0 && (p[2] - 0.24).abs() < 0.35 && p[1] > 0.45;
+    let (short, long) = (at(0.03), at(0.12));
+    for lod in 0..3 {
+        let (a, b) = (strain(&short, lod, &near), strain(&long, lod, &near));
+        println!("lod {lod}: 0.03 out {:.3?} down {:.3?} turned {} | 0.12 out {:.3?} down {:.3?} turned {} at {:.2?}", a.out, a.down, a.turned, b.out, b.down, b.turned, b.worst);
+        assert!(a.out[1] < 1.25 && a.down[1] > 0.75, "{:?} {:?}", a.out, a.down);
+        assert!(a.out[2] < b.out[2] && a.down[2] > b.down[2]);
+    }
+}
+
+/// Two that glide close together and opposite ways have to share the skin between them.
+#[test]
+fn two_that_glide_too_close_together_are_told_so() {
+    let with = |apart: f64| {
+        let mut r = swimmer();
+        let mut near = r["limbs"][0].clone();
+        near["uid"] = json!("near");
+        near["mount"]["bind"][2] = json!(0.5 + apart / 0.4);
+        r["limbs"].as_array_mut().unwrap().push(near);
+        for (g, b) in [("a", "fin_0"), ("b", "near_0")] { r["rig"]["glides"][g] = json!({"bone": b, "pair": true, "along": {"way": [0, 0, 1], "range": [-0.05, 0.05]}}); }
+        r["rig"]["glides"].as_object_mut().unwrap().remove("girdle");
+        clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.05, 0.0), "bone:near_0_L.glide": sway(-0.05, 0.0)}));
+        let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+        (build(&r).unwrap(), gb_tools::gates::glide_flags(&b.report["glides"], &b.report["clips"]))
+    };
+    let ((far, clean), (close, told)) = (with(0.3), with(0.17));
+    assert!(clean.is_empty(), "{clean:?}");
+    // Once for the side that moves, with when, and not for the side that is still.
+    assert!(told.len() == 1 && told[0]["issue"] == "crowded" && told[0]["time"].is_number() && told[0]["look"].as_str().unwrap().contains("near_0_L"), "{told:?}");
+    // The skin between two that part and meet is worse off for it.
+    let between = |apart: f64| move |p: V3| p[0] > 0.0 && p[2] > -0.03 && p[2] < apart + 0.03 && len([p[0], p[1] - 0.6, 0.0]) < 1.15 * ROUND;
+    let (a, b) = (strain(&far, 0, &between(0.3)), strain(&close, 0, &between(0.17)));
+    println!("apart out {:.3?} down {:.3?} turned {}, close out {:.3?} down {:.3?} turned {}", a.out, a.down, a.turned, b.out, b.down, b.turned);
+    // Far enough apart, none of it folds. Too close it does, and that is what is told.
+    assert!(a.turned == 0 && b.turned > 0 && b.out[2] > a.out[2]);
+}

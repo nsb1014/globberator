@@ -86,9 +86,17 @@ struct Case<'a> {
     down: Vec<Vec<bool>>,
     joints: Vec<Joint>,
     glides: gb_motion::glides::Glides,
+    /// How much each bone of a limb goes along with its root, where a glide keeps the foot.
+    takes: Vec<Option<f64>>,
 }
 
 impl Case<'_> {
+    /// How much of a joint's motion a bone goes along with.
+    fn carries(&self, joint: usize, bone: usize) -> f64 {
+        if !self.down[joint][bone] { return 0.0; }
+        match self.takes[bone] { Some(x) if self.takes[joint].is_none() => x, _ => 1.0 }
+    }
+
     fn dofs(&self) -> Vec<(usize, V3)> { self.joints.iter().enumerate().flat_map(|(j, x)| x.axes.iter().map(move |a| (j, *a))).collect() }
 
     fn curves(&self, plan: &Plan, keys: &[Vec<f64>]) -> Vec<(usize, Curve)> {
@@ -116,13 +124,16 @@ impl Case<'_> {
 }
 
 /// One look at the creature in a clip.
-struct Pose { wm: Vec<[f64; 9]>, wp: Vec<V3>, skin: Posed }
+struct Pose { wm: Vec<[f64; 9]>, wp: Vec<V3>, skin: Posed, /// The shapes that are on.
+    on: Vec<(usize, f64)> }
 
 fn pose(asset: &Asset, clip: &Clip, t: f64) -> Pose {
     let (wm, wp) = pose_at(asset, Some(clip), t);
     let (p, n) = posed_skin(asset, Some(clip), t);
-    Pose { wm, wp, skin: Posed::new(p, n) }
+    Pose { wm, wp, skin: Posed::new(p, n), on: shapes(asset, clip, t) }
 }
+
+fn shapes(asset: &Asset, clip: &Clip, t: f64) -> Vec<(usize, f64)> { if clip.shapes.is_empty() { vec![] } else { clip.shape_weights(t, asset.shapes.len()).into_iter().enumerate().filter(|x| x.1 != 0.0).collect() } }
 
 /// Where a corner of the skin is, from the bones alone. The feet have no shapes on.
 fn point(asset: &Asset, p: &Pose, v: usize) -> V3 {
@@ -149,8 +160,8 @@ impl Moves {
         let went = case.raw.glided(t);
         // How each gliding root goes, once for both of its ways.
         let glides: Vec<Option<[(V3, V3); 2]>> = case.joints.iter().zip(turned).map(|(j, by)| j.glide.map(|(k, _)| {
-            let at = went.get(k).map_or([0.0; 2], |x| x.map(f64::from));
-            case.glides.moves_with(k, [at[0] + by[0], at[1] + by[1]], &p.wm, &p.wp)
+            let at = went.get(k).map_or([0.0; 2], |x| [x[0] as f64, x[1] as f64]);
+            case.glides.moves_with(k, [at[0] + by[0], at[1] + by[1]], &p.wm, &p.wp, &p.on)
         })).collect();
         let glide = |j: usize, a: V3| glides[j].map(|g| (add(scale(g[0].0, a[0]), scale(g[1].0, a[1])), add(scale(g[0].1, a[0]), scale(g[1].1, a[1]))));
         Moves {
@@ -164,7 +175,7 @@ impl Moves {
 }
 
 /// How much of a corner of the skin goes with a joint.
-fn goes(case: &Case, l: &Level, v: usize, joint: usize) -> f64 { (0..4).filter(|&c| case.down[joint][l.joints[v][c]]).map(|c| l.weights[v][c]).sum() }
+fn goes(case: &Case, l: &Level, v: usize, joint: usize) -> f64 { (0..4).map(|c| case.carries(joint, l.joints[v][c]) * l.weights[v][c]).sum() }
 
 /// How the second place comes away from the first with each axis.
 fn parting(case: &Case, l: &Level, dofs: &[(usize, V3)], m: &Moves, spots: [Spot; 2], points: [V3; 2]) -> Vec<V3> {
@@ -177,7 +188,7 @@ fn parting(case: &Case, l: &Level, dofs: &[(usize, V3)], m: &Moves, spots: [Spot
 
 /// Where a place that must stay is, where it should be, and how one goes from the other with each axis.
 fn strays(case: &Case, l: &Level, dofs: &[(usize, V3)], m: &Moves, p: &Pose, s: &Still) -> (V3, Vec<V3>) {
-    let rides = |b: usize, at: V3| -> Vec<V3> { (0..dofs.len()).map(|k| m.of(k, case.down[case.joints[dofs[k].0].bone][b] as u8 as f64, at)).collect() };
+    let rides = |b: usize, at: V3| -> Vec<V3> { (0..dofs.len()).map(|k| m.of(k, case.carries(case.joints[dofs[k].0].bone, b), at)).collect() };
     let (at, own) = match s.on {
         On::Skin(v) => { let at = point(case.asset, p, v); (at, (0..dofs.len()).map(|k| m.of(k, goes(case, l, v, case.joints[dofs[k].0].bone), at)).collect()) }
         On::Bone(b, o) => { let at = add(p.wp[b], mv(&p.wm[b], o)); (at, rides(b, at)) }
@@ -297,7 +308,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let n = asset.bones.len();
     let up = |b: usize| std::iter::successors(Some(b), |&b| asset.bones[b].parent);
     let down: Vec<Vec<bool>> = { let mut d = vec![vec![false; n]; n]; for b in 0..n { for j in up(b) { d[j][b] = true; } } d };
-    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset) };
+    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset), takes: vec![None; n] };
+    if !case.glides.is_empty() {
+        if let Ok(rig) = gb_motion::anim::AnimRig::from_asset(&asset, &recipe) { case.takes = gb_motion::anim::glide::takes(&rig, &asset.bones.iter().map(|b| b.parent).collect::<Vec<_>>(), &asset.bones.iter().map(|b| b.rest).collect::<Vec<_>>()); }
+    }
     let before = case.clip(&[])?;
     let shown = |clip: Clip| Shown { from: From::Clay(Box::new(asset.clone()), vec![clip]), built: Built { carriers: Default::default(), rows: super::rows(&base), onto: Some(super::onto(&asset.layout, &recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
     let was = shown(before.clone());
@@ -617,7 +631,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         // Bones are quick to look at, so they are held between the keys too.
         let mut often: Vec<(f64, Option<usize>)> = looks.iter().enumerate().map(|(i, t)| (*t, Some(i))).chain(plan.times.iter().copied().chain(middles(&plan.times)).filter(|t| looks.iter().all(|x| (x - t).abs() > 1e-6)).map(|t| (t, None))).collect();
         often.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let raw_glides: Vec<Vec<[f32; 2]>> = often.iter().map(|t| raw.glided(t.0)).collect();
+        let raw_glides: Vec<Vec<[f32; 3]>> = often.iter().map(|t| raw.glided(t.0)).collect();
         let raw_turns: Vec<Vec<Quat>> = often.iter().map(|t| case.turns(t.0)).collect();
         let mut look = |keys: &[Vec<f64>], ask: Ask| -> Result<Vec<Want>> {
             let curves = case.curves(&plan, keys);
@@ -626,7 +640,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let when: Vec<(f64, Option<usize>)> = if skinned { looks.iter().enumerate().map(|(i, t)| (*t, Some(i))).collect() } else { often.clone() };
             Ok(when.par_iter().enumerate().map(|(row, &(t, at))| {
                 let i = at.unwrap_or(usize::MAX);
-                let p = if skinned { pose(&asset, &clip, t) } else { let (wm, wp) = pose_at(&asset, Some(&clip), t); Pose { wm, wp, skin: Posed::new(vec![], vec![]) } };
+                let p = if skinned { pose(&asset, &clip, t) } else { let (wm, wp) = pose_at(&asset, Some(&clip), t); Pose { wm, wp, skin: Posed::new(vec![], vec![]), on: shapes(&asset, &clip, t) } };
                 let turned: Vec<V3> = curves.iter().map(|c| c.1.at(t)).collect();
                 let moves = Moves::new(&case, &dofs, &p, &turned, t);
                 let mut wants = vec![];
@@ -675,7 +689,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     let unit = LIMIT.to_radians() * joint.glide.map_or(1.0, |g| g.1);
                     if let Some((k, _)) = joint.glide {
                         // Within its range, both ways.
-                        let (at, range) = (raw_glides[row].get(k).map_or([0.0; 2], |x| x.map(f64::from)), case.glides.ways[k].range());
+                        let (at, range) = (raw_glides[row].get(k).map_or([0.0; 2], |x| [x[0] as f64, x[1] as f64]), case.glides.ways[k].range());
                         for c in 0..2 { for (sign, room) in [(1.0, at[c] + turned[j][c] - range[c][0]), (-1.0, range[c][1] - at[c] - turned[j][c])] {
                             wants.push(Want { t, kind: Of::Guard, equal: false, have: room / unit, gain: own.iter().map(|&k| (k, sign * dofs[k].1[c] / unit)).collect(), label: limit_label + 2 * j });
                         } }

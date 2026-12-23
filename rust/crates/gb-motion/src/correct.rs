@@ -106,21 +106,40 @@ pub fn curves(asset: &Asset, c: &Correction, duration: f64, looped: bool) -> any
 /// Turn the joints of a clip by these curves, about the axes of each bone's parent. The
 /// curve of a bone that carries a limb is how much further it glides, within its range.
 pub fn turn(asset: &Asset, clip: &mut Clip, curves: &[(usize, Curve)]) {
+    // Turns of the limb itself move its foot on purpose. Nothing else is meant to.
+    if !asset.layout.glides.is_empty() && !clip.glides.is_empty() {
+        let mut before = clip.before.take().unwrap_or_else(|| Box::new(clip.clone()));
+        let own: Vec<usize> = asset.layout.glides.iter().map(|g| asset.bone_index[&g.bone]).collect();
+        turns(&mut before, curves.iter().filter(|c| std::iter::successors(Some(c.0), |&b| asset.bones[b].parent).any(|b| own.contains(&b))));
+        clip.before = Some(before);
+    }
     for (bone, curve) in curves {
         if let Some(k) = asset.layout.glides.iter().position(|g| asset.bone_index[&g.carrier] == *bone) {
             if clip.glides.is_empty() { clip.glides = crate::glides::still(asset, clip.times.len()); }
-            let range = asset.layout.glides[k].range;
+            let g = &asset.layout.glides[k];
+            let range = g.range;
+            let mut past = (0.0, 0.0);
             for (at, t) in clip.glides[k].iter_mut().zip(&clip.times) {
                 let v = curve.at(*t as f64);
-                for c in 0..2 { at[c] = clamp(at[c] as f64 + v[c], range[c][0], range[c][1]) as f32; }
+                for c in 0..2 {
+                    let to = at[c] as f64 + v[c];
+                    at[c] = clamp(to, range[c][0], range[c][1]) as f32;
+                    let over = (to - at[c] as f64).abs();
+                    if over > past.0 { past = (over, *t as f64); }
+                }
             }
-            continue;
+            if past.0 > 1e-5 && past.0 > clip.report["glides"][&g.bone]["cutShort"]["by"].as_f64().unwrap_or(0.0) { clip.report["glides"][&g.bone]["cutShort"] = json!({"by": round_dp(past.0, 5), "time": round_dp(past.1, 4)}); }
         }
+    }
+    turns(clip, curves.iter().filter(|c| !asset.layout.glides.iter().any(|g| asset.bone_index[&g.carrier] == c.0)));
+}
+
+fn turns<'a>(clip: &mut Clip, curves: impl Iterator<Item = &'a (usize, Curve)>) {
+    for (bone, curve) in curves {
         let at = clip.tracks.iter().position(|t| t.bone == *bone && matches!(t.channel, Channel::Rotation(_))).unwrap_or_else(|| {
             clip.tracks.push(Track { bone: *bone, channel: Channel::Rotation(vec![[0.0, 0.0, 0.0, 1.0]; clip.times.len()]) });
             clip.tracks.len() - 1
         });
-        debug_assert!(*bone < asset.bones.len());
         let Channel::Rotation(q) = &mut clip.tracks[at].channel else { unreachable!() };
         for (q, t) in q.iter_mut().zip(&clip.times) {
             let v = curve.at(*t as f64);

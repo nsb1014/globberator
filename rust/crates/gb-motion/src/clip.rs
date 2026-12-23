@@ -12,9 +12,13 @@ pub struct Track { pub bone: usize, pub channel: Channel }
 pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub tracks: Vec<Track>, pub report: Value,
     /// How far each of the asset's shapes is on, by its index, at each key.
     pub shapes: Vec<(usize, Vec<f32>)>,
-    /// How far each of the asset's glides has gone, along and across, at each key.
+    /// How far each of the asset's glides has gone, along and across, and how far that pulled
+    /// the end of its limb off its place, at each key.
     /// Empty in a clip that was made without them.
-    pub glides: Vec<Vec<[f32; 2]>> }
+    pub glides: Vec<Vec<[f32; 3]>>,
+    /// The clip before `motion.corrections` moved the root of a limb, but with their turns of
+    /// the limb itself. It says where the limb's end is meant to be.
+    pub before: Option<Box<Clip>> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.
@@ -26,9 +30,9 @@ impl Clip {
     }
 
     /// How far each glide has gone at time t.
-    pub fn glided(&self, t: f64) -> Vec<[f32; 2]> {
+    pub fn glided(&self, t: f64) -> Vec<[f32; 3]> {
         let (i, j, s) = self.between(t);
-        self.glides.iter().map(|g| [0, 1].map(|k| g[i][k] + (g[j][k] - g[i][k]) * s as f32)).collect()
+        self.glides.iter().map(|g| [0, 1, 2].map(|k| g[i][k] + (g[j][k] - g[i][k]) * s as f32)).collect()
     }
 
     /// The keys on either side of time t, and how far it is from one to the other.

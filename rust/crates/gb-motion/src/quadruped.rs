@@ -665,7 +665,7 @@ fn bake(rig: &mut Rig, name: &str, duration: f64, fps: f64, bones: &[String], mu
     let report = json!({"name": name, "duration": n as f64 / fps, "frames": n + 1, "loop": true, "speed": speed,
         "clamped": clamped, "maxReach": max_reach, "legs": legs_report,
         "secondary": secondary.iter().map(|s| s.row(fps)).collect::<Vec<_>>()});
-    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![], glides: vec![] }
+    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![], glides: vec![], before: None }
 }
 
 
@@ -705,9 +705,23 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
     // Roots that glide go back to their places, for whatever has moved the body since.
     let glides = crate::glides::Glides::new(asset);
-    clips.par_iter_mut().for_each(|c| glides.finish(asset, c));
-    // Loops closed again, for whatever has moved a bar since.
     let links = crate::links::Links::new(asset);
+    if !glides.is_empty() {
+        let rig = crate::anim::rig::AnimRig::from_asset(asset, recipe).ok();
+        // Skin that comes on with a bend carries a root too, so that has to be known first.
+        let follows = asset.layout.shapes.iter().any(|s| s.follow.is_some());
+        clips.par_iter_mut().for_each(|c| {
+            let shapes = if follows {
+                let mut first = c.clone();
+                glides.finish(asset, rig.as_ref(), &mut first, None);
+                links.finish(asset, &mut first);
+                crate::follow::apply(asset, &mut first);
+                Some(first.shapes)
+            } else { None };
+            glides.finish(asset, rig.as_ref(), c, shapes.as_deref());
+        });
+    }
+    // Loops closed again, for whatever has moved a bar since.
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));
     // Then the skin that bunches as joints turn: every turn is final now, and
     // in the recipe's own directions.
@@ -723,6 +737,7 @@ pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip])
         let pads = crate::pads::Pads::new(asset);
         clips.par_iter_mut().for_each(|c| pads.apply(c));
     }
+    clips.par_iter_mut().for_each(|c| glides.check(asset, c));
     Ok(())
 }
 

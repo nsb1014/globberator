@@ -183,7 +183,7 @@ impl Kept<'_, '_> {
             for j in &self.case.joints {
                 if let Some((k, _)) = j.glide {
                     // What it is sent past its range is cut off, so only the most counts.
-                    let [a, b] = [self.before, clip].map(|c| c.glided(t).get(k).copied().unwrap_or([0.0; 2]));
+                    let [a, b] = [self.before, clip].map(|c| c.glided(t).get(k).copied().unwrap_or([0.0; 3]));
                     let by = ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64);
                     worst(&mut out, Stayed { name: format!("the most that {} may go", j.name), t, off: by, most: j.most + STAYS * self.enough, unit: "m" });
                     continue;
@@ -191,6 +191,8 @@ impl Kept<'_, '_> {
                 let (a, b) = (was[j.bone], now[j.bone]);
                 let past = j.range.past(a).iter().zip(j.range.past(b)).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
                 worst(&mut out, Stayed { name: format!("the limit of {}", j.name), t, off: past, most: STAYS * LIMIT, unit: "deg" });
+                // This one also turns to keep its foot in place, which isn't what was asked of it.
+                if self.case.takes[j.bone].is_some() { continue; }
                 let d = quat_mul(b, quat_conj(a));
                 let by = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();
                 worst(&mut out, Stayed { name: format!("the most that {} may turn", j.name), t, off: by, most: j.most.to_degrees() + STAYS * LIMIT, unit: "deg" });

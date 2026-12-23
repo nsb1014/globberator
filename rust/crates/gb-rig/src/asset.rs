@@ -489,7 +489,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         }
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
-    let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight);
+    let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;

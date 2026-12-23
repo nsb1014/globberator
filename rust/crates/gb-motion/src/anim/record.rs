@@ -491,8 +491,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Roots that glide go to their places on the body as it is now posed.
     let mut glided = vec![vec![[0.0; 2]; frames + 1]; an.rig.glides.ways.len()];
     for t in &bone_tracks { t.glide(duration, looped, &mut glided); }
-    let went = super::glide::apply(&an.rig, parents, duration, looped, &mut glided, &mut quats, &mut trans, &scales, &shapes);
-    let glided: Vec<Vec<[f32; 2]>> = glided.into_iter().map(|g| g.into_iter().map(|x| x.map(|x| x as f32)).collect()).collect();
+    let (went, mut glided) = super::glide::apply(&an.rig, parents, duration, looped, &mut glided, &mut quats, &mut trans, &scales, &shapes);
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
     // The body comes to rest before anything takes hold of it.
@@ -509,8 +508,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Layers move only pieces that no grip depends on.
     let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents, &solved)).unwrap_or_default();
     let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
-    // A grip may have moved what another limb glides over.
-    if !solved.is_empty() { an.rig.glides.apply(&glided, &mut quats, &mut trans, &scales, &shapes, |k, _, q, t, to| (q[an.rig.glides.ways[k].carrier], t[an.rig.glides.ways[k].carrier]) = to); }
+    // A grip may have moved what another limb glides over. Feet and grips stay where they are now.
+    if !solved.is_empty() && !glided.is_empty() { let by = compiled_ops.as_ref().map(|ops| super::hold::gripping(ops, &solved)).unwrap_or_default(); super::glide::settle(&an.rig, parents, &super::glide::limbs(&an.rig, &by), &mut glided, &mut quats, &mut trans, &scales, &shapes); }
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
@@ -656,7 +655,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

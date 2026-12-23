@@ -235,7 +235,7 @@ pub fn clip(asset: &Asset, joints: &[Joint]) -> Clip {
         }
     }
     let tracks = keyed.into_iter().map(|(bone, v)| Track { bone, channel: Channel::Rotation(v) }).collect();
-    let mut clip = Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}), shapes: vec![], glides: vec![] };
+    let mut clip = Clip { name: "rom".into(), duration: (keys - 1) as f64, times, tracks, report: json!({"loop": false, "grounded": false}), shapes: vec![], glides: vec![], before: None };
     gb_motion::follow::apply(asset, &mut clip);
     clip
 }

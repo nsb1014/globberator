@@ -309,11 +309,18 @@ fn check(g: &Glide, root: V3) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// The bones that hold the part a limb glides over.
+fn hosted(lay: &crate::Layout, index: &HashMap<String, usize>, parents: &[Option<usize>], home: &[Option<usize>], g: &Glide) -> Vec<bool> {
+    let mut host: Vec<bool> = home.iter().map(|h| h.is_some_and(|h| lay.regions[h] == g.on)).collect();
+    for b in g.holds.iter().flatten().map(|h| index[&h.0]).chain(parents[index[&g.carrier]]) { host[b] = true; }
+    host
+}
+
 /// Let the skin round each limb follow its glide: all of it at the limb, less with each
 /// step over the surface, and none past the blend. Only what the host's own bones hold is
 /// given over, and it runs out before it gets to another limb, so that one keeps its own skin.
 /// Gives a row for each: how far the blend goes, and what is too near for it.
-pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f32], indices: &[u32], region: &[u32], skin_index: &mut [u16], skin_weight: &mut [f32]) -> Value {
+pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f32], indices: &[u32], region: &[u32], skin_index: &mut [u16], skin_weight: &mut [f32], rim: f64) -> Value {
     let glides = &lay.glides;
     if glides.is_empty() || positions.is_empty() { return Value::Null; }
     let parents: Vec<Option<usize>> = lay.bones.iter().map(|b| b.parent.as_ref().map(|p| index[p])).collect();
@@ -342,26 +349,44 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
         }
         far
     };
+    let foreign: Vec<bool> = { let hosts: Vec<Vec<bool>> = glides.iter().map(|g| hosted(lay, index, &parents, &home, g)).collect(); (0..n * glides.len()).map(|i| { let b = leads(i % n, skin_index, skin_weight); !hosts[i / n][b] && !gliding[b] }).collect() };
+    let far: Vec<Vec<(f64, usize)>> = glides.iter().map(|g| { let own = index[&g.bone]; spread(&|v| (4 * v..4 * v + 4).filter(|k| under(skin_index[*k] as usize, own)).map(|k| skin_weight[k]).sum::<f32>() >= 0.5, 2.0 * g.blend) }).collect();
     let mut rows = serde_json::Map::new();
-    // How much of the host's hold on each vertex goes to each glide.
-    let all: Vec<(usize, Vec<bool>, Vec<f64>)> = glides.iter().map(|g| {
-        let (own, carrier) = (index[&g.bone], index[&g.carrier]);
-        let mut host: Vec<bool> = home.iter().map(|h| h.is_some_and(|h| lay.regions[h] == g.on)).collect();
-        for b in g.holds.iter().flatten().map(|h| index[&h.0]).chain(parents[carrier]) { host[b] = true; }
-        let far = spread(&|v| (4 * v..4 * v + 4).filter(|k| under(skin_index[*k] as usize, own)).map(|k| skin_weight[k]).sum::<f32>() >= 0.5, g.blend);
-        // Another limb, or a part of its own, that this skin reaches.
-        let others = |v: usize| { let b = leads(v, skin_index, skin_weight); !host[b] && !gliding[b] };
-        let near = spread(&others, g.blend);
+    // How much of the host's hold on each vertex goes to each glide: all at the limb, none at
+    // whatever else holds the skin, and in between by how near each of the two is. The skin
+    // then gives as evenly as it can: an ease would be half as steep again in the middle.
+    // Between two limbs that glide it is all theirs.
+    let all: Vec<(usize, Vec<bool>, Vec<f64>)> = glides.iter().enumerate().map(|(i, g)| {
         let mut row = json!({"blend": round_dp(g.blend, 4)});
-        let gap = (0..n).filter(|v| near[*v].0 == 0.0).min_by(|a, b| far[*a].0.total_cmp(&far[*b].0));
-        if let Some(v) = gap.filter(|v| far[*v].0 < g.blend) {
-            row["blend"] = json!(round_dp(far[v].0, 4));
-            row["stopsAt"] = json!(lay.bones[leads(v, skin_index, skin_weight)].name);
+        let foreign = &foreign[i * n..(i + 1) * n];
+        if let Some(v) = (0..n).filter(|v| foreign[*v]).min_by(|a, b| far[i][*a].0.total_cmp(&far[i][*b].0)).filter(|v| far[i][*v].0 < g.blend) {
+            let gap = far[i][v].0;
+            (row["blend"], row["gap"], row["stopsAt"]) = (json!(round_dp(gap, 4)), json!(round_dp(gap, 4)), json!(lay.bones[leads(v, skin_index, skin_weight)].name));
             // Skin that has to ease off in less than this runs over itself.
-            if far[v].0 < 1.6 * g.reach() { row["needs"] = json!(round_dp(1.6 * g.reach(), 4)); }
+            if gap < 1.6 * g.reach() { row["needs"] = json!(round_dp(1.6 * g.reach(), 4)); }
+        }
+        // Two that nearly meet share all of the skin between them, so that it goes along whole
+        // when both go the same way, and the rim over which their own weights run out gives too.
+        // With more room each has done by half way, and leaves the far side of the body alone.
+        let mut others: Vec<(usize, f64)> = vec![];
+        for (o, other) in far.iter().enumerate().filter(|o| o.0 != i) {
+            let gap = (0..n).filter(|v| other[*v].0 == 0.0).map(|v| far[i][v].0).fold(f64::INFINITY, f64::min);
+            if gap < 2.0 * g.blend { row["beside"][&glides[o].bone] = json!(round_dp(gap, 4)); }
+            others.push((o, clamp(2.0 - 2.0 * gap / g.blend.max(glides[o].blend).max(1e-12), 0.0, 1.0)));
         }
         rows.insert(g.bone.clone(), row);
-        (carrier, host, (0..n).map(|v| { let d = far[v].0; if d < g.blend { let x = (d / g.blend).max(d / (d + near[v].0).max(1e-12)).min(1.0); 1.0 - x * x * (3.0 - 2.0 * x) } else { 0.0 } }).collect())
+        let still = |v: usize| foreign[v] || far.iter().enumerate().all(|(o, f)| f[v].0 >= glides[o].blend || (o != i && others.iter().any(|x| x.0 == o && x.1 == 0.0)));
+        let near = spread(&still, 2.0 * g.blend);
+        let share: Vec<f64> = (0..n).map(|v| { 
+            let d = far[i][v].0;
+            if !d.is_finite() || near[v].0 == 0.0 { return 0.0; }
+            let alone = if near[v].0.is_finite() { near[v].0 / (d + near[v].0) } else { 1.0 };
+            others.iter().filter(|(o, _)| far[*o][v].0.is_finite()).map(|(o, close)| {
+                let (to, rim) = (far[*o][v].0, close * rim);
+                close * (to + rim) / (d + to + 2.0 * rim).max(1e-12) + (1.0 - close) * (1.0 - 2.0 * d / (d + to).max(1e-12)).max(0.0)
+            }).fold(alone, f64::min)
+        }).collect();
+        (index[&g.carrier], hosted(lay, index, &parents, &home, g), share)
     }).collect();
     for v in 0..n {
         if all.iter().all(|g| g.2[v] == 0.0) { continue; }
@@ -371,8 +396,8 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
             let (b, w) = (skin_index[k] as usize, skin_weight[k] as f64);
             let shares: Vec<(usize, f64)> = all.iter().filter(|g| g.1[b] && g.2[v] > 0.0).map(|g| (g.0, g.2[v])).collect();
             // Where two meet, neither comes first.
-            let left: f64 = shares.iter().map(|s| 1.0 - s.1).product();
             let total: f64 = shares.iter().map(|s| s.1).sum();
+            let left = 1.0 - total.min(1.0);
             put(b, w * left);
             for (c, s) in shares { put(c, w * (1.0 - left) * s / total); }
         }
@@ -384,15 +409,17 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
     Value::Object(rows)
 }
 
-/// Where the shapes move each place: as the host's own skin near it, on the same side.
+/// Where the shapes move each place: as the skin of the part it goes over near it, on the
+/// same side. No other part's skin counts, however near. The report says when there is none,
+/// and when loose skin there will swing away from the root.
 pub fn shapes(asset: &mut crate::Asset) {
-    if asset.shapes.is_empty() || asset.layout.glides.is_empty() || asset.positions.is_empty() { return; }
+    if (asset.shapes.is_empty() && asset.layout.loose.is_empty()) || asset.layout.glides.is_empty() || asset.positions.is_empty() { return; }
     let v3 = |a: &[f32], v: usize| [0, 1, 2].map(|k| a[3 * v + k] as f64);
     let mut done = vec![];
     for g in &asset.layout.glides {
-        let own = asset.bone_index[&g.bone];
-        let mine: Vec<bool> = (0..asset.bones.len()).map(|b| std::iter::successors(Some(b), |&b| asset.bones[b].parent).any(|b| b == own)).collect();
-        let skin: Vec<usize> = (0..asset.vertex_count()).filter(|v| (4 * v..4 * v + 4).all(|k| asset.skin_weight[k] == 0.0 || !mine[asset.skin_index[k] as usize])).collect();
+        let host = asset.regions.iter().position(|r| *r == g.on).map(|r| r as u32);
+        let clay = asset.mesh_start.first().copied().unwrap_or(asset.vertex_count());
+        let skin: Vec<usize> = (0..clay).filter(|v| Some(asset.region[*v]) == host).collect();
         let n = g.at[1].len();
         let near: Vec<Vec<(usize, f64)>> = (0..g.places.len()).map(|i| {
             let p = add(g.places[i], [0.0, asset.ground, 0.0]);
@@ -408,6 +435,9 @@ pub fn shapes(asset: &mut crate::Asset) {
             let total: f64 = w.iter().sum();
             all.iter().zip(w).filter(|x| x.1 > 0.0).map(|(x, w)| (x.0, w / total)).collect()
         }).collect();
+        if near.iter().any(Vec::is_empty) { asset.report["glides"][&g.bone]["noSkinUnder"] = json!(true); }
+        let swings = |v: usize| (4 * v..4 * v + 4).filter(|k| asset.skin_weight[*k] > 0.1).find_map(|k| { let b = &asset.bones[asset.skin_index[k] as usize].name; asset.layout.loose.iter().find(|l| *b == l.bone).map(|l| l.name.clone()) });
+        if let Some(l) = near.iter().flatten().find_map(|(v, _)| swings(*v)) { asset.report["glides"][&g.bone]["overLoose"] = json!(l); }
         done.push(asset.shapes.iter().map(|s| near.iter().map(|n| n.iter().fold([0.0; 3], |m, (v, w)| add(m, scale(s.moves[*v].map(|x| x as f64), *w)))).collect()).collect());
     }
     for (g, s) in asset.layout.glides.iter_mut().zip(done) { g.shapes = s; }

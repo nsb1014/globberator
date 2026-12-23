@@ -158,6 +158,8 @@ pub struct Posed {
 
 impl Posed {
     pub fn new(p: Vec<f32>, n: Vec<f32>) -> Posed { Posed { p, n, all: Default::default(), wraps: Default::default(), crossed: Default::default(), trees: Default::default(), boxes: Default::default(), winds: Default::default() } }
+    /// The same skin, and nothing that was worked out for it.
+    pub fn bare(&self) -> Posed { Posed::new(self.p.clone(), self.n.clone()) }
     fn all(&self, mesh: &Mesh) -> &Bvh { self.all.get_or_init(|| mesh.tree.get_or_init(|| Bvh::new(&mesh.rest, &mesh.indices)).moved(&self.p)) }
 
     /// Find everything that goes through anything once, for many pairs to share.

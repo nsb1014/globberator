@@ -17,6 +17,32 @@ fn turn(q: Quat) -> V3 {
 /// Where a hold's report row keeps the skin it was solved on, until `apply`.
 pub(crate) const SKIN: &str = "_skin";
 
+/// One hold as it was solved, to measure its grip on a clip that has changed since.
+pub struct Grip { pub id: String, pub by: String, /// A bone, `scene`, or some skin.
+    pub holds: String, /// In the axes of the bone it grips with.
+    pub grip: V3, pub turn: bool, /// When it is firm, in seconds.
+    pub firm: Vec<[f64; 2]>, path: Vec<(f64, [(usize, f64); 3])> }
+
+impl Grip {
+    /// The place on the skin that is held at `t`, as shares of three corners.
+    pub fn spot(&self, t: f64) -> Option<[(usize, f64); 3]> { self.path.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())).map(|p| p.1) }
+}
+
+/// The holds of a clip that isn't finished yet, and those that can't be measured, with why.
+pub fn grips(clip: &Clip) -> (Vec<Grip>, Vec<(String, String)>) {
+    let (mut out, mut not) = (vec![], vec![]);
+    for h in clip.report["holds"].as_array().into_iter().flatten() {
+        let text = |k: &str| h[k].as_str().unwrap_or("").to_string();
+        let own = &h[SKIN];
+        let path: Vec<(f64, [(usize, f64); 3])> = serde_json::from_value(own["path"].clone()).unwrap_or_default();
+        let firm: Vec<[f64; 2]> = serde_json::from_value(h["firmKeys"].clone()).unwrap_or_default();
+        let Some(grip) = gb_core::json::v3(&own["grip"]).filter(|_| !firm.is_empty()) else { not.push((text("id"), "it is never firm".into())); continue };
+        if let Some(why) = own["lost"].as_str() { not.push((text("id"), why.to_string())); continue; }
+        out.push(Grip { id: text("id"), by: text("by"), holds: text("holds"), grip, turn: own["turn"] == true, firm, path });
+    }
+    (out, not)
+}
+
 /// Add each following shape's share to what the clip already does with it.
 pub fn apply(asset: &Asset, clip: &mut Clip) {
     let mut lifted: Vec<(usize, Vec<f32>)> = vec![];

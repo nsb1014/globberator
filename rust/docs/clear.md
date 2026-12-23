@@ -33,11 +33,16 @@ It is for a pose that is nearly right. Look with [`motion touch`](touch.md) firs
   one way at rest, it only bends that way.
 - Planted feet and [holds](motion-ops.md#hold-onto-skin). The rest of the limb moves around them.
 - The ground, and every other pair of parts: none may go deeper than it did.
+- What [`motion.touches`](touch.md#say-what-is-meant) and holds on skin ask of any parts, not only those you named: what
+  rests or presses goes on touching, and what must stay clear keeps its gap.
 - The first and last pose of a clip that doesn't loop, and the seam of one that does.
 - The root, the trunk, and bones that a [link](links.md) places.
 
 Bones keep their length. The pose changes only near the overlap: from `--ease` seconds before the first of it to as
-long after the last.
+long after the last. That can be outside `--from` and `--to`, and all of the above is kept there too.
+
+At the end the changed recipe is read back and posed afresh, with its shapes, links and holds, and measured at each
+key and between them. `cleared` is said of that, and not of what was tried on the way.
 
 ## Say what may move
 
@@ -63,8 +68,12 @@ check the GLB with `motion touch GAME.glb --lod all`.
 | `pairs` | How deep each pair was `before` and is `after`, when, and for how long. |
 | `joints` | How far each joint `turns`, of how far it `mayTurn`, and how much speed that adds. |
 | `leftOut` | Joints between the two that weren't used, and why. |
-| `held` | How far each planted foot and hold moved. |
-| `madeWorse` | Other pairs that go deeper than they did. |
+| `held` | How far each planted foot and hold moved, on the skin as it is drawn. |
+| `madeWorse` | Other pairs that went deeper, lost their touch or came too close. |
+| `broken` | A foot, hold, limit or the ground that didn't stay as it was, and by how much. |
+| `apart`, `alreadyWrong` | Touches that weren't as `motion.touches` says before this either. It doesn't bring parts together. |
+| `unmeasured`, `unmeasuredHolds` | What nobody can tell. `cleared` is then null at best. |
+| `checked` | From when to when the changed recipe was measured, and at how many times. |
 | `residual` | What is left when it can't be done: when, how much, and what `heldBackBy` stopped it. |
 
 When it isn't cleared, `recipe.json` still has the best it found. Don't keep that without looking. `residual` says what to change: let a
@@ -82,4 +91,7 @@ joint turn further, move what the hand holds, give it more time, or change the s
 - Each key is a time in seconds and a turn in degrees about the parent bone's x, y and z. It is added after gaits, tracks and ops.
 - `amount` goes from 0, which turns it off, to 1. Delete the row to undo it.
 - Run the same command again after you change the clip. A row with the same `id` is worked out afresh and not added to.
+  If nothing needs clearing any more, `removed` names it and the candidate leaves it out.
+- Rows are added in order, and two turns of one joint give another pose in another order. A new row goes last, and one
+  that is worked out again moves there.
 - A row is for one clip. A copy of the clip needs its own.

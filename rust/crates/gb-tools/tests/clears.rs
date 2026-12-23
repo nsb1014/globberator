@@ -224,11 +224,15 @@ fn what_is_clear_or_meant_is_left_as_it_is() {
     let fine = clear(&save(&dir, "fine.json", &r), "fold", &[]).unwrap();
     assert!(fine["cleared"] == true && fine["changed"] == false && fine.get("correction").is_none(), "{fine}");
     let mut r = flier();
+    // Meant for the whole clip, it is missing at both ends. Nothing is to be cleared, but that isn't fine.
     r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2}]);
+    let missing = clear(&save(&dir, "missing.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
+    assert!(missing["cleared"] == false && missing["changed"] == false && missing["apart"]["pairs"].as_array().unwrap().len() == 2, "{missing}");
+    r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2, "start": 0.33, "end": 0.67}]);
     let meant = clear(&save(&dir, "meant.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
     assert!(meant["cleared"] == true && meant["changed"] == false, "{meant}");
     // Pressed too deep it comes out only so far, and goes on touching.
-    r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.01, "start": 0.45, "end": 0.55}, {"between": ["arm", "ball"], "as": "press", "depth": 0.01}]);
+    r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.01, "start": 0.45, "end": 0.55}, {"between": ["arm", "ball"], "as": "press", "depth": 0.01, "start": 0.4, "end": 0.6}]);
     let some = clear(&save(&dir, "some.json", &r), "fold", &["--between", "arm_L,ball"]).unwrap();
     assert!(some["cleared"] == true && some["changed"] == true, "{some}");
     let left = num(&some["pairs"][0]["after"]["depthM"]);
@@ -303,4 +307,203 @@ fn a_mounted_part_too_deep_in_its_seat_is_not_called_clear() {
             if deep { assert!(num(&v["seatTooDeep"]["pairs"][0]["depthM"]) > num(&v["seatTooDeep"]["pairs"][0]["limitM"]) && v["seatTooDeep"]["pairs"][0]["path"] == "/motion/touches/0", "{v}"); }
         }
     }
+}
+
+/// How far a point is from a triangle.
+fn off(p: V3, [a, b, c]: [V3; 3]) -> f64 {
+    let n = cross(sub(b, a), sub(c, a));
+    let inside = len(n) > 1e-12 && [(a, b), (b, c), (c, a)].iter().all(|(x, y)| dot(cross(sub(*y, *x), sub(p, *x)), n) >= 0.0);
+    if inside { return (dot(sub(p, a), n) / len(n)).abs(); }
+    [(a, b), (b, c), (c, a)].iter().map(|&(x, y)| { let d = sub(y, x); len(sub(p, add(x, scale(d, (dot(sub(p, x), d) / dot(d, d).max(1e-18)).clamp(0.0, 1.0))))) }).fold(f64::INFINITY, f64::min)
+}
+impl File {
+    /// How near two parts come, from their own faces. Nothing if one goes into the other.
+    fn gap(&self, a: &str, b: &str, t: f64) -> f64 {
+        let two = [self.part(0, a, t), self.part(0, b, t)];
+        (0..2).flat_map(|k| two[k].iter().flatten().map(|p| two[1 - k].iter().map(|c| off(*p, *c)).fold(f64::INFINITY, f64::min)).collect::<Vec<_>>()).fold(f64::INFINITY, f64::min)
+    }
+}
+/// The arms fold onto the ball, and one of them past a small thing of its own.
+fn beside(uid: &str, center: V3, size: f64) -> Value {
+    let mut r = flier();
+    let mut more = r["parts"][0].clone();
+    more["uid"] = json!(uid);
+    more["params"]["shapes"][0]["center"] = json!(center);
+    more["params"]["shapes"][0]["radii"] = json!([size, size, size]);
+    r["parts"].as_array_mut().unwrap().push(more);
+    r
+}
+
+#[test]
+fn what_is_meant_of_a_third_part_is_kept_or_said_to_be_lost() {
+    let dir = scratch("clear-third");
+    let ask = ["--between", "arm_L,ball", "--joints", "arm_0_L"];
+    // The end of the arm rests on a pad just as its middle is in the ball.
+    let pad = |meant: bool| { let mut r = beside("pad", [-0.19, 0.158, 0.0], 0.035); if meant { r["motion"]["touches"] = json!([{"between": ["arm_L", "pad"], "as": "press", "depth": 0.004, "start": 0.48, "end": 0.52}]); } r };
+    let free = clear(&save(&dir, "pad.json", &pad(false)), "fold", &[&ask[..], &["--out", dir.join("free").to_str().unwrap()]].concat()).unwrap();
+    assert!(free["cleared"] == true, "{free}");
+    let lifted = File::export(&common::read_json(&dir.join("free/recipe.json")), "fold").gap("arm_L", "pad", 0.5);
+    assert!(lifted > 0.02, "the way out is off the pad: {lifted}");
+    let held = clear(&save(&dir, "pad.json", &pad(true)), "fold", &ask).unwrap();
+    assert!(held["cleared"] == false && (held["residual"]["heldBackBy"].to_string().contains("arm_L against pad") || held["madeWorse"].to_string().contains("pad")), "{held}");
+    // Something meant of the other arm is no hindrance, and stays.
+    let mut other = beside("pad", [0.19, 0.158, 0.0], 0.035);
+    other["motion"]["touches"] = json!([{"between": ["arm_R", "pad"], "as": "press", "depth": 0.004, "start": 0.48, "end": 0.52}]);
+    let fine = clear(&save(&dir, "other.json", &other), "fold", &[&ask[..], &["--out", dir.join("other").to_str().unwrap()]].concat()).unwrap();
+    assert!(fine["cleared"] == true, "{fine}");
+    assert!(File::export(&common::read_json(&dir.join("other/recipe.json")), "fold").gap("arm_R", "pad", 0.5) < 0.004);
+
+    // Lifted off the ball, the arm comes nearer to a bar, though it doesn't reach it.
+    let bar = |meant: bool| { let mut r = beside("bar", [-0.281, 0.045, 0.1], 0.03); if meant { r["motion"]["touches"] = json!([{"between": ["arm_L", "bar"], "as": "clear", "gap": 0.07, "start": 0.45, "end": 0.55}]); } r };
+    let near = |name: &str, r: &Value| {
+        let v = clear(&save(&dir, "bar.json", r), "fold", &[&ask[..], &["--out", dir.join(name).to_str().unwrap()]].concat()).unwrap();
+        let f = File::export(&common::read_json(&dir.join(name).join("recipe.json")), "fold");
+        assert!(f.depth(0, "arm_L", 0.5) < 0.002, "{v}");
+        (v, [0.46, 0.5, 0.54].map(|t| f.gap("arm_L", "bar", t)).into_iter().fold(f64::INFINITY, f64::min))
+    };
+    let (v, gap) = near("near", &bar(false));
+    assert!(v["cleared"] == true && gap < 0.06, "nobody asked for room: {gap} {v}");
+    let (v, gap) = near("far", &bar(true));
+    assert!(if v["cleared"] == true { gap > 0.068 } else { v["madeWorse"].to_string().contains("too close") }, "{gap} {v}");
+}
+
+#[test]
+fn what_must_stay_is_kept_outside_the_time_asked_about_too() {
+    let dir = scratch("clear-outside");
+    // The elbow is in the ball from before to after this time. Only this much is to be cleared.
+    let source = holder();
+    let out = dir.join("hold");
+    let v = clear(&save(&dir, "r.json", &source), "grip", &["--between", "arm_L,ball", "--from", "0.45", "--to", "0.55", "--out", out.to_str().unwrap()]).unwrap();
+    assert!(num(&v["checked"]["from"]) < 0.3 && num(&v["checked"]["to"]) > 0.7, "the change goes on for longer than that: {v}");
+    let (a, b) = (File::export(&source, "grip"), File::export(&common::read_json(&out.join("recipe.json")), "grip"));
+    let times: Vec<f64> = (0..60).map(|i| (i as f64 + 0.5) / 30.0).collect();
+    let far = moved(&a, &b, &["arm_end_L", "arm_end_R"], &times);
+    let told = v["held"].as_array().unwrap().iter().filter(|h| h["kept"].as_str().unwrap().starts_with("the hold")).map(|h| num(&h["offM"])).fold(0.0, f64::max) / a.unit;
+    assert!(far < told + 0.0005 && v["held"].as_array().unwrap().len() >= 2, "{far} {told} {v}");
+    if v["cleared"] == true { assert!(far < 0.0015, "{far}"); } else { assert!(v["broken"].is_array() || v["residual"].is_object(), "{v}"); }
+
+    let source = walker();
+    let out = dir.join("walk");
+    let v = clear(&save(&dir, "w.json", &source), "walk", &["--between", "mid_L,ball", "--from", "0.18", "--to", "0.28", "--out", out.to_str().unwrap()]).unwrap();
+    if v["changed"] == true {
+        let (a, b) = (File::export(&source, "walk"), File::export(&common::read_json(&out.join("recipe.json")), "walk"));
+        // While the foot stands its lowest place is where it was, whenever that is.
+        for i in 0..40 {
+            let t = (i as f64 + 0.5) / 40.0;
+            let (x, y) = (a.part(0, "mid_L", t), b.part(0, "mid_L", t));
+            let low = x.iter().flatten().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+            if low > 0.008 { continue; }
+            let slip = x.iter().flatten().zip(y.iter().flatten()).filter(|(p, _)| p[1] < low + 0.001).map(|(p, q)| len(sub(*p, *q))).fold(0.0, f64::max);
+            assert!(slip < 0.003 || v["broken"].to_string().contains("mid_L"), "{t}: {slip} {v}");
+        }
+    } else { panic!("the walk needs a change: {v}"); }
+}
+
+#[test]
+fn what_is_saved_is_what_was_measured_whatever_else_corrects_the_joint() {
+    let dir = scratch("clear-order");
+    let mut r = flier();
+    let out = dir.join("one");
+    let args = |o: &Path| vec!["--between".to_string(), "arm_L,ball".into(), "--id".into(), "first".into(), "--out".into(), o.to_str().unwrap().into()];
+    let run = |r: &Value, o: &Path| { let a = args(o); clear(&save(&dir, "r.json", r), "fold", &a.iter().map(String::as_str).collect::<Vec<_>>()).unwrap() };
+    assert!(run(&r, &out)["cleared"] == true);
+    r = common::read_json(&out.join("recipe.json"));
+    // A second row on the same joint, about other axes, and by a lot.
+    r["motion"]["corrections"].as_array_mut().unwrap().push(json!({"id": "second", "clip": "fold", "bones": {"arm_0_L": [[0, 0, 0, 0], [0.5, 20, 30, 0], [1, 0, 0, 0]]}}));
+    let out = dir.join("two");
+    let v = run(&r, &out);
+    let next = common::read_json(&out.join("recipe.json"));
+    let ids: Vec<&str> = next["motion"]["corrections"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert!(ids == ["second", "first"] && v["order"].is_string(), "{ids:?} {v}");
+    let deep = File::export(&next, "fold").depth(0, "arm_L", num(&v["pairs"][0]["after"]["time"]));
+    let told = num(&v["pairs"][0]["after"]["depthM"]) / File::export(&next, "fold").unit;
+    assert!(v["cleared"] == true && (deep - told).abs() < 0.002, "{deep} {told} {v}");
+
+    // The clip has changed and needs nothing now. The old row would only spoil it.
+    for named in [true, false] {
+        let mut fine = common::read_json(&dir.join("one/recipe.json"));
+        fine["motion"]["clips"]["fold"]["tracks"] = json!({"bone:arm_0_L.rotation": [[0, 0, 0, 0], [1, 0, 0, -10]]});
+        let out = dir.join(format!("three{named}"));
+        let file = save(&dir, "fine.json", &fine);
+        let mut a = vec!["--id", "first", "--out", out.to_str().unwrap()];
+        if named { a.extend(["--between", "arm_L,ball"]); }
+        let v = clear(&file, "fold", &a).unwrap();
+        assert!(v["cleared"] == true && v["changed"] == true && v["removed"] == "first" && v["correction"].is_null(), "{v}");
+        let next = common::read_json(&out.join("recipe.json"));
+        assert!(next["motion"]["corrections"].as_array().unwrap().is_empty(), "{}", next["motion"]);
+        assert!(common::read_json(&file)["motion"]["corrections"].as_array().unwrap().len() == 1, "the recipe that was given stays");
+    }
+}
+
+/// A copy that is a mirror image holds with its other hands, at another pace.
+#[test]
+fn holds_of_a_mirrored_copy_are_measured_or_said_not_to_be() {
+    let dir = scratch("clear-mirror");
+    let mut r = holder();
+    // Each hand by itself, so left and right don't stand in for each other.
+    r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap().truncate(1);
+    r["motion"]["clips"]["other"] = json!({"copy": "grip", "mirror": true, "speed": 0.5});
+    r["motion"]["include"] = json!(["grip", "other"]);
+    let out = dir.join("out");
+    let v = clear(&save(&dir, "r.json", &r), "other", &["--between", "arm_R,ball", "--out", out.to_str().unwrap()]).unwrap();
+    let held: Vec<&Value> = v["held"].as_array().unwrap().iter().filter(|h| h["kept"].as_str().unwrap().starts_with("the hold")).collect();
+    let (a, b) = (File::export(&r, "other"), File::export(&common::read_json(&out.join("recipe.json")), "other"));
+    let times: Vec<f64> = (0..20).map(|i| (i as f64 + 0.5) / 5.0).collect();
+    assert!(v["cleared"] == true && !held.is_empty() && v["unmeasuredHolds"].is_null(), "{v}");
+    assert!(moved(&a, &b, &["arm_1_R"], &times) > 0.02 && moved(&a, &b, &["arm_end_R"], &times) < 0.0015, "{v}");
+
+    let mut bar = r["parts"][0].clone();
+    bar["uid"] = json!("bar");
+    bar["params"]["shapes"][0] = json!({"type": "ellipsoid", "center": [0.0, 0.33, 0.2], "radii": [0.3, 0.03, 0.03]});
+    r["parts"].as_array_mut().unwrap().push(bar);
+    r["motion"]["clips"]["grip"]["ops"][0]["to"] = json!("skin:bar");
+    let v = clear(&save(&dir, "skin.json", &r), "other", &["--between", "arm_R,ball"]).unwrap();
+    assert!(v["cleared"] != true && v["unmeasuredHolds"][0]["why"].as_str().unwrap().contains("mirror"), "{v}");
+}
+
+/// A sole that swells as the ankle bends: what clears the shin moves the sole that stands.
+#[test]
+fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
+    let dir = scratch("clear-sole");
+    let low = |f: &File, t: f64| f.part(0, "mid_L", t).iter().flatten().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let mut run = |swells: bool| {
+        let mut r = walker();
+        // The clip as it is never turns it on.
+        if swells { r["shapes"] = json!({"sole": {"follow": {"bones": ["mid_2_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "mid_L", "mask": {"sphere": [0.45, 0.0, 0.0]}, "radius": 0.08, "falloff": 0.1, "strength": 0.03}]}}); }
+        let out = dir.join(format!("out{swells}"));
+        let v = clear(&save(&dir, "r.json", &r), "walk", &["--between", "mid_L,ball", "--out", out.to_str().unwrap()]).unwrap();
+        let (a, b) = (File::export(&r, "walk"), File::export(&common::read_json(&out.join("recipe.json")), "walk"));
+        let sinks = (0..40).map(|i| 0.12 * i as f64 / 40.0).filter(|t| low(&a, *t) < 0.008).map(|t| low(&a, t) - low(&b, t)).fold(0.0, f64::max);
+        (v, sinks)
+    };
+    let (v, sinks) = run(false);
+    assert!(v["cleared"] == true && v["broken"].is_null() && sinks < 0.0015, "{sinks} {v}");
+    let (v, sinks) = run(true);
+    assert!(v["cleared"] == false && v["broken"].to_string().contains("the plant of mid_L") && sinks > 0.002, "{sinks} {v}");
+}
+
+/// A bar that swells as the shoulder turns: the hand is where it was, and its skin isn't.
+#[test]
+fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
+    let dir = scratch("clear-swell");
+    let mut run = |swells: bool| {
+        let mut r = holder();
+        let mut bar = r["parts"][0].clone();
+        bar["uid"] = json!("bar");
+        bar["params"]["shapes"][0] = json!({"type": "ellipsoid", "center": [0.0, 0.33, 0.2], "radii": [0.3, 0.03, 0.03]});
+        r["parts"].as_array_mut().unwrap().push(bar);
+        for o in r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap() { o["to"] = json!("skin:bar"); }
+        if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["arm_0_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
+        let out = dir.join(format!("out{swells}"));
+        let v = clear(&save(&dir, "r.json", &r), "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
+        let (a, b) = (File::export(&r, "grip"), File::export(&common::read_json(&out.join("recipe.json")), "grip"));
+        // How far the hand is from the bar, before and after.
+        let far = |f: &File, t: f64| { let p = f.joint("arm_end_L", t); f.part(0, "bar", t).iter().map(|c| off(p, *c)).fold(f64::INFINITY, f64::min) };
+        let slips = (0..20).map(|i| i as f64 / 10.0).map(|t| (far(&a, t) - far(&b, t)).abs()).fold(0.0, f64::max);
+        (v, slips)
+    };
+    let (v, slips) = run(false);
+    assert!(v["changed"] == true && v["broken"].is_null() && slips < 0.0015, "{slips} {v}");
+    let (v, slips) = run(true);
+    assert!(v["cleared"] == false && v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
 }

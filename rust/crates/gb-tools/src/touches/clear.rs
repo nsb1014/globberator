@@ -16,6 +16,9 @@ use gb_motion::{pose_at, posed_skin, Clip, Poser};
 use gb_rig::Asset;
 use std::collections::{BTreeSet, HashSet};
 
+mod kept;
+use kept::{Kept, Stayed};
+
 pub const USAGE: &str = "motion clear RECIPE --clip NAME [--between A,B ...] [--out DIR [--video]] [--from S] [--to S] [--joints BONE[.xyz][=DEG][*COST],...] [--keep BONE,...] [--most DEG] [--gap U] [--ease S] [--ends keep|free] [--id ID] [--voxel V]";
 
 pub struct Args {
@@ -234,6 +237,27 @@ fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>
 
 fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), parts: l.groups[k].1.clone(), bones: vec![] } }
 
+/// A copy of the recipe, and the op that makes it from the one that was given.
+fn save(dir: &Path, given: &Value, report: &mut Value) -> Result<std::path::PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
+    let next = write("recipe.json", given)?;
+    report["candidate"] = json!(next);
+    report["ops"] = json!(write("ops.json", &json!([{"op": "set", "path": "motion.corrections", "value": given["motion"]["corrections"]}]))?);
+    Ok(next)
+}
+
+/// Without a new answer, an older one to the same question is out of date. Take it out, and say so.
+fn superseded(report: &mut Value, was_there: bool, id: &str, given: &Value, out: Option<&Path>) -> Result<()> {
+    if !was_there { return Ok(()); }
+    report["changed"] = json!(true);
+    report["removed"] = json!(id);
+    let why = format!("The correction {id} was worked out for an earlier clip, so what is said here is without it. {}", if out.is_some() { "The candidate leaves it out." } else { "Add --out DIR to save the recipe without it, or delete the row." });
+    report["next"] = json!(match report["next"].as_str() { Some(n) => format!("{why} {n}"), None => why });
+    if let Some(dir) = out { save(dir, given, report)?; }
+    Ok(())
+}
+
 /// Look for a change that clears the pairs, and write it to a copy of the recipe.
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
@@ -279,25 +303,36 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
     let named = !todo.is_empty();
     let middles = |k: &[f64]| -> Vec<f64> { k.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect() };
-    let mut times: Vec<f64> = keys.iter().copied().chain(middles(&keys)).chain(events).chain([span.0, span.1]).filter(|t| *t >= span.0 && *t <= span.1).collect();
+    let mut times: Vec<f64> = keys.iter().copied().chain(middles(&keys)).chain(events.iter().copied()).chain([span.0, span.1]).filter(|t| *t >= span.0 && *t <= span.1).collect();
     times.sort_by(f64::total_cmp);
     times.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
-    let every: Vec<([Side; 2], Pair)> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).collect::<Vec<_>>().into_par_iter()
-        .filter_map(|(x, y)| { let s = [whole(&l, x), whole(&l, y)]; let p = pair_of(&s).ok()?; Some((s, p)) }).collect();
-    // What every two parts do to each other to begin with, so that nothing else is made worse.
-    // How deep they go into each other, how deep in the seat of their join, and how much of that is new.
-    let all_depths = |clip: &Clip, times: &[f64]| -> Vec<Vec<[f64; 3]>> { times.par_iter().map(|&t| { let p = pose(&asset, clip, t).skin; p.cross_all(&l.mesh); every.iter().map(|(_, x)| { let m = x.measure_touch(&l.mesh, &p, enough); [m.depth, m.set, m.seat] }).collect() }).collect() };
-    let mut depths = all_depths(&before, &times);
+    // Every two parts, then each by itself, then what the recipe says of any others.
+    let mut sides: Vec<[Side; 2]> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).map(|(x, y)| [whole(&l, x), whole(&l, y)]).collect();
+    let two_parts = sides.len();
+    sides.extend((0..l.groups.len()).map(|x| [whole(&l, x), whole(&l, x)]));
+    let one = |s: &Side| (0..l.groups.len()).any(|k| whole(&l, k).same(s));
+    for p in said.iter().flat_map(|s| &s.1).chain(&todo) { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
+    let made: Vec<_> = sides.into_par_iter().enumerate().map(|(k, s)| { let p = pair_of(&s); (k, s, p) }).collect();
+    let (mut every, mut parts, mut unmeasured): (Vec<Two>, usize, Vec<Value>) = (vec![], 0, vec![]);
+    for (k, sides, pair) in made {
+        match pair {
+            Ok(pair) => { parts += (k < two_parts) as usize; let judge = judge(&sides, &pair); every.push(Two { sides, pair, judge }); }
+            Err(why) => for m in said.iter().filter(|(_, p)| p.iter().any(|p| same_two(p, &sides))) { unmeasured.push(json!({"between": [sides[0].name, sides[1].name], "path": m.0.path, "why": why})); },
+        }
+    }
     // Two that overlap at rest need a change of shape or place, unless one is a limb, which a
     // clip can hold away. The others are only tried if they are asked for.
     let mut built_in: Vec<[&str; 2]> = vec![];
     if !named {
+        let meets: BTreeSet<usize> = times.par_iter().map(|&t| {
+            let p = pose(&asset, &before, t).skin;
+            p.cross_all(&l.mesh);
+            (0..parts).filter(|&i| { let j = &every[i].judge; every[i].pair.measure_touch(&l.mesh, &p, enough).depth - j.on(&a.clip, t).map_or(0.0, |m| j.meant[m].depth) > enough }).collect::<BTreeSet<_>>()
+        }).reduce(BTreeSet::new, |mut a, b| { a.extend(b); a });
         let still = was.pose(0, None)?;
         let limbs: Vec<String> = asset.layout.limbs.iter().map(|(_, l)| format!("{}{}", l.uid, l.suffix)).collect();
-        for (i, (s, p)) in every.iter().enumerate() {
-            let j = judge(s, p);
-            let over = |t: usize| depths[t][i][0] - j.on(&a.clip, times[t]).map_or(0.0, |m| j.meant[m].depth);
-            if !(0..times.len()).any(|t| over(t) > enough) { continue; }
+        for i in meets {
+            let (s, p) = (&every[i].sides, &every[i].pair);
             if !s.iter().any(|s| limbs.contains(&s.name)) && p.measure_touch(&l.mesh, &still, enough).depth > enough { built_in.push([&s[0].name, &s[1].name]); } else { todo.push(s.clone()); }
         }
     }
@@ -307,27 +342,25 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let survey = |clip: &Clip, times: &[f64]| -> Vec<Vec<Reading>> { times.par_iter().map(|&t| { let p = pose(&asset, clip, t).skin; own.iter().map(|(_, x, _)| x.measure(&l.mesh, &p, enough)).collect() }).collect() };
     let first = survey(&before, &times);
     let mm = |x: f64| r(x * metres);
-    // What is meant of two parts holds in the seat of their join as well, and there a pair can
-    // be too deep though nothing past it is. Turning joints away from skin won't show or mend that.
-    let whole_depth = |j: &Judge, t: f64, x: &[f64; 3]| if j.shared || j.on(&a.clip, t).is_none() { x[0] } else { x[0].max(x[1]) };
-    let seats = |all: &[Vec<[f64; 3]>], times: &[f64]| -> [Vec<Value>; 2] {
-        let mut out = [vec![], vec![]];
-        for (i, (s, pair)) in every.iter().enumerate().filter(|(_, (s, _))| !named || own.iter().any(|(o, ..)| same_two(o, s))) {
-            let j = judge(s, pair);
-            let limit = |t: usize| j.on(&a.clip, times[t]).map(|m| j.meant[m].depth);
-            let over = |t: usize| { let x = &all[t][i]; limit(t).map_or(0.0, |most| if x[0] - most > enough { 0.0 } else if j.shared { x[2] - most - super::MILD * j.reach } else { x[1] - most }) };
-            let Some((t, by)) = (0..times.len()).map(|t| (t, over(t))).max_by(|x, y| x.1.total_cmp(&y.1).then(y.0.cmp(&x.0))) else { continue };
-            if by > enough { out[j.shared as usize].push(json!({"between": [s[0].name, s[1].name], "time": r(times[t]), "depthM": mm(all[t][i][if j.shared { 2 } else { 1 }]), "limitM": mm(limit(t).unwrap_or(0.0)), "path": j.meant[j.on(&a.clip, times[t]).unwrap()].path})); }
+    let is_own = |i: usize| own.iter().any(|(s, ..)| same_two(s, &every[i].sides));
+    // What the recipe says of the pairs asked for, or of all of them, decides if this is clear.
+    let told = |report: &mut Value, off: Vec<kept::Off>| {
+        let row = |o: &kept::Off| json!({"between": [every[o.pair].sides[0].name, every[o.pair].sides[1].name], "time": r(o.t), "wrong": o.what, "depthM": mm(o.depth), "limitM": mm(o.allowed), "byM": mm(o.by), "path": o.path});
+        let mut lists: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+        for o in &off {
+            let counts = !named || is_own(o.pair);
+            let key = if o.unsure { "unmeasured" } else if o.seat && counts { "seatTooDeep" } else if o.what == "does not touch" && counts { "apart" } else { "alreadyWrong" };
+            if counts && !o.unsure { report["cleared"] = json!(false); }
+            if counts && o.unsure && report["cleared"] == true { report["cleared"] = Value::Null; }
+            // The pairs that were asked for are told of under `pairs`.
+            if key != "alreadyWrong" || !is_own(o.pair) { lists.entry(key).or_default().push(row(o)); }
         }
-        out
-    };
-    let tell_seats = |report: &mut Value, all: &[Vec<[f64; 3]>], times: &[f64]| {
-        let [deep, unsure] = seats(all, times);
-        if report["cleared"] == true && !unsure.is_empty() { report["cleared"] = Value::Null; }
-        if !deep.is_empty() { report["cleared"] = json!(false); }
-        for (key, rows, next) in [("seatTooDeep", deep, "Past the limit in the seat where one is mounted on the other. motion clear can't mend that. Bend the part less, mount it less deep, or allow more depth in motion.touches."),
-            ("unmeasured", unsure, "These are one skin, so a deep fold at their join can't be told from a bend. Look at it.")] {
-            if !rows.is_empty() { report[key] = json!({"pairs": rows, "next": next}); }
+        for u in &unmeasured { lists.entry("unmeasured").or_default().push(u.clone()); }
+        for (key, next) in [("seatTooDeep", "Past the limit in the seat where one is mounted on the other. motion clear can't mend that. Bend the part less, mount it less deep, or allow more depth in motion.touches."),
+            ("apart", "They are meant to touch and are apart. motion clear only moves parts away. Use a hold or reach op to bring them together."),
+            ("alreadyWrong", "These weren't as motion.touches says before this either. Name them with --between to clear them."),
+            ("unmeasured", "Nobody can say if these are as they were meant. Look at them.")] {
+            if let Some(rows) = lists.remove(key) { report[key] = json!({"pairs": rows, "next": next}); }
         }
     };
     // Short of its room, by more than what is close enough.
@@ -337,12 +370,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let mut report = json!({"recipe": path.display().to_string(), "clip": a.clip, "id": id, "units": {"length": "m", "time": "s", "turn": "deg"}, "toleranceM": mm(enough)});
     if !built_in.is_empty() { report["overlapAtRest"] = json!({"pairs": built_in, "next": "No clip can fix these for certain. Move one part of each in the recipe, or say how they should meet in motion.touches. To try to pose them apart, name them with --between."}); }
     if bad.is_empty() {
-        let apart = (0..times.len()).any(|t| (0..own.len()).any(|i| own[i].2.on(&a.clip, times[t]).is_some() && own[i].2.of(&first[t][i], true) == State::Apart && room(&own[i].2, times[t]) <= 0.0));
-        report["cleared"] = json!(built_in.is_empty());
         report["changed"] = json!(false);
+        report["cleared"] = json!(built_in.is_empty());
         report["note"] = json!(if named { "They don't go into each other here, so there is nothing to change." } else { "The clip brings no two parts into each other here, so there is nothing to change in it." });
-        if apart { report["next"] = json!("They are meant to touch and are apart. motion clear only moves parts away. Use a hold or reach op to bring them together."); }
-        tell_seats(&mut report, &depths, &times);
+        told(&mut report, Kept { case: &case, l: &l, every: &every, before: &before, enough }.off(&before, &times));
+        superseded(&mut report, slot.is_some(), &id, &given, out)?;
         report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
         return Ok(report);
     }
@@ -374,8 +406,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if say.is_empty() {
         // A foot that stays put while the leg moves needs the joints below, too.
         let below: Vec<usize> = (0..n).filter(|b| !free.contains(b) && !trunk.contains(b) && free.iter().any(|&j| !trunk.contains(&j) && case.down[j][*b])).collect();
-        let on: Vec<Posed> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).map(|t| pose(&asset, &before, times[t]).skin).collect();
-        let feet: HashSet<usize> = (0..asset.vertex_count()).filter(|&v| on.iter().any(|p| stands(&p.p, v))).map(|v| leads[v]).collect();
+        let feet: HashSet<usize> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).flat_map(|t| { let p = pose(&asset, &before, times[t]).skin.p; (0..asset.vertex_count()).filter(|&v| stands(&p, v)).map(|v| leads[v]).collect::<HashSet<_>>() }).collect();
         let grips: Vec<usize> = j::arr(&before.report, "holds").iter().filter_map(|h| asset.bone_index.get(h["by"].as_str()?).copied()).collect();
         for b in below { if feet.iter().chain(&grips).any(|&f| case.down[b][f]) { free.insert(b); } }
     } else { free = say.keys().copied().collect(); left_out.clear(); }
@@ -404,10 +435,15 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (lo, hi) = (times[bad[0].0] - ease, times[bad.last().unwrap().0] + ease);
     let round = looped && (lo < 0.0 || hi > d);
     let window = if round { (0.0, d) } else { (lo.max(0.0), hi.min(d)) };
+    // All of the time that the change may reach, which can be more than was asked about.
+    let mut all: Vec<f64> = times.iter().copied().chain(keys.iter().copied().chain(middles(&keys)).chain(events).chain([window.0, window.1]).filter(|t| *t >= window.0 && *t <= window.1)).collect();
+    all.sort_by(f64::total_cmp);
+    all.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+    let asked_for = |t: f64| t >= span.0 - 1e-9 && t <= span.1 + 1e-9;
     // A clip that ends must go on to the next one as before, unless told that it needn't.
     let ends = [!round && !(a.free_ends && lo <= 0.0), !round && !(a.free_ends && hi >= d)];
     // Between the keys it is checked at the end, and looked at too if it has to be.
-    let mut looks: Vec<f64> = times.iter().copied().filter(|t| *t >= window.0 && *t <= window.1 && (keys.iter().any(|k| (k - t).abs() < 1e-6) || bad.iter().filter(|b| times[b.0] == *t).any(|b| bad.iter().filter(|c| c.1 == b.1).count() < 4))).collect();
+    let mut looks: Vec<f64> = all.iter().copied().filter(|t| *t >= window.0 && *t <= window.1 && (keys.iter().any(|k| (k - t).abs() < 1e-6) || bad.iter().filter(|b| times[b.0] == *t).any(|b| bad.iter().filter(|c| c.1 == b.1).count() < 4))).collect();
     let dofs = case.dofs();
     let mut labels: Vec<String> = own.iter().map(|(s, ..)| format!("{} against {}", s[0].name, s[1].name)).collect();
     let limit_label = labels.len();
@@ -426,29 +462,37 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let per = if h["phase"] == true { d } else { 1.0 };
         Some((by, to, h["start"].as_f64().unwrap_or(0.0) * per - 1e-6, h["end"].as_f64().map_or(d, |e| e * per) + 1e-6, h["id"].as_str().unwrap_or(&asset.bones[by].name).to_string()))
     }).collect();
+    // A limb that holds something is kept by its hold, and can't be kept to the ground as well.
+    let gripping = |b: usize, t: f64| !trunk.contains(&b) && holds.iter().any(|h| t >= h.2 && t <= h.3 && (case.down[b][h.0] || case.down[h.0][b]));
+    let standing = |t: f64, p: &Posed| -> BTreeMap<u32, Vec<usize>> {
+        let mut feet: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        if !floor(t) { return feet; }
+        for v in (0..asset.vertex_count()).filter(|&v| stands(&p.p, v) && !gripping(leads[v], t)) { feet.entry(asset.region[v]).or_default().push(v); }
+        for vs in feet.values_mut() {
+            let lowest = vs.iter().map(|v| p.p[3 * v + 1]).fold(f32::INFINITY, f32::min) as f64;
+            vs.retain(|v| p.p[3 * v + 1] as f64 <= lowest + 2.0 * enough);
+        }
+        feet
+    };
     // What must not get worse, found when an answer makes it so.
     let mut guards: Vec<usize> = vec![];
     let mut spacing = 0.1f64;
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
+    let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough };
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
-    let mut still_note: Vec<Value> = vec![];
-    let mut tries = 0;
+        let mut tries = 0;
     for _ in 0..6 {
         // Where the feet and hands are to begin with.
         let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &before, t)).collect();
         let mut stills: Vec<Still> = vec![];
         let mut low = vec![f64::NEG_INFINITY; looks.len()];
         for (t, p) in start.iter().enumerate().filter(|(t, _)| floor(looks[*t])) {
-            let mut feet: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-            let mut least = 0.0f64;
-            // A limb that holds something is kept by its hold, and can't be kept to the ground as well.
-            let held = |b: usize| !trunk.contains(&b) && holds.iter().any(|h| looks[t] >= h.2 && looks[t] <= h.3 && (case.down[b][h.0] || case.down[h.0][b]));
-            for v in 0..asset.vertex_count() { if moved(leads[v]) { least = least.min(p.skin.p[3 * v + 1] as f64); if stands(&p.skin.p, v) && !held(leads[v]) { feet.entry(asset.region[v]).or_default().push(v); } } }
+            let least = (0..asset.vertex_count()).filter(|&v| moved(leads[v])).map(|v| p.skin.p[3 * v + 1] as f64).fold(0.0, f64::min);
             low[t] = least;
-            for (region, mut vs) in feet {
+            for (region, mut vs) in standing(looks[t], &p.skin) {
+                vs.retain(|v| moved(leads[*v]));
+                if vs.is_empty() { continue; }
                 let at = |v: usize| corner(&p.skin.p, v);
-                let lowest = vs.iter().map(|v| at(*v)[1]).fold(f64::INFINITY, f64::min);
-                vs.retain(|v| at(*v)[1] <= lowest + 2.0 * enough);
                 // Three places well apart hold a foot flat.
                 let a0 = *vs.iter().min_by(|x, y| at(**x)[1].total_cmp(&at(**y)[1])).unwrap();
                 let a1 = *vs.iter().max_by(|x, y| len(sub(at(**x), at(a0))).total_cmp(&len(sub(at(**y), at(a0))))).unwrap();
@@ -468,22 +512,34 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 }
             }
         }
+        // How each stood to begin with. What a pose works out for it is dropped with it.
+        let stood: Vec<Vec<Reading>> = start.par_iter().map(|p| { let skin = p.skin.bare(); own.iter().map(|o| &o.1).chain(guards.iter().map(|&i| &every[i].pair)).map(|x| x.measure(&l.mesh, &skin, enough)).collect() }).collect();
         // Where two parts rest or press they must go on touching.
         let mut watched: Vec<Watched> = own.iter().enumerate().map(|(i, (_, pair, j))| Watched { pair, kind: Of::Contact, label: i,
-            room: looks.iter().map(|t| room(j, *t)).collect(),
-            meet: looks.iter().zip(&start).map(|(t, p)| j.on(&a.clip, *t).is_some_and(|m| j.meant[m].kind != Kind::Clear) && j.of(&pair.measure(&l.mesh, &p.skin, enough), true) != State::Apart).collect() }).collect();
-        for &i in &guards {
-            let (s, pair) = &every[i];
-            let j = judge(s, pair);
-            let who = label(&mut labels, format!("{} against {}", s[0].name, s[1].name));
-            let base: Vec<f64> = start.par_iter().map(|p| pair.measure_touch(&l.mesh, &p.skin, enough).depth).collect();
-            watched.push(Watched { pair, kind: Of::Guard, label: who, room: looks.iter().zip(&base).map(|(t, b)| -b.max(-room(&j, *t))).collect(), meet: vec![false; looks.len()] });
+            // Outside the time asked about it need only be no worse than it was.
+            room: looks.iter().zip(&stood).map(|(t, m)| if asked_for(*t) { room(j, *t) } else { apart(&m[i]).map_or(f64::NEG_INFINITY, |x| x.min(room(j, *t))) }).collect(),
+            meet: looks.iter().zip(&stood).map(|(t, m)| j.on(&a.clip, *t).is_some_and(|k| j.meant[k].kind != Kind::Clear) && j.of(&m[i], true) != State::Apart).collect() }).collect();
+        for (k, &i) in guards.iter().enumerate() {
+            let Two { sides, pair, judge: j } = &every[i];
+            let who = label(&mut labels, format!("{} against {}", sides[0].name, sides[1].name));
+            // No deeper than it was or may be, no nearer than it was or must be, and touching where it did and should.
+            let (room, meet) = looks.iter().zip(&stood).map(|(&t, m)| {
+                let m = &m[own.len() + k];
+                let row = j.on(&a.clip, t).map(|k| j.meant[k]);
+                let was = apart(m).unwrap_or(f64::INFINITY);
+                match row {
+                    Some(w) if w.kind == Kind::Clear => (was.min(w.gap), false),
+                    Some(w) => (was.min(-w.depth), j.of(m, true) != State::Apart),
+                    None => (was.min(0.0), false),
+                }
+            }).unzip();
+            watched.push(Watched { pair, kind: Of::Guard, label: who, room, meet });
         }
         // The nearest way out of a thick part may be one the joints can't go. So each time two
         // parts meet, they come apart the way that takes the least turning, all through it.
         let mut ways: Vec<Vec<Option<(usize, V3)>>> = vec![vec![None; looks.len()]; own.len()];
         for (i, (_, pair, _)) in own.iter().enumerate() {
-            let inside: Vec<Option<gb_motion::touch::Inside>> = start.par_iter().enumerate().map(|(t, p)| { let m = pair.measure_touch(&l.mesh, &p.skin, enough); (m.depth > enough && short(i, looks[t], &m) > enough).then(|| pair.inside(&l.mesh, &p.skin)).flatten() }).collect();
+            let inside: Vec<Option<gb_motion::touch::Inside>> = start.par_iter().enumerate().map(|(t, p)| { let skin = p.skin.bare(); let m = pair.measure_touch(&l.mesh, &skin, enough); (m.depth > enough && short(i, looks[t], &m) > enough).then(|| pair.inside(&l.mesh, &skin)).flatten() }).collect();
             let mut runs: Vec<Vec<usize>> = vec![];
             for t in (0..looks.len()).filter(|t| inside[*t].is_some()) { match runs.last_mut() { Some(r) if *r.last().unwrap() + 1 == t => r.push(t), _ => runs.push(vec![t]) } }
             if round && runs.len() > 1 && runs[0][0] == 0 && *runs.last().unwrap().last().unwrap() + 1 == looks.len() { let first = runs.remove(0); runs.last_mut().unwrap().extend(first); }
@@ -590,13 +646,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let left = found.wants.iter().filter(|w| w.kind == Of::Contact).map(|w| w.short()).fold(0.0, f64::max) * enough;
         let still: Option<f64> = found.wants.iter().filter(|w| w.kind == Of::Contact && w.short() > 1.0).max_by(|x, y| x.short().total_cmp(&y.short())).map(|w| w.t);
         let blocks: Vec<String> = still.map(|t| { let mut o: Vec<(f64, usize)> = vec![]; for p in found.push.iter().filter(|p| (p.0 - t).abs() < 0.05 && p.1 >= own.len()) { match o.iter_mut().find(|o| o.1 == p.1) { Some(x) => x.0 += p.2, None => o.push((p.2, p.1)) } } o.sort_by(|a, b| b.0.total_cmp(&a.0)); o.into_iter().take(4).map(|o| labels[o.1].clone()).collect() }).unwrap_or_default();
-        still_note = { let mut worst: BTreeMap<usize, f64> = BTreeMap::new(); for w in found.wants.iter().filter(|w| w.equal) { let x = worst.entry(w.label).or_default(); *x = x.max(w.short()); } worst.into_iter().map(|(k, x)| json!({"kept": labels[k], "offM": mm(x * enough)})).collect() };
         let clear = still.is_none();
         answer = Some((curves, clip, blocks, found.rounds));
         let clip = &answer.as_ref().unwrap().1;
         // Did it push something else into the way?
-        let now = all_depths(clip, &times);
-        let mut worse: Vec<usize> = (0..every.len()).filter(|i| !guards.contains(i) && !own.iter().any(|(s, ..)| same_two(s, &every[*i].0))).filter(|&i| { let j = judge(&every[i].0, &every[i].1); (0..times.len()).any(|t| now[t][i][0] > depths[t][i][0].max(-room(&j, times[t])) + enough) }).collect();
+        // Only what the change reaches is looked at, against the same moment before it.
+        let mut worse: Vec<usize> = kept.compare(clip, &all, &|i, t| is_own(i) && asked_for(t)).0.into_iter().map(|w| w.pair).filter(|i| !guards.contains(i) && !is_own(*i)).collect();
         // Room that isn't there won't be found by asking for more of it.
         let hopeless = left > 0.5 * most_short;
         if !worse.is_empty() { guards.append(&mut worse); tries += 1; if !hopeless || tries < 2 { continue; } }
@@ -611,7 +666,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             more
         } else { vec![] };
         let fresh: Vec<f64> = more.into_iter().filter(|t| *t > window.0 && *t < window.1 && looks.iter().all(|x| (x - t).abs() > 1e-6)).collect();
-        if !fresh.is_empty() { looks.extend(&fresh); looks.sort_by(f64::total_cmp); times.extend(fresh); times.sort_by(f64::total_cmp); depths = all_depths(&before, &times); continue; }
+        if !fresh.is_empty() { looks.extend(&fresh); looks.sort_by(f64::total_cmp); times.extend(fresh); times.sort_by(f64::total_cmp); all.extend(times.iter().copied()); all.sort_by(f64::total_cmp); all.dedup(); continue; }
         // Closer keys follow a foot or a hand more exactly.
         if !clear && !stills.is_empty() && spacing > finest * 1.01 && left < 0.3 * most_short { spacing = (0.5 * spacing).max(finest); continue; }
         break;
@@ -620,14 +675,25 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // Turning joints for next to nothing isn't an answer.
     let worst_of = |clip: &Clip| survey(clip, &times).iter().zip(&times).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
     if !curves.is_empty() && worst_of(&clip) > 0.9 * most_short { curves.clear(); clip = before.clone(); }
-    // The depths to begin with are for the times there were then.
+    // The row as it is written, last of all, as it was worked out. Two turns of one joint give
+    // another pose in another order.
+    let deg = |v: V3| v.map(|x| round_dp(x.to_degrees(), 3));
+    if !curves.is_empty() {
+        rows.push(json!({"id": id, "clip": a.clip, "bones": curves.iter().map(|(b, c)| (asset.bones[*b].name.clone(), json!(c.times.iter().zip(&c.keys).map(|(t, k)| { let k = deg(*k); json!([round_dp(*t, 5), k[0], k[1], k[2]]) }).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>()}));
+        given["motion"]["corrections"] = json!(rows);
+        // From here on it is the recipe that is saved that counts, read and posed afresh.
+        let saved = Recipe::from_value(given.clone())?;
+        clip = gb_motion::build_clips(&asset, &saved, Some(std::slice::from_ref(&a.clip)))?.into_iter().next().context("clip")?;
+    }
     let (first, last) = (survey(&before, &times), survey(&clip, &times));
-    let (was_all, now_all) = (all_depths(&before, &times), all_depths(&clip, &times));
-    let mut others: Vec<Value> = (0..every.len()).filter(|&i| !own.iter().any(|(s, ..)| same_two(s, &every[i].0))).filter_map(|i| {
-        let j = judge(&every[i].0, &every[i].1);
-        let (t, by) = (0..times.len()).map(|t| (t, whole_depth(&j, times[t], &now_all[t][i]) - whole_depth(&j, times[t], &was_all[t][i]).max(-room(&j, times[t])))).max_by(|x, y| x.1.total_cmp(&y.1))?;
-        (by > 1.5 * enough).then(|| json!({"between": [every[i].0[0].name, every[i].0[1].name], "time": r(times[t]), "beforeM": mm(whole_depth(&j, times[t], &was_all[t][i])), "afterM": mm(whole_depth(&j, times[t], &now_all[t][i]))}))
-    }).collect();
+    let (grips, no_grip) = gb_motion::grips(&raw);
+    let (mut others, mut folds, mut stayed) = (vec![], vec![], vec![]);
+    if !curves.is_empty() {
+        (others, folds) = kept.compare(&clip, &all, &|i, t| is_own(i) && asked_for(t));
+        stayed = kept.ground(&clip, &all, &standing);
+        stayed.extend(kept.grips(&clip, &all, &grips));
+        stayed.extend(kept.limits(&clip, &all));
+    }
     let tell = |all: &[Vec<Reading>], i: usize| {
         let worst = (0..times.len()).max_by(|&x, &y| short(i, times[x], &all[x][i]).total_cmp(&short(i, times[y], &all[y][i])).then(all[x][i].depth.total_cmp(&all[y][i].depth)).then(y.cmp(&x))).unwrap();
         let on: Vec<bool> = (0..times.len()).map(|t| short(i, times[t], &all[t][i]) > enough).collect();
@@ -639,15 +705,20 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     };
     let mut cleared = true;
     report["pairs"] = json!((0..own.len()).map(|i| { let after = tell(&last, i); let ok = after.get("byM").is_none(); cleared &= ok; json!({"between": [own[i].0[0].name, own[i].0[1].name], "cleared": ok, "before": tell(&first, i), "after": after}) }).collect::<Vec<_>>());
-    cleared &= others.is_empty();
-    report["cleared"] = json!(cleared && built_in.is_empty());
-    tell_seats(&mut report, &now_all, &times);
-    let folds: Vec<Value> = (0..every.len()).filter_map(|i| {
-        let deepest = |all: &[Vec<[f64; 3]>]| (0..times.len()).map(|t| (t, all[t][i][2])).fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
-        let ((_, was), (t, now)) = (deepest(&was_all), deepest(&now_all));
-        (now - was > enough.max(super::MILD * every[i].1.reach)).then(|| json!({"between": [every[i].0[0].name, every[i].0[1].name], "time": r(times[t]), "beforeM": mm(was), "afterM": mm(now)}))
-    }).collect();
-    if !folds.is_empty() { report["foldsDeeper"] = json!({"pairs": folds, "next": "The change bends these further, so their skin folds deeper beside their join. Look there. To bend them less, lower that joint's budget in --joints."}); }
+    let broken: Vec<&Stayed> = stayed.iter().filter(|s| s.broken()).collect();
+    report["cleared"] = json!(cleared && built_in.is_empty() && others.is_empty() && broken.is_empty());
+    let off: Vec<kept::Off> = kept.off(&clip, &all).into_iter().filter(|o| !others.iter().any(|w| w.pair == o.pair)).collect();
+    told(&mut report, off);
+    for (hold, why) in &no_grip { let row = json!({"kept": format!("the hold {hold}"), "why": why}); if report["unmeasuredHolds"].is_null() { report["unmeasuredHolds"] = json!([]); } report["unmeasuredHolds"].as_array_mut().unwrap().push(row); }
+    if !no_grip.is_empty() && report["cleared"] == true { report["cleared"] = Value::Null; }
+    let names = |i: usize| [every[i].sides[0].name.clone(), every[i].sides[1].name.clone()];
+    if !folds.is_empty() { report["foldsDeeper"] = json!({"pairs": folds.iter().map(|f| json!({"between": names(f.pair), "time": r(f.t), "beforeM": mm(f.was), "afterM": mm(f.now)})).collect::<Vec<_>>(), "next": "The change bends these further, so their skin folds deeper beside their join. Look there. To bend them less, lower that joint's budget in --joints."}); }
+    if !others.is_empty() { report["madeWorse"] = json!(others.iter().map(|w| json!({"between": names(w.pair), "time": r(w.t), "wrong": w.what, "beforeM": mm(w.was), "afterM": mm(w.now)})).collect::<Vec<_>>()); }
+    if !broken.is_empty() { report["broken"] = json!(broken.iter().map(|s| s.row(&mm)).collect::<Vec<_>>()); }
+    // The limits are only told of when they are passed.
+    let held_on: Vec<Value> = stayed.iter().filter(|s| ["the plant", "the hold"].iter().any(|p| s.name.starts_with(p))).map(|s| s.row(&mm)).collect();
+    if !held_on.is_empty() { report["held"] = json!(held_on); }
+    report["checked"] = json!({"from": r(all[0]), "to": r(all[all.len() - 1]), "times": all.len(), "what": "the recipe with the change in it, at each key and between them, for the whole of the time that it changes"});
     report["changed"] = json!(!curves.is_empty());
     report["window"] = json!({"from": r(window.0), "to": r(window.1), "wholeLoop": round});
     let fine = (0..=240).map(|i| window.0 + (window.1 - window.0) * i as f64 / 240.0).collect::<Vec<_>>();
@@ -664,8 +735,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         v
     }).collect::<Vec<_>>());
     if !left_out.is_empty() { report["leftOut"] = json!(left_out); }
-    if !still_note.is_empty() { report["held"] = json!(still_note); }
-    if !others.is_empty() { report["madeWorse"] = json!(others.drain(..).collect::<Vec<_>>()); }
     report["search"] = json!({"rounds": rounds, "looks": looks.len()});
     if !cleared {
         let worst = (0..times.len()).flat_map(|t| (0..own.len()).map(move |i| (t, i))).max_by(|x, y| short(x.1, times[x.0], &last[x.0][x.1]).total_cmp(&short(y.1, times[y.0], &last[y.0][y.1]))).unwrap();
@@ -675,19 +744,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["residual"] = json!({"between": [own[worst.1].0[0].name, own[worst.1].0[1].name], "time": r(t), "byM": mm(short(worst.1, t, &last[worst.0][worst.1])), "heldBackBy": blocks});
         report["next"] = json!("It isn't clear. What it would take is under residual.heldBackBy. Change the pose or the timing in the clip, let more joints turn or turn further (--joints, --most), give it longer (--ease), change the shape or its skin, or say in motion.touches that they may press.");
     }
-    if curves.is_empty() { report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2)); return Ok(report); }
-    // The answer, as a row of the recipe.
-    let deg = |v: V3| v.map(|x| round_dp(x.to_degrees(), 3));
-    let row = json!({"id": id, "clip": a.clip, "bones": curves.iter().map(|(b, c)| (asset.bones[*b].name.clone(), json!(c.times.iter().zip(&c.keys).map(|(t, k)| { let k = deg(*k); json!([round_dp(*t, 5), k[0], k[1], k[2]]) }).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>()});
-    rows.insert(slot.unwrap_or(rows.len()), row.clone());
-    given["motion"]["corrections"] = json!(rows);
-    report["correction"] = row;
+    if cleared && report["cleared"] == false && curves.len() > 0 && (!others.is_empty() || !broken.is_empty()) {
+        report["next"] = json!("The two are clear, but something that had to stay as it was didn't: see madeWorse and broken. The candidate is there to look at and edit. Let other joints turn (--joints), give it longer (--ease), or change the clip.");
+    }
+    let cleared = report["cleared"] == true;
+    if curves.is_empty() { superseded(&mut report, slot.is_some(), &id, &given, out)?; report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2)); return Ok(report); }
+    report["correction"] = rows.last().unwrap().clone();
+    if slot.is_some_and(|i| i + 1 < rows.len()) { report["order"] = json!(format!("{id} is now the last of motion.corrections, after what it was worked out on top of.")); }
     if let Some(dir) = out {
         std::fs::create_dir_all(dir)?;
         let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
-        let next = write("recipe.json", &given)?;
-        report["candidate"] = json!(next);
-        report["ops"] = json!(write("ops.json", &json!([{"op": "set", "path": "motion.corrections", "value": rows}]))?);
+        let next = save(dir, &given, &mut report)?;
         // Drawn and measured again from the files themselves.
         let t = super::Args { between: own.iter().map(|(s, ..)| format!("{},{}", s[0].name, s[1].name)).collect(), clips: Some(vec![a.clip.clone()]), voxel: a.voxel, video: a.video, from: a.from, to: a.to, ..Default::default() };
         let old = write("before.json", &base.0)?;

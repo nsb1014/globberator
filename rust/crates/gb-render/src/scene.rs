@@ -277,6 +277,28 @@ impl GlbAsset {
         Ok(worst)
     }
 
+    /// Each shape of a detail level at time t of a clip: its name, how far on it
+    /// is, and how it moves three of the vertices, counted as `scene` has them.
+    pub fn shapes_at(&self, lod: usize, anim: &str, t: f64, vertices: [usize; 3]) -> Result<Vec<(String, f64, [V3; 3])>> {
+        let (node, _) = *self.mesh_nodes().get(lod).ok_or_else(|| anyhow!("no LOD {lod}"))?;
+        let mesh = &self.glb.json["meshes"][self.glb.json["nodes"][node]["mesh"].as_u64().unwrap() as usize];
+        let on = self.pose(Some(anim), t)?.1.remove(&node).unwrap_or_else(|| self.standing(node));
+        let mut out: Vec<(String, f64, [V3; 3])> = on.into_iter().enumerate().map(|(i, w)| (mesh["extras"]["targetNames"][i].as_str().map_or_else(|| format!("target_{i}"), String::from), w, [[0.0; 3]; 3])).collect();
+        let mut base = 0;
+        for prim in mesh["primitives"].as_array().into_iter().flatten() {
+            let n = self.glb.json["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize]["count"].as_u64().unwrap() as usize;
+            if vertices.iter().any(|v| (base..base + n).contains(v)) {
+                for (target, o) in prim["targets"].as_array().into_iter().flatten().zip(&mut out).filter(|(_, o)| o.1 != 0.0) {
+                    let Some(a) = target["POSITION"].as_u64() else { continue };
+                    let d = self.glb.read(a as usize)?.0;
+                    for (v, m) in vertices.iter().zip(&mut o.2) { if let Some(v) = v.checked_sub(base).filter(|v| *v < n) { *m = [d[3 * v], d[3 * v + 1], d[3 * v + 2]]; } }
+                }
+            }
+            base += n;
+        }
+        Ok(out)
+    }
+
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.
     pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures) }
 

@@ -39,6 +39,11 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
                                        and motion indicators and the control to edit; --like repeats an earlier diagnosis
                                        on the same samples and camera to measure one edit and its undo
+  motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE]
+               [--out DIR [--video]] [--like TOUCH.json] [--seat M] [--tolerance M] [--voxel V]
+                                       which parts touch or go into each other in a clip: when, how deep, where on each, and
+                                       what a turn of each joint between them does. Without --between, every pair that
+                                       overlaps. --out also draws the worst; --like measures an earlier report again
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -466,7 +471,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform ...")?;
+            if a.pos.first().map(String::as_str) == Some("touch") {
+                use crate::touches::{command, Args as Touch, USAGE};
+                need(a.pos.len() == 2, USAGE)?;
+                let lod = a.get("lod").filter(|l| *l != "all").map(|l| l.parse().map_err(|_| anyhow!("--lod is a number or all, got {l}"))).transpose()?;
+                let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
+                    seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
+                need(!t.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
+                let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                let like = a.get("like").map(read_json).transpose()?;
+                return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

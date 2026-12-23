@@ -6,6 +6,7 @@ pub mod quadruped;
 pub mod skinning;
 pub mod dynamics;
 pub mod contact;
+pub mod touch;
 pub mod loose;
 pub mod pads;
 pub mod follow;

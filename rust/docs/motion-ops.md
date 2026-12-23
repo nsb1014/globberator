@@ -298,6 +298,8 @@ The whole-body correction of a coordinated walk is limited to `passBudget` passe
 
 The plan's `ops` report lists the units, the resolved order, each op's bones and window, the events, the clamps, the diagnostics and the conflicts.
 
+To see where parts touch or go into each other, use [`motion touch`](touch.md).
+
 ## Audit an exported GLB: `motion audit`
 
 ```sh

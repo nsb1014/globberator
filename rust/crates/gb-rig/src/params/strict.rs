@@ -90,6 +90,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             "walkSpeed",
             "wholeBody",
             "trunkFlexibility",
+            "touches",
             "dynamics",
         ],
     );

@@ -164,20 +164,7 @@ pub(crate) fn crosses(a: &[[V3; 3]], b: &[[V3; 3]]) -> bool {
     let all = a.iter().map(bounds).reduce(|p, q| ([0, 1, 2].map(|i| p.0[i].min(q.0[i])), [0, 1, 2].map(|i| p.1[i].max(q.1[i]))));
     let Some(all) = all else { return false };
     let near: Vec<(&[V3; 3], (V3, V3))> = b.iter().map(|t| (t, bounds(t))).filter(|(_, q)| meet(&all, q)).collect();
-    // An edge of `t` through the face of `u`.
-    let cuts = |t: &[V3; 3], u: &[V3; 3]| (0..3).any(|i| {
-        let (p, d) = (t[i], sub(t[(i + 1) % 3], t[i]));
-        let (e, f) = (sub(u[1], u[0]), sub(u[2], u[0]));
-        let h = cross(d, f);
-        let det = dot(e, h);
-        if det == 0.0 { return false; }
-        let s = sub(p, u[0]);
-        let x = dot(s, h) / det;
-        let q = cross(s, e);
-        let (y, z) = (dot(d, q) / det, dot(f, q) / det);
-        x >= 0.0 && y >= 0.0 && x + y <= 1.0 && (0.0..=1.0).contains(&z)
-    });
-    a.iter().any(|t| { let k = bounds(t); near.iter().any(|(u, q)| meet(&k, q) && (cuts(t, u) || cuts(u, t))) })
+    a.iter().any(|t| { let k = bounds(t); near.iter().any(|(u, q)| meet(&k, q) && gb_core::bvh::cuts(t, u)) })
 }
 
 /// How many times closed surfaces wrap around a point: 0 outside, 1 or more inside.

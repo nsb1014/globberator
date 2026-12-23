@@ -495,6 +495,15 @@ pub fn select(
                     json!({"authored":style.speed.or(rig.requested_walk_speed),
                     "value":schedule["speed"],"clamped":schedule["speedReduced"]}),
                 );
+            } else if let Some(speed) = style.speed.or(rig.requested_walk_speed).filter(|_| base == "walk") {
+                controls.insert("walkSpeed".into(), json!({"authored":speed,"value":active.walk_speed,
+                    "clamped":active.walk_limit.is_some(),"limit":active.walk_limit}));
+                if let Some(limit) = &active.walk_limit {
+                    diagnostics.push(json!({"code":"motion.speedLimited","severity":"warning",
+                        "path":if style.speed.is_some() { format!("{}/style/speed", inputs.prefix) } else { "/motion/walkSpeed".into() },
+                        "message":format!("the walk goes {:.3} a second, not {speed}, held back by {limit}", active.walk_speed),
+                        "next":if style.paced { "Raise style.frequency, use a run, or ask for less." } else { "Set a higher style.frequency, use a run, or ask for less." }}));
+                }
             }
         }
         let report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,

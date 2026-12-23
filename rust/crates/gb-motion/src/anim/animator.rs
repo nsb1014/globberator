@@ -226,6 +226,9 @@ pub struct Animator {
     pub air_height: Option<f64>,
     pub humanoid: bool,
     pub walk_speed: f64,
+    /// What kept the walk below the speed the recipe asks for: a limb that
+    /// would lose its footing, or the longest step the legs take.
+    pub walk_limit: Option<String>,
     /// How the walk's step rate changes for a stated speed.
     pub walk_pace: f64,
     pub walk_plan: Option<WalkPlan>,
@@ -312,7 +315,7 @@ impl Animator {
             clip: "idle".into(), action: String::new(), action_t: 0.0, look_point: None, hop_from_plant: false,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
             gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
-            bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
+            bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, walk_limit: None, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
             walk_plan: None, correction: Default::default(),
             walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
             path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
@@ -591,6 +594,8 @@ impl Animator {
         cap = cap.min(point_cap);
         let ks = self.rig.style.stride;
         let mut strides: [(&str, f64); 2] = [("walk", (0.6 * l * ks).min(cap)), ("run", (0.95 * l * ks).min(cap))];
+        // The longest walking step that keeps every sole down, and whose it is.
+        let mut footing: (f64, Option<String>) = (f64::INFINITY, None);
         if self.humanoid {
             for &si in &self.legs.clone() {
                 if self.st[si].knuckle_level.is_some() { continue; }
@@ -604,7 +609,9 @@ impl Animator {
                         let dy = (ankle[1] + MAX_PELVIS_DROP * l).min(0.0);
                         let room = (reach * reach - ankle[0] * ankle[0] - dy * dy).max(0.0).sqrt();
                         let half = (room - 1f64.copysign(*fraction) * ankle[2]) / fraction.abs();
-                        *stride = stride.min(2.0 * half.max(0.02 * l));
+                        let most = 2.0 * half.max(0.02 * l);
+                        *stride = stride.min(most);
+                        if *profile == "walk" && most < footing.0 { footing = (most, Some(self.limb(si).key.clone())); }
                     }
                     ankles.insert(if *profile == "walk" { "walk" } else { "run" }, samples);
                 }
@@ -615,9 +622,10 @@ impl Animator {
         // A slower or faster walk changes both how often it steps and how far,
         // unless the recipe sets how often.
         if let Some(speed) = self.rig.style.speed.or(self.rig.requested_walk_speed) {
-            if self.rig.style.frequency == 1.0 { self.walk_pace = (speed / self.walk_speed.max(1e-9)).sqrt().clamp(0.15, 1.6); }
-            let most = strides[0].1.max(cap) * self.freq("walk") / self.duty_of("walk");
+            if !self.rig.style.paced { self.walk_pace = (speed / self.walk_speed.max(1e-9)).sqrt().clamp(0.15, 1.6); }
+            let most = cap.min(footing.0) * self.freq("walk") / self.duty_of("walk");
             self.walk_speed = speed.min(most);
+            self.walk_limit = (speed > most * (1.0 + 1e-9)).then(|| footing.1.filter(|_| footing.0 < cap).map_or("the longest step its legs take".into(), |k| format!("the reach of {k}")));
         }
         self.run_speed = strides[1].1 * self.freq("run") / self.duty_of("run");
     }

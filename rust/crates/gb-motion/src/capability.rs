@@ -329,6 +329,8 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     } else if let Some(s) = stride {
         let scale = j::f(&style, "frequency", an.rig.style.frequency);
         set(&mut style, "speed", json!(s * natural * scale));
+        // The step is what was asked for, so the rate stays put.
+        style["frequency"] = json!(scale);
     }
     if an.legs.len() >= 3 {
         // Support groups plan body transfer and contacts with the coordinated walk.

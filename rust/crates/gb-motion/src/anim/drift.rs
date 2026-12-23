@@ -65,7 +65,8 @@ fn read(keys: &[Vec<f64>], t: f64) -> Vec<f64> {
     keys.get(i).map_or(a.clone(), |b| { let s = smooth((t - a[0]) / (b[0] - a[0])); a.iter().zip(b).map(|(x, y)| x + (y - x) * s).collect() })
 }
 
-/// The clip with its drift written out as tracks.
+/// The clip with its drift written out as tracks. Its own tracks must have been
+/// checked: what is wrong with them can't be seen in the result.
 pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
     let Some(all) = spec.get("drift") else { return Ok(Cow::Borrowed(spec)) };
     let root = format!("motion.clips.{clip}.drift");
@@ -77,7 +78,7 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
     let steps = if phase { 480 } else { (length * RATE).ceil().clamp(24.0, 20_000.0) as usize };
     let mut out = spec.clone();
     out.as_object_mut().unwrap().remove("drift");
-    if !out[field].is_object() { out[field] = Value::Object(Map::new()); }
+    if out.get(field).is_none() { out[field] = Value::Object(Map::new()); }
     let tracks = out[field].as_object_mut().unwrap();
     for (name, d) in all {
         let at = || format!("{root}.{name}");
@@ -98,6 +99,8 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
             let Some((_, channel)) = bone else { bail!("{}: chain is for bone tracks", at()) };
             for b in chain.as_array().with_context(|| format!("{}: chain is a list of bones", at()))? { names.push(format!("bone:{}.{channel}", b.as_str().with_context(|| format!("{}: chain is a list of bones", at()))?)); }
         }
+        // Nothing to add, so the tracks stay exactly as written.
+        if by.iter().all(|x| *x == 0.0) { continue; }
         let together = seed(&[clip, name, "chain"], own);
         for (k, track) in names.iter().enumerate() {
             let shared = (names.len() > 1).then(|| (together, 0.2 * k as f64 / cells as f64));
@@ -105,6 +108,11 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
             if let Some(had) = tracks.get(track) {
                 let keys: Vec<Vec<f64>> = serde_json::from_value(had.clone()).ok().filter(|k: &Vec<Vec<f64>>| !k.is_empty() && k.iter().all(|r| r.len() == by.len() + 1) && k.windows(2).all(|w| w[0][0] < w[1][0]))
                     .with_context(|| format!("{}: {track} already moves by something other than plain keys; let another bone drift", at()))?;
+                // Each of its own keys stays a key, however close to the next.
+                let mut times: Vec<f64> = rows.iter().chain(&keys).map(|r| r[0]).collect();
+                times.sort_by(f64::total_cmp);
+                times.dedup();
+                rows = times.into_iter().map(|t| { let mut r = read(&rows, t); r[0] = t; r }).collect();
                 let end = |v: f64| if positive { v.min(1.0) } else { v };
                 for r in &mut rows { let t = r[0]; for (x, h) in r.iter_mut().zip(read(&keys, t)).skip(1) { *x = end(*x + h); } }
             }

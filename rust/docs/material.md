@@ -24,17 +24,19 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 | `plain` | Smooth, covering the pattern below |
 | `scales` | Overlapping scales with rounded tips |
 | `fur` | Short tapering tufts |
+| `wrinkles` | Creased skin, as on an elephant. Some creases are deep and some hardly show |
 
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `color` | Red, green and blue from 0 to 1, as in an image editor | What is below |
 | `roughness` | 0 is shiny, 1 is matte | What is below |
-| `size` | Width of one scale or tuft, in recipe units | Needed |
-| `length` | Its length | 1.2 sizes for scales, 6 for fur |
-| `depth` | How far it seems to stand out | 0.2 sizes for scales, 0.4 for fur |
-| `vary` | How much brightness differs from one to the next | 0.15 |
+| `size` | Width of one scale, tuft or plate of skin, in recipe units | Needed |
+| `length` | Its length | 1.2 sizes for scales, 6 for fur, 1 for wrinkles |
+| `depth` | How far it seems to stand out | 0.2 sizes, 0.4 for fur, 0.12 for wrinkles |
+| `vary` | How much brightness differs from one to the next | 0.15, 0.05 for wrinkles |
 | `flow` | The way tips point, `[x, y, z]` | From nose to tail on the body, outward on limbs and parts |
 | `strength` | How much of the layer shows | 1 |
+| `patches` | Breaks the layer up. See [below](#blotches-damp-skin-and-streaks) | |
 
 ## Where it goes
 
@@ -42,6 +44,32 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 - `frame`, `mask`, `radius`, `falloff` and `protect` work as in
   [sculpting](sculpting.md#frames-and-masks). `"pair": true` adds the mirrored mask.
 - With neither, a layer covers everything.
+
+## Blotches, damp skin and streaks
+
+An even layer looks like paint. `patches` lets it show only here and there, and never repeats:
+
+```json
+"material": {
+  "hide": {"color": [0.45, 0.33, 0.27], "roughness": 0.85, "pattern": "wrinkles", "size": 0.05},
+  "blotches": {"color": [0.6, 0.42, 0.36], "patches": {"size": 0.25, "share": 0.4}},
+  "wet": {"roughness": 0.2, "color": [0.27, 0.19, 0.16], "strength": 0.8,
+          "patches": {"size": 0.05, "length": 0.5, "share": 0.45, "edge": 0.2}}
+}
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `size` | About how wide a patch is, in recipe units | Needed |
+| `share` | How much of the skin they cover, 0.02 to 0.98 | 0.5 |
+| `edge` | 0 is a hard edge, 1 a very soft one | 0.4 |
+| `length` | How far they are drawn out. More than `size` makes streaks | `size` |
+| `along` | Which way they are drawn out, `[x, y, z]` | Down |
+| `seed` | Picks another set | 0 |
+
+- A wet animal is darker and shinier. Put a second wet layer with a `mask` and no `patches` where it is still in the water.
+- Patches are painted on. Water doesn't run or dry in a clip.
+- A patch narrower than about three clay voxels blurs away.
 
 ## Look at it
 

@@ -144,12 +144,29 @@ impl Layer<'_> {
         out.clear();
         out.extend(self.near(p).filter(|t| {
             let (a, b) = self.on(t, p);
+            // Creases lie halfway to the next plates, so those count too.
+            if self.cover.pattern == Pattern::Wrinkles { return hypot2(a, b) < 1.9 && self.same(t, p, normal, surface); }
             a.abs() < 0.9 + margin / self.length && b.abs() < 0.85 + margin / self.size && self.same(t, p, normal, surface)
         }));
     }
 
     /// How high the pattern stands at a point, 0 to 1, and the luck of the tile on top.
     fn height(&self, tiles: &[&Tile], p: V3) -> (f64, f64) {
+        if self.cover.pattern == Pattern::Wrinkles {
+            // Bent a little, or the creases would be ruled lines.
+            let q = scale(p, 1.6 / self.size);
+            let p = add(p, scale([0, 1, 2].map(|k| gb_clay::sculpt::noise(q, 71 + k)), 0.3 * self.size));
+            let away = |t: &Tile| { let (a, b) = self.on(t, p); hypot2(a, b) };
+            let Some((near, on)) = tiles.iter().map(|t| (away(t), *t)).min_by(|a, b| a.0.total_cmp(&b.0)) else { return (0.0, 0.5) };
+            // A crease between each two plates, some deep and some hardly there.
+            let crease = tiles.iter().filter(|t| !std::ptr::eq(**t, on)).map(|t| {
+                let gap = away(t) - near;
+                let deep = 0.15 + 0.85 * ((on.luck + t.luck) * 5.0).fract();
+                deep * (0.6 * (1.0 - smooth(gap / 0.16)) + 0.4 * (1.0 - smooth(gap / 0.8)))
+            }).fold(0.0, f64::max);
+            let fine = gb_clay::sculpt::noise(scale(q, 4.0), 74);
+            return ((0.9 - 0.8 * crease + 0.08 * fine).clamp(0.0, 1.0), on.luck);
+        }
         let mut best = (0.0, 0.5);
         for t in tiles {
             let (a, b) = self.on(t, p);

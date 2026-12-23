@@ -53,7 +53,7 @@ fn color_and_roughness_go_where_they_are_put() {
 fn patterns_make_bumps_that_plain_covers_and_a_tint_keeps() {
     let of = |m: Value| build(&recipe(m)).unwrap();
     let clay = bumps(&of(Value::Null));
-    for pattern in ["scales", "fur"] {
+    for pattern in ["scales", "fur", "wrinkles"] {
         let coat = json!({"color": [0.5, 0.5, 0.5], "pattern": pattern, "size": 0.05});
         let bare = of(json!({"coat": coat}));
         let row = &bare.report["game"]["material"]["layers"][0];
@@ -154,4 +154,27 @@ fn a_texel_that_misses_the_clay_is_painted_too() {
     assert!(maps.color.chunks_exact(4).all(|c| c[0] < 5 && c[1] > 250 && c[2] < 5));
     let rough = maps.orm.chunks_exact(4).zip(maps.normal.chunks_exact(4)).filter(|(o, _)| (o[1] as i32 - 77).abs() < 2).count();
     assert!(rough >= maps.stats["texels"].as_u64().unwrap() as usize, "{rough}");
+}
+
+#[test]
+fn patches_break_a_layer_up_by_their_share_and_streaks_run_down() {
+    let of = |patches: Value| build(&recipe(json!({"blotch": {"color": [1, 0, 0], "patches": patches}}))).unwrap();
+    let red = |b: &BuildResult| { let p = pixels(b, "basecolor"); share(&p, |p| p[0] > 150 && p[1] < 90) };
+    let all = red(&build(&recipe(json!({"blotch": {"color": [1, 0, 0]}}))).unwrap());
+    let few = red(&of(json!({"size": 0.1, "share": 0.25, "edge": 0}))) / all;
+    let many = red(&of(json!({"size": 0.1, "share": 0.75, "edge": 0}))) / all;
+    assert!((0.1..0.45).contains(&few) && (0.55..0.92).contains(&many), "{few} {many}");
+    // The same each time, and another seed is another set.
+    let one = of(json!({"size": 0.1}));
+    assert_eq!(one.glb, of(json!({"size": 0.1})).glb);
+    assert_ne!(one.glb, of(json!({"size": 0.1, "seed": 2})).glb);
+    // Drawn out downward, so it changes faster across than along.
+    let r = Recipe::from_value(recipe(json!({"wet": {"roughness": 0.1, "patches": {"size": 0.05, "length": 0.6, "edge": 1}}}))).unwrap();
+    let cover = &gb_rig::layout(&r).unwrap().material[0];
+    let change = |d: [f64; 3]| (0..400).map(|i| { let p = [0.013 * (i % 20) as f64, 0.017 * (i / 20) as f64, 0.011 * (i % 7) as f64]; (cover.weight(p, "body") - cover.weight([p[0] + d[0], p[1] + d[1], p[2] + d[2]], "body")).abs() }).sum::<f64>();
+    assert!(change([0.02, 0.0, 0.0]) > 3.0 * change([0.0, 0.02, 0.0]));
+    for (patches, says) in [(json!({}), "patches need a size"), (json!({"size": 0.1, "shares": 1}), "shares"), (json!({"size": 0.1, "along": [0, 0, 0]}), "along is a direction")] {
+        let e = format!("{:#}", build(&recipe(json!({"blotch": {"color": [1, 0, 0], "patches": patches}}))).err().expect("it built"));
+        assert!(e.contains(says), "{e}");
+    }
 }

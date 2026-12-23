@@ -8,7 +8,7 @@ use gb_rig::Asset;
 pub struct Point { pub vertex: usize, pub rest: V3, pub normal: V3, pub on: [(usize, f64); 4], pub share: f64 }
 
 impl Point {
-    fn of(asset: &Asset, v: usize, share: f64) -> Point {
+    pub(crate) fn of(asset: &Asset, v: usize, share: f64) -> Point {
         let at = |a: &[f32]| [a[3 * v] as f64, a[3 * v + 1] as f64, a[3 * v + 2] as f64];
         Point { vertex: v, rest: at(&asset.positions), normal: at(&asset.normals), share,
             on: [0, 1, 2, 3].map(|k| (asset.skin_index[4 * v + k] as usize, asset.skin_weight[4 * v + k] as f64)) }

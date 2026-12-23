@@ -142,6 +142,7 @@ Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
 | `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
 | `along` | `chain path` or `keys`, `repeat cycles` | Lays a chain on a drawn curve. See [follow a curve](#follow-a-curve). |
 | `hold` | `limb` or `bone`, `to at point turn` | Keeps a grip on something that moves. See [holds](#holds). |
+| `settle` | `on press tilt` | Lowers the whole body until its pads rest on the ground. See [resting a body](pads.md). |
 
 ### Follow a curve
 

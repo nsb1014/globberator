@@ -11,6 +11,7 @@ mod fin_wave;
 mod hold;
 mod skin;
 mod layer;
+mod settle;
 pub mod m3;
 pub mod ops;
 pub mod pose;

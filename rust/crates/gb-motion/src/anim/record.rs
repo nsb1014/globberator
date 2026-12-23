@@ -441,6 +441,11 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
+    // The body comes to rest before anything takes hold of it.
+    let rested = compiled_ops.as_ref().map(|ops| {
+        let up: Vec<f64> = travel.iter().map(|t| if looped { 0.0 } else { t[1] }).collect();
+        super::settle::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
+    }).unwrap_or_default();
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
@@ -553,6 +558,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["typedContacts"] = json!(typed_contacts);
     }
     if let Some(ops) = &compiled_ops { report["ops"] = ops.report.clone(); }
+    if !rested.is_empty() { report["settled"] = json!(rested); }
     // Where each sliding part went, on the final pose.
     let slid: serde_json::Map<String, Value> = an.rig.parts.iter().filter_map(|p| {
         let (axis, [least, most]) = p.slide?;

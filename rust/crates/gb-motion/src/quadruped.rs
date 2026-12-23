@@ -705,6 +705,11 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
         clips.par_iter_mut().for_each(|c| loose.apply(c));
     }
+    // Then what the ground does to the skin that rests on it.
+    if !asset.layout.pads.is_empty() && !asset.shapes.is_empty() {
+        let pads = crate::pads::Pads::new(asset);
+        clips.par_iter_mut().for_each(|c| pads.apply(c));
+    }
     Ok(clips)
 }
 

@@ -766,7 +766,6 @@ impl Meant {
     }
 
     pub fn on(&self, clip: &str, t: f64) -> bool { (self.clips.is_empty() || self.clips.iter().any(|c| c == clip)) && t >= self.span.0 - 1e-6 && t <= self.span.1 + 1e-6 }
-
 }
 
 /// The parts a mesh's triangles belong to: that of two corners or more, else the first's.

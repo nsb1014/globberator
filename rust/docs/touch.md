@@ -38,7 +38,7 @@ Lengths are in meters. Each row of `pairs` is one pair in one clip, the worst fi
 | --- | --- |
 | `spans` | Each stretch of time that they touch, its deepest time and depth. |
 | `worst.state` | `apart`, `touching` or `inside`. |
-| `worst.depthM`, `gapM` | How far the deepest place is from the other's skin, or how far apart they are. |
+| `worst.depthM`, `gapM` | How far the deepest place is from the other's skin, or how far apart they are. Parts that are joined are always close beside the join, so `gapM` leaves that out. |
 | `worst.wrong`, `byM` | How this differs from what was meant, and by how much. |
 | `worst.places` | The place on each part: now, at rest, its triangle, and the bones that move it. |
 | `worst.joints` | What one degree of each joint does here, and the degrees that would clear it alone. Joints that need more than 45 are left out. |

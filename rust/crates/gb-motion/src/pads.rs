@@ -57,7 +57,7 @@ impl<'a> Pads<'a> {
             // How high each place is, and how far each shape would raise it.
             let turn = |v: V3, p: &Point| p.on.iter().map(|&(b, w)| w * (wm[b][1] * v[0] + wm[b][4] * v[1] + wm[b][7] * v[2])).sum::<f64>();
             let mut low: Vec<(f64, Vec<(usize, f64)>, &Spot)> = self.spots.iter().filter_map(|s| {
-                let shift = clip.shapes.iter().filter(|(_, w)| w[i] != 0.0).fold([0.0; 3], |d, (k, w)| add(d, scale(self.asset.shapes[*k].moves[s.vertex].map(|x| x as f64), w[i] as f64)));
+                let shift = clip.shapes.iter().filter(|(_, w)| w[i] != 0.0).fold([0.0; 3], |d, (k, w)| add(d, scale(clip.shape(self.asset, *k).moves[s.vertex].map(|x| x as f64), w[i] as f64)));
                 let y = posed_point(&Point { rest: add(s.point.rest, shift), ..s.point.clone() }, &wm, &wp, &rest).0[1] + heights[i].1[1];
                 let by: Vec<(usize, f64)> = s.by.iter().map(|(k, d)| (*k, turn(*d, &s.point))).collect();
                 // On a tilted body, skin that moves out can also move down.

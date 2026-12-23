@@ -11,6 +11,7 @@ pub mod refine;
 pub mod touch;
 pub mod loose;
 pub mod pads;
+pub mod soft;
 pub mod follow;
 pub mod links;
 pub mod glides;

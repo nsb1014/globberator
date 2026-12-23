@@ -77,16 +77,33 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Pad>> {
 impl Pad {
     /// How much a vertex is part of the pad, 0 to 1.
     pub fn share(&self, asset: &Asset, v: usize) -> f64 {
-        // Masks are read where the skin was before the cages.
-        let p = asset.rests.get(v).copied().unwrap_or_else(|| { let p = [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64); [p[0], p[1] - asset.ground, p[2]] });
-        self.firm.iter().fold(weight(self.mask.distance(p), self.falloff), |x, (zone, edge)| x * (1.0 - weight(zone.distance(p), *edge)))
+        share(asset, v, &self.mask, self.falloff, 0.0, &self.firm)
     }
+}
+
+/// How much a vertex is part of a mask grown by `more`, less what is `firm`.
+pub(crate) fn share(asset: &Asset, v: usize, mask: &Mask, falloff: f64, more: f64, firm: &[(Mask, f64)]) -> f64 {
+    // Masks are read where the skin was before the cages.
+    let p = asset.rests.get(v).copied().unwrap_or_else(|| { let p = [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64); [p[0], p[1] - asset.ground, p[2]] });
+    firm.iter().fold(weight(mask.distance(p) - more, falloff), |x, (zone, edge)| x * (1.0 - weight(zone.distance(p), *edge)))
+}
+
+/// For each vertex past the clay, the one of these that it goes with: the nearest, if the
+/// same bones move both.
+pub(crate) fn carried(asset: &Asset, moving: &[usize], clay: usize, near: f64, own: &(dyn Fn(usize) -> bool + Sync)) -> Vec<Option<usize>> {
+    let at = |v: usize| [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
+    let shared = |v: usize, u: usize| (0..4).flat_map(|k| (0..4).map(move |l| (4 * v + k, 4 * u + l))).filter(|(k, l)| asset.skin_index[*k] == asset.skin_index[*l]).map(|(k, l)| asset.skin_weight[k].min(asset.skin_weight[l])).sum::<f32>() > 0.5;
+    (clay..asset.vertex_count()).into_par_iter().map(|v| {
+        if !own(v) { return None; }
+        let p = at(v);
+        moving.iter().map(|&u| (len(sub(at(u), p)), u)).filter(|x| x.0 < near).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| shared(v, x.1)).map(|x| x.1)
+    }).collect()
 }
 
 /// The shapes of each pad on a finished asset, in the order they run along the body.
 pub fn shapes(asset: &Asset) -> Vec<(&Pad, std::ops::Range<usize>)> {
     if asset.shapes.is_empty() { return vec![]; }
-    let mut at = asset.shapes.len() - asset.layout.pads.iter().map(|p| p.count).sum::<usize>();
+    let mut at = asset.layout.shapes.len();
     asset.layout.pads.iter().map(|p| { at += p.count; (p, at - p.count..at) }).collect()
 }
 
@@ -165,12 +182,7 @@ fn flatten(asset: &Asset, pad: &Pad) -> Result<(Vec<Vec<[f32; 3]>>, Value)> {
     }).collect();
     // A plate or a scale goes where the clay under it does, if the same bones move both.
     let moving: Vec<usize> = (0..clay).filter(|&v| moves[v] != [0.0; 3]).collect();
-    let shared = |v: usize, u: usize| (0..4).flat_map(|k| (0..4).map(move |l| (4 * v + k, 4 * u + l))).filter(|(k, l)| asset.skin_index[*k] == asset.skin_index[*l]).map(|(k, l)| asset.skin_weight[k].min(asset.skin_weight[l])).sum::<f32>() > 0.5;
-    let near = 2.0 * edge + pad.depth;
-    let pieces: Vec<V3> = (clay..n).into_par_iter().map(|v| {
-        let p = at(v);
-        moving.iter().map(|&u| (len(sub(at(u), p)), u)).filter(|x| x.0 < near).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| shared(v, x.1)).map_or([0.0; 3], |x| moves[x.1])
-    }).collect();
+    let pieces: Vec<V3> = carried(asset, &moving, clay, 2.0 * edge + pad.depth, &|_| true).iter().map(|u| u.map_or([0.0; 3], |u| moves[u])).collect();
     moves.extend(pieces);
     // Shared out between the shapes, so that together they are the whole.
     let step = (to - from).max(1e-9) / pad.count.max(2).saturating_sub(1) as f64;

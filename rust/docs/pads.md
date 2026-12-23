@@ -2,6 +2,7 @@
 
 A pad is skin that carries weight. Where a clip presses it into the ground, it goes flat and the
 skin beside it bulges out. Use pads for a crawling seal's belly, a sleeping dog's flank or a snake's underside.
+For skin that the creature's own limbs press, use [soft skin](soft.md).
 
 ```json
 "pads": {"belly": {"depth": 0.04}},

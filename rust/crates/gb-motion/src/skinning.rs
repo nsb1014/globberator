@@ -46,10 +46,10 @@ pub(crate) fn posed_point(p: &crate::contact::Point, wm: &[[f64; 9]], wp: &[V3],
 /// The skin at time t of a clip (None = rest), with the clip's shapes on.
 pub fn posed_skin(asset: &Asset, clip: Option<&Clip>, t: f64) -> (Vec<f32>, Vec<f32>) {
     let (wm, wp) = pose_at(asset, clip, t);
-    let on = clip.filter(|c| !c.shapes.is_empty()).map(|c| c.shape_weights(t, asset.shapes.len())).unwrap_or_default();
+    let on = clip.filter(|c| !c.shapes.is_empty()).map(|c| c.shape_weights(t, asset.shapes.len() + c.dents.len())).unwrap_or_default();
     if on.iter().all(|w| *w == 0.0) { return skin_vertices(asset, &wm, &wp); }
     let (mut p, mut n) = (asset.positions.clone(), asset.normals.clone());
-    for (s, w) in asset.shapes.iter().zip(&on).filter(|(_, w)| **w != 0.0) {
+    for (s, w) in asset.shapes.iter().chain(clip.iter().flat_map(|c| c.dents.iter().map(|d| &**d))).zip(&on).filter(|(_, w)| **w != 0.0) {
         for (p, d) in p.iter_mut().zip(s.moves.iter().flatten()) { *p += d * *w as f32; }
         for (n, d) in n.iter_mut().zip(s.normals.iter().flatten()) { *n += d * *w as f32; }
     }

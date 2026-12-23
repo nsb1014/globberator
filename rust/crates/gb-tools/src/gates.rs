@@ -706,6 +706,19 @@ pub fn glide_flags(built: &Value, clips: &Value) -> Vec<Value> {
     crowded.chain(loose).chain(moved).collect()
 }
 
+/// Soft skin that is pressed further than it can give. Once for each area and what presses
+/// it, at the worst of its clips.
+pub fn soft_flags(clips: &Value) -> Vec<Value> {
+    let mut worst: std::collections::BTreeMap<(String, String), (f64, f64, String, String)> = Default::default();
+    for c in clips.as_array().into_iter().flatten() { for (name, s) in c["soft"].as_object().into_iter().flatten() {
+        let (Some(by), Some(t), Some(part)) = (s["stillIn"]["by"].as_f64(), s["stillIn"]["time"].as_f64(), s["stillIn"]["part"].as_str()) else { continue };
+        let row = worst.entry((name.clone(), part.to_string())).or_insert((0.0, 0.0, String::new(), String::new()));
+        if by > row.0 { *row = (by, t, c["name"].as_str().unwrap_or("").to_string(), s["stillIn"]["into"].as_str().unwrap_or("").to_string()); }
+    } }
+    worst.into_iter().map(|((name, part), (by, t, clip, into))| json!({"severity": "warning", "class": "design", "blocking": false, "source": "soft", "issue": "stillIn", "area": name, "part": part, "clip": clip, "time": t,
+        "look": format!("{clip} at {t:.4}s: {part} is still {by:.3} into the soft skin {name} after it has given way; raise its depth, or turn the limb away with motion clear --clip {clip} --between {into},{part}")})).collect()
+}
+
 /// A pattern too fine for the texture to hold.
 pub fn material_flags(material: &Value) -> Vec<Value> {
     material["layers"].as_array().into_iter().flatten().filter_map(|l| {

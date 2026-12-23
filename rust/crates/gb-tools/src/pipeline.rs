@@ -104,6 +104,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     } else { recipe };
     let tm = std::time::Instant::now();
     let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
+    gb_motion::soft::adopt(&mut asset, &mut clips);
     let t_motion = tm.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;

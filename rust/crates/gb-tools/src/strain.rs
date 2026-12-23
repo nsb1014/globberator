@@ -394,7 +394,7 @@ mod tests {
         let clip = Clip {
             shapes: vec![],
             glides: vec![],
-            before: None,
+            before: None, dents: vec![],
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 0.137, 1.],
@@ -439,7 +439,7 @@ mod tests {
         let shallow = Clip {
             shapes: vec![],
             glides: vec![],
-            before: None,
+            before: None, dents: vec![],
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 1.],

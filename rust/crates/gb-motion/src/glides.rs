@@ -219,7 +219,7 @@ impl Glides {
             let mut worst: Option<(f64, usize, f64, f64)> = None;
             let mut flat = None;
             for f in 0..quats.len() {
-                let on: Vec<(usize, f64)> = clip.shapes.iter().map(|(s, w)| (*s, w[f] as f64)).collect();
+                let on: Vec<(usize, f64)> = clip.shapes.iter().filter(|s| s.0 < asset.shapes.len()).map(|(s, w)| (*s, w[f] as f64)).collect();
                 let g = clip.glides[k][f];
                 let Some((q, t)) = self.place(k, [g[0] as f64, g[1] as f64], &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
                 let far = len(sub(t, trans[f][way.carrier]));

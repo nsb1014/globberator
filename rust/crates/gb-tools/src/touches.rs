@@ -134,6 +134,7 @@ impl Shown {
         let whole = recipe.expanded()?.into_owned();
         let mut asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
         let mut clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
+        gb_motion::soft::adopt(&mut asset, &mut clips);
         let unit = gb_game::resolve_scale(&asset, &whole, None)?.meters_per_unit;
         gb_game::scale_asset(&mut asset, &mut clips, unit);
         let bones = asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect();

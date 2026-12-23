@@ -64,7 +64,7 @@ fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32],
 
 /// The normals of the surface moved by `moves`, less the ones it had.
 
-pub(crate) fn turned(positions: &[f32], moves: &[[f32; 3]], normals: &[f32], indices: &[u32]) -> Vec<[f32; 3]> {
+pub fn turned(positions: &[f32], moves: &[[f32; 3]], normals: &[f32], indices: &[u32]) -> Vec<[f32; 3]> {
     let there: Vec<f32> = positions.iter().zip(moves.iter().flatten()).map(|(a, b)| a + b).collect();
     vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect()
 }
@@ -568,7 +568,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
-    if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); }
+    if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); crate::soft::apply(&mut asset)?; }
     crate::invariants::validate(&asset)?;
     Ok(asset)
 }
@@ -604,6 +604,7 @@ fn lay_paths(lay: &mut Layout, positions: &[f32], indices: &[u32], region: &[u32
     let mut masks: Vec<(&str, &mut gb_clay::sculpt::Mask)> = vec![];
     for s in &mut lay.shapes { for o in &mut s.ops { masks.push((&s.name, &mut o.mask)); masks.extend(o.protect.iter_mut().map(|p| (s.name.as_str(), &mut p.0))); } }
     for a in &mut lay.loose { masks.push((&a.name, &mut a.mask)); masks.extend(a.firm.iter_mut().map(|p| (a.name.as_str(), &mut p.0))); }
+    for s in &mut lay.soft { masks.push((&s.name, &mut s.mask)); masks.extend(s.firm.iter_mut().map(|m| (s.name.as_str(), &mut m.0))); }
     for p in &mut lay.pads { masks.push((&p.name, &mut p.mask)); masks.extend(p.firm.iter_mut().map(|m| (p.name.as_str(), &mut m.0))); }
     for c in &mut lay.material { masks.extend(c.masks.iter_mut().chain(c.protect.iter_mut().map(|p| &mut p.0)).map(|m| (c.name.as_str(), m))); }
     for c in &mut lay.cages { if let Some(m) = &mut c.mask { masks.push((&c.name, m)); } }

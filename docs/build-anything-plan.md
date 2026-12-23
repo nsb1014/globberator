@@ -166,6 +166,7 @@ test animals happen to need it.
 | Holds | Built, see [holds](../rust/docs/motion-ops.md#holds). Before, `reach` aimed at one fixed point, and `plant` checked a contact without keeping it. |
 | Slides | Built, see [slides](../rust/docs/rig-controls.md#slide-a-part-along-a-line). Before, a clip could move a bone, but nothing limited it. Straight lines only. |
 | Glides | Built, see [glides](../rust/docs/glides.md). Before, a limb's root was fixed to one bone, so a shoulder blade or the root of a flipper couldn't follow the curve of the body under it. |
+| Soft skin | Built, see [soft skin](../rust/docs/soft.md). Before, a flipper against a belly or a thigh against a flank cut into it. The dent is worked out for each place on the skin and each key, then a few keys' own dents are kept as shapes. A fixed grid of dents was tried first: it left a hollow round the limb and took many times more shapes. |
 | Shape change | Built, see [shapes](../rust/docs/shapes.md). Before, exports wrote no morph targets. The skin moves in a straight line between two forms. |
 | Loose material | Built, see [loose skin](../rust/docs/loose.md). Before, springs moved chains of bones only, in loops only, and passed through the body. An area moves as one lump, without folds. |
 | Linked joints | Built, see [linked joints](../rust/docs/links.md). Before, there was no way to close a loop. Each bar turns about one axis or slides along one line. |

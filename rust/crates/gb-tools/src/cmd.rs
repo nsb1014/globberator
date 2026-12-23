@@ -317,6 +317,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         flags.extend(crate::gates::layer_flags(&report["layers"]));
         flags.extend(crate::gates::link_flags(&report["clips"]));
         flags.extend(crate::gates::glide_flags(&report["glides"], &report["clips"]));
+        flags.extend(crate::gates::soft_flags(&report["clips"]));
         flags.extend(crate::gates::ground_flags(&gates));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
         let declared = crate::deformations::summary(flags.iter());

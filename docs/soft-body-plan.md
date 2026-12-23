@@ -8,6 +8,10 @@ a dewlap need the same ones.
 
 ## What the walrus showed
 
+The causes below are a reading of one video, not of its recipe. The clip also moved its limbs in ways that
+no skin tool fixes: how a flipper pivots, when it pushes, and what carries the body between pushes. So each
+step first tries the controls that exist, and shows the gap with the same recipe before and after.
+
 | Seen in the clip | Cause |
 | --- | --- |
 | The rear floats above the ice in a crawl, and the belly never flattens | Nothing rests a body on a surface |
@@ -23,22 +27,32 @@ a dewlap need the same ones.
 
 ## Steps
 
+The first five are about weight and movement in plain clay:
+
 1. **Rest on the ground.** Mark skin that can carry weight. Where a clip presses it into the ground, it
    goes flat and the skin beside it bulges. An op lowers and tilts the trunk until it rests.
-2. **Waves through soft skin.** Split a loose area into linked patches, so a jolt at one end
+2. **Waves through soft skin.** Split a `loose` area into linked patches, so a jolt at one end
    travels to the other and dies away.
-3. **Folds that come and go.** Let a shape follow a joint's bend, so skin bunches on the inside of a
-   bend. Add one sculpt op that makes a set of broad, rounded folds.
-4. **Hide.** Add patterns that don't repeat: blotches, and wrinkles that cross. Add a wet layer with
-   streaks, and light through thin edges.
-5. **Uneven rows.** Vary and clump the pieces of a row, and let them swing one after another.
-6. **Small irregular motion.** Let any track wander slightly. A loop still closes, and the same recipe
-   always gives the same motion.
-7. **Generated clips as starting points.** Say plainly that they are. Take pace from the animal's size
+3. **Folds that come and go.** Let one of the recipe's `shapes` follow a joint's bend, so skin bunches on the
+   inside of a bend. Add one sculpt op that makes a set of broad, rounded folds.
+4. **Generated clips as starting points.** Say plainly that they are. Take pace from the animal's size
    and stated speed, tuck the legs in flight, and let the body move in a many-legged walk.
+5. **Small irregular motion.** Let any track wander slightly. A loop still closes, and the same recipe
+   always gives the same motion.
+
+The last two are optional and stay out of the main clay path:
+
+6. **Uneven rows.** Vary the pieces of a row, such as spines, plates or whiskers, and let them swing one
+   after another.
+7. **Hide.** Add patterns that don't repeat, a wet layer with streaks, and light through thin edges.
+
+Alongside step 1, the start guide asks for the action's context first: what carries the weight, what pushes and when.
+A walk on level ice and a haul-out are different actions. Block those key poses on the bare rig, then look
+at the skin.
 
 ## Rules
 
+- **Passing the checks doesn't mean it looks natural.** Each step is judged by watching clips at normal speed.
 - **Nothing here is on by default.** A recipe that doesn't use a feature builds the same file as before.
 - **Findings are notes or warnings.** Only skin that still ends up below the ground fails, as it does now.
 - **Standard glTF only for shape and motion.** Joints and morph targets play anywhere. Material extensions
@@ -49,11 +63,18 @@ a dewlap need the same ones.
 
 The skin's flat form is a morph target for each stretch of the body. For a press depth *d*, every
 point less than *d* above the lowest one moves up to that height, and the skin beside it moves out to
-make room. Turned on by a share *u*, the lowest point rises by exactly *u·d* and no other point is below it.
-So each frame needs only the smallest *u* that keeps the skin out of the ground. There is no
-simulation, and the skin doesn't sink in between the two forms.
+make room.
 
-This fits rounded undersides on level ground. It won't wrap a belly over an edge or a boulder.
+That is exact only in the rest pose. A morph is applied before the joints bend the skin, so on a rolled,
+bent or tilted trunk its push is no longer straight up, and another point can become the lowest. So
+every key is solved on the final posed skin, after the other shapes and springs, for how far up each shape
+moves each point there. What is still below the ground is reported, and the ground check measures the
+exported file at and between keys on every detail level.
+
+- **Only declared pads carry weight,** and only while the clip says it is on the ground.
+- **Between keys nothing is solved.** The check covers the midpoints.
+- **Volume is matched roughly, not kept.** The bulge comes from the shape of the section at rest.
+- **It fits rounded undersides on level ground.** It won't wrap a belly over an edge or a boulder.
 
 ## What stays out
 

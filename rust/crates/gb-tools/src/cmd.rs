@@ -16,12 +16,6 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
                                        drawing; a part fused into the host's clay reports that it has no inside to cut
-  benchmark validate|lock|prepare|start|finish|score|ledger ...
-                                       the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
-                                       prepare run packs with only the allowed context and a runner directory outside them, record
-                                       each run's start and finish from the runner's side, score the delivered GLB (measures, clip
-                                       gates, reviewer record), and total every started run per brief (first, assisted, corrected,
-                                       regression)
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,
                                        support schedule, typed ops (units, order, events, conflicts) and diagnostics
@@ -430,7 +424,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = a.get("out").context("preview needs --out VIEWER.html")?;
             crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
         }
-        "benchmark" => crate::benchmark::command(&a),
         "mount" => {
             need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;

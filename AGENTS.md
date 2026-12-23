@@ -69,5 +69,4 @@ There are already many. Before you add one, ask what someone would do differentl
 
 ## Leave alone
 
-`docs/benchmarks` is a frozen series, and `docs/construction-evidence` records past
-runs. Don't edit them to match new code.
+`docs/construction-evidence` records past runs. Don't edit it to match new code.

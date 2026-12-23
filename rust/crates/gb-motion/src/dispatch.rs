@@ -290,7 +290,7 @@ pub fn select(
                 _ => {}
             }
         } else if custom {
-            inputs.take(&["style", "overlay", "finWave", "ops"]);
+            inputs.take(&["style", "overlay", "finWave", "ops", "ground"]);
             if spec.get("base").is_some() {
                 inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
             } else {

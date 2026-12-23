@@ -72,8 +72,11 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
                         .filter(|e| e["foot"] == *key)
                         .filter_map(|e| e["time"].as_f64()),
                 );
+                times.extend(j::ground_moments(&clip.report).into_iter().filter(|t| (0. ..=clip.duration).contains(t)));
                 times.sort_by(f64::total_cmp);
                 times.dedup();
+                times.retain(|&t| j::on_ground(&clip.report, t));
+                if times.is_empty() { continue; }
                 let mut gap = (0.0, 0.0);
                 let mut low = (f64::INFINITY, 0.0);
                 for &t in &times {

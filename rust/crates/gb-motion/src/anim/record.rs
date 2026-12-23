@@ -115,6 +115,30 @@ fn last_key(tracks: &std::collections::HashMap<String, Vec<(f64, f64)>>, bones: 
     bones.iter().filter(|b| !b.phase).map(BoneTrack::end_time).fold(last, f64::max)
 }
 
+/// When a clip says it stands on the ground.
+enum Ground { Unsaid, Always, Never, During(Vec<[f64; 2]>) }
+
+/// `motion.clips.NAME.ground`. Its times run to `length`, as the clip's tracks do.
+fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
+    let at = format!("motion.clips.{clip}.ground");
+    Ok(match spec.get("ground") {
+        None => Ground::Unsaid,
+        Some(Value::Bool(true)) => Ground::Always,
+        Some(Value::Bool(false)) => Ground::Never,
+        Some(v) => {
+            let spans: Vec<[f64; 2]> = serde_json::from_value(v.clone()).with_context(|| format!("{at}: expected true, false, or the times it is on the ground as [[from, to], ...]"))?;
+            anyhow::ensure!(!spans.is_empty(), "{at}: no times given; use false for a clip that is never on the ground");
+            let mut last = f64::NEG_INFINITY;
+            for [a, b] in &spans {
+                anyhow::ensure!(*a >= 0. && a < b && *b <= length + 1e-6, "{at}: [{a}, {b}] must run forward within the clip, from 0 to {length}");
+                anyhow::ensure!(*a > last, "{at}: [{a}, {b}] must start after the one before it ends");
+                last = *b;
+            }
+            Ground::During(spans)
+        }
+    })
+}
+
 /// Check clip tracks before baking, and return the last timed key in seconds.
 /// Also compiles typed ops, rejecting ambiguous writes; returns their report.
 pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<(f64, Value)> {
@@ -123,6 +147,7 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let phase = spec.get("base").is_some();
     let length = if phase { 1. } else { j::f(spec, "length", last.max(0.1)) };
     let looped = if phase { true } else { spec["loop"].as_bool() == Some(true) };
+    read_ground(clip, spec, length)?;
     let ops = super::ops::compile_checked(rig, parents, clip, spec, phase, length, looped)?;
     Ok((last, ops.map_or(Value::Null, |o| o.report)))
 }
@@ -510,6 +535,20 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },
     });
+    if let Some(spec) = custom {
+        let phase = spec.get("base").is_some();
+        match read_ground(name, spec, if phase { 1. } else { duration })? {
+            Ground::Always => report["grounded"] = json!(true),
+            Ground::Never => report["grounded"] = json!(false),
+            Ground::During(spans) => {
+                report["grounded"] = json!(true);
+                report["groundTimes"] = json!(spans.iter().map(|s| s.map(|t| round_dp(if phase { t * duration } else { t }, 6))).collect::<Vec<_>>());
+            }
+            // A generated clip knows. A hand-made one that plants nothing has not said.
+            Ground::Unsaid if !phase && !typed_contacts.iter().any(|c| c["type"] == "plant") => report["groundAssumed"] = json!(true),
+            Ground::Unsaid => {}
+        }
+    }
     if !typed_contacts.is_empty() {
         report["typedContacts"] = json!(typed_contacts);
     }

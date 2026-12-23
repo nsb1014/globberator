@@ -18,7 +18,8 @@ pub(super) fn measure_for(glb: &GlbAsset, only: Option<&str>) -> Result<Value> {
         // the measurement of the clips that can.
         match clip_rows(glb, anim, name) {
             Ok((clip, ok)) => {
-                pass &= ok;
+                // It never said it stands on the ground, so this is for review.
+                pass &= ok || anim["extras"]["globberator"]["groundAssumed"] == true;
                 rows.extend(clip);
             }
             Err(e) => {
@@ -58,6 +59,10 @@ fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bo
     let duration = *keys.last().context("animation without keys")?;
     let mut times = keys.clone();
     times.extend(keys.windows(2).map(|w| (w[0] + w[1]) * 0.5));
+    // Only while it stands on the ground, however short that is.
+    times.extend(j::ground_moments(meta).into_iter().filter(|t| (0. ..=duration).contains(t)));
+    times.retain(|&t| j::on_ground(meta, t));
+    let assumed = meta["groundAssumed"] == true;
     for (lod, (_, mesh)) in glb.mesh_nodes().iter().enumerate() {
         let mut peak = (0., 0., 0, 0.);
         for &t in &times {
@@ -92,6 +97,10 @@ fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bo
         rows.push(json!({"clip":name,"lod":lod,"mesh":mesh,"grounded":true,
                 "keys":keys.len(),"samples":times.len(),"peakTime":peak.1,"belowVertices":peak.2,
                 "thirdDepthM":peak.0,"deepestAtPeakM":peak.3,"pass":ok}));
+        let row = rows.last_mut().unwrap();
+        if assumed { row["assumed"] = json!(true); }
+        if meta["groundTimes"].is_array() { row["groundTimes"] = meta["groundTimes"].clone(); }
+        if !ok && !assumed { row["fix"] = json!(format!("Raise the body or change the pose there. If {name} should be below the ground at {:.3} s, say when it is on the ground: motion.clips.{name}.ground, false or [[from, to], ...]", peak.1)); }
     }
     Ok((rows, pass))
 }

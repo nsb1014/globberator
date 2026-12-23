@@ -307,7 +307,9 @@ pub struct Reading {
     pub within: Option<usize>,
     /// How deep they fold into each other in their seat, beyond the rest pose.
     pub seat: f64,
-    /// How deep a piece that is set into the other is there, all told.
+    /// Where that is, on each, and in the pose.
+    pub fold: Option<([Spot; 2], [V3; 2])>,
+    /// How deep they are in each other in their seat, all told.
     pub set: f64,
     /// Why the depth is only an estimate, if it is.
     pub doubt: Option<&'static str>,
@@ -369,6 +371,9 @@ impl Pair {
         pair
     }
 
+    /// Whether the two are one piece of skin, or one part.
+    pub fn one_skin(&self) -> bool { self.shared.is_some() }
+
     pub fn other(&self) -> &Patch { self.b.as_deref().unwrap_or(&self.a) }
 
     fn seated(&self, mesh: &Mesh, f: u32) -> bool { !self.seat.is_empty() && (0..3).any(|k| self.seat.contains(&mesh.place[mesh.indices[3 * f as usize + k] as usize])) }
@@ -403,7 +408,7 @@ impl Pair {
         }
         let b = self.other();
         let p = &pose.p[..];
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, set: 0.0, doubt: None };
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
         if self.a.is_empty() || b.is_empty() { return r; }
         if !far {
             let ((al, ah), (bl, bh)) = (pose.bounds(&self.a), pose.bounds(b));
@@ -420,13 +425,21 @@ impl Pair {
             let wraps = pose.winding(to, tree);
             let (lo, hi) = pose.bounds(to);
             let boxed = |q: V3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
-            // `seated` is how deep it was set there, if it is in the seat.
-            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>, sunk: bool| -> bool {
+            // `seated` is how deep it was set there, if it is in the seat: 0 if it was outside.
+            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>| -> bool {
                 if !boxed(q) { return false; }
                 let w = wraps.at(tree, q);
                 if w <= 0.5 { return false; }
                 let Some(h) = tree.closest(q, f64::INFINITY, |_, _| true) else { return false };
-                if let Some(was) = seated { r.seat = r.seat.max(h.t - was); if sunk { r.set = r.set.max(h.t); } return false; }
+                if let Some(was) = seated {
+                    r.set = r.set.max(h.t);
+                    if h.t - was > r.seat {
+                        let there = mesh.on(to.faces[h.face] as usize, p, h.point);
+                        r.seat = h.t - was;
+                        r.fold = Some(if side == 0 { ([spot(), there], [q, h.point]) } else { ([there, spot()], [h.point, q]) });
+                    }
+                    return false;
+                }
                 if h.t > best.depth {
                     // Out through the nearest skin.
                     let way = if h.t > 1e-9 { scale(sub(h.point, q), 1.0 / h.t) } else { normal(tree.corners(h.face)) };
@@ -439,11 +452,10 @@ impl Pair {
             let mut free = 0;
             let mut held = 0;
             for &v in &from.places {
-                let sunk = self.sunk.get(&v).copied();
-                let seated = sunk.or_else(|| self.seat.contains(&v).then_some(0.0));
+                let seated = self.sunk.get(&v).copied().or_else(|| self.seat.contains(&v).then_some(0.0));
                 let at = || { let f = from.face_at(mesh, v) as usize;
                     Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) } };
-                let hit = deep(vertex(p, v as usize), &at, seated, sunk.is_some());
+                let hit = deep(vertex(p, v as usize), &at, seated);
                 if seated.is_none() { free += 1; held += hit as usize; }
             }
             r.inside += held;
@@ -457,7 +469,7 @@ impl Pair {
                     let share = [i as f64 / 4.0, j as f64 / 4.0, (4 - i - j) as f64 / 4.0];
                     if share.contains(&1.0) { continue; }
                     let s = Spot { face: f as usize, share };
-                    deep(mesh.at(p, s), &|| s, None, false);
+                    deep(mesh.at(p, s), &|| s, None);
                 } }
             }
         }
@@ -552,7 +564,7 @@ impl Pair {
     /// fold only meets what is next to it, and follows the buried skin from there.
     /// How deep it is, is how far back to the skin it went through.
     fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64) -> Reading {
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, set: 0.0, doubt: None };
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
         if self.a.is_empty() || self.other().is_empty() { return r; }
         if self.a.sheet || self.other().sheet { r.doubt = Some("a sheet can't be measured against skin it is part of"); return r; }
         let p = &pose.p[..];
@@ -678,11 +690,21 @@ impl Pair {
         // In the seat, only how far the two sides of the fold go past each other.
         for (f, g) in folds {
             let (c, d) = (corners(p, &mesh.indices, f as usize), corners(p, &mesh.indices, g as usize));
-            for (c, d, f) in [(c, d, f), (d, c, g)] {
+            for (side, c, d, f, g) in [(0, c, d, f, g), (1, d, c, g, f)] {
                 let up = normal(d);
-                for (q, v) in c.into_iter().zip(own(f as usize)) { let deep = -dot(sub(q, d[0]), up); if deep > r.seat && buried(q, vertex(&pose.n, v as usize)) { r.seat = deep; } }
+                for (k, v) in own(f as usize).into_iter().enumerate() {
+                    let deep = -dot(sub(c[k], d[0]), up);
+                    if deep <= r.seat || !buried(c[k], vertex(&pose.n, v as usize)) { continue; }
+                    let (at, middle) = (add(c[k], scale(up, deep)), scale(add(add(d[0], d[1]), d[2]), 1.0 / 3.0));
+                    let mut share = [0.0; 3];
+                    share[k] = 1.0;
+                    let (spot, there) = (Spot { face: f as usize, share }, mesh.on(g as usize, p, middle));
+                    r.seat = deep;
+                    r.fold = Some(if side == 0 { ([spot, there], [c[k], at]) } else { ([there, spot], [at, c[k]]) });
+                }
             }
         }
+        r.set = r.seat;
         r
     }
 }
@@ -874,6 +896,35 @@ mod tests {
         assert!(near(r.set, 0.15) && near(r.seat, 0.05), "{r:?}");
         let (pair, r) = from_rest(within(), host(), true, 0.0);
         assert!(pair.joined && r.depth == 0.0 && near(r.set, 0.5 - 0.1 / 3.0), "{r:?}");
+    }
+
+    /// A post set into a slab, and then bent over beside its seat.
+    #[test]
+    fn skin_that_a_bend_buries_beside_a_mount_is_counted_and_located() {
+        let (post, slab) = (block([0.0, 0.7, 0.0], [0.2, 0.3, 0.2], 6), block([0.0; 3], [2.0, 0.5, 2.0], 8));
+        let (p, t, own) = join(&[post.clone(), slab]);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), true);
+        let mut last = 0.0;
+        for degrees in [0.0f64, 3.0, 50.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let mut now = p.clone();
+            for v in now[..post.0.len()].chunks_exact_mut(3) { let (x, y) = (v[0] as f64, v[1] as f64 - 0.5); (v[0], v[1]) = ((x * cos + y * sin) as f32, (0.5 - x * sin + y * cos) as f32); }
+            // The slab's top is flat, so how deep each corner is, is how far it is under it.
+            let under = |p: &[f32], v: usize| (0.5 - p[3 * v + 1] as f64).max(0.0);
+            let corners = 0..post.0.len() / 3;
+            let (all, more) = corners.fold((0.0f64, 0.0f64), |(a, m), v| (a.max(under(&now, v)), m.max(under(&now, v) - under(&p, v))));
+            let r = pair.measure(&mesh, &Posed::new(now.clone(), p.clone()), 1e-3);
+            assert!(near(r.set.max(r.depth), all) && near(r.seat.max(r.depth), more), "{degrees}: {all} {more} {r:?}");
+            assert!(r.seat >= last - 1e-9, "{r:?}");
+            last = r.seat;
+            if degrees > 0.0 {
+                let (spots, at) = r.fold.unwrap();
+                let was = (0.5 - mesh.at(&p, spots[0])[1]).max(0.0);
+                assert!(near(0.5 - at[0][1] - was, r.seat) && near(at[1][1], 0.5) && len(sub(mesh.at(&now, spots[0]), at[0])) < 1e-6 && len(sub(mesh.at(&now, spots[1]), at[1])) < 1e-6, "{r:?}");
+            }
+        }
+        assert!(last > 0.1);
     }
 
     /// Two solids far apart at rest, then as given.

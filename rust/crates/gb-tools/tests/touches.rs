@@ -506,3 +506,58 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
         if let Some(one) = one { assert!((num(&one["worst"]["depthM"]) - num(&p["worst"]["depthM"])).abs() < 1e-3, "{one} {p}"); }
     }
 }
+
+/// Whether faces go around a point: the angle they all cover, seen from there.
+fn inside(p: V3, faces: &[[V3; 3]]) -> bool {
+    faces.iter().map(|c| { let [a, b, c] = c.map(|x| sub(x, p)); let (x, y, z) = (len(a), len(b), len(c));
+        2.0 * dot(a, cross(b, c)).atan2(x * y * z + dot(a, b) * z + dot(b, c) * x + dot(c, a) * y) }).sum::<f64>() > 2.0 * std::f64::consts::PI
+}
+
+/// A post set into the back, which leans over beside its own seat.
+#[test]
+fn skin_that_a_bend_buries_beside_a_mount_is_seen_and_held_to_what_was_asked() {
+    let dir = scratch("touch-seat");
+    let lean = |degrees: f64| {
+        let mut r = creature();
+        r["parts"] = json!([{"uid": "post", "part": "prims", "surface": "independent", "mount": {"bind": ["r0", "r1", 0.3], "theta": 90},
+            "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.09, 0], "radii": [0.05, 0.13, 0.05]}]}}]);
+        r["motion"]["clips"]["press"] = json!({"length": 1.0, "loop": false, "tracks": {"bone:post.rotation": [[0, 0, 0, 0], [0.5, degrees, 0, 0], [1, 0, 0, 0]]}});
+        r
+    };
+    let mut seats = vec![];
+    for (name, degrees) in [("mild", 4.0), ("bent", 20.0)] {
+        let r = lean(degrees);
+        let file = export(&dir, &format!("{name}.glb"), &r);
+        let glb = GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap();
+        let unit = root(&glb, "L").1;
+        for lod in 0..3 {
+            // Every corner of either that is in the other, as `depth` counts them.
+            let deep = |t: Option<f64>| {
+                let two = ["post", "body"].map(|n| part(&glb, lod, n, t));
+                let solid = |k: usize| two[k].iter().copied().filter(|c| len(cross(sub(c[1], c[0]), sub(c[2], c[0]))) > 0.0).collect::<Vec<_>>();
+                (0..2).flat_map(|k| { let other = solid(1 - k); two[k].iter().flatten().map(|p| if inside(*p, &other) { other.iter().map(|c| off(*p, c)).fold(f64::INFINITY, f64::min) } else { 0.0 }).collect::<Vec<_>>() }).collect::<Vec<_>>()
+            };
+            let was = deep(None);
+            // What lies deepest there can be so before the bend is at its most.
+            let (all, more) = (0..=10).map(|i| deep(Some(0.05 * i as f64))).fold((0.0f64, 0.0f64), |(a, m), now| (now.iter().copied().fold(a, f64::max), now.iter().zip(&was).map(|(x, y)| x - y).fold(m, f64::max)));
+            let v = lod.to_string();
+            let scan = touch(&file, &["--lod", &v]).unwrap();
+            assert!(pair(&scan, "body", "post").is_none() && scan["asMeant"] == true, "nothing was asked: {scan}");
+            let fold = scan["seatFolds"]["deepest"].as_array().unwrap().iter().find(|f| f["between"] == json!(["body", "post"])).unwrap_or_else(|| panic!("{scan}"));
+            assert!((num(&fold["seatM"]) - more).abs() < 0.003 * unit && fold["places"][1]["part"] == "post", "{more} {fold}");
+            if lod == 0 { seats.push((all, more)); }
+            // What is allowed is of the depth that is there, seat and all.
+            for (allowed, wrong) in [(all + 0.004 * unit, false), (all - 0.004 * unit, true)] {
+                let p = save(&dir, "m.json", &meant(&r, json!([{"between": ["post", "body"], "as": "press", "depth": allowed / unit}])));
+                for named in [vec![], vec!["--between", "post,body"]] {
+                    let mut args = vec!["--lod", &v, "--recipe", p.to_str().unwrap()];
+                    args.extend(named);
+                    let got = touch(&file, &args).unwrap();
+                    assert_eq!(got["asMeant"], !wrong, "{name} {lod} {allowed}: {got}");
+                    if wrong && name == "bent" && lod == 0 { assert!(got["pairs"][0]["next"].as_str().unwrap().contains("turn one of the joints"), "the bend did it: {got}"); }
+                }
+            }
+        }
+    }
+    assert!(seats[1].1 > seats[0].1 + 0.02, "the bend buries much more: {seats:?}");
+}

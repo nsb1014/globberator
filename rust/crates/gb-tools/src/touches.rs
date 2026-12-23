@@ -325,25 +325,33 @@ fn held(recipe: &Recipe, clips: &[String]) -> (Vec<Meant>, Vec<Value>) {
     (firm, rest)
 }
 
+/// A fold beside the join of two parts that are one skin is mild up to this share of how far
+/// the seat goes. Every joint that bends has one.
+const MILD: f64 = 0.1;
+
 /// Whether one moment is as it was meant, and by how much not.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum State { Apart, Touching, Inside }
 
 struct Moment { t: f64, r: Reading, meant: Option<usize>, some: [Vec<V3>; 2] }
 
-struct Judge<'a> { itself: bool, meant: Vec<&'a Meant>, unit: f64, enough: f64 }
+struct Judge<'a> { itself: bool, shared: bool, reach: f64, meant: Vec<&'a Meant>, unit: f64, enough: f64 }
 
 impl Judge<'_> {
     fn state(&self, m: &Moment) -> State {
         let r = &m.r;
         // A piece that is set into the other touches it there. That only matters to what is meant of the two.
-        if m.meant.is_some() && r.set > 0.0 && r.depth <= self.enough { return State::Touching; }
+        if m.meant.is_some() && !self.shared && r.set > 0.0 && r.depth <= self.enough { return State::Touching; }
         if r.depth > self.enough { State::Inside } else if r.depth > 0.0 || r.gap.is_some_and(|g| g <= self.enough) { State::Touching } else { State::Apart }
     }
     /// Rows further down the recipe have the last word.
     fn on(&self, clip: &str, t: f64) -> Option<usize> { (0..self.meant.len()).rev().find(|&i| self.meant[i].on(clip, t)) }
-    /// How deep it counts for. What is meant of two parts covers the seat too, where one is set into the other.
-    fn depth(&self, m: &Moment) -> f64 { if m.meant.is_some() { m.r.depth.max(m.r.set) } else { m.r.depth } }
+    /// How deep it counts for. What is meant of two parts covers the seat too, where one is
+    /// set into the other. Where they are one skin the join itself is no touch, so a fold
+    /// beside it is told of and not judged.
+    fn depth(&self, m: &Moment) -> f64 { if m.meant.is_some() && !self.shared { m.r.depth.max(m.r.set) } else { m.r.depth } }
+    /// Whether a fold beside the join is deeper than what is meant allows, and wasn't judged.
+    fn unsure(&self, m: &Moment) -> bool { self.shared && m.meant.is_some() && m.r.seat > self.allowed(m) + self.enough.max(MILD * self.reach) }
     fn allowed(&self, m: &Moment) -> f64 { m.meant.map_or(0.0, |i| self.meant[i].depth * self.unit) }
     /// What is wrong, and by how many metres.
     fn wrong(&self, m: &Moment) -> Option<(&'static str, f64)> {
@@ -464,7 +472,10 @@ struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static
 
 /// What a pair does in a clip, a moment at a time, so that the moments needn't be kept.
 #[derive(Default)]
-struct Track { spans: Vec<Span>, worst: Option<Moment>, count: usize, inside: bool, wrong: bool }
+struct Track { spans: Vec<Span>, worst: Option<Moment>, fold: Option<Fold>, unsure: bool, count: usize, inside: bool, wrong: bool }
+
+/// Skin that a pose buries beside the join of two parts, and where.
+struct Fold { t: f64, deep: f64, at: Option<([Spot; 2], [V3; 2])> }
 
 impl Track {
     /// Take in the moment that is number `i` in time. Those left out were clear.
@@ -473,6 +484,8 @@ impl Track {
         self.count += 1;
         self.inside |= state == State::Inside;
         self.wrong |= wrong.is_some();
+        self.unsure |= judge.unsure(&m);
+        if m.r.seat > judge.enough && self.fold.as_ref().is_none_or(|f| m.r.seat > f.deep) { self.fold = Some(Fold { t: m.t, deep: m.r.seat, at: m.r.fold }); }
         // The most wrong, then the deepest, then the nearest, then the first.
         let gap = |m: &Moment| m.r.gap.unwrap_or(f64::INFINITY);
         let by = |w: &Option<(&str, f64)>| w.map_or(0.0, |w| w.1);
@@ -496,8 +509,8 @@ type Said<'a> = Vec<(&'a Meant, Vec<[Side; 2]>)>;
 
 fn same_two(a: &[Side; 2], b: &[Side; 2]) -> bool { a[0].same(&b[0]) && a[1].same(&b[1]) || a[0].same(&b[1]) && a[1].same(&b[0]) }
 
-fn judge<'a>(sides: &[Side; 2], said: &Said<'a>, unit: f64, enough: f64) -> Judge<'a> {
-    Judge { itself: sides[0].same(&sides[1]), meant: said.iter().filter(|(_, p)| p.iter().any(|p| same_two(p, sides))).map(|x| x.0).collect(), unit, enough }
+fn judge<'a>(sides: &[Side; 2], pair: Option<&Pair>, said: &Said<'a>, unit: f64, enough: f64) -> Judge<'a> {
+    Judge { itself: sides[0].same(&sides[1]), shared: pair.is_some_and(Pair::one_skin), reach: pair.map_or(0.0, |p| p.reach), meant: said.iter().filter(|(_, p)| p.iter().any(|p| same_two(p, sides))).map(|x| x.0).collect(), unit, enough }
 }
 
 /// The patches of one level, each made once however many pairs it is in.
@@ -555,6 +568,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
     let scan = named.is_empty();
     let (mut found, mut lods, mut clear, mut cleared, mut enough) = (vec![], vec![], 0usize, vec![], 0.0);
     let mut comparison = vec![];
+    let mut folds: Vec<(f64, Value)> = vec![];
     let mut drawn: Vec<Level> = vec![];
     for &index in &levels {
         let l = shown.level(index)?;
@@ -572,7 +586,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         let made: Vec<_> = todo.into_par_iter().map(|sides| { let pair = pair_up(&l, &patches, &sides, a.seat); (sides, pair) }).collect();
         let mut built: Vec<Two> = vec![];
         for (sides, pair) in made {
-            let judge = judge(&sides, &said, shown.unit, enough);
+            let judge = judge(&sides, pair.as_ref().ok(), &said, shown.unit, enough);
             match pair {
                 Ok(pair) => built.push(Two { sides, pair, judge }),
                 Err(why) if !scan => bail!(why),
@@ -601,7 +615,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                     if built.len() > 2 { pose.cross_all(&l.mesh); }
                     Ok(built.iter().enumerate().filter_map(|(i, b)| {
                         let m = look(&l, &b.pair, &b.judge, clip, t, &pose, !keep[i]);
-                        (keep[i] || b.judge.state(&m) != State::Apart).then_some((i, m))
+                        (keep[i] || b.judge.state(&m) != State::Apart || m.r.seat > enough).then_some((i, m))
                     }).collect())
                 }).collect::<Result<_>>()?;
                 for (n, row) in seen.into_iter().enumerate() { for (i, m) in row {
@@ -618,6 +632,12 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                 } else { (tracks.remove(&i).map(|t| Track { count: times.len(), ..t }), Cover::default()) };
                 added += cover.added;
                 cut |= cover.cut;
+                if let Some(t) = track.as_ref().filter(|t| t.unsure) {
+                    let f = t.fold.as_ref().unwrap();
+                    unmeasured.push(json!({"between": [b.sides[0].name, b.sides[1].name], "clip": clip, "lod": index, "path": b.judge.meant.last().map(|m| m.path.clone()), "why": format!("their skin folds {} m deep beside their join at {} s. They are one skin there, so it can't be told from a bend. Look at it", r(f.deep), r(f.t))}));
+                }
+                // A pair that only folds beside its join is told of, though it isn't wrong.
+                if let Some(f) = track.as_ref().filter(|t| scan && !t.inside && !t.wrong).and_then(|t| t.fold.as_ref()) { folds.push((f.deep, fold_row(&l, &b.sides, clip, f))); }
                 match track.filter(|t| !scan || t.inside || t.wrong) {
                     Some(track) => found.push(row(&shown, &l, b, clip, track, &cover, &still)?),
                     None => { clear += 1; if cleared.len() <= 12 { cleared.push(json!([b.sides[0].name, b.sides[1].name, clip])); } }
@@ -638,6 +658,11 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
     if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
+    if !folds.is_empty() {
+        folds.sort_by(|a, b| b.0.total_cmp(&a.0));
+        report["seatFolds"] = json!({"count": folds.len(), "deepest": folds.into_iter().take(8).map(|f| f.1).collect::<Vec<_>>(),
+            "note": "These fold deeper beside their join than at rest. A little is normal where a joint bends. They aren't counted as clear of it, or as wrong. If one looks bad, bend it less, share the bend among more joints, or change how the skin blends there (skin.paint)."});
+    }
     if scan {
         report["clear"] = json!(clear);
         report["next"] = json!("This looked for parts inside each other, at the keys and between them. Name two with --between A,B to see when they meet, how near they come and what moves them.");
@@ -675,6 +700,7 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
     }).collect();
     let wrong = judge.wrong(worst);
     let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": track.count});
+    if let Some(f) = &track.fold { out["seatFold"] = fold_row(l, sides, clip, f); }
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }
     if worst.r.spots.is_none() { out["note"] = json!("Nothing past their seat comes near."); }
@@ -684,9 +710,16 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
         let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
         let was = if worst.meant.is_some() { was.depth.max(was.set) } else { was.depth };
         if was > judge.enough { out["atRestM"] = json!(r(was)); }
-        out["next"] = next_step(clip, names, what, was > judge.enough);
+        out["next"] = next_step(clip, names, what, was > judge.allowed(worst) + judge.enough);
     }
     Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, row: out })
+}
+
+/// Where the skin of two parts folds deepest beside their join, beyond the rest pose.
+fn fold_row(l: &Level, sides: &[Side; 2], clip: &str, f: &Fold) -> Value {
+    let mut v = json!({"between": [sides[0].name, sides[1].name], "clip": clip, "lod": l.index, "time": r(f.t), "seatM": r(f.deep)});
+    if let Some((spots, points)) = &f.at { v["places"] = json!([0, 1].map(|k| place(l, spots[k], points[k], &sides[k].name))); }
+    v
 }
 
 /// Each pair of an earlier report on this level again: at the time that was worst
@@ -705,7 +738,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
         let (Ok(xs), Ok(ys)) = (sides(l, x), sides(l, y)) else { v["gone"] = json!("a part is not in this file"); out.push(v); continue };
         let two = [xs[0].clone(), ys[0].clone()];
         let pair = match pair_up(l, patches, &two, a.seat) { Ok(p) => p, Err(why) => { v["gone"] = json!(why); out.push(v); continue } };
-        let judge = judge(&two, said, s.unit, enough);
+        let judge = judge(&two, Some(&pair), said, s.unit, enough);
         let pose = s.pose(l.index, Some((clip, t)))?;
         let after = tell(s, l, &pair, [x, y], &judge, clip, &look(l, &pair, &judge, clip, t, &pose, false))?;
         let (was, is) = (brief(&p["worst"]), brief(&after));
@@ -716,6 +749,8 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
             let peak = brief(&f.row["worst"]);
             v["worstChangeM"] = json!(r(by(&peak) - by(&was)));
             v["worstNow"] = peak;
+            let folded = [p, &f.row].map(|p| p["seatFold"]["seatM"].as_f64().unwrap_or(0.0));
+            if folded != [0.0; 2] { v["seatFoldM"] = json!({"before": folded[0], "now": folded[1]}); }
         }
         if intent(&p["worst"]) != intent(&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
         let (c, d) = (looked(old, clip), looked(Some(now), clip));

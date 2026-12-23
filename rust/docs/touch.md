@@ -49,7 +49,12 @@ Lengths are in meters. Each row of `pairs` is one pair in one clip, the worst fi
 | `worst.estimate` | Why the depth is only an estimate, if it is. |
 | `atRestM` | They overlap this far at rest. No clip can fix that: move a part, or say what is meant. |
 | `worst.setInM` | How deep a part that is mounted on the other is set into it. Only a row of `motion.touches` can make it wrong. |
-| `worst.seatM` | How much further skin folds in beside the join than at rest. It is normal for a little, and isn't counted as an overlap. |
+| `seatFold` | How much deeper skin goes in beside the join than at rest (`seatM`), when, and where. A little is normal where a joint bends. |
+
+A look through everything also lists `seatFolds`, the deepest first: pairs that only fold in beside their join. They
+aren't called wrong, but nor are they known to be fine, so look at the deep ones. For a mounted part, a row of
+`motion.touches` holds the whole depth to its limit, seat and all. Parts that are one skin have no such limit at their
+join. If the fold there is deep, it goes under `unmeasured`.
 
 `asMeant` is `null` if nothing is wrong but something meant couldn't be measured. `unmeasured` lists it, and why.
 

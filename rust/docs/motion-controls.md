@@ -49,6 +49,30 @@ bend to a dog's spine.
   the underlying gait. Review the rendered strip and run `check` on the
   exported motion before accepting changes.
 
+## Small irregular motion
+
+Something alive is never quite still, and a repeated sway looks mechanical. `drift` lets any track wander a
+little, on top of whatever else the clip does with it:
+
+```json
+"rest": {"length": 6, "loop": true, "drift": {
+  "bone:head.rotation": {"by": [1.5, 3, 1], "every": 1.6},
+  "bone:tail_0.rotation": {"by": [1, 4, 0], "every": 2, "chain": ["tail_1", "tail_2"]},
+  "shape:nostril": {"by": 0.3, "every": 0.8}
+}}
+```
+
+- **`by`** is the furthest it goes from its middle, in the track's own units: degrees, recipe units, or a 0 to 1 value
+  for a `shape:`, a `driver:` or a weight.
+- **`every`** is about how long it goes one way before it turns: seconds, or a share of the clip when it has a
+  `base`. It is at most half the clip. A heavy animal needs a longer one.
+- **`chain`** lets the bones listed after it follow a little late, each with some movement of its own.
+- **`seed`** picks another wander. The same recipe always gives the same motion.
+- A loop closes. An action starts and ends on its own poses.
+- It joins the clip's own `tracks`, so holds, planted feet and springs take it into account.
+
+Start small. Drift hides stiffness between poses, but it can't fix a pose or its timing.
+
 ## Say when a clip is on the ground
 
 A clip made from `tracks` can swim, climb out of water or stand still, and the engine can't tell which.

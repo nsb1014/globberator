@@ -5,6 +5,7 @@ pub mod animator;
 mod along;
 mod bone_tracks;
 mod drivers;
+pub mod drift;
 pub(crate) mod clearance;
 pub mod gait;
 mod fin_wave;

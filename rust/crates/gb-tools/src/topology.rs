@@ -140,7 +140,7 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     };
     if let Some(clips) = next.pointer_mut("/motion/clips").and_then(Value::as_object_mut) {
         for (clip, spec) in clips.iter_mut() {
-            for field in ["tracks", "overlay"] {
+            for field in ["tracks", "overlay", "drift"] {
                 let Some(tracks) = spec.get_mut(field).and_then(Value::as_object_mut) else { continue };
                 let at = format!("/motion/clips/{}/{field}", gb_core::diagnostic::pointer(clip));
                 for (key, track) in tracks.iter_mut() {
@@ -542,7 +542,7 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
     }
     let mut tracks = vec![];
     for (clip, spec) in candidate["motion"]["clips"].as_object().into_iter().flatten() {
-        for field in ["tracks", "overlay"] {
+        for field in ["tracks", "overlay", "drift"] {
             for (key, track) in spec[field].as_object().into_iter().flatten() {
                 let bone = key.strip_prefix("bone:").and_then(|k| k.rsplit_once('.')).map(|(n, _)| n);
                 let chained = track["chain"].as_array().into_iter().flatten().any(|c| c.as_str().is_some_and(|c| names.contains(c)));

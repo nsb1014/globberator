@@ -380,6 +380,11 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
             row["reason"] = json!("the hold is never at full strength, so its grip was not measured; use weight 1 and a ramp under half its length for a firm grip");
             return row;
         };
+        if h.patch.is_some() {
+            // For `follow`, which moves the skin after this and takes it out again.
+            let spots = s.from.iter().chain(match &s.place { Place::Skin(p) => Some(p), _ => None }).chain(s.path.iter().map(|p| &p.1));
+            row[crate::follow::SKIN] = json!({"length": s.length, "spots": spots.map(|p| p.corners).collect::<Vec<_>>()});
+        }
         // Seconds, also where the op's own times are phases of a base clip.
         row["firmAt"] = json!(round_dp(firm, 6));
         row["firmKeys"] = json!(s.baked);

@@ -9,7 +9,7 @@ pub mod drift;
 pub(crate) mod clearance;
 pub mod gait;
 mod fin_wave;
-mod hold;
+pub(crate) mod hold;
 mod skin;
 mod layer;
 mod settle;

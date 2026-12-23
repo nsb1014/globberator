@@ -89,6 +89,9 @@ turns, in every clip that turns it: tracks, drivers, gaits, springs and holds al
 - With `pair`, the right side follows the mirrored turn, so `"by": [0, 30, 0]` folds the left side on a
   turn to the left and the right side on a turn to the right.
 - It adds to the shape's own tracks. A `stretch` can't follow, because it moves joints itself.
+- `by` is a turn about the recipe's own axes, whichever way the body faces.
+- A [`hold`](motion-ops.md) on skin is solved before that skin follows. If the shape then moves the grip's place, the
+  hold's row has `reached: false` and `skinFollows`.
 - `rom` shows it too, so you can judge a bend without writing a clip.
 
 [`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`

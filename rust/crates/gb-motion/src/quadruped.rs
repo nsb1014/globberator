@@ -700,6 +700,9 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
     // Loops closed again, for whatever has moved a bar since.
     let links = crate::links::Links::new(asset);
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));
+    // Then the skin that bunches as joints turn: every turn is final now, and
+    // in the recipe's own directions.
+    clips.par_iter_mut().for_each(|c| crate::follow::apply(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
         for c in &clips { crate::loose::affordable(asset, c)?; }
@@ -715,22 +718,14 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 }
 
 fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
-    let follow = |asset: &Asset, clips: &mut Vec<Clip>| for c in clips { crate::follow::apply(asset, c) };
-    if asset.layout.spine.is_none() {
-        let mut clips = crate::core_body::record(asset,recipe,only)?;
-        follow(asset, &mut clips);
-        return Ok(clips);
-    }
+    if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
     // A turned trunk is planned facing +Z and its clips turned back to the heading.
     if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {
         let mut clips = build_clips_facing_z(&c.asset, &c.recipe, only)?;
-        follow(&c.asset, &mut clips);
         let restored = clips.iter_mut().try_for_each(|clip| c.restore(clip));
         if restored.is_ok() { return Ok(clips); }
     }
-    let mut clips = build_clips_facing_z(asset, recipe, only)?;
-    follow(asset, &mut clips);
-    Ok(clips)
+    build_clips_facing_z(asset, recipe, only)
 }
 
 fn build_clips_facing_z(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {

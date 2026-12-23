@@ -134,3 +134,25 @@ fn the_root_of_a_limb_does_not_hold_the_body_up() {
     let moves = b.report["settled"][0]["moves"].as_f64().unwrap();
     assert!(raised > 0.02 && (moves - (bare - raised)).abs() < 0.3 * raised, "{moves} {bare} {raised}");
 }
+
+/// Bent, rolled and tilted at once, with a shape playing and the weight moving
+/// from one end to the other. The exported file is what is judged.
+#[test]
+fn a_rolled_bent_body_with_another_shape_on_stays_out_of_the_ground() {
+    let act = |ground: bool| json!({"length": 2, "ground": ground, "loop": false, "tracks": {
+        "bone:pelvis.rotation": [[0, 0, 0, -20], [1, 12, 0, 25], [2, -10, 0, 10]], "bone:chest.rotation": [[0, 15, 0, 0], [1, -20, 10, 0], [2, 18, 0, 15]],
+        "shape:breath": [[0, 0], [1, 1], [2, 0]]},
+        "ops": [{"op": "settle", "id": "rest", "press": 0.4}]});
+    let made = |pads: Value, ground: bool| {
+        let mut clip = act(ground);
+        if pads.as_object().unwrap().is_empty() { clip["ops"] = json!([]); }
+        let mut r = recipe(pads, clip);
+        r["shapes"] = json!({"breath": {"ops": [{"op": "inflate", "strength": 0.03, "mask": {"region": "body"}, "falloff": 0.1}]}});
+        build(r).unwrap()
+    };
+    let b = made(belly(), true);
+    assert_eq!(b.ground()["pass"], true, "{}\n{}", b.ground(), b.report["pads"]);
+    for i in 0..=20 { let t = i as f64 / 10.0; assert!(b.lowest(0, t).abs() < 0.004, "{t}: {}", b.lowest(0, t)); }
+    assert_eq!(made(json!({}), true).ground()["pass"], false);
+    assert_eq!(made(belly(), false).report["pads"]["belly"]["pressed"], 0.0);
+}

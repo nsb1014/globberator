@@ -17,6 +17,8 @@ project made for this run, outside its versioned source.
    thing works and how animators or modelers build it. Save the sources, the few
    rules that matter and a test for each rule with your work. If a recipe can't
    express a rule, say so. Don't hide it with pose adjustments.
+   For a movement, say what the animal is doing, what carries its weight and what pushes it, and
+   when each changes. Walking over level ice and hauling out of the water are different actions.
 3. **Block out.** Start from the minimal body and build the target's own anatomy:
 
    ```sh
@@ -33,7 +35,10 @@ project made for this run, outside its versioned source.
    proportions before adding detail. See `reference-measure` and `anatomy`.
 5. **Check the skeleton before animating.** Bend the joints to their limits. See
    `rig-workflow`.
-6. **Animate,** then watch the clips at normal speed.
+6. **Animate.** Block the key poses with `rig pose` or a few keys first: which limb bears
+   weight, where it pivots and when it lets go. Then add the parts between, and soft skin last. If a
+   movement looks wrong, look at the joints without the skin (see `rig-pose`) before you add more.
+   Watch the clips at normal speed. Passing `check` doesn't mean that they look natural.
 7. **Keep the versions worth checking** with `globberator keep`, and go on editing
    while the checks run. See `keep`.
 8. **Stop when it is done.** Keep looking and fixing until nothing you can still
@@ -60,6 +65,7 @@ earlier render as a design reference only when the user picks it.
 | Move single bones | `motion-controls` |
 | Fold, raise or curl many bones from one value | `drivers` |
 | Fill a pouch, move a face or flex a muscle | `shapes` |
+| Rest a belly or a flank on the ground | `pads` |
 | Reuse a part on several creatures in a project | `presets` |
 | Finish in Blender, which needs a checkout | `blender` |
 

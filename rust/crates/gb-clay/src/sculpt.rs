@@ -651,7 +651,12 @@ mod tests {
         assert!(even[50] > 0.99 && even[100] < 0.05 && even[0] == 0.0 && even[400] < 1e-9);
         let loose = o(1.0);
         assert_eq!(valleys(&loose), 3);
-        assert!(loose[0] == 0.0 && loose.windows(2).all(|w| (w[0] - w[1]).abs() < 0.12), "no steps");
+        assert!(loose[0] == 0.0);
+        // Ten times closer together it changes ten times less: it has no steps.
+        let o = op("folds", Kind::Inflate(0.0), Mask::Capsule { a: [0.0; 3], b: [0.4, 0.0, 0.0], r: 0.2 });
+        let fine: Vec<f64> = (0..=4000).map(|i| o.rolls([i as f64 / 10_000.0, 0.1, 0.0], 0.1, 1.0, 5)).collect();
+        let jump = fine.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f64::max);
+        assert!(jump < 0.02, "{jump}");
         assert!(loose.iter().zip(&even).any(|(a, b)| (a - b).abs() > 0.2));
     }
 

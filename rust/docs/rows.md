@@ -55,10 +55,10 @@ the row's name means all of its pieces.
 Nature rarely spaces things evenly. Add these to the `row`:
 
 ```json
-{"uid": "whisker", "part": "prims", "at": 0.2, "dynamics": {"freq": 3, "damping": 0.3},
- "params": {"joint": true, "yaw": 0, "shapes": [{"type": "plate", "length": 0.12, "width": 0.004}]},
+{"uid": "whisker", "part": "prims", "at": 0.2,
+ "params": {"joint": true, "yaw": 0, "dynamics": {"freq": 3, "damping": 0.3}, "shapes": [{"type": "plate", "length": 0.12, "width": 0.004}]},
  "row": {"count": 12, "to": {"at": 0.8}, "seed": 2, "clump": {"size": 3, "by": 0.5},
-         "vary": {"params": {"yaw": 9, "shapes": [{"length": 0.03}]}, "dynamics": {"freq": 0.8}}}}
+         "vary": {"params": {"yaw": 9, "shapes": [{"length": 0.03}], "dynamics": {"freq": 0.8}}}}}
 ```
 
 - **`vary`** is written like `to`. Each number is how far a piece's own may go either way, by chance. In a list,

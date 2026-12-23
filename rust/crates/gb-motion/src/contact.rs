@@ -48,60 +48,105 @@ impl Contact {
     /// The body near the moving points in one pose, when none of them goes
     /// further than `reach`. `shape` says how far the clip's shapes move a vertex.
     pub fn around(&self, at: &[V3], reach: f64, wm: &[[f64; 9]], wp: &[V3], rest: &[V3], shape: impl Fn(usize) -> V3) -> Around {
-        if at.is_empty() || self.others.is_empty() { return Around(vec![]); }
+        if at.is_empty() || self.others.is_empty() { return Around::default(); }
         let far = reach + self.slack;
         let lo = [0, 1, 2].map(|k| at.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min) - far);
         let hi = [0, 1, 2].map(|k| at.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max) + far);
-        let skin: Vec<(V3, V3)> = self.others.iter().filter_map(|o| {
+        let skin = Skin::new(self.others.iter().filter_map(|o| {
             let (p, n) = posed_point(&Point { rest: add(o.rest, shape(o.vertex)), ..o.clone() }, wm, wp, rest);
             (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]).then_some((p, n))
-        }).collect();
-        Around(at.iter().enumerate().filter_map(|(point, &from)| {
-            let gap = skin.iter().map(|s| sq(s.0, from)).fold(f64::INFINITY, f64::min).sqrt();
+        }).collect());
+        let points = at.iter().enumerate().filter_map(|(point, &from)| {
+            let gap = len(sub(skin.nearest(from)?.0, from));
             if gap > far { return None; }
-            // Wherever the point goes, the skin nearest to it is one of these.
-            let wide = (2.0 * reach + gap).powi(2);
-            let mut near = Near { point, from, gap, allowed: self.slack, spacing: self.slack, skin: skin.iter().copied().filter(|s| sq(s.0, from) <= wide).collect() };
             // As deep as the pose puts it, and a voxel more.
-            let deep = near.depth(from).0.max(0.0);
-            near.allowed += deep;
-            if deep > 0.0 { near.gap = 0.0; }
-            Some(near)
-        }).collect())
+            let deep = skin.depth(from, self.slack)?.0.max(0.0);
+            Some(Near { point, from, gap: if deep > 0.0 { 0.0 } else { gap }, allowed: self.slack + deep })
+        }).collect();
+        Around { points, skin, spacing: self.slack }
     }
 }
 
 fn sq(a: V3, b: V3) -> f64 { let d = sub(a, b); dot(d, d) }
 
 /// A moving point that can reach the body: where it is posed, how far it can go
-/// before it could touch, how deep it may be, and the skin near it.
-struct Near { point: usize, from: V3, gap: f64, allowed: f64, spacing: f64, skin: Vec<(V3, V3)> }
+/// before it could touch, and how deep it may be.
+struct Near { point: usize, from: V3, gap: f64, allowed: f64 }
 
-impl Near {
+/// Places on the body and which way they face, from left to right. All moving
+/// points share it, so that a frame holds the body only once.
+#[derive(Default)]
+struct Skin(Vec<(V3, V3)>);
+
+impl Skin {
+    fn new(mut all: Vec<(V3, V3)>) -> Skin {
+        all.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        Skin(all)
+    }
+
+    /// Searched outward from `p` to both sides, until all that is left is further
+    /// off sideways alone than the best so far.
+    fn nearest<'s>(&'s self, p: V3) -> Option<&'s (V3, V3)> {
+        let from = self.0.partition_point(|s| s.0[0] < p[0]);
+        let (mut best, mut least) = (None, f64::INFINITY);
+        let mut look = |s: &'s (V3, V3)| {
+            if (s.0[0] - p[0]).powi(2) > least { return false; }
+            let d = sq(s.0, p);
+            if d < least { (best, least) = (Some(s), d); }
+            true
+        };
+        let (mut left, mut right) = (self.0[..from].iter().rev(), self.0[from..].iter());
+        let (mut more_left, mut more_right) = (true, true);
+        while more_left || more_right {
+            more_left = more_left && left.next().is_some_and(&mut look);
+            more_right = more_right && right.next().is_some_and(&mut look);
+        }
+        best
+    }
+
     /// How far under the nearest skin `p` is, and the way out.
-    fn depth(&self, p: V3) -> (f64, V3) {
-        let (mut best, mut least) = (0, f64::INFINITY);
-        for (i, s) in self.skin.iter().enumerate() { let d = sq(s.0, p); if d < least { (best, least) = (i, d); } }
-        let (at, n) = self.skin[best];
+    fn depth(&self, p: V3, spacing: f64) -> Option<(f64, V3)> {
+        let &(at, n) = self.nearest(p)?;
         let out = sub(at, p);
         let deep = dot(n, out);
         // From inside, the nearest skin is straight out. Past the edge of a thin
         // part it is off to the side, and may face away from a point outside.
-        (if deep < 0.8 * len(out) && len(out) > self.spacing { 0.0 } else { deep }, n)
+        Some((if deep < 0.8 * len(out) && len(out) > spacing { 0.0 } else { deep }, n))
     }
 }
 
-pub struct Around(Vec<Near>);
+#[derive(Default)]
+pub struct Around { points: Vec<Near>, skin: Skin, spacing: f64 }
 
 impl Around {
     /// The point furthest past what it is allowed, and the move that frees it.
     /// `at` says where a point is now.
     pub fn deepest(&self, at: impl Fn(usize) -> V3) -> Option<(usize, V3)> {
-        self.0.iter().filter_map(|near| {
+        self.points.iter().filter_map(|near| {
             let p = at(near.point);
             if sq(p, near.from) <= near.gap * near.gap { return None; }
-            let (d, n) = near.depth(p);
+            let (d, n) = self.skin.depth(p, self.spacing)?;
             (d > near.allowed + 1e-6).then_some((near.point, d - near.allowed, n))
         }).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, d, n)| (i, scale(n, d)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The search gives what looking at every place does, and a frame's skin is
+    /// held once however many points move over it.
+    #[test]
+    fn the_nearest_skin_is_the_nearest_of_all() {
+        let place = |i: usize| [(i as f64 * 0.7548).fract(), (i as f64 * 0.5698).fract(), (i as f64 * 0.3247).fract()];
+        let all: Vec<(V3, V3)> = (0..2000).map(|i| (place(i), [0.0, 1.0, 0.0])).collect();
+        let skin = Skin::new(all.clone());
+        for i in 0..300 {
+            let p = scale(sub(place(5000 + 7 * i), [0.2, 0.2, 0.2]), 1.6);
+            let least = all.iter().map(|s| sq(s.0, p)).fold(f64::INFINITY, f64::min);
+            assert_eq!(sq(skin.nearest(p).unwrap().0, p), least);
+        }
+        assert!(Skin::new(vec![]).nearest([0.0; 3]).is_none());
     }
 }

@@ -327,7 +327,7 @@ impl Animator {
         let span = if wings.is_empty() { self.rig.body_len } else { wings.iter().map(|&si| 2.0 * self.st[si].rest_j.last().unwrap()[0].abs()).fold(0.0, f64::max) };
         let mut lowest = f64::INFINITY;
         for mode in ["fly", "glide"] {
-            let length = air_motion(mode).0;
+            let length = self.stroke_length(mode);
             self.clip = mode.into();
             for k in 0..32 {
                 self.motion_time = length * k as f64 / 32.0;
@@ -354,14 +354,50 @@ impl Animator {
         h
     }
 
+    /// A leg folded up along the belly, for flight: the bend and swing that bring
+    /// its joints nearest the body's underside, with the foot trailing.
+    fn tucked(&self, si: usize) -> Vec<Option<M3>> {
+        let rj = &self.st[si].rest_j;
+        let nb = self.st[si].bones.len();
+        let belly = self.rest[self.limb(si).parent_bone][1] - self.rig.body_h - rj[0][1];
+        let mut best = (f64::INFINITY, vec![None; nb]);
+        for fold in 0..=6 {
+            let bends: Vec<Option<M3>> = (0..nb).map(|k| (k > 0 && k + 1 < rj.len()).then(|| self.hinge_delta(si, k, 1.9 * fold as f64 / 6.0, RIGHTV))).collect();
+            for swing in -8..=8 {
+                let swing = 0.2 * swing as f64;
+                let mut b = rot(RIGHTV, swing);
+                let mut at = ZERO;
+                let mut cost = 0.02 * swing * swing + 0.01 * fold as f64 / 6.0;
+                let long = self.st[si].length.max(1e-9);
+                for k in 0..rj.len() - 1 {
+                    if let Some(r) = bends.get(k).copied().flatten() { b = b.mul(&r); }
+                    at = add(at, b.mv(sub(rj[k + 1], rj[k])));
+                    let off = (at[1] - belly) / long;
+                    cost += off * off;
+                }
+                if cost < best.0 {
+                    let mut all = bends.clone();
+                    all[0] = Some(rot(RIGHTV, swing));
+                    // The foot points on along the shank rather than down.
+                    if nb == rj.len() && nb > 1 {
+                        let shank = unit(sub(rj[nb - 1], rj[nb - 2]));
+                        all[nb - 1] = Some(mix(&I3, &arc(BACKV, shank), 0.7));
+                    }
+                    best = (cost, all);
+                }
+            }
+        }
+        best.1
+    }
+
     fn air_modes(&self) -> ((&'static str, f64), (&'static str, f64), f64) {
         let (source, target, target_time, weight) = match air_transition(&self.clip) {
             Some((s, t)) => (s, t, self.motion_time - AIR_TRANSITION_LENGTH, smooth(clamp(self.motion_time / AIR_TRANSITION_LENGTH, 0.0, 1.0))),
             None => { let m: &'static str = if self.clip == "glide" { "glide" } else { "fly" }; (m, m, self.motion_time, 0.0) }
         };
         let k = self.rig.style.frequency;
-        let pa = TAU * (self.motion_time / (air_motion(source).0 / k)).rem_euclid(1.0);
-        let pb = TAU * (target_time / (air_motion(target).0 / k)).rem_euclid(1.0);
+        let pa = TAU * (self.motion_time / (self.stroke_length(source) / k)).rem_euclid(1.0);
+        let pb = TAU * (target_time / (self.stroke_length(target) / k)).rem_euclid(1.0);
         ((source, pa), (target, pb), weight)
     }
 
@@ -387,7 +423,7 @@ impl Animator {
         let swim = is_swim(&self.clip);
         let loco = self.locomotion.clone().unwrap_or_default();
         let (air_a, air_b, air_weight) = if swim { (("fly", 0.0), ("fly", 0.0), 0.0) } else { self.air_modes() };
-        let phase = if swim { TAU * (self.motion_time / (water_motion(&loco).map(|w| w.0).unwrap_or(1.0) / self.rig.style.frequency)).rem_euclid(1.0) } else { air_a.1 };
+        let phase = if swim { TAU * (self.motion_time / (self.stroke_length("swim") / self.rig.style.frequency)).rem_euclid(1.0) } else { air_a.1 };
         let axial = swim && loco != "paddling";
         let lateral = loco == "axial_lateral";
         let axis = if lateral { UPV } else { RIGHTV };
@@ -481,6 +517,10 @@ impl Animator {
                 rotations = vec![Some(rot(RIGHTV, tuck + 0.025 * trim))];
                 rotations.resize(nb, None);
                 if let Some(folded) = self.state_rotations(si, "air") { for k in 1..nb { rotations[k] = folded[k]; } }
+                else if l.role == "leg" && !membrane_glider(&self.rig) {
+                    rotations = self.tucked(si);
+                    rotations[0] = Some(rot(RIGHTV, 0.025 * trim).mul(&rotations[0].unwrap_or(I3)));
+                }
             } else if swim && l.role == "wing" {
                 if self.folds_in(si, "water") { rotations = self.wing_fold(si, "water").into_iter().map(Some).collect(); }
             } else {
@@ -616,7 +656,7 @@ impl Animator {
         let hub = self.rig.hub;
         let hub_bone = spine[hub];
         let mut off = ZERO;
-        let (mut pitch, mut roll) = (0.0, 0.0);
+        let (mut pitch, mut roll, mut many) = (0.0, 0.0, 0.0);
         let legs = self.legs.clone();
         let order = if coordinated { self.clearance_order() } else { Vec::new() };
         let (crouch0, jump, sole_lift);
@@ -652,6 +692,15 @@ impl Animator {
                 off[0] += shift;
                 roll += 0.75 * shift / self.leg_len.max(1e-6);
             }
+            // With many legs down the load hardly shifts from step to step, but the
+            // body still rides over each set of feet and rocks from side to side.
+            if legs.len() >= 5 && !coordinated {
+                let (clock, k) = (TAU * self.gait_clock, self.rig.style.bob * moving.min(1.0));
+                off[1] += 0.03 * k * self.leg_len * (2.0 * clock).sin();
+                off[0] += 0.02 * k * self.leg_len * clock.sin();
+                roll += 0.02 * k * clock.cos();
+                many = 0.02 * k * (clock + 0.6).sin();
+            }
             let pace = 0.05 * clamp(self.speed / self.walk_speed.max(0.01), -1.0, 2.0);
             pitch += pace * self.move_dir[2];
             roll -= pace * self.move_dir[0];
@@ -670,7 +719,7 @@ impl Animator {
         pitch += self.track("body_pitch").to_radians();
         roll += self.track("body_roll").to_radians();
         off[1] += self.track("body_lift") * self.leg_len.max(self.rig.body_h);
-        let hb = euler(pitch, (0.25 * self.track("head_yaw")).to_radians(), roll);
+        let hb = euler(pitch, many + (0.25 * self.track("head_yaw")).to_radians(), roll);
         let pivot = self.rest[hub_bone];
         if !legs.is_empty() {
             let grounded = clamp(1.0 - jump / (0.1 * self.leg_len).max(1e-6), 0.0, 1.0);

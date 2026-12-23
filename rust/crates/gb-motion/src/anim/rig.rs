@@ -196,6 +196,8 @@ pub struct AnimRig {
     pub mass: super::gait::MassEstimate,
     pub requested_walk_speed: Option<f64>,
     pub meters_per_unit: f64,
+    /// Metres per unit when the recipe says how big the creature is.
+    pub sized: Option<f64>,
     pub rigid_trunk: bool,
     pub leg_len: f64,
     pub body_len: f64,
@@ -502,16 +504,16 @@ impl AnimRig {
         let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
         let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
-        let meters_per_unit = if motion["wholeBody"] == true {
-            gb_rig::scale::resolve_scale(asset, recipe, None).ok()
-                .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.).unwrap_or(1.)
-        } else { 1. };
+        let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
+            .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
+        let meters_per_unit = sized.filter(|_| motion["wholeBody"] == true).unwrap_or(1.);
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
             whole_body: motion["wholeBody"] == true,
             mass,
             requested_walk_speed: j::fo(motion, "walkSpeed").filter(|v| v.is_finite() && *v > 0.),
             meters_per_unit,
+            sized,
             rigid_trunk: motion["trunkFlexibility"]=="rigid",
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),

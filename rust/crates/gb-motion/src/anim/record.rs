@@ -267,6 +267,12 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "finWave needs at least {MIN_CYCLE_KEYS} samples within the recording budget");
         }
         looped = FREE_LOOPS.contains(&bname);
+        // A small flier beats too fast for the clip's own rate to show it.
+        if an.rig.sized.is_some() {
+            let beat = an.stroke_length(if super::animator::is_swim(bname) { "swim" } else { "fly" }) / an.rig.style.frequency.max(1e-6);
+            frames = ((length * fps).round() as usize).max((length / beat * MIN_CYCLE_KEYS as f64).ceil() as usize).min(4000);
+            dt = length / frames as f64;
+        }
         ty = if looped { "locomotion" } else { "action" };
     } else if bname == "walk_halt" {
         an.play("walk");

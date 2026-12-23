@@ -333,7 +333,7 @@ pub fn select(
             if base == "walk"
                 && !tracks
                 && motion.get("walkSpeed").is_some()
-                && (active.walk_plan.is_none() || rig.requested_walk_speed.is_none())
+                && (active.legs.is_empty() || rig.requested_walk_speed.is_none())
             {
                 unused.push("/motion/walkSpeed".into());
             }

@@ -461,7 +461,9 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
         let Some(d) = glb.animation_duration(name).filter(|&d| d > 0.) else {
             continue;
         };
-        let n = ((d * 60.).round() as usize).clamp(8, 3600);
+        // As often as the clip has keys, or a jerk in a quick one falls in between.
+        let keys = crate::motion_audit::key_times(glb, name)?.len().saturating_sub(1);
+        let n = ((d * 60.).round() as usize).max(keys).clamp(8, 3600);
         let transforms = (0..=n)
             .map(|i| sample(Some(name), d * i as f64 / n as f64))
             .collect::<Result<Vec<_>>>()?;

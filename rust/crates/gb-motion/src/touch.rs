@@ -150,12 +150,14 @@ pub struct Posed {
     all: OnceLock<Bvh>,
     wraps: OnceLock<Winding>,
     crossed: OnceLock<Vec<(u32, u32)>>,
-    /// The tree of each part, by the part's key.
+    /// The tree of each part and the box around it, by the part's key.
     trees: Mutex<HashMap<u64, Arc<Bvh>>>,
+    boxes: Mutex<HashMap<u64, (V3, V3)>>,
+    winds: Mutex<HashMap<u64, Arc<Winding>>>,
 }
 
 impl Posed {
-    pub fn new(p: Vec<f32>, n: Vec<f32>) -> Posed { Posed { p, n, all: Default::default(), wraps: Default::default(), crossed: Default::default(), trees: Default::default() } }
+    pub fn new(p: Vec<f32>, n: Vec<f32>) -> Posed { Posed { p, n, all: Default::default(), wraps: Default::default(), crossed: Default::default(), trees: Default::default(), boxes: Default::default(), winds: Default::default() } }
     fn all(&self, mesh: &Mesh) -> &Bvh { self.all.get_or_init(|| mesh.tree.get_or_init(|| Bvh::new(&mesh.rest, &mesh.indices)).moved(&self.p)) }
 
     /// Find everything that goes through anything once, for many pairs to share.
@@ -174,8 +176,21 @@ impl Posed {
 
     fn tree(&self, of: &Patch) -> Arc<Bvh> {
         if let Some(t) = self.trees.lock().unwrap().get(&of.key) { return t.clone(); }
-        let t = Arc::new(of.tree.moved(&self.p));
+        let t = Arc::new(of.tree.moved(&of.own(&self.p)));
         self.trees.lock().unwrap().entry(of.key).or_insert(t).clone()
+    }
+
+    fn winding(&self, of: &Patch, tree: &Bvh) -> Arc<Winding> {
+        if let Some(w) = self.winds.lock().unwrap().get(&of.key) { return w.clone(); }
+        let w = Arc::new(Winding::new(tree));
+        self.winds.lock().unwrap().entry(of.key).or_insert(w).clone()
+    }
+
+    fn bounds(&self, of: &Patch) -> (V3, V3) {
+        if let Some(b) = self.boxes.lock().unwrap().get(&of.key) { return *b; }
+        let b = of.bounds(&self.p);
+        self.boxes.lock().unwrap().insert(of.key, b);
+        b
     }
 }
 
@@ -189,14 +204,15 @@ pub struct Patch {
     key: u64,
     /// It has no inside, such as a web with one side.
     sheet: bool,
-    /// Its tree at rest.
+    /// The vertices it uses, and its tree at rest, which is of those alone.
+    vertices: Vec<u32>,
     tree: Arc<Bvh>,
     /// The edges only one of its triangles has.
     rim: HashSet<(u32, u32)>,
 }
 
 impl Patch {
-    fn new(mesh: &Mesh, on: &dyn Fn(usize) -> bool) -> Patch {
+    pub fn new(mesh: &Mesh, on: &dyn Fn(usize) -> bool) -> Patch {
         let faces: Vec<u32> = (0..mesh.indices.len() / 3).filter(|&f| on(f)).map(|f| f as u32).collect();
         let mut edges: HashMap<(u32, u32), usize> = HashMap::new();
         let mut places = vec![];
@@ -209,8 +225,12 @@ impl Patch {
         places.dedup();
         let key = { let mut h = std::hash::DefaultHasher::new(); faces.hash(&mut h); h.finish() };
         let own: Vec<u32> = faces.iter().flat_map(|&f| [0, 1, 2].map(|k| mesh.indices[3 * f as usize + k])).collect();
-        let bvh = Bvh::new(&mesh.rest, &own);
-        let mut out = Patch { faces, places, key, tree: Arc::new(bvh), sheet: false, rim: edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect() };
+        let mut vertices = own.clone();
+        vertices.sort_unstable();
+        vertices.dedup();
+        let own: Vec<u32> = own.iter().map(|v| vertices.binary_search(v).unwrap() as u32).collect();
+        let bvh = Bvh::new(&vertices.iter().flat_map(|&v| [0, 1, 2].map(|k| mesh.rest[3 * v as usize + k])).collect::<Vec<_>>(), &own);
+        let mut out = Patch { faces, places, key, vertices, tree: Arc::new(bvh), sheet: false, rim: edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect() };
         // Just under its skin, a surface with an inside is all around.
         let wraps = Winding::new(&out.tree);
         let mut under: Vec<f64> = out.faces.iter().step_by(out.faces.len().div_ceil(64).max(1)).filter_map(|&f| {
@@ -223,12 +243,18 @@ impl Patch {
         out
     }
 
+    /// Its own vertices, out of those of the whole skin.
+    fn own(&self, p: &[f32]) -> Vec<f32> { self.vertices.iter().flat_map(|&v| [0, 1, 2].map(|k| p[3 * v as usize + k])).collect() }
+
     fn bounds(&self, p: &[f32]) -> (V3, V3) {
         self.places.iter().map(|&v| vertex(p, v as usize)).fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), q| ([0, 1, 2].map(|k| l[k].min(q[k])), [0, 1, 2].map(|k| h[k].max(q[k]))))
     }
 
     /// Some of its places in a pose, to tell how far it goes to the next.
     pub fn some(&self, p: &[f32]) -> Vec<V3> { self.places.iter().step_by(self.places.len().div_ceil(128).max(1)).map(|&v| vertex(p, v as usize)).collect() }
+
+    /// A triangle of this part at one of its places.
+    fn face_at(&self, mesh: &Mesh, v: u32) -> u32 { *mesh.around[v as usize].iter().find(|f| self.has(**f)).unwrap() }
 
     fn has(&self, f: u32) -> bool { self.faces.binary_search(&f).is_ok() }
     pub fn is_empty(&self) -> bool { self.faces.is_empty() }
@@ -237,16 +263,16 @@ impl Patch {
 
 /// Two parts of one skin that may meet, or one that may meet itself.
 pub struct Pair {
-    pub a: Patch,
+    pub a: Arc<Patch>,
     /// None where a part is measured against itself.
-    pub b: Option<Patch>,
+    pub b: Option<Arc<Patch>>,
     /// Places in the seat of the join between them.
     seat: HashSet<u32>,
     /// Places on the join itself, and how far along the skin every place is from it.
     join: Vec<u32>,
     from_join: OnceLock<Vec<f64>>,
-    /// Places where they already overlap at rest.
-    sunk: HashSet<u32>,
+    /// Places of a piece that is set into the other, and how deep they were set.
+    sunk: HashMap<u32, f64>,
     /// Where they share skin, or are one part: which side each triangle is on, 1
     /// or 2, else 0. Each has a hole where the other leaves it, so neither alone
     /// can say what is inside it.
@@ -281,6 +307,8 @@ pub struct Reading {
     pub within: Option<usize>,
     /// How deep they fold into each other in their seat, beyond the rest pose.
     pub seat: f64,
+    /// How deep a piece that is set into the other is there, all told.
+    pub set: f64,
     /// Why the depth is only an estimate, if it is.
     pub doubt: Option<&'static str>,
 }
@@ -293,30 +321,33 @@ const HOLE: &str = "the deepest place is beside a hole in the other part, where 
 impl Pair {
     /// The parts whose triangles `a` and `b` pick, or one part and itself.
     /// `reach` is how far their seat goes along the skin, else as far as the
-    /// join is wide from its middle, or for one part 8% of the height.
-    pub fn new(mesh: &Mesh, a: &dyn Fn(usize) -> bool, b: Option<&dyn Fn(usize) -> bool>, reach: Option<f64>) -> Pair {
-        let a = Patch::new(mesh, a);
+    /// join is wide from its middle, or for one part 8% of the height. `set` says
+    /// whether the parts two triangles belong to were built onto each other. Only
+    /// then is an overlap at rest a seat. Else it is as wrong as in any pose.
+    pub fn new(mesh: &Mesh, a: Arc<Patch>, b: Option<Arc<Patch>>, reach: Option<f64>, set: &dyn Fn(u32, u32) -> bool) -> Pair {
         let sides = |a: &Patch, b: Option<&Patch>| { let mut s = vec![0; mesh.indices.len() / 3]; for (p, k) in [(Some(a), 1), (b, 2)] { for &f in p.iter().flat_map(|p| &p.faces) { s[f as usize] = k; } } s };
-        let Some(b) = b else { return Pair { shared: Some(sides(&a, None)), a, b: None, seat: HashSet::new(), sunk: HashSet::new(), reach: reach.unwrap_or(0.08 * mesh.height), joined: true, join: vec![], from_join: Default::default(), close: Default::default() } };
-        let b = Patch::new(mesh, b);
+        let Some(b) = b else { return Pair { shared: Some(sides(&a, None)), a, b: None, seat: HashSet::new(), sunk: HashMap::new(), reach: reach.unwrap_or(0.08 * mesh.height), joined: true, join: vec![], from_join: Default::default(), close: Default::default() } };
         let mine: HashSet<u32> = a.places.iter().copied().collect();
         let mut seam: HashSet<u32> = b.places.iter().copied().filter(|v| mine.contains(v)).collect();
         // A piece set into another shares no skin with it. Its seat starts from what is sunk.
-        let mut pair = Pair { shared: (!seam.is_empty()).then(|| sides(&a, Some(&b))), a, b: Some(b), seat: HashSet::new(), sunk: HashSet::new(), reach: 0.0, joined: false, join: vec![], from_join: Default::default(), close: Default::default() };
+        let mut pair = Pair { shared: (!seam.is_empty()).then(|| sides(&a, Some(&b))), a, b: Some(b), seat: HashSet::new(), sunk: HashMap::new(), reach: 0.0, joined: false, join: vec![], from_join: Default::default(), close: Default::default() };
         let (ta, tb) = (pair.a.tree.clone(), pair.b.as_ref().unwrap().tree.clone());
         for (from, to, tree) in [(&pair.a, pair.b.as_ref().unwrap(), &tb), (pair.b.as_ref().unwrap(), &pair.a, &ta)] {
             if to.sheet { continue; }
             let wraps = Winding::new(tree);
             let (lo, hi) = to.bounds(&mesh.rest);
-            pair.sunk.extend(from.places.iter().copied().filter(|v| !seam.contains(v)).filter(|&v| {
+            pair.sunk.extend(from.places.iter().copied().filter(|v| !seam.contains(v)).filter_map(|v| {
                 let p = vertex(&mesh.rest, v as usize);
-                (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]) && wraps.at(tree, p) > 0.5
+                if !((0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]) && wraps.at(tree, p) > 0.5) { return None; }
+                let h = tree.closest(p, f64::INFINITY, |_, _| true)?;
+                set(from.face_at(mesh, v), to.faces[h.face]).then_some((v, h.t))
             }));
         }
         for (f, g) in crossings(mesh, &pair.a, &ta, pair.b.as_ref().unwrap(), &tb) {
-            for t in [f, g] { pair.sunk.extend([0, 1, 2].map(|k| mesh.place[mesh.indices[3 * t as usize + k] as usize]).into_iter().filter(|v| !seam.contains(v))); }
+            if !set(f, g) { continue; }
+            for v in mesh.own(f).into_iter().chain(mesh.own(g)).filter(|v| !seam.contains(v)) { pair.sunk.entry(v).or_insert(0.0); }
         }
-        seam.extend(pair.sunk.iter().copied());
+        seam.extend(pair.sunk.keys().copied());
         pair.joined = !seam.is_empty();
         pair.join = seam.iter().copied().collect();
         pair.join.sort_unstable();
@@ -338,7 +369,7 @@ impl Pair {
         pair
     }
 
-    pub fn other(&self) -> &Patch { self.b.as_ref().unwrap_or(&self.a) }
+    pub fn other(&self) -> &Patch { self.b.as_deref().unwrap_or(&self.a) }
 
     fn seated(&self, mesh: &Mesh, f: u32) -> bool { !self.seat.is_empty() && (0..3).any(|k| self.seat.contains(&mesh.place[mesh.indices[3 * f as usize + k] as usize])) }
 
@@ -372,10 +403,10 @@ impl Pair {
         }
         let b = self.other();
         let p = &pose.p[..];
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, doubt: None };
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, set: 0.0, doubt: None };
         if self.a.is_empty() || b.is_empty() { return r; }
         if !far {
-            let ((al, ah), (bl, bh)) = (self.a.bounds(p), b.bounds(p));
+            let ((al, ah), (bl, bh)) = (pose.bounds(&self.a), pose.bounds(b));
             if (0..3).any(|k| al[k] > bh[k] || bl[k] > ah[k]) { return r; }
         }
         let (ta, tb) = (pose.tree(&self.a), pose.tree(b));
@@ -384,17 +415,18 @@ impl Pair {
         let mut crossed = self.lines(mesh, pose);
         crossed.retain(|(f, g)| !self.seated(mesh, *f) && !self.seated(mesh, *g));
         r.crosses = !crossed.is_empty();
-        for (side, from, to, tree) in [(0, &self.a, b, tb), (1, b, &self.a, ta)] {
+        for (side, from, to, tree) in [(0, &*self.a, b, tb), (1, b, &*self.a, ta)] {
             if to.sheet { continue; }
-            let wraps = Winding::new(tree);
-            let (lo, hi) = to.bounds(p);
+            let wraps = pose.winding(to, tree);
+            let (lo, hi) = pose.bounds(to);
             let boxed = |q: V3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
-            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: bool| -> bool {
+            // `seated` is how deep it was set there, if it is in the seat.
+            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>, sunk: bool| -> bool {
                 if !boxed(q) { return false; }
                 let w = wraps.at(tree, q);
                 if w <= 0.5 { return false; }
                 let Some(h) = tree.closest(q, f64::INFINITY, |_, _| true) else { return false };
-                if seated { r.seat = r.seat.max(h.t); return false; }
+                if let Some(was) = seated { r.seat = r.seat.max(h.t - was); if sunk { r.set = r.set.max(h.t); } return false; }
                 if h.t > best.depth {
                     // Out through the nearest skin.
                     let way = if h.t > 1e-9 { scale(sub(h.point, q), 1.0 / h.t) } else { normal(tree.corners(h.face)) };
@@ -407,12 +439,12 @@ impl Pair {
             let mut free = 0;
             let mut held = 0;
             for &v in &from.places {
-                if self.sunk.contains(&v) { continue; }
-                let seated = self.seat.contains(&v);
-                let at = || { let f = mesh.around[v as usize].iter().copied().find(|f| from.faces.binary_search(f).is_ok()).unwrap() as usize;
+                let sunk = self.sunk.get(&v).copied();
+                let seated = sunk.or_else(|| self.seat.contains(&v).then_some(0.0));
+                let at = || { let f = from.face_at(mesh, v) as usize;
                     Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) } };
-                let hit = deep(vertex(p, v as usize), &at, seated);
-                if !seated { free += 1; held += hit as usize; }
+                let hit = deep(vertex(p, v as usize), &at, seated, sunk.is_some());
+                if seated.is_none() { free += 1; held += hit as usize; }
             }
             r.inside += held;
             if free > 0 && free == held && !self.joined { r.within = Some(side); }
@@ -425,14 +457,14 @@ impl Pair {
                     let share = [i as f64 / 4.0, j as f64 / 4.0, (4 - i - j) as f64 / 4.0];
                     if share.contains(&1.0) { continue; }
                     let s = Spot { face: f as usize, share };
-                    deep(mesh.at(p, s), &|| s, false);
+                    deep(mesh.at(p, s), &|| s, None, false);
                 } }
             }
         }
         if r.crosses && (self.a.sheet || b.sheet) {
             // Past a sheet there is no inside. What passes through comes out by
             // the nearer of its ends.
-            let (side, from, to, tree) = if b.sheet { (0, &self.a, b, tb) } else { (1, b, &self.a, ta) };
+            let (side, from, to, tree) = if b.sheet { (0, &*self.a, b, tb) } else { (1, b, &*self.a, ta) };
             let mut past: [Option<(f64, Spot, Spot, V3, V3)>; 2] = [None, None];
             for &v in from.places.iter().filter(|v| !self.seat.contains(v)) {
                 let q = vertex(p, v as usize);
@@ -444,7 +476,7 @@ impl Pair {
                 if (0..3).any(|k| there.share[k] < 1e-6 && { let (x, y) = (ends[(k + 1) % 3], ends[(k + 2) % 3]); to.rim.contains(&(x.min(y), x.max(y))) }) { continue; }
                 let up = dot(sub(q, h.point), normal(tree.corners(h.face))) > 0.0;
                 if past[up as usize].is_none_or(|x| h.t > x.0) {
-                    let g = *mesh.around[v as usize].iter().find(|f| from.faces.binary_search(f).is_ok()).unwrap() as usize;
+                    let g = from.face_at(mesh, v) as usize;
                     past[up as usize] = Some((h.t, Spot { face: g, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * g + k] as usize] == v { 1.0 } else { 0.0 }) }, there, q, h.point));
                 }
             }
@@ -475,12 +507,12 @@ impl Pair {
             let way = |s: Spot| (0..3).map(|k| far[mesh.place[mesh.indices[3 * s.face + k] as usize] as usize]).fold(f64::INFINITY, f64::min);
             way(s) + way(t) > 2.0 * d.max(enough)
         });
-        for (side, from, to, tree) in [(0, &self.a, b, tb), (1, b, &self.a, ta)] {
+        for (side, from, to, tree) in [(0, &*self.a, b, tb), (1, b, &*self.a, ta)] {
             for &v in from.places.iter().filter(|v| !self.seat.contains(v)) {
                 let q = vertex(p, v as usize);
                 let Some(h) = tree.closest(q, least, |f, _| !self.seated(mesh, to.faces[f])) else { continue };
                 if h.t >= least { continue; }
-                let f = *mesh.around[v as usize].iter().find(|f| from.faces.binary_search(f).is_ok()).unwrap() as usize;
+                let f = from.face_at(mesh, v) as usize;
                 let s = Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) };
                 let t = mesh.on(to.faces[h.face] as usize, p, h.point);
                 if !came(s, t, h.t) { continue; }
@@ -520,7 +552,7 @@ impl Pair {
     /// fold only meets what is next to it, and follows the buried skin from there.
     /// How deep it is, is how far back to the skin it went through.
     fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64) -> Reading {
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, doubt: None };
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, set: 0.0, doubt: None };
         if self.a.is_empty() || self.other().is_empty() { return r; }
         if self.a.sheet || self.other().sheet { r.doubt = Some("a sheet can't be measured against skin it is part of"); return r; }
         let p = &pose.p[..];
@@ -584,7 +616,7 @@ impl Pair {
         };
         // Skin that is in some third part says nothing of these two. The other part goes
         // around what is in it, though not all the way where it has its hole.
-        let trees = self.b.as_ref().map(|b| [pose.tree(b), pose.tree(&self.a)].map(|t| (Winding::new(&t), t)));
+        let trees = self.b.as_ref().map(|b| [&**b, &*self.a].map(|p| { let t = pose.tree(p); (pose.winding(p, &t), t) }));
         // One part alone goes around all of its own skin. There, what is in a third part
         // comes out through that one. That skin came to it: at rest it was further off, and not over it.
         let elsewhere = |q: V3, was: V3, by: f64| tree.closest(q, by, |f, up_f| {
@@ -624,7 +656,7 @@ impl Pair {
                 let up = vertex(&pose.n, v as usize);
                 if !buried(q, up) { continue; }
                 if !self.seat.contains(&v) {
-                    let f = *mesh.around[v as usize].iter().find(|f| from.faces.binary_search(f).is_ok()).unwrap() as usize;
+                    let f = from.face_at(mesh, v) as usize;
                     let spot = Spot { face: f, share: own(f).map(|w| if w == v { 1.0 } else { 0.0 }) };
                     let Some(deep) = keep(q, up, vertex(&mesh.rest, v as usize), &[v], spot) else { continue };
                     r.inside += deep as usize;
@@ -810,13 +842,47 @@ mod tests {
         (p, t, own)
     }
 
+    fn pair_of(mesh: &Mesh, a: &dyn Fn(usize) -> bool, b: Option<&dyn Fn(usize) -> bool>, set: bool) -> Pair {
+        Pair::new(mesh, Arc::new(Patch::new(mesh, a)), b.map(|b| Arc::new(Patch::new(mesh, b))), None, &|_, _| set)
+    }
+
+    /// Two solids that are where they are given at rest, and what they do there and moved up.
+    fn from_rest(a: Solid, b: Solid, set: bool, up: f32) -> (Pair, Reading) {
+        let (p, t, own) = join(&[a.clone(), b]);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), set);
+        let mut now = p.clone();
+        for v in now[..a.0.len()].chunks_exact_mut(3) { v[1] += up; }
+        let r = pair.measure(&mesh, &Posed::new(now, p), 1e-3);
+        (pair, r)
+    }
+
+    /// An overlap at rest is only a seat where the two were built onto each other.
+    #[test]
+    fn two_that_overlap_at_rest_are_only_seated_if_one_was_set_into_the_other() {
+        let host = || block([0.0; 3], [1.0, 0.5, 1.0], 6);
+        let through = || block([0.1, 0.7, 0.0], [0.2, 0.3, 0.2], 3);
+        let within = || block([0.1, 0.0, 0.0], [0.1, 0.1, 0.1], 3);
+        let (pair, r) = from_rest(through(), host(), false, 0.0);
+        assert!(!pair.joined && near(r.depth, 0.1) && r.crosses, "{r:?}");
+        let (pair, r) = from_rest(within(), host(), false, 0.0);
+        assert!(!pair.joined && r.within == Some(0) && near(r.depth, 0.5 - 0.1 / 3.0), "{r:?}");
+        // A real mount says how deep it is, and how much deeper it has gone.
+        let (pair, r) = from_rest(through(), host(), true, 0.0);
+        assert!(pair.joined && r.depth == 0.0 && near(r.set, 0.1) && near(r.seat, 0.0), "{r:?}");
+        let (_, r) = from_rest(through(), host(), true, -0.05);
+        assert!(near(r.set, 0.15) && near(r.seat, 0.05), "{r:?}");
+        let (pair, r) = from_rest(within(), host(), true, 0.0);
+        assert!(pair.joined && r.depth == 0.0 && near(r.set, 0.5 - 0.1 / 3.0), "{r:?}");
+    }
+
     /// Two solids far apart at rest, then as given.
     fn meet(a: Solid, b: Solid) -> Reading {
         let (p, t, own) = join(&[a.clone(), b]);
         let mut rest = p.clone();
         for v in rest[..a.0.len()].chunks_exact_mut(3) { v[1] += 50.0; }
         let mesh = Mesh::new(rest, t);
-        let pair = Pair::new(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), None);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
         assert!(!pair.joined);
         pair.measure(&mesh, &Posed::new(p.clone(), p), 1e-3)
     }
@@ -905,7 +971,7 @@ mod tests {
     fn a_part_that_folds_into_itself_is_found_past_its_bend() {
         let (p, t) = block([0.0; 3], [0.1, 0.1, 2.0], 40);
         let mesh = Mesh::new(p.clone(), t);
-        let pair = Pair::new(&mesh, &|_| true, None, None);
+        let pair = pair_of(&mesh, &|_| true, None, true);
         // Normals of the box: the side each vertex was made for.
         let n = |bent: &[f32]| { let mut n = vec![[0.0; 3]; bent.len() / 3]; for f in 0..mesh.indices.len() / 3 { let c = corners(bent, &mesh.indices, f); let m = normal(c); for k in 0..3 { let v = mesh.indices[3 * f + k] as usize; n[v] = add(n[v], m); } }
             n.into_iter().flat_map(|v| norm(v).map(|x| x as f32)).collect::<Vec<f32>>() };
@@ -946,7 +1012,7 @@ mod tests {
         for f in 0..mesh.indices.len() / 3 { let m = normal(corners(&bent, &mesh.indices, f)); for k in 0..3 { let v = mesh.indices[3 * f + k] as usize; n[v] = add(n[v], m); } }
         let pose = Posed::new(bent, n.into_iter().flat_map(|v| norm(v).map(|x| x as f32)).collect());
         for (end, side) in [(0, -1.0), (2, 1.0)] {
-            let r = Pair::new(&mesh, &|f| part(f) == 1, Some(&|f| part(f) == end), None).measure(&mesh, &pose, 1e-3);
+            let r = pair_of(&mesh, &|f| part(f) == 1, Some(&|f| part(f) == end), true).measure(&mesh, &pose, 1e-3);
             assert!((0.015..0.06).contains(&r.depth), "{r:?}");
             assert!(r.points[0][2] * side > -0.15, "{r:?}");
         }

@@ -9,13 +9,14 @@ use crate::motion_audit::{key_times, lod_skin, meters_per_unit};
 use crate::motion_diagnose::{dot_at, polyline};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{diagnostic::Diagnostic, json as j, math::*, Recipe};
-use gb_motion::touch::{face_parts, lever, travels, Kind, Meant, Mesh, Pair, Posed, Reading, Spot};
+use gb_motion::touch::{face_parts, lever, travels, Kind, Meant, Mesh, Pair, Patch, Posed, Reading, Spot};
 use gb_render::{contact_sheet, render, scene::GlbAsset, video::Mp4Writer, Camera, Image, Options, RenderMesh};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
 
@@ -46,8 +47,27 @@ struct Bone { name: String, parent: Option<usize> }
 struct Shown {
     from: From,
     bones: Vec<Bone>,
+    built: Built,
     /// Metres to a recipe unit.
     unit: f64,
+}
+
+/// What the recipe says of how the parts came to be, which no shape can tell.
+#[derive(Default)]
+struct Built {
+    /// The rows, and how many pieces each has.
+    rows: BTreeMap<String, usize>,
+    /// The parts that were built onto each other, where it is known.
+    onto: Option<HashSet<(String, String)>>,
+}
+
+/// The rows of a recipe that isn't expanded yet, and how many pieces each has.
+pub(crate) fn rows(recipe: &Recipe) -> BTreeMap<String, usize> { recipe.parts().iter().filter_map(|p| Some((j::s(p, "uid")?.to_string(), gb_core::row::count(p)?))).collect() }
+
+/// The parts that were built onto each other, as numbers of `regions`.
+pub(crate) fn onto(layout: &gb_rig::Layout, recipe: &Recipe) -> Vec<[usize; 2]> {
+    let g = gb_rig::connect::region_graph(layout, recipe);
+    (0..g.len()).flat_map(|a| (0..a).map(move |b| [b, a])).filter(|[b, a]| g[*a][*b]).collect()
 }
 
 /// One detail level of it.
@@ -58,6 +78,10 @@ struct Level {
     /// The part of each triangle, and the bone that moves most of it.
     part: Vec<u32>,
     parts: Vec<String>,
+    /// The parts to go through one by one: a row of pieces is one.
+    groups: Vec<(String, Vec<u32>)>,
+    /// Which parts were built onto each other. The rest only came to overlap.
+    onto: HashSet<(u32, u32)>,
     led: Vec<u32>,
     names: Vec<String>,
     joints: Vec<[usize; 4]>,
@@ -65,10 +89,17 @@ struct Level {
     digest: String,
 }
 
-/// The rows of a scale or feather row count as one part: `scutes_12_L` is `scutes_L`.
-fn row_of(name: &str) -> String {
-    let (base, side) = ["_L", "_R"].iter().find_map(|s| name.strip_suffix(s).map(|b| (b, *s))).unwrap_or((name, ""));
-    match base.rsplit_once('_') { Some((b, n)) if !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => format!("{b}{side}"), _ => name.to_string() }
+/// The parts one by one, with the pieces of a row together: `scutes_12_L` is in
+/// `scutes_L` if the recipe has a row called `scutes`. No other number says so.
+fn grouped(parts: &[String], rows: &BTreeMap<String, usize>) -> Vec<(String, Vec<u32>)> {
+    let mut out: Vec<(String, Vec<u32>)> = vec![];
+    for (i, name) in parts.iter().enumerate() {
+        let (base, side) = ["_L", "_R"].iter().find_map(|s| name.strip_suffix(s).map(|b| (b, *s))).unwrap_or((name, ""));
+        let row = base.rsplit_once('_').filter(|(uid, n)| rows.get(*uid).is_some_and(|count| n.parse::<usize>().is_ok_and(|n| (1..=*count).contains(&n)))).map(|(uid, _)| format!("{uid}{side}"));
+        let name = row.unwrap_or_else(|| name.clone());
+        match out.iter_mut().find(|g| g.0 == name) { Some(g) => g.1.push(i as u32), None => out.push((name, vec![i as u32])) }
+    }
+    out
 }
 
 impl Shown {
@@ -79,7 +110,19 @@ impl Shown {
             let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
             let mut bones: Vec<Bone> = nodes.iter().map(|n| Bone { name: n["name"].as_str().unwrap_or("").into(), parent: None }).collect();
             for (i, n) in nodes.iter().enumerate() { for c in n["children"].as_array().into_iter().flatten().filter_map(Value::as_u64) { if let Some(b) = bones.get_mut(c as usize) { b.parent = Some(i); } } }
-            return Ok((Shown { unit: meters_per_unit(&glb), from: From::File(glb), bones }, None));
+            let extras = &glb.glb.json["scenes"][0]["extras"]["globberator"];
+            // One detail level is one mesh, with what the creature wears or holds put
+            // back into it. Any other mesh would be taken for another level.
+            let meshes: Vec<String> = glb.mesh_nodes().into_iter().map(|n| n.1).collect();
+            let level = |(i, n): (usize, &String)| n.rsplit_once("_LOD").is_some_and(|(_, k)| k == i.to_string());
+            ensure!(meshes.len() < 2 || j::arr(extras, "lods").len() == meshes.len() || meshes.iter().enumerate().all(level),
+                "the file has {} meshes, {}, and doesn't say that they are detail levels of one thing, so what touches between them can't be told. Join them into one mesh, or name them NAME_LOD0, NAME_LOD1 and so on if they are levels", meshes.len(), meshes.join(", "));
+            let names: Vec<&str> = j::arr(extras, "regions").iter().map(|r| r.as_str().unwrap_or("")).collect();
+            let built = Built {
+                rows: extras["rows"].as_object().into_iter().flatten().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect(),
+                onto: extras["builtOnto"].as_array().map(|a| a.iter().filter_map(|p| { let of = |k: usize| names.get(p[k].as_u64()? as usize).map(|n| n.to_string()); Some((of(0)?, of(1)?)) }).collect()),
+            };
+            return Ok((Shown { unit: meters_per_unit(&glb), built, from: From::File(glb), bones }, None));
         }
         ensure!(!a.every_lod && a.lod.unwrap_or(0) == 0, "a recipe has only its clay to measure. Build it, then give the GLB to measure a detail level");
         let recipe = Recipe::load(path)?;
@@ -89,7 +132,8 @@ impl Shown {
         let unit = gb_game::resolve_scale(&asset, &whole, None)?.meters_per_unit;
         gb_game::scale_asset(&mut asset, &mut clips, unit);
         let bones = asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect();
-        Ok((Shown { from: From::Clay(Box::new(asset), clips), bones, unit }, Some(recipe)))
+        let built = Built { rows: rows(&recipe), onto: Some(onto(&asset.layout, &whole).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) };
+        Ok((Shown { built, from: From::Clay(Box::new(asset), clips), bones, unit }, Some(recipe)))
     }
 
     fn levels(&self) -> usize { match &self.from { From::File(g) => g.mesh_nodes().len(), From::Clay(..) => 1 } }
@@ -121,16 +165,14 @@ impl Shown {
                 (name, rest, indices, own, parts, names, joints, weights)
             }
         };
-        // One part to a row of pieces.
-        let mut all: Vec<String> = vec![];
-        let to: Vec<u32> = parts.iter().map(|p| { let r = row_of(p); let r = if parts.contains(&r) { p.clone() } else { r }; all.iter().position(|x| *x == r).unwrap_or_else(|| { all.push(r); all.len() - 1 }) as u32 }).collect();
-        let own: Vec<u32> = own.iter().map(|r| to[*r as usize]).collect();
+        let id: HashMap<&str, u32> = parts.iter().enumerate().map(|(i, p)| (p.as_str(), i as u32)).collect();
+        let onto = self.built.onto.iter().flatten().filter_map(|(a, b)| Some((*id.get(a.as_str())?, *id.get(b.as_str())?))).flat_map(|(a, b)| [(a, b), (b, a)]).collect();
         let led: Vec<u32> = joints.iter().zip(&weights).map(|(i, w)| lead(i, w) as u32).collect();
         let mut h = Sha256::new();
         for x in &rest { h.update(x.to_le_bytes()); }
         for x in &indices { h.update(x.to_le_bytes()); }
         let digest = format!("{:x}", h.finalize())[..16].to_string();
-        Ok(Level { index, name, part: face_parts(&indices, &own), led: face_parts(&indices, &led), mesh: Mesh::new(rest, indices), parts: all, names, joints, weights, digest })
+        Ok(Level { index, name, part: face_parts(&indices, &own), led: face_parts(&indices, &led), mesh: Mesh::new(rest, indices), groups: grouped(&parts, &self.built.rows), onto, parts, names, joints, weights, digest })
     }
 
     fn clips(&self) -> Vec<String> { match &self.from { From::File(g) => g.animation_names(), From::Clay(_, c) => c.iter().map(|c| c.name.clone()).collect() } }
@@ -200,6 +242,7 @@ fn one(meshes: &[RenderMesh]) -> (Vec<f32>, Vec<f32>, Vec<u32>) {
 struct Side { name: String, parts: Vec<u32>, bones: Vec<u32> }
 
 impl Side {
+    fn same(&self, o: &Side) -> bool { self.parts == o.parts && self.bones == o.bones }
     fn has(&self, l: &Level, f: usize) -> bool { self.parts.contains(&l.part[f]) || self.bones.contains(&l.led[f]) }
 }
 
@@ -210,16 +253,19 @@ fn sides(l: &Level, name: &str) -> Result<Vec<Side>> {
         for piece in n.split('+') {
             match piece.strip_prefix("bone:") {
                 Some(b) => s.bones.push(l.names.iter().position(|x| x == b)? as u32),
-                None => s.parts.push(l.parts.iter().position(|x| x == piece)? as u32),
+                None => match l.groups.iter().find(|g| g.0 == piece) { Some(g) => s.parts.extend(&g.1), None => s.parts.push(l.parts.iter().position(|x| x == piece)? as u32) },
             }
         }
+        for v in [&mut s.parts, &mut s.bones] { v.sort_unstable(); v.dedup(); }
+        // Every piece of a row by name is the row.
+        if s.bones.is_empty() { if let Some(g) = l.groups.iter().find(|g| g.1 == s.parts) { s.name = g.0.clone(); } }
         Some(s)
     };
     if let Some(s) = find(name) { return Ok(vec![s]); }
     // Each piece that has two sides goes to its own.
     let sided = |side: &str| name.split('+').map(|p| if find(p).is_some() { p.to_string() } else { format!("{p}{side}") }).collect::<Vec<_>>().join("+");
     let both: Vec<Side> = ["_L", "_R"].iter().filter_map(|s| find(&sided(s))).collect();
-    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Its parts are {}. Write bone:NAME for the skin a bone moves", l.name, l.parts.join(", "));
+    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Its parts are {}. Write bone:NAME for the skin a bone moves", l.name, l.groups.iter().map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "));
     Ok(both)
 }
 
@@ -232,14 +278,15 @@ fn pairs(l: &Level, a: &str, b: &str) -> Result<Vec<[Side; 2]>> {
 
 /// Rows of `motion.touches` that can't be read, or name what the creature hasn't got.
 pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnostic> {
-    let rows = match Meant::read(recipe) {
-        Ok(rows) => rows,
+    let touches = match Meant::read(recipe) {
+        Ok(touches) => touches,
         Err(e) => return vec![e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("recipe.invalidField", recipe.name(), "/motion/touches", e.to_string(), "Correct the row"))],
     };
-    let parts: Vec<String> = layout.regions.iter().flat_map(|r| [r.clone(), row_of(r)]).collect();
+    // A row not yet expanded is one part here. Once it is, its pieces are named.
+    let parts: Vec<String> = layout.regions.iter().cloned().chain(grouped(&layout.regions, &rows(recipe)).into_iter().map(|g| g.0)).collect();
     let is = |n: &str| match n.strip_prefix("bone:") { Some(b) => layout.bones.iter().any(|x| x.name == b), None => parts.iter().any(|p| p == n) };
     let mut out = vec![];
-    for m in &rows {
+    for m in &touches {
         for (k, name) in m.between.iter().enumerate() {
             for n in name.split('+').filter(|n| !is(n) && !["_L", "_R"].iter().any(|s| is(&format!("{n}{s}")))) {
                 out.push(Diagnostic::error("rig.orphanBinding", n, format!("{}/between/{k}", m.path), "no part or bone has this name", format!("Use a part ({}), or bone:NAME for the skin a bone moves", layout.regions.join(", "))));
@@ -252,15 +299,30 @@ pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnost
     out
 }
 
-/// What the recipe says of holds: a limb on the skin of a part rests on it.
-fn held(recipe: &Recipe) -> Vec<Meant> {
-    recipe.get("motion")["clips"].as_object().into_iter().flatten().filter(|(_, c)| c.get("base").is_none()).flat_map(|(clip, c)| {
-        j::arr(c, "ops").iter().enumerate().filter_map(move |(i, o)| {
-            if o["op"] != "hold" { return None; }
-            let on = o["to"].as_str()?.strip_prefix("skin:")?;
-            Some(Meant { path: format!("/motion/clips/{}/ops/{i}", gb_core::diagnostic::pointer(clip)), between: [o["limb"].as_str()?.into(), on.into()], kind: Kind::Rest, gap: 0.0, depth: 0.0, clips: vec![clip.clone()], span: (j::f(o, "start", 0.0), j::f(o, "end", f64::INFINITY)) })
-        })
-    }).collect()
+/// What the recipe says of holds: a limb on the skin of a part rests on it, while
+/// the hold is firm. Also says which holds can't be told that way.
+fn held(recipe: &Recipe, clips: &[String]) -> (Vec<Meant>, Vec<Value>) {
+    let (mut firm, mut rest) = (vec![], vec![]);
+    let all = &recipe.get("motion")["clips"];
+    for clip in clips {
+        let c = &all[clip.as_str()];
+        for (i, o) in j::arr(c, "ops").iter().enumerate().filter(|(_, o)| o["op"] == "hold") {
+            let Some(on) = o["to"].as_str().and_then(|t| t.strip_prefix("skin:")) else { continue };
+            let path = format!("/motion/clips/{}/ops/{i}", gb_core::diagnostic::pointer(clip));
+            let by = o["limb"].as_str().or(o["bone"].as_str()).unwrap_or("");
+            let ramp = j::f(o, "ramp", 0.0);
+            let span = (j::f(o, "start", 0.0) + ramp, j::f(o, "end", j::f(c, "length", f64::INFINITY)) - ramp);
+            let why = if c["base"].is_string() { Some("its times are shares of the clip it restyles") }
+                else if o["gap"].as_f64().is_some_and(|g| g != 0.0) { Some("it keeps a gap at one place, which says nothing of the rest of the limb") }
+                else if o["limb"].is_null() || o.get("point").is_some() { Some("it holds one place and not a limb") }
+                else if j::f(o, "weight", 1.0) < 1.0 || span.0 >= span.1 { Some("it is never firm") } else { None };
+            match why {
+                Some(why) => rest.push(json!({"clip": clip, "between": [by, on], "path": path, "why": format!("{why}. `check` measures the grip. To judge the touch here too, add a row to motion.touches")})),
+                None => firm.push(Meant { path, between: [by.into(), on.into()], kind: Kind::Rest, gap: 0.0, depth: 0.0, clips: vec![clip.clone()], span }),
+            }
+        }
+    }
+    (firm, rest)
 }
 
 /// Whether one moment is as it was meant, and by how much not.
@@ -272,20 +334,25 @@ struct Moment { t: f64, r: Reading, meant: Option<usize>, some: [Vec<V3>; 2] }
 struct Judge<'a> { itself: bool, meant: Vec<&'a Meant>, unit: f64, enough: f64 }
 
 impl Judge<'_> {
-    fn state(&self, r: &Reading) -> State {
+    fn state(&self, m: &Moment) -> State {
+        let r = &m.r;
+        // A piece that is set into the other touches it there. That only matters to what is meant of the two.
+        if m.meant.is_some() && r.set > 0.0 && r.depth <= self.enough { return State::Touching; }
         if r.depth > self.enough { State::Inside } else if r.depth > 0.0 || r.gap.is_some_and(|g| g <= self.enough) { State::Touching } else { State::Apart }
     }
     /// Rows further down the recipe have the last word.
     fn on(&self, clip: &str, t: f64) -> Option<usize> { (0..self.meant.len()).rev().find(|&i| self.meant[i].on(clip, t)) }
+    /// How deep it counts for. What is meant of two parts covers the seat too, where one is set into the other.
+    fn depth(&self, m: &Moment) -> f64 { if m.meant.is_some() { m.r.depth.max(m.r.set) } else { m.r.depth } }
     fn allowed(&self, m: &Moment) -> f64 { m.meant.map_or(0.0, |i| self.meant[i].depth * self.unit) }
     /// What is wrong, and by how many metres.
     fn wrong(&self, m: &Moment) -> Option<(&'static str, f64)> {
         let row = m.meant.map(|i| self.meant[i]);
-        let over = m.r.depth - self.allowed(m);
+        let over = self.depth(m) - self.allowed(m);
         if over > self.enough { return Some((match row { None if self.itself => "folds into itself", None => "overlap", Some(w) if w.kind == Kind::Press => "too deep", _ => "goes in" }, over)); }
         match row {
-            Some(w) if w.kind == Kind::Clear => { let short = w.gap * self.unit - m.r.gap.unwrap_or(if m.r.depth > 0.0 { 0.0 } else { f64::INFINITY }); (short > self.enough).then_some(("too close", short)) }
-            Some(_) if self.state(&m.r) == State::Apart => Some(("does not touch", m.r.gap.unwrap_or(0.0))),
+            Some(w) if w.kind == Kind::Clear => { let short = w.gap * self.unit - m.r.gap.unwrap_or(if self.depth(m) > 0.0 { 0.0 } else { f64::INFINITY }); (short > self.enough).then_some(("too close", short)) }
+            Some(_) if self.state(m) == State::Apart => Some(("does not touch", m.r.gap.unwrap_or(0.0))),
             _ => None,
         }
     }
@@ -308,11 +375,11 @@ fn watch(s: &Shown, l: &Level, pair: &Pair, judge: &Judge, clip: &str, span: (f6
     let mut left = all.len().clamp(24, 240);
     let mut cover = Cover::default();
     loop {
-        let deepest = (0..all.len()).filter(|&i| judge.state(&all[i].r) == State::Inside).max_by(|&a, &b| all[a].r.depth.total_cmp(&all[b].r.depth).then(b.cmp(&a)));
+        let deepest = (0..all.len()).filter(|&i| judge.state(&all[i]) == State::Inside).max_by(|&a, &b| all[a].r.depth.total_cmp(&all[b].r.depth).then(b.cmp(&a)));
         let more: Vec<f64> = (1..all.len()).filter(|&i| {
             let (a, b) = (&all[i - 1], &all[i]);
             if b.t - a.t < 2.0 * STEP || b.t <= span.0 || a.t >= span.1 { return false; }
-            let (x, y) = (judge.state(&a.r), judge.state(&b.r));
+            let (x, y) = (judge.state(a), judge.state(b));
             if x != y || deepest == Some(i) || deepest == Some(i - 1) { return true; }
             // They could have met and parted again on the way.
             let went = travels([&a.some[0], &b.some[0]], [&a.some[1], &b.some[1]]).min(travels([&a.some[1], &b.some[1]], [&a.some[0], &b.some[0]]));
@@ -332,10 +399,11 @@ fn watch(s: &Shown, l: &Level, pair: &Pair, judge: &Judge, clip: &str, span: (f6
 
 /// One moment, as a report has it.
 fn tell(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip: &str, m: &Moment) -> Result<Value> {
-    let mut v = json!({"time": r(m.t), "state": match judge.state(&m.r) { State::Apart => "apart", State::Touching => "touching", State::Inside => "inside" }, "depthM": r(m.r.depth)});
+    let mut v = json!({"time": r(m.t), "state": match judge.state(m) { State::Apart => "apart", State::Touching => "touching", State::Inside => "inside" }, "depthM": r(m.r.depth)});
     if let Some(g) = m.r.gap { v["gapM"] = json!(r(g)); }
-    if let Some(i) = m.meant { v["meant"] = json!({"as": judge.meant[i].kind.name(), "allowedM": r(judge.allowed(m)), "path": judge.meant[i].path}); }
+    if let Some(i) = m.meant { v["meant"] = json!({"as": judge.meant[i].kind.name(), "limitM": r(if judge.meant[i].kind == Kind::Clear { judge.meant[i].gap * judge.unit } else { judge.allowed(m) }), "path": judge.meant[i].path}); }
     if let Some((what, by)) = judge.wrong(m) { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
+    if m.r.set > 0.0 { v["setInM"] = json!(r(m.r.set)); }
     if m.r.seat > judge.enough { v["seatM"] = json!(r(m.r.seat)); }
     if m.r.inside > 0 { v["placesInside"] = json!(m.r.inside); }
     if m.r.crosses { v["crosses"] = json!(true); }
@@ -379,8 +447,9 @@ fn place(l: &Level, s: Spot, posed: V3, part: &str) -> Value {
 }
 
 /// What to change, and where, once it is known what is wrong.
-fn next_step(clip: &str, names: [&str; 2], what: &str) -> Value {
+fn next_step(clip: &str, names: [&str; 2], what: &str, built: bool) -> Value {
     json!(match what {
+        "overlap" | "goes in" | "too deep" if built => format!("They are already that far into each other at rest, so no clip can fix it. Move one in the recipe, or say how {} and {} should meet in motion.touches. If one is mounted on the other, name it in its mount or connect.", names[0], names[1]),
         "does not touch" => format!("Bring them together in motion.clips.{clip}, or change when the touch is meant."),
         "folds into itself" => format!("Turn the joints less in motion.clips.{clip}, share the bend among more of them, or change how the skin blends there (skin.paint)."),
         "too close" => format!("Turn one of the joints away in motion.clips.{clip}, or lower the gap."),
@@ -390,44 +459,127 @@ fn next_step(clip: &str, names: [&str; 2], what: &str) -> Value {
 
 struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, row: Value }
 
+/// A stretch of time that two parts touch or are wrong, and its worst moment.
+struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static str, f64)>) }
+
+/// What a pair does in a clip, a moment at a time, so that the moments needn't be kept.
+#[derive(Default)]
+struct Track { spans: Vec<Span>, worst: Option<Moment>, count: usize, inside: bool, wrong: bool }
+
+impl Track {
+    /// Take in the moment that is number `i` in time. Those left out were clear.
+    fn add(&mut self, judge: &Judge, i: usize, m: Moment) {
+        let (state, wrong) = (judge.state(&m), judge.wrong(&m));
+        self.count += 1;
+        self.inside |= state == State::Inside;
+        self.wrong |= wrong.is_some();
+        // The most wrong, then the deepest, then the nearest, then the first.
+        let gap = |m: &Moment| m.r.gap.unwrap_or(f64::INFINITY);
+        let by = |w: &Option<(&str, f64)>| w.map_or(0.0, |w| w.1);
+        if state != State::Apart || wrong.is_some() {
+            let (deep, now) = (judge.depth(&m), (m.t, judge.depth(&m), wrong));
+            match self.spans.last_mut().filter(|s| s.last + 1 == i) {
+                Some(s) => { (s.to, s.last) = (m.t, i); if by(&wrong).total_cmp(&by(&s.peak.2)).then(deep.total_cmp(&s.peak.1)).is_gt() { s.peak = now; } }
+                None => self.spans.push(Span { from: m.t, to: m.t, last: i, peak: now }),
+            }
+        }
+        let worse = self.worst.as_ref().is_none_or(|w| by(&wrong).total_cmp(&by(&judge.wrong(w))).then(m.r.depth.total_cmp(&w.r.depth)).then(gap(w).total_cmp(&gap(&m))).is_gt());
+        if worse { self.worst = Some(m); }
+    }
+}
+
+/// Two sides that can be measured, and what is meant of them.
+struct Two<'a> { sides: [Side; 2], pair: Pair, judge: Judge<'a> }
+
+/// Every row of what is meant, with the pairs it stands for on one detail level.
+type Said<'a> = Vec<(&'a Meant, Vec<[Side; 2]>)>;
+
+fn same_two(a: &[Side; 2], b: &[Side; 2]) -> bool { a[0].same(&b[0]) && a[1].same(&b[1]) || a[0].same(&b[1]) && a[1].same(&b[0]) }
+
+fn judge<'a>(sides: &[Side; 2], said: &Said<'a>, unit: f64, enough: f64) -> Judge<'a> {
+    Judge { itself: sides[0].same(&sides[1]), meant: said.iter().filter(|(_, p)| p.iter().any(|p| same_two(p, sides))).map(|x| x.0).collect(), unit, enough }
+}
+
+/// The patches of one level, each made once however many pairs it is in.
+#[derive(Default)]
+struct Patches(std::sync::Mutex<HashMap<(Vec<u32>, Vec<u32>), Arc<Patch>>>);
+
+impl Patches {
+    fn get(&self, l: &Level, s: &Side) -> Arc<Patch> {
+        let key = (s.parts.clone(), s.bones.clone());
+        if let Some(p) = self.0.lock().unwrap().get(&key) { return p.clone(); }
+        let p = Arc::new(Patch::new(&l.mesh, &|f| s.has(l, f)));
+        self.0.lock().unwrap().entry(key).or_insert(p).clone()
+    }
+}
+
+/// Two sides as a pair to measure, or why they can't be.
+fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -> std::result::Result<Pair, String> {
+    let [x, y] = sides;
+    let own = x.same(y);
+    let apart = own || x.bones.is_empty() && y.bones.is_empty() && !x.parts.iter().any(|p| y.parts.contains(p));
+    if !apart && (0..l.part.len()).any(|f| x.has(l, f) && y.has(l, f)) { return Err(format!("{} and {} share skin, so they can't be measured against each other. Name parts that have none in common", x.name, y.name)); }
+    let (a, b) = (patches.get(l, x), patches.get(l, y));
+    for (s, p) in [(x, &a), (y, &b)] { if p.is_empty() { return Err(format!("{} has no skin on {}", s.name, l.name)); } }
+    Ok(Pair::new(&l.mesh, a, (!own).then_some(b), seat, &|f, g| { let (p, q) = (l.part[f as usize], l.part[g as usize]); p == q || l.onto.contains(&(p, q)) }))
+}
+
+/// Which of the clips and detail levels a report covers, to measure the same again.
+fn covered(before: &Value) -> Vec<String> {
+    let mut c: Vec<String> = j::arr(before, "lods").iter().flat_map(|l| j::arr(l, "coverage")).filter_map(|c| j::s(c, "clip").map(String::from)).collect();
+    c.sort();
+    c.dedup();
+    c
+}
+
 /// Measure a file or recipe. `like` is an earlier report to measure again.
 pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Value>, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
-    let (shown, own) = Shown::load(path, a)?;
+    let (mut shown, own) = Shown::load(path, a)?;
     let recipe = recipe.or(own);
-    let mut meant = recipe.as_ref().map(held).unwrap_or_default();
-    if let Some(recipe) = &recipe { meant.extend(Meant::read(recipe)?); }
+    if let Some(recipe) = &recipe { if shown.built.rows.is_empty() { shown.built.rows = rows(recipe); } }
     let have = shown.clips();
     // The same clips as last time.
-    let asked = a.clips.clone().or_else(|| like.map(|l| { let mut c: Vec<String> = j::arr(l, "pairs").iter().filter_map(|p| j::s(p, "clip").map(String::from)).collect(); c.dedup(); c.sort(); c.dedup(); c }));
+    let asked = a.clips.clone().or_else(|| like.map(covered));
     for c in asked.iter().flatten() { ensure!(have.contains(c), "no clip is called {c:?}. There are {}", have.join(", ")); }
     let clips = asked.unwrap_or(have);
     ensure!(!clips.is_empty(), "there are no clips to measure");
-    let levels: Vec<usize> = if a.every_lod { (0..shown.levels()).collect() } else { vec![a.lod.or_else(|| like.and_then(|l| l["lods"][0]["lod"].as_u64()).map(|x| x as usize)).unwrap_or(0)] };
+    let (mut meant, mut unmeasured) = recipe.as_ref().map(|r| held(r, &clips)).unwrap_or_default();
+    if let Some(recipe) = &recipe { meant.extend(Meant::read(recipe)?); }
+    let levels: Vec<usize> = if a.every_lod { (0..shown.levels()).collect() } else if let Some(l) = a.lod { vec![l] } else {
+        let last: Vec<usize> = like.into_iter().flat_map(|l| j::arr(l, "lods")).filter_map(|l| l["lod"].as_u64()).map(|l| l as usize).filter(|l| *l < shown.levels()).collect();
+        if last.is_empty() { vec![0] } else { last }
+    };
     let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(|l| j::arr(l, "pairs")).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
         else { a.between.iter().map(|b| b.split_once(',').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).with_context(|| format!("--between is two parts, A,B: got {b:?}"))).collect::<Result<_>>()? };
     let scan = named.is_empty();
-    let (mut found, mut lods, mut clear, mut enough) = (vec![], vec![], vec![], 0.0);
+    let (mut found, mut lods, mut clear, mut cleared, mut enough) = (vec![], vec![], 0usize, vec![], 0.0);
+    let mut comparison = vec![];
     let mut drawn: Vec<Level> = vec![];
     for &index in &levels {
         let l = shown.level(index)?;
         enough = a.tolerance.unwrap_or(1e-3 * l.mesh.height());
+        let said: Said = meant.iter().map(|m| Ok((m, pairs(&l, &m.between[0], &m.between[1]).with_context(|| format!("{}/between", m.path))?))).collect::<Result<_>>()?;
         let mut todo: Vec<[Side; 2]> = vec![];
-        if scan { for x in 0..l.parts.len() { for y in x..l.parts.len() { let s = |k: usize| Side { name: l.parts[k].clone(), parts: vec![k as u32], bones: vec![] }; todo.push([s(x), s(y)]); } } }
+        if scan {
+            let one: Vec<Side> = l.groups.iter().map(|g| Side { name: g.0.clone(), parts: g.1.clone(), bones: vec![] }).collect();
+            for x in 0..one.len() { for y in x..one.len() { todo.push([one[x].clone(), one[y].clone()]); } }
+            // What is meant of two sides is looked at too, whatever they are.
+            for p in said.iter().flat_map(|s| &s.1) { if !(p.iter().all(|s| one.iter().any(|o| o.same(s)))) && !todo.iter().any(|t| same_two(t, p)) { todo.push(p.clone()); } }
+        }
         for (x, y) in &named { for p in pairs(&l, x, y)? { if !todo.contains(&p) { todo.push(p); } } }
-        let built: Vec<([Side; 2], Pair)> = todo.into_par_iter().map(|[x, y]| {
-            let own = x == y;
-            if !own && (0..l.part.len()).any(|f| x.has(&l, f) && y.has(&l, f)) { bail!("{} and {} share skin, so they can't be measured against each other. Name parts that have none in common", x.name, y.name); }
-            let other = |f: usize| y.has(&l, f);
-            let pair = Pair::new(&l.mesh, &|f| x.has(&l, f), if own { None } else { Some(&other) }, a.seat);
-            if !scan { for (s, p) in [(&x, &pair.a), (&y, pair.other())] { ensure!(!p.is_empty(), "{} has no skin on {}", s.name, l.name); } }
-            Ok(([x, y], pair))
-        }).collect::<Result<Vec<_>>>()?.into_iter().filter(|(_, p)| !p.a.is_empty() && !p.other().is_empty()).collect();
-        let judges: Vec<Judge> = built.iter().map(|([x, y], _)| -> Judge {
-            let speaks = |m: &&Meant| pairs(&l, &m.between[0], &m.between[1]).is_ok_and(|p| p.iter().any(|[p, q]| (p.name == x.name && q.name == y.name) || (p.name == y.name && q.name == x.name)));
-            Judge { itself: x == y, meant: meant.iter().filter(speaks).collect(), unit: shown.unit, enough }
-        }).collect();
-        if let Some(recipe) = &recipe { for m in Meant::read(recipe)? { pairs(&l, &m.between[0], &m.between[1]).with_context(|| format!("{}/between", m.path))?; } }
+        let patches = Patches::default();
+        let made: Vec<_> = todo.into_par_iter().map(|sides| { let pair = pair_up(&l, &patches, &sides, a.seat); (sides, pair) }).collect();
+        let mut built: Vec<Two> = vec![];
+        for (sides, pair) in made {
+            let judge = judge(&sides, &said, shown.unit, enough);
+            match pair {
+                Ok(pair) => built.push(Two { sides, pair, judge }),
+                Err(why) if !scan => bail!(why),
+                Err(why) => for m in judge.meant { unmeasured.push(json!({"between": [sides[0].name, sides[1].name], "lod": index, "path": m.path, "why": why})); },
+            }
+        }
+        let still = OnceLock::new();
         let mut coverage = vec![];
         for clip in &clips {
             let (d, keys, events) = shown.times(clip)?;
@@ -438,41 +590,63 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             times.sort_by(f64::total_cmp);
             times.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
             // Every pair in one pose, then the next, so that few poses are held at once.
-            let mut seen: Vec<Vec<Moment>> = times.par_iter().map(|&t| {
-                let pose = shown.pose(index, Some((clip, t)))?;
-                if built.len() > 2 { pose.cross_all(&l.mesh); }
-                Ok(built.iter().zip(&judges).map(|((_, pair), judge)| look(&l, pair, judge, clip, t, &pose, scan)).collect())
-            }).collect::<Result<_>>()?;
-            let mut by_pair: Vec<Vec<Moment>> = built.iter().map(|_| Vec::with_capacity(times.len())).collect();
-            for row in &mut seen { for (own, m) in by_pair.iter_mut().zip(row.drain(..)) { own.push(m); } }
+            // Of the pairs in a scan, only those that something is meant of keep every
+            // moment. The rest keep what is worst, and most keep nothing.
+            let keep: Vec<bool> = built.iter().map(|b| !scan || b.judge.meant.iter().any(|m| m.clips.is_empty() || m.clips.contains(clip))).collect();
+            let mut kept: Vec<Vec<Moment>> = built.iter().map(|_| vec![]).collect();
+            let mut tracks: HashMap<usize, Track> = HashMap::new();
+            for (k, some) in times.chunks(32).enumerate() {
+                let seen: Vec<Vec<(usize, Moment)>> = some.par_iter().map(|&t| {
+                    let pose = shown.pose(index, Some((clip, t)))?;
+                    if built.len() > 2 { pose.cross_all(&l.mesh); }
+                    Ok(built.iter().enumerate().filter_map(|(i, b)| {
+                        let m = look(&l, &b.pair, &b.judge, clip, t, &pose, !keep[i]);
+                        (keep[i] || b.judge.state(&m) != State::Apart).then_some((i, m))
+                    }).collect())
+                }).collect::<Result<_>>()?;
+                for (n, row) in seen.into_iter().enumerate() { for (i, m) in row {
+                    if keep[i] { kept[i].push(m); } else { tracks.entry(i).or_default().add(&built[i].judge, 32 * k + n, m); }
+                } }
+            }
             let (mut added, mut cut) = (0, false);
-            for ((([x, y], pair), judge), all) in built.iter().zip(&judges).zip(by_pair) {
-                let names = [x.name.as_str(), y.name.as_str()];
-                // A scan only finds what is in the way of something. Room for a closer look comes once it is named.
-                let (all, cover) = if scan { (all, Cover::default()) } else { watch(&shown, &l, pair, judge, clip, span, all)? };
+            for (i, b) in built.iter().enumerate() {
+                let (track, cover) = if keep[i] {
+                    let (all, cover) = watch(&shown, &l, &b.pair, &b.judge, clip, span, std::mem::take(&mut kept[i]))?;
+                    let mut track = Track::default();
+                    for (n, m) in all.into_iter().enumerate() { track.add(&b.judge, n, m); }
+                    (Some(track), cover)
+                } else { (tracks.remove(&i).map(|t| Track { count: times.len(), ..t }), Cover::default()) };
                 added += cover.added;
                 cut |= cover.cut;
-                if scan && all.iter().all(|m| judge.state(&m.r) != State::Inside && (m.meant.is_none() || judge.wrong(m).is_none_or(|w| w.0 == "does not touch"))) { clear.push(json!([names[0], names[1], clip])); continue; }
-                found.push(row(&shown, &l, pair, names, judge, clip, &all, &cover)?);
+                match track.filter(|t| !scan || t.inside || t.wrong) {
+                    Some(track) => found.push(row(&shown, &l, b, clip, track, &cover, &still)?),
+                    None => { clear += 1; if cleared.len() <= 12 { cleared.push(json!([b.sides[0].name, b.sides[1].name, clip])); } }
+                }
             }
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
         }
         lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "coverage": coverage}));
+        if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
     // What was not meant first, the worst of it first, then by depth.
     found.sort_by(|x: &Found, y: &Found| y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0))));
     let mut report = json!({"file": path.display().to_string(), "units": {"length": "m", "time": "s"}, "toleranceM": r(enough), "lods": lods,
-        "asMeant": found.iter().all(|f| f.wrong.is_none()),
+        // Nobody knows while something that is meant wasn't measured.
+        "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
         "pairs": found.iter().map(|f| f.row.clone()).collect::<Vec<_>>(),
-        "note": "Read at the times counted under coverage. Nothing is known between them."});
+        "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
+    if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
+    if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
     if scan {
-        clear.dedup();
-        report["clear"] = json!(clear.len());
+        report["clear"] = json!(clear);
         report["next"] = json!("This looked for parts inside each other, at the keys and between them. Name two with --between A,B to see when they meet, how near they come and what moves them.");
-        if found.iter().all(|f| f.level == levels[0]) && clear.len() <= 12 { report["clearPairs"] = json!(clear); }
+        if found.iter().all(|f| f.level == levels[0]) && clear <= 12 { report["clearPairs"] = json!(cleared); }
     }
-    if let Some(before) = like { report["comparison"] = compare(&shown, &drawn, a, before, enough)?; }
+    if let Some(before) = like {
+        for p in j::arr(before, "pairs").iter().filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
+        report["comparison"] = json!(comparison);
+    }
     if let Some(dir) = out {
         std::fs::create_dir_all(dir)?;
         if let Some(f) = found.first().filter(|f| !f.row["worst"]["places"].is_null()) {
@@ -490,51 +664,64 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
 }
 
 /// One pair in one clip: each stretch of time that they touch, and the worst of it.
-#[allow(clippy::too_many_arguments)]
-fn row(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip: &str, all: &[Moment], cover: &Cover) -> Result<Found> {
-    let mark = |m: &Moment| judge.wrong(m).map_or(0.0, |w| w.1);
-    let worse = |a: &&Moment, b: &&Moment| mark(a).total_cmp(&mark(b)).then(a.r.depth.total_cmp(&b.r.depth)).then(b.r.gap.unwrap_or(f64::INFINITY).total_cmp(&a.r.gap.unwrap_or(f64::INFINITY))).then(b.t.total_cmp(&a.t));
-    let worst = all.iter().max_by(worse).unwrap();
-    let mut spans = vec![];
-    let mut i = 0;
-    while i < all.len() {
-        let on = |m: &Moment| judge.state(&m.r) != State::Apart || judge.wrong(m).is_some();
-        if !on(&all[i]) { i += 1; continue; }
-        let from = i;
-        while i < all.len() && on(&all[i]) { i += 1; }
-        let peak = all[from..i].iter().max_by(worse).unwrap();
-        let mut v = json!({"from": r(all[from].t), "to": r(all[i - 1].t), "peakTime": r(peak.t), "depthM": r(peak.r.depth)});
-        if let Some((what, by)) = judge.wrong(peak) { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
-        spans.push(v);
-    }
+fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover, still: &OnceLock<Posed>) -> Result<Found> {
+    let Two { sides, pair, judge } = two;
+    let names = [sides[0].name.as_str(), sides[1].name.as_str()];
+    let worst = track.worst.as_ref().context("no times")?;
+    let spans: Vec<Value> = track.spans.iter().map(|x| {
+        let mut v = json!({"from": r(x.from), "to": r(x.to), "peakTime": r(x.peak.0), "depthM": r(x.peak.1)});
+        if let Some((what, by)) = x.peak.2 { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
+        v
+    }).collect();
     let wrong = judge.wrong(worst);
-    let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": all.len()});
+    let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": track.count});
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }
-    let nowhere = worst.r.spots.is_none();
-    if nowhere { out["note"] = json!("Nothing past their seat comes near."); }
-    if let Some((what, _)) = wrong { out["next"] = next_step(clip, names, what); }
+    if worst.r.spots.is_none() { out["note"] = json!("Nothing past their seat comes near."); }
+    if let Some((what, _)) = wrong {
+        // How they were built, which no clip changes.
+        if still.get().is_none() { let _ = still.set(s.pose(l.index, None)?); }
+        let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
+        let was = if worst.meant.is_some() { was.depth.max(was.set) } else { was.depth };
+        if was > judge.enough { out["atRestM"] = json!(r(was)); }
+        out["next"] = next_step(clip, names, what, was > judge.enough);
+    }
     Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, row: out })
 }
 
-/// The worst moment of each pair of an earlier report, measured again.
-fn compare(s: &Shown, drawn: &[Level], a: &Args, before: &Value, enough: f64) -> Result<Value> {
-    let mut out = vec![];
-    for p in j::arr(before, "pairs") {
+/// Each pair of an earlier report on this level again: at the time that was worst
+/// then, and at what is worst now, which can be another time.
+#[allow(clippy::too_many_arguments)]
+fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, before: &Value, now: &Value, found: &[Found], enough: f64, out: &mut Vec<Value>) -> Result<()> {
+    // How far a moment is from what was meant, which is what an edit should bring down.
+    let brief = |w: &Value| { let mut v = json!({"time": w["time"], "depthM": w["depthM"], "byM": w["byM"].as_f64().unwrap_or(0.0)}); for k in ["gapM", "setInM", "wrong"] { if !w[k].is_null() { v[k] = w[k].clone(); } } v };
+    let intent = |w: &Value| w["meant"]["as"].as_str().map_or("nothing".to_string(), |k| format!("{k} {}", w["meant"]["limitM"]));
+    let old = before["lods"].as_array().into_iter().flatten().find(|b| b["lod"] == l.index);
+    let looked = |lod: Option<&Value>, clip: &str| lod.and_then(|b| j::arr(b, "coverage").iter().find(|c| c["clip"] == clip)).cloned().unwrap_or(Value::Null);
+    for p in j::arr(before, "pairs").iter().filter(|p| p["lod"] == l.index) {
         let (Some(x), Some(y), Some(clip), Some(t)) = (p["between"][0].as_str(), p["between"][1].as_str(), j::s(p, "clip"), p["worst"]["time"].as_f64()) else { continue };
-        let Some(l) = drawn.iter().find(|l| p["lod"] == l.index) else { continue };
-        let mut v = json!({"between": [x, y], "clip": clip, "lod": l.index, "time": t, "beforeM": p["worst"]["depthM"]});
+        let mut v = json!({"between": [x, y], "clip": clip, "lod": l.index});
         if !s.clips().iter().any(|c| c == clip) { v["gone"] = json!("the clip is not in this file"); out.push(v); continue; }
         let (Ok(xs), Ok(ys)) = (sides(l, x), sides(l, y)) else { v["gone"] = json!("a part is not in this file"); out.push(v); continue };
-        let (xs, ys) = (&xs[0], &ys[0]);
-        let other = |f: usize| ys.has(l, f);
-        let pair = Pair::new(&l.mesh, &|f| xs.has(l, f), if x == y { None } else { Some(&other) }, a.seat);
+        let two = [xs[0].clone(), ys[0].clone()];
+        let pair = match pair_up(l, patches, &two, a.seat) { Ok(p) => p, Err(why) => { v["gone"] = json!(why); out.push(v); continue } };
+        let judge = judge(&two, said, s.unit, enough);
         let pose = s.pose(l.index, Some((clip, t)))?;
-        let now = pair.measure(&l.mesh, &pose, enough);
-        v["afterM"] = json!(r(now.depth));
-        v["changeM"] = json!(r(now.depth - p["worst"]["depthM"].as_f64().unwrap_or(0.0)));
+        let after = tell(s, l, &pair, [x, y], &judge, clip, &look(l, &pair, &judge, clip, t, &pose, false))?;
+        let (was, is) = (brief(&p["worst"]), brief(&after));
+        let by = |v: &Value| v["byM"].as_f64().unwrap_or(0.0);
+        v["changeM"] = json!(r(by(&is) - by(&was)));
+        (v["before"], v["sameTime"]) = (was.clone(), is);
+        if let Some(f) = found.iter().find(|f| f.level == l.index && f.clip == clip && f.names == [x, y]) {
+            let peak = brief(&f.row["worst"]);
+            v["worstChangeM"] = json!(r(by(&peak) - by(&was)));
+            v["worstNow"] = peak;
+        }
+        if intent(&p["worst"]) != intent(&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
+        let (c, d) = (looked(old, clip), looked(Some(now), clip));
+        if ["from", "to", "keysAndMiddles"].iter().any(|k| c[k].as_f64() != d[k].as_f64()) { v["coverageChanged"] = json!({"before": c, "now": d}); }
         // A triangle's number means nothing on another mesh.
-        let same = before["lods"].as_array().into_iter().flatten().any(|b| b["lod"] == l.index && b["mesh"] == l.digest.as_str());
+        let same = old.is_some_and(|b| b["mesh"] == l.digest.as_str());
         let spot = |k: usize| -> Option<Spot> { let q = &p["worst"]["places"][k]; Some(Spot { face: q["triangle"].as_u64()? as usize, share: j::v3(&q["share"])? }).filter(|s| s.face < l.part.len()) };
         match (same, spot(0), spot(1)) {
             (true, Some(m), Some(n)) => v["samePlacesApartM"] = json!(r(len(sub(l.mesh.at(&pose.p, m), l.mesh.at(&pose.p, n))))),
@@ -543,7 +730,7 @@ fn compare(s: &Shown, drawn: &[Level], a: &Args, before: &Value, enough: f64) ->
         }
         out.push(v);
     }
-    Ok(json!(out))
+    Ok(())
 }
 
 const PINK: [f32; 3] = [0.80, 0.33, 0.50];
@@ -675,7 +862,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pieces_of_a_row_are_one_part() {
-        for (name, row) in [("scutes_12_L", "scutes_L"), ("scutes_3", "scutes"), ("arm_L", "arm_L"), ("body", "body"), ("fin2", "fin2")] { assert_eq!(row_of(name), row); }
+    fn only_pieces_of_a_row_are_one_part() {
+        let parts = ["body", "scutes_1_L", "scutes_2_L", "scutes_1_R", "scutes_2_R", "scutes_9_L", "arm_1", "arm_2", "fin2"].map(String::from);
+        let of = |rows: &BTreeMap<String, usize>| grouped(&parts, rows).into_iter().map(|g| (g.0, g.1.len())).collect::<Vec<_>>();
+        assert!(of(&BTreeMap::new()).iter().all(|g| g.1 == 1));
+        let row = of(&BTreeMap::from([("scutes".to_string(), 2)]));
+        let want = [("body", 1), ("scutes_L", 2), ("scutes_R", 2), ("scutes_9_L", 1), ("arm_1", 1), ("arm_2", 1), ("fin2", 1)];
+        assert_eq!(row, want.map(|(n, k)| (n.to_string(), k)));
     }
 }

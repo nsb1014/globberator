@@ -29,7 +29,7 @@ fn swing(share: [f64; 2], degrees: f64) -> Value {
 
 fn save(dir: &Path, name: &str, r: &Value) -> PathBuf { let p = dir.join(name); write_json(&p, r); p }
 fn export(dir: &Path, name: &str, r: &Value) -> PathBuf {
-    let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![6000, 2500, 1200], ..Default::default() }).unwrap();
+    let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 256, ao_rays: 4, triangles: vec![6000, 2500, 1200], ..Default::default() }).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, &b.glb).unwrap();
     p
@@ -276,9 +276,233 @@ fn an_edit_is_measured_at_the_same_places_or_says_they_are_stale() {
     let mut eased = creature();
     eased["motion"]["clips"]["press"] = swing([0.6, 1.0], DEEP);
     let c = touch(&export(&dir, "b.glb", &eased), &["--like", like.to_str().unwrap()]).unwrap()["comparison"][0].clone();
-    assert!(num(&c["afterM"]) < num(&c["beforeM"]) && c["samePlacesApartM"].is_number(), "{c}");
+    assert!(num(&c["sameTime"]["depthM"]) < num(&c["before"]["depthM"]) && num(&c["changeM"]) < 0.0 && c["samePlacesApartM"].is_number(), "{c}");
+    assert!(c.get("coverageChanged").is_none() && c.get("intentChanged").is_none(), "{c}");
     let mut fatter = creature();
     fatter["spine"][0]["w"] = json!(0.17);
     let c = touch(&export(&dir, "c.glb", &fatter), &["--like", like.to_str().unwrap()]).unwrap()["comparison"][0].clone();
     assert!(c["samePlaces"].as_str().unwrap().contains("stale") && c.get("samePlacesApartM").is_none(), "{c}");
+    // The hand goes in later instead: what was worst is clear, and something else is not.
+    let mut later = creature();
+    later["motion"]["clips"]["press"]["tracks"]["bone:arm_0_L.rotation"] = json!([[0, 0, 0, 0], [0.5, 0, 0, 0], [0.8, 0, DEEP, 0], [1, 0, 0, 0]]);
+    let c = touch(&export(&dir, "d.glb", &later), &["--to", "0.9", "--like", like.to_str().unwrap()]).unwrap()["comparison"][0].clone();
+    assert!(num(&c["sameTime"]["depthM"]) == 0.0 && num(&c["changeM"]) < -0.01, "{c}");
+    assert!((num(&c["worstNow"]["time"]) - 0.8).abs() < 0.02 && num(&c["worstChangeM"]).abs() < 0.002 && c["coverageChanged"].is_object(), "{c}");
+}
+
+fn meant(r: &Value, rows: Value) -> Value { let mut r = r.clone(); r["motion"]["touches"] = rows; r }
+
+/// Only an edit that brings a pair nearer to what was asked has a lesser number.
+#[test]
+fn a_space_to_keep_and_a_touch_to_make_are_compared_as_what_is_still_missing() {
+    let dir = scratch("touch-residual");
+    let at = |degrees: f64| { let mut r = creature(); r["motion"]["clips"]["press"] = swing([1.0, 1.0], degrees); r };
+    let (near, far) = (at(12.0), at(4.0));
+    let files = [export(&dir, "near.glb", &near), export(&dir, "far.glb", &far)];
+    let gap = |f: &Path| num(&pair(&touch(f, &["--between", "arm_L,body"]).unwrap(), "arm_L", "body").unwrap()["worst"]["gapM"]);
+    let gaps = [gap(&files[0]), gap(&files[1])];
+    assert!(gaps[0] > 0.01 && gaps[1] > gaps[0] + 0.01, "{gaps:?}");
+    let unit = root(&GlbAsset::load(&std::fs::read(&files[0]).unwrap()).unwrap(), "L").1;
+    let half = 0.5 * (gaps[0] + gaps[1]);
+    let run = |file: &Path, row: Value, like: Option<&Path>, out: &str| {
+        let (recipe, out) = (save(&dir, "meant.json", &meant(&near, json!([row]))), dir.join(out));
+        let mut args = vec!["--recipe", recipe.to_str().unwrap(), "--out", out.to_str().unwrap()];
+        match like { Some(l) => args.extend(["--like", l.to_str().unwrap()]), None => args.extend(["--between", "arm_L,body"]) }
+        touch(file, &args).unwrap()
+    };
+    let keep = json!({"between": ["arm", "body"], "as": "clear", "gap": half / unit, "start": 0.45, "end": 0.55});
+    run(&files[0], keep.clone(), None, "a");
+    let c = run(&files[1], keep, Some(&dir.join("a/touch.json")), "b")["comparison"][0].clone();
+    assert!(num(&c["before"]["depthM"]) == 0.0 && num(&c["sameTime"]["depthM"]) == 0.0, "{c}");
+    assert!((num(&c["before"]["byM"]) - (half - gaps[0])).abs() < 1e-3 && num(&c["worstNow"]["byM"]) == 0.0 && num(&c["changeM"]) < -0.004, "{c}");
+    // Together where they should touch: nearer is better, though neither is in the other.
+    let rest = json!({"between": ["arm", "body"], "as": "rest", "start": 0.45, "end": 0.55});
+    run(&files[1], rest.clone(), None, "c");
+    let c = run(&files[0], rest, Some(&dir.join("c/touch.json")), "d")["comparison"][0].clone();
+    assert!(num(&c["changeM"]) < -0.01 && c["worstNow"]["wrong"] == "does not touch", "{c}");
+    // Asked for something else, the two numbers are not of the same thing.
+    let c = run(&files[0], json!({"between": ["arm", "body"], "as": "clear"}), Some(&dir.join("c/touch.json")), "e")["comparison"][0].clone();
+    assert!(c["intentChanged"]["before"]["as"] == "rest" && c["intentChanged"]["now"]["as"] == "clear", "{c}");
+}
+
+/// A look through everything finds what a named pair does, where something is meant of it.
+#[test]
+fn a_scan_does_not_leave_out_a_touch_that_is_missing_or_a_space_that_is_too_small() {
+    let dir = scratch("touch-scan-meant");
+    let mut r = creature();
+    r["motion"]["clips"]["press"] = swing([1.0, 1.0], 12.0);
+    let file = export(&dir, "a.glb", &r);
+    let gap = num(&pair(&touch(&file, &["--between", "arm_L,body"]).unwrap(), "arm_L", "body").unwrap()["worst"]["gapM"]);
+    let unit = root(&GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap(), "L").1;
+    let both = |r: &Value, pairs: &str| { let p = save(&dir, "m.json", r); [vec![], vec!["--between", pairs]].map(|mut a| { a.extend(["--recipe", p.to_str().unwrap()]); touch(&file, &a).unwrap() }) };
+    for (row, names, wrong) in [
+        (json!({"between": ["arm_L", "body"], "as": "rest", "start": 0.45, "end": 0.55}), ["arm_L", "body"], Some("does not touch")),
+        (json!({"between": ["arm_L", "body"], "as": "clear", "gap": 1.5 * gap / unit}), ["arm_L", "body"], Some("too close")),
+        // A side that is no part of its own.
+        (json!({"between": ["bone:arm_2_L", "body"], "as": "press", "depth": 0.01, "start": 0.45, "end": 0.55}), ["bone:arm_2_L", "body"], Some("does not touch")),
+        (json!({"between": ["arm_L", "arm_R"], "as": "rest", "start": 0.0, "end": 0.1}), ["arm_L", "arm_R"], Some("does not touch")),
+        (json!({"between": ["arm_L", "body"], "as": "clear", "gap": 0.5 * gap / unit}), ["arm_L", "body"], None),
+    ] {
+        let [scan, named] = both(&meant(&r, json!([row])), &names.join(","));
+        assert!(scan["asMeant"] == wrong.is_none() && named["asMeant"] == wrong.is_none(), "{row}: {scan}");
+        let (one, two) = (pair(&scan, names[0], names[1]).or(pair(&scan, names[1], names[0])), pair(&named, names[0], names[1]).unwrap());
+        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); } None => assert!(one.is_none(), "{scan}") }
+    }
+    // Two that share skin can't be measured, so nobody knows.
+    let [scan, _] = both(&meant(&r, json!([{"between": ["bone:arm_2_L", "arm_L"], "as": "rest"}])), "arm_L,body");
+    assert!(scan["asMeant"].is_null() && scan["unmeasured"][0]["path"] == "/motion/touches/0" && scan["unmeasured"][0]["why"].as_str().unwrap().contains("share skin"), "{scan}");
+}
+
+/// A hold is only a limb resting on a part while it is firm, in seconds, and without a gap.
+#[test]
+fn a_hold_counts_as_a_touch_only_where_it_says_so_of_the_whole_limb() {
+    let dir = scratch("touch-hold");
+    let file = export(&dir, "a.glb", &{ let mut r = creature(); r["motion"]["clips"]["press"] = swing([1.0, 1.0], 4.0); r });
+    let with = |more: Value, clip: Value| {
+        let mut r = creature();
+        let mut op = json!({"id": "grip", "op": "hold", "limb": "arm_L", "to": "skin:body", "start": 0.2, "end": 0.8, "ramp": 0.1});
+        for (k, v) in more.as_object().unwrap() { op[k] = v.clone(); }
+        for (k, v) in clip.as_object().unwrap() { r["motion"]["clips"]["press"][k] = v.clone(); }
+        r["motion"]["clips"]["press"]["ops"] = json!([op]);
+        let p = save(&dir, "h.json", &r);
+        touch(&file, &["--recipe", p.to_str().unwrap()]).unwrap()
+    };
+    let firm = with(json!({}), json!({}));
+    let row = pair(&firm, "arm_L", "body").or(pair(&firm, "body", "arm_L")).unwrap_or_else(|| panic!("{firm}"));
+    assert!(firm["asMeant"] == false && row["worst"]["wrong"] == "does not touch", "{row}");
+    for s in row["spans"].as_array().unwrap() { assert!(num(&s["from"]) >= 0.3 - 1e-6 && num(&s["to"]) <= 0.7 + 1e-6, "only while it is firm: {row}"); }
+    for (more, clip, why) in [(json!({"gap": 0.02}), json!({}), "gap"), (json!({"ramp": 0.3}), json!({}), "firm"), (json!({"weight": 0.5}), json!({}), "firm"), (json!({}), json!({"base": "walk"}), "restyles")] {
+        let v = with(more, clip);
+        assert!(v["asMeant"].is_null() && v["unmeasured"][0]["path"] == "/motion/clips/press/ops/0" && v["unmeasured"][0]["why"].as_str().unwrap().contains(why), "{v}");
+    }
+}
+
+/// Balls on the flank whose sizes and distances say how far each is in another.
+fn balls() -> Value {
+    let mut r = creature();
+    r["motion"]["clips"]["press"] = swing([1.0, 1.0], 0.0);
+    let ball = |uid: &str, out: f64, along: f64, radius: f64| json!({"uid": uid, "part": "prims", "surface": "separate", "mirror": true, "mount": {"bind": ["r0", "r1", 0.2], "theta": 0, "depth": 0},
+        "params": {"shapes": [{"type": "ellipsoid", "center": [0.14 + out, 0, along], "radii": [radius, radius, radius]}]}});
+    // The first is set into the flank. The others were only put where they are.
+    r["parts"] = json!([ball("host", 0.0, 0.0, 0.05), ball("stray", 0.04, 0.05, 0.04), ball("seed", 0.0, 0.0, 0.02)]);
+    r
+}
+
+#[test]
+fn an_overlap_that_was_there_from_the_start_is_wrong_unless_one_was_built_onto_the_other() {
+    let dir = scratch("touch-rest");
+    let r = balls();
+    let file = export(&dir, "a.glb", &r);
+    let unit = root(&GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap(), "L").1;
+    let scan = touch(&file, &["--lod", "all"]).unwrap();
+    for lod in 0..3 { for side in ["L", "R"] {
+        let row = |a: &str, b: &str| { let of = |n: &str| if n == "body" { n.to_string() } else { format!("{n}_{side}") };
+            scan["pairs"].as_array().unwrap().iter().find(|p| p["lod"] == lod && (p["between"] == json!([of(a), of(b)]) || p["between"] == json!([of(b), of(a)]))).cloned() };
+        assert!(row("host", "body").is_none(), "it is mounted there: {scan}");
+        // How far two balls are into each other, and how deep one that is wholly in another is.
+        for (a, b, deep) in [("host", "stray", 0.05 + 0.04 - 0.04f64.hypot(0.05)), ("host", "seed", 0.05)] {
+            let row = row(a, b).unwrap_or_else(|| panic!("{a} {b} {side} {lod}: {scan}"));
+            // A ball of few triangles is smaller than the ball it stands for. The seed's corners are 0.02 from its middle.
+            let got = num(&row["worst"]["depthM"]) / unit + if b == "seed" { 0.02 } else { 0.0 };
+            assert!(got < deep + 0.003 && got > deep * if lod == 0 { 0.75 } else { 0.5 }, "{got} {deep} {row}");
+            assert!(row["worst"]["wrong"] == "overlap" && num(&row["atRestM"]) > 0.0 && row["next"].as_str().unwrap().contains("at rest"), "{row}");
+            assert_eq!(row["worst"].get("wholly").is_some(), b == "seed", "{row}");
+        }
+    } }
+    // What is asked of a mount holds there too.
+    for (row, wrong) in [(json!({"between": ["host", "body"], "as": "clear"}), Some("goes in")), (json!({"between": ["host", "body"], "as": "press", "depth": 0.01}), Some("too deep")), (json!({"between": ["host", "body"], "as": "press", "depth": 0.08}), None)] {
+        let p = save(&dir, "m.json", &meant(&r, json!([row])));
+        let v = touch(&file, &["--between", "host,body", "--recipe", p.to_str().unwrap()]).unwrap();
+        for p in v["pairs"].as_array().unwrap() { assert!(p["worst"].get("wrong").and_then(Value::as_str) == wrong && num(&p["worst"]["setInM"]) > 0.02 * unit, "{row}: {p}"); }
+    }
+}
+
+#[test]
+fn a_thing_that_moves_by_itself_meets_the_body_at_every_level_and_again_with_like() {
+    let dir = scratch("touch-object");
+    let mut r = creature();
+    // Out beside the flank at rest, and through it at 0.5 s.
+    r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.2], "theta": 0, "depth": 0},
+        "params": {"shapes": [{"type": "ellipsoid", "center": [0.2, 0, 0], "radii": [0.05, 0.05, 0.05]}]}}]);
+    r["motion"]["clips"]["press"] = json!({"length": 1.0, "loop": false, "tracks": {"bone:ball.translation": [[0, 0, 0, 0], [0.5, -0.1, 0, 0], [1, 0, 0, 0]]}});
+    let file = export(&dir, "a.glb", &r);
+    let out = dir.join("before");
+    let v = touch(&file, &["--lod", "all", "--out", out.to_str().unwrap()]).unwrap();
+    assert_eq!(v["lods"].as_array().unwrap().len(), 3, "an object is no level of its own: {}", v["lods"]);
+    let rows: Vec<&Value> = v["pairs"].as_array().unwrap().iter().filter(|p| p["between"] == json!(["body", "ball"])).collect();
+    assert_eq!(rows.len(), 3, "{v}");
+    for p in &rows { assert!((num(&p["worst"]["time"]) - 0.5).abs() < 0.02 && num(&p["worst"]["depthM"]) > 0.02 && p["joined"] == false, "{p}"); }
+    let again = touch(&file, &["--like", out.join("touch.json").to_str().unwrap()]).unwrap();
+    let c = again["comparison"].as_array().unwrap();
+    assert_eq!(c.iter().map(|c| c["lod"].as_u64().unwrap()).collect::<Vec<_>>(), [0, 1, 2], "{again}");
+    for c in c { assert!(num(&c["changeM"]) == 0.0 && c.get("gone").is_none(), "{c}"); }
+    // Meshes that don't say what they are may be anything.
+    let bytes = std::fs::read(&file).unwrap();
+    let size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let mut j: Value = serde_json::from_slice(&bytes[20..20 + size]).unwrap();
+    j["scenes"][0].as_object_mut().unwrap().remove("extras");
+    for n in j["nodes"].as_array_mut().unwrap().iter_mut().filter(|n| n.get("mesh").is_some()) { n.as_object_mut().unwrap().remove("extras"); let name = n["name"].as_str().unwrap().replace("_LOD", "-"); n["name"] = json!(name); }
+    let mut text = serde_json::to_vec(&j).unwrap();
+    while text.len() % 4 != 0 { text.push(b' '); }
+    let mut other = bytes[..12].to_vec();
+    other.extend((text.len() as u32).to_le_bytes());
+    other.extend(&bytes[16..20]);
+    other.extend(&text);
+    other.extend(&bytes[20 + size..]);
+    let n = other.len() as u32;
+    other[8..12].copy_from_slice(&n.to_le_bytes());
+    let foreign = dir.join("foreign.glb");
+    std::fs::write(&foreign, other).unwrap();
+    let e = touch(&foreign, &[]).unwrap_err().to_string();
+    assert!(e.contains("detail levels") && e.contains("ball-0"), "{e}");
+}
+
+/// Studs along the flank, each a part, some of them into the next.
+fn studs(count: usize) -> Value {
+    let mut r = creature();
+    let stud = |uid: String, at: f64| json!({"uid": uid, "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r0", "r1", at], "theta": 90},
+        "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.01, 0.03, 0.01]}]}});
+    r["parts"] = (0..count).map(|k| stud(format!("stud_{}", k + 1), 0.05 + 0.9 * (k - k % 2) as f64 / count as f64 + 0.012 * (k % 2) as f64)).collect();
+    r
+}
+
+#[test]
+fn a_number_in_a_name_is_not_a_row() {
+    let dir = scratch("touch-rows");
+    let mut r = studs(2);
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "bead", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r0", "r1", 0.3], "theta": 90},
+        "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.02, 0.02]}]}, "row": {"count": 3, "to": {"mount": {"bind": ["r0", "r1", 0.4]}}}}));
+    let r = meant(&r, json!([{"between": ["bead", "arm_L"], "as": "clear"}]));
+    let file = export(&dir, "a.glb", &r);
+    let scan = touch(&file, &[]).unwrap();
+    assert!(pair(&scan, "stud_1", "stud_2").is_some(), "two parts, each with its own name: {scan}");
+    let e = touch(&file, &["--between", "stud,body"]).unwrap_err().to_string();
+    assert!(e.contains("stud_1") && e.contains("bead") && !e.contains("bead_2"), "{e}");
+    // A row is one part, and each of its pieces can still be named.
+    for (side, all) in [("bead", "bead"), ("bead_2", "bead_2"), ("bead_1+bead_2+bead_3", "bead")] {
+        assert!(pair(&touch(&file, &["--between", &format!("{side},arm_L")]).unwrap(), all, "arm_L").is_some(), "{side}");
+    }
+}
+
+/// A look through many parts keeps little of what it saw, and finds the same as each pair by itself.
+#[test]
+fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
+    let dir = scratch("touch-many");
+    let count = 40;
+    let file = export(&dir, "a.glb", &studs(count));
+    let scan = touch(&file, &[]).unwrap();
+    let rows = scan["pairs"].as_array().unwrap();
+    let mut names: Vec<String> = (1..=count).map(|k| format!("stud_{k}")).collect();
+    names.extend(["body", "arm_L", "arm_R"].map(String::from));
+    assert_eq!(rows.len() + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
+    for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
+    // Every pair by name, which keeps every moment of each.
+    let all: Vec<String> = (0..names.len()).flat_map(|a| (a..names.len()).map(move |b| (a, b))).map(|(a, b)| format!("{},{}", names[a], names[b])).collect();
+    let named = touch(&file, &all.iter().flat_map(|p| ["--between", p.as_str()]).collect::<Vec<_>>()).unwrap();
+    for p in named["pairs"].as_array().unwrap() {
+        let (a, b) = (p["between"][0].as_str().unwrap(), p["between"][1].as_str().unwrap());
+        let one = pair(&scan, a, b).or(pair(&scan, b, a));
+        assert_eq!(one.is_some(), p["worst"]["state"] == "inside", "{p}");
+        if let Some(one) = one { assert!((num(&one["worst"]["depthM"]) - num(&p["worst"]["depthM"])).abs() < 1e-3, "{one} {p}"); }
+    }
 }

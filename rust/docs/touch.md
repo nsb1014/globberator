@@ -9,8 +9,8 @@ globberator motion touch GAME.glb --lod all                                   # 
 globberator motion touch GAME.glb --between hand_L,body --clips rest --out DIR --video
 ```
 
-Without `--between` it looks through every pair of parts for ones that overlap. Then name a pair to see
-when they meet, how near they come, and what moves them.
+Without `--between` it looks through every pair of parts for ones that overlap, and measures every pair that the
+recipe says something of. Then name a pair to see when they meet, how near they come, and what moves them.
 
 ## Name the two sides
 
@@ -18,9 +18,12 @@ when they meet, how near they come, and what moves them.
 - `bone:NAME` is the skin that a bone moves most. Use it for a piece of a part, such as `bone:hand_L,bone:thigh_L`.
 - `+` joins several: `fore_L+paw_L,body`.
 - The same name twice finds where a part folds into itself.
-- The rows of a scale or feather row count as one part.
+- A [row](rows.md) of pieces is one part, by the row's `uid`. Name one piece as `scutes_3_L`.
 
-A GLB from another tool has no part names, so each bone's skin is a part.
+Things with `surface: separate` are measured with the creature, at each of its detail levels.
+
+A GLB from another tool has no part names, so each bone's skin is a part. If it has several meshes, they must be
+detail levels, named `NAME_LOD0`, `NAME_LOD1` and so on. Join any others first.
 
 ## Look at the skeleton first
 
@@ -44,9 +47,17 @@ Lengths are in meters. Each row of `pairs` is one pair in one clip, the worst fi
 | `worst.joints` | What one degree of each joint does here, and the degrees that would clear it alone. Joints that need more than 45 are left out. |
 | `worst.shapes` | The shapes that are on there, and how far each moves the skin toward the other part. |
 | `worst.estimate` | Why the depth is only an estimate, if it is. |
-| `seatM` | How deep skin folds beside the join of the two. It is normal for a little, and isn't counted as an overlap. |
+| `atRestM` | They overlap this far at rest. No clip can fix that: move a part, or say what is meant. |
+| `worst.setInM` | How deep a part that is mounted on the other is set into it. Only a row of `motion.touches` can make it wrong. |
+| `worst.seatM` | How much further skin folds in beside the join than at rest. It is normal for a little, and isn't counted as an overlap. |
 
-`degrees` is a straight-line guess. Turn part of the way, then measure again.
+`asMeant` is `null` if nothing is wrong but something meant couldn't be measured. `unmeasured` lists it, and why.
+
+Only parts that were built onto each other may overlap at rest: by a mount, or by
+[`connect`](rig-controls.md#declare-how-each-connection-must-hold). Two parts that only came to overlap are `wrong`.
+A GLB from before this was recorded says so under `mounts`: build it again.
+
+`degrees` is a straight-line guess for that joint alone, without its limits. Turn part of the way, then measure again.
 
 `lods[].coverage` says how many times were looked at: every key, the middle between every two, and events. For a named
 pair it also looks closer wherever they are about to meet or part. `ranOut` means that it ran out of looks, so
@@ -72,7 +83,9 @@ Without more, any overlap is `wrong`. Put the touches you want in the recipe:
 
 - Lengths are in recipe units, and times in seconds. Without `clips`, a row holds for all of them.
 - The last row that fits a pair and time counts.
-- A [hold on skin](motion-ops.md#hold-onto-skin) already counts as `rest`.
+- A row for a part and what it is mounted on counts the depth it is set in, too.
+- A [hold on skin](motion-ops.md#hold-onto-skin) already counts as `rest` while it is firm. One with a `gap` or a `point`, or in a clip
+  with a `base`, is under `unmeasured`: `check` measures its grip. Add a row if the whole limb should touch.
 - With a GLB, add `--recipe RECIPE` to read these.
 - The rows only change what is reported. They don't move or press anything.
 
@@ -82,8 +95,15 @@ Without more, any overlap is `wrong`. Put the touches you want in the recipe:
 globberator motion touch EDITED.glb --like DIR/touch.json --out DIR2
 ```
 
-It measures the same pairs, clips and detail level again. `comparison` has the depth at each earlier worst moment, before
-and after. If the mesh is the same it also follows the same two places. If not, it says that they are stale.
+It measures the same pairs, clips and detail levels again. For each pair, `comparison` has:
+
+| Key | What it says |
+| --- | --- |
+| `before` | The worst moment last time. `byM` is how far it was from what was meant. |
+| `sameTime`, `changeM` | The same moment now, and how `byM` changed. Less than 0 is better. |
+| `worstNow`, `worstChangeM` | The worst moment now, which can be at another time. |
+| `intentChanged`, `coverageChanged` | The recipe asks for something else, or other times were looked at, so the numbers can't be compared as they are. |
+| `samePlacesApartM` | How far apart the same two places are now. If the mesh has changed, `samePlaces` says that they are stale. |
 
 ## Limits
 

@@ -310,6 +310,23 @@ on the integrated head before cleanup and after it; do not rewrite Git history.
   the repo, no new persistent GLBs or render artifacts. Preserve useful still-relevant tests
   as small procedural inputs and assertions, not as the generated results. Prior evidence can
   be read from its existing Git revision when needed.
+- **Remove the remaining full showcase recipes as well.** The supposedly removed beagle,
+  moth and ray still exist as six `*.recipe.json` / `*.study.json` files under
+  `rust/crates/gb-tools/tests/fixtures/creatures/` (and the legacy quadruped recipe is still
+  exposed through `ops::legacy_quadruped_fixture`). These are openly searchable whole-animal
+  constructions, not just tiny regression inputs. Replace the former showcase-based tests
+  with compact current-schema procedural fixtures that isolate each useful invariant:
+  e.g. paired limb mounting and shoulder seam/strain, membrane and articulated thin parts,
+  paired fin/body joins, playback/loop/LOD parity and deliberate negative controls. Preserve
+  the actual positive and negative assertions in `gates.rs` and other live tests, and remove
+  obsolete version-parity cases from `compatibility_v9.rs`. Audit all code, scripts and docs
+  for these fixture paths and the legacy quadruped helper, replacing full-creature dependencies
+  with minimal purpose-built fixtures before deleting the recipes/studies and old helper.
+  Do not move or rename the showcases elsewhere in the checkout, embed their full recipes as
+  Rust literals, or publish them through help/describe/MCP as examples. Prior creatures remain
+  accessible in Git history. During phases 1–6 existing fixtures may still be used as regression
+  controls; they must not become the basis for new creature construction or the sole evidence
+  for a new capability. Fresh briefs start from blank and need independent generalization.
 - Remove superseded construction roadmap, phase-evidence documents, implementation/follow-up
   plans, historical model-pinned benchmark configuration and associated workflow scripts.
   First transfer any still-current design rationale or genuinely useful operating instruction

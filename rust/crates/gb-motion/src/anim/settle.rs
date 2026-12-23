@@ -2,7 +2,9 @@
 //! rest on the ground. They run after tracks, springs and other ops, and before
 //! holds, so planted feet and carried things are placed on the settled body.
 use super::hold::{point, Pose, Shapes};
+use super::m3::smooth;
 use super::ops::Compiled;
+use super::record::Ground;
 use super::rig::AnimRig;
 use gb_core::math::*;
 use gb_rig::Asset;
@@ -43,9 +45,9 @@ const STEEP: f64 = 60.0;
 struct Placed { at: V3, front: bool, may: f64 }
 
 /// Settle every frame that an op covers, `dy` being how far the clip's own
-/// travel has raised it. One report row for each op.
+/// travel has raised it. Nothing moves while the clip is off the ground. One report row for each op.
 #[allow(clippy::too_many_arguments)]
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, dy: &[f64]) -> Vec<Value> {
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &Ground, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, dy: &[f64]) -> Vec<Value> {
     let Some(rests) = &rig.rests else { return vec![] };
     let frames = quats.len() - 1;
     let period = if ops.phase { 1.0 } else { duration };
@@ -61,11 +63,14 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         // The body is what hangs from the scene root and moves the pads.
         let mut top = spots[0].on.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
         while let Some(p) = parents[top].filter(|&p| parents[p].is_some()) { top = p; }
+        let mut rests_at_all = false;
         let (mut moved, mut tilted) = ((0f64, 0.0), (0f64, 0.0));
         for f in 0..=frames {
             let t = period * f as f64 / frames as f64;
-            let w = op.resting(t, ops.phase, looped, period);
+            let on = ground.holds(t, op.ramp, looped, period);
+            let w = op.resting(t, ops.phase, looped, period).min(op.weight * if op.linear { on } else { smooth(on) });
             if w <= 0.0 { continue; }
+            rests_at_all = true;
             let pose = Pose { q: &quats[f], t: &trans[f], s: &scales[f] };
             let bones: Vec<_> = (0..parents.len()).map(|b| pose.world(parents, b)).collect();
             let placed: Vec<Placed> = spots.iter().map(|x| {
@@ -113,6 +118,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
         let mut row = json!({"id": op.id, "moves": round_dp(moved.0, 5), "time": round_dp(moved.1, 4)});
         if s.tilt { row["tiltDeg"] = json!(round_dp(tilted.0, 2)); row["tiltAt"] = json!(round_dp(tilted.1, 4)); }
+        if !rests_at_all { row["offTheGround"] = json!(true); }
         out.push(row);
     }
     out

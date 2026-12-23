@@ -76,23 +76,25 @@ struct Near { point: usize, from: V3, gap: f64, allowed: f64 }
 /// Places on the body and which way they face, from left to right. All moving
 /// points share it, so that a frame holds the body only once.
 #[derive(Default)]
-struct Skin(Vec<(V3, V3)>);
+struct Skin(Vec<(V3, V3, u32)>);
 
 impl Skin {
-    fn new(mut all: Vec<(V3, V3)>) -> Skin {
+    fn new(all: Vec<(V3, V3)>) -> Skin {
+        let mut all: Vec<_> = all.into_iter().enumerate().map(|(i, (p, n))| (p, n, i as u32)).collect();
         all.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
         Skin(all)
     }
 
     /// Searched outward from `p` to both sides, until all that is left is further
-    /// off sideways alone than the best so far.
-    fn nearest<'s>(&'s self, p: V3) -> Option<&'s (V3, V3)> {
+    /// off sideways alone than the best so far. Of places equally near, the one
+    /// that came first in the skin counts.
+    fn nearest<'s>(&'s self, p: V3) -> Option<&'s (V3, V3, u32)> {
         let from = self.0.partition_point(|s| s.0[0] < p[0]);
-        let (mut best, mut least) = (None, f64::INFINITY);
-        let mut look = |s: &'s (V3, V3)| {
+        let (mut best, mut least) = (None::<&(V3, V3, u32)>, f64::INFINITY);
+        let mut look = |s: &'s (V3, V3, u32)| {
             if (s.0[0] - p[0]).powi(2) > least { return false; }
             let d = sq(s.0, p);
-            if d < least { (best, least) = (Some(s), d); }
+            if d < least || d == least && best.is_some_and(|b| s.2 < b.2) { (best, least) = (Some(s), d); }
             true
         };
         let (mut left, mut right) = (self.0[..from].iter().rev(), self.0[from..].iter());
@@ -106,7 +108,7 @@ impl Skin {
 
     /// How far under the nearest skin `p` is, and the way out.
     fn depth(&self, p: V3, spacing: f64) -> Option<(f64, V3)> {
-        let &(at, n) = self.nearest(p)?;
+        let &(at, n, _) = self.nearest(p)?;
         let out = sub(at, p);
         let deep = dot(n, out);
         // From inside, the nearest skin is straight out. Past the edge of a thin
@@ -148,5 +150,31 @@ mod tests {
             assert_eq!(sq(skin.nearest(p).unwrap().0, p), least);
         }
         assert!(Skin::new(vec![]).nearest([0.0; 3]).is_none());
+    }
+
+    /// Of places equally near, the first in the skin's own order counts, as when
+    /// every one was looked at in turn. They may face different ways.
+    #[test]
+    fn equally_near_skin_is_taken_in_its_own_order() {
+        let scan = |all: &[(V3, V3)], p: V3, spacing: f64| {
+            let (mut best, mut least) = (0, f64::INFINITY);
+            for (i, s) in all.iter().enumerate() { let d = sq(s.0, p); if d < least { (best, least) = (i, d); } }
+            let (at, n) = all[best];
+            let out = sub(at, p);
+            let deep = dot(n, out);
+            (if deep < 0.8 * len(out) && len(out) > spacing { 0.0 } else { deep }, n)
+        };
+        // A lattice in a jumbled order, with two places at each spot.
+        let all: Vec<(V3, V3)> = (0..250).map(|i| {
+            let k = i * 7 % 125;
+            let face = [(i as f64 * 0.7548).fract() - 0.5, (i as f64 * 0.5698).fract() - 0.5, (i as f64 * 0.3247).fract() - 0.5];
+            ([(k % 5) as f64, (k / 5 % 5) as f64, (k / 25) as f64], norm(face))
+        }).collect();
+        let skin = Skin::new(all.clone());
+        // On the places and halfway between them, where up to 16 are as near.
+        for k in 0..11 * 11 * 11 {
+            let p = [k % 11, k / 11 % 11, k / 121].map(|x| 0.5 * x as f64 - 0.5);
+            assert_eq!(skin.depth(p, 0.1).unwrap(), scan(&all, p, 0.1), "{p:?}");
+        }
     }
 }

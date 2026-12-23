@@ -580,6 +580,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                     let height = strength(0.25 * size, 0.0, 10.0)?;
                     if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), "Lower strength, or raise size")); }
                     if m.along([0.0; 3]).is_none() { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "folds lie side by side along a line".into(), "Use a capsule, curve or path mask, on its own or in an intersect")); }
+                    if !m.along([0.0; 3]).is_some_and(|(_, whole)| whole.is_finite() && whole > 1e-6) { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "the line the folds lie along has no length".into(), "Give it two different ends, or more points")); }
                     Kind::Folds { height, size, uneven: number(v, "uneven", &path, id, 0.3, 0.0, 1.0)?, seed }
                 }
                 "pinch" => Kind::Crease { raise: 0.0, pinch: strength(0.5, 0.0, 0.9)? },

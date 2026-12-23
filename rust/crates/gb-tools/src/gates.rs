@@ -117,6 +117,8 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         let travel = GroundFrame::new(meta);
         let n = ((d * 60.0).round() as usize).max(8);
         let mut times: Vec<f64> = (0..=n).map(|i| d * i as f64 / n as f64).collect();
+        // Every key too: a dip one key long can fall between even samples.
+        times.extend(crate::motion_audit::key_times(glb, &name)?.into_iter().filter(|t| (0. ..=d).contains(t)));
         times.extend(j::ground_moments(meta).into_iter().filter(|t| (0. ..=d).contains(t)));
         times.sort_by(f64::total_cmp);
         times.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
@@ -163,7 +165,8 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
                 match groups.last_mut() { Some(g) if g.0 == w && *g.1.last().unwrap() + 1 == i => g.1.push(i), _ => groups.push((w, vec![i])) }
             }
             for (_, idx) in &groups {
-                let mid = idx[idx.len() / 2];
+                let half = 0.5 * (times[idx[0]] + times[idx[idx.len() - 1]]);
+                let mid = *idx.iter().min_by(|a, b| (times[**a] - half).abs().total_cmp(&(times[**b] - half).abs())).unwrap();
                 let anchors: Vec<Option<V3>> = points.iter().map(|m| samples[mid].get(m).map(|p| ground(*p, times[mid]))).collect();
                 for &i in idx {
                     let t = times[i];

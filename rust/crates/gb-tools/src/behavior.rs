@@ -461,9 +461,12 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
         let Some(d) = glb.animation_duration(name).filter(|&d| d > 0.) else {
             continue;
         };
-        // As often as the clip has keys, or a jerk in a quick one falls in between.
-        let keys = crate::motion_audit::key_times(glb, name)?.len().saturating_sub(1);
-        let n = ((d * 60.).round() as usize).max(keys).clamp(8, 3600);
+        // Even steps, as these measures are of speed, and small enough that every
+        // key of an evenly keyed clip is on one. A jerk may last a single key.
+        let keys = crate::motion_audit::key_times(glb, name)?;
+        let spans = keys.len().saturating_sub(1).max(1);
+        let n = ((d * 60. / spans as f64).ceil().max(1.) as usize * spans).clamp(8, 3600);
+        let missed = keys.iter().filter(|t| { let x = **t / d * n as f64; (x - x.round()).abs() > 1e-3 }).count();
         let transforms = (0..=n)
             .map(|i| sample(Some(name), d * i as f64 / n as f64))
             .collect::<Result<Vec<_>>>()?;
@@ -509,6 +512,7 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             ground.as_object_mut().unwrap().remove("findings");
         }
         report["ground"] = ground;
+        report["sampling"] = json!({"samples": n + 1, "keys": keys.len(), "keysBetweenSamples": missed});
         for finding in report["findings"].as_array_mut().unwrap() {
             finding["clip"] = json!(name);
             finding["severity"] = if finding["blocking"] == true {

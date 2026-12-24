@@ -58,10 +58,28 @@ impl Patch {
         v
     }
 
+    /// The same amounts with less near where there is little, and no sudden edge: next to skin that is
+    /// left alone, skin that is all moved comes out in lumps.
+    pub fn faded(&self, much: &[f64]) -> Vec<f64> {
+        let mut m = much.to_vec();
+        for _ in 0..2 { m = (0..m.len()).map(|i| self.near[i].iter().fold(m[i], |a, j| a.min(m[*j]))).collect(); }
+        for _ in 0..10 { m = (0..m.len()).map(|i| (self.near[i].iter().map(|j| m[*j]).sum::<f64>() + m[i]) / (1.0 + self.near[i].len() as f64)).collect(); }
+        m
+    }
+
     pub fn normals(&self, p: &[V3]) -> Vec<V3> {
         let mut n = vec![[0.0; 3]; p.len()];
         for f in &self.faces { let x = cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]])); for v in f { n[*v] = add(n[*v], x); } }
         n.into_iter().map(norm).collect()
+    }
+
+    /// How uneven the skin is: how many degrees a point faces another way than those round it do
+    /// together, by the most uneven tenth.
+    pub fn uneven(&self, p: &[V3]) -> f64 {
+        let n = self.normals(p);
+        let mut l: Vec<f64> = (0..p.len()).filter(|i| self.free[*i] > 0.0 && !self.near[*i].is_empty()).map(|i| dot(n[i], norm(self.near[i].iter().fold([0.0; 3], |s, j| add(s, n[*j])))).clamp(-1.0, 1.0).acos().to_degrees()).collect();
+        l.sort_by(f64::total_cmp);
+        l.get(9 * l.len() / 10).copied().unwrap_or(0.0)
     }
 
     /// Six times what lies between the patch and `middle`.
@@ -267,11 +285,9 @@ impl Clay {
         Some(Off { was: most(&was), now: most(&now), away: on.iter().filter(|i| now[**i].2 <= 0.5).map(|i| self.area[*i]).sum::<f64>() / all + 0.0 })
     }
 
-    /// How much of each point of the patch shows, and less near what doesn't: skin in a crease is
-    /// left to itself.
+    /// How much of each point of the patch shows: skin in a crease is left to itself.
     pub fn shows(&self, patch: &Patch, p: &[V3], ground: f64) -> Vec<f64> {
-        let much: Vec<V3> = self.lies(p, &patch.normals(p), ground).into_iter().map(|l| [l.2, 0.0, 0.0]).collect();
-        patch.even(much.clone(), 4).iter().zip(much).map(|(a, b)| a[0].min(b[0])).collect()
+        self.lies(p, &patch.normals(p), ground).into_iter().map(|l| l.2).collect()
     }
 }
 
@@ -387,7 +403,9 @@ fn strain(f: &[usize; 3], rest: &[V3], p: &[V3]) -> Option<(f64, f64, f64)> {
     Some((area, (0.5 * (trace + (trace * trace - 4.0 * area * area).max(0.0).sqrt())).sqrt(), whole))
 }
 
-pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, without: &Without) -> Wear {
+/// With `form`, how far it is into skin goes by the skin that is free, and leaves out the worst
+/// hundredth of that too: a point at the rim or in a crease says nothing of what shows.
+pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, without: &Without, form: bool) -> Wear {
     let rest = patch.take(&pose.flat);
     let n = patch.normals(p);
     let mut folded = 0.0;
@@ -401,7 +419,16 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
     let mut worst = |by: &dyn Fn(&(f64, f64, f64)) -> f64| { all.sort_by(|a, b| by(a).total_cmp(&by(b))); let mut sum = 0.0; all.iter().find(|x| { sum += x.2; sum > 0.01 * total }).map_or(1.0, |x| by(x).abs()) };
     let (pressed, pulled) = (worst(&|x| x.0), worst(&|x| -x.1));
     let deep: Vec<f64> = patch.depths(&pose.skin, p).into_iter().zip(&without.points).map(|(d, s)| (d - s).max(0.0)).collect();
-    Wear { pressed, pulled, into: deep.iter().copied().fold(0.0, f64::max), folded: folded / total.max(1e-30),
+    let into = if form {
+        let mut area = vec![0.0; p.len()];
+        for f in &patch.faces { let a = len(cross(sub(rest[f[1]], rest[f[0]]), sub(rest[f[2]], rest[f[0]]))); for v in f { area[*v] += a; } }
+        let mut l: Vec<(f64, f64)> = deep.iter().zip(area).zip(&patch.free).filter(|x| *x.1 > 0.5).map(|x| (*x.0.0, x.0.1)).collect();
+        l.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let all: f64 = l.iter().map(|x| x.1).sum();
+        let mut sum = 0.0;
+        l.iter().find(|x| { sum += x.1; sum > 0.01 * all }).map_or(0.0, |x| x.0)
+    } else { deep.iter().copied().fold(0.0, f64::max) };
+    Wear { pressed, pulled, into, folded: folded / total.max(1e-30),
         volume: joint.map_or(1.0, |(r, m)| patch.holds(p, m) / patch.holds(&rest, r)) }
 }
 

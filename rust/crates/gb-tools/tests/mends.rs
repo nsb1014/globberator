@@ -645,17 +645,16 @@ fn the_form_is_measured_as_the_shape_plays_and_on_its_own_surface() {
 /// out for all of that bend, and skin of the arm that has gone into the side is no reason to give up.
 #[test]
 fn a_limb_that_is_held_gets_its_shape_too() {
-    for by in [40.0, 50.0, 62.0] {
+    // Held all through, and swung without ever coming back to how it was built.
+    for (by, least) in [(40.0, 40.0), (62.0, 62.0), (50.0, 25.0)] {
         let mut r = pinned(upright(70.0, by), "arm_0");
         r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
-        clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -by], [2, 0, 0, -by]], "bone:arm_0_R.rotation": [[0, 0, 0, by], [2, 0, 0, by]]}));
+        clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -least], [1, 0, 0, -by], [2, 0, 0, -least]], "bone:arm_0_R.rotation": [[0, 0, 0, least], [1, 0, 0, by], [2, 0, 0, least]]}));
         let (v, made) = mend(&format!("held-{by}"), &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
         println!("{by}: {} {} {}", v["holdsTo"], v["offClay"], v["leaves"]["share"]);
         let made = made.unwrap_or_else(|| panic!("{v}"));
         let deg = v["offClay"]["deg"].as_f64().unwrap();
-        // Where it was worked out for less, it is measured where it is held.
-        assert!((deg - by).abs() < 1.0 && (v["holdsTo"].is_null() || v["holdsTo"]["clip"][0].as_f64().unwrap() > v["holdsTo"]["deg"].as_f64().unwrap()), "{v}");
-        if by > 50.0 { continue; }
+        assert!((deg - by).abs() < 1.0 && v["holdsTo"].is_null() && v["offClay"]["afterM"].as_f64().unwrap() < 0.65 * v["offClay"]["beforeM"].as_f64().unwrap(), "{v}");
         let (f, b) = (build(&made), build(&pinned(upright(70.0 - by, 0.0), "arm_0")));
         let (s, built) = (f.at("press", 0, 1.0), b.at("press", 0, 0.0));
         let (j, k) = (f.joint_at("arm_0_L", Some("press"), 1.0), b.joint("arm_0_L"));
@@ -663,4 +662,20 @@ fn a_limb_that_is_held_gets_its_shape_too() {
         println!("{by}: {was:.4} to {now:.4}");
         assert!(now < 0.85 * was, "{by}: {was} {now}");
     }
+}
+
+#[test]
+fn a_bend_that_it_finds_no_shape_for_says_what_was_wrong() {
+    let mut r = pinned(upright(70.0, 90.0), "arm_0");
+    r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
+    clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -90], [2, 0, 0, -90]], "bone:arm_0_R.rotation": [[0, 0, 0, 90], [2, 0, 0, 90]]}));
+    let (v, made) = mend("stopped", &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
+    assert!(v["fits"] == false && made.is_none(), "{v}");
+    let s = &v["stopped"];
+    let because = s["because"].as_array().unwrap();
+    assert!(!because.is_empty() && s["deg"].as_f64().unwrap() > v["holdsTo"]["deg"].as_f64().unwrap(), "{v}");
+    // What it blames is in the numbers beside it.
+    assert!(["pressedTo", "pulledTo", "intoM", "volume"].iter().all(|k| s["before"][k].is_number() && s["after"][k].is_number()), "{v}");
+    assert!(s["offClay"]["beforeM"].is_number() && s["offClay"]["unevenDeg"].is_array(), "{v}");
+    println!("{s}");
 }

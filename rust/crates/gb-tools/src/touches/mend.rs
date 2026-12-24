@@ -56,9 +56,19 @@ fn room(form: bool) -> (f64, (f64, f64)) { if form { (0.2, (2.0, 0.3)) } else { 
 fn spoiled(w: &Wear, enough: f64) -> bool { w.pressed < 0.5 || w.pulled > PULLED || w.into > enough || w.volume < 0.9 }
 /// How bad it is in all. 0 is sound.
 fn score(w: &Wear, enough: f64) -> f64 { (0.5 - w.pressed).max(0.0) * 2.0 + (w.pulled / PULLED - 1.0).max(0.0) + w.into / (10.0 * enough) + (0.9 - w.volume).max(0.0) * 2.0 + 20.0 * w.folded }
-/// Whether `b` is as good as `a` in every way. `room` says how far its volume
+/// Whether skin has come out in lumps, by how uneven it was and is.
+fn lumpy(was: f64, now: f64) -> bool { now > 1.3 * was + 0.1 }
+/// In what ways `b` isn't as good as `a`. `room` says how far its volume
 /// may go from the whole, and how much deeper it may be in other skin.
-fn no_worse(a: &Wear, b: &Wear, enough: f64, (room, more): (f64, (f64, f64))) -> bool { b.pressed >= (0.9 * a.pressed).min(0.5) && b.pulled <= PULLED.max(1.1 * a.pulled) && b.into <= a.into + (more.0 * enough).max(more.1 * a.into) && b.folded <= a.folded + 1e-3 && (b.volume - 1.0).abs() <= room.max((a.volume - 1.0).abs()) }
+fn wrong(a: &Wear, b: &Wear, enough: f64, (room, more): (f64, (f64, f64))) -> Vec<&'static str> {
+    [(b.pressed < (0.9 * a.pressed).min(0.5), "it presses skin flatter (pressedTo)"),
+        (b.pulled > PULLED.max(1.1 * a.pulled), "it pulls skin out further (pulledTo)"),
+        (b.into > a.into + (more.0 * enough).max(more.1 * a.into), INTO),
+        (b.folded > a.folded + 1e-3, "it turns skin over (turnedOver)"),
+        ((b.volume - 1.0).abs() > room.max((a.volume - 1.0).abs()), "it changes the volume too much (volume)")].into_iter().filter(|x| x.0).map(|x| x.1).collect()
+}
+const INTO: &str = "it goes further into other skin (intoM)";
+fn no_worse(a: &Wear, b: &Wear, enough: f64, room: (f64, (f64, f64))) -> bool { wrong(a, b, enough, room).is_empty() }
 
 fn turn(q: Quat) -> V3 { let q = if q[3] < 0.0 { q.map(|x| -x) } else { q }; let s = len([q[0], q[1], q[2]]); if s < 1e-12 { [0.0; 3] } else { scale([q[0], q[1], q[2]], 2.0 * s.atan2(q[3]) / s) } }
 
@@ -232,7 +242,7 @@ impl Compared<'_> {
             }
         };
         let joint = s.bone.map(|b| (asset.bones[b].rest, was.at[b]));
-        let of = |x: &mend::Posed| wear(&s.patch, &mend::Posed { flat: was.flat.clone(), skin: x.skin.clone(), maps: vec![], at: vec![] }, &s.patch.take(&x.skin), joint, &without);
+        let of = |x: &mend::Posed| wear(&s.patch, &mend::Posed { flat: was.flat.clone(), skin: x.skin.clone(), maps: vec![], at: vec![] }, &s.patch.take(&x.skin), joint, &without, self.form);
         Seen { t, was: of(&was), now: of(&now), share }
     }
 
@@ -304,7 +314,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let span = (a.from.unwrap_or(0.0).max(0.0), a.to.unwrap_or(clip.duration).min(clip.duration));
     ensure!(span.0 < span.1, "{} is {:.3} s long, which leaves nothing between --from and --to", a.clip, clip.duration);
     let times = dense(clip, span);
-    let start = json!({"recipe": path, "clip": a.clip, "id": ids[0], "fits": false});
+    let mut start = json!({"recipe": path, "clip": a.clip, "id": ids[0], "fits": false});
     let case = Case { a, asset, clip, recipe, times: &times, enough, unit, all: Default::default() };
     let firm = protected(&source.0);
     let bad = |w: &Wear| score(w, enough);
@@ -372,12 +382,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 let by = quat_axis_angle(norm(by), len(by));
                 let bent = c.bent(sub(asset.bones[b].rest, [0.0, asset.ground, 0.0]), by);
                 let skin = |w: &Whole, on: &[(usize, f64)]| f.site.patch.take(&alone(&w.asset, a.bone.as_ref().unwrap(), b, by, on).skin);
-                bent.off(&f.site.patch, &skin(&was, &[]), &skin(&now, &on), asset.ground)
+                let (was, now) = (skin(&was, &[]), skin(&now, &on));
+                (bent.off(&f.site.patch, &was, &now, asset.ground), [f.site.patch.uneven(&was), f.site.patch.uneven(&now)])
             });
+            let lumps = f.form && off.is_some_and(|o| lumpy(o.1[0], o.1[1]));
+            let (off, uneven) = (off.map(|o| o.0), off.map(|o| o.1));
             let kept = f.form && off.flatten().is_some_and(|o| o.away <= AWAY && o.now <= 0.65 * o.was);
             // A shape that is far from what was asked is another shape, and only good by luck.
             let close = f.made.iter().all(|m| m.off <= (0.35 * f.most).max(enough));
-            let good = met && close && astray.is_none() && (kept || sum_now < 0.6 * sum_was) && far <= enough + 0.1 * f.most;
+            // Past where it was worked out, sounder skin alone may be luck: the form has to be nearer as well.
+            let good = !lumps && met && close && astray.is_none() && (kept || sum_now < 0.6 * sum_was && !(past && f.form)) && far <= enough + 0.1 * f.most;
 
             report["time"] = json!(r(worst.t));
             report["before"] = told(&worst.was, unit);
@@ -390,6 +404,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     None => json!({"deg": deg, "unknown": "none of this skin shows there"}),
                 };
             }
+            if let Some(u) = uneven.filter(|_| f.form) { report["offClay"]["unevenDeg"] = json!(u.map(|x| round_dp(x, 1))); }
             if f.form { report["leaves"] = json!({"share": round_dp(f.hidden, 2), "look": "This much of the skin round the joint lies in the crease, or where limb and body are one, and is left to the bones. The shape gives the rest the form of the clay."}); }
             else if off.flatten().is_some_and(|o| o.now > LOST * enough) { report["formToo"] = json!("The skin is sounder with this shape, but what shows is still off the form it was built with (offClay). To give it that instead, run this again with --form."); }
             report["shapes"] = json!(names.iter().zip(&f.made).map(|(n, m)| { let v = &given["shapes"][n]; let mut row = json!({"shape": n, "places": m.at.len(), "reachM": r(m.reach * unit), "offM": r(m.off * unit)}); if v.get("follow").is_some() { row["follow"] = v["follow"].clone(); } else { row["keys"] = json!(m.track.len()); } row }).collect::<Vec<_>>());
@@ -449,9 +464,19 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 if !deeper.is_empty() { tries += 1; spared.extend(deeper); continue 'work; }
             }
             if here || scope == Scope::Clip {
-                if a.bone.is_some() && f.held > STEPS / 3 + 1 { most = f.held - 2; continue 'work; }
+                let because = if !close { "the shapes come too far from what is needed (offM, of mostM)" } else if !met { "the parts still go into each other by more than half as far" } else if far > enough + 0.1 * f.most { "it moves other skin (elsewhereM)" } else if lumps { "it leaves the skin lumpy (unevenDeg)" } else if past { "the shape could only be worked out for a smaller bend (holdsTo) than the clip ever has (clip), and does too little for the form there" } else { "it puts too little right" };
+                if a.bone.is_some() && f.held > STEPS / 3 + 1 {
+                    // Why the furthest bend that was tried wouldn't do, for when a lesser one is all there is.
+                    if !report["stopped"].is_null() { start["stopped"] = report["stopped"].clone(); } else if start["stopped"].is_null() {
+                        start["stopped"] = json!({"deg": round_dp(f.limit * len(f.site.by).to_degrees(), 1), "because": [harm.as_ref().map_or(because, |_| "the whole shape does harm (worseAt)")], "before": report["before"], "after": report["after"], "offClay": report["offClay"]});
+                        if harm.is_some() { start["stopped"]["worseAt"] = json!(harm); }
+                        if !report["leaves"].is_null() { start["stopped"]["leaves"] = report["leaves"]["share"].clone(); }
+                    }
+                    most = f.held - 2;
+                    continue 'work;
+                }
                 report["plays"] = json!("nowhere");
-                if harm.is_none() { report["because"] = json!(if !close { "the shapes come too far from what is needed (offM, of mostM)" } else if !met { "the parts still go into each other by more than half as far" } else if far > enough + 0.1 * f.most { "it moves other skin (elsewhereM)" } else { "it puts too little right" }); }
+                if harm.is_none() { report["because"] = json!(because); }
                 report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator guide shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
                 report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
                 return Ok(report);
@@ -496,7 +521,12 @@ struct Case<'a> { a: &'a Args, asset: &'a Asset, clip: &'a Clip, recipe: &'a Rec
 /// What the skin round a joint needs at each step of its bend, for as long as it can be put right;
 /// how each step was and is; how far the skin that shows was off its form; and how little
 /// of a move the bones leave.
-struct Gone { needs: Vec<Vec<V3>>, seen: Vec<(Wear, Wear)>, lost: Vec<f64>, left: f64 }
+struct Gone { needs: Vec<Vec<V3>>, seen: Vec<(Wear, Wear)>, lost: Vec<f64>, left: f64,
+    /// The first step that can't, and why.
+    stop: Option<Stop> }
+
+/// A step of a bend that no shape was found for: what the best one does there, and what was wrong with it.
+struct Stop { step: usize, was: Wear, now: Wear, off: Option<mend::Off>, uneven: [f64; 2], why: Vec<&'static str> }
 
 /// The skin with this joint alone turned. A shape on a joint comes on with it in every clip, so it
 /// must not answer to how the others stand in one. What comes on with it already is there by as
@@ -535,9 +565,9 @@ impl Case<'_> {
         let at = patch.take(&skin);
         let mut open = vec![0.0; free.len()];
         // Nor does skin show that has gone into other skin, as an arm that hangs into the side.
-        let out: Vec<V3> = Patch::new(self.asset, free, |_, _| true).sits(&skin).into_iter().map(|d| [1.0 - smoothstep(self.enough, 4.0 * self.enough, d), 0.0, 0.0]).collect();
-        let near = patch.even(out.clone(), 4);
-        for (i, (vs, s)) in patch.points.iter().zip(bent.shows(patch, &at, ground)).enumerate() { for v in vs { open[*v] = free[*v] * s * if buried { 1.0 } else { near[i][0].min(out[i][0]) }; } }
+        let sunk = if buried { vec![0.0; patch.points.len()] } else { Patch::new(self.asset, free, |_, _| true).sits(&skin) };
+        let much: Vec<f64> = bent.shows(patch, &at, ground).into_iter().zip(sunk).map(|(s, d)| s * (1.0 - smoothstep(self.enough, 4.0 * self.enough, d))).collect();
+        for (vs, s) in patch.points.iter().zip(patch.faded(&much)) { for v in vs { open[*v] = free[*v] * s; } }
         (bent.off(patch, &at, &at, ground).map(|o| o.was), open)
     }
 
@@ -549,6 +579,7 @@ impl Case<'_> {
         let (mut carry, mut needs, mut seen) = (vec![[0.0; 3]; patch.points.len()], vec![vec![[0.0; 3]; patch.points.len()]], vec![]);
         let mut lost = vec![];
         let mut left: f64 = 1.0;
+        let (mut held, mut stop) = (0, None);
         for k in 1..=most {
             let x = k as f64 / STEPS as f64;
             let by = quat_slerp([0.0, 0.0, 0.0, 1.0], whole, x);
@@ -561,17 +592,28 @@ impl Case<'_> {
             let back: Vec<(V3, f64)> = (0..to.len()).map(|i| pose.back(asset, patch.points[i][0], sub(to[i], was[i]))).collect();
             let next: Vec<V3> = patch.even(back.iter().map(|b| b.0).collect(), if clay.is_some() { EVEN } else { 0 });
             let got = moved(&next);
-            let (before, after) = (wear(patch, &pose, &was, joint, &without), wear(patch, &pose, &got, joint, &without));
+            let (before, after) = (wear(patch, &pose, &was, joint, &without, form), wear(patch, &pose, &got, joint, &without, form));
             let off = bent.as_ref().and_then(|c| c.off(patch, &was, &got, asset.ground));
             let better = if form { off.is_some_and(|o| o.away <= AWAY && o.now <= (0.6 * o.was).max(0.5 * self.enough)) } else { !spoiled(&before, self.enough) || score(&after, self.enough) <= 0.6 * score(&before, self.enough) };
-            if !no_worse(&before, &after, self.enough, room(form)) || !better { break; }
+            let mut why = wrong(&before, &after, self.enough, room(form));
+            if form && lumpy(patch.uneven(&was), patch.uneven(&got)) { why.push("it leaves the skin lumpy (unevenDeg)"); }
+            let sound = why.is_empty();
+            if !better { why.push(match off { _ if !form => "it puts too little right", None => "none of the skin shows there", Some(o) if o.away > AWAY => "it turns skin that shows into the crease (turnedAway)", _ => "what shows comes too little nearer to the clay (offClay)" }); }
+            if !sound || !better {
+                if stop.is_none() { stop = Some(Stop { step: k, was: before, now: after, off, uneven: [patch.uneven(&was), patch.uneven(&got)], why }); }
+                // One that is only no nearer the clay does no harm on the way to a bend at which it is.
+                if !sound || !form { break; }
+            } else { held = k; if form { stop = None; } }
             left = back.iter().zip(&patch.free).filter(|x| *x.1 > 0.5).map(|b| b.0.1).fold(left, f64::min);
             carry = next;
             needs.push(carry.clone());
             seen.push((before, after));
             lost.push(off.map_or(0.0, |o| o.was));
         }
-        Gone { needs, seen, lost, left }
+        needs.truncate(held + 1);
+        seen.truncate(held);
+        lost.truncate(held);
+        Gone { needs, seen, lost, left, stop }
     }
 
     /// The skin round a joint, from a little of its worst bend to all of it.
@@ -631,7 +673,7 @@ impl Case<'_> {
             self.spare(&mut free, &deeper);
         } };
         let (mut patch, mut gone, mut clay);
-        let (mut form, mut hidden, mut found) = (false, 0.0, None);
+        let (mut form, mut hidden, mut found, mut stuck) = (false, 0.0, None, None);
         if a.form { let _ = self.all.set(0); }
         (patch, gone, free, clay) = work(free, false)?;
         let whole_skin = self.all.get().copied().unwrap_or(gone.seen.len());
@@ -654,20 +696,28 @@ let all = free.iter().sum::<f64>().max(1e-9);
                 for (k, open) in [open, rest].into_iter().enumerate() {
                     if best >= most { break; }
                     let out = share(&open);
-                    if let Ok(other) = work(open, true) { if other.1.seen.len() > best { best = other.1.seen.len(); found = Some((other, out, k == 1)); } }
+                    if let Ok(mut other) = work(open, true) { if other.1.seen.len() <= best { stuck = stuck.or(other.1.stop.take()); } else { best = other.1.seen.len(); found = Some((other, out, k == 1)); } }
                 }
             }
         }
         let mut buried = false;
         if let Some((other, out, all)) = found { (patch, gone, free, clay) = other; (form, hidden, buried) = (true, out, all); let _ = self.all.set(whole_skin); }
-        let Gone { needs, seen, lost, left } = gone;
+        let Gone { needs, seen, lost, left, stop } = gone;
         if held || !spared.is_empty() { report["heldBack"] = json!("Some of this skin lies against other skin in this clip, so the shape is held back there."); }
         let good = seen.len();
+        if good < STEPS && report["stopped"].is_null() { if let Some(s) = stop.or(stuck) {
+            report["stopped"] = json!({"deg": round_dp(len(by).to_degrees() * s.step as f64 / STEPS as f64, 1), "because": s.why, "before": told(&s.was, self.unit), "after": told(&s.now, self.unit)});
+            if let Some(o) = s.off { report["stopped"]["offClay"] = json!({"beforeM": r(o.was * self.unit), "afterM": r(o.now * self.unit), "turnedAway": round_dp(o.away, 3), "unevenDeg": s.uneven.map(|x| round_dp(x, 1))}); }
+            if form { report["stopped"]["leaves"] = json!(round_dp(hidden, 2)); }
+        } }
         let bent = |k: usize| scale(by, k as f64 / STEPS as f64);
         if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) && lost[good - 1] <= LOST * self.enough { report["before"] = told(w, self.unit); report["next"] = json!(format!("The skin round {name} is sound at its furthest bend, so there is nothing to put right.")); return Ok(None); } }
         if good < STEPS { report["holdsTo"] = json!({"deg": round_dp(len(bent(good)).to_degrees(), 1), "of": round_dp(len(by).to_degrees(), 1)}); }
         if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
-            report["next"] = json!(format!("Past {:.0} degrees the two sides of {name} have no room for each other, and no shape can make it. Bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend.", len(bent(good)).to_degrees()));
+            let far = len(bent(good)).to_degrees();
+            let room = report["stopped"]["because"].as_array().is_none_or(|w| w.iter().any(|w| w == INTO));
+            report["next"] = json!(if room { format!("Past {far:.0} degrees the two sides of {name} have no room for each other, and no shape can make it. Bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend.") }
+                else { format!("Past {far:.0} degrees no shape was found that puts {name} right: see stopped. The skin has room there, so one drawn by hand may still do it: globberator guide shapes. Or bend it less, share the bend with the joints beside it, or widen the limb's blend.") });
             return Ok(None);
         }
         if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "look": "the bones all but flatten some of this skin, so a small move at rest is a large one here. A wider weight blend is a better cure"}); }
@@ -675,11 +725,13 @@ let all = free.iter().sum::<f64>().max(1e-9);
         let (knots, off) = steps(&needs, (0.12 * most).max(0.5 * self.enough), a.shapes);
         report["betweenM"] = json!(r(off * self.unit));
         // Both sides are given it if the skin of the other is this one's mirror image.
-        let mut there = vec![0.0; free.len()];
+        // All the skin round that joint, and not only what of it the shape is judged by.
+        let mut beyond = vec![0.0; free.len()];
         let mut twin = None;
         if let Some((n, o)) = other(name).and_then(|n| { let b = *asset.bone_index.get(&n)?; Some((n, b)) }) {
-            there = around_joint(asset, o).0;
+            let mut there = around_joint(asset, o).0;
             hold(asset, &mut there, self.enough);
+            beyond = there.clone();
             if form {
                 let own = Patch::new(asset, &there, |_, _| true);
                 if let Some(c) = mend::Clay::new(asset, &own, o) { there = self.open(&there, &own, &c, &n, o, [whole[0], -whole[1], -whole[2], whole[3]], buried).1; }
@@ -705,7 +757,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         }).collect();
         let limit = good as f64 / STEPS as f64;
         let half = (0..turns.len()).min_by(|p, q| (share(&turns[*p]) - 0.5 * limit).abs().total_cmp(&(share(&turns[*q]) - 0.5 * limit).abs())).map(|i| self.times[i]).unwrap();
-        Ok(Some(Found { held: good, made, site: Site { bone: Some(b), by, patch, seat: vec![] }, twin, free: area, other: there, limit, half, most, look: name.into(), clay, form, hidden, instead: "Bend the joint less, or share the bend with the ones beside it." }))
+        Ok(Some(Found { held: good, made, site: Site { bone: Some(b), by, patch, seat: vec![] }, twin, free: area, other: beyond, limit, half, most, look: name.into(), clay, form, hidden, instead: "Bend the joint less, or share the bend with the ones beside it." }))
     }
 
     /// The skin of two parts where they press together in this clip.

@@ -51,6 +51,7 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 - `--bone` does this by itself where it can't put all of the skin right through the whole bend. `--form` asks for it at once.
 - `offClay` is how far what shows is off that clay, before and after, at the bend in `deg`. It is the same skin both times.
   `turnedAway` is the share of it that faces into the crease afterwards, which may not be more than 0.1.
+  `unevenDeg` is how lumpy the skin is, before and after: how many degrees a point faces another way than the skin round it, by its most uneven tenth.
 - `leaves` is the share of the skin that lies in the crease, inside other skin, or where limb and body are one. It is left to the bones.
   A large share means that the limb is far into the body in that pose: turn it less, or make it thinner there.
 - Get the mount, the radii and the blend right first. If one of them changes later, run this again.
@@ -76,7 +77,7 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
   | --- | --- | --- |
   | `pressedTo` | above 0.5 | the share of its area that the most pressed skin keeps |
   | `pulledTo` | below 1.7 | how many times as long the most pulled skin is |
-  | `intoM` | 0 | how deep it goes into the other skin, in metres |
+  | `intoM` | 0 | how deep it goes into the other skin, in metres. With `--form` it leaves out the worst hundredth and the skin that is held |
   | `turnedOver` | 0 | the share of the skin that has folded over |
   | `volume` | 0.9 to 1.08 | what is left of the volume round the joint |
 
@@ -89,6 +90,8 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 - **`foldsDeeper`**: skin beside a join folds further. Look there in the pictures.
 - **`formToo`**: the skin is sound, but not as round as it was built. `--form` makes the other choice.
 - **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
+- **`stopped`**: the first bend that no shape was found for. `because` says what was wrong with the best one, and `before`, `after` and `offClay` give its numbers.
+  `intoM` there means that skin has no room. Anything else means only that this tool found no shape: one drawn by hand may still do it.
   In a pose that is held, the joint may never be bent less than that. Then `clip` is how far it is bent, and all is measured there.
 - **`heldBack`**: some of the skin lies against other skin, or would be pushed into it, and was left alone.
 - **`stillInto`**: what is left for the motion.

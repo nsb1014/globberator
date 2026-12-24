@@ -7,6 +7,7 @@
 use crate::skinning::{pose_at, posed_skin};
 pub use crate::soft::basis;
 use crate::Clip;
+use gb_clay::{field::{joined, staged}, prim::{Owner, Prim}, Join};
 use gb_core::{bvh::Bvh, math::*};
 use gb_rig::{sculpt::Moves, Asset};
 use rayon::prelude::*;
@@ -51,10 +52,34 @@ impl Patch {
     /// The points of a skin.
     pub fn take(&self, all: &[f32]) -> Vec<V3> { self.points.iter().map(|v| [0, 1, 2].map(|k| all[3 * v[0] + k] as f64)).collect() }
 
+    /// Each value evened out with those round it.
+    pub fn even(&self, mut v: Vec<V3>, times: usize) -> Vec<V3> {
+        for _ in 0..times { v = (0..v.len()).map(|i| if self.free[i] <= 0.0 { v[i] } else { scale(self.near[i].iter().fold(v[i], |s, j| add(s, v[*j])), 1.0 / (1.0 + self.near[i].len() as f64)) }).collect(); }
+        v
+    }
+
+    /// The same amounts with less near where there is little, and no sudden edge: next to skin that is
+    /// left alone, skin that is all moved comes out in lumps.
+    pub fn faded(&self, much: &[f64]) -> Vec<f64> {
+        let mut m = much.to_vec();
+        for _ in 0..2 { m = (0..m.len()).map(|i| self.near[i].iter().fold(m[i], |a, j| a.min(m[*j]))).collect(); }
+        for _ in 0..10 { m = (0..m.len()).map(|i| (self.near[i].iter().map(|j| m[*j]).sum::<f64>() + m[i]) / (1.0 + self.near[i].len() as f64)).collect(); }
+        m
+    }
+
     pub fn normals(&self, p: &[V3]) -> Vec<V3> {
         let mut n = vec![[0.0; 3]; p.len()];
         for f in &self.faces { let x = cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]])); for v in f { n[*v] = add(n[*v], x); } }
         n.into_iter().map(norm).collect()
+    }
+
+    /// How uneven the skin is: how many degrees a point faces another way than those round it do
+    /// together, by the most uneven tenth.
+    pub fn uneven(&self, p: &[V3]) -> f64 {
+        let n = self.normals(p);
+        let mut l: Vec<f64> = (0..p.len()).filter(|i| self.free[*i] > 0.0 && !self.near[*i].is_empty()).map(|i| dot(n[i], norm(self.near[i].iter().fold([0.0; 3], |s, j| add(s, n[*j])))).clamp(-1.0, 1.0).acos().to_degrees()).collect();
+        l.sort_by(f64::total_cmp);
+        l.get(9 * l.len() / 10).copied().unwrap_or(0.0)
     }
 
     /// Six times what lies between the patch and `middle`.
@@ -173,6 +198,99 @@ impl Posed {
 
 fn turn(m: &[f64; 9], v: V3) -> V3 { [0, 1, 2].map(|r| m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]) }
 
+/// The clay that the skin was cut from, with one joint bent. Each of its shapes turns with its bone
+/// and they are blended again, so it shows the form that skin moved by its bones has lost there
+/// (after implicit skinning, Vaillant and others 2013).
+pub struct Clay { prims: Vec<Prim>, joins: Vec<Join>, /// How far each point of the patch lies from the clay as built.
+    off: Vec<f64>, /// How much skin at rest each point stands for.
+    area: Vec<f64> }
+
+/// How far the skin that showed before a change was off the clay and is now, and the share of that
+/// skin that faces into a crease now. It is measured with the rest: skin that turns away hasn't come nearer.
+#[derive(Clone, Copy, Debug)]
+pub struct Off { pub was: f64, pub now: f64, pub away: f64 }
+
+impl Clay {
+    /// None where the clay can't be turned in stiff pieces: at a joint inside the body, which one
+    /// shape goes through, and where the patch is on more than one surface. What has another
+    /// surface isn't blended with this one, so it doesn't count.
+    pub fn new(asset: &Asset, patch: &Patch, bone: usize) -> Option<Clay> {
+        let lay = &asset.layout;
+        let shell_of = |r: u32| lay.prim_region.iter().position(|q| *q == r).and_then(|i| lay.shells.get(i)).copied().unwrap_or(0);
+        let on: std::collections::BTreeSet<usize> = patch.points.iter().map(|v| asset.region[v[0]]).collect::<std::collections::BTreeSet<_>>().into_iter().map(shell_of).collect();
+        let (Some(shell), 1) = (on.first().copied(), on.len()) else { return None };
+        let primitives: Vec<Prim> = lay.primitives.iter().enumerate().filter(|(i, _)| lay.shells.get(*i).copied().unwrap_or(0) == shell).map(|p| p.1.clone()).collect();
+        let below = |n: &str| asset.bone_index.get(n).is_some_and(|b| std::iter::successors(Some(*b), |b| asset.bones[*b].parent).any(|b| b == bone));
+        let rest: Vec<V3> = patch.points.iter().map(|v| sub([0, 1, 2].map(|k| asset.positions[3 * v[0] + k] as f64), [0.0, asset.ground, 0.0])).collect();
+        let turns = |p: &Prim| -> Option<bool> { match &p.owner {
+            Owner::Bone(b) => Some(below(b)),
+            Owner::None => Some(false),
+            Owner::Weights(of) => {
+                let share: Vec<f64> = rest.iter().map(|at| of(*at).iter().filter(|w| below(&w.0)).map(|w| w.1).sum()).collect();
+                if share.iter().all(|s| *s < 0.01) { Some(false) } else if share.iter().all(|s| *s > 0.99) { Some(true) } else { None }
+            }
+        } };
+        let mut moving = vec![];
+        for p in &primitives { moving.push(turns(p)?); }
+        if moving.iter().all(|m| *m) || !moving.iter().any(|m| *m) { return None; }
+        // The blend at the root goes on past it here, so that flesh meets in a round crease.
+        let joins: Vec<Join> = lay.joins.iter().map(|j| Join { floor: j.k, ..j.clone() }).collect();
+        let mut c = Clay { prims: primitives, joins, off: vec![], area: vec![0.0; rest.len()] };
+        for f in &patch.faces { let a = len(cross(sub(rest[f[1]], rest[f[0]]), sub(rest[f[2]], rest[f[0]]))) / 6.0; for v in f { c.area[*v] += a; } }
+        c.off = { let s = staged(&c.prims, &c.joins); rest.par_iter().map(|p| joined(&s, *p)).collect() };
+        // What turns is kept as it was built, and put in place by `bent`.
+        for (p, m) in c.prims.iter_mut().zip(&moving) { p.tone = m.then_some(1.0); }
+        Some(c)
+    }
+
+    /// With the bone turned by this about its joint.
+    pub fn bent(&self, joint: V3, by: Quat) -> Clay {
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|a| quat_rotate(by, a));
+        let prims: Vec<Prim> = self.prims.iter().map(|p| if p.tone.is_some() { p.clone().rotated_about(joint, axes) } else { p.clone() }).collect();
+        let joins = self.joins.iter().map(|j| {
+            let with = self.prims.iter().any(|p| p.group == j.group && p.tone.is_some()) && self.prims.iter().filter(|p| p.group == j.group).all(|p| p.tone.is_some());
+            if with { Join { root: add(joint, quat_rotate(by, sub(j.root, joint))), axis: quat_rotate(by, j.axis), ..j.clone() } } else { j.clone() }
+        }).collect();
+        Clay { prims, joins, off: self.off.clone(), area: self.area.clone() }
+    }
+
+    /// For each point of the patch: the way out of the clay, how far out it lies, and how much
+    /// that matters. In a crease the skin faces other skin and the clay has no surface there.
+    pub fn lies(&self, p: &[V3], normals: &[V3], ground: f64) -> Vec<(V3, f64, f64)> {
+        let s = staged(&self.prims, &self.joins);
+        (0..p.len()).into_par_iter().map(|i| {
+            let at = sub(p[i], [0.0, ground, 0.0]);
+            const E: f64 = 1e-4;
+            let f = joined(&s, at);
+            let g = [0, 1, 2].map(|k| { let (mut a, mut b) = (at, at); a[k] += E; b[k] -= E; (joined(&s, a) - joined(&s, b)) / (2.0 * E) });
+            let steep = len(g).max(1e-6);
+            let way = scale(g, 1.0 / steep);
+            (way, (f - self.off[i]) / steep.max(0.3), smoothstep(0.5, 0.9, dot(way, normals[i])))
+        }).collect()
+    }
+
+    /// How far off the clay the skin is that shows in `was`, there and in `now`, leaving out the worst
+    /// twentieth of it. None if none of it shows.
+    pub fn off(&self, patch: &Patch, was: &[V3], now: &[V3], ground: f64) -> Option<Off> {
+        let [was, now] = [was, now].map(|p| self.lies(p, &patch.normals(p), ground));
+        let on: Vec<usize> = (0..was.len()).filter(|i| patch.free[*i] > 0.5 && was[*i].2 > 0.5).collect();
+        let all: f64 = on.iter().map(|i| self.area[*i]).sum();
+        if all <= 0.0 { return None; }
+        let most = |l: &[(V3, f64, f64)]| {
+            let mut d: Vec<(f64, f64)> = on.iter().map(|i| (l[*i].1.abs(), self.area[*i])).collect();
+            d.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut sum = 0.0;
+            d.iter().find(|x| { sum += x.1; sum >= 0.95 * all }).or(d.last()).unwrap().0
+        };
+        Some(Off { was: most(&was), now: most(&now), away: on.iter().filter(|i| now[**i].2 <= 0.5).map(|i| self.area[*i]).sum::<f64>() / all + 0.0 })
+    }
+
+    /// How much of each point of the patch shows: skin in a crease is left to itself.
+    pub fn shows(&self, patch: &Patch, p: &[V3], ground: f64) -> Vec<f64> {
+        self.lies(p, &patch.normals(p), ground).into_iter().map(|l| l.2).collect()
+    }
+}
+
 /// The turn that fits `a` best, from a turn near it (Müller and others, 2016).
 fn fit(a: &[V3; 3], mut q: Quat) -> Quat {
     for _ in 0..4 {
@@ -192,7 +310,9 @@ const TETHER: f64 = 0.05;
 
 /// Where the patch should lie, looked for from `start`. `joint` is where the bones it wraps meet, at
 /// rest and posed. `seat` is how deep each point is in other skin as built, which it may stay.
-pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64], start: Vec<V3>) -> Vec<V3> {
+/// Where the `clay` shows, the skin lies on it and slides over it. With `form` that is all that is
+/// asked, and skin may go on into skin as far as its bones take it.
+pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64], clay: Option<(&Clay, f64)>, form: bool, start: Vec<V3>) -> Vec<V3> {
     let (rest, was) = (patch.take(&pose.flat), patch.take(&pose.skin));
     let mut p = start;
     let n = p.len();
@@ -202,6 +322,7 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
     let wanted = joint.map(|(r, _)| patch.holds(&rest, r));
     let mut stops: Vec<Option<(V3, V3)>> = vec![None; n];
     let fixed = patch.fixed(&pose.skin);
+    let mut on: Vec<(V3, f64, f64)> = vec![];
     for round in 0..240 {
         if round % 2 == 0 {
             q = (0..n).into_par_iter().map(|i| {
@@ -210,10 +331,15 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
                 fit(&a, q[i])
             }).collect();
         }
-        if round % 12 == 0 && (round >= 24 || joint.is_none()) {
+        if !form && round % 12 == 0 && (round >= 24 || joint.is_none()) {
             let nrm = patch.normals(&p);
             let margin = 0.25 * edge;
             stops = patch.sunk(&fixed, &p, &nrm, 0.5 * size, margin).into_iter().enumerate().map(|(i, h)| h.map(|h| h - seat[i]).filter(|h| seat[i] == 0.0 || *h > 0.0).map(|h| (sub(p[i], scale(nrm[i], 0.5 * h)), nrm[i]))).collect();
+        }
+        if let Some((c, ground)) = clay.filter(|_| round % 6 == 0) {
+            let l = c.lies(&p, &patch.normals(&p), ground);
+            let much = patch.even(l.iter().map(|l| [l.2, 0.0, 0.0]).collect(), 2);
+            on = l.into_iter().zip(much).zip(&p).map(|(((way, off, _), much), at)| (way, dot(way, *at) - off, much[0])).collect();
         }
         let mut most: f64 = 0.0;
         for i in 0..n {
@@ -226,6 +352,7 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
             }
             let to = scale(to, 1.0 / (patch.near[i].len() as f64 + hold));
             let mut next = add(p[i], scale(sub(to, p[i]), 1.5));
+            if let Some((way, to, much)) = on.get(i) { next = add(next, scale(*way, (to - dot(next, *way)) * much * patch.free[i])); }
             if let Some((o, n)) = stops[i] { let over = dot(sub(next, o), n); if over > 0.0 { next = sub(next, scale(n, over)); } }
             most = most.max(len(sub(next, p[i])));
             p[i] = next;
@@ -236,7 +363,7 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
             for f in &patch.faces { let a = len(cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]]))) / 6.0; for v in f { area[*v] += a; } }
             let all: f64 = (0..n).filter(|i| stops[*i].is_none()).map(|i| area[i] * patch.free[i]).sum();
             let by = ((v - patch.holds(&p, m)) / 6.0 / all.max(1e-30)).clamp(-0.02 * edge, 0.02 * edge);
-            for i in (0..n).filter(|i| stops[*i].is_none()) { p[i] = add(p[i], scale(nrm[i], by * patch.free[i])); }
+            for i in (0..n).filter(|i| stops[*i].is_none()) { p[i] = add(p[i], scale(nrm[i], by * patch.free[i] * (1.0 - on.get(i).map_or(0.0, |c| c.2)))); }
         }
         if round > 60 && most < 1e-3 * edge { break; }
     }
@@ -246,7 +373,8 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
 /// How the patch looks at `p`: the most that skin is pressed together and pulled out, leaving
 /// out the worst hundredth, how far it is into skin, and its volume, as shares of rest.
 #[derive(Clone, Copy, Debug)]
-pub struct Wear { pub pressed: f64, pub pulled: f64, pub into: f64, /// The share of it, by area, that faces against the skin round it.
+pub struct Wear { pub pressed: f64, pub pulled: f64, pub into: f64, /// The deepest that any one point is, held or not.
+    pub deepest: f64, /// The share of it, by area, that faces against the skin round it.
     pub folded: f64, pub volume: f64 }
 
 /// What is not for a mend to answer for: how deep each point is in other skin without it, and
@@ -276,7 +404,9 @@ fn strain(f: &[usize; 3], rest: &[V3], p: &[V3]) -> Option<(f64, f64, f64)> {
     Some((area, (0.5 * (trace + (trace * trace - 4.0 * area * area).max(0.0).sqrt())).sqrt(), whole))
 }
 
-pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, without: &Without) -> Wear {
+/// With `form`, how far it is into skin goes by the skin that is free, and leaves out the worst
+/// hundredth of that too: a point at the rim or in a crease says nothing of what shows.
+pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, without: &Without, form: bool) -> Wear {
     let rest = patch.take(&pose.flat);
     let n = patch.normals(p);
     let mut folded = 0.0;
@@ -290,7 +420,17 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
     let mut worst = |by: &dyn Fn(&(f64, f64, f64)) -> f64| { all.sort_by(|a, b| by(a).total_cmp(&by(b))); let mut sum = 0.0; all.iter().find(|x| { sum += x.2; sum > 0.01 * total }).map_or(1.0, |x| by(x).abs()) };
     let (pressed, pulled) = (worst(&|x| x.0), worst(&|x| -x.1));
     let deep: Vec<f64> = patch.depths(&pose.skin, p).into_iter().zip(&without.points).map(|(d, s)| (d - s).max(0.0)).collect();
-    Wear { pressed, pulled, into: deep.iter().copied().fold(0.0, f64::max), folded: folded / total.max(1e-30),
+    let deepest = deep.iter().copied().fold(0.0, f64::max);
+    let into = if form {
+        let mut area = vec![0.0; p.len()];
+        for f in &patch.faces { let a = len(cross(sub(rest[f[1]], rest[f[0]]), sub(rest[f[2]], rest[f[0]]))); for v in f { area[*v] += a; } }
+        let mut l: Vec<(f64, f64)> = deep.iter().zip(area).zip(&patch.free).filter(|x| *x.1 > 0.5).map(|x| (*x.0.0, x.0.1)).collect();
+        l.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let all: f64 = l.iter().map(|x| x.1).sum();
+        let mut sum = 0.0;
+        l.iter().find(|x| { sum += x.1; sum > 0.01 * all }).map_or(0.0, |x| x.0)
+    } else { deepest };
+    Wear { pressed, pulled, into, deepest, folded: folded / total.max(1e-30),
         volume: joint.map_or(1.0, |(r, m)| patch.holds(p, m) / patch.holds(&rest, r)) }
 }
 
@@ -339,7 +479,9 @@ pub fn around_joint(asset: &Asset, bone: usize) -> (Vec<f64>, Vec<f64>) {
     let far = along(asset, &own, thick);
     // Skin that hangs on other bones is left to their joints.
     let parent = asset.bones[bone].parent;
-    let two: Vec<f64> = (0..share.len()).map(|v| (0..4).filter(|k| { let b = asset.skin_index[4 * v + k] as usize; below[b] || Some(b) == parent }).map(|k| asset.skin_weight[4 * v + k] as f64).sum()).collect();
+    // A limb that glides hangs from a bone of its own, which took its skin from those of the body.
+    let above: Vec<usize> = parent.into_iter().chain(asset.lent.iter().filter(|l| Some(l.to as usize) == parent).map(|l| l.from as usize)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let two: Vec<f64> = (0..share.len()).map(|v| (0..4).filter(|k| { let b = asset.skin_index[4 * v + k] as usize; below[b] || above.contains(&b) }).map(|k| asset.skin_weight[4 * v + k] as f64).sum()).collect();
     ((0..share.len()).map(|v| (1.0 - smoothstep(0.3 * thick, thick, far[v])) * smoothstep(0.5, 1.0, two[v])).collect(), two)
 }
 

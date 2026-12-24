@@ -108,7 +108,7 @@ pub struct Layout {
     /// Uids that intentionally share the host's full blend and skin.
     pub continuous: HashSet<String>,
     /// Per-primitive shell indices, empty for a single field. 0 is the body.
-    pub(crate) shells: Vec<usize>,
+    pub shells: Vec<usize>,
     /// Names for shells 1.. in generator order.
     pub(crate) independent: Vec<String>,
     /// Things the creature wears, holds or lives in, each on a bone of its own.

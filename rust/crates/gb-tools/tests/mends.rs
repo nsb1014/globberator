@@ -27,7 +27,8 @@ impl File {
         let (rest, tri) = read(&self.off, None);
         Skin { rest, was: read(&self.off, Some(name)).0, now: read(&self.on, Some(name)).0, tri }
     }
-    fn joint(&self, bone: &str) -> V3 { scale(self.on.joint_positions(None, 0.0).unwrap().into_iter().find(|b| b.0 == bone).unwrap().1, 1.0 / self.scale) }
+    fn joint(&self, bone: &str) -> V3 { self.joint_at(bone, None, 0.0) }
+    fn joint_at(&self, bone: &str, clip: Option<&str>, t: f64) -> V3 { scale(self.on.joint_positions(clip, t).unwrap().into_iter().find(|b| b.0 == bone).unwrap().1, 1.0 / self.scale) }
     fn targets(&self) -> Vec<String> { self.on.glb.json["meshes"][0]["extras"]["targetNames"].as_array().into_iter().flatten().map(|n| n.as_str().unwrap().into()).collect() }
     fn plays(&self, clip: &str) -> bool { self.on.glb.json["animations"].as_array().unwrap().iter().find(|a| a["name"] == clip).unwrap()["channels"].as_array().unwrap().iter().any(|c| c["target"]["path"] == "weights") }
     /// How deep the two are in each other, as `motion touch` measures the file.
@@ -342,7 +343,7 @@ fn a_side_that_is_not_alike_gets_a_shape_of_its_own() {
     if let Some(two) = two {
         assert!(one["shapes"].as_object().unwrap().iter().all(|(k, s)| two["shapes"][k] == *s) && two["shapes"].as_object().unwrap().keys().any(|k| k.starts_with("mend_fin_1_R")));
         assert!(build(&two).at("press", 0, 1.0).moved(|p| len(sub(p, [j[0], j[1] - 0.05, j[2]])) < 0.04) < 1e-4);
-    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no room"), "{v}"); }
+    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no acceptable shape was found"), "{v}"); }
 }
 
 /// A shape that comes on with a bend would come on in every clip. Where that pushes skin into
@@ -482,4 +483,200 @@ fn places_are_a_shape_that_anyone_can_write() {
         (json!({"moves": {"reach": 0.1, "at": [[3, 3, 3, 0.1, 0, 0]]}}), "moves nothing"),
         (json!({"moves": {"reach": 0.1, "at": [[0.27, 0.45, 0.05, 0.03, 0, 0]]}, "follow": {"bones": ["head"], "by": [20, 0, 0], "from": 1.0}}), "/follow"),
     ] { let e = fails(s.clone()); assert!(e.contains(says), "{s}: {e}"); }
+}
+
+/// An upright body whose arms are built this far out from hanging, and a four-legged one whose hind
+/// legs are built this far back. The clip then brings the first to its sides and the second back.
+fn upright(deg: f64, by: f64) -> Value {
+    let (s, c) = deg.to_radians().sin_cos();
+    let seg = |l: f64, z: f64| json!([l * s, -l * c, z]);
+    let mut r = json!({"format": "globberator.recipe", "version": 1, "name": "upright", "clay": {"voxel": 0.014, "smoothing": 3, "weightFalloff": 0.02},
+        "spine": [{"id": "s0", "y": 0.9, "z": 0, "w": 0.15, "h": 0.12}, {"id": "s1", "y": 1.1, "z": 0, "w": 0.14, "h": 0.11}, {"id": "s2", "y": 1.32, "z": 0, "w": 0.17, "h": 0.12}, {"id": "s3", "y": 1.45, "z": 0, "w": 0.13, "h": 0.1}, {"id": "s4", "y": 1.6, "z": 0, "w": 0.07, "h": 0.07}],
+        "rig": {"spine": [{"name": "pelvis", "station": "s0"}, {"name": "belly", "station": "s1"}, {"name": "chest", "station": "s2"}, {"name": "head", "station": "s4"}]},
+        "body": {"part": "spine_body", "params": {"samples": 48, "blend": 0.05}}, "parts": [],
+        "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
+            "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
+    clip(&mut r, json!({"bone:arm_0_L.rotation": press(0.0, 0.0, -by), "bone:arm_0_R.rotation": press(0.0, 0.0, by)}));
+    r
+}
+fn striding(deg: f64, by: f64) -> Value {
+    let (s, c) = deg.to_radians().sin_cos();
+    // Turned about the axis across the body, as the joint turns it.
+    let seg = |x: f64, y: f64, z: f64| json!([x, y * c - z * s, y * s + z * c]);
+    let mut r = json!({"format": "globberator.recipe", "version": 1, "name": "striding", "clay": {"voxel": 0.014, "smoothing": 3, "weightFalloff": 0.02},
+        "spine": [{"id": "s1", "y": 0.74, "z": -0.42, "w": 0.15, "h": 0.17}, {"id": "s2", "y": 0.74, "z": -0.1, "w": 0.16, "h": 0.17}, {"id": "s3", "y": 0.76, "z": 0.25, "w": 0.15, "h": 0.19}, {"id": "s5", "y": 1.0, "z": 0.6, "w": 0.07, "h": 0.08}],
+        "rig": {"spine": [{"name": "pelvis", "station": "s1"}, {"name": "belly", "station": "s2"}, {"name": "chest", "station": "s3"}, {"name": "head", "station": "s5"}]},
+        "body": {"part": "spine_body", "params": {"samples": 48, "blend": 0.05}}, "parts": [],
+        "limbs": [{"uid": "hind", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s1", "s2", 0.1], "theta": -20, "depth": 0.55, "frame": "world"},
+            "segments": [seg(0.03, -0.3, 0.08), seg(0.0, -0.28, -0.12)], "radii": [0.1, 0.07, 0.045], "rootBlend": 0.06}]});
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(by, 0.0, 0.0), "bone:hind_0_R.rotation": press(by, 0.0, 0.0)}));
+    r
+}
+
+/// The same with the first joint of its limbs where the limb starts. A build looks for the middle of
+/// the flesh, which is elsewhere for a limb that was built another way round.
+fn pinned(mut r: Value, bone: &str) -> Value {
+    let lay = gb_rig::layout::layout(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    for (j, side) in lay.joins.iter().zip(["L", "R"]) { r["rig"]["pivots"][format!("{bone}_{side}")] = json!(j.root); }
+    r
+}
+
+/// How far the skin round a joint is from the skin of a body that was built in the pose, by the
+/// nineteenth twentieth of that body's skin. The crease, below a hanging shoulder and behind a hip that
+/// swings back, is left out.
+fn from_built(s: &Skin, p: &[V3], joint: V3, built: &Skin, there: V3, reach: f64, crease: V3) -> f64 {
+    let flat: Vec<f32> = p.iter().flat_map(|p| sub(*p, joint).map(|x| x as f32)).collect();
+    let tri: Vec<u32> = s.tri.iter().flatten().map(|v| *v as u32).collect();
+    let skin = gb_core::bvh::Bvh::new(&flat, &tri);
+    let mut d: Vec<f64> = built.rest.iter().map(|q| sub(*q, there)).filter(|q| len(*q) < reach && dot(*q, crease) < 0.0).map(|q| skin.closest(q, 1.0, |_, _| true).unwrap().t).collect();
+    assert!(d.len() > 60, "{}", d.len());
+    d.sort_by(f64::total_cmp);
+    d[d.len() * 19 / 20]
+}
+
+/// A shoulder that is built out and hangs, and a hip that swings back. The skin has to come nearer to that of
+/// the same body built in the pose, which the tool never sees, on both sides and at every
+/// detail level. The coarsest has few corners to round a small shoulder with. At rest, and away from the joint, nothing moves.
+#[test]
+fn a_shoulder_and_a_hip_keep_the_form_they_were_built_with() {
+    for (name, bone, r, posed, reach, crease, most) in [("upright", "arm_0", upright(70.0, 50.0), upright(20.0, 0.0), 0.16, [0.0, -1.0, 0.0], [0.8, 0.8, 1.0]), ("striding", "hind_0", striding(0.0, 40.0), striding(40.0, 0.0), 0.17, [0.0, 0.0, -1.0], [0.6; 3])] {
+        let (r, posed) = (pinned(r, bone), pinned(posed, bone));
+        let (v, made) = mend(name, &r, &["--clip", "press", "--bone", &format!("{bone}_L"), "--form"]);
+        let made = made.unwrap_or_else(|| panic!("{v}"));
+        assert!(v["plays"] == "in every clip that bends it, on both sides" && v["offClay"]["afterM"].as_f64() < v["offClay"]["beforeM"].as_f64(), "{v}");
+        let (f, b) = (build(&made), build(&posed));
+        for lod in 0..3 {
+            let (s, built) = (f.at("press", lod, 1.0), b.at("press", lod, 0.0));
+            for side in ["L", "R"] {
+                let (j, k) = (f.joint_at(&format!("{bone}_{side}"), Some("press"), 1.0), b.joint(&format!("{bone}_{side}")));
+                let (was, now) = (from_built(&s, &s.was, j, &built, k, reach, crease), from_built(&s, &s.now, j, &built, k, reach, crease));
+                println!("{name} {side} lod {lod}: {was:.4} to {now:.4}");
+                assert!(now < most[lod] * was, "{name} {side} lod {lod}: {was} {now}");
+            }
+            let joints = ["L", "R"].map(|x| f.joint(&format!("{bone}_{x}")));
+            assert!(s.moved(|p| joints.iter().all(|j| len(sub(p, *j)) > 0.3)) < 3e-3);
+            println!("{name} at rest {}", f.at("press", lod, 0.0).moved(|_| true));
+            assert!(f.at("press", lod, 0.0).moved(|_| true) < 1e-4);
+        }
+    }
+}
+
+/// A shape that rounds a shoulder moves the skin that the shoulder glides over. The joint
+/// stays where it was all the same, or the arm would be carried off by its own skin.
+#[test]
+fn a_root_that_glides_is_not_carried_by_the_shape_for_its_own_joint() {
+    let mut r = pinned(upright(70.0, 40.0), "arm_0");
+    r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
+    // A pad has shapes of its own, that no recipe lists.
+    r["pads"] = json!({"sole": {"mask": {"sphere": [0.0, 0.85, 0.12]}, "radius": 0.03, "falloff": 0.03, "depth": 0.01}});
+    let (v, made) = mend("gliding", &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
+    let made = made.unwrap_or_else(|| panic!("{v}"));
+    assert!(v["holdsTo"].is_null() && v["offClay"]["afterM"].as_f64().unwrap() < 0.5 * v["offClay"]["beforeM"].as_f64().unwrap(), "{v}");
+    let (was, now) = (build(&r), build(&made));
+    // The skin under the root does go.
+    assert!(now.at("press", 0, 1.0).moved(|p| len(sub(p, now.joint("arm_0_L"))) < 0.12) > 4e-3);
+    for t in [0.0, 0.5, 1.0, 1.5] { for bone in ["arm_0_L", "arm_1_L", "arm_0_R", "arm_1_R"] {
+        let off = len(sub(was.joint_at(bone, Some("press"), t), now.joint_at(bone, Some("press"), t)));
+        assert!(off < 5e-4, "{bone} at {t}: {off}");
+    } }
+}
+
+/// Skin that folds over no longer faces the way the clay does. It still counts by how far off it
+/// lies, or a shape could look better by hiding what it spoils.
+#[test]
+fn skin_that_turns_away_still_counts() {
+    use gb_motion::mend::{Clay, Patch};
+    let recipe = Recipe::from_value(pinned(upright(70.0, 40.0), "arm_0")).unwrap();
+    let asset = gb_rig::asset::assemble(&recipe, &Default::default()).unwrap();
+    let b = asset.bone_index["arm_0_L"];
+    let j = asset.bones[b].rest;
+    let at = |v: usize| [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
+    let free: Vec<f64> = (0..asset.vertex_count()).map(|v| if len(sub(at(v), j)) < 0.15 { 1.0 } else { 0.0 }).collect();
+    let patch = Patch::new(&asset, &free, |_, _| true);
+    let clay = Clay::new(&asset, &patch, b).unwrap();
+    let was = patch.take(&asset.positions);
+    let same = clay.off(&patch, &was, &was, asset.ground).unwrap();
+    assert!(same.was < 1e-3 && same.now == same.was && same.away == 0.0, "{same:?}");
+    // A round piece of the front, mirrored in place so that it is inside out, and set in by 8 mm.
+    let front = add(j, [0.0, 0.0, 0.15]);
+    let c = (0..was.len()).min_by(|a, b| len(sub(was[*a], front)).total_cmp(&len(sub(was[*b], front)))).unwrap();
+    let now: Vec<V3> = was.iter().map(|p| if len(sub(*p, was[c])) < 0.09 { [2.0 * was[c][0] - p[0], p[1], p[2] - 0.008] } else { *p }).collect();
+    let over = clay.off(&patch, &was, &now, asset.ground).unwrap();
+    println!("{over:?}");
+    assert!(over.was == same.was && over.now > 7e-3 && over.away > 0.05, "{over:?}");
+    // With no skin to go by there is no answer, and not a good one.
+    let mut none = Patch::new(&asset, &free, |_, _| true);
+    none.free.fill(0.0);
+    assert!(clay.off(&none, &was, &was, asset.ground).is_none());
+}
+
+/// A shape that plays in one clip only is measured with what that clip gives it, and a thing on a
+/// surface of its own far from the joint changes nothing.
+#[test]
+fn the_form_is_measured_as_the_shape_plays_and_on_its_own_surface() {
+    let bare = pinned(upright(70.0, 40.0), "arm_0");
+    let args = ["--clip", "press", "--bone", "arm_0_L", "--form"];
+    let (free, made) = mend("form-free", &bare, &args);
+    assert!(made.is_some(), "{free}");
+    let mut worn = bare.clone();
+    worn["parts"] = json!([{"uid": "hat", "part": "prims", "surface": "independent", "mirror": false, "mount": {"bind": ["s3", "s4", 1.0], "theta": 90, "depth": 0.9}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.06, 0.06, 0.06]}]}}]);
+    let (hat, _) = mend("form-hat", &worn, &args);
+    println!("{} {} {}", free["offClay"], hat["offClay"], hat["because"]);
+    let mm = |v: &Value, k: &str| v["offClay"][k].as_f64().unwrap_or_else(|| panic!("{v}"));
+    for k in ["beforeM", "afterM"] { assert!((mm(&free, k) - mm(&hat, k)).abs() < 5e-4, "{k}: {} {}", free["offClay"], hat["offClay"]); }
+    assert!(hat["fits"] == true && mm(&hat, "turnedAway") <= 0.1);
+
+    // A bend that does harm in another clip, so that the shape gets a track in this one.
+    let args = ["--clip", "press", "--bone", "fin_1_L", "--form"];
+    let mut two = elbow();
+    two["motion"]["include"] = json!(["press", "tuck"]);
+    two["motion"]["clips"]["tuck"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0), "bone:fin_1_L.rotation": press(0.0, 0.0, 80.0)}});
+    let ((all, _), (only, one)) = (mend("form-all", &elbow(), &args), mend("form-only", &two, &args));
+    println!("{} {} {}", all["offClay"], only["plays"], only["offClay"]);
+    assert!(all["plays"] != "in this clip only" && only["plays"] == "in this clip only", "{all} {only}");
+    // It is the same shape, so it is found to do the same.
+    assert!(mm(&only, "afterM") < 0.6 * mm(&only, "beforeM") && (mm(&only, "afterM") - mm(&all, "afterM")).abs() < 1.5e-3, "{} {}", only["offClay"], all["offClay"]);
+    let g = build(&one.unwrap());
+    assert!(g.plays("press") && !g.plays("tuck"));
+}
+
+/// An arm that hangs through the whole clip is never bent less than it hangs. The shape still has to
+/// give its shoulder the form of the same body built with its arms down, also where it can't be worked
+/// out for all of that bend, and skin of the arm that has gone into the side is no reason to give up.
+#[test]
+fn a_limb_that_is_held_gets_its_shape_too() {
+    // Held all through, and swung without ever coming back to how it was built.
+    for (by, least) in [(40.0, 40.0), (62.0, 62.0), (50.0, 25.0)] {
+        let mut r = pinned(upright(70.0, by), "arm_0");
+        r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
+        clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -least], [1, 0, 0, -by], [2, 0, 0, -least]], "bone:arm_0_R.rotation": [[0, 0, 0, least], [1, 0, 0, by], [2, 0, 0, least]]}));
+        let (v, made) = mend(&format!("held-{by}"), &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
+        println!("{by}: {} {} {}", v["holdsTo"], v["offClay"], v["leaves"]["share"]);
+        let made = made.unwrap_or_else(|| panic!("{v}"));
+        let deg = v["offClay"]["deg"].as_f64().unwrap();
+        assert!((deg - by).abs() < 1.0 && v["holdsTo"].is_null() && v["offClay"]["afterM"].as_f64().unwrap() < 0.65 * v["offClay"]["beforeM"].as_f64().unwrap(), "{v}");
+        let (f, b) = (build(&made), build(&pinned(upright(70.0 - by, 0.0), "arm_0")));
+        let (s, built) = (f.at("press", 0, 1.0), b.at("press", 0, 0.0));
+        let (j, k) = (f.joint_at("arm_0_L", Some("press"), 1.0), b.joint("arm_0_L"));
+        let [was, now] = [&s.was, &s.now].map(|p| from_built(&s, p, j, &built, k, 0.16, [0.0, -1.0, 0.0]));
+        println!("{by}: {was:.4} to {now:.4}");
+        assert!(now < 0.85 * was, "{by}: {was} {now}");
+    }
+}
+
+#[test]
+fn a_bend_that_it_finds_no_shape_for_says_what_was_wrong() {
+    let mut r = pinned(upright(70.0, 90.0), "arm_0");
+    r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
+    clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -90], [2, 0, 0, -90]], "bone:arm_0_R.rotation": [[0, 0, 0, 90], [2, 0, 0, 90]]}));
+    let (v, made) = mend("stopped", &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
+    assert!(v["fits"] == false && made.is_none(), "{v}");
+    let s = &v["stopped"];
+    let because = s["because"].as_array().unwrap();
+    assert!(!because.is_empty() && s["deg"].as_f64().unwrap() > v["holdsTo"]["deg"].as_f64().unwrap(), "{v}");
+    // What it blames is in the numbers beside it.
+    assert!(["pressedTo", "pulledTo", "intoM", "volume"].iter().all(|k| s["before"][k].is_number() && s["after"][k].is_number()), "{v}");
+    assert!(["before", "after"].iter().all(|k| s[k]["deepestM"].as_f64().unwrap() >= s[k]["intoM"].as_f64().unwrap()), "{v}");
+    assert!(s["offClay"]["beforeM"].is_number() && s["offClay"]["unevenDeg"].is_array(), "{v}");
+    println!("{s}");
 }

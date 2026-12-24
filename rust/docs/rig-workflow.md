@@ -31,7 +31,8 @@ an arm built against the chest or a thigh against its neighbor drags that skin a
   further out. Taper its inner side or move its mount only if that isn't enough. If the animal's upper limb really lies in the
   body that far, say so with `rootReach`.
 - **Look at the shoulder or hip in the usual stance,** where it is bent furthest from how it was built. If the crease
-  is long and sharp, give the limb a [`skinSpread`](limb-shape.md#let-the-skin-follow-a-deep-swing) of about 0.7.
+  is long and sharp, give the limb a [`skinSpread`](limb-shape.md#let-the-skin-follow-a-deep-swing) of about 0.7. If the shoulder or hip then
+  looks flat or hollow, [`motion mend --form`](mend.md#keep-the-form-of-a-shoulder-or-hip) gives it back the roundness of the clay.
 - **Look at the join** as well. A passing check doesn't mean that the armpit looks right.
 
 ## Inspect

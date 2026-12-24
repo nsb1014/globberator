@@ -451,7 +451,9 @@ pub fn shapes(asset: &mut crate::Asset) {
         if near.iter().any(Vec::is_empty) { asset.report["glides"][&g.bone]["noSkinUnder"] = json!(true); }
         let swings = |v: usize| (4 * v..4 * v + 4).filter(|k| asset.skin_weight[*k] > 0.1).find_map(|k| { let b = &asset.bones[asset.skin_index[k] as usize].name; asset.layout.loose.iter().find(|l| *b == l.bone).map(|l| l.name.clone()) });
         if let Some(l) = near.iter().flatten().find_map(|(v, _)| swings(*v)) { asset.report["glides"][&g.bone]["overLoose"] = json!(l); }
-        done.push((asset.shapes.iter().map(|s| moved(&near, s)).collect(), near));
+        // A mend puts skin right round a bent joint, so the joint itself doesn't go with it.
+        let still = |name: &str| asset.layout.shapes.iter().any(|s| s.name == name && s.mends.as_ref() == Some(&g.bone));
+        done.push((asset.shapes.iter().map(|s| if still(&s.name) { vec![[0.0; 3]; near.len()] } else { moved(&near, s) }).collect(), near));
     }
     for (g, s) in asset.layout.glides.iter_mut().zip(done) { (g.shapes, g.near) = s; }
 }

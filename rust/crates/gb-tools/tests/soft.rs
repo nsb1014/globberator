@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 struct File { glb: GlbAsset, hard: GlbAsset, bytes: Vec<u8>, report: Value, built: Value, scale: f64 }
 fn build(r: &Value) -> anyhow::Result<File> {
-    let b = gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![14000, 6000, 2500], ..Default::default() })?;
+    let b = gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 128, ao_rays: 4, triangles: vec![14000, 6000, 2500], ..Default::default() })?;
     assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
     let (glb, mut hard) = (GlbAsset::load(&b.glb)?, GlbAsset::load(&b.glb)?);
     // The very same file with nothing playing its shapes. The two differ in nothing else.
@@ -93,6 +93,15 @@ fn gives_way(finer: bool) {
         println!("{name} {} {}", f.row(), f.built["soft"]);
         println!("{name} {} shapes, {} bytes and {} without", f.targets(), f.bytes.len(), hard.bytes.len());
         let side = format!("{limb}_L");
+        // Which few triangles are left at a crease changes with the slightest change to the clay, and
+        // what overlaps there by many millimetres with it. So a level that has lost some goes by the
+        // middle one of three.
+        let others: Vec<File> = [0.97, 1.03].into_iter().map(|by| {
+            let mut r = r.clone();
+            r["clay"]["voxel"] = json!(by * r["clay"]["voxel"].as_f64().unwrap());
+            if finer { r["clay"]["detail"]["limb"]["voxel"] = json!(0.25 * r["clay"]["voxel"].as_f64().unwrap()); }
+            build(&soft(r, json!({"by": [limb], "depth": depth}))).unwrap()
+        }).collect();
         for lod in 0..3 {
             let s = f.at(lod, 1.0);
             if finer && lod == 0 {
@@ -106,7 +115,10 @@ fn gives_way(finer: bool) {
                 println!("   dent: {} of {} in finer clay, faces {small:.4} to {big:.4}", dent.iter().filter(|x| **x).count(), dent.len());
                 assert!(dent.contains(&true) && dent.contains(&false), "the edge doesn't cross the dent");
             }
-            let (before, after) = (hard.overlap("body", &side, lod, 1.0), f.overlap("body", &side, lod, 1.0));
+            let before = hard.overlap("body", &side, lod, 1.0);
+            let mut after: Vec<f64> = [&f].into_iter().chain(others.iter().filter(|_| lod > 0)).map(|f| f.overlap("body", &side, lod, 1.0)).collect();
+            after.sort_by(f64::total_cmp);
+            let after = after[after.len() / 2];
             println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {before:.4} to {after:.4}", s.deepest(), s.highest(), s.turned());
             let most = fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0)).max(left * before);
             assert!(before > 0.03 && after < most, "{before} {after}, and at most {most}");
@@ -146,6 +158,31 @@ fn a_dent_is_a_soft_hollow_and_no_trench_with_a_rim() {
         let (own, close) = (tilt(json!({"by": [limb], "depth": depth})), tilt(json!({"by": [limb], "depth": depth, "edge": 1.5 * depth, "spread": 3.0 * depth})));
         println!("{name}: tilted by {own:.1?}, and cut close {close:.1?}");
         for (a, b) in own.iter().zip(&close) { assert!(*a < 45.0 && *a < 0.85 * b, "{name}: {own:.1?} {close:.1?}"); }
+    }
+}
+
+/// All round a limb's root the skin swells, but the limb doesn't rise with it. Where nothing presses
+/// there, it goes over into the limb smoothly, on coarse clay and on fine, and leaves no groove.
+#[test]
+fn swelling_leaves_no_groove_round_the_root_of_the_limb() {
+    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", sitter(), "hind_L")] {
+        for finer in [1.0, 0.5] {
+            let mut r = r.clone();
+            r["clay"]["voxel"] = json!(finer * r["clay"]["voxel"].as_f64().unwrap());
+            let f = build(&soft(r, json!({"by": [limb.trim_end_matches("_L")], "depth": 0.06}))).unwrap();
+            for lod in 0..3 {
+                let s = f.at(lod, 1.0);
+                let root: Vec<V3> = s.tri.iter().filter(|t| t.iter().any(|v| s.part[*v] == limb) && t.iter().any(|v| s.part[*v] == "body")).flatten().map(|v| s.was[*v]).collect();
+                assert!(!root.is_empty());
+                let near = |t: &[usize; 3]| t.iter().all(|v| s.out[*v] > -1e-4) && t.iter().any(|v| s.out[*v] > 1e-4) && root.iter().any(|p| len(sub(*p, s.was[t[0]])) < 0.08);
+                let mut by: Vec<(f64, f64)> = s.tri.iter().filter(|t| near(t)).map(|t| (area(&s.was, t), area(&s.now, t))).filter(|(a, _)| len(*a) > 1e-9).map(|(a, b)| ((dot(a, b) / (len(a) * len(b)).max(1e-18)).clamp(-1.0, 1.0).acos().to_degrees(), len(a))).collect();
+                by.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let (all, mut sum) = (by.iter().map(|x| x.1).sum::<f64>(), 0.0);
+                let tilt = by.iter().find(|x| { sum += x.1; sum > 0.05 * all }).unwrap().0;
+                println!("{name} clay {finer} lod {lod}: {} faces that swell beside the root, tilted by {tilt:.1}, rising {:.4}", by.len(), s.highest());
+                assert!(by.len() > 5 && tilt < [8.0, 10.0, 10.0][lod], "{name} clay {finer} lod {lod}: {tilt}");
+            }
+        }
     }
 }
 

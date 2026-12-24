@@ -63,7 +63,7 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 ## Limits
 
 - It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
-- Skin gives less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
+- Skin gives and swells less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
   needs [`motion mend`](mend.md).
 - Watch the hip or shoulder first. If the limb folds part of the way along instead of turning at its root, soft skin can't hide it.
   Draw the first bone's weights with `render RECIPE --bone NAME`: they should be full from just past the joint. If they aren't, lower

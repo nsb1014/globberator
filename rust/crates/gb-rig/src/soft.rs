@@ -65,6 +65,9 @@ pub struct Place {
     pub near: Vec<u32>,
 }
 
+/// An edge of this share of the depth, or of the most that the body could give, is coarse enough to be smoothed a step at a time.
+const STEP: f64 = 0.3;
+
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
     let Some(all) = recipe.get("soft") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
@@ -128,20 +131,22 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
 /// A deep dent in a small body would draw in all of it, so by default it goes no wider than a
 /// share of how thick the body is.
 fn size(asset: &Asset, soft: &mut Soft) {
-    if soft.given == [true; 2] { return; }
-    let clay = asset.mesh_start.first().copied().unwrap_or(asset.vertex_count());
-    if !soft.given[0] {
-        let faces: Vec<u32> = asset.indices.chunks_exact(3).filter(|f| (f[0] as usize) < clay).flatten().copied().collect();
-        let tree = Bvh::new(&asset.positions[..3 * clay], &faces);
-        let step = (clay / 4096).max(1);
-        let mut thick: Vec<f64> = (0..clay).into_par_iter().step_by(step).filter(|&v| !soft.by.contains(&asset.region[v]) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &soft.firm) > 0.3).filter_map(|v| {
-            let [at, n] = [&asset.positions, &asset.normals].map(|x| [0, 1, 2].map(|k| x[3 * v + k] as f64));
-            tree.raycast(add(at, scale(n, -0.05 * soft.depth)), scale(n, -1.0), 0.0, f64::INFINITY).map(|h| h.t)
-        }).collect();
-        thick.sort_by(f64::total_cmp);
-        if let Some(t) = thick.get(thick.len() / 2) { soft.edge = soft.edge.min((MOST * t).max(1.5 * soft.depth)); }
-    }
+    if let (false, Some(t)) = (soft.given[0], thick(asset, soft)) { soft.edge = soft.edge.min((MOST * t).max(1.5 * soft.depth)); }
     if !soft.given[1] { soft.spread = 2.0 * soft.edge; }
+}
+
+/// How far it is through to the other side of the body, at the middle one of many places.
+fn thick(asset: &Asset, soft: &Soft) -> Option<f64> {
+    let clay = asset.mesh_start.first().copied().unwrap_or(asset.vertex_count());
+    let faces: Vec<u32> = asset.indices.chunks_exact(3).filter(|f| (f[0] as usize) < clay).flatten().copied().collect();
+    let tree = Bvh::new(&asset.positions[..3 * clay], &faces);
+    let step = (clay / 4096).max(1);
+    let mut thick: Vec<f64> = (0..clay).into_par_iter().step_by(step).filter(|&v| !soft.by.contains(&asset.region[v]) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &soft.firm) > 0.3).filter_map(|v| {
+        let [at, n] = [&asset.positions, &asset.normals].map(|x| [0, 1, 2].map(|k| x[3 * v + k] as f64));
+        tree.raycast(add(at, scale(n, -0.05 * soft.depth)), scale(n, -1.0), 0.0, f64::INFINITY).map(|h| h.t)
+    }).collect();
+    thick.sort_by(f64::total_cmp);
+    thick.get(thick.len() / 2).copied()
 }
 
 fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>, Value)> {
@@ -167,9 +172,15 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     let mut index = vec![u32::MAX; clay];
     for (i, v) in some.iter().enumerate() { index[*v] = i as u32; }
     let mut skin: Vec<Place> = some.iter().map(|&v| Place { vertex: v, out: [0, 1, 2].map(|k| asset.normals[3 * v + k] as f64), deep: 0.0, swell: 0.0, area: area[v], near: near[v].iter().map(|u| index[*u as usize]).filter(|u| *u != u32::MAX).collect() }).collect();
-    let smooth = |x: Vec<V3>| -> Vec<V3> { skin.par_iter().enumerate().map(|(i, p)| p.near.iter().fold(x[i], |s, u| add(s, x[*u as usize]))).collect() };
+    // Which way is out is smoothed as far over fine clay as over coarse, or a crease in fine
+    // clay would send its places every way. `pass` takes four steps for each halving of a cell.
+    let coarse = STEP * thick(asset, soft).map_or(soft.depth, |t| soft.depth.min(MOST * t));
+    let fine: Vec<u8> = skin.par_iter().map(|p| {
+        let step = p.near.iter().map(|u| len(sub(at(some[*u as usize]), at(p.vertex)))).sum::<f64>() / p.near.len().max(1) as f64;
+        if step > 0.0 { (coarse / step).log2().round().clamp(0.0, 3.0) as u8 } else { 0 }
+    }).collect();
     let mut out: Vec<V3> = skin.iter().map(|p| p.out).collect();
-    for _ in 0..8 { out = smooth(out).into_iter().map(norm).collect(); }
+    for _ in 0..8 { crate::detail::pass(&fine, &mut out, |i, x, _| norm(skin[i].near.iter().fold(x[i], |s, u| add(s, x[*u as usize])))); }
     // How far it is to the other side. No more than a share of that can be pressed in.
     let tree = Bvh::new(&asset.positions[..3 * clay], &clay_faces);
     let tiny = 0.05 * soft.depth;
@@ -181,7 +192,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     if soft.depth > MOST * thickest {
         return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), &format!("Lower depth to {:.4} or less", MOST * thickest)));
     }
-    for _ in 0..8 { thick = skin.par_iter().enumerate().map(|(i, p)| p.near.iter().fold(thick[i], |s, u| s + thick[*u as usize]) / (1 + p.near.len()) as f64).collect(); }
+    for _ in 0..8 { crate::detail::pass(&fine, &mut thick, |i, x, _| skin[i].near.iter().fold(x[i], |s, u| s + x[*u as usize]) / (1 + skin[i].near.len()) as f64); }
     for (i, p) in skin.iter_mut().enumerate() {
         let most = soft.depth.min(MOST * thick[i]);
         (p.out, p.deep, p.swell) = (out[i], most * on[p.vertex], most * swells[p.vertex]);

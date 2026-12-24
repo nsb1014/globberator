@@ -33,9 +33,11 @@ fn full(x: &Row, n: usize) -> Vec<f64> { let mut out = vec![0.0; n]; for (i, x) 
 struct Area<'a> {
     soft: &'a Soft,
     points: Vec<Point>,
-    /// How much each place answers to what is on it: 0 right beside its joint, where a part
-    /// that presses is one skin with what it presses.
+    /// How much each place answers to what is on it, goes in and swells: 0 right beside its
+    /// joint, where a part that presses is one skin with what it presses.
     ask: Vec<f64>,
+    close: Vec<f64>,
+    rise: Vec<f64>,
     /// How far what presses is in it already as it is built. A clip didn't press that.
     built: Vec<f64>,
     /// Places close together share a node, so that a fine mesh takes no more of them than a
@@ -126,10 +128,15 @@ impl<'a> Softs<'a> {
         let areas = asset.layout.soft.iter().filter(|s| !s.skin.is_empty()).map(|soft| {
             let skin = &soft.skin;
             let presses = |v: u32| soft.by.contains(&asset.region[v as usize]);
-            let mut joined: Vec<V3> = faces.iter().filter(|f| f.iter().any(|v| presses(*v)) && !f.iter().all(|v| presses(*v))).flatten().map(|v| place(*v as usize)).collect();
-            let step = (joined.len() / 256).max(1);
-            joined = joined.into_iter().step_by(step).collect();
-            let ask = skin.par_iter().map(|p| { let at = place(p.vertex); smoothstep(0.3 * soft.depth, 1.2 * soft.depth, joined.iter().map(|q| len(sub(*q, at))).fold(f64::INFINITY, f64::min)) }).collect();
+            // Where a part that presses joins the skin. The distance to it is to its faces and not
+            // to some points of it, or everything that fades with it would show those as spokes.
+            let joined: Vec<u32> = faces.iter().filter(|f| f.iter().any(|v| presses(*v)) && !f.iter().all(|v| presses(*v))).flatten().copied().collect();
+            let joined = (!joined.is_empty()).then(|| Bvh::new(&asset.positions, &joined));
+            let beside: Vec<f64> = skin.par_iter().map(|p| joined.as_ref().and_then(|j| j.closest(place(p.vertex), 2.0 * soft.edge.max(soft.depth), |_, _| true)).map_or(f64::INFINITY, |h| h.t)).collect();
+            let fade = |lo: f64, hi: f64| -> Vec<f64> { beside.iter().map(|d| smoothstep(lo, hi, *d)).collect() };
+            // It is asked to give right from the joint on, but closes there, or it would tear.
+            // What swells rises slowly: the limb doesn't rise with it, and that shows as a groove.
+            let (ask, close, rise) = (fade(0.0, 1.2 * soft.depth), fade(0.0, soft.depth), fade(0.0, 2.0 * soft.edge));
             let (at, out): (Vec<V3>, Vec<V3>) = skin.iter().map(|p| (place(p.vertex), p.out)).unzip();
             let (nodes, node) = spread(&at, &out, &|i| skin[i].deep > 0.0, soft.edge / 6.0);
             let node = node.iter().zip(skin.iter()).map(|(n, p)| if p.deep > 0.0 { *n } else { u32::MAX }).collect();
@@ -155,9 +162,9 @@ impl<'a> Softs<'a> {
                 (0..27).filter_map(|d| grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).flatten().filter_map(|&k| {
                     let i = pools[k as usize];
                     let r = len(sub(at[i], at[j])) / soft.spread;
-                    // Less and less round the body, and none on its other side.
+                    // Less and less round the body, and none on its other side. It runs out where it ends.
                     let same = dot(out[i], out[j]);
-                    (r < 1.5 && same > 0.0).then(|| (k, (same * (-2.0 * r * r).exp()) as f32))
+                    (r < 1.5 && same > 0.0).then(|| (k, (same * ((-2.0 * r * r).exp() - (-4.5f64).exp())) as f32))
                 }).collect()
             }).collect();
             let home: std::collections::BTreeSet<u32> = skin.iter().map(|p| asset.region[p.vertex]).collect();
@@ -172,7 +179,7 @@ impl<'a> Softs<'a> {
             let own = faces.iter().filter(|f| f.iter().any(|v| (index[*v as usize] as usize) < skin.len())).copied().collect::<Vec<_>>().into_iter().map(|f| f.map(|v| {
                 let i = &mut index[v as usize]; if *i == u32::MAX { *i = (skin.len() + rim.len()) as u32; rim.push(Point::of(asset, v as usize, 0.0)); } *i
             })).collect();
-            Area { soft, points: skin.iter().map(|p| Point::of(asset, p.vertex, 0.0)).collect(), ask, built: vec![0.0; skin.len()], node, around, gather, pools: pools.len(), most: vec![], others, faces: some, regions, own, rim }
+            Area { soft, points: skin.iter().map(|p| Point::of(asset, p.vertex, 0.0)).collect(), ask, rise, close, built: vec![0.0; skin.len()], node, around, gather, pools: pools.len(), most: vec![], others, faces: some, regions, own, rim }
         }).collect();
         let mut all = Softs { asset, areas, rest, enough: 1e-3 * height };
         let mut most: std::collections::HashMap<usize, [f64; 2]> = Default::default();
@@ -276,7 +283,7 @@ impl<'a> Softs<'a> {
             if short < self.enough { break; }
         }
         // Beside its joint, the limb and the skin are one, and to draw that in would turn it over.
-        for ((x, p), on) in out.iter_mut().zip(deep).zip(&a.ask) { *x = (*x * on).min(*p); }
+        for ((x, p), on) in out.iter_mut().zip(deep).zip(&a.close) { *x = (*x * on).min(*p); }
         out
     }
 
@@ -295,12 +302,12 @@ impl<'a> Softs<'a> {
         // would stand as a rim round it. And on the side that is pressed, not round the body from it.
         let side: Vec<f64> = skin.iter().zip(&a.gather).map(|(p, g)| {
             let (way, all) = g.iter().fold(([0.0; 3], 0.0), |(v, s), (k, w)| (add(v, scale(ways[*k as usize], *w as f64)), s + pools[*k as usize] * *w as f64));
-            if all > 0.0 { smoothstep(0.3, 0.9, dot(p.out, way) / all) } else { 0.0 }
+            if all > 0.0 { smoothstep(0.42, 0.9, dot(p.out, way) / all) } else { 0.0 }
         }).collect();
         let pull: Vec<f64> = ins.iter().zip(&a.gather).zip(&side).map(|((x, g), side)| { let free = (1.0 - x / (0.05 * most)).max(0.0); if free == 0.0 { 0.0 } else { side * free * free * g.iter().map(|(k, w)| pools[*k as usize] * *w as f64).sum::<f64>() } }).collect();
         let pull: Vec<f64> = pull.iter().zip(a.smooth(&pull)).zip(skin.iter()).map(|((x, s), p)| if p.deep > 0.0 { s } else { *x }).collect();
         // Beside its joint, a limb and what it presses are one skin, and that would crease.
-        let cap: Vec<f64> = room.iter().zip(out).zip(&a.ask).map(|((r, p), on)| (p * on).min(*r)).collect();
+        let cap: Vec<f64> = room.iter().zip(out).zip(&a.rise).map(|((r, p), on)| (p * on).min(*r)).collect();
         let cap: Vec<f64> = cap.iter().zip(a.smooth(&cap)).zip(skin.iter()).map(|((c, s), p)| if p.deep > 0.0 { c.min(s) } else { *c }).collect();
         let at = |by: f64| -> Vec<f64> { pull.iter().zip(&cap).map(|(x, c)| if *c <= 0.0 || *x == 0.0 { 0.0 } else { c * (1.0 - (-by * x / c).exp()) }).collect() };
         let held = |x: &[f64]| x.iter().zip(skin.iter()).map(|(x, p)| x * p.area).sum::<f64>();

@@ -9,9 +9,6 @@ globberator rig inspect RECIPE.json --out out/elbows \
   --joints fore_lower_L,fore_lower_R
 ```
 
-Inspect writes its PNG sheets and the same metadata it prints to `rig.json`.
-Use a separate directory for each candidate to preserve earlier sheets.
-
 * **skeleton.png** (`contactSheet`) labels bone heads by one-based ID. Lines
   connect each head to its parent. Orange labels mark the selection. For
   overlapping joints follow the leaders or check another view. Very dense
@@ -34,32 +31,13 @@ Use a separate directory for each candidate to preserve earlier sheets.
 * **limits.png** (`limitSheet`) is a skeleton-only draft in the same three
   views. It draws authored joint axes (orange x, teal y, ink z), hinge arcs
   from `min` to `max` with the hinge axis as a teal stub, and swing cones.
-  `limits` in `rig.json` lists each limited joint with its kind, rest-world
-  axis, range in degrees from rest and `source`: an authored `constraint`
-  ([joint trees](skeleton.md#constraints)) or a limb's `bendLimits`. When
-  the limits cannot be read, `limits.error` says why and the sheet is
-  omitted.
+  They come from a joint's [`constraint`](skeleton.md#constraints) or a limb's `bendLimits`.
 
-The default selects up to four swept bones by largest absolute fractional
-change in volume. If no bone has enough blended skin to score, it takes
-the first non-root bones in skeleton order. Supply 1–12 unique names to
-override the ranking, or change `--top` to 1–12. A named bone outside
-the sweep still gets a weight map and rest tile. Its pose columns read
-`Unscored` and its `selected[].rom` is null.
+Without `--joints` it shows the four joints that lose or gain the most volume as they bend.
+`--top` shows up to 12.
 
 ## Coordinates and IDs
 
-`joints` lists the bone name, parent, mirror, rest coordinates, number of
-weighted vertices and maximum weight. `rest` gives the assembled pivot in
-ungrounded recipe units. Add `groundShift` to its Y component to recover
-`groundedRest`. The synthetic root stays at the grounded origin. +X is
-the animal's left, +Y up and +Z forward. The ungrounded frame also applies
-to `orthographic.center`. Each square panel covers `orthographic.extent`
-recipe units in both dimensions.
-
-For a swept bone, `axes` gives the world-space unit axes in the rest
-frame. `range` records the source of the sweep. The selected rows include
-the measurements and angles under `rom`. Mirror pairs use matching
-`_L` and `_R` suffixes. Treat them as naming relationships since edited
-pivots can be asymmetric. IDs follow assembly order and can change when
-adding or removing bones. Use names for edits and saved operations.
+`rig.json` lists every joint. `rest` is its place in recipe units, as you write it, and
+`groundedRest` is the same with the feet on the ground. +X is the animal's left, +Y up and +Z
+forward. The numbers on the sheet change when bones are added, so use names in edits.

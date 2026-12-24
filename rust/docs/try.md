@@ -4,11 +4,11 @@
 you shape or animate, then [`keep`](keep.md) the versions worth checking.
 
 ```sh
-pf rust try RECIPE.json OPS.json --views side,head      # draw an edit
-pf rust try RECIPE.json OPS.json --compare              # with the version before it above
-pf rust try RECIPE.json OPS.json --clip trot            # frames of one clip
-pf rust try NEW.json --against OLD.json --views part:ear # any two recipes
-pf rust try RECIPE.json --watch --clip trot             # redraw on every save
+globberator try RECIPE.json OPS.json --views side,head      # draw an edit
+globberator try RECIPE.json OPS.json --compare              # with the version before it above
+globberator try RECIPE.json OPS.json --clip trot            # frames of one clip
+globberator try NEW.json --against OLD.json --views part:ear # any two recipes
+globberator try RECIPE.json --watch --clip trot             # redraw on every save
 ```
 
 - **One version by default.** Add `--compare` when the change is hard to judge
@@ -32,8 +32,8 @@ pf rust try RECIPE.json --watch --clip trot             # redraw on every save
 `--paths` draws the clip as one picture per view, with the path each point takes:
 
 ```sh
-pf rust try RECIPE.json --clip trot --paths leg,head --views side,front
-pf rust try RECIPE.json OPS.json --clip trot --paths leg --compare
+globberator try RECIPE.json --clip trot --paths leg,head --views side,front
+globberator try RECIPE.json OPS.json --clip trot --paths leg --compare
 ```
 
 - **Points.** Name up to six limbs, parts or bones. A name covers both sides of a pair. A limb is
@@ -61,7 +61,7 @@ Compared versions show the same fractions of a clip, so an edit that only makes 
 unchanged. Add `--clock` to compare them at the same seconds instead:
 
 ```sh
-pf rust try RECIPE.json OPS.json --clip strike --compare --clock
+globberator try RECIPE.json OPS.json --clip strike --compare --clock
 ```
 
 A shorter action waits in its last pose, and a shorter loop comes round again. It works with or

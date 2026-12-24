@@ -4,12 +4,12 @@
 copy in the background. You can go on editing straight away.
 
 ```sh
-pf rust keep RECIPE.json --note "longer ears"      # returns at once
-pf rust kept RECIPE.json                           # every kept version, and the live recipe
-pf rust kept RECIPE.json --id 0002 --wait          # one version in full
-pf rust kept RECIPE.json --id 0002 --reject --note "ears too long"
-pf rust kept RECIPE.json --id 0001 --restore       # put that recipe back
-pf rust kept RECIPE.json --deliver out --brief "a shy fox"   # hand over the checked files
+globberator keep RECIPE.json --note "longer ears"      # returns at once
+globberator kept RECIPE.json                           # every kept version, and the live recipe
+globberator kept RECIPE.json --id 0002 --wait          # one version in full
+globberator kept RECIPE.json --id 0002 --reject --note "ears too long"
+globberator kept RECIPE.json --id 0001 --restore       # put that recipe back
+globberator kept RECIPE.json --deliver out --brief "a shy fox"   # hand over the checked files
 ```
 
 - **Results belong to the version.** `keep` copies the recipe's exact bytes and
@@ -70,7 +70,7 @@ failure the user accepted.
 ## Compare any two checks
 
 ```sh
-pf rust check NEW.json --out new --against old
+globberator check NEW.json --out new --against old
 ```
 
 `old` is the folder or `*.report.json` of an earlier `check`. The result has:

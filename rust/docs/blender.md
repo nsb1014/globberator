@@ -1,23 +1,23 @@
 # Finish in Blender
 
 Blender is for surface detail and cleaning up baked clips. It needs a checkout of
-the repository. `pf` below is `python3 pf.py`, or
-`blender -b --python-exit-code 1 -P pf.py --` when Python has no `bpy`.
+the repository, and its own command, `python3 pf.py`. Use
+`blender -b --python-exit-code 1 -P pf.py --` instead when Python has no `bpy`.
 
-1. Hand off with `pf rust handoff RECIPE --out DIR`. It saves
+1. Hand off with `python3 pf.py rust handoff RECIPE --out DIR`. It saves
    `DIR/edit/creature.blend`, exports the untouched scene and compares it with the
    source.
-2. Run `pf glb verify DIR/edit` before editing. Work in a copy of the scene.
+2. Run `python3 pf.py glb verify DIR/edit` before editing. Work in a copy of the scene.
 3. Sculpt surface detail or clean up the clips. Keep one strip per clip track, with
    the action named after the track, and no drivers on the armature.
-4. Export with `pf ship SCENE.blend --exact --out EXPORT`.
+4. Export with `python3 pf.py ship SCENE.blend --exact --out EXPORT`.
 5. Compare with
-   `pf glb compare DIR/edit/source/creature.glb EXPORT/SCENE.glb`. Only what you
+   `python3 pf.py glb compare DIR/edit/source/creature.glb EXPORT/SCENE.glb`. Only what you
    edited should differ.
 
 For additive controls, add `--controls` to the handoff. Edit the clip actions in a
 copy of `DIR/controls.blend`, run
-`pf rust bake-controls EDITED.blend --out BAKED.blend`, and ship `BAKED.blend`.
+`python3 pf.py rust bake-controls EDITED.blend --out BAKED.blend`, and ship `BAKED.blend`.
 
 Add `--check-rig GAME.glb` to the handoff to compare it with a game export.
 

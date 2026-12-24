@@ -1,10 +1,8 @@
 # Editable project presets
 
 Use a preset to copy one part, limb or clip into another recipe. Presets
-default to `.globberator/presets/KIND-ID.json` under the current project.
-Use `--project DIR` or `GLOBBERATOR_PROJECT` to choose that project, or
-`--out FILE` to choose an explicit preset path. Deriving a preset keeps
-existing files intact. Use another filename for a second variant.
+are saved as `.globberator/presets/KIND-ID.json` in the current project. `--project DIR` chooses
+another project, and `--out FILE` another path. An existing file is never replaced.
 
 ```sh
 globberator preset derive local-part ears --recipe finished.json
@@ -88,9 +86,7 @@ A copy is `gone` if its piece was removed or renamed, and has `no preset` if the
 ## Local components
 
 A component carries a joint subtree and everything that hangs from
-it as recipe data. That includes membranes and volumes anchored to its
-joints, parts on its joint sockets and parts mounted on those. Applying one
-edits the destination recipe only. It never runs project code.
+it: membranes, volumes, and the parts on its sockets.
 
 ```sh
 globberator preset derive component fin --recipe swimmer.json --out fin.json
@@ -134,6 +130,3 @@ globberator preset search pectoral --socket claw --fits forward=0.15
   function and input names. `--socket LABEL` keeps components that provide
   that joint socket. `--fits NAME=VALUE` keeps those whose tested range for
   NAME covers VALUE.
-
-Authoring a fresh component in the recipe is always an option. A component is
-only a copy of recipe data.

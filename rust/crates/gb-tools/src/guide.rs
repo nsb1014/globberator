@@ -28,6 +28,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "project-standards": "Share a finished creature's look across a project",
     }),
     ("Shape", pages! {
+        "forms": "Which shape to build a part from, with sweeps and sharp rims",
         "trunk-frames": "Bend or roll the trunk, or make its sides differ",
         "creature-assembly": "Put limbs, tips and parts together",
         "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, or stop its skin tearing as it swings",
@@ -127,10 +128,7 @@ fn index() -> String {
 }
 
 /// The index, a page, a section of one, or the sections that mention some words.
-/// The pages are also read in a checkout, where the command is `pf rust`.
-pub fn guide(topic: Option<&str>) -> anyhow::Result<String> { Ok(read(topic)?.replace("pf rust ", "globberator ")) }
-
-fn read(topic: Option<&str>) -> anyhow::Result<String> {
+pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
     let Some(topic) = topic.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(index()) };
     let (name, part) = topic.split_once('#').map_or((topic, None), |(n, p)| (n, Some(p)));
     let name = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".md");
@@ -187,10 +185,28 @@ mod tests {
         for page in ["start", "review"] { for word in guide(Some(page)).unwrap().split("See `").skip(1) { guide(Some(word.split('`').next().unwrap())).unwrap(); } }
     }
 
+    /// A reader copies these, so they must be JSON, and name commands that exist.
+    #[test]
+    fn every_example_can_be_copied() {
+        let is_json = |s: &str| serde_json::from_str::<serde_json::Value>(s).is_ok();
+        for (name, _, text) in pages() {
+            for (kind, code) in text.split("\n```").skip(1).step_by(2).filter_map(|b| b.split_once('\n')) {
+                match kind {
+                    // A whole file, some fields of one, some items of a list, or one on each line.
+                    "json" => assert!(is_json(code) || is_json(&format!("{{{code}}}")) || is_json(&format!("[{code}]")) || code.lines().all(is_json), "{name}: this example is not JSON:\n{code}"),
+                    _ => for line in code.lines() {
+                        let Some(command) = line.trim().strip_prefix("globberator ").and_then(|c| c.split_whitespace().next()) else { continue };
+                        assert!(crate::cmd::USAGE.lines().any(|l| l.split_whitespace().next() == Some(command)), "{name}: no command {command:?} in {line:?}");
+                    },
+                }
+            }
+            // One name for the command. Only the Blender step needs a checkout.
+            assert!(!text.contains("pf rust ") && (["start", "blender"].contains(name) || !text.contains("pf.py")), "{name} calls the program by another name");
+        }
+    }
+
     #[test]
     fn a_topic_a_section_or_words() {
-        // One name for the command, on every page.
-        for p in pages() { assert!(!guide(Some(p.0)).unwrap().contains("pf rust "), "{}", p.0); }
         assert!(guide(None).unwrap().contains("rows "));
         assert!(guide(Some("rows")).unwrap().starts_with("# Thin pieces"));
         assert_eq!(guide(Some("rust/docs/rows.md")).unwrap(), guide(Some("rows")).unwrap());

@@ -61,7 +61,7 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
 - **`skin:PART`** is the skin of one part or limb by its uid, with `_L` or `_R` for one of a pair.
   `skin:body` is the trunk, and `skin` is any skin that doesn't move with the limb.
 - **The grip goes to the point of the skin nearest `at`,** at rest, and stays on that point. `at`
-  only has to be close: `pf rust surface` gives exact places. Without `at` it is the
+  only has to be close: `globberator surface` gives exact places. Without `at` it is the
   point nearest the grip when the hold starts, before any other hold moves it. If another
   hold brings that skin to the hand, give `at`.
 - **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg.

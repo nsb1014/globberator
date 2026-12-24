@@ -18,7 +18,7 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 
 pub fn tools() -> Vec<Value> {
     vec![
-        tool("guide", "How to do one thing: building, rigging, animating, reviewing. No topic lists the pages. A warning's guide field is a topic.", json!({"topic": s("a page such as rows, a section such as motion-ops#holds, or words to find")}), &[]),
+        tool("guide", "How to do one thing: building, rigging, animating, reviewing. No topic lists the pages. A warning's guide field is a topic.", json!({"topic": s("a page such as rows, a section such as skeleton#constraints, or words to find")}), &[]),
         tool("rig", "Fit a starting skeleton to reference landmarks or refine a rest rig. Inspect shows skeleton, joint limits, clay, weights and articulation. Pose exercises custom rotations. Reach poses hinge limits and solves bounded IK targets on the joint limits. Optimize searches weights and pivots while preserving shape.", json!({
             "action":s("resolve | inspect | fit | edit | pose | reach | optimize"), "ops":s("topology or joint edit array JSON path for revision-bound resolve"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
             "out":s("output directory, or fresh recipe file for edit"), "joints":s("comma-separated bone names"),
@@ -37,9 +37,12 @@ pub fn tools() -> Vec<Value> {
         tool("preview", "Write a self-contained offline HTML viewer for a GLB.", json!({"glb":s("input GLB path"), "out":s("new HTML path")}), &["glb","out"]),
         tool("new", "Start a new recipe. Choose anatomy from the brief and check the silhouette before detailing.", json!({"out": s("recipe path to write"), "name": s("creature name"), "template": s("blank (default and only starter: two-station trunk, bones pelvis and chest, no limbs, parts or clips)")}), &["out"]),
         tool("describe", "Describe a recipe (uids, mounts, bones), a built-in generator, the generator list, the weight-painting format (skin), or (motion) the animator's view of a recipe: clips it can play, gait numbers, limb roles and stances, dynamics chains.", json!({"recipe": s("recipe path"), "part": s("generator id"), "generators": b("list generators"), "skin": b("the skin.paint weight-painting format"), "examples": b("smallest runnable chain, primitive and mount examples for a fresh blank"), "motion": s("recipe path for the motion view")}), &[]),
-        tool("motion", "list: the clips this recipe can bake, generated or its own, and what the others need. plan: explain clip dispatch and unused inputs before baking. touch: which parts touch or go into each other in a clip, when, how deep, where on each, and what a turn of each joint between them does. touch reads a GLB, or a recipe without building it; with neither between nor like it looks for every pair that overlaps or that the recipe says something of. clear: turn joints of one clip a little so that parts no longer go into each other, within limits and with planted feet and holds kept; writes a copy of the recipe, or says what stands in the way. mend: work out an editable shape for skin that a pose spoils, either round a joint that bends far (bone) or where two parts press (between); writes a copy of the recipe, or says why no shape will do.", json!({"action":s("list|plan|touch|clear|mend"),"recipe":s("recipe path (with glb: says which touches are meant)"),"glb":s("touch: measure this GLB"),"between":arr("touch, clear, mend (one pair): pairs of parts, each A,B; bone:NAME is the skin a bone moves, and + joins several"),"clips":s("comma-separated clip names"),"clip":s("clear, mend: the clip"),"bone":s("mend: the joint whose bend spoils the skin"),"shapes":n("mend: at most this many shapes (3)"),"id":s("clear, mend: what to call the result; a second run replaces its own"),"joints":s("clear: only these may turn, BONE[.xyz][=DEG][*COST],...; BONE.glide[=UNITS] is the root of a limb in rig.glides"),"keep":s("clear: bones that may not turn, a,b"),"most":n("clear: the most each joint may turn, degrees (25)"),"gap":n("clear: room to leave, recipe units"),"ease":n("clear: seconds before and after the overlap to change over (0.3)"),"ends":s("clear: keep|free, the first and last pose"),"from":n("touch, clear, mend: start, s"),"to":n("touch, clear, mend: end, s"),"lod":s("touch: a detail level of the GLB, or all"),"out":s("touch, clear, mend: folder for the report and a picture of the worst; clear and mend also put the changed recipe there"),"video":b("touch, clear: with out, also a film with the skeleton beside it"),"like":s("touch: an earlier touch.json to measure again"),"tolerance":n("touch: metres that count as touching"),"strict":b("plan: fail on unused clip inputs")}), &["action"]),
+        tool("motion", "list: the clips this recipe can bake, generated or its own, and what the others need. plan: explain clip dispatch and unused inputs before baking. touch: which parts touch or go into each other in a clip, when, how deep, where on each, and what a turn of each joint between them does. touch reads a GLB, or a recipe without building it; with neither between nor like it looks for every pair that overlaps or that the recipe says something of. clear: turn joints of one clip a little so that parts no longer go into each other, within limits and with planted feet and holds kept; writes a copy of the recipe, or says what stands in the way. mend: work out an editable shape for skin that a pose spoils, either round a joint that bends far (bone) or where two parts press (between); writes a copy of the recipe, or says why no shape will do. audit: slipping feet, joints past their limits and skin under the ground in a GLB. deform: how far each bone's skin stretches in a GLB, or with diagnose the worst place, with pictures and what to edit.", json!({"action":s("list|plan|touch|clear|mend|audit|deform"),"recipe":s("recipe path (with glb: says which touches are meant)"),"glb":s("touch, audit, deform: measure this GLB"),"between":arr("touch, clear, mend (one pair): pairs of parts, each A,B; bone:NAME is the skin a bone moves, and + joins several"),"clips":s("comma-separated clip names"),"clip":s("clear, mend: the clip"),"bone":s("mend: the joint whose bend spoils the skin"),"shapes":n("mend: at most this many shapes (3)"),"id":s("clear, mend: what to call the result; a second run replaces its own"),"joints":s("clear: only these may turn, BONE[.xyz][=DEG][*COST],...; BONE.glide[=UNITS] is the root of a limb in rig.glides"),"keep":s("clear: bones that may not turn, a,b"),"most":n("clear: the most each joint may turn, degrees (25)"),"gap":n("clear: room to leave, recipe units"),"ease":n("clear: seconds before and after the overlap to change over (0.3)"),"ends":s("clear: keep|free, the first and last pose"),"from":n("touch, clear, mend: start, s"),"to":n("touch, clear, mend: end, s"),"lod":s("touch: a detail level of the GLB, or all. deform with diagnose: a level"),"out":s("touch, clear, mend: folder for the report and a picture of the worst; clear and mend also put the changed recipe there. audit, deform: file for the report"),"video":b("touch, clear: with out, also a film with the skeleton beside it"),"like":s("touch: an earlier touch.json to measure again. deform: an earlier diagnosis.json"),"bones":s("deform: only these bones, a,b"),"against":s("deform: an earlier GLB, to list changed weights"),"diagnose":s("deform: folder for the worst place, with pictures"),"tolerance":n("touch: metres that count as touching"),"strict":b("plan: fail on unused clip inputs")}), &["action"]),
         tool("surface", "Spine mount (u, bind, theta, depth) and nearest clay for a recipe-space point.", json!({"recipe": s("recipe path"), "x": n("x"), "y": n("y"), "z": n("z")}), &["recipe", "x", "y", "z"]),
-        tool("attach", "Mount a shape (part or limb JSON file) on the spine, a part, or a limb tip.", json!({"recipe": s("recipe path"), "shape": s("shape JSON path"), "out": s("output recipe path"), "uid": s("uid"), "u": n("arc fraction 0..1"), "theta": n("degrees"), "depth": n("fraction of radius"), "bind": s("A,B,T"), "on": s("host part uid"), "on_limb": s("limb uid for a tip")}), &["recipe", "shape", "out"]),
+        tool("attach", "Mount a shape (part or limb JSON file) on the spine, a part, or a limb tip.", json!({"recipe": s("recipe path"), "shape": s("shape JSON path"), "out": s("output recipe path"), "uid": s("uid"), "u": n("arc fraction 0..1"), "theta": n("degrees"), "depth": n("fraction of radius"), "bind": s("A,B,T"), "on": s("host part uid"), "on_limb": s("limb uid for a tip"), "socket": s("socket on the body or on an authored joint")}), &["recipe", "shape", "out"]),
+        tool("import", "Turn a GLB or OBJ model into a shape for attach: geometry only, fused into the clay, or kept as it is.", json!({"file": s("GLB or OBJ path"), "out": s("shape JSON path to write"), "uid": s("what to call it"), "size": n("longest side, recipe units"), "node": s("one mesh of a file with several"), "keep": b("keep its own surface instead of fusing it")}), &["file", "out"]),
+        tool("sculpt", "list: each sculpt op as resolved, with its frame and box. preview: shows each op's surface before and after, its mask and how far the skin moved.", json!({"action": s("list | preview"), "recipe": s("recipe path"), "out": s("preview: folder"), "op": s("preview: only this op ID"), "voxel": n("clay size"), "size": s("WxH per image")}), &["action", "recipe"]),
+        tool("mount", "See how parts sit in their host: how much is sunk in and how deep, which way the tip points, and a cut through the seat.", json!({"recipe": s("recipe path"), "parts": s("part UIDs, a,b"), "out": s("folder"), "plane": s("where to cut, such as x=0.0"), "voxel": n("clay size")}), &["recipe", "parts", "out"]),
         tool("apply", "Edit a recipe with set/scale/add/remove/rename ops (JSON file of ops).", json!({"recipe": s("recipe path"), "ops": s("ops JSON path"), "out": s("output recipe path")}), &["recipe", "ops", "out"]),
         tool("build", "Build the game GLB (LODs, baked textures, clips, sockets, collision) and sidecar.", json!({"recipe": s("recipe path"), "out": s("output dir"), "no_anim": b("static"), "clips": s("a,b"), "root_motion": b("root motion"), "dense": b("dense clay, no LODs"), "texture": n("texture size"), "lods": s("20000,8000,3000"), "check": b("also run the hard gates")}), &["recipe", "out"]),
         tool("check", "Build, then run the hard gates (valid GLB, clips loop, feet planted, no detached/missing geometry, and any proportions the recipe requires) and report flags (range of motion, clipping, rest-pose fusion) and diagnostics. With glb instead of recipe, checks a file from any tool and lists what it had to skip.", json!({"recipe": s("recipe path"), "glb": s("check this GLB on its own instead of a recipe: every check that needs only the file"), "clips": s("a,b: with a recipe, the clips to build; with glb, the clips it must hold"), "only": s("a,b: run only these checks; list names them. pass is null until all have run"), "list": b("run nothing: the checks, or with a recipe which already have a result for this version"), "fresh": b("run again what already has a result"), "out": s("output dir"), "texture": n("texture size"), "against": s("folder or report of an earlier check: return only what changed since"), "references": s("reference lock: the exported GLB's declared design checks as the reference gate")}), &[]),
@@ -93,13 +96,15 @@ pub fn to_argv(name: &str, args: &Value) -> Vec<String> {
         "surface" => { argv.push(g("recipe").unwrap_or_default()); for k in ["x", "y", "z"] { argv.push(args.get(k).map(|v| v.to_string()).unwrap_or_default()); } used.extend(["recipe", "x", "y", "z"]); }
         "attach" => { argv.push(g("recipe").unwrap_or_default()); argv.push(g("shape").unwrap_or_default()); used.extend(["recipe", "shape"]); }
         "apply" => { argv.push(g("recipe").unwrap_or_default()); argv.push(g("ops").unwrap_or_default()); used.extend(["recipe", "ops"]); }
-        "motion" if args["action"] == "touch" => {
+        "import" => { argv.push(g("file").unwrap_or_default()); used.push("file"); }
+        "mount" => { argv.extend(["review".into(), g("recipe").unwrap_or_default(), g("parts").unwrap_or_default()]); used.extend(["recipe", "parts"]); }
+        "motion" if ["touch", "audit", "deform"].iter().any(|m| args["action"] == *m) => {
             // The file is what is measured, and then the recipe only says what is meant.
-            argv.extend(["touch".into(), g("glb").or(g("recipe")).unwrap_or_default()]);
+            argv.extend([g("action").unwrap(), g("glb").or(g("recipe")).unwrap_or_default()]);
             used.push("action");
             used.push(if g("glb").is_some() { "glb" } else { "recipe" });
         }
-        "rig" | "anatomy" | "motion" => { argv.push(g("action").unwrap_or_default()); argv.push(g("recipe").unwrap_or_default()); used.extend(["action", "recipe"]); }
+        "rig" | "anatomy" | "motion" | "sculpt" => { argv.push(g("action").unwrap_or_default()); argv.push(g("recipe").unwrap_or_default()); used.extend(["action", "recipe"]); }
         _ => {}
     }
     if let Some(o) = args.as_object() {
@@ -131,6 +136,10 @@ fn call(name: &str, args: &Value) -> Value {
             }
             // Range-of-motion strips (rom): the first four, worst first.
             for p in v.get("strips").and_then(Value::as_array).into_iter().flatten().take(4).filter_map(Value::as_str) {
+                if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
+            }
+            // A close-up of each sculpt op, and the cut through a seat.
+            for p in v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()).chain(v["section"]["image"].as_str()) {
                 if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
             }
             json!({"content": content, "isError": false})
@@ -188,6 +197,33 @@ mod tests {
         let err = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "describe", "arguments": {"part": "no_such_part"}}})).unwrap();
         assert_eq!(err["result"]["isError"], true);
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);
+    }
+    /// What the guides teach works over MCP too.
+    #[test]
+    fn every_command_in_the_help_has_a_tool() {
+        let tools = tools();
+        for line in gb_tools::cmd::USAGE.lines().filter(|l| l.starts_with("  ") && l[2..].starts_with(char::is_alphabetic)) {
+            let command = line.split_whitespace().next().unwrap();
+            assert!(command == "mcp" || tools.iter().any(|t| t["name"] == command), "no tool for {line:?}");
+        }
+    }
+    #[test]
+    fn sculpting_and_a_seat_come_back_as_pictures() {
+        let dir = std::env::temp_dir().join(format!("gb-mcp-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut recipe = crate::bodies::walker("look");
+        recipe["clay"]["voxel"] = json!(0.03);
+        recipe["parts"] = json!([{"uid": "horn", "part": "prims", "surface": "independent", "mount": {"bind": ["r0", "r1", 0.5], "theta": 90, "depth": 0.7}, "mirror": false,
+            "params": {"shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.3, 0], "r": [0.06, 0.03]}]}}]);
+        recipe["sculpt"] = json!({"ops": [{"id": "dent", "op": "inflate", "frame": {"station": "r0"}, "mask": {"sphere": [0, 0, 0]}, "radius": 0.3, "falloff": 0.1, "strength": 0.03}]});
+        let path = dir.join("look.json");
+        std::fs::write(&path, recipe.to_string()).unwrap();
+        for (tool, args) in [("sculpt", json!({"action": "preview", "recipe": path, "out": dir.join("sculpt")})), ("mount", json!({"recipe": path, "parts": "horn", "out": dir.join("mount")}))] {
+            let answer = call(tool, &args);
+            assert_eq!(answer["isError"], false, "{answer}");
+            assert!(answer["content"].as_array().unwrap().iter().any(|c| c["type"] == "image"), "{tool} showed no picture");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn paired_preview_matches_cli_and_rejects_invalid_tip() {
@@ -273,6 +309,13 @@ mod tests {
         assert_eq!(to_argv("surface", &json!({"recipe": "r.json", "x": 0, "y": 1.5, "z": -0.2})), ["surface", "r.json", "0", "1.5", "-0.2"]);
         assert_eq!(to_argv("kept", &json!({"recipe": "r.json", "deliver": "out", "no_video": true})), ["kept", "r.json", "--deliver", "out", "--no-video"]);
         assert_eq!(to_argv("build", &json!({"recipe": "r", "out": "o", "no_anim": true, "dense": false})), ["build", "r", "--out", "o", "--no-anim"]);
+    }
+    #[test]
+    fn a_file_or_a_part_comes_before_the_options() {
+        assert_eq!(to_argv("import", &json!({"file": "a.obj", "out": "s.json", "keep": true})), ["import", "a.obj", "--out", "s.json", "--keep"]);
+        assert_eq!(to_argv("mount", &json!({"recipe": "r.json", "parts": "a,b", "out": "d"})), ["mount", "review", "r.json", "a,b", "--out", "d"]);
+        assert_eq!(to_argv("motion", &json!({"action": "deform", "glb": "a.glb", "diagnose": "d", "recipe": "r.json"})), ["motion", "deform", "a.glb", "--diagnose", "d", "--recipe", "r.json"]);
+        assert_eq!(to_argv("motion", &json!({"action": "audit", "glb": "a.glb"})), ["motion", "audit", "a.glb"]);
     }
     #[test]
     fn a_touch_measures_the_file_and_takes_what_is_meant_from_the_recipe() {

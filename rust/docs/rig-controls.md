@@ -16,56 +16,9 @@ Tips and parts mounted via `on` or `onLimb` inherit the host's shell. Give a
 child `surface` set to `independent` to start another shell. Subtractive shapes
 affect only their shell. Existing direct meshes keep their own connectivity.
 
-Independent shells can intersect at their seats. They still share one skeleton
-and export as disconnected regions of the skinned mesh. A part without a bone
-continues to follow its host. Give it a bone or chain to animate it separately.
-Seat each shell against the body, check for visible gaps at full extension and
-inspect each LOD. The detached geometry gate still applies. The build report
-lists shell names and dense mesh counts in `independentSurfaces`.
-
-## Sweep a shape along a line
-
-A `sweep` is one round tube along a smooth line. Use it for a horn, a tusk, a
-tentacle, a spiral shell or a raised ridge, in place of a string of cones.
-
-```json
-{"type": "sweep", "path": [[0,0,0], [0,0.1,0.02], [0,0.15,0.1]], "r": [0.03, 0.004], "ridges": {"count": 9, "height": 0.15}}
-{"type": "sweep", "coil": {"turns": 2.9, "radius": 0.165, "shrink": 0.52, "rise": 0.1}, "r": 0.125}
-```
-
-- `path` passes through every point. `r` is one radius, `[start, end]`, or one for each point.
-- `coil` starts at the shape's `center` heading along z, and curls up toward y. `shrink` is
-  the size of each turn next to the one before, and `r` shrinks with it. `rise` is how far
-  the first turn climbs along x; a negative one climbs the other way, for a coil of the
-  other hand. Turn it with `pitch`, `yaw` and `roll`.
-- A shorter coil is the start of a longer one. To hollow a shell, add the same coil
-  with fewer `turns`, a smaller `r` and `"subtract": true`.
-  With `[start, end]`, a taper runs over the turns given, so give the shorter coil the
-  radius the longer one has where it stops.
-- `ridges` are rings around the tube. `height` is a share of the radius.
-- On a part with a `chain`, a sweep bends smoothly with the bones, as other shapes do.
-
-## Keep only where shapes overlap
-
-Add `"intersect": true` to a shape to keep only what the shapes before it, in the same
-part, have inside it. Use it for a form with a sharp rim or a flat face:
-
-```json
-"shapes": [
-  {"type": "ellipsoid", "center": [0.06, 0.075, 0], "radii": [0.11, 0.15, 0.024]},
-  {"type": "ellipsoid", "center": [-0.06, 0.075, 0], "radii": [0.11, 0.15, 0.024], "intersect": true}
-]
-```
-
-These two flat shapes overlap in a leaf with a pointed tip, for an ear. To cut one side of
-a head flat, as on an owl's face, use an ellipsoid far wider than the head.
-
-- **Order matters.** It cuts the shapes before it as one blended form. Shapes after it are
-  added whole.
-- **Clay only.** A `plate` or a kept mesh before it is an error, so put those after it.
-- **Only this part changes.** `subtract` cuts everything in its shell instead.
-- `blend` on it rounds the new edge. The default is 0, as sharp as the voxel allows. A rim
-  thinner than two voxels comes out ragged, so round it or use a `plate`.
+Sink each independent shell into the body, and look for gaps with the limb stretched
+all the way. A part without a bone follows its host. Give it a bone or chain to animate it
+on its own.
 
 ## Separate objects
 
@@ -105,10 +58,8 @@ can't put back in its detail level.
 
 ## Declare how each connection must hold
 
-`surface` decides how the clay is meshed. `connect` states what the
-exported mesh must show where an item meets something else, and the build
-rechecks it on every LOD. Limbs and parts take both.
-Give one connection or a list of them:
+`connect` says what must be true where a limb or part meets something else. `check`
+then fails when it isn't, at any detail level or in any clip. Give one or a list:
 
 ```json
 {"uid": "barbel_a", "connect": [
@@ -126,36 +77,17 @@ Give one connection or a list of them:
 `to` names limbs, parts, authored joints (meaning their tree) or `body`. It
 defaults to the host: the `on` or `onLimb` part, the joint tree behind a joint
 socket, otherwise the body. A paired item uses its own side's copy; an unpaired
-item uses both. `gap` applies only to `clear`. Without `connect`, an
-independent shell is measured as an `overlap` with its host and anything else
-as a `weld`. These implied connections are reported but do not gate the build.
+item uses both. Without `connect`, the report's `connections` still measures each
+item, but nothing fails.
 
 Being inside counts only for the named target's own closed shell. Clay fused together is
 one shell, so inside a leg counts as inside the body it grows from. An item inside some
 other piece is not seated, and an item inside a `clear` target, or around it, has no gap.
-A shell with a hole has no inside: the level is marked `openShell` and for that shell only
-distance and crossing are judged.
+A shell with a hole has no inside, so only distance and crossing count.
 
-Measurements use the `_REGION` tag each exported vertex carries, so a failure
-names the attachment rather than counting mesh pieces. A part lifted clear of
-a flank can still pass the detached geometry gate, which only counts
-disconnected pieces. The report's `connections` lists each connection's kind
-(`limb`, `mount`, `socket` or `seam`), mode, targets and, per LOD, shared
-triangles, distances and faults. `check` adds the blocking `connections` gate
-when any connection is authored. Membrane rails appear as `seam` rows taken
-from the membranes report. The membranes gate covers them.
-
-A declared weld's seam edges each join one of the item's vertices to one of
-its target's. In every sampled clip pose each seam edge's stretch is divided by
-the stretch of the target edges beside it, so a body that stretches as it
-bends does not count as a tear. The weld fails above 4 times or below a
-quarter. Each LOD row reports `seamEdges`, `maxSeamStretch` (raw),
-`maxSeamOpening` (metres) and `seamTear` (the lowest and highest relative
-ratio). A part reweighted to the wrong bone still shares triangles at rest but
-fails here in motion.
-
-Renaming an instance rewrites each `connect.to` that names it. Removing one
-that a connection names is refused until that connection changes.
+A weld tears when an edge across the seam stretches over 4 times as much as the skin
+beside it, or under a quarter as much. The usual cause is a part whose skin follows the
+wrong bone.
 
 ## Slide a part along a line
 
@@ -196,28 +128,17 @@ flipper follows the curve of the body under it: use a [glide](glides.md).
 
 ## Keep weights within connected regions
 
-Automatic skinning lets every nearby primitive pull a vertex, so a limb set
-close beside another can take its weight even when `clear` keeps them apart.
-Set `skin.transfer` to `"connected"` to keep each export region's weights on
-bones of regions the connection graph links: each instance with its host, and
-the authored `weld` and `overlap` targets. `clear` targets are never linked.
-Both the initial solve and `skin.diffusion` respect the graph, so weight
-cannot hop from one appendage across the body to another. `skin.paint` runs
-afterwards and can still assign any weight on purpose. The default,
-`"proximity"`, leaves the weights as they were.
+A limb close beside another can pull its skin along, because skin follows whatever
+bones are near. Set `skin.transfer` to `"connected"`, and skin follows only its own
+bones, its host's, and those it has a `weld` or `overlap` with. The default is
+`"proximity"`. `skin.paint` runs afterwards and can still do anything.
 
 ```json
 {"skin": {"transfer": "connected"}}
 ```
 
-Either way the report's `skinTransfer` lists the influence that crosses
-unconnected regions: per owning `region` and source region `from`, the
-vertices affected and their largest and mean share of weight. With
-`"connected"` it was pruned (`pruned: true`); otherwise it shows what would
-be. `beyondRoot` lists, per clay join, the vertices of other surfaces that
-carry at least 5% weight from the appendage's bones past the join's root
-(`rootReach` along the first bone plus the blend radius). Surfaces that hang
-from the appendage, such as a web on its joints, count as its own.
+The report's `skinTransfer` lists what this removes, or would remove, and
+`beyondRoot` the body skin that follows a limb past its root.
 
 ## Refine the weights
 
@@ -252,15 +173,9 @@ with `rom --joints`.
 
 ## Diffuse skin weights over the surface
 
-Enable `skin.diffusion` when neighbouring pieces tug on one another across
-air gaps. Omit it to keep proximity skinning. With full diffusion each clay
-vertex starts from the nearest additive primitive's bone or interpolated
-chain weights. Every pass mixes the current weights with those of the
-vertex's direct neighbours along triangle edges and pulls the result back
-toward the original primitive weights. Each pass keeps the four largest
-influences and normalizes them. Separate shells and disconnected islands
-have no edges between them. Direct meshes retain their authored weights.
-Paint runs last.
+Use `skin.diffusion` when pieces tug on one another across a gap. Weights then spread
+only along the skin, never through the air. Kept meshes don't change, and paint runs
+last.
 
 | Control | Default | Effect |
 | --- | --- | --- |
@@ -293,21 +208,15 @@ first. Diffusion follows existing connectivity.
 
 ## Override a joint pivot
 
-`rig.pivots` maps exact bone names to absolute `[x, y, z]` positions in
-recipe units before the ground shift and export scaling. The ground origin
-`root` is fixed. Each entry overrides automatic centering and the item's
-`pivot` setting. The mesh, skin weights and all other heads stay in place.
-Moving a joint changes the adjacent segment lengths and potentially its IK
-reach. Recheck the resulting motion.
+`rig.pivots` puts a joint at `[x, y, z]`, in recipe units. The skin and the other joints
+stay. The bones beside it change length, so look at the motion again. `root` can't move.
 
 ```json
 {"rig":{"pivots":{"fore_upper_L":[0.12,0.67,0.31]}}}
 ```
 
-The `pivots` array in the build report identifies overrides by `source`
-equal to `rig.pivots`. Its `from` and `to` coordinates include the ground
-shift. Subtract `groundShift` from the reported Y coordinate before reusing
-a pivot in a recipe.
+The report's `pivots` include the ground shift. Subtract `groundShift` from Y before you
+copy one into a recipe.
 
 ## Articulation
 

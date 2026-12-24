@@ -9,8 +9,7 @@ carries the measurements so moving it between runs preserves the targets.
 1. [Measure a PNG](reference-measure.md) with `reference measure --spec side.json`.
    Record its view, baseline, source and any inference. For a project reference
    recipe, use `anatomy validate RECIPE --views side,top,front` to obtain its
-   profiles and proportions. The MCP actions are `reference` with `measure`
-   and `anatomy` with `validate`.
+   profiles and proportions.
 2. Put a nonempty `anatomy.checks` array in the recipe. Copy a measured
    profile or ratio into the appropriate check. Keep that target fixed as the
    model changes. An example check for a left foreleg is shown below.
@@ -70,9 +69,7 @@ Use recipe units. X points left, Y up and Z forward.
 A required failure fails `check` and a kept version, so it can't be delivered or
 made a standard. When a kept version has other anatomy checks than the last good
 one, `changes.anatomyChecksChanged` says so: a looser target is not a better fit.
-Rig edits show the measurements too. Build and check still produce diagnostic outputs. The five file and motion gates
-remain separate from the anatomy result in `diagnostics.anatomy`.
-An unconfigured recipe returns `configured: false` from validation.
+Rig edits show the measurements too.
 
 Both optimizers check the starting model, skip trials that violate required
 constraints, and recheck the rebuilt result. To fit within the allowed

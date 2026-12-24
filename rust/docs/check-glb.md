@@ -4,8 +4,8 @@
 edited in Blender, or on a model from another tool.
 
 ```sh
-pf rust check --glb creature.glb
-pf rust check --glb creature.glb --clips idle,walk --out checks
+globberator check --glb creature.glb
+globberator check --glb creature.glb --clips idle,walk --out checks
 ```
 
 `--clips` names clips the file must hold. `--out` also saves the result as

@@ -1,13 +1,13 @@
 # Preview anatomy edits
 
-Run `pf rust rig resolve RECIPE` to read the recipe revision, available
+Run `globberator rig resolve RECIPE` to read the recipe revision, available
 actions, resolved instances and fitted contacts. A revision binds the recipe
 to the Rust engine source. Use the same source recipe
 and revision for both the preview and the final write.
 
 ```sh
-pf rust rig resolve RECIPE --ops OPS.json --revision SHA
-pf rust rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
+globberator rig resolve RECIPE --ops OPS.json --revision SHA
+globberator rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
 ```
 
 `OPS.json` contains an array of edits. The resolver also accepts the
@@ -70,7 +70,7 @@ written only after the candidate resolves and its selected clips bake.
 feature keys map to exact exported bone names. Each instance also reports
 its anatomical host and the bone that owns its transform. Use the
 resolved contacts and fits to judge the new geometry, then run
-`pf rust motion plan NEXT.json` for the support schedule and inspect
+`globberator motion plan NEXT.json` for the support schedule and inspect
 the exported actions.
 
 Edits to authored joints (`insertJoint`, `branch`, `splitJoint`,

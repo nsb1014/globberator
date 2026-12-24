@@ -50,28 +50,8 @@ earlier render as a design reference only when the user picks it.
 
 ## Find the right tool
 
-| To | Topic |
-| --- | --- |
-| Design from a text brief, with a worked example | `designing-a-creature` |
-| Bend or roll the trunk, or make its sides differ | `trunk-frames` |
-| Give a thigh, a shoulder or a paddle its real shape, or stop its skin tearing as it swings | `limb-shape` |
-| Blend a limb or part into the body, or let it slide | `rig-controls` |
-| Add feet, hands, claws or a hinged piece | `tips-and-hinges` |
-| Add scales, plates, spines or feathers | `rows` |
-| Add a wing skin, a web, a muscle or another mass | `volumes-and-membranes` |
-| Cut ridges, grooves or a scar into the surface | `sculpting` |
-| Use a model made elsewhere | `import` |
-| Add joints that branch | `skeleton` |
-| Keep a hand or foot on something | `holds` |
-| Write a gait, or tune a walk, gallop or fin stroke | `gaits`, `walks` |
-| Write a movement as a few named moves | `motion-ops` |
-| Let a limb press into soft skin, or fix skin a pose spoils | `soft`, `mend` |
-| Move single bones | `motion-controls` |
-| Fold, raise or curl many bones from one value | `drivers` |
-| Fill a pouch, move a face or flex a muscle | `shapes` |
-| Rest a belly or a flank on the ground | `pads` |
-| Reuse a part on several creatures in a project | `presets` |
-| Finish in Blender, which needs a checkout | `blender` |
+`globberator guide` with no topic lists every page and when to read it. `globberator guide WORDS`
+finds the sections that mention something, such as `guide feathers`.
 
 ## Edit without breaking what is attached
 

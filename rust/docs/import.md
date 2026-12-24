@@ -3,9 +3,9 @@
 `import` turns a GLB or OBJ file into a shape you can attach to a recipe.
 
 ```sh
-pf rust import horn.glb --out horn.json --size 0.35
-pf rust attach RECIPE.json horn.json --u 0.9 --theta 60 --out NEXT.json
-pf rust render NEXT.json --views side,front --out views
+globberator import horn.glb --out horn.json --size 0.35
+globberator attach RECIPE.json horn.json --u 0.9 --theta 60 --out NEXT.json
+globberator render NEXT.json --views side,front --out views
 ```
 
 `--size` sets the longest side in recipe units. Without it, the model keeps its
@@ -36,7 +36,7 @@ of joints to its params, in the model's own coordinates:
 ```
 
 All the usual [`prims` settings](rig-controls.md) apply, including mirroring,
-rotation, spring motion and contacts. See `pf rust describe --part prims`.
+rotation, spring motion and contacts. See `globberator describe --part prims`.
 
 ## What is left behind
 

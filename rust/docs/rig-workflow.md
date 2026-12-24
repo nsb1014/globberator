@@ -19,9 +19,6 @@ globberator rig inspect work/recipe.json --out work/initial
 [Inspect](rig-inspect.md) produces four sheets without recording any animation.
 Check the silhouette in clay, map the numbered joints to the joint table,
 verify which surfaces each bone owns, then look at the isolated bends.
-Use the same joint names in the following commands. The commands shown use
-a paired forelimb. The MCP tool is `rig` with an `action` of `inspect`,
-`fit`, `edit`, `pose` or `optimize`.
 
 ## Decide what should move
 
@@ -52,17 +49,15 @@ globberator rig edit work/recipe.json --mode construct --bone fore_lower_L --del
 
 Use `pivot` when the sculpt looks right and a rotation center needs to move.
 This writes absolute rest coordinates to `rig.pivots`. A pivot edit can
-target one side or both and leaves child rest positions in place. The tool
-reassembles the asset and requires identical dense vertices and triangles.
+target one side or both. The other joints and the clay stay as they are.
 
 ```sh
 globberator rig edit work/sculpt.json --mode pivot --bone fore_upper_L --delta 0,0.01,0 --mirror --out work/rigged.json
 ```
 
 Review weights after changing pivots. For unwanted pulls between nearby
-surfaces, try `skin.diffusion` before painting. It seeds weights from additive
-primitives and spreads them on triangle edges. It cannot separate surfaces
-that already fused during meshing. [Optimize](rig-optimize.md) can search
+surfaces, try [`skin.diffusion`](rig-controls.md#diffuse-skin-weights-over-the-surface) before
+painting. It can't part surfaces that have fused. [Optimize](rig-optimize.md) can search
 regional diffusion and pivot offsets while holding the sculpt fixed.
 
 ## Exercise and verify
@@ -79,6 +74,4 @@ with the exported GLB and LOD index in the spec to check the actual game
 mesh. The dense sculpt and simplified mesh can deform differently.
 
 To save the version while only the rig is ready, use `keep RECIPE --no-anim --note TEXT`.
-This skips clip generation and still runs rest and joint checks. Existing clip expectations remain intact for the full delivery
-check. After the rig review, exercise the intended motions and verify the
-normal animated export.
+It checks the shape and the joints, and leaves the clips for later.

@@ -1,10 +1,8 @@
 # Sculpting the clay
 
-A recipe can carry a `sculpt` stack. It is an ordered list of
-local edits to the clay field: ridges, grooves, smoothing, recessed orbits
-and scars. Each edit is bounded, named and reversible. The build applies the
-stack after layout and before meshing, then checks what moved against an
-unsculpted build of the same recipe.
+`sculpt` is an ordered list of local edits to the clay: ridges, grooves,
+smoothing, sunken eyes and scars. Each has a name, a place and a reach, and can be
+turned off. The joints stay where they would be without it.
 
 To change the proportions of a whole region, with its eyes and joints, use a
 [cage](cages.md) instead.
@@ -23,8 +21,6 @@ To change the proportions of a whole region, with its eyes and joints, use a
   ]
 }
 ```
-
-An unknown key anywhere in the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
 
 ## Operations
 
@@ -109,14 +105,9 @@ about twice the offset close into one surface:
 {"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016}
 ```
 
-In a paired op each name resolves to that side's region. In a one-sided op
-a name such as `fin` covers both sides. The repair checks allow an envelope
-to join the regions of its own group and to merge pieces of the clay. It
-still may not add a handle or bridge to a region outside the group. When the
-stack also holds other ops, the checks build the envelopes alone. Joins and
-merges that build shows are allowed. Any other change in pieces, handles or
-touching regions is laid on the other ops, so an envelope cannot excuse a
-cut or bridge elsewhere in the stack.
+With `mirror: "pair"` each name means that side's region. Otherwise a name such as
+`fin` covers both sides. An envelope may join the regions of its own group, but not
+anything outside it.
 
 ## Frames and masks
 
@@ -144,48 +135,19 @@ A mask names exactly one of:
 A plane or an inversion on its own is unbounded and is refused with
 `sculpt.unboundedMask`. Intersect it with a bounded mask.
 
-An intersection of bounded masks that do not overlap selects nothing. Such
-an op changes nothing in either mode, the build matches the build without
-it, and the repair check gives it a `sculpt.noEffect` warning.
-
-An op's weight at a point is 1 inside its mask. Over `falloff` outside the
-mask it eases to 0, then multiplies by one minus each protected zone's
-weight. Beyond the op's box the weight is exactly 0 and the field is not
-touched.
-
-### When weights are sampled
-
-Field operations never read skin weights. The clay is sculpted before the
-mesh exists, and skin weights are computed from the sculpted mesh afterward.
-A `bone` or `region` mask picks the primitives that the bone or region
-owns at rest. Sculpting does not change ownership. The repair check
-reports `sculpt.weightsEscaped` when an unmoved vertex outside every op's
-reach changes its skin weights by more than 0.01.
-
-## The skeleton
-
-Sculpting changes the clay and never the skeleton. A build with ops also
-builds the recipe without them, and takes every joint from that build,
-including the pivots that are centred on the skin. Skin weights are then
-computed on the sculpted surface. The repair checks reuse the unsculpted
-build, so a build with ops takes about twice as long as one without.
+An op works fully inside its mask and fades out over `falloff` outside it.
 
 ## Mirroring
 
 `mirror: "pair"` builds the op once per side as `ID_L` and `ID_R`. The right
 copy resolves its frame on the right side and mirrors local x, the same way
 an anchor's `at` mirrors. On a bent or rolled trunk the pair is the local
-mirror, not a world reflection. Names such as `fin_mid` or `orbit`, and
-regions such as `fin`, resolve to each side's copy.
+mirror, not a world reflection. Names such as `fin_mid`, and regions such as
+`fin`, mean each side's copy. Keep the `size` of `noise` above four voxels, or the two
+sides won't match.
 
-`noise` samples its pattern in the op's frame, so the two copies of a pair
-with one `seed` are mirror images. Patterns finer than about four voxels
-alias differently on each side of the grid; keep `size` above that for a
-symmetric result.
-
-A one-sided op uses `mirror: "none"`, the default. To put it on the left
-side of a paired frame, give the frame `"side": "L"`. The swimmer's scar
-uses `{"station": "r1", "side": "L"}`.
+Without `mirror` an op is on one side. To put it on the left, give the frame
+`"side": "L"`, as in `{"station": "r1", "side": "L"}`.
 
 ## Protected zones
 
@@ -199,52 +161,27 @@ uses `{"station": "r1", "side": "L"}`.
 `band` is the distance over which protection fades, default two voxels. A
 protected vertex that moves anyway is a `sculpt.protectedMoved` fault.
 
-## Build modes
-
-Every build applies the stack. `build`, `check` and `keep` take
-`--sculpt MODE`, and the default is `--sculpt bounded`. Each op visits only the cells of its own box. Two other
-modes are available:
-
-- `--sculpt dense` visits every cell. It is the slow reference, and the
-  bounded build must match it byte for byte.
-- `--sculpt off` builds without the stack. Its output is identical to the
-  same recipe with every op disabled or removed.
-
-When a recipe has ops, the grid is sampled densely, so that edits work on
-real distances rather than the far-field placeholder. The report's `sculpt`
-section lists the mode, the time taken and each resolved op, with its frame,
-axes and box. Each applied op also records the cells visited, the cells
-changed, the largest change and the changed bounds.
-
-## Review
+## Look at it
 
 ```sh
-pf rust sculpt list RECIPE
-pf rust sculpt preview RECIPE --out DIR [--op ID] [--voxel V] [--size 800x600]
+globberator sculpt list RECIPE
+globberator sculpt preview RECIPE --out DIR [--op ID] [--voxel V] [--size 800x600]
 ```
 
-`sculpt list` shows the stack as resolved: each op by side, its frame
-origin and axes, and its box. `sculpt preview` writes:
+`sculpt list` shows each op by side, with its frame and box. `sculpt preview` draws a
+sheet for each op, with the surface before and after, the mask, and how far the skin
+moved, and `displacement_*.png` for the whole creature. The skin should move only
+inside the mask, and not in the areas around it.
 
-- `displacement_side.png`, `displacement_front.png` and `displacement_top.png`
-  show the whole creature's displacement from the unsculpted surface.
-- `op_NAME.png` is a sheet per op (or only the one named by `--op`). It
-  shows the surface before and after, the mask weight on the unsculpted
-  surface, and the op's own displacement within its reach.
-
-Check that each sheet's displacement stays inside its mask weight, and that
-the neighbouring surfaces and protected zones stay cold.
+`build`, `check` and `keep` take `--sculpt off` to build without the stack. A build with
+ops takes about twice as long as one without. `--sculpt dense` is a slower way to the
+same result, for testing the program itself.
 
 ## Repair checks
 
-A build with ops rebuilds the recipe with the stack off and compares the two
-rest meshes. The result is `report.sculpt.repair` and the blocking `sculpt`
-gate of `check`. A vertex counts as moved when it is more than 0.05 voxel from
-the unsculpted surface. Both directions are checked: sculpted vertices
-against the unsculpted surface, and unsculpted vertices against the sculpted
-one, so surface that an op removed is caught even when what replaces it
-lies elsewhere. An op's reach is its mask plus falloff plus a band of
-three voxels.
+Each build is compared with one that has no sculpting. `check` and `keep` fail on what
+is in this table, and `report.sculpt.repair` has the details. An op's reach is its mask,
+its falloff and three voxels more.
 
 | Code | Meaning |
 | --- | --- |
@@ -257,29 +194,14 @@ three voxels.
 | `sculpt.contactChanged` | A named contact moved or changed height, or the ground shift moved |
 | `sculpt.weightsEscaped` | Skin weights changed outside every reach |
 
-Each contact is checked on its own. A fault names the `contact`, with its
-rest position and height before and after, so lifting one foot is reported
-while another still holds the lowest point.
+Each fault names the op and carries a `suggest`: half the strength, or half the falloff
+for a leak. Apply it and build again, more than once if you must.
 
-An op that moved no surface at all gets a `sculpt.noEffect` warning in
-`repair.warnings` and in the gate's detail. The build still passes. This
-usually means the mask sits inside the clay or off it. Station `w` and `h`
-are half-extents, so probe the surface with `surface X Y Z` before placing
-a mask in a station frame.
-
-Each fault names the op responsible (`op`, with its pointer `path`) and the
-bounds it affected. It also carries a `suggest` edit to try. That is half the
-strength, or half the falloff for a leak, written as a `sculptSet` you can
-apply. Apply it and build again, because one halving may not be enough.
-Attachment faults in `report.connections` are annotated as well. A failing
-connection lists the sculpt ops that moved its own or its targets' surface
-and the moved bounds, for example an `attachment.detachedPiece` on a barbel
-that a deep pinch cut from the body.
-
-A kept version fails when the stack fails its own checks, or when the
-`membranes`, `sculpt` or `connections` gate fails. A sculpt can pass its own
-checks and still pull the body away from an overlapping part. Apply the smaller
-edit and keep it again, or go back with `kept RECIPE --id N --restore`.
+- **`sculpt.noEffect`** is a warning: the op moved nothing. Its mask is usually inside the
+  clay or off it. A station's `w` and `h` are half the width and height. Find the skin
+  with `surface X Y Z` before you place a mask.
+- **A sculpt can pass and still pull the body away from a part.** Then `connections` or
+  `membranes` fails, and names the ops that moved that skin.
 
 ## Editing the stack
 
@@ -296,22 +218,16 @@ edit and keep it again, or go back with `kept RECIPE --id N --restore`.
 ]
 ```
 
-An unknown id fails with `sculpt.unknownId` and lists the ids in the stack.
-`sculptSet` replaces one top-level field of the op, and a `null` value
-removes it. To change a mask, set the whole `mask`. The applied recipe
-builds the same bytes as the same stack written by hand.
+`sculptSet` replaces one field of the op, and `null` removes it. To change a mask, set
+the whole `mask`.
 
 ## Fine detail
 
-Field operations hold features two or more voxels wide. Those features keep
-their region and depth when the clay voxel changes, and they survive the
-game detail levels. Detail narrower than about a voxel aliases on the grid
-and is lost unevenly on reduced LODs, so the stack does not promise it.
-For small scales, short fur and color, add a [material](material.md). It is baked
+Sculpting holds shapes two or more voxels wide, at every detail level. Anything
+narrower breaks up. For small scales, short fur and color, add a [material](material.md). It is baked
 into the game textures. For pores and fine wrinkles:
 
 - bake a normal map from a finer build, or
-- sculpt after `pf rust handoff` in Blender (see the
-  [Blender stage](blender.md)).
+- sculpt in Blender (see the [Blender stage](blender.md)).
 
 Blender edits don't update the recipe.

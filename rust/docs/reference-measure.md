@@ -31,7 +31,7 @@ look like this. Replace the coordinates with measurements of your image.
 }
 ```
 
-The CLI resolves the image relative to the spec. Only `image` and `view`
+The image path is relative to the spec. Only `image` and `view`
 are required. Landmark coordinates start at the top left of the original
 PNG, with X increasing rightward and Y downward. Each ratio is the straight
 line distance between its two landmarks divided by the baseline length.

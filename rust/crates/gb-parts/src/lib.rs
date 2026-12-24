@@ -14,6 +14,7 @@ pub mod articulation;
 pub mod mesh_shape;
 pub mod plate;
 pub mod seat;
+pub mod sections;
 
 use gb_clay::Prim;
 use gb_core::V3;

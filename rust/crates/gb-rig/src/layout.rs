@@ -350,6 +350,7 @@ fn validate_chain(limb: &Value, index: usize) -> Result<()> {
         r.len() == spans.len() + 1 && r.iter().all(|v| v.as_f64().is_some_and(|n| n >= 0.))
     }), fail("rig.invalidChain", "radii", "missing or negative joint radii",
         "Supply one nonnegative radius per joint including the terminal"));
+    parts::sections::check(limb).map_err(|w| Diagnostic::error("rig.invalidSection", uid, format!("/limbs/{index}/{}", w.at), w.what, w.fix))?;
     if let Some(names) = limb.get("joints").filter(|v| !v.is_null()) {
         ensure!(names.as_array().is_some_and(|a| {
             a.len() == spans.len() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty()))

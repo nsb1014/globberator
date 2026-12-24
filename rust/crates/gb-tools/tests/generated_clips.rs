@@ -1,4 +1,5 @@
 //! Generated clips: pace from the creature's real size and stated speed.
+mod common;
 use gb_core::Recipe;
 use serde_json::{json, Value};
 
@@ -137,4 +138,35 @@ fn a_dip_one_key_long_is_seen() {
     assert!(still.as_object().unwrap().values().all(|f| f["pass"] == true) && dip["leg0_L"]["pass"] == false, "{dip}\n{still}");
     let at = dip.as_object().unwrap().values().map(|f| (f["sink"].as_f64().unwrap(), f["sinkTime"].as_f64().unwrap())).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
     assert!((at.1 - 0.5 - 1.0 / 240.0).abs() < 1e-3 && at.0 > 0.05, "{at:?}");
+}
+
+/// Everything that `motion list` offers can be baked, and nothing that it says is blocked, on a
+/// walker, a rig without legs and a body without a spine. A clip of the recipe's own counts as it
+/// is written there, and one that is wrong leaves the others alone.
+#[test]
+fn the_list_offers_what_can_be_baked() {
+    let clips = json!({"idle": {"copy": "nowhere"}, "stroll": {"base": "walk", "style": {"stride": 0.8}}, "lost": {"base": "nowhere"}, "again": {"copy": "stroll"}});
+    let mut walker = common::sitter();
+    walker["motion"] = json!({"clips": clips});
+    let mut swimmer = common::seal();
+    swimmer["motion"] = json!({"clips": {"nod": {"length": 1, "loop": true, "tracks": {"body_pitch": [[0, 0], [0.5, 5], [1, 0]]}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
+    let core = json!({"format": "globberator3js.recipe", "body": common::star(5, false), "clay": {"voxel": 0.02},
+        "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "speed": 0.5}, "none": {"copy": "gone"}}}});
+    for (what, r, has, not) in [
+        ("walker", walker, vec!["walk", "stroll", "again", "walk_left", "run_back", "turn_left_90", "walk_turn_right"], vec!["idle", "lost", "fly"]),
+        ("swimmer", swimmer, vec!["idle", "nod", "nods"], vec!["none", "walk_left", "turn_left_90", "trot"]),
+        ("core", core, vec!["idle", "crawl", "slow"], vec!["none", "walk", "turn_left_90"]),
+    ] {
+        let r = Recipe::from_value(r).unwrap();
+        let v = gb_tools::playable::list(&r).unwrap();
+        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+        let bakes = |n: &str| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()])).is_ok();
+        let names = |k: &str| -> Vec<String> { match &v[k] { Value::Array(a) => a.iter().map(|n| n.as_str().unwrap().into()).collect(), o => o.as_object().unwrap().keys().cloned().collect() } };
+        let (good, bad) = ([names("available"), names("provisional")].concat(), names("blocked"));
+        for n in &good { assert!(bakes(n), "{what}: {n} is offered and doesn't bake"); }
+        for n in &bad { assert!(!bakes(n), "{what}: {n} bakes, and is blocked: {}", v["blocked"][n]); }
+        for n in has { assert!(good.iter().any(|g| g == n), "{what} {n}: {v}"); }
+        for n in not { assert!(!good.iter().any(|g| g == n) && !bakes(n), "{what} {n}: {v}"); }
+        for n in ["idle", "lost", "none"] { if let Some(why) = v["blocked"][n].as_str() { assert!(why.contains(if n == "none" { "gone" } else { "nowhere" }), "{what} {n}: {why}"); } }
+    }
 }

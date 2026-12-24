@@ -5,7 +5,8 @@ Look at what the engine finds on your rig, then write a gait for it. To move sin
 
 ## See what a rig can do
 
-`motion list RECIPE` gives every clip the engine can generate for the rig, and what the others need.
+`motion list RECIPE` gives every clip that this recipe can bake: the ones the engine generates, with walks and runs in other
+directions and turns on the spot, and the ones you wrote. `blocked` says what each of the others needs, or what is wrong with yours.
 `motion plan` explains them in detail.
 
 ```sh

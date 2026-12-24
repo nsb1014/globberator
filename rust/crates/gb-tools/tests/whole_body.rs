@@ -75,6 +75,24 @@ fn support_transfer_is_opt_in_and_repeatable() {
     }
 }
 
+/// At this rate six close legs can't all be kept apart. The clip is still made, and its report
+/// says how far the legs go into each other.
+#[test]
+fn a_crossing_that_is_left_is_reported() {
+    let mut v = bodies::six_legs("crossing");
+    v["clay"]["voxel"] = json!(0.019);
+    v["limbs"][2]["mount"]["bind"] = json!(["r3", "r4", 0.1]);
+    v["motion"]["include"] = json!(["walk"]);
+    v["motion"]["style"]["frequency"] = json!(0.695);
+    v["motion"]["wholeBody"] = json!(true);
+    let r = Recipe::from_value(v).unwrap();
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let clip = gb_motion::build_clips(&asset, &r, None).unwrap().remove(0);
+    let c = &clip.report["wholeBodyCorrection"];
+    println!("{c}");
+    assert!(c["maxPenetration"].as_f64().unwrap().max(c["maxSweptPenetration"].as_f64().unwrap()) > 1e-3, "{c}");
+}
+
 #[test]
 fn lengthening_one_pair_replans_four_and_six_support_walks() {
     use gb_core::math::{len, sub};

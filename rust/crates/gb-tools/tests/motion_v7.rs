@@ -111,6 +111,45 @@ fn plan_discovery_and_bake_share_one_route() {
     assert_eq!(shared["limbs"], json!(["middle_L", "middle_R"]));
 }
 
+/// The gallop that six legs fall back to, in the exported file.
+#[test]
+fn six_legs_gallop_with_the_middle_pair_landing_together() {
+    use gb_core::math::{len, sub, V3};
+    let tmp = scratch("v7-six-gallop");
+    let r = tmp.join("six.json");
+    let mut v = bodies::six_legs("Six");
+    v["motion"]["include"] = json!(["gallop"]);
+    write_json(&r, &v);
+    let glb = game(&r, &tmp.join("b"), false);
+    assert_eq!(glb_animations(&glb), ["gallop"]);
+    let clip = plan(&r)["clips"].as_array().unwrap().iter().find(|c| c["name"] == "gallop").unwrap().clone();
+    assert!(clip["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.legacyFallbackSharedRole" && d["limbs"] == json!(["middle_L", "middle_R"])), "{clip}");
+    let whole = clip["duration"].as_f64().unwrap();
+    let poses: Vec<_> = (0..=24).map(|k| glb_world_at(&glb, Some("gallop"), whole * k as f64 / 24.0)).collect();
+    // Each foot from its own hip, so that what the trunk does isn't counted.
+    let path = |leg: &str, side: &str| -> Vec<V3> {
+        poses.iter().map(|p| sub(p[&format!("{leg}_paw_{side}")].0, p[&format!("{leg}_upper_{side}")].0)).collect()
+    };
+    // Along the body and up only: the two sides differ across it.
+    let apart = |a: &[V3], b: &[V3]| a.iter().zip(b).map(|(a, b)| (a[1] - b[1]).hypot(a[2] - b[2])).fold(0.0, f64::max);
+    for leg in ["fore", "middle", "hind"] {
+        for side in ["L", "R"] {
+            let p = path(leg, side);
+            assert!(p.iter().flatten().all(|x| x.is_finite()));
+            let swept = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
+            println!("{leg} {side}: along {:.3}, up {:.3}, seam {:.4}", swept(2), swept(1), len(sub(p[0], p[24])));
+            assert!(swept(2) > 0.15 && swept(1) > 0.03, "{leg}_{side} hardly moves: {} {}", swept(2), swept(1));
+            assert!(len(sub(p[0], p[24])) < 1e-3, "{leg}_{side} jumps where the clip repeats");
+        }
+    }
+    // The plan gives the middle pair no phase of its own, and says so. Its two feet then move as
+    // one, where the front pair is a tenth of a cycle apart and half a cycle away.
+    let (middle, front) = ([path("middle", "L"), path("middle", "R")], [path("fore", "L"), path("fore", "R")]);
+    let (own, pair, away) = (apart(&middle[0], &middle[1]), apart(&front[0], &front[1]), apart(&middle[0], &front[0]));
+    println!("middle sides {own:.4} apart, front sides {pair:.3}, middle to front {away:.3}");
+    assert!(own < 0.01 && pair > 0.05 && away > 0.2, "{own} {pair} {away}");
+}
+
 #[test]
 fn six_legs_trot_in_tripods_and_walk_in_a_wave() {
     let tmp = scratch("v7-six");

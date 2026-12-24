@@ -478,7 +478,7 @@ impl<'a> Softs<'a> {
     fn volumes(&self, a: &Area, clip: &Clip, i: usize, on: &[(&Shape, f64)], ins: &[f64], outs: &[f64]) -> (f64, f64) {
         let (wm, wp) = pose_at(self.asset, Some(clip), clip.times[i] as f64);
         let took = self.volume(a, &wm, &wp, on, ins);
-        (-took, self.volume(a, &wm, &wp, on, &ins.iter().zip(outs).map(|(i, o)| i + o).collect::<Vec<_>>()) - took)
+        (0.0 - took, self.volume(a, &wm, &wp, on, &ins.iter().zip(outs).map(|(i, o)| i + o).collect::<Vec<_>>()) - took)
     }
 
     /// Say what the finished skin does, with every area and pad on, and what is still in it.
@@ -492,9 +492,46 @@ impl<'a> Softs<'a> {
         }
     }
 
+    /// When each part that presses is furthest behind the skin, and by how much more than as built.
+    /// It looks at some places of both, at every key and between them, so it is quick and rough:
+    /// it says where to measure, and not how deep.
+    fn buried(&self, a: &Area, clip: &Clip, least: f64) -> Vec<(u32, f64, f64)> {
+        let some = |of: Vec<u32>, most: usize| -> Vec<u32> { let step = of.len().div_ceil(most).max(1); of.into_iter().step_by(step).collect() };
+        let skin = some((0..a.points.len() as u32).collect(), 256);
+        let mut parts: std::collections::BTreeMap<u32, std::collections::BTreeSet<u32>> = Default::default();
+        for ((f, presses), r) in a.faces.iter().zip(&a.regions) { if *presses { parts.entry(*r).or_default().extend(f); } }
+        let parts: Vec<(u32, Vec<u32>)> = parts.into_iter().map(|(r, v)| (r, some(v.into_iter().collect(), 64))).collect();
+        let behind = |wm: &[[f64; 9]], wp: &[V3], on: &[(&Shape, f64)]| -> Vec<Vec<f64>> {
+            let at: Vec<(V3, V3)> = skin.iter().map(|i| self.posed(&a.points[*i as usize], wm, wp, on)).collect();
+            parts.iter().map(|(_, v)| v.iter().map(|i| {
+                let p = self.posed(&a.others[*i as usize], wm, wp, on).0;
+                let far = |q: V3| { let d = sub(q, p); dot(d, d) };
+                at.iter().map(|(q, n)| (far(*q), q, n)).min_by(|x, y| x.0.total_cmp(&y.0)).map_or(0.0, |(_, q, n)| dot(sub(*q, p), *n).max(0.0))
+            }).collect()).collect()
+        };
+        let (wm, wp) = self.still();
+        let built = behind(&wm, &wp, &[]);
+        let times: Vec<f64> = clip.times.windows(2).flat_map(|t| [t[0] as f64, 0.5 * (t[0] as f64 + t[1] as f64)]).chain(clip.times.last().map(|t| *t as f64)).collect();
+        let count = self.asset.shapes.len() + clip.dents.len();
+        let more: Vec<Vec<f64>> = times.par_iter().map(|&t| {
+            let (wm, wp) = pose_at(self.asset, Some(clip), t);
+            let weights = clip.shape_weights(t, count);
+            let on: Vec<(&Shape, f64)> = weights.iter().enumerate().filter(|x| *x.1 != 0.0).map(|(k, w)| (clip.shape(self.asset, k), *w as f64)).collect();
+            behind(&wm, &wp, &on).iter().zip(&built).map(|(x, b)| x.iter().zip(b).map(|(x, b)| x - b).fold(0.0, f64::max)).collect()
+        }).collect();
+        parts.iter().enumerate().filter_map(|(k, (by, _))| {
+            let i = (0..times.len()).max_by(|x, y| more[*x][k].total_cmp(&more[*y][k]).then(y.cmp(x)))?;
+            (more[i][k] > least).then_some((*by, times[i], more[i][k]))
+        }).collect()
+    }
+
     fn report(&self, a: &Area, clip: &Clip, t: &Told, pads: &std::collections::BTreeSet<usize>, look: &Look) -> Value {
         let touching: Vec<usize> = (0..t.round).filter(|i| t.touches[*i]).collect();
-        if touching.is_empty() { return json!({"pressed": 0.0, "touches": 0.0}); }
+        // Less than this doesn't show.
+        let shows = (2.0 * self.enough).max(0.1 * a.soft.depth);
+        // The lines that shape a dent don't see what is far under the skin, or comes and goes between
+        // two keys. And a second area may have nothing left to do on skin that the first one moved.
+        let deepest = self.buried(a, clip, 2.0 * shows);
         let time = |t: f64| round_dp(t, 4);
         let key = |i: usize| clip.times[i] as f64;
         // What gives way, by any area or pad, and all else that has a shape.
@@ -503,6 +540,7 @@ impl<'a> Softs<'a> {
         let on = |of: &[&'_ (usize, Vec<f32>)], i: usize| -> Vec<(&Shape, f64)> { of.iter().filter(|s| s.1[i] != 0.0).map(|(k, w)| (clip.shape(self.asset, *k), w[i] as f64)).collect() };
         let deep: Vec<f64> = (0..t.round).into_par_iter().map(|i| { let on = on(&gives, i); if on.is_empty() { 0.0 } else { -a.out(&on).into_iter().fold(0.0, f64::min) } }).collect();
         let worst = (0..t.round).max_by(|x, y| deep[*x].total_cmp(&deep[*y]).then(y.cmp(x))).unwrap();
+        if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return json!({"pressed": 0.0, "touches": 0.0}); }
         let (ins, outs): (Vec<f64>, Vec<f64>) = a.out(&on(&gives, worst)).iter().map(|x| (x.min(0.0), x.max(0.0))).unzip();
         let (took, gave) = self.volumes(a, clip, worst, &on(&rest, worst), &ins, &outs);
         let mut row = json!({"pressed": round_dp(deep[worst], 5), "time": time(key(worst)), "touches": round_dp(touching.len() as f64 / t.round as f64, 3), "volume": {"in": round_dp(took, 7), "out": round_dp(gave, 7)}});
@@ -519,7 +557,7 @@ impl<'a> Softs<'a> {
             order.dedup();
         }
         for i in order { looks.push(key(i)); if i + 1 < clip.times.len() { looks.push(0.5 * (key(i) + key(i + 1))); } }
-        let left: Vec<Vec<(u32, f64, f64)>> = looks.par_iter().map(|&at| {
+        let residual = |at: f64| -> std::collections::BTreeMap<u32, f64> {
             let (wm, wp) = pose_at(self.asset, Some(clip), at);
             let weights = clip.shape_weights(at, own + clip.dents.len());
             let on: Vec<(&Shape, f64)> = weights.iter().enumerate().filter(|x| *x.1 != 0.0).map(|(k, w)| (clip.shape(self.asset, k), *w as f64)).collect();
@@ -527,35 +565,37 @@ impl<'a> Softs<'a> {
             let mut far: std::collections::BTreeMap<u32, f64> = Default::default();
             // Nothing right beside the joint, where the two are one skin.
             for (v, n) in x.need.iter().enumerate().filter(|(v, n)| **n > 0.0 && a.ask[*v] > 0.5) { let f = far.entry(x.by[v]).or_default(); *f = f.max(n - a.built[v]); }
-            far.into_iter().map(|(by, more)| (by, at, more)).collect()
-        }).collect();
-        // Less than this doesn't show.
-        let shows = (2.0 * self.enough).max(0.1 * a.soft.depth);
+            far
+        };
+        let left: Vec<_> = looks.par_iter().map(|at| (*at, residual(*at))).collect();
         // A line through the skin at a slant says more than there is, so how deep each part is
         // comes from the same query as motion touch, at the moments that look worst.
         let mut worst: std::collections::BTreeMap<u32, (f64, f64)> = Default::default();
-        for (by, at, more) in left.into_iter().flatten() { let w = worst.entry(by).or_insert((at, more)); if more > w.1 { *w = (at, more); } }
-        let least = touching.iter().copied().max_by(|x, y| t.unmet[*x].total_cmp(&t.unmet[*y]).then(y.cmp(x))).unwrap();
+        for (by, at, more) in left.iter().flat_map(|(at, x)| x.iter().map(|(by, more)| (*by, *at, *more))) { let w = worst.entry(by).or_insert((at, more)); if more > w.1 { *w = (at, more); } }
         let mut when: Vec<(f64, u32)> = worst.iter().filter(|x| x.1.1 > shows).map(|(by, x)| (x.0, *by)).collect();
-        if t.unmet[least] > shows { when.extend(worst.keys().map(|by| (key(least), *by))); }
+        if let Some(least) = touching.iter().copied().max_by(|x, y| t.unmet[*x].total_cmp(&t.unmet[*y]).then(y.cmp(x))).filter(|k| t.unmet[*k] > shows) { when.extend(worst.keys().map(|by| (key(least), *by))); }
+        when.extend(deepest.iter().map(|(by, at, _)| (*at, *by)));
         let past = |at: f64, by: u32| {
             let (r, built) = (look.at(self, a, by, Some((clip, at)))?, look.at(self, a, by, None)?.depth);
             // Deeper than as built, or as deep in another place.
-            let more = worst[&by].1;
-            let past = if r.doubt.is_some() { more } else { more.min(r.depth).max(r.depth - built).max(r.more) };
+            let lines = |x: &std::collections::BTreeMap<u32, f64>| x.get(&by).copied().unwrap_or(0.0);
+            let more = left.iter().find(|x| x.0 == at).map_or_else(|| lines(&residual(at)), |x| lines(&x.1));
+            let rough = || deepest.iter().find(|x| x.0 == by && x.1 == at).map_or(0.0, |x| x.2);
+            let past = if r.doubt.is_some() { if more > 0.0 { more } else { rough() } } else { more.min(r.depth).max(r.depth - built).max(r.more) };
             (past > shows).then_some((past, by, at, r, built))
         };
         let mut still = when.into_iter().filter_map(|(at, by)| past(at, by)).max_by(|x, y| x.0.total_cmp(&y.0));
         // What goes in far further than the skin can is past where those lines look, so once
         // there is something to tell, the rest of the contact is measured too.
         if let Some(by) = still.as_ref().map(|s| s.1) {
+            let some = if touching.is_empty() { (0..t.round).collect() } else { touching.clone() };
             for k in 0..8 {
-                let Some(s) = past(key(touching[(2 * k + 1) * touching.len() / 16]), by) else { continue };
+                let Some(s) = past(key(some[(2 * k + 1) * some.len() / 16]), by) else { continue };
                 if still.as_ref().is_none_or(|t| s.0 > t.0) { still = Some(s); }
             }
         }
         if let Some((_, by, at, Found { depth, into, doubt, .. }, built)) = still {
-            row["stillIn"] = json!({"by": round_dp(depth, 5), "time": time(at), "part": self.asset.regions[by as usize], "into": self.asset.regions[into as usize]});
+            row["stillIn"] = json!({"by": round_dp(depth, 5), "time": time(at), "part": self.asset.regions[by as usize], "into": self.asset.regions[into as usize], "on": "clay"});
             if built > self.enough { row["stillIn"]["asBuilt"] = json!(round_dp(built, 5)); }
             if let Some(d) = doubt { row["stillIn"]["doubt"] = json!(d); }
         }

@@ -52,7 +52,9 @@ Each clip in the report has a `soft` row for each area. It is measured last, wit
 - **`stillIn`**: how deep a limb still is `by`, when, and which, if it is over a tenth of the `depth`. It is measured as
   [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
   built, and `doubt` says why the depth is only an estimate. `check` warns of it. Raise `depth`, or let
-  [`motion clear`](clear.md) turn the limb away by the rest.
+  [`motion clear`](clear.md) turn the limb away by the rest. With `touches` at 0 the limb is too far under the skin to make a dent at
+  all, so clear it first. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
+  [`motion touch`](touch.md) on the GLB.
 
 The build report has `soft` too: the `area` that gives, and `thin` for the share of it where the body is too thin for the whole
 `depth`.

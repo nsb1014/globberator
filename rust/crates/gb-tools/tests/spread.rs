@@ -22,10 +22,11 @@ fn flipper() -> Value {
 }
 
 struct Made { skin: Skinned, pose: BTreeMap<String, WorldPose> }
-fn made(name: &str, r: &Value) -> Made {
+fn made(name: &str, r: &Value) -> Made { made_at(name, r, "14000,6000,2500") }
+fn made_at(name: &str, r: &Value, lods: &str) -> Made {
     let dir = scratch(&format!("spread-{name}"));
     std::fs::write(dir.join("r.json"), r.to_string()).unwrap();
-    cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap(), "--lods", "14000,6000,2500"]).unwrap();
+    cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap(), "--lods", lods]).unwrap();
     let path = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "glb")).unwrap();
     Made { skin: common::glb_skinned(&path), pose: common::glb_world_at(&path, Some("press"), 1.0) }
 }
@@ -125,5 +126,143 @@ fn a_spread_that_cant_be_says_why() {
         std::fs::write(dir.join("r.json"), r.to_string()).unwrap();
         let e = format!("{:?}", cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap()]).unwrap_err());
         assert!(e.contains(what) && e.contains("/limbs/0/skinSpread"), "{e}");
+    }
+}
+
+/// The densest detail level, as (place, weight on each bone), and the rest of the build.
+fn dense(name: &str, r: &Value) -> (Made, Value) {
+    let m = made(name, r);
+    let dir = scratch(&format!("spread-{name}-again"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("r.json"), r.to_string()).unwrap();
+    cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap(), "--lods", "14000,6000,2500"]).unwrap();
+    let report = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).find(|p| p.to_str().unwrap().ends_with(".report.json")).unwrap();
+    (m, common::read_json(&report))
+}
+/// The walker with paint at a hip and forelegs that glide, both of which change the skin that
+/// joints are centred on.
+fn busy() -> Value {
+    let mut r = haunch();
+    r["rig"]["glides"] = json!({"blade": {"bone": "fore_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.05, 0.05]}}});
+    r["skin"] = json!({"paint": [{"op": "smooth", "iterations": 12, "strength": 1, "region": {"bone": "hind_0_R", "within": 0.2}}, {"op": "smooth", "iterations": 12, "strength": 1, "region": {"bone": "fore_0_L", "within": 0.2}}]});
+    r
+}
+
+/// No spread, however it is written, is the same file. A spread on one pair leaves every joint
+/// and every foot where paint and glides had put them.
+#[test]
+fn it_moves_no_joint_and_no_foot() {
+    let bytes = |name: &str, spread: Option<Value>| {
+        let mut r = busy();
+        if let Some(s) = spread { r["limbs"][0]["skinSpread"] = s; }
+        let dir = scratch(&format!("spread-{name}"));
+        std::fs::write(dir.join("r.json"), r.to_string()).unwrap();
+        cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap()]).unwrap();
+        let path = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "glb")).unwrap();
+        std::fs::read(path).unwrap()
+    };
+    let none = bytes("none", None);
+    assert!(none == bytes("zero", Some(json!(0))) && none == bytes("empty", Some(json!([]))) && none == bytes("zeros", Some(json!([0, 0]))));
+    let mut plain = busy();
+    plain["skin"] = Value::Null;
+    let mut wide = busy();
+    wide["limbs"][0]["skinSpread"] = json!([0.7, 0.4]);
+    let ((unpainted, _), (was, a), (now, b)) = (dense("plain", &plain), dense("busy", &busy()), dense("busy-wide", &wide));
+    assert_ne!(unpainted.skin.binds, was.skin.binds, "the paint has to matter to a joint here");
+    assert_eq!(was.skin.joints, now.skin.joints);
+    assert_eq!(was.skin.binds, now.skin.binds);
+    assert_eq!(a["fittedContacts"], b["fittedContacts"]);
+    assert_eq!(a["pivots"], b["pivots"]);
+    let rows = b["skinSpread"].as_array().unwrap();
+    println!("{rows:?}");
+    assert!(rows.len() == 4 && rows.iter().all(|r| r["settled"] == true) && a.get("skinSpread").is_none());
+}
+
+/// A joint's spread changes how much of a place turns with the limb, and nothing else: what is
+/// left on each side keeps its own mix of bones, and a slight spread is a slight change.
+#[test]
+fn it_keeps_the_mix_on_each_side() {
+    // A short thigh, whose knee is close enough to blend with the hip.
+    let of = |name: &str, spread: f64| {
+        let mut r = haunch();
+        r["limbs"][0]["segments"] = json!([[0.05, -0.1, 0.05], [0.0, -0.24, -0.1], [0.0, -0.13, 0.05]]);
+        r["limbs"][0]["sections"] = Value::Null;
+        r["clay"]["weightFalloff"] = json!(0.03);
+        if spread > 0.0 { r["limbs"][0]["skinSpread"] = json!(spread); }
+        // Every triangle there is, so that the two have the same ones.
+        made_at(name, &r, "400000")
+    };
+    let was = of("mix", 0.0);
+    let on = |m: &Made, v: usize| { let l = &m.skin.meshes[0]; let mut w = vec![0.0; m.skin.joints.len()]; for c in 0..4 { w[l.joints[v][c]] += l.weights[v][c]; } w };
+    let mut last = 0.0;
+    for spread in [0.02, 0.2, 0.7] {
+        let now = of(&format!("mix-{spread}"), spread);
+        // By place, since the export orders vertices by their weights too.
+        let key = |p: V3| p.map(|x| (x * 1e6).round() as i64);
+        let there: BTreeMap<[i64; 3], usize> = now.skin.meshes[0].positions.iter().enumerate().map(|(i, p)| (key(*p), i)).collect();
+        let limb = |side: &str| -> Vec<bool> { was.skin.joints.iter().map(|n| n.starts_with("hind_") && n.ends_with(side)).collect() };
+        let (left, right) = (limb("_L"), limb("_R"));
+        let shin = was.skin.joints.iter().position(|n| n == "hind_1_L").unwrap();
+        let (mut total, mut mixed, mut met) = (0.0, 0, 0);
+        for v in 0..was.skin.meshes[0].positions.len() {
+            let Some(u) = there.get(&key(was.skin.meshes[0].positions[v])) else { continue };
+            met += 1;
+            let (a, b) = (on(&was, v), on(&now, *u));
+            let moved: f64 = a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum();
+            total += moved;
+            let share = |w: &[f64], limb: &[bool]| w.iter().zip(limb).filter(|e| *e.1).map(|e| e.0).sum::<f64>();
+            let (x, y) = (share(&a, &left), share(&b, &left));
+            let other = (share(&a, &right) - share(&b, &right)).abs();
+            // What leaves one side and arrives at the other is the change in the share, twice.
+            // A fifth bone may have to go too, and weights are stored in 255 steps.
+            assert!(moved < 2.0 * ((x - y).abs() + other) + 0.06, "{spread} {:?}: {x} {y} {a:?} {b:?}", was.skin.meshes[0].positions[v]);
+            if a[shin] > 0.2 && x < 0.98 { mixed += 1; }
+        }
+        assert!(met * 10 > was.skin.meshes[0].positions.len() * 9, "only {met} places are in both");
+        println!("{spread}: {total:.1}, {mixed} with a shin in the hip's band");
+        assert!(mixed > 20 && total > 1.5 * last, "{spread}: {total} {last} {mixed}");
+        if spread < 0.05 { assert!(total < 0.01 * was.skin.meshes[0].positions.len() as f64, "{total}"); }
+        last = total;
+    }
+}
+
+/// Two flippers so close that their bands overlap: neither takes the other's bones, and the left
+/// is as good a mirror of the right as it was.
+#[test]
+fn close_limbs_keep_to_their_own_side() {
+    for transfer in ["proximity", "connected"] {
+        let of = |spread: f64| {
+            let mut r = flipper();
+            r["skin"] = json!({"transfer": transfer});
+            r["limbs"][0]["mount"]["theta"] = json!(-72);
+            if spread > 0.0 { r["limbs"][0]["skinSpread"] = json!(spread); }
+            made(&format!("close-{transfer}-{spread}"), &r)
+        };
+        let (was, now) = (of(0.0), of(1.2));
+        let gap = 2.0 * now.bone("fin_0_L")[0];
+        assert!(gap < len(sub(now.bone("fin_1_L"), now.bone("fin_0_L"))), "they have to be close: {gap}");
+        let look = |m: &Made, lod: usize| {
+            let l = &m.skin.meshes[lod];
+            let (mut taken, mut uneven, mut n) = (0.0f64, 0.0, 0);
+            for (v, p) in l.positions.iter().enumerate() {
+                let (a, b) = (m.share(l, v, "fin", "_L"), m.share(l, v, "fin", "_R"));
+                if l.regions[v] == "fin_L" { taken = taken.max(b); }
+                if l.regions[v] == "fin_R" { taken = taken.max(a); }
+                if p[0] > 0.0 && a > 0.02 && a < 0.98 {
+                    let q = [-p[0], p[1], p[2]];
+                    let near = (0..l.positions.len()).min_by(|i, j| len(sub(l.positions[*i], q)).total_cmp(&len(sub(l.positions[*j], q)))).unwrap();
+                    uneven += (a - m.share(l, near, "fin", "_R")).abs();
+                    n += 1;
+                }
+            }
+            (taken, uneven / n as f64)
+        };
+        for lod in 0..3 {
+            let (a, b) = (look(&was, lod), look(&now, lod));
+            println!("{transfer} lod {lod}: takes {:.3} -> {:.3}, uneven {:.3} -> {:.3}", a.0, b.0, a.1, b.1);
+            assert!(b.0 <= a.0 + 0.01 && b.1 < a.1.max(0.02) + 0.01, "{transfer} lod {lod}: {a:?} {b:?}");
+            if transfer == "connected" { assert_eq!(b.0, 0.0); }
+        }
     }
 }

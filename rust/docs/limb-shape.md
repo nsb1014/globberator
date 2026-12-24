@@ -47,14 +47,18 @@ one side and folds over itself on the other. `skinSpread` widens the band with t
 {"uid": "hind", "skinSpread": 0.7}
 ```
 
-- **0.7** suits a haunch, a shoulder or a flipper. The skin close to the joint stays crisp and the limb stays firm.
-- **Higher,** up to 1.5, is smoother still, and the limb sinks into the body a little more as it turns.
+- **It is off until you set it.** Start at 0.7 for a haunch, a shoulder or a flipper, and look at both ends of the swing. The skin close to the joint stays crisp and the limb stays firm.
+- **The price:** the skin that is squeezed gets a little tighter on a deep swing, and the limb sinks into the body a
+  little as it turns. Use less where that shows more than the tearing did.
+- **Higher,** up to 1.5, is smoother still and costs more of both.
 - **A list** such as `[0.7, 0.3]` does the next joints too. A knee or an elbow of bone looks best left at 0. A
   flipper or a tentacle takes more.
 - **What it can't do:** a thigh swung right up against the belly still makes a crease there, as a real one does. Share
   such a swing with the pelvis or the limb's `girdle` bone (`describe --part chain`).
 
 It works with or without `sections`. A limb whose `surface` is `independent` has no skin across its root to spread.
+Joints and feet stay where they were, and one limb never takes on another's bones. The build report's `skinSpread` has a row for
+each joint, and `settled` is false if the solver ran out of rounds.
 
 ## Paddles and other forms
 

@@ -474,10 +474,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         region.extend(skin.nearest.iter().map(|&k| prim_regions.get(k as usize).copied().unwrap_or(0)));
     }
     let start = std::time::Instant::now();
-    // A joint is centred in the flesh of its bone. How widely the skin blends says nothing about
-    // where that is, so the pivots are found before it spreads.
-    let crisp = lay.limbs.iter().any(|(_, l)| l.resolved.get("skinSpread").is_some_and(|v| !v.is_null())).then(|| (skin_index.clone(), skin_weight.clone()));
-    crate::spread::apply(&lay, &bone_index, &crate::spread::Surface { positions: &positions, indices: &indices, region: &region, allowed: &graph }, &mut skin_index, &mut skin_weight)?;
+    // Joints are centred, and feet fitted, on the skin as it is without the spread: how widely
+    // skin blends says nothing about where a joint is.
+    let mut plain = crate::spread::wanted(&lay).then(|| (skin_index.clone(), skin_weight.clone()));
+    let spread = if plain.is_none() { vec![] } else {
+        crate::spread::apply(&lay, &bone_index, &crate::spread::Surface { positions: &positions, indices: &indices, region: &region, allowed: &graph }, &mut skin_index, &mut skin_weight)?
+    };
     skin_time += start.elapsed();
     let mut mesh_start = vec![];
     for (mi, m) in lay.meshes.iter().enumerate() {
@@ -499,6 +501,13 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         }
         indices.extend(m.indices.iter().map(|i| i + vo));
     }
+    if let Some((index, weight)) = &mut plain {
+        // Meshes that came after the clay, glides and paint are as in the skin itself.
+        index.extend_from_slice(&skin_index[index.len()..]);
+        weight.extend_from_slice(&skin_weight[weight.len()..]);
+        crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, index, weight, 1.5 * falloff);
+        crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, index, weight)?;
+    }
     let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
@@ -510,6 +519,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     for v in positions.chunks_exact(3) { min_y = min_y.min(v[1]); }
     let ground = -(min_y as f64);
     for v in positions.chunks_exact_mut(3) { v[1] = (v[1] as f64 + ground) as f32; }
+    let (plain_index, plain_weight) = plain.as_ref().map_or((&skin_index, &skin_weight), |(i, w)| (i, w));
     let (bones, pivots, mut contacts) = skeleton(recipe, &lay, &bone_index, ground, |bones| match &unsculpted {
         // The unsculpted build's centred pivots, at this build's ground.
         Some(base) => {
@@ -522,18 +532,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             }
             rows
         }
-        None => match &crisp {
-            // Meshes that came after the clay have their own.
-            Some((i, w)) => {
-                let (mut i, mut w) = (i.clone(), w.clone());
-                i.extend_from_slice(&skin_index[i.len()..]);
-                w.extend_from_slice(&skin_weight[w.len()..]);
-                centre_pivots(recipe, &lay, bones, &positions, &indices, &i, &w)
-            }
-            None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
-        },
+        None => centre_pivots(recipe, &lay, bones, &positions, &indices, plain_index, plain_weight),
     })?;
-    let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, &skin_index, &skin_weight, &mut contacts)?;
+    let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, plain_index, plain_weight, &mut contacts)?;
     let draft = opts.uncaged && opts.sculpt == SculptMode::Off && !lay.sculpt.is_empty();
     lay_paths(&mut lay, &positions, &indices, &region, mesh_start.first().copied().unwrap_or(positions.len() / 3), ground, voxel, draft)?;
     // Loose areas last: pivots and feet are fitted to the skin without them.
@@ -570,6 +571,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             "total": t0.elapsed().as_millis() as u64,
         },
     });
+    if !spread.is_empty() { report["skinSpread"] = json!(spread); }
     if !lay.sculpt_entries.is_empty() {
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
         report["sculpt"] = json!({"mode": mode, "ms": sculpt_ms, "ops": lay.sculpt_entries, "applied": applied});

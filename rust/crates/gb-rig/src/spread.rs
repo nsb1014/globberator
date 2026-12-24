@@ -10,11 +10,10 @@
 //! width of `skinSpread` times r. It is solved for and not stepped, so the clay's voxel sets
 //! neither the result nor much of the time.
 use crate::layout::Layout;
-use crate::skin::write_influences;
 use anyhow::Result;
 use gb_core::{json, math::*};
 use rayon::prelude::*;
-use serde_json::Value;
+use serde_json::{json as row, Value};
 use std::collections::HashMap;
 
 /// The spread at each joint, the limb's root first. One number is for the root alone.
@@ -37,80 +36,129 @@ pub fn read(limb: &Value, joints: usize) -> Result<Vec<f64>, (&'static str, &'st
 /// The clay's surface, and which regions may share skin.
 pub struct Surface<'a> { pub positions: &'a [f32], pub indices: &'a [u32], pub region: &'a [u32], pub allowed: &'a [Vec<bool>] }
 
-pub fn apply(lay: &Layout, bones: &HashMap<String, usize>, s: &Surface, index: &mut [u16], weight: &mut [f32]) -> Result<()> {
+/// Whether any limb asks for a spread at all.
+pub fn wanted(lay: &Layout) -> bool { lay.limbs.iter().any(|(_, l)| read(&l.resolved, l.bones.len()).is_ok_and(|s| s.iter().any(|k| *k > 0.0))) }
+
+/// What one joint's spread adds to the skin: (vertex, bone, weight), and how the solving went.
+struct Change { rows: Vec<(usize, usize, f64)>, report: Value }
+
+/// Spread every limb that asks for it. Each joint starts from the skin as it was and says what it
+/// would add and take. Those add up, so it doesn't matter which side or joint comes first.
+pub fn apply(lay: &Layout, bones: &HashMap<String, usize>, s: &Surface, index: &mut [u16], weight: &mut [f32]) -> Result<Vec<Value>> {
+    let mut parent: Vec<Option<usize>> = vec![None; bones.len()];
+    for b in &lay.bones { parent[bones[&b.name]] = b.parent.as_ref().and_then(|p| bones.get(p)).copied(); }
+    let home = home(s, bones.len(), index, weight);
+    let mut jobs = vec![];
     for (_, limb) in &lay.limbs {
-        let spreads = read(&limb.resolved, limb.bones.len()).unwrap_or_default();
         let own = lay.regions.iter().position(|r| *r == format!("{}{}", limb.uid, limb.suffix));
-        // The root last, so that its share is what was asked for.
-        for (i, k) in spreads.iter().enumerate().rev().filter(|(_, k)| **k > 0.0) {
+        for (i, k) in read(&limb.resolved, limb.bones.len()).unwrap_or_default().into_iter().enumerate().filter(|(_, k)| *k > 0.0) {
             let Some(next) = limb.joints.get(i + 1) else { continue };
-            let parent = if i == 0 { &limb.parent_bone } else { &limb.bones[i - 1] };
-            let under = below(lay, bones, &limb.bones[i]);
-            joint(s, own, *k, limb.joints[i], len(sub(*next, limb.joints[i])), &under, [bones[&limb.bones[i]], bones[parent]], &names(bones), bones, index, weight)?;
+            let above = if i == 0 { &limb.parent_bone } else { &limb.bones[i - 1] };
+            jobs.push(Joint { name: &limb.bones[i], own, k, at: limb.joints[i], long: len(sub(*next, limb.joints[i])), bone: bones[&limb.bones[i]], above: bones[above] });
         }
     }
-    Ok(())
-}
-
-fn names(bones: &HashMap<String, usize>) -> Vec<String> { let mut n = vec![String::new(); bones.len()]; for (k, i) in bones { n[*i] = k.clone(); } n }
-
-/// Which bones turn with this one.
-fn below(lay: &Layout, bones: &HashMap<String, usize>, root: &str) -> Vec<bool> {
-    let parent: HashMap<&str, &str> = lay.bones.iter().filter_map(|b| Some((b.name.as_str(), b.parent.as_deref()?))).collect();
-    let mut out = vec![false; bones.len()];
-    for (name, i) in bones {
-        let mut at = Some(name.as_str());
-        while let Some(n) = at { if n == root { out[*i] = true; break; } at = parent.get(n).copied(); }
+    let changes: Vec<Change> = jobs.par_iter().filter_map(|j| j.change(s, &parent, &home, index, weight)).collect();
+    let mut all: std::collections::BTreeMap<usize, Vec<(usize, f64)>> = Default::default();
+    let mut report = vec![];
+    for c in changes {
+        for (v, b, w) in c.rows { add_to(all.entry(v).or_default(), b, w); }
+        report.push(c.report);
     }
-    out
+    for (v, change) in all {
+        let mut mix = vec![];
+        for c in 4 * v..4 * v + 4 { if weight[c] > 0.0 { add_to(&mut mix, index[c] as usize, weight[c] as f64); } }
+        for (b, w) in change { add_to(&mut mix, b, w); }
+        let kept = four(mix, &parent);
+        for (c, k) in (4 * v..4 * v + 4).zip(0..) { (index[c], weight[c]) = kept.get(k).map_or((0, 0.0), |(b, w)| (*b as u16, *w as f32)); }
+    }
+    Ok(report)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn joint(s: &Surface, own: Option<usize>, k: f64, at: V3, long: f64, under: &[bool], [bone, parent]: [usize; 2], names: &[String], bones: &HashMap<String, usize>, index: &mut [u16], weight: &mut [f32]) -> Result<()> {
-    let far = 3.0 * long;
-    let p = |v: usize| [0, 1, 2].map(|c| s.positions[3 * v + c] as f64);
-    let ok = |v: usize| match (own, s.region.get(v)) { (Some(a), Some(&b)) => s.allowed.get(a).and_then(|r| r.get(b as usize)).copied().unwrap_or(true), _ => true };
-    // Only the skin round the joint takes part.
-    let mut local = vec![u32::MAX; s.positions.len() / 3];
-    let mut all = vec![];
-    for (v, l) in local.iter_mut().enumerate() { if len(sub(p(v), at)) < far && ok(v) { *l = all.len() as u32; all.push(v); } }
-    let share = |v: usize| -> f64 { (0..4).filter(|c| under[index[4 * v + c] as usize]).map(|c| weight[4 * v + c] as f64).sum() };
-    let was: Vec<f64> = all.iter().map(|v| share(*v)).collect();
-    if was.iter().all(|w| *w > 0.999) || was.iter().all(|w| *w < 0.001) { return Ok(()); }
-    let width: Vec<f64> = all.iter().map(|v| {
-        let r = len(sub(p(*v), at));
-        k * r.min(long) * (1.0 - smoothstep(2.0, 3.0, r / long))
-    }).collect();
-    let heat = Heat::new(s, &local, &all, &width);
-    // Skin that was the limb's alone and now follows the body in part needs to know which of the
-    // body's bones. Those spread into it in the same way.
-    let mut rest: Vec<usize> = vec![];
-    for (v, w) in all.iter().zip(&was) { if *w < 0.999 { for c in 0..4 { let b = index[4 * v + c] as usize; if weight[4 * v + c] > 0.0 && !under[b] && !rest.contains(&b) { rest.push(b); } } } }
-    rest.sort_unstable();
-    let of = |v: usize, b: usize| -> f64 { (0..4).filter(|c| index[4 * v + c] as usize == b).map(|c| weight[4 * v + c] as f64).sum() };
-    let mut into: Vec<Vec<f64>> = rest.par_iter().map(|b| all.iter().map(|v| of(*v, *b)).collect::<Vec<_>>()).chain([was.clone()]).map(|w| heat.spread(&w)).collect();
-    let now = into.pop().unwrap();
-    let mut done = vec![];
-    for (i, (&v, (&was, &now))) in all.iter().zip(was.iter().zip(&now)).enumerate() {
-        let now = now.clamp(0.0, 1.0);
-        if (now - was).abs() < 1e-4 { continue; }
-        let mut acc: Vec<(String, f64)> = vec![];
-        let mut put = |b: usize, w: f64| if w > 0.0 { match acc.iter_mut().find(|(n, _)| *n == names[b]) { Some(e) => e.1 += w, None => acc.push((names[b].clone(), w)) } };
-        // Its own mix of bones on each side counts for as much of that side as it had.
-        for c in 0..4 {
-            let (b, w) = (index[4 * v + c] as usize, weight[4 * v + c] as f64);
-            put(b, if under[b] { now * w } else { (1.0 - now) * w });
+fn add_to(mix: &mut Vec<(usize, f64)>, bone: usize, w: f64) { match mix.iter_mut().find(|e| e.0 == bone) { Some(e) => e.1 += w, None => mix.push((bone, w)) } }
+
+/// The region most of a bone's skin is in. The trunk's bones are the body's.
+fn home(s: &Surface, bones: usize, index: &[u16], weight: &[f32]) -> Vec<Option<usize>> {
+    let mut hold = vec![vec![0.0f64; s.allowed.len()]; bones];
+    for (v, r) in s.region.iter().enumerate() { for c in 4 * v..4 * v + 4 { if let Some(h) = hold[index[c] as usize].get_mut(*r as usize) { *h += weight[c] as f64; } } }
+    hold.iter().map(|h| (0..h.len()).filter(|r| h[*r] > 0.0).max_by(|a, b| h[*a].total_cmp(&h[*b]))).collect()
+}
+
+/// The skin holds four bones. One that has to go gives its weight to the nearest that stays, a
+/// knee's to the hip or the ankle and not to the body, so that a limb keeps its share.
+fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64)> {
+    mix.retain(|e| e.1 > 0.0);
+    mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let up = |b: usize| -> Vec<usize> { std::iter::successors(Some(b), |b| parent[*b]).collect() };
+    for (b, w) in mix.split_off(mix.len().min(4)) {
+        let from = up(b);
+        // Steps through the tree, and for as many steps the one that shares more of the way up.
+        let near = (0..mix.len()).min_by_key(|k| {
+            let to = up(mix[*k].0);
+            let same = from.iter().rev().zip(to.iter().rev()).take_while(|(a, b)| a == b).count();
+            (from.len() + to.len() - 2 * same, usize::MAX - same)
+        });
+        if let Some(k) = near { mix[k].1 += w; }
+    }
+    let sum: f64 = mix.iter().map(|e| e.1).sum();
+    mix.iter_mut().for_each(|e| e.1 /= sum.max(1e-12));
+    mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    mix
+}
+
+struct Joint<'a> { name: &'a str, own: Option<usize>, k: f64, at: V3, long: f64, bone: usize, above: usize }
+
+impl Joint<'_> {
+    fn change(&self, s: &Surface, parent: &[Option<usize>], home: &[Option<usize>], index: &[u16], weight: &[f32]) -> Option<Change> {
+        let (at, long) = (self.at, self.long);
+        let under: Vec<bool> = (0..parent.len()).map(|b| std::iter::successors(Some(b), |b| parent[*b]).any(|b| b == self.bone)).collect();
+        let p = |v: usize| [0, 1, 2].map(|c| s.positions[3 * v + c] as f64);
+        let may = |a: usize, b: usize| s.allowed.get(a).and_then(|r| r.get(b)).copied().unwrap_or(true);
+        // Skin of a region that isn't joined to this limb keeps its weights, and holds what is
+        // beside it to them so that no edge appears between the two.
+        let open = |v: usize| self.own.is_none_or(|o| may(o, s.region[v] as usize));
+        let mut local = vec![u32::MAX; s.positions.len() / 3];
+        let mut all = vec![];
+        for (v, l) in local.iter_mut().enumerate() { if len(sub(p(v), at)) < 3.0 * long { *l = all.len() as u32; all.push(v); } }
+        let mixed = |v: usize| (4 * v..4 * v + 4).map(|c| (index[c] as usize, weight[c] as f64)).filter(|e| e.1 > 0.0);
+        let was: Vec<f64> = all.iter().map(|v| mixed(*v).filter(|e| under[e.0]).map(|e| e.1).sum()).collect();
+        if was.iter().all(|w| *w > 0.999) || was.iter().all(|w| *w < 0.001) { return None; }
+        let width: Vec<f64> = all.iter().map(|v| {
+            let r = len(sub(p(*v), at));
+            if open(*v) { self.k * r.min(long) * (1.0 - smoothstep(2.0, 3.0, r / long)) } else { 0.0 }
+        }).collect();
+        let heat = Heat::new(s, &local, &all, &width);
+        // Skin that was the limb's alone and now follows the body in part needs to know which of
+        // the body's bones. Those spread into it in the same way, but never another limb's.
+        let ours = |b: usize| !under[b] && home[b].is_none_or(|h| self.own.is_none_or(|o| may(o, h)));
+        let mut rest: Vec<usize> = all.iter().zip(&was).filter(|(_, w)| **w < 0.999).flat_map(|(v, _)| mixed(*v).map(|e| e.0)).filter(|b| ours(*b)).collect();
+        rest.sort_unstable();
+        rest.dedup();
+        let mut fields: Vec<(Vec<f64>, usize)> = rest.par_iter().map(|b| all.iter().map(|v| mixed(*v).filter(|e| e.0 == *b).map(|e| e.1).sum()).collect::<Vec<f64>>()).chain([was.clone()]).map(|w| heat.spread(&w)).collect();
+        let steps = fields.iter().map(|f| f.1).max().unwrap_or(0);
+        let now = fields.pop()?.0;
+        let mut rows = vec![];
+        let mut seen = 0;
+        for (i, &v) in all.iter().enumerate().filter(|(_, v)| open(**v)) {
+            let (was, now) = (was[i], now[i].clamp(0.0, 1.0));
+            let more = now - was;
+            if more.abs() < 1e-4 { continue; }
+            seen += 1;
+            // The side that gives keeps its own mix of bones. What the other side gets goes to
+            // the joint's bone, or to the body's as they lie around here.
+            let (from, share) = if more > 0.0 { (false, more / (1.0 - was)) } else { (true, -more / was) };
+            for (b, w) in mixed(v).filter(|e| under[e.0] == from) { rows.push((v, b, -w * share)); }
+            if more > 0.0 { rows.push((v, self.bone, more)); continue; }
+            let here = |b: usize| home[b].is_none_or(|h| may(s.region[v] as usize, h));
+            let of: Vec<(usize, f64)> = rest.iter().zip(&fields).filter(|(b, _)| here(**b)).map(|(b, f)| (*b, f.0[i].max(0.0))).collect();
+            let sum: f64 = of.iter().map(|o| o.1).sum();
+            if sum > 1e-9 { rows.extend(of.into_iter().map(|(b, w)| (v, b, -more * w / sum))); } else { rows.push((v, self.above, -more)); }
         }
-        put(bone, now * (1.0 - was));
-        let sum: f64 = into.iter().map(|o| o[i].max(0.0)).sum();
-        if sum > 1e-9 { for (b, o) in rest.iter().zip(&into) { put(*b, (1.0 - now) * was * o[i].max(0.0) / sum); } } else { put(parent, (1.0 - now) * was); }
-        let (mut a, mut w) = ([0u16; 4], [0f32; 4]);
-        write_influences(&acc, bones, &mut a, &mut w)?;
-        done.push((v, a, w));
+        Some(Change { rows, report: row!({"bone": self.name, "spread": self.k, "vertices": seen, "steps": steps, "settled": steps < MOST}) })
     }
-    for (v, a, w) in done { index[4 * v..4 * v + 4].copy_from_slice(&a); weight[4 * v..4 * v + 4].copy_from_slice(&w); }
-    Ok(())
 }
+
+/// Far more than it takes: the finest clay needs a few hundred.
+const MOST: usize = 2000;
 
 /// Heat over a patch of the surface, for longer where `width` is greater.
 struct Heat { near: Vec<(u32, f64)>, first: Vec<usize>, hold: Vec<f64>, diag: Vec<f64> }
@@ -144,10 +192,11 @@ impl Heat {
         Self { near: near.concat(), first, hold, diag }
     }
 
-    fn spread(&self, from: &[f64]) -> Vec<f64> { let half = self.step(from); self.step(&half) }
+    /// The result, and the most rounds a step took.
+    fn spread(&self, from: &[f64]) -> (Vec<f64>, usize) { let (half, a) = self.step(from); let (all, b) = self.step(&half); (all, a.max(b)) }
 
     /// One implicit step: conjugate gradients on (hold + K) x = hold * from.
-    fn step(&self, from: &[f64]) -> Vec<f64> {
+    fn step(&self, from: &[f64]) -> (Vec<f64>, usize) {
         let n = from.len();
         let times = |x: &[f64]| -> Vec<f64> { (0..n).map(|i| self.diag[i] * x[i] - self.near[self.first[i]..self.first[i + 1]].iter().map(|(j, w)| w * x[*j as usize]).sum::<f64>()).collect() };
         let inner = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
@@ -156,9 +205,9 @@ impl Heat {
         let mut z: Vec<f64> = r.iter().zip(&self.diag).map(|(r, d)| r / d).collect();
         let mut d = z.clone();
         let mut rz = inner(&r, &z);
-        for _ in 0..2000 {
+        for round in 0..MOST {
             // Until the last correction is too small to see in a stored weight.
-            if z.iter().all(|z| z.abs() < 1e-5) { break; }
+            if z.iter().all(|z| z.abs() < 1e-5) { return (x, round); }
             let ad = times(&d);
             let a = rz / inner(&d, &ad).max(1e-300);
             for i in 0..n { x[i] += a * d[i]; r[i] -= a * ad[i]; z[i] = r[i] / self.diag[i]; }
@@ -167,6 +216,6 @@ impl Heat {
             rz = next;
             for i in 0..n { d[i] = z[i] + b * d[i]; }
         }
-        x
+        (x, MOST)
     }
 }

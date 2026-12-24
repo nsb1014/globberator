@@ -21,7 +21,10 @@ the body, above all when it swings. Give the limb `sections` for its real shape.
 - **`front`, `back`, `out` and `in`** are how far the flesh reaches from the bone, in recipe units. One that you leave out keeps
   the limb's radius there. So do the joints before the first section and past the last.
 - **Which way is front:** forward on a limb that hangs down. On any other it turns with the limb the shortest way, so on a
-  flipper held out to the side, `front` is the leading edge and `out` is the top.
+  flipper held out to the side, `front` is the leading edge and `out` is the top. Each bone after the first turns on from the
+  one before it. To choose for yourself, or where the first bone points straight up, give the limb `"sectionsFront": [0, 0, 1]`.
+  On a limb raised overhead, `out` faces the body, as the outside of a raised arm does.
+- **A point:** give the last joint a radius of 0. It ends where it gets thinner than the clay's `voxel`, a little short of the joint.
 
 Between two sections the shape flows smoothly and never swells past either. The right side is the mirror image.
 
@@ -36,7 +39,7 @@ Between two sections the shape flows smoothly and never swells past either. The 
 5. **Look at it bent:** `rom RECIPE --joints hind_0_L --out DIR` draws the joint both ways.
 
 A haunch moves more skin than a tube does, so a deep swing still creases where it meets the body. Share a deep swing with the
-pelvis or a [girdle](rig-controls.md), as an animal does.
+pelvis or the limb's `girdle` bone (`describe --part chain`), as an animal does.
 
 A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above
 one `clay.voxel`, or its edge comes out ragged.

@@ -58,6 +58,18 @@ fn ways(along: V3, side: f64) -> [V3; 2] {
     [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]].map(|v| { let w = add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1.0 - c))); [w[0] * side, w[1], w[2]] })
 }
 
+/// The same for a limb of several bones, where each turns on from the one before it.
+fn ways_along(j: &[V3], side: f64) -> Vec<[V3; 2]> {
+    let u: Vec<V3> = j.windows(2).map(|w| norm(sub(w[1], w[0]))).collect();
+    let mut out = vec![ways(u[0], side)];
+    for w in u.windows(2) {
+        let (axis, c) = (cross(w[0], w[1]), dot(w[0], w[1]));
+        let (s, k) = (len(axis), norm(axis));
+        out.push(out[out.len() - 1].map(|v| add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1.0 - c)))));
+    }
+    out
+}
+
 /// As built, and with the thigh swung forward and back.
 #[test]
 fn a_haunch_reaches_as_far_as_it_says_on_both_sides_and_every_level_and_keeps_it_as_it_swings() {
@@ -91,23 +103,65 @@ fn a_haunch_reaches_as_far_as_it_says_on_both_sides_and_every_level_and_keeps_it
     }
 }
 
-/// Wide and thin all along, with no notch where one bone meets the next.
+/// Wide and thin all along, with no notch where one bone meets the next, as built and swung.
 #[test]
 fn a_paddle_is_whole_across_its_joints() {
-    let m = made("paddle", &paddle());
-    for (lod, mesh) in m.skin.meshes.iter().enumerate() { for (s, side) in [("L", 1.0), ("R", -1.0)] {
-        let j: Vec<V3> = (0..3).map(|i| m.bone(&format!("fin_{i}_{s}"))).chain([m.bone(&format!("fin_end_{s}"))]).collect();
-        let mut rows = vec![];
-        for (i, t) in [(1, 0.15), (1, 0.4), (1, 0.65), (1, 0.9), (2, 0.1), (2, 0.35)] {
-            let [front, out] = ways(norm(sub(j[i + 1], j[i])), side);
-            let from = lerp3(j[i], j[i + 1], t);
-            let r = |w: V3, k: f64| m.reach(mesh, from, scale(w, k));
-            rows.push((r(front, 1.0) + r(front, -1.0), r(out, 1.0) + r(out, -1.0)));
+    let mut r = paddle();
+    common::clip(&mut r, json!({"bone:fin_0_L.rotation": common::press(0.0, 25.0, 20.0), "bone:fin_0_R.rotation": common::press(0.0, 20.0, -25.0)}));
+    let m = made("paddle", &r);
+    for (when, clip) in [("rest", None), ("swung", Some("press"))] {
+        let pose = common::glb_world_at(&m.path, clip, 1.0);
+        for (lod, mesh) in m.skin.meshes.iter().enumerate() {
+            let posed = LodMesh { name: String::new(), positions: (0..mesh.positions.len()).map(|i| m.skin.posed(mesh, i, &pose)).collect(), joints: vec![], weights: vec![], regions: vec![], triangles: mesh.triangles.clone() };
+            for (s, side) in [("L", 1.0), ("R", -1.0)] {
+                let j: Vec<V3> = (0..3).map(|i| m.bone(&format!("fin_{i}_{s}"))).chain([m.bone(&format!("fin_end_{s}"))]).collect();
+                let frames = ways_along(&j, side);
+                let mut rows = vec![];
+                for (i, t) in [(1, 0.15), (1, 0.4), (1, 0.65), (1, 0.9), (2, 0.1), (2, 0.35)] {
+                    let (at, axes) = &pose[&format!("fin_{i}_{s}")];
+                    let turn = |v: V3| [0, 1, 2].map(|k| (0..3).map(|a| axes[a][k] * v[a]).sum::<f64>());
+                    let [front, out] = frames[i].map(turn);
+                    let from = add(*at, turn(scale(sub(j[i + 1], j[i]), t)));
+                    let r = |w: V3, k: f64| m.reach(&posed, from, scale(w, k));
+                    rows.push((r(front, 1.0) + r(front, -1.0), r(out, 1.0) + r(out, -1.0)));
+                }
+                println!("{when}, lod {lod} {s}: {rows:.3?}");
+                for (wide, thick) in &rows { assert!(*wide > 2.0 * thick && *thick > 0.03, "{when}, lod {lod} {s}: {rows:?}"); }
+                for w in rows.windows(2) { assert!(w[1].0 < w[0].0 + 0.025 && w[1].0 > w[0].0 - 0.05, "{when}, lod {lod} {s}: {rows:?}"); }
+            }
         }
-        println!("lod {lod} {s}: {rows:.3?}");
-        for (wide, thick) in &rows { assert!(*wide > 2.0 * thick && *thick > 0.03, "lod {lod} {s}: {rows:?}"); }
-        for w in rows.windows(2) { assert!(w[1].0 < w[0].0 + 0.025 && w[1].0 > w[0].0 - 0.05, "lod {lod} {s}: {rows:?}"); }
-    } }
+    }
+}
+
+/// On fine clay, a ridge between two close sections is built, and a limb that ends in a point
+/// tapers to it at every level, down a leg and out along a fin that isn't in one plane.
+#[test]
+fn a_ridge_and_a_point_reach_the_file() {
+    let mut leg = haunch();
+    leg["clay"] = json!({"voxel": 0.009, "smoothing": 1, "weightFalloff": 0.012});
+    leg["limbs"][0]["radii"][3] = json!(0.0);
+    leg["limbs"][0]["sections"] = json!([{"at": 1.40, "front": 0.055}, {"at": 1.503, "front": 0.10}, {"at": 1.61, "front": 0.05}]);
+    let mut fin = paddle();
+    fin["limbs"][0]["segments"] = json!([[0.13, -0.04, -0.05], [0.12, 0.08, -0.12], [0.08, -0.1, 0.06]]);
+    fin["limbs"][0]["radii"][3] = json!(0.0);
+    fin["limbs"][0]["sections"].as_array_mut().unwrap().pop();
+    for (name, r, bone, end, ridge) in [("ridge", leg, "hind_2", "hind_end", true), ("point", fin, "fin_2", "fin_end", false)] {
+        let m = made(name, &r);
+        for (lod, mesh) in m.skin.meshes.iter().enumerate() { for (s, side) in [("L", 1.0), ("R", -1.0)] {
+            assert!(mesh.positions.iter().flatten().all(|x| x.is_finite()));
+            let (a, b) = (m.bone(&format!("{bone}_{s}")), m.bone(&format!("{end}_{s}")));
+            let w = ways(norm(sub(b, a)), side)[1];
+            let [near, far] = [0.2, 0.5].map(|t| m.reach(mesh, lerp3(a, b, t), w));
+            assert!(far < 0.75 * near && far > 0.0, "{name} lod {lod} {s}: {near} {far}");
+            if ridge {
+                let j = [m.bone(&format!("hind_0_{s}")), m.bone(&format!("hind_1_{s}")), a];
+                let front = ways_along(&j, side)[1][0];
+                let d = [0.35, 0.503, 0.68].map(|t| m.reach(mesh, lerp3(j[1], j[2], t), front));
+                println!("lod {lod} {s}: {d:.3?}");
+                assert!(d[1] > 0.085 && d[0] < 0.07 && d[2] < 0.065, "lod {lod} {s}: {d:?}");
+            }
+        } }
+    }
 }
 
 #[test]

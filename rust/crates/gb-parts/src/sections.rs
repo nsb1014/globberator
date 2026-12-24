@@ -51,7 +51,7 @@ fn read(limb: &Value) -> Result<Vec<Knot>, Wrong> {
 }
 
 /// Whether a limb's sections can be built.
-pub fn check(limb: &Value) -> Result<(), Wrong> { if limb.get("sections").is_some_and(|v| !v.is_null()) { read(limb).map(|_| ()) } else { Ok(()) } }
+pub fn check(limb: &Value) -> Result<(), Wrong> { if limb.get("sections").is_some_and(|v| !v.is_null()) { read(limb).and_then(|_| front(limb)).map(|_| ()) } else { Ok(()) } }
 
 /// A curve through points that never goes past them (Fritsch and Carlson), so that a
 /// section doesn't swell or pinch between two that were given.
@@ -69,12 +69,40 @@ fn curve(p: &[(f64, f64)], x: f64) -> f64 {
     p[i].1 * (2.0 * t3 - 3.0 * t2 + 1.0) + h * slope(i) * (t3 - 2.0 * t2 + t) + p[i + 1].1 * (3.0 * t2 - 2.0 * t3) + h * slope(i + 1) * (t3 - t2)
 }
 
-/// Which way front and out are on a segment: forward and away from the body on a limb that hangs
-/// straight down, and turned with it the shortest way when it points elsewhere. So on a flipper
-/// held out to the side, out is its top.
-fn frame(along: V3) -> [V3; 2] {
-    let q = if along[1] > 1.0 - 1e-6 { quat_axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI) } else { quat_from_unit_vectors([0.0, -1.0, 0.0], along) };
-    [quat_rotate(q, [0.0, 0.0, 1.0]), quat_rotate(q, [1.0, 0.0, 0.0])]
+/// Which way front and out are on each segment. On the first one: forward and away from the body
+/// if the limb hangs straight down, and turned with it the shortest way when it points elsewhere,
+/// so that on a flipper held out to the side, out is its top. Straight up there is no shortest
+/// way, and `sectionsFront` says it instead. Every other segment turns on from the one before it,
+/// so that the flesh doesn't twist at a joint. Only a bone laid right back along the one before it
+/// could go either way.
+fn frames(along: &[V3], front: Option<V3>) -> Vec<[V3; 2]> {
+    let turn = |from: V3, to: V3, of: [V3; 2]| {
+        // Folded right back on itself, it has bent as a knee does.
+        let q = if dot(from, to) < -1.0 + 1e-9 { quat_axis_angle(of[1], std::f64::consts::PI) } else { quat_from_unit_vectors(from, to) };
+        of.map(|v| quat_rotate(q, v))
+    };
+    let mut now = match front {
+        Some(f) => { let f = norm(sub(f, scale(along[0], dot(f, along[0])))); [f, cross(f, along[0])] }
+        None => turn([0.0, -1.0, 0.0], along[0], [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]),
+    };
+    let mut out = vec![now];
+    for w in along.windows(2) { now = turn(w[0], w[1], now); out.push(now); }
+    out
+}
+
+/// Which way the limb says its front is, in its own frame.
+fn front(limb: &Value) -> Result<Option<V3>, Wrong> {
+    let first = limb["segments"].get(0).and_then(json::v3).map(norm);
+    let wrong = |what: &str| Err(Wrong { at: "sectionsFront".into(), what: what.into(), fix: "Write the way that front faces in the limb's frame, such as \"sectionsFront\": [0, 0, 1] for forward".into() });
+    match (limb.get("sectionsFront").filter(|v| !v.is_null()), first) {
+        (None, Some(u)) if u[1] > 0.985 => wrong("the first bone points straight up, so it isn't clear which side is the front"),
+        (None, _) => Ok(None),
+        (Some(v), u) => match json::v3(v).filter(|p| v.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite()) && len(*p) > 1e-9) {
+            Some(p) if u.is_none_or(|u| len(cross(norm(p), u)) > 0.1) => Ok(Some(p)),
+            Some(_) => wrong("the front can't face along the first bone"),
+            None => wrong("the front is a direction, [x, y, z]"),
+        },
+    }
 }
 
 /// One shape for each segment, on the bones between these joints. `side` is -1 on the right.
@@ -82,7 +110,7 @@ fn frame(along: V3) -> [V3; 2] {
 /// The bones stay straight and each end is a round of the limb's full width about its joint, as
 /// the cones have. A smooth curve through the joints would take the knee out of a leg.
 pub fn build(limb: &Value, joints: &[V3], side: f64) -> Vec<Prim> {
-    let Ok(knots) = read(limb) else { return vec![] };
+    let (Ok(knots), Ok(facing)) = (read(limb), front(limb)) else { return vec![] };
     let sc = json::f(limb, "scale", 1.0);
     let n = joints.len() - 1;
     let long: Vec<f64> = (0..n).map(|i| len(sub(joints[i + 1], joints[i]))).collect();
@@ -90,26 +118,35 @@ pub fn build(limb: &Value, joints: &[V3], side: f64) -> Vec<Prim> {
     // By length and not by joint, or it would have a kink where a long bone meets a short one.
     let place = |at: f64| if at < 0.0 { at * long[0] } else { let i = (at as usize).min(n - 1); starts[i] + (at - i as f64) * long[i] };
     let sides: Vec<Vec<(f64, f64)>> = (0..4).map(|k| knots.iter().map(|q| (place(q.at), q.reach[k] * sc)).collect()).collect();
+    let along: Vec<V3> = (0..n).map(|i| norm(sub(joints[i + 1], joints[i]))).collect();
+    let frames = frames(&along.iter().map(|u| [u[0] * side, u[1], u[2]]).collect::<Vec<_>>(), facing);
     (0..n).map(|i| {
-        let u = norm(sub(joints[i + 1], joints[i]));
-        let [front, out] = frame([u[0] * side, u[1], u[2]]).map(|v| [v[0] * side, v[1], v[2]]);
+        let u = along[i];
+        let [front, out] = frames[i].map(|v| [v[0] * side, v[1], v[2]]);
         let (from, to) = (if i == 0 { place(knots[0].at).min(0.0) } else { starts[i] }, starts[i + 1]);
-        let step = (to - from) / STEPS as f64;
-        let table: Vec<[f64; 4]> = (0..=STEPS).map(|k| [0, 1, 2, 3].map(|s| curve(&sides[s], from + k as f64 * step))).collect();
+        // Every section that was given is in the table, however close two of them are.
+        let mut at: Vec<f64> = (0..=STEPS).map(|k| from + (to - from) * k as f64 / STEPS as f64).chain(knots.iter().map(|q| place(q.at)).filter(|a| *a > from && *a < to)).collect();
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|a, b| *a - *b < 1e-12);
+        let table: Vec<[f64; 4]> = at.iter().map(|a| [0, 1, 2, 3].map(|s| curve(&sides[s], *a))).collect();
         let base = add(joints[i], scale(u, -starts[i]));
         let most = table.iter().flatten().fold(0.0f64, |a, b| a.max(*b));
+        // A pointed end is a very thin one, so that nothing is divided by nothing.
+        let thin = (1e-4 * most).max(1e-9);
+        let table: Vec<[f64; 4]> = table.into_iter().map(|r| r.map(|x| x.max(thin))).collect();
         let (a, b) = (add(base, scale(u, from)), add(base, scale(u, to)));
         let away = move |p: V3| -> f64 {
             let d = sub(p, base);
             let along = dot(d, u);
-            let at = along.clamp(from, to);
+            let here = along.clamp(from, to);
             let (x, y) = (dot(d, front), dot(d, out));
-            let f = (at - from) / step;
-            let k = (f as usize).min(STEPS - 1);
-            let r = |s: usize| { let (a, b) = (table[k][s], table[k + 1][s]); (lerp(a, b, f - k as f64), (b - a) / step) };
+            let k = at.partition_point(|a| *a <= here).clamp(1, at.len() - 1) - 1;
+            let step = at[k + 1] - at[k];
+            let f = (here - at[k]) / step;
+            let r = |s: usize| { let (a, b) = (table[k][s], table[k + 1][s]); (lerp(a, b, f), (b - a) / step) };
             let ((rx, sx), (ry, sy)) = (r(if x >= 0.0 { 0 } else { 1 }), r(if y >= 0.0 { 2 } else { 3 }));
             // Past an end it is as round as it is deep, so that it closes the outside of a bend.
-            let over = along - at;
+            let over = along - here;
             let k0 = hypot3(x / rx, y / ry, over / rx);
             let k1 = hypot3(x / (rx * rx), y / (ry * ry), over / (rx * rx));
             if k1 < 1e-9 { return -rx.min(ry); }
@@ -149,10 +186,65 @@ mod tests {
         let (l, r) = (build(&thigh(), &j, 1.0), build(&thigh(), &j.map(|p| [-p[0], p[1], p[2]]), -1.0));
         for k in 0..200 { let p = [(k % 7) as f64 * 0.07, (k % 5) as f64 * 0.06 - 0.2, (k % 11) as f64 * 0.04 - 0.2]; for (a, b) in l.iter().zip(&r) { assert!((a.sdf(p) - b.sdf([-p[0], p[1], p[2]])).abs() < 1e-12); } }
         let near = |a: V3, b: V3| assert!(len(sub(a, b)) < 1e-9, "{a:?} {b:?}");
-        near(frame([1.0, 0.0, 0.0])[0], [0.0, 0.0, 1.0]);
-        near(frame([1.0, 0.0, 0.0])[1], [0.0, 1.0, 0.0]);
-        near(frame([0.0, 0.0, 1.0])[0], [0.0, 1.0, 0.0]);
-        near(frame([0.0, 0.0, -1.0])[0], [0.0, -1.0, 0.0]);
+        let one = |u: V3| frames(&[u], None)[0];
+        near(one([0.0, -1.0, 0.0])[0], [0.0, 0.0, 1.0]);
+        near(one([0.0, -1.0, 0.0])[1], [1.0, 0.0, 0.0]);
+        near(one([1.0, 0.0, 0.0])[0], [0.0, 0.0, 1.0]);
+        near(one([1.0, 0.0, 0.0])[1], [0.0, 1.0, 0.0]);
+        near(one([0.0, 0.0, 1.0])[0], [0.0, 1.0, 0.0]);
+        near(one([0.0, 0.0, -1.0])[0], [0.0, -1.0, 0.0]);
+    }
+
+    /// Moving any joint a little turns the sections a little, wherever the limb points.
+    #[test]
+    fn a_folded_or_raised_limb_doesnt_flip_its_front() {
+        let chains: [(&[V3], Option<V3>); 4] = [
+            (&[[0.1, -1.0, 0.1], [0.1, 0.9, -0.6], [0.5, 0.2, -0.6]], None),
+            (&[[0.8, -0.5, 0.1], [0.3, 1.0, 0.02], [-0.02, 1.0, 0.01]], None),
+            (&[[0.0, 1.0, 0.0], [0.3, 0.9, 0.2], [0.0, 1.0, 0.0]], Some([0.0, 0.0, 1.0])),
+            (&[[0.4, -0.6, 0.5], [-0.5, -0.4, 0.6], [0.3, 0.8, -0.4]], None)];
+        for (chain, front) in chains {
+            let of = |c: &[V3]| frames(&c.iter().map(|u| norm(*u)).collect::<Vec<_>>(), front);
+            let was = of(chain);
+            for ([f, o], u) in was.iter().zip(chain) { let u = norm(*u); assert!(dot(*f, *o).abs() < 1e-9 && dot(*f, u).abs() < 1e-9 && dot(*o, u).abs() < 1e-9 && dot(cross(u, *o), *f) > 1.0 - 1e-9, "{f:?} {o:?} {u:?}"); }
+            for i in 0..chain.len() { for k in 0..3 { for e in [0.03, -0.03] {
+                let mut c = chain.to_vec();
+                c[i][k] += e;
+                for (a, b) in was.iter().zip(of(&c)) { for s in 0..2 { assert!(dot(a[s], b[s]) > 0.95, "{chain:?} {i} {k}: {:?} {:?}", a[s], b[s]); } }
+            } } }
+        }
+        // Straight up, the limb has to say.
+        let mut up = thigh();
+        up["segments"] = json!([[0, 0.4, 0.01], [0, 0.3, 0]]);
+        assert_eq!(check(&up).err().unwrap().at, "sectionsFront");
+        up["sectionsFront"] = json!([0, 1, 0]);
+        assert_eq!(check(&up).err().unwrap().at, "sectionsFront");
+        up["sectionsFront"] = json!([0, 0, 1]);
+        assert!(check(&up).is_ok());
+        // Raised past the side, out has come round to face the body.
+        let p = &build(&up, &[[0.0; 3], [0.0, 0.4, 0.01], [0.0, 0.7, 0.01]], 1.0)[0];
+        assert!((out(p, [0.0, 0.1, 0.0025], [0.0, 0.0, 1.0]) - 0.14).abs() < 2e-3 && (out(p, [0.0, 0.1, 0.0025], [-1.0, 0.0, 0.0]) - 0.08).abs() < 2e-3);
+    }
+
+    /// A ridge between two sections that are very close is as high as it says.
+    #[test]
+    fn a_narrow_bulge_is_kept() {
+        let mut l = thigh();
+        l["sections"] = json!([{"at": 0.297, "back": 0.06}, {"at": 0.301, "back": 0.09}, {"at": 0.305, "back": 0.06}]);
+        let p = &build(&l, &DOWN, 1.0)[0];
+        let d = |at: f64| out(p, [0.0, -0.4 * at, 0.0], [0.0, 0.0, -1.0]);
+        assert!((d(0.301) - 0.09).abs() < 1e-6 && (d(0.297) - 0.06).abs() < 1e-6 && (d(0.305) - 0.06).abs() < 1e-6, "{} {} {}", d(0.297), d(0.301), d(0.305));
+    }
+
+    /// A limb may end in a point. The distance to it is a number everywhere.
+    #[test]
+    fn a_pointed_tip_is_finite() {
+        let mut l = thigh();
+        l["radii"] = json!([0.1, 0.05, 0.0]);
+        let all = build(&l, &DOWN, 1.0);
+        for p in [DOWN[2], DOWN[1], [0.0, -0.6999, 0.0], [0.0, -0.75, 0.0], [0.01, -0.7, 0.0], [0.0, -0.69, 0.02], [0.3, -0.9, -0.2]] { for q in &all { assert!(q.sdf(p).is_finite(), "{p:?}"); } }
+        assert!((all[1].sdf([0.0, -0.8, 0.0]) - 0.1).abs() < 1e-3 && (all[1].sdf([0.05, -0.7, 0.0]) - 0.05).abs() < 1e-3);
+        assert!((out(&all[1], [0.0, -0.55, 0.0], [1.0, 0.0, 0.0]) - 0.025).abs() < 0.012);
     }
 
     #[test]

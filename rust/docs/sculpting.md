@@ -65,8 +65,8 @@ build joins them with a smooth line laid on it:
   starts has no ends.
 - `pinch` draws the skin on both sides toward the line, which tightens the edge. Use 0 for
   a plain groove.
-- A line needs a `falloff` of about four voxels to look clean. For a finer one, use a
-  smaller `clay.voxel` or the Blender stage.
+- A line needs a `falloff` of about four voxels to look clean. For a finer one, use
+  [finer clay](clay-detail.md) there, or the Blender stage.
 - `crease`, `ridge` and `pinch` need a mask with a middle: a `path`, `curve`, `capsule`
   or `sphere`. A union works
   only when every member has one. Use `intersect` to cut the mark short.

@@ -227,6 +227,7 @@ fn generator_card(id: &str) -> Option<Value> {
 /// The weight-painting format (`skin.paint` in a recipe).
 pub fn describe_skin() -> Value {
     json!({
+        "clay.detail": "Finer clay in named places: {\"NAME\": {\"on\": \"face\", \"voxel\": 0.003}}. on is a limb or part, or a list of them, both sides unless it ends in _L or _R. Or give a mask with frame, radius and pair, as in sculpt. margin is how far the finer clay goes on past it. See docs/clay-detail.md.",
         "rig.pivots": "Exact bone names mapped to absolute [x,y,z] in ungrounded recipe units. Use rig edit --mode pivot to move a joint without reshaping the clay.",
         "skin.diffusion": "Optional mesh-edge diffusion from primitive ownership. iterations 1..256, strength and anchor 0..1. Use regions with exact bone names for local overrides. See docs/rig-controls.md.",
         "summary": "skin.paint: brush strokes applied in order to the automatic skin weights, the way a rigger paints weights. Each stroke acts in a region measured in a bone's own frame, so it stays on the same anatomy when the model changes. A stroke naming a bone without its side suffix (fore_upper) paints both sides, mirrored.",

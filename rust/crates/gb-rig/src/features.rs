@@ -422,6 +422,9 @@ pub fn resolution_warnings(recipe: &Value) -> Vec<Diagnostic> {
         if json::s(part, "part") != Some("volume") { continue; }
         let params = &part["params"];
         let uid = json::s(part, "uid").unwrap_or("");
+        // Finer clay that names this volume.
+        let named = |d: &Value| d["on"] == uid || json::arr(d, "on").iter().any(|n| n == uid);
+        let voxel = recipe["clay"]["detail"].as_object().into_iter().flatten().filter(|(_, d)| named(d)).filter_map(|(_, d)| d["voxel"].as_f64()).fold(voxel, f64::min);
         let taper = json::f(params, "taper", 1.0).min(1.0);
         for key in ["width", "depth"] {
             let radii: Vec<f64> = match params.get(key) {
@@ -433,7 +436,7 @@ pub fn resolution_warnings(recipe: &Value) -> Vec<Diagnostic> {
             if least.is_finite() && least < voxel {
                 out.push(Diagnostic::warning("volume.belowResolution", uid, format!("/parts/{i}/params/{key}"),
                     format!("volume {uid} {key} falls to {least:.4}, under the clay voxel {voxel}: that part of it will break up or vanish"),
-                    format!("Keep {key} at or above {voxel}, or set clay.voxel finer")));
+                    format!("Keep {key} at or above {voxel}, or give it finer clay with clay.detail")));
             }
         }
     }

@@ -287,16 +287,16 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
                 let at = format!("{at}/{}", gb_core::diagnostic::pointer(k));
                 match v.as_str().and_then(|s| to(at.clone(), k, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
-            // A layer's `on`, a stretch's or a follow's `bones` a loose area's `along` and soft skin's `by` list names, where the others have one to a key.
+            // A layer's and finer clay's `on`, a stretch's or a follow's `bones` a loose area's `along` and soft skin's `by` list names, where the others have one to a key.
             Value::Array(a) => for (i, v) in a.iter_mut().enumerate() {
-                let kind = if at.starts_with("/material/") { "on" } else if at.ends_with("/stretch/bones") || at.ends_with("/follow/bones") || at.starts_with("/loose/") && at.ends_with("/along") { "bone" } else if at.starts_with("/soft/") && at.ends_with("/by") { "region" } else { "" };
+                let kind = if at.starts_with("/material/") || at.starts_with("/clay/") { "on" } else if at.ends_with("/stretch/bones") || at.ends_with("/follow/bones") || at.starts_with("/loose/") && at.ends_with("/along") { "bone" } else if at.starts_with("/soft/") && at.ends_with("/by") { "region" } else { "" };
                 let at = format!("{at}/{i}");
                 match v.as_str().filter(|_| !kind.is_empty()).and_then(|s| to(at.clone(), kind, s)) { Some(name) => *v = json!(name), None => walk(v, &at, to) }
             },
             _ => {}
         }
     }
-    for k in ["sculpt", "shapes", "loose", "material", "cages", "pads", "soft"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+    for k in ["clay", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
 /// Offer every name in `motion.touches` for a new one. One entry can join several with `+`.

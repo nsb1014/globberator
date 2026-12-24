@@ -16,7 +16,8 @@ big ones, look at the outline from the side, front and top, and only then add de
 - **`blend`** rounds the join with the shapes before it. Give a soft form such as a cheek a large
   one, and a hard edge such as a brow or a beak a small one.
 - **`subtract`** cuts a shape away, for a nostril, an eye socket or an open mouth.
-- **Nothing thinner than two voxels** survives as clay. Use a `plate`, or a smaller `clay.voxel`.
+- **Nothing thinner than two voxels** survives as clay. Use a `plate`, or give
+  the part [finer clay](clay-detail.md).
 - A mass that follows several bones, such as a belly, is easier as a
   [volume](volumes-and-membranes.md). For ridges and creases on finished clay, use
   [sculpting](sculpting.md).

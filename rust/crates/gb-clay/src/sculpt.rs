@@ -478,6 +478,42 @@ pub fn noise(p: V3, seed: u64) -> f64 {
     out
 }
 
+/// The part of the field that has to be known for `ops` to come out right inside
+/// `region`: a warp or a pinch brings values from elsewhere, and smoothing mixes
+/// neighbours. `step` is how closely the sources are looked for, `voxel` the cell size.
+pub fn needed(ops: &[Op], region: &Bounds, step: f64, voxel: f64) -> Bounds {
+    let mut r = *region;
+    for op in ops.iter().rev() {
+        let Some(b) = op.bounds() else { continue };
+        let lo = [0, 1, 2].map(|k| b.min[k].max(r.min[k]));
+        let hi = [0, 1, 2].map(|k| b.max[k].min(r.max[k]));
+        if (0..3).any(|k| lo[k] > hi[k]) { continue; }
+        // Values spread as the root of the number of passes.
+        let spread = |passes: usize| 4.0 * (passes as f64).sqrt() * voxel;
+        let grow = match op.kind {
+            Kind::Smooth { iterations, .. } => spread(iterations.max(1)),
+            Kind::Envelope { iterations, .. } => spread(iterations),
+            Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } | Kind::Crease { .. } => {
+                let n = [0, 1, 2].map(|k| ((hi[k] - lo[k]) / step).ceil().clamp(1.0, 32.0) as usize);
+                let (mut from, mut to) = (r.min, r.max);
+                for z in 0..=n[2] { for y in 0..=n[1] { for x in 0..=n[0] {
+                    let p = [0, 1, 2].map(|k| lo[k] + (hi[k] - lo[k]) * [x, y, z][k] as f64 / n[k] as f64);
+                    let w = op.weight(p);
+                    if w <= 0.0 { continue; }
+                    let q = if let Kind::Crease { pinch, .. } = op.kind { op.pinched(p, pinch, true) } else { op.source(p, w) };
+                    for k in 0..3 { from[k] = from[k].min(q[k]); to[k] = to[k].max(q[k]); }
+                } } }
+                r = Bounds { min: from, max: to };
+                // Between two places that were looked at.
+                step.max((0..3).map(|k| (hi[k] - lo[k]) / n[k] as f64).fold(0.0, f64::max))
+            }
+            _ => continue,
+        };
+        r = Bounds::padded(r.min, r.max, grow);
+    }
+    r
+}
+
 /// Apply the operations in order. `prims` refill placeholder cells inside
 /// the boxes. With `dense`, every cell of the grid is visited.
 pub fn apply(grid: &mut Grid, prims: &[Prim], ops: &[Op], dense: bool) -> Result<Vec<Applied>> {

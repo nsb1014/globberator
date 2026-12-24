@@ -53,7 +53,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "topology-edits": "Swap a tip or trunk, previewed first",
     }),
     ("Animate", pages! {
-        "motion-controls": "Start from a generated clip, move single bones, and reuse or mirror a clip",
+        "motion-controls": "Crouch, lean, look or reach, move single bones, start from a generated clip, and reuse or mirror one",
         "gaits": "See what a rig can do, and say which feet move together and how fast",
         "walks": "Tune a generated walk, gallop or fin stroke",
         "motion-ops": "Waves, twists, reaches, curves and other typed moves",
@@ -155,6 +155,7 @@ pub fn for_warning(flag: &serde_json::Value) -> Option<&'static str> {
         "soft" => "soft",
         "clipping" | "deformation" => "inspect",
         "rom" => "rig-pose",
+        "restFusion" => "rig-workflow#build-it-in-a-clear-pose",
         "lock" | "design" => "reference-compare",
         _ => return None,
     })
@@ -179,7 +180,7 @@ mod tests {
                 assert!(part.is_empty() || section(target.2, part).is_some(), "{name} links to {link}");
             }
         }
-        for source in ["buried", "object", "material", "layer", "slide", "link", "glide", "soft", "clipping", "deformation", "rom", "lock", "design"] {
+        for source in ["buried", "object", "material", "layer", "slide", "link", "glide", "soft", "clipping", "deformation", "rom", "restFusion", "lock", "design"] {
             guide(for_warning(&serde_json::json!({"source": source}))).unwrap();
         }
         // The start and review pages send people to topics by name.
@@ -201,6 +202,11 @@ mod tests {
                         assert!(crate::cmd::USAGE.lines().any(|l| l.split_whitespace().next() == Some(command)), "{name}: no command {command:?} in {line:?}");
                     },
                 }
+            }
+            // An option that isn't there would teach readers to ask for it.
+            for command in text.split("globberator ").skip(1).map(|c| c.split(['`', '\n', '#']).next().unwrap()) {
+                let argv: Vec<String> = command.split_whitespace().map(String::from).collect();
+                if let Err(e) = crate::cmd::known_options(&argv) { panic!("{name}: {command:?}: {e}"); }
             }
             // One name for the command. Only the Blender step needs a checkout.
             assert!(!text.contains("pf rust ") && (["start", "blender"].contains(name) || !text.contains("pf.py")), "{name} calls the program by another name");

@@ -21,6 +21,25 @@ pub(crate) fn dominant_bone(asset: &Asset) -> Vec<usize> {
     }).collect()
 }
 
+/// The bone each vertex is grown to: what holds most of it, with what the glides took given back to
+/// the bones of the body that they took it from. How far a limb may slide says nothing of that.
+fn grown_to(asset: &Asset) -> Vec<usize> {
+    let mut owner = dominant_bone(asset);
+    for lent in asset.lent.chunk_by(|a, b| a.vertex == b.vertex) {
+        let v = lent[0].vertex as usize;
+        let mut held: Vec<(usize, f32)> = vec![];
+        let mut put = |b: usize, w: f32| match held.iter_mut().find(|h| h.0 == b) { Some(h) => h.1 += w, None => held.push((b, w)) };
+        for k in 4 * v..4 * v + 4 {
+            let (b, w) = (asset.skin_index[k], asset.skin_weight[k]);
+            let from: Vec<_> = lent.iter().filter(|l| l.to == b).collect();
+            let all: f32 = from.iter().map(|l| l.part).sum();
+            if all > 0.0 { for l in from { put(l.from as usize, w * l.part / all); } } else { put(b as usize, w); }
+        }
+        if let Some(most) = held.iter().max_by(|a, b| a.1.total_cmp(&b.1)) { owner[v] = most.0; }
+    }
+    owner
+}
+
 pub(crate) fn edges(indices: &[u32]) -> Vec<(u32, u32)> {
     let mut e: Vec<(u32, u32)> = indices.chunks_exact(3).flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).map(|(a, b)| (a.min(b), a.max(b))).collect();
     e.sort_unstable();
@@ -346,14 +365,18 @@ pub fn appendages(recipe: &gb_core::Recipe, asset: &Asset) -> Vec<String> {
 /// pose with it spread clear; where its upper limb lies inside the body, the
 /// limb's `rootReach` declares how far (the root then reaches that far along
 /// the first bone, for clay, skin and this check alike). Reported per bone pair with
-/// the seam's vertex count, its reach from the appendage root and where it is.
+/// the seam's vertex count, its reach from the appendage root, where it is, and how far
+/// out along the limb it joins against how far it is meant to.
 pub fn rest_fusion(asset: &Asset, appendages: &[String]) -> Value {
     rest_fusion_scaled(asset, appendages, 1.0)
 }
 
 /// The layout remains in recipe units even when the export mesh is in metres.
 pub fn rest_fusion_scaled(asset: &Asset, appendages: &[String], units_per_recipe_unit: f64) -> Value {
-    let owner = dominant_bone(asset);
+    let owner = grown_to(asset);
+    // The extra bone a glide moves lies on the limb's own root. Its name starts like the limb's,
+    // but it is no part of it.
+    let carries: Vec<bool> = asset.bones.iter().map(|b| asset.layout.glides.iter().any(|g| g.carrier == b.name)).collect();
     let sk = Skeleton::new(asset);
     let nb = asset.bones.len();
     let (lo, hi) = gb_rig::asset::bounds_of(&asset.positions);
@@ -363,7 +386,7 @@ pub fn rest_fusion_scaled(asset: &Asset, appendages: &[String], units_per_recipe
     let prefix = |b: usize| {
         let n = &asset.bones[b].name;
         // A limb's girdle is body: it lies inside the trunk by design.
-        if gb_parts::limb::is_girdle(n) { return None; }
+        if gb_parts::limb::is_girdle(n) || carries[b] { return None; }
         appendages.iter().filter(|u| n == *u || n.starts_with(&format!("{u}_"))).max_by_key(|u| u.len())
             .filter(|u| !asset.layout.continuous.contains(u.as_str())).cloned()
     };
@@ -380,36 +403,44 @@ pub fn rest_fusion_scaled(asset: &Asset, appendages: &[String], units_per_recipe
     // The root reaches as far along the first bone as the clay joins it to
     // the body (`rootReach`, a third by default): the same rule as clay and skin.
     let joins: HashMap<_, _> = asset.layout.join_bones.iter().zip(&asset.layout.joins).collect();
-    let near_root = |rt: usize, p: V3| {
+    // How far out along the first bone a point is, and how far out the skin may join.
+    let along = |rt: usize, p: V3| -> (f64, f64) {
         if let Some(j) = joins.get(&asset.bones[rt].name) {
             // Use the actual clay axis, including single-bone parts and roots
             // whose skin pivot moved after meshing. Ground is already scaled.
             let root = add(scale(j.root, units_per_recipe_unit), [0.0, asset.ground, 0.0]);
-            return dot(sub(p, root), j.axis) <= j.reach * units_per_recipe_unit;
+            return (dot(sub(p, root), j.axis), j.reach * units_per_recipe_unit);
         }
+        // A bone of no length has no direction, so nothing can be called near its root.
         let axis = sub(tails[rt], sk.heads[rt]);
-        dot(sub(p, sk.heads[rt]), axis) <= dot(axis, axis) / 3.0
+        let l = len(axis);
+        if l < 1e-9 { (len(sub(p, sk.heads[rt])), -1.0) } else { (dot(sub(p, sk.heads[rt]), axis) / l, l / 3.0) }
     };
-    let mut seams: BTreeMap<(usize, usize), (std::collections::BTreeSet<usize>, f64, V3)> = BTreeMap::new();
+    struct Seam { points: std::collections::BTreeSet<usize>, off: f64, at: V3, limb: usize }
+    let mut seams: BTreeMap<(usize, usize), Seam> = BTreeMap::new();
     for (a, b) in edges(&asset.indices) {
         let (x, y) = (owner[a as usize], owner[b as usize]);
         if x == y || root[x] == root[y] { continue; }
         for v in [a as usize, b as usize] {
             let p = vtx(&asset.positions, v);
-            if [root[x], root[y]].iter().flatten().any(|&rt| near_root(rt, p)) { continue; }
-            let off = [root[x], root[y]].iter().flatten().map(|&rt| len(sub(p, sk.heads[rt]))).fold(f64::INFINITY, f64::min);
-            let e = seams.entry((x.min(y), x.max(y))).or_insert((Default::default(), 0.0, p));
-            e.0.insert(v);
-            if off > e.1 { e.1 = off; e.2 = p; }
+            if [root[x], root[y]].iter().flatten().any(|&rt| { let (out, may) = along(rt, p); out <= may }) { continue; }
+            let (off, limb) = [root[x], root[y]].iter().flatten().map(|&rt| (len(sub(p, sk.heads[rt])), rt)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            let e = seams.entry((x.min(y), x.max(y))).or_insert(Seam { points: Default::default(), off: 0.0, at: p, limb });
+            e.points.insert(v);
+            if off > e.off { (e.off, e.at, e.limb) = (off, p, limb); }
         }
     }
-    let mut out: Vec<Value> = seams.into_iter().filter(|(_, s)| s.0.len() >= 3).map(|((a, b), (vs, off, at))| json!({
-        "bone": asset.bones[a].name, "with": asset.bones[b].name, "vertices": vs.len(),
-        "reach": r(off), "reachOfHeight": r(off / height), "at": [r(at[0]), r(at[1]), r(at[2])],
-    })).collect();
+    let mut out: Vec<Value> = seams.into_iter().filter(|(_, s)| s.points.len() >= 3).map(|((a, b), s)| {
+        let (out, may) = along(s.limb, s.at);
+        json!({
+            "bone": asset.bones[a].name, "with": asset.bones[b].name, "vertices": s.points.len(),
+            "reach": r(s.off), "reachOfHeight": r(s.off / height), "at": [r(s.at[0]), r(s.at[1]), r(s.at[2])],
+            "joined": {"limb": asset.bones[s.limb].name, "out": r(out), "meant": r(may.max(0.0))},
+        })
+    }).collect();
     // Rounding absolute distances before sorting created scale-dependent ties.
     out.sort_by(|x, y| y["reachOfHeight"].as_f64().unwrap().total_cmp(&x["reachOfHeight"].as_f64().unwrap()));
-    json!({"fused": out, "note": "An appendage (limb, wing, fin, tail, ear, horn, antenna or other boned part) sharing skin with the body or another appendage beyond its root, at rest; `at` is the farthest point of the seam from the appendage root. Where the animal's limb stands free there, pose it clear (spread from the body and from its neighbours) or slim the shapes that meet. Where the animal's upper limb really lies inside the body that far (a quadruped's upper arm or thigh, a bird's thigh, a flipper to the wrist), declare it: rootReach on the limb, out to where the limb comes free (describe --part chain)."})
+    json!({"fused": out, "note": "An appendage (limb, wing, fin, tail, ear, horn, antenna or other boned part) sharing skin with the body or another appendage beyond its root, at rest; `at` is the farthest point of the seam from the appendage root. `joined` says how far out along the limb's first bone the skin is joined there, and how far it is meant to be. Where the animal's limb stands free there, pose it clear (spread from the body and from its neighbours) or slim the shapes that meet. Where the animal's upper limb really lies inside the body that far (a quadruped's upper arm or thigh, a bird's thigh, a flipper to the wrist), declare it: rootReach on the limb, out to where the limb comes free (describe --part chain)."})
 }
 
 /// Stricter inside test and depth for clipping. A vertex is inside only if the

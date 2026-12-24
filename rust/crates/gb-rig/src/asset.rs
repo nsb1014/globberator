@@ -34,6 +34,8 @@ pub struct Asset {
     pub shapes: Vec<Shape>,
     /// For a clip that is posed once more: what its finished skin did, which its holds go by.
     pub felt: std::collections::BTreeMap<String, Vec<Felt>>,
+    /// What the glides' extra bones hold of the skin, and which bones held it before.
+    pub lent: Vec<crate::glide::Lent>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
     /// With a sculpt stack applied: the same build without it, which the
@@ -304,7 +306,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
     };
     if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
@@ -532,7 +534,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, index, weight, 1.5 * falloff);
         crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, index, weight)?;
     }
-    let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
+    let (glides, lent) = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
     let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, &mut skin_index, &mut skin_weight)?;
@@ -611,7 +613,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
     if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); crate::soft::apply(&mut asset)?; }

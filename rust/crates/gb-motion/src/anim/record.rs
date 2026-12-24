@@ -273,6 +273,12 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             an.idle_rate = rate;
         }
         an.play(name);
+        // The first sample is what the clip's own tracks say at 0, and not the last of what came
+        // before it, which a loop would also end on. Twice, so that nothing swings from the change.
+        if an.action_def(name).tracks.iter().any(|(k, keys)| k.contains('.') || keys.first().is_some_and(|k| k.1 != 0.0)) {
+            an.pose();
+            an.pose();
+        }
         length = an.action_def(name).length;
         looped = *lp;
         ty = if *lp { "locomotion" } else { "action" };

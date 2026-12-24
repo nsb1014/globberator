@@ -97,14 +97,14 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
                                        an outside model as a shape to attach: geometry only, fused into the clay or kept as it is
   attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
-         [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID]
+         [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID | --socket NAME]
   apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
                                        (/motion/clips/.../bone:tail_1.rotation), segment arrays, or dot-paths
                                        (\\. escapes literal dots); keep a part's uid when you revise it
   build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
         [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
         [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
-  check RECIPE.json [--out DIR] [--references LOCK.json]
+  check RECIPE.json [--out DIR] [--references LOCK.json] [build options]
   check RECIPE.json --against DIR|REPORT.json
                                        only what changed since that check; the full list stays in the report file
                                        build, then the hard gates, flags + diagnostics; with references, the
@@ -126,7 +126,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the whole creature's displacement from side, front and top
   rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
                                        every joint bent, side-bent and twisted alone: volume kept, strips
-  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk [--paths leg,head [--hold-still chest]] [--clock]] [--frames 4] [--fine] [--voxel V] [--out DIR]
+  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk [--paths leg,head [--hold-still chest]] [--clock]] [--frames 4] [--fine] [--voxel V] [--size 600x400] [--out DIR]
                                        draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
                                        --compare also draws the version before the edit, above it;
                                        --paths draws the clip as one picture: the path of each limb, part or bone, over ghosts;
@@ -135,7 +135,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [--references MANIFEST.json|LOCK.json|none] [--standard NAME|none] [--project DIR] [build options]
                                        fix this version under an ID, then export and check that copy while you edit;
                                        --references also compares it, and every version kept after it, with those views
-  kept RECIPE.json [--id N] [--wait]   each kept version: pending, passed or failed, and what changed since the last good one
+  kept RECIPE.json [--id N] [--wait] [--out DIR]
+                                       each kept version: pending, passed or failed, and what changed since the last good one
   kept RECIPE.json --id N --reject|--restore|--override --note TEXT
                                        reject it, put its exact recipe back, or accept a failed check (the user's call)
   kept RECIPE.json --deliver DIR [--id N] [--brief TEXT] [--seconds 3] [--view three_quarter] [--no-video]
@@ -391,11 +392,40 @@ fn source(a: &Args, with_clips: bool) -> Result<Source> {
 }
 
 pub fn dispatch(argv: &[String]) -> Result<Value> {
+    known_options(argv)?;
     let mut result = run_command(argv)?;
     if let Some(path) = argv.split_first().and_then(|(cmd, rest)| warned_recipe(cmd, &Args::parse(rest))) {
         attach_warnings(&mut result, &path);
     }
     Ok(result)
+}
+
+/// Refuse an option that the help doesn't give the command. Left alone, a misspelled one would do
+/// nothing, and what comes back would look like the answer to it.
+pub(crate) fn known_options(argv: &[String]) -> Result<()> {
+    let Some((cmd, rest)) = argv.split_first() else { return Ok(()) };
+    let named = |cmd: &str| -> Vec<&str> {
+        let mut out = vec![];
+        let mut mine = false;
+        for line in USAGE.lines() {
+            if let Some(l) = line.strip_prefix("  ").filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase())) { mine = l.split_whitespace().next() == Some(cmd); }
+            if mine { out.extend(line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter_map(|w| w.strip_prefix("--")).filter(|w| !w.is_empty())); }
+        }
+        out
+    };
+    let mut takes = named(cmd);
+    if takes.is_empty() { return Ok(()); }
+    // The help says `[build options]` for these.
+    if matches!(cmd.as_str(), "check" | "keep") { takes.extend(named("build")); }
+    takes.sort_unstable();
+    takes.dedup();
+    // For the engine's own tests.
+    let quiet = ["ao-rays", "debug-clip"];
+    let a = Args::parse(rest);
+    if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| !takes.contains(&o.as_str()) && !quiet.contains(&o.as_str())) {
+        bail!("{cmd} has no option --{o}. It takes {}", takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
+    }
+    Ok(())
 }
 
 /// The recipe a command reads (or, for apply, writes) whose ignored input
@@ -1041,9 +1071,9 @@ fn motion_authoring() -> Value {
         "style": "motion.style, or per clip: stride, lift, frequency, bob (multipliers), settle (extra crouch, leg lengths), duty {walk, run}, offsets per limb uid or key ({fore: 0} puts both fore limbs in phase).",
         "restyle": "motion.clips.NAME = {base: walk, style: {...}, overlay: {TRACK: [[phase, value], ...]}}: a restyled loop, overlay tracks over each stride (phase 0..1).",
         "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false, from: idle}: a new action; from a gait plays it over that gait. ground: false for a clip that swims or flies, or [[from, to], ...] for the seconds it is on the ground.",
-        "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error.",
+        "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error. Which way each goes and in what unit: globberator guide motion-controls.",
         "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See docs/motion-controls.md.",
-        "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees, positive outward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
+        "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees: above 0, one that points forward goes outward and one that points back goes inward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
         "check": "Authored clips are baked, gated and flagged like native ones. Planted feet that slide in an authored clip usually mean the overlay lifts or tilts the body further than the legs reach. diagnostics.motionFit flags stock gaits that don't suit the body (paddle-tipped legs, a long body on short legs, a biped gait on forelimbs) with the fix: author the clip rather than ship the stock one. Look at the strips of every clip you change.",
     })
 }

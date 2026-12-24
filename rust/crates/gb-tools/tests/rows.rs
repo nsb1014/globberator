@@ -128,7 +128,7 @@ fn a_row_is_one_entry_to_edit_and_many_parts_to_build() {
     let edited: Value = serde_json::from_slice(&std::fs::read(&next).unwrap()).unwrap();
     assert_eq!((edited["parts"].as_array().unwrap().len(), &edited["parts"][1]["row"]["count"]), (3, &json!(12)));
     // The whole row, and one piece of it, can be framed by name.
-    run(&["render", next.to_str().unwrap(), "--views", "part:crest,part:crest_2", "--width", "64", "--height", "64", "--out", d.join("v").to_str().unwrap()]).unwrap();
+    run(&["render", next.to_str().unwrap(), "--views", "part:crest,part:crest_2", "--size", "64x64", "--out", d.join("v").to_str().unwrap()]).unwrap();
 }
 
 #[test]

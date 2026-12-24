@@ -22,7 +22,8 @@ which it is, and skip what the brief doesn't call for.
    express a rule, say so. Don't hide it with pose adjustments.
    For a movement, say what the animal is doing, what carries its weight and what pushes it, and
    when each changes. Walking over level ice and hauling out of the water are different actions.
-3. **Block out.** Start from the minimal body and build the target's own anatomy:
+3. **Block out.** Start from the minimal body and build the target's own anatomy, in a
+   [pose with its limbs clear of the body](rig-workflow.md#build-it-in-a-clear-pose). The clips give it its usual stance:
 
    ```sh
    globberator new --out base.json --template blank

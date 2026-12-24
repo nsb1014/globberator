@@ -664,7 +664,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![] }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![], pressed: vec![] }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

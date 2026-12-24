@@ -110,8 +110,9 @@ pub struct Softs<'a> { asset: &'a Asset, areas: Vec<Area<'a>>, rest: Vec<V3>, en
 struct Ask { need: Vec<f64>, by: Vec<u32>, room: Vec<f64>, touches: bool }
 
 /// What a clip does to an area: how far each place goes out, less than 0 for in, at each key.
-/// `short` is the most that it still needs at each.
-struct Pressed { moves: Vec<Row>, touches: Vec<bool>, short: Vec<f64>, lost: Vec<f64>, round: usize }
+/// `short` is the most that it still needs at each, and `by` the regions that press it with
+/// one place for each bit of it that they press, the deepest, and how deep.
+struct Pressed { by: Vec<(u32, u32, f64)>, moves: Vec<Row>, touches: Vec<bool>, short: Vec<f64>, lost: Vec<f64>, round: usize }
 
 /// What is known of an area in a clip before the skin is finished.
 pub struct Told { touches: Vec<bool>, lost: Vec<f64>, round: usize, unmet: Vec<f64>, off: Value }
@@ -334,6 +335,8 @@ impl<'a> Softs<'a> {
             let told = clips.iter().zip(&all).zip(&mut weights).map(|((c, p), w)| self.hold(a, c, p, &picked, w, within)).collect();
             let shapes: Vec<Arc<Shape>> = picked.par_iter().enumerate().map(|(k, m)| Arc::new(self.shape(a, k, m))).collect();
             for ((c, p), w) in clips.iter_mut().zip(&all).zip(weights) {
+                // A clip that is posed once more keeps what it had: what goes in with a dent would seem to make it.
+                if !c.pressed.iter().any(|x| x.0 == a.soft.name) { c.pressed.push((a.soft.name.clone(), p.by.iter().map(|(r, v, deep)| (self.asset.regions[*r as usize].clone(), a.points[*v as usize].rest, *deep)).collect())); }
                 for (k, s) in shapes.iter().enumerate() {
                     let on: Vec<f32> = (0..c.times.len()).map(|i| w[i % p.round][k] as f32).collect();
                     if on.iter().all(|x| *x == 0.0) { continue; }
@@ -399,13 +402,14 @@ impl<'a> Softs<'a> {
         let count = a.points.len();
         let depth = a.soft.depth;
         // What it needs, and how much less than the depth it has room to swell.
-        let asks: Vec<(Row, Row, bool)> = (0..round).into_par_iter().map(|i| {
+        let asks: Vec<(Row, Row, bool, Vec<([u32; 3], f64)>)> = (0..round).into_par_iter().map(|i| {
             let (wm, wp) = pose_at(self.asset, Some(clip), clip.times[i] as f64);
             let x = self.ask(a, &wm, &wp, &self.on(clip, i), false);
-            (if x.touches { thin(&x.need, 0.0) } else { vec![] }, thin(&x.room.iter().map(|r| depth - r.min(depth)).collect::<Vec<_>>(), 0.0), x.touches)
+            (if x.touches { thin(&x.need, 0.0) } else { vec![] }, thin(&x.room.iter().map(|r| depth - r.min(depth)).collect::<Vec<_>>(), 0.0), x.touches,
+                if x.touches { (0..count).filter(|v| x.need[*v] > self.enough && a.node[*v] != u32::MAX).map(|v| ([x.by[v], a.node[v], v as u32], x.need[v])).collect() } else { vec![] })
         }).collect();
         let touches: Vec<bool> = asks.iter().map(|x| x.2).collect();
-        if !touches.contains(&true) { return Pressed { moves: vec![vec![]; round], touches, short: vec![0.0; round], lost: vec![0.0; round], round }; }
+        if !touches.contains(&true) { return Pressed { by: vec![], moves: vec![vec![]; round], touches, short: vec![0.0; round], lost: vec![0.0; round], round }; }
         // The edge of what presses comes over a place all at once, so a dent starts a moment
         // before. The highest of the keys near by, and then the middle of those, is smooth and is
         // never less than was asked for. In seconds, so that more keys make it no quicker.
@@ -472,7 +476,9 @@ impl<'a> Softs<'a> {
             for (v, x) in &ins[i] { out[*v as usize] -= *x as f64; }
             (thin(&out, 0.0), left / more)
         }).unzip();
-        Pressed { moves, touches, short, lost, round }
+        let mut by: std::collections::BTreeMap<(u32, u32), (u32, f64)> = Default::default();
+        for ([r, n, v], deep) in asks.iter().flat_map(|x| &x.3) { let at = by.entry((*r, *n)).or_insert((*v, *deep)); if *deep > at.1 { *at = (*v, *deep); } }
+        Pressed { by: by.into_iter().map(|((r, _), (v, deep))| (r, v, deep)).collect(), moves, touches, short, lost, round }
     }
 
     /// The volume that goes in and that comes out at a key, on the closed skin.
@@ -706,10 +712,10 @@ pub fn basis(keys: &[&Row], count: usize, within: f64, most: usize) -> (Vec<usiz
     (chosen, mix)
 }
 
-/// The regions that press a shape in, when it is a dent.
-pub(crate) fn pressed_by(asset: &Asset, shape: &str) -> Vec<String> {
+/// What presses a shape in, when it is a dent, and where.
+pub(crate) fn pressed_by(clip: &Clip, shape: &str) -> Vec<(String, V3, f64)> {
     let area = shape.strip_prefix("soft_").and_then(|s| s.rsplit_once('_')).map(|s| s.0);
-    asset.layout.soft.iter().filter(|s| Some(s.name.as_str()) == area).flat_map(|s| &s.by).map(|r| asset.regions[*r as usize].clone()).collect()
+    clip.pressed.iter().find(|p| Some(p.0.as_str()) == area).map_or(vec![], |p| p.1.clone())
 }
 
 /// Give the asset the shapes that its clips brought, when the clips are finished.

@@ -180,6 +180,7 @@ impl Canonical {
         }
         // Bones have no turn of their own at rest, so a place in one turns with the trunk.
         for h in clip.report["holds"].as_array_mut().into_iter().flatten() {
+            for p in h.get_mut(crate::follow::SKIN).and_then(|s| s["aim"].as_array_mut()).into_iter().flatten() { if let Some(at) = gb_core::json::v3(&p[1]) { p[1] = json!(turn(at, self.yaw)); } }
             if let Some(g) = h.get_mut(crate::follow::SKIN).and_then(|s| s.get_mut("grip")) { if let Some(p) = gb_core::json::v3(g) { *g = json!(turn(p, self.yaw)); } }
         }
         clip.report["heading"] = json!(round6(self.yaw.to_degrees()));

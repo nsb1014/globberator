@@ -255,7 +255,18 @@ impl Copy {
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
             // Where a grip slides to is told by the source's own times.
-            if let Some(own) = h.get_mut(crate::follow::SKIN) { if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
+            if let Some(own) = h.get_mut(crate::follow::SKIN) {
+                let firm: Vec<(f64, f64)> = j::arr(own, "spans").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
+                own["spans"] = json!(carried(&firm, keys, lasts, loops));
+                // A copy of a copy goes back to the first of them.
+                let was: Vec<(f64, f64)> = serde_json::from_value(own["clock"].clone()).unwrap_or_default();
+                let first = own["lasts"].as_f64().unwrap_or(lasts);
+                let clock: Vec<(f64, f64)> = if was.is_empty() { keys.to_vec() } else {
+                    keys.iter().map(|k| (k.0, crate::anim::grip::source(&was, first, if loops && !(-1e-9..=lasts + 1e-9).contains(&k.1) { k.1.rem_euclid(lasts) } else { k.1 }))).collect()
+                };
+                own["clock"] = json!(clock);
+                if loops { own["lasts"] = json!(first); }
+                if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
         }
     }
 }
@@ -533,6 +544,8 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     // A grip is in the axes of its bone. A place on the skin has no twin to be sure of.
     for own in clip.report["holds"].as_array_mut().into_iter().flatten().filter_map(|h| h.get_mut(crate::follow::SKIN)) {
         if let Some(p) = gb_core::json::v3(&own["grip"]) { own["grip"] = json!(flat(p)); }
+        for p in own["aim"].as_array_mut().into_iter().flatten() { if let Some(at) = gb_core::json::v3(&p[1]) { p[1] = json!(flat(at)); } }
+        own["mirror"] = json!(own["mirror"] != true);
         if !j::arr(own, "path").is_empty() { own["lost"] = json!("it is on skin, in a clip that is a mirror image"); }
     }
     // `skin:PART` names a part of the skin.

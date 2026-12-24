@@ -53,8 +53,9 @@ pub struct Felt {
     pub shape: usize,
     /// How much further on it is than when they were, at each key.
     pub on: Vec<f32>,
-    /// The regions that press it in. What presses it isn't carried along by it.
-    pub by: Vec<String>,
+    /// What presses it in: the region, a place that it touches and how deep it goes there.
+    /// What presses a place isn't carried along by its dent.
+    pub by: Vec<(String, V3, f64)>,
 }
 
 /// One of the recipe's `shapes` on the finished skin, in rest space.

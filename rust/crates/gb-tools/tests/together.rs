@@ -99,3 +99,29 @@ fn a_hand_keeps_its_grip_on_skin_that_another_limb_presses() {
     assert!(went > 0.005 && off < 0.003, "went {went}, off {off}");
     assert_eq!(f.report["holds"][0]["reached"], true);
 }
+
+/// The ground flattens the skin that something is held to, and it goes up into the body with it.
+#[test]
+fn what_is_held_to_skin_goes_with_a_pad_that_the_ground_flattens() {
+    let mut r = tagged(seal(), [0.0, 0.0, 0.05]);
+    r["pads"] = json!({"belly": {"depth": 0.05}});
+    let clip = &mut r["motion"]["clips"]["press"];
+    clip["tracks"] = json!({});
+    clip["loop"] = json!(false);
+    // Clear of the ground, and then down on it.
+    let hard = build(&r);
+    let clip = &mut r["motion"]["clips"]["press"];
+    clip["ground"] = json!(true);
+    clip["ops"].as_array_mut().unwrap().insert(0, json!({"op": "settle", "id": "down", "end": 2, "ramp": 0.8}));
+    let f = build(&r);
+    let place = f.joint("tag", 0.0);
+    let from = |f: &File| f.joint("tag", 1.0)[1] - f.joint("chest", 1.0)[1];
+    let up = from(&f) - from(&hard);
+    for lod in 0..3 {
+        let off = most(&f.off(lod, "tag", place, 0.08));
+        println!("lod {lod}: up into the body by {up:.4}, off the skin by {off:.5}");
+        assert!(up > 0.01 && off < [0.001, 0.003, 0.005][lod], "lod {lod}: {up} {off}");
+    }
+    let hold = f.report["holds"].as_array().unwrap().iter().find(|h| h["id"] == "h").unwrap();
+    assert_eq!(hold["reached"], true, "{hold}");
+}

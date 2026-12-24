@@ -697,6 +697,12 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     let recipe = &*recipe.expanded()?;
     let mut clips = posed_clips(asset, recipe, only)?;
+    finish_clips(asset, recipe, &mut clips)?;
+    Ok(clips)
+}
+
+/// What answers to a posed clip, in this order.
+pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
     // Loops closed again, for whatever has moved a bar since.
     let links = crate::links::Links::new(asset);
     clips.par_iter_mut().for_each(|c| links.finish(asset, c));
@@ -705,7 +711,7 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
     clips.par_iter_mut().for_each(|c| crate::follow::apply(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
-        for c in &clips { crate::loose::affordable(asset, c)?; }
+        for c in clips.iter() { crate::loose::affordable(asset, c)?; }
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
         clips.par_iter_mut().for_each(|c| loose.apply(c));
     }
@@ -714,10 +720,17 @@ pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
         let pads = crate::pads::Pads::new(asset);
         clips.par_iter_mut().for_each(|c| pads.apply(c));
     }
+    Ok(())
+}
+
+/// Every clip as it is posed, with its corrections, before `finish_clips`.
+pub fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
+    let mut clips = raw_clips(asset, recipe, only)?;
+    crate::correct::apply(asset, recipe, &mut clips)?;
     Ok(clips)
 }
 
-fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
+fn raw_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     if asset.layout.spine.is_none() { return crate::core_body::record(asset,recipe,only); }
     // A turned trunk is planned facing +Z and its clips turned back to the heading.
     if let Ok(Some(c)) = crate::heading::canonical(asset, recipe) {

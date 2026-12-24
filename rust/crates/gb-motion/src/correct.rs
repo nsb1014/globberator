@@ -1,0 +1,139 @@
+//! `motion.corrections`: small extra turns of a few joints, added to a finished
+//! clip before links, shapes and loose skin answer to it. `motion clear` writes
+//! them, and they can be edited by hand. The clip they correct stays as it was.
+use crate::clip::{Channel, Clip, Track};
+use gb_core::diagnostic::{pointer, Diagnostic};
+use gb_core::math::*;
+use gb_rig::Asset;
+use serde_json::{json, Value};
+
+/// How far a joint is turned over time: a vector along the axis it turns about,
+/// as long as the turn, at a few times. It passes smoothly through each.
+#[derive(Clone, Debug)]
+pub struct Curve { pub times: Vec<f64>, pub keys: Vec<V3>, /// It ends where it begins, and goes on round.
+    pub round: bool }
+
+impl Curve {
+    /// How much each key counts at time `t`. The curve is their sum.
+    pub fn shares(times: &[f64], round: bool, t: f64) -> Vec<(usize, f64)> {
+        let n = times.len();
+        let k = times.partition_point(|x| *x <= t);
+        if k == 0 { return vec![(0, 1.0)]; }
+        if k == n { return vec![(n - 1, 1.0)]; }
+        let (a, h) = (k - 1, times[k] - times[k - 1]);
+        let u = (t - times[a]) / h;
+        // The slope at a key is that of the line between its neighbours. It rests at the two ends.
+        let slope = |i: usize| -> Vec<(usize, f64)> {
+            let (p, q, d) = if i > 0 && i + 1 < n { (i - 1, i + 1, times[i + 1] - times[i - 1]) }
+                else if round && n > 2 { (n - 2, 1, times[1] - times[0] + times[n - 1] - times[n - 2]) } else { return vec![] };
+            vec![(q, 1.0 / d), (p, -1.0 / d)]
+        };
+        let mut out = vec![(a, (1.0 + 2.0 * u) * (1.0 - u) * (1.0 - u)), (k, u * u * (3.0 - 2.0 * u))];
+        for (i, by) in [(a, u * (1.0 - u) * (1.0 - u) * h), (k, u * u * (u - 1.0) * h)] { out.extend(slope(i).into_iter().map(|(j, s)| (j, s * by))); }
+        out
+    }
+
+    pub fn at(&self, t: f64) -> V3 { Self::shares(&self.times, self.round, t).into_iter().fold([0.0; 3], |v, (k, s)| add(v, scale(self.keys[k], s))) }
+}
+
+/// One row of `motion.corrections`.
+#[derive(Clone, Debug)]
+pub struct Correction { pub id: String, pub clip: String, pub amount: f64, pub bones: Vec<(String, Vec<[f64; 4]>)>, pub path: String }
+
+fn wrong(id: &str, path: String, message: impl Into<String>, fix: &str) -> anyhow::Error { Diagnostic::error("recipe.invalidField", id, path, message, fix).into() }
+
+/// The rows as written, in their order.
+pub fn read(recipe: &gb_core::Recipe) -> anyhow::Result<Vec<Correction>> {
+    let Some(rows) = recipe.get("motion").get("corrections") else { return Ok(vec![]) };
+    let rows = rows.as_array().ok_or_else(|| wrong("corrections", "/motion/corrections".into(), "corrections is a list", "Write [{\"id\", \"clip\", \"bones\"}, ...]"))?;
+    let mut out: Vec<Correction> = vec![];
+    for (i, row) in rows.iter().enumerate() {
+        let path = format!("/motion/corrections/{i}");
+        let id = row["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| wrong("corrections", format!("{path}/id"), "a correction needs an id", "Give it a name of its own"))?;
+        if out.iter().any(|c| c.id == id) { return Err(wrong(id, format!("{path}/id"), "two corrections have this id", "Give each its own")); }
+        for k in row.as_object().unwrap().keys() {
+            if !["id", "clip", "bones", "amount", "note"].contains(&k.as_str()) { return Err(wrong(id, format!("{path}/{}", pointer(k)), format!("{k:?} is not a field of a correction"), "Use id, clip, bones, amount and note")); }
+        }
+        let clip = row["clip"].as_str().ok_or_else(|| wrong(id, format!("{path}/clip"), "a correction names its clip", "Write the clip's name"))?;
+        let amount = match row.get("amount") { None => 1.0, Some(a) => a.as_f64().filter(|a| (0.0..=1.0).contains(a)).ok_or_else(|| wrong(id, format!("{path}/amount"), "amount goes from 0 to 1", "Use 1 for all of it and 0 for none"))? };
+        let bones = row["bones"].as_object().ok_or_else(|| wrong(id, format!("{path}/bones"), "bones holds the turns of each bone", "Write {\"BONE\": [[seconds, x, y, z], ...]}, in degrees"))?;
+        let bones = bones.iter().map(|(b, keys)| {
+            let keys: Vec<[f64; 4]> = serde_json::from_value(keys.clone()).ok()
+                .filter(|k: &Vec<[f64; 4]>| !k.is_empty() && k[0][0] >= 0.0 && k.windows(2).all(|w| w[1][0] > w[0][0]) && k.iter().flatten().all(|x| x.is_finite()))
+                .ok_or_else(|| wrong(id, format!("{path}/bones/{}", pointer(b)), "expected [[seconds, x, y, z], ...] with the times going up", "x, y and z are degrees about the axes of the bone's parent"))?;
+            Ok((b.clone(), keys))
+        }).collect::<anyhow::Result<_>>()?;
+        out.push(Correction { id: id.into(), clip: clip.into(), amount, bones, path });
+    }
+    Ok(out)
+}
+
+/// The bone and curve of each joint a row turns, for a clip of this length.
+pub fn curves(asset: &Asset, c: &Correction, duration: f64, looped: bool) -> anyhow::Result<Vec<(usize, Curve)>> {
+    c.bones.iter().map(|(name, keys)| {
+        let at = format!("{}/bones/{}", c.path, pointer(name));
+        let bone = *asset.bone_index.get(name).ok_or_else(|| anyhow::Error::from(Diagnostic::error("rig.orphanBinding", name, at.clone(), "no bone has this name", "Name a bone of the creature, or run motion clear again")))?;
+        // The file's own clock is in 32 bits.
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-4 * duration.max(1.0);
+        let (first, last) = (keys[0], keys[keys.len() - 1]);
+        if last[0] > duration && !near(last[0], duration) { return Err(wrong(&c.id, at, format!("a key at {} s is past the end of {}, which is {duration:.3} s long", last[0], c.clip), "The clip has changed since. Run motion clear again")); }
+        let whole = near(first[0], 0.0) && near(last[0], duration);
+        let same = (1..4).all(|k| (first[k] - last[k]).abs() < 1e-6);
+        if looped && whole && !same { return Err(wrong(&c.id, at, format!("{} loops, so its first and last keys must be the same", c.clip), "Give both the same turn")); }
+        let turn = std::f64::consts::PI / 180.0 * c.amount;
+        Ok((bone, Curve { times: keys.iter().map(|k| k[0]).collect(), keys: keys.iter().map(|k| [k[1] * turn, k[2] * turn, k[3] * turn]).collect(), round: looped && whole }))
+    }).collect()
+}
+
+/// Turn the joints of a clip by these curves, about the axes of each bone's parent.
+pub fn turn(asset: &Asset, clip: &mut Clip, curves: &[(usize, Curve)]) {
+    for (bone, curve) in curves {
+        let at = clip.tracks.iter().position(|t| t.bone == *bone && matches!(t.channel, Channel::Rotation(_))).unwrap_or_else(|| {
+            clip.tracks.push(Track { bone: *bone, channel: Channel::Rotation(vec![[0.0, 0.0, 0.0, 1.0]; clip.times.len()]) });
+            clip.tracks.len() - 1
+        });
+        debug_assert!(*bone < asset.bones.len());
+        let Channel::Rotation(q) = &mut clip.tracks[at].channel else { unreachable!() };
+        for (q, t) in q.iter_mut().zip(&clip.times) {
+            let v = curve.at(*t as f64);
+            let angle = len(v);
+            if angle > 1e-12 { *q = quat_normalize(quat_mul(quat_axis_angle(scale(v, 1.0 / angle), angle), q.map(f64::from))).map(|x| x as f32); }
+        }
+    }
+}
+
+/// Add every row of the recipe to the clip it names, and say so in the clip's report.
+pub fn apply(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> anyhow::Result<()> {
+    let rows = read(recipe)?;
+    for clip in clips {
+        for c in &rows {
+            if c.clip != clip.name { continue; }
+            let turns = curves(asset, c, clip.duration, clip.report["loop"] != json!(false))?;
+            turn(asset, clip, &turns);
+            let most: serde_json::Map<String, Value> = turns.iter().map(|(b, k)| (asset.bones[*b].name.clone(), json!(round_dp(clip.times.iter().map(|t| len(k.at(*t as f64))).fold(0.0, f64::max).to_degrees(), 2)))).collect();
+            if clip.report["corrections"].is_null() { clip.report["corrections"] = json!([]); }
+            clip.report["corrections"].as_array_mut().unwrap().push(json!({"id": c.id, "mostDeg": most}));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_passes_through_its_keys_rests_at_its_ends_and_goes_round_without_a_step() {
+        let times = vec![0.0, 0.2, 0.5, 0.6, 1.0];
+        let keys: Vec<V3> = [1.0, 3.0, -2.0, 0.5, 1.0].map(|x| [x, 2.0 * x, 0.0]).to_vec();
+        for round in [false, true] {
+            let c = Curve { times: times.clone(), keys: keys.clone(), round };
+            for (t, k) in times.iter().zip(&keys) { assert!(len(sub(c.at(*t), *k)) < 1e-12); }
+            let speed = |t: f64| (c.at(t + 1e-6)[0] - c.at(t - 1e-6)[0]) / 2e-6;
+            let (a, b) = (speed(2e-6), speed(1.0 - 2e-6));
+            if round { assert!((a - b).abs() < 1e-3 && a.abs() > 0.1, "{a} {b}"); } else { assert!(a.abs() < 1e-3 && b.abs() < 1e-3, "{a} {b}"); }
+            // As fast on one side of a key as on the other.
+            for t in &times[1..4] { assert!((speed(t - 2e-6) - speed(t + 2e-6)).abs() < 1e-2); }
+        }
+    }
+}

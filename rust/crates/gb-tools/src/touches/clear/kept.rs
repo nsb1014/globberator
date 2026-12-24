@@ -1,0 +1,194 @@
+//! What a change must leave as it was, measured on the finished clip: the same
+//! skin, shapes, links and pads that are exported, and not the solver's own idea of
+//! them. One pose is held at a time and only what is worst is remembered.
+use super::*;
+
+/// What is close enough for something that must stay put, as a share of the tolerance.
+const STAYS: f64 = 2.0;
+/// How far a hand that keeps its direction may turn, in degrees.
+const TURNS: f64 = 1.0;
+
+pub(super) struct Kept<'a, 'b> {
+    pub case: &'a Case<'a>,
+    pub l: &'a Level,
+    /// Every pair that is looked after, and what is meant of it.
+    pub every: &'a [Two<'b>],
+    pub before: &'a Clip,
+    pub enough: f64,
+}
+
+/// The worst a pair became, against what it was at the same time.
+#[derive(Clone)]
+pub(super) struct Worse { pub pair: usize, pub t: f64, pub what: &'static str, pub was: f64, pub now: f64 }
+
+/// Skin that folds deeper beside the join of a pair than it did at the same time.
+pub(super) struct Folds { pub pair: usize, pub t: f64, pub was: f64, pub now: f64 }
+
+/// A pair that isn't as it was meant.
+pub(super) struct Off { pub pair: usize, pub t: f64, pub what: &'static str, pub by: f64, pub depth: f64, pub allowed: f64, pub path: String,
+    /// Only in the seat where one is mounted on the other.
+    pub seat: bool, /// It folds where they are one skin, so it can't be told.
+    pub unsure: bool }
+
+/// Something that had to stay, and how far it went at most.
+pub(super) struct Stayed { pub name: String, pub t: f64, pub off: f64, pub most: f64, pub unit: &'static str }
+
+impl Stayed {
+    pub fn broken(&self) -> bool { self.off > self.most }
+    pub fn row(&self, mm: &dyn Fn(f64) -> f64) -> Value {
+        let mut v = json!({"kept": self.name, "time": r(self.t)});
+        if self.unit == "m" { v["offM"] = json!(mm(self.off)); v["mostM"] = json!(mm(self.most)); } else { v["offDeg"] = json!(round_dp(self.off, 3)); v["mostDeg"] = json!(round_dp(self.most, 3)); }
+        v
+    }
+}
+
+/// By how much a pair is not what is meant, 0 where it is.
+fn over(j: &Judge, m: &Moment) -> f64 {
+    let miss = match m.meant.map(|i| j.meant[i]) {
+        Some(w) if w.kind == Kind::Clear => w.gap * j.unit - m.r.gap.unwrap_or(if j.depth(m) > 0.0 { 0.0 } else { f64::INFINITY }),
+        Some(_) if j.state(m) == State::Apart => m.r.gap.unwrap_or(0.0),
+        _ => 0.0,
+    };
+    (j.depth(m) - j.allowed(m)).max(miss).max(0.0)
+}
+
+fn worst(all: &mut Vec<Stayed>, one: Stayed) {
+    match all.iter_mut().find(|x| x.name == one.name && x.unit == one.unit) { Some(x) => { if one.off - one.most > x.off - x.most { *x = one; } } None => all.push(one) }
+}
+
+impl Kept<'_, '_> {
+    fn look(&self, i: usize, t: f64, pose: &Posed) -> Moment {
+        let two = &self.every[i];
+        super::super::look(self.l, &two.pair, &two.judge, &self.before.name, t, pose, two.judge.meant.is_empty())
+    }
+
+    /// What `clip` makes worse. Where neither of two parts moved, nothing changed between them.
+    /// `aside` leaves out a pair at a time that is dealt with elsewhere.
+    pub fn compare(&self, clip: &Clip, times: &[f64], aside: &(dyn Fn(usize, f64) -> bool + Sync)) -> (Vec<Worse>, Vec<Folds>) {
+        let mesh = &self.l.mesh;
+        let (mut worse, mut folds): (BTreeMap<usize, Worse>, BTreeMap<usize, Folds>) = Default::default();
+        for some in times.chunks(16) {
+            let seen: Vec<Vec<(usize, Moment, Moment)>> = some.par_iter().map(|&t| {
+                let (was, now) = (pose(self.case.asset, self.before, t).skin, pose(self.case.asset, clip, t).skin);
+                let moved: Vec<bool> = was.p.chunks_exact(3).zip(now.p.chunks_exact(3)).map(|(a, b)| (0..3).any(|k| (a[k] - b[k]).abs() as f64 > 0.01 * self.enough)).collect();
+                let mut parts = vec![false; self.l.parts.len()];
+                for (f, c) in mesh.indices.chunks_exact(3).enumerate() { if c.iter().any(|v| moved[*v as usize]) { parts[self.l.part[f] as usize] = true; } }
+                if !parts.contains(&true) { return vec![]; }
+                let went = |s: &Side| !s.bones.is_empty() || s.parts.iter().any(|p| parts[*p as usize]);
+                now.cross_all(mesh);
+                (0..self.every.len()).filter(|&i| self.every[i].sides.iter().any(went)).filter_map(|i| {
+                    let m = self.look(i, t, &now);
+                    if over(&self.every[i].judge, &m) <= self.enough && m.r.seat <= self.enough { return None; }
+                    Some((i, self.look(i, t, &was), m))
+                }).collect()
+            }).collect();
+            for (&t, row) in some.iter().zip(seen) { for (i, a, b) in row {
+                let j = &self.every[i].judge;
+                let (was, now) = (over(j, &a), over(j, &b));
+                if now - was > self.enough && !aside(i, t) && worse.get(&i).is_none_or(|w| now - was > w.now - w.was) {
+                    worse.insert(i, Worse { pair: i, t, what: j.wrong(&b).map_or("overlap", |w| w.0), was, now });
+                }
+                if b.r.seat - a.r.seat > self.enough.max(MILD * j.reach) && folds.get(&i).is_none_or(|f| b.r.seat - a.r.seat > f.now - f.was) {
+                    folds.insert(i, Folds { pair: i, t, was: a.r.seat, now: b.r.seat });
+                }
+            } }
+        }
+        (worse.into_values().collect(), folds.into_values().collect())
+    }
+
+    /// The pairs that something is meant of and that aren't so in `clip`, each at its worst.
+    pub fn off(&self, clip: &Clip, times: &[f64]) -> Vec<Off> {
+        let said: Vec<usize> = (0..self.every.len()).filter(|&i| !self.every[i].judge.meant.is_empty()).collect();
+        if said.is_empty() { return vec![]; }
+        let mut out: BTreeMap<usize, Off> = BTreeMap::new();
+        for some in times.chunks(16) {
+            let seen: Vec<Vec<(usize, Moment)>> = some.par_iter().map(|&t| { let p = pose(self.case.asset, clip, t).skin; said.iter().map(|&i| (i, self.look(i, t, &p))).collect() }).collect();
+            for (i, m) in seen.into_iter().flatten() {
+                let j = &self.every[i].judge;
+                let Some(row) = m.meant.map(|k| j.meant[k]) else { continue };
+                let one = match j.wrong(&m) {
+                    Some((what, by)) => Off { pair: i, t: m.t, what, by, depth: j.depth(&m), allowed: j.allowed(&m), path: row.path.clone(), seat: j.depth(&m) - j.allowed(&m) > self.enough && m.r.depth - j.allowed(&m) <= self.enough, unsure: false },
+                    None if j.unsure(&m) => Off { pair: i, t: m.t, what: "a deep fold", by: m.r.seat - j.allowed(&m), depth: m.r.seat, allowed: j.allowed(&m), path: row.path.clone(), seat: false, unsure: true },
+                    None => continue,
+                };
+                // What is known to be wrong comes before what may be.
+                if out.get(&i).is_none_or(|o| (!one.unsure, one.by) > (!o.unsure, o.by)) { out.insert(i, one); }
+            }
+        }
+        out.into_values().collect()
+    }
+
+    /// How far the skin that stood on the ground went, and how much deeper anything goes into it.
+    /// `floor` tells when there is one, and `stands` lists the corners of each part that stand there then.
+    pub fn ground(&self, clip: &Clip, times: &[f64], floor: &(dyn Fn(f64) -> bool + Sync), stands: &(dyn Fn(f64, &Posed) -> BTreeMap<u32, Vec<usize>> + Sync)) -> Vec<Stayed> {
+        let most = STAYS * self.enough;
+        let mut out = vec![];
+        let seen: Vec<Vec<Stayed>> = times.par_iter().filter(|t| floor(**t)).map(|&t| {
+            let (was, now) = (pose(self.case.asset, self.before, t).skin, pose(self.case.asset, clip, t).skin);
+            let mut row: Vec<Stayed> = stands(t, &was).into_iter().map(|(region, vs)| Stayed { name: format!("the plant of {}", self.case.asset.regions[region as usize]), t, most, unit: "m",
+                off: vs.into_iter().map(|v| len(sub(corner(&now.p, v), corner(&was.p, v)))).fold(0.0, f64::max) }).collect();
+            let low = |p: &Posed| p.p.iter().skip(1).step_by(3).fold(0.0f32, |a, y| a.min(*y)) as f64;
+            row.push(Stayed { name: "the ground".into(), t, off: (low(&was) - low(&now)).max(0.0), most, unit: "m" });
+            row
+        }).collect();
+        for s in seen.into_iter().flatten() { worst(&mut out, s); }
+        out
+    }
+
+    /// How far each firm grip went on what it holds: a bone, the scene, or the posed skin itself.
+    pub fn grips(&self, clip: &Clip, times: &[f64], grips: &[gb_motion::Grip]) -> Vec<Stayed> {
+        let asset = self.case.asset;
+        let bone = |n: &str| asset.bone_index.get(n).copied();
+        let mut out = vec![];
+        for g in grips {
+            let Some(by) = bone(&g.by) else { continue };
+            let when: Vec<f64> = times.iter().copied().filter(|t| g.firm.iter().any(|f| *t >= f[0] - 1e-6 && *t <= f[1] + 1e-6)).collect();
+            let name = format!("the hold {}", g.id);
+            let seen: Vec<(f64, f64, f64)> = when.par_iter().map(|&t| {
+                let two = [pose(asset, self.before, t), pose(asset, clip, t)];
+                // Where the grip is, and which way its bone faces, as what it holds sees them.
+                let [a, b] = two.map(|p| {
+                    let at = add(p.wp[by], mv(&p.wm[by], g.grip));
+                    let (from, axes) = match (g.spot(t), bone(&g.holds)) {
+                        (Some(s), _) => {
+                            let at = |p: &[f32]| s.iter().fold([0.0; 3], |x, (v, share)| add(x, scale(corner(p, *v), *share)));
+                            let n = norm(at(&p.skin.n));
+                            let side = sub(corner(&p.skin.p, s[1].0), corner(&p.skin.p, s[0].0));
+                            let x = norm(sub(side, scale(n, dot(side, n))));
+                            (at(&p.skin.p), [x, n, cross(x, n)])
+                        }
+                        (None, Some(b)) => (p.wp[b], [0, 1, 2].map(|k| norm(mv(&p.wm[b], [0, 1, 2].map(|c| (c == k) as u8 as f64))))),
+                        (None, None) => ([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+                    };
+                    let see = |v: V3| axes.map(|a| dot(a, v));
+                    (see(sub(at, from)), [0, 1].map(|k| see(norm(mv(&p.wm[by], [0, 1, 2].map(|c| (c == k) as u8 as f64))))))
+                });
+                let turned = (0..2).map(|k| dot(a.1[k], b.1[k]).clamp(-1.0, 1.0).acos().to_degrees()).fold(0.0, f64::max);
+                (t, len(sub(a.0, b.0)), turned)
+            }).collect();
+            for (t, off, turned) in seen {
+                worst(&mut out, Stayed { name: name.clone(), t, off, most: STAYS * self.enough, unit: "m" });
+                if g.turn { worst(&mut out, Stayed { name: name.clone(), t, off: turned, most: TURNS, unit: "deg" }); }
+            }
+        }
+        out
+    }
+
+    /// How far each joint of the finished clip is past its limit, beyond what the clip already was, and past the most it may turn.
+    pub fn limits(&self, clip: &Clip, times: &[f64]) -> Vec<Stayed> {
+        let turns = |c: &Clip, t: f64| { let mut p = Poser::new(self.case.asset); let mut s = vec![[1.0; 3]; p.len()]; c.sample(t, &mut p.q, &mut p.t, &mut s); p.q };
+        let mut out = vec![];
+        for &t in times {
+            let (was, now) = (turns(self.before, t), turns(clip, t));
+            for j in &self.case.joints {
+                let (a, b) = (was[j.bone], now[j.bone]);
+                let past = j.range.past(a).iter().zip(j.range.past(b)).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
+                worst(&mut out, Stayed { name: format!("the limit of {}", j.name), t, off: past, most: STAYS * LIMIT, unit: "deg" });
+                let d = quat_mul(b, quat_conj(a));
+                let by = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();
+                worst(&mut out, Stayed { name: format!("the most that {} may turn", j.name), t, off: by, most: j.most.to_degrees() + STAYS * LIMIT, unit: "deg" });
+            }
+        }
+        out
+    }
+}

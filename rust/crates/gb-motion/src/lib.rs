@@ -6,6 +6,8 @@ pub mod quadruped;
 pub mod skinning;
 pub mod dynamics;
 pub mod contact;
+pub mod correct;
+pub mod refine;
 pub mod touch;
 pub mod loose;
 pub mod pads;
@@ -16,7 +18,8 @@ pub mod anim;
 
 pub use pose::{Poser, align_quat, two_bone, euler_xyz};
 pub use clip::{Clip, Track, Channel};
-pub use quadruped::{build_clips, describe_rig, default_specs, dynamic_chains, gait_events, Rig};
+pub use follow::{grips, Grip};
+pub use quadruped::{build_clips, finish_clips, posed_clips, describe_rig, default_specs, dynamic_chains, gait_events, Rig};
 pub use skinning::{posed_skin, skin_vertices, pose_at};
 
 pub mod dispatch;

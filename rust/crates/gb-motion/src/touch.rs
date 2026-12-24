@@ -158,6 +158,8 @@ pub struct Posed {
 
 impl Posed {
     pub fn new(p: Vec<f32>, n: Vec<f32>) -> Posed { Posed { p, n, all: Default::default(), wraps: Default::default(), crossed: Default::default(), trees: Default::default(), boxes: Default::default(), winds: Default::default() } }
+    /// The same skin, and nothing that was worked out for it.
+    pub fn bare(&self) -> Posed { Posed::new(self.p.clone(), self.n.clone()) }
     fn all(&self, mesh: &Mesh) -> &Bvh { self.all.get_or_init(|| mesh.tree.get_or_init(|| Bvh::new(&mesh.rest, &mesh.indices)).moved(&self.p)) }
 
     /// Find everything that goes through anything once, for many pairs to share.
@@ -314,6 +316,9 @@ pub struct Reading {
     /// Why the depth is only an estimate, if it is.
     pub doubt: Option<&'static str>,
 }
+
+/// The places of each part that are in the other, in one pose.
+pub struct Inside([Vec<(V3, Spot)>; 2]);
 
 struct Best { depth: f64, spots: Option<[Spot; 2]>, points: [V3; 2], out: V3, wraps: f64 }
 
@@ -506,6 +511,59 @@ impl Pair {
         r
     }
 
+    /// What of each is in the other. None for parts of one skin, and for sheets,
+    /// where there is no telling which way is out.
+    pub fn inside(&self, mesh: &Mesh, pose: &Posed) -> Option<Inside> {
+        let b = self.b.as_ref()?;
+        if self.shared.is_some() || self.a.sheet || b.sheet { return None; }
+        let p = &pose.p[..];
+        let crossed = self.lines(mesh, pose);
+        let one = |side: usize, from: &Patch, to: &Patch| {
+            let tree = pose.tree(to);
+            let wraps = Winding::new(&tree);
+            let (lo, hi) = to.bounds(p);
+            let within = |q: V3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]) && wraps.at(&tree, q) > 0.5;
+            let mut faces: Vec<u32> = crossed.iter().filter(|(f, g)| !self.seated(mesh, *f) && !self.seated(mesh, *g)).map(|c| if side == 0 { c.0 } else { c.1 }).collect();
+            faces.extend(from.places.iter().filter(|v| !self.seat.contains(v) && within(vertex(p, **v as usize))).filter_map(|v| mesh.around[*v as usize].iter().copied().find(|f| from.has(*f))));
+            faces.sort_unstable();
+            faces.dedup();
+            let shares = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.5, 0.5, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5], [1.0 / 3.0; 3]];
+            faces.into_iter().filter(|f| !self.seated(mesh, *f)).flat_map(|f| shares.map(|share| Spot { face: f as usize, share })).map(|s| (mesh.at(p, s), s)).filter(|x| within(x.0)).collect()
+        };
+        Some(Inside([one(0, &self.a, b), one(1, b, &self.a)]))
+    }
+
+    /// How far the first has to go along `way` for what is in the second to be out
+    /// of it, with the place on each that comes out last. After that come the
+    /// next, each some way from those before it, since a joint may move one place
+    /// and hardly another. None where most of it finds no way out.
+    pub fn escape(&self, mesh: &Mesh, pose: &Posed, inside: &Inside, way: V3, many: usize) -> Option<Vec<(f64, [Spot; 2], [V3; 2])>> {
+        let b = self.b.as_ref()?;
+        let mut all: Vec<(f64, Spot, bool, V3, V3, usize)> = vec![];
+        // A line can slip out between two faces, right through their edge, so it may try again beside there.
+        let mut lost = 0;
+        let aside = norm(cross(way, if way[0].abs() < 0.6 { [1.0, 0.3, 0.2] } else { [0.2, 1.0, 0.3] }));
+        for (side, to, way) in [(0, b, way), (1, &self.a, scale(way, -1.0))] {
+            let tree = pose.tree(to);
+            for (q, s) in &inside.0[side] {
+                let go = |off: f64| tree.raycast_on(add(*q, scale(aside, off * mesh.height)), way, 0.0, f64::INFINITY, |f| dot(normal(tree.corners(f)), way) > 0.0);
+                let h = go(0.0).or_else(|| go(1e-4)).or_else(|| go(-1e-4));
+                let Some(h) = h else { lost += 1; continue };
+                all.push((h.t, *s, side == 0, *q, h.point, to.faces[h.face] as usize));
+            }
+        }
+        if all.is_empty() || 4 * lost > inside.0[0].len() + inside.0[1].len() { return None; }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut out: Vec<(f64, [Spot; 2], [V3; 2])> = vec![];
+        for (far, s, first, q, at, face) in all {
+            if out.len() == many { break; }
+            if out.iter().any(|o| len(sub(o.2[!first as usize], q)) < 0.05 * mesh.height) { continue; }
+            let t = mesh.on(face, &pose.p, at);
+            out.push(if first { (far, [s, t], [q, at]) } else { (far, [t, s], [at, q]) });
+        }
+        Some(out)
+    }
+
     /// The smallest distance between two parts that are clear of each other.
     fn apart(&self, mesh: &Mesh, p: &[f32], (ta, tb): (&Bvh, &Bvh), enough: f64, r: &mut Reading) {
         let b = self.other();
@@ -534,18 +592,28 @@ impl Pair {
         }
         // Two edges can pass nearer than any corner does.
         if least.is_finite() {
+            // How far along the skin each face is from the join, and the ball it is in.
+            // Both rule out most pairs before any edge is looked at.
+            let ways = |of: &Patch| -> Option<Vec<f64>> { from_join.map(|far| of.faces.iter().map(|&f| mesh.own(f).iter().map(|&v| far[v as usize]).fold(f64::INFINITY, f64::min)).collect()) };
+            let ball = |c: &[V3; 3]| { let m = scale(add(add(c[0], c[1]), c[2]), 1.0 / 3.0); (m, c.iter().map(|v| len(sub(*v, m))).fold(0.0, f64::max)) };
+            let (wa, wb) = (ways(&self.a), ways(b));
+            let balls: Vec<(V3, f64)> = (0..b.faces.len()).map(|g| ball(&tb.corners(g))).collect();
             for (i, &f) in self.a.faces.iter().enumerate().filter(|(_, f)| !self.seated(mesh, **f)) {
                 let c = ta.corners(i);
+                let (mid, round) = ball(&c);
                 let (lo, hi) = box_of(&c);
                 tb.faces_near(lo, hi, least, |g, near| {
-                    if self.seated(mesh, b.faces[g]) { return; }
+                    // Nearer than this they may count: `came`, the other way about.
+                    let most = match (&wa, &wb) { (Some(x), Some(y)) => { let w = x[i] + y[g]; if w <= 2.0 * enough { return; } near.min(0.5 * w) } _ => *near };
+                    if len(sub(mid, balls[g].0)) - round - balls[g].1 > most * (1.0 + 1e-9) || self.seated(mesh, b.faces[g]) { return; }
                     let d = tb.corners(g);
                     for x in 0..3 { for y in 0..3 {
                         let (u, v) = between_edges([c[x], c[(x + 1) % 3]], [d[y], d[(y + 1) % 3]]);
                         let l = len(sub(u, v));
-                        if l >= *near { continue; }
-                        let (s, t) = (mesh.on(f as usize, p, u), mesh.on(b.faces[g] as usize, p, v));
-                        if came(s, t, l) { *near = l; least = l; best = Some((s, t, u, v)); }
+                        if l >= *near || l >= most { continue; }
+                        *near = l;
+                        least = l;
+                        best = Some((mesh.on(f as usize, p, u), mesh.on(b.faces[g] as usize, p, v), u, v));
                     } }
                 });
             }
@@ -984,6 +1052,23 @@ mod tests {
 
     /// The deepest and nearest are what looking at every corner and face gives,
     /// however the two are turned and sized.
+    #[test]
+    fn a_way_out_is_as_long_as_it_takes_that_way() {
+        // One block goes 0.2 into the side of another, and 1.5 above its underside.
+        let (p, i, own) = join(&[block([0.0; 3], [1.0; 3], 4), block([1.8, 0.5, 0.1], [1.0, 1.0, 0.5], 4)]);
+        let mut rest = p.clone();
+        for v in rest.chunks_exact_mut(3).zip(0..).filter(|(_, k)| *k < p.len() / 6).map(|x| x.0) { v[1] += 50.0; }
+        let mesh = Mesh::new(rest, i);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
+        let pose = Posed::new(p.clone(), p);
+        let inside = pair.inside(&mesh, &pose).unwrap();
+        for (way, far) in [([-1.0, 0.0, 0.0], 0.2), ([0.0, -1.0, 0.0], 1.5)] {
+            let (t, _, [a, b]) = pair.escape(&mesh, &pose, &inside, way, 3).unwrap()[0];
+            assert!((t - far).abs() < 1e-3, "{way:?}: {t} for {far}");
+            assert!(near(dot(sub(b, a), way), t));
+        }
+    }
+
     #[test]
     fn the_same_as_looking_at_every_face() {
         for i in 0..24 {

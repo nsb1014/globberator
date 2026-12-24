@@ -253,6 +253,8 @@ impl Copy {
             for k in ["start", "end", "phase", "keysHeld", "worstAt"] { h.shift_remove(k); }
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
+            // Where a grip slides to is told by the source's own times.
+            if let Some(own) = h.get_mut(crate::follow::SKIN) { if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
         }
     }
 }
@@ -516,6 +518,11 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
         for r in rows { for k in [0, 3] { if let Some(x) = r[k].as_f64() { r[k] = json!(if x == 0. { 0. } else { -x }); } } }
     }
     let known = |s: &str| if let (None, Some(&b)) = (other(s), asset.bone_index.get(s)) { Some(bones[twin(b)].name.clone()) } else { other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n)) };
+    // A grip is in the axes of its bone. A place on the skin has no twin to be sure of.
+    for own in clip.report["holds"].as_array_mut().into_iter().flatten().filter_map(|h| h.get_mut(crate::follow::SKIN)) {
+        if let Some(p) = gb_core::json::v3(&own["grip"]) { own["grip"] = json!(flat(p)); }
+        if !j::arr(own, "path").is_empty() { own["lost"] = json!("it is on skin, in a clip that is a mirror image"); }
+    }
     // `skin:PART` names a part of the skin.
     let skin = |s: &str| s.strip_prefix("skin:").and_then(other).filter(|n| asset.regions.contains(n)).map(|n| format!("skin:{n}"));
     swap(&mut clip.report, &|s| skin(s).or_else(|| known(s)));

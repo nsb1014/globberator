@@ -232,6 +232,42 @@ fn it_takes_on_what_soft_skin_leaves() {
     }
 }
 
+/// A dent fills again after the limb has left, and other than it did without the shape. That is
+/// looked at too, though the shape is off by then. A clip that isn't included is said to be left.
+#[test]
+fn it_looks_on_while_a_dent_fills_again() {
+    let mut r = seal();
+    r["motion"]["clips"]["press"]["length"] = json!(4);
+    r["motion"]["clips"]["press"]["loop"] = json!(false);
+    r["motion"]["clips"]["spare"] = r["motion"]["clips"]["press"].clone();
+    let times = |release: f64| {
+        let mut r = r.clone();
+        r["soft"] = json!({"side": {"by": ["fin"], "depth": 0.018, "release": release}});
+        let (v, made) = mend(&format!("release{}", (release * 10.0) as i32), &r, &["--clip", "press", "--between", "fin_L,body"]);
+        assert!(v["fits"] == true && v["checked"]["not"] == json!(["spare"]), "{v}");
+        let made = made.unwrap();
+        let off = made["motion"]["clips"]["press"]["tracks"].as_object().unwrap().iter().filter(|t| t.0.starts_with("shape:"))
+            .flat_map(|t| t.1.as_array().unwrap()).filter(|k| k[1] != 0.0).map(|k| k[0].as_f64().unwrap()).fold(0.0, f64::max);
+        let (was, now) = (build(&r), build(&made));
+        // The file itself: when is the skin last other than it was?
+        let last = (0..80).map(|k| k as f64 * 0.05).filter(|t| {
+            let (a, b) = (was.at("press", 0, *t), now.at("press", 0, *t));
+            // The two have their triangles taken out a little otherwise, so a place is found by where it rests.
+            let key = |p: V3| p.map(|x| (x * 1e5).round() as i64);
+            let there: std::collections::HashMap<_, V3> = a.rest.iter().map(|p| key(*p)).zip(a.now).collect();
+            let both: Vec<f64> = b.rest.iter().zip(&b.now).filter_map(|(p, n)| there.get(&key(*p)).map(|m| len(sub(*m, *n)))).collect();
+            assert!(both.len() > b.rest.len() / 2, "{} of {}", both.len(), b.rest.len());
+            both.into_iter().any(|d| d > 2e-3)
+        }).fold(0.0, f64::max);
+        (off, last, v["checked"]["clips"][0]["to"].as_f64().unwrap())
+    };
+    let (quick, slow) = (times(0.0), times(0.8));
+    println!("{quick:?} {slow:?}");
+    // The shapes are off at the same time in both, and only the slow one is still filling.
+    assert!(slow.1 > slow.0 + 0.1 && slow.1 > quick.1 + 0.1, "{quick:?} {slow:?}");
+    for (_, last, checked) in [quick, slow] { assert!(checked >= last - 1e-6, "{quick:?} {slow:?}"); }
+}
+
 /// A generated walk has no tracks of its own, and gets the shape over it.
 #[test]
 fn a_generated_walk_is_mended_too() {

@@ -141,6 +141,23 @@ fn sculpted_clay_that_leaves_its_part_stays_fine() {
     assert!(count(&some) as f64 > 0.9 * count(&fine) as f64, "{} {}", count(&some), count(&fine));
 }
 
+/// A mask stays where it is put, so it can wait where there is no clay until sculpting brings some.
+#[test]
+fn a_mask_past_the_clay_is_fine_once_clay_gets_there() {
+    let detail = json!({"detail": {"tip": {"mask": {"sphere": [0, 0.63, 0.94]}, "radius": 0.04, "margin": 0.0, "voxel": 0.0035}}});
+    let top = |a: &Asset| a.positions.chunks_exact(3).map(|p| p[2]).fold(0.0, f32::max);
+    let still = clay(&with(faced(), detail.clone()));
+    assert!(top(&still) < 0.86, "the mask starts with no clay in it: {}", top(&still));
+    assert!(still.report["finerClay"].as_array().is_none_or(|a| a.is_empty()), "{}", still.report["finerClay"]);
+    let mut r = faced();
+    r["sculpt"] = json!({"ops": [{"id": "snout", "op": "grab", "mask": {"sphere": [0, 0.63, 0.83]}, "radius": 0.06, "falloff": 0.16, "vector": [0, 0, 0.12]}]});
+    let [some, fine] = [detail, json!({"voxel": 0.0035})].map(|c| clay(&with(r.clone(), c)));
+    closed(&some);
+    assert!(some.report["finerClay"].as_array().is_some_and(|a| !a.is_empty()), "{}", some.report);
+    let count = |a: &Asset| a.positions.chunks_exact(3).filter(|p| p[2] > 0.91).count();
+    assert!((top(&fine) - top(&some)).abs() < 0.002 && count(&some) as f64 > 0.9 * count(&fine) as f64, "{} {}, {} {}", top(&some), top(&fine), count(&some), count(&fine));
+}
+
 /// The arm bends at its elbow, which is where the finer clay ends. Its skin blends widely and gives way.
 fn bent(clay: Value) -> Value {
     let mut r = blank(&[[0.6, -0.4, 0.14, 0.14], [0.6, 0.4, 0.14, 0.14]], &["pelvis", "chest"]);

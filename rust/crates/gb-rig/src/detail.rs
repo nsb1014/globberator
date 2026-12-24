@@ -95,12 +95,10 @@ fn carried(b: Bounds, ops: &[&gb_clay::sculpt::Op]) -> Bounds {
 pub fn within(places: &[Place], prims: &[Prim], regions: &[u32], ops: &[&gb_clay::sculpt::Op]) -> Vec<Detail> {
     places.iter().flat_map(|p| p.boxes.iter().enumerate().filter_map(|(i, b)| {
         if p.regions.get(i).is_some_and(|r| !regions.contains(r)) { return None; }
-        let clay = prims.iter().filter(|q| !q.subtract).filter_map(|q| {
-            let c = Bounds { min: [0, 1, 2].map(|k| b.min[k].max(q.bounds.min[k] - q.blend)), max: [0, 1, 2].map(|k| b.max[k].min(q.bounds.max[k] + q.blend)) };
-            (!c.is_empty()).then_some(c)
-        }).reduce(around)?;
-        let clay = carried(clay, ops);
-        let bounds = if p.regions.is_empty() { both(&clay, b) } else { clay };
+        let shapes = prims.iter().filter(|q| !q.subtract).map(|q| Bounds::padded(q.bounds.min, q.bounds.max, q.blend));
+        // A mask can lie where there is no clay until sculpting brings some.
+        let bounds = if p.regions.is_empty() { shapes.map(|c| both(&carried(c, ops), b)).filter(|c| !c.is_empty()).reduce(around)? }
+            else { carried(shapes.map(|c| both(&c, b)).filter(|c| !c.is_empty()).reduce(around)?, ops) };
         Some(Detail { name: p.name.clone(), bounds, levels: p.levels })
     })).collect()
 }

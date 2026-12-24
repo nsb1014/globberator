@@ -1,15 +1,17 @@
+#[path = "common/bodies.rs"]
+mod bodies;
 use gb_core::Recipe;
 use serde_json::json;
 
 #[test]
 fn support_transfer_is_opt_in_and_repeatable() {
     for pairs in [1, 2, 3] {
-        let mut v = gb_tools::ops::legacy_quadruped_fixture("transfer");
+        let mut v = bodies::walker("transfer");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["include"] = json!(["walk"]);
-        // The step rate this was measured at. At many others the knees of six
-        // close legs still cross.
-        v["motion"]["style"]["frequency"] = json!(0.695);
+        // A step rate at which six close legs can be kept apart. At many
+        // others their knees still cross.
+        v["motion"]["style"]["frequency"] = json!(1.2);
         if pairs == 1 {
             v["limbs"].as_array_mut().unwrap().remove(0);
         }
@@ -79,7 +81,7 @@ fn lengthening_one_pair_replans_four_and_six_support_walks() {
     use gb_motion::anim::{AnimRig, Animator};
 
     for pairs in [2, 3] {
-        let mut v = gb_tools::ops::legacy_quadruped_fixture("fitted walk");
+        let mut v = bodies::walker("fitted walk");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["wholeBody"] = json!(true);
         v["motion"]["include"] = json!(["walk"]);
@@ -138,7 +140,7 @@ fn lengthening_one_pair_replans_four_and_six_support_walks() {
 
 #[test]
 fn brisk_walk_separates_opposite_hind_legs_without_moving_stance_feet() {
-    let mut v = gb_tools::ops::legacy_quadruped_fixture("brisk walk");
+    let mut v = bodies::walker("brisk walk");
     v["clay"]["voxel"] = json!(0.019);
     v["motion"] = json!({
         "include":["walk"], "wholeBody":true, "walkSpeed":1.4, "style":{"frequency":2.1}

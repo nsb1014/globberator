@@ -1,6 +1,8 @@
 //! Phase 5 review cases: empty selections, mirrored noise, removed protected
 //! surface, a lifted contact, an envelope beside unrelated damage and a
 //! seam-only failure in a run.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 
 use common::*;
@@ -123,7 +125,7 @@ fn removed_protected_surface_is_reported() {
 #[test]
 fn a_lifted_contact_is_named_while_another_holds_the_ground() {
     let tmp = scratch("v5-review-contact");
-    let q = write(&tmp, "q1", &gb_tools::ops::legacy_quadruped_fixture("Hound"));
+    let q = write(&tmp, "q1", &bodies::walker("Hound"));
     let v2 = tmp.join("q2.json");
     cli(&["migrate", &s(&q), "--to", "2", "--out", &s(&v2)]).unwrap();
     let r0 = read_json(&v2);

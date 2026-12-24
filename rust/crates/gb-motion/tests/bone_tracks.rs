@@ -1,13 +1,13 @@
 use gb_core::{math::*, Recipe};
 use gb_motion::{anim::AnimRig, build_clips, Channel, Clip};
 use gb_rig::{assemble, AssembleOptions, Asset};
-use serde_json::json;
-use std::path::Path;
+use serde_json::{json, Value};
 
-fn showcase(name: &str) -> (Recipe, Asset) {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../gb-tools/tests/fixtures/creatures/{name}.recipe.json"));
-    let recipe = Recipe::load(&path).unwrap();
+#[path = "../../gb-tools/tests/common/bodies.rs"]
+mod bodies;
+
+fn built(v: Value) -> (Recipe, Asset) {
+    let recipe = Recipe::from_value(v).unwrap();
     let asset = assemble(
         &recipe,
         &AssembleOptions {
@@ -17,6 +17,30 @@ fn showcase(name: &str) -> (Recipe, Asset) {
     )
     .unwrap();
     (recipe, asset)
+}
+
+fn walker() -> (Recipe, Asset) {
+    built(bodies::walker("walker"))
+}
+
+/// The walker with shoulder blades that slide, a paw straight on the forearm,
+/// and a gallop that uses both.
+fn galloper() -> (Recipe, Asset) {
+    let mut v = bodies::walker("galloper");
+    let fore = &mut v["limbs"][0];
+    fore["girdle"] = json!([-0.04, 0.15, -0.15]);
+    fore["joints"] = json!(["upper", "lower"]);
+    fore["segments"] = json!([[0.01, -0.24, -0.12], [0, -0.42, 0.08]]);
+    fore["radii"] = json!([0.085, 0.06, 0.036]);
+    v["motion"] = json!({"include": ["run", "gallop"], "clips": {"gallop": {
+        "period": 0.4, "stride": 0.55, "duty": 0.21, "flex": {"amp": 30, "phase": 0.8},
+        "legs": {
+            "foreleg": {"girdleCycle": [[0, 0.08, -10], [0, -0.1, 15], [0.08, -0.02, 0], [0, 0.06, -8]],
+                "bendLimits": [10, 130], "curl": 90, "lift": 0.18},
+            "hindleg": {"pasternCycle": [-60, -10, 30, 5, -45, -70], "curl": 40, "lift": 0.11, "center": 0.15}
+        }
+    }}});
+    built(v)
 }
 
 fn translation(c: &Clip, b: usize) -> &[[f32; 3]] {
@@ -32,11 +56,15 @@ fn translation(c: &Clip, b: usize) -> &[[f32; 3]] {
 #[test]
 fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
     for (name, base, uid) in [
-        ("beagle", "walk", "fore"),
-        ("moth", "fly", "forewing"),
-        ("ray", "swim", "pectoral"),
+        ("walker", "walk", "fore"),
+        ("flyer", "fly", "forewing"),
+        ("swimmer", "swim", "fin"),
     ] {
-        let (mut recipe, asset) = showcase(name);
+        let (mut recipe, asset) = built(match name {
+            "walker" => bodies::walker(name),
+            "flyer" => bodies::flyer(name),
+            _ => bodies::swimmer(name),
+        });
         let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
         let limb = rig.limbs.iter().find(|l| l.uid == uid).unwrap();
         let (parent, child) = (limb.bones[0], limb.bones[1]);
@@ -65,7 +93,7 @@ fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
 
 #[test]
 fn actions_infer_duration_with_chain_delay_and_rotate_locally() {
-    let (mut recipe, asset) = showcase("beagle");
+    let (mut recipe, asset) = walker();
     recipe.0["motion"]["clips"] = json!({
         "edited": {"tracks":{
             "bone:spine1.rotation": {"keys":[[0,0,0,0],[0.75,0,0,60]],"chain":["spine2"],"delay":0.25}
@@ -106,15 +134,15 @@ fn actions_infer_duration_with_chain_delay_and_rotate_locally() {
 
 #[test]
 fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
-    let (mut recipe, asset) = showcase("ray");
+    let (mut recipe, asset) = built(bodies::swimmer("swimmer"));
     let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
-    let fins: Vec<_> = rig.limbs.iter().filter(|l| l.uid == "pectoral").collect();
+    let fins: Vec<_> = rig.limbs.iter().filter(|l| l.uid == "fin").collect();
     let clips = build_clips(&asset, &recipe, None).unwrap();
     let c = &clips[0];
-    assert_eq!(c.name, "pelagic_cruise");
-    assert_eq!(c.times.len(), 125);
+    assert_eq!(c.name, "cruise");
+    let half = c.times.len() / 2;
     let mut peaks = Vec::new();
-    for joint in 0..5 {
+    for joint in 0..3 {
         let rotations = |bone| {
             c.tracks
                 .iter()
@@ -134,10 +162,10 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
         }
         // Compare the upstroke only. A delayed tip can still be finishing
         // the previous downstroke at frame zero.
-        let sign = left[31][2].signum();
+        let sign = left[half / 2][2].signum();
         let (frame, q) = left
             .iter()
-            .take(62)
+            .take(half)
             .enumerate()
             .max_by(|a, b| (sign * a.1[2]).total_cmp(&(sign * b.1[2])))
             .unwrap();
@@ -145,14 +173,14 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
         peaks.push(frame);
     }
     assert!(peaks.windows(2).all(|f| f[0] < f[1]), "{peaks:?}");
-    recipe.0["motion"]["clips"]["pelagic_cruise"]["finWave"]["bend"] = json!([20]);
+    recipe.0["motion"]["clips"]["cruise"]["finWave"]["bend"] = json!([20]);
     let err = build_clips(&asset, &recipe, None).unwrap_err();
     assert!(err.to_string().contains("paired fin"));
 }
 
 #[test]
 fn named_gallop_gathers_and_extends_independently_of_run() {
-    let (mut recipe, asset) = showcase("beagle");
+    let (mut recipe, asset) = galloper();
     let clips = build_clips(&asset, &recipe, None).unwrap();
     assert!(clips.iter().any(|c| c.name == "run"));
     let c = clips.iter().find(|c| c.name == "gallop").unwrap();
@@ -191,7 +219,7 @@ fn named_gallop_gathers_and_extends_independently_of_run() {
 
 #[test]
 fn gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion() {
-    let (mut recipe, asset) = showcase("beagle");
+    let (mut recipe, asset) = galloper();
     let gallop = ["gallop".into()];
     let clip = build_clips(&asset, &recipe, Some(&gallop))
         .unwrap()
@@ -252,11 +280,10 @@ fn gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion() {
 
 #[test]
 fn default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/legacy/quadruped.recipe.json");
-    let mut recipe = Recipe::load(&path).unwrap();
+    let mut recipe = walker().0;
     for fitted in [false, true] {
         if fitted {
-            // Rounded side-view fit from the landmark transfer demo.
+            // Shorter legs whose hip stands ahead of the paw.
             recipe.0["limbs"][0]["rootOffset"] = json!([0., 0.003, -0.123]);
             recipe.0["limbs"][0]["segments"] = json!([
                 [0.009, -0.194, -0.018],
@@ -305,7 +332,8 @@ fn default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs() {
 
 #[test]
 fn trot_head_carriage_does_not_change_the_foot_solve() {
-    let (mut recipe, asset) = showcase("beagle");
+    let (mut recipe, asset) = walker();
+    recipe.0["motion"]["clips"] = json!({"trot": {"headNod": {"amp": 3, "harmonic": 2, "bias": 11}}});
     let trot = ["trot".into()];
     let bake = |r: &Recipe| build_clips(&asset, r, Some(&trot)).unwrap().remove(0);
     let relaxed = bake(&recipe);
@@ -328,7 +356,7 @@ fn trot_head_carriage_does_not_change_the_foot_solve() {
 
 #[test]
 fn report_dispatch_before_baking_without_changing_the_walk() {
-    let (mut recipe, asset) = showcase("beagle");
+    let (mut recipe, asset) = walker();
     let walk = ["walk".to_string()];
     let before = build_clips(&asset, &recipe, Some(&walk)).unwrap();
     recipe.0["motion"]["clips"]["walk"] = json!({"period":9.0});

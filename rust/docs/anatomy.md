@@ -32,7 +32,7 @@ carries the measurements so moving it between runs preserves the targets.
         "bones": ["fore_upper_L", "fore_lower_L"],
         "target": -0.072,
         "tolerance": 0.035,
-        "source": "Standing beagle, inferred elbow under the ribs",
+        "source": "Side photo, standing. The elbow is inferred under the ribs",
         "confidence": "estimated"
       }
     ]

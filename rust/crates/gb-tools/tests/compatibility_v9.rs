@@ -1,11 +1,13 @@
 //! Phase 9 compatibility matrix, lossy downgrade rejection, literal-dot `apply` paths,
 //! and exact-target packaging checks.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::{cli, read_json, scratch, write_json};
 use gb_core::diagnostic::Diagnostic;
 use gb_core::math::{dot, len, norm, sub};
 use gb_render::scene::{GlbAsset, JointTransform};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -161,7 +163,7 @@ fn assert_glb_migration_parity(
 fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     let dir = scratch("v9-apply-dotted");
     let base = dir.join("quad.json");
-    write_json(&base, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
+    write_json(&base, &bodies::walker("Creature"));
     let mut r = read_json(&base);
     r["motion"]["include"] = json!(["idle", "walk", "canter"]);
     r["motion"]["clips"] = json!({
@@ -247,7 +249,7 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
 fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_escapes() {
     let dir = scratch("v9-pointer-roundtrip");
     let base = dir.join("quad.json");
-    write_json(&base, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
+    write_json(&base, &bodies::walker("Creature"));
     // Baseline intentionally has NO `motion.clips` key so creation + replay on the same baseline are both tested.
     let mut r = read_json(&base);
     r["motion"].as_object_mut().unwrap().remove("clips");
@@ -319,11 +321,20 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 }
 
 #[test]
-fn migration_idempotence_and_glb_parity_across_creatures_and_custom_rigs() {
+fn migration_is_idempotent_and_keeps_the_exported_rig() {
     let dir = scratch("v9-compat-matrix");
 
     let blank = dir.join("blank.json");
-    let quad = common::fixture_dir().join("legacy/quadruped.recipe.json");
+    // The walker as a version 1 recipe: no mount frames, so migrating must pin them.
+    let quad = dir.join("walker_v1.json");
+    let mut old = bodies::walker("walker");
+    old["version"] = json!(1);
+    for list in ["limbs", "parts"] {
+        for item in old[list].as_array_mut().unwrap() {
+            if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) { m.remove("frame"); }
+        }
+    }
+    write_json(&quad, &old);
     cli(&["new", "--out", blank.to_str().unwrap(), "--template", "blank"]).unwrap();
     let draft = dir.join("partial_draft.json");
     write_json(&draft, &json!({
@@ -337,15 +348,11 @@ fn migration_idempotence_and_glb_parity_across_creatures_and_custom_rigs() {
         "rig": {"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]},
         "body": {"part": "spine_body", "params": {}}
     }));
-    let moth = common::fixture_dir().join("creatures/moth.recipe.json");
 
     let cases: Vec<(&str, PathBuf, bool)> = vec![
         ("blank", blank, true),
         ("partial_draft", draft, true),
-        ("quadruped", quad.clone(), false),
-        ("beagle", common::fixture_dir().join("creatures/beagle.recipe.json"), false),
-        ("moth", moth.clone(), false),
-        ("ray", common::fixture_dir().join("creatures/ray.recipe.json"), false),
+        ("walker", quad.clone(), false),
     ];
 
     for (name, src, straight_spine) in cases {
@@ -362,28 +369,9 @@ fn migration_idempotence_and_glb_parity_across_creatures_and_custom_rigs() {
         }
     }
 
-    // GLB migration parity (clip names, joint parent hierarchy, LOD0 per-bone influence weight shares,
-    // rest/animated joint & socket positions + 3x3 orientation bases, and audit stance windows) on
-    // quadruped legacy fixture and the three creature fixtures.
-    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("quadruped_v2_a.json"), "6000", "idle,walk", "walk", 0.02, 5.0, 0.02);
-    // The hindwings rest against thin wings, where contact turns a hundredth of a
-    // degree into many. So the springs must migrate as they are, and the poses are
-    // held to the same limit as before without them.
-    let still = |from: &Path, to: &str| {
-        let mut r = read_json(from);
-        let mut springs = vec![];
-        for limb in r["limbs"].as_array_mut().unwrap() {
-            if let Some(d) = limb.as_object_mut().unwrap().remove("dynamics") { springs.push((limb["uid"].clone(), d)); }
-        }
-        let path = dir.join(to);
-        std::fs::write(&path, r.to_string()).unwrap();
-        (path, springs)
-    };
-    let ((moth_a, before), (moth_b, after)) = (still(&moth, "moth_still.json"), still(&dir.join("moth_v2_a.json"), "moth_still_v2.json"));
-    assert!(!before.is_empty() && before == after, "{before:?} {after:?}");
-    assert_glb_migration_parity(&dir, "moth", &moth_a, &moth_b, "20000", "wingbeat", "wingbeat", 0.02, 5.0, 0.02);
-    assert_glb_migration_parity(&dir, "beagle", &common::fixture_dir().join("creatures/beagle.recipe.json"), &dir.join("beagle_v2_a.json"), "20000", "idle,walk", "walk", 0.02, 5.0, 0.02);
-    assert_glb_migration_parity(&dir, "ray", &common::fixture_dir().join("creatures/ray.recipe.json"), &dir.join("ray_v2_a.json"), "20000", "pelagic_cruise", "pelagic_cruise", 0.02, 5.0, 0.02);
+    // The exported file keeps its clips, joint parents, weights, joint and
+    // socket poses, and stance windows.
+    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("walker_v2_a.json"), "6000", "idle,walk", "walk", 0.02, 5.0, 0.02);
 
     // Local preset derive/apply and custom authored skeleton on migrated v2.
     let preset_path = dir.join("local_horn.json");

@@ -4,14 +4,13 @@
 use gb_core::Recipe;
 use gb_motion::{build_clips, pose_at, skin_vertices};
 use serde_json::json;
-use std::path::Path;
+
+#[path = "common/bodies.rs"]
+mod bodies;
 
 #[test]
-fn beagle_opposite_foreleg_patches_stay_separate() {
-    let mut recipe = Recipe::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
-    )
-    .unwrap();
+fn opposite_foreleg_patches_stay_separate() {
+    let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
     recipe.0["motion"]["wholeBody"] = json!(true);
     let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
     let clip = build_clips(&asset, &recipe, Some(&["walk".into()]))

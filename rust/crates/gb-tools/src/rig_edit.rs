@@ -225,7 +225,7 @@ mod tests {
     }
     #[test]
     fn construction_and_pivot_have_distinct_geometry_effects() -> Result<()> {
-        let mut raw = crate::ops::legacy_quadruped_fixture("test");
+        let mut raw = crate::bodies::walker("test");
         raw["clay"]["voxel"] = json!(0.02);
         let recipe = Recipe::from_value(raw)?;
         let dir = std::env::temp_dir().join(format!("gb-edit-{}", std::process::id()));

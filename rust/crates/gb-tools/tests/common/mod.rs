@@ -507,3 +507,11 @@ pub fn sitter() -> Value {
     clip(&mut r, serde_json::json!({"bone:hind_0_L.rotation": press(-75.0, 20.0, 0.0), "bone:hind_1_L.rotation": press(60.0, 0.0, 0.0)}));
     r
 }
+
+/// A version 1 blank whose first station has no width or height.
+pub fn pointed_tail() -> Value {
+    let mut v = gb_tools::ops::new_recipe("Pointed", "blank").unwrap();
+    v["spine"].as_array_mut().unwrap().insert(0, serde_json::json!({"id": "tip", "y": 0.5, "z": -0.9, "w": 0, "h": 0}));
+    v["rig"]["spine"].as_array_mut().unwrap().insert(0, serde_json::json!({"name": "tail_tip", "station": "tip"}));
+    v
+}

@@ -1,5 +1,7 @@
 //! Phase 8 shape pilot: the existing reference tools, on a locked camera, with
 //! an internal shift that whole-view IoU cannot see. No new command.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::{cli, read_json, scratch, write_json};
 use serde_json::{json, Value};
@@ -9,7 +11,7 @@ use std::path::{Path, PathBuf};
 fn locked(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
     let dir = scratch(&format!("shape_pilot_{tag}"));
     let recipe = dir.join("ref.json");
-    write_json(&recipe, &gb_tools::ops::legacy_quadruped_fixture("Creature"));
+    write_json(&recipe, &bodies::walker("Creature"));
     let refs = dir.join("refs");
     let mut sources = Vec::new();
     for (view, holdout) in [("side", false), ("front", true)] {

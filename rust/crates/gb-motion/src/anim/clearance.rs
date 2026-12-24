@@ -715,6 +715,10 @@ impl Animator {
 }
 
 #[cfg(test)]
+#[path = "../../../gb-tools/tests/common/bodies.rs"]
+mod bodies;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -799,9 +803,7 @@ mod tests {
 
     #[test]
     fn seeded_limb_interference_is_corrected_with_fixed_supports() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../gb-tools/tests/fixtures/creatures/beagle.recipe.json");
-        let mut recipe = gb_core::Recipe::load(&path).unwrap();
+        let mut recipe = gb_core::Recipe::from_value(super::bodies::walker("walker")).unwrap();
         recipe.0["motion"]["wholeBody"] = serde_json::json!(true);
         let asset = gb_rig::assemble(
             &recipe,
@@ -884,8 +886,12 @@ mod tests {
                 continue;
             }
             for &bone in &animator.st[si].bones {
-                assert_eq!(animator.g[bone].b, bones_before[bone].b);
-                assert_eq!(animator.g[bone].o, bones_before[bone].o);
+                // Solved again to the same pose, so the last bit can differ.
+                let (now, was) = (&animator.g[bone], &bones_before[bone]);
+                assert!(len(sub(now.o, was.o)) < 1e-12);
+                assert!([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+                    .iter()
+                    .all(|&axis| len(sub(now.b.mv(axis), was.b.mv(axis))) < 1e-12));
             }
         }
     }

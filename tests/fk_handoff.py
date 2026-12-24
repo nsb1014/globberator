@@ -50,9 +50,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = root / "source.json"
-        legacy = Path(__file__).resolve().parents[1] / "rust/crates/gb-tools/tests/fixtures/legacy/quadruped.recipe.json"
-        source.write_text(legacy.read_text())
-        recipe = json.loads(source.read_text())
+        recipe = json.loads((ROOT / "rust/crates/gb-tools/tests/fixtures/bodies/walker.json").read_text())
         recipe["clay"]["voxel"] = 0.017
         recipe["motion"] = {"include": ["idle", "walk"], "wholeBody": True}
         recipe["expectations"] = {"clips": ["idle", "walk"]}

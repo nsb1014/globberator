@@ -329,15 +329,6 @@ pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     Ok(v)
 }
 
-/// Internal legacy quadruped fixture used only by regression tests. Not a public starter template.
-#[doc(hidden)]
-pub fn legacy_quadruped_fixture(name: &str) -> Value {
-    let mut v: Value = serde_json::from_str(include_str!("../tests/fixtures/legacy/quadruped.recipe.json"))
-        .expect("valid legacy quadruped fixture");
-    v["name"] = json!(name);
-    v
-}
-
 fn find_item<'a>(r: &'a mut Value, uid: &str) -> Result<(&'static str, usize)> {
     for key in ["limbs", "parts"] {
         if let Some(i) = r.get(key).and_then(Value::as_array).and_then(|a| a.iter().position(|x| j::s(x, "uid") == Some(uid))) { return Ok((key, i)); }

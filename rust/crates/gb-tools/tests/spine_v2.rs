@@ -2,7 +2,7 @@
 //! with x, roll and section extents, the explicit migration, and the phase 2
 //! row of the swimmer integration slice, asserted on the resolver and on the
 //! exported GLB. Everything runs through the command handler shared by the
-//! CLI and MCP. Legacy version 1 controls stay pinned in `legacy_controls.rs`.
+//! CLI and MCP.
 mod common;
 use common::*;
 use gb_core::math::*;
@@ -148,7 +148,7 @@ fn migration_applies_ignored_fields_into_a_new_file_and_is_idempotent() {
     let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", "/colour"));
     assert!(!dest.exists());
-    let zero = fixture_dir().join("legacy/zero_radius.recipe.json");
+    let zero = save(&tmp, "zero.json", &pointed_tail());
     let dest = tmp.join("zero_v2.json");
     let err = cli(&["migrate", zero.to_str().unwrap(), "--to", "2", "--out", dest.to_str().unwrap()]).unwrap_err();
     let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();

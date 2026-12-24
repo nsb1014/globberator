@@ -275,7 +275,7 @@ mod tests {
     fn fixture(name: &str) -> Result<(PathBuf, Recipe)> {
         let dir = std::env::temp_dir().join(format!("gb-fit-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir)?;
-        let recipe = Recipe::from_value(crate::ops::legacy_quadruped_fixture("test"))?;
+        let recipe = Recipe::from_value(crate::bodies::walker("test"))?;
         Ok((dir, recipe))
     }
 

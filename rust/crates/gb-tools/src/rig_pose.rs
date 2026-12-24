@@ -312,9 +312,7 @@ mod tests {
 
     #[test]
     fn manual_pose_works_without_motion_and_on_exported_lod() {
-        let mut recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
-        )
+        let mut recipe = Recipe::from_value(crate::bodies::walker("walker"))
         .unwrap();
         recipe.0["clay"]["voxel"] = json!(0.024);
         recipe.0["motion"] = json!({"include":["invalid_motion_must_not_run"]});

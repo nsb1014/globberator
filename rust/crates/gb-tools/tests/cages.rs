@@ -1,4 +1,6 @@
 //! `cages`: reshape a region of the finished build, with all that is on it.
+#[path = "common/bodies.rs"]
+mod bodies;
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_rig::{assemble, Asset};
@@ -82,7 +84,7 @@ fn a_pair_is_mirrored_and_two_cages_add_up() {
 
 #[test]
 fn feet_stay_on_the_ground_when_a_cage_changes_the_legs() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("tall");
+    let mut r = bodies::walker("tall");
     r["motion"] = json!({"include": ["idle", "walk"]});
     let before = built(r.clone()).unwrap();
     // Everything under the belly gets longer, and the feet broader.
@@ -146,7 +148,7 @@ fn a_falloff_too_narrow_for_the_skin_is_reported_and_an_open_gap_is_not() {
 fn a_loose_area_by_a_foot_leaves_its_contacts_alone() {
     let far = || json!({"c": {"box": [[-0.3, 0.2, 0.3], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, 0.02]}], "falloff": 0.1}});
     let with = |cages: Value, loose: bool| {
-        let mut r = gb_tools::ops::legacy_quadruped_fixture("foot");
+        let mut r = bodies::walker("foot");
         r["motion"] = json!({"include": ["idle"]});
         let a = built(r.clone()).unwrap();
         let sole = a.contacts.iter().find(|c| c.0 == "fore_L.toe").unwrap().1;

@@ -1,13 +1,22 @@
 //! Phase 7 exit tests: capability routing, support-group gaits, typed ops,
 //! the motion audit of serialized GLBs, weight repair on every LOD, and
 //! independent Three.js playback.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+/// Six legs whose joints have limits, with two authored tripod strides.
 fn hexapod() -> Value {
-    read_json(&fixture_dir().join("phase7/hexapod.recipe.json"))
+    let mut v = bodies::six_legs("Hexapod");
+    for limb in v["limbs"].as_array_mut().unwrap().iter_mut().filter(|l| l["uid"] != "tail") {
+        limb["bendLimits"] = json!([[0, 150], [0, 150]]);
+    }
+    v["motion"] = json!({"fps": 30, "include": ["idle", "walk", "trot", "stride_short", "stride_long"],
+        "clips": {"stride_short": gait(0.3), "stride_long": gait(0.55)}});
+    v
 }
 
 fn plan(recipe: &Path) -> Value {
@@ -75,15 +84,23 @@ fn plan_discovery_and_bake_share_one_route() {
         let (a, b) = (&baked["dispatch"]["gait"][k], &trot["gait"][k]);
         assert!(a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9), "{k}: {a} vs {b}");
     }
-    // The legacy quadruped keeps (and reports) its fallback; the phase 1
-    // six-leg capture now trots on support groups and keeps sniff legacy.
-    let q = plan(&fixture_dir().join("legacy/quadruped.recipe.json"));
+    // Four legs keep (and report) the fallback. Six legs trot on support
+    // groups and keep it for sniff and gallop.
+    let four = tmp.join("four.json");
+    write_json(&four, &bodies::walker("Four"));
+    let q = plan(&four);
     for name in ["trot", "sniff"] {
         assert_eq!(clip(&q, name)["reason"], "quadruped fallback");
         assert!(clip(&q, name)["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.legacyFallback"));
     }
     assert_eq!(q["capability"]["legacy"]["quadruped"], true);
-    let six = plan(&fixture_dir().join("legacy/six_leg.recipe.json"));
+    let mut v = bodies::six_legs("Six");
+    v["motion"]["include"].as_array_mut().unwrap().push(json!("gallop"));
+    let six = tmp.join("six.json");
+    write_json(&six, &v);
+    let six = plan(&six);
+    assert_eq!(six["capability"]["legacy"]["fallbackClips"], json!(["gallop", "sniff"]));
+    assert_eq!(clip(&six, "gallop")["reason"], "quadruped fallback");
     assert_eq!(clip(&six, "trot")["reason"], "support groups");
     let sniff = clip(&six, "sniff");
     assert_eq!(sniff["reason"], "quadruped fallback");
@@ -95,11 +112,8 @@ fn plan_discovery_and_bake_share_one_route() {
 }
 
 #[test]
-fn staggered_six_leg_gait_against_the_phase_one_capture() {
+fn six_legs_trot_in_tripods_and_walk_in_a_wave() {
     let tmp = scratch("v7-six");
-    // The phase 1 capture planned trot on the quadruped engine.
-    let pinned = read_json(&fixture_dir().join("legacy/expect.json"));
-    assert!(pinned["six_leg"]["plan"].as_array().unwrap().contains(&json!(["trot", "animator", "support groups"])));
     let r = tmp.join("hexapod.json");
     write_json(&r, &hexapod());
     let glb = game(&r, &tmp.join("b"), false);
@@ -405,23 +419,30 @@ fn seeded_faults_name_the_chain_and_interval() {
 #[test]
 fn weight_repair_is_rechecked_on_every_lod() {
     let tmp = scratch("v7-weights");
-    let knees = ["middle_lower_L", "middle_lower_R"];
-    // `within` counts bone lengths: a wider region reaches the trunk and the
-    // neighbouring legs of a hexapod.
-    let seed = json!({"op": "set", "bone": "middle_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
-    let fix = json!({"op": "smooth", "bone": "middle_lower", "iterations": 40, "strength": 1.0, "region": {"along": [-0.7, 0.7], "within": 0.9}});
-    let mut seeded = hexapod();
-    seeded["skin"] = json!({"paint": [seed]});
-    let mut repaired = hexapod();
-    repaired["skin"] = json!({"paint": [seed, fix]});
+    let knees = ["fore_lower_L", "fore_lower_R"];
+    // One pair of legs that only folds, so the detail levels keep triangles there.
+    let folding = |paint: Value| {
+        let mut v = bodies::walker("Folding");
+        v["limbs"].as_array_mut().unwrap().retain(|l| l["uid"] == "fore");
+        v["parts"] = json!([]);
+        v["clay"]["voxel"] = json!(0.008);
+        v["skin"] = json!({"paint": paint});
+        v["expectations"]["clips"] = json!([]);
+        let fold = json!([[0, 0, 0, 0], [0.5, -60, 0, 0], [1, 0, 0, 0]]);
+        v["motion"] = json!({"include": ["fold"], "clips": {"fold": {"length": 1, "ground": false,
+            "tracks": {"bone:fore_lower_L.rotation": fold, "bone:fore_lower_R.rotation": fold}}}});
+        v
+    };
+    let seed = json!({"op": "set", "bone": "fore_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
+    let fix = json!({"op": "smooth", "bone": "fore_lower", "iterations": 40, "strength": 1.0, "region": {"along": [-0.7, 0.7], "within": 0.9}});
     let (rc, rs, rr) = (tmp.join("clean.json"), tmp.join("seeded.json"), tmp.join("repaired.json"));
-    write_json(&rc, &hexapod());
-    write_json(&rs, &seeded);
-    write_json(&rr, &repaired);
+    write_json(&rc, &folding(json!([])));
+    write_json(&rs, &folding(json!([seed])));
+    write_json(&rr, &folding(json!([seed, fix])));
     let (gc, gs, gr) = (game(&rc, &tmp.join("c"), false), game(&rs, &tmp.join("s"), false), game(&rr, &tmp.join("r"), false));
     let bones = knees.join(",");
     let deform = |g: &Path, against: Option<&Path>| {
-        let mut a = vec!["motion", "deform", g.to_str().unwrap(), "--clips", "walk,trot", "--bones", &bones];
+        let mut a = vec!["motion", "deform", g.to_str().unwrap(), "--clips", "fold", "--bones", &bones];
         if let Some(b) = against {
             a.extend(["--against", b.to_str().unwrap()]);
         }
@@ -441,15 +462,14 @@ fn weight_repair_is_rechecked_on_every_lod() {
         }
         // Every LOD is rechecked: the repaired export is back near the clean one.
         assert!(worst(a) < 1.2 * c, "{name}: repaired {}, clean {c}", worst(a));
-        // The repair reaches this LOD, almost entirely on the middle legs and the
-        // trunk: the smoothing radius catches a vertex or two of the hind thigh.
+        // The repair reaches this LOD, almost entirely on the legs and the trunk.
         let w = &a["weightChange"];
         assert!(w["changedVertices"].as_u64().unwrap() > 0, "{name}");
         let total: f64 = w["bones"].as_object().unwrap().values().map(|x| x.as_f64().unwrap()).sum();
         let outside: f64 = w["bones"].as_object().unwrap().iter()
-            .filter(|(b, _)| !(b.starts_with("middle_") || ["pelvis", "spine1", "spine2", "chest"].contains(&b.as_str())))
+            .filter(|(b, _)| !(b.starts_with("fore_") || ["pelvis", "spine1", "spine2", "chest"].contains(&b.as_str())))
             .map(|(_, x)| x.as_f64().unwrap()).sum();
-        assert!(w["bones"]["middle_lower_L"].as_f64().unwrap() > 0. && outside < 0.05 * total, "{name}: {w}");
+        assert!(w["bones"]["fore_lower_L"].as_f64().unwrap() > 0. && outside < 0.05 * total, "{name}: {w}");
     }
     // Unsupported correction paths are reported before any is accepted.
     assert_eq!(after["corrections"]["correctiveShapes"]["supported"], true);
@@ -469,7 +489,7 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     v["motion"]["include"] = json!(["stride_short", "locked", "waved"]);
     let r = tmp.join("h.json");
     write_json(&r, &v);
-    let out = cli(&["build", r.to_str().unwrap(), "--out", tmp.join("b").to_str().unwrap(), "--lods", "3000", "--texture", "64"]).unwrap();
+    let out = cli(&["build", r.to_str().unwrap(), "--out", tmp.join("b").to_str().unwrap(), "--lods", "3000", "--texture", "128"]).unwrap();
     let report = read_json(Path::new(out["report"].as_str().unwrap()));
     let clip = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
     let tail = |n: &str| clip(n)["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "tail").unwrap().clone();
@@ -535,6 +555,11 @@ fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
     assert!(w["regionEdgeJump"].as_f64().unwrap() > 5. * w["boneEdgeJump"].as_f64().unwrap(), "{w}");
     assert_eq!(d["control"]["path"], "skin.paint");
     assert_eq!(d["control"]["bone"], "middle_lower");
+    // The same knees without the seam are not blamed on their weights.
+    let sound = tmp.join("sound.json");
+    write_json(&sound, &hexapod());
+    let s = diag(&game(&sound, &tmp.join("sound"), false), &sound, "d-sound", None);
+    assert_ne!(s["likely"], "weights", "{}", s["indicators"]);
     // One reversible edit: the suggested smoothing stroke, then its removal.
     let mut edited = seeded.clone();
     edited["skin"]["paint"].as_array_mut().unwrap().push(d["control"]["edit"].clone());

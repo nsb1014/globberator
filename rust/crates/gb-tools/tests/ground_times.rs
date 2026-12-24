@@ -1,5 +1,7 @@
 //! `motion.clips.NAME.ground`: when a clip stands on the ground, and what
 //! `check` makes of one that never says.
+#[path = "common/bodies.rs"]
+mod bodies;
 use gb_core::Recipe;
 use serde_json::{json, Value};
 
@@ -74,7 +76,7 @@ fn a_copy_is_on_the_ground_when_its_source_is() {
 #[test]
 fn only_a_plant_says_it_stands_on_the_ground() {
     let said = |ops: Value, ground: Value| {
-        let mut r: Value = serde_json::from_str(include_str!("fixtures/phase7/hexapod.recipe.json")).unwrap();
+        let mut r = bodies::six_legs("Six");
         r["clay"]["voxel"] = json!(0.03);
         let mut c = json!({"length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
         if !ground.is_null() { c["ground"] = ground; }
@@ -104,7 +106,7 @@ fn mistakes_are_named() {
 /// foot surfaces measured, inside that time.
 #[test]
 fn a_short_time_on_the_ground_keeps_its_contact_report() {
-    let mut r: Value = serde_json::from_str(include_str!("fixtures/phase7/hexapod.recipe.json")).unwrap();
+    let mut r = bodies::six_legs("Six");
     r["clay"]["voxel"] = json!(0.03);
     r["motion"]["include"] = json!(["act"]);
     r["motion"]["clips"] = json!({"act": {"length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});

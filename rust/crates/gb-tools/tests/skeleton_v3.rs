@@ -3,6 +3,8 @@
 //! frames for tips and children, and the phase 3 row of the swimmer
 //! integration slice. Everything runs through the command handler shared by
 //! the CLI and MCP.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::*;
 use gb_core::math::*;
@@ -38,7 +40,7 @@ fn sail(params: Value, shape: Value) -> Value {
 fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     let tmp = scratch("v3-nested");
     let base = || {
-        let mut r = gb_tools::ops::legacy_quadruped_fixture("Nested");
+        let mut r = bodies::walker("Nested");
         r["version"] = json!(2);
         r
     };
@@ -94,16 +96,17 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
     }
 }
 
-/// Every template, creature fixture and `describe --examples` recipe migrates to
-/// version 2 and validates under the strict nested rules.
+/// The template, the test bodies and every `describe --examples` recipe
+/// validate under version 2's strict nested rules.
 #[test]
-fn templates_creatures_and_examples_validate_strictly() {
+fn templates_bodies_and_examples_validate_strictly() {
     let tmp = scratch("v3-strict-corpus");
     let mut sources: Vec<PathBuf> = vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates/blank.json"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy/quadruped.recipe.json"),
     ];
-    sources.extend(["beagle", "moth", "ray"].iter().map(|n| fixture_dir().join(format!("creatures/{n}.recipe.json"))));
+    for body in [bodies::walker("walker"), bodies::six_legs("six_legs"), bodies::flyer("flyer"), bodies::swimmer("swimmer")] {
+        sources.push(save(&tmp, &format!("{}.json", body["name"].as_str().unwrap()), &body));
+    }
     let examples = cli(&["describe", "--examples"]).unwrap();
     for ex in examples["examples"].as_array().unwrap() {
         let mut r = gb_tools::ops::new_recipe("Example", "blank").unwrap();
@@ -961,7 +964,7 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     assert!(s["activeLimits"].as_array().unwrap().iter().any(|a| a["joint"] == "tail0" && a["limit"] == "cone"), "{s}");
 
     // Existing limb bend limits: a quadruped foreleg keeps bendLimits.
-    let mut q = gb_tools::ops::legacy_quadruped_fixture("Reach");
+    let mut q = bodies::walker("Reach");
     q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
     let quad = save(&tmp, "quad.json", &q);
     let qr = resolver_rest(&quad);
@@ -1131,7 +1134,7 @@ fn inspect_draws_limits_and_reports_the_runtime_boundary() {
     assert_eq!(kept("fin_L"), Some(json!(["frame", "station"])));
     assert_eq!(kept("arm_tip_R"), Some(json!(["frame", "constraint"])));
     // A generated limb reports its bend limits, in degrees from rest.
-    let mut q = gb_tools::ops::legacy_quadruped_fixture("Quad");
+    let mut q = bodies::walker("Quad");
     q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
     let quad = save(&tmp, "quad.json", &q);
     let report = gb_tools::rig_inspect::inspect(&gb_core::Recipe::load(&quad).unwrap(), &tmp.join("quad"), None, 1).unwrap();

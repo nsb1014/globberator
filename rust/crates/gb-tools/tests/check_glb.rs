@@ -1,5 +1,7 @@
 //! `check --glb`: the same answers as a recipe's own check where both can
 //! judge, and honest ones for files from other tools.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use gb_core::Recipe;
 use gb_gltf::{Animation, Channel, Document, Glb, Joint, Material, MeshData, Track};
@@ -66,7 +68,7 @@ fn kinds(v: &Value) -> Vec<&str> { v["findings"].as_array().unwrap().iter().filt
 
 #[test]
 fn an_exported_file_and_its_recipe_agree_on_every_shared_check() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
+    let mut r = bodies::walker("walker");
     r["expectations"] = json!({"clips": ["idle", "walk"]});
     let recipe = Recipe::from_value(r).unwrap();
     // Coarser than the recipe says: the file must carry the voxel it was built with.

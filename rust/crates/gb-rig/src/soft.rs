@@ -16,7 +16,7 @@ use gb_core::{bvh::Bvh, json, math::*};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub const KEYS: [&str; 13] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "release", "pair", "note"];
+pub const KEYS: [&str; 15] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note"];
 /// More than this share of the way through to the other side would fold the skin.
 const MOST: f64 = 0.4;
 #[derive(Clone)]
@@ -37,6 +37,10 @@ pub struct Soft {
     pub spread: f64,
     /// How much of it comes out beside.
     pub bulge: f64,
+    /// Seconds before it is touched that a dent may begin.
+    pub ease: f64,
+    /// The most shapes it may have, over all clips built together.
+    pub shapes: usize,
     /// Seconds in which most of a dent fills again.
     pub release: f64,
     /// Its places on the finished skin.
@@ -92,9 +96,12 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
             let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
             out.push(Soft { name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, edge, spread,
-                bulge: n("bulge", 1.0, 0.0, 1.0)?, release: n("release", 0.1, 0.0, 10.0)?, skin: Default::default(), carried: Default::default() });
+                bulge: n("bulge", 1.0, 0.0, 1.0)?, release: n("release", 0.1, 0.0, 10.0)?, ease: n("ease", 0.07, 0.0, 1.0)?, shapes: n("shapes", 24.0, 1.0, 128.0)? as usize, skin: Default::default(), carried: Default::default() });
         }
     }
+    // Skin over bone is firm whoever presses it.
+    let firm: Vec<_> = out.iter().flat_map(|s: &Soft| s.firm.clone()).collect();
+    for s in &mut out { s.firm = firm.clone(); }
     Ok(out)
 }
 
@@ -123,10 +130,12 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     let share = |v: usize, more: f64| if own(v) { crate::pads::share(asset, v, &soft.mask, soft.falloff, more, &soft.firm) } else { 0.0 };
     // It may swell a little further out than it can be pressed.
     let (on, swells): (Vec<f64>, Vec<f64>) = (0..clay).into_par_iter().map(|v| (share(v, 0.0), share(v, 0.5 * soft.spread))).unzip();
+    // What is firm gives nothing, but what goes into it has to be told all the same.
+    let covers: Vec<bool> = if soft.firm.is_empty() { vec![false; clay] } else { (0..clay).into_par_iter().map(|v| own(v) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &[]) > 0.3).collect() };
     let core: Vec<usize> = (0..clay).filter(|&v| on[v] > 0.3).collect();
-    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, format!("{path}/mask"), "the mask misses the skin".into(), "Move the mask onto the surface, or raise its radius")); }
+    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, if covers.contains(&true) { format!("{path}/protect") } else { format!("{path}/mask") }, if covers.contains(&true) { "all of its skin is protected" } else { "the mask misses the skin" }.into(), if covers.contains(&true) { "Protect less. What one area protects is firm for all of them" } else { "Move the mask onto the surface, or raise its radius" })); }
     let close = reached(asset, soft, &core);
-    let some: Vec<usize> = (0..clay).filter(|&v| (on[v] > 0.0 || swells[v] > 0.0) && close(at(v))).collect();
+    let some: Vec<usize> = (0..clay).filter(|&v| (on[v] > 0.0 || swells[v] > 0.0 || covers[v]) && close(at(v))).collect();
     let near = neighbours(asset, clay);
     let mut area = vec![0.0; clay];
     let clay_faces: Vec<u32> = asset.indices.chunks_exact(3).filter(|f| (f[0] as usize) < clay).flatten().copied().collect();

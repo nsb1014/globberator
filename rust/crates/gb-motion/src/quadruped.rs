@@ -734,12 +734,13 @@ pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip])
     }
     // Then what the body does to its own soft skin, everything being where it will be.
     let softs = crate::soft::Softs::new(asset);
-    softs.apply(clips);
+    let told = softs.apply(clips);
     // Then what the ground does to the skin that rests on it.
     if !asset.layout.pads.is_empty() && !asset.shapes.is_empty() {
         let pads = crate::pads::Pads::new(asset);
         clips.par_iter_mut().for_each(|c| pads.apply(c));
     }
+    softs.tell(recipe, clips, &told);
     clips.par_iter_mut().for_each(|c| glides.check(asset, c));
     Ok(())
 }

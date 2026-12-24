@@ -698,7 +698,7 @@ pub fn glide_flags(built: &Value, clips: &Value) -> Vec<Value> {
         [at("endOff", "distance").map(|(d, t)| ("endOff", t, format!("{clip} at {t:.4}s: the foot of {b} is pulled {d:.3} off its place, because the leg can't reach that far; glide less there, or move the body closer to the foot"))),
          at("cutShort", "by").map(|(d, t)| ("cutShort", t, format!("{clip} at {t:.4}s: the tracks and drivers of {b} add up to {d:.3} past its range, and it stops at the end of it; turn one down, or widen the range"))),
          at("tooClose", "needs").map(|(d, t)| ("crowded", t, format!("{clip} at {t:.4}s: {b} and {} go apart or together over {:.3} of skin, which needs {d:.3} to follow without folding; glide them less at once, or set the two further apart", g["tooClose"]["to"].as_str().unwrap_or(""), g["tooClose"]["gap"].as_f64().unwrap_or(0.0)))),
-         at("skinMovedAfter", "distance").map(|(d, t)| ("skinMovedAfter", t, format!("{clip} at {t:.4}s: a pad, or a shape that follows the limb itself, moves the body {d:.3} from under {b}, and turns it by {:.0} degrees, after it was put in place; keep that shape or pad away from the root", g["skinMovedAfter"]["degrees"].as_f64().unwrap_or(0.0)))),
+         at("skinMovedAfter", "distance").map(|(d, t)| ("skinMovedAfter", t, format!("{clip} at {t:.4}s: a pad, soft skin, or a shape that follows the limb itself, moves the body {d:.3} from under {b}, and turns it by {:.0} degrees, after it was put in place; keep it away from the root, or protect the skin there", g["skinMovedAfter"]["degrees"].as_f64().unwrap_or(0.0)))),
          g["squeezedFlat"].as_f64().map(|t| ("squeezedFlat", t, format!("{clip} at {t:.4}s: the body is squeezed flat under {b}, so it has no way to face; bend the body less there")))]
             .into_iter().flatten().map(move |(issue, t, look)| { let mut f = flag(issue, b, look); f["clip"] = c["name"].clone(); f["time"] = json!(t); f }).collect::<Vec<_>>()
     }));
@@ -709,14 +709,30 @@ pub fn glide_flags(built: &Value, clips: &Value) -> Vec<Value> {
 /// Soft skin that is pressed further than it can give. Once for each area and what presses
 /// it, at the worst of its clips.
 pub fn soft_flags(clips: &Value) -> Vec<Value> {
-    let mut worst: std::collections::BTreeMap<(String, String), (f64, f64, String, String)> = Default::default();
+    // How far, when, in which clip, into what, how far as built, and why that is an estimate.
+    let mut worst: std::collections::BTreeMap<(String, String), (f64, f64, String, String, f64, String)> = Default::default();
+    let mut few: std::collections::BTreeMap<String, (f64, f64, String, u64)> = Default::default();
     for c in clips.as_array().into_iter().flatten() { for (name, s) in c["soft"].as_object().into_iter().flatten() {
-        let (Some(by), Some(t), Some(part)) = (s["stillIn"]["by"].as_f64(), s["stillIn"]["time"].as_f64(), s["stillIn"]["part"].as_str()) else { continue };
-        let row = worst.entry((name.clone(), part.to_string())).or_insert((0.0, 0.0, String::new(), String::new()));
-        if by > row.0 { *row = (by, t, c["name"].as_str().unwrap_or("").to_string(), s["stillIn"]["into"].as_str().unwrap_or("").to_string()); }
+        let clip = || c["name"].as_str().unwrap_or("").to_string();
+        if let (Some(n), Some(off), Some(t)) = (s["off"]["ranOut"].as_u64(), s["off"]["most"].as_f64(), s["off"]["time"].as_f64()) {
+            let row = few.entry(name.clone()).or_insert((0.0, 0.0, String::new(), n));
+            if off > row.0 { *row = (off, t, clip(), n); }
+        }
+        let still = &s["stillIn"];
+        let (Some(by), Some(t), Some(part)) = (still["by"].as_f64(), still["time"].as_f64(), still["part"].as_str()) else { continue };
+        let row = worst.entry((name.clone(), part.to_string())).or_insert((0.0, 0.0, String::new(), String::new(), 0.0, String::new()));
+        if by > row.0 { *row = (by, t, clip(), still["into"].as_str().unwrap_or("").to_string(), still["asBuilt"].as_f64().unwrap_or(0.0), still["doubt"].as_str().unwrap_or("").to_string()); }
     } }
-    worst.into_iter().map(|((name, part), (by, t, clip, into))| json!({"severity": "warning", "class": "design", "blocking": false, "source": "soft", "issue": "stillIn", "area": name, "part": part, "clip": clip, "time": t,
-        "look": format!("{clip} at {t:.4}s: {part} is still {by:.3} into the soft skin {name} after it has given way; raise its depth, or turn the limb away with motion clear --clip {clip} --between {into},{part}")})).collect()
+    let flag = |issue: &str, area: &str, clip: &str, t: f64, look: String| json!({"severity": "warning", "class": "design", "blocking": false, "source": "soft", "issue": issue, "area": area, "clip": clip, "time": t, "look": look});
+    let still = worst.into_iter().map(|((name, part), (by, t, clip, into, built, doubt))| {
+        let built = if built > 0.0 { format!(", {built:.3} of it as built") } else { String::new() };
+        let doubt = if doubt.is_empty() { String::new() } else { format!(" ({doubt})") };
+        let mut f = flag("stillIn", &name, &clip, t, format!("{clip} at {t:.4}s: {part} is still {by:.3} into the soft skin {name} after it has given way{built}{doubt}; raise its depth, or turn the limb away with motion clear --clip {clip} --between {into},{part}"));
+        f["part"] = json!(part);
+        f
+    });
+    let few = few.into_iter().map(|(name, (off, t, clip, n))| flag("tooFewShapes", &name, &clip, t, format!("{clip} at {t:.4}s: {n} shapes for the soft skin {name} are too few, so it is up to {off:.3} from where it should be; raise /soft/{name}/shapes, build fewer clips together, or lower its release")));
+    still.chain(few).collect()
 }
 
 /// A pattern too fine for the texture to hold.

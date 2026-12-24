@@ -74,12 +74,13 @@ impl File {
     fn targets(&self) -> usize { self.glb.glb.json["meshes"][0]["extras"]["targetNames"].as_array().map_or(0, |n| n.iter().filter(|n| n.as_str().unwrap().starts_with("soft_")).count()) }
     fn row(&self) -> &Value { &self.report["soft"]["side"] }
     /// How deep the two go into each other at a time, as `motion touch` measures the file.
-    fn overlap(&self, a: &str, b: &str, lod: usize, t: f64) -> f64 {
+    fn touch(&self, a: &str, b: &str, lod: usize, t: f64) -> Value {
         let dir = scratch(&format!("soft-{a}-{b}-{lod}-{}-{:x}", (t * 1000.0) as i64, self.bytes.len()));
         std::fs::write(dir.join("a.glb"), &self.bytes).unwrap();
         let v = cli(&["motion", "touch", dir.join("a.glb").to_str().unwrap(), "--between", &format!("{a},{b}"), "--lod", &lod.to_string(), "--from", &format!("{}", t - 0.01), "--to", &format!("{}", t + 0.01)]).unwrap();
-        v["pairs"][0]["worst"]["depthM"].as_f64().unwrap_or(0.0) / self.scale
+        v["pairs"][0]["worst"].clone()
     }
+    fn overlap(&self, a: &str, b: &str, lod: usize, t: f64) -> f64 { self.touch(a, b, lod, t)["depthM"].as_f64().unwrap_or(0.0) / self.scale }
 }
 fn volume(p: &[V3], f: &[[usize; 3]]) -> f64 { f.iter().map(|t| dot(p[t[0]], cross(p[t[1]], p[t[2]])) / 6.0).sum() }
 fn area(p: &[V3], t: &[usize; 3]) -> V3 { scale(cross(sub(p[t[1]], p[t[0]]), sub(p[t[2]], p[t[0]])), 0.5) }
@@ -233,4 +234,143 @@ fn what_makes_no_sense_is_refused_with_where_it_is() {
         (json!({"by": ["fin"], "depth": 0.05, "mask": {"sphere": [3, 3, 3]}}), "misses the skin"),
         (json!({"by": ["fin"], "depth": 0.05, "bounce": 1}), "bounce"),
     ] { let e = fails(v.clone()); assert!(e.contains(says), "{v}: {e}"); }
+}
+
+/// The furthest in and out over a clip, at its keys and between them, straight from the file.
+fn range(f: &File, lod: usize) -> [f64; 2] {
+    (0..=120).map(|i| f.at(lod, i as f64 / 60.0)).fold([0.0, 0.0], |[a, b], s| [f64::max(a, s.deepest()), f64::max(b, s.highest())])
+}
+
+/// Two areas over the same skin give no more than one of them, wherever it is written, and
+/// each area's row says what all of them do together.
+#[test]
+fn areas_that_overlap_share_one_depth_and_what_is_bone_to_one_is_bone_to_all() {
+    let one = json!({"by": ["fin"], "depth": 0.03});
+    let single = build(&soft(seal(), one.clone())).unwrap();
+    let mut r = soft(seal(), one.clone());
+    // The second has more to give, but only near the front.
+    r["soft"]["again"] = one.clone();
+    let twice = build(&r).unwrap();
+    let (a, b) = (range(&single, 0), range(&twice, 0));
+    println!("one {a:?} two {b:?} {} {}", twice.report["soft"]["side"], twice.report["soft"]["again"]);
+    // It needs more than 0.03, so a second area on top would go on to 0.06.
+    assert!(a[0] > 0.029 && b[0] < 0.0302 && (a[0] - b[0]).abs() < 1e-3 && b[1] < a[1] + 2e-3);
+    for name in ["side", "again"] { assert!((twice.report["soft"][name]["pressed"].as_f64().unwrap() - b[0]).abs() < 1e-3); }
+    // Written the other way round, with one of them deeper, it is as deep as the deeper one.
+    let deeper = |first: f64, second: f64| { let mut r = soft(seal(), json!({"by": ["fin"], "depth": first})); r["soft"]["again"] = json!({"by": ["fin"], "depth": second}); range(&build(&r).unwrap(), 0)[0] };
+    let (x, y) = (deeper(0.02, 0.035), deeper(0.035, 0.02));
+    println!("{x} {y}");
+    assert!(x < 0.0352 && y < 0.0352 && x > 0.032 && y > 0.032);
+    // Bone in one of them.
+    let s = single.at(0, 1.0);
+    let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
+    let p = single.at(0, 0.0).was[low];
+    r["soft"]["again"]["protect"] = json!([{"mask": {"sphere": [p[0], p[1] + shift(&single), p[2]]}, "radius": 0.06, "band": 0.04}]);
+    let firm = build(&r).unwrap();
+    let (built, held) = (firm.at(0, 0.0).was, firm.at(0, 1.0));
+    let near = built.iter().zip(&held.out).filter(|(q, _)| len(sub(**q, p)) < 0.04).map(|x| x.1.abs()).fold(0.0, f64::max);
+    assert!(near < 1e-4, "{near}");
+}
+
+/// What is said to be still in it is what motion touch finds in the file: where the skin can't
+/// give at all, and where the limb was in it as built and goes deeper.
+#[test]
+fn what_is_still_in_it_is_measured_on_the_finished_skin() {
+    // All that the limb comes to is bone.
+    let f = build(&soft(seal(), json!({"by": ["fin"], "depth": 0.06, "protect": [{"mask": {"sphere": [0.25, 0.45, -0.05]}, "radius": 0.3, "band": 0.05}]}))).unwrap();
+    let still = &f.row()["stillIn"];
+    let measured = |f: &File, still: &Value| f.overlap("body", still["part"].as_str().unwrap(), 0, still["time"].as_f64().unwrap());
+    println!("bone {} {}", f.row(), measured(&f, still));
+    assert!(range(&f, 0)[0] < 0.01 && (still["by"].as_f64().unwrap() - measured(&f, still)).abs() < 0.1 * measured(&f, still) + 1e-3);
+    // A stone set 0.03 into the side as it is built, and then pushed further in.
+    let stone_in = |by: f64, depth: f64| {
+        let mut r = seal();
+        r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.04, 0], "radii": [0.07, 0.07, 0.07]}]}}]);
+        clip(&mut r, json!({"bone:stone.translation": [[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, -by, 0, 0], [1.2, -by, 0, 0], [1.6, 0, 0, 0], [2, 0, 0, 0]]}));
+        build(&soft(r, json!({"by": ["stone"], "depth": depth}))).unwrap()
+    };
+    let stone = |by: f64| stone_in(by, 0.06);
+    let (none, more) = (stone(0.0), stone(0.025));
+    let set = |f: &File, t: f64| f.touch("body", "stone", 0, t)["setInM"].as_f64().unwrap() / f.scale;
+    println!("as built {} {}, more {} {}", none.row(), set(&none, 1.0), more.row(), set(&more, 1.0));
+    // What was there isn't pressed by a clip, but for the sway of the body itself, and only
+    // what is more is given way to.
+    let was = set(&none, 1.0);
+    assert!(was > 0.02 && none.row()["pressed"].as_f64().unwrap() < 0.006 && none.row()["stillIn"].is_null());
+    assert!((more.row()["pressed"].as_f64().unwrap() - 0.025).abs() < 0.007);
+    assert!((set(&more, 1.0) - was).abs() < 0.007 && more.row()["stillIn"].is_null(), "{was}");
+    // With too little depth it is told, with how much of it was there as built.
+    let firm = stone_in(0.025, 0.004);
+    let still = &firm.row()["stillIn"];
+    println!("firm {} {}", firm.row(), set(&firm, 1.0));
+    assert!((still["by"].as_f64().unwrap() - set(&firm, still["time"].as_f64().unwrap())).abs() < 2e-3 && (still["asBuilt"].as_f64().unwrap() - was).abs() < 5e-3 && still["by"].as_f64().unwrap() > 0.97 * set(&firm, 1.0));
+}
+
+/// With too few shapes it says how far off they are, and still never goes past the depth: at
+/// the keys, between them, or where two shapes are on at once.
+#[test]
+fn too_few_shapes_are_told_and_stay_within_the_depth() {
+    let sweep = |shapes: usize| {
+        let mut r = seal();
+        // Over the skin from front to back while it presses, and the other fin out of step.
+        clip(&mut r, json!({"bone:fin_0_L.rotation": [[0, 0, 0, 0], [0.4, 0, 44, 25], [0.8, 0, 50, 0], [1.2, 0, 44, -25], [1.6, 0, 0, 0], [2, 0, 0, 0]],
+            "bone:fin_0_R.rotation": [[0, 0, 0, 0], [0.6, 0, 0, 0], [1.0, 0, -44, -25], [1.4, 0, -50, 25], [1.8, 0, 0, 0], [2, 0, 0, 0]]}));
+        build(&soft(r, json!({"by": ["fin"], "depth": 0.03, "shapes": shapes}))).unwrap()
+    };
+    let (few, many) = (sweep(3), sweep(80));
+    println!("few {} many {}", few.row(), many.row());
+    assert!(few.targets() == 3 && few.row()["off"]["ranOut"] == 3 && many.row()["off"].get("ranOut").is_none());
+    for f in [&few, &many] { for lod in 0..2 { let r = range(f, lod); println!("{lod} {r:?}"); assert!(r[0] < 0.0305 && r[1] < 0.0305, "{r:?}"); } }
+    // As far off as it says, against the one with enough.
+    let off = few.row()["off"]["most"].as_f64().unwrap();
+    let t = few.row()["off"]["time"].as_f64().unwrap();
+    let seen = few.at(0, t).out.iter().zip(&many.at(0, t).out).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    println!("off {off} seen {seen}");
+    assert!((off - seen).abs() < 0.25 * off + 1e-3);
+    let told = gb_tools::gates::soft_flags(&json!([few.report]));
+    assert!(told.iter().any(|f| f["issue"] == "tooFewShapes" && f["severity"] == "warning"), "{told:?}");
+}
+
+/// How soon a dent begins is in seconds, whatever the clip's keys, and 0 is not at all.
+#[test]
+fn a_dent_begins_when_it_is_told_to_at_any_rate() {
+    let at = |fps: f64, ease: f64, release: f64, length: f64| {
+        let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06, "ease": ease, "release": release}));
+        r["motion"]["fps"] = json!(fps);
+        r["motion"]["clips"]["press"]["length"] = json!(length);
+        let f = build(&r).unwrap();
+        // When its dent is first and last there, and the first key at which it is touched.
+        let deep = |t: f64| f.at(0, t).deepest() > 1e-3;
+        let on = (0..=200).map(|i| i as f64 / 100.0).find(|t| deep(*t)).unwrap();
+        let off = (0..=200).rev().map(|i| i as f64 / 100.0).find(|t| deep(*t)).unwrap();
+        (on, off, f)
+    };
+    let (exact, slow, fast) = (at(60.0, 0.0, 0.0, 2.0), at(30.0, 0.2, 0.0, 2.0), at(60.0, 0.2, 0.0, 2.0));
+    println!("exact {} {}, eased {} {} at 30 and {} {} at 60", exact.0, exact.1, slow.0, slow.1, fast.0, fast.1);
+    // Up to 0.2 s sooner and later, and the same at both rates.
+    assert!((0.08..=0.22).contains(&(exact.0 - fast.0)) && (0.08..=0.22).contains(&(fast.1 - exact.1)));
+    assert!((slow.0 - fast.0).abs() < 0.04 && (slow.1 - fast.1).abs() < 0.04);
+    // With neither, it is there only while something is in the skin.
+    let hard = |t: f64| { let mut r = seal(); r["motion"]["fps"] = json!(60); let f = build(&r).unwrap(); f.overlap("body", "fin_L", 0, t) };
+    assert!(hard(exact.0 + 0.02) > 0.0 && hard(exact.0 - 0.03) < 2e-3);
+    // The ends of the loop meet, with a longer one too.
+    let long = at(30.0, 0.07, 0.1, 4.0);
+    for f in [&slow.2, &fast.2, &long.2] { let (a, b) = (f.at(0, 0.0), f.at(0, f.report["duration"].as_f64().unwrap_or(2.0))); assert!(a.out.iter().zip(&b.out).all(|(a, b)| (a - b).abs() < 1e-4)); }
+}
+
+/// A pad that is pressed after the dent, on the same skin, is in what the row says.
+#[test]
+fn the_row_counts_a_pad_on_the_same_skin() {
+    let mut r = soft(sitter(), json!({"by": ["hind"], "depth": 0.05}));
+    let plain = build(&r).unwrap();
+    r["pads"] = json!({"belly": {"mask": {"region": "body"}, "depth": 0.05}});
+    // Down onto the ground while the leg is folded.
+    r["motion"]["clips"]["press"]["ground"] = json!(true);
+    r["motion"]["clips"]["press"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.8, 0, -0.42, 0], [1.2, 0, -0.42, 0], [2, 0, 0, 0]]);
+    let f = build(&r).unwrap();
+    let t = f.row()["time"].as_f64().unwrap();
+    let s = f.at(0, t);
+    let deep = s.out.iter().zip(&s.part).filter(|x| !x.1.starts_with("hind")).map(|x| -x.0).fold(0.0, f64::max);
+    println!("plain {} padded {} file {deep} {}", plain.row(), f.row(), f.report["pads"]);
+    assert!((f.row()["pressed"].as_f64().unwrap() - deep).abs() < 0.1 * deep + 1e-3);
 }

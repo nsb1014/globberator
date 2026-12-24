@@ -547,6 +547,30 @@ fn skin_that_turns_under_a_root_is_told_of() {
     assert!(clips[0].report["glides"]["fin_0_L"]["squeezedFlat"].is_number(), "{}", clips[0].report["glides"]);
 }
 
+/// Soft skin that is pressed in beside a root goes from under it, after it was put in place.
+/// That is told, and not where the dent is somewhere else.
+#[test]
+fn a_dent_in_soft_skin_under_a_root_is_told_of() {
+    let with = |z: f64, soft: bool| {
+        let mut r = swimmer();
+        // A ball over the body that is pushed down onto it, by a hand's breadth.
+        r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r1", "r2", 0.5], "theta": 40, "depth": 1.35}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0, z], "radii": [0.06, 0.06, 0.06]}]}}]);
+        if soft { r["soft"] = json!({"side": {"by": ["ball"], "depth": 0.05}}); }
+        clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0.03], [2, 0.03]], "bone:ball.translation": [[0, 0, 0, 0], [0.8, -0.06, -0.05, 0], [1.2, -0.06, -0.05, 0], [2, 0, 0, 0]]}));
+        build(&r).unwrap()
+    };
+    let (hard, near, far) = (with(0.0, false), with(0.0, true), with(0.4, true));
+    let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
+    println!("hard {} near {} far {} soft {}", row(&hard), row(&near), row(&far), near.report["soft"]);
+    assert!(row(&hard)["skinMovedAfter"].is_null() && row(&far)["skinMovedAfter"].is_null() && far.report["soft"]["side"]["pressed"].as_f64().unwrap() > 0.02);
+    // No further than the skin itself goes in the file, and the root stays where it was put.
+    let ((a, _), (b, _)) = (near.skin(0, Some(1.0)), hard.skin(0, Some(1.0)));
+    let went = a.iter().zip(&b).map(|(a, b)| len(sub(*a, *b))).fold(0.0, f64::max);
+    let told = row(&near)["skinMovedAfter"]["distance"].as_f64().unwrap();
+    assert!(told > 0.002 && told < went && went > 0.02, "{told} {went}");
+    assert!(len(sub(near.joint("fin_0_L", Some(1.0)).0, hard.joint("fin_0_L", Some(1.0)).0)) < 1e-6);
+}
+
 /// How much each face near the limbs is drawn out and squeezed at the ends of the glide,
 /// against the start, over all of the skin and not only at its worst. Each is the share of
 /// the skin, by area, that is past it: a half, a tenth, a hundredth.

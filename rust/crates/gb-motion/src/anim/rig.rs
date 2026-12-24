@@ -209,6 +209,8 @@ pub struct AnimRig {
     pub locomotion: Option<String>,
     /// The names of the asset's shapes.
     pub shapes: Vec<String>,
+    /// By clip, what its finished skin did when it was posed before.
+    pub felt: std::collections::BTreeMap<String, Vec<gb_rig::asset::Felt>>,
     /// How far each shape moves joints from their parents, when it is full on.
     pub pulls: Vec<Vec<(usize, V3)>>,
     /// How much each shape lengthens and thickens the bones it stretches.
@@ -527,6 +529,7 @@ impl AnimRig {
             links: crate::links::Links::new(asset),
             glides: crate::glides::Glides::new(asset),
             skin: super::skin::Skin::of(asset, motion),
+            felt: asset.felt.clone(),
             pads: asset.layout.pads.iter().map(|p| p.id.clone()).collect(),
             rests: super::settle::Rests::of(asset, motion),
             reshape: asset.reshape.clone(),

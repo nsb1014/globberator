@@ -69,6 +69,9 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
   `noClearSide` in the report gives a time when the skin was squeezed flat or inside out there,
   so the bones were used instead.
 - **`rides`** in the report lists the bones that move that skin.
+- **The grip goes along with a dent.** Where another limb presses [soft skin](soft.md), a [pad](pads.md) goes flat or a
+  shape follows a bend, the clip is posed once more with that known. A limb that makes the dent itself isn't led by it.
+- **`skinFollows`** in the report means that the skin still moves away, because the hold changes what moves it. Hold another place.
 - [Loose skin](loose.md) is held still where it is gripped.
 
 ## Slide a grip

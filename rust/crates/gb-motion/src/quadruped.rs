@@ -696,13 +696,41 @@ pub const MIN_CYCLE_KEYS: f64 = 24.0;
 /// sniff) fall back to the quadruped engine when the body has fore and hind legs.
 pub fn build_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
     let recipe = &*recipe.expanded()?;
-    let mut clips = posed_clips(asset, recipe, only)?;
-    finish_clips(asset, recipe, &mut clips)?;
-    Ok(clips)
+    let mut posed = posed_clips(asset, recipe, only)?;
+    let mut clips = posed.clone();
+    let off = answer(asset, recipe, &mut clips, None)?;
+    let again: Vec<usize> = (0..clips.len()).filter(|&i| off[i].iter().any(|o| o.shows())).collect();
+    if again.is_empty() { for (c, o) in clips.iter_mut().zip(&off) { crate::follow::tell(c, o); } return Ok(clips); }
+    // Dents, pads and shapes that follow a bend have moved skin that something holds. Pose those
+    // clips once more with what their skin did known, and let everything answer to them again.
+    // Once is enough unless the grip itself is what moves the skin, and then the report says so.
+    let felt: Vec<(String, Vec<gb_rig::asset::Felt>)> = again.iter().map(|&i| (clips[i].name.clone(), crate::follow::felt(asset, &clips[i], &posed[i].shapes))).collect();
+    let mut known = asset.clone();
+    for (&i, (name, mut felt)) in again.iter().zip(felt) {
+        let own = asset.shapes.len();
+        let from = known.shapes.len() - own;
+        known.shapes.extend(clips[i].dents.iter().map(|d| (**d).clone()));
+        for f in felt.iter_mut().filter(|f| f.shape >= own) { f.shape += from; }
+        known.felt.insert(name, felt);
+    }
+    let names: Vec<String> = again.iter().map(|&i| clips[i].name.clone()).collect();
+    for c in posed_clips(&known, recipe, Some(&names))? { if let Some(p) = posed.iter_mut().find(|p| p.name == c.name) { *p = c; } }
+    let off = answer(asset, recipe, &mut posed, Some(&known))?;
+    for (c, o) in posed.iter_mut().zip(&off) { crate::follow::tell(c, o); }
+    Ok(posed)
 }
 
-/// What answers to a posed clip, in this order.
+/// What answers to a posed clip.
 pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
+    let off = answer(asset, recipe, clips, None)?;
+    for (c, o) in clips.iter_mut().zip(&off) { crate::follow::tell(c, o); }
+    Ok(())
+}
+
+/// Everything that answers to a posed clip, in this order, and how far that leaves each
+/// clip's holds from the skin that they are on. `known` is what they were posed with.
+fn answer(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip], known: Option<&Asset>) -> Result<Vec<Vec<crate::follow::Off>>> {
+    let before: Vec<_> = clips.iter().map(|c| c.shapes.clone()).collect();
     // Roots that glide go back to their places, for whatever has moved the body since.
     let glides = crate::glides::Glides::new(asset);
     let links = crate::links::Links::new(asset);
@@ -742,7 +770,8 @@ pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip])
     }
     softs.tell(recipe, clips, &told);
     clips.par_iter_mut().for_each(|c| glides.check(asset, c));
-    Ok(())
+    // Last, so that a grip is judged by the skin as it is exported.
+    Ok(clips.par_iter().zip(&before).map(|(c, b)| crate::follow::off(asset, c, &crate::follow::felt(asset, c, b), known)).collect())
 }
 
 /// Every clip as it is posed, with its corrections, before `finish_clips`.

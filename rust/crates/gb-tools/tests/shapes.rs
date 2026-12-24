@@ -1,4 +1,5 @@
 //! `shapes`: skin that moves to another form and back, read from the exported file.
+mod common;
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -246,10 +247,10 @@ fn a_shape_follows_the_turn_that_is_exported() {
     }
 }
 
-/// A hold is worked out before the skin follows a bend. Where that lifts the
-/// skin under the grip, the hold's row says how far.
+/// Skin follows a bend after holds are worked out, so where that lifts the skin under a
+/// grip, the hold is worked out again and the grip goes out with it.
 #[test]
-fn a_hold_on_skin_that_follows_a_bend_says_it_is_off() {
+fn a_hold_goes_with_skin_that_follows_a_bend() {
     let go = |reach: V3| {
         let mut r = recipe(json!({"puff": {"follow": {"bones": ["chest"], "by": [0, 0, 20]}, "ops": [{"op": "inflate", "mask": {"sphere": reach}, "radius": 0.1, "falloff": 0.1, "strength": 0.05}]}}),
             json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.6, 0, 0, 20], [1, 0, 0, 20]]},
@@ -260,16 +261,20 @@ fn a_hold_on_skin_that_follows_a_bend_says_it_is_off() {
         let b = build(r).unwrap();
         // How far the skin under the hand really goes, in the file.
         let hand = b.plain.joint_transforms(Some("act"), 0.9).unwrap().into_iter().find(|j| j.name == "arm_end_L").unwrap().position;
-        let skin = b.plain.scene(0, Some("act"), 0.9, false).unwrap().meshes.remove(0).positions;
+        let mesh = b.glb.scene(0, Some("act"), 0.9, false).unwrap().meshes.remove(0);
+        let skin = mesh.positions;
         let away = |i: usize| len(sub([0, 1, 2].map(|k| skin[3 * i + k] as f64), hand));
         let moved = b.moved(0, 0.9);
-        let under = (0..moved.len()).min_by(|a, c| away(*a).total_cmp(&away(*c))).unwrap();
-        (b.report["holds"][0].clone(), len(moved[under].1))
+        // Of the body's own skin, and not the hand's.
+        let own = b.plain.glb.read(b.plain.glb.json["meshes"][0]["primitives"][0]["attributes"]["_REGION"].as_u64().unwrap() as usize).unwrap().0;
+        let regions = &b.plain.glb.json["scenes"][0]["extras"]["globberator"]["regions"];
+        let under = (0..moved.len()).filter(|i| regions[own[*i] as usize] == "body").min_by(|a, c| away(*a).total_cmp(&away(*c))).unwrap();
+        (b.report["holds"][0].clone(), len(moved[under].1), mesh.indices.chunks_exact(3).filter(|f| f.iter().all(|i| regions[own[*i as usize] as usize] == "body"))
+            .map(|f| { let [a, b, c] = [f[0], f[1], f[2]].map(|i| [0, 1, 2].map(|k| skin[3 * i as usize + k] as f64)); common::point_triangle(hand, a, b, c) }).fold(f64::INFINITY, f64::min))
     };
-    let ((on, went), (away, _)) = (go(SIDE), go([0.0, 0.5, -0.4]));
-    assert_eq!(on["code"], "motion.holdSkinFollows", "{on}");
-    assert!(on["reached"] == false && went > 0.01 && (on["skinFollows"]["by"].as_f64().unwrap() - went).abs() < 0.2 * went && on["skinFollows"]["shape"] == "puff", "{went} {on}");
-    assert!(away["skinFollows"].is_null() && away["code"] != "motion.holdSkinFollows", "{away}");
+    let ((on, went, off), (away, _, still)) = (go(SIDE), go([0.0, 0.5, -0.4]));
+    assert!(went > 0.01 && off < 0.002 && still < 0.002, "the skin goes out by {went} and leaves the hand {off} away, and {still} when it stays: {on}");
+    for row in [&on, &away] { assert!(row["skinFollows"].is_null() && row["reached"] == true, "{row}"); }
     for row in [&on, &away] { assert!(row.as_object().unwrap().keys().all(|k| !k.starts_with('_')), "{row}"); }
 }
 

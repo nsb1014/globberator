@@ -503,8 +503,9 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // A limb that a grip puts somewhere else is meant to be there, and not where a glide found it.
     let ungripped = (!glided.is_empty()).then(|| quats.clone());
     // Grips last, so that nothing above moves them again.
+    let felt = an.rig.felt.get(name).map_or(&[][..], |f| f);
     let solved = match &compiled_ops {
-        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt).with_context(|| format!("clip {name}"))?,
         None => vec![],
     };
     // Layers move only pieces that no grip depends on.
@@ -521,7 +522,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
-    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes)).unwrap_or_default();
+    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes, felt)).unwrap_or_default();
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.

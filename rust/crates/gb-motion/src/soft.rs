@@ -706,6 +706,12 @@ pub fn basis(keys: &[&Row], count: usize, within: f64, most: usize) -> (Vec<usiz
     (chosen, mix)
 }
 
+/// The regions that press a shape in, when it is a dent.
+pub(crate) fn pressed_by(asset: &Asset, shape: &str) -> Vec<String> {
+    let area = shape.strip_prefix("soft_").and_then(|s| s.rsplit_once('_')).map(|s| s.0);
+    asset.layout.soft.iter().filter(|s| Some(s.name.as_str()) == area).flat_map(|s| &s.by).map(|r| asset.regions[*r as usize].clone()).collect()
+}
+
 /// Give the asset the shapes that its clips brought, when the clips are finished.
 pub fn adopt(asset: &mut Asset, clips: &mut [Clip]) {
     let own = asset.shapes.len();

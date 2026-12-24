@@ -32,6 +32,8 @@ pub struct Asset {
     pub region: Vec<u32>,
     /// How far each vertex moves in each shape, at full strength.
     pub shapes: Vec<Shape>,
+    /// For a clip that is posed once more: what its finished skin did, which its holds go by.
+    pub felt: std::collections::BTreeMap<String, Vec<Felt>>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
     /// With a sculpt stack applied: the same build without it, which the
@@ -43,6 +45,16 @@ pub struct Asset {
     pub reshape: Option<crate::cage::Reshape>,
     /// Where each vertex was before the cages, in the recipe's space. Empty without any.
     pub rests: Vec<V3>,
+}
+
+/// A shape that came on only after the holds of a clip were solved.
+#[derive(Clone, Debug)]
+pub struct Felt {
+    pub shape: usize,
+    /// How much further on it is than when they were, at each key.
+    pub on: Vec<f32>,
+    /// The regions that press it in. What presses it isn't carried along by it.
+    pub by: Vec<String>,
 }
 
 /// One of the recipe's `shapes` on the finished skin, in rest space.
@@ -291,7 +303,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
     };
     if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
@@ -598,7 +610,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
     if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); crate::soft::apply(&mut asset)?; }

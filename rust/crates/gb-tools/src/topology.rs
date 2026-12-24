@@ -184,6 +184,11 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             if let Some(to) = c.as_str().and_then(rename) { *c = json!(to); changed.push(format!("{at}/chain/{i}")); }
         }
     }
+    // `bone:arm_0` is both sides of a paired bone.
+    changed.extend(touched(next, &mut |n| {
+        let b = n.strip_prefix("bone:")?;
+        rename(b).or_else(|| rename(&format!("{b}_L")).and_then(|to| to.strip_suffix("_L").map(String::from))).map(|to| format!("bone:{to}"))
+    }));
     if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
         rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
     }
@@ -287,8 +292,22 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
     for k in ["sculpt", "shapes", "loose", "material", "cages", "pads"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
-/// Sculpt masks and protected zones name a limb or part, with or without a side.
+/// Offer every name in `motion.touches` for a new one. One entry can join several with `+`.
+fn touched(next: &mut Value, to: &mut dyn FnMut(&str) -> Option<String>) -> Vec<String> {
+    let mut changed = vec![];
+    for (i, row) in next.pointer_mut("/motion/touches").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        for (k, v) in row.get_mut("between").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            let Some(old) = v.as_str() else { continue };
+            let new = old.split('+').map(|n| to(n).unwrap_or_else(|| n.to_string())).collect::<Vec<_>>().join("+");
+            if new != old { *v = json!(new); changed.push(format!("/motion/touches/{i}/between/{k}")); }
+        }
+    }
+    changed
+}
+
+/// Sculpt masks, protected zones and touches name a limb or part, with or without a side.
 pub fn rename_region(next: &mut Value, uid: &str, to: &str) {
+    touched(next, &mut |n| n.strip_prefix(uid).filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
     sculpts(next, &mut |_, k, v| ["region", "membrane", "on"].contains(&k).then(|| v.strip_prefix(uid)).flatten().filter(|s| ["", "_L", "_R"].contains(s)).map(|s| format!("{to}{s}")));
 }
 

@@ -16,12 +16,6 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
                                        drawing; a part fused into the host's clay reports that it has no inside to cut
-  benchmark validate|lock|prepare|start|finish|score|ledger ...
-                                       the frozen construction benchmark (docs/benchmarks): validate the series against its lock,
-                                       prepare run packs with only the allowed context and a runner directory outside them, record
-                                       each run's start and finish from the runner's side, score the delivered GLB (measures, clip
-                                       gates, reviewer record), and total every started run per brief (first, assisted, corrected,
-                                       regression)
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,
                                        support schedule, typed ops (units, order, events, conflicts) and diagnostics
@@ -39,6 +33,11 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
                                        and motion indicators and the control to edit; --like repeats an earlier diagnosis
                                        on the same samples and camera to measure one edit and its undo
+  motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE]
+               [--out DIR [--video]] [--like TOUCH.json] [--seat M] [--tolerance M] [--voxel V]
+                                       which parts touch or go into each other in a clip: when, how deep, where on each, and
+                                       what a turn of each joint between them does. Without --between, every pair that
+                                       overlaps. --out also draws the worst; --like measures an earlier report again
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -425,7 +424,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = a.get("out").context("preview needs --out VIEWER.html")?;
             crate::preview::write(Path::new(&a.pos[0]), Path::new(out))
         }
-        "benchmark" => crate::benchmark::command(&a),
         "mount" => {
             need(a.pos.len() == 3 && a.pos[0] == "review" && a.get("out").is_some(), "mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
@@ -466,7 +464,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform ...")?;
+            if a.pos.first().map(String::as_str) == Some("touch") {
+                use crate::touches::{command, Args as Touch, USAGE};
+                need(a.pos.len() == 2, USAGE)?;
+                let lod = a.get("lod").filter(|l| *l != "all").map(|l| l.parse().map_err(|_| anyhow!("--lod is a number or all, got {l}"))).transpose()?;
+                let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
+                    seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
+                need(!t.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
+                let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                let like = a.get("like").map(read_json).transpose()?;
+                return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

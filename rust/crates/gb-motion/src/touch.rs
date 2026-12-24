@@ -1,0 +1,1071 @@
+//! What two parts of the skin do to each other in one pose: how far apart they
+//! are, or how deep one is in the other, and where on each.
+//!
+//! It works on any posed mesh, so the same measure serves a clip being made and
+//! the file it is exported to. A place is a triangle and a share of each corner,
+//! which stays the same place on the skin in every pose of that mesh.
+//!
+//! Skin near where two parts join always folds and presses there. That is their
+//! seat, and it is measured apart. It is found along the skin, so a hand that
+//! comes back to its own shoulder is not in its seat.
+use gb_core::bvh::{between_edges, cuts, Bvh, Winding};
+use gb_core::math::*;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// A place on the skin: a triangle and a share of each of its corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot { pub face: usize, pub share: V3 }
+
+fn corners(p: &[f32], t: &[u32], f: usize) -> [V3; 3] { [0, 1, 2].map(|k| vertex(p, t[3 * f + k] as usize)) }
+fn vertex(p: &[f32], v: usize) -> V3 { [0, 1, 2].map(|k| p[3 * v + k] as f64) }
+
+/// Where a point of a triangle's plane is, as a share of each corner.
+fn share([a, b, c]: [V3; 3], p: V3) -> V3 {
+    let (u, v, w) = (sub(b, a), sub(c, a), sub(p, a));
+    let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
+    let d = uu * vv - uv * uv;
+    if d <= 1e-300 { return [1.0, 0.0, 0.0]; }
+    let (y, z) = ((vv * wu - uv * wv) / d, (uu * wv - uv * wu) / d);
+    [1.0 - y - z, y, z]
+}
+
+/// One mesh at rest. Vertices split along a texture seam are one place.
+pub struct Mesh {
+    pub rest: Vec<f32>,
+    pub indices: Vec<u32>,
+    /// The first vertex at each vertex's place.
+    place: Vec<u32>,
+    /// Each place's neighbours along the skin, and how far they are.
+    next: Vec<Vec<(u32, f64)>>,
+    /// The triangles around each place.
+    around: Vec<Vec<u32>>,
+    height: f64,
+    tree: OnceLock<Bvh>,
+}
+
+impl Mesh {
+    pub fn new(rest: Vec<f32>, indices: Vec<u32>) -> Mesh {
+        let n = rest.len() / 3;
+        let mut first: HashMap<[u32; 3], u32> = HashMap::new();
+        let place: Vec<u32> = (0..n).map(|v| *first.entry([0, 1, 2].map(|k| rest[3 * v + k].to_bits())).or_insert(v as u32)).collect();
+        let (mut next, mut around) = (vec![vec![]; n], vec![vec![]; n]);
+        for (f, t) in indices.chunks_exact(3).enumerate() {
+            let q = [0, 1, 2].map(|k| place[t[k] as usize]);
+            for k in 0..3 {
+                let (a, b) = (q[k], q[(k + 1) % 3]);
+                if !around[a as usize].contains(&(f as u32)) { around[a as usize].push(f as u32); }
+                if a == b { continue; }
+                let l = len(sub(vertex(&rest, a as usize), vertex(&rest, b as usize)));
+                for (a, b) in [(a, b), (b, a)] { if !next[a as usize].iter().any(|x: &(u32, f64)| x.0 == b) { next[a as usize].push((b, l)); } }
+            }
+        }
+        let y = |f: fn(f64, f64) -> f64, from: f64| rest.chunks_exact(3).map(|p| p[1] as f64).fold(from, f);
+        let height = (y(f64::max, f64::NEG_INFINITY) - y(f64::min, f64::INFINITY)).max(1e-9);
+        Mesh { rest, indices, place, next, around, height, tree: Default::default() }
+    }
+
+    pub fn height(&self) -> f64 { self.height }
+
+    /// Where a spot is, on this mesh in the pose `p`.
+    pub fn at(&self, p: &[f32], s: Spot) -> V3 {
+        let c = corners(p, &self.indices, s.face);
+        add(add(scale(c[0], s.share[0]), scale(c[1], s.share[1])), scale(c[2], s.share[2]))
+    }
+
+    fn on(&self, face: usize, p: &[f32], at: V3) -> Spot { Spot { face, share: share(corners(p, &self.indices, face), at) } }
+
+    /// Find the places within `far` along the skin of any of `from`.
+    fn along(&self, from: impl Iterator<Item = u32>, far: f64, near: &mut Near) { self.search(from, far, near, |_, _| true, |_| false); }
+
+    /// The same, but only by places that `worth` allows, given how far they are,
+    /// and until `done` says so.
+    fn search(&self, from: impl Iterator<Item = u32>, far: f64, near: &mut Near, worth: impl Fn(u32, f64) -> bool, mut done: impl FnMut(u32) -> bool) {
+        near.clear(self.next.len());
+        for v in from { near.set(v, 0.0); }
+        while let Some(std::cmp::Reverse((d, v))) = near.heap.pop() {
+            let d = f64::from_bits(d);
+            if d > near.best[v as usize] { continue; }
+            if done(v) { return; }
+            for &(w, l) in &self.next[v as usize] { if d + l <= far && d + l < near.best[w as usize] && worth(w, d + l) { near.set(w, d + l); } }
+        }
+    }
+
+    /// Which of the triangles `to` come within `far` of `f` along the skin.
+    fn close_to(&self, f: u32, to: &[u32], far: f64, near: &mut Near) -> Vec<bool> {
+        let ends: Vec<[u32; 3]> = to.iter().map(|g| self.own(*g)).collect();
+        // No way along the skin is shorter than straight there.
+        let spots: Vec<V3> = ends.iter().flatten().map(|v| vertex(&self.rest, *v as usize)).collect();
+        let middle = scale(spots.iter().fold([0.0; 3], |m, q| add(m, *q)), 1.0 / spots.len().max(1) as f64);
+        let round = spots.iter().map(|q| len(sub(*q, middle))).fold(0.0, f64::max);
+        let mut found = vec![false; to.len()];
+        let mut left = to.len();
+        self.search(self.own(f).into_iter(), far, near, |w, d| d + len(sub(vertex(&self.rest, w as usize), middle)) - round <= far, |v| {
+            for (e, is) in ends.iter().zip(&mut found) { if !*is && e.contains(&v) { *is = true; left -= 1; } }
+            left == 0
+        });
+        found
+    }
+
+    fn own(&self, f: u32) -> [u32; 3] { [0, 1, 2].map(|k| self.place[self.indices[3 * f as usize + k] as usize]) }
+
+    /// Whether no corners of two triangles are within `far` in a straight line at
+    /// rest. Then they aren't along the skin either.
+    fn far_at_rest(&self, f: u32, g: u32, far: f64) -> bool {
+        let (c, d) = (corners(&self.rest, &self.indices, f as usize), corners(&self.rest, &self.indices, g as usize));
+        c.iter().all(|p| d.iter().all(|q| len(sub(*p, *q)) > far))
+    }
+}
+
+/// How far places are along the skin from where a search began. One is used again
+/// and again, since a search touches few of a mesh's places.
+#[derive(Default)]
+struct Near {
+    best: Vec<f64>,
+    set: Vec<u32>,
+    // Lengths as bits: they are never negative, so they sort the same.
+    heap: BinaryHeap<std::cmp::Reverse<(u64, u32)>>,
+}
+
+impl Near {
+    fn clear(&mut self, places: usize) {
+        self.heap.clear();
+        for v in self.set.drain(..) { self.best[v as usize] = f64::INFINITY; }
+        self.best.resize(places, f64::INFINITY);
+    }
+    fn set(&mut self, v: u32, d: f64) {
+        if self.best[v as usize].is_infinite() { self.set.push(v); }
+        self.best[v as usize] = d;
+        self.heap.push(std::cmp::Reverse((d.to_bits(), v)));
+    }
+    fn has(&self, v: u32) -> bool { self.best[v as usize].is_finite() }
+}
+
+/// The skin in one pose, with its normals. Every pair measured in it shares what
+/// was found out about the pose, so measure all of them before going to the next.
+pub struct Posed {
+    pub p: Vec<f32>,
+    pub n: Vec<f32>,
+    all: OnceLock<Bvh>,
+    wraps: OnceLock<Winding>,
+    crossed: OnceLock<Vec<(u32, u32)>>,
+    /// The tree of each part and the box around it, by the part's key.
+    trees: Mutex<HashMap<u64, Arc<Bvh>>>,
+    boxes: Mutex<HashMap<u64, (V3, V3)>>,
+    winds: Mutex<HashMap<u64, Arc<Winding>>>,
+}
+
+impl Posed {
+    pub fn new(p: Vec<f32>, n: Vec<f32>) -> Posed { Posed { p, n, all: Default::default(), wraps: Default::default(), crossed: Default::default(), trees: Default::default(), boxes: Default::default(), winds: Default::default() } }
+    fn all(&self, mesh: &Mesh) -> &Bvh { self.all.get_or_init(|| mesh.tree.get_or_init(|| Bvh::new(&mesh.rest, &mesh.indices)).moved(&self.p)) }
+
+    /// Find everything that goes through anything once, for many pairs to share.
+    pub fn cross_all(&self, mesh: &Mesh) {
+        self.crossed.get_or_init(|| {
+            let tree = self.all(mesh);
+            let mut out = vec![];
+            tree.overlaps(|f, g| {
+                let (f, g) = (f.min(g), f.max(g));
+                let own = mesh.own(f as u32);
+                if !mesh.own(g as u32).iter().any(|v| own.contains(v)) && cuts(&tree.corners(f), &tree.corners(g)) { out.push((f as u32, g as u32)); }
+            });
+            out
+        });
+    }
+
+    fn tree(&self, of: &Patch) -> Arc<Bvh> {
+        if let Some(t) = self.trees.lock().unwrap().get(&of.key) { return t.clone(); }
+        let t = Arc::new(of.tree.moved(&of.own(&self.p)));
+        self.trees.lock().unwrap().entry(of.key).or_insert(t).clone()
+    }
+
+    fn winding(&self, of: &Patch, tree: &Bvh) -> Arc<Winding> {
+        if let Some(w) = self.winds.lock().unwrap().get(&of.key) { return w.clone(); }
+        let w = Arc::new(Winding::new(tree));
+        self.winds.lock().unwrap().entry(of.key).or_insert(w).clone()
+    }
+
+    fn bounds(&self, of: &Patch) -> (V3, V3) {
+        if let Some(b) = self.boxes.lock().unwrap().get(&of.key) { return *b; }
+        let b = of.bounds(&self.p);
+        self.boxes.lock().unwrap().insert(of.key, b);
+        b
+    }
+}
+
+fn box_of(c: &[V3; 3]) -> (V3, V3) { ([0, 1, 2].map(|k| c[0][k].min(c[1][k]).min(c[2][k])), [0, 1, 2].map(|k| c[0][k].max(c[1][k]).max(c[2][k]))) }
+
+/// Some of a mesh's triangles.
+pub struct Patch {
+    faces: Vec<u32>,
+    places: Vec<u32>,
+    /// Says which triangles these are.
+    key: u64,
+    /// It has no inside, such as a web with one side.
+    sheet: bool,
+    /// The vertices it uses, and its tree at rest, which is of those alone.
+    vertices: Vec<u32>,
+    tree: Arc<Bvh>,
+    /// The edges only one of its triangles has.
+    rim: HashSet<(u32, u32)>,
+}
+
+impl Patch {
+    pub fn new(mesh: &Mesh, on: &dyn Fn(usize) -> bool) -> Patch {
+        let faces: Vec<u32> = (0..mesh.indices.len() / 3).filter(|&f| on(f)).map(|f| f as u32).collect();
+        let mut edges: HashMap<(u32, u32), usize> = HashMap::new();
+        let mut places = vec![];
+        for &f in &faces {
+            let q = [0, 1, 2].map(|k| mesh.place[mesh.indices[3 * f as usize + k] as usize]);
+            places.extend(q);
+            for k in 0..3 { let (a, b) = (q[k], q[(k + 1) % 3]); if a != b { *edges.entry((a.min(b), a.max(b))).or_default() += 1; } }
+        }
+        places.sort_unstable();
+        places.dedup();
+        let key = { let mut h = std::hash::DefaultHasher::new(); faces.hash(&mut h); h.finish() };
+        let own: Vec<u32> = faces.iter().flat_map(|&f| [0, 1, 2].map(|k| mesh.indices[3 * f as usize + k])).collect();
+        let mut vertices = own.clone();
+        vertices.sort_unstable();
+        vertices.dedup();
+        let own: Vec<u32> = own.iter().map(|v| vertices.binary_search(v).unwrap() as u32).collect();
+        let bvh = Bvh::new(&vertices.iter().flat_map(|&v| [0, 1, 2].map(|k| mesh.rest[3 * v as usize + k])).collect::<Vec<_>>(), &own);
+        let mut out = Patch { faces, places, key, vertices, tree: Arc::new(bvh), sheet: false, rim: edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect() };
+        // Just under its skin, a surface with an inside is all around.
+        let wraps = Winding::new(&out.tree);
+        let mut under: Vec<f64> = out.faces.iter().step_by(out.faces.len().div_ceil(64).max(1)).filter_map(|&f| {
+            let [a, b, c] = corners(&mesh.rest, &mesh.indices, f as usize);
+            let n = cross(sub(b, a), sub(c, a));
+            (len(n) > 0.0).then(|| wraps.at(&out.tree, sub(scale(add(add(a, b), c), 1.0 / 3.0), scale(norm(n), 1e-4 * mesh.height))))
+        }).collect();
+        under.sort_by(f64::total_cmp);
+        out.sheet = under.get(under.len() / 2).is_some_and(|w| *w < 0.75);
+        out
+    }
+
+    /// Its own vertices, out of those of the whole skin.
+    fn own(&self, p: &[f32]) -> Vec<f32> { self.vertices.iter().flat_map(|&v| [0, 1, 2].map(|k| p[3 * v as usize + k])).collect() }
+
+    fn bounds(&self, p: &[f32]) -> (V3, V3) {
+        self.places.iter().map(|&v| vertex(p, v as usize)).fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), q| ([0, 1, 2].map(|k| l[k].min(q[k])), [0, 1, 2].map(|k| h[k].max(q[k]))))
+    }
+
+    /// Some of its places in a pose, to tell how far it goes to the next.
+    pub fn some(&self, p: &[f32]) -> Vec<V3> { self.places.iter().step_by(self.places.len().div_ceil(128).max(1)).map(|&v| vertex(p, v as usize)).collect() }
+
+    /// A triangle of this part at one of its places.
+    fn face_at(&self, mesh: &Mesh, v: u32) -> u32 { *mesh.around[v as usize].iter().find(|f| self.has(**f)).unwrap() }
+
+    fn has(&self, f: u32) -> bool { self.faces.binary_search(&f).is_ok() }
+    pub fn is_empty(&self) -> bool { self.faces.is_empty() }
+    pub fn triangles(&self) -> &[u32] { &self.faces }
+}
+
+/// Two parts of one skin that may meet, or one that may meet itself.
+pub struct Pair {
+    pub a: Arc<Patch>,
+    /// None where a part is measured against itself.
+    pub b: Option<Arc<Patch>>,
+    /// Places in the seat of the join between them.
+    seat: HashSet<u32>,
+    /// Places on the join itself, and how far along the skin every place is from it.
+    join: Vec<u32>,
+    from_join: OnceLock<Vec<f64>>,
+    /// Places of a piece that is set into the other, and how deep they were set.
+    sunk: HashMap<u32, f64>,
+    /// Where they share skin, or are one part: which side each triangle is on, 1
+    /// or 2, else 0. Each has a hole where the other leaves it, so neither alone
+    /// can say what is inside it.
+    shared: Option<Vec<u8>>,
+    /// How far the seat reaches along the skin.
+    pub reach: f64,
+    /// Whether they are joined, or one is set into the other.
+    pub joined: bool,
+    /// Whether two triangles that crossed are close along the skin, which no pose changes.
+    close: Mutex<HashMap<(u32, u32), bool>>,
+}
+
+/// What two parts do in one pose.
+#[derive(Clone, Debug)]
+pub struct Reading {
+    /// The smallest distance between them. None where one is in the other, or
+    /// where they are joined and are near each other only beside their seat.
+    pub gap: Option<f64>,
+    /// How deep the deepest place of either is in the other, 0 if none is.
+    pub depth: f64,
+    /// Whether their surfaces pass through each other.
+    pub crosses: bool,
+    /// The place on each, where they are deepest or nearest.
+    pub spots: Option<[Spot; 2]>,
+    /// Those places in the pose.
+    pub points: [V3; 2],
+    /// The way the first has to go to come away from the second.
+    pub out: V3,
+    /// How many places of either are in the other.
+    pub inside: usize,
+    /// One is wholly in the other: 0 for the first, 1 for the second.
+    pub within: Option<usize>,
+    /// How deep they fold into each other in their seat, beyond the rest pose.
+    pub seat: f64,
+    /// Where that is, on each, and in the pose.
+    pub fold: Option<([Spot; 2], [V3; 2])>,
+    /// How deep they are in each other in their seat, all told.
+    pub set: f64,
+    /// Why the depth is only an estimate, if it is.
+    pub doubt: Option<&'static str>,
+}
+
+struct Best { depth: f64, spots: Option<[Spot; 2]>, points: [V3; 2], out: V3, wraps: f64 }
+
+const SHEET: &str = "one side is a sheet with no inside, so the depth is the lesser of how far the other reaches past each face";
+const HOLE: &str = "the deepest place is beside a hole in the other part, where inside and outside are hard to tell apart";
+
+impl Pair {
+    /// The parts whose triangles `a` and `b` pick, or one part and itself.
+    /// `reach` is how far their seat goes along the skin, else as far as the
+    /// join is wide from its middle, or for one part 8% of the height. `set` says
+    /// whether the parts two triangles belong to were built onto each other. Only
+    /// then is an overlap at rest a seat. Else it is as wrong as in any pose.
+    pub fn new(mesh: &Mesh, a: Arc<Patch>, b: Option<Arc<Patch>>, reach: Option<f64>, set: &dyn Fn(u32, u32) -> bool) -> Pair {
+        let sides = |a: &Patch, b: Option<&Patch>| { let mut s = vec![0; mesh.indices.len() / 3]; for (p, k) in [(Some(a), 1), (b, 2)] { for &f in p.iter().flat_map(|p| &p.faces) { s[f as usize] = k; } } s };
+        let Some(b) = b else { return Pair { shared: Some(sides(&a, None)), a, b: None, seat: HashSet::new(), sunk: HashMap::new(), reach: reach.unwrap_or(0.08 * mesh.height), joined: true, join: vec![], from_join: Default::default(), close: Default::default() } };
+        let mine: HashSet<u32> = a.places.iter().copied().collect();
+        let mut seam: HashSet<u32> = b.places.iter().copied().filter(|v| mine.contains(v)).collect();
+        // A piece set into another shares no skin with it. Its seat starts from what is sunk.
+        let mut pair = Pair { shared: (!seam.is_empty()).then(|| sides(&a, Some(&b))), a, b: Some(b), seat: HashSet::new(), sunk: HashMap::new(), reach: 0.0, joined: false, join: vec![], from_join: Default::default(), close: Default::default() };
+        let (ta, tb) = (pair.a.tree.clone(), pair.b.as_ref().unwrap().tree.clone());
+        for (from, to, tree) in [(&pair.a, pair.b.as_ref().unwrap(), &tb), (pair.b.as_ref().unwrap(), &pair.a, &ta)] {
+            if to.sheet { continue; }
+            let wraps = Winding::new(tree);
+            let (lo, hi) = to.bounds(&mesh.rest);
+            pair.sunk.extend(from.places.iter().copied().filter(|v| !seam.contains(v)).filter_map(|v| {
+                let p = vertex(&mesh.rest, v as usize);
+                if !((0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]) && wraps.at(tree, p) > 0.5) { return None; }
+                let h = tree.closest(p, f64::INFINITY, |_, _| true)?;
+                set(from.face_at(mesh, v), to.faces[h.face]).then_some((v, h.t))
+            }));
+        }
+        for (f, g) in crossings(mesh, &pair.a, &ta, pair.b.as_ref().unwrap(), &tb) {
+            if !set(f, g) { continue; }
+            for v in mesh.own(f).into_iter().chain(mesh.own(g)).filter(|v| !seam.contains(v)) { pair.sunk.entry(v).or_insert(0.0); }
+        }
+        seam.extend(pair.sunk.keys().copied());
+        pair.joined = !seam.is_empty();
+        pair.join = seam.iter().copied().collect();
+        pair.join.sort_unstable();
+        // Each join has a seat of its own size.
+        let mut left: std::collections::BTreeSet<u32> = seam.iter().copied().collect();
+        let mut near = Near::default();
+        while let Some(&start) = left.iter().next() {
+            let (mut ring, mut todo) = (vec![], vec![start]);
+            left.remove(&start);
+            while let Some(v) = todo.pop() {
+                ring.push(v);
+                for (w, _) in &mesh.next[v as usize] { if left.remove(w) { todo.push(*w); } }
+            }
+            let far = reach.unwrap_or_else(|| half_width(&ring.iter().map(|&v| vertex(&mesh.rest, v as usize)).collect::<Vec<_>>()));
+            pair.reach = pair.reach.max(far);
+            mesh.along(ring.into_iter(), far, &mut near);
+            pair.seat.extend(near.set.iter().copied());
+        }
+        pair
+    }
+
+    /// Whether the two are one piece of skin, or one part.
+    pub fn one_skin(&self) -> bool { self.shared.is_some() }
+
+    pub fn other(&self) -> &Patch { self.b.as_deref().unwrap_or(&self.a) }
+
+    fn seated(&self, mesh: &Mesh, f: u32) -> bool { !self.seat.is_empty() && (0..3).any(|k| self.seat.contains(&mesh.place[mesh.indices[3 * f as usize + k] as usize])) }
+
+    /// Where the two go through each other in a pose, in order.
+    fn lines(&self, mesh: &Mesh, pose: &Posed) -> Vec<(u32, u32)> {
+        let Some(all) = pose.crossed.get() else {
+            let mut own = crossings(mesh, &self.a, &pose.tree(&self.a), self.other(), &pose.tree(self.other()));
+            if self.b.is_none() { own.retain(|(f, g)| f < g); }
+            own.sort_unstable();
+            return own;
+        };
+        let mut own: Vec<(u32, u32)> = all.iter().filter_map(|&(f, g)| {
+            let Some(b) = &self.b else { return (self.a.has(f) && self.a.has(g)).then_some((f, g)) };
+            if self.a.has(f) && b.has(g) { Some((f, g)) } else if self.a.has(g) && b.has(f) { Some((g, f)) } else { None }
+        }).collect();
+        own.sort_unstable();
+        own
+    }
+
+    /// Measure one pose. Less than `enough` is touching.
+    pub fn measure(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, true) }
+
+    /// The same, but parts that are clear of each other don't say how far.
+    pub fn measure_touch(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, false) }
+
+    fn look(&self, mesh: &Mesh, pose: &Posed, enough: f64, far: bool) -> Reading {
+        if let Some(sides) = &self.shared {
+            let mut r = self.folded(mesh, pose, sides, enough);
+            if let Some(b) = self.b.as_ref().filter(|_| far && r.depth <= 0.0) { self.apart(mesh, &pose.p, (&pose.tree(&self.a), &pose.tree(b)), enough, &mut r); }
+            return r;
+        }
+        let b = self.other();
+        let p = &pose.p[..];
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
+        if self.a.is_empty() || b.is_empty() { return r; }
+        if !far {
+            let ((al, ah), (bl, bh)) = (pose.bounds(&self.a), pose.bounds(b));
+            if (0..3).any(|k| al[k] > bh[k] || bl[k] > ah[k]) { return r; }
+        }
+        let (ta, tb) = (pose.tree(&self.a), pose.tree(b));
+        let (ta, tb) = (&*ta, &*tb);
+        let mut best = Best { depth: 0.0, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], wraps: 1.0 };
+        let mut crossed = self.lines(mesh, pose);
+        crossed.retain(|(f, g)| !self.seated(mesh, *f) && !self.seated(mesh, *g));
+        r.crosses = !crossed.is_empty();
+        for (side, from, to, tree) in [(0, &*self.a, b, tb), (1, b, &*self.a, ta)] {
+            if to.sheet { continue; }
+            let wraps = pose.winding(to, tree);
+            let (lo, hi) = pose.bounds(to);
+            let boxed = |q: V3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
+            // `seated` is how deep it was set there, if it is in the seat: 0 if it was outside.
+            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>| -> bool {
+                if !boxed(q) { return false; }
+                let w = wraps.at(tree, q);
+                if w <= 0.5 { return false; }
+                let Some(h) = tree.closest(q, f64::INFINITY, |_, _| true) else { return false };
+                if let Some(was) = seated {
+                    r.set = r.set.max(h.t);
+                    if h.t - was > r.seat {
+                        let there = mesh.on(to.faces[h.face] as usize, p, h.point);
+                        r.seat = h.t - was;
+                        r.fold = Some(if side == 0 { ([spot(), there], [q, h.point]) } else { ([there, spot()], [h.point, q]) });
+                    }
+                    return false;
+                }
+                if h.t > best.depth {
+                    // Out through the nearest skin.
+                    let way = if h.t > 1e-9 { scale(sub(h.point, q), 1.0 / h.t) } else { normal(tree.corners(h.face)) };
+                    let there = mesh.on(to.faces[h.face] as usize, p, h.point);
+                    best = if side == 0 { Best { depth: h.t, spots: Some([spot(), there]), points: [q, h.point], out: way, wraps: w } }
+                        else { Best { depth: h.t, spots: Some([there, spot()]), points: [h.point, q], out: scale(way, -1.0), wraps: w } };
+                }
+                true
+            };
+            let mut free = 0;
+            let mut held = 0;
+            for &v in &from.places {
+                let seated = self.sunk.get(&v).copied().or_else(|| self.seat.contains(&v).then_some(0.0));
+                let at = || { let f = from.face_at(mesh, v) as usize;
+                    Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) } };
+                let hit = deep(vertex(p, v as usize), &at, seated);
+                if seated.is_none() { free += 1; held += hit as usize; }
+            }
+            r.inside += held;
+            if free > 0 && free == held && !self.joined { r.within = Some(side); }
+            // Corners miss a broad face that goes through between them.
+            let mut faces: Vec<u32> = crossed.iter().map(|c| if side == 0 { c.0 } else { c.1 }).collect();
+            faces.sort_unstable();
+            faces.dedup();
+            for f in faces {
+                for i in 0..=4 { for j in 0..=4 - i {
+                    let share = [i as f64 / 4.0, j as f64 / 4.0, (4 - i - j) as f64 / 4.0];
+                    if share.contains(&1.0) { continue; }
+                    let s = Spot { face: f as usize, share };
+                    deep(mesh.at(p, s), &|| s, None);
+                } }
+            }
+        }
+        if r.crosses && (self.a.sheet || b.sheet) {
+            // Past a sheet there is no inside. What passes through comes out by
+            // the nearer of its ends.
+            let (side, from, to, tree) = if b.sheet { (0, &*self.a, b, tb) } else { (1, b, &*self.a, ta) };
+            let mut past: [Option<(f64, Spot, Spot, V3, V3)>; 2] = [None, None];
+            for &v in from.places.iter().filter(|v| !self.seat.contains(v)) {
+                let q = vertex(p, v as usize);
+                let Some(h) = tree.closest(q, f64::INFINITY, |_, _| true) else { continue };
+                let f = to.faces[h.face] as usize;
+                let there = mesh.on(f, p, h.point);
+                // Off the end of the sheet there are no two sides.
+                let ends = [0, 1, 2].map(|k| mesh.place[mesh.indices[3 * f + k] as usize]);
+                if (0..3).any(|k| there.share[k] < 1e-6 && { let (x, y) = (ends[(k + 1) % 3], ends[(k + 2) % 3]); to.rim.contains(&(x.min(y), x.max(y))) }) { continue; }
+                let up = dot(sub(q, h.point), normal(tree.corners(h.face))) > 0.0;
+                if past[up as usize].is_none_or(|x| h.t > x.0) {
+                    let g = from.face_at(mesh, v) as usize;
+                    past[up as usize] = Some((h.t, Spot { face: g, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * g + k] as usize] == v { 1.0 } else { 0.0 }) }, there, q, h.point));
+                }
+            }
+            if let [Some(x), Some(y)] = past {
+                let (d, s, t, q, at) = if x.0 <= y.0 { x } else { y };
+                if d > best.depth {
+                    let way = norm(sub(at, q));
+                    best = if side == 0 { Best { depth: d, spots: Some([s, t]), points: [q, at], out: way, wraps: 1.0 } } else { Best { depth: d, spots: Some([t, s]), points: [at, q], out: scale(way, -1.0), wraps: 1.0 } };
+                }
+            }
+            r.doubt = Some(SHEET);
+        } else if best.depth > 0.0 && best.wraps < 0.7 { r.doubt = Some(HOLE); }
+        (r.depth, r.spots, r.points, r.out) = (best.depth, best.spots, best.points, best.out);
+        if r.depth <= 0.0 && far { self.apart(mesh, p, (ta, tb), enough, &mut r); }
+        r
+    }
+
+    /// The smallest distance between two parts that are clear of each other.
+    fn apart(&self, mesh: &Mesh, p: &[f32], (ta, tb): (&Bvh, &Bvh), enough: f64, r: &mut Reading) {
+        let b = self.other();
+        let mut least = f64::INFINITY;
+        let mut best: Option<(Spot, Spot, V3, V3)> = None;
+        // Joined parts are always near each other beside their seat. Two places are
+        // apart from that where the way between them along the skin, which has to go
+        // through the join, is twice as long as straight across.
+        let from_join = self.joined.then(|| self.from_join.get_or_init(|| { let mut near = Near::default(); mesh.along(self.join.iter().copied(), f64::INFINITY, &mut near); near.best }));
+        let came = |s: Spot, t: Spot, d: f64| from_join.is_none_or(|far| {
+            let way = |s: Spot| (0..3).map(|k| far[mesh.place[mesh.indices[3 * s.face + k] as usize] as usize]).fold(f64::INFINITY, f64::min);
+            way(s) + way(t) > 2.0 * d.max(enough)
+        });
+        for (side, from, to, tree) in [(0, &*self.a, b, tb), (1, b, &*self.a, ta)] {
+            for &v in from.places.iter().filter(|v| !self.seat.contains(v)) {
+                let q = vertex(p, v as usize);
+                let Some(h) = tree.closest(q, least, |f, _| !self.seated(mesh, to.faces[f])) else { continue };
+                if h.t >= least { continue; }
+                let f = from.face_at(mesh, v) as usize;
+                let s = Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) };
+                let t = mesh.on(to.faces[h.face] as usize, p, h.point);
+                if !came(s, t, h.t) { continue; }
+                least = h.t;
+                best = Some(if side == 0 { (s, t, q, h.point) } else { (t, s, h.point, q) });
+            }
+        }
+        // Two edges can pass nearer than any corner does.
+        if least.is_finite() {
+            for (i, &f) in self.a.faces.iter().enumerate().filter(|(_, f)| !self.seated(mesh, **f)) {
+                let c = ta.corners(i);
+                let (lo, hi) = box_of(&c);
+                tb.faces_near(lo, hi, least, |g, near| {
+                    if self.seated(mesh, b.faces[g]) { return; }
+                    let d = tb.corners(g);
+                    for x in 0..3 { for y in 0..3 {
+                        let (u, v) = between_edges([c[x], c[(x + 1) % 3]], [d[y], d[(y + 1) % 3]]);
+                        let l = len(sub(u, v));
+                        if l >= *near { continue; }
+                        let (s, t) = (mesh.on(f as usize, p, u), mesh.on(b.faces[g] as usize, p, v));
+                        if came(s, t, l) { *near = l; least = l; best = Some((s, t, u, v)); }
+                    } }
+                });
+            }
+        }
+        let Some((s, t, u, v)) = best else { return };
+        r.gap = Some(least);
+        r.spots = Some([s, t]);
+        r.points = [u, v];
+        r.out = if least > 1e-9 { scale(sub(u, v), 1.0 / least) } else { normal(corners(p, &mesh.indices, t.face)) };
+    }
+
+    /// Two parts of one skin, or one part, folded until it goes into itself.
+    ///
+    /// Skin that is all one piece can't get inside itself without a line where it
+    /// goes through. So this starts from those lines, leaves out the ones where a
+    /// fold only meets what is next to it, and follows the buried skin from there.
+    /// How deep it is, is how far back to the skin it went through.
+    fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64) -> Reading {
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
+        if self.a.is_empty() || self.other().is_empty() { return r; }
+        if self.a.sheet || self.other().sheet { r.doubt = Some("a sheet can't be measured against skin it is part of"); return r; }
+        let p = &pose.p[..];
+        let lines = self.lines(mesh, pose);
+        if lines.is_empty() { return r; }
+        let tree = pose.all(mesh);
+        let whole = pose.wraps.get_or_init(|| Winding::new(tree));
+        let own = |f: usize| mesh.own(f as u32);
+        let far = 2.0 * self.reach;
+        let mut near = Near::default();
+        let buried = |q: V3, up: V3| len(up) > 0.5 && whole.at(tree, add(q, scale(up, 1e-4 * mesh.height))) > 0.6;
+        // The two sides of a thin part, each behind the other at rest. Where they go
+        // through each other the part is squeezed, not folded.
+        let pinched = |f: u32, g: u32| {
+            let (c, d) = (corners(&mesh.rest, &mesh.indices, f as usize), corners(&mesh.rest, &mesh.indices, g as usize));
+            let off = sub(scale(add(add(d[0], d[1]), d[2]), 1.0 / 3.0), scale(add(add(c[0], c[1]), c[2]), 1.0 / 3.0));
+            dot(off, normal(c)) < 0.0 && dot(off, normal(d)) > 0.0
+        };
+        // Which lines are between skin that is far apart along the skin.
+        let mut starts: [Vec<u32>; 2] = Default::default();
+        let mut folds = vec![];
+        for same in lines.chunk_by(|x, y| x.0 == y.0) {
+            let f = same[0].0;
+            // What a pose before this one asked too is known.
+            let mut close: Vec<Option<bool>> = { let known = self.close.lock().unwrap(); same.iter().map(|l| known.get(l).copied()).collect() };
+            for (l, c) in same.iter().zip(&mut close) { if c.is_none() {
+                if mesh.far_at_rest(f, l.1, far) { *c = Some(false); } else if self.b.is_none() && pinched(f, l.1) { *c = Some(true); }
+            } }
+            let ask: Vec<u32> = same.iter().zip(&close).filter(|x| x.1.is_none()).map(|x| x.0 .1).collect();
+            if !ask.is_empty() {
+                let mut told = mesh.close_to(f, &ask, far, &mut near).into_iter();
+                for c in close.iter_mut().filter(|c| c.is_none()) { *c = told.next(); }
+                self.close.lock().unwrap().extend(same.iter().zip(&close).map(|(l, c)| (*l, c.unwrap())));
+            }
+            for (l, c) in same.iter().zip(close) {
+                if c.unwrap() { folds.push(*l); continue; }
+                starts[0].push(f);
+                starts[if self.b.is_some() { 1 } else { 0 }].push(l.1);
+            }
+        }
+        r.crosses = !starts[0].is_empty();
+        // Back out is the nearest skin of the other part. In one part, skin close by
+        // that faces the same way only carries on, and the far side of the same limb
+        // was as near, and behind, all along.
+        let near = std::cell::RefCell::new(near);
+        let through = |q: V3, up: V3, was: V3, start: &[u32], side: u8| {
+            // Only looked for once it makes a difference.
+            let found = std::cell::OnceCell::new();
+            tree.closest(q, f64::INFINITY, |f, up_f| {
+                if sides[f] != side { return false; }
+                if self.b.is_some() { return true; }
+                let back = dot(up_f, up) < 0.0 && dot(sub(q, tree.corners(f)[0]), up_f) < 0.0;
+                let (c, d) = (tree.corners(f), corners(&mesh.rest, &mesh.indices, f));
+                let middle = |c: [V3; 3]| scale(add(add(c[0], c[1]), c[2]), 1.0 / 3.0);
+                let off = sub(was, middle(d));
+                let other = dot(off, normal(d)) > 0.25 * len(off) || len(off) > 2.0 * len(sub(q, middle(c)));
+                if back == other { return back; }
+                found.get_or_init(|| mesh.along(start.iter().copied(), far, &mut near.borrow_mut()));
+                if own(f).iter().any(|w| near.borrow().has(*w)) { back } else { other }
+            })
+        };
+        // Skin that is in some third part says nothing of these two. The other part goes
+        // around what is in it, though not all the way where it has its hole.
+        let trees = self.b.as_ref().map(|b| [&**b, &*self.a].map(|p| { let t = pose.tree(p); (pose.winding(p, &t), t) }));
+        // One part alone goes around all of its own skin. There, what is in a third part
+        // comes out through that one. That skin came to it: at rest it was further off, and not over it.
+        let elsewhere = |q: V3, was: V3, by: f64| tree.closest(q, by, |f, up_f| {
+            if sides[f] != 0 || dot(sub(q, tree.corners(f)[0]), up_f) >= 0.0 { return false; }
+            let (c, d) = (tree.corners(f), corners(&mesh.rest, &mesh.indices, f));
+            let middle = |c: [V3; 3]| scale(add(add(c[0], c[1]), c[2]), 1.0 / 3.0);
+            let off = sub(was, middle(d));
+            len(off) > 2.0 * len(sub(q, middle(c))) && dot(off, normal(d)) > -0.25 * len(off)
+        }).is_some();
+        for (i, from) in [&self.a, self.other()].into_iter().enumerate() {
+            let mut keep = |q: V3, up: V3, was: V3, start: &[u32], spot: Spot| -> Option<bool> {
+                let Some(h) = through(q, up, was, start, if self.b.is_some() { 2 - i as u8 } else { 1 }) else { return Some(false) };
+                // In front of the other's skin, it is not in the other.
+                let front = dot(sub(q, h.point), normal(tree.corners(h.face))) > 1e-3 * h.t;
+                let other = match &trees { Some(t) => t[i].0.at(&t[i].1, q) < 0.4, None => elsewhere(q, was, h.t) };
+                if h.t > enough && (front || other) { return None; }
+                if h.t > r.depth {
+                    let there = mesh.on(h.face, p, h.point);
+                    let way = scale(sub(h.point, q), 1.0 / h.t.max(1e-12));
+                    r.depth = h.t;
+                    (r.spots, r.points, r.out) = if i == 0 { (Some([spot, there]), [q, h.point], way) } else { (Some([there, spot]), [h.point, q], scale(way, -1.0)) };
+                }
+                Some(h.t > enough)
+            };
+            let mut faces = std::mem::take(&mut starts[i]);
+            faces.sort_unstable();
+            faces.dedup();
+            let mut seen: HashSet<u32> = faces.iter().flat_map(|&f| own(f as usize)).collect();
+            // A limb can go in through the fold at its own root. That much is its seat,
+            // and what is buried past it is not.
+            if self.b.is_some() { seen.extend(folds.iter().flat_map(|l| own(if i == 0 { l.0 } else { l.1 } as usize))); }
+            let mut todo: Vec<u32> = seen.iter().copied().collect();
+            todo.sort_unstable();
+            let mine: HashSet<u32> = from.places.iter().copied().collect();
+            while let Some(v) = todo.pop() {
+                let q = vertex(p, v as usize);
+                let up = vertex(&pose.n, v as usize);
+                if !buried(q, up) { continue; }
+                if !self.seat.contains(&v) {
+                    let f = from.face_at(mesh, v) as usize;
+                    let spot = Spot { face: f, share: own(f).map(|w| if w == v { 1.0 } else { 0.0 }) };
+                    let Some(deep) = keep(q, up, vertex(&mesh.rest, v as usize), &[v], spot) else { continue };
+                    r.inside += deep as usize;
+                }
+                for &(w, _) in &mesh.next[v as usize] { if mine.contains(&w) && seen.insert(w) { todo.push(w); } }
+            }
+            // A broad face can go through with no corner in.
+            if r.inside == 0 {
+                for f in faces {
+                    for a in 0..=4 { for b in 0..=4 - a {
+                        let s = Spot { face: f as usize, share: [a as f64 / 4.0, b as f64 / 4.0, (4 - a - b) as f64 / 4.0] };
+                        let q = mesh.at(p, s);
+                        let up = norm(mesh.at(&pose.n, s));
+                        if !s.share.contains(&1.0) && buried(q, up) { keep(q, up, mesh.at(&mesh.rest, s), &own(f as usize), s); }
+                    } }
+                }
+            }
+        }
+        // In the seat, only how far the two sides of the fold go past each other.
+        for (f, g) in folds {
+            let (c, d) = (corners(p, &mesh.indices, f as usize), corners(p, &mesh.indices, g as usize));
+            for (side, c, d, f, g) in [(0, c, d, f, g), (1, d, c, g, f)] {
+                let up = normal(d);
+                for (k, v) in own(f as usize).into_iter().enumerate() {
+                    let deep = -dot(sub(c[k], d[0]), up);
+                    if deep <= r.seat || !buried(c[k], vertex(&pose.n, v as usize)) { continue; }
+                    let (at, middle) = (add(c[k], scale(up, deep)), scale(add(add(d[0], d[1]), d[2]), 1.0 / 3.0));
+                    let mut share = [0.0; 3];
+                    share[k] = 1.0;
+                    let (spot, there) = (Spot { face: f as usize, share }, mesh.on(g as usize, p, middle));
+                    r.seat = deep;
+                    r.fold = Some(if side == 0 { ([spot, there], [c[k], at]) } else { ([there, spot], [at, c[k]]) });
+                }
+            }
+        }
+        r.set = r.seat;
+        r
+    }
+}
+
+/// Half the width of a ring of points across its narrow way: the radius of a round
+/// one. A limb that lies along the body has a long join, and folds no wider for it.
+fn half_width(ring: &[V3]) -> f64 {
+    let n = ring.len().max(1) as f64;
+    let middle = scale(ring.iter().fold([0.0; 3], |m, p| add(m, *p)), 1.0 / n);
+    let mut c = [[0.0; 3]; 3];
+    for p in ring { let d = sub(*p, middle); for i in 0..3 { for j in 0..3 { c[i][j] += d[i] * d[j] / n; } } }
+    // The middle one of the three spreads (Smith, "Eigenvalues of a symmetric 3x3 matrix", 1961).
+    let mean = (c[0][0] + c[1][1] + c[2][2]) / 3.0;
+    let off = c[0][1].powi(2) + c[0][2].powi(2) + c[1][2].powi(2);
+    let size = (((0..3).map(|i| (c[i][i] - mean).powi(2)).sum::<f64>() + 2.0 * off) / 6.0).sqrt();
+    if size <= 1e-15 { return (2.0 * mean).sqrt(); }
+    let b: [V3; 3] = [0, 1, 2].map(|i| [0, 1, 2].map(|j| (c[i][j] - if i == j { mean } else { 0.0 }) / size));
+    let turn = (0.5 * dot(b[0], cross(b[1], b[2]))).clamp(-1.0, 1.0).acos() / 3.0;
+    let (most, least) = (mean + 2.0 * size * turn.cos(), mean + 2.0 * size * (turn + std::f64::consts::TAU / 3.0).cos());
+    (2.0 * (3.0 * mean - most - least).max(0.0)).sqrt()
+}
+
+fn normal([a, b, c]: [V3; 3]) -> V3 { norm(cross(sub(b, a), sub(c, a))) }
+
+/// Every two triangles of two parts that go through each other. Triangles that
+/// share a corner only meet there.
+fn crossings(mesh: &Mesh, a: &Patch, ta: &Bvh, b: &Patch, tb: &Bvh) -> Vec<(u32, u32)> {
+    let mut out = vec![];
+    if b.is_empty() { return out; }
+    for (i, &f) in a.faces.iter().enumerate() {
+        let c = ta.corners(i);
+        let (lo, hi) = box_of(&c);
+        let own = [0, 1, 2].map(|k| mesh.place[mesh.indices[3 * f as usize + k] as usize]);
+        tb.faces_near(lo, hi, 0.0, |j, _| {
+            let g = b.faces[j];
+            if (0..3).any(|k| own.contains(&mesh.place[mesh.indices[3 * g as usize + k] as usize])) { return; }
+            if cuts(&c, &tb.corners(j)) { out.push((f, g)); }
+        });
+    }
+    out
+}
+
+/// How far one part goes between two poses, next to the other as a whole. Each
+/// is what `Patch::some` gives.
+pub fn travels(own: [&[V3]; 2], other: [&[V3]; 2]) -> f64 {
+    let mean = |a: &[V3]| scale(a.iter().fold([0.0; 3], |m, p| add(m, *p)), 1.0 / a.len().max(1) as f64);
+    let went = sub(mean(other[1]), mean(other[0]));
+    own[0].iter().zip(own[1]).map(|(p, q)| len(sub(sub(*q, *p), went))).fold(0.0, f64::max)
+}
+
+/// How far a point goes along `way` for each degree a joint at `joint` turns,
+/// and the axis that takes it there.
+pub fn lever(joint: V3, point: V3, way: V3) -> (f64, V3) {
+    let turn = cross(sub(point, joint), way);
+    (len(turn).to_radians(), norm(turn))
+}
+
+/// How two parts are meant to meet: a row of a recipe's `motion.touches`.
+#[derive(Clone, Debug)]
+pub struct Meant {
+    pub path: String,
+    pub between: [String; 2],
+    pub kind: Kind,
+    /// The space to keep where they must stay clear, in recipe units.
+    pub gap: f64,
+    /// How deep the skin of one may go into the other, in recipe units.
+    pub depth: f64,
+    /// Every clip where there are none.
+    pub clips: Vec<String>,
+    /// Seconds.
+    pub span: (f64, f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// They stay apart.
+    Clear,
+    /// They touch, and one may go along the other.
+    Rest,
+    /// Soft skin gives way, by up to `depth`.
+    Press,
+}
+
+impl Kind { pub fn name(self) -> &'static str { match self { Kind::Clear => "clear", Kind::Rest => "rest", Kind::Press => "press" } } }
+
+impl Meant {
+    /// A recipe's `motion.touches`.
+    pub fn read(recipe: &gb_core::Recipe) -> anyhow::Result<Vec<Meant>> {
+        let Some(all) = recipe.get("motion").get("touches") else { return Ok(vec![]) };
+        let bad = |path: &str, message: &str, fix: &str| anyhow::Error::from(gb_core::diagnostic::Diagnostic::error("recipe.invalidField", gb_core::json::s(&recipe.0, "name").unwrap_or("recipe"), path.to_string(), message.to_string(), fix.to_string()));
+        let rows = all.as_array().ok_or_else(|| bad("/motion/touches", "touches is a list", "Write [{\"between\": [\"hand_L\", \"body\"], \"as\": \"rest\"}]"))?;
+        rows.iter().enumerate().map(|(i, v)| {
+            let path = format!("/motion/touches/{i}");
+            let o = v.as_object().ok_or_else(|| bad(&path, "a touch is an object", "Write {\"between\": [\"hand_L\", \"body\"], \"as\": \"rest\"}"))?;
+            if let Some(k) = o.keys().find(|k| !["between", "as", "gap", "depth", "clips", "start", "end", "note"].contains(&k.as_str())) {
+                return Err(bad(&format!("{path}/{}", gb_core::diagnostic::pointer(k)), "a touch has no such field", "Use between, as, gap, depth, clips, start, end or note"));
+            }
+            let two: Vec<String> = v["between"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
+            let between: [String; 2] = two.try_into().map_err(|_| bad(&format!("{path}/between"), "a touch is between two parts", "Name two parts, such as [\"hand_L\", \"body\"]"))?;
+            let kind = match v["as"].as_str() { Some("clear") => Kind::Clear, Some("rest") => Kind::Rest, Some("press") => Kind::Press,
+                _ => return Err(bad(&format!("{path}/as"), "as is clear, rest or press", "Use clear to keep them apart, rest where they touch, and press where soft skin gives way")) };
+            let n = |k: &str, d: f64| match v.get(k) { None => Ok(d), Some(x) => x.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or_else(|| bad(&format!("{path}/{k}"), "expected a number, 0 or more", "Lengths are in recipe units and times in seconds")) };
+            for (k, on) in [("gap", Kind::Clear), ("depth", Kind::Press)] {
+                if v.get(k).is_some() && kind != on { return Err(bad(&format!("{path}/{k}"), &format!("{k} is only for a touch that is {:?}", on.name()), "Leave it out, or change as")); }
+            }
+            if kind == Kind::Press && n("depth", 0.0)? == 0.0 { return Err(bad(&format!("{path}/depth"), "a press needs a depth: the most the skin may give", "Add depth, in recipe units")); }
+            let clips = match v.get("clips") { None => vec![], Some(c) => c.as_array().filter(|c| !c.is_empty() && c.iter().all(|x| x.is_string())).map(|c| c.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .ok_or_else(|| bad(&format!("{path}/clips"), "clips is a list of clip names", "Leave it out for every clip"))? };
+            let span = (n("start", 0.0)?, n("end", f64::INFINITY)?);
+            if span.0 >= span.1 { return Err(bad(&format!("{path}/end"), "a touch ends after it starts", "Give end a later time, in seconds")); }
+            Ok(Meant { gap: n("gap", 0.0)?, depth: n("depth", 0.0)?, path, between, kind, clips, span })
+        }).collect()
+    }
+
+    pub fn on(&self, clip: &str, t: f64) -> bool { (self.clips.is_empty() || self.clips.iter().any(|c| c == clip)) && t >= self.span.0 - 1e-6 && t <= self.span.1 + 1e-6 }
+}
+
+/// The parts a mesh's triangles belong to: that of two corners or more, else the first's.
+pub fn face_parts(indices: &[u32], part: &[u32]) -> Vec<u32> {
+    indices.chunks_exact(3).map(|t| { let [a, b, c] = [0, 1, 2].map(|k| part[t[k] as usize]); if b == c { b } else { a } }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Solid = (Vec<f32>, Vec<u32>);
+
+    /// A box from its middle and half sizes, each side cut into `n` by `n`.
+    fn block(at: V3, half: V3, n: usize) -> Solid {
+        let (mut p, mut t) = (vec![], vec![]);
+        for axis in 0..3 { for side in [-1.0, 1.0] {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            let base = (p.len() / 3) as u32;
+            for i in 0..=n { for j in 0..=n {
+                let mut q = [0.0; 3];
+                (q[axis], q[u], q[v]) = (side, 2.0 * i as f64 / n as f64 - 1.0, 2.0 * j as f64 / n as f64 - 1.0);
+                p.extend([0, 1, 2].map(|k| (at[k] + half[k] * q[k]) as f32));
+            } }
+            let id = |i: usize, j: usize| base + (i * (n + 1) + j) as u32;
+            for i in 0..n { for j in 0..n {
+                let [a, b, c, d] = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+                t.extend(if side > 0.0 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] });
+            } }
+        } }
+        (p, t)
+    }
+
+    fn join(list: &[Solid]) -> (Vec<f32>, Vec<u32>, Vec<usize>) {
+        let (mut p, mut t, mut own) = (vec![], vec![], vec![]);
+        for (k, (q, u)) in list.iter().enumerate() {
+            let base = (p.len() / 3) as u32;
+            p.extend(q);
+            t.extend(u.iter().map(|i| i + base));
+            own.extend(vec![k; u.len() / 3]);
+        }
+        (p, t, own)
+    }
+
+    fn pair_of(mesh: &Mesh, a: &dyn Fn(usize) -> bool, b: Option<&dyn Fn(usize) -> bool>, set: bool) -> Pair {
+        Pair::new(mesh, Arc::new(Patch::new(mesh, a)), b.map(|b| Arc::new(Patch::new(mesh, b))), None, &|_, _| set)
+    }
+
+    /// Two solids that are where they are given at rest, and what they do there and moved up.
+    fn from_rest(a: Solid, b: Solid, set: bool, up: f32) -> (Pair, Reading) {
+        let (p, t, own) = join(&[a.clone(), b]);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), set);
+        let mut now = p.clone();
+        for v in now[..a.0.len()].chunks_exact_mut(3) { v[1] += up; }
+        let r = pair.measure(&mesh, &Posed::new(now, p), 1e-3);
+        (pair, r)
+    }
+
+    /// An overlap at rest is only a seat where the two were built onto each other.
+    #[test]
+    fn two_that_overlap_at_rest_are_only_seated_if_one_was_set_into_the_other() {
+        let host = || block([0.0; 3], [1.0, 0.5, 1.0], 6);
+        let through = || block([0.1, 0.7, 0.0], [0.2, 0.3, 0.2], 3);
+        let within = || block([0.1, 0.0, 0.0], [0.1, 0.1, 0.1], 3);
+        let (pair, r) = from_rest(through(), host(), false, 0.0);
+        assert!(!pair.joined && near(r.depth, 0.1) && r.crosses, "{r:?}");
+        let (pair, r) = from_rest(within(), host(), false, 0.0);
+        assert!(!pair.joined && r.within == Some(0) && near(r.depth, 0.5 - 0.1 / 3.0), "{r:?}");
+        // A real mount says how deep it is, and how much deeper it has gone.
+        let (pair, r) = from_rest(through(), host(), true, 0.0);
+        assert!(pair.joined && r.depth == 0.0 && near(r.set, 0.1) && near(r.seat, 0.0), "{r:?}");
+        let (_, r) = from_rest(through(), host(), true, -0.05);
+        assert!(near(r.set, 0.15) && near(r.seat, 0.05), "{r:?}");
+        let (pair, r) = from_rest(within(), host(), true, 0.0);
+        assert!(pair.joined && r.depth == 0.0 && near(r.set, 0.5 - 0.1 / 3.0), "{r:?}");
+    }
+
+    /// A post set into a slab, and then bent over beside its seat.
+    #[test]
+    fn skin_that_a_bend_buries_beside_a_mount_is_counted_and_located() {
+        let (post, slab) = (block([0.0, 0.7, 0.0], [0.2, 0.3, 0.2], 6), block([0.0; 3], [2.0, 0.5, 2.0], 8));
+        let (p, t, own) = join(&[post.clone(), slab]);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), true);
+        let mut last = 0.0;
+        for degrees in [0.0f64, 3.0, 50.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let mut now = p.clone();
+            for v in now[..post.0.len()].chunks_exact_mut(3) { let (x, y) = (v[0] as f64, v[1] as f64 - 0.5); (v[0], v[1]) = ((x * cos + y * sin) as f32, (0.5 - x * sin + y * cos) as f32); }
+            // The slab's top is flat, so how deep each corner is, is how far it is under it.
+            let under = |p: &[f32], v: usize| (0.5 - p[3 * v + 1] as f64).max(0.0);
+            let corners = 0..post.0.len() / 3;
+            let (all, more) = corners.fold((0.0f64, 0.0f64), |(a, m), v| (a.max(under(&now, v)), m.max(under(&now, v) - under(&p, v))));
+            let r = pair.measure(&mesh, &Posed::new(now.clone(), p.clone()), 1e-3);
+            assert!(near(r.set.max(r.depth), all) && near(r.seat.max(r.depth), more), "{degrees}: {all} {more} {r:?}");
+            assert!(r.seat >= last - 1e-9, "{r:?}");
+            last = r.seat;
+            if degrees > 0.0 {
+                let (spots, at) = r.fold.unwrap();
+                let was = (0.5 - mesh.at(&p, spots[0])[1]).max(0.0);
+                assert!(near(0.5 - at[0][1] - was, r.seat) && near(at[1][1], 0.5) && len(sub(mesh.at(&now, spots[0]), at[0])) < 1e-6 && len(sub(mesh.at(&now, spots[1]), at[1])) < 1e-6, "{r:?}");
+            }
+        }
+        assert!(last > 0.1);
+    }
+
+    /// Two solids far apart at rest, then as given.
+    fn meet(a: Solid, b: Solid) -> Reading {
+        let (p, t, own) = join(&[a.clone(), b]);
+        let mut rest = p.clone();
+        for v in rest[..a.0.len()].chunks_exact_mut(3) { v[1] += 50.0; }
+        let mesh = Mesh::new(rest, t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
+        assert!(!pair.joined);
+        pair.measure(&mesh, &Posed::new(p.clone(), p), 1e-3)
+    }
+    fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-5 }
+
+    #[test]
+    fn clear_touching_crossing_and_contained_are_told_apart() {
+        let floor = || block([0.0; 3], [1.0, 0.5, 1.0], 6);
+        let r = meet(block([0.1, 0.9, 0.0], [0.2, 0.3, 0.2], 3), floor());
+        assert!(near(r.gap.unwrap(), 0.1) && r.depth == 0.0 && !r.crosses && near(r.out[1], 1.0), "{r:?}");
+        let r = meet(block([0.1, 0.8, 0.0], [0.2, 0.3, 0.2], 3), floor());
+        assert!(r.gap.unwrap_or(0.0) < 1e-6 && r.depth < 1e-6, "{r:?}");
+        let r = meet(block([0.1, 0.7, 0.0], [0.2, 0.3, 0.2], 3), floor());
+        assert!(near(r.depth, 0.1) && r.crosses && near(r.out[1], 1.0) && r.within.is_none() && r.gap.is_none(), "{r:?}");
+        // The places are where the pose has them.
+        assert!(near(r.points[0][1], 0.4) && near(r.points[1][1], 0.5), "{r:?}");
+        let r = meet(block([0.1, 0.0, 0.0], [0.1, 0.1, 0.1], 3), floor());
+        assert!(r.within == Some(0) && !r.crosses && near(r.depth, 0.5 - 0.1 / 3.0), "{r:?}");
+        // Whichever is named first.
+        let r = meet(floor(), block([0.1, 0.0, 0.0], [0.1, 0.1, 0.1], 3));
+        assert!(r.within == Some(1) && near(r.depth, 0.5 - 0.1 / 3.0), "{r:?}");
+    }
+
+    #[test]
+    fn edges_that_pass_and_broad_faces_that_cross_are_not_missed() {
+        // Two crossed bars, 0.05 apart along their long edges.
+        let bar = |at: V3, along: usize| { let mut h = [0.1; 3]; h[along] = 1.0; block(at, h, 1) };
+        let r = meet(bar([0.03, 0.25, 0.0], 0), bar([0.0; 3], 2));
+        assert!(near(r.gap.unwrap(), 0.05), "{r:?}");
+        // No corner of either is in the other.
+        let r = meet(bar([0.03, 0.12, 0.0], 0), bar([0.0; 3], 2));
+        assert!(r.crosses && r.depth > 0.05 && r.depth <= 0.08 + 1e-6, "{r:?}");
+    }
+
+    #[test]
+    fn a_sheet_says_how_far_something_reaches_past_it_and_that_it_is_unsure() {
+        let web = { let n = 8; let mut p = vec![]; let mut t = vec![];
+            for i in 0..=n { for j in 0..=n { p.extend([i as f32 / 4.0 - 1.0, 0.0, j as f32 / 4.0 - 1.0]); } }
+            let id = |i: u32, j: u32| i * (n as u32 + 1) + j;
+            for i in 0..n as u32 { for j in 0..n as u32 { t.extend([id(i, j), id(i, j + 1), id(i + 1, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1)]); } }
+            (p, t) };
+        let r = meet(block([0.05, 0.2, 0.05], [0.1, 0.3, 0.1], 4), web.clone());
+        assert!(near(r.depth, 0.1) && r.doubt == Some(SHEET), "{r:?}");
+        // Behind it is not inside it.
+        let r = meet(block([0.05, -0.6, 0.05], [0.1, 0.3, 0.1], 4), web);
+        assert!(r.depth == 0.0 && !r.crosses && near(r.gap.unwrap(), 0.3), "{r:?}");
+    }
+
+    /// The deepest and nearest are what looking at every corner and face gives,
+    /// however the two are turned and sized.
+    #[test]
+    fn the_same_as_looking_at_every_face() {
+        for i in 0..24 {
+            let q = quat_normalize([(i as f64 * 0.37).sin(), (i as f64 * 0.71).cos(), (i as f64 * 1.3).sin(), 0.4]);
+            let big = 10f64.powi(i % 3 - 1);
+            let put = |s: Solid, at: V3| (s.0.chunks_exact(3).flat_map(|v| scale(add(quat_rotate(q, [v[0] as f64, v[1] as f64, v[2] as f64]), at), big).map(|x| x as f32)).collect::<Vec<f32>>(), s.1);
+            let a = put(block([0.0; 3], [0.25, 0.12, 0.3], 5), [0.0, 0.05 * (i % 12) as f64, 0.1]);
+            let b = put(block([0.0; 3], [0.6, 0.2, 0.5], 5), [0.0; 3]);
+            let (p, t, own) = join(&[a.clone(), b.clone()]);
+            let face = |f: usize| corners(&p, &t, f);
+            let on = |k: usize| (0..own.len()).filter(|f| own[*f] == k).collect::<Vec<_>>();
+            let (fa, fb) = (on(0), on(1));
+            let tree = Bvh::new(&p, &t);
+            let dist = |q: V3, set: &[usize]| tree.closest(q, f64::INFINITY, |f, _| set.binary_search(&f).is_ok()).unwrap().t;
+            let wrap = |q: V3, set: &[usize]| set.iter().map(|&f| { let [a, b, c] = face(f).map(|x| sub(x, q)); let (x, y, z) = (len(a), len(b), len(c));
+                2.0 * dot(a, cross(b, c)).atan2(x * y * z + dot(a, b) * z + dot(b, c) * x + dot(c, a) * y) }).sum::<f64>() / (4.0 * std::f64::consts::PI);
+            let mut deep = 0f64;
+            for (from, to) in [(&fa, &fb), (&fb, &fa)] { for &f in from.iter() { for q in face(f) { if wrap(q, to) > 0.5 { deep = deep.max(dist(q, to)); } } } }
+            let r = meet(a, b);
+            // Points across a crossing face can only add to what corners say.
+            assert!(r.depth >= deep - 1e-6 * big && r.depth <= deep + 0.03 * big, "{i}: {} {deep}", r.depth);
+            if deep == 0.0 && !r.crosses {
+                let least = fa.iter().flat_map(|&f| fb.iter().map(move |&g| (f, g))).map(|(f, g)| { let (c, d) = (face(f), face(g));
+                    let mut l = f64::INFINITY;
+                    for x in 0..3 { for y in 0..3 { let (u, v) = between_edges([c[x], c[(x + 1) % 3]], [d[y], d[(y + 1) % 3]]); l = l.min(len(sub(u, v))); } }
+                    l }).fold(f64::INFINITY, f64::min);
+                let least = fa.iter().flat_map(|&f| face(f)).map(|q| dist(q, &fb)).chain(fb.iter().flat_map(|&f| face(f)).map(|q| dist(q, &fa))).fold(least, f64::min);
+                assert!((r.gap.unwrap() - least).abs() < 1e-6 * big, "{i}: {:?} {least}", r.gap);
+            }
+        }
+    }
+
+    /// A long bar bent until its end goes through its own middle. The fold near
+    /// the bend is its seat, and its own far side is not a fold at all.
+    #[test]
+    fn a_part_that_folds_into_itself_is_found_past_its_bend() {
+        let (p, t) = block([0.0; 3], [0.1, 0.1, 2.0], 40);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|_| true, None, true);
+        // Normals of the box: the side each vertex was made for.
+        let n = |bent: &[f32]| { let mut n = vec![[0.0; 3]; bent.len() / 3]; for f in 0..mesh.indices.len() / 3 { let c = corners(bent, &mesh.indices, f); let m = normal(c); for k in 0..3 { let v = mesh.indices[3 * f + k] as usize; n[v] = add(n[v], m); } }
+            n.into_iter().flat_map(|v| norm(v).map(|x| x as f32)).collect::<Vec<f32>>() };
+        let r = pair.measure(&mesh, &Posed::new(p.clone(), n(&p)), 1e-3);
+        assert!(r.depth == 0.0 && r.seat == 0.0, "{r:?}");
+        // Wound into a ring that overlaps its start by a little.
+        let wind = |turns: f64| -> Vec<f32> { p.chunks_exact(3).flat_map(|v| { let (x, y, z) = (v[0] as f64, v[1] as f64, v[2] as f64); let r = 4.0 / (std::f64::consts::TAU * turns); let a = z / r; [x, (r + y) * a.cos(), (r + y) * a.sin()].map(|x| x as f32) }).collect() };
+        let bent = wind(0.9);
+        assert_eq!(pair.measure(&mesh, &Posed::new(bent.clone(), n(&bent)), 1e-3).depth, 0.0);
+        let bent = wind(1.06);
+        let r = pair.measure(&mesh, &Posed::new(bent.clone(), n(&bent)), 1e-3);
+        assert!(r.depth > 0.05 && r.inside > 4, "{r:?}");
+    }
+
+    #[test]
+    fn a_seat_is_as_wide_as_the_narrow_way_across_its_join() {
+        let ring = |a: f64, b: f64| -> Vec<V3> { (0..64).map(|i| { let t = std::f64::consts::TAU * i as f64 / 64.0; let (x, y) = (a * t.cos(), b * t.sin()); [0.6 * x + 3.0, 0.8 * x, y] }).collect() };
+        assert!(near(half_width(&ring(0.2, 0.2)), 0.2) && near(half_width(&ring(0.5, 0.1)), 0.1));
+        assert_eq!(half_width(&[[1.0; 3]]), 0.0);
+    }
+
+    #[test]
+    fn skin_in_a_third_part_is_not_counted_against_the_others() {
+        let (p, t) = block([0.0; 3], [0.1, 0.1, 2.0], 40);
+        let mesh = Mesh::new(p.clone(), t);
+        // Both ends of a bar turn back over its middle, a little too low, until they meet.
+        let part = |f: usize| { let z = corners(&mesh.rest, &mesh.indices, f).iter().map(|c| c[2] / 3.0).sum::<f64>(); if z < -0.83 { 0 } else if z > 0.83 { 2 } else { 1 } };
+        let turn = 0.09;
+        let bent: Vec<f32> = p.chunks_exact(3).flat_map(|v| {
+            let (x, y, z) = (v[0] as f64, v[1] as f64, v[2] as f64);
+            let past = z.abs() - 0.83;
+            let a = (past / turn).clamp(0.0, std::f64::consts::PI);
+            let on = (past - std::f64::consts::PI * turn).max(0.0);
+            let along = z.abs().min(0.83) + (turn - y) * a.sin() - on;
+            [x, turn - (turn - y) * a.cos(), along * z.signum()].map(|x| x as f32)
+        }).collect();
+        let mut n = vec![[0.0; 3]; p.len() / 3];
+        for f in 0..mesh.indices.len() / 3 { let m = normal(corners(&bent, &mesh.indices, f)); for k in 0..3 { let v = mesh.indices[3 * f + k] as usize; n[v] = add(n[v], m); } }
+        let pose = Posed::new(bent, n.into_iter().flat_map(|v| norm(v).map(|x| x as f32)).collect());
+        for (end, side) in [(0, -1.0), (2, 1.0)] {
+            let r = pair_of(&mesh, &|f| part(f) == 1, Some(&|f| part(f) == end), true).measure(&mesh, &pose, 1e-3);
+            assert!((0.015..0.06).contains(&r.depth), "{r:?}");
+            assert!(r.points[0][2] * side > -0.15, "{r:?}");
+        }
+    }
+}

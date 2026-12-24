@@ -797,7 +797,7 @@ on diagnosis and correction for the phase 9 handoff.
 
 ### Trial protocol
 
-The rules and briefs are frozen in [docs/benchmarks](benchmarks/README.md).
+The rules and briefs were frozen in `docs/benchmarks`, which has been retired. Git history has them.
 
 1. **Freeze rules and inputs before any baseline.** Pin the agent model and
    version, reasoning effort, permitted tools, wall-clock and attempt limits,

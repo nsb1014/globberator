@@ -304,6 +304,7 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             );
         }
     }
+    found.extend(crate::touches::dangling(recipe, layout));
     found
 }
 

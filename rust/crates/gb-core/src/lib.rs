@@ -4,6 +4,7 @@
 //! creature's left. All geometry math is f64; grids and meshes store f32.
 
 pub mod math;
+pub mod bvh;
 pub mod pchip;
 pub mod recipe;
 pub mod row;

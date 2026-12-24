@@ -1,5 +1,7 @@
 # Inspect animated mesh deformation and clipping
 
+To measure how two parts touch through a clip, see [touch](touch.md).
+
 Run `globberator inspect RECIPE --out DIR [--clips walk,run] [--top 4]`.
 The MCP tool is `inspect`. Omit the clip list to use the recipe's normal
 selection. Choose 1–12 rows. This renders dense clay before game export.

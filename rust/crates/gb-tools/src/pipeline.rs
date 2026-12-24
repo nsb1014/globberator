@@ -68,6 +68,7 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     let t0 = std::time::Instant::now();
+    let rows = crate::touches::rows(recipe);
     let recipe = &*recipe.expanded()?;
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt, uncaged: false })?;
     if opts.anim {
@@ -242,7 +243,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "collision": collision, "clips": clip_meta,
         "regions": asset.regions,
+        // Which regions were built onto each other, so that `motion touch` can tell a mount from two parts that only came to overlap.
+        "builtOnto": crate::touches::onto(&asset.layout, recipe),
     });
+    if !rows.is_empty() { sidecar["rows"] = json!(rows); }
     // How far each sliding part may go, for an engine that moves it itself.
     let slides: Map<String, Value> = asset.layout.parts.iter().filter_map(|p| {
         let slide = p.anim.as_ref()?.get("slide")?;

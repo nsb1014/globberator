@@ -44,6 +44,7 @@ Compare a finding with the reference before you act on it. Note the ones you lea
 | Do clips clip, pinch or tear? | `globberator inspect RECIPE --clips a,b --out DIR` |
 | Do joints bend well alone? | `globberator rom RECIPE --out DIR` |
 | Do feet slip, or joints pass their limits? | `globberator motion audit GLB --recipe RECIPE` |
+| Do parts go into each other? | [`globberator motion touch GLB --lod all`](touch.md) |
 | Which clips can this rig play, and how? | `globberator motion plan RECIPE` |
 | Does this edit break one thing, such as the feet? | `globberator check RECIPE --only ground --clips walk` |
 | What changed since the last check? | `globberator check RECIPE --against DIR` |

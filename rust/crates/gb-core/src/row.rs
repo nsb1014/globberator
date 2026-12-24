@@ -207,6 +207,16 @@ impl Recipe {
                 }
             }
         }
+        // A touch of a row is one of all its pieces together.
+        for t in v.pointer_mut("/motion/touches").and_then(Value::as_array_mut).into_iter().flatten() {
+            for side in t["between"].as_array_mut().into_iter().flatten() {
+                let Some(s) = side.as_str() else { continue };
+                *side = json!(s.split('+').map(|p| {
+                    let (uid, end) = ["_L", "_R"].iter().find_map(|e| Some((p.strip_suffix(e)?, *e))).unwrap_or((p, ""));
+                    row(&json!(p)).map(|r| (r, "")).or_else(|| row(&json!(uid)).map(|r| (r, end))).map_or(p.to_string(), |((_, names), end)| names.iter().map(|n| format!("{n}{end}")).collect::<Vec<_>>().join("+"))
+                }).collect::<Vec<_>>().join("+"));
+            }
+        }
         Ok(Cow::Owned(Recipe(v)))
     }
 }

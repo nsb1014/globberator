@@ -382,8 +382,8 @@ fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
     findings
 }
 
-/// The delivery gates that need only the exported GLB, per clip, for the
-/// benchmark scorer. Which failures block a required action, and why:
+/// The delivery gates that need only the exported GLB, per clip. Which failures
+/// block a clip, and why:
 ///
 /// - loop closure (a looping clip must end where it starts) and the socket
 ///   structure of the export: structural, so the clip is not playable as a loop;

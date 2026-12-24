@@ -52,6 +52,7 @@ const PAGES: &[(&str, &[Page])] = &[
     ("Animate", pages! {
         "motion-controls": "Move single bones, reuse or mirror a clip, and tune walks and flight",
         "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
+        "touch": "See when two parts touch or go into each other, how deep, and what to turn",
         "drivers": "Fold, raise or curl many bones from one value",
         "shapes": "Fill a pouch, move a face, flex a muscle, or stretch and squash",
         "links": "Jaws, beaks, pistons and other loops of joined bars",

@@ -4,7 +4,7 @@ pub mod meta;
 pub mod contacts;
 pub mod lod;
 pub mod tangents;
-pub mod bvh;
+pub use gb_core::bvh;
 pub mod bake;
 pub mod material;
 

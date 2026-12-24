@@ -28,7 +28,6 @@ pub fn revision(recipe: &Recipe) -> Result<String> {
     let mut h = Sha256::new();
     for bytes in [
         serde_json::to_vec(&normalized)?,
-        std::fs::read(crate::library::root().join("LOCK.json"))?,
         env!("GB_ENGINE_DIGEST").as_bytes().to_vec(),
     ] {
         h.update((bytes.len() as u64).to_be_bytes());

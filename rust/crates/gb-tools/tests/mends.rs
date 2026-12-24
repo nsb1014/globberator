@@ -452,7 +452,7 @@ fn it_replaces_only_its_own() {
     build(&made);
     // Yours, or one for another question.
     let file = scratch("mend-yours").join("r.json");
-    let mut refused = |r: &Value, args: &[&str]| { std::fs::write(&file, r.to_string()).unwrap(); let mut all = vec!["motion", "mend", file.to_str().unwrap()]; all.extend(args); format!("{:#}", cli(&all).unwrap_err()) };
+    let refused = |r: &Value, args: &[&str]| { std::fs::write(&file, r.to_string()).unwrap(); let mut all = vec!["motion", "mend", file.to_str().unwrap()]; all.extend(args); format!("{:#}", cli(&all).unwrap_err()) };
     let mut yours = one.clone();
     for (_, s) in yours["shapes"].as_object_mut().unwrap() { s.as_object_mut().unwrap().remove("mend"); }
     let e = refused(&yours, &args);

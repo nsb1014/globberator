@@ -50,10 +50,9 @@ fn cores_export_their_own_supports() {
         let body = &b.sidecar["collision"]["body"];
         assert!(body["radius"].as_f64().unwrap() > 0., "{id}");
         assert!(body["center"].as_array().unwrap().iter().all(|x| x.is_number()));
-        let discovery = gb_tools::animations::list(&r, None).unwrap();
-        let behaviors = discovery["behaviors"].as_array().unwrap();
-        assert!(behaviors.iter().any(|b| b["clip"] == action && b["status"] == "available"));
-        assert!(behaviors.iter().any(|b| b["clip"] == "walk" && b["status"] == "blocked"));
+        let discovery = gb_tools::playable::list(&r).unwrap();
+        assert!(discovery["available"].as_array().unwrap().contains(&json!(action)), "{discovery}");
+        assert!(discovery["blocked"]["walk"].is_string(), "{discovery}");
         let glb = GlbAsset::load(&b.glb).unwrap();
         assert_eq!(b.asset.layout.sockets.len(), count);
         for s in &b.asset.layout.sockets {

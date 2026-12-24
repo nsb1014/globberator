@@ -9,15 +9,13 @@ license = "MIT"
 repository = "https://github.com/nsb1014/globberator"
 
 [workspace.dependencies]
-glam = { version = "0.30", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 rayon = "1.10"
 anyhow = "1"
-flate2 = "1"
 sha2 = "0.10"
 png = "0.17"
-mikktspace = "0.3"
+mikktspace = { version = "0.3", default-features = false, features = ["glam"] }
 gb-core = { path = "crates/gb-core" }
 gb-clay = { path = "crates/gb-clay" }
 gb-parts = { path = "crates/gb-parts" }

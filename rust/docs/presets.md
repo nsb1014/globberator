@@ -1,6 +1,6 @@
 # Editable project presets
 
-Use a preset to copy one part, limb or motion into another recipe. Presets
+Use a preset to copy one part, limb or clip into another recipe. Presets
 default to `.globberator/presets/KIND-ID.json` under the current project.
 Use `--project DIR` or `GLOBBERATOR_PROJECT` to choose that project, or
 `--out FILE` to choose an explicit preset path. Deriving a preset keeps
@@ -9,33 +9,30 @@ existing files intact. Use another filename for a second variant.
 ```sh
 globberator preset derive local-part ears --recipe finished.json
 globberator preset apply recipe.json .globberator/presets/local-part-ears.json --uid ears --out next.json
-globberator preset derive motion pawed_quadruped.walk --recipe next.json
-globberator preset apply next.json .globberator/presets/motion-pawed_quadruped.walk.json --uid amble --out animated.json
+globberator preset derive clip prowl --recipe finished.json
+globberator preset apply next.json .globberator/presets/clip-prowl.json --uid stalk --out animated.json
 ```
 
-The commands above assume a pawed quadruped. For a different rig use
-`animations list RECIPE` to choose a compatible study. Review the study
-sheet and compare the resulting clip strip with the project standard.
+To reuse a clip that the engine generates, no preset is needed: write `{"base": "walk"}`.
+[`motion list`](gaits.md) says which ones a rig can play.
 
 ## What to derive
 
 | Kind | ID | Editable value |
 | --- | --- | --- |
-| `motion` | Study ID | Base clip with style and overlay, or an empty track scaffold |
 | `local-part` | Recipe part UID | Complete instance, including its mount and controls |
 | `limb` | Recipe limb UID | Chain with any custom shapes and tip |
 | `clip` | Authored clip name | The entry from `motion.clips` |
 | `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
 
-All except `motion` require `--recipe FILE`. A promoted project's
+All of them need `--recipe FILE`. A promoted project's
 `references/NAME/recipe.json` can serve as the source. Copy host parts before
 their children. Extracting one fragment leaves global settings, skin paint
 and separately mounted children in the source.
 
 ## Editing and applying
 
-Edit `value` in the preset. The `reference` section preserves the
-study or source for inspection. Applying a preset copies the edited definition into an
+Edit `value` in the preset. `source` says where it came from. Applying a preset copies the edited definition into an
 ordinary recipe. The recipe builds without the preset file. A project's own presets can also
 [keep their copies up to date](#share-one-between-models).
 
@@ -49,15 +46,7 @@ ordinary recipe. The recipe builds without the preset file. A project's own pres
   It applies to host IDs, mount stations, bone references, limb channels,
   gait offsets, `bone:NAME` targets and each child in a bone track chain.
   Remapping two channels to one destination is an error.
-- For a ready motion, edit the base clip's overlay and style. The preset
-  copies study stride and lift where supplied. Timing comes from the
-  animator. Built-in action keys, when present, are recorded in
-  `reference.actionKeys` for use in a custom action. Special procedural
-  behavior can depend on the original action name. Legacy quadruped clips
-  available only through the separate gait engine use their original name
-  and support selection only.
-- A `reference_only` study has an empty `value.tracks`. Author keys before
-  applying it. The generator does not infer 3D poses from a sheet.
+- A clip needs a `base` or `tracks` with keys.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.

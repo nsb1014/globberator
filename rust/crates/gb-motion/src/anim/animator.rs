@@ -865,6 +865,13 @@ impl Animator {
         match rest { "turn_left" => Some(Variant::Curve(base.to_string(), rate)), "turn_right" => Some(Variant::Curve(base.to_string(), -rate)), _ => None }
     }
 
+    /// Every way this rig can walk or run other than straight ahead, and turn where it stands.
+    pub fn variants(&self) -> Vec<String> {
+        let ways = DIRECTIONS.iter().map(|d| d.0).chain(["turn_left", "turn_right"]);
+        let all = ways.flat_map(|w| ["walk", "run"].map(|b| format!("{b}_{w}"))).chain(TURNS.iter().map(|t| t.0.to_string()));
+        all.filter(|n| self.ground_variant(n).is_some()).collect()
+    }
+
     pub fn can_play(&self, name: &str) -> bool { self.clips.iter().any(|c| c == name) || self.ground_variant(name).is_some() }
 
     fn play_variant(&mut self, name: &str, spec: Variant) -> bool {

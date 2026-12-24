@@ -64,13 +64,11 @@ fn observe(name: &str, tmp: &Path) -> Value {
     let plan = cli(&["motion", "plan", r]).unwrap();
     let plan: Vec<Value> = plan["clips"].as_array().unwrap().iter()
         .map(|c| json!([c["name"].as_str().or(c["dispatch"]["name"].as_str()), c["engine"], c["reason"]])).collect();
-    let archetypes = cli(&["animations", "list", r]).map(|v| v["archetypes"].clone()).unwrap_or(Value::Null);
     let glb = build(&recipe, &tmp.join(name));
     json!({
         "bones": bones,
         "contacts": graph["contacts"],
         "plan": plan,
-        "archetypes": archetypes,
         "exportedClips": glb_animations(&glb),
         "skins": glb_skins(&glb),
     })
@@ -129,7 +127,6 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     assert!(six_plan.contains(&json!(["trot", "animator", "support groups"])));
     assert!(six_plan.contains(&json!(["sniff", "quadruped", "quadruped fallback"])));
     assert!(e["quadruped"]["plan"].as_array().unwrap().contains(&json!(["trot", "quadruped", "quadruped fallback"])));
-    assert_eq!(e["six_leg"]["archetypes"], json!(["hexapod"]));
     // Captured with the engine before phase 1 (38a27c6): a version 1 recipe
     // with an explicit zero radius still loads, resolves and exports.
     assert_eq!(e["zero_radius"]["bones"], json!([["root", null], ["tail_tip", "root"], ["pelvis", "tail_tip"], ["chest", "pelvis"]]));

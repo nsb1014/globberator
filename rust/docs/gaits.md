@@ -3,7 +3,11 @@
 Look at what the engine finds on your rig, then write a gait for it. To move single bones, see
 [bone controls](motion-controls.md). For typed moves on top of a gait, see [motion ops](motion-ops.md).
 
-## See what a rig can do: `motion plan`
+## See what a rig can do
+
+`motion list RECIPE` gives every clip that this recipe can bake: the ones the engine generates, with walks and runs in other
+directions and turns on the spot, and the ones you wrote. `blocked` says what each of the others needs, or what is wrong with yours.
+`motion plan` explains them in detail.
 
 ```sh
 pf rust motion plan RECIPE [--clips a,b] [--strict]
@@ -25,7 +29,7 @@ The plan has two parts:
   - the `ops` report;
   - `diagnostics`.
 
-The bake, `animations list` and `motion plan` all read the same route. A clip's `report.json` entry repeats the plan's decision under `dispatch`.
+The bake, `motion list` and `motion plan` all read the same route. A clip's `report.json` entry repeats the plan's decision under `dispatch`.
 
 ### Routes
 

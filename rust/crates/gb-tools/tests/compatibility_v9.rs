@@ -497,17 +497,10 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
     std::fs::write(fake_rust.join("viewer.html"), "<!doctype html><script id=\"asset\" type=\"application/octet-stream\"></script>").unwrap();
     copy_dir(&real_rust.join("crates"), &fake_rust.join("crates"));
 
-    // Seed a tiny valid library with matching LOCK.json so the test stays fast.
-    std::fs::create_dir_all(fake_rust.join("library/animations")).unwrap();
-    let sample = b"{\"id\":\"sample\"}\n";
-    std::fs::write(fake_rust.join("library/animations/sample.json"), sample).unwrap();
-    let lock_sha = common::digest(&fake_rust.join("library/animations/sample.json"));
-    write_json(&fake_rust.join("library/LOCK.json"), &json!({"animations/sample.json": lock_sha}));
-
-    // Plant an untracked nested output and an extra unlocked file in `library/`.
-    std::fs::create_dir_all(fake_rust.join("library/temporary-run")).unwrap();
-    std::fs::write(fake_rust.join("library/temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
-    std::fs::write(fake_rust.join("library/animations/untracked.json"), b"{}").unwrap();
+    // Plant files that nobody listed for the package.
+    std::fs::create_dir_all(fake_rust.join("temporary-run")).unwrap();
+    std::fs::write(fake_rust.join("temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
+    std::fs::write(fake_rust.join("tools/untracked.json"), b"{}").unwrap();
 
     // Seed exact-target binaries for both Linux GNU (.tar.gz) and Windows GNU (.zip).
     let target_dir = dir.join("target");
@@ -537,8 +530,8 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
         let names = String::from_utf8_lossy(&listing.stdout);
         assert!(!names.contains("untracked-test.glb"), "{target} leaked an untracked file:\n{names}");
         assert!(!names.contains("temporary-run"), "{target} leaked temporary-run:\n{names}");
-        assert!(!names.contains("untracked.json"), "{target} leaked unlocked library file:\n{names}");
-        for approved in ["library/animations/sample.json", "library/LOCK.json"] {
+        assert!(!names.contains("untracked.json"), "{target} leaked an unlisted file:\n{names}");
+        for approved in ["AGENTS.md", "LICENSE", "viewer.html"] {
             assert!(names.contains(approved), "{target} missing {approved}:\n{names}");
         }
     }
@@ -548,7 +541,7 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
     {
         let outside = dir.join("outside-secret.json");
         std::fs::write(&outside, b"{\"secret\":true}").unwrap();
-        let victim = fake_rust.join("library/animations/sample.json");
+        let victim = fake_rust.join("viewer.html");
         std::fs::remove_file(&victim).unwrap();
         std::os::unix::fs::symlink(&outside, &victim).unwrap();
         let out = std::process::Command::new("python3")
@@ -588,18 +581,6 @@ fn parity_checks_catch_in_place_socket_rotation_and_weight_redistribution() {
     assert!(check_weight_share_parity(&w_before, &w_before, 1e-6).is_ok());
     let err = check_weight_share_parity(&w_before, &w_shifted, 0.02).unwrap_err();
     assert!(err.contains("weight share shifted"), "{err}");
-}
-
-#[test]
-fn perf_profiler_handles_verbose_output_and_timeout_cancellation() {
-    let out = std::process::Command::new("python3")
-        .args(["rust/tools/phase9_perf_profile.py", "--self-test"])
-        .current_dir(repo_root())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "self-test failed: {}", String::from_utf8_lossy(&out.stderr));
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("\"ok\": true") && stdout.contains("123456"), "{stdout}");
 }
 
 #[test]

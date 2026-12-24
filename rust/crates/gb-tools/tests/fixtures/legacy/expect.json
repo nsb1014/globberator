@@ -243,9 +243,6 @@
         "quadruped fallback"
       ]
     ],
-    "archetypes": [
-      "pawed_quadruped"
-    ],
     "exportedClips": [
       "idle",
       "walk",
@@ -293,9 +290,6 @@
         "stock animator"
       ]
     ],
-    "archetypes": [
-      "serpentine"
-    ],
     "exportedClips": [
       "idle",
       "walk",
@@ -322,9 +316,6 @@
         "core",
         null
       ]
-    ],
-    "archetypes": [
-      "radial"
     ],
     "exportedClips": [
       "idle"
@@ -655,9 +646,6 @@
         "quadruped fallback"
       ]
     ],
-    "archetypes": [
-      "hexapod"
-    ],
     "exportedClips": [
       "idle",
       "walk",
@@ -708,9 +696,6 @@
         "animator",
         "stock animator"
       ]
-    ],
-    "archetypes": [
-      "serpentine"
     ],
     "exportedClips": [
       "idle",

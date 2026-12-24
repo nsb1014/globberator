@@ -466,7 +466,7 @@ fn holds_of_a_mirrored_copy_are_measured_or_said_not_to_be() {
 fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
     let dir = scratch("clear-sole");
     let low = |f: &File, t: f64| f.part(0, "mid_L", t).iter().flatten().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-    let mut run = |swells: bool| {
+    let run = |swells: bool| {
         let mut r = walker();
         // The clip as it is never turns it on.
         if swells { r["shapes"] = json!({"sole": {"follow": {"bones": ["mid_2_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "mid_L", "mask": {"sphere": [0.45, 0.0, 0.0]}, "radius": 0.08, "falloff": 0.1, "strength": 0.03}]}}); }
@@ -486,7 +486,7 @@ fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
 #[test]
 fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
     let dir = scratch("clear-swell");
-    let mut run = |swells: bool| {
+    let run = |swells: bool| {
         let mut r = holder();
         let mut bar = r["parts"][0].clone();
         bar["uid"] = json!("bar");

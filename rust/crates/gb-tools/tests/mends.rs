@@ -639,3 +639,28 @@ fn the_form_is_measured_as_the_shape_plays_and_on_its_own_surface() {
     let g = build(&one.unwrap());
     assert!(g.plays("press") && !g.plays("tuck"));
 }
+
+/// An arm that hangs through the whole clip is never bent less than it hangs. The shape still has to
+/// give its shoulder the form of the same body built with its arms down, also where it can't be worked
+/// out for all of that bend, and skin of the arm that has gone into the side is no reason to give up.
+#[test]
+fn a_limb_that_is_held_gets_its_shape_too() {
+    for by in [40.0, 50.0, 62.0] {
+        let mut r = pinned(upright(70.0, by), "arm_0");
+        r["rig"]["glides"] = json!({"girdle": {"bone": "arm_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.03, 0.03]}}});
+        clip(&mut r, json!({"bone:arm_0_L.rotation": [[0, 0, 0, -by], [2, 0, 0, -by]], "bone:arm_0_R.rotation": [[0, 0, 0, by], [2, 0, 0, by]]}));
+        let (v, made) = mend(&format!("held-{by}"), &r, &["--clip", "press", "--bone", "arm_0_L", "--form"]);
+        println!("{by}: {} {} {}", v["holdsTo"], v["offClay"], v["leaves"]["share"]);
+        let made = made.unwrap_or_else(|| panic!("{v}"));
+        let deg = v["offClay"]["deg"].as_f64().unwrap();
+        // Where it was worked out for less, it is measured where it is held.
+        assert!((deg - by).abs() < 1.0 && (v["holdsTo"].is_null() || v["holdsTo"]["clip"][0].as_f64().unwrap() > v["holdsTo"]["deg"].as_f64().unwrap()), "{v}");
+        if by > 50.0 { continue; }
+        let (f, b) = (build(&made), build(&pinned(upright(70.0 - by, 0.0), "arm_0")));
+        let (s, built) = (f.at("press", 0, 1.0), b.at("press", 0, 0.0));
+        let (j, k) = (f.joint_at("arm_0_L", Some("press"), 1.0), b.joint("arm_0_L"));
+        let [was, now] = [&s.was, &s.now].map(|p| from_built(&s, p, j, &built, k, 0.16, [0.0, -1.0, 0.0]));
+        println!("{by}: {was:.4} to {now:.4}");
+        assert!(now < 0.85 * was, "{by}: {was} {now}");
+    }
+}

@@ -343,8 +343,18 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             // In this clip, where it was asked for: is the skin better, and nowhere worse?
             let (when, _) = two.when(&a.clip);
             let looks: Vec<Seen> = when.par_iter().map(|t| two.look(&f.site, &a.clip, *t)).collect();
-            let within: Vec<&Seen> = looks.iter().filter(|l| l.share <= f.limit + 0.02 && l.t >= span.0 - 1e-6 && l.t <= span.1 + 1e-6).collect();
-            let Some(worst) = within.iter().max_by(|a, b| bad(&a.was).total_cmp(&bad(&b.was)).then(a.share.total_cmp(&b.share))) else { bail!("the shape for {what} never comes on in {}. Look at a longer part with --from and --to", a.clip) };
+            let asked_for: Vec<&Seen> = looks.iter().filter(|l| l.t >= span.0 - 1e-6 && l.t <= span.1 + 1e-6).collect();
+            let mut within: Vec<&Seen> = asked_for.iter().copied().filter(|l| l.share <= f.limit + 0.02).collect();
+            // A pose that is held is never bent less. The shape is all on there, so it has to help there.
+            let past = within.is_empty() && !asked_for.is_empty();
+            if past {
+                within = asked_for;
+                let deg = |x: f64| json!(round_dp(x * len(f.site.by).to_degrees(), 1));
+                let (lo, hi) = within.iter().fold((f64::MAX, f64::MIN), |x, l| (x.0.min(l.share), x.1.max(l.share)));
+                report["holdsTo"]["clip"] = json!([deg(lo), deg(hi)]);
+                report["holdsTo"]["look"] = json!("The clip never bends it less than the shape holds to. So it is measured as it is held there, with the whole shape on.");
+            }
+            let Some(worst) = within.iter().max_by(|a, b| bad(&a.was).total_cmp(&bad(&b.was)).then(a.share.total_cmp(&b.share))) else { bail!("the shape for {what} isn't on at any time that was looked at in {}. Look at a longer part with --from and --to", a.clip) };
             // What this joint's skin is still in is the doing of others too, and is told of below.
             let left = |l: &Seen| if a.bone.is_some() { l.was.into.min(l.now.into) / (10.0 * enough) } else { 0.0 };
             let (sum_was, sum_now) = within.iter().fold((0.0, 0.0), |s, l| (s.0 + bad(&l.was) - left(l), s.1 + bad(&l.now) - left(l)));
@@ -356,7 +366,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             // How far what shows is off the clay at the furthest bend it is for, in both builds. A shape
             // that plays in this clip only is there by what the clip gives at that time.
             let end = within.iter().max_by(|a, b| a.share.total_cmp(&b.share)).unwrap();
-            let (at, on): (f64, Vec<(usize, f64)>) = if scope == Scope::Clip { let w = now.clip(&a.clip).shape_weights(end.t, now.asset.shapes.len()); (end.share, two.new.iter().map(|k| (*k, w[*k])).collect()) } else { (f.limit, vec![]) };
+            let (at, on): (f64, Vec<(usize, f64)>) = if scope == Scope::Clip { let w = now.clip(&a.clip).shape_weights(end.t, now.asset.shapes.len()); (end.share, two.new.iter().map(|k| (*k, w[*k])).collect()) } else { (if past { end.share } else { f.limit }, vec![]) };
             let off = f.clay.as_ref().zip(f.site.bone).map(|(c, b)| {
                 let by = scale(f.site.by, at);
                 let by = quat_axis_angle(norm(by), len(by));
@@ -516,13 +526,18 @@ impl Case<'_> {
         for (f, d) in free.iter_mut().zip(mend::along(self.asset, held, reach)) { *f *= smoothstep(0.0, reach, d); }
     }
 
-    /// How far what shows of this skin is off its form with the joint bent, and only what shows of it.
-    fn open(&self, free: &[f64], patch: &Patch, clay: &mend::Clay, name: &str, b: usize, by: Quat) -> (Option<f64>, Vec<f64>) {
+    /// How far what shows of this skin is off its form with the joint bent, and only what shows of it,
+    /// with or without what is `buried` in other skin.
+    fn open(&self, free: &[f64], patch: &Patch, clay: &mend::Clay, name: &str, b: usize, by: Quat, buried: bool) -> (Option<f64>, Vec<f64>) {
         let ground = self.asset.ground;
         let bent = clay.bent(sub(self.asset.bones[b].rest, [0.0, ground, 0.0]), by);
-        let at = patch.take(&alone(self.asset, name, b, by, &[]).skin);
+        let skin = alone(self.asset, name, b, by, &[]).skin;
+        let at = patch.take(&skin);
         let mut open = vec![0.0; free.len()];
-        for (vs, s) in patch.points.iter().zip(bent.shows(patch, &at, ground)) { for v in vs { open[*v] = free[*v] * s; } }
+        // Nor does skin show that has gone into other skin, as an arm that hangs into the side.
+        let out: Vec<V3> = Patch::new(self.asset, free, |_, _| true).sits(&skin).into_iter().map(|d| [1.0 - smoothstep(self.enough, 4.0 * self.enough, d), 0.0, 0.0]).collect();
+        let near = patch.even(out.clone(), 4);
+        for (i, (vs, s)) in patch.points.iter().zip(bent.shows(patch, &at, ground)).enumerate() { for v in vs { open[*v] = free[*v] * s * if buried { 1.0 } else { near[i][0].min(out[i][0]) }; } }
         (bent.off(patch, &at, &at, ground).map(|o| o.was), open)
     }
 
@@ -616,14 +631,13 @@ impl Case<'_> {
             self.spare(&mut free, &deeper);
         } };
         let (mut patch, mut gone, mut clay);
-        let (mut form, mut hidden) = (false, 0.0);
+        let (mut form, mut hidden, mut found) = (false, 0.0, None);
         if a.form { let _ = self.all.set(0); }
         (patch, gone, free, clay) = work(free, false)?;
         let whole_skin = self.all.get().copied().unwrap_or(gone.seen.len());
         ensure!(!a.form || clay.is_some(), "--form goes by the clay with {name} bent, and the clay there can't be bent in stiff pieces: one shape goes through this joint, or the skin round it is on more than one surface. Leave --form out");
         if let Some(c) = clay.as_ref().filter(|_| whole_skin < most) {
-            let (off, open) = self.open(&free, &patch, c, name, b, whole);
-            hidden = 1.0 - open.iter().sum::<f64>() / free.iter().sum::<f64>().max(1e-9);
+            let (off, open) = self.open(&free, &patch, c, name, b, whole, false);
             ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. Turn the limb less, or leave --form out");
             let off = off.unwrap_or(0.0);
             if a.form && off <= LOST * self.enough {
@@ -631,9 +645,21 @@ impl Case<'_> {
                 return Ok(None);
             }
             if off > LOST * self.enough {
-                if let Ok(other) = work(open, true) { if other.1.seen.len() > whole_skin { (patch, gone, free, clay) = other; form = true; let _ = self.all.set(whole_skin); } }
+let all = free.iter().sum::<f64>().max(1e-9);
+                let share = |open: &[f64]| 1.0 - open.iter().sum::<f64>() / all;
+                let mut best = whole_skin;
+                // Deep in a fold the skin that is left out can tie down too much of the rest. Then all
+                // of it is tried, and what holds further is taken.
+                let rest = self.open(&free, &patch, c, name, b, whole, true).1;
+                for (k, open) in [open, rest].into_iter().enumerate() {
+                    if best >= most { break; }
+                    let out = share(&open);
+                    if let Ok(other) = work(open, true) { if other.1.seen.len() > best { best = other.1.seen.len(); found = Some((other, out, k == 1)); } }
+                }
             }
         }
+        let mut buried = false;
+        if let Some((other, out, all)) = found { (patch, gone, free, clay) = other; (form, hidden, buried) = (true, out, all); let _ = self.all.set(whole_skin); }
         let Gone { needs, seen, lost, left } = gone;
         if held || !spared.is_empty() { report["heldBack"] = json!("Some of this skin lies against other skin in this clip, so the shape is held back there."); }
         let good = seen.len();
@@ -656,7 +682,7 @@ impl Case<'_> {
             hold(asset, &mut there, self.enough);
             if form {
                 let own = Patch::new(asset, &there, |_, _| true);
-                if let Some(c) = mend::Clay::new(asset, &own, o) { there = self.open(&there, &own, &c, &n, o, [whole[0], -whole[1], -whole[2], whole[3]]).1; }
+                if let Some(c) = mend::Clay::new(asset, &own, o) { there = self.open(&there, &own, &c, &n, o, [whole[0], -whole[1], -whole[2], whole[3]], buried).1; }
             }
             let (p, q) = (asset.bones[b].rest, asset.bones[o].rest);
             let apart = len(sub([-p[0], p[1], p[2]], q));

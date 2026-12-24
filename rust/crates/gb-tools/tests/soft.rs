@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 struct File { glb: GlbAsset, hard: GlbAsset, bytes: Vec<u8>, report: Value, built: Value, scale: f64 }
 fn build(r: &Value) -> anyhow::Result<File> {
-    let b = gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![14000, 6000, 2500], ..Default::default() })?;
+    let b = gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 128, ao_rays: 4, triangles: vec![14000, 6000, 2500], ..Default::default() })?;
     assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
     let (glb, mut hard) = (GlbAsset::load(&b.glb)?, GlbAsset::load(&b.glb)?);
     // The very same file with nothing playing its shapes. The two differ in nothing else.
@@ -93,6 +93,15 @@ fn gives_way(finer: bool) {
         println!("{name} {} {}", f.row(), f.built["soft"]);
         println!("{name} {} shapes, {} bytes and {} without", f.targets(), f.bytes.len(), hard.bytes.len());
         let side = format!("{limb}_L");
+        // Which few triangles are left at a crease changes with the slightest change to the clay, and
+        // what overlaps there by many millimetres with it. So a level that has lost some is looked at
+        // in three builds, each against its own without soft skin.
+        let others: Vec<[File; 2]> = [0.97, 1.03].into_iter().map(|by| {
+            let mut r = r.clone();
+            r["clay"]["voxel"] = json!(by * r["clay"]["voxel"].as_f64().unwrap());
+            if finer { r["clay"]["detail"]["limb"]["voxel"] = json!(0.25 * r["clay"]["voxel"].as_f64().unwrap()); }
+            [build(&r).unwrap(), build(&soft(r, json!({"by": [limb], "depth": depth}))).unwrap()]
+        }).collect();
         for lod in 0..3 {
             let s = f.at(lod, 1.0);
             if finer && lod == 0 {
@@ -106,10 +115,15 @@ fn gives_way(finer: bool) {
                 println!("   dent: {} of {} in finer clay, faces {small:.4} to {big:.4}", dent.iter().filter(|x| **x).count(), dent.len());
                 assert!(dent.contains(&true) && dent.contains(&false), "the edge doesn't cross the dent");
             }
-            let (before, after) = (hard.overlap("body", &side, lod, 1.0), f.overlap("body", &side, lod, 1.0));
-            println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {before:.4} to {after:.4}", s.deepest(), s.highest(), s.turned());
-            let most = fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0)).max(left * before);
-            assert!(before > 0.03 && after < most, "{before} {after}, and at most {most}");
+            let pairs: Vec<[f64; 2]> = [[&hard, &f]].into_iter().chain(others.iter().filter(|_| lod > 0).map(|[a, b]| [a, b])).map(|p| p.map(|f| f.overlap("body", &side, lod, 1.0))).collect();
+            let before = pairs[0][0];
+            let mut share: Vec<f64> = pairs.iter().map(|[a, b]| b / a).collect();
+            share.sort_by(f64::total_cmp);
+            println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {}, middle {:.2} and worst {:.2}", s.deepest(), s.highest(), s.turned(),
+                pairs.iter().map(|[a, b]| format!("{a:.4} to {b:.4}")).collect::<Vec<_>>().join(", "), share[share.len() / 2], share[share.len() - 1]);
+            assert!(pairs.iter().all(|[a, b]| *a > 0.025 && b < a), "each build is better than without: {pairs:?}");
+            let most = f64::max(left, fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0) / before));
+            assert!(share[share.len() / 2] < most, "{share:?}, and at most {most}");
             assert!(s.deepest() > 0.6 * before && s.deepest() < depth + 1e-4);
             assert!(s.highest() > 0.003 && s.highest() < s.deepest());
             // What goes in comes out: the closed body keeps its volume, to a tenth of the dent.
@@ -146,6 +160,31 @@ fn a_dent_is_a_soft_hollow_and_no_trench_with_a_rim() {
         let (own, close) = (tilt(json!({"by": [limb], "depth": depth})), tilt(json!({"by": [limb], "depth": depth, "edge": 1.5 * depth, "spread": 3.0 * depth})));
         println!("{name}: tilted by {own:.1?}, and cut close {close:.1?}");
         for (a, b) in own.iter().zip(&close) { assert!(*a < 45.0 && *a < 0.85 * b, "{name}: {own:.1?} {close:.1?}"); }
+    }
+}
+
+/// All round a limb's root the skin swells, but the limb doesn't rise with it. Where nothing presses
+/// there, it goes over into the limb smoothly, on coarse clay and on fine, and leaves no groove.
+#[test]
+fn swelling_leaves_no_groove_round_the_root_of_the_limb() {
+    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", sitter(), "hind_L")] {
+        for finer in [1.0, 0.5] {
+            let mut r = r.clone();
+            r["clay"]["voxel"] = json!(finer * r["clay"]["voxel"].as_f64().unwrap());
+            let f = build(&soft(r, json!({"by": [limb.trim_end_matches("_L")], "depth": 0.06}))).unwrap();
+            for lod in 0..3 {
+                let s = f.at(lod, 1.0);
+                let root: Vec<V3> = s.tri.iter().filter(|t| t.iter().any(|v| s.part[*v] == limb) && t.iter().any(|v| s.part[*v] == "body")).flatten().map(|v| s.was[*v]).collect();
+                assert!(!root.is_empty());
+                let near = |t: &[usize; 3]| t.iter().all(|v| s.out[*v] > -1e-4) && t.iter().any(|v| s.out[*v] > 1e-4) && root.iter().any(|p| len(sub(*p, s.was[t[0]])) < 0.08);
+                let mut by: Vec<(f64, f64)> = s.tri.iter().filter(|t| near(t)).map(|t| (area(&s.was, t), area(&s.now, t))).filter(|(a, _)| len(*a) > 1e-9).map(|(a, b)| ((dot(a, b) / (len(a) * len(b)).max(1e-18)).clamp(-1.0, 1.0).acos().to_degrees(), len(a))).collect();
+                by.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let (all, mut sum) = (by.iter().map(|x| x.1).sum::<f64>(), 0.0);
+                let tilt = by.iter().find(|x| { sum += x.1; sum > 0.05 * all }).unwrap().0;
+                println!("{name} clay {finer} lod {lod}: {} faces that swell beside the root, tilted by {tilt:.1}, rising {:.4}", by.len(), s.highest());
+                assert!(by.len() > 5 && tilt < [8.0, 10.0, 10.0][lod], "{name} clay {finer} lod {lod}: {tilt}");
+            }
+        }
     }
 }
 
@@ -327,6 +366,45 @@ fn what_is_still_in_it_is_measured_on_the_finished_skin() {
     assert!((still["by"].as_f64().unwrap() - set(&firm, still["time"].as_f64().unwrap())).abs() < 2e-3 && (still["asBuilt"].as_f64().unwrap() - was).abs() < 5e-3 && still["by"].as_f64().unwrap() > 0.97 * set(&firm, 1.0));
 }
 
+/// Something can touch the skin and make no dent. It is told of each part by itself, and why.
+#[test]
+fn what_touches_and_makes_no_dent_is_told() {
+    let none = |f: &File| f.row()["noDent"].clone();
+    // One flipper presses soft skin and the other, on the same area, skin over bone.
+    let mut r = seal();
+    let back = r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"].clone();
+    let mirrored: Vec<Value> = back.as_array().unwrap().iter().map(|k| json!([k[0], 0, -k[2].as_f64().unwrap(), 0])).collect();
+    r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_R.rotation"] = json!(mirrored);
+    let both = build(&soft(r.clone(), json!({"by": ["fin"], "depth": 0.06}))).unwrap();
+    let bone = json!([{"mask": {"sphere": [-0.3, 0.45, 0]}, "radius": 0.28, "band": 0.02}]);
+    let one = build(&soft(r, json!({"by": ["fin"], "depth": 0.06, "protect": bone}))).unwrap();
+    println!("both {} one {}", both.row(), one.row());
+    assert!(none(&both).is_null() && one.row()["pressed"].as_f64().unwrap() > 0.02);
+    assert!(none(&one).as_array().unwrap().len() == 1 && none(&one)[0]["part"] == "fin_R" && none(&one)[0]["because"] == "firm", "{}", none(&one));
+    // A thigh that swings away still meets the skin round its own root.
+    let mut r = sitter();
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(30.0, 0.0, 0.0)}));
+    let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.075}))).unwrap();
+    println!("root {}", f.row());
+    assert!(f.row()["pressed"] == 0.0 && f.row()["touches"].as_f64().unwrap() > 0.3 && none(&f)[0]["part"] == "hind_L" && none(&f)[0]["because"] == "small", "{}", f.row());
+}
+
+/// The shank of a stout leg folds up under skin that its own thigh carries. The fold at the root
+/// looks deeper than that at another time, and it is no contact.
+#[test]
+fn a_shank_that_folds_up_under_the_skin_is_found() {
+    let mut r = sitter();
+    let mut leg = common::limb("hind", "leg", json!(["r0", "r1", 0.45]), -35.0, 0.67, json!([[0.065, -0.18, 0.11], [0.01, -0.18, -0.09], [0, -0.07, 0.055]]), json!([0.108, 0.09, 0.055, 0.045]));
+    leg["skinSpread"] = json!(0.7);
+    r["limbs"] = json!([leg]);
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(-40.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(110.0, 0.0, 0.0)}));
+    let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.05}))).unwrap();
+    let still = f.row()["stillIn"].clone();
+    let seen = f.overlap("body", "hind_L", 0, still["time"].as_f64().expect("it is told"));
+    println!("{} seen {seen}", f.row());
+    assert!(seen > 0.05 && (still["by"].as_f64().unwrap() - seen).abs() < 0.1 * seen, "{still} {seen}");
+}
+
 /// A part that is far under the skin all through the clip gives no dent, and that isn't the
 /// same as nothing to do. A second area on skin that the first has moved says how it lies.
 #[test]
@@ -344,7 +422,9 @@ fn what_makes_no_dent_is_told_from_what_needs_none() {
     let seen = sunk.touch("body", "stone", 0, still["time"].as_f64().unwrap());
     println!("{seen}");
     assert!(sunk.row()["touches"] == 0.0 && still["part"] == "stone" && still["into"] == "body" && still["by"].as_f64().unwrap() > 0.05, "{still}");
-    assert!(gb_tools::gates::soft_flags(&json!([sunk.report])).iter().any(|f| f["severity"] == "warning"));
+    // And what to do about it is another thing: no depth would help.
+    let said = |f: &File| gb_tools::gates::soft_flags(&json!([f.report])).iter().find(|f| f["severity"] == "warning").map(|f| f["look"].as_str().unwrap().to_string()).unwrap();
+    assert!(said(&sunk).contains("doesn't give way at all") && !said(&sunk).contains("depth"), "{}", said(&sunk));
 
     let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06}));
     r["soft"]["again"] = json!({"by": ["fin"], "depth": 0.06});

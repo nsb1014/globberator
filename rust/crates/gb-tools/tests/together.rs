@@ -26,8 +26,9 @@ impl File {
     }
     fn joint(&self, bone: &str, t: f64) -> V3 { scale(self.glb.joint_positions(Some("press"), t).unwrap().into_iter().find(|j| j.0 == bone).unwrap().1, 1.0 / self.scale) }
     /// How far a bone's own place is from the skin that rests near `there`, at each moment.
+    /// Near is told by the faces and not by their corners, which are far apart where triangles are few.
     fn off(&self, lod: usize, bone: &str, there: V3, within: f64) -> Vec<f64> {
-        let on: Vec<usize> = self.faces(lod, 0.0).iter().enumerate().filter(|(_, f)| f.iter().all(|p| len(sub(*p, there)) < within)).map(|f| f.0).collect();
+        let on: Vec<usize> = self.faces(lod, 0.0).iter().enumerate().filter(|(_, f)| point_triangle(there, f[0], f[1], f[2]) < within).map(|f| f.0).collect();
         assert!(!on.is_empty());
         (0..=40).map(|i| { let t = i as f64 / 20.0; let (p, f) = (self.joint(bone, t), self.faces(lod, t)); on.iter().map(|&i| point_triangle(p, f[i][0], f[i][1], f[i][2])).fold(f64::INFINITY, f64::min) }).collect()
     }
@@ -55,10 +56,10 @@ fn what_is_held_to_skin_goes_with_its_dent() {
         let went = most(&(0..=40).map(|i| i as f64 / 20.0).map(|t| len(sub(f.joint("tag", t), hard.joint("tag", t)))).collect::<Vec<_>>());
         assert!(went > 0.015, "{name}: the dent takes it along by {went}");
         for lod in 0..3 {
-            let off = most(&f.off(lod, "tag", place, 0.08));
+            let off = most(&f.off(lod, "tag", place, 0.04));
             println!("{name} lod {lod}: goes in by {went:.4}, off the skin by {off:.5}");
             // Fewer triangles cut the surface a little differently, dent or none.
-            assert!(off < 1e-3 + most(&hard.off(lod, "tag", place, 0.08)) + [0.0, 0.002, 0.004][lod], "{name} lod {lod}: {off}");
+            assert!(off < 1e-3 + most(&hard.off(lod, "tag", place, 0.04)) + [0.0, 0.002, 0.004][lod], "{name} lod {lod}: {off}");
         }
         assert_eq!(f.report["holds"][0]["reached"], true, "{}", f.report["holds"]);
     }
@@ -95,7 +96,7 @@ fn a_hand_keeps_its_grip_on_skin_that_another_limb_presses() {
     println!("{} {}", hard.report["holds"], f.report["holds"]);
     let place = f.joint("hand_end", 0.0);
     let went = most(&(0..=40).map(|i| i as f64 / 20.0).map(|t| len(sub(f.joint("hand_end", t), hard.joint("hand_end", t)))).collect::<Vec<_>>());
-    let off = most(&f.off(0, "hand_end", place, 0.08));
+    let off = most(&f.off(0, "hand_end", place, 0.04));
     assert!(went > 0.005 && off < 0.003, "went {went}, off {off}");
     assert_eq!(f.report["holds"][0]["reached"], true);
 }
@@ -118,7 +119,7 @@ fn what_is_held_to_skin_goes_with_a_pad_that_the_ground_flattens() {
     let from = |f: &File| f.joint("tag", 1.0)[1] - f.joint("chest", 1.0)[1];
     let up = from(&f) - from(&hard);
     for lod in 0..3 {
-        let off = most(&f.off(lod, "tag", place, 0.08));
+        let off = most(&f.off(lod, "tag", place, 0.04));
         println!("lod {lod}: up into the body by {up:.4}, off the skin by {off:.5}");
         assert!(up > 0.01 && off < [0.001, 0.003, 0.005][lod], "lod {lod}: {up} {off}");
     }

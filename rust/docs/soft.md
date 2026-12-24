@@ -46,15 +46,19 @@ Each clip in the report has a `soft` row for each area. It is measured last, wit
 
 - **`pressed`** and `time`: the furthest that any of its skin goes in, and when.
 - **`touches`**: the share of the keys at which something presses.
-- **`volume`**: what the dent takes `in` and what comes `out` beside it, in cubic recipe units, measured on the closed skin at `time`.
+- **`volume`**: what the dent takes `in` and what comes `out` beside it, in cubic recipe units, measured on the closed skin at `time`. A pad's volume isn't in it.
   `noRoomFor` is what found no free skin to go to.
 - **`off`**: how far the shapes in the file are from the dents that were worked out, at `most` and on `mean` over the skin that moves,
   and when. `ranOut` says that it needed more `shapes` than it may have. `check` warns of that.
+- **`noDent`**: each limb that touches the skin where no dent shows at any time in the clip. A limb that isn't listed can still
+  have moments without one, or lie in a dent that another limb makes. `because` is `firm` for
+  skin that is protected or outside the area, and `small` for a touch that is slight or right beside the limb's own joint. It isn't
+  always a fault. Raising `depth` won't change it. Run [`motion touch`](touch.md) to see how deep the limb goes.
 - **`stillIn`**: how deep a limb still is `by`, when, and which, if it is over a tenth of the `depth`. It is measured as
   [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
   built, and `doubt` says why the depth is only an estimate. `check` warns of it. Raise `depth`, or let
-  [`motion clear`](clear.md) turn the limb away by the rest. With `touches` at 0 the limb is too far under the skin to make a dent at
-  all, so clear it first. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
+  [`motion clear`](clear.md) turn the limb away by the rest. With `pressed` at 0 the skin doesn't give way at all: the limb is right
+  under it, or goes in only beside its own joint. More `depth` won't help, so clear it first or change the motion. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
   [`motion touch`](touch.md) on the GLB.
 
 The build report has `soft` too: the `area` that gives, and `thin` for the share of it where the body is too thin for the whole
@@ -63,7 +67,7 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 ## Limits
 
 - It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
-- Skin gives less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
+- Skin gives and swells less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
   needs [`motion mend`](mend.md).
 - Watch the hip or shoulder first. If the limb folds part of the way along instead of turning at its root, soft skin can't hide it.
   Draw the first bone's weights with `render RECIPE --bone NAME`: they should be full from just past the joint. If they aren't, lower

@@ -43,7 +43,9 @@ pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub 
     pub before: Option<Box<Clip>>,
     /// Shapes that the clip itself brings: how its soft skin is pressed. They count on from
     /// the asset's own until `adopt` gives them to it.
-    pub dents: Vec<std::sync::Arc<gb_rig::asset::Shape>> }
+    pub dents: Vec<std::sync::Arc<gb_rig::asset::Shape>>,
+    /// For each area of soft skin, by its name, what pressed it: the region, the place at rest and how deep.
+    pub pressed: Vec<(String, Vec<(String, V3, f64)>)> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.

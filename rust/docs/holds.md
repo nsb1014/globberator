@@ -29,7 +29,7 @@ runs after every other op and after springs, so nothing moves the grip afterward
 - **Limbs never stretch.** Hinges stay within `bendLimits`. A grip more than 1% of the
   limb's length off is out of reach: a build lists it under `missedHolds`, and `check`
   fails its `holds` gate with the worst time. The grip is measured on the finished clip, at
-  and between keys. In the report, `firmAt` and `worstAt` are in seconds, even when the
+  and between keys, with every bone and shape as exported. In the report, `firmAt` and `worstAt` are in seconds, even when the
   op's own times are phases of a base clip.
 - **A hold that is never at full strength** (a `weight` under 1, or ramps that
   meet or leave only an instant between them) can't claim a grip. It is listed under `partialHolds` as not measured and fails nothing.
@@ -69,6 +69,14 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
   `noClearSide` in the report gives a time when the skin was squeezed flat or inside out there,
   so the bones were used instead.
 - **`rides`** in the report lists the bones that move that skin.
+- **The grip goes along with a dent.** Where another limb presses [soft skin](soft.md), a [pad](pads.md) goes flat or a
+  shape follows a bend, the clip is posed once more with that known. A limb that makes the dent itself isn't led by it, and
+  `pressesIn` says how far it presses the skin in at that place.
+- **A [copy](motion-controls.md) plays the grips of its source,** and is measured as itself. Skin gives way in seconds,
+  so a copy that is much faster can miss a dent. If it does, give the hold a clip of its own. A copy that
+  leaves out all of a firm grip doesn't list it. `unmeasured` says why a grip
+  can't be measured, such as a mirror image of a body whose sides differ there.
+- **`skinFollows`** in the report means that the skin still moves away, because the hold changes what moves it. Hold another place.
 - [Loose skin](loose.md) is held still where it is gripped.
 
 ## Slide a grip

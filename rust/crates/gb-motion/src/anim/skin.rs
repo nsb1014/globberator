@@ -100,6 +100,12 @@ impl Patch {
         Spot { corners: [0, 1, 2].map(|k| (v[k], share[k])), place: mix(&self.skin.at), normal: norm(mix(&self.skin.normal)) }
     }
 
+    /// A place by its corners.
+    pub fn named(&self, corners: [(usize, f64); 3]) -> Spot {
+        let mix = |a: &[V3]| corners.iter().fold([0.; 3], |s, (v, w)| add(s, scale(a[*v], *w)));
+        Spot { corners, place: mix(&self.skin.at), normal: norm(mix(&self.skin.normal)) }
+    }
+
     /// The point nearest `p` on the skin at rest.
     pub fn nearest(&self, p: V3) -> Spot {
         let (mut best, mut least) = ((self.tris[0], [1., 0., 0.]), f64::INFINITY);
@@ -137,6 +143,7 @@ impl Patch {
     /// A corner where the pose puts it, with the clip's shapes on.
     fn corner(&self, v: usize, at: &Posed) -> V3 {
         let p = at.shapes.iter().fold(self.skin.at[v], |p, (s, w)| add(p, scale(self.skin.shapes[*s][v].map(|x| x as f64), *w)));
+        let p = at.more.iter().fold(p, |p, (moves, w)| add(p, scale(moves[v].map(|x| x as f64), *w)));
         self.skin.on[v].iter().filter(|o| o.1 > 0.).fold([0.; 3], |q, &(b, w)| add(q, scale(point(&at.bones[b], sub(p, at.rest[b])), w)))
     }
 
@@ -180,8 +187,9 @@ impl Patch {
     }
 }
 
-/// Every bone's place in one pose, and how far on each shape is.
-pub struct Posed<'a> { pub bones: Vec<World>, pub rest: &'a [V3], pub shapes: Vec<(usize, f64)> }
+/// Every bone's place in one pose, and how far on each shape is. `more` are shapes that aren't
+/// known by a number: how far each moves the skin, and how far on it is.
+pub struct Posed<'a> { pub bones: Vec<World>, pub rest: &'a [V3], pub shapes: Vec<(usize, f64)>, pub more: Vec<(&'a [[f32; 3]], f64)> }
 
 #[cfg(test)]
 mod tests {
@@ -202,7 +210,7 @@ mod tests {
         let s = patch.nearest([0.5, 0.5, -0.4]);
         let q = quat_axis_angle(norm([1., 0.3, 0.2]), 0.7);
         let axes = [[3., 0., 0.], [0., 0.5, 0.], [0., 0., 1.]].map(|v| quat_rotate(q, v));
-        let at = Posed { bones: vec![(axes, q, [0.2, 0., 0.])], rest: &[[0.; 3]], shapes: vec![] };
+        let at = Posed { bones: vec![(axes, q, [0.2, 0., 0.])], rest: &[[0.; 3]], shapes: vec![], more: vec![] };
         let [a, b, c] = [0, 1, 2].map(|v| patch.corner(v, &at));
         let n = norm(cross(sub(b, a), sub(c, a)));
         let (p, turn, clear) = patch.posed(&s, &s, &at);
@@ -215,7 +223,7 @@ mod tests {
     fn skin_squeezed_flat_has_no_clear_side() {
         let patch = Patch::new(&square(), "", &[], &[None], 0.1).unwrap();
         let s = patch.nearest([0.5, 0.5, -0.4]);
-        let at = Posed { bones: vec![([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3])], rest: &[[0.; 3]], shapes: vec![(0, 1.)] };
+        let at = Posed { bones: vec![([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3])], rest: &[[0.; 3]], shapes: vec![(0, 1.)], more: vec![] };
         let (_, turn, clear) = patch.posed(&s, &s, &at);
         assert!(!clear && len(sub(quat_rotate(turn, s.normal), s.normal)) < 1e-9);
     }

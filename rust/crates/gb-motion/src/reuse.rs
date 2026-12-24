@@ -246,19 +246,35 @@ impl Copy {
             if on.is_empty() { report["grounded"] = json!(false); report.as_object_mut().unwrap().shift_remove("groundTimes"); }
             else { report["groundTimes"] = json!(on.iter().map(|s| s.map(|t| round_dp(t, 6))).collect::<Vec<_>>()); }
         }
-        // A grip is firm wherever the source's was.
+        // A grip is firm wherever the source's was. A copy that leaves out all of that has no such
+        // grip, and what the source's measured would not be true of it.
+        if let Some(rows) = report["holds"].as_array_mut() {
+            rows.retain(|h| h[crate::follow::SKIN].is_null() || !carried(&pairs(&h[crate::follow::SKIN]["spans"]), keys, lasts, loops).is_empty());
+        }
         for h in report["holds"].as_array_mut().into_iter().flatten() {
-            let firm: Vec<(f64, f64)> = j::arr(h, "firmKeys").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
-            let spans = carried(&firm, keys, lasts, loops);
+            let spans = carried(&pairs(&h["firmKeys"]), keys, lasts, loops);
             let h = h.as_object_mut().unwrap();
             for k in ["start", "end", "phase", "keysHeld", "worstAt"] { h.shift_remove(k); }
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
             // Where a grip slides to is told by the source's own times.
-            if let Some(own) = h.get_mut(crate::follow::SKIN) { if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
+            if let Some(own) = h.get_mut(crate::follow::SKIN) {
+                own["spans"] = json!(carried(&pairs(&own["spans"]), keys, lasts, loops));
+                // A copy of a copy goes back to the first of them.
+                let was: Vec<(f64, f64)> = serde_json::from_value(own["clock"].clone()).unwrap_or_default();
+                let first = own["lasts"].as_f64().unwrap_or(lasts);
+                let clock: Vec<(f64, f64)> = if was.is_empty() { keys.to_vec() } else {
+                    keys.iter().map(|k| (k.0, crate::anim::grip::source(&was, first, if loops && !(-1e-9..=lasts + 1e-9).contains(&k.1) { k.1.rem_euclid(lasts) } else { k.1 }))).collect()
+                };
+                own["clock"] = json!(clock);
+                if loops { own["lasts"] = json!(first); }
+                if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
         }
     }
 }
+
+/// Rows of two numbers.
+fn pairs(v: &Value) -> Vec<(f64, f64)> { v.as_array().into_iter().flatten().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect() }
 
 /// The source's spans of time, at the times here that reach them.
 fn carried(firm: &[(f64, f64)], keys: &[(f64, f64)], lasts: f64, loops: bool) -> Vec<[f64; 2]> {
@@ -533,6 +549,8 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     // A grip is in the axes of its bone. A place on the skin has no twin to be sure of.
     for own in clip.report["holds"].as_array_mut().into_iter().flatten().filter_map(|h| h.get_mut(crate::follow::SKIN)) {
         if let Some(p) = gb_core::json::v3(&own["grip"]) { own["grip"] = json!(flat(p)); }
+        for p in own["aim"].as_array_mut().into_iter().flatten() { if let Some(at) = gb_core::json::v3(&p[1]) { p[1] = json!(flat(at)); } }
+        own["mirror"] = json!(own["mirror"] != true);
         if !j::arr(own, "path").is_empty() { own["lost"] = json!("it is on skin, in a clip that is a mirror image"); }
     }
     // `skin:PART` names a part of the skin.

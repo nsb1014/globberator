@@ -2,7 +2,7 @@
 //! on the inside of a bend, whatever bent it.
 use crate::clip::{Channel, Clip};
 use gb_core::math::*;
-use gb_rig::Asset;
+use gb_rig::{asset::Felt, Asset};
 use serde_json::json;
 
 /// The turn as an axis times an angle in radians, the short way round.
@@ -45,7 +45,6 @@ pub fn grips(clip: &Clip) -> (Vec<Grip>, Vec<(String, String)>) {
 
 /// Add each following shape's share to what the clip already does with it.
 pub fn apply(asset: &Asset, clip: &mut Clip) {
-    let mut lifted: Vec<(usize, Vec<f32>)> = vec![];
     for (k, shape) in asset.layout.shapes.iter().enumerate() {
         let Some(f) = &shape.follow else { continue };
         let bones: Vec<usize> = f.bones.iter().filter_map(|b| asset.bone_index.get(b).copied()).collect();
@@ -59,39 +58,20 @@ pub fn apply(asset: &Asset, clip: &mut Clip) {
         // Less than this is only the tail of a spring.
         if on.iter().all(|x| *x < 1e-3) { continue; }
         if let Some(i) = clip.shapes.iter().position(|s| s.0 == k) {
-            let own = &clip.shapes[i].1;
-            lifted.push((k, on.iter().zip(own).map(|(a, b)| (a + b).min(1.0) - b).collect()));
             for (a, b) in on.iter_mut().zip(&clip.shapes[i].1) { *a = (*a + b).min(1.0); }
             clip.shapes.remove(i);
-        } else { lifted.push((k, on.clone())); }
+        }
         let range = on.iter().fold([1f32, 0.0], |[a, b], x| [a.min(*x), b.max(*x)]);
         if !clip.report["shapes"].is_object() { clip.report["shapes"] = json!({}); }
         clip.report["shapes"][shape.name.as_str()] = json!(range.map(|x| round_dp(x as f64, 3)));
         clip.shapes.push((k, on));
     }
-    held(asset, clip, &lifted);
 }
 
-/// Holds were solved on the skin before it followed anything. Say how far each
-/// grip is from it now.
-fn held(asset: &Asset, clip: &mut Clip, lifted: &[(usize, Vec<f32>)]) {
-    for h in clip.report["holds"].as_array_mut().into_iter().flatten() {
-        let Some(skin) = h.as_object_mut().and_then(|h| h.shift_remove(SKIN)) else { continue };
-        let spots: Vec<[(usize, f64); 3]> = serde_json::from_value(skin["spots"].clone()).unwrap_or_default();
-        let firm: Vec<[f64; 2]> = serde_json::from_value(h["firmKeys"].clone()).unwrap_or_default();
-        let mut most = (0.0, 0.0, 0);
-        for (i, t) in clip.times.iter().map(|t| *t as f64).enumerate().filter(|(_, t)| firm.iter().any(|f| *t >= f[0] - 1e-6 && *t <= f[1] + 1e-6)) {
-            for spot in &spots {
-                let moves: Vec<(usize, V3)> = lifted.iter().map(|(k, on)| (*k, spot.iter().fold([0.0; 3], |d, (v, share)| add(d, scale(asset.shapes[*k].moves[*v].map(|x| x as f64), share * on[i] as f64))))).collect();
-                let by = len(moves.iter().fold([0.0; 3], |d, m| add(d, m.1)));
-                if by > most.0 { most = (by, t, moves.iter().max_by(|a, b| len(a.1).total_cmp(&len(b.1))).unwrap().0); }
-            }
-        }
-        if most.0 <= crate::anim::hold::OFF * skin["length"].as_f64().unwrap_or(0.0) { continue; }
-        let name = &asset.layout.shapes[most.2].name;
-        h["skinFollows"] = json!({"by": round_dp(most.0, 5), "time": round_dp(most.1, 4), "shape": name});
-        h["reached"] = json!(false);
-        h["code"] = json!("motion.holdSkinFollows");
-        h["reason"] = json!(format!("shape {name} follows a bend and moves the skin under the grip after the hold is solved; hold a place it leaves alone, or drop its follow and turn it on with a shape track in this clip"));
-    }
+/// The shapes of a finished clip that came on after its holds were solved, when it had `before`.
+pub(crate) fn felt(asset: &Asset, clip: &Clip, before: &[(usize, Vec<f32>)]) -> Vec<Felt> {
+    clip.shapes.iter().filter_map(|(k, on)| {
+        let on: Vec<f32> = match before.iter().find(|b| b.0 == *k) { Some(b) => on.iter().zip(&b.1).map(|(x, y)| x - y).collect(), None => on.clone() };
+        on.iter().any(|x| *x != 0.0).then(|| Felt { shape: *k, on, by: crate::soft::pressed_by(clip, &clip.shape(asset, *k).name) })
+    }).collect()
 }

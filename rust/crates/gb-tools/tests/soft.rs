@@ -94,13 +94,13 @@ fn gives_way(finer: bool) {
         println!("{name} {} shapes, {} bytes and {} without", f.targets(), f.bytes.len(), hard.bytes.len());
         let side = format!("{limb}_L");
         // Which few triangles are left at a crease changes with the slightest change to the clay, and
-        // what overlaps there by many millimetres with it. So a level that has lost some goes by the
-        // middle one of three.
-        let others: Vec<File> = [0.97, 1.03].into_iter().map(|by| {
+        // what overlaps there by many millimetres with it. So a level that has lost some is looked at
+        // in three builds, each against its own without soft skin.
+        let others: Vec<[File; 2]> = [0.97, 1.03].into_iter().map(|by| {
             let mut r = r.clone();
             r["clay"]["voxel"] = json!(by * r["clay"]["voxel"].as_f64().unwrap());
             if finer { r["clay"]["detail"]["limb"]["voxel"] = json!(0.25 * r["clay"]["voxel"].as_f64().unwrap()); }
-            build(&soft(r, json!({"by": [limb], "depth": depth}))).unwrap()
+            [build(&r).unwrap(), build(&soft(r, json!({"by": [limb], "depth": depth}))).unwrap()]
         }).collect();
         for lod in 0..3 {
             let s = f.at(lod, 1.0);
@@ -115,13 +115,15 @@ fn gives_way(finer: bool) {
                 println!("   dent: {} of {} in finer clay, faces {small:.4} to {big:.4}", dent.iter().filter(|x| **x).count(), dent.len());
                 assert!(dent.contains(&true) && dent.contains(&false), "the edge doesn't cross the dent");
             }
-            let before = hard.overlap("body", &side, lod, 1.0);
-            let mut after: Vec<f64> = [&f].into_iter().chain(others.iter().filter(|_| lod > 0)).map(|f| f.overlap("body", &side, lod, 1.0)).collect();
-            after.sort_by(f64::total_cmp);
-            let after = after[after.len() / 2];
-            println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {before:.4} to {after:.4}", s.deepest(), s.highest(), s.turned());
-            let most = fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0)).max(left * before);
-            assert!(before > 0.03 && after < most, "{before} {after}, and at most {most}");
+            let pairs: Vec<[f64; 2]> = [[&hard, &f]].into_iter().chain(others.iter().filter(|_| lod > 0).map(|[a, b]| [a, b])).map(|p| p.map(|f| f.overlap("body", &side, lod, 1.0))).collect();
+            let before = pairs[0][0];
+            let mut share: Vec<f64> = pairs.iter().map(|[a, b]| b / a).collect();
+            share.sort_by(f64::total_cmp);
+            println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {}, middle {:.2} and worst {:.2}", s.deepest(), s.highest(), s.turned(),
+                pairs.iter().map(|[a, b]| format!("{a:.4} to {b:.4}")).collect::<Vec<_>>().join(", "), share[share.len() / 2], share[share.len() - 1]);
+            assert!(pairs.iter().all(|[a, b]| *a > 0.025 && b < a), "each build is better than without: {pairs:?}");
+            let most = f64::max(left, fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0) / before));
+            assert!(share[share.len() / 2] < most, "{share:?}, and at most {most}");
             assert!(s.deepest() > 0.6 * before && s.deepest() < depth + 1e-4);
             assert!(s.highest() > 0.003 && s.highest() < s.deepest());
             // What goes in comes out: the closed body keeps its volume, to a tenth of the dent.
@@ -362,6 +364,29 @@ fn what_is_still_in_it_is_measured_on_the_finished_skin() {
     let still = &firm.row()["stillIn"];
     println!("firm {} {}", firm.row(), set(&firm, 1.0));
     assert!((still["by"].as_f64().unwrap() - set(&firm, still["time"].as_f64().unwrap())).abs() < 2e-3 && (still["asBuilt"].as_f64().unwrap() - was).abs() < 5e-3 && still["by"].as_f64().unwrap() > 0.97 * set(&firm, 1.0));
+}
+
+/// Something can touch the skin and make no dent. It is told of each part by itself, and why.
+#[test]
+fn what_touches_and_makes_no_dent_is_told() {
+    let none = |f: &File| f.row()["noDent"].clone();
+    // One flipper presses soft skin and the other, on the same area, skin over bone.
+    let mut r = seal();
+    let back = r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"].clone();
+    let mirrored: Vec<Value> = back.as_array().unwrap().iter().map(|k| json!([k[0], 0, -k[2].as_f64().unwrap(), 0])).collect();
+    r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_R.rotation"] = json!(mirrored);
+    let both = build(&soft(r.clone(), json!({"by": ["fin"], "depth": 0.06}))).unwrap();
+    let bone = json!([{"mask": {"sphere": [-0.3, 0.45, 0]}, "radius": 0.28, "band": 0.02}]);
+    let one = build(&soft(r, json!({"by": ["fin"], "depth": 0.06, "protect": bone}))).unwrap();
+    println!("both {} one {}", both.row(), one.row());
+    assert!(none(&both).is_null() && one.row()["pressed"].as_f64().unwrap() > 0.02);
+    assert!(none(&one).as_array().unwrap().len() == 1 && none(&one)[0]["part"] == "fin_R" && none(&one)[0]["because"] == "firm", "{}", none(&one));
+    // A thigh that swings away still meets the skin round its own root.
+    let mut r = sitter();
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(30.0, 0.0, 0.0)}));
+    let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.075}))).unwrap();
+    println!("root {}", f.row());
+    assert!(f.row()["pressed"] == 0.0 && f.row()["touches"].as_f64().unwrap() > 0.3 && none(&f)[0]["part"] == "hind_L" && none(&f)[0]["because"] == "small", "{}", f.row());
 }
 
 /// A part that is far under the skin all through the clip gives no dent, and that isn't the

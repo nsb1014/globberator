@@ -50,6 +50,9 @@ Each clip in the report has a `soft` row for each area. It is measured last, wit
   `noRoomFor` is what found no free skin to go to.
 - **`off`**: how far the shapes in the file are from the dents that were worked out, at `most` and on `mean` over the skin that moves,
   and when. `ranOut` says that it needed more `shapes` than it may have. `check` warns of that.
+- **`noDent`**: each limb that touches the skin and makes no dent at all in the clip, though another may. `because` is `firm` for
+  skin that is protected or outside the area, and `small` for a touch that is slight or right beside the limb's own joint. It isn't
+  always a fault. Raising `depth` won't change it. Run [`motion touch`](touch.md) to see how deep the limb goes.
 - **`stillIn`**: how deep a limb still is `by`, when, and which, if it is over a tenth of the `depth`. It is measured as
   [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
   built, and `doubt` says why the depth is only an estimate. `check` warns of it. Raise `depth`, or let

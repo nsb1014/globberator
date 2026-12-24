@@ -55,14 +55,18 @@ spaced vertex indices per LOD. Each JSON result reports the clip names,
 LOD count, time sample count and maximum error. This is playback parity,
 not a check of artistic quality, GPU rendering or anatomical joint limits.
 
-With the development dependency installed, the creature fixture
-test also runs this check on its temporary exports and verifies that a
+With the development dependency installed, the test
+`small_bodies_pass_the_hard_gates` also runs this check on the walker, flyer
+and swimmer it builds, and verifies on the walker that a
 deliberate 1 cm skinned-vertex error is rejected. Otherwise the Rust suite
 remains Node-independent for this check. To run that test explicitly:
 
 ```sh
-cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates creature_fixtures_pass_hard_gates -- --nocapture
+npm ci --prefix rust/tools --include=dev
+cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates small_bodies_pass_the_hard_gates -- --exact --nocapture
 ```
+
+It should say that 1 test passed, with no line about skipping Three.js.
 
 To compare contact events and the loop seam too, for in-place and root-motion clips:
 

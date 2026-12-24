@@ -183,11 +183,18 @@ impl Compared<'_> {
     /// How much of the new shapes there is at most at this time.
     fn on(&self, clip: &Clip, t: f64) -> f64 { let w = clip.shape_weights(t, self.now.asset.shapes.len()); self.new.iter().map(|k| w[*k].abs()).fold(0.0, f64::max) }
 
-    /// The times of a clip at which a new shape is on: all of them, or as many as `TIMES` with
-    /// the one at which it is most on.
+    /// Whether the skin is anywhere else than without the new shapes. Soft skin and pads are
+    /// worked out after them, so a dent can let go otherwise once they are off again.
+    fn moves(&self, clip: &str, t: f64) -> bool {
+        let (was, now) = (mend::Posed::new(&self.was.asset, Some(self.was.clip(clip)), t).skin, mend::Posed::new(&self.now.asset, Some(self.now.clip(clip)), t).skin);
+        was.iter().zip(&now).any(|(a, b)| (a - b).abs() as f64 > 0.05 * self.enough)
+    }
+
+    /// The times of a clip at which the new shapes change the skin: all of them, or as many as
+    /// `TIMES` with the one at which they are most on.
     fn when(&self, clip: &str) -> (Vec<f64>, usize) {
-        let clip = self.now.clip(clip);
-        let on: Vec<(f64, f64)> = dense(clip, (0.0, clip.duration)).into_iter().map(|t| (t, self.on(clip, t))).filter(|x| x.1 > 1e-3).collect();
+        let (name, clip) = (clip, self.now.clip(clip));
+        let on: Vec<(f64, f64)> = dense(clip, (0.0, clip.duration)).into_par_iter().map(|t| (t, self.on(clip, t))).filter(|x| x.1 > 1e-3 || self.moves(name, x.0)).collect();
         let Some(top) = (0..on.len()).max_by(|a, b| on[*a].1.total_cmp(&on[*b].1).then(b.cmp(a))) else { return (vec![], 0) };
         let every = on.len().div_ceil(TIMES);
         ((0..on.len()).filter(|i| i % every == top % every).map(|i| on[i].0).collect(), on.len())
@@ -347,7 +354,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             // Anywhere else it plays, and between any two parts: does it do harm?
             let (mut harm, mut deeper): (Option<Value>, Vec<Value>) = (None, vec![]);
             let mut here = !good;
-            let mut checked = vec![json!({"clip": a.clip, "times": looks.len()})];
+            let mut checked = vec![json!({"clip": a.clip, "times": looks.len(), "from": r(when[0]), "to": r(when[when.len() - 1])})];
             if let Some(l) = astray.filter(|_| !good) { harm = Some(json!({"clip": a.clip, "time": r(l.t), "before": told(&l.was, unit), "after": told(&l.now, unit)})); }
             if good {
                 let every = every.get_or_insert_with(|| {
@@ -358,7 +365,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 for name in std::iter::once(&a.clip).chain(was.clips.iter().map(|c| &c.name).filter(|n| **n != a.clip)) {
                     let (when, of) = two.when(name);
                     if when.is_empty() { continue; }
-                    if *name != a.clip { checked.push(json!({"clip": name, "times": when.len()})); }
+                    if *name != a.clip { checked.push(json!({"clip": name, "times": when.len(), "from": r(when[0]), "to": r(when[when.len() - 1])})); }
                     if when.len() < of { checked.last_mut().unwrap()["of"] = json!(of); }
                     let skin = |w: &Whole, t: f64| { let (p, n) = gb_motion::posed_skin(&w.asset, Some(w.clip(name)), t); Posed::new(p, n) };
                     let (worse, folds) = super::clear::kept::compare(&l, every, enough, name, [&|t| skin(&was, t), &|t| skin(&now, t)], &when, &|_, _| false);
@@ -377,6 +384,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 }
             }
             report["checked"] = json!({"clips": checked, "elsewhereM": r(far * unit)});
+            // One that is written and not included isn't built, so nothing is known of it.
+            let left: Vec<&String> = given["motion"]["clips"].as_object().into_iter().flatten().map(|x| x.0).filter(|n| !was.clips.iter().any(|c| c.name == **n)).collect();
+            if !left.is_empty() { report["checked"]["not"] = json!(left); }
             if good && harm.is_none() {
                 report["id"] = json!(id);
                 if !deeper.is_empty() { report["foldsDeeper"] = json!({"pairs": deeper, "next": "Their skin folds deeper beside their join. Look there in the pictures, and take out the places round it if it shows."}); }

@@ -58,8 +58,10 @@ If the joint is past its limit, the report says so under `first`. A shape would 
 
 - **`plays`**: on both sides and in every clip, on this side only, or in this clip only. `narrowed` says which clip or side it
   was kept from, and what went wrong there. `otherSide` says that the two joints aren't alike: run it again for the other one.
-- **`checked`**: the clips in which it plays, and at how many times each was measured. A clip with more than 160 has them spread out, with `of`
-  for all there are. A clip that you add or change later isn't checked. Run `motion touch` on it.
+- **`checked`**: the clips whose skin it changes, and at how many times each was measured. That includes the time a soft dent takes to fill
+  again. A clip with more than 160 has them spread out, with `of` for all there are, so something short between two of them can be missed.
+  `not` lists the clips that `motion.include` leaves out. Those, and any that you add or change later, aren't checked. Run `motion touch` on
+  them, and on the file you export.
 - **`foldsDeeper`**: skin beside a join folds further. Look there in the pictures.
 - **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
 - **`heldBack`**: some of the skin lies against other skin, or would be pushed into it, and was left alone.

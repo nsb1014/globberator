@@ -128,6 +128,28 @@ fn it_goes_in_under_the_limb_and_swells_beside_it() {
     }
 }
 
+/// Flesh gives way over a wide area, and what is pressed out of it rises low and broad. A dent
+/// that is cut close round the limb, or a rim round the dent, tilts the skin sharply.
+#[test]
+fn a_dent_is_a_soft_hollow_and_no_trench_with_a_rim() {
+    for (name, r, limb, depth) in [("seal", seal(), "fin", 0.06), ("sitter", sitter(), "hind", 0.05)] {
+        let tilt = |spec: Value| -> Vec<f64> {
+            let f = build(&soft(r.clone(), spec)).unwrap();
+            (0..3).map(|lod| {
+                let s = f.at(lod, 1.0);
+                let mut by: Vec<(f64, f64)> = s.tri.iter().map(|t| (area(&s.was, t), area(&s.now, t))).filter(|(a, b)| len(sub(*a, *b)) > 1e-9).map(|(a, b)| ((dot(a, b) / (len(a) * len(b)).max(1e-18)).clamp(-1.0, 1.0).acos().to_degrees(), len(a))).collect();
+                by.sort_by(|a, b| b.0.total_cmp(&a.0));
+                // The angle that a hundredth of the skin that moves is tilted by, or more.
+                let (all, mut sum) = (by.iter().map(|x| x.1).sum::<f64>(), 0.0);
+                by.iter().find(|x| { sum += x.1; sum > 0.01 * all }).unwrap().0
+            }).collect()
+        };
+        let (own, close) = (tilt(json!({"by": [limb], "depth": depth})), tilt(json!({"by": [limb], "depth": depth, "edge": 1.5 * depth, "spread": 3.0 * depth})));
+        println!("{name}: tilted by {own:.1?}, and cut close {close:.1?}");
+        for (a, b) in own.iter().zip(&close) { assert!(*a < 45.0 && *a < 0.85 * b, "{name}: {own:.1?} {close:.1?}"); }
+    }
+}
+
 /// Nothing plays where nothing presses, and a dent is gone soon after the limb is.
 #[test]
 fn it_fills_again_and_does_nothing_when_nothing_presses() {

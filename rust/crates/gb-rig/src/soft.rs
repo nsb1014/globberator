@@ -32,6 +32,8 @@ pub struct Soft {
     pub firm: Vec<(Mask, f64)>,
     pub depth: f64,
     /// How far beyond what presses it the skin is drawn in.
+    /// Which of `edge` and `spread` the recipe gives. The others are sized to the body.
+    pub given: [bool; 2],
     pub edge: f64,
     /// How far what is pressed in may move along the skin.
     pub spread: f64,
@@ -85,9 +87,9 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
             if found.is_empty() { return Err(err("recipe.invalidField", rid, format!("{root}/by/{i}"), format!("no part {p:?}"), &format!("Name one of: {}", scene.regions.join(", ")))); }
             by.extend(found);
         }
-        let edge = n("edge", 1.5 * depth, 1e-6, 10.0)?;
+        let edge = n("edge", 3.0 * depth, 1e-6, 10.0)?;
         if edge < 0.75 * depth { return Err(err("recipe.invalidField", rid, format!("{root}/edge"), format!("an edge of {edge} would fold skin that is pressed in by {depth}"), &format!("Use at least {:.4}, or a smaller depth", 0.75 * depth))); }
-        let spread = n("spread", 2.0 * edge.max(1.5 * depth), 1e-6, 10.0)?;
+        let spread = n("spread", 2.0 * edge, 1e-6, 10.0)?;
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", (6.0 * scene.voxel).max(2.0 * depth), 1e-6, 10.0)?;
         let firm = protect(scene, v, &root, name)?;
@@ -95,7 +97,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
-            out.push(Soft { name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, edge, spread,
+            out.push(Soft { name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, given: ["edge", "spread"].map(|k| !v[k].is_null()), edge, spread,
                 bulge: n("bulge", 1.0, 0.0, 1.0)?, release: n("release", 0.1, 0.0, 10.0)?, ease: n("ease", 0.07, 0.0, 1.0)?, shapes: n("shapes", 24.0, 1.0, 128.0)? as usize, skin: Default::default(), carried: Default::default() });
         }
     }
@@ -111,13 +113,35 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
         if let Some(s) = asset.layout.shapes.iter().find(|s| s.name.starts_with("soft_")) {
             return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with soft_ belong to soft skin".into(), "Rename the shape"));
         }
-        let (skin, carried, row) = places(asset, &asset.layout.soft[i])?;
+        let mut soft = asset.layout.soft[i].clone();
+        size(asset, &mut soft);
+        let (skin, carried, row) = places(asset, &soft)?;
+        asset.layout.soft[i] = soft;
         asset.layout.soft[i].skin = skin.into();
         asset.layout.soft[i].carried = carried.into();
         if asset.report["soft"].is_null() { asset.report["soft"] = json!([]); }
         asset.report["soft"].as_array_mut().unwrap().push(row);
     }
     Ok(())
+}
+
+/// A deep dent in a small body would draw in all of it, so by default it goes no wider than a
+/// share of how thick the body is.
+fn size(asset: &Asset, soft: &mut Soft) {
+    if soft.given == [true; 2] { return; }
+    let clay = asset.mesh_start.first().copied().unwrap_or(asset.vertex_count());
+    if !soft.given[0] {
+        let faces: Vec<u32> = asset.indices.chunks_exact(3).filter(|f| (f[0] as usize) < clay).flatten().copied().collect();
+        let tree = Bvh::new(&asset.positions[..3 * clay], &faces);
+        let step = (clay / 4096).max(1);
+        let mut thick: Vec<f64> = (0..clay).into_par_iter().step_by(step).filter(|&v| !soft.by.contains(&asset.region[v]) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &soft.firm) > 0.3).filter_map(|v| {
+            let [at, n] = [&asset.positions, &asset.normals].map(|x| [0, 1, 2].map(|k| x[3 * v + k] as f64));
+            tree.raycast(add(at, scale(n, -0.05 * soft.depth)), scale(n, -1.0), 0.0, f64::INFINITY).map(|h| h.t)
+        }).collect();
+        thick.sort_by(f64::total_cmp);
+        if let Some(t) = thick.get(thick.len() / 2) { soft.edge = soft.edge.min((MOST * t).max(1.5 * soft.depth)); }
+    }
+    if !soft.given[1] { soft.spread = 2.0 * soft.edge; }
 }
 
 fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>, Value)> {

@@ -35,7 +35,7 @@ little, and turn the joints for the rest.
 | `spread` | twice the `edge` | How far away it comes out: most of it nearer than this. |
 | `ease` | 0.07 | Seconds before it is touched that a dent may begin, so that it doesn't jump on. |
 | `release` | 0.1 | Seconds in which most of a dent fills again. With both at 0 it follows the limb exactly. |
-| `edge` | 1.5 times `depth` | How far beyond the limb the skin is drawn in with it. Smaller is a sharper dent, down to 0.75 times the `depth`. |
+| `edge` | 3 times `depth`, or 0.4 of how thick the body is if that is less | How far beyond the limb the skin is drawn in with it. Smaller is a sharper dent, down to 0.75 times the `depth`. |
 | `shapes` | 24 | The most shapes it may have in the file, for all clips together. |
 | `pair` | false | Adds the mirrored side of the mask. |
 
@@ -62,6 +62,9 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 - It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
 - Skin gives less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
   needs a [shape](shapes.md) that follows the bend.
+- Watch the hip or shoulder first. If the limb folds part of the way along instead of turning at its root, soft skin can't hide it.
+  Draw the first bone's weights with `render RECIPE --bone NAME`: they should be full from just past the joint. If they aren't, lower
+  `clay.weightFalloff`, or [paint](rig-controls.md) them, and put the joint deeper with `mount.depth`.
 - The limb doesn't change shape. Give the limb a `soft` area of its own if it is soft too, with a mask on the limb.
 - What goes into the skin in the pose as built stays there. Only what goes deeper than that is given way to. A limb that has gone
   right under the skin, by more than the `depth`, is left alone too.

@@ -154,7 +154,9 @@ impl<'a> Softs<'a> {
                 (0..27).filter_map(|d| grid.get(&[c[0] + d % 3 - 1, c[1] + d / 3 % 3 - 1, c[2] + d / 9 - 1])).flatten().filter_map(|&k| {
                     let i = pools[k as usize];
                     let r = len(sub(at[i], at[j])) / soft.spread;
-                    (r < 1.5 && dot(out[i], out[j]) > -0.2).then(|| (k, (-2.0 * r * r).exp() as f32))
+                    // Less and less round the body, and none on its other side.
+                    let same = dot(out[i], out[j]);
+                    (r < 1.5 && same > 0.0).then(|| (k, (same * (-2.0 * r * r).exp()) as f32))
                 }).collect()
             }).collect();
             let home: std::collections::BTreeSet<u32> = skin.iter().map(|p| asset.region[p.vertex]).collect();
@@ -279,16 +281,22 @@ impl<'a> Softs<'a> {
     /// How far each place comes out for what is pressed in, and the volume that found no room.
     fn swell(&self, a: &Area, ins: &[f64], room: &[f64], out: &[f64], more: f64) -> (Vec<f64>, f64) {
         let skin = &a.soft.skin;
-        let mut pools = vec![0.0; a.pools];
+        let (mut pools, mut ways) = (vec![0.0; a.pools], vec![[0.0; 3]; a.pools]);
         for ((x, p), g) in ins.iter().zip(skin.iter()).zip(&a.gather).filter(|x| *x.0.0 > 0.0) {
             let sum: f64 = g.iter().map(|x| x.1 as f64).sum();
-            for (k, w) in g { pools[*k as usize] += x * p.area * *w as f64 / sum.max(1e-12); }
+            for (k, w) in g { let by = x * p.area * *w as f64 / sum.max(1e-12); pools[*k as usize] += by; ways[*k as usize] = add(ways[*k as usize], scale(p.out, by)); }
         }
         let volume = more * a.soft.bulge * ins.iter().zip(skin.iter()).map(|(x, p)| x * p.area).sum::<f64>();
         let most = ins.iter().copied().fold(0.0, f64::max);
         if volume <= 0.0 { return (vec![0.0; ins.len()], 0.0); }
-        // Most just outside the dent, where the skin is free.
-        let pull: Vec<f64> = ins.iter().zip(&a.gather).map(|(x, g)| { let free = (1.0 - x / (0.2 * most)).max(0.0); if free == 0.0 { 0.0 } else { free * free * g.iter().map(|(k, w)| pools[*k as usize] * *w as f64).sum::<f64>() } }).collect();
+        // Where the skin is free, outside the dent. It rises over as far as the dent fades, or it
+        // would stand as a rim round it. And on the side that is pressed, not round the body from it.
+        let side: Vec<f64> = skin.iter().zip(&a.gather).map(|(p, g)| {
+            let (way, all) = g.iter().fold(([0.0; 3], 0.0), |(v, s), (k, w)| (add(v, scale(ways[*k as usize], *w as f64)), s + pools[*k as usize] * *w as f64));
+            if all > 0.0 { smoothstep(0.3, 0.9, dot(p.out, way) / all) } else { 0.0 }
+        }).collect();
+        let pull: Vec<f64> = ins.iter().zip(&a.gather).zip(&side).map(|((x, g), side)| { let free = (1.0 - x / (0.05 * most)).max(0.0); if free == 0.0 { 0.0 } else { side * free * free * g.iter().map(|(k, w)| pools[*k as usize] * *w as f64).sum::<f64>() } }).collect();
+        let pull: Vec<f64> = pull.iter().zip(a.smooth(&pull)).zip(skin.iter()).map(|((x, s), p)| if p.deep > 0.0 { s } else { *x }).collect();
         // Beside its joint, a limb and what it presses are one skin, and that would crease.
         let cap: Vec<f64> = room.iter().zip(out).zip(&a.ask).map(|((r, p), on)| (p * on).min(*r)).collect();
         let cap: Vec<f64> = cap.iter().zip(a.smooth(&cap)).zip(skin.iter()).map(|((c, s), p)| if p.deep > 0.0 { c.min(s) } else { *c }).collect();

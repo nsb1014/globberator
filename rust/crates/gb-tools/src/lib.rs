@@ -2,7 +2,6 @@
 //! and the MCP server share one implementation.
 pub mod pipeline;
 pub mod validate;
-pub mod library;
 pub mod import;
 pub mod try_edit;
 pub mod keep;
@@ -20,7 +19,7 @@ pub mod behavior;
 pub mod run;
 pub mod cmd;
 pub mod diag;
-pub mod animations;
+pub mod playable;
 pub mod rig_edit;
 pub mod rig_inspect;
 pub mod rig_optimize;

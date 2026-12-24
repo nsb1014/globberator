@@ -62,11 +62,9 @@ fn plan_discovery_and_bake_share_one_route() {
     assert_eq!(trot["gait"]["groups"], cap["supportGroups"]["alternating"]);
     assert!(trot["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.generatedGait"));
     assert!(trot["schedule"]["minimumSupportCount"].as_u64().unwrap() >= 3, "{}", trot["schedule"]);
-    // Discovery for studies and behaviours reads the same route.
-    let list = cli(&["animations", "list", r.to_str().unwrap()]).unwrap();
-    let b = list["behaviors"].as_array().unwrap().iter().find(|b| b["clip"] == "trot").unwrap();
-    assert_eq!(b["status"], "available", "{b}");
-    assert!(b["reason"].as_str().unwrap().contains("Support-group"));
+    // The list of clips reads the same route.
+    let list = cli(&["motion", "list", r.to_str().unwrap()]).unwrap();
+    assert!(list["available"].as_array().unwrap().contains(&json!("trot")), "{list}");
     // Bake: the clip's dispatch report is the plan's decision.
     let glb = game(&r, &tmp.join("b"), false);
     let report = read_json(&glb.with_extension("report.json"));

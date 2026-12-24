@@ -50,6 +50,15 @@ fn check_glb(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The folder holding `viewer.html` (env GLOBBERATOR_HOME, the exe's ancestors, or the source tree).
+fn home() -> std::path::PathBuf {
+    if let Ok(d) = std::env::var("GLOBBERATOR_HOME") { return std::path::PathBuf::from(d); }
+    if let Ok(exe) = std::env::current_exe() {
+        for a in exe.ancestors() { if a.join("viewer.html").is_file() { return a.to_path_buf(); } }
+    }
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
 pub fn write(input: &Path, output: &Path) -> Result<Value> {
     ensure!(
         output
@@ -59,7 +68,7 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
     );
     let bytes = fs::read(input).with_context(|| format!("read {}", input.display()))?;
     check_glb(&bytes)?;
-    let path = crate::library::home().join("viewer.html");
+    let path = home().join("viewer.html");
     let template = fs::read_to_string(&path).with_context(|| {
         format!(
             "missing {}. Restore viewer.html from the release or run npm run viewer --prefix rust/tools",

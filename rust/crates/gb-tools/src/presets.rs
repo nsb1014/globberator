@@ -1,73 +1,19 @@
 //! Editable recipe fragments. A preset is copied into the destination recipe,
 //! so projects do not depend on the location of another project's files.
-use crate::{animations, ops};
+use crate::ops;
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
-use gb_motion::anim::{AnimRig, Animator};
 use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
 
 pub const FORMAT: &str = "globberator.preset.v1";
 
 
-fn study(recipe: &Recipe, id: &str) -> Result<Value> {
-    let entry = animations::load_catalog(&animations::library_root())?
-        .into_iter()
-        .find(|e| e["id"] == id)
-        .context("unknown motion study")?;
-    let asset = gb_rig::assemble(recipe, &Default::default())?;
-    let rig = AnimRig::from_asset(&asset, recipe)?;
-    let decks = animations::find_archetypes(&rig, recipe);
-    let an = Animator::new(rig);
-    let mut card = animations::assess(&entry, &an, &decks, recipe);
-    let binding = card["clip"].clone();
-    ensure!(card["status"] != "incompatible", "{id}: {}", card["reason"]);
-    let arch = j::s(&entry, "archetype").context("missing deck")?;
-    let name = j::s(&entry, "action").context("missing action")?;
-    card["sheet"] = json!(format!("library/animations/sheets/{arch}/{name}.png"));
-    let (kind, name, value, note) = match binding.as_str() {
-        Some(base) if an.can_play(base) => {
-            let mut style = json!({});
-            for key in ["stride", "lift"] {
-                if let Some(x) = entry["style"].get(key) {
-                    style[key] = x.clone();
-                }
-            }
-            // Keep the procedural base, including any name-dependent behavior.
-            // The original action keys are also available for local authoring.
-            if let Some(action) = gb_motion::anim::animator::actions().get(base) {
-                let tracks: std::collections::BTreeMap<_, _> = action.tracks.iter().collect();
-                card["actionKeys"] = json!({"length": action.length, "tracks": tracks});
-            }
-            (
-                "clip",
-                name,
-                json!({"base":base, "style":style, "overlay":{}}),
-                "Edit style or overlay. The base drives timing and pose.",
-            )
-        }
-        Some(base) => (
-            "include",
-            base,
-            json!({"clip":base}),
-            "Legacy quadruped clip. Selects the native clip without renaming or overlays.",
-        ),
-        None => (
-            "clip",
-            name,
-            json!({"length":entry["seconds"], "loop":entry["loop"], "tracks":{}}),
-            "Reference only. Inspect the pose sheet and fill value.tracks before applying.",
-        ),
-    };
-    Ok(json!({"kind":kind,"name":name,"value":value,"reference":card,"note":note}))
-}
-
 /// Save a piece of a recipe as a preset. `replace` puts it in place of an
 /// earlier version, which keeps its name, placement, inputs, remap and summary.
 pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary: Option<&str>, replace: bool) -> Result<Value> {
     let source = || recipe.context("this preset kind requires --recipe");
     let mut preset = match kind {
-        "motion" => study(source()?, id)?,
         "local-part" | "limb" => {
             let src = source()?;
             let limb = kind == "limb";
@@ -85,7 +31,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
             json!({"kind":"clip","name":id,"value":value})
         }
         "component" => crate::components::derive(source()?, id)?,
-        _ => bail!("expected motion, local-part, limb, clip or component"),
+        _ => bail!("expected local-part, limb, clip or component"),
     };
     preset["format"] = json!(FORMAT);
     preset["source"] = json!({"kind":kind,"id":id});
@@ -95,14 +41,6 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
     if let Some(s) = summary { preset["summary"] = json!(s); }
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir)?;
-        let canonical = if dir.as_os_str().is_empty() {
-            std::env::current_dir()?
-        } else {
-            dir.canonicalize()?
-        };
-        if let Ok(locked) = crate::library::root().canonicalize() {
-            ensure!(!canonical.starts_with(locked), "choose a project path outside the engine's library folder");
-        }
     }
     let mut file = fs::File::create_new(out).with_context(|| {
         format!(
@@ -111,10 +49,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
         )
     })?;
     writeln!(file, "{}", crate::jsfmt::pretty(&preset))?;
-    Ok(
-        json!({"preset":out,"kind":preset["kind"],"value":preset["value"],"note":preset["note"],
-        "status":preset["reference"]["status"],"sheet":preset["reference"]["sheet"]}),
-    )
+    Ok(json!({"preset":out,"kind":preset["kind"],"value":preset["value"],"note":preset["note"]}))
 }
 
 fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&str>) -> Result<Value> {
@@ -200,7 +135,6 @@ fn apply_clip(
     mut value: Value,
     name: &str,
     names: &Value,
-    include_only: bool,
 ) -> Result<Value> {
     let mut next = recipe.clone();
     let motion = &mut next.0["motion"];
@@ -212,33 +146,22 @@ fn apply_clip(
         motion["clips"].is_null() || motion["clips"].is_object(),
         "motion.clips must be an object"
     );
-    if include_only {
-        ensure!(
-            value["clip"] == name && value.as_object().is_some_and(|o| o.len() == 1),
-            "legacy motion requires its original name and no edits"
-        );
-        ensure!(
-            motion["clips"].get(name).is_none(),
-            "authored clip shadows {name}"
-        );
-    } else {
-        remap_clip(&mut value, names)?;
-        let base = value.get("base");
-        let tracks = value.get("tracks");
-        ensure!(
-            matches!((base, tracks), (Some(Value::String(_)), None))
-                || matches!((base,tracks),(None, Some(Value::Object(t))) if !t.is_empty() &&
-                t.values().all(|v| v.get("keys").unwrap_or(v).as_array().is_some_and(|k|!k.is_empty()))),
-            "give a base or author nonempty tracks from the pose reference"
-        );
-        motion["clips"][name] = value;
-    }
+    remap_clip(&mut value, names)?;
+    let base = value.get("base");
+    let tracks = value.get("tracks");
+    ensure!(
+        matches!((base, tracks), (Some(Value::String(_)), None))
+            || matches!((base,tracks),(None, Some(Value::Object(t))) if !t.is_empty() &&
+            t.values().all(|v| v.get("keys").unwrap_or(v).as_array().is_some_and(|k|!k.is_empty()))),
+        "give a base, or tracks with keys"
+    );
+    motion["clips"][name] = value;
     let asset = gb_rig::assemble(&next, &Default::default())?;
     // Exercise the actual binding against the destination, including its
     // bone names and channels, before returning a new recipe.
     gb_motion::build_clips(&asset, &next, Some(&[name.to_string()]))?;
     if next.0["motion"]["include"].is_null()
-        && (include_only || matches!(name, "regrip" | "hand_feed"))
+        && matches!(name, "regrip" | "hand_feed")
     {
         let defaults = gb_motion::build_clips(&asset, &next, None)?;
         next.0["motion"]["include"] = json!(defaults.iter().map(|c| &c.name).collect::<Vec<_>>());
@@ -297,12 +220,12 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>) -> Result<Value
         "empty destination uid"
     );
     match j::s(preset, "kind") {
-        Some(kind @ ("clip" | "include")) => {
+        Some("clip") => {
             let name = uid
                 .or_else(|| j::s(preset, "name"))
                 .filter(|n| !n.trim().is_empty())
                 .context("missing clip name")?;
-            apply_clip(recipe, value, name, names, kind == "include")
+            apply_clip(recipe, value, name, names)
         }
         Some("tip") => {
             let limb = uid.context("tip needs --uid of the destination limb")?;
@@ -388,26 +311,13 @@ mod tests {
     }
 
     #[test]
-    fn studies_distinguish_motion_and_reference() -> Result<()> {
+    fn a_clip_needs_a_base_or_keys() -> Result<()> {
         let r = recipe("quadruped");
-        let mut walk = study(&r, "pawed_quadruped.walk")?;
-        walk["format"] = json!(FORMAT);
-        assert_eq!(walk["value"]["base"], "walk");
-        let next = apply(&r, &walk, Some("amble"))?;
-        assert_eq!(
-            next["motion"]["include"]
-                .as_array()
-                .unwrap()
-                .last()
-                .unwrap(),
-            "amble"
-        );
-        let mut prowl = study(&r, "pawed_quadruped.prowl")?;
-        prowl["format"] = json!(FORMAT);
-        assert_eq!(prowl["reference"]["status"], "reference_only");
-        assert!(apply(&r, &prowl, None).is_err());
-        prowl["value"]["tracks"] = json!({"body_roll":[[0,0],[0.3,8]]});
-        let next = apply(&r, &prowl, None)?;
+        let clip = |value: Value| json!({"format": FORMAT, "kind": "clip", "name": "prowl", "value": value});
+        let next = apply(&r, &clip(json!({"base": "walk"})), Some("amble"))?;
+        assert_eq!(next["motion"]["include"].as_array().unwrap().last().unwrap(), "amble");
+        assert!(apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {}})), None).is_err());
+        let next = apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {"body_roll": [[0, 0], [0.3, 8]]}})), None)?;
         assert!(next["motion"]["clips"]["prowl"]["tracks"].is_object());
         Ok(())
     }

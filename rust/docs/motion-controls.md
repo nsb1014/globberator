@@ -53,7 +53,7 @@ bend to a dog's spine.
 
 ## Start from a generated clip
 
-`idle`, `walk`, `run`, `hop`, `fly`, `glide`, `swim` and the others that `animations list` offers are
+`idle`, `walk`, `run`, `hop`, `fly`, `glide`, `swim` and the others that `motion list` offers are
 generated from the skeleton. They are starting points. They know the legs' lengths, not the animal's
 character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
 [write the gait](gaits.md) yourself.

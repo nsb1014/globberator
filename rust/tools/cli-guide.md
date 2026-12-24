@@ -1,6 +1,6 @@
 # Globberator CLI for agents
 
-Extract the entire archive. Keep the executable beside library/ and add its
+Extract the entire archive. Keep the executable beside viewer.html and add its
 directory to PATH. From the extracted directory you can also substitute
 `./globberator` on Linux or `.\globberator.exe` in PowerShell.
 
@@ -18,9 +18,8 @@ globberator try base.json ops.json --views side,front
 ## Runtime and MCP
 
 Commands return JSON on stdout except help, guide and version. Check exit status
-and read stderr for errors. Use fresh output paths. Set `GLOBBERATOR_LIBRARY`
-to an absolute library
-directory to override discovery. `GLOBBERATOR_HOME` points to its parent.
+and read stderr for errors. Use fresh output paths. If you keep
+`viewer.html` elsewhere, set `GLOBBERATOR_HOME` to its folder.
 
 For an MCP client, use the executable's absolute path as the command and
 `["mcp"]` as arguments. The server uses stdio. Use absolute project paths.

@@ -16,6 +16,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
                                        drawing; a part fused into the host's clay reports that it has no inside to cut
+  motion list RECIPE                   the clips the engine can generate for this rig, the ones to look at closely,
+                                       and what the others need
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,
                                        support schedule, typed ops (units, order, events, conflicts) and diagnostics
@@ -95,8 +97,6 @@ pub const USAGE: &str = "usage: globberator <command> [args]
     applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
     downgrades with recipe.lossyDowngrade and the incompatible feature paths.
   describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
-  animations list RECIPE.json [--type BODY_PLAN]     motion studies that fit this rig, with status
-  animations bake RECIPE.json --entry ID [--entry ID...] --out DIR
   surface RECIPE.json X Y Z
   import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
                                        an outside model as a shape to attach: geometry only, fused into the clay or kept as it is
@@ -449,6 +449,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
             crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
         }
         "motion" => {
+            if a.pos.first().map(String::as_str) == Some("list") {
+                need(a.pos.len() == 2, "motion list RECIPE")?;
+                return crate::playable::list(&Recipe::load(Path::new(&a.pos[1]))?);
+            }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
                 let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
@@ -881,19 +885,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             need(a.pos.len() == 1, "describe needs --part ID, --generators or RECIPE.json")?;
             ops::describe_recipe(&Recipe::from_value(read_json(&a.pos[0])?)?)
-        }
-        "animations" => {
-            let sub = a.pos.first().map(String::as_str).unwrap_or("");
-            need(a.pos.len() == 2, "animations needs list|bake RECIPE.json")?;
-            let recipe = Recipe::load(Path::new(&a.pos[1]))?;
-            match sub {
-                "list" => crate::animations::list(&recipe, a.get("type")),
-                "bake" => {
-                    let out = a.get("out").ok_or_else(|| anyhow!("animations bake needs --out DIR"))?;
-                    crate::animations::bake(&recipe, &a.all("entry"), Path::new(out))
-                }
-                _ => bail!("animations needs list or bake"),
-            }
         }
         "surface" => {
             need(a.pos.len() == 4, "surface needs RECIPE.json X Y Z")?;

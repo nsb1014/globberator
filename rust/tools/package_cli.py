@@ -1,5 +1,4 @@
 """Run from rust/ after cargo build --locked --release --target TARGET."""
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -88,21 +87,6 @@ def main() -> None:
         ]:
             copy_regular(rust_root / src_rel, root / dst_rel, rust_root)
             expected_members.add(dst_rel)
-
-        # Package only locked library files + LOCK.json, verifying hashes and rejecting symlinks.
-        src_library = rust_root / "library"
-        lock_src = src_library / "LOCK.json"
-        copy_regular(lock_src, root / "library/LOCK.json", rust_root)
-        expected_members.add("library/LOCK.json")
-        locked = json.loads(lock_src.read_text())
-        hashes = {}
-        for rel in sorted(locked):
-            src_file = src_library / rel
-            copy_regular(src_file, root / "library" / rel, src_library)
-            hashes[rel] = hashlib.sha256((root / "library" / rel).read_bytes()).hexdigest()
-            expected_members.add(f"library/{rel}")
-        if hashes != locked:
-            raise SystemExit("Packaged library differs from LOCK.json")
 
         for package in packages:
             if package["source"]:

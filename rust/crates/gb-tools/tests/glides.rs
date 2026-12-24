@@ -555,7 +555,7 @@ fn a_dent_in_soft_skin_under_a_root_is_told_of() {
         let mut r = swimmer();
         // A ball over the body that is pushed down onto it, by a hand's breadth.
         r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r1", "r2", 0.5], "theta": 40, "depth": 1.35}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0, z], "radii": [0.06, 0.06, 0.06]}]}}]);
-        if soft { r["soft"] = json!({"side": {"by": ["ball"], "depth": 0.05}}); }
+        if soft { r["soft"] = json!({"side": {"by": ["ball"], "depth": 0.05, "edge": 0.075, "spread": 0.15}}); }
         clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0.03], [2, 0.03]], "bone:ball.translation": [[0, 0, 0, 0], [0.8, -0.06, -0.05, 0], [1.2, -0.06, -0.05, 0], [2, 0, 0, 0]]}));
         build(&r).unwrap()
     };

@@ -343,7 +343,13 @@ fn too_few_shapes_are_told_and_stay_within_the_depth() {
     // As far off as it says, against the one with enough.
     let off = few.row()["off"]["most"].as_f64().unwrap();
     let t = few.row()["off"]["time"].as_f64().unwrap();
-    let seen = few.at(0, t).out.iter().zip(&many.at(0, t).out).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    // The two files may keep other vertices, so each is held against the one in the same place.
+    let (a, b) = (few.at(0, t), many.at(0, t));
+    let key = |p: &V3| p.map(|x| (x * 1e5).round() as i64);
+    let there: std::collections::HashMap<_, f64> = b.was.iter().map(key).zip(b.out.iter().copied()).collect();
+    let off_by: Vec<f64> = a.was.iter().zip(&a.out).filter_map(|(p, x)| Some((x - there.get(&key(p))?).abs())).collect();
+    assert!(off_by.len() > a.was.len() / 2, "{} of {}", off_by.len(), a.was.len());
+    let seen = off_by.into_iter().fold(0.0, f64::max);
     println!("off {off} seen {seen}");
     assert!((off - seen).abs() < 0.25 * off + 1e-3);
     let told = gb_tools::gates::soft_flags(&json!([few.report]));

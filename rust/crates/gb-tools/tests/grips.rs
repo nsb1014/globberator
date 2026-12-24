@@ -51,12 +51,24 @@ impl File {
         out
     }
     fn joint(&self, clip: &str, bone: &str, t: f64) -> V3 { scale(self.glb.joint_positions(Some(clip), t).unwrap().into_iter().find(|j| j.0 == bone).unwrap().1, 1.0 / self.scale) }
-    /// How far a bone's own place is from `gap` out from a place on the skin.
+    /// How far a bone's own place is from `gap` out from a place on the skin. Out is told by the
+    /// triangles round there: the file's normals are for shading, and lean from it by degrees.
     fn off(&self, clip: &str, bone: &str, p: &Place, gap: f64, t: f64) -> f64 {
         let s = self.glb.scene(0, Some(clip), t, false).unwrap();
         let m = &s.meshes[0];
-        let mix = |a: &[f32]| (0..3).fold([0.0; 3], |s, k| add(s, scale(v(a, p.at[k]), p.w[k])));
-        len(sub(self.joint(clip, bone, t), add(scale(mix(&m.positions), 1.0 / self.scale), scale(norm(mix(&m.normals)), gap))))
+        let at = p.at.map(|i| v(&m.positions, i));
+        let mix = |x: [V3; 3]| (0..3).fold([0.0; 3], |s, k| add(s, scale(x[k], p.w[k])));
+        let mut out = [[0.0; 3]; 3];
+        if gap != 0.0 {
+            // A place where the texture has a seam is there more than once.
+            for f in m.indices.chunks_exact(3) {
+                let c = [f[0], f[1], f[2]].map(|i| v(&m.positions, i as usize));
+                let n = cross(sub(c[1], c[0]), sub(c[2], c[0]));
+                for k in 0..3 { if c.contains(&at[k]) { out[k] = add(out[k], n); } }
+            }
+            out = out.map(norm);
+        }
+        len(sub(self.joint(clip, bone, t), add(scale(mix(at), 1.0 / self.scale), scale(norm(mix(out)), gap))))
     }
     /// The worst of that while the report says it is firm, at least at every key and half way between.
     fn worst(&self, clip: &str, bone: &str, p: &Place, gap: f64) -> f64 {
@@ -72,7 +84,7 @@ impl File {
         let (h, is) = (self.hold(clip), self.worst(clip, bone, p, gap));
         let said = h["maxError"].as_f64().unwrap_or_else(|| panic!("{clip} isn't measured: {h}"));
         println!("{clip} {bone}: off by {is:.5}, said {said:.5}, reached {}", h["reached"]);
-        assert!((is - said).abs() < 0.0015, "{clip} {bone}: off by {is}, said {said}: {h}");
+        assert!((is - said).abs() < 0.0007, "{clip} {bone}: off by {is}, said {said}: {h}");
         is
     }
 }
@@ -117,6 +129,35 @@ fn a_copy_is_told_as_it_is() {
         let place = alone.place([if mirrored { -FLANK[0] } else { FLANK[0] }, FLANK[1], FLANK[2]]);
         let is = alone.agrees(c, if mirrored { "hand_end_R" } else { "hand_end_L" }, &place, 0.0);
         assert!(is < 0.004 && alone.hold(c)["reached"] == true, "{c} alone: {is}");
+    }
+}
+
+/// A copy lists the grips that it plays, and says nothing of one that it leaves out.
+#[test]
+fn a_copy_that_leaves_a_grip_out_does_not_claim_it() {
+    let mut r = handed(FLANK);
+    // It comes on from 0.6 s, is firm from 0.8 to 1.2 s and lets go by 1.4 s.
+    // The other one is firm for less than the time between two keys.
+    r["motion"]["clips"]["press"]["ops"] = json!([
+        {"id": "h", "op": "hold", "limb": "hand_L", "to": "skin:body", "at": FLANK, "start": 0.6, "end": 1.4, "ramp": 0.2},
+        {"id": "brief", "op": "hold", "limb": "hand_R", "to": "skin:body", "at": [-FLANK[0], FLANK[1], FLANK[2]], "start": 0.6, "end": 1.02, "ramp": 0.205}]);
+    let clips = &mut r["motion"]["clips"];
+    let part = |a: f64, b: f64| json!({"copy": "press", "timing": [[0, a], [b - a, b]]});
+    clips["before"] = part(0.0, 0.5);
+    clips["coming"] = part(0.0, 0.75);
+    clips["between"] = part(0.0, 0.803);
+    clips["during"] = part(0.9, 1.1);
+    clips["leaving"] = part(1.25, 2.0);
+    clips["after"] = part(1.5, 2.0);
+    clips["again"] = json!({"copy": "during", "speed": -1});
+    let all = ["press", "before", "coming", "between", "during", "leaving", "after", "again"];
+    r["motion"]["include"] = json!(all);
+    let f = build(&r, None);
+    let ids = |c: &str| f.report.as_array().unwrap().iter().find(|x| x["name"] == c).unwrap()["holds"].as_array().map_or(vec![], |h| h.iter().map(|h| h["id"].as_str().unwrap().to_string()).collect());
+    for (c, want) in all.into_iter().zip([&["h", "brief"][..], &[], &[], &["h"], &["h"], &[], &[], &["h"]]) {
+        println!("{c}: {:?}", f.report.as_array().unwrap().iter().find(|x| x["name"] == c).unwrap()["holds"]);
+        assert_eq!(ids(c), want, "{c}");
+        if c != "press" && !want.is_empty() { f.agrees(c, "hand_end_L", &f.place(FLANK), 0.0); }
     }
 }
 

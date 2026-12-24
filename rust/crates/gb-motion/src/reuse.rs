@@ -246,18 +246,20 @@ impl Copy {
             if on.is_empty() { report["grounded"] = json!(false); report.as_object_mut().unwrap().shift_remove("groundTimes"); }
             else { report["groundTimes"] = json!(on.iter().map(|s| s.map(|t| round_dp(t, 6))).collect::<Vec<_>>()); }
         }
-        // A grip is firm wherever the source's was.
+        // A grip is firm wherever the source's was. A copy that leaves out all of that has no such
+        // grip, and what the source's measured would not be true of it.
+        if let Some(rows) = report["holds"].as_array_mut() {
+            rows.retain(|h| h[crate::follow::SKIN].is_null() || !carried(&pairs(&h[crate::follow::SKIN]["spans"]), keys, lasts, loops).is_empty());
+        }
         for h in report["holds"].as_array_mut().into_iter().flatten() {
-            let firm: Vec<(f64, f64)> = j::arr(h, "firmKeys").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
-            let spans = carried(&firm, keys, lasts, loops);
+            let spans = carried(&pairs(&h["firmKeys"]), keys, lasts, loops);
             let h = h.as_object_mut().unwrap();
             for k in ["start", "end", "phase", "keysHeld", "worstAt"] { h.shift_remove(k); }
             if let Some(s) = spans.first() { h.insert("firmAt".into(), json!(round_dp(s[0], 6))); } else { h.shift_remove("firmAt"); }
             h.insert("firmKeys".into(), json!(spans));
             // Where a grip slides to is told by the source's own times.
             if let Some(own) = h.get_mut(crate::follow::SKIN) {
-                let firm: Vec<(f64, f64)> = j::arr(own, "spans").iter().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect();
-                own["spans"] = json!(carried(&firm, keys, lasts, loops));
+                own["spans"] = json!(carried(&pairs(&own["spans"]), keys, lasts, loops));
                 // A copy of a copy goes back to the first of them.
                 let was: Vec<(f64, f64)> = serde_json::from_value(own["clock"].clone()).unwrap_or_default();
                 let first = own["lasts"].as_f64().unwrap_or(lasts);
@@ -270,6 +272,9 @@ impl Copy {
         }
     }
 }
+
+/// Rows of two numbers.
+fn pairs(v: &Value) -> Vec<(f64, f64)> { v.as_array().into_iter().flatten().filter_map(|k| Some((k[0].as_f64()?, k[1].as_f64()?))).collect() }
 
 /// The source's spans of time, at the times here that reach them.
 fn carried(firm: &[(f64, f64)], keys: &[(f64, f64)], lasts: f64, loops: bool) -> Vec<[f64; 2]> {

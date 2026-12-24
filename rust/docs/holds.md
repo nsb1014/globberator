@@ -73,7 +73,8 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
   shape follows a bend, the clip is posed once more with that known. A limb that makes the dent itself isn't led by it, and
   `pressesIn` says how far it presses the skin in at that place.
 - **A [copy](motion-controls.md) plays the grips of its source,** and is measured as itself. Skin gives way in seconds,
-  so a copy that is much faster can miss a dent. If it does, give the hold a clip of its own. `unmeasured` says why a grip
+  so a copy that is much faster can miss a dent. If it does, give the hold a clip of its own. A copy that
+  leaves out all of a firm grip doesn't list it. `unmeasured` says why a grip
   can't be measured, such as a mirror image of a body whose sides differ there.
 - **`skinFollows`** in the report means that the skin still moves away, because the hold changes what moves it. Hold another place.
 - [Loose skin](loose.md) is held still where it is gripped.

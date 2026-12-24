@@ -218,6 +218,18 @@ pub fn region_graph(lay: &crate::layout::Layout, recipe: &Recipe) -> Vec<Vec<boo
     g
 }
 
+/// The regions whose own bone each one is, as the anatomy has it. How much skin a bone holds
+/// where says nothing: a small limb sunk in a large body can hold more of the body than of
+/// itself. A bone added for some other bone's skin belongs where that one does.
+pub fn homes(lay: &crate::layout::Layout, bones: &std::collections::HashMap<String, usize>, parent: &[Option<usize>]) -> Vec<Vec<usize>> {
+    let mut own: Vec<Vec<usize>> = vec![vec![]; parent.len()];
+    for inst in &lay.anatomy.instances {
+        let Some((_, r)) = instance_region(lay, inst) else { continue };
+        for f in &inst.features { if let Some(o) = bones.get(&f.bone).and_then(|b| own.get_mut(*b)) { if !o.contains(&(r as usize)) { o.push(r as usize); } } }
+    }
+    (0..parent.len()).map(|b| std::iter::successors(Some(b), |b| parent[*b]).find(|b| !own[*b].is_empty()).map_or_else(Vec::new, |b| own[b].clone())).collect()
+}
+
 /// Each region's host region, where an instance owns it.
 pub fn hosts(lay: &crate::layout::Layout) -> Vec<Option<u32>> {
     let mut out = vec![None; lay.regions.len()];

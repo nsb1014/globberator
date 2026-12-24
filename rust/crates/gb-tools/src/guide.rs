@@ -186,7 +186,8 @@ mod tests {
         for page in ["start", "review"] { for word in guide(Some(page)).unwrap().split("See `").skip(1) { guide(Some(word.split('`').next().unwrap())).unwrap(); } }
     }
 
-    /// A reader copies these, so they must be JSON, and name commands that exist.
+    /// A reader copies these, so they must read as JSON and name commands that exist. This
+    /// doesn't build them: whether a recipe takes what an example says is for the tests of that tool.
     #[test]
     fn every_example_can_be_copied() {
         let is_json = |s: &str| serde_json::from_str::<serde_json::Value>(s).is_ok();

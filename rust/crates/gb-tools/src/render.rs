@@ -18,8 +18,9 @@ impl Source {
         Ok(Source::Asset { asset, clips })
     }
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        Ok(Source::Glb { glb: GlbAsset::load(&std::fs::read(path)?)?, lod, textures: true })
+        Self::from_bytes(&std::fs::read(path)?, lod)
     }
+    pub fn from_bytes(glb: &[u8], lod: usize) -> Result<Self> { Ok(Source::Glb { glb: GlbAsset::load(glb)?, lod, textures: true }) }
     pub fn clip_names(&self) -> Vec<String> {
         match self { Source::Asset { clips, .. } => clips.iter().map(|c| c.name.clone()).collect(), Source::Glb { glb, .. } => glb.animation_names() }
     }

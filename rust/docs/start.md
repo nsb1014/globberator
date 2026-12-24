@@ -11,6 +11,9 @@ project made for this run, outside its versioned source.
 
 ## The loop
 
+This is an order that works, not a list to tick off. Go straight to the tool you need when you know
+which it is, and skip what the brief doesn't call for.
+
 1. **Understand the target.** Take the silhouette, stance, movement and wanted
    actions from the brief and references. Say what you had to infer.
 2. **Research the hard part first,** such as a wing that folds. Find how the real

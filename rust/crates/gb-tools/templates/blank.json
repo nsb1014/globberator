@@ -1,5 +1,5 @@
 {
-  "format": "globberator3js.recipe",
+  "format": "globberator.recipe",
   "version": 1,
   "name": "{{NAME}}",
   "clay": {

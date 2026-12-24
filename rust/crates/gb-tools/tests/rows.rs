@@ -145,7 +145,6 @@ fn a_kept_import_belongs_to_its_part_and_not_to_the_body() {
 fn flush_pieces_lie_along_the_body_wherever_it_narrows() {
     let build = |orient: &str| {
         let mut r = gb_tools::ops::new_recipe("scaled", "blank").unwrap();
-        r["version"] = json!(2);
         r["spine"] = json!([(0.0, 0.42, -0.9, 0.03), (0.05, 0.36, -0.4, 0.1), (0.08, 0.38, 0.0, 0.2), (0.0, 0.36, 0.4, 0.1), (-0.05, 0.3, 0.7, 0.03)].iter().enumerate()
             .map(|(i, (x, y, z, w))| json!({"id": format!("s{i}"), "x": x, "y": y, "z": z, "w": w, "h": w})).collect::<Vec<_>>());
         r["rig"] = json!({"spine": [{"name": "pelvis", "station": "s0"}, {"name": "chest", "station": "s4"}]});

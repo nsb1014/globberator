@@ -10,7 +10,6 @@ const DEPTH: f64 = 0.04;
 /// A bare trunk with a pad under it.
 fn recipe(pads: Value, clip: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("seal", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     r["pads"] = pads;
     r["motion"] = json!({"include": ["act"], "clips": {"act": clip}});

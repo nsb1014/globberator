@@ -9,7 +9,6 @@ use std::path::Path;
 /// one down the side where the left arm comes by.
 fn studded(count: usize, long: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("many", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"] = json!({"voxel": 0.018, "smoothing": 3, "weightFalloff": 0.012});
     r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.15, "h": 0.15}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.15, "h": 0.15}]);
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]});

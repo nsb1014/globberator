@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 /// A trunk on `pairs` pairs of two-jointed legs.
 fn walker(pairs: usize, scale: Value, motion: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("walker", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.03);
     r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.6 + 0.3 * i as f64, "w": 0.12, "h": 0.1})).collect::<Vec<_>>());
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
@@ -150,7 +149,7 @@ fn the_list_offers_what_can_be_baked() {
     walker["motion"] = json!({"clips": clips});
     let mut swimmer = common::seal();
     swimmer["motion"] = json!({"clips": {"nod": {"length": 1, "loop": true, "tracks": {"body_pitch": [[0, 0], [0.5, 5], [1, 0]]}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
-    let core = json!({"format": "globberator3js.recipe", "body": common::star(5, false), "clay": {"voxel": 0.02},
+    let core = json!({"format": "globberator.recipe", "body": common::star(5, false), "clay": {"voxel": 0.02},
         "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "speed": 0.5}, "none": {"copy": "gone"}}}});
     for (what, r, has, not) in [
         ("walker", walker, vec!["walk", "stroll", "again", "walk_left", "run_back", "turn_left_90", "walk_turn_right"], vec!["idle", "lost", "fly"]),

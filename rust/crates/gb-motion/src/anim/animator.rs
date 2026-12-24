@@ -387,7 +387,7 @@ impl Animator {
 
     pub fn limb(&self, si: usize) -> &LimbInfo { &self.rig.limbs[self.st[si].l] }
     /// A support's mount lateral (toward the left) in body space, carried by
-    /// its posed spine bone. World X on a version 1 or straight trunk.
+    /// its posed spine bone. World X on a straight trunk.
     pub fn local_lateral(&self, si: usize) -> V3 {
         let l = self.limb(si);
         if l.lateral == RIGHTV { return RIGHTV; }

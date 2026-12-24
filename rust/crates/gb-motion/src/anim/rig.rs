@@ -64,7 +64,7 @@ pub struct LimbInfo {
     /// The spine bone the limb hangs from (through its girdle, if any).
     pub spine_bone: usize,
     /// The mount frame's lateral axis at rest (toward the left), in rest
-    /// space: the transported lateral on a version 2 trunk whose mount
+    /// space: the transported lateral on a trunk whose mount
     /// follows the frame, else world X. Posed with `spine_bone`.
     pub lateral: V3,
     /// The limb's girdle bone and the share of the limb's swing it follows.
@@ -311,8 +311,7 @@ impl AnimRig {
         let spine: Vec<usize> = spine_names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
         let sp = lay.spine.as_ref().ok_or_else(||anyhow!("axial animator requires spine"))?;
         let ground = asset.ground;
-        // A version 2 trunk can leave the midline, so its projection keeps X.
-        let at = |p: V3| if sp.is_curved() { [p[0], p[1] - ground, p[2]] } else { [0.0, p[1] - ground, p[2]] };
+        let at = |p: V3| [p[0], p[1] - ground, p[2]];
         let station_of = |name: &str| -> usize {
             let st = j::arr(recipe.get("rig"), "spine").iter().find(|s| j::s(s, "name") == Some(name)).and_then(|s| j::s(s, "station")).unwrap_or("");
             sp.station(st).unwrap_or(0)
@@ -333,12 +332,9 @@ impl AnimRig {
             let radii = j::nums(limb.get("radii").unwrap_or(&Value::Null)).iter().map(|r| r * j::fo(&limb, "scale").unwrap_or(1.0)).collect::<Vec<_>>();
             let end = *joints.last().unwrap();
             let s0 = sp.project(at(joints[0]));
-            // An unpaired limb's side: world X on the version 1 midline, the
-            // transported lateral axis on a version 2 trunk.
-            let lateral_offset = match sp.frame_at_arc(s0) {
-                Some(f) => dot(sub(at(joints[0]), f.center), f.lateral),
-                None => joints[0][0],
-            };
+            // An unpaired limb's side, along the transported lateral axis.
+            let f = sp.frame_at_arc(s0);
+            let lateral_offset = dot(sub(at(joints[0]), f.center), f.lateral);
             let side = if e.suffix.is_empty() { if lateral_offset > 1e-5 { 1.0 } else if lateral_offset < -1e-5 { -1.0 } else { 0.0 } } else { e.side };
             let u = s0 / body_len.max(1e-9);
             let tip = limb.get("tip").and_then(|t| j::s(t, "part")).unwrap_or("");
@@ -478,7 +474,7 @@ impl AnimRig {
             let uid = j::s(part, "uid").unwrap_or("");
             if lay.parts.iter().any(|e| e.anim.is_some() && ["", "_L", "_R"].iter().any(|s| e.uid == format!("{uid}{s}"))) { continue; }
             let cap = j::s(&params, "cap").unwrap_or("").to_string();
-            // On a turned version 2 trunk the capability axes turn with the
+            // On a turned trunk the capability axes turn with the
             // mount on both sides; the right side mirrors through `mirrored`.
             let axes = gb_rig::layout::host_axes(recipe, Some(sp), uid)?;
             for (suffix, mirrored) in [("", false), ("_L", false), ("_R", true)] {

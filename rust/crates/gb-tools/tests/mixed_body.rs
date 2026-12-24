@@ -10,7 +10,7 @@ use serde_json::json;
 #[test]
 fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
     let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe",
+        "format":"globberator.recipe",
         "body":star(8, false),
         "clay":{"voxel":0.012},
         "scale":{"metersPerUnit":0.5},
@@ -131,7 +131,7 @@ fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
 #[test]
 fn an_independent_sibling_cannot_capture_a_seated_child_mount() {
     let mut recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":star(10, true),
+        "format":"globberator.recipe","body":star(10, true),
         "limbs":[{"uid":"limb","mount":{"socket":"arm_1"},"mirror":false,
             "segments":[[0.13,-0.06,0.04]],"radii":[0.04,0.036]}],
         "parts":[{"uid":"shield","part":"prims","orient":"surface","onLimb":"limb","at":0.75,"params":bead(true)}]
@@ -163,7 +163,7 @@ fn an_independent_sibling_cannot_capture_a_seated_child_mount() {
 #[test]
 fn a_child_follows_the_placed_center_of_an_unboned_blob() {
     let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":star(10, true),
+        "format":"globberator.recipe","body":star(10, true),
         "parts":[
             {"uid":"child","part":"blob","on":"parent","mirror":false,"params":{"bone":true}},
             {"uid":"parent","part":"blob","mount":{"socket":"arm_1"},"mirror":false,
@@ -181,7 +181,7 @@ fn a_child_follows_the_placed_center_of_an_unboned_blob() {
 #[test]
 fn mirrored_seated_children_share_an_unpaired_off_axis_parent() {
     let recipe = Recipe::from_value(json!({
-        "format":"globberator3js.recipe","body":star(10, true),
+        "format":"globberator.recipe","body":star(10, true),
         "parts":[
             {"uid":"parent","part":"blob","mount":{"socket":"arm_2"},"mirror":false,
                 "params":{"radii":[0.05,0.05,0.05],"bone":true}},

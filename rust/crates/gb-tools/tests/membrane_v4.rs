@@ -24,7 +24,6 @@ fn save(dir: &Path, name: &str, v: &Value) -> PathBuf {
 /// `mid`) with a tip on each fin branch and hinges on both branches.
 fn finned() -> Value {
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
@@ -357,13 +356,6 @@ fn membrane_and_anchor_faults_fail_at_their_pointer() {
     let (code, path) = refused(&r, &tmp, "cycle");
     assert_eq!(code, "rig.cycle");
     assert!(["/parts/1/params/rails/0/1", "/parts/2/params/rails/0/1"].contains(&path.as_str()), "{path}");
-
-    // Version 1 cannot carry anchored membranes.
-    let mut v1 = webbed();
-    v1["version"] = json!(1);
-    v1.as_object_mut().unwrap().remove("skeleton");
-    let (code, _) = refused(&v1, &tmp, "v1");
-    assert!(code.starts_with("recipe.") || code.starts_with("rig."), "{code}");
 }
 
 fn preview(recipe: &Path, ops: &Value, out: Option<&Path>) -> anyhow::Result<Value> {

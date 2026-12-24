@@ -195,15 +195,7 @@ fn apply(recipe: &Recipe, a: &Asset, spec: &Fit, points: &[Observation]) -> Resu
             "nonfinite target for {name}"
         );
         if construct {
-            let mut delta = sub(target, before);
-            // Version 1 spine stations have no lateral degree of freedom. Retain
-            // the unachievable offset in the residual rather than bending the trunk.
-            if recipe.version() < gb_core::recipe::STRICT_VERSION && recipe.get("rig")["spine"]
-                .as_array()
-                .is_some_and(|s| s.iter().any(|b| b["name"] == *name))
-            {
-                delta[0] = 0.;
-            }
+            let delta = sub(target, before);
             crate::rig_edit::construct(&mut next, current, name, delta, spec.mirror)
                 .with_context(|| format!("constructing {name}"))?;
             rebuilt = Some(draft(&next)?);

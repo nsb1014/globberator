@@ -194,7 +194,6 @@ fn a_turn_stays_on_its_feet_with_crowded_keys() {
 #[test]
 fn two_joints_never_take_the_same_opposite() {
     let mut r = recipe(json!({"other": {"copy": "strike", "mirror": true}}));
-    r = gb_tools::migrate::migrate(&r, 2).unwrap().0;
     // Reeds with no side in their names: a clear pair, and two that crowd one place opposite a third.
     let reed = |id: &str, x: f64, z: f64| json!({"id": id, "parent": "chest", "at": [x, 0.15, z], "radius": 0.02});
     r["skeleton"] = json!({"joints": [reed("near", 0.2, 0.0), reed("far", -0.2, 0.0), reed("one", 0.1, 0.1), reed("two", 0.1, 0.101), reed("three", -0.1, 0.1005)]});
@@ -240,7 +239,7 @@ fn other_events_are_told_whenever_they_are_reached() {
 
 #[test]
 fn a_body_with_no_spine_takes_copies_too() {
-    let r = json!({"format": "globberator3js.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
+    let r = json!({"format": "globberator.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
         "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
     let b = build(r).unwrap();
     assert!((b.lasts("slow") - 4.0).abs() < 1e-6 && (b.lasts("back") - 2.0).abs() < 1e-6, "{}", b.report["clips"]);

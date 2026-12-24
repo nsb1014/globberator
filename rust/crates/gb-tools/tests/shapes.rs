@@ -221,7 +221,6 @@ fn follows(r: Value, shape: &str, bone: &str) -> (Vec<f64>, Vec<f64>) {
 fn a_shape_follows_the_turn_that_is_exported() {
     let ops = json!([{"op": "inflate", "mask": {"sphere": [0, 0.4, 0]}, "radius": 0.08, "falloff": 0.12, "strength": 0.02}]);
     let mut turned = gb_tools::ops::new_recipe("turned", "blank").unwrap();
-    turned["version"] = json!(2);
     turned["clay"]["voxel"] = json!(0.03);
     turned["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "x": -0.6 + 0.3 * i as f64, "z": 0, "w": 0.12, "h": 0.1})).collect::<Vec<_>>());
     turned["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
@@ -229,7 +228,6 @@ fn a_shape_follows_the_turn_that_is_exported() {
         "segments": [[0.08, -0.16, 0.03], [0, -0.2, -0.03]], "radii": [0.04, 0.03, 0.03]})));
     turned["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [1, 30, 0, 0]]}}}});
     let mut jaw = gb_tools::ops::new_recipe("jaw", "blank").unwrap();
-    jaw["version"] = json!(2);
     jaw["clay"]["voxel"] = json!(0.02);
     jaw["skeleton"] = json!({"joints": [
         {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1]}, {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02]}, {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2]}]});
@@ -289,7 +287,6 @@ fn folds_need_a_line_with_a_length() {
         let mut sculpted = recipe(json!({}), json!({"length": 1, "tracks": {}}));
         let mut op = folds(mask.clone());
         op["id"] = json!("rolls");
-        sculpted["version"] = json!(2);
         sculpted["sculpt"] = json!({"ops": [op]});
         for r in [&mut shaped, &mut sculpted] {
             match build(r.take()) {

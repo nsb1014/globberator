@@ -3,30 +3,11 @@ use gb_clay::{BoneWeights, Prim, Ring, SectionRing};
 use gb_core::{json, linspace, math::*, Pchip, Spine};
 use serde_json::Value;
 
+/// The trunk: rings follow the transported frame, so the section's lateral
+/// axis turns with the curve and its roll. Symmetric elliptical sections keep
+/// the plain loft; others use the section loft.
 pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
-    if spine.is_curved() { return curved_body(spine, weights, params); }
-    let rows: Vec<Vec<f64>> = spine.stations.iter().map(|s| vec![s.y, s.z, s.w, s.h]).collect();
-    let f = Pchip::new(&spine.arc, &rows);
-    let l = spine.length();
-    let n = json::f_or(params, "samples", 64.0) as usize;
-    let rings = linspace(0.0, l, n).into_iter().map(|t| {
-        let v = f.eval(t);
-        let p2 = f.eval(l.min(t + 1e-3));
-        let p1 = f.eval(0f64.max(t - 1e-3));
-        let nn = norm([0.0, p2[0] - p1[0], p2[1] - p1[1]]);
-        let a = [1.0, 0.0, 0.0];
-        Ring { c: [0.0, v[0], v[1]], n: nn, a, ra: v[2], b: cross(nn, a), rb: v[3] }
-    }).collect::<Vec<Ring>>();
-    // Round the open ends (a flat cut shows wherever no head or tail covers them).
-    let rings = if json::b(params, "caps") == Some(false) { rings } else { cap_ends(rings) };
-    Prim::loft(rings).tag("body").blend(json::f_or(params, "blend", 0.0)).weights(weights)
-}
-
-/// A version 2 trunk: rings follow the transported frame, so the section's
-/// lateral axis turns with the curve and its roll. Symmetric elliptical
-/// sections keep the plain loft; others use the section loft.
-fn curved_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
-    let curve = spine.curve.as_ref().expect("curved spine");
+    let curve = &spine.curve;
     let l = spine.length();
     let n = json::f_or(params, "samples", 64.0) as usize;
     let sections: Vec<(Ring, f64, f64, f64)> = linspace(0.0, l, n).into_iter().map(|t| {

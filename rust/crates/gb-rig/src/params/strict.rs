@@ -1,7 +1,5 @@
-//! Nested block validation for `body`, `body.params`, `motion`, `skin`,
-//! `anatomy`, `expectations` and `rig`. Version 2 refuses unknown keys; version 1
-//! reports unknown keys as `recipe.ignoredField` warnings at the same JSON
-//! Pointers. Dynamic map keys (clip names, bones, limb IDs, track names) stay
+//! Nested block validation for `clay`, `scale`, `sockets`, `body`, `body.params`, `motion`, `skin`,
+//! `anatomy`, `expectations` and `rig`. Unknown keys are refused. Dynamic map keys (clip names, bones, limb IDs, track names) stay
 //! open. Existing typed readers continue to check variant-specific schemas
 //! (ops, finWave, paint, anatomy metrics, diffusion, deformation rules).
 use super::pointer;
@@ -18,14 +16,9 @@ struct NestedUnknown {
 }
 
 impl NestedUnknown {
-    fn diagnostic(&self, error: bool) -> Diagnostic {
-        let msg = format!("{} has no field {:?}", self.owner, self.key);
-        let fix = format!("Use one of: {}", self.known.join(", "));
-        if error {
-            Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), msg, fix)
-        } else {
-            Diagnostic::warning("recipe.ignoredField", self.id.clone(), self.path.clone(), msg, fix)
-        }
+    fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), format!("{} has no field {:?}", self.owner, self.key),
+            format!("Use one of: {}", self.known.join(", ")))
     }
 }
 
@@ -72,6 +65,9 @@ fn collect_style(out: &mut Vec<NestedUnknown>, v: &Value, path: &str) {
     }
 }
 
+/// What a hanging chain takes, wherever it is written.
+const DYNAMICS: [&str; 7] = ["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"];
+
 fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
     collect_fields(
         out,
@@ -102,7 +98,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             out,
             &v["dynamics"][k],
             &format!("/motion/dynamics/{k}"),
-            &["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"],
+            &DYNAMICS,
         );
     }
     for (name, clip) in v["clips"].as_object().into_iter().flatten() {
@@ -200,6 +196,11 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
 
 fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     let mut out = vec![];
+    collect_fields(&mut out, &r["clay"], "/clay", &["voxel", "smoothing", "weightFalloff"]);
+    collect_fields(&mut out, &r["scale"], "/scale", &["measure", "meters", "metersPerUnit"]);
+    for (i, row) in json::arr(r, "sockets").iter().enumerate() {
+        collect_fields(&mut out, row, &format!("/sockets/{i}"), &["name", "bone", "at"]);
+    }
     let body = &r["body"];
     collect_fields(&mut out, body, "/body", &["part", "params"]);
     let params = &body["params"];
@@ -227,16 +228,18 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
         collect_fields(&mut out, region, &format!("/skin/diffusion/regions/{i}"), &["bone", "strength", "anchor"]);
     }
     collect_motion(&mut out, &r["motion"]);
+    for (i, limb) in json::arr(r, "limbs").iter().enumerate() {
+        collect_fields(&mut out, &limb["dynamics"], &format!("/limbs/{i}/dynamics"), &DYNAMICS);
+    }
+    for (i, part) in json::arr(r, "parts").iter().enumerate() {
+        collect_fields(&mut out, &part["params"]["dynamics"], &format!("/parts/{i}/params/dynamics"), &DYNAMICS);
+    }
     out
 }
 
 pub(super) fn refuse(r: &Value) -> Result<()> {
     if let Some(u) = collect_unknown(r).into_iter().next() {
-        return Err(u.diagnostic(true).into());
+        return Err(u.diagnostic().into());
     }
     Ok(())
-}
-
-pub(super) fn warnings(r: &Value) -> Vec<Diagnostic> {
-    collect_unknown(r).into_iter().map(|u| u.diagnostic(false)).collect()
 }

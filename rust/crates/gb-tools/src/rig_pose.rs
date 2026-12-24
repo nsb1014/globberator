@@ -114,7 +114,7 @@ fn source(
         let doc = &file.glb.json;
         let meta = &doc["scenes"][0]["extras"]["globberator"];
         ensure!(
-            meta["format"] == "globberator3js.asset" && meta["name"] == recipe.name(),
+            meta["format"] == "globberator.asset" && meta["name"] == recipe.name(),
             "expected a Globberator export of {}",
             recipe.name()
         );

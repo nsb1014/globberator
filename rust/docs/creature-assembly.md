@@ -35,7 +35,7 @@ For a star, jelly or disc, omit the spine and use `radial_body`. You write its
 shapes, and it finds a socket at the end of each arm.
 
 ```json
-{"format":"globberator3js.recipe","name":"star",
+{"format":"globberator.recipe","name":"star",
  "body":{"part":"radial_body","params":{"arms":5,"shapes":[
    {"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.09,0.16]},
    {"type":"cone","a":[0,0,0],"b":[0,0,0.36],"r":[0.08,0.035]},

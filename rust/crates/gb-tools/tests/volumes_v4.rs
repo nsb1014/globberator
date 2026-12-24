@@ -15,10 +15,9 @@ fn save(dir: &Path, name: &str, v: &Value) -> PathBuf {
     p
 }
 
-/// The integration slice swimmer (version 2, bent at `mid`), with the sail.
+/// The integration slice swimmer (bent at `mid`), with the sail.
 fn swimmer() -> Value {
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
@@ -57,10 +56,10 @@ fn closed_contours_loft_through_dissimilar_neighbours_without_twisting() {
     let tmp = scratch("v4-contour");
     let src = save(&tmp, "keel.json", &keeled(&KEEL));
     let (body, spine) = body_sdf(&src);
-    let curve = spine.curve.as_ref().unwrap();
+    let curve = &spine.curve;
     assert!(curve.has_contours());
     let s_mid = spine.arc_of("mid").unwrap();
-    let f = spine.frame_at_arc(s_mid).unwrap();
+    let f = spine.frame_at_arc(s_mid);
     // The authored vertices and edge midpoints lie on the surface at the
     // station (within a quarter voxel: rings are sampled along the trunk).
     let mut off = 0f64;
@@ -109,7 +108,7 @@ fn closed_contours_loft_through_dissimilar_neighbours_without_twisting() {
 /// A self-crossing contour fails at its station pointer and writes
 /// nothing; so do too few points, a non-numeric point and a contour that
 /// misses the curve. Ellipse and superellipse stations are untouched by the
-/// contour machinery, and version 1 ignores a contour with a warning.
+/// contour machinery.
 #[test]
 fn bad_contours_fail_at_their_pointer_and_plain_sections_are_unchanged() {
     let tmp = scratch("v4-contour-bad");
@@ -133,18 +132,7 @@ fn bad_contours_fail_at_their_pointer_and_plain_sections_are_unchanged() {
     let mut sq = swimmer();
     sq["spine"][1]["exponent"] = json!(4);
     let (_, spine) = body_sdf(&save(&tmp, "square.json", &sq));
-    assert!(!spine.curve.as_ref().unwrap().has_contours());
-    // Version 1 warns at the field and builds as if it were absent.
-    let mut v1 = swimmer();
-    v1["version"] = json!(1);
-    v1["spine"][1].as_object_mut().unwrap().remove("x");
-    let control = save(&tmp, "v1.json", &v1);
-    v1["spine"][1]["contour"] = json!(KEEL);
-    let ignored = save(&tmp, "v1_contour.json", &v1);
-    let res = cli(&["rig", "resolve", ignored.to_str().unwrap()]).unwrap();
-    let paths: Vec<&str> = res["warnings"].as_array().unwrap().iter().map(|w| w["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, ["/spine/1/contour"]);
-    assert_eq!(digest(&build(&control, &tmp.join("a"))), digest(&build(&ignored, &tmp.join("b"))));
+    assert!(!spine.curve.has_contours());
 }
 
 /// The swimmer's mirrored fin tree, bound to `mid`, with its own joint clay.
@@ -466,7 +454,7 @@ fn contour_mounts_and_surface_queries_follow_the_contour() {
     let (_, sp) = body_sdf(&plain);
     let f = sp.frame_at(&bind).unwrap();
     assert!(f.contour.is_none());
-    let sec = f.section.clone().unwrap();
+    let sec = f.section.clone();
     for (theta, depth) in [(20.0, 1.0), (-60.0, 0.7)] {
         let p = sp.mount_point(&json!({"bind": bind, "theta": theta, "depth": depth}), 1.0).unwrap().point;
         let (lat, up) = gb_core::curve::section_point(&sec, theta, depth, 1.0);
@@ -479,7 +467,6 @@ fn contour_mounts_and_surface_queries_follow_the_contour() {
 #[test]
 fn a_neck_in_a_carved_cavity_moves_without_the_shell() {
     let mut r = gb_tools::ops::new_recipe("shell", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     r["spine"] = json!([{"id": "r0", "y": 0.4, "z": -0.4, "w": 0.2, "h": 0.2}, {"id": "mid", "y": 0.4, "z": 0, "w": 0.3, "h": 0.3}, {"id": "r1", "y": 0.4, "z": 0.3, "w": 0.24, "h": 0.24}]);
     r["skeleton"] = json!({"joints": [{"id": "neck", "parent": "chest", "station": "mid", "at": [0, 0, -0.1], "radius": 0.05}, {"id": "head", "parent": "neck", "at": [0, 0, 0.35], "radius": 0.06}]});

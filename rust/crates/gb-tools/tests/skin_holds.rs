@@ -86,7 +86,6 @@ fn a_cage_carries_what_a_hold_names_on_the_creature() {
     let place = [0.13, 0.2, 0.15];
     let caged = |ops: Value, looped: bool| {
         let mut r = recipe(ops, json!({"loop": looped}));
-        r["version"] = json!(2);
         r["cages"] = json!({"wide": {"box": [[-0.3, 0, -0.1], [0.3, 0.6, 0.35]], "points": [{"scale": [1.6, 1, 1]}, {"y": 0, "by": [0, -0.1, 0]}], "falloff": 0.3}});
         let b = gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap();
         (build(r).unwrap(), b.reshape.unwrap())
@@ -131,7 +130,6 @@ fn a_grip_stays_on_skin_that_bends_and_swells() {
     let place = [0.13, 0.2, 0.15];
     let on = |to: &str| {
         let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": to, "at": place, "end": 2}]), json!({}));
-        r["version"] = json!(2);
         r["shapes"] = json!({"swell": {"ops": [{"op": "inflate", "mask": {"sphere": [0.12, 0.2 + LOW, 0.15]}, "radius": 0.1, "falloff": 0.15, "strength": 0.05}]}});
         let t = &mut r["motion"]["clips"]["grip"]["tracks"];
         t["bone:chest.rotation"] = json!([[0, 0, 0, 0], [1, 12, 25, 15], [2, 0, 0, 0]]);
@@ -188,7 +186,6 @@ fn what_slides_round_a_body_turns_with_its_surface() {
 fn a_gap_and_a_turn_follow_skin_that_tilts() {
     for (shaped, place) in [(true, [0.0, 0.45, 0.1]), (false, [0.0, 0.45, 0.25])] {
         let mut r = recipe(json!([{"id": "h", "op": "hold", "bone": "ball", "to": "skin:body", "at": place, "gap": 0.05, "end": 2}]), json!({"loop": false, "tracks": {}}));
-        r["version"] = json!(2);
         let t = &mut r["motion"]["clips"]["grip"]["tracks"];
         if shaped {
             t["shape:lift"] = json!([[0, 0], [1, 1], [2, 1]]);

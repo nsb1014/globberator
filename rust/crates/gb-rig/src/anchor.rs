@@ -153,7 +153,8 @@ fn named(ctx: &Ctx, v: &Value, kind: &str, path: &str, id: &str, suffix: &str, e
 fn bone_axes(ctx: &Ctx, name: &str) -> [V3; 3] {
     if let Some(j) = ctx.skeleton.get(name) { return j.axes; }
     if let (Some(sp), Some(k)) = (ctx.spine, ctx.trunk.names.iter().position(|n| n == name)) {
-        if let Some(f) = sp.frame_at_arc(ctx.trunk.arcs[k]) { return [f.lateral, f.up, f.tangent]; }
+        let f = sp.frame_at_arc(ctx.trunk.arcs[k]);
+        return [f.lateral, f.up, f.tangent];
     }
     IDENTITY
 }
@@ -187,7 +188,7 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
         let sp = ctx.spine.ok_or_else(|| err("rig.unknownAnchor", id, format!("{path}/station"), "this recipe has no trunk stations".into(), "Anchor on a joint or socket"))?;
         let arc = sp.arc_of(st).map_err(|_| err("rig.unknownAnchor", id, format!("{path}/station"), format!("no station {st}"),
             "Name a station id from the spine"))?;
-        let f = sp.frame_at_arc(arc).ok_or_else(|| err("rig.unknownAnchor", id, format!("{path}/station"), format!("no frame at station {st}"), "Name a station id from the spine"))?;
+        let f = sp.frame_at_arc(arc);
         let axes = [f.lateral, f.up, f.tangent];
         let point = add(f.center, offset(&axes, at, right));
         let weights = (ctx.trunk.weights)(point);

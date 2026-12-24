@@ -1,22 +1,15 @@
-//! Phase 9 compatibility matrix, lossy downgrade rejection, literal-dot `apply` paths,
-//! and exact-target packaging checks.
+//! Literal-dot `apply` paths, presets beside an authored skeleton, packaging and size limits.
 #[path = "common/bodies.rs"]
 mod bodies;
 mod common;
 use common::{cli, read_json, scratch, write_json};
-use gb_core::diagnostic::Diagnostic;
-use gb_core::math::{dot, len, norm, sub};
-use gb_render::scene::{GlbAsset, JointTransform};
-use serde_json::{json, Value};
+use gb_render::scene::GlbAsset;
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
-}
-
-fn as_diag(err: anyhow::Error) -> Diagnostic {
-    err.downcast::<Diagnostic>().unwrap_or_else(|e| panic!("expected Diagnostic, got {e:#}"))
 }
 
 /// Extract `(node_name -> parent_node_name)` for every skeleton/socket joint in a GLB.
@@ -35,128 +28,6 @@ fn joint_hierarchy(glb: &GlbAsset) -> BTreeMap<String, Option<String>> {
         let p = parent.get(&ji).and_then(|&pi| nodes[pi]["name"].as_str().map(str::to_owned));
         (name, p)
     }).collect()
-}
-
-/// Per-bone normalized influence weight share on LOD 0 from all four `JOINTS_0` / `WEIGHTS_0` slots.
-fn lod0_skin_weight_shares(glb: &GlbAsset) -> BTreeMap<String, f64> {
-    let j = &glb.glb.json;
-    let joints: Vec<String> = j["skins"][0]["joints"].as_array().unwrap()
-        .iter().map(|x| j["nodes"][x.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_owned()).collect();
-    let mesh_idx = j["nodes"][glb.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize;
-    let prim = &j["meshes"][mesh_idx]["primitives"][0];
-    let (js, _) = glb.glb.read(prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize).unwrap();
-    let (ws, _) = glb.glb.read(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize).unwrap();
-    let n_verts = (js.len() / 4).max(1) as f64;
-    let mut totals: BTreeMap<String, f64> = BTreeMap::new();
-    for v in 0..js.len() / 4 {
-        for slot in 0..4 {
-            let w = ws[4 * v + slot];
-            if w > 0.0 {
-                *totals.entry(joints[js[4 * v + slot] as usize].clone()).or_default() += w / n_verts;
-            }
-        }
-    }
-    totals
-}
-
-fn check_weight_share_parity(
-    a: &BTreeMap<String, f64>,
-    b: &BTreeMap<String, f64>,
-    max_delta: f64,
-) -> Result<(), String> {
-    let ka: Vec<&String> = a.keys().collect();
-    let kb: Vec<&String> = b.keys().collect();
-    if ka != kb {
-        return Err(format!("weighted bone sets differ: {ka:?} vs {kb:?}"));
-    }
-    for (bone, &wa) in a {
-        let wb = b[bone];
-        let diff = (wa - wb).abs();
-        if diff > max_delta {
-            return Err(format!("bone {bone} weight share shifted by {diff:.5} ({wa:.5} vs {wb:.5}, limit {max_delta})"));
-        }
-    }
-    Ok(())
-}
-
-fn check_joint_transform_parity(
-    a: &[JointTransform],
-    b: &[JointTransform],
-    max_pos_delta: f64,
-    max_basis_deg: f64,
-) -> Result<(), String> {
-    if a.len() != b.len() {
-        return Err(format!("joint transform count mismatch: {} vs {}", a.len(), b.len()));
-    }
-    for (ja, jb) in a.iter().zip(b) {
-        if ja.name != jb.name {
-            return Err(format!("joint order mismatch: {} vs {}", ja.name, jb.name));
-        }
-        let d = len(sub(ja.position, jb.position));
-        if d > max_pos_delta {
-            return Err(format!("joint {} position drifted by {d:.6} m (limit {max_pos_delta})", ja.name));
-        }
-        for (axis_idx, (ua, ub)) in ja.basis.into_iter().zip(jb.basis).enumerate() {
-            if len(ua) > 1e-8 && len(ub) > 1e-8 {
-                let deg = dot(norm(ua), norm(ub)).clamp(-1.0, 1.0).acos().to_degrees();
-                if deg > max_basis_deg {
-                    return Err(format!("joint {} basis axis {axis_idx} rotated by {deg:.3} deg (limit {max_basis_deg})", ja.name));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn assert_glb_migration_parity(
-    dir: &Path,
-    tag: &str,
-    v1: &Path,
-    v2: &Path,
-    lods: &str,
-    clips: &str,
-    sample_clip: &str,
-    max_joint_delta: f64,
-    max_basis_deg: f64,
-    max_weight_delta: f64,
-) {
-    let b1 = cli(&["build", v1.to_str().unwrap(), "--out", dir.join(format!("{tag}_v1")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
-    let b2 = cli(&["build", v2.to_str().unwrap(), "--out", dir.join(format!("{tag}_v2")).to_str().unwrap(), "--lods", lods, "--clips", clips]).unwrap();
-    let g1 = GlbAsset::load(&std::fs::read(b1["glb"].as_str().unwrap()).unwrap()).unwrap();
-    let g2 = GlbAsset::load(&std::fs::read(b2["glb"].as_str().unwrap()).unwrap()).unwrap();
-
-    // Clip names, full joint parent hierarchy, and socket set must match identically.
-    assert_eq!(g1.animation_names(), g2.animation_names(), "{tag}: clip names differ");
-    let h1 = joint_hierarchy(&g1);
-    let h2 = joint_hierarchy(&g2);
-    assert_eq!(h1, h2, "{tag}: joint parent hierarchy differs");
-
-    // Per-bone LOD0 influence weight shares must stay within tolerance.
-    let w1 = lod0_skin_weight_shares(&g1);
-    let w2 = lod0_skin_weight_shares(&g2);
-    check_weight_share_parity(&w1, &w2, max_weight_delta).unwrap_or_else(|e| panic!("{tag}: {e}"));
-
-    // Joint and socket world positions AND 3x3 orientation bases stay within documented tolerances.
-    for clip in [None, Some(sample_clip)] {
-        for t in [0.0, 0.25] {
-            let t1 = g1.joint_transforms(clip, t).unwrap();
-            let t2 = g2.joint_transforms(clip, t).unwrap();
-            check_joint_transform_parity(&t1, &t2, max_joint_delta, max_basis_deg)
-                .unwrap_or_else(|e| panic!("{tag} at {clip:?} t={t}: {e}"));
-        }
-    }
-
-    // Motion audit clean on both, with matching support stance windows.
-    let a1 = cli(&["motion", "audit", b1["glb"].as_str().unwrap(), "--clips", sample_clip]).unwrap();
-    let a2 = cli(&["motion", "audit", b2["glb"].as_str().unwrap(), "--clips", sample_clip]).unwrap();
-    assert_eq!(a1["clean"], true, "{tag} v1 audit: {a1}");
-    assert_eq!(a2["clean"], true, "{tag} v2 audit: {a2}");
-    let s1 = a1["clips"][0]["supports"].as_object().unwrap();
-    let s2 = a2["clips"][0]["supports"].as_object().unwrap();
-    assert_eq!(s1.keys().collect::<Vec<_>>(), s2.keys().collect::<Vec<_>>(), "{tag}: support keys differ");
-    for (k, v) in s1 {
-        assert_eq!(v["stanceWindows"], s2[k]["stanceWindows"], "{tag}: stanceWindows differ for {k}");
-    }
 }
 
 #[test]
@@ -321,121 +192,31 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 }
 
 #[test]
-fn migration_is_idempotent_and_keeps_the_exported_rig() {
-    let dir = scratch("v9-compat-matrix");
-
+fn a_local_preset_and_an_authored_skeleton_go_on_one_body() {
+    let dir = scratch("v9-preset-skeleton");
     let blank = dir.join("blank.json");
-    // The walker as a version 1 recipe: no mount frames, so migrating must pin them.
-    let quad = dir.join("walker_v1.json");
-    let mut old = bodies::walker("walker");
-    old["version"] = json!(1);
-    for list in ["limbs", "parts"] {
-        for item in old[list].as_array_mut().unwrap() {
-            if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) { m.remove("frame"); }
-        }
-    }
-    write_json(&quad, &old);
     cli(&["new", "--out", blank.to_str().unwrap(), "--template", "blank"]).unwrap();
-    let draft = dir.join("partial_draft.json");
-    write_json(&draft, &json!({
-        "format": "globberator3js.recipe",
-        "version": 1,
-        "name": "partial_draft",
-        "spine": [
-            {"id": "r0", "y": 0.5, "z": -0.3, "w": 0.12, "h": 0.14},
-            {"id": "r1", "y": 0.5, "z": 0.3, "w": 0.12, "h": 0.14}
-        ],
-        "rig": {"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]},
-        "body": {"part": "spine_body", "params": {}}
-    }));
-
-    let cases: Vec<(&str, PathBuf, bool)> = vec![
-        ("blank", blank, true),
-        ("partial_draft", draft, true),
-        ("walker", quad.clone(), false),
-    ];
-
-    for (name, src, straight_spine) in cases {
-        let v2_a = dir.join(format!("{name}_v2_a.json"));
-        let v2_b = dir.join(format!("{name}_v2_b.json"));
-        let m1 = cli(&["migrate", src.to_str().unwrap(), "--to", "2", "--out", v2_a.to_str().unwrap()]).unwrap();
-        let m2 = cli(&["migrate", v2_a.to_str().unwrap(), "--to", "2", "--out", v2_b.to_str().unwrap()]).unwrap();
-        assert_eq!(m2["unchanged"], true, "{name}: second migrate must report unchanged");
-        assert_eq!(std::fs::read(&v2_a).unwrap(), std::fs::read(&v2_b).unwrap(), "{name}: migrating twice must be byte-identical");
-        if straight_spine {
-            assert_eq!(m1["moved"].as_array().unwrap().len(), 0, "{name}: straight spine must not move bones: {m1}");
-        } else {
-            assert!(m1["moved"].is_array() && m1["pinned"].is_array(), "{name}: migration reports moved and pinned explicitly");
-        }
-    }
-
-    // The exported file keeps its clips, joint parents, weights, joint and
-    // socket poses, and stance windows.
-    assert_glb_migration_parity(&dir, "quad", &quad, &dir.join("walker_v2_a.json"), "6000", "idle,walk", "walk", 0.02, 5.0, 0.02);
-
-    // Local preset derive/apply and custom authored skeleton on migrated v2.
     let preset_path = dir.join("local_horn.json");
     let donor = dir.join("donor.json");
-    let mut horned = read_json(&dir.join("blank_v2_a.json"));
+    let mut horned = read_json(&dir.join("blank.json"));
     horned["parts"] = json!([{"uid": "horn", "part": "prims", "orient": "face", "mount": {"bind": ["r0", "r1", 0.9], "theta": 90},
         "params": {"shapes": [{"type": "cone", "a": [0, -0.02, 0], "b": [0, 0.2, 0], "r": [0.03, 0.006]}]}}]);
     write_json(&donor, &horned);
     cli(&["preset", "derive", "local-part", "horn", "--recipe", donor.to_str().unwrap(), "--project", dir.join("proj").to_str().unwrap(), "--out", preset_path.to_str().unwrap()]).unwrap();
-    let blank_v2 = dir.join("blank_v2_a.json");
-    let with_preset = dir.join("blank_v2_preset.json");
-    cli(&["preset", "apply", blank_v2.to_str().unwrap(), preset_path.to_str().unwrap(), "--uid", "horn", "--out", with_preset.to_str().unwrap()]).unwrap();
+    let with_preset = dir.join("with_preset.json");
+    cli(&["preset", "apply", blank.to_str().unwrap(), preset_path.to_str().unwrap(), "--uid", "horn", "--out", with_preset.to_str().unwrap()]).unwrap();
     let mut custom = read_json(&with_preset);
     custom["skeleton"] = json!({"joints": [
         {"id": "fin", "parent": "chest", "station": "r1", "at": [0.12, 0, 0], "mirror": true, "radius": 0.025},
         {"id": "fin_tip", "parent": "fin", "at": [0.1, 0, 0], "radius": 0.01}
     ]});
-    let custom_path = dir.join("custom_skel_v2.json");
+    let custom_path = dir.join("custom_skel.json");
     write_json(&custom_path, &custom);
     let custom_build = cli(&["build", custom_path.to_str().unwrap(), "--no-anim", "--lods", "3000", "--out", dir.join("custom_out").to_str().unwrap()]).unwrap();
     let cg = GlbAsset::load(&std::fs::read(custom_build["glb"].as_str().unwrap()).unwrap()).unwrap();
     let ch = joint_hierarchy(&cg);
     assert_eq!(ch.get("fin_L").and_then(|o| o.as_deref()), Some("chest"));
     assert_eq!(ch.get("fin_tip_R").and_then(|o| o.as_deref()), Some("fin_R"));
-}
-
-#[test]
-fn lossy_downgrade_to_v1_is_rejected_with_incompatible_feature_paths() {
-    let dir = scratch("v9-downgrade");
-    let blank = dir.join("blank.json");
-    cli(&["new", "--out", blank.to_str().unwrap(), "--template", "blank"]).unwrap();
-    let blank_v2 = dir.join("blank_v2.json");
-    cli(&["migrate", blank.to_str().unwrap(), "--to", "2", "--out", blank_v2.to_str().unwrap()]).unwrap();
-
-    // Lossless downgrade succeeds when no v2-only features are used and no bones move.
-    let blank_back = dir.join("blank_v1_back.json");
-    let ok = cli(&["migrate", blank_v2.to_str().unwrap(), "--to", "1", "--out", blank_back.to_str().unwrap()]).unwrap();
-    assert_eq!(ok["from"], 2);
-    assert_eq!(ok["to"], 1);
-    assert_eq!(read_json(&blank_back)["version"], 1);
-
-    // Lossy downgrade: v2 station `x`/`roll`, `sculpt`, `volume` part.
-    let mut lossy = read_json(&blank_v2);
-    lossy["spine"][1]["x"] = json!(0.25);
-    lossy["spine"][1]["roll"] = json!(15.0);
-    lossy["sculpt"] = json!({"ops": []});
-    lossy["parts"] = json!([{
-        "uid": "crest",
-        "part": "volume",
-        "params": {
-            "anchors": [{"bone": "pelvis", "at": [0, 0.1, 0]}, {"bone": "chest", "at": [0, 0.1, 0]}],
-            "radius": 0.05
-        }
-    }]);
-    let lossy_path = dir.join("lossy_v2.json");
-    write_json(&lossy_path, &lossy);
-    let out = dir.join("lossy_v1.json");
-    let err = cli(&["migrate", lossy_path.to_str().unwrap(), "--to", "1", "--out", out.to_str().unwrap()]).unwrap_err();
-    let d = as_diag(err);
-    assert_eq!(d.code, "recipe.lossyDowngrade", "{d:?}");
-    for expected in ["/spine/1/x", "/spine/1/roll", "/sculpt", "/parts/0/part"] {
-        assert!(d.message.contains(expected), "missing {expected} in {}", d.message);
-    }
-    assert!(!out.exists(), "refused downgrade must not write output");
 }
 
 #[test]
@@ -546,32 +327,6 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
 }
 
 #[test]
-fn parity_checks_catch_in_place_socket_rotation_and_weight_redistribution() {
-    // 1. Negative control: rotating a socket basis 30 deg in place (zero position delta) must fail basis parity.
-    let base = vec![JointTransform {
-        name: "socket_fore_L".into(),
-        position: [0.1, 0.0, 0.2],
-        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    }];
-    let a = 30.0_f64.to_radians();
-    let rotated = vec![JointTransform {
-        name: "socket_fore_L".into(),
-        position: [0.1, 0.0, 0.2],
-        basis: [[a.cos(), 0.0, a.sin()], [0.0, 1.0, 0.0], [-a.sin(), 0.0, a.cos()]],
-    }];
-    assert!(check_joint_transform_parity(&base, &base, 1e-6, 1e-3).is_ok());
-    let err = check_joint_transform_parity(&base, &rotated, 1e-6, 5.0).unwrap_err();
-    assert!(err.contains("socket_fore_L") && err.contains("rotated"), "{err}");
-
-    // 2. Negative control: shifting influence weights while keeping the exact same bone keys must fail weight parity.
-    let w_before = BTreeMap::from([("pelvis".into(), 0.50), ("chest".into(), 0.50)]);
-    let w_shifted = BTreeMap::from([("pelvis".into(), 0.65), ("chest".into(), 0.35)]);
-    assert!(check_weight_share_parity(&w_before, &w_before, 1e-6).is_ok());
-    let err = check_weight_share_parity(&w_before, &w_shifted, 0.02).unwrap_err();
-    assert!(err.contains("weight share shifted"), "{err}");
-}
-
-#[test]
 fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
     let dir = scratch("v9-stage-timings");
     let blank = dir.join("blank.json");
@@ -593,9 +348,7 @@ fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
     assert!(err.contains("is too large; raise the voxel size"), "{err}");
 
     // Over-limit dense sculpted grid (>64M cells) fails cleanly with actionable error.
-    let v2 = dir.join("blank_v2.json");
-    cli(&["migrate", blank.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
-    let mut sc = read_json(&v2);
+    let mut sc = read_json(&blank);
     sc["clay"]["voxel"] = json!(0.001);
     sc["sculpt"] = json!({"ops": [{"id": "ridge", "op": "inflate", "mask": {"sphere": [0.0, 0.55, 0.0], "radius": 0.12}, "strength": 0.02}]});
     let sc_path = dir.join("over_sculpt.json");

@@ -24,7 +24,6 @@ impl Project {
 
 fn creature(name: &str) -> Value {
     let mut r = gb_tools::ops::new_recipe(name, "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     r
 }

@@ -107,7 +107,7 @@ can't put back in its detail level.
 
 `surface` decides how the clay is meshed. `connect` states what the
 exported mesh must show where an item meets something else, and the build
-rechecks it on every LOD. A version 2 recipe accepts both on limbs and parts.
+rechecks it on every LOD. Limbs and parts take both.
 Give one connection or a list of them:
 
 ```json

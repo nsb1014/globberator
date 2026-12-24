@@ -11,30 +11,18 @@ const SAMPLES: usize = 20;
 fn r6(v: V3) -> [f64; 3] { v.map(|x| round_dp(x, 6)) }
 
 fn frame_json(f: &gb_core::Frame) -> Value {
-    let section = match &f.section {
-        Some(s) => json!({"left": round_dp(s.left, 6), "right": round_dp(s.right, 6), "dorsal": round_dp(s.dorsal, 6),
-            "ventral": round_dp(s.ventral, 6), "exponent": round_dp(s.exponent, 6), "roll": round_dp(s.roll, 6)}),
-        None => json!({"left": round_dp(f.w, 6), "right": round_dp(f.w, 6), "dorsal": round_dp(f.h, 6),
-            "ventral": round_dp(f.h, 6), "exponent": 2.0, "roll": 0.0}),
-    };
+    let s = &f.section;
+    let section = json!({"left": round_dp(s.left, 6), "right": round_dp(s.right, 6), "dorsal": round_dp(s.dorsal, 6),
+        "ventral": round_dp(s.ventral, 6), "exponent": round_dp(s.exponent, 6), "roll": round_dp(s.roll, 6)});
     json!({"center": r6(f.center), "tangent": r6(f.tangent), "lateral": r6(f.lateral), "up": r6(f.up), "section": section})
 }
 
 /// The frame at arc fraction `u`, by the same bind the layout would use.
-pub fn frame_at_u(spine: &Spine, u: f64) -> Result<gb_core::Frame> {
-    match spine.frame_at_arc(clamp(u, 0.0, 1.0) * spine.length()) {
-        Some(f) => Ok(f),
-        None => spine.frame_at(&spine.bind_for_u(u)),
-    }
-}
+pub fn frame_at_u(spine: &Spine, u: f64) -> gb_core::Frame { spine.frame_at_arc(clamp(u, 0.0, 1.0) * spine.length()) }
 
 /// A point on the section boundary at `theta` degrees, `side` mirroring the lateral.
 pub fn boundary(f: &gb_core::Frame, theta: f64, side: f64) -> V3 {
-    let (lat, up) = match (&f.section, f.contour_point(theta, 1.0, side)) {
-        (_, Some(c)) => c,
-        (Some(s), None) => gb_core::curve::section_point(s, theta, 1.0, side),
-        (None, None) => { let (sn, cs) = theta.to_radians().sin_cos(); (cs * side * f.w, sn * f.h) }
-    };
+    let (lat, up) = f.contour_point(theta, 1.0, side).unwrap_or_else(|| gb_core::curve::section_point(&f.section, theta, 1.0, side));
     add(f.center, add(scale(f.lateral, lat), scale(f.up, up)))
 }
 
@@ -47,7 +35,7 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
     let l = spine.length().max(1e-12);
     let mut stations = vec![];
     for (i, s) in spine.stations.iter().enumerate() {
-        let f = match spine.frame_at_arc(spine.arc[i]) { Some(f) => f, None => spine.frame_at(&json!([s.id, s.id, 0.0]))? };
+        let f = spine.frame_at_arc(spine.arc[i]);
         let mut v = frame_json(&f);
         v["id"] = json!(s.id);
         v["u"] = json!(round_dp(spine.arc[i] / l, 6));
@@ -58,7 +46,7 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
     let mut centres = vec![];
     for k in 0..=SAMPLES {
         let u = k as f64 / SAMPLES as f64;
-        let f = frame_at_u(spine, u)?;
+        let f = frame_at_u(spine, u);
         centres.push(f.center);
         let mut v = frame_json(&f);
         v["u"] = json!(round_dp(u, 6));
@@ -79,7 +67,7 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
             mounts.push(json!({"uid": item["uid"], "kind": kind, "side": name, "bind": mount["bind"],
                 "u": round_dp(spine.bind_arc(&mount["bind"])? / l, 6), "theta": theta, "depth": j::f(mount, "depth", 0.0),
                 "point": r6(mp.point), "normal": r6(normal(&mp.frame, theta, side)),
-                "frame": if spine.is_curved() { mount.get("frame").cloned().unwrap_or(json!("local")) } else { json!("world") }}));
+                "frame": mount.get("frame").cloned().unwrap_or(json!("local"))}));
         }
         Ok(())
     };
@@ -88,7 +76,7 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
     let curve_length: f64 = centres.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
     let span = |k: usize| centres.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max) - centres.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min);
     Ok(json!({
-        "evaluator": if spine.is_curved() { "version 2: PCHIP curve, transported lateral, roll about the tangent" } else { "version 1: midline, lateral +X" },
+        "evaluator": "PCHIP curve, transported lateral, roll about the tangent",
         "axialLength": round_dp(spine.length(), 6),
         "sampledLength": round_dp(curve_length, 6),
         "forwardSpan": round_dp(span(2), 6), "lateralSpan": round_dp(span(0), 6), "verticalSpan": round_dp(span(1), 6),

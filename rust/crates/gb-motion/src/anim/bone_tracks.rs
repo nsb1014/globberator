@@ -155,7 +155,7 @@ impl BoneTrack {
     pub(super) fn shape(name: &str, value: &Value, shapes: &[String], phase: bool) -> Result<Self> {
         let named = |n: String| shapes.iter().position(|s| *s == n);
         let bones: Vec<usize> = match named(name.into()) { Some(i) => vec![i], None => ["_L", "_R"].iter().filter_map(|s| named(format!("{name}{s}"))).collect() };
-        ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes, in a version 2 recipe)".into() } else { shapes.join(", ") });
+        ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes)".into() } else { shapes.join(", ") });
         let rows: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, how far on], ...]")?;
         ensure!(!rows.is_empty() && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.), "expected keys in strictly increasing order, starting at or after zero{}", if phase { " and ending by 1" } else { "" });
         ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");

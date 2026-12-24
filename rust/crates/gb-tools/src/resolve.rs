@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn core_swap_moves_both_sockets_and_lists_changed_actions() {
         let recipe = Recipe::from_value(json!({
-            "format":"globberator3js.recipe","name":"swap core","motion":{"locomotion":"pulse"},"body":star(8, false),
+            "format":"globberator.recipe","name":"swap core","motion":{"locomotion":"pulse"},"body":star(8, false),
             "clay":{"voxel":0.018},"limbs":[{"uid":"limb","generator":"chain","role":"arm",
                 "mount":{"socket":"arm_1"},"segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}]
         }))
@@ -619,7 +619,7 @@ mod tests {
     #[test]
     fn authored_children_bind_to_each_resolved_limb_side() {
         let recipe = Recipe::from_value(json!({
-            "format":"globberator3js.recipe","body":star(10, true),
+            "format":"globberator.recipe","body":star(10, true),
             "limbs":[{"uid":"limb","mount":{"socket":"arm_1"},
                 "segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}],
             "parts":[{"uid":"detail","part":"blob","onLimb":"limb","at":0.25,

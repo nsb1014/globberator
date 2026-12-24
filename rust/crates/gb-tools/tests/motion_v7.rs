@@ -844,15 +844,10 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     assert!(e.contains("plant \"hold\" holds fore_L") && e.contains("rear lifts it"), "{e}");
 }
 
-/// The hexapod as a version 2 recipe whose mounts follow the trunk frame,
+/// The hexapod whose mounts follow the trunk frame,
 /// with the whole trunk turned `yaw` degrees to the left.
-fn turned_hexapod(tmp: &Path, yaw: f64) -> Value {
-    let v1 = tmp.join(format!("h1-{yaw}.json"));
-    write_json(&v1, &hexapod());
-    let v2 = tmp.join(format!("h2-{yaw}.json"));
-    let _ = std::fs::remove_file(&v2);
-    cli(&["migrate", v1.to_str().unwrap(), "--to", "2", "--out", v2.to_str().unwrap()]).unwrap();
-    let mut v = read_json(&v2);
+fn turned_hexapod(yaw: f64) -> Value {
+    let mut v = hexapod();
     let (s, c) = yaw.to_radians().sin_cos();
     for st in v["spine"].as_array_mut().unwrap() {
         let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
@@ -923,7 +918,7 @@ fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
 
 /// Phase 2 carryover, in part: the swing clearance pushes a support outward
 /// along its own mount frame's lateral axis (carried by the posed spine
-/// bone), not world X. A straight version 2 trunk walks symmetrically about
+/// bone), not world X. A straight trunk walks symmetrically about
 /// its midplane. A turned trunk is planned in its heading (see
 /// `paired_legs_clear_symmetrically_on_a_turned_trunk`); this test checks the
 /// plan's frame and its note.
@@ -932,7 +927,7 @@ fn clearance_outward_follows_the_mount_frame() {
     let tmp = scratch("v7-turned");
     let mut sym = vec![];
     for (name, yaw, clip) in [("straight", 0., "walk"), ("turned", 45., "walk_fwd_left")] {
-        let mut v = turned_hexapod(&tmp, yaw);
+        let mut v = turned_hexapod(yaw);
         v["motion"]["include"] = json!(["idle", clip]);
         let r = tmp.join(format!("{name}.json"));
         write_json(&r, &v);
@@ -959,7 +954,7 @@ fn clearance_outward_follows_the_mount_frame() {
 }
 
 /// The Phase 2 acceptance test, retained, with the heading separated from the
-/// baseline. On a version 2 trunk turned 45 degrees, a gait whose swing
+/// baseline. On a trunk turned 45 degrees, a gait whose swing
 /// clearance engages strokes and clears symmetrically about the transported
 /// midplane after reimport.
 ///
@@ -991,7 +986,7 @@ fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
     let mut got = vec![];
     let mut samples = vec![];
     for (name, yaw) in [("straight", 0.), ("turned", 45.), ("quarter", 90.)] {
-        let mut v = turned_hexapod(&tmp, yaw);
+        let mut v = turned_hexapod(yaw);
         v["motion"]["include"] = json!(["idle", CLIP]);
         let r = tmp.join(format!("{name}.json"));
         write_json(&r, &v);
@@ -1042,19 +1037,18 @@ fn paired_legs_clear_symmetrically_on_a_turned_trunk() {
 /// conjugation, translations directly. Only float rounding is left. (Ground travel
 /// along the heading is `turned_trunk_travels_along_its_heading`.)
 #[test]
-fn heading_bake_is_an_exact_rotation_of_the_straight_clip() { exact_rotation("v7-heading-exact", Value::Null) }
+fn heading_bake_is_an_exact_rotation_of_the_straight_clip() { exact_rotation(Value::Null) }
 
 /// The turned copy plans on the joints and feet a cage has moved.
 #[test]
 fn heading_bake_is_an_exact_rotation_with_a_cage() {
-    exact_rotation("v7-heading-cage", json!({"legs": {"frame": {"station": "r3"}, "box": [[-1, -0.9, -1.2], [1, -0.2, 1.2]],
+    exact_rotation(json!({"legs": {"frame": {"station": "r3"}, "box": [[-1, -0.9, -1.2], [1, -0.2, 1.2]],
         "points": [{"y": 0, "by": [0, -0.08, 0], "scale": [1.1, 1, 1]}], "falloff": 0.25}}))
 }
 
-fn exact_rotation(name: &str, cages: Value) {
+fn exact_rotation(cages: Value) {
     use gb_motion::{heading::{turn, turn_asset}, Channel};
-    let tmp = scratch(name);
-    let mut v = turned_hexapod(&tmp, 0.);
+    let mut v = turned_hexapod(0.);
     if !cages.is_null() { v["cages"] = cages; }
     v["motion"]["include"] = json!(["trot"]);
     let recipe = gb_core::Recipe::from_value(v).unwrap();
@@ -1102,7 +1096,7 @@ fn exact_rotation(name: &str, cages: Value) {
 fn turned_trunk_travels_along_its_heading() {
     let tmp = scratch("v7-turned-travel");
     let yaw = 45f64;
-    let mut v = turned_hexapod(&tmp, yaw);
+    let mut v = turned_hexapod(yaw);
     v["motion"]["include"] = json!(["idle", "trot"]);
     let r = tmp.join("turned.json");
     write_json(&r, &v);
@@ -1134,7 +1128,7 @@ fn turned_trunk_travels_along_its_heading() {
 #[test]
 fn world_frame_mounts_keep_the_heading_warning() {
     let tmp = scratch("v7-turned-world");
-    let mut v = turned_hexapod(&tmp, 45.);
+    let mut v = turned_hexapod(45.);
     for item in v["limbs"].as_array_mut().unwrap() {
         if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
             m.insert("frame".into(), json!("world"));
@@ -1158,7 +1152,7 @@ fn world_frame_mounts_keep_the_heading_warning() {
 #[test]
 fn authored_support_plants_on_a_turned_trunk() {
     let tmp = scratch("v7-patch-turned");
-    let mut v = patch_hexapod(&tmp);
+    let mut v = patch_hexapod();
     let (s, c) = 45f64.to_radians().sin_cos();
     for st in v["spine"].as_array_mut().unwrap() {
         let (x, z) = (st["x"].as_f64().unwrap_or(0.), st["z"].as_f64().unwrap_or(0.));
@@ -1195,7 +1189,7 @@ fn clip_diags<'a>(plan: &'a Value, name: &str) -> Vec<&'a Value> {
 fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     let tmp = scratch("v7-patch");
     let r = tmp.join("patch.json");
-    let mut v = patch_hexapod(&tmp);
+    let mut v = patch_hexapod();
     v["skeleton"]["joints"].as_array_mut().unwrap().push(json!(
         {"id": "whisker", "parent": "head", "at": [0.02, 0.0, 0.1], "mirror": true, "radius": 0.01, "contacts": {"tip": [0, 0, 0.02]}}));
     write_json(&r, &v);
@@ -1221,11 +1215,11 @@ fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     assert_eq!(chain["mirror"], "prop_foot_R");
 }
 
-/// The straight version 2 hexapod with a mirrored authored prop under the
+/// The straight hexapod with a mirrored authored prop under the
 /// pelvis, ending in a contact patch on the ground: heel and toe 4 cm apart, outer and
 /// inner edges 6 cm apart, so the patch has width as well as length.
-fn patch_hexapod(tmp: &Path) -> Value {
-    let mut v = turned_hexapod(tmp, 0.);
+fn patch_hexapod() -> Value {
+    let mut v = turned_hexapod(0.);
     // A hip, a knee and a foot with a 4 cm heel-to-toe patch whose sole sits at
     // the generated feet's height, so that the prop stands with the other legs.
     // A single hinged segment could only swing about its hip: it cannot hold a
@@ -1247,7 +1241,7 @@ fn patch_hexapod(tmp: &Path) -> Value {
 #[test]
 fn authored_contact_patch_plants_in_a_support_group() {
     let tmp = scratch("v7-patch-deferred");
-    let mut v = patch_hexapod(&tmp);
+    let mut v = patch_hexapod();
     v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
     v["motion"]["include"] = json!(["idle", "g", "trot"]);
@@ -1300,7 +1294,7 @@ fn authored_contact_patch_plants_in_a_support_group() {
 #[test]
 fn authored_contact_patch_has_width_and_every_marker_plants() {
     let tmp = scratch("v7-patch-width");
-    let mut v = patch_hexapod(&tmp);
+    let mut v = patch_hexapod();
     v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
     v["motion"]["include"] = json!(["idle", "g"]);

@@ -9,7 +9,6 @@ const VOXEL: f64 = 0.02;
 /// A plain trunk with a loose belly, carried by whatever `tracks` say.
 fn recipe(area: Value, clip: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("loose", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(VOXEL);
     let mut belly = json!({"frame": {"station": "r0"}, "mask": {"sphere": [0, -0.12, 0.5]}, "radius": 0.06, "falloff": 0.16, "freq": 2.0, "damping": 0.2});
     for (k, v) in area.as_object().unwrap() { belly[k] = v.clone(); }
@@ -341,7 +340,6 @@ fn a_grip_on_the_skin_itself_steadies_a_loose_area_under_it() {
 /// jolted: it drops 5 cm and stops, while the hips stay still.
 fn long(area: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("long", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.025);
     r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.8 + 0.4 * i as f64, "w": 0.2, "h": 0.2})).collect::<Vec<_>>());
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});

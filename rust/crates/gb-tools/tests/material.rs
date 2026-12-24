@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 fn recipe(material: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("coat", "blank").unwrap();
-    r["version"] = json!(2);
     r["parts"] = json!([{"uid": "horn", "part": "prims", "mirror": true, "surface": "independent", "mount": {"bind": ["r0", "r1", 0.5], "theta": 45, "depth": 1},
         "params": {"joint": true, "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.3, 0], "r": [0.06, 0.02]}]}}]);
     if !material.is_null() { r["material"] = material; }

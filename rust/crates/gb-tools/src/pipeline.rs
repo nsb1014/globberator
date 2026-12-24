@@ -239,7 +239,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // `clayVoxelM` lets `check --glb` judge gaps between pieces as `check` does.
     let mut sidecar = json!({
         "clayVoxelM": seat,
-        "format": "globberator3js.asset", "version": 1, "name": recipe.name(),
+        "format": "globberator.asset", "version": 1, "name": recipe.name(),
         "units": "meters", "up": "+Y", "forward": "+Z",
         "metersPerUnit": r(s, 6), "scaleSource": scale.source,
         "lods": lods_summary, "material": material_info,

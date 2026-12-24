@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 /// A trunk with a jointed ball and a plate near its front, a horn each side and two legs.
 fn recipe(cages: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("caged", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     let bind = |t: f64| json!(["r0", "r1", t]);
     r["parts"] = json!([

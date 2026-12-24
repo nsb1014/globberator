@@ -381,10 +381,9 @@ impl Ground {
     pub fn lay(&self, m: &mut Mask, id: &str, names: &[String]) -> Result<()> { m.lay(&|p, on| self.path(p, on, id, names)) }
 }
 
-/// Resolve the stack. A version 1 recipe, or one without `sculpt`, has none.
+/// Resolve the stack. A recipe without `sculpt` has none.
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
     let Some(s) = recipe.get("sculpt") else { return Ok((vec![], vec![])) };
-    if gb_core::recipe::version_of(recipe) < gb_core::recipe::STRICT_VERSION { return Ok((vec![], vec![])); }
     stack(scene, s, "/sculpt", json::s(recipe, "name").unwrap_or("recipe"))
 }
 

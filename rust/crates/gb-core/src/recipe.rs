@@ -41,7 +41,7 @@ pub const TOP_LEVEL_KEYS_V2: [&str; 25] = ["format", "version", "name", "notes",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft"];
 
 /// Fields a version 2 limb may carry.
-pub const LIMB_KEYS: [&str; 29] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "joints",
+pub const LIMB_KEYS: [&str; 30] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
     "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "motionCap", "bendLimits", "stance", "surface", "connect", "articulation"];
 /// Fields a version 2 part may carry.

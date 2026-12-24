@@ -1,0 +1,45 @@
+# Shape a limb: haunches, shoulders and paddles
+
+A limb's `radii` make a round tube. Real limbs are rarely round. A thigh is deep from front to back and flat from
+side to side, most of it lies behind the bone, and it begins above the hip. A tube looks like a pipe stuck on
+the body, above all when it swings. Give the limb `sections` for its real shape.
+
+```json
+{"uid": "hind", "generator": "chain", "role": "leg",
+ "mount": {"bind": ["r0", "r1", 0.15], "theta": -25, "depth": 0.75},
+ "segments": [[0.09, -0.2, 0.1], [0, -0.24, -0.1], [0, -0.13, 0.05]],
+ "radii": [0.09, 0.075, 0.05, 0.04],
+ "sections": [
+   {"at": -0.45, "front": 0.11, "back": 0.13, "out": 0.07},
+   {"at": 0.2, "front": 0.13, "back": 0.17, "out": 0.075},
+   {"at": 0.75, "front": 0.08, "back": 0.12, "out": 0.06},
+   {"at": 1, "front": 0.065, "back": 0.06, "out": 0.05, "in": 0.05}]}
+```
+
+- **`at`** is the place along the limb: 0 is the first joint, 1 the next, 0.5 half way between. From -1 to 0 it is above the
+  first joint, on the line of the first bone, inside the body.
+- **`front`, `back`, `out` and `in`** are how far the flesh reaches from the bone, in recipe units. One that you leave out keeps
+  the limb's radius there. So do the joints before the first section and past the last.
+- **Which way is front:** forward on a limb that hangs down. On any other it turns with the limb the shortest way, so on a
+  flipper held out to the side, `front` is the leading edge and `out` is the top.
+
+Between two sections the shape flows smoothly and never swells past either. The right side is the mirror image.
+
+## Make it look alive
+
+1. **Start above the joint.** A first section at -0.3 to -0.6 gives the muscle that covers the hip or the shoulder. It belongs
+   to the limb's first bone and turns with it.
+2. **Put the mass where the muscle is.** On a hind leg that is behind the thigh and high on the shin. Tendon and bone below are
+   thin.
+3. **Let the joint show.** Narrow the sections toward a knee or an elbow and leave the shin its radius.
+4. **Keep the inner side flat,** so that two thighs don't meet.
+5. **Look at it bent:** `rom RECIPE --joints hind_0_L --out DIR` draws the joint both ways.
+
+A haunch moves more skin than a tube does, so a deep swing still creases where it meets the body. Share a deep swing with the
+pelvis or a [girdle](rig-controls.md), as an animal does.
+
+A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above
+one `clay.voxel`, or its edge comes out ragged.
+
+For a mass that isn't round the bone, such as a crest or a hump, add a [volume](volumes-and-membranes.md) or a
+[sculpt stroke](sculpting.md). A limb has `sections` or `shapes`, not both.

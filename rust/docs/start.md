@@ -54,6 +54,7 @@ earlier render as a design reference only when the user picks it.
 | --- | --- |
 | Design from a text brief, with a worked example | `designing-a-creature` |
 | Bend or roll the trunk, or make its sides differ | `trunk-frames` |
+| Give a thigh, a shoulder or a paddle its real shape | `limb-shape` |
 | Blend a limb or part into the body, or let it slide | `rig-controls` |
 | Add feet, hands, claws or a hinged piece | `tips-and-hinges` |
 | Add scales, plates, spines or feathers | `rows` |

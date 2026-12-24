@@ -46,13 +46,14 @@ pub fn chain(limb: &Value, side: f64, suffix: &str, origin: V3, parent_bone: &st
         parent = name.clone();
         name
     });
+    let mut flesh = if limb.get("sections").is_some_and(|v| !v.is_null()) { crate::sections::build(limb, &joints, side) } else { vec![] }.into_iter();
     for i in 0..segs.len() {
         let name = format!("{uid}_{}{suffix}", names[i]);
         out.bones.push(BoneSpec::new(&name, Some(&parent), joints[i]));
         parent = name.clone();
         // Consecutive cones share their joint sphere: a hard union is smooth.
         let blend = if i == 0 { json::f(limb, "rootBlend", 0.05) } else { json::f(limb, "blend", 0.0) };
-        out.primitives.push(Prim::round_cone(joints[i], joints[i + 1], radii[i], radii[i + 1]).bone(&name).blend(blend).tag(&tag));
+        out.primitives.push(flesh.next().unwrap_or_else(|| Prim::round_cone(joints[i], joints[i + 1], radii[i], radii[i + 1])).bone(&name).blend(blend).tag(&tag));
     }
     let terminal = format!("{uid}_{}{suffix}", json::s(limb, "terminal").unwrap_or("end"));
     let mut tb = BoneSpec::new(&terminal, Some(&parent), *joints.last().unwrap());

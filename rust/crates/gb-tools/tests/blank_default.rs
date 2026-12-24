@@ -210,7 +210,7 @@ fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
     let examples = cli(&["describe", "--examples"]).unwrap();
     let list = examples["examples"].as_array().unwrap();
     let ids: Vec<&str> = list.iter().map(|e| e["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["limb_chain", "primitive_chain", "spine_mount", "horn", "ear", "jaw"]);
+    assert_eq!(ids, ["limb_chain", "haunch", "primitive_chain", "spine_mount", "horn", "ear", "jaw"]);
     for e in list {
         let id = e["id"].as_str().unwrap();
         let (blank, _) = new_recipe(&tmp, &format!("{id}-base.json"), Some("blank"));

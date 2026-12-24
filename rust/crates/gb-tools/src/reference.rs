@@ -1160,7 +1160,7 @@ fn suggest(o: Option<&Owners>, regions: &[String], change: &Value) -> Value {
         numeric_leaves(v, inst.to_string(), &mut leaves);
         for (path, x) in leaves {
             let key = path.rsplit('/').find(|k| k.parse::<usize>().is_err()).unwrap_or("");
-            let wanted = (resize && matches!(key, "w" | "h" | "radii" | "r" | "radius" | "segments" | "length" | "scale" | "b" | "a" | "lengths"))
+            let wanted = (resize && matches!(key, "w" | "h" | "radii" | "front" | "back" | "out" | "in" | "r" | "radius" | "segments" | "length" | "scale" | "b" | "a" | "lengths"))
                 || (shift && matches!(key, "theta" | "depth" | "u" | "bind" | "at" | "center" | "x" | "y" | "z"));
             if !wanted || path.ends_with("/version") { continue; }
             let bounds = o.limits.get(&path).copied().unwrap_or(if x == 0.0 { [-0.05, 0.05] } else { let d = 0.25 * x.abs(); [x - d, x + d] });

@@ -79,5 +79,11 @@ Copy the clip and bone names from the finding, and `center` from its `restAt` in
 | `diagnostics.deformation`, `diagnostics.clipping` | The findings above, for the clips you built |
 
 A loop fails when its ends differ by more than 0.1% of the creature's height or 0.1°. A
-joint fails when it passes its limit by more than 0.1°. Slipping and changes of speed are
-warnings. The checks look at many moments, but not at every one, so watch the clip too.
+joint fails when it passes its limit by more than 0.1°.
+
+Slipping is looked at twice. `gates.behavior.clips` warns when a foot that seems to be planted
+drifts, in any clip. A clip that [says it is on the ground](motion-controls.md#say-when-a-clip-is-on-the-ground)
+also fails if a foot it plants slides or sinks.
+
+`detail.wholeMeshGround` measures all the skin at every detail level, on each key and halfway between
+keys. A dip at any other moment is missed, so watch the clip too.

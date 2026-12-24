@@ -434,7 +434,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": 0, "changed": 0,
                 "maxChange": 0.0, "changedBounds": null, "empty": true}));
         }
-        let detail = crate::detail::within(&lay.detail, prims, prim_regions);
+        let detail = crate::detail::within(&lay.detail, prims, prim_regions, &ops.iter().map(|o| &o.op).collect::<Vec<_>>());
         let mut bounds = primitive_bounds(prims, voxel);
         // Room for finer clay out to the end of the body, on the same grid lines.
         if let Some(n) = detail.iter().map(|d| d.levels).max() { let pad = (n + 1) as f64 * voxel; bounds = gb_clay::Bounds::padded(bounds.min, bounds.max, pad); }
@@ -452,11 +452,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             }
             sculpt_ms += ms;
         }
-        let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(|e| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name a smaller place, or give it a larger voxel"))? };
-        for p in &patches { finer.push(json!({"voxel": p.voxel, "grid": p.cells})); }
+        let place = |e: anyhow::Error| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name fewer or smaller places, or give them a larger voxel");
+        let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(place)? };
+        for p in &patches { finer.push(json!({"voxel": p.voxel, "grid": p.cells, "samples": p.cells.map(|c| c + 1).iter().product::<usize>(), "box": [p.bounds.min, p.bounds.max]})); }
         field_time += start.elapsed();
         let start = std::time::Instant::now();
-        let mesh = mesh_nested(&grid, &patches, smoothing);
+        let mesh = mesh_nested(&grid, &patches, smoothing).map_err(place)?;
         mesh_time += start.elapsed();
         if id == 0 {
             dims = grid.dims;

@@ -380,11 +380,14 @@ pub fn signed_volume(positions: &[f32], indices: &[u32]) -> f64 {
 
 pub struct ClayMesh { pub positions: Vec<f32>, pub indices: Vec<u32>, pub quad_count: usize }
 
-pub fn mesh_field(grid: &Grid, smoothing: usize) -> ClayMesh { mesh_nested(grid, &[], smoothing) }
+pub fn mesh_field(grid: &Grid, smoothing: usize) -> ClayMesh { meshed(surface_nets(grid), smoothing) }
 
 /// The mesh of a grid with finer ones inside it.
-pub fn mesh_nested(grid: &Grid, patches: &[crate::nest::Patch], smoothing: usize) -> ClayMesh {
-    let (mut positions, quads) = if patches.is_empty() { surface_nets(grid) } else { crate::nest::nets(grid, patches) };
+pub fn mesh_nested(grid: &Grid, patches: &[crate::nest::Patch], smoothing: usize) -> anyhow::Result<ClayMesh> {
+    Ok(if patches.is_empty() { mesh_field(grid, smoothing) } else { meshed(crate::nest::nets(grid, patches)?, smoothing) })
+}
+
+fn meshed((mut positions, quads): (Vec<f32>, Vec<u32>), smoothing: usize) -> ClayMesh {
     if smoothing > 0 {
         let adj = quad_adjacency(positions.len() / 3, &quads);
         taubin(&mut positions, &adj, smoothing, 0.5, -0.53);

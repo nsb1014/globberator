@@ -325,6 +325,25 @@ impl Op {
         add(c, scale(sub(p, c), 0.5 * (lo + hi) / d))
     }
 
+    /// The furthest it carries skin that is in `b`.
+    pub fn reach(&self, b: &Bounds) -> f64 {
+        let Some(own) = self.bounds() else { return 0.0 };
+        let (lo, hi) = ([0, 1, 2].map(|k| own.min[k].max(b.min[k])), [0, 1, 2].map(|k| own.max[k].min(b.max[k])));
+        if (0..3).any(|k| lo[k] > hi[k]) { return 0.0; }
+        const N: usize = 12;
+        let mut most = 0f64;
+        for i in 0..(N + 1).pow(3) {
+            let at = [i % (N + 1), i / (N + 1) % (N + 1), i / (N + 1).pow(2)];
+            let p = [0, 1, 2].map(|k| lo[k] + (hi[k] - lo[k]) * at[k] as f64 / N as f64);
+            most = most.max(match self.kind {
+                Kind::Noise { amount, .. } => amount.abs() * self.weight(p),
+                Kind::Envelope { offset, .. } => offset.abs() * self.weight(p),
+                _ => len(sub(self.carry(p, p, [0.0, 1.0, 0.0]), p)),
+            });
+        }
+        most
+    }
+
     /// Where the operation may change the field: its mask's box grown by the
     /// falloff. None when the mask is unbounded.
     pub fn bounds(&self) -> Option<Bounds> {
@@ -488,11 +507,12 @@ pub fn needed(ops: &[Op], region: &Bounds, step: f64, voxel: f64) -> Bounds {
         let lo = [0, 1, 2].map(|k| b.min[k].max(r.min[k]));
         let hi = [0, 1, 2].map(|k| b.max[k].min(r.max[k]));
         if (0..3).any(|k| lo[k] > hi[k]) { continue; }
-        // Values spread as the root of the number of passes.
-        let spread = |passes: usize| 4.0 * (passes as f64).sqrt() * voxel;
+        // A pass moves a share of a value one cell along one of three axes, so many spread it
+        // as a bell curve. Past four of its widths nothing that shows is left.
+        let spread = |passes: usize, share: f64| (4.0 * (passes as f64 * share / 3.0).sqrt() + 1.0) * voxel;
         let grow = match op.kind {
-            Kind::Smooth { iterations, .. } => spread(iterations.max(1)),
-            Kind::Envelope { iterations, .. } => spread(iterations),
+            Kind::Smooth { iterations, strength } => spread(iterations.max(1), strength),
+            Kind::Envelope { iterations, .. } => spread(iterations, 0.5),
             Kind::Grab(_) | Kind::Bend { .. } | Kind::Twist { .. } | Kind::Taper { .. } | Kind::Crease { .. } => {
                 let n = [0, 1, 2].map(|k| ((hi[k] - lo[k]) / step).ceil().clamp(1.0, 32.0) as usize);
                 let (mut from, mut to) = (r.min, r.max);

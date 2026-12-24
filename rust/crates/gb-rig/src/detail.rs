@@ -79,15 +79,29 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
 
 fn around(a: Bounds, b: Bounds) -> Bounds { Bounds { min: [0, 1, 2].map(|k| a.min[k].min(b.min[k])), max: [0, 1, 2].map(|k| a.max[k].max(b.max[k])) } }
 
-/// What to make finer in a field of these shapes. A place is cut to where it has clay.
-pub fn within(places: &[Place], prims: &[Prim], regions: &[u32]) -> Vec<Detail> {
+fn both(a: &Bounds, b: &Bounds) -> Bounds { Bounds { min: [0, 1, 2].map(|k| a.min[k].max(b.min[k])), max: [0, 1, 2].map(|k| a.max[k].min(b.max[k])) } }
+
+/// Where the clay in `b` can be once it is sculpted.
+fn carried(b: Bounds, ops: &[&gb_clay::sculpt::Op]) -> Bounds {
+    ops.iter().fold(b, |b, op| {
+        let (Some(own), reach) = (op.bounds(), op.reach(&b)) else { return b };
+        let to = both(&own, &Bounds::padded(b.min, b.max, reach));
+        if reach > 0.0 && !to.is_empty() { around(b, to) } else { b }
+    })
+}
+
+/// What to make finer in a field of these shapes. A place is cut to where it has clay. A
+/// part's place goes with its clay when sculpting moves that out; a mask's stays where it is.
+pub fn within(places: &[Place], prims: &[Prim], regions: &[u32], ops: &[&gb_clay::sculpt::Op]) -> Vec<Detail> {
     places.iter().flat_map(|p| p.boxes.iter().enumerate().filter_map(|(i, b)| {
         if p.regions.get(i).is_some_and(|r| !regions.contains(r)) { return None; }
         let clay = prims.iter().filter(|q| !q.subtract).filter_map(|q| {
             let c = Bounds { min: [0, 1, 2].map(|k| b.min[k].max(q.bounds.min[k] - q.blend)), max: [0, 1, 2].map(|k| b.max[k].min(q.bounds.max[k] + q.blend)) };
             (!c.is_empty()).then_some(c)
         }).reduce(around)?;
-        Some(Detail { name: p.name.clone(), bounds: clay, levels: p.levels })
+        let clay = carried(clay, ops);
+        let bounds = if p.regions.is_empty() { both(&clay, b) } else { clay };
+        Some(Detail { name: p.name.clone(), bounds, levels: p.levels })
     })).collect()
 }
 

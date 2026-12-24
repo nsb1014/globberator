@@ -125,6 +125,73 @@ fn a_sculpted_face_keeps_its_wrinkle_where_the_clay_is_finer() {
     assert!((deep(&some) - deep(&fine)).abs() < 0.0015 && deep(&some) > 0.006, "{} {}", deep(&some), deep(&fine));
 }
 
+/// A part's place goes with its clay, wherever sculpting takes that.
+#[test]
+fn sculpted_clay_that_leaves_its_part_stays_fine() {
+    let mut r = faced();
+    // The snout pulled well out, past where any shape of the face ends.
+    r["sculpt"] = json!({"ops": [{"id": "snout", "op": "grab", "mask": {"sphere": [0, 0.63, 0.83]}, "radius": 0.06, "falloff": 0.16, "vector": [0, 0, 0.12]}]});
+    let fine = clay(&with(r.clone(), json!({"voxel": 0.0035})));
+    let some = clay(&with(r, json!({"detail": {"face": {"on": "face", "voxel": 0.0035}}})));
+    closed(&some);
+    let count = |a: &Asset| a.positions.chunks_exact(3).filter(|p| p[2] > 0.85).count();
+    let tip = |a: &Asset| a.positions.chunks_exact(3).map(|p| p[2]).fold(0.0, f32::max);
+    assert!(tip(&fine) > 0.9 && (tip(&fine) - tip(&some)).abs() < 0.002, "{} {}", tip(&fine), tip(&some));
+    // Fine clay has about as many vertices there as when all of it is fine.
+    assert!(count(&some) as f64 > 0.9 * count(&fine) as f64, "{} {}", count(&some), count(&fine));
+}
+
+/// The arm bends at its elbow, which is where the finer clay ends. Its skin blends widely and gives way.
+fn bent(clay: Value) -> Value {
+    let mut r = blank(&[[0.6, -0.4, 0.14, 0.14], [0.6, 0.4, 0.14, 0.14]], &["pelvis", "chest"]);
+    let mut arm = limb("arm", "arm", json!(["r0", "r1", 0.5]), 0.0, 0.8, json!([[0.24, 0, 0], [0.24, 0, 0]]), json!([0.07, 0.055, 0.045]));
+    arm["skinSpread"] = json!([0.3, 0.5]);
+    r["limbs"] = json!([arm]);
+    r["soft"] = json!({"flank": {"depth": 0.03, "by": ["arm"]}});
+    r["clay"]["voxel"] = json!(0.014);
+    common::clip(&mut r, json!({"bone:arm_1_L.rotation": common::press(0.0, -70.0, 0.0), "bone:arm_1_R.rotation": common::press(0.0, 70.0, 0.0)}));
+    with(r, clay)
+}
+
+/// Read and posed by the tests' own reader of the file, not by the engine.
+#[test]
+fn a_joint_bends_smoothly_across_the_edge_of_finer_clay() {
+    let elbow = clay(&bent(json!({}))).bone("arm_1_L").unwrap().rest;
+    let dir = common::scratch("detail-bend");
+    // From the elbow out, on both sides.
+    let edge = json!({"detail": {"hands": {"mask": {"capsule": [[elbow[0] + 0.05, 0.6, 0], [elbow[0] + 0.3, 0.6, 0]]}, "radius": 0.05, "margin": 0.0, "voxel": 0.0035}, "others": {"mask": {"capsule": [[-elbow[0] - 0.05, 0.6, 0], [-elbow[0] - 0.3, 0.6, 0]]}, "radius": 0.05, "margin": 0.0, "voxel": 0.0035}}});
+    let [some, fine] = [("some", edge), ("fine", json!({"voxel": 0.0035}))].map(|(name, c)| {
+        let b = gb_tools::build_asset(&Recipe::from_value(bent(c)).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![14000, 6000, 2500], ..Default::default() }).unwrap();
+        assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+        let path = dir.join(format!("{name}.glb"));
+        std::fs::write(&path, &b.glb).unwrap();
+        let by = 1.0 / common::glb_json(&path)["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+        (path, by)
+    });
+    // The skin of one level round an elbow, at rest and bent, in recipe units from the elbow.
+    let faces = |(path, by): &(std::path::PathBuf, f64), lod: usize, side: &str, clip: Option<&str>, t: f64| -> Faces {
+        let g = common::glb_skinned(path);
+        let world = common::glb_world_at(path, clip, t);
+        let from = world[&format!("arm_1_{side}")].0;
+        let p: Vec<V3> = (0..g.meshes[lod].positions.len()).map(|i| scale(sub(g.posed(&g.meshes[lod], i, &world), from), *by)).collect();
+        g.meshes[lod].triangles.iter().map(|t| t.map(|v| p[v])).filter(|f: &[V3; 3]| f.iter().any(|q| len(*q) < 0.16)).collect()
+    };
+    for side in ["L", "R"] {
+        for t in [0.6, 1.0] {
+            let truth = faces(&fine, 0, side, Some("press"), t);
+            let all: Vec<V3> = truth.iter().map(|f| scale(add(add(f[0], f[1]), f[2]), 1.0 / 3.0)).filter(|p| len(*p) < 0.12).collect();
+            for lod in 0..3 {
+                let miss = |a: &(std::path::PathBuf, f64)| { let f = faces(a, lod, side, Some("press"), t); let d: Vec<f64> = all.iter().step_by((all.len() / 300).max(1)).map(|p| off(*p, &f)).collect(); (d.iter().sum::<f64>() / d.len() as f64, d.iter().copied().fold(0.0, f64::max)) };
+                let (a, b) = (miss(&some), miss(&fine));
+                println!("{side} {t} s lod {lod}: {a:.5?}, fine all over {b:.5?}");
+                // Within a small part of a coarse cell of the elbow that is fine all over. A level with
+                // few triangles is further off however it was built, so there it has to be no worse.
+                assert!(a.0 < b.0.max(0.0008) && a.1 < b.1.max(0.006), "{side} {t} s lod {lod}: {a:?}, fine all over {b:?}");
+            }
+        }
+    }
+}
+
 /// Weights are smoothed from neighbour to neighbour, which are nearer each other in finer clay.
 #[test]
 fn a_bend_is_as_soft_where_the_clay_is_finer() {

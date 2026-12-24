@@ -106,26 +106,34 @@ impl Patch {
     fn covers(&self, c: [i64; 3]) -> bool { (0..3).all(|k| 2 * c[k] >= self.lo[k] && 2 * c[k] < self.lo[k] + self.cells[k] as i64) }
 }
 
-/// The value at a corner of the main grid; None where a sparse grid has no surface near.
-fn corner(grid: &Grid, c: [usize; 3]) -> Option<f32> {
+/// The value at a corner of the main grid. Where a sparse grid kept none, only whether the
+/// corner is in the clay is known, and `near`, which is as far from the surface, is put on that side.
+fn corner(grid: &Grid, c: [usize; 3], near: f32) -> f32 {
     let [nx, ny, _] = grid.dims;
     match &grid.bricks {
-        None => Some(grid.values[(c[2] * ny + c[1]) * nx + c[0]]),
+        None => grid.values[(c[2] * ny + c[1]) * nx + c[0]],
         Some(b) => {
             use crate::sparse::{B, W};
             let i = [0, 1, 2].map(|k| (c[k] / B).min(b.dims[k] - 1));
             let r = [0, 1, 2].map(|k| c[k] - B * i[k]);
-            b.values.get((i[2] * b.dims[1] + i[1]) * b.dims[0] + i[0])?.as_ref().map(|v| v[r[0] + W * (r[1] + W * r[2])])
+            let i = (i[2] * b.dims[1] + i[1]) * b.dims[0] + i[0];
+            match &b.values[i] { Some(v) => v[r[0] + W * (r[1] + W * r[2])], None if b.solid[i] => near.min(-f32::MIN_POSITIVE), None => near.max(0.0) }
         }
     }
 }
 
-/// Fill a finer grid for each place that asks for one. `ops` are the sculpt
-/// operations already applied to `grid`.
-pub fn sample(grid: &Grid, details: &[Detail], prims: &[Prim], joins: &[Join], ops: &[Op]) -> Result<Vec<Patch>> {
-    let mut patches = plan(grid, details);
-    for i in 0..patches.len() {
-        let p = &patches[i];
+/// Samples in one grid while it is worked on, and in all that are held at once.
+const MOST_AT_ONCE: usize = 64_000_000;
+const MOST_IN_ALL: usize = 160_000_000;
+/// Samples times rounds of sculpting: about a minute's work.
+const MOST_PASSES: f64 = 4e9;
+
+/// What filling one patch takes: the grid it is worked out on, which also holds what
+/// sculpting brings into the patch, and the operations at its cell size.
+struct Work { from: [i64; 3], dims: [usize; 3], ops: Vec<Op>, passes: f64 }
+
+impl Work {
+    fn new(grid: &Grid, p: &Patch, ops: &[Op]) -> Self {
         let place = |c: [i64; 3]| -> V3 { [0, 1, 2].map(|k| grid.origin[k] + c[k] as f64 * p.voxel) };
         let hi = [0, 1, 2].map(|k| p.lo[k] + p.cells[k] as i64);
         // Smoothing moves values by cells, so finer cells take more passes for the same effect.
@@ -139,9 +147,32 @@ pub fn sample(grid: &Grid, details: &[Detail], prims: &[Prim], joins: &[Join], o
         let from = [0, 1, 2].map(|k| p.lo[k].min(((need.min[k] - grid.origin[k]) / p.voxel).floor() as i64));
         let to = [0, 1, 2].map(|k| hi[k].max(((need.max[k] - grid.origin[k]) / p.voxel).ceil() as i64));
         let dims = [0, 1, 2].map(|k| (to[k] - from[k]) as usize + 1);
-        let count = dims.iter().product::<usize>();
-        if count > 64_000_000 { bail!("the finer clay takes a grid of {}×{}×{}, which is too large. Make the place in clay.detail smaller, or its voxel larger", dims[0], dims[1], dims[2]); }
-        let mut fine = Grid { origin: place(from), dims, voxel: p.voxel, values: vec![OUTSIDE; count], bricks: None };
+        let passes = ops.iter().filter_map(|o| Some((o, o.bounds()?))).map(|(o, b)| {
+            let rounds = match o.kind { Kind::Smooth { iterations, .. } => iterations, Kind::Envelope { iterations, .. } => 1 + iterations, _ => 1 };
+            rounds as f64 * (0..3).map(|k| { let lo = grid.origin[k] + from[k] as f64 * p.voxel; ((b.max[k].min(lo + dims[k] as f64 * p.voxel) - b.min[k].max(lo)) / p.voxel).max(0.0) }).product::<f64>()
+        }).sum();
+        Work { from, dims, ops, passes }
+    }
+}
+
+/// Fill a finer grid for each place that asks for one. `ops` are the sculpt
+/// operations already applied to `grid`.
+pub fn sample(grid: &Grid, details: &[Detail], prims: &[Prim], joins: &[Join], ops: &[Op]) -> Result<Vec<Patch>> {
+    let mut patches = plan(grid, details);
+    // All of it is counted before any of it is made.
+    let works: Vec<Work> = patches.iter().map(|p| Work::new(grid, p, ops)).collect();
+    let kept: usize = patches.iter().map(|p| p.corners().iter().product::<usize>()).sum();
+    let largest = works.iter().map(|w| w.dims.iter().product::<usize>()).max().unwrap_or(0);
+    let millions = |n: usize| n.div_ceil(1_000_000);
+    if largest > MOST_AT_ONCE || kept + largest > MOST_IN_ALL {
+        bail!("the finer clay takes {} million samples in {} grids, the largest {} million with what sculpting brings into it. That is over {} million in all or {} million in one", millions(kept + largest), patches.len(), millions(largest), MOST_IN_ALL / 1_000_000, MOST_AT_ONCE / 1_000_000);
+    }
+    let passes: f64 = works.iter().map(|w| w.passes).sum();
+    if passes > MOST_PASSES { bail!("sculpting the finer clay takes {:.1} billion steps, over {:.0}. Smoothing takes 4 times the rounds each time the cells are halved, so smooth less there or keep the smoothing out of the finer place", passes / 1e9, MOST_PASSES / 1e9); }
+    for (i, Work { from, dims, ops, .. }) in works.into_iter().enumerate() {
+        let p = &patches[i];
+        let place = |c: [i64; 3]| -> V3 { [0, 1, 2].map(|k| grid.origin[k] + c[k] as f64 * p.voxel) };
+        let mut fine = Grid { origin: place(from), dims, voxel: p.voxel, values: vec![OUTSIDE; dims.iter().product()], bricks: None };
         fine.sample(prims, joins)?;
         if !ops.is_empty() { sculpt::apply(&mut fine, prims, &ops, false)?; }
         let n = p.corners();
@@ -163,10 +194,9 @@ fn join(grid: &Grid, patches: &mut [Patch], i: usize) {
     let n = p.corners();
     let around = |c: [usize; 3]| -> f32 {
         let g = [0, 1, 2].map(|k| (p.lo[k] + c[k] as i64) / 2);
-        // Two grids sample the same field, so where a sparse one kept no value its own will do.
         match p.parent {
             Some(q) => { let q = &patches[q]; q.values[q.at([0, 1, 2].map(|k| (g[k] - q.lo[k]) as usize))] }
-            None => corner(grid, g.map(|v| v as usize)).unwrap_or_else(|| p.values[p.at(c)]),
+            None => corner(grid, g.map(|v| v as usize), p.values[p.at(c)]),
         }
     };
     let mut set: Vec<(usize, f32)> = vec![];
@@ -190,7 +220,7 @@ fn join(grid: &Grid, patches: &mut [Patch], i: usize) {
 
 /// The surface of the main grid with its patches: vertices and CCW quads, where a
 /// triangle repeats its last corner.
-pub fn nets(grid: &Grid, patches: &[Patch]) -> (Vec<f32>, Vec<u32>) {
+pub fn nets(grid: &Grid, patches: &[Patch]) -> Result<(Vec<f32>, Vec<u32>)> {
     let t = table();
     let mut positions: Vec<f32> = vec![];
     let mut quads: Vec<u32> = vec![];
@@ -230,6 +260,7 @@ pub fn nets(grid: &Grid, patches: &[Patch]) -> (Vec<f32>, Vec<u32>) {
         [([-1, 0, -1], 7), ([-1, 0, 0], 5), ([0, 0, 0], 4), ([0, 0, -1], 6)],
         [([-1, -1, 0], 11), ([0, -1, 0], 10), ([0, 0, 0], 8), ([-1, 0, 0], 9)],
     ];
+    let mut torn = false;
     let mut edge = |g: usize, c: [i64; 3], k: usize, inside: bool| {
         // Each cell: its vertex, grid, place, corner signs and its own edge.
         let mut at = [(0u32, 0usize, [0i64; 3], 0u8, 0usize); 4];
@@ -238,7 +269,7 @@ pub fn nets(grid: &Grid, patches: &[Patch]) -> (Vec<f32>, Vec<u32>) {
             // A finer grid there makes the quads of this edge itself.
             if inner(g).any(|p| p.covers(cell)) { return; }
             let (g, cell, e) = if g == 0 || patches[g - 1].cell(cell).is_some() { (g, cell, Some(e)) } else { (patches[g - 1].parent.map_or(0, |q| q + 1), cell.map(|x| x.div_euclid(2)), None) };
-            let (first, mask) = found[g][&cell];
+            let Some(&(first, mask)) = found[g].get(&cell) else { torn = true; return };
             let e = e.unwrap_or_else(|| coarse_edge(c, k, cell, mask));
             at[n] = (first + t.edge[mask as usize][e] as u32, g, cell, mask, e);
         }
@@ -289,8 +320,9 @@ pub fn nets(grid: &Grid, patches: &[Patch]) -> (Vec<f32>, Vec<u32>) {
             }
         } } }
     }
+    if torn { bail!("finer clay doesn't meet the clay round it"); }
     sew(&mut positions, &mut quads, &sides);
-    (positions, quads)
+    Ok((positions, quads))
 }
 
 /// Where a side of a quad crosses from one cell to the next: a grid, the axis and place
@@ -450,7 +482,7 @@ mod tests {
                 patches[i].values = (0..c[0] * c[1] * c[2]).map(|v| hash(v as i64, i as i64, 7, seed)).collect();
                 join(&grid, &mut patches, i);
             }
-            let (positions, quads) = nets(&grid, &patches);
+            let (positions, quads) = nets(&grid, &patches).unwrap();
             closed(&triangulate(&positions, &quads), &format!("seed {seed}"));
         }
     }
@@ -464,7 +496,7 @@ mod tests {
     #[test]
     fn a_fine_place_is_nearer_the_shape_and_the_rest_is_as_it_was() {
         let prims = body();
-        for voxel in [0.03, 0.0016] {
+        for voxel in [0.03, 0.0024] {
             // The second is fine enough for the sparse grid.
             let b = primitive_bounds(&prims, voxel);
             let mut grid = Grid::new(Bounds::padded(b.min, b.max, 4.0 * voxel), voxel).unwrap();
@@ -472,7 +504,7 @@ mod tests {
             grid.sample(&prims, &[]).unwrap();
             let place = place("tips", [0.44, -0.03, -0.08], [0.52, 0.03, 0.08], if voxel < 0.01 { 1 } else { 2 });
             let patches = sample(&grid, &[place.clone()], &prims, &[], &[]).unwrap();
-            let (plain, fine) = (mesh_field(&grid, 3), mesh_nested(&grid, &patches, 3));
+            let (plain, fine) = (mesh_field(&grid, 3), mesh_nested(&grid, &patches, 3).unwrap());
             closed(&fine.indices, &format!("voxel {voxel}"));
             let off = |m: &crate::ClayMesh| m.positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).filter(|p| place.bounds.contains(*p, 0.0))
                 .map(|p| prims.iter().map(|q| q.sdf(p)).fold(f64::MAX, f64::min).abs()).fold((0.0f64, 0usize), |a, d| (a.0.max(d), a.1 + 1));
@@ -495,7 +527,7 @@ mod tests {
                 grid.sample(&prims, &[]).unwrap();
                 sculpt::apply(&mut grid, &prims, &ops, false).unwrap();
                 let patches = sample(&grid, detail, &prims, &[], &ops).unwrap();
-                mesh_nested(&grid, &patches, 0)
+                mesh_nested(&grid, &patches, 0).unwrap()
             };
             let tip = |m: &crate::ClayMesh| m.positions.chunks_exact(3).map(|p| p[0]).fold(0.0, f32::max);
             let coarse = build(0.01, &[]);
@@ -505,5 +537,87 @@ mod tests {
             let v = |m: &crate::ClayMesh| signed_volume(&m.positions, &m.indices);
             assert!((v(&coarse) / v(&fine) - 1.0).abs() < 0.005, "{} {}", v(&coarse), v(&fine));
         }
+    }
+
+    /// Drop the bricks of a dense grid that have no surface, as sampling does.
+    fn thinned(g: &Grid) -> Grid {
+        use crate::sparse::{Bricks, B, W};
+        let mut b = Bricks::new(g.dims);
+        for i in 0..b.dims.iter().product::<usize>() {
+            let lo = [i % b.dims[0] * B, i / b.dims[0] % b.dims[1] * B, i / (b.dims[0] * b.dims[1]) * B];
+            let mut v = vec![OUTSIDE; W * W * W];
+            let (mut inside, mut outside) = (false, false);
+            for (n, v) in v.iter_mut().enumerate() {
+                let c = [0, 1, 2].map(|k| lo[k] + [n % W, n / W % W, n / (W * W)][k]);
+                if (0..3).any(|k| c[k] >= g.dims[k]) { continue; }
+                *v = g.values[(c[2] * g.dims[1] + c[1]) * g.dims[0] + c[0]];
+                if *v < 0.0 { inside = true } else { outside = true }
+            }
+            b.values.push((inside && outside).then(|| v.into_boxed_slice()));
+            b.solid.push(inside);
+        }
+        Grid { origin: g.origin, dims: g.dims, voxel: g.voxel, values: vec![], bricks: Some(b) }
+    }
+
+    #[test]
+    fn borders_hold_where_a_sparse_grid_kept_nothing() {
+        let n = 50usize;
+        for seed in 0..5 {
+            // Blocks of noise, of clay and of nothing, so that borders run through all three.
+            let mut grid = Grid { origin: [0.0; 3], dims: [n; 3], voxel: 1.0, values: vec![1.0; n * n * n], bricks: None };
+            for z in 2..n - 2 { for y in 2..n - 2 { for x in 2..n - 2 {
+                let block = hash(x as i64 / 12, y as i64 / 12, z as i64 / 12, seed + 50);
+                grid.values[(z * n + y) * n + x] = if block < -0.2 { -0.7 } else if block < 0.2 { 0.7 } else { hash(x as i64, y as i64, z as i64, seed) };
+            } } }
+            let sparse = thinned(&grid);
+            assert!(sparse.bricks.as_ref().unwrap().values.iter().any(Option::is_none));
+            let details = [place("a", [9.5, 8.0, 10.0], [14.0, 14.5, 13.0], 3), place("b", [31.0; 3], [39.0; 3], 1)];
+            let mut patches = plan(&sparse, &details);
+            for i in 0..patches.len() {
+                let c = patches[i].corners();
+                // Fine samples that say the opposite of the coarse ones all along the borders.
+                patches[i].values = (0..c[0] * c[1] * c[2]).map(|v| hash(v as i64, i as i64, 7, seed)).collect();
+                join(&sparse, &mut patches, i);
+            }
+            let (positions, quads) = nets(&sparse, &patches).unwrap();
+            closed(&triangulate(&positions, &quads), &format!("seed {seed}"));
+        }
+    }
+
+    #[test]
+    fn a_form_too_thin_for_the_coarse_grid_can_cross_the_border() {
+        // Between the coarse samples all along, through a face, an edge and a corner of the place.
+        let v = 0.02;
+        for (a, b) in [([0.0, 0.01, 0.01], [0.6, 0.01, 0.01]), ([0.01, 0.01, 0.01], [0.5, 0.5, 0.01]), ([0.01, 0.01, 0.01], [0.5, 0.5, 0.5])] {
+            let prims = vec![Prim::round_cone(a, b, 0.006, 0.006), Prim::ellipsoid([-0.3, 0.0, 0.0], [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], [0.1; 3])];
+            let mut dense = Grid::new_dense(Bounds { min: [-0.6; 3], max: [0.8; 3] }, v).unwrap();
+            dense.sample(&prims, &[]).unwrap();
+            for grid in [thinned(&dense), dense] {
+                for levels in 1..=3 {
+                    let patches = sample(&grid, &[place("tip", [-0.05; 3], [0.25; 3], levels)], &prims, &[], &[]).unwrap();
+                    let mesh = mesh_nested(&grid, &patches, 0).unwrap();
+                    closed(&mesh.indices, &format!("{b:?} {levels}"));
+                    // Finer clay holds it, up to where the place ends.
+                    let far = mesh.positions.chunks_exact(3).filter(|p| p[0] > -0.15).map(|p| p[0]).fold(-1.0, f32::max);
+                    assert!(levels == 1 || far > 0.2, "{b:?} {levels} {far}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn too_much_finer_clay_is_refused_before_it_is_made() {
+        let prims = body();
+        let grid = |v: f64| { let mut g = Grid::new_dense(Bounds { min: [-1.0; 3], max: [1.0; 3] }, v).unwrap(); g.sample(&prims, &[]).unwrap(); g };
+        let start = std::time::Instant::now();
+        // Many apart from each other, none of them large.
+        let many: Vec<Detail> = (0..64).map(|i| { let c = [i % 4, i / 4 % 4, i / 16].map(|n| -0.75 + 0.5 * n as f64); place("p", c.map(|x| x - 0.1), c.map(|x| x + 0.1), 3) }).collect();
+        let g = grid(0.01);
+        let e = sample(&g, &many, &prims, &[], &[]).err().unwrap().to_string();
+        assert!(e.contains("million samples in 192 grids"), "{e}");
+        let smooth = Op { id: "s".into(), kind: Kind::Smooth { strength: 0.5, iterations: 50 }, mask: Mask::Sphere { c: [0.0; 3], r: 0.3 }, falloff: 0.05, protect: vec![], origin: [0.0; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] };
+        let e = sample(&g, &[place("p", [-0.1; 3], [0.1; 3], 3)], &prims, &[], &[smooth]).err().unwrap().to_string();
+        assert!(e.contains("billion steps"), "{e}");
+        assert!(start.elapsed().as_secs_f64() < 5.0);
     }
 }

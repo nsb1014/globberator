@@ -13,6 +13,8 @@ const N: usize = W * W * W;
 pub(crate) struct Bricks {
     pub dims: [usize; 3],
     pub values: Vec<Option<Box<[f32]>>>,
+    /// For a brick with no values: whether all of it is inside the clay.
+    pub solid: Vec<bool>,
 }
 
 struct Entry<'a> {
@@ -26,6 +28,7 @@ impl Bricks {
         Self {
             dims: dims.map(|n| (n - 1).div_ceil(B)),
             values: Vec::new(),
+            solid: Vec::new(),
         }
     }
 
@@ -60,6 +63,8 @@ impl Bricks {
         let count = bx * by * bz;
         self.values.clear();
         self.values.reserve(count);
+        self.solid.clear();
+        self.solid.reserve(count);
         let mut active = 0usize;
         // Bound peak memory even when a custom SDF crosses every cell.
         for first in (0..count).step_by(1024) {
@@ -72,11 +77,11 @@ impl Bricks {
                     brick(&stages, lo, hi, origin, voxel)
                 })
                 .collect();
-            active += group.iter().filter(|v| v.is_some()).count();
+            active += group.iter().filter(|v| v.0.is_some()).count();
             if active * N > 60_000_000 {
                 bail!("surface bricks exceed the 60 million sample budget; raise the voxel size");
             }
-            self.values.extend(group);
+            for (values, solid) in group { self.values.push(values); self.solid.push(solid); }
         }
         Ok(())
     }
@@ -192,7 +197,7 @@ fn brick(
     hi: [usize; 3],
     origin: [f64; 3],
     voxel: f64,
-) -> Option<Box<[f32]>> {
+) -> (Option<Box<[f32]>>, bool) {
     let mut window = [OUTSIDE as f64; 2];
     let mut active: Vec<(Option<&Join>, Vec<&Entry>)> = Vec::new();
     for (join, entries) in stages {
@@ -213,7 +218,7 @@ fn brick(
         active.push((*join, candidates));
     }
     if window[0] > 1e-9 || window[1] < -1e-9 {
-        return None;
+        return (None, window[1] < -1e-9);
     }
     let mut data = [OUTSIDE; N];
     for (join, candidates) in &active {
@@ -251,7 +256,7 @@ fn brick(
             }
         }
     }
-    (inside && outside).then(|| data.to_vec().into_boxed_slice())
+    ((inside && outside).then(|| data.to_vec().into_boxed_slice()), inside)
 }
 
 #[cfg(test)]

@@ -240,6 +240,19 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
     ok(&["reference", "promote", "v1", "--dir", &to("out"), "--project", &home]);
     let next = keep(&path, &["--wait", "--project", &home]);
     assert!(std::fs::metadata(next["files"]["standard"].as_str().unwrap()).unwrap().len() > 1000, "{next}");
+    // It is only for looking at, so one that can't be drawn or is gone undoes nothing.
+    let standard = d.join(".globberator/references/v1");
+    let model = std::fs::read(standard.join("asset.glb")).unwrap();
+    for (file, bytes) in [("asset.glb", &b"not a model"[..]), ("standard.json", b"")] {
+        std::fs::write(standard.join(file), bytes).unwrap();
+        if bytes.is_empty() { std::fs::remove_file(standard.join(file)).unwrap(); }
+        let v = keep(&path, &["--wait", "--project", &home]);
+        assert_eq!((&v["check"], &v["finished"]), (&json!("passed"), &json!(true)), "{file}: {v}");
+        assert!(v["standard"]["unavailable"].as_str().is_some_and(|w| !w.is_empty()) && v["files"]["standard"].is_null(), "{file}: {v}");
+    }
+    assert!(run(&["keep", r, "--project", &home, "--standard", "v1"]).unwrap_err().contains("v1"), "one that is asked for by name must be there");
+    std::fs::write(standard.join("asset.glb"), model).unwrap();
+    std::fs::copy(d.join("out/delivery.json"), standard.join("standard.json")).unwrap();
     let plain = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
     assert!(plain["files"]["standard"].is_null() && plain["id"] != next["id"], "{plain}");
 

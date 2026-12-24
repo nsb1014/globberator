@@ -66,7 +66,7 @@ provenance. Paths are relative to the manifest.
 | `landmarks` | `at` is the pixel position. `model` is one of a `bone`, a `region` (the centroid of its vertices) or a fixed `point`. An `anchor` landmark calibrates the view. Other landmarks are measured. A landmark with `visible: false`, or one inside an ignored area, is not used. |
 | `ignore` | Rectangles or polygons that the comparison skips, such as occluders, props and captions. |
 | `regions` | A label image the size of the reference. Each label's colour marks the pixels of the named engine regions. Changes inside the outline need labels to be located. |
-| `holdout` | The view is never used to fit and only checks. A regression in it is an error. |
+| `holdout` | The view is never used to fit. If it gets worse while the others improve, the change fits one angle only. |
 | `checks` | Declared design checks: `iou` (min), `contourP95` (max, as a fraction of the span), `landmark` (max, fraction of the span, with `landmark`), `regionIou` (min, with `region`). |
 | `design` | For a text-only project, the intended `proportions` (the keys of `restProportions` in a build report) and the `assumptions` behind them. `limits` bound any proposal by JSON pointer. |
 
@@ -228,9 +228,8 @@ proposal is written as `proposal.json`, and the source recipe is not touched.
   with the same lock, which is copied into its folder. You can give a lock instead.
 - A version is also compared with the last good one. If that one has no comparison
   with this lock, it is compared first, in `reference_before/`.
-- A version fails when a required check fails or can't be evaluated, or when a
-  held-out view regressed. `failures` says which. If the user accepts the trade,
-  `kept --override --note TEXT` records why. See [keep](keep.md).
+- A version fails when a required check fails or can't be evaluated. A view that only
+  became worse, held out or not, is listed under `reference.worse`. See [keep](keep.md).
 - The overlays, the sheet and `comparison.json` are in the version's `reference/`.
 
 There is no offline viewer yet. The overlays, sheets, plots and JSON are

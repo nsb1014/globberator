@@ -130,7 +130,7 @@ pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[Stri
     let glb = dir.join("asset.glb");
     let bytes = fs::read(&glb).with_context(|| glb.display().to_string())?;
     ensure!(sha256 == format!("{:x}", Sha256::digest(&bytes)), "{} was changed after it was chosen", glb.display());
-    let reference = Source::from_glb(&glb, 0)?;
+    let reference = Source::from_bytes(&bytes, 0)?;
     let args = RenderArgs {
         width: 480,
         height: 320,

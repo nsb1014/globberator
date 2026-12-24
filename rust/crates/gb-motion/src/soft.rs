@@ -113,11 +113,11 @@ struct Ask { need: Vec<f64>, by: Vec<u32>, room: Vec<f64>, touches: bool }
 
 /// What a clip does to an area: how far each place goes out, less than 0 for in, at each key.
 /// `short` is the most that it still needs at each, and `by` the regions that press it with
-/// one place for each bit of it that they press, the deepest, and how deep. `met` is every
-/// place that each region touches, by key.
+/// one place for each bit of it that they press, the deepest, and how deep. `met` is where
+/// a region touches, by key and place, if its dent may be too small to end up in the file.
 struct Pressed { by: Vec<(u32, u32, f64)>, met: Met, moves: Vec<Row>, touches: Vec<bool>, short: Vec<f64>, lost: Vec<f64>, round: usize }
 
-type Met = std::collections::BTreeMap<u32, Vec<(usize, u32)>>;
+type Met = std::collections::BTreeMap<u32, Vec<(u32, u32)>>;
 
 /// What is known of an area in a clip before the skin is finished.
 pub struct Told { touches: Vec<bool>, lost: Vec<f64>, round: usize, unmet: Vec<f64>, off: Value, met: Met }
@@ -339,10 +339,10 @@ impl<'a> Softs<'a> {
     /// Press every area in every clip. Clips given together share their shapes.
     pub fn apply(&self, clips: &mut [Clip]) -> Vec<Vec<Told>> {
         self.areas.iter().map(|a| {
-            let all: Vec<Pressed> = clips.iter().map(|c| self.press(a, c)).collect();
+            let mut all: Vec<Pressed> = clips.iter().map(|c| self.press(a, c)).collect();
             let within = (0.04 * a.soft.depth).max(0.2 * self.enough);
             let (picked, mut weights) = few(&all, a.points.len(), within, a.soft.shapes);
-            let told = clips.iter().zip(&all).zip(&mut weights).map(|((c, p), w)| self.hold(a, c, p, &picked, w, within)).collect();
+            let told = clips.iter().zip(&mut all).zip(&mut weights).map(|((c, p), w)| self.hold(a, c, p, &picked, w, within)).collect();
             let shapes: Vec<Arc<Shape>> = picked.par_iter().enumerate().map(|(k, m)| Arc::new(self.shape(a, k, m))).collect();
             for ((c, p), w) in clips.iter_mut().zip(&all).zip(weights) {
                 // A clip that is posed once more keeps what it had: what goes in with a dent would seem to make it.
@@ -360,7 +360,7 @@ impl<'a> Softs<'a> {
 
     /// Keep what the shapes make together within what the skin may do, and say how near it
     /// is to what each key asked for.
-    fn hold(&self, a: &Area, clip: &Clip, p: &Pressed, picked: &[Row], weights: &mut [Vec<f64>], within: f64) -> Told {
+    fn hold(&self, a: &Area, clip: &Clip, p: &mut Pressed, picked: &[Row], weights: &mut [Vec<f64>], within: f64) -> Told {
         let keys: Vec<(f64, f64, f64)> = weights.par_iter_mut().enumerate().map(|(i, w)| {
             let want = full(&p.moves[i], a.points.len());
             if w.iter().all(|x| *x == 0.0) && p.moves[i].is_empty() { return (0.0, 0.0, 0.0); }
@@ -383,7 +383,7 @@ impl<'a> Softs<'a> {
             off = json!({"most": round_dp(*far, 5), "mean": round_dp(*mean, 5), "time": round_dp(clip.times[worst] as f64, 4)});
             if *far > 1.5 * within && picked.len() >= a.soft.shapes { off["ranOut"] = json!(a.soft.shapes); }
         }
-        Told { met: p.met.clone(), touches: p.touches.clone(), lost: p.lost.clone(), round: p.round, unmet: keys.iter().zip(&p.short).map(|(k, s)| k.2 + s).collect(), off }
+        Told { met: std::mem::take(&mut p.met), touches: p.touches.clone(), lost: p.lost.clone(), round: p.round, unmet: keys.iter().zip(&p.short).map(|(k, s)| k.2 + s).collect(), off }
     }
 
     /// How far out each place is already at a key, for the areas before this one.
@@ -487,8 +487,10 @@ impl<'a> Softs<'a> {
             for (v, x) in &ins[i] { out[*v as usize] -= *x as f64; }
             (thin(&out, 0.0), left / more)
         }).unzip();
+        let mut gave: std::collections::BTreeMap<u32, f64> = Default::default();
+        for (x, ins) in asks.iter().zip(&ins).filter(|x| !x.0.4.is_empty()) { let ins = full(ins, count); for [r, v] in &x.4 { let g = gave.entry(*r).or_default(); *g = g.max(ins[*v as usize]); } }
         let mut met = Met::new();
-        for (i, x) in asks.iter().enumerate() { for [r, v] in &x.4 { met.entry(*r).or_default().push((i, *v)); } }
+        for (i, x) in asks.iter().enumerate() { for [r, v] in x.4.iter().filter(|x| gave[&x[0]] < 0.1 * depth + 2.0 * self.enough) { met.entry(*r).or_default().push((i as u32, *v)); } }
         let mut by: std::collections::BTreeMap<(u32, u32), (u32, f64)> = Default::default();
         for ([r, n, v], deep) in asks.iter().flat_map(|x| &x.3) { let at = by.entry((*r, *n)).or_insert((*v, *deep)); if *deep > at.1 { *at = (*v, *deep); } }
         Pressed { by: by.into_iter().map(|((r, _), (v, deep))| (r, v, deep)).collect(), met, moves, touches, short, lost, round }
@@ -514,10 +516,10 @@ impl<'a> Softs<'a> {
 
     /// Why a part that touches the skin at these keys and places makes no dent in any of them, on
     /// the finished skin, and the key at which it touches the most.
-    fn mute(&self, a: &Area, clip: &Clip, round: usize, at: &[(usize, u32)]) -> Option<(usize, &'static str, &'static str)> {
+    fn mute(&self, a: &Area, clip: &Clip, round: usize, at: &[(u32, u32)]) -> Option<(usize, &'static str, &'static str)> {
         let own = self.asset.shapes.len();
         let mut on = vec![vec![]; round];
-        for (i, v) in at { on[*i].push(*v as usize); }
+        for (i, v) in at { on[*i as usize].push(*v as usize); }
         let gives = on.par_iter().enumerate().filter(|x| !x.1.is_empty()).any(|(i, places)| {
             let dents: Vec<(&Shape, f64)> = clip.shapes.iter().filter(|(k, w)| *k >= own && w[i] != 0.0).map(|(k, w)| (clip.shape(self.asset, *k), w[i] as f64)).collect();
             let out = if dents.is_empty() { return false } else { a.out(&dents) };
@@ -530,7 +532,7 @@ impl<'a> Softs<'a> {
         Some(((0..round).max_by(|x, y| on[*x].len().cmp(&on[*y].len()).then(y.cmp(x)))?, why, reason))
     }
 
-    /// When each part that presses is furthest behind the skin, and by how much more than as built.
+    /// When each part that presses is furthest behind the skin, in each stretch of the clip, and by how much more than as built.
     /// It looks at some places of both, at every key and between them, so it is quick and rough:
     /// it says where to measure, and not how deep.
     fn buried(&self, a: &Area, clip: &Clip, least: f64) -> Vec<(u32, f64, f64)> {
@@ -557,9 +559,16 @@ impl<'a> Softs<'a> {
             let on: Vec<(&Shape, f64)> = weights.iter().enumerate().filter(|x| *x.1 != 0.0).map(|(k, w)| (clip.shape(self.asset, k), *w as f64)).collect();
             behind(&wm, &wp, &on).iter().zip(&built).map(|(x, b)| x.iter().zip(b).map(|(x, b)| x - b).fold(0.0, f64::max)).collect()
         }).collect();
-        parts.iter().enumerate().filter_map(|(k, (by, _))| {
-            let i = (0..times.len()).max_by(|x, y| more[*x][k].total_cmp(&more[*y][k]).then(y.cmp(x)))?;
-            (more[i][k] > least).then_some((*by, times[i], more[i][k]))
+        // What looks deepest can be the fold at the limb's own root, which is no contact, with the
+        // real one at another time. So the worst of each stretch of the clip.
+        let stretch = times.len().div_ceil(MOMENTS);
+        parts.iter().enumerate().flat_map(|(k, (by, _))| {
+            let more = &more;
+            let times = &times;
+            (0..times.len()).step_by(stretch).filter_map(move |from| {
+                let i = (from..(from + stretch).min(times.len())).max_by(|x, y| more[*x][k].total_cmp(&more[*y][k]).then(y.cmp(x)))?;
+                (more[i][k] > least).then_some((*by, times[i], more[i][k]))
+            })
         }).collect()
     }
 
@@ -574,13 +583,15 @@ impl<'a> Softs<'a> {
         let key = |i: usize| clip.times[i] as f64;
         // What gives way, by any area or pad, and all else that has a shape.
         let own = self.asset.shapes.len();
-        let (gives, rest): (Vec<_>, Vec<_>) = clip.shapes.iter().partition(|(k, _)| *k >= own || pads.contains(k));
+        let gives: Vec<_> = clip.shapes.iter().filter(|(k, _)| *k >= own || pads.contains(k)).collect();
         let on = |of: &[&'_ (usize, Vec<f32>)], i: usize| -> Vec<(&Shape, f64)> { of.iter().filter(|s| s.1[i] != 0.0).map(|(k, w)| (clip.shape(self.asset, *k), w[i] as f64)).collect() };
         let deep: Vec<f64> = (0..t.round).into_par_iter().map(|i| { let on = on(&gives, i); if on.is_empty() { 0.0 } else { -a.out(&on).into_iter().fold(0.0, f64::min) } }).collect();
         let worst = (0..t.round).max_by(|x, y| deep[*x].total_cmp(&deep[*y]).then(y.cmp(x))).unwrap();
         if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return json!({"pressed": 0.0, "touches": 0.0}); }
-        let (ins, outs): (Vec<f64>, Vec<f64>) = a.out(&on(&gives, worst)).iter().map(|x| (x.min(0.0), x.max(0.0))).unzip();
-        let (took, gave) = self.volumes(a, clip, worst, &on(&rest, worst), &ins, &outs);
+        // The volume of the dents alone. A pad keeps its own by moving skin along as well as out.
+        let (dents, under): (Vec<_>, Vec<_>) = clip.shapes.iter().partition(|(k, _)| *k >= own);
+        let (ins, outs): (Vec<f64>, Vec<f64>) = a.out(&on(&dents, worst)).iter().map(|x| (x.min(0.0), x.max(0.0))).unzip();
+        let (took, gave) = self.volumes(a, clip, worst, &on(&under, worst), &ins, &outs);
         let mut row = json!({"pressed": round_dp(deep[worst], 5), "time": time(key(worst)), "touches": round_dp(touching.len() as f64 / t.round as f64, 3), "volume": {"in": round_dp(took, 7), "out": round_dp(gave, 7)}});
         if t.lost[worst] > 0.05 * took { row["volume"]["noRoomFor"] = json!(round_dp(t.lost[worst], 7)); }
         if !t.off.is_null() { row["off"] = t.off.clone(); }
@@ -616,7 +627,6 @@ impl<'a> Softs<'a> {
         for (by, at, more) in left.iter().flat_map(|(at, x)| x.iter().map(|(by, more)| (*by, *at, *more))) { let w = worst.entry(by).or_insert((at, more)); if more > w.1 { *w = (at, more); } }
         let mut when: Vec<(f64, u32)> = worst.iter().filter(|x| x.1.1 > shows).map(|(by, x)| (x.0, *by)).collect();
         if let Some(least) = touching.iter().copied().max_by(|x, y| t.unmet[*x].total_cmp(&t.unmet[*y]).then(y.cmp(x))).filter(|k| t.unmet[*k] > shows) { when.extend(worst.keys().map(|by| (key(least), *by))); }
-        when.extend(deepest.iter().map(|(by, at, _)| (*at, *by)));
         let past = |at: f64, by: u32| {
             let (r, built) = (look.at(self, a, by, Some((clip, at)))?, look.at(self, a, by, None)?.depth);
             // Deeper than as built, or as deep in another place.
@@ -629,7 +639,14 @@ impl<'a> Softs<'a> {
                 else { more.min(r.depth).max(r.depth - built).max(r.more) };
             (past > shows).then_some((past, by, at, r, built))
         };
-        let mut still = when.into_iter().filter_map(|(at, by)| past(at, by)).max_by(|x, y| x.0.total_cmp(&y.0));
+        let deeper = |x: &(f64, u32, f64, Found, f64), y: &(f64, u32, f64, Found, f64)| x.0.total_cmp(&y.0);
+        // Of the rough finds, the worst of each part, and if there is nothing in that, the others.
+        let mut rough: Vec<(f64, u32, f64)> = deepest.iter().map(|(by, at, more)| (*more, *by, *at)).collect();
+        rough.sort_by(|x, y| y.0.total_cmp(&x.0));
+        let mut first = std::collections::BTreeSet::new();
+        let (first, others): (Vec<_>, Vec<_>) = rough.into_iter().partition(|x| first.insert(x.1));
+        when.extend(first.iter().map(|x| (x.2, x.1)));
+        let mut still = when.into_iter().filter_map(|(at, by)| past(at, by)).max_by(deeper).or_else(|| others.into_iter().find_map(|(_, by, at)| past(at, by)));
         // What goes in far further than the skin can is past where those lines look, so once
         // there is something to tell, the rest of the contact is measured too.
         if let Some(by) = still.as_ref().map(|s| s.1) {
@@ -650,6 +667,8 @@ impl<'a> Softs<'a> {
 
 /// How many poses of a clip are looked at for what is still in the skin.
 const LOOKS: usize = 24;
+/// How many stretches of a clip are each looked at for what is far under the skin.
+const MOMENTS: usize = 8;
 
 /// How deep, how much deeper it is than it was set there, into which part of the area, and
 /// why that is only an estimate.

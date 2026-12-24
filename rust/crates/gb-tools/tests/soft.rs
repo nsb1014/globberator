@@ -389,6 +389,22 @@ fn what_touches_and_makes_no_dent_is_told() {
     assert!(f.row()["pressed"] == 0.0 && f.row()["touches"].as_f64().unwrap() > 0.3 && none(&f)[0]["part"] == "hind_L" && none(&f)[0]["because"] == "small", "{}", f.row());
 }
 
+/// The shank of a stout leg folds up under skin that its own thigh carries. The fold at the root
+/// looks deeper than that at another time, and it is no contact.
+#[test]
+fn a_shank_that_folds_up_under_the_skin_is_found() {
+    let mut r = sitter();
+    let mut leg = common::limb("hind", "leg", json!(["r0", "r1", 0.45]), -35.0, 0.67, json!([[0.065, -0.18, 0.11], [0.01, -0.18, -0.09], [0, -0.07, 0.055]]), json!([0.108, 0.09, 0.055, 0.045]));
+    leg["skinSpread"] = json!(0.7);
+    r["limbs"] = json!([leg]);
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(-40.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(110.0, 0.0, 0.0)}));
+    let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.05}))).unwrap();
+    let still = f.row()["stillIn"].clone();
+    let seen = f.overlap("body", "hind_L", 0, still["time"].as_f64().expect("it is told"));
+    println!("{} seen {seen}", f.row());
+    assert!(seen > 0.05 && (still["by"].as_f64().unwrap() - seen).abs() < 0.1 * seen, "{still} {seen}");
+}
+
 /// A part that is far under the skin all through the clip gives no dent, and that isn't the
 /// same as nothing to do. A second area on skin that the first has moved says how it lies.
 #[test]

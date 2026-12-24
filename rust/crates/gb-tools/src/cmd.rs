@@ -16,7 +16,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        pilot: per part, seating (how much of it is inside the host's shell, how deep) and
                                        tip direction (against the host's normal at the seat) apart, and a cross-section
                                        drawing; a part fused into the host's clay reports that it has no inside to cut
-  motion list RECIPE                   the clips the engine can generate for this rig, the ones to look at closely,
+  motion list RECIPE                   the clips this recipe can bake, generated or its own, the ones to look at closely,
                                        and what the others need
   motion plan RECIPE [--clips a,b] [--strict]
                                        the rig's capabilities and, per clip, the route the bake takes: engine, gait,

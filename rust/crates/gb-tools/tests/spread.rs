@@ -266,3 +266,36 @@ fn close_limbs_keep_to_their_own_side() {
         }
     }
 }
+
+/// A little limb sunk in a big body holds more of the body's skin than of its own. It is still
+/// not the body, so the leg beside it, which it isn't joined to, takes none of it.
+#[test]
+fn a_small_limb_in_a_big_body_is_not_the_body() {
+    for (transfer, clear) in [("proximity", false), ("proximity", true), ("connected", true)] {
+        let of = |spread: f64| {
+            let mut r = haunch();
+            r["skin"] = json!({"transfer": transfer});
+            r["clay"]["weightFalloff"] = json!(0.05);
+            r["limbs"][0]["sections"] = Value::Null;
+            r["limbs"][1] = common::limb("stub", "arm", json!(["r0", "r1", 0.6]), -35.0, 0.6, json!([[0.09, 0.0, 0.0], [0.02, 0.0, 0.0]]), json!([0.035, 0.03, 0.025]));
+            if clear { r["limbs"][1]["connect"] = json!({"to": "hind", "mode": "clear"}); }
+            if spread > 0.0 { r["limbs"][0]["skinSpread"] = json!(spread); }
+            made_at(&format!("stub-{transfer}-{clear}-{spread}"), &r, "400000,14000,2500")
+        };
+        let (was, now) = (of(0.0), of(0.9));
+        let on = |m: &Made, lod: usize, side: &str, region: &str| -> f64 {
+            let l = &m.skin.meshes[lod];
+            (0..l.positions.len()).filter(|v| l.regions[*v] == region).map(|v| m.share(l, v, "stub", side)).sum::<f64>()
+        };
+        for side in ["_L", "_R"] {
+            assert!(on(&was, 0, side, "body") > 1.2 * on(&was, 0, side, &format!("stub{side}")), "the body has to hold most of the stub's skin");
+            for lod in 0..3 {
+                let (a, b) = (on(&was, lod, side, &format!("hind{side}")), on(&now, lod, side, &format!("hind{side}")));
+                println!("{transfer} {clear} lod {lod} {side}: {a:.2} -> {b:.2}");
+                // Taken for the body, it would be three times as much.
+                assert!(b <= 1.5 * a + 0.1, "{transfer} lod {lod} {side}: the leg took the stub's skin, {a} -> {b}");
+                if transfer == "connected" { assert_eq!(b, 0.0); }
+            }
+        }
+    }
+}

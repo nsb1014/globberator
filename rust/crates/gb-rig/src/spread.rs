@@ -47,7 +47,7 @@ struct Change { rows: Vec<(usize, usize, f64)>, report: Value }
 pub fn apply(lay: &Layout, bones: &HashMap<String, usize>, s: &Surface, index: &mut [u16], weight: &mut [f32]) -> Result<Vec<Value>> {
     let mut parent: Vec<Option<usize>> = vec![None; bones.len()];
     for b in &lay.bones { parent[bones[&b.name]] = b.parent.as_ref().and_then(|p| bones.get(p)).copied(); }
-    let home = home(s, bones.len(), index, weight);
+    let home = crate::connect::homes(lay, bones, &parent);
     let mut jobs = vec![];
     for (_, limb) in &lay.limbs {
         let own = lay.regions.iter().position(|r| *r == format!("{}{}", limb.uid, limb.suffix));
@@ -64,6 +64,8 @@ pub fn apply(lay: &Layout, bones: &HashMap<String, usize>, s: &Surface, index: &
         for (v, b, w) in c.rows { add_to(all.entry(v).or_default(), b, w); }
         report.push(c.report);
     }
+    // Limbs set nearly on top of each other can together ask for more of the body's skin than
+    // there is. `four` then leaves the body none, and each gets its part of what there was.
     for (v, change) in all {
         let mut mix = vec![];
         for c in 4 * v..4 * v + 4 { if weight[c] > 0.0 { add_to(&mut mix, index[c] as usize, weight[c] as f64); } }
@@ -75,13 +77,6 @@ pub fn apply(lay: &Layout, bones: &HashMap<String, usize>, s: &Surface, index: &
 }
 
 fn add_to(mix: &mut Vec<(usize, f64)>, bone: usize, w: f64) { match mix.iter_mut().find(|e| e.0 == bone) { Some(e) => e.1 += w, None => mix.push((bone, w)) } }
-
-/// The region most of a bone's skin is in. The trunk's bones are the body's.
-fn home(s: &Surface, bones: usize, index: &[u16], weight: &[f32]) -> Vec<Option<usize>> {
-    let mut hold = vec![vec![0.0f64; s.allowed.len()]; bones];
-    for (v, r) in s.region.iter().enumerate() { for c in 4 * v..4 * v + 4 { if let Some(h) = hold[index[c] as usize].get_mut(*r as usize) { *h += weight[c] as f64; } } }
-    hold.iter().map(|h| (0..h.len()).filter(|r| h[*r] > 0.0).max_by(|a, b| h[*a].total_cmp(&h[*b]))).collect()
-}
 
 /// The skin holds four bones. One that has to go gives its weight to the nearest that stays, a
 /// knee's to the hip or the ankle and not to the body, so that a limb keeps its share.
@@ -108,7 +103,7 @@ fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64
 struct Joint<'a> { name: &'a str, own: Option<usize>, k: f64, at: V3, long: f64, bone: usize, above: usize }
 
 impl Joint<'_> {
-    fn change(&self, s: &Surface, parent: &[Option<usize>], home: &[Option<usize>], index: &[u16], weight: &[f32]) -> Option<Change> {
+    fn change(&self, s: &Surface, parent: &[Option<usize>], home: &[Vec<usize>], index: &[u16], weight: &[f32]) -> Option<Change> {
         let (at, long) = (self.at, self.long);
         let under: Vec<bool> = (0..parent.len()).map(|b| std::iter::successors(Some(b), |b| parent[*b]).any(|b| b == self.bone)).collect();
         let p = |v: usize| [0, 1, 2].map(|c| s.positions[3 * v + c] as f64);
@@ -129,7 +124,8 @@ impl Joint<'_> {
         let heat = Heat::new(s, &local, &all, &width);
         // Skin that was the limb's alone and now follows the body in part needs to know which of
         // the body's bones. Those spread into it in the same way, but never another limb's.
-        let ours = |b: usize| !under[b] && home[b].is_none_or(|h| self.own.is_none_or(|o| may(o, h)));
+        let of_region = |b: usize, r: usize| home[b].is_empty() || home[b].iter().any(|h| may(r, *h));
+        let ours = |b: usize| !under[b] && self.own.is_none_or(|o| of_region(b, o));
         let mut rest: Vec<usize> = all.iter().zip(&was).filter(|(_, w)| **w < 0.999).flat_map(|(v, _)| mixed(*v).map(|e| e.0)).filter(|b| ours(*b)).collect();
         rest.sort_unstable();
         rest.dedup();
@@ -142,16 +138,23 @@ impl Joint<'_> {
             let (was, now) = (was[i], now[i].clamp(0.0, 1.0));
             let more = now - was;
             if more.abs() < 1e-4 { continue; }
+            // What the limb gets goes to the joint's bone. What the body gets goes to its bones as
+            // they lie around here, or to the nearest one up from the joint that may hold this
+            // skin. With none, the skin stays as it is.
+            let to: Vec<(usize, f64)> = if more > 0.0 { vec![(self.bone, 1.0)] } else {
+                let here = |b: usize| of_region(b, s.region[v] as usize);
+                let near: Vec<(usize, f64)> = rest.iter().zip(&fields).filter(|(b, _)| here(**b)).map(|(b, f)| (*b, f.0[i].max(0.0))).collect();
+                if near.iter().map(|o| o.1).sum::<f64>() > 1e-9 { near } else {
+                    std::iter::successors(Some(self.above), |b| parent[*b]).find(|b| here(*b) && ours(*b)).map(|b| (b, 1.0)).into_iter().collect()
+                }
+            };
+            let sum: f64 = to.iter().map(|t| t.1).sum();
+            if sum <= 0.0 { continue; }
             seen += 1;
-            // The side that gives keeps its own mix of bones. What the other side gets goes to
-            // the joint's bone, or to the body's as they lie around here.
+            // The side that gives keeps its own mix of bones.
             let (from, share) = if more > 0.0 { (false, more / (1.0 - was)) } else { (true, -more / was) };
-            for (b, w) in mixed(v).filter(|e| under[e.0] == from) { rows.push((v, b, -w * share)); }
-            if more > 0.0 { rows.push((v, self.bone, more)); continue; }
-            let here = |b: usize| home[b].is_none_or(|h| may(s.region[v] as usize, h));
-            let of: Vec<(usize, f64)> = rest.iter().zip(&fields).filter(|(b, _)| here(**b)).map(|(b, f)| (*b, f.0[i].max(0.0))).collect();
-            let sum: f64 = of.iter().map(|o| o.1).sum();
-            if sum > 1e-9 { rows.extend(of.into_iter().map(|(b, w)| (v, b, -more * w / sum))); } else { rows.push((v, self.above, -more)); }
+            rows.extend(mixed(v).filter(|e| under[e.0] == from).map(|(b, w)| (v, b, -w * share)));
+            rows.extend(to.into_iter().map(|(b, w)| (v, b, more.abs() * w / sum)));
         }
         Some(Change { rows, report: row!({"bone": self.name, "spread": self.k, "vertices": seen, "steps": steps, "settled": steps < MOST}) })
     }

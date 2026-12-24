@@ -57,7 +57,8 @@ one side and folds over itself on the other. `skinSpread` widens the band with t
   such a swing with the pelvis or the limb's `girdle` bone (`describe --part chain`).
 
 It works with or without `sections`. A limb whose `surface` is `independent` has no skin across its root to spread.
-Joints and feet stay where they were, and one limb never takes on another's bones. The build report's `skinSpread` has a row for
+Joints and feet stay where they were, and one limb never takes on another's bones.
+Where limbs stand so close that their spreads want the same skin, each gets a part of it. The build report's `skinSpread` has a row for
 each joint, and `settled` is false if the solver ran out of rounds.
 
 ## Paddles and other forms

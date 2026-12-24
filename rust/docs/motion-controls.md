@@ -25,31 +25,20 @@ bend to a dog's spine.
 - Direct bone keys use `[t,x,y,z]` in strictly increasing time order. In
   `overlay`, time and delay are fractions of the recorded clip (0 to 1).
   For a new action, omit `base` and put the keys in `tracks` in seconds.
-  Its default duration includes the last child's delay. Explicit `length`
-  can trim or extend the recording. A looping action plays over an idle that
-  fits whole breaths into it, or holds still when it lasts under 3 seconds. Actions are limited to eight million
-  bone samples across all frames.
-- Rotation adds right-handed local Euler angles in degrees, applying Z,
-  then X, then Y. Translation adds a vector in the parent's frame in recipe
-  units. The baker eases each component between keys. For fast turns use
-  enough frames to keep consecutive rotations below 180 degrees.
+  `length` can trim or extend it. A looping action breathes, unless it lasts under 3 seconds.
+- Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
+  recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
+  keys under 180 degrees.
 - `bone:NAME.slide` moves a part that has a [slide](rig-controls.md#slide-a-part-along-a-line)
   along its line. Its keys are `[t, distance]`, within the part's limits.
 - `bone:NAME.glide` moves a limb's root over the body, if it has a [glide](glides.md). Its keys
   are `[t, along]` or `[t, along, across]`.
 - `driver:NAME` moves many bones from one 0 to 1 value. See [drivers](drivers.md).
 - `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
-- A plain array addresses one bone. The object form optionally repeats the
-  curve down a list of direct children in the exported hierarchy. Each step
-  adds the given nonnegative delay, default zero. Loops wrap the delay and
-  close on the first pose. Write matching endpoints for a smooth seam.
-  One-shot clips hold the nearest key outside the specified times.
-- Direct offsets compose in recipe order, with `tracks` first and
-  `overlay` second. They follow procedural posing and IK, and precede spring
-  dynamics. A bone moves its descendants. Offsets can change segment lengths,
-  break foot planting or exceed joint limits. Footfall events still describe
-  the underlying gait. Review the rendered strip and run `check` on the
-  exported motion before accepting changes.
+- `chain` repeats the keys down the bones that follow, each `delay` later than the one before.
+- In a loop, make the last key match the first.
+- These offsets go on top of the clip's own pose, and springs run after them. They can lift a
+  planted foot or pass a joint's limit, so look at the clip and run `check`.
 
 ## Start from a generated clip
 
@@ -142,9 +131,7 @@ every copy follows.
 - **Mirroring needs two like sides.** Partners end in `_L` and `_R`. Joints with no side in their names pair with the one
   that stands opposite. A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
   differently from its partner turns by the same angles, so its grips and contacts may miss
-  (`motion.mirrorUneven`). `pf rust try --clip` lists these under `warnings`.
-- **`timing` keeps its rows exactly.** Each row, footfall, event and grip gets its own key, and the source's own keys are
-  added where it plays faster than the frame rate. Between keys, a change of pace is a series of straight steps.
+  (`motion.mirrorUneven`). `globberator try --clip` lists these under `warnings`.
 - **Travel has its own times.** When the keys are uneven, `travelTimes` in the clip's metadata gives the second of each `travel` row.
   Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
@@ -152,9 +139,6 @@ every copy follows.
 
 ## IK controls
 
-Use `KEY.hand` for a target in limb lengths, or `UID.hand` for a mirrored
-pair, on ground-pose arms, fins and generic appendages. A weight needs a
-matching hand target. Ground legs accept swivel only. Swivel requires an
-intermediate joint. Wings, tails, free-motion poses (flight and swimming)
-and regrip use their own posing logic. Use direct bone controls for those
-poses. Unsupported limb channels return an error naming the affected track.
+`fore_L.hand` moves the end of an arm, fin or other free limb to a point, in limb lengths.
+`fore.hand` moves both sides. Walking legs take only `swivel`, which turns the knee or elbow out.
+For wings, tails, flight and swimming, move the bones instead.

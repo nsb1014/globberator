@@ -5,147 +5,69 @@ To layer keys on top, see [bone controls](motion-controls.md).
 
 ## Coordinate a walk to the body
 
-On an axial creature with three or more ground supports, set
-`motion.wholeBody` to `true` and include `walk`. Two-legged walks keep
-their existing solver. `motion.walkSpeed` requests a positive forward
-speed in grounded recipe units per second, and the step rate follows it. To move at 0.7 m/s on a rig
-scaled to 0.5 m per unit, request 1.4. `motion.massCenter` overrides the
-uniform-density mesh estimate with a grounded [x, y, z] in recipe units.
-Use `motion plan` after changing the scale, stance, mass or supports.
+On a creature with three or more walking legs, set `motion.wholeBody` to `true` and include
+`walk`. The engine then chooses the order of the feet, the stride and how the body leans, so
+that the weight stays over the feet. It applies to `walk` and to clips based on it.
 
-Review `schedule.footfallOrder`, the per-limb phases, duty, requested
-and selected speeds, effective reach, limiting limb and `stability`.
-The planner searches deterministic candidate orders, duty values and
-strides. It scores footprint overlap and support at contact changes and
-throughout the cycle. The slow screen requires three supports. At a
-squared Froude speed v²/(gh) of 0.12 or above the planner checks a
-predicted capture point against current and impending contacts and
-requires two supports. Both screens approximate balance on level ground.
-They use the resolved scale to convert gravity. Compare them to the
-independent exported marker observations from `check`. The two support
-polygons can differ because the planner models foot width.
+| Set in `motion` | To |
+| --- | --- |
+| `walkSpeed` | Ask for a speed, in recipe units a second. On a rig at 0.5 m per unit, 1.4 is 0.7 m/s |
+| `massCenter` | Say where the weight is, `[x, y, z]` from the ground, when the body isn't evenly heavy |
+| `style.offsets` | Pin when a leg steps, as in `{"fore_L": {"walk": 0.18}}`, a share of the cycle. The engine fits the other legs around it |
 
-`--strict` rejects an infeasible plan. Otherwise the plan warns and
-remains reviewable. Look at `controls` for style sources, overrides,
-duty and speed adjustments. Numerical corrections run in stable limb
-order for at most four passes. `wholeBodyCorrection.sweepPair` and
-`sweepEndFrame` locate the worst residual capsule overlap. The proximal
-span of a shared hip or shoulder gets its rest overlap allowance.
-These tapered proxies cannot certify clearance of every skin triangle.
+Run `motion plan RECIPE --clips walk` after each change to scale, stance, weight or legs. It
+shows the order of the feet, the speed you asked for and got, the leg that holds it back
+and the `stability`. With `--strict` a walk that can't work is refused, not only warned of.
 
-For dynamic candidates, the support-transfer amplitude is attenuated by
-the inverted pendulum response at stride frequency. Capture prediction
-includes both forward speed and the derivative of the proposed transfer.
-Compare the resulting estimate to `behavior.clips.walk.ground.support`
-on the actual exported file. The estimate assumes level ground, a single
-effective height and a steady gait.
+Then look at the clip. Its report has:
 
-When knees on the same side approach, the solver reserves one of the
-four passes to adjust the bend plane about the line between the hip and
-ankle. The correction leaves the foot frame fixed. It skips limbs with
-dependent limbs or a restricted root, caps the rotation at 55 degrees and
-limits the change to 12 radians per second after initialization. Review
-`maxKneeSwivelDeg` alongside `maxSweptPenetration`. A large swivel can
-keep a foot planted while distorting the skin around a joint.
-
-To pin one leg while leaving the remaining sequence to the planner,
-use e.g. `"style":{"offsets":{"fore_L":{"walk":0.18}}}` inside
-`motion`. Values are fractions of a cycle added to the gait clock.
-The planner keeps the authored offsets, searches cyclic orders consistent
-with them and distributes free legs between successive anchors using
-footprint spacing and reach. A UID applies to both sides unless a side
-key takes precedence. `motion plan --strict` also reports invalid style
-values that would otherwise fall back to an inherited setting.
-
-During slow load transfer, feet near mid-stance have more influence than
-feet about to lift. When their combined pressure falls below two fully
-loaded feet, lateral response increases smoothly, still bounded by 6% of
-leg length. Dynamic walks instead discount future contacts by
-`exp(-delay / captureTime)`, where capture time is the square root of
-height over gravity. The resulting region assumes the current contacts
-can remain loaded until touchdown. Inspect each exported sample's
-`captureWeight` and `horizonComplete` before relying on the worst margin.
-
-Knee correction starts from the previous pose's swivels. For same-side
-leg spans it can begin at a gap of 4% of the shorter leg's length.
-The report uses unexpanded capsule radii. Tails get a distributed
-phase lag along the chain. Free appendages and grounded wing settling
-follow nearby support timing. Review these poses visually, particularly
-on long appendages where a small local rotation moves distant children.
+- **`wholeBodyCorrection`:** how far legs still pass through each other
+  (`maxSweptPenetration`) and how far knees turned out to avoid it (`maxKneeSwivelDeg`, up to
+  55). A large turn can twist the skin round the joint.
+- **`behavior.clips.walk.ground.support`,** from `check`: the balance measured in the exported
+  file. `motion plan` only predicts it, on level ground.
 
 ## Secondary motion on a coordinated walk
 
-Set `motion.wholeBody` to `true` to use coordinated walking on a rig with
-three or more walking legs. It applies to `walk` and clips based on `walk`.
-The gait owns its supports, and the procedural pose owns the arms and folded
-wings. Direct bone overlays reserve their affected bones and their ancestors
-so a spring cannot move the keyed pose. `tail_lift`, `flap` and matching limb
-overlays reserve the corresponding appendage channels.
+Tails swing by default. Other limbs, and `prims` parts with a chain, swing when they have
+[`dynamics`](loose.md). The engine turns the swing down when it would go too far (30° over the
+chain), move too fast (150° a second), or push a bone into the ground, the trunk or a
+leg. The report's `secondary` shows how much was kept.
 
-The existing `dynamics` settings still choose spring chains. Tails use
-springs by default. Other limb and chained `prims` parts opt in with a
-`dynamics` object. The baker tests one blend for the entire chain and cycle,
-then reduces it if the result exceeds rotation, speed, length or clearance
-bounds. The cumulative angular deviation across the chain is capped at 30
-degrees. Added joint speed is capped at 150 degrees per second. At keys and
-midpoints, the check compares segment lengths and checks against the floor
-and bone capsules for nearby limbs and the trunk. Existing overlaps at
-mounts can remain. Use the exported deformation check for surface clearance.
-
-The clip report lists channel owners, accepted blend, and observed bounds
-under `secondary`. `secondarySupportCheck` records contact changes after
-springs. `wholeBodyCorrection` reports the walk solver's reach, contact and
-clearance measurements before the overlays and spring pass.
+A bone that you key yourself doesn't swing, and nor do the bones above it.
 
 ## Canine gallop
 
 Select `gallop` for this gait and `run` for the general one.
 
-The canine gallop follows a [slow-motion greyhound](https://commons.wikimedia.org/wiki/File:Slow_motion_of_running_greyhound.webm)
-at 4.6–8.0 display seconds and [Muybridge's mastiff](https://commons.wikimedia.org/wiki/File:Dog_Dread_galloping_(rbm-QP301M8-1887-707).jpg).
-Use these proxies for the order of poses. Period and excursions are
-authored choices. Look for hind drive, suspended extension,
-staggered forepaw loading and a second suspension with paws gathered.
-Check chest continuity at full reach and paw orientation before landing.
+This gait has two moments in the air. The hind legs drive the body into a long stretch, the
+front paws land one after the other, and then the body flies again with its paws gathered. Watch
+that the chest stays whole at full reach, and that the paws turn level before they land.
 
 Set `motion.clips.gallop` to a gait specification without a base or tracks.
 The engine merges top-level fields over the quadruped defaults.
-The offsets advance each leg by a fraction of a cycle. Duty is the fraction
-spent planted. Under `legs.foreleg` or `legs.hindleg`, `foldEnd` ends paw
+`offsets` move each leg along the cycle, and `duty` is the share of it spent planted. Under `legs.foreleg` or `legs.hindleg`, `foldEnd` ends paw
 curl, and `reachStart` starts lower-leg extension (defaults to `foldEnd`).
 Both use fractions of swing. `reachPastern` is the peak angle in degrees
 subtracted from the pastern during reach, returning to zero at touchdown.
-Check slide and sink using the reported forward speed for in-place motion.
 
 ## Shoulder travel and limb folding
 
-The quadruped solver accepts upper and lower links ending directly in a
-paw, or a separate pastern between the lower link and paw. Pastern controls only affect limbs with that extra link.
-For an offset paw pivot in `rig.pivots`, the solver compensates for paw
-rotation so the tip attachment follows the swing path. Use `curl` for the
-fold during recovery and `reach` for the opposite rotation before landing.
+Pastern controls work only on legs with a pastern between the lower leg and the paw. `curl`
+folds the paw as it swings forward, and `reach` turns it back before landing.
 
 A gait can use a limb's existing `girdle` bone to carry its root. In
 `legs.foreleg` or `legs.hindleg`, set `girdleCycle` to at least three
 evenly spaced `[rise, advance, pitch]` samples starting at that leg's
-touchdown. Omit the duplicate end key. The periodic cubic interpolator
-moves the shoulder along its parent's Y and Z axes in recipe units and
-rotates the blade about X in degrees. The pivot translation compensates for
-rotation, so editing pitch preserves the shoulder path. This is applied
-before the paw solve. The resulting translation and rotation are baked
-into the GLB. The general animator's `girdleFollow` is a separate control.
+touchdown, without repeating the first. The first two are recipe units along the parent's
+Y and Z, and `pitch` is degrees. The paws stay where they were.
 
-For quadruped gaits, `headNod.bias` sets the steady pitch in degrees
-under the cyclic nod. Positive values lower the muzzle. The neck shares
-half the rotation and the head takes the rest. It defaults to zero.
-Use it to lower the gaze without pitching the chest
-or changing the paw targets.
+`headNod.bias` lowers the muzzle by so many degrees, half in the neck and half in the
+head. The chest and paws don't move.
 
-Optional gait `bendLimits` are minimum and maximum flexion of the first
-inner joint in degrees from straight. They use the rest hinge plane to
-stabilize the bend direction. Reaching a limit can move a paw off its target.
-Review stance errors and the exported contact report. `pasternEnd` sets the
-fraction of swing at which the lower segment finishes folding, default 0.85.
+`bendLimits` in a gait are the least and most the first inner joint bends, in degrees from
+straight. A paw may miss its place when a limit is met, so check the feet. `pasternEnd` is
+the share of the swing at which the pastern finishes folding, 0.85 by default.
 
 For legs with a separate pastern, the default trot follows the paw through
 stance and swing. It adds `pasternBias + pasternFollow * pitch` to the swing
@@ -153,8 +75,7 @@ angle before solving for the knee or elbow. Pitch measures the line from the
 moving hip or shoulder to the paw target in the YZ plane, in degrees from
 down toward the rear. Both controls default to zero when omitted. Tune bias
 for the resting segment and follow for the amount of rotation over a stride.
-The default trot travels 0.36 recipe units during stance at 2 units per second.
-Use the speed reported by the clip to move the character in game.
+Move the character in game at the speed the clip reports.
 
 An authored `pasternCycle` replaces both the follow and swing
 controls with at least three evenly spaced angles in degrees, starting at
@@ -162,8 +83,6 @@ touchdown. Positive angles rotate the resting segment about the lateral
 axis toward the rear for a vertical segment. The paw target stays fixed
 during this rotation. Use it to keep the hock behind the
 knee as the paw moves forward under the body.
-
-These parameters are authored per gait. No species limits are imposed.
 
 ## Paired fin stroke
 
@@ -183,15 +102,10 @@ Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
 
 ## See which settings a clip uses
 
-Run `globberator motion plan RECIPE --clips walk` or use the MCP tool
-`motion` with action `plan`. This assembles the rig but records no frames.
-Use `--strict` to reject unused clip fields. Normal builds
-include the decision in each clip's report under `dispatch`.
+Run `globberator motion plan RECIPE --clips walk`. It lists the settings that do nothing, and
+`--strict` refuses them. A build says the same in each clip's `dispatch`.
 
 For example, `{"walk":{"period":1}}` under `motion.clips` leaves the stock
 animator in charge and reports `/motion/clips/walk/period`. Use a base and
 style for a restyled walk. An authored track selects the animator too.
-Fallback gait controls only apply when the quadruped engine is selected.
-The report covers clip-level fields and direct style names. Accepted fields
-may have no visible effect on a particular rig. Use the baked report for
-actual timing, footfall events and speed in metres per second.
+Gait fields work only where the plan names the `quadruped` engine.

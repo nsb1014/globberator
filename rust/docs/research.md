@@ -112,23 +112,3 @@ Check planted feet against the ground and clearance from another angle.
 Record the remaining discrepancy, the chosen tradeoff and the evidence
 for accepting or rejecting the candidate in the [project](project-standards.md).
 
-### Reproduce a small recovery experiment
-
-Use a synthetic target to test the measurement and fitting process in
-isolation. This exercise checks whether the tools recover an authored
-control. It provides no evidence that the control is anatomically correct.
-
-1. Study a four-legged recipe with a gallop. In its report, find the indices
-   of a hind paw and pastern in `bones`. Copy their normalized
-   `frames[].points` at the keys nearest phases 0.375 and 0.625 into a local
-   study, and set `source` to the recipe revision. Reserve 0.50 and 0.75 in a
-   separate study for testing. Use the exact key phases from the report.
-2. In a working copy, change `/motion/clips/gallop/legs/hindleg/lift` by
-   about 0.05. Run the reserved study on that copy to get a baseline.
-3. Use [optimize](optimize.md) with only that variable, bounds around both values,
-   three rounds and one `study` objective naming the first local study.
-4. Run the reserved study on `candidate.json`. The
-   fitter should recover the original value and the reserved landmark error
-   should fall to about zero. Inspect the trajectory between
-   sampled phases and repeat with real observations before drawing
-   conclusions about the animal.

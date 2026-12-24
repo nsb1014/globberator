@@ -21,8 +21,7 @@ globberator rig fit seed.json --spec fit.json --out first
 ```
 
 Use this mapping in `fit.json`. Measurement and optional motion study
-paths resolve beside the mapping file. The MCP tool is `rig` with
-`action` set to `fit`, plus `recipe`, `spec` and `out`.
+paths resolve beside the mapping file.
 
 ```json
 {

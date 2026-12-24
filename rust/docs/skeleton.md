@@ -23,28 +23,17 @@ mirror, repeat, bind to a trunk station and carry a limit.
 | `socket`, `role` | Labels kept with the placed joint | none |
 | `facing` | The direction a `socket` faces, in the joint's own axes. A right copy mirrors its x | `[0, 0, 1]` |
 
-A joint's frame has x lateral, y up and z forward, like the trunk frame.
-Declaration order does not matter: the tree is built parent first. Every
-field is checked: an unknown key, a non-finite vector, a missing parent or
-station, a cycle or a duplicate export name fails with a JSON Pointer to the
-field (`recipe.unknownField`, `recipe.invalidField`, `rig.unknownParent`,
-`rig.unknownStation`, `rig.cycle`, `rig.ambiguous`).
+In a joint's frame x is sideways, y up and z forward. The order of the list doesn't matter.
 
 A `prims` part can follow a chain of joints with `params.joints`, a list of
 two or more exact bone names, root first. Its shapes are weighted along that
-chain and authored relative to the first joint. Such a part takes its place
-from the joints, so it may not also carry `mount`, `on`, `onLimb` or
-`mirror` (`rig.ambiguousHost`).
+chain and authored relative to the first joint. The joints place the part, so leave out
+`mount`, `on`, `onLimb` and `mirror`.
 
 ### Station and parent
 
-`station` and `parent` do different jobs. With `station`, the joint's origin
-is the station's centre and its axes are the station's transported frame
-(lateral, up, tangent); `at` and `rotate` are measured in that frame. The
-parent then supplies the hierarchy only: which bone the joint hangs from in
-the exported skeleton. When the station moves, the joint moves with it once,
-not once for the station and again for the parent. The joints below it
-follow through their own `at`.
+With a `station`, `at` and `rotate` start from that station's centre and axes, and the
+joint moves with the station. `parent` then only says which bone it hangs from.
 
 ```json
 {"skeleton": {"joints": [
@@ -61,23 +50,12 @@ by the station's displacement.
 
 ### Mirrors
 
-A mirrored joint is copied across a plane in its own context, never world X:
-between a generated pair (`fore_upper_L` and `fore_upper_R`) when the parent
-is one side of a pair, otherwise the parent's (or station's) local midplane
-through the joint's origin. The right copy's frame is the reflected left
-frame with x flipped, so it stays right-handed. Its limit is mirrored with
-it: a hinge keeps its limits about `(x, -y, -z)` and a swing cone points along
-`(-x, y, z)` with its twist range negated. The pair then poses as mirror
-images at both extremes of an asymmetric limit.
+A mirrored joint is copied across the middle of whatever it hangs from, which on a bent
+trunk isn't the world's. Its limits are mirrored too, so the same angle poses both sides
+alike.
 
-### Binds
-
-The exported binds stay translation-only, like every generated bone: the
-joint frame orients children, constraints and contacts, and `rig resolve`
-reports it, but the GLB rest rotation is the identity. A runtime that reads
-the GLB reproduces the joint positions, parents and clips exactly; it does not
-receive the authored frames or limits. `rig inspect` and `rig reach` report
-them in recipe space.
+The exported file has the joints' places and motion, but not their axes or limits. `rig
+inspect` and `rig reach` show those.
 
 ## Constraints
 
@@ -87,12 +65,7 @@ them in recipe space.
 | `hinge` | `axis`, `min`, `max`, optional `reference` | Rotation about one local axis, right-handed, in degrees. The limits are measured from a reference pose `reference` degrees before rest, so rest sits at `reference`, which must lie within `[min, max]` |
 | `swing` | `axis`, `cone`, `twist: [min, max]` | Swing within a cone about the local bone axis and twist about it |
 
-An empty range, an axis of zero length or a reference outside the range fails
-with `rig.invalidLimit`.
-
-Generated limbs keep their own `bendLimits`. `rig reach` and `rig inspect`
-read both kinds: authored constraints in the joint frame, and limb bend
-limits about each knee or elbow's bend axis, relative to its rest bend.
+Generated limbs have `bendLimits` instead.
 
 A tree can't hold a closed loop of bones, as a four-bar jaw needs. See
 [linked joints](links.md).
@@ -104,8 +77,8 @@ like `swapTip` and `addPair`. Preview first, then write with the same
 revision:
 
 ```sh
-pf rust rig resolve RECIPE --ops OPS.json --revision SHA
-pf rust rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
+globberator rig resolve RECIPE --ops OPS.json --revision SHA
+globberator rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
 ```
 
 | Op | Fields | Effect |
@@ -123,40 +96,24 @@ joint so it and its subtree keep their world rest position and authoring
 axes. `keep: "local"` keeps the numbers and moves the subtree with its new
 parent.
 
-Every world-preserving edit (all but `mirrorJoint` and `keep: "local"`)
-then checks every surviving joint on both sides. A mirrored tree reflects
-across its parent's midplane, so moving it to a parent with a different
-plane, or moving a joint out of its mirrored tree, cannot keep the right
-side where it was. Such an edit fails with `rig.restMoved` and names the
-joints that would move or disappear. Choose a parent with the same mirror
-plane, or add `"allowMove": true` to accept the move; the preview then lists
-the joints under `moved`.
+`rig.restMoved` means that a joint can't stay where it was, for example when a mirrored
+tree moves to a parent with another middle. Choose a parent with the same one, or add
+`"allowMove": true`. The preview then lists the joints under `moved`.
 
-The preview's `reach` lists what an edit touches: descendants, motion
-tracks, constraints, weights, deformation declarations, skinned regions and
-attachments. Live
-references to a removed or renamed joint are rewritten only through an
-explicit `remap`. These are `bone:NAME.rotation` tracks and their chains,
-`rig.pivots`, `rig.links`, `rig.glides`, skin paint and diffusion regions, the joints a `prims` part
-follows, membrane rail and volume anchors, and `expectations.deformations`
-bones:
+The preview's `reach` lists everything that an edit touches. When you remove or rename a
+joint, say with `remap` which joint takes its place in clips, pivots, links, glides, skin
+paint, parts, anchors and declared deformations:
 
 ```json
 [{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]
 ```
 
-Without it the preview reports them as orphaned and the edit is not applied.
-A `prims` part whose `params.joints` names the removed joint fails with
-`rig.unknownParent` at that pointer. The remap is applied before the edited
-recipe is laid out and its rest is checked, so a part that names a surviving
-joint through the remap lays out and builds.
-A remap that sends two names onto one, or onto a track or pivot that already
-exists, fails with `rig.remapCollision`; add `"replace": true` to overwrite the
-existing entry. A cyclic or orphaning edit writes nothing.
+Without it the edit is refused, and the preview names what would be left over. If the new
+name already has a track or pivot, add `"replace": true` to overwrite it.
 
 ## Pose and solve limits
 
-`pf rust rig reach RECIPE --spec REACH.json` poses hinge joints at angles or
+`globberator rig reach RECIPE --spec REACH.json` poses hinge joints at angles or
 at their limits, and solves reach targets inside every limit.
 
 ```json
@@ -177,31 +134,19 @@ at their limits, and solves reach targets inside every limit.
   `twoLink` or `iterative`. `auto` uses the closed form on a two-segment
   chain and bounded damped least squares otherwise. `tolerance` defaults to
   1e-5 recipe units and `iterations` to 200.
-- Solves run in dependency order, so a solve whose target is moved by
-  another runs after it. A loop fails with `rig.cycle`; a joint driven by two
-  solves fails with `rig.contradiction`.
+- A solve whose target another one moves runs after it. Two solves can't drive one joint.
 
-Every solve reports its `residual`, `converged`, `iterations`,
-`activeLimits` and joint angles, and whether the target is reachable. A
-solve that stops short returns a finite pose that stays within every limit
-and reaches as close as it can. `reachable` says what is proven:
+Each solve gives the joint angles, the limits it met (`activeLimits`) and how far it
+missed (`residual`). A solve that falls short still gives the nearest pose inside the
+limits. `reachable` says whether the target can be reached at all:
 
-| `reachable` | `proof` | Meaning |
-| --- | --- | --- |
-| `true` | `solved` | The solve reached the target within `tolerance`. |
-| `true` | `withinRange` | The solve stopped short, but a free root can point the exact `reachRange` anywhere, so a pose exists. |
-| `false` | `beyondReach` | The target's `distance` from the chain's root is more than `reachRange.max`. |
-| `false` | `insideFold` | The target is closer than the limits let the chain fold: `distance` is less than `reachRange.min`. |
-| `null` | `null` | Inconclusive: the iterative solve stopped short and nothing proves the target out of reach. Raise `iterations`, or check the active limits. |
+| `reachable` | Do |
+| --- | --- |
+| `true` | Nothing. With `proof: "withinRange"` the solve stopped short, but turning the root would get there |
+| `false` | Move the target or the root. `beyondReach` is too far, `insideFold` is closer than the joints can fold |
+| `null` | Not known. Raise `iterations`, or look at the active limits |
 
-`reachRange` is the span of distances from the chain's root that its end
-can take. A fixed joint merges the segments either side of it. With one
-moving joint left between root and end the range is `exact`: a free joint
-folds from the difference of the two segments to their sum, and a hinge
-sweeps its limits. Otherwise it is a bound that every chain with those
-segment lengths obeys. `withinSpan` is the plain check that `distance` is
-no more than the summed bone lengths. It does not prove reachability: a
-target inside the span can still be closer than a hinge can fold.
+`reachRange` is the nearest and farthest the end can be from the root.
 
 The result's `tracks` are `bone:NAME.rotation` keys for
 [direct bone controls](motion-controls.md), so a solved pose can be keyed
@@ -209,20 +154,14 @@ into a clip.
 
 ## Inspect
 
-`pf rust rig inspect RECIPE --out DIR` adds `limits.png`, a skeleton-only
-sheet from front, side and top. It draws each authored joint's axes (orange
-x, teal y, ink z) and every limit: hinge arcs from `min` to `max` with the
-hinge axis in teal, and swing cones. `rig.json` lists the same limits under
-`limits`, in rest-world axes and degrees, with their `source`
-(`constraint` or `bendLimits`).
+`globberator rig inspect RECIPE --out DIR` draws `limits.png`: each joint's axes (orange x, teal
+y, dark z), an arc for each hinge and a cone for each swing. `rig.json` lists the limits.
 
 ## Bent trunks and paired items
 
-On a bent or rolled trunk, mirrored items use the mount's frame
-rather than world X. A tip, a part `on` a mirrored part or `onLimb` a
-mirrored limb, and their motion capability frames all sit at the mirror
-across the lateral axis of their spine mount. Assembly checks every pair with
-`rig.reflection` against that plane. A straight trunk or a mount with `frame: "world"` keeps world X.
+On a bent or rolled trunk, pairs mirror across the trunk's own middle where they are
+mounted. With a straight trunk, or `frame: "world"` in the mount, they mirror across the
+world's.
 
 ## Hang shapes from the tree
 

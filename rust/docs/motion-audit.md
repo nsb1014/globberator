@@ -5,7 +5,7 @@ These read the exported GLB. To find where a clip clips or tears, start with [in
 ## Feet, joints and the ground: `motion audit`
 
 ```sh
-pf rust motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
+globberator motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
 ```
 
 The audit samples each clip at every key and at every key midpoint, plus the plant and release events. It reports findings with the clip, the chain and the interval in seconds:
@@ -28,7 +28,7 @@ The audit samples each clip at every key and at every key midpoint, plus the pla
 ## Check deformation on every LOD: `motion deform`
 
 ```sh
-pf rust motion deform GAME.glb [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
+globberator motion deform GAME.glb [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
 ```
 
 The command samples every key on every LOD. For each owning bone it measures the triangle area scale, √(A/A₀), and reports `p99Stretch`, `p01Compression`, the extremes, and the clip and time of the worst sample.
@@ -48,8 +48,8 @@ Recheck every LOD after a weight repair. Simplification moves with the weights, 
 ## Diagnose one fault and measure one edit
 
 ```sh
-pf rust motion deform GAME.glb --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N]
-pf rust motion deform EDITED.glb --diagnose DIR2 --recipe EDITED.json --like DIR/diagnosis.json
+globberator motion deform GAME.glb --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N]
+globberator motion deform EDITED.glb --diagnose DIR2 --recipe EDITED.json --like DIR/diagnosis.json
 ```
 
 `--diagnose` finds the clip, key and bone with the highest p99 stretch on its own triangles (LOD0 unless `--lod`). `DIR/diagnosis.json` reports:
@@ -77,7 +77,7 @@ Three indicators separate the likely causes:
 
 ## Body transfer on a gait
 
-`pf rust inspect RECIPE --glb GAME.glb --clips trot --out DIR` adds `body-N.png` for each clip:
+`globberator inspect RECIPE --glb GAME.glb --clips trot --out DIR` adds `body-N.png` for each clip:
 
 - front and side views with the pelvis and chest paths, drift removed and magnified ×5;
 - one timeline of the support intervals, with the paths' lateral, vertical and forward offsets in millimetres.

@@ -13,23 +13,16 @@ Start from `blank` and build the anatomy the brief calls for.
 
 ## The blank template
 
-`new` writes `blank` by default, and `blank` is the only built-in starter
-template (`--template blank`). It has two
-spine stations, `r0` at the rear and `r1` at the front, carrying the
-bones `pelvis` and `chest`. These names are ordinary identifiers that you
-can rename or replace. It has no limbs, parts or face.
-
-The blank also sets `"motion": {"include": []}`, so it builds with no
-animation clips. Add motion explicitly. Set `motion.include` to the clips
-you want, or set `motion` as the example below does. Recipes without
-`motion.include` get the engine's stock clip selection.
+Every creature starts from `new`. It writes a short trunk with two stations, `r0` at the rear and
+`r1` at the front, and the bones `pelvis` and `chest`. You can rename or replace them. There are no
+limbs, parts or clips. List the clips you want in `motion.include`, as the example below does.
 
 Stations can bend the trunk sideways, roll its section or give each side its
 own extent, as [trunk frames](trunk-frames.md) describes. A recipe can also
 declare its own branched, mirrored or station-bound joints with limits, as
 [joint trees](skeleton.md) describes.
 
-To replace the trunk with a native core, preview `swapCore` with
+For a body with no trunk, such as a star or a jelly, preview `swapCore` with
 `rig resolve --ops OPS.json --revision SHA`, as
 [topology edits](topology-edits.md) describes. The swap removes the
 stations and the `pelvis` and `chest` bones.
@@ -41,12 +34,8 @@ under reeds and a thin tail that sweeps sideways. Give the front most of
 the width and leave several joints behind it for the travelling bend.
 A continuous body can carry this design without separate feet or fins.
 
-Run these commands from the checkout root with fresh output paths. For a
-standalone installation, replace `python3 pf.py rust`
-with `globberator`.
-
 ```sh
-python3 pf.py rust new --template blank --name Reed --out reed.json
+globberator new --template blank --name Reed --out reed.json
 ```
 
 Save the following as `shape.json`. The spine runs from tail to nose.
@@ -74,8 +63,8 @@ times its height. These proportions are design choices for this brief.
 ```
 
 ```sh
-python3 pf.py rust apply reed.json shape.json --out swimmer.json
-python3 pf.py rust render swimmer.json --views side,top --out views
+globberator apply reed.json shape.json --out swimmer.json
+globberator render swimmer.json --views side,top --out views
 ```
 
 Check the top view for the taper and the side view for clearance under
@@ -84,8 +73,8 @@ stations while preserving their width. Reapply the revised operations
 to the original recipe and render again before continuing.
 
 ```sh
-python3 pf.py rust motion plan swimmer.json --clips swim
-python3 pf.py rust build swimmer.json --out game
+globberator motion plan swimmer.json --clips swim
+globberator build swimmer.json --out game
 ```
 
 Play the GLB from above. Check that the tail sweeps sideways and the wide

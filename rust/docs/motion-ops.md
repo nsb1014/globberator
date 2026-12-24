@@ -3,13 +3,11 @@
 Write a movement as a few named moves on limbs, chains and bones. For the gait underneath, see
 [gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
 
-`ops` is a list on a clip. It can stand alone, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. Each op writes local rotations on the exported bones after the bone tracks, so it shares the bone-track layer.
-
+`ops` is a list on a clip. It can stand alone, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. 
 The time units depend on the clip:
 
 - On a clip with a `base` or `gait`, times are cycle phase from 0 to 1.
 - On a clip authored from tracks or ops, times are in seconds.
-- The plan reports the units under `ops.units`.
 
 Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
 
@@ -29,13 +27,7 @@ How the blends combine:
 
 - Exclusive and add ops compose on top of the base clip's rotation.
 - An override replaces the base clip's rotation of the bone over its envelope, so its angles count from the rest pose.
-- Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. The error names the clip, chain, bone, both ops and the overlap:
-
-```
-motion.conflict: clip clash: chain middle_L bone middle_lower_L is written by "a" and "b" during 0.4–0.6 s; give one blend "add", or blend "override" with a higher priority
-```
-
-Raw `bone:NAME.rotation` tracks on the same bone are reported in the same way.
+- Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. Raw `bone:NAME.rotation` tracks count too.
 
 ## Axes and chains
 
@@ -110,23 +102,21 @@ A slither is one wave that repeats:
 - **A repeat needs some length.** One that barely moves on is refused, with the number of repeats
   the chain would need.
 
-The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when. `pf rust try --clip`
-returns the same rows as `curves`, with any `clamps`. These numbers
-describe the op alone at full strength, before blending, holds and springs. `farthestFromPath` and
-`pastPathEnd` are measured at the paths you drew, because there is no path to compare with between two keys.
+The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when. `globberator try --clip`
+returns the same rows as `curves`. They describe the op alone, before blending, holds and springs.
 
 ## Typed contacts
 
-When bone tracks or typed ops edit a clip, its stance is measured again on the final pose. A support counts as planted only where the base clip planted it and its contact is still on the ground. An edit can lift a support; it cannot plant one. The clip's footfall events, and every check that reads them (the audit's stance windows, the playback's plant and release samples), come from this measured stance only. Typed events are not copied in.
+An edit can lift a planted foot, but it can't plant one. Footfall events come from where the feet are in the finished
+clip.
 
-`plant` asserts that the baked clip holds a support from `at` until that limb's next `release`. Without a release, the hold covers the whole cycle. Every frame of the hold must be in measured stance, and the contact may drift at most 5 % of the leg length. Otherwise the build is refused with `motion.typedContact`, naming the op, the support, the time and the cause: the base clip swings the foot there, or the named ops lift it. A verified hold is listed under the clip's `typedContacts` with its height and drift. `release` only ends a hold.
+`plant` says that a foot must stay down from `at` until that limb's next `release`, or for the whole cycle. The build is
+refused with `motion.typedContact` if the foot lifts, or drifts over 5% of the leg's length. The error names the time and
+what lifts it.
 
 ## Secondary motion and locks
 
-Spring follow-through runs after the ops and stays bounded. On a coordinated walk, each chain's blend, its peak and the limit that bound it are reported under `secondary`. It never moves a bone that an op writes or locks, nor any bone above one, because a parent's rotation would move the child. Those bones are listed as `blocked`, with the owner `typed op` or `lock`. On other looping clips, the locked bones are dropped from the spring chains and listed under `secondaryLocked`.
-
-The whole-body correction of a coordinated walk is limited to `passBudget` passes per frame. When `budgetExhausted` is set, `residual` gives what remains: planted error, reach error and limb penetration, in recipe units.
-
-The plan's `ops` report lists the units, the resolved order, each op's bones and window, the events, the clamps, the diagnostics and the conflicts.
+Springs run after the ops. They never move a bone that an op writes or locks, or a bone above one. The report's
+`secondary` lists those as `blocked`, and says how much of each spring was kept.
 
 To see where parts touch or go into each other, use [`motion touch`](touch.md). To move them apart, use [`motion clear`](clear.md).

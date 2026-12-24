@@ -10,7 +10,7 @@ directions and turns on the spot, and the ones you wrote. `blocked` says what ea
 `motion plan` explains them in detail.
 
 ```sh
-pf rust motion plan RECIPE [--clips a,b] [--strict]
+globberator motion plan RECIPE [--clips a,b] [--strict]
 ```
 
 The plan has two parts:

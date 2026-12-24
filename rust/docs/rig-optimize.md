@@ -15,13 +15,8 @@ Select swept bone names from `rom`. The optimizer includes matching `_L` and
 `_R` joints together and mirrors the displacement across X. Omit `--joints`
 to start with the joint with the highest measured cost and its mirror.
 
-The search tries regional skin diffusion strengths 0.5 and 1, keeping existing
-diffusion settings elsewhere. It then tests pivot shifts along each positive
-and negative axis in recipe coordinates. The first step is 12% of the smaller
-of the blend radius and the distance to the parent joint. Each subsequent
-round halves the step. Use 1–4 rounds. The search edits only
-`skin.diffusion` and `rig.pivots` and verifies identical rest positions and
-triangle indices on reassembly.
+It tries two strengths of `skin.diffusion`, then small moves of the pivot along each axis, halved in
+each of 1 to 4 `--rounds`. It changes only `skin.diffusion` and `rig.pivots`, never the shape.
 
 ## Read the results
 
@@ -34,17 +29,8 @@ negative bend, side bend and twist poses.
 | `fold` | Area fraction of blended triangles whose normals reverse relative to the expected rotation |
 | `stretch` | Area-weighted root mean square of relative edge-length changes across the blend |
 
-The blend includes hard seams where adjacent vertices have opposing weights.
-The search minimizes the sum of `volume + 3 × fold + stretch` across the
-selected joints, including their mirrors. It also checks their swept parents,
-siblings and children. Each checked joint can worsen by at most 0.01 in
-volume, stretch or total cost and 0.005 in fold. These are local search
-tolerances. They do not change the delivery gates.
-
-The final candidate must improve the combined cost on the original poses and
-again with the rebuilt skeleton's own axes and limits. If either check fails
-or a guarded joint disappears, `changed` is false and the original wins.
-Trial acceptance records intermediate choices during search.
+A lower sum of `volume + 3 × fold + stretch` wins. The joints beside it may not get noticeably worse.
+If nothing helps, `changed` is false and you keep what you had.
 
 - `candidate.json` holds the editable recipe.
 - `rig-optimization.json` records the trial history, measurements before and

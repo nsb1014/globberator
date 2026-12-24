@@ -1,30 +1,23 @@
 # Assemble and inspect a creature
 
-Run from the repository root. Rust resolves the recipe, builds the skinned
-mesh and exports the game GLB. The CLI and MCP use the same commands. For a
-new animal, [choose the body and joint layout](designing-a-creature.md)
+For a new animal, [choose the body and joint layout](designing-a-creature.md)
 before fitting tips.
 
 ## Try a change on both sides
 
 ```sh
-python3 pf.py rust rig resolve walker.json > original.json
+globberator rig resolve walker.json > original.json
 rev=$(python3 -c 'import json; print(json.load(open("original.json"))["revision"])')
-python3 pf.py rust rig resolve walker.json --limb fore --tip hoof --revision "$rev" --out hoof.json
-python3 pf.py rust motion plan hoof.json --clips walk
-python3 pf.py rust check hoof.json --out game
+globberator rig resolve walker.json --limb fore --tip hoof --revision "$rev" --out hoof.json
+globberator motion plan hoof.json --clips walk
+globberator check hoof.json --out game
 ```
 
-Omit `--out` to preview. Both sides rebuild from a single UID. A changed
-recipe or engine invalidates the revision. Resolve it again before editing.
-The destination must be new. An unknown tip fails without creating a recipe.
-Review removed bones, fitted contacts and the rebuilt clips. A missing mesh
-sample is reported as unavailable.
+Omit `--out` to preview. Both sides change together. Look at the bones that go, where the
+feet touch and the rebuilt clips.
 
 `--tip` also takes a JSON file with [your own shapes](tips-and-hinges.md).
-For MCP use `rig` with `{"action":"resolve","recipe":"walker.json"}`,
-then repeat with `limb`, `tip` and the returned `revision`. Pass `out` to
-save. See [topology edits](topology-edits.md) to add a pair, replace the body
+See [topology edits](topology-edits.md) to add a pair, replace the body
 or repair stale tracks in one preview. Use [adaptive walking](walks.md#coordinate-a-walk-to-the-body)
 to compare new support schedules after each edit.
 
@@ -75,74 +68,22 @@ out of the surface.
 `inset` sinks it by a depth in recipe units. `describe --examples` has a horn,
 an ear and a hinged jaw to start from.
 
-## Inspect movement
-
-Set `motion.wholeBody` to true for support-driven transfer on a walk with
-at least three legs. Keep speed and framing fixed when comparing to the
-original.
-Set `motion.trunkFlexibility` to `"flexible"` when the walk should flex.
-`motion plan --strict` rejects unconsumed clip fields.
-
-```sh
-python3 pf.py rust inspect hoof.json --glb game/creature.glb --clips walk --video --out review
-```
-
-Use the GLB path printed by check. Review the event plot and both views.
-The gold marker is the vertex centroid, a rough visual proxy for mass that
-depends on mesh density. Mint marks scheduled foot sockets. Omitting
-`--glb` uses dense recipe inspection for collisions and deformation.
-
-The five existing delivery gates still block. Look in `gates.behavior` in
-the report for sampled joint travel, acceleration, torso excursion and
-velocity closure. Sampling aims at 60 Hz with 8 to 3600 intervals. Frame
-numbers are zero based. Multiply by intervalSeconds to get playback time.
-Velocity changes over four times the interior mean and a declared flexible
-trunk with virtually constant end-to-end vector are review cues. No new
-physical or style threshold is calibrated as a delivery gate.
-
-## Review how a part sits in its host (pilot)
+## See how a part sits in its host
 
 ```sh
 globberator mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
 ```
 
-For each part UID the review reads the built clay's region tags and reports
-two groups of numbers that do not depend on each other:
+It reports two things for each part:
 
-- `seating`: whether the part is a separate shell (`surface: independent`),
-  the fraction of its surface area inside the host's shell
-  (`seatedAreaFraction`) and outside it (`exposedAreaFraction`), and
-  `depth`, the deepest seated vertex's distance to the host surface in clay
-  units. A fused part (`surface: joined`, the default) has no separate shell
-  to cut, so the report says `separateShell: false` and lists
-  `seamTriangles` and no depth.
-- `tip`: the seat point, the tip point, the tip direction, the host normal at
-  the seat, and the angle from that normal, the elevation above the ground
-  plane and the splay from the body midplane, in degrees.
+- **`seating`:** how much of the part is sunk in (`seatedAreaFraction`), and how deep. Only a part
+  with a shell of its own (`"surface": "independent"`) has these. Change it with `inset`.
+- **`tip`:** where the part points, as an angle from the host's surface, above the ground and
+  away from the middle, in degrees. Change it with `params.pitch`. For a part fused with the
+  clay the first angle is rough.
 
-It also writes `section_PLANE.png`, a cross-section through the seat: host
-outline in grey, the part inside the host in blue and the exposed part in
-orange. On a seated part, `inset` moves the shell in or out and changes
-`seating`; `params.pitch` turns it and changes `tip`. Change one,
-rerun the review and compare. The tip angle is measured against the normal
-of the nearest host vertex, which is rough on a fused part, so treat the tip
-numbers of a `joined` part as approximate. This command is a pilot: it
-reads the clay as built and does not validate a mount.
+`section_PLANE.png` is a cut through the seat, with the host in grey, the sunk part in blue and
+the rest in orange. Change one thing, run it again and compare.
 
-## Check the physical mount after an edit
-
-Use `changedAttachments` in an edit preview to identify existing instances
-whose host, socket, parent, seating frame or direct mesh supports changed.
-A seated child's `attachment.point` is the contact site before root
-inset. The layout records recipe coordinates. Exported rig metadata uses
-grounded metres. The normal and tangent describe the placement axes.
-A paired child on an unpaired offset part seats on opposite sides of that
-same part. Check both fit records for a missing surface along a mount
-normal. The probe samples the selected host's additive clay and may fall
-back to the authored point on a thin shell.
-
-`directSkinSupports` names the bones used by direct mesh weights. A wing
-membrane can depend on several supports even though each joint has one
-transform parent. Use the GLB playback boundary measurements to locate
-high-strain regions after baking. The graph omits weights generated later
-by clay fusion and painting.
+After an edit to the host, look at `changedAttachments` in the preview. It lists the parts whose
+seat moved.

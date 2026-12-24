@@ -46,13 +46,9 @@ runs the requested measurements. ROM and clip measurements can be expensive.
 | `anatomy` | Omit | Cost of the recipe's embedded anatomy checks |
 | `study` | Relative study JSON path | Mean normalized distance between posed landmarks and observations at the reference phases |
 
-Set `"draft": true` at the top level of a search specification to fit
-a [starting skeleton](rig-fit.md) before sampling any clay. Use only
-`study` objectives in this mode. Drafts preserve the anatomy targets
-and defer evaluating them until assembly. They estimate ground and skip
-automatic pivot centering, skinning and contact checks. The report is
-marked as a draft. Repeat without draft mode and inspect the assembled
-result before accepting a candidate.
+Set `"draft": true` at the top level to fit a [starting skeleton](rig-fit.md) before any clay
+is made. It takes only `study` objectives. Then repeat without it, because a draft guesses the
+ground and doesn't check anatomy or contact.
 
 Each objective contributes `weight × abs(measurement − target)`. Weight
 defaults to one. All metrics except ratios target zero. A `max_error` is
@@ -81,11 +77,8 @@ earlier candidate. A local search can miss improvements that require multiple
 controls to move together. If no feasible candidate is found, the command
 fails without emitting a recipe.
 
-A successful search writes `candidate.json` and `optimization.json` into
-the chosen directory. Existing results are protected. The report records
-the spec, original and winning measurements in objective order, parameter
-changes, and each trial including evaluation errors. A feasible starting
-recipe may win unchanged.
+It writes `candidate.json`, and `optimization.json` with every trial and what changed. The
+recipe you started with may win.
 
 Review the resulting candidate against your project references. A change
 that reduces clipping can also reduce motion or hide a feature. Inspect the

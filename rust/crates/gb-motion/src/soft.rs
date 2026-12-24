@@ -581,7 +581,10 @@ impl<'a> Softs<'a> {
             let lines = |x: &std::collections::BTreeMap<u32, f64>| x.get(&by).copied().unwrap_or(0.0);
             let more = left.iter().find(|x| x.0 == at).map_or_else(|| lines(&residual(at)), |x| lines(&x.1));
             let rough = || deepest.iter().find(|x| x.0 == by && x.1 == at).map_or(0.0, |x| x.2);
-            let past = if r.doubt.is_some() { if more > 0.0 { more } else { rough() } } else { more.min(r.depth).max(r.depth - built).max(r.more) };
+            // Where only the rough look found something, it has to be deeper than anything was as built.
+            let past = if r.doubt.is_some() { if more > 0.0 { more } else { rough() } }
+                else if more <= shows && rough() > 0.0 { r.depth - built }
+                else { more.min(r.depth).max(r.depth - built).max(r.more) };
             (past > shows).then_some((past, by, at, r, built))
         };
         let mut still = when.into_iter().filter_map(|(at, by)| past(at, by)).max_by(|x, y| x.0.total_cmp(&y.0));

@@ -62,11 +62,21 @@ pub fn staged<'a>(prims: &'a [Prim], joins: &'a [Join]) -> Vec<(Option<&'a Join>
 }
 
 /// The clay's field at one place: the shapes in order, blended as in the grid. Below 0 is inside.
-pub fn value(prims: &[Prim], p: [f64; 3]) -> f64 {
-    prims.iter().filter(|q| q.role != Role::Skin).fold(OUTSIDE as f64, |f, q| {
+pub fn value(prims: &[Prim], p: [f64; 3]) -> f64 { blended(prims.iter().filter(|q| q.role != Role::Skin), p) }
+
+fn blended<'a>(prims: impl Iterator<Item = &'a Prim>, p: [f64; 3]) -> f64 {
+    prims.fold(OUTSIDE as f64, |f, q| {
         if f < OUTSIDE as f64 && !q.bounds.contains(p, q.blend + f.abs()) { return f; }
         let d = q.sdf(p);
         if q.subtract { -smin(-f, d, q.blend) } else { smin(f, d, q.blend) }
+    })
+}
+
+/// The same with every appendage merged in through its join.
+pub fn joined(stages: &[(Option<&Join>, Vec<&Prim>)], p: [f64; 3]) -> f64 {
+    stages.iter().fold(OUTSIDE as f64, |f, (join, group)| {
+        let d = blended(group.iter().copied(), p);
+        match join { Some(j) => smin(f, d, j.k_at(p)), None => d }
     })
 }
 

@@ -49,9 +49,10 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        --between, every two parts that overlap. BONE.glide[=UNITS] is the root of a
                                        limb in rig.glides
   motion mend RECIPE --clip NAME (--bone BONE | --between A,B) [--out DIR] [--from S] [--to S]
-              [--shapes N] [--id NAME] [--voxel V]
+              [--shapes N] [--form] [--id NAME] [--voxel V]
                                        work out an editable shape for skin that the pose spoils. --bone: a joint whose
-                                       bend pinches or thins it; the shape follows that bend in every clip. --between:
+                                       bend pinches or thins it; the shape follows that bend in every clip. --form: give what
+                                       shows of a shoulder or hip the form it was built with, crease aside. --between:
                                        two parts that press together; it gets a track in this clip. Writes a copy of the
                                        recipe with before and after, or says why no shape will do
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
@@ -543,7 +544,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 use crate::touches::mend::{command, Args as Mend, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
                 let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| anyhow!("--shapes is 1 to 6, got {n}"))).transpose()?.unwrap_or(3);
-                let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, id: a.get("id").map(String::from), voxel: a.num("voxel")? };
+                let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
             need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear|mend ...")?;

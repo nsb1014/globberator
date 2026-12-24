@@ -389,7 +389,9 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
 
 /// A surface the skin can move to and back while a clip plays.
 #[derive(Clone)]
-pub struct Shape { pub name: String, pub ops: Vec<Op>, pub moves: Option<Moves>, pub stretch: Option<Stretch>, pub follow: Option<Follow> }
+pub struct Shape { pub name: String, pub ops: Vec<Op>, pub moves: Option<Moves>, pub stretch: Option<Stretch>, pub follow: Option<Follow>,
+    /// The joint whose bend `motion mend` made this for.
+    pub mends: Option<String> }
 
 /// Moves given place by place, as `motion mend` writes them: the skin at each place on the skin
 /// at rest goes by so much, and the skin between goes by a mix of those within `reach`.
@@ -526,7 +528,8 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
                         // A bone on the middle line has no side of its own.
                         bones: f.bones.iter().map(|b| [format!("{b}{side}"), b.clone()].into_iter().find(|b| scene.ctx.bones.iter().any(|x| x.name == *b))
                             .ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/follow/bones"), format!("no bone {b}"), "Name bones from `describe`"))).collect::<Result<_>>()? }),
-                } });
+                },
+                mends: json::s(&v["mend"], "bone").map(|b| match (side, b.strip_suffix("_L").or(b.strip_suffix("_R"))) { ("", _) | (_, None) => b.to_string(), (side, Some(own)) => format!("{own}{side}") }) });
         }
     }
     for (i, a) in out.iter().enumerate() {

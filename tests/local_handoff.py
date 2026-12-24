@@ -18,39 +18,39 @@ def pf(*args, success=True):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         parent = Path(tmp)
-        recipe = ROOT / "rust/crates/gb-tools/tests/fixtures/creatures/moth.recipe.json"
-        out = parent / "moth handoff"
+        recipe = ROOT / "rust/crates/gb-tools/tests/fixtures/bodies/flyer.json"
+        out = parent / "flyer handoff"
         game = parent / "game"
-        summary = json.loads(pf("rust", "build", recipe, "--name", "moth", "--out", game, "--texture", "256"))
+        summary = json.loads(pf("rust", "build", recipe, "--name", "flyer", "--out", game, "--texture", "256"))
         validator = summary["validation"]["validator"]
-        assert validator and validator == json.loads((game / "moth.report.json").read_text())["validation"]["validator"]
-        args = ["rust", "handoff", recipe, "--out", out, "--check-rig", game / "moth.glb"]
+        assert validator and validator == json.loads((game / "flyer.report.json").read_text())["validation"]["validator"]
+        args = ["rust", "handoff", recipe, "--out", out, "--check-rig", game / "flyer.glb"]
         output = pf(*args)
         assert validator in output, output
         assert (out / "recipe.json").read_bytes() == recipe.read_bytes()
         report = json.loads((out / "edit/import.json").read_text())
         assert report["ok"] and report["rig_check"]["ok"] and report["round_trip"]["ok"]
-        assert "wingbeat" in report["round_trip"]["checks"]["clip_durations"]["durations"]
+        assert "flap" in report["round_trip"]["checks"]["clip_durations"]["durations"]
         assert (out / "edit/creature.blend").is_file()
         assert "already exists" in pf(*args, success=False)
         pf("glb", "verify", out / "edit")
 
         # A shape of the skin and its motion come back from Blender too.
         shaped = json.loads(recipe.read_text())
-        x, y, z = 0, shaped["spine"][4]["y"] - shaped["spine"][4]["h"], shaped["spine"][4]["z"]
+        x, y, z = 0, shaped["spine"][1]["y"] - shaped["spine"][1]["h"], shaped["spine"][1]["z"]
         shaped["shapes"] = {"belly": {"ops": [{"op": "inflate", "mask": {"sphere": [x, y, z]}, "radius": 0.02, "falloff": 0.1, "strength": 0.05}]}}
-        shaped["motion"]["clips"]["wingbeat"]["overlay"]["shape:belly"] = [[0, 0], [0.5, 1], [1, 0]]
+        shaped["motion"]["clips"]["flap"]["overlay"] = {"shape:belly": [[0, 0], [0.5, 1], [1, 0]]}
         source = parent / "shaped.recipe.json"
         source.write_text(json.dumps(shaped))
         out = parent / "shaped"
         pf("rust", "handoff", source, "--out", out)
         checks = json.loads((out / "edit/import.json").read_text())["round_trip"]["checks"]
         assert checks["shapes"]["ok"] and set(checks["shapes"]["max_difference"]) == {"belly"}
-        assert checks["shape_motion"]["ok"] and "wingbeat" in checks["shape_motion"]["max_difference"]
+        assert checks["shape_motion"]["ok"] and "flap" in checks["shape_motion"]["max_difference"]
         sys.path.insert(0, str(ROOT))
         from globberator.glb import Glb
         back = Glb(out / "edit/roundtrip/creature.glb")
-        assert abs(back.shape_weights(back.animations()["wingbeat"], 0, [0.0, 0.5 * back.duration(back.animations()["wingbeat"])])["belly"][1] - 1) < 0.05
+        assert abs(back.shape_weights(back.animations()["flap"], 0, [0.0, 0.5 * back.duration(back.animations()["flap"])])["belly"][1] - 1) < 0.05
         print("Local game export and editable Blender handoff passed")
 
 

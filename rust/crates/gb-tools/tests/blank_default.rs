@@ -1,7 +1,6 @@
 //! A new project is a
-//! motion-free blank, proved on the exported GLB, while legacy behaviour is
-//! pinned separately in `legacy_controls.rs`. Everything runs through the
-//! command handler shared by the CLI and MCP.
+//! motion-free blank, proved on the exported GLB. Everything
+//! runs through the command handler shared by the CLI and MCP.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -230,11 +229,18 @@ fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
 }
 
 #[test]
+fn a_removed_template_is_named_and_writes_nothing() {
+    let out = scratch("blank-removed").join("q.json");
+    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err());
+    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    assert!(!out.exists());
+}
+
+#[test]
 fn zero_radius_is_kept_on_load_but_rejected_as_a_new_edit() {
     let tmp = scratch("blank-zero");
-    let legacy = fixture_dir().join("legacy/zero_radius.recipe.json");
     let source = tmp.join("zero.json");
-    std::fs::copy(&legacy, &source).unwrap();
+    write_json(&source, &pointed_tail());
     let s = source.to_str().unwrap();
     // The version 1 reader accepted the explicit zero, so loading still does.
     cli(&["rig", "resolve", s]).unwrap();

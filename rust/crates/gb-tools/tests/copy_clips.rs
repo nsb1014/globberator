@@ -3,6 +3,8 @@ use gb_core::{math::*, Recipe};
 use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 
 /// A body with a pair of arms and a tail, and one arm that strikes. Nothing here is any one animal.
@@ -84,7 +86,7 @@ fn a_copy_runs_at_another_pace_or_backwards() {
 
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
+    let mut r = bodies::walker("walker");
     r["motion"]["clips"] = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
         "turn_R": {"copy": "turn_left_90", "mirror": true}, "return": {"copy": "turn_left_90", "speed": -1}});
     let walk = { let mut p = r.clone(); p["motion"]["include"] = json!(["walk"]); build(p).unwrap().lasts("walk") };
@@ -160,7 +162,7 @@ fn a_moment_between_two_frames_is_not_lost() {
 
 #[test]
 fn a_turn_stays_on_its_feet_with_crowded_keys() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("turner");
+    let mut r = bodies::walker("turner");
     r["motion"]["include"] = json!(["turn_left_90"]);
     let lasts = build(r.clone()).unwrap().lasts("turn_left_90");
     // A slow start, five rows within a few hundredths of a second, then the rest.
@@ -213,7 +215,7 @@ fn two_joints_never_take_the_same_opposite() {
 
 #[test]
 fn other_events_are_told_whenever_they_are_reached() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("sniffer");
+    let mut r = bodies::walker("sniffer");
     r["motion"]["include"] = json!(["sniff"]);
     let first = build(r.clone()).unwrap();
     let list = |b: &Built, c: &str| -> Vec<Value> { b.row(c)["events"].as_array().unwrap().iter().filter(|e| e["type"] == "sniff").cloned().collect() };

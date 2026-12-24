@@ -1,13 +1,12 @@
 use gb_core::Recipe;
 use gb_motion::{build_clips, dispatch::select};
 use serde_json::json;
-use std::path::Path;
+
+#[path = "../../gb-tools/tests/common/bodies.rs"]
+mod bodies;
 
 fn walker() -> (Recipe, gb_rig::Asset) {
-    let mut recipe = Recipe::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/legacy/quadruped.recipe.json"),
-    )
-    .unwrap();
+    let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
     recipe.0["clay"]["voxel"] = json!(0.019);
     let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
     (recipe, asset)

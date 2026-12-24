@@ -2,6 +2,9 @@
 //! {"error": ...} on stderr and exit non-zero. `globberator mcp` serves the
 //! same commands as MCP tools over stdio.
 mod mcp;
+#[cfg(test)]
+#[path = "../../gb-tools/tests/common/bodies.rs"]
+mod bodies;
 
 fn error_json(error: &anyhow::Error) -> serde_json::Value {
     let mut result = serde_json::json!({"error": format!("{error:#}")});

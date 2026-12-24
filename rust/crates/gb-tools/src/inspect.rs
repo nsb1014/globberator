@@ -406,9 +406,7 @@ mod tests {
 
     #[test]
     fn inspect_walk_marks_a_measured_frame() {
-        let recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
-        )
+        let recipe = Recipe::from_value(crate::bodies::walker("walker"))
         .unwrap();
         let dir = std::env::temp_dir().join(format!("gb-inspect-{}", std::process::id()));
         let report = inspect(&recipe, &dir, Some(vec!["walk".into()]), 1).unwrap();

@@ -237,16 +237,25 @@ pub fn run(recipe: &Recipe, spec: &Value, out: &Path, draft: bool) -> Result<Val
 mod tests {
     use super::*;
     fn example(name: &str) -> Result<(Recipe, Value)> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures");
-        Ok((
-            Recipe::load(&dir.join(format!("{name}.recipe.json")))?,
-            serde_json::from_slice(&fs::read(dir.join(format!("{name}.study.json")))?)?,
-        ))
+        let (body, clip, view, limb, joints) = match name {
+            "walker" => (crate::bodies::walker(name), "gallop", "side", "fore", ["upper", "lower", "paw"]),
+            "flyer" => (crate::bodies::flyer(name), "flap", "front", "forewing", ["0", "1", "tip"]),
+            _ => (crate::bodies::swimmer(name), "cruise", "front", "fin", ["0", "1", "tip"]),
+        };
+        let mut segments = vec![json!({"name": "trunk", "from": "pelvis", "to": "chest"})];
+        for side in ["L", "R"] {
+            for pair in joints.windows(2) {
+                let [from, to] = [pair[0], pair[1]].map(|j| format!("{limb}_{j}_{side}"));
+                segments.push(json!({"name": format!("{side} {}", pair[0]), "from": from, "to": to}));
+            }
+        }
+        let scale = if view == "side" { ["pelvis".into(), "chest".into()] } else { ["R", "L"].map(|s| format!("{limb}_tip_{s}")) };
+        Ok((Recipe::from_value(body)?, json!({"clip": clip, "view": view, "origin": "pelvis", "scale": scale, "segments": segments})))
     }
 
     #[test]
     fn three_body_plans_preview_without_skinning() -> Result<()> {
-        for name in ["beagle", "moth", "ray"] {
+        for name in ["walker", "flyer", "swimmer"] {
             let (recipe, spec) = example(name)?;
             let asset = gb_rig::asset::draft(&recipe)?;
             let data = measure(&recipe, &asset, &spec, true)?;
@@ -266,7 +275,7 @@ mod tests {
 
     #[test]
     fn aligned_off_key_pixels_and_known_displacement() -> Result<()> {
-        let (recipe, mut spec) = example("beagle")?;
+        let (recipe, mut spec) = example("walker")?;
         let asset = gb_rig::asset::draft(&recipe)?;
         let observation = json!({"phase":0.314159,"points":{"chest":[0,0]},"source":"synthetic"});
         spec["references"] = json!([observation]);

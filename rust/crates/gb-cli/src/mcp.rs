@@ -201,7 +201,7 @@ mod tests {
     }
     #[test]
     fn paired_preview_matches_cli_and_rejects_invalid_tip() {
-        let mut recipe=gb_tools::ops::legacy_quadruped_fixture("paired");
+        let mut recipe=crate::bodies::walker("paired");
         recipe["clay"]["voxel"]=json!(0.016);
         let path=std::env::temp_dir().join(format!("paired-{}.json",std::process::id()));
         std::fs::write(&path,serde_json::to_vec(&recipe).unwrap()).unwrap();

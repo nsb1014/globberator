@@ -1,20 +1,18 @@
 //! Faults are introduced after baking and then exported through the GLB writer.
+#[path = "common/bodies.rs"]
+mod bodies;
 use gb_core::{math::*, Recipe};
 use gb_gltf::{Document, Material, MeshData};
 use gb_motion::{Channel, Clip, Track};
 use gb_render::scene::GlbAsset;
 use gb_tools::{behavior, gates, pipeline, BuildOptions, BuildResult};
 use serde_json::{json, Map, Value};
-use std::path::Path;
 use std::sync::OnceLock;
 
 fn walk() -> (Recipe, &'static BuildResult) {
     static FIXTURE: OnceLock<(Recipe, BuildResult)> = OnceLock::new();
     let (recipe, output) = FIXTURE.get_or_init(|| {
-        let mut recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
-        )
-        .unwrap();
+        let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
         recipe.0["motion"]["trunkFlexibility"] = json!("flexible");
         let opts = BuildOptions {
             dense: true,
@@ -84,7 +82,7 @@ fn matrix_basis(m: [f64; 9]) -> [V3; 3] {
 }
 
 #[test]
-fn exported_beagle_detects_seeded_contact_and_loop_faults() {
+fn exported_walk_detects_seeded_contact_and_loop_faults() {
     let (recipe, build) = walk();
     let original = &build.clips[0];
     let good = measure(&build.glb, &recipe);
@@ -202,7 +200,7 @@ fn exported_beagle_detects_seeded_contact_and_loop_faults() {
             .map(|x| x as f32);
         }
     } else {
-        panic!("expected Beagle tail root animation");
+        panic!("expected a tail root animation");
     }
     let measured = measure(&export(&build, tail), &recipe);
     let tail = finding(&measured, "motion.tailExcursion", "tail_tip")
@@ -220,7 +218,7 @@ fn exported_beagle_detects_seeded_contact_and_loop_faults() {
 }
 
 #[test]
-fn exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean() {
+fn exported_frozen_trunk_keeps_contacts_and_rigid_control_is_clean() {
     let (mut recipe, build) = walk();
     let original = &build.clips[0];
     let mut clip = original.clone();
@@ -302,7 +300,7 @@ fn exported_frozen_beagle_keeps_contacts_and_rigid_control_is_clean() {
 #[test]
 fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
     let (mut recipe, build) = walk();
-    // The fixture deliberately bakes only the walk from the six-clip example.
+    // The fixture deliberately bakes only the walk from the five clips it lists.
     recipe.0["expectations"]["clips"] = json!(["walk"]);
     let index = recipe
         .limbs()
@@ -431,9 +429,9 @@ fn compare_contact_screens_on_exported_controls() {
         }
     };
     let (recipe, build) = walk();
-    calibrate("beagle", &recipe, build);
+    calibrate("walker", &recipe, build);
     for (case, pairs, brisk) in [("four", 2, false), ("six", 3, false), ("brisk", 2, true)] {
-        let mut v = gb_tools::ops::legacy_quadruped_fixture("control");
+        let mut v = bodies::walker("control");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"] = json!({"wholeBody":true,"include":["walk"]});
         if pairs == 3 {
@@ -481,18 +479,17 @@ fn compare_contact_screens_on_exported_controls() {
 fn angular_seam_calibration_across_exported_body_plans() {
     let mut rows = Vec::new();
     for (case, name, target) in [
-        ("beagle", "walk", "tail_tip"),
-        ("moth", "wingbeat", "forewing_tip_L"),
-        ("ray", "pelagic_cruise", "tail_tip"),
+        ("walker", "walk", "tail_tip"),
+        ("flyer", "flap", "forewing_tip_L"),
+        ("swimmer", "cruise", "tail_tip"),
     ] {
         let owned;
-        let (recipe, build) = if case == "beagle" {
+        let (recipe, build) = if case == "walker" {
             let (recipe, build) = walk();
             (recipe, build)
         } else {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("tests/fixtures/creatures/{case}.recipe.json"));
-            let recipe = Recipe::load(&path).unwrap();
+            let body = if case == "flyer" { bodies::flyer(case) } else { bodies::swimmer(case) };
+            let recipe = Recipe::from_value(body).unwrap();
             owned = pipeline::build_asset(
                 &recipe,
                 &BuildOptions {
@@ -516,7 +513,7 @@ fn angular_seam_calibration_across_exported_body_plans() {
         };
         let original = &build.clips[0];
         let clean = check(&build.glb);
-        if case != "beagle" {
+        if case != "walker" {
             assert_eq!(clean["ground"]["status"], "inapplicable");
         }
         let mut clip = original.clone();

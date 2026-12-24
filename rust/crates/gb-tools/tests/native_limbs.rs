@@ -1,4 +1,6 @@
 //! Legs and arms built from ordinary chains, with tips made of plain shapes.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::{hoof, mitten, pincer};
 use gb_core::Recipe;
@@ -6,7 +8,7 @@ use gb_render::scene::GlbAsset;
 use serde_json::json;
 
 fn walker() -> Recipe {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
+    let mut r = bodies::walker("walker");
     r["clay"]["voxel"] = json!(0.016);
     r["motion"]["include"] = json!(["walk"]);
     Recipe::from_value(r).unwrap()

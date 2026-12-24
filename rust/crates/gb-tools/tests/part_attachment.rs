@@ -1,4 +1,6 @@
 //! Public attach operation: seating, host choice, reflection, and recipe overrides.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::{bead, hoof};
 use gb_core::{math::*, Recipe};
@@ -29,7 +31,7 @@ fn a_seated_pair_sinks_by_its_inset() {
 
 #[test]
 fn limb_surface_is_a_child_not_a_replacement_tip() {
-    let base = gb_tools::ops::legacy_quadruped_fixture("fixture");
+    let base = bodies::walker("fixture");
     let target = Where { on_limb: Some("fore".into()), ..Default::default() };
     let shape = json!({"uid":"knee", "part":"prims", "orient":"surface", "params":bead(true)});
     let (with_knee, _) = attach_item(&base, &shape, &target).unwrap();
@@ -48,7 +50,7 @@ fn limb_surface_is_a_child_not_a_replacement_tip() {
 
 #[test]
 fn attach_keeps_opt_in_contact_mode() {
-    let base = gb_tools::ops::legacy_quadruped_fixture("fixture");
+    let base = bodies::walker("fixture");
     let target = Where { on_limb: Some("fore".into()), ..Default::default() };
     for mode in ["anatomical", "tipMesh"] {
         let mut tip = hoof();
@@ -61,7 +63,7 @@ fn attach_keeps_opt_in_contact_mode() {
 
 #[test]
 fn parent_order_and_invalid_frames_are_checked_before_meshing() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("graph");
+    let mut r = bodies::walker("graph");
     r["parts"].as_array_mut().unwrap().reverse();
     let mut recipe=gb_core::Recipe::from_value(r).unwrap();
     gb_rig::layout(&recipe).unwrap();

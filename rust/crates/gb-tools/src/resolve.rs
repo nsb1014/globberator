@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn paired_edit_is_revision_bound() {
-        let mut r = Recipe(crate::ops::legacy_quadruped_fixture("demo"));
+        let mut r = Recipe(crate::bodies::walker("demo"));
         r.0["clay"]["voxel"] = json!(0.016);
         let rev = revision(&r).unwrap();
         let mut reordered = r.clone();
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn added_pair_has_stable_features_and_rebaked_motion() {
-        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
+        let mut recipe = crate::bodies::walker("topology");
         recipe["clay"]["voxel"] = json!(0.021);
         recipe["motion"]["include"] = json!(["idle", "walk"]);
         let recipe = Recipe::from_value(recipe).unwrap();
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn topology_preview_reports_orphaned_track_and_chain() {
-        let mut recipe = crate::ops::legacy_quadruped_fixture("topology");
+        let mut recipe = crate::bodies::walker("topology");
         recipe["motion"]["clips"]["pose"] = json!({"base":"idle","overlay":{
             "bone:fore_lower_L.rotation":[[0,0,0,0],[1,0,0,0]],
             "bone:fore_upper_L.rotation":{"keys":[[0,0,0,0]],"chain":["fore_lower_L"]}}});

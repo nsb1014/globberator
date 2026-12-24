@@ -571,9 +571,7 @@ mod tests {
 
     #[test]
     fn inspect_indexes_pairs_and_renders_selected_bone() {
-        let recipe = Recipe::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/creatures/beagle.recipe.json"),
-        )
+        let recipe = Recipe::from_value(crate::bodies::walker("walker"))
         .unwrap();
         let out = std::env::temp_dir().join(format!("gb-rig-inspect-{}", std::process::id()));
         let report = inspect(&recipe, &out, Some(vec!["fore_lower_L".into()]), 4).unwrap();

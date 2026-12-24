@@ -2,7 +2,9 @@ use gb_core::{math::*, Recipe};
 use gb_motion::{anim::AnimRig, build_clips, pose_at, Channel, Clip};
 use gb_rig::{assemble, AssembleOptions, Asset};
 use serde_json::{json, Value};
-use std::path::Path;
+
+#[path = "../../gb-tools/tests/common/bodies.rs"]
+mod bodies;
 
 fn clip(asset: &Asset, recipe: &Recipe, name: &str) -> Clip {
     build_clips(asset, recipe, Some(&[name.to_owned()]))
@@ -21,8 +23,7 @@ fn chain<'a>(clip: &'a Clip, chain: &str) -> &'a Value {
 
 #[test]
 fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gb-tools/tests/fixtures/creatures/beagle.recipe.json");
-    let mut recipe = Recipe::load(&path).unwrap();
+    let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
     let asset = assemble(
         &recipe,
         &AssembleOptions {

@@ -20,8 +20,8 @@ TOLERANCE = {
     "joint_motion": 1e-5,   # metres, world joint positions sampled through each clip
     "joint_basis": 1e-4,    # world rotation and scale matrix elements, dimensionless
 }
-# Blender before 5.0 stores custom normals compressed per face corner. The beagle
-# fixture's worst corner after a round trip was 0.0036 (about 0.2 degrees).
+# Blender before 5.0 stores custom normals compressed per face corner. The worst
+# corner measured after a round trip was 0.0036 (about 0.2 degrees).
 COMPRESSED_NORMAL = 5e-3
 SAMPLES = 240
 # Blender's glTF exporter (4.2 to 5.3) drops influences at or below this weight and

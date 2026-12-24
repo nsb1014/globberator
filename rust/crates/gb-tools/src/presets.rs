@@ -281,7 +281,7 @@ mod tests {
     use super::*;
 
     fn recipe(template: &str) -> Recipe {
-        let mut r = if template == "quadruped" { ops::legacy_quadruped_fixture("test") } else { ops::new_recipe("test", template).unwrap() };
+        let mut r = if template == "quadruped" { crate::bodies::walker("test") } else { ops::new_recipe("test", template).unwrap() };
         r["clay"]["voxel"] = json!(0.025);
         Recipe::from_value(r).unwrap()
     }

@@ -308,7 +308,7 @@ mod tests {
     use super::*;
     #[test]
     fn landmark_limits_are_pinned_and_advisory_errors_are_visible() -> Result<()> {
-        let mut recipe = Recipe::from_value(crate::ops::legacy_quadruped_fixture("anatomy"))?;
+        let mut recipe = Recipe::from_value(crate::bodies::walker("anatomy"))?;
         recipe.0["clay"]["voxel"] = json!(0.025);
         let a = gb_rig::assemble(&recipe, &Default::default())?;
         let mut check = json!({"metric":"distance","name":"shoulder spacing","bones":["fore_upper_L","fore_upper_R"],"target":10.0,"tolerance":0.1,"confidence":"design","source":"fixture"});

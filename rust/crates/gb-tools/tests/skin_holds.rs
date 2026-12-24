@@ -1,5 +1,7 @@
 //! `hold` ops on skin: a grip that stays on a surface that bends, swells and
 //! turns, and one that slides. Read from the exported file.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::point_triangle;
 use gb_core::math::*;
@@ -234,7 +236,7 @@ fn an_unplaced_grip_is_found_before_other_holds() {
 
 #[test]
 fn a_foot_stands_on_another_back_and_two_limbs_can_share_a_skin() {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("rider");
+    let mut r = bodies::walker("rider");
     let legs: Vec<String> = r["limbs"].as_array().unwrap().iter().filter(|l| l["mirror"] != false).map(|l| l["uid"].as_str().unwrap().to_string()).collect();
     let spine: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
     r["parts"].as_array_mut().unwrap().push(json!({"uid": "log", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": [spine[0], spine[spine.len() - 1], 0.8], "theta": -90},

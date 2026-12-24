@@ -32,6 +32,10 @@ pub mod inspect;
 pub mod playback;
 pub mod optimize;
 
+#[cfg(test)]
+#[path = "../tests/common/bodies.rs"]
+mod bodies;
+
 pub use pipeline::{build_asset, BuildOptions, BuildResult};
 pub mod anatomy;
 pub mod silhouette;

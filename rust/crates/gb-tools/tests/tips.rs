@@ -1,4 +1,6 @@
 //! Tips on the exported model: hinges, planted points and the paw's controls.
+#[path = "common/bodies.rs"]
+mod bodies;
 mod common;
 use common::{hoof, pincer};
 use gb_core::{math::*, Recipe};
@@ -6,7 +8,7 @@ use gb_tools::pipeline::{build_asset, BuildOptions};
 use serde_json::{json, Value};
 
 fn walker(tip: Value) -> Recipe {
-    let mut r = gb_tools::ops::legacy_quadruped_fixture("walker");
+    let mut r = bodies::walker("walker");
     r["limbs"][0]["tip"] = tip;
     Recipe::from_value(r).unwrap()
 }
@@ -146,9 +148,11 @@ fn a_tilted_or_rolled_tip_exports_every_piece_in_the_frame_asked_for() {
                 .map(|v| [points[3 * v], points[3 * v + 1], points[3 * v + 2]]).collect();
             assert!(finger.len() > 20, "{what} {suffix}: the finger has {} points", finger.len());
             // Read back in the tip's frame: beside the hinge line, reaching out along y.
+            // The finger is 0.14 thick about 0.24. Its inner side shares its skin with
+            // the other finger and isn't counted, so the middle lies outward of that.
             let middle = sub(scale(finger.iter().fold([0.0; 3], |a, p| add(a, *p)), 1.0 / finger.len() as f64), base);
             let own = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| { let t = turn(e); dot(middle, [side * t[0], t[1], t[2]]) / size });
-            assert!(own[0].abs() < 0.05 && (0.6..1.05).contains(&own[1]) && (own[2] - 0.24).abs() < 0.05, "{what} {suffix}: the finger lies at {own:?}");
+            assert!(own[0].abs() < 0.05 && (0.6..1.05).contains(&own[1]) && (own[2] - 0.29).abs() < 0.05, "{what} {suffix}: the finger lies at {own:?}");
             // What the clip turns it about. A rotation axis mirrors by flipping Y and Z.
             let clip = &j["animations"][0];
             let c = clip["channels"].as_array().unwrap().iter().find(|c| c["target"]["node"] == json!(node(&hinge)) && c["target"]["path"] == "rotation").unwrap();

@@ -622,5 +622,5 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
                 "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
             "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
             "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
-            "correctiveShapes":{"supported":false,"reason":"No shape turns on from a pose by itself. One driver can bend a joint and turn on a shape together; otherwise use weight paint or diffusion, or sculpt the correction in Blender after handoff."}}}))
+            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See the guide page mend."}}}))
 }

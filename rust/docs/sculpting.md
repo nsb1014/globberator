@@ -318,5 +318,4 @@ into the game textures. For pores and fine wrinkles:
 - sculpt after `pf rust handoff` in Blender (see the
   [Blender stage](blender.md)).
 
-Neither path is part of the engine's release claim. Blender edits don't
-update the recipe.
+Blender edits don't update the recipe.

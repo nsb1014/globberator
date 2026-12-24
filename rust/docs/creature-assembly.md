@@ -25,7 +25,7 @@ sample is reported as unavailable.
 For MCP use `rig` with `{"action":"resolve","recipe":"walker.json"}`,
 then repeat with `limb`, `tip` and the returned `revision`. Pass `out` to
 save. See [topology edits](topology-edits.md) to add a pair, replace the body
-or repair stale tracks in one preview. Use [adaptive walking](motion-controls.md#preview-an-adaptive-walk)
+or repair stale tracks in one preview. Use [adaptive walking](walks.md#coordinate-a-walk-to-the-body)
 to compare new support schedules after each edit.
 
 ## Choose a body and limbs
@@ -79,7 +79,7 @@ an ear and a hinged jaw to start from.
 
 Set `motion.wholeBody` to true for support-driven transfer on a walk with
 at least three legs. Keep speed and framing fixed when comparing to the
-original. [Watch the comparison](../../docs/creature-evidence/walk.mp4).
+original.
 Set `motion.trunkFlexibility` to `"flexible"` when the walk should flex.
 `motion plan --strict` rejects unconsumed clip fields.
 

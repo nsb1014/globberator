@@ -1,4 +1,4 @@
-//! Phase 4 membrane tests from docs/construction-roadmap.md: the phase 4 row
+//! Membrane tests: the phase 4 row
 //! of the swimmer integration slice (an anchored, mirrored web between the
 //! branched fin's tips, exported and reimported on every game LOD at rest,
 //! folded and extended) and the membrane and anchor faults, which fail at

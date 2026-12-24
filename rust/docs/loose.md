@@ -65,7 +65,7 @@ patches that pull on their neighbours. A jolt at one end then travels to the oth
   chest, a kick or a bending spine starts a wave there.
 - **`max`** is at most 0.6 of the distance between patches, so neighbours don't fold the skin between them.
 - **Each patch has its own row** in the report, `blubber_1` and on. Their `time`s show the wave passing.
-- **A held patch passes nothing on.** With a [`hold`](motion-ops.md) on `bone:loose_blubber_3`, its neighbours swing
+- **A held patch passes nothing on.** With a [`hold`](holds.md) on `bone:loose_blubber_3`, its neighbours swing
   against skin that is still.
 - **A very fast wave over close patches is refused** before it is worked out. The error gives a `speed` that fits.
 - A flat, heavy belly also needs a [pad](pads.md), and one that a limb presses needs [soft skin](soft.md).
@@ -86,7 +86,7 @@ The report's own `loose` list names the parts each area took skin from. If one s
 there, add it to `protect`.
 
 A loop repeats cleanly. A clip that plays once starts at rest and settles after the body stops.
-A [`hold`](motion-ops.md) can grip `bone:loose_NAME`, as a hand pressed to a belly does. The
+A [`hold`](holds.md) can grip `bone:loose_NAME`, as a hand pressed to a belly does. The
 skin comes to rest for the grip and swings on after it.
 
 Moving `bone:loose_NAME.translation` in a clip moves the place the spring pulls toward. The bone

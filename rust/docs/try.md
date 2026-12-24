@@ -78,17 +78,8 @@ change rebuilds it. A save that is not valid JSON, or cannot be built, prints an
 `error` line and waits for the next save. Stop it with Ctrl-C. It is not offered
 over MCP.
 
-Times on the Beagle, on a 4-core Linux container:
-
-| Edit | Edited version only | With `--compare` |
-| --- | ---: | ---: |
-| Shape edit, coarse, two views | 1.1 s | 1.9 s |
-| Motion edit, coarse, 4 frames, two views | 1.4 s | 1.7 s |
-| Motion edit in `--watch`, normal clay | | 0.23 s |
-
-The first two rows start a new process per edit. An MCP call also rebuilds
-the creature each time. These two ran while other work shared the machine. Only
-`--watch` keeps the creature in memory.
+A small creature draws in 0.1 to 0.4 seconds. Fine clay and dense sculpting take longer. `--watch` keeps
+the creature in memory, so a motion edit redraws without building it again.
 
 ## What it skips
 

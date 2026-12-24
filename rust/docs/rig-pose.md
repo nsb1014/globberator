@@ -30,7 +30,7 @@ rest row and every test pose. Look for volume loss, sharp creases or a
 neighbor moving with the joint. The combined row reveals interactions that
 the individual tests can miss. The command applies rotations directly from
 rest, without running clips, IK, joint limits or spring motion. It leaves the
-recipe and animation library unchanged.
+recipe unchanged.
 
 - Each pose needs a unique name and a nonempty map of bone names to local
   [X, Y, Z] angles in degrees. Rotations apply Z, then X, then Y, matching

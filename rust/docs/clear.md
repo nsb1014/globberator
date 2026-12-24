@@ -35,7 +35,7 @@ It is for a pose that is nearly right. Look with [`motion touch`](touch.md) firs
   `cleared`, and `broken` says which.
 - Joint limits: `articulation` and `bendLimits`. A joint without either is reported as `none is declared`. If it bends
   one way at rest, it only bends that way.
-- Planted feet and [holds](motion-ops.md#hold-onto-skin). The rest of the limb moves around them.
+- Planted feet and [holds](holds.md#hold-onto-skin). The rest of the limb moves around them.
 - The ground, and every other pair of parts: none may go deeper than it did.
 - What [`motion.touches`](touch.md#say-what-is-meant) and holds on skin ask of any parts, not only those you named: what
   rests or presses goes on touching, and what must stay clear keeps its gap.

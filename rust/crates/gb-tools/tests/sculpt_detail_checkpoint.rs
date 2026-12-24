@@ -6,7 +6,7 @@
 //! Gaussian profile. It runs at three voxel sizes and is then reduced to the
 //! game LODs.
 //!
-//! The roadmap's kill criterion is that edits keep their anatomical region
+//! What it has to show is that edits keep their anatomical region
 //! through a tessellation change. The spike also measures what the
 //! criterion leaves out: how much of the crease the vertices can carry at
 //! each tessellation, and how much survives reduction. The result decides

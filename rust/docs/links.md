@@ -33,7 +33,7 @@ This is a loop of four bars: the trunk, the crank, the rod and the beak.
   [slide](rig-controls.md#slide-a-part-along-a-line) moves along its line instead, as a piston does.
 - **`"pair": true`** adds the mirrored side. Leave `_L` and `_R` off the bone names.
 
-A clip's own keys on a bar that follows are replaced, and so is a [`hold`](motion-ops.md) that
+A clip's own keys on a bar that follows are replaced, and so is a [`hold`](holds.md) that
 carries one. A limb can grip such a bar and moves with it. A hold that moves the driving bar is solved
 before one that grips a bar further round the loop.
 

@@ -41,7 +41,7 @@ The skin flattens only where the clip takes it below the ground. You can key tha
   go down. A clip with `"ground": false` can't have a `settle` op.
   Without `ground`, the op itself says the clip is on the ground. A clip based on a swim or a flight has to say so.
 - **It moves the whole body,** after tracks and springs. Pose the legs and spine as they should be when lying.
-- **Holds come after it.** A foot [held](motion-ops.md) to the scene stays there while the body goes down.
+- **Holds come after it.** A foot [held](holds.md) to the scene stays there while the body goes down.
 - **It stays down at the clip's ends.** An op that begins with the clip starts at rest, and one that runs to the end
   has no ramp there. A clip that loops needs both or neither.
 - **Skin where the pad fades out holds nothing up.** If the root of a flipper sinks in, pose the flipper.

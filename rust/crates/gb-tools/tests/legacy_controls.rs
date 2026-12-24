@@ -118,7 +118,7 @@ fn legacy_controls_resolve_plan_and_export_as_pinned() {
     assert!(expect.exists(), "missing {}; set GB_BLESS_FIXTURES=1 only to create it deliberately", expect.display());
     assert_close("", &observed, &read_json(&expect));
 
-    // Named properties the roadmap relies on, stated directly.
+    // Named properties others rely on, stated directly.
     let e = read_json(&expect);
     assert_eq!(e["old_blank"]["exportedClips"], json!(["idle", "walk", "run", "roar"]));
     assert_eq!(e["quadruped"]["exportedClips"], json!(["idle", "walk", "trot", "run", "sniff"]));

@@ -82,7 +82,7 @@ be without:
   body, which leaves thin walls.
 - **It has a bone,** named after its `uid` (`shell`, or `shell_L` and `shell_R` for a
   pair). The bone hangs from the mount, so the animal carries it.
-- **To leave it behind,** [hold](motion-ops.md#holds) its bone to `scene` and move the
+- **To leave it behind,** [hold](holds.md) its bone to `scene` and move the
   animal. To pass it to a hand, hold it to that hand. For a clip that starts without it,
   move its bone away with a track.
 - **In the game export** each detail level has a mesh for the animal and one for each

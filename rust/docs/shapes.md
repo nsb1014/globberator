@@ -71,7 +71,7 @@ short `falloff` lifts a flat patch with steep sides.
   leave nothing, so the build stops and names the bones, the shapes and the time.
 - A `hold` with a `point` keeps that point fixed to its bone. If the bone's own skin
   stretches, the skin slides away from it, so hold with a bone that doesn't stretch.
-- Feet slide when the trunk between them changes length. [Hold](motion-ops.md) each foot to
+- Feet slide when the trunk between them changes length. [Hold](holds.md) each foot to
   the `scene`, with some `crouch` so the legs can reach.
 
 No bone is scaled. Game engines often shear or drop a bone's uneven scale, so the skin
@@ -101,7 +101,7 @@ turns, in every clip that turns it: tracks, drivers, gaits, springs and holds al
   turn to the left and the right side on a turn to the right.
 - It adds to the shape's own tracks. A `stretch` can't follow, because it moves joints itself.
 - `by` is a turn about the recipe's own axes, whichever way the body faces.
-- A [`hold`](motion-ops.md) on skin is solved before that skin follows. If the shape then moves the grip's place, the
+- A [`hold`](holds.md) on skin is solved before that skin follows. If the shape then moves the grip's place, the
   hold's row has `reached: false` and `skinFollows`.
 - `rom` shows it too, so you can judge a bend without writing a clip.
 

@@ -1,4 +1,4 @@
-//! Phase 2 exit tests from docs/construction-roadmap.md: version 2 stations
+//! Version 2 stations
 //! with x, roll and section extents, the explicit migration, and the phase 2
 //! row of the swimmer integration slice, asserted on the resolver and on the
 //! exported GLB. Everything runs through the command handler shared by the

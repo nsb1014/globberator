@@ -1,4 +1,4 @@
-//! Phase 4 reusable local components from docs/construction-roadmap.md: the
+//! Reusable local components: the
 //! slice swimmer's fin tree, with its web and claws, derived as a component
 //! preset; applied to a different trunk through its declared dependencies
 //! and a remap; copied a second time under a new root with renamed joint

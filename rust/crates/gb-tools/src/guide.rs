@@ -50,8 +50,12 @@ const PAGES: &[(&str, &[Page])] = &[
         "topology-edits": "Swap a tip or trunk, previewed first",
     }),
     ("Animate", pages! {
-        "motion-controls": "Move single bones, reuse or mirror a clip, and tune walks and flight",
-        "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
+        "motion-controls": "Start from a generated clip, move single bones, and reuse or mirror a clip",
+        "gaits": "See what a rig can do, and say which feet move together and how fast",
+        "walks": "Tune a generated walk, gallop or fin stroke",
+        "motion-ops": "Waves, twists, reaches, curves and other typed moves",
+        "holds": "Keep a hand, foot or prop on a bar, a surface or another limb",
+        "motion-audit": "Measure slipping feet, joints past their limits and stretched skin in a file",
         "touch": "See when two parts touch or go into each other, how deep, and what to turn",
         "clear": "Turn joints a little so that parts no longer go into each other, with feet and holds kept",
         "mend": "Work out a shape for skin that a bend pinches or thins, or that two parts press",
@@ -167,7 +171,8 @@ mod tests {
         assert_eq!(files, pages().map(|p| p.0.to_string()).collect());
         for (name, _, text) in pages() {
             for link in text.split("](").skip(1).filter_map(|l| l.split(')').next()) {
-                if link.contains("://") || link.starts_with("..") { continue; }
+                if link.contains("://") { continue; }
+                if link.starts_with("..") { assert!(dir.join(link.split('#').next().unwrap()).exists(), "{name} links to {link}"); continue; }
                 let (page, part) = link.split_once('#').unwrap_or((link, ""));
                 let page = if page.is_empty() { *name } else { page.trim_end_matches(".md") };
                 let Some(target) = pages().find(|p| p.0 == page) else { panic!("{name} links to {link}") };

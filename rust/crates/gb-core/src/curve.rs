@@ -312,7 +312,7 @@ mod tests {
     fn st(id: &str, x: f64, y: f64, z: f64) -> Station {
         Station { id: id.into(), x, y, z, w: 0.1, h: 0.1, roll: 0.0, left: 0.1, right: 0.1, dorsal: 0.1, ventral: 0.1, exponent: 2.0, contour: None }
     }
-    /// The roadmap's resolver tolerance, in recipe units.
+    /// The resolver tolerance, in recipe units.
     const RESOLVER: f64 = 1e-5;
     fn curved(stations: Vec<Station>) -> Spine { Spine::curved(stations).unwrap() }
     fn close(a: V3, b: V3, tol: f64) -> bool { len(sub(a, b)) <= tol }

@@ -24,27 +24,25 @@ python3 pf.py rust help
 | Open any single skinned GLB in Blender and verify the round trip | [`pf glb import`](docs/glb-import.md) |
 | View, audit or export a Blender scene | [`pf look`, `audit`, `ship`](docs/glb-toolkit.md) |
 
-## Try it: build, edit, look
+## Try it: edit, look, edit
 
 ```sh
-mkdir -p out/try
-python3 pf.py rust new --template blank --out out/try/base.json
+python3 pf.py rust new --template blank --out base.json
 python3 pf.py rust describe --examples
 ```
 
-Save one example's `ops` as `out/try/ops.json`, then apply it and look:
+Save one example's `ops` as `ops.json`, then see it on the blank body:
 
 ```sh
-python3 pf.py rust apply out/try/base.json out/try/ops.json --out out/try/next.json
-python3 pf.py rust render out/try/next.json --views side,front --out out/try/views
+python3 pf.py rust try base.json ops.json --views side,front
 ```
 
-Repeat the edit and the render until it looks right. [Review and deliver](rust/docs/review.md) covers the rest.
+`try` draws the edit and saves the edited recipe for the next one. Repeat until it looks right, then
+[keep](rust/docs/keep.md) the version, which checks it while you go on. [Review and deliver](rust/docs/review.md) covers the rest.
 
 ## Documentation
 
-- [Build a creature](rust/docs/start.md) · [Rust engine](rust/README.md) · [Rig workflow](rust/docs/rig-workflow.md) · [Motion controls](rust/docs/motion-controls.md) · [Blender handoff](docs/local-handoff.md)
-- [Architecture](docs/architecture.md) · [Tests](tests/README.md) · [Roadmap](docs/construction-roadmap.md)
+- [Build a creature](rust/docs/start.md) · [Architecture](docs/architecture.md) · [Rust engine](rust/README.md) · [Tests](tests/README.md)
 
 ## License
 

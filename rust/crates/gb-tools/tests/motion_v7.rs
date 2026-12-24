@@ -454,7 +454,7 @@ fn weight_repair_is_rechecked_on_every_lod() {
         assert!(w["bones"]["middle_lower_L"].as_f64().unwrap() > 0. && outside < 0.05 * total, "{name}: {w}");
     }
     // Unsupported correction paths are reported before any is accepted.
-    assert_eq!(after["corrections"]["correctiveShapes"]["supported"], false);
+    assert_eq!(after["corrections"]["correctiveShapes"]["supported"], true);
     assert_eq!(after["corrections"]["auxiliaryBones"]["supported"], false);
     assert_eq!(after["corrections"]["weights"]["supported"], true);
 }
@@ -915,7 +915,7 @@ fn clearance_outward_follows_the_mount_frame() {
 /// * The baseline. The straight control itself leaves up to 1.5 cm of pair
 ///   asymmetry from the solver's sequential clearance (issue 58 asks for an
 ///   absolute 1 cm). That is not a heading effect and it is not claimed fixed:
-///   it is bounded at 2 cm and carried in the roadmap as a deferral.
+///   it is bounded at 2 cm.
 ///
 /// Before the heading was planned the turned trunk was 0.20 to 0.35 m off.
 #[test]

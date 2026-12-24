@@ -34,6 +34,9 @@ const TIMES: usize = 160;
 /// Skin that lies off the form of the clay by more than this many times what is just seen has lost
 /// the form of the joint.
 const LOST: f64 = 1.5;
+/// The most of the skin that showed that a shape may turn into a crease. It is measured all the
+/// same, but past this it says little about what shows.
+const AWAY: f64 = 0.1;
 /// How often a shape that follows the clay is evened out, or skin that is pulled far comes out in lumps.
 const EVEN: usize = 2;
 
@@ -350,14 +353,18 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             // How far it moves any skin but that of its joints, all on.
             let own = |v: usize| f.free[v] > 0.0 || scope == Scope::Both && f.other[v] > 0.0;
             let far = (0..f.free.len()).filter(|v| !own(*v)).map(|v| two.new.iter().map(|k| now.asset.shapes[*k].moves.get(v).map_or(0.0, |m| len(m.map(|x| x as f64)))).sum()).fold(0.0, f64::max);
-            // How far what shows is off the clay at the furthest bend it is for, in both builds.
+            // How far what shows is off the clay at the furthest bend it is for, in both builds. A shape
+            // that plays in this clip only is there by what the clip gives at that time.
+            let end = within.iter().max_by(|a, b| a.share.total_cmp(&b.share)).unwrap();
+            let (at, on): (f64, Vec<(usize, f64)>) = if scope == Scope::Clip { let w = now.clip(&a.clip).shape_weights(end.t, now.asset.shapes.len()); (end.share, two.new.iter().map(|k| (*k, w[*k])).collect()) } else { (f.limit, vec![]) };
             let off = f.clay.as_ref().zip(f.site.bone).map(|(c, b)| {
-                let by = scale(f.site.by, f.limit);
+                let by = scale(f.site.by, at);
                 let by = quat_axis_angle(norm(by), len(by));
                 let bent = c.bent(sub(asset.bones[b].rest, [0.0, asset.ground, 0.0]), by);
-                [&was, &now].map(|w| bent.off(&f.site.patch, &f.site.patch.take(&alone(&w.asset, a.bone.as_ref().unwrap(), b, by).skin), asset.ground))
+                let skin = |w: &Whole, on: &[(usize, f64)]| f.site.patch.take(&alone(&w.asset, a.bone.as_ref().unwrap(), b, by, on).skin);
+                bent.off(&f.site.patch, &skin(&was, &[]), &skin(&now, &on), asset.ground)
             });
-            let kept = off.is_some_and(|o| f.form && o[1] <= 0.65 * o[0]);
+            let kept = f.form && off.flatten().is_some_and(|o| o.away <= AWAY && o.now <= 0.65 * o.was);
             // A shape that is far from what was asked is another shape, and only good by luck.
             let close = f.made.iter().all(|m| m.off <= (0.35 * f.most).max(enough));
             let good = met && close && astray.is_none() && (kept || sum_now < 0.6 * sum_was) && far <= enough + 0.1 * f.most;
@@ -366,9 +373,15 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             report["before"] = told(&worst.was, unit);
             report["after"] = told(&worst.now, unit);
             if let Some(l) = looks.iter().filter(|l| l.share > f.limit + 0.02).max_by(|a, b| a.share.total_cmp(&b.share)) { report["pastIt"] = json!({"time": r(l.t), "before": told(&l.was, unit), "after": told(&l.now, unit)}); }
-            if let Some(o) = off { report["offClay"] = json!({"beforeM": r(o[0] * unit), "afterM": r(o[1] * unit), "deg": round_dp(f.limit * len(f.site.by).to_degrees(), 1)}); }
+            if let Some(o) = off {
+                let deg = round_dp(at * len(f.site.by).to_degrees(), 1);
+                report["offClay"] = match o {
+                    Some(o) => json!({"beforeM": r(o.was * unit), "afterM": r(o.now * unit), "deg": deg, "turnedAway": round_dp(o.away, 3)}),
+                    None => json!({"deg": deg, "unknown": "none of this skin shows there"}),
+                };
+            }
             if f.form { report["leaves"] = json!({"share": round_dp(f.hidden, 2), "look": "This much of the skin round the joint lies in the crease, or where limb and body are one, and is left to the bones. The shape gives the rest the form of the clay."}); }
-            else if off.is_some_and(|o| o[1] > LOST * enough) { report["formToo"] = json!("The skin is sounder with this shape, but what shows is still off the form it was built with (offClay). To give it that instead, run this again with --form."); }
+            else if off.flatten().is_some_and(|o| o.now > LOST * enough) { report["formToo"] = json!("The skin is sounder with this shape, but what shows is still off the form it was built with (offClay). To give it that instead, run this again with --form."); }
             report["shapes"] = json!(names.iter().zip(&f.made).map(|(n, m)| { let v = &given["shapes"][n]; let mut row = json!({"shape": n, "places": m.at.len(), "reachM": r(m.reach * unit), "offM": r(m.off * unit)}); if v.get("follow").is_some() { row["follow"] = v["follow"].clone(); } else { row["keys"] = json!(m.track.len()); } row }).collect::<Vec<_>>());
             report["mostM"] = json!(r(f.most * unit));
             report["plays"] = json!(match scope { Scope::Both => "in every clip that bends it, on both sides", Scope::Side => "in every clip that bends it", Scope::Clip => "in this clip only" });
@@ -471,14 +484,15 @@ struct Case<'a> { a: &'a Args, asset: &'a Asset, clip: &'a Clip, recipe: &'a Rec
     all: std::sync::OnceLock<usize> }
 
 /// What the skin round a joint needs at each step of its bend, for as long as it can be put right;
-/// how each step was and is; how far the skin that shows was and is off its form; and how little
+/// how each step was and is; how far the skin that shows was off its form; and how little
 /// of a move the bones leave.
-struct Gone { needs: Vec<Vec<V3>>, seen: Vec<(Wear, Wear)>, lost: Vec<(f64, f64)>, left: f64 }
+struct Gone { needs: Vec<Vec<V3>>, seen: Vec<(Wear, Wear)>, lost: Vec<f64>, left: f64 }
 
 /// The skin with this joint alone turned. A shape on a joint comes on with it in every clip, so it
 /// must not answer to how the others stand in one. What comes on with it already is there by as
 /// much as it would be now.
-fn alone(asset: &Asset, name: &str, b: usize, by: Quat) -> mend::Posed {
+/// `on` are shapes that play in a clip, with how much of each there is.
+fn alone(asset: &Asset, name: &str, b: usize, by: Quat, on: &[(usize, f64)]) -> mend::Posed {
     let mut p = Poser::new(asset);
     p.q[b] = by;
     let (q, at) = p.world_all();
@@ -488,6 +502,7 @@ fn alone(asset: &Asset, name: &str, b: usize, by: Quat) -> mend::Posed {
         let w = ((dot(turn(by), f.by) / dot(f.by, f.by) - f.from) / (1.0 - f.from)).clamp(0.0, 1.0) as f32;
         if w != 0.0 { for (p, d) in flat.iter_mut().zip(s.moves.iter().flatten()) { *p += d * w; } }
     }
+    for (k, w) in on { for (p, d) in flat.iter_mut().zip(asset.shapes[*k].moves.iter().flatten()) { *p += d * *w as f32; } }
     mend::Posed::on(asset, flat, q.into_iter().map(quat_to_mat3).collect(), at)
 }
 
@@ -502,13 +517,13 @@ impl Case<'_> {
     }
 
     /// How far what shows of this skin is off its form with the joint bent, and only what shows of it.
-    fn open(&self, free: &[f64], patch: &Patch, clay: &mend::Clay, name: &str, b: usize, by: Quat) -> (f64, Vec<f64>) {
+    fn open(&self, free: &[f64], patch: &Patch, clay: &mend::Clay, name: &str, b: usize, by: Quat) -> (Option<f64>, Vec<f64>) {
         let ground = self.asset.ground;
         let bent = clay.bent(sub(self.asset.bones[b].rest, [0.0, ground, 0.0]), by);
-        let at = patch.take(&alone(self.asset, name, b, by).skin);
+        let at = patch.take(&alone(self.asset, name, b, by, &[]).skin);
         let mut open = vec![0.0; free.len()];
         for (vs, s) in patch.points.iter().zip(bent.shows(patch, &at, ground)) { for v in vs { open[*v] = free[*v] * s; } }
-        (bent.off(patch, &at, ground), open)
+        (bent.off(patch, &at, &at, ground).map(|o| o.was), open)
     }
 
     /// What the skin round `b` needs as that joint alone bends, a step at a time for as long as it
@@ -522,7 +537,7 @@ impl Case<'_> {
         for k in 1..=most {
             let x = k as f64 / STEPS as f64;
             let by = quat_slerp([0.0, 0.0, 0.0, 1.0], whole, x);
-            let pose = alone(asset, name, b, by);
+            let pose = alone(asset, name, b, by, &[]);
             let joint = Some((asset.bones[b].rest, pose.at[b]));
             let moved = |carry: &[V3]| { let mut flat = pose.flat.clone(); for (vs, d) in patch.points.iter().zip(carry) { for v in vs { for k in 0..3 { flat[3 * v + k] += d[k] as f32; } } } patch.take(&pose.on_bones(asset, &flat)) };
             let was = patch.take(&pose.skin);
@@ -532,14 +547,14 @@ impl Case<'_> {
             let next: Vec<V3> = patch.even(back.iter().map(|b| b.0).collect(), if clay.is_some() { EVEN } else { 0 });
             let got = moved(&next);
             let (before, after) = (wear(patch, &pose, &was, joint, &without), wear(patch, &pose, &got, joint, &without));
-            let off = bent.as_ref().map_or((0.0, 0.0), |c| (c.off(patch, &was, asset.ground), c.off(patch, &got, asset.ground)));
-            let better = if form { off.1 <= (0.6 * off.0).max(0.5 * self.enough) } else { !spoiled(&before, self.enough) || score(&after, self.enough) <= 0.6 * score(&before, self.enough) };
+            let off = bent.as_ref().and_then(|c| c.off(patch, &was, &got, asset.ground));
+            let better = if form { off.is_some_and(|o| o.away <= AWAY && o.now <= (0.6 * o.was).max(0.5 * self.enough)) } else { !spoiled(&before, self.enough) || score(&after, self.enough) <= 0.6 * score(&before, self.enough) };
             if !no_worse(&before, &after, self.enough, room(form)) || !better { break; }
             left = back.iter().zip(&patch.free).filter(|x| *x.1 > 0.5).map(|b| b.0.1).fold(left, f64::min);
             carry = next;
             needs.push(carry.clone());
             seen.push((before, after));
-            lost.push(off);
+            lost.push(off.map_or(0.0, |o| o.was));
         }
         Gone { needs, seen, lost, left }
     }
@@ -605,10 +620,12 @@ impl Case<'_> {
         if a.form { let _ = self.all.set(0); }
         (patch, gone, free, clay) = work(free, false)?;
         let whole_skin = self.all.get().copied().unwrap_or(gone.seen.len());
-        ensure!(!a.form || clay.is_some(), "--form goes by the clay with {name} bent, and the clay there can't be bent in stiff pieces: one shape goes through this joint, or a part has a surface of its own. Leave --form out");
+        ensure!(!a.form || clay.is_some(), "--form goes by the clay with {name} bent, and the clay there can't be bent in stiff pieces: one shape goes through this joint, or the skin round it is on more than one surface. Leave --form out");
         if let Some(c) = clay.as_ref().filter(|_| whole_skin < most) {
             let (off, open) = self.open(&free, &patch, c, name, b, whole);
             hidden = 1.0 - open.iter().sum::<f64>() / free.iter().sum::<f64>().max(1e-9);
+            ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. Turn the limb less, or leave --form out");
+            let off = off.unwrap_or(0.0);
             if a.form && off <= LOST * self.enough {
                 report["next"] = json!(format!("What shows of the skin round {name} is within {} m of the form of the clay at its furthest bend, so there is nothing to put right.", r(off * self.unit)));
                 return Ok(None);
@@ -621,9 +638,9 @@ impl Case<'_> {
         if held || !spared.is_empty() { report["heldBack"] = json!("Some of this skin lies against other skin in this clip, so the shape is held back there."); }
         let good = seen.len();
         let bent = |k: usize| scale(by, k as f64 / STEPS as f64);
-        if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) && lost[good - 1].0 <= LOST * self.enough { report["before"] = told(w, self.unit); report["next"] = json!(format!("The skin round {name} is sound at its furthest bend, so there is nothing to put right.")); return Ok(None); } }
+        if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) && lost[good - 1] <= LOST * self.enough { report["before"] = told(w, self.unit); report["next"] = json!(format!("The skin round {name} is sound at its furthest bend, so there is nothing to put right.")); return Ok(None); } }
         if good < STEPS { report["holdsTo"] = json!({"deg": round_dp(len(bent(good)).to_degrees(), 1), "of": round_dp(len(by).to_degrees(), 1)}); }
-        if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1].0 <= LOST * self.enough {
+        if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
             report["next"] = json!(format!("Past {:.0} degrees the two sides of {name} have no room for each other, and no shape can make it. Bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend.", len(bent(good)).to_degrees()));
             return Ok(None);
         }

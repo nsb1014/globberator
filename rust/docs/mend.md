@@ -49,12 +49,13 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 ```
 
 - `--bone` does this by itself where it can't put all of the skin right through the whole bend. `--form` asks for it at once.
-- `offClay` is how far what shows is off that clay, before and after, at the bend in `deg`.
+- `offClay` is how far what shows is off that clay, before and after, at the bend in `deg`. It is the same skin both times.
+  `turnedAway` is the share of it that faces into the crease afterwards, which may not be more than 0.1.
 - `leaves` is the share of the skin that lies in the crease, or where limb and body are one. It is left to the bones.
   A large share means that the limb is far into the body in that pose: turn it less, or make it thinner there.
 - Get the mount, the radii and the blend right first. If one of them changes later, run this again.
 - It works at the root and the joints of `chain` limbs. It can't at a joint in the trunk, whose shapes run through it, or
-  beside a part with a surface of its own, and says so.
+  where the skin round the joint is on more than one surface, and says so. Parts with a surface of their own elsewhere don't matter.
 - A limb in [`rig.glides`](glides.md) stays where its glide put it. The shape for its own joint doesn't move its root.
 
 ## Options

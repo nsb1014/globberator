@@ -580,3 +580,62 @@ fn a_root_that_glides_is_not_carried_by_the_shape_for_its_own_joint() {
         assert!(off < 5e-4, "{bone} at {t}: {off}");
     } }
 }
+
+/// Skin that folds over no longer faces the way the clay does. It still counts by how far off it
+/// lies, or a shape could look better by hiding what it spoils.
+#[test]
+fn skin_that_turns_away_still_counts() {
+    use gb_motion::mend::{Clay, Patch};
+    let recipe = Recipe::from_value(pinned(upright(70.0, 40.0), "arm_0")).unwrap();
+    let asset = gb_rig::asset::assemble(&recipe, &Default::default()).unwrap();
+    let b = asset.bone_index["arm_0_L"];
+    let j = asset.bones[b].rest;
+    let at = |v: usize| [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
+    let free: Vec<f64> = (0..asset.vertex_count()).map(|v| if len(sub(at(v), j)) < 0.15 { 1.0 } else { 0.0 }).collect();
+    let patch = Patch::new(&asset, &free, |_, _| true);
+    let clay = Clay::new(&asset, &patch, b).unwrap();
+    let was = patch.take(&asset.positions);
+    let same = clay.off(&patch, &was, &was, asset.ground).unwrap();
+    assert!(same.was < 1e-3 && same.now == same.was && same.away == 0.0, "{same:?}");
+    // A round piece of the front, mirrored in place so that it is inside out, and set in by 8 mm.
+    let front = add(j, [0.0, 0.0, 0.15]);
+    let c = (0..was.len()).min_by(|a, b| len(sub(was[*a], front)).total_cmp(&len(sub(was[*b], front)))).unwrap();
+    let now: Vec<V3> = was.iter().map(|p| if len(sub(*p, was[c])) < 0.09 { [2.0 * was[c][0] - p[0], p[1], p[2] - 0.008] } else { *p }).collect();
+    let over = clay.off(&patch, &was, &now, asset.ground).unwrap();
+    println!("{over:?}");
+    assert!(over.was == same.was && over.now > 7e-3 && over.away > 0.05, "{over:?}");
+    // With no skin to go by there is no answer, and not a good one.
+    let mut none = Patch::new(&asset, &free, |_, _| true);
+    none.free.fill(0.0);
+    assert!(clay.off(&none, &was, &was, asset.ground).is_none());
+}
+
+/// A shape that plays in one clip only is measured with what that clip gives it, and a thing on a
+/// surface of its own far from the joint changes nothing.
+#[test]
+fn the_form_is_measured_as_the_shape_plays_and_on_its_own_surface() {
+    let bare = pinned(upright(70.0, 40.0), "arm_0");
+    let args = ["--clip", "press", "--bone", "arm_0_L", "--form"];
+    let (free, made) = mend("form-free", &bare, &args);
+    assert!(made.is_some(), "{free}");
+    let mut worn = bare.clone();
+    worn["parts"] = json!([{"uid": "hat", "part": "prims", "surface": "independent", "mirror": false, "mount": {"bind": ["s3", "s4", 1.0], "theta": 90, "depth": 0.9}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.06, 0.06, 0.06]}]}}]);
+    let (hat, _) = mend("form-hat", &worn, &args);
+    println!("{} {} {}", free["offClay"], hat["offClay"], hat["because"]);
+    let mm = |v: &Value, k: &str| v["offClay"][k].as_f64().unwrap_or_else(|| panic!("{v}"));
+    for k in ["beforeM", "afterM"] { assert!((mm(&free, k) - mm(&hat, k)).abs() < 5e-4, "{k}: {} {}", free["offClay"], hat["offClay"]); }
+    assert!(hat["fits"] == true && mm(&hat, "turnedAway") <= 0.1);
+
+    // A bend that does harm in another clip, so that the shape gets a track in this one.
+    let args = ["--clip", "press", "--bone", "fin_1_L", "--form"];
+    let mut two = elbow();
+    two["motion"]["include"] = json!(["press", "tuck"]);
+    two["motion"]["clips"]["tuck"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0), "bone:fin_1_L.rotation": press(0.0, 0.0, 80.0)}});
+    let ((all, _), (only, one)) = (mend("form-all", &elbow(), &args), mend("form-only", &two, &args));
+    println!("{} {} {}", all["offClay"], only["plays"], only["offClay"]);
+    assert!(all["plays"] != "in this clip only" && only["plays"] == "in this clip only", "{all} {only}");
+    // It is the same shape, so it is found to do the same.
+    assert!(mm(&only, "afterM") < 0.6 * mm(&only, "beforeM") && (mm(&only, "afterM") - mm(&all, "afterM")).abs() < 1.5e-3, "{} {}", only["offClay"], all["offClay"]);
+    let g = build(&one.unwrap());
+    assert!(g.plays("press") && !g.plays("tuck"));
+}

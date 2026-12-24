@@ -184,14 +184,24 @@ fn turn(m: &[f64; 9], v: V3) -> V3 { [0, 1, 2].map(|r| m[r] * v[0] + m[3 + r] * 
 /// and they are blended again, so it shows the form that skin moved by its bones has lost there
 /// (after implicit skinning, Vaillant and others 2013).
 pub struct Clay { prims: Vec<Prim>, joins: Vec<Join>, /// How far each point of the patch lies from the clay as built.
-    off: Vec<f64> }
+    off: Vec<f64>, /// How much skin at rest each point stands for.
+    area: Vec<f64> }
+
+/// How far the skin that showed before a change was off the clay and is now, and the share of that
+/// skin that faces into a crease now. It is measured with the rest: skin that turns away hasn't come nearer.
+#[derive(Clone, Copy, Debug)]
+pub struct Off { pub was: f64, pub now: f64, pub away: f64 }
 
 impl Clay {
-    /// None where the clay can't be turned in stiff pieces: at a joint inside the body or in a
-    /// form with sections, which one shape goes through, and at a surface of its own.
+    /// None where the clay can't be turned in stiff pieces: at a joint inside the body, which one
+    /// shape goes through, and where the patch is on more than one surface. What has another
+    /// surface isn't blended with this one, so it doesn't count.
     pub fn new(asset: &Asset, patch: &Patch, bone: usize) -> Option<Clay> {
         let lay = &asset.layout;
-        if lay.shells.iter().any(|s| *s != 0) { return None; }
+        let shell_of = |r: u32| lay.prim_region.iter().position(|q| *q == r).and_then(|i| lay.shells.get(i)).copied().unwrap_or(0);
+        let on: std::collections::BTreeSet<usize> = patch.points.iter().map(|v| asset.region[v[0]]).collect::<std::collections::BTreeSet<_>>().into_iter().map(shell_of).collect();
+        let (Some(shell), 1) = (on.first().copied(), on.len()) else { return None };
+        let primitives: Vec<Prim> = lay.primitives.iter().enumerate().filter(|(i, _)| lay.shells.get(*i).copied().unwrap_or(0) == shell).map(|p| p.1.clone()).collect();
         let below = |n: &str| asset.bone_index.get(n).is_some_and(|b| std::iter::successors(Some(*b), |b| asset.bones[*b].parent).any(|b| b == bone));
         let rest: Vec<V3> = patch.points.iter().map(|v| sub([0, 1, 2].map(|k| asset.positions[3 * v[0] + k] as f64), [0.0, asset.ground, 0.0])).collect();
         let turns = |p: &Prim| -> Option<bool> { match &p.owner {
@@ -203,11 +213,12 @@ impl Clay {
             }
         } };
         let mut moving = vec![];
-        for p in &lay.primitives { moving.push(turns(p)?); }
+        for p in &primitives { moving.push(turns(p)?); }
         if moving.iter().all(|m| *m) || !moving.iter().any(|m| *m) { return None; }
         // The blend at the root goes on past it here, so that flesh meets in a round crease.
         let joins: Vec<Join> = lay.joins.iter().map(|j| Join { floor: j.k, ..j.clone() }).collect();
-        let mut c = Clay { prims: lay.primitives.clone(), joins, off: vec![] };
+        let mut c = Clay { prims: primitives, joins, off: vec![], area: vec![0.0; rest.len()] };
+        for f in &patch.faces { let a = len(cross(sub(rest[f[1]], rest[f[0]]), sub(rest[f[2]], rest[f[0]]))) / 6.0; for v in f { c.area[*v] += a; } }
         c.off = { let s = staged(&c.prims, &c.joins); rest.par_iter().map(|p| joined(&s, *p)).collect() };
         // What turns is kept as it was built, and put in place by `bent`.
         for (p, m) in c.prims.iter_mut().zip(&moving) { p.tone = m.then_some(1.0); }
@@ -222,7 +233,7 @@ impl Clay {
             let with = self.prims.iter().any(|p| p.group == j.group && p.tone.is_some()) && self.prims.iter().filter(|p| p.group == j.group).all(|p| p.tone.is_some());
             if with { Join { root: add(joint, quat_rotate(by, sub(j.root, joint))), axis: quat_rotate(by, j.axis), ..j.clone() } } else { j.clone() }
         }).collect();
-        Clay { prims, joins, off: self.off.clone() }
+        Clay { prims, joins, off: self.off.clone(), area: self.area.clone() }
     }
 
     /// For each point of the patch: the way out of the clay, how far out it lies, and how much
@@ -240,11 +251,20 @@ impl Clay {
         }).collect()
     }
 
-    /// How far the skin that shows lies off the clay, leaving out the worst twentieth.
-    pub fn off(&self, patch: &Patch, p: &[V3], ground: f64) -> f64 {
-        let mut d: Vec<f64> = self.lies(p, &patch.normals(p), ground).into_iter().zip(&patch.free).filter(|(l, free)| l.2 > 0.5 && **free > 0.5).map(|x| x.0.1.abs()).collect();
-        d.sort_by(f64::total_cmp);
-        d.get(d.len() * 19 / 20).copied().unwrap_or(0.0)
+    /// How far off the clay the skin is that shows in `was`, there and in `now`, leaving out the worst
+    /// twentieth of it. None if none of it shows.
+    pub fn off(&self, patch: &Patch, was: &[V3], now: &[V3], ground: f64) -> Option<Off> {
+        let [was, now] = [was, now].map(|p| self.lies(p, &patch.normals(p), ground));
+        let on: Vec<usize> = (0..was.len()).filter(|i| patch.free[*i] > 0.5 && was[*i].2 > 0.5).collect();
+        let all: f64 = on.iter().map(|i| self.area[*i]).sum();
+        if all <= 0.0 { return None; }
+        let most = |l: &[(V3, f64, f64)]| {
+            let mut d: Vec<(f64, f64)> = on.iter().map(|i| (l[*i].1.abs(), self.area[*i])).collect();
+            d.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut sum = 0.0;
+            d.iter().find(|x| { sum += x.1; sum >= 0.95 * all }).or(d.last()).unwrap().0
+        };
+        Some(Off { was: most(&was), now: most(&now), away: on.iter().filter(|i| now[**i].2 <= 0.5).map(|i| self.area[*i]).sum::<f64>() / all + 0.0 })
     }
 
     /// How much of each point of the patch shows, and less near what doesn't: skin in a crease is

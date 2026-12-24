@@ -297,6 +297,34 @@ fn what_is_still_in_it_is_measured_on_the_finished_skin() {
     assert!((still["by"].as_f64().unwrap() - set(&firm, still["time"].as_f64().unwrap())).abs() < 2e-3 && (still["asBuilt"].as_f64().unwrap() - was).abs() < 5e-3 && still["by"].as_f64().unwrap() > 0.97 * set(&firm, 1.0));
 }
 
+/// A part that is far under the skin all through the clip gives no dent, and that isn't the
+/// same as nothing to do. A second area on skin that the first has moved says how it lies.
+#[test]
+fn what_makes_no_dent_is_told_from_what_needs_none() {
+    let stone = |by: f64| {
+        let mut r = seal();
+        r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.09, 0], "radii": [0.05, 0.05, 0.05]}]}}]);
+        clip(&mut r, json!({"bone:stone.translation": [[0, -by, 0, 0], [2, -by, 0, 0]]}));
+        build(&soft(r, json!({"by": ["stone"], "depth": 0.01}))).unwrap()
+    };
+    let (clear, sunk) = (stone(0.0), stone(0.2));
+    println!("clear {} sunk {}", clear.row(), sunk.row());
+    assert!(clear.row()["stillIn"].is_null() && clear.row()["touches"] == 0.0 && clear.overlap("body", "stone", 0, 1.0) == 0.0);
+    let still = &sunk.row()["stillIn"];
+    let seen = sunk.touch("body", "stone", 0, still["time"].as_f64().unwrap());
+    println!("{seen}");
+    assert!(sunk.row()["touches"] == 0.0 && still["part"] == "stone" && still["into"] == "body" && still["by"].as_f64().unwrap() > 0.05, "{still}");
+    assert!(gb_tools::gates::soft_flags(&json!([sunk.report])).iter().any(|f| f["severity"] == "warning"));
+
+    let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06}));
+    r["soft"]["again"] = json!({"by": ["fin"], "depth": 0.06});
+    let f = build(&r).unwrap();
+    let (one, two) = (&f.report["soft"]["side"], &f.report["soft"]["again"]);
+    println!("one {one} two {two}");
+    let deep = range(&f, 0)[0];
+    assert!([one, two].iter().all(|x| (x["pressed"].as_f64().unwrap() - deep).abs() < 1e-3 && x["stillIn"].is_null()), "{deep}");
+}
+
 /// With too few shapes it says how far off they are, and still never goes past the depth: at
 /// the keys, between them, or where two shapes are on at once.
 #[test]

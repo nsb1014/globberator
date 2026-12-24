@@ -1478,7 +1478,9 @@ impl Animator {
         (-absorption * (1.0 - smooth(recovery)), 0.0)
     }
 
-    pub fn osc(&self, n: f64, phase: f64) -> f64 { (TAU * n * self.otime / IDLE_LOOP + phase).sin() }
+    /// Something of the idle that goes back and forth. One that holds still is half way, and not at
+    /// the look aside that the idle happens to start with.
+    pub fn osc(&self, n: f64, phase: f64) -> f64 { if self.idle_rate == 0.0 { return 0.0; } (TAU * n * self.otime / IDLE_LOOP + phase).sin() }
 
     fn compute_spine_progress(&self) -> HashMap<usize, f64> {
         let bones = &self.rig.spine;

@@ -842,7 +842,7 @@ impl Animator {
                         let count = bones.len().max(1) as f64;
                         let share = 2.0 * (k + 1) as f64 / (count * (count + 1.0));
                         (0.36 * moving * share, 0.065 * moving * share)
-                    } else {
+                    } else if self.idle_rate == 0.0 { (0.0, 0.0) } else {
                         (0.11 + 0.09 * moving, 0.035)
                     };
                     let wag = phase.sin() * yaw;

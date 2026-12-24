@@ -264,11 +264,13 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             an.advance_to(3.0 * c, 1.0 / fps);
         } else {
             an.play("idle");
-            an.advance_to(IDLE_LOOP, 1.0 / fps);
             // A loop that ends partway through a breath would snap back. One
             // too short for a whole breath holds still.
             let length = an.action_def(name).length;
-            if *lp { an.idle_rate = (length / IDLE_LOOP).round() * IDLE_LOOP / length; }
+            let rate = if *lp { (length / IDLE_LOOP).round() * IDLE_LOOP / length } else { 1.0 };
+            if rate == 0.0 { an.idle_rate = rate; }
+            an.advance_to(IDLE_LOOP, 1.0 / fps);
+            an.idle_rate = rate;
         }
         an.play(name);
         length = an.action_def(name).length;

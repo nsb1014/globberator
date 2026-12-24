@@ -78,6 +78,7 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
   | `pressedTo` | above 0.5 | the share of its area that the most pressed skin keeps |
   | `pulledTo` | below 1.7 | how many times as long the most pulled skin is |
   | `intoM` | 0 | how deep it goes into the other skin, in metres. With `--form` it leaves out the worst hundredth and the skin that is held |
+  | `deepestM` | 0 | how deep the worst single point goes, held or not. Whether parts go into each other is for `motion touch` to say |
   | `turnedOver` | 0 | the share of the skin that has folded over |
   | `volume` | 0.9 to 1.08 | what is left of the volume round the joint |
 
@@ -91,7 +92,7 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 - **`formToo`**: the skin is sound, but not as round as it was built. `--form` makes the other choice.
 - **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
 - **`stopped`**: the first bend that no shape was found for. `because` says what was wrong with the best one, and `before`, `after` and `offClay` give its numbers.
-  `intoM` there means that skin has no room. Anything else means only that this tool found no shape: one drawn by hand may still do it.
+  It speaks of that shape only. One drawn by hand may still do it.
   In a pose that is held, the joint may never be bent less than that. Then `clip` is how far it is bent, and all is measured there.
 - **`heldBack`**: some of the skin lies against other skin, or would be pushed into it, and was left alone.
 - **`stillInto`**: what is left for the motion.
@@ -119,6 +120,6 @@ It is a normal shape. [Move, add or remove places](shapes.md#place-by-place), ch
 - It is a good shape for skin and not an anatomy. It draws no kneecap, tendon or fold. Add those with `ops` in a shape of your own.
 - It counts what the clip's other shapes do, and adds to them.
 - Skin that a recipe [protects](sculpting.md), and skin that an eye, a claw or a plate sits on, isn't moved.
-- Only clay moves. Where a limb is folded so far that its two sides have no room, no shape can make it.
+- Only clay moves. Where a limb is folded so far that its two sides have no room, it is likely to find no shape.
 - With `--between`, round a limb's own root little can move, since both parts are one skin there.
   It can leave a small pit where the limb leaves the body. Look at the picture, and take out the places there if it shows.

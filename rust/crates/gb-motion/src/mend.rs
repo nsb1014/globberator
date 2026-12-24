@@ -373,7 +373,8 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64]
 /// How the patch looks at `p`: the most that skin is pressed together and pulled out, leaving
 /// out the worst hundredth, how far it is into skin, and its volume, as shares of rest.
 #[derive(Clone, Copy, Debug)]
-pub struct Wear { pub pressed: f64, pub pulled: f64, pub into: f64, /// The share of it, by area, that faces against the skin round it.
+pub struct Wear { pub pressed: f64, pub pulled: f64, pub into: f64, /// The deepest that any one point is, held or not.
+    pub deepest: f64, /// The share of it, by area, that faces against the skin round it.
     pub folded: f64, pub volume: f64 }
 
 /// What is not for a mend to answer for: how deep each point is in other skin without it, and
@@ -419,6 +420,7 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
     let mut worst = |by: &dyn Fn(&(f64, f64, f64)) -> f64| { all.sort_by(|a, b| by(a).total_cmp(&by(b))); let mut sum = 0.0; all.iter().find(|x| { sum += x.2; sum > 0.01 * total }).map_or(1.0, |x| by(x).abs()) };
     let (pressed, pulled) = (worst(&|x| x.0), worst(&|x| -x.1));
     let deep: Vec<f64> = patch.depths(&pose.skin, p).into_iter().zip(&without.points).map(|(d, s)| (d - s).max(0.0)).collect();
+    let deepest = deep.iter().copied().fold(0.0, f64::max);
     let into = if form {
         let mut area = vec![0.0; p.len()];
         for f in &patch.faces { let a = len(cross(sub(rest[f[1]], rest[f[0]]), sub(rest[f[2]], rest[f[0]]))); for v in f { area[*v] += a; } }
@@ -427,8 +429,8 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
         let all: f64 = l.iter().map(|x| x.1).sum();
         let mut sum = 0.0;
         l.iter().find(|x| { sum += x.1; sum > 0.01 * all }).map_or(0.0, |x| x.0)
-    } else { deep.iter().copied().fold(0.0, f64::max) };
-    Wear { pressed, pulled, into, folded: folded / total.max(1e-30),
+    } else { deepest };
+    Wear { pressed, pulled, into, deepest, folded: folded / total.max(1e-30),
         volume: joint.map_or(1.0, |(r, m)| patch.holds(p, m) / patch.holds(&rest, r)) }
 }
 

@@ -48,7 +48,7 @@ struct Made { at: Vec<[V3; 2]>, reach: f64, off: f64, bend: Option<(V3, f64)>, t
 enum Scope { Both, Side, Clip }
 
 /// All that a pose shows of the skin there, in the units of the recipe.
-fn told(w: &Wear, unit: f64) -> Value { json!({"pressedTo": round_dp(w.pressed, 3), "pulledTo": round_dp(w.pulled, 3), "intoM": r(w.into * unit), "turnedOver": round_dp(w.folded, 4), "volume": round_dp(w.volume, 3)}) }
+fn told(w: &Wear, unit: f64) -> Value { json!({"pressedTo": round_dp(w.pressed, 3), "pulledTo": round_dp(w.pulled, 3), "intoM": r(w.into * unit), "deepestM": r(w.deepest * unit), "turnedOver": round_dp(w.folded, 4), "volume": round_dp(w.volume, 3)}) }
 /// How far the volume may go, and how much deeper skin that is in skin may lie. Where the form of
 /// the clay is what is asked, it says how much there is, and what is in a crease is out of sight.
 fn room(form: bool) -> (f64, (f64, f64)) { if form { (0.2, (2.0, 0.3)) } else { (0.08, (1.0, 0.0)) } }
@@ -715,9 +715,8 @@ let all = free.iter().sum::<f64>().max(1e-9);
         if good < STEPS { report["holdsTo"] = json!({"deg": round_dp(len(bent(good)).to_degrees(), 1), "of": round_dp(len(by).to_degrees(), 1)}); }
         if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
             let far = len(bent(good)).to_degrees();
-            let room = report["stopped"]["because"].as_array().is_none_or(|w| w.iter().any(|w| w == INTO));
-            report["next"] = json!(if room { format!("Past {far:.0} degrees the two sides of {name} have no room for each other, and no shape can make it. Bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend.") }
-                else { format!("Past {far:.0} degrees no shape was found that puts {name} right: see stopped. The skin has room there, so one drawn by hand may still do it: globberator guide shapes. Or bend it less, share the bend with the joints beside it, or widen the limb's blend.") });
+            let because = report["stopped"]["because"].as_array().map_or("unknown".into(), |w| w.iter().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(", and "));
+            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator guide shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
             return Ok(None);
         }
         if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "look": "the bones all but flatten some of this skin, so a small move at rest is a large one here. A wider weight blend is a better cure"}); }

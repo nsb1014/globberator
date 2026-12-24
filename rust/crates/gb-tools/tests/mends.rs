@@ -343,7 +343,7 @@ fn a_side_that_is_not_alike_gets_a_shape_of_its_own() {
     if let Some(two) = two {
         assert!(one["shapes"].as_object().unwrap().iter().all(|(k, s)| two["shapes"][k] == *s) && two["shapes"].as_object().unwrap().keys().any(|k| k.starts_with("mend_fin_1_R")));
         assert!(build(&two).at("press", 0, 1.0).moved(|p| len(sub(p, [j[0], j[1] - 0.05, j[2]])) < 0.04) < 1e-4);
-    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no room"), "{v}"); }
+    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no acceptable shape was found"), "{v}"); }
 }
 
 /// A shape that comes on with a bend would come on in every clip. Where that pushes skin into
@@ -676,6 +676,7 @@ fn a_bend_that_it_finds_no_shape_for_says_what_was_wrong() {
     assert!(!because.is_empty() && s["deg"].as_f64().unwrap() > v["holdsTo"]["deg"].as_f64().unwrap(), "{v}");
     // What it blames is in the numbers beside it.
     assert!(["pressedTo", "pulledTo", "intoM", "volume"].iter().all(|k| s["before"][k].is_number() && s["after"][k].is_number()), "{v}");
+    assert!(["before", "after"].iter().all(|k| s[k]["deepestM"].as_f64().unwrap() >= s[k]["intoM"].as_f64().unwrap()), "{v}");
     assert!(s["offClay"]["beforeM"].is_number() && s["offClay"]["unevenDeg"].is_array(), "{v}");
     println!("{s}");
 }

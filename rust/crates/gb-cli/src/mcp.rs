@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(argv(json!({"action": "touch", "recipe": "r.json", "between": ["a,b", "c,d"]})), ["motion", "touch", "r.json", "--between", "a,b", "--between", "c,d"]);
         assert_eq!(argv(json!({"action": "clear", "recipe": "r.json", "clip": "walk", "between": ["a,b"], "most": 10})), ["motion", "clear", "r.json", "--clip", "walk", "--between", "a,b", "--most", "10"]);
         assert_eq!(argv(json!({"action": "mend", "recipe": "r.json", "clip": "fold", "bone": "hind_1_L"})), ["motion", "mend", "r.json", "--clip", "fold", "--bone", "hind_1_L"]);
-        assert_eq!(argv(json!({"action": "mend", "recipe": "r.json", "clip": "fold", "bone": "hind_0_L", "form": true})), ["motion", "mend", "r.json", "--bone", "hind_0_L", "--clip", "fold", "--form"]);
+        assert_eq!(argv(json!({"action": "mend", "recipe": "r.json", "bone": "hind_0_L", "clip": "fold", "form": true})), ["motion", "mend", "r.json", "--bone", "hind_0_L", "--clip", "fold", "--form"]);
         for action in ["plan", "list"] { assert_eq!(argv(json!({"action": action, "recipe": "r.json"})), ["motion", action, "r.json"]); }
     }
     #[test]

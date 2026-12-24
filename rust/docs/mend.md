@@ -11,7 +11,7 @@ globberator try RECIPE DIR/ops.json --clip fold --compare                 # look
 globberator apply RECIPE DIR/ops.json                                     # keep it
 ```
 
-It takes about 2 to 15 seconds.
+It takes about 2 to 25 seconds.
 
 ## Ask first if it is the right tool
 

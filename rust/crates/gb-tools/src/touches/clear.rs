@@ -162,7 +162,7 @@ impl Moves {
         let went = case.raw.glided(t);
         // How each gliding root goes, once for both of its ways.
         let glides: Vec<Option<[(V3, V3); 2]>> = case.joints.iter().zip(turned).map(|(j, by)| j.glide.map(|(k, _)| {
-            let at = went.get(k).map_or([0.0; 2], |x| [x[0] as f64, x[1] as f64]);
+            let at = went.get(k).map_or([0.0; 2], |x| x.at.map(|x| x as f64));
             case.glides.moves_with(k, [at[0] + by[0], at[1] + by[1]], &p.wm, &p.wp, &p.on)
         })).collect();
         let glide = |j: usize, a: V3| glides[j].map(|g| (add(scale(g[0].0, a[0]), scale(g[1].0, a[1])), add(scale(g[0].1, a[0]), scale(g[1].1, a[1]))));
@@ -420,7 +420,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["changed"] = json!(false);
         report["cleared"] = json!(built_in.is_empty());
         report["note"] = json!(if named { "They don't go into each other here, so there is nothing to change." } else { "The clip brings no two parts into each other here, so there is nothing to change in it." });
-        told(&mut report, Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &[], range: &[] }.off(&before, &times));
+        told(&mut report, Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &[], most: None, range: &[] }.off(&before, &times));
         superseded(&mut report, slot.is_some(), &id, &given, out)?;
         report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
         return Ok(report);
@@ -534,7 +534,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut guards: Vec<usize> = vec![];
     let mut spacing = 0.1f64;
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
-    let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, range: &range };
+    let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, most: a.most, range: &range };
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
         let mut tries = 0;
     for _ in 0..6 {
@@ -634,7 +634,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         // Bones are quick to look at, so they are held between the keys too.
         let mut often: Vec<(f64, Option<usize>)> = looks.iter().enumerate().map(|(i, t)| (*t, Some(i))).chain(plan.times.iter().copied().chain(middles(&plan.times)).filter(|t| looks.iter().all(|x| (x - t).abs() > 1e-6)).map(|t| (t, None))).collect();
         often.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let raw_glides: Vec<Vec<[f32; 3]>> = often.iter().map(|t| raw.glided(t.0)).collect();
+        let raw_glides: Vec<Vec<gb_motion::Went>> = often.iter().map(|t| raw.glided(t.0)).collect();
         let raw_turns: Vec<Vec<Quat>> = often.iter().map(|t| case.turns(t.0)).collect();
         let mut look = |keys: &[Vec<f64>], ask: Ask| -> Result<Vec<Want>> {
             let curves = case.curves(&plan, keys);
@@ -692,7 +692,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     let unit = LIMIT.to_radians() * joint.glide.map_or(1.0, |g| g.1);
                     if let Some((k, _)) = joint.glide {
                         // Within its range, both ways.
-                        let (at, range) = (raw_glides[row].get(k).map_or([0.0; 2], |x| [x[0] as f64, x[1] as f64]), case.glides.ways[k].range());
+                        let (at, range) = (raw_glides[row].get(k).map_or([0.0; 2], |x| x.at.map(|x| x as f64)), case.glides.ways[k].range());
                         for c in 0..2 { for (sign, room) in [(1.0, at[c] + turned[j][c] - range[c][0]), (-1.0, range[c][1] - at[c] - turned[j][c])] {
                             wants.push(Want { t, kind: Of::Guard, equal: false, have: room / unit, gain: own.iter().map(|&k| (k, sign * dofs[k].1[c] / unit)).collect(), label: limit_label + 2 * j });
                         } }

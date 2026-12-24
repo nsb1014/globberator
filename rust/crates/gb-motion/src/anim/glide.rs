@@ -1,12 +1,13 @@
 //! Glides on a clip as it is recorded, while the limbs can still be solved.
 use super::rig::AnimRig;
+use crate::clip::Went;
 use gb_core::math::*;
 use serde_json::{json, Value};
 
 /// Keep every glide in its range, put the roots there, and bring back the ends that stay.
-/// Says where a glide was asked for too much. How far an end is pulled off goes with the amounts.
+/// Says where a glide was asked for too much. Where an end is meant to be goes with the amounts.
 #[allow(clippy::too_many_arguments)]
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bool, went: &mut [Vec<[f64; 2]>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)]) -> (Value, Vec<Vec<[f32; 3]>>) {
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bool, went: &mut [Vec<[f64; 2]>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)]) -> (Value, Vec<Vec<Went>>) {
     if rig.glides.is_empty() { return (Value::Null, vec![]); }
     let frames = quats.len() - 1;
     let time = |f: usize| round_dp(duration * f as f64 / frames as f64, 4);
@@ -23,7 +24,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bo
         rows[&rig.names[way.bone]] = json!({});
         if past.0 > 0.0 { rows[&rig.names[way.bone]]["cutShort"] = json!({"by": round_dp(past.0, 5), "time": time(past.1)}); }
     }
-    let mut at: Vec<Vec<[f32; 3]>> = went.iter().map(|g| g.iter().map(|x| [x[0] as f32, x[1] as f32, 0.0]).collect()).collect();
+    let mut at: Vec<Vec<Went>> = went.iter().map(|g| g.iter().map(|x| Went::to(x.map(|x| x as f32))).collect()).collect();
     settle(rig, parents, &limbs(rig, &[]), &mut at, quats, trans, scales, shapes);
     if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
     (rows, at)
@@ -55,16 +56,18 @@ pub fn takes(rig: &AnimRig, parents: &[Option<usize>], rest: &[V3]) -> Vec<Optio
     out
 }
 
-/// Put the roots where they go and leave the ends of `limbs` where they are.
+/// Put the roots where they go and leave the ends of `limbs` where they are, or bring them
+/// to where they were meant to be.
 #[allow(clippy::too_many_arguments)]
-pub fn settle(rig: &AnimRig, parents: &[Option<usize>], limbs: &[Option<(usize, Vec<usize>)>], at: &mut [Vec<[f32; 3]>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)]) {
+pub fn settle(rig: &AnimRig, parents: &[Option<usize>], limbs: &[Option<(usize, Vec<usize>)>], at: &mut [Vec<Went>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)]) {
     let mut more = vec![];
     rig.glides.apply(at, quats, trans, scales, shapes, |k, f, q, t, to| {
         let b = rig.glides.ways[k].carrier;
         let Some((li, bones)) = &limbs[k] else { (q[b], t[b]) = to; return };
         // Nothing has moved the root, so there is nothing to bring back.
         if (0..4).all(|i| (q[b][i] - to.0[i]).abs() < 1e-9) && len(sub(t[b], to.1)) < 1e-9 { return; }
-        more.push((k, f, super::hold::keep(rig, parents, *li, bones, b, to, None, q, t, &scales[f])));
+        let meant = at[k][f].meant(rig.glides.end(bones[super::hold::end(bones.len())], q, t, &scales[f]));
+        more.push((k, f, super::hold::keep(rig, parents, *li, bones, b, to, Some(meant), q, t, &scales[f])));
     });
-    for (k, f, off) in more { at[k][f][2] += off as f32; }
+    for (k, f, off) in more { at[k][f].set(off); }
 }

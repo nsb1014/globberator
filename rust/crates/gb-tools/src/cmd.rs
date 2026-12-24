@@ -66,20 +66,20 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json
-  reference render RECIPE|--glb FILE --view side|front|top --scale PX_PER_UNIT --out DIR [--id ID] [--pad 16]
+  reference render RECIPE|--glb FILE --view side|front|top --scale PX_PER_UNIT --out DIR [--id ID] [--pad 16] [--lod N] [--voxel V]
                                        a known orthographic silhouette, a region label image and the manifest source for them
-  reference lock MANIFEST.json --recipe RECIPE|--glb FILE --out LOCK.json
+  reference lock MANIFEST.json --recipe RECIPE|--glb FILE [--lod N] --out LOCK.json
                                        calibrate every reference view once; comparisons reuse the transforms
-  reference compare RECIPE|--glb FILE --lock LOCK.json --out DIR [--against COMPARISON.json]
+  reference compare RECIPE|--glb FILE --lock LOCK.json --out DIR [--against COMPARISON.json] [--lod N] [--voxel V]
                                        masks, contours, landmarks, regions, gaps and findings per view; gains and
                                        regressions against an earlier comparison, held-out views flagged
-  reference propose RECIPE --lock LOCK.json --out DIR [--spec SEARCH.json] [--rounds N]
+  reference propose RECIPE --lock LOCK.json --out DIR [--spec SEARCH.json] [--rounds N] [--voxel V]
                                        bounded search over the suggested controls on the fitted views, then every
                                        view's gains, regressions and unchanged measures
   reference list|use NAME|promote NAME --dir DELIVERY [--project DIR]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR] [--summary TEXT] [--replace]
-  preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON]
+  preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON] [--project DIR]
   preset status RECIPE|DIR ... [--project DIR]
                                        which copies are behind the project's presets, and what changed on each side
   preset update RECIPE [--uid UID] [--out NEXT] [--project DIR]
@@ -142,7 +142,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   kept RECIPE.json --deliver DIR [--id N] [--brief TEXT] [--seconds 3] [--view three_quarter] [--no-video]
                                        copy the checked files of a finished version, with each clip on video and a list of the files
   try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
-  video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
+  video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label] [--lod N] [--voxel V]
   mcp                                  MCP server over stdio
 
 views: side front three_quarter top rear head paw paw_side low_side part:UID joint:BONE";
@@ -404,26 +404,35 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
 /// nothing, and what comes back would look like the answer to it.
 pub(crate) fn known_options(argv: &[String]) -> Result<()> {
     let Some((cmd, rest)) = argv.split_first() else { return Ok(()) };
-    let named = |cmd: &str| -> Vec<&str> {
-        let mut out = vec![];
-        let mut mine = false;
+    let a = Args::parse(rest);
+    // A line of help starts with the command and, for some, what it is to do: `motion clear RECIPE`.
+    let entry = |l: &'static str| -> Option<(&'static str, Vec<&'static str>)> {
+        let l = l.strip_prefix("  ").filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))?;
+        let mut words = l.split("  ").next()?.split(' ');
+        Some((words.next()?, words.take_while(|w| !w.trim_start_matches(['[', '(']).starts_with("--")).flat_map(|w| w.split('|')).filter(|w| w.bytes().all(|c| c.is_ascii_lowercase())).collect()))
+    };
+    let first = a.pos.first().map(String::as_str);
+    let named = |cmd: &str| -> Option<Vec<&str>> {
+        let (mut out, mut known, mut mine) = (vec![], false, false);
         for line in USAGE.lines() {
-            if let Some(l) = line.strip_prefix("  ").filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase())) { mine = l.split_whitespace().next() == Some(cmd); }
+            if let Some((c, does)) = entry(line) { mine = c == cmd && (does.is_empty() || first.is_some_and(|f| does.contains(&f))); known |= mine; }
+            if line.is_empty() { mine = false; }
             if mine { out.extend(line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter_map(|w| w.strip_prefix("--")).filter(|w| !w.is_empty())); }
         }
-        out
+        known.then_some(out)
     };
-    let mut takes = named(cmd);
-    if takes.is_empty() { return Ok(()); }
+    // What isn't in the help says so itself.
+    let Some(mut takes) = named(cmd) else { return Ok(()) };
     // The help says `[build options]` for these.
-    if matches!(cmd.as_str(), "check" | "keep") { takes.extend(named("build")); }
+    if matches!(cmd.as_str(), "check" | "keep") { takes.extend(named("build").unwrap()); }
     takes.sort_unstable();
     takes.dedup();
     // For the engine's own tests.
     let quiet = ["ao-rays", "debug-clip"];
-    let a = Args::parse(rest);
     if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| !takes.contains(&o.as_str()) && !quiet.contains(&o.as_str())) {
-        bail!("{cmd} has no option --{o}. It takes {}", takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
+        let whole = USAGE.lines().filter_map(entry).find_map(|(c, does)| (c == cmd).then(|| does.into_iter().find(|d| first == Some(*d))).flatten()).map_or(cmd.clone(), |f| format!("{cmd} {f}"));
+        if takes.is_empty() { bail!("{whole} has no option --{o}. It takes none"); }
+        bail!("{whole} has no option --{o}. It takes {}", takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
     }
     Ok(())
 }

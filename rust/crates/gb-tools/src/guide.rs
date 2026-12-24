@@ -30,7 +30,7 @@ const PAGES: &[(&str, &[Page])] = &[
     ("Shape", pages! {
         "trunk-frames": "Bend or roll the trunk, or make its sides differ",
         "creature-assembly": "Put limbs, tips and parts together",
-        "limb-shape": "Give a thigh, a shoulder or a paddle its real shape",
+        "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, or stop its skin tearing as it swings",
         "tips-and-hinges": "Feet, hands, claws and hinged pieces",
         "rows": "Scales, plates, spines and feathers, and which lies on top",
         "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",

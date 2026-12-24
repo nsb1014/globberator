@@ -473,6 +473,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         tones.extend(skin.tones);
         region.extend(skin.nearest.iter().map(|&k| prim_regions.get(k as usize).copied().unwrap_or(0)));
     }
+    let start = std::time::Instant::now();
+    // A joint is centred in the flesh of its bone. How widely the skin blends says nothing about
+    // where that is, so the pivots are found before it spreads.
+    let crisp = lay.limbs.iter().any(|(_, l)| l.resolved.get("skinSpread").is_some_and(|v| !v.is_null())).then(|| (skin_index.clone(), skin_weight.clone()));
+    crate::spread::apply(&lay, &bone_index, &crate::spread::Surface { positions: &positions, indices: &indices, region: &region, allowed: &graph }, &mut skin_index, &mut skin_weight)?;
+    skin_time += start.elapsed();
     let mut mesh_start = vec![];
     for (mi, m) in lay.meshes.iter().enumerate() {
         let vo = (positions.len() / 3) as u32;
@@ -516,7 +522,16 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             }
             rows
         }
-        None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
+        None => match &crisp {
+            // Meshes that came after the clay have their own.
+            Some((i, w)) => {
+                let (mut i, mut w) = (i.clone(), w.clone());
+                i.extend_from_slice(&skin_index[i.len()..]);
+                w.extend_from_slice(&skin_weight[w.len()..]);
+                centre_pivots(recipe, &lay, bones, &positions, &indices, &i, &w)
+            }
+            None => centre_pivots(recipe, &lay, bones, &positions, &indices, &skin_index, &skin_weight),
+        },
     })?;
     let fitted_contacts = fit_contacts(&lay, &bones, &bone_index, &positions, &skin_index, &skin_weight, &mut contacts)?;
     let draft = opts.uncaged && opts.sculpt == SculptMode::Off && !lay.sculpt.is_empty();

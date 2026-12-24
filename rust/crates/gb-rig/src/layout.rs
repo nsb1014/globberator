@@ -351,6 +351,7 @@ fn validate_chain(limb: &Value, index: usize) -> Result<()> {
     }), fail("rig.invalidChain", "radii", "missing or negative joint radii",
         "Supply one nonnegative radius per joint including the terminal"));
     parts::sections::check(limb).map_err(|w| Diagnostic::error("rig.invalidSection", uid, format!("/limbs/{index}/{}", w.at), w.what, w.fix))?;
+    crate::spread::read(limb, spans.len()).map_err(|(what, fix)| Diagnostic::error("rig.invalidSkinSpread", uid, format!("/limbs/{index}/skinSpread"), what, fix))?;
     if let Some(names) = limb.get("joints").filter(|v| !v.is_null()) {
         ensure!(names.as_array().is_some_and(|a| {
             a.len() == spans.len() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty()))

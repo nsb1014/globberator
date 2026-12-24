@@ -38,8 +38,25 @@ Between two sections the shape flows smoothly and never swells past either. The 
 4. **Keep the inner side flat,** so that two thighs don't meet.
 5. **Look at it bent:** `rom RECIPE --joints hind_0_L --out DIR` draws the joint both ways.
 
-A haunch moves more skin than a tube does, so a deep swing still creases where it meets the body. Share a deep swing with the
-pelvis or the limb's `girdle` bone (`describe --part chain`), as an animal does.
+## Let the skin follow a deep swing
+
+Skin far from a joint has a long way to go when the limb turns. If only a narrow band takes part, it tears open on
+one side and folds over itself on the other. `skinSpread` widens the band with the distance from the joint:
+
+```json
+{"uid": "hind", "skinSpread": 0.7}
+```
+
+- **0.7** suits a haunch, a shoulder or a flipper. The skin close to the joint stays crisp and the limb stays firm.
+- **Higher,** up to 1.5, is smoother still, and the limb sinks into the body a little more as it turns.
+- **A list** such as `[0.7, 0.3]` does the next joints too. A knee or an elbow of bone looks best left at 0. A
+  flipper or a tentacle takes more.
+- **What it can't do:** a thigh swung right up against the belly still makes a crease there, as a real one does. Share
+  such a swing with the pelvis or the limb's `girdle` bone (`describe --part chain`).
+
+It works with or without `sections`. A limb whose `surface` is `independent` has no skin across its root to spread.
+
+## Paddles and other forms
 
 A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above
 one `clay.voxel`, or its edge comes out ragged.

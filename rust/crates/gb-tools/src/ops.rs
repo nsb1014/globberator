@@ -37,7 +37,8 @@ pub fn describe_examples() -> Value {
                  "segments": [[0.04, -0.13, 0.05], [0.0, -0.15, -0.05]],
                  "radii": [0.05, 0.032, 0.022],
                  "sections": [{"at": -0.4, "front": 0.055, "back": 0.07, "out": 0.035}, {"at": 0.3, "front": 0.06, "back": 0.085, "out": 0.04},
-                              {"at": 1, "back": 0.038}, {"at": 1.3, "front": 0.026, "back": 0.038}]}}]},
+                              {"at": 1, "back": 0.038}, {"at": 1.3, "front": 0.026, "back": 0.038}],
+                 "skinSpread": 0.7}}]},
             {"id": "primitive_chain",
              "summary": "A jointed primitive part on top of the trunk: one cone along a three-joint chain, bones sail, sail_1 and sail_end.",
              "fields": "describe --part prims",
@@ -196,6 +197,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "radii": "radius at each joint", "scale": "uniform scale",
                 "sections": "[{at, front, back, out, in}, ...] in place of the round tube: how far the flesh reaches to each side of the bone, at joint number `at` (0 the first joint, 0.5 half way to the next, -0.4 above it inside the body). A side left out keeps the radius. Gives a haunch, a shoulder or a paddle (guide limb-shape)",
                 "sectionsFront": "[x, y, z] in the limb frame: which way the front of the sections faces at the first bone. Needed only where that bone points straight up", "blend": "blend between segments (default 0)",
+                "skinSpread": "how widely the skin round the root shares its turn, as a share of the distance from the joint, 0 to 1.5 (default 0: the narrow band of clay.weightFalloff). Try 0.7 where a deep thigh, shoulder or flipper tears or folds as it swings. A list gives one for each segment's joint",
                 "rootBlend": "blend radius where the limb meets the body (units, default 0.05)",
                 "surface": "joined (root blend), continuous (full host blend), independent (its own shell and weights) or separate (a thing it wears, holds or lives in, exported as its own mesh). On a limb or part beside uid. See describe --skin.",
                 "rootReach": "how far along the first bone the limb blends into the body, in its lengths (default 1/3). Widen it where the upper limb is enclosed in the body (a quadruped's upper arm and thigh, a bird's thigh, a flipper to the wrist); past it the limb keeps a two-voxel seam from the body",
@@ -544,7 +546,7 @@ fn fresh_container(prefix: Option<(&str, usize)>, parent_segs: &[Seg], next_seg:
                     | (Some("sculpt"), Some("ops"))
                     | (Some("skeleton"), Some("joints"))
                     | (_, Some(
-                        "radii" | "sections" | "offset" | "rot" | "segments" | "joints" | "shapes"
+                        "radii" | "sections" | "sectionsFront" | "skinSpread" | "offset" | "rot" | "segments" | "joints" | "shapes"
                             | "keys" | "chain" | "ops" | "anchors" | "rails" | "connect"
                             | "bind" | "forward" | "up" | "bendLimits" | "girdleCycle"
                             | "pasternCycle" | "bulges" | "contour" | "paint"

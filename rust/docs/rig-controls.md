@@ -3,6 +3,7 @@
 Choose how each limb or part meets the rest of the creature. Put `surface`
 beside the item's `uid`. This controls clay meshing and automatic skinning.
 Bones keep their existing parents, so the same motion can drive each version.
+If the skin tears or folds where a limb swings, set its [`skinSpread`](limb-shape.md#let-the-skin-follow-a-deep-swing).
 
 | `surface` | When to use it | Result |
 | --- | --- | --- |

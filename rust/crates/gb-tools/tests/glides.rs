@@ -534,7 +534,7 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
     assert!(row(&far).get("skinMovedAfter").is_none() && row(&far).get("squeezedFlat").is_none(), "{}", row(&far));
     // Out in front of the root and in behind it: it only tilts.
-    let tilted = row(&with(json!([ball(0.08, 0.03, 0.027), ball(-0.08, 0.03, -0.027)]), 6.0));
+    let tilted = row(&with(json!([ball(0.08, 0.03, 0.027), ball(-0.08, 0.03, -0.027)]), 4.0));
     let (went, turned) = (tilted["skinMovedAfter"]["distance"].as_f64().unwrap(), tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
     assert!(went < 0.004 && turned > 4.0, "{tilted}");
     // Drawn together into one place, it has no way to face at all. No op does that to skin

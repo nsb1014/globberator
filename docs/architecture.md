@@ -41,12 +41,30 @@ A model made elsewhere can join a recipe through
 | [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
 | [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |
 
+## The order in a clip
+
+Each step sees what the ones before it left. A later one never moves what an earlier one measured, except where it says so.
+
+1. **Pose:** the gait or your tracks, drivers, `ops` and holds, planted feet, then [corrections](../rust/docs/clear.md).
+2. **Roots and loops:** [glides](../rust/docs/glides.md) put each limb's root on the body, then [links](../rust/docs/links.md) close.
+3. **Shapes that follow a bend,** with every turn final.
+4. **[Loose skin](../rust/docs/loose.md),** thrown by that motion.
+5. **[Soft skin](../rust/docs/soft.md),** pressed by where the limbs are now.
+6. **[Pads](../rust/docs/pads.md),** flattened by the ground.
+7. **Grips are measured.** If the skin they hold has moved, the clip is posed once more with that known, and steps 2 to 6 run again.
+   It happens once. What is still off is in the hold's report, which is always of the finished clip.
+
+[Mended](../rust/docs/mend.md) shapes are made beforehand from a clip that you choose. They follow a joint in step 3, or have their own track in
+that clip.
+
 ## Not supported
 
 - **Pressure and friction.** A planted foot is held in place, but no load is solved. Contact means that two surfaces meet or
   overlap, and that a recipe can say it is meant. It says nothing about how hard they press.
 - **Proof that parts never touch.** Clips are measured at keys and between them, not at every instant. Fixes are worked out
   on the dense clay, so measure every detail level of the exported file before you deliver it.
+- **Everything giving way at once.** Two grips in one dent change it for each other after both are solved, by about a hundredth of the
+  body. A glide doesn't follow loose skin, and warns when a dent moves the skin under its root.
 - **Skin that folds over and touches itself,** and a belly wrapped over an edge or a boulder.
 - **A hinge on the first joint of an authored branch** isn't enforced.
 - **Recipes from a GLB.** You can use a model [as a shape](../rust/docs/import.md), not turn it back into a recipe.

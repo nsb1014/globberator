@@ -26,6 +26,7 @@ bend to a dog's spine.
   `overlay`, time and delay are fractions of the recorded clip (0 to 1).
   For a new action, omit `base` and put the keys in `tracks` in seconds.
   `length` can trim or extend it. A looping action breathes, unless it lasts under 3 seconds.
+  Then it stands still and looks straight ahead.
 - Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
   recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
   keys under 180 degrees.

@@ -70,12 +70,15 @@ impl File {
         }
         len(sub(self.joint(clip, bone, t), add(scale(mix(at), 1.0 / self.scale), scale(norm(mix(out)), gap))))
     }
-    /// The worst of that while the report says it is firm, at least at every key and half way between.
+    /// The worst of that while the report says it is firm, at every key, half way between and at even steps.
     fn worst(&self, clip: &str, bone: &str, p: &Place, gap: f64) -> f64 {
         let mut worst: f64 = 0.0;
+        let c = self.report.as_array().unwrap().iter().find(|c| c["name"] == clip).unwrap();
+        let halves = 2 * (c["frames"].as_u64().unwrap() as usize - 1);
+        let keys: Vec<f64> = (0..=halves).map(|i| c["duration"].as_f64().unwrap() * i as f64 / halves as f64).collect();
         for s in self.hold(clip)["firmKeys"].as_array().expect("firm") {
             let (a, b) = (s[0].as_f64().unwrap(), s[1].as_f64().unwrap());
-            for i in 0..=120 { worst = worst.max(self.off(clip, bone, p, gap, a + (b - a) * i as f64 / 120.0)); }
+            for t in (0..=120).map(|i| a + (b - a) * i as f64 / 120.0).chain(keys.iter().copied().filter(|t| *t > a && *t < b)) { worst = worst.max(self.off(clip, bone, p, gap, t)); }
         }
         worst
     }

@@ -30,18 +30,50 @@ measuring. Keep the frame with the worst result so a reviewer can reproduce it.
 
 ## Rust engine and Blender handoff
 
-Check real Three.js playback on one or more exported Rust game GLBs, using
-Node without a GPU or Blender. From the repository root:
+### Three.js playback
+
+From the repository root, install the pinned development dependency and
+check one or more animated game GLBs built with `python3 pf.py rust build`:
 
 ```sh
 npm ci --prefix rust/tools --include=dev
-cargo run --locked --release --manifest-path rust/Cargo.toml -p gb-tools \
-  --example three_playback -- creature.glb
+cargo run --locked --release --manifest-path rust/Cargo.toml -p gb-tools --example three_playback -- /path/to/asset.glb
 ```
 
-Pass multiple GLB paths to check them together. This compares joint and
-skinned-vertex positions against Rust playback, not the artistic intent of
-the motion or engine-specific constraints.
+This command needs Node 20+ but no GPU, browser or other checkout. It fails
+if the runtime is missing, playback fails, or a sampled world position
+differs by more than 0.0001 m (0.1 mm, above ordinary float rounding).
+It compares the Rust renderer with Three.js GLTFLoader, AnimationMixer
+and CPU skinning on the **same file**. It replaces only texture decoding.
+The supported input is the Rust export layout: one shared skin, one
+primitive per mesh, uniquely named animations.
+
+Every clip is tested at up to 32 evenly distributed intervals (start key
+and true midpoint), plus its final key without wrapping. Every LOD is
+checked at every sample, including every joint and up to 128 evenly
+spaced vertex indices per LOD. Each JSON result reports the clip names,
+LOD count, time sample count and maximum error. This is playback parity,
+not a check of artistic quality, GPU rendering or anatomical joint limits.
+
+With the development dependency installed, the creature fixture
+test also runs this check on its temporary exports and verifies that a
+deliberate 1 cm skinned-vertex error is rejected. Otherwise the Rust suite
+remains Node-independent for this check. To run that test explicitly:
+
+```sh
+cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates creature_fixtures_pass_hard_gates -- --nocapture
+```
+
+To compare contact events and the loop seam too, for in-place and root-motion clips:
+
+```sh
+globberator motion samples GAME.glb --out SAMPLES.json
+node rust/tools/three_motion_parity.mjs rust/tools GAME.glb SAMPLES.json OUT.json
+```
+
+A missing seam sample, an open seam or a repeat that departs from the engine fails, and the script exits 1.
+
+### Handoff
 
 Run `python3 -m unittest tests.test_local_engine` to check launcher
 failure handling without compiling the engine.

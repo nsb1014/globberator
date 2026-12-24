@@ -17,9 +17,9 @@ edit, look, edit loop for modeling and animation, on any creature.
 | `rust/crates/gb-render`, `gb-tools`, `gb-cli` | Drawing, commands and checks, the program and MCP server |
 | `rust/docs` | The guides `globberator guide` prints |
 | `globberator/`, `pf.py` | The Blender round trip, in Python |
-| `docs/build-anything-plan.md` | What is built, what is next, and why |
+| `docs/architecture.md` | How it fits together, why, and what it can't do |
 
-See [architecture](docs/architecture.md) and the [Rust README](rust/README.md).
+See also the [Rust README](rust/README.md).
 
 ## Build and test
 
@@ -64,9 +64,8 @@ There are already many. Before you add one, ask what someone would do differentl
   `guide.rs`, with a line that says when to read it.
 - **What a command takes** goes in its help, and in its MCP tool.
 - **What to do about a problem** goes in the error or warning.
-- **Why it was built that way** goes in the plan or a code comment.
+- **Why it was built that way** goes in a code comment, or in `docs/architecture.md` if it
+  decides more than one tool.
+- **What a change proved** goes in its pull request. Don't commit evidence, renders,
+  finished plans or model files.
 - **This page** holds only what every change to Globberator needs.
-
-## Leave alone
-
-`docs/construction-evidence` records past runs. Don't edit it to match new code.

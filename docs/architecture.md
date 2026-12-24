@@ -19,8 +19,40 @@ A model made elsewhere can join a recipe through
 
 ## Principles
 
-- **The recipe is the product.** A recipe is small, versioned, readable JSON. The same recipe always builds the same creature.
-- **Standard assets.** Exports are skinned glTF with baked clips, so any engine or tool that reads glTF can use them.
+- **The recipe is the product.** It is small, readable JSON, and the same recipe always builds the same creature.
+- **General tools, no parts library.** The engine first shipped finished parts. A stock wing flew well but
+  couldn't fold, and a wing built from general tools did both. So a new need becomes a general tool. Parts worth reusing are
+  [saved in the project](../rust/docs/presets.md) that needs them.
+- **Edits name things.** An edit names a part, a place or a bone, never a vertex, so it survives a rebuild.
+- **Looking is free, checking is asked for.** [`try`](../rust/docs/try.md) runs no checks. [`keep`](../rust/docs/keep.md) saves
+  a version and checks it in the background. Passing the checks doesn't mean that it looks natural.
+- **Everything is baked.** Contact, soft skin, springs and holds are worked out when a clip is built, and repeat exactly.
+  The game plays joints and morph targets, which any glTF player supports.
+- **Nothing is on by default.** A recipe that doesn't use a feature builds the same file as before.
+
+## Why some tools work as they do
+
+| Tool | Reason |
+| --- | --- |
+| [Resting on the ground](../rust/docs/pads.md) | A morph is applied before the joints bend the skin, so on a tilted body its push isn't straight up. Every key is solved on the final posed skin. |
+| [Soft skin](../rust/docs/soft.md) | The dent is worked out for each place and key, then a few keys' dents are kept as shapes. A fixed grid of dents left a hollow round the limb and took many times more shapes. |
+| [Mending](../rust/docs/mend.md) | Skin is relaxed towards its form at rest from small bends up. From the full bend alone it settles into folds. |
+| [Loose skin](../rust/docs/loose.md) | An area moves as one lump. Linked areas let a jolt travel, without a simulation. |
+| [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
+| [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |
+
+## Not supported
+
+- **Pressure and friction.** A planted foot is held in place, but no load is solved. Contact means that two surfaces meet or
+  overlap, and that a recipe can say it is meant. It says nothing about how hard they press.
+- **Proof that parts never touch.** Clips are measured at keys and between them, not at every instant. Fixes are worked out
+  on the dense clay, so measure every detail level of the exported file before you deliver it.
+- **Skin that folds over and touches itself,** and a belly wrapped over an edge or a boulder.
+- **A hinge on the first joint of an authored branch** isn't enforced.
+- **Recipes from a GLB.** You can use a model [as a shape](../rust/docs/import.md), not turn it back into a recipe.
+- **Materials that change over time,** such as drying. Make a wet and a dry version.
+- **Left to Blender:** placing single vertices, retopology, freehand brushes, hair, cloth, fluid and final art renders. The engine draws its own
+  review pictures and videos (`try`, `render`, `video`), so you don't need Blender to look at your work.
 
 ## Blender side
 

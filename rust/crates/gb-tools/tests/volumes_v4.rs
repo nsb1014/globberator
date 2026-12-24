@@ -1,4 +1,4 @@
-//! Phase 4 volume tests from docs/construction-roadmap.md: closed custom
+//! Volume tests: closed custom
 //! station contours (deferred from phase 2), swept profiles on authored
 //! branches with a girdle (deferred from phase 3), and broad masses.
 mod common;

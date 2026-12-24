@@ -1,4 +1,4 @@
-//! Phase 4 attachment tests from docs/construction-roadmap.md: each limb's
+//! Attachment tests: each limb's
 //! and part's authored connection (weld, overlap or clear) is rechecked on
 //! every exported LOD through the `_REGION` tags, and the exit test's broken
 //! attachments (a crossed membrane rail, a detached tip, a free limb fused to

@@ -1,4 +1,4 @@
-//! Phase 1 exit tests from docs/construction-roadmap.md: a new project is a
+//! A new project is a
 //! motion-free blank, proved on the exported GLB, while legacy behaviour is
 //! pinned separately in `legacy_controls.rs`. Everything runs through the
 //! command handler shared by the CLI and MCP.
@@ -57,7 +57,7 @@ fn exported_blank_has_no_animations_and_authored_swim_exports_alone() {
     assert_eq!(glb_animations(&glb), Vec::<String>::new(), "a new blank exported clips");
     assert_eq!(glb_skins(&glb), 1);
 
-    // The roadmap's station probe: a middle station and bone with an authored swim.
+    // Station probe: a middle station and bone with an authored swim.
     let mut r = read_json(&blank);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));

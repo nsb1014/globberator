@@ -1,4 +1,4 @@
-//! Phase 3 exit tests from docs/construction-roadmap.md: strict nested
+//! Strict nested
 //! fields, authored joint trees, topology edits, constraints and reach, local
 //! frames for tips and children, and the phase 3 row of the swimmer
 //! integration slice. Everything runs through the command handler shared by

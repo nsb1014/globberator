@@ -14,9 +14,7 @@ Start from `blank` and build the anatomy the brief calls for.
 ## The blank template
 
 `new` writes `blank` by default, and `blank` is the only built-in starter
-template (`--template blank`). Earlier versions also shipped a `quadruped`
-starter; that starter was removed so new projects do not default to one body
-plan. The blank has two
+template (`--template blank`). It has two
 spine stations, `r0` at the rear and `r1` at the front, carrying the
 bones `pelvis` and `chest`. These names are ordinary identifiers that you
 can rename or replace. It has no limbs, parts or face.
@@ -24,8 +22,7 @@ can rename or replace. It has no limbs, parts or face.
 The blank also sets `"motion": {"include": []}`, so it builds with no
 animation clips. Add motion explicitly. Set `motion.include` to the clips
 you want, or set `motion` as the example below does. Recipes without
-`motion.include`, including those made from earlier blanks, keep the
-engine's stock clip selection.
+`motion.include` get the engine's stock clip selection.
 
 Stations in a version 1 recipe stay on the midline. To bend the trunk
 sideways, roll its section or give each side its own extent, set

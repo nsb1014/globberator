@@ -61,7 +61,10 @@ earlier render as a design reference only when the user picks it.
 | Cut ridges, grooves or a scar into the surface | `sculpting` |
 | Use a model made elsewhere | `import` |
 | Add joints that branch | `skeleton` |
-| Keep a hand or foot on something, or write a gait | `motion-ops` |
+| Keep a hand or foot on something | `holds` |
+| Write a gait, or tune a walk, gallop or fin stroke | `gaits`, `walks` |
+| Write a movement as a few named moves | `motion-ops` |
+| Let a limb press into soft skin, or fix skin a pose spoils | `soft`, `mend` |
 | Move single bones | `motion-controls` |
 | Fold, raise or curl many bones from one value | `drivers` |
 | Fill a pouch, move a face or flex a muscle | `shapes` |

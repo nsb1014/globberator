@@ -112,7 +112,7 @@ which lies on top. Add `layer` to the row:
   follow each other open about their roots, and others lift. They start to move
   about a tenth of a second early, so nothing jumps.
 - **Pieces without a bone** are ordered at rest only.
-- **A piece that a [hold](motion-ops.md#holds) grips stays put,** so the grip doesn't
+- **A piece that a [hold](holds.md) grips stays put,** so the grip doesn't
   slip. So does one that carries the grip. The clip lists them under `held`, and
   what they cut is reported.
 - **Only stiff pieces** can be layered: plates, or kept meshes that follow one bone.

@@ -1,4 +1,4 @@
-//! Phase 4 exit test from docs/construction-roadmap.md: swapping the tip on
+//! Swapping the tip on
 //! one pair leaves the neighbouring limbs unchanged. The swimmer slice's
 //! claw pair, seated on the fin trees' authored sockets, swaps to another
 //! hand tip; the barbels, plate, sail, fins and web keep their bones, their

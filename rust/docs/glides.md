@@ -76,7 +76,7 @@ No number says how much stretch is too much, so look, at normal speed, at both e
    just before and after. Run it again with `--like DIR/diagnosis.json` after an edit to compare the same patch.
 
 To ease a bad patch, in this order: glide less, share the motion with the joints, widen `blend`, then paint the
-[weights](motion-ops.md#check-deformation-on-every-lod-motion-deform) or turn on a [shape](shapes.md).
+[weights](motion-audit.md#check-deformation-on-every-lod-motion-deform) or turn on a [shape](shapes.md).
 
 ## Limits
 

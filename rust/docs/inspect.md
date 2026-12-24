@@ -15,8 +15,7 @@ Pink marks a patch of compressed or stretched triangles.
 Orange marks the first bone's region. Blue marks the estimated exit
 surface. A ray from a local fold can travel through the body and exit on
 a distant bone. Check the posed patches before moving a limb based on
-that attribution. The [Beagle measurements](../../docs/creature-evidence/README.md#checking-the-beagle-warnings)
-show how to test for a gap. Red marks
+that attribution. Red marks
 the first region's vertices below the rest floor for ground events.
 Colors follow dominant skin weights and can interpolate at triangle edges.
 
@@ -126,8 +125,8 @@ in-place clips use recorded travel and yaw, or forward speed when the
 clip has no travel curve. Root-motion clips use their exported positions.
 Slip excludes two percent of a cycle around changes in contact, with
 separate anchors for stance runs split by the clip boundary. Feet without
-events in a traveling clip have unknown phase. The legacy foot gate keeps
-its original tolerance and stance/slip calculation.
+events in a traveling clip have unknown phase. The foot gate has
+its own tolerance and stance/slip calculation.
 
 `ground.support.samples` includes each walk frame's scheduled support
 contacts, horizontal hull and signed margin. The centre comes from the
@@ -154,26 +153,6 @@ Use the exact clip, frame and view in each finding to review it.
 The GLB validity gate reports missing or ambiguous declared sockets and
 socket nodes parented to a different bone than their exported metadata
 specifies.
-
-The exported-Beagle regression bakes the example's stock walk and changes
-one set of tracks at a time before reimporting each variant. Its sample
-grid has 46 intervals across 0.7632 seconds. The clean and seeded values
-below are fixture evidence. No cross-species reference range is assumed.
-
-| Measurement | Clean | Seeded | Location |
-| --- | ---: | ---: | --- |
-| Fore-left horizontal slip | 0.000031 leg lengths | 0.741092 leg lengths (0.156594 m) | Toe, frame 0 |
-| Fore-left ground penetration | 0 | 0.447774 leg lengths (0.094615 m) | Toe, frame 12 |
-| Tail-tip velocity gap | 0.125732 m/s | 3.548607 m/s | Frame 46, closure below 0.000001 m |
-| Tail excursion | 0.177998 chain lengths | 1.900853 chain lengths | Tail tip, frame 22 |
-| Pelvis-local trunk angular excursion | 0.649859° | 0° | Entire walk, feet displaced at most 0.000000027 m |
-
-The same frozen clip produces no stiffness warning under a rigid-trunk
-declaration. The [four-walker calibration](../../docs/creature-evidence/README.md#controls-and-faults)
-also varies the two contact axes separately. Only five of the eight
-10% input pulses produced measured errors above the 8% screen. Run the fixture and fault checks with
-`cargo test --release --locked -p gb-tools --test behavior -- --nocapture`
-from `rust/`.
 
 ## Clipping
 
@@ -253,4 +232,4 @@ measurement.
 
 ## Body transfer on exported gaits
 
-`inspect RECIPE --glb GAME.glb` also writes `body-N.png` per clip. It shows front and side views with the pelvis and chest paths, and one timeline of the support intervals and those paths' offsets. See [motion ops](motion-ops.md#body-transfer-on-a-gait). For one deformation fault with matched crops and a measured edit, use `motion deform --diagnose`, described in [motion ops](motion-ops.md#diagnose-one-fault-and-measure-one-edit).
+`inspect RECIPE --glb GAME.glb` also writes `body-N.png` per clip. It shows front and side views with the pelvis and chest paths, and one timeline of the support intervals and those paths' offsets. See [motion ops](motion-audit.md#body-transfer-on-a-gait). For one deformation fault with matched crops and a measured edit, use `motion deform --diagnose`, described in [motion ops](motion-audit.md#diagnose-one-fault-and-measure-one-edit).

@@ -90,7 +90,7 @@ Without more, any overlap is `wrong`. Put the touches you want in the recipe:
 - Lengths are in recipe units, and times in seconds. Without `clips`, a row holds for all of them.
 - The last row that fits a pair and time counts.
 - A row for a part and what it is mounted on counts the depth it is set in, too.
-- A [hold on skin](motion-ops.md#hold-onto-skin) already counts as `rest` while it is firm. One with a `gap` or a `point`, or in a clip
+- A [hold on skin](holds.md#hold-onto-skin) already counts as `rest` while it is firm. One with a `gap` or a `point`, or in a clip
   with a `base`, is under `unmeasured`: `check` measures its grip. Add a row if the whole limb should touch.
 - With a GLB, add `--recipe RECIPE` to read these.
 - The rows don't move or press anything. They change what is reported, and what [`motion clear`](clear.md) may move.

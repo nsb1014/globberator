@@ -104,8 +104,7 @@ Spine-mounted limbs and procedural parts (`prims`, `blob`,
 outward, y up and z forward, and then turned so those axes land on the
 frame's lateral, up and tangent. `rootOffset` and part `offset` are read
 in the same frame. Set `"frame": "world"` in the mount to keep version 1
-world-aligned construction. Library parts already orient from the frame's
-normal and tangent.
+world-aligned construction.
 
 `rig edit --delta` stays a world displacement. On a turned limb it is
 written back into the mount frame, and `--mirror` gives the other side
@@ -155,20 +154,6 @@ you can see, not the axial length.
 the centreline, station IDs, local axes (orange lateral, teal up, ink
 tangent), the section at each station and the mount normals.
 
-## Not covered yet
-
-Each item has a destination in the roadmap's
-[phase 2 deferrals](../../docs/construction-roadmap.md#phase-2).
-
-- Motion strokes, outward and clearance directions still use world X per
-  side (phase 7).
-
-Phase 4 added [closed section contours](#closed-section-contours).
-Phase 3 closed two earlier items. Tips, `on` and `onLimb` children
-and capability frames now mirror across the mount's lateral axis
-([joint trees](skeleton.md#version-2-trunk-frames-and-paired-items)). Unknown
-nested fields are covered in [strict nested fields](#strict-nested-fields).
-
 ## Strict nested fields
 
 A version 2 recipe also rejects, with `recipe.unknownField` at the full
@@ -185,6 +170,5 @@ A version 1 recipe keeps the outcome it always had. Prims params
 already refused unknown keys and now say where. Other unknown nested keys
 load with a `recipe.ignoredField` warning at the same pointer.
 
-Not inventoried yet: `body.params`, `motion`, `skin`, `anatomy`,
-`expectations` and `rig`.
-The roadmap tracks them as a phase 3 deferral.
+Unknown keys inside `body.params`, `motion`, `skin`, `anatomy`,
+`expectations` and `rig` are not all caught.

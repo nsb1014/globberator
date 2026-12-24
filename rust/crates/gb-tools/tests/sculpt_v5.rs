@@ -1,4 +1,4 @@
-//! Phase 5 exit tests from docs/construction-roadmap.md, on the swimmer
+//! On the swimmer
 //! slice: ridge, groove and smooth edits with the web protected; a mirrored
 //! face with two recessed orbits and a one-sided scar; the bounded stack
 //! against the dense rebuild, its masks and transition bands; disabling

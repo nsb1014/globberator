@@ -61,6 +61,15 @@ pub fn staged<'a>(prims: &'a [Prim], joins: &'a [Join]) -> Vec<(Option<&'a Join>
     out
 }
 
+/// The clay's field at one place: the shapes in order, blended as in the grid. Below 0 is inside.
+pub fn value(prims: &[Prim], p: [f64; 3]) -> f64 {
+    prims.iter().filter(|q| q.role != Role::Skin).fold(OUTSIDE as f64, |f, q| {
+        if f < OUTSIDE as f64 && !q.bounds.contains(p, q.blend + f.abs()) { return f; }
+        let d = q.sdf(p);
+        if q.subtract { -smin(-f, d, q.blend) } else { smin(f, d, q.blend) }
+    })
+}
+
 pub fn primitive_bounds(prims: &[Prim], voxel: f64) -> Bounds {
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];

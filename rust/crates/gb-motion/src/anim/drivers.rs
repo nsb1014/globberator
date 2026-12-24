@@ -1,17 +1,16 @@
 //! `motion.drivers`: one named 0 to 1 value that moves many bones. A clip
 //! animates the value with a `driver:NAME` track. Each move is an ordinary bone
 //! track read at the value instead of the time, or a limb pose to blend to.
-use super::bone_tracks::BoneTrack;
+use super::bone_tracks::{BoneTrack, Ways};
 use super::rig::AnimRig;
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use serde_json::{json, Map, Value};
 
-type Slides = [(usize, V3, [f64; 2])];
 
 /// The bone tracks that `driver:NAME` stands for. `NAME` of a paired driver
 /// moves both sides, and `NAME_L` or `NAME_R` moves one.
-pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], slides: &Slides, name: &str, value: &Value, phase: bool) -> Result<Vec<BoneTrack>> {
+pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, name: &str, value: &Value, phase: bool) -> Result<Vec<BoneTrack>> {
     let all = rig.drivers.as_object();
     let find = |n: &str| all.and_then(|d| d.get(n));
     let (spec, sides): (&Value, Vec<&str>) = match (find(name), name.strip_suffix("_L"), name.strip_suffix("_R")) {
@@ -35,11 +34,11 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], slides: &Slides,
                 poses.extend(pose(rig, &format!("{limb}{side}"), v).with_context(at)?);
             } else if let Some(k) = key.strip_prefix("bone:") {
                 let (bone, channel) = k.rsplit_once('.').with_context(at)?;
-                turns.push(BoneTrack::parse(&format!("{bone}{side}.{channel}"), &mirrored(v, channel, side), &rig.names, parents, true, slides).with_context(at)?);
+                turns.push(BoneTrack::parse(&format!("{bone}{side}.{channel}"), &mirrored(v, channel, side), &rig.names, parents, true, ways).with_context(at)?);
             } else if let Some(k) = key.strip_prefix("row:") {
                 let (row, channel) = k.rsplit_once('.').with_context(at)?;
                 for (bone, keys) in pieces(rig, row, side, v).with_context(at)? {
-                    turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, slides).with_context(at)?);
+                    turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, ways).with_context(at)?);
                 }
             } else if let Some(shape) = key.strip_prefix("shape:") {
                 turns.push(BoneTrack::shape(&format!("{shape}{side}"), v, &rig.shapes, true).with_context(at)?);
@@ -58,7 +57,7 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], slides: &Slides,
 
 /// Keys written for the left side, for `side`.
 fn mirrored(v: &Value, channel: &str, side: &str) -> Value {
-    if side != "_R" || channel == "slide" { return v.clone(); }
+    if side != "_R" || channel == "slide" || channel == "glide" { return v.clone(); }
     let sign = if channel == "rotation" { [1., -1., -1.] } else { [-1., 1., 1.] };
     let flip = |rows: &Value| json!(rows.as_array().into_iter().flatten().map(|r| {
         let r: Vec<f64> = r.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();

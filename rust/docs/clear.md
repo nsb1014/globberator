@@ -29,6 +29,9 @@ It is for a pose that is nearly right. Look with [`motion touch`](touch.md) firs
 
 ## What it keeps
 
+- The range of each [glide](glides.md), which it uses like any other joint. A limb whose foot stays turns its other joints to bring
+  it back. If that turns one past its limit, one that `--keep` names, or one further than you set by name or with `--most`, it isn't
+  `cleared`, and `broken` says which.
 - Joint limits: `articulation` and `bendLimits`. A joint without either is reported as `none is declared`. If it bends
   one way at rest, it only bends that way.
 - Planted feet and [holds](motion-ops.md#hold-onto-skin). The rest of the limb moves around them.
@@ -50,6 +53,7 @@ key, between them, and where each touch or hold starts and ends. `cleared` is sa
 | --- | --- |
 | `--joints a,b` | Only these may turn. It is also how to let the trunk or a part such as a belly turn. |
 | `--joints a.x=10*3` | This one only about its x axis, 10 degrees at most, and three times as unwillingly. |
+| `--joints a.glide=0.05` | The root of a limb that [glides](glides.md) may go this much further, in recipe units. |
 | `--keep a,b` | These may not turn. |
 | `--most DEG` | The most each joint may turn. 25 if left out. |
 | `--gap U` | Leave this much room, in recipe units. |
@@ -66,7 +70,7 @@ check the GLB with `motion touch GAME.glb --lod all`.
 | --- | --- |
 | `cleared` | Every pair is clear, and nothing else got worse. |
 | `pairs` | How deep each pair was `before` and is `after`, when, and for how long. |
-| `joints` | How far each joint `turns`, of how far it `mayTurn`, and how much speed that adds. |
+| `joints` | How far each joint `turns`, of how far it `mayTurn`, and how much speed that adds. For a glide, `goesM` of `mayGoM`. |
 | `leftOut` | Joints between the two that weren't used, and why. |
 | `held` | How far each planted foot and hold moved, on the skin as it is drawn. |
 | `madeWorse` | Other pairs that went deeper, lost their touch or came too close. |
@@ -89,6 +93,8 @@ joint turn further, move what the hand holds, give it more time, or change the s
 ```
 
 - Each key is a time in seconds and a turn in degrees about the parent bone's x, y and z. It is added after gaits, tracks and ops.
+- `glides` holds how much further a limb's root goes, `{"fore_0_L": [[0, 0, 0], [0.3, -0.02, 0.01], [0.6, 0, 0]]}`:
+  a time, then along and across in recipe units. What would pass the glide's range is cut off.
 - `amount` goes from 0, which turns it off, to 1. Delete the row to undo it.
 - Run the same command again after you change the clip. A row with the same `id` is worked out afresh and not added to.
   If nothing needs clearing any more, `removed` names it and the candidate leaves it out.

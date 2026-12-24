@@ -61,6 +61,8 @@ struct Built {
     rows: BTreeMap<String, usize>,
     /// The parts that were built onto each other, where it is known.
     onto: Option<HashSet<(String, String)>>,
+    /// The bones a glide places, which are not joints to turn.
+    carriers: HashSet<String>,
 }
 
 /// The rows of a recipe that isn't expanded yet, and how many pieces each has.
@@ -121,6 +123,7 @@ impl Shown {
                 "the file has {} meshes, {}, and doesn't say that they are detail levels of one thing, so what touches between them can't be told. Join them into one mesh, or name them NAME_LOD0, NAME_LOD1 and so on if they are levels", meshes.len(), meshes.join(", "));
             let names: Vec<&str> = j::arr(extras, "regions").iter().map(|r| r.as_str().unwrap_or("")).collect();
             let built = Built {
+                carriers: extras["glides"].as_object().into_iter().flatten().filter_map(|(_, g)| g["carriedBy"].as_str().map(String::from)).collect(),
                 rows: extras["rows"].as_object().into_iter().flatten().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect(),
                 onto: extras["builtOnto"].as_array().map(|a| a.iter().filter_map(|p| { let of = |k: usize| names.get(p[k].as_u64()? as usize).map(|n| n.to_string()); Some((of(0)?, of(1)?)) }).collect()),
             };
@@ -134,7 +137,7 @@ impl Shown {
         let unit = gb_game::resolve_scale(&asset, &whole, None)?.meters_per_unit;
         gb_game::scale_asset(&mut asset, &mut clips, unit);
         let bones = asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect();
-        let built = Built { rows: rows(&recipe), onto: Some(onto(&asset.layout, &whole).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) };
+        let built = Built { carriers: asset.layout.glides.iter().map(|g| g.carrier.clone()).collect(), rows: rows(&recipe), onto: Some(onto(&asset.layout, &whole).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) };
         Ok((Shown { built, from: From::Clay(Box::new(asset), clips), bones, unit }, Some(recipe)))
     }
 
@@ -445,7 +448,7 @@ fn tell(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip
     for k in 0..2 {
         // Away from the other, or back to it where they should touch.
         let way = scale(m.r.out, if k == 0 { 1.0 } else { -1.0 } * if judge.wrong(m).is_some_and(|w| w.0 == "does not touch") { -1.0 } else { 1.0 });
-        for &b in chains[k].iter().take_while(|b| !chains[1 - k].contains(b)) {
+        for &b in chains[k].iter().take_while(|b| !chains[1 - k].contains(b)).filter(|b| !s.built.carriers.contains(&s.bones[**b].name)) {
             let (per, axis) = lever(skeleton[b], m.r.points[k], way);
             // More than this is another pose, not a correction.
             if per > 1e-7 && need / per <= 45.0 { turns.push((per, json!({"bone": s.bones[b].name, "moves": names[k], "axis": at(axis), "mPerDegree": round_dp(per, 6), "degrees": round_dp(need / per, 2)}))); }

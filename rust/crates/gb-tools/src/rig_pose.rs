@@ -164,6 +164,7 @@ fn source(
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let mut poser = Poser::new(&asset);
     let links = gb_motion::links::Links::new(&asset);
+    let glides = gb_motion::glides::Glides::new(&asset);
     Ok(Box::new(move |angles| {
         poser.reset();
         for (bone, &a) in angles {
@@ -174,7 +175,9 @@ fn source(
             poser.q[b] = rotation(a);
         }
         let (mut q, mut t) = (vec![poser.q.clone()], vec![poser.t.clone()]);
-        links.apply(&mut q, &mut t, &[vec![[1.0; 3]; poser.q.len()]]);
+        let still = [vec![[1.0; 3]; poser.q.len()]];
+        glides.apply(&gb_motion::glides::still(&asset, 1), &mut q, &mut t, &still, &[], |k, _, q, t, to| (q[glides.ways[k].carrier], t[glides.ways[k].carrier]) = to);
+        links.apply(&mut q, &mut t, &still);
         (poser.q, poser.t) = (q.remove(0), t.remove(0));
         let (q, p) = poser.world_all();
         let mats = q.into_iter().map(quat_to_mat3).collect::<Vec<_>>();

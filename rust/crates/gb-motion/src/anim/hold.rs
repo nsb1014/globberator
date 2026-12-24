@@ -410,6 +410,50 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     }).collect()
 }
 
+/// Move a limb's carrier `to` its place, and turn the limb so that its foot stays where
+/// it was and as flat, or at `want`. Gives how it would have to turn and move from there to be so.
+#[allow(clippy::too_many_arguments)]
+pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize], carrier: usize, to: (Quat, V3), want: Option<(Quat, V3)>, q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3]) -> (Quat, V3) {
+    let mut pose = PoseMut { q, t, s };
+    let n = bones.len();
+    // The last bone is only the tip of the foot. Where there are joints to spare, all of the foot stays.
+    let k = end(n);
+    let was = want.unwrap_or_else(|| { let w = pose.world(parents, bones[k]); (w.1, w.2) });
+    (pose.q[carrier], pose.t[carrier]) = to;
+    let length = rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>().max(1e-9);
+    let limits: Vec<_> = bends(rig, li).into_iter().filter(|b| bones.contains(&b.0)).collect();
+    let hinged = ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str());
+    let own: Vec<Quat> = bones.iter().map(|b| pose.q[*b]).collect();
+    let along = pose.world(parents, bones[k]);
+    let root = pose.world(parents, bones[0]).2;
+    let mut stays = |aim: V3, x: f64| {
+        for (b, q) in bones.iter().zip(&own) { pose.q[*b] = *q; }
+        solve(&mut pose, parents, &bones[..=k], &vec![QID; k + 1], &limits, hinged, aim, [0.; 3], Some(quat_slerp(along.1, was.0, x)), length);
+        len(sub(pose.world(parents, bones[k]).2, aim)) < 1e-4 * length
+    };
+    // Out of reach, it gives by the least it can. A solver sent after a place it can't
+    // reach wanders, and never the same way on two keys. The nearest it can come is on the
+    // way there from the root of the limb. Where its joints keep it off that, it goes as far
+    // as it can from where the root would carry it.
+    if !stays(was.1, 1.) {
+        let (r, whole) = (len(sub(along.2, root)), len(sub(was.1, root)));
+        let straight = |x: f64| add(root, scale(sub(was.1, root), lerp(r, whole, x) / whole.max(1e-12)));
+        let across = |x: f64| lerp3(along.2, was.1, x);
+        let way: &dyn Fn(f64) -> V3 = if whole > r && stays(straight(0.), 0.) { &straight } else { &across };
+        let (mut lo, mut hi) = (0., 1.);
+        for _ in 0..14 { let x = 0.5 * (lo + hi); if stays(way(x), x) { lo = x } else { hi = x } }
+        stays(way(lo), lo);
+    }
+    let now = pose.world(parents, bones[k]);
+    (quat_normalize(quat_mul(was.0, quat_conj(now.1))), sub(was.1, now.2))
+}
+
+/// The bones that hold on with a limb's grips.
+pub fn gripping(ops: &Compiled, solved: &[Solved]) -> Vec<usize> { solved.iter().filter_map(|s| ops.ops[s.op].hold.as_ref()?.bones.last().copied()).collect() }
+
+/// Which of a limb's bones is held to keep its foot.
+pub fn end(bones: usize) -> usize { if bones > 3 { bones - 2 } else { bones - 1 } }
+
 /// Turn a bone to `q` and put its grip at `aim`.
 fn carry(pose: &mut PoseMut, parents: &[Option<usize>], bone: usize, q: Quat, aim: V3, grip: V3) {
     let up = parents[bone].map(|p| pose.world(parents, p));

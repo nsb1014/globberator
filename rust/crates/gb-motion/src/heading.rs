@@ -63,6 +63,9 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         s["x"] = json!(p[0]);
         s["z"] = json!(p[2]);
     }
+    for g in v.pointer_mut("/rig/glides").and_then(Value::as_object_mut).into_iter().flatten() { for lane in ["along", "across"] {
+        if let Some(w) = g.1.get_mut(lane).and_then(|l| l.get_mut("way")) { if let Some(p) = gb_core::json::v3(w) { *w = json!(turn(p, angle)); } }
+    } }
     let turned = Recipe::from_value(v)?;
     let mut layout = gb_rig::layout(&turned)?;
     // Links are written in the recipe's space, which the turned copy leaves.
@@ -70,6 +73,12 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
     for l in &mut layout.links {
         for f in &mut l.follow { f.axis = turn(f.axis, angle); }
         for p in &mut l.pins { p.at = turn(p.at, angle); }
+    }
+    // The very same patches, so that a glide is the same distance along either.
+    layout.glides = asset.layout.glides.clone();
+    for g in &mut layout.glides {
+        g.places.iter_mut().for_each(|p| *p = turn(*p, angle));
+        g.shapes.iter_mut().flatten().for_each(|p| *p = turn(*p, angle));
     }
     // Nor do limbs a cage has moved.
     if !asset.layout.cages.is_empty() {

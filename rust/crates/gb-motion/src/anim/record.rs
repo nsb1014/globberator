@@ -58,7 +58,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     let procedural = base.unwrap_or(clip);
     let free_pose = (base.is_some() && is_free(procedural)) || procedural == "regrip";
     let (mut bones, mut driven) = (vec![], vec![]);
-    let slides: Vec<_> = rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect();
+    let ways = super::bone_tracks::Ways { slides: rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect(), glides: &rig.glides };
     for field in ["tracks", "overlay"] {
         let Some(obj) = spec.get(field) else { continue };
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
@@ -66,7 +66,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
             if BODY_TRACKS.contains(&k.as_str()) { continue; }
             let path = format!("motion.clips.{clip}.{field}.{k}");
             if let Some(name) = k.strip_prefix("bone:") {
-                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &slides).context(path)?);
+                bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &ways).context(path)?);
                 continue;
             }
             if let Some(name) = k.strip_prefix("shape:") {
@@ -74,7 +74,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                 continue;
             }
             if let Some(name) = k.strip_prefix("driver:") {
-                driven.extend(super::drivers::compile(rig, parents, &slides, name, v, field == "overlay").context(path)?);
+                driven.extend(super::drivers::compile(rig, parents, &ways, name, v, field == "overlay").context(path)?);
                 continue;
             }
             match k.rsplit_once('.') {
@@ -103,7 +103,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
-                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, shape:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation or bone:NAME.slide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
+                None => anyhow::bail!("{path}: unknown track; tracks: {}, driver:NAME, shape:NAME, LIMB.channel ({}), bone:NAME.rotation bone:NAME.translation bone:NAME.slide or bone:NAME.glide", BODY_TRACKS.join(", "), LIMB_CHANNELS.join(", ")),
             }
         }
     }
@@ -488,6 +488,10 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
         quats = lq;
     }
+    // Roots that glide go to their places on the body as it is now posed.
+    let mut glided = vec![vec![[0.0; 2]; frames + 1]; an.rig.glides.ways.len()];
+    for t in &bone_tracks { t.glide(duration, looped, &mut glided); }
+    let (went, mut glided) = super::glide::apply(&an.rig, parents, duration, looped, &mut glided, &mut quats, &mut trans, &scales, &shapes);
     // Linked bars where the pose leaves them, so grips can hold them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
     // The body comes to rest before anything takes hold of it.
@@ -496,6 +500,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         let up: Vec<f64> = travel.iter().map(|t| if looped { 0.0 } else { t[1] }).collect();
         super::settle::apply(&an.rig, parents, ops, &ground, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
     }).unwrap_or_default();
+    // A limb that a grip puts somewhere else is meant to be there, and not where a glide found it.
+    let ungripped = (!glided.is_empty()).then(|| quats.clone());
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
@@ -504,6 +510,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // Layers move only pieces that no grip depends on.
     let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents, &solved)).unwrap_or_default();
     let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
+    // A grip may have moved what another limb glides over. Feet and grips stay where they are now.
+    if !solved.is_empty() && !glided.is_empty() { let by = compiled_ops.as_ref().map(|ops| super::hold::gripping(ops, &solved)).unwrap_or_default(); 
+        let limbs = super::glide::limbs(&an.rig, &by);
+        for (g, (_, bones)) in glided.iter_mut().zip(&limbs).filter_map(|(g, l)| Some((g, l.as_ref()?))) { for (f, g) in g.iter_mut().enumerate() {
+            let was = &ungripped.as_ref().unwrap()[f];
+            if bones.iter().any(|b| by.contains(b)) && bones.iter().any(|b| (0..4).any(|i| (quats[f][*b][i] - was[*b][i]).abs() > 1e-9)) { *g = crate::clip::Went::to(g.at); }
+        } }
+        super::glide::settle(&an.rig, parents, &limbs, &mut glided, &mut quats, &mut trans, &scales, &shapes); }
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
@@ -626,6 +640,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let drivers = custom.map(super::drivers::used).unwrap_or_default();
     if !drivers.is_empty() { report["drivers"] = json!(drivers); }
     if let Some(d) = drifts { report["drift"] = d; }
+    if !went.is_null() { report["glides"] = went; }
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
@@ -648,7 +663,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

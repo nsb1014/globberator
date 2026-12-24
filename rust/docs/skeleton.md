@@ -139,7 +139,7 @@ tracks, constraints, weights, deformation declarations, skinned regions and
 attachments. Live
 references to a removed or renamed joint are rewritten only through an
 explicit `remap`. These are `bone:NAME.rotation` tracks and their chains,
-`rig.pivots`, `rig.links`, skin paint and diffusion regions, the joints a `prims` part
+`rig.pivots`, `rig.links`, `rig.glides`, skin paint and diffusion regions, the joints a `prims` part
 follows, membrane rail and volume anchors, and `expectations.deformations`
 bones:
 

@@ -7,23 +7,63 @@ pub enum Channel { Rotation(Vec<[f32; 4]>), Translation(Vec<[f32; 3]>), Scale(Ve
 #[derive(Clone, Debug)]
 pub struct Track { pub bone: usize, pub channel: Channel }
 
+/// Where a glide is at one key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Went {
+    /// How far it has gone, along and across.
+    pub at: [f32; 2],
+    /// From where the end of its limb is to where it is meant to be, in the scene: how far,
+    /// and the turn. Not just a length, so that a later change that brings it back within
+    /// reach also brings it back to its own place.
+    pub off: [f32; 3], pub turn: [f32; 4],
+}
+impl Went {
+    pub fn to(at: [f32; 2]) -> Went { Went { at, off: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0] } }
+    fn mix(&self, b: &Went, s: f64) -> Went {
+        let l = |a: f32, b: f32| a + (b - a) * s as f32;
+        Went { at: [0, 1].map(|k| l(self.at[k], b.at[k])), off: [0, 1, 2].map(|k| l(self.off[k], b.off[k])),
+            turn: quat_slerp(self.turn.map(|x| x as f64), b.turn.map(|x| x as f64), s).map(|x| x as f32) }
+    }
+    /// Where the end that is at this place and turn is meant to be.
+    pub fn meant(&self, (turn, at): (Quat, V3)) -> (Quat, V3) { (quat_normalize(quat_mul(self.turn.map(|x| x as f64), turn)), add(at, self.off.map(|x| x as f64))) }
+    pub fn set(&mut self, (turn, off): (Quat, V3)) { self.off = off.map(|x| x as f32); self.turn = turn.map(|x| x as f32); }
+    pub fn missed(&self) -> f64 { len(self.off.map(|x| x as f64)) }
+}
+
 /// A baked clip: shared key times, per-bone tracks, and its report.
 #[derive(Clone, Debug)]
 pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub tracks: Vec<Track>, pub report: Value,
     /// How far each of the asset's shapes is on, by its index, at each key.
-    pub shapes: Vec<(usize, Vec<f32>)> }
+    pub shapes: Vec<(usize, Vec<f32>)>,
+    /// Where each of the asset's glides is, at each key.
+    /// Empty in a clip that was made without them.
+    pub glides: Vec<Vec<Went>>,
+    /// The clip before `motion.corrections` moved the root of a limb, but with their turns of
+    /// the limb itself. It says where the limb's end is meant to be.
+    pub before: Option<Box<Clip>> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.
     pub fn shape_weights(&self, t: f64, count: usize) -> Vec<f64> {
         let mut out = vec![0.0; count];
+        let (i, j, s) = self.between(t);
+        for (k, w) in &self.shapes { out[*k] = w[i] as f64 + (w[j] - w[i]) as f64 * s; }
+        out
+    }
+
+    /// How far each glide has gone at time t.
+    pub fn glided(&self, t: f64) -> Vec<Went> {
+        let (i, j, s) = self.between(t);
+        self.glides.iter().map(|g| g[i].mix(&g[j], s)).collect()
+    }
+
+    /// The keys on either side of time t, and how far it is from one to the other.
+    fn between(&self, t: f64) -> (usize, usize, f64) {
         let last = self.times.len() - 1;
         let i = self.times.partition_point(|&k| k as f64 <= t).clamp(1, last.max(1)) - 1;
         let j = (i + 1).min(last);
         let (a, b) = (self.times[i] as f64, self.times[j] as f64);
-        let s = if b > a { clamp((t - a) / (b - a), 0.0, 1.0) } else { 0.0 };
-        for (k, w) in &self.shapes { out[*k] = w[i] as f64 + (w[j] - w[i]) as f64 * s; }
-        out
+        (i, j, if b > a { clamp((t - a) / (b - a), 0.0, 1.0) } else { 0.0 })
     }
 
     /// Linear sample of every track at time t (clamped), slerp for rotations.

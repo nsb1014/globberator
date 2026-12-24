@@ -393,6 +393,8 @@ mod tests {
         .unwrap();
         let clip = Clip {
             shapes: vec![],
+            glides: vec![],
+            before: None,
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 0.137, 1.],
@@ -436,6 +438,8 @@ mod tests {
         assert_eq!(summary(&blocked)["pass"], false);
         let shallow = Clip {
             shapes: vec![],
+            glides: vec![],
+            before: None,
             name: "pulse".into(),
             duration: 1.,
             times: vec![0., 1.],

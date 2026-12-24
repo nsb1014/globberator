@@ -572,3 +572,87 @@ fn off_the_ground_a_part_may_go_lower() {
     assert!(low(&a) < 0.0 && low(&b) < low(&a) - 0.005, "the way out is down: {} {} {v}", low(&a), low(&b));
     assert!(v["cleared"] == true && v["broken"].is_null(), "{v}");
 }
+
+/// Two arms reach down past a ball.
+fn gliding() -> Value {
+    let mut r = flier();
+    r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.16, "h": 0.16}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.16, "h": 0.16}]);
+    r["limbs"][0]["mount"]["depth"] = json!(0.7);
+    r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.66], "theta": 0, "depth": 1}, "params": {"shapes": [{"type": "ellipsoid", "center": [0.12, 0.0, 0.06], "radii": [0.06, 0.06, 0.06]}]}}]);
+    r["rig"]["glides"] = json!({"shoulder": {"bone": "arm_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.12, 0.06]}}});
+    let key = |s: f64| json!([[0, 0, 0, 0], [0.5, 0, s * 14.0, 0], [1, 0, 0, 0]]);
+    r["motion"]["clips"]["fold"]["tracks"] = json!({"bone:arm_0_L.rotation": key(-1.0), "bone:arm_0_R.rotation": key(1.0)});
+    r
+}
+
+/// Their upper parts can't turn, so only the glide of their roots can bring them out of it.
+#[test]
+fn a_shoulder_that_glides_can_bring_an_arm_clear() {
+    let r = gliding();
+    let dir = scratch("gliding");
+    let file = save(&dir, "arm.json", &r);
+    let out = dir.join("out");
+    let report = clear(&file, "fold", &["--joints", "arm_0_L.glide,arm_0_R.glide", "--out", out.to_str().unwrap()]).unwrap();
+    assert_eq!(report["cleared"], true, "{report:#}");
+    // The change is a glide and nothing else, back where it was at both ends.
+    let next: Value = serde_json::from_str(&std::fs::read_to_string(out.join("recipe.json")).unwrap()).unwrap();
+    let row = &next["motion"]["corrections"][0];
+    assert!(row.get("bones").is_none(), "{row}");
+    let keys = row["glides"]["arm_0_L"].as_array().unwrap();
+    assert!(keys[0][1] == 0.0 && keys[keys.len() - 1][1] == 0.0 && keys.iter().all(|k| k[1].as_f64().unwrap().abs() <= 0.12), "{row}");
+    // And it is in the clip that is made from it.
+    let went = |r: &Value| {
+        let r = Recipe::from_value(r.clone()).unwrap();
+        let a = gb_rig::asset::assemble(&r, &Default::default()).unwrap();
+        let c = gb_motion::build_clips(&a, &r, None).unwrap();
+        let p = gb_motion::pose_at(&a, Some(&c[0]), 0.5).1;
+        p[a.bone_index["arm_0_L"]]
+    };
+    let (a, b) = (went(&r), went(&next));
+    assert!((a[2] - b[2]).abs() > 0.015, "{a:?} {b:?}");
+}
+
+/// With their hands kept in place, the arms turn to bring them back. That is as good, unless
+/// one of those joints was locked, or was told how far or which way it may turn.
+#[test]
+fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
+    let mut r = gliding();
+    r["rig"]["glides"]["shoulder"]["end"] = json!("stay");
+    let dir = scratch("gliding-stay");
+    let file = save(&dir, "arm.json", &r);
+    let glides = "arm_0_L.glide,arm_0_R.glide";
+    let run = |name: &str, more: &[&str]| {
+        let out = dir.join(name);
+        let mut args = more.to_vec();
+        args.extend(["--out", out.to_str().unwrap()]);
+        let report = clear(&file, "fold", &args).unwrap();
+        // How far one of its joints turned at most, in the clip made from the candidate.
+        let turns = |r: &Value| {
+            let r = Recipe::from_value(r.clone()).unwrap();
+            let a = gb_rig::asset::assemble(&r, &Default::default()).unwrap();
+            let c = gb_motion::build_clips(&a, &r, None).unwrap().remove(0);
+            (0..=40).map(|i| { let mut p = gb_motion::Poser::new(&a); let mut s = vec![[1.0; 3]; a.bones.len()]; c.sample(i as f64 / 40.0, &mut p.q, &mut p.t, &mut s); p.q[a.bone_index["arm_1_L"]] }).collect::<Vec<_>>()
+        };
+        let next: Value = serde_json::from_str(&std::fs::read_to_string(out.join("recipe.json")).unwrap()).unwrap();
+        let most = turns(&r).iter().zip(turns(&next)).map(|(a, b)| 2.0 * (0..4).map(|k| a[k] * b[k]).sum::<f64>().abs().min(1.0).acos().to_degrees()).fold(0.0, f64::max);
+        (report, most)
+    };
+    let broken = |r: &Value, what: &str| r["broken"].as_array().is_some_and(|b| b.iter().any(|b| b["kept"] == what));
+    let (free, most) = run("free", &["--joints", glides]);
+    assert!(free["cleared"] == true && most > 3.0, "{most} {free:#}");
+    let (locked, _) = run("locked", &["--joints", glides, "--keep", "arm_1_L"]);
+    assert!(locked["cleared"] == false && broken(&locked, "the lock on arm_1_L"), "{locked:#}");
+    let (little, _) = run("little", &["--joints", &format!("{glides},arm_1_L=1")]);
+    assert!(little["cleared"] == false && broken(&little, "the most that arm_1_L may turn"), "{little:#}");
+    // The most for every joint is also for the ones that nobody named, and the default is not.
+    let (all, _) = run("all", &["--joints", glides, "--most", "1"]);
+    assert!(all["cleared"] == false && broken(&all, "the most that arm_1_L may turn"), "{all:#}");
+    let (room, _) = run("room", &["--joints", glides, "--most", "60"]);
+    assert_eq!(room["cleared"], true, "{room:#}");
+    // So is a limit that the recipe declares for it: hardly any room from where it is at rest.
+    r["limbs"][0]["bendLimits"] = json!([[-60, 60], [-1, 1]]);
+    let file = save(&dir, "stiff.json", &r);
+    let out = dir.join("stiff");
+    let stiff = clear(&file, "fold", &["--joints", glides, "--out", out.to_str().unwrap()]).unwrap();
+    assert!(stiff["cleared"] == false && ["arm_1_L", "arm_2_L"].iter().any(|b| broken(&stiff, &format!("the limit of {b}"))), "{stiff:#}");
+}

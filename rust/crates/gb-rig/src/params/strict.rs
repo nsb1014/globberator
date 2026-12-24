@@ -65,6 +65,9 @@ fn collect_style(out: &mut Vec<NestedUnknown>, v: &Value, path: &str) {
     }
 }
 
+/// What a hanging chain takes, wherever it is written.
+const DYNAMICS: [&str; 7] = ["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"];
+
 fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
     collect_fields(
         out,
@@ -95,7 +98,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             out,
             &v["dynamics"][k],
             &format!("/motion/dynamics/{k}"),
-            &["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"],
+            &DYNAMICS,
         );
     }
     for (name, clip) in v["clips"].as_object().into_iter().flatten() {
@@ -225,6 +228,12 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
         collect_fields(&mut out, region, &format!("/skin/diffusion/regions/{i}"), &["bone", "strength", "anchor"]);
     }
     collect_motion(&mut out, &r["motion"]);
+    for (i, limb) in json::arr(r, "limbs").iter().enumerate() {
+        collect_fields(&mut out, &limb["dynamics"], &format!("/limbs/{i}/dynamics"), &DYNAMICS);
+    }
+    for (i, part) in json::arr(r, "parts").iter().enumerate() {
+        collect_fields(&mut out, &part["params"]["dynamics"], &format!("/parts/{i}/params/dynamics"), &DYNAMICS);
+    }
     out
 }
 

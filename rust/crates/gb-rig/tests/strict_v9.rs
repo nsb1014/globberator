@@ -9,6 +9,8 @@ fn nested_keys_are_refused_at_their_escaped_pointer() {
         (json!({"motion":{"clips":{"0/a~b":{"style":{"stepp":1}}}}}), "/motion/clips/0~1a~0b/style/stepp"),
         (json!({"clay":{"voxel":0.01,"smoothing":3,"weightFaloff":0.02}}), "/clay/weightFaloff"),
         (json!({"scale":{"measure":"length","metres":2}}), "/scale/metres"),
+        (json!({"limbs":[{"uid":"tail","dynamics":{"freq":2,"dampning":0.3}}]}), "/limbs/0/dynamics/dampning"),
+        (json!({"parts":[{"uid":"ear","part":"prims","params":{"dynamics":{"frequency":2}}}]}), "/parts/0/params/dynamics/frequency"),
         (json!({"sockets":[{"name":"grip","bone":"head","at":[0,0,0]},{"name":"grip","bon":"head"}]}), "/sockets/1/bon"),
         (json!({"skin":{"transfers":"connected"}}), "/skin/transfers"),
         (json!({"anatomy":{"check":[]}}), "/anatomy/check"),

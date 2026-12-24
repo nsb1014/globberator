@@ -30,6 +30,8 @@ an arm built against the chest or a thigh against its neighbor drags that skin a
   root, and `joined` gives how far out along the limb, and how far is meant. If it goes too far, first turn the limb
   further out. Taper its inner side or move its mount only if that isn't enough. If the animal's upper limb really lies in the
   body that far, say so with `rootReach`.
+- **Look at the shoulder or hip in the usual stance,** where it is bent furthest from how it was built. If the crease
+  is long and sharp, give the limb a [`skinSpread`](limb-shape.md#let-the-skin-follow-a-deep-swing) of about 0.7.
 - **Look at the join** as well. A passing check doesn't mean that the armpit looks right.
 
 ## Inspect

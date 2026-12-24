@@ -298,7 +298,7 @@ impl Subject {
         let mesh = &j["meshes"][j["nodes"][node]["mesh"].as_u64().context("mesh node")? as usize];
         let mut s = Subject { label: path.display().to_string(), lod: format!("LOD{lod}"), positions: vec![], indices: vec![], region: vec![],
             regions: names, bones: scene.joints.iter().map(|(n, p)| (n.clone(), *p, None)).collect(), dominant: None,
-            voxel: j["scenes"][0]["extras"]["globberator"]["voxel"].as_f64(), units: Value::Null };
+            voxel: None, units: Value::Null };
         for (m, prim) in scene.meshes.iter().zip(mesh["primitives"].as_array().into_iter().flatten()) {
             let base = s.positions.len() as u32;
             s.positions.extend(m.positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]));
@@ -316,6 +316,7 @@ impl Subject {
         let meta = &j["scenes"][0]["extras"]["globberator"];
         match meta["metersPerUnit"].as_f64().filter(|m| m.is_finite() && *m > 0.0) {
             Some(mpu) => {
+                s.voxel = meta["clayVoxelM"].as_f64().map(|v| v / mpu);
                 for p in &mut s.positions { *p = [p[0] / mpu, p[1] / mpu, p[2] / mpu]; }
                 for b in &mut s.bones { b.1 = [b.1[0] / mpu, b.1[1] / mpu, b.1[2] / mpu]; }
                 s.units = json!({"space": "recipe", "convertedFrom": meta["units"].as_str().unwrap_or("meters"), "metersPerUnit": mpu, "scaleSource": meta["scaleSource"]});
@@ -482,7 +483,7 @@ fn inside(a: &Area, p: [f64; 2]) -> bool {
 // ---------------------------------------------------------------- calibration and lock
 
 /// Resolve every source's transform once, against `subject` (normally the
-/// run's starting recipe). Comparisons reuse it unchanged.
+/// recipe the first version was kept from). Comparisons reuse it unchanged.
 pub fn lock(manifest_path: &Path, subject: &Subject) -> Result<Value> {
     ensure!(subject.units["space"] == "recipe", "cannot lock on {}: {}", subject.label, subject.units["reason"].as_str().unwrap_or("its units are unknown"));
     let (m, dir, sha) = load_manifest(manifest_path)?;
@@ -792,7 +793,7 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     let manifest_path = PathBuf::from(lock["manifest"].as_str().context("lock manifest")?);
     let (m, dir, sha) = load_manifest(&manifest_path)?;
     ensure!(lock["manifestSha256"] == sha.as_str(),
-        "the references changed since they were locked; keep the measurements fixed, or lock again and start a new run");
+        "the references changed since they were locked; keep the measurements fixed, or lock again with keep --references");
     let id = lock_id(lock);
     ensure!(lock.get("lockId").is_none_or(|x| x == id.as_str()), "the lock's calibration was edited after it was written; lock the references again");
     if let Some(prev) = a.against {

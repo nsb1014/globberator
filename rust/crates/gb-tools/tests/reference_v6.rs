@@ -260,31 +260,19 @@ fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
     assert_eq!(held.len(), 1, "{:#?}", c["findings"]);
     assert!(held[0]["detail"].as_str().unwrap().contains("fits one angle"));
     let _ = first;
-    // In a run: the second candidate is refused, the first stays accepted.
-    let run = tmp.join("run");
-    let start = r.dir.join("first.json");
-    cli(&["run", "init", &s(&run), "--recipe", &s(&start), "--references", &s(&r.manifest), "--project", &s(&tmp.join("project"))]).unwrap();
-    let cand = |p: &Path, note: &str| cli(&["run", "candidate", &s(&run), &s(p), "--note", note, "--rig-only", "--views", "side"]).unwrap();
-    let c0 = cand(&start, "arm short");
-    assert!(c0["candidate"]["reference"]["views"].as_array().unwrap().len() == 3);
-    cli(&["run", "accept", &s(&run), "--note", "first"]).unwrap();
-    let c1 = cand(&r.dir.join("second.json"), "arm length fixed, arm moved out");
-    assert_eq!(c1["candidate"]["reference"]["heldOutRegression"], true, "{}", c1["candidate"]["reference"]);
-    assert!(Path::new(c1["candidate"]["findings"]["file"].as_str().unwrap()).exists());
-    assert_eq!(c1["candidate"]["reference"]["pass"], true, "its declared checks pass: {}", c1["candidate"]["reference"]["checks"]);
-    let refused = cli(&["run", "accept", &s(&run), "--note", "second"]).unwrap_err();
-    let msg = format!("{refused:#}");
-    assert!(msg.contains("held-out reference view regressed"), "{msg}");
-    assert_eq!(read_json(&run.join("run.json"))["accepted"], "000");
+    // Kept: the second passes its own checks and still isn't finished.
+    let live = r.dir.join("live.json");
+    let a = keep(&live, &variant("arm"), &["--references", &s(&r.lock)]);
+    assert_eq!((&a["finished"], a["reference"]["views"].as_array().unwrap().len()), (&json!(true), 3), "{a}");
+    let b = keep(&live, &second, &[]);
+    assert_eq!((&b["check"], &b["finished"], &b["reference"]["heldOutRegression"]), (&json!("failed"), &json!(false), &json!(true)), "{b}");
+    let why: Vec<&Value> = b["failures"].as_array().unwrap().iter().map(|g| &g["gate"]).collect();
+    assert_eq!(why, ["held-out reference view"], "its declared checks pass");
+    assert!(b["failures"][0]["detail"][0].as_str().unwrap().contains("fits one angle"), "{}", b["failures"]);
     // A deliberate trade is recorded, not silent.
-    cli(&["run", "accept", &s(&run), "--note", "the arm stands out on purpose", "--allow-regression"]).unwrap();
-    let state = read_json(&run.join("run.json"));
-    assert_eq!(state["accepted"], "001");
-    assert_eq!(state["candidates"][1]["reference"]["regressionAccepted"], true);
-    let review = &c1["candidate"]["review"];
-    eprintln!("evidence: held out front view: side {} ({}), front {} ({}); {}; in a run the second candidate passes its checks but is refused ({}) and 000 stays accepted until --allow-regression records the trade; review failed {} skipped {} artistic {}",
-        side["verdict"], side["regions"]["gains"], front["verdict"], front["regressions"], held[0]["detail"].as_str().unwrap(),
-        msg.chars().take(90).collect::<String>(), review["failed"], review["skipped"].as_array().unwrap().len(), review["artistic"].as_array().unwrap().len());
+    assert!(cli(&["kept", &s(&live), "--id", "0002", "--override"]).is_err());
+    let traded = cli(&["kept", &s(&live), "--id", "0002", "--override", "--note", "the arm stands out on purpose"]).unwrap();
+    assert_eq!((&traded["finished"], &traded["check"]), (&json!(true), &json!("failed")));
 }
 
 #[test]
@@ -444,70 +432,42 @@ fn a_proposal_fits_and_suggests_from_the_fitted_views_only() {
         p["objectiveViews"], p["objectiveViews"], search["variables"].as_array().unwrap().len());
 }
 
-/// A run on the short-arm start, its references locked at init.
-fn run_with(tmp: &Path, r: &Refs, lock: bool) -> PathBuf {
-    let run = tmp.join("run");
-    let mut args = vec!["run".to_string(), "init".into(), s(&run), "--recipe".into(), s(&r.dir.join("a.json")), "--project".into(), s(&tmp.join("project"))];
-    if lock { args.extend(["--references".into(), s(&r.manifest)]); }
-    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-    cli(&argv).unwrap();
-    run
-}
-
-fn candidate(run: &Path, r: &Refs, name: &str, recipe: &Value) -> Value {
-    let p = r.dir.join(format!("{name}.json"));
-    write_json(&p, recipe);
-    cli(&["run", "candidate", &s(run), &s(&p), "--note", name, "--rig-only", "--views", "side"]).unwrap()["candidate"].clone()
+/// Write the recipe over the live one and keep it, checked to the end.
+fn keep(live: &Path, recipe: &Value, more: &[&str]) -> Value {
+    write_json(live, recipe);
+    let (live, home) = (s(live), s(live.parent().unwrap()));
+    cli(&[&["keep", &live, "--wait", "--no-anim", "--lods", "20000", "--texture", "64", "--project", &home], more].concat()).unwrap()
 }
 
 #[test]
-fn promotion_uses_evidence_for_the_current_lock_and_baseline() {
-    let tmp = scratch("v6-promote");
+fn every_version_is_held_to_the_views_and_to_the_good_version_before_it() {
+    let tmp = scratch("v6-kept");
     let r = references(&tmp, |_, _| {});
-    write_json(&r.dir.join("a.json"), &variant("arm"));
+    let live = r.dir.join("live.json");
 
-    // A candidate made before the lock: no reference entry, then a lock with
-    // a required front check it fails.
-    let run = run_with(&tmp, &r, false);
-    let broad = candidate(&run, &r, "broad", &variant("trunk"));
-    assert!(broad["reference"].is_null());
-    gb_tools::run::lock_references(&run, &r.manifest).unwrap();
-    let err = cli(&["run", "accept", &s(&run), "--note", "made before the lock"]).unwrap_err();
-    assert!(format!("{err:#}").contains("front silhouette"), "{err:#}");
-    let state = read_json(&run.join("run.json"));
-    assert!(state["accepted"].is_null());
-    let pre_lock = format!("{err:#}");
+    // Without references nothing is compared. Given them, the same recipe is a new version.
+    let first = keep(&live, &variant("arm"), &[]);
+    assert!(first["reference"].is_null() && first["finished"] == true, "{first}");
+    let a = keep(&live, &variant("arm"), &["--references", &s(&r.manifest)]);
+    assert_ne!(a["id"], first["id"]);
+    assert_eq!((&a["check"], &a["reference"]["heldOutRegression"]), (&json!("passed"), &json!(false)), "{a}");
+    assert!(a["reference"]["against"].as_str().is_some_and(|x| x.contains("/0001/")), "the version before it is compared with them now: {a}");
 
-    // Queued candidates: B and C both compared with accepted A. Accepting B
-    // makes it the baseline, and C regresses the held-out view against B.
-    let tmp2 = tmp.join("queued");
-    std::fs::create_dir_all(&tmp2).unwrap();
-    let run = run_with(&tmp2, &r, true);
-    candidate(&run, &r, "a", &variant("arm"));
-    cli(&["run", "accept", &s(&run), "--note", "A"]).unwrap();
-    let b = candidate(&run, &r, "b", &fixture());
-    let c = candidate(&run, &r, "c", &variant("arm"));
-    assert_eq!(b["reference"]["baseline"], "000");
-    assert_eq!(c["reference"]["heldOutRegression"], false, "C equals A: no regression against A");
-    cli(&["run", "accept", &s(&run), "--id", "001", "--note", "B"]).unwrap();
-    let err = cli(&["run", "accept", &s(&run), "--id", "002", "--note", "C"]).unwrap_err();
-    let queued = format!("{err:#}");
-    assert!(queued.contains("held-out reference view regressed"), "{queued}");
-    let state = read_json(&run.join("run.json"));
-    assert_eq!(state["accepted"], "001");
-    assert_eq!(state["candidates"][2]["reference"]["baseline"], "001", "recomputed against B: {}", state["candidates"][2]["reference"]);
-    assert!(state["candidates"][2]["reference"]["recomputed"].as_str().unwrap().contains("baseline 000"));
-    // A deliberate trade needs a reason.
-    assert!(cli(&["run", "accept", &s(&run), "--id", "002", "--allow-regression"]).is_err());
-    cli(&["run", "accept", &s(&run), "--id", "002", "--note", "the shorter arm is the brief", "--allow-regression"]).unwrap();
+    // The views and how they were fitted stay with the versions after it.
+    let b = keep(&live, &fixture(), &[]);
+    assert_eq!((&b["check"], &b["reference"]["lockId"]), (&json!("passed"), &a["reference"]["lockId"]), "{b}");
+    let c = keep(&live, &variant("arm"), &["--note", "the short arm again"]);
+    assert_eq!(c["id"], a["id"], "the version it already has, whose result stands");
 
-    // --allow-regression never overrides a required design failure.
-    candidate(&run, &r, "d", &variant("trunk"));
-    let err = cli(&["run", "accept", &s(&run), "--id", "003", "--note", "trade", "--allow-regression"]).unwrap_err();
-    assert!(format!("{err:#}").contains("required reference checks fail"), "{err:#}");
-    assert_eq!(read_json(&run.join("run.json"))["accepted"], "002");
-    eprintln!("evidence: a candidate made before the lock is compared at accept and refused ({}); with B and C queued on A, accepting B then C recomputes C against B and refuses it ({}); --allow-regression with a note accepts C; with a required front failure --allow-regression is refused",
-        pre_lock.lines().next().unwrap_or("").chars().take(100).collect::<String>(), queued.lines().next().unwrap_or("").chars().take(80).collect::<String>());
+    // Broader than the front view allows: that is a required check.
+    let d = keep(&live, &variant("trunk"), &[]);
+    let gate = d["failures"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").unwrap_or_else(|| panic!("{d}"));
+    assert!(gate["failed"].to_string().contains("front silhouette"), "{gate}");
+    assert_eq!((&d["finished"], &d["against"]), (&json!(false), &b["id"]));
+
+    // Held to nothing again, only what the file itself says counts.
+    let e = keep(&live, &variant("trunk"), &["--references", "none"]);
+    assert!(e["reference"].is_null() && e["finished"] == true, "{e}");
 }
 
 #[test]
@@ -707,14 +667,14 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     assert!(un["findings"].as_array().unwrap().iter().any(|f| f["code"] == "reference.units" && f["severity"] == "error"));
     assert!(cli(&["reference", "lock", &s(&r.manifest), "--glb", &s(&bare), "--out", &s(&tmp.join("bare.lock.json"))]).is_err(), "nothing locks on unknown units");
 
-    // run finish on the scaled recipe: the delivered GLB passes the reference gate.
-    let run = tmp.join("run");
-    cli(&["run", "init", &s(&run), "--recipe", &s(&p), "--references", &s(&r.manifest), "--project", &s(&tmp.join("project"))]).unwrap();
-    cli(&["run", "candidate", &s(&run), &s(&p), "--note", "scaled", "--rig-only", "--views", "side"]).unwrap();
-    cli(&["run", "accept", &s(&run), "--note", "scaled"]).unwrap();
-    let fin = cli(&["run", "finish", &s(&run), "--no-anim"]).unwrap();
-    assert_eq!(fin["referenceGate"]["pass"], true, "{}", fin["referenceGate"]);
-    let report = read_json(Path::new(fin["referenceGate"]["detail"]["report"].as_str().unwrap()));
+    // Kept, the checked file passes the same way.
+    let kept = keep(&tmp.join("live.json"), &big, &["--references", &s(&r.manifest)]);
+    assert_eq!((&kept["finished"], &kept["reference"]["pass"]), (&json!(true), &json!(true)), "{kept}");
+    let report = read_json(Path::new(kept["files"]["comparison"].as_str().unwrap()));
     assert_eq!(report["units"]["metersPerUnit"], 2.0);
-    eprintln!("evidence: the fixture exported at 2 m per recipe unit against a lock at 400 px per recipe unit: check --references passes (side IoU {side_iou} after dividing mesh and joints by the recorded metersPerUnit), run finish passes its reference gate; the same GLB without metersPerUnit is unevaluated in every view with reference.units, so its required checks do not pass, and cannot be locked on");
+    assert!(side_iou.as_f64().unwrap() > 0.97);
+    // The clay's own size comes back in recipe units too, whatever the scale: half of it is how far
+    // building the same shape again can move an edge.
+    let voxel = gb_tools::reference::Subject::from_glb(Path::new(kept["files"]["glb"].as_str().unwrap()), 0).unwrap().voxel.unwrap();
+    assert!((voxel - big["clay"]["voxel"].as_f64().unwrap()).abs() < 1e-6, "{voxel}");
 }

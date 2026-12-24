@@ -382,25 +382,21 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     let (_, _, gentle) = built(&tmp, "gentle", &r, &[], true);
     assert_eq!(gentle["pass"], true, "{}", gentle["gates"]);
 
-    // In a run, the failing stack cannot be accepted: the last good candidate
-    // stays current until a replacement passes.
-    let run = tmp.join("run");
-    let (start, bad, good) = (write(&tmp, "start", &slice_swimmer()), write(&tmp, "bad", &pinched), write(&tmp, "good", &r));
-    let s = |p: &Path| p.to_str().unwrap().to_string();
-    cli(&["run", "init", &s(&run), "--recipe", &s(&start), "--project", &s(&tmp.join("project"))]).unwrap();
-    let candidate = |p: &Path, note: &str| cli(&["run", "candidate", &s(&run), &s(p), "--note", note, "--rig-only", "--views", "side"]).unwrap();
-    candidate(&start, "baseline");
-    cli(&["run", "accept", &s(&run), "--note", "baseline"]).unwrap();
-    let c = candidate(&bad, "deep pinch");
-    assert_eq!(c["candidate"]["sculpt"]["pass"], false);
-    let refused = cli(&["run", "accept", &s(&run), "--note", "pinch"]).unwrap_err();
-    assert!(format!("{refused:#}").contains("sculpt.topologyChanged at /sculpt/ops/0"), "{refused:#}");
-    let back = cli(&["run", "reject", &s(&run), "--note", "pinch cuts barbel_b"]).unwrap();
-    assert!(back["rollback"].as_str().unwrap().ends_with("candidates/000/recipe.json"), "{back}");
-    candidate(&good, "gentle pinch");
-    assert_eq!(cli(&["run", "accept", &s(&run), "--note", "gentle"]).unwrap()["accepted"], "002");
-    eprintln!("evidence: run accept refused the failing stack ({}); reject rolled back to candidate 000; the gentle pinch was accepted as 002",
-        format!("{refused:#}").chars().take(90).collect::<String>());
+    // Kept, the failing stack is never finished, and the version before it goes back.
+    let live = write(&tmp, "live", &slice_swimmer());
+    let s = live.to_str().unwrap();
+    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", s, "--wait", "--no-anim", "--lods", "8000", "--project", tmp.to_str().unwrap()]).unwrap() };
+    let start = keep(&slice_swimmer());
+    assert_eq!(start["finished"], true, "{start}");
+    let text = std::fs::read(&live).unwrap();
+    let bad = keep(&pinched);
+    assert_eq!((&bad["check"], &bad["finished"]), (&json!("failed"), &json!(false)));
+    let failed = bad["failures"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
+    assert!(failed.to_string().contains("sculpt.topologyChanged"), "{failed}");
+    assert!(cli(&["kept", s, "--deliver", tmp.join("out").to_str().unwrap()]).is_err());
+    cli(&["kept", s, "--id", "0001", "--restore"]).unwrap();
+    assert!(std::fs::read(&live).unwrap() == text, "its own bytes come back");
+    assert_eq!(keep(&r)["finished"], true);
 }
 
 /// Pieces of one region's triangles on each LOD, welded by position (the

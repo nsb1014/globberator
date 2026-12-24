@@ -225,19 +225,6 @@ pub fn proportions(asset: &Asset) -> Value {
     json!({"bodyLength": r(length), "ratios": out, "note": "Each ratio is span / body length. Measure the same spans on the reference (same endpoints, same view) and compare by eye; no thresholds."})
 }
 
-/// Asset ratios next to reference ratios supplied by the agent ({name: ratio}).
-pub fn compare_proportions(asset: &Value, reference: &Value) -> Value {
-    let mut rows = serde_json::Map::new();
-    if let Some(refs) = reference.as_object() {
-        for (k, v) in refs {
-            let Some(want) = v.as_f64().or_else(|| v["ratio"].as_f64()) else { continue };
-            let have = asset["ratios"][k]["ratio"].as_f64();
-            rows.insert(k.clone(), json!({"reference": want, "asset": have, "assetOverReference": have.map(|h| r(h / want))}));
-        }
-    }
-    Value::Object(rows)
-}
-
 /// Motion against anatomy: clips that a body plan can't plausibly carry
 /// (stock strides on flippers, long bodies on very short legs, a two-legged
 /// gait on forelimbs alone) and expected clips the rig lacks, each with the

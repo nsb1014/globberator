@@ -15,7 +15,6 @@ pub mod guide;
 pub mod check_file;
 pub mod checks;
 pub mod behavior;
-pub mod run;
 pub mod cmd;
 pub mod diag;
 pub mod playable;

@@ -1,6 +1,6 @@
 //! Command dispatcher shared by the CLI and the MCP server: argv in, JSON out.
 use crate::render::{render_video, render_views, RenderArgs, Source};
-use crate::{ops, run, BuildOptions};
+use crate::{ops, BuildOptions};
 use anyhow::{anyhow, bail, Context, Result};
 use gb_core::{json, math::round_dp, Recipe};
 use serde_json::{json, Value};
@@ -76,7 +76,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   reference propose RECIPE --lock LOCK.json --out DIR [--spec SEARCH.json] [--rounds N]
                                        bounded search over the suggested controls on the fitted views, then every
                                        view's gains, regressions and unchanged measures
-  reference list|use NAME|promote NAME --dir RUN [--project DIR]
+  reference list|use NAME|promote NAME --dir DELIVERY [--project DIR]
   preset list [--project DIR]
   preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR] [--summary TEXT] [--replace]
   preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON]
@@ -132,18 +132,16 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        --paths draws the clip as one picture: the path of each limb, part or bone, over ghosts;
                                        head:top follows a marker held off the point, which shows a turn; --hold-still draws all of it as seen from a bone;
                                        --clock matches compared frames by seconds, to judge timing
-  keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [build options]
-                                       fix this version under an ID, then export and check that copy while you edit
+  keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [--references MANIFEST.json|LOCK.json|none] [--standard NAME|none] [--project DIR] [build options]
+                                       fix this version under an ID, then export and check that copy while you edit;
+                                       --references also compares it, and every version kept after it, with those views
   kept RECIPE.json [--id N] [--wait]   each kept version: pending, passed or failed, and what changed since the last good one
   kept RECIPE.json --id N --reject|--restore|--override --note TEXT
                                        reject it, put its exact recipe back, or accept a failed check (the user's call)
+  kept RECIPE.json --deliver DIR [--id N] [--brief TEXT] [--seconds 3] [--view three_quarter] [--no-video]
+                                       copy the checked files of a finished version, with each clip on video and a list of the files
   try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
   video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label]
-  run init DIR --recipe RECIPE.json [--brief TEXT] [--reference IMG.png]... [--ratios REF_RATIOS.json] [--project DIR] [--standard NAME|none]
-         [--references MANIFEST.json]   lock the reference views on the start recipe; every candidate is compared
-  run candidate DIR RECIPE.json --note TEXT [--rig-only] [--views a,b] [--clips walk,run] [--ref-view side]
-  run accept DIR [--id N] [--note TEXT] [--allow-regression]  |  run reject DIR [--id N] [--note TEXT]
-  run status DIR  |  run finish DIR [--texture 1024] [--seconds 3]
   mcp                                  MCP server over stdio
 
 views: side front three_quarter top rear head paw paw_side low_side part:UID joint:BONE";
@@ -330,7 +328,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             gates["gates"].as_array_mut().unwrap().push(json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true}));
         }
         diag["declaredDeformations"] = declared;
-        // The proportions the recipe marks as required. `run accept` refuses these too.
+        // The proportions the recipe marks as required.
         let required: Vec<Value> = report["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["required"] == true).cloned().collect();
         if !required.is_empty() {
             let pass = report["anatomy"]["pass"] == true;
@@ -783,32 +781,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "reference" if a.pos.first().is_some_and(|x| matches!(x.as_str(), "render" | "lock" | "compare" | "propose")) => reference_command(&a),
         "reference" => {
-            let project = if a.pos.first().is_some_and(|act| act == "promote")
-                && a.get("project").is_none()
-            {
-                let dir = a
-                    .get("dir")
-                    .context("reference promote NAME needs --dir RUN")?;
-                let state = run::status(Path::new(dir))?;
-                state["project"]
-                    .as_str()
-                    .and_then(|p| Path::new(p).parent())
-                    .map(Path::to_path_buf)
-            } else {
-                None
-            };
-            let root =
-                crate::project::folder(a.get("project").or_else(|| project.as_ref()?.to_str()))?;
+            let root = crate::project::folder(a.get("project"))?;
             match a.pos.first().map(String::as_str) {
                 Some("list") => crate::project::list(&root),
                 Some("use") if a.pos.len() == 2 => crate::project::select(&root, &a.pos[1]),
                 Some("promote") if a.pos.len() == 2 => {
                     let dir = a
                         .get("dir")
-                        .context("reference promote NAME needs --dir RUN")?;
+                        .context("reference promote NAME needs --dir DELIVERY, the folder kept RECIPE --deliver wrote")?;
                     crate::project::promote(&root, Path::new(dir), &a.pos[1])
                 }
-                _ => bail!("reference list | use NAME | promote NAME --dir RUN"),
+                _ => bail!("reference list | use NAME | promote NAME --dir DELIVERY"),
             }
         }
         "study" | "optimize" => {
@@ -1044,30 +1027,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (w, h) = a.size((960, 540))?;
             render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), a.num("seconds")?.unwrap_or(3.0), a.num("fps")?.unwrap_or(30.0), w, h, !a.flag("no-label"))
         }
-        "run" => {
-            need(a.pos.len() >= 2, "run needs init|candidate|accept|reject|status|finish DIR")?;
-            let dir = Path::new(&a.pos[1]);
-            match a.pos[0].as_str() {
-                "init" => {
-                    let mut v = run::init_project(dir, Path::new(a.get("recipe").ok_or_else(|| anyhow!("run init needs --recipe RECIPE.json"))?), a.get("brief"), &a.all("reference"), a.get("ratios").map(Path::new), &crate::project::folder(a.get("project"))?, a.get("standard"))?;
-                    if let Some(m) = a.get("references") { v["referenceLock"] = run::lock_references(dir, Path::new(m))?; }
-                    Ok(v)
-                }
-                "candidate" => {
-                    need(a.pos.len() == 3, "run candidate needs DIR RECIPE.json --note TEXT")?;
-                    let note = a.get("note").ok_or_else(|| anyhow!("run candidate needs --note \"what changed and why\""))?;
-                    run::candidate_with_motion(dir, Path::new(&a.pos[2]), !a.flag("rig-only"), &run::CandidateArgs {
-                        note, views: a.list("views").unwrap_or_else(|| ["side", "front", "three_quarter", "head", "paw"].map(String::from).to_vec()),
-                        clips: a.list("clips").unwrap_or_default(), ref_view: a.get("ref-view").map(String::from),
-                    })
-                }
-                "accept" => run::accept_with(dir, a.get("id"), a.get("note"), a.flag("allow-regression")),
-                "reject" => run::reject(dir, a.get("id"), a.get("note")),
-                "status" => run::status(dir),
-                "finish" => run::finish(dir, &build_options(&a)?, a.num("seconds")?.unwrap_or(3.0)),
-                other => bail!("unknown run step {other}"),
-            }
-        }
         "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
         "help" | "--help" => Ok(json!({"usage": USAGE})),
         other => bail!("unknown command \"{other}\"\n\n{USAGE}"),
@@ -1104,8 +1063,7 @@ pub fn held(report: &Value) -> Vec<Value> {
 /// protected zones, pieces, regions, faces and contacts kept) and authored
 /// connections (each weld, overlap or clear holds on every exported LOD;
 /// implied connections are reported, not gated) and `hold` ops (each grip
-/// within reach for as long as it lasts). `check` and `run candidate`
-/// both use them.
+/// within reach for as long as it lasts).
 pub fn seam_gates(report: &Value) -> Vec<Value> {
     let mut out = vec![];
     if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {

@@ -10,9 +10,10 @@ good.** Only looking does.
 
 1. Edit and look with `try` until nothing you can still improve matters to the brief.
    You don't need to compare or check every edit.
-2. Run every check on that version, with `globberator keep` or `run finish`.
+2. Run every check on that version, with `globberator keep`.
 3. If you change anything after that, go back to step 1.
-4. Deliver the file that was checked. Don't build it again.
+4. Deliver the files that were checked, with `globberator kept RECIPE --deliver DIR`.
+   Don't build them again.
 
 Ask the person when a problem that matters is left and you can't settle it, when more
 edits no longer help, or to accept a check that fails. Don't ask about every edit.
@@ -34,8 +35,10 @@ Compare a finding with the reference before you act on it. Note the ones you lea
 | Need | Command |
 | --- | --- |
 | Check a version while you go on editing | `globberator keep RECIPE --note TEXT`, then `globberator kept RECIPE` |
-| Track a build from brief to delivery | `globberator run init RUN --recipe RECIPE --brief TEXT`, then `run candidate`, `run accept` or `run reject`, and `run finish` |
-| Hold every version to reference views | `run init RUN --references MANIFEST.json`. See `reference-compare` |
+| Go back, or turn a version down | `globberator kept RECIPE --id N --restore`, or `--reject --note TEXT` |
+| Hold every version to reference views | `globberator keep RECIPE --references MANIFEST.json`, once. See `reference-compare` |
+
+See `keep`.
 
 ## Look closer at one thing
 
@@ -61,7 +64,7 @@ can be right for your design. A warning names the topic that explains it.
 | --- | --- |
 | Game GLB with detail levels | `globberator build RECIPE --out DIR` |
 | Static model | `globberator build RECIPE --no-anim --out DIR` |
-| Game GLB, checks, review video and contact sheet | `globberator run finish RUN`. The video needs ffmpeg |
+| Checked game GLB, review video and contact sheet | `globberator keep RECIPE --wait`, then `kept RECIPE --deliver DIR`. The video needs ffmpeg |
 | Editable Blender rig | See `blender` |
 
 ## Before you hand it over

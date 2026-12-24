@@ -23,7 +23,7 @@ a build, such as hidden pieces and layers that cut.
 ## Results that still stand
 
 A check gives the same answer for the same input, so it isn't run twice. Results
-stay in `.globberator/checks` in the project, and `check`, `keep` and `run finish`
+stay in `.globberator/checks` in the project, and `check` and `keep`
 share them. When you deliver, only what you haven't checked yet runs.
 
 | You changed | Runs again |

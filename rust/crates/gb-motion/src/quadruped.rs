@@ -665,7 +665,7 @@ fn bake(rig: &mut Rig, name: &str, duration: f64, fps: f64, bones: &[String], mu
     let report = json!({"name": name, "duration": n as f64 / fps, "frames": n + 1, "loop": true, "speed": speed,
         "clamped": clamped, "maxReach": max_reach, "legs": legs_report,
         "secondary": secondary.iter().map(|s| s.row(fps)).collect::<Vec<_>>()});
-    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![], glides: vec![], before: None }
+    Clip { name: name.into(), duration: n as f64 / fps, times, tracks, report, shapes: vec![], glides: vec![], before: None, dents: vec![] }
 }
 
 
@@ -732,11 +732,15 @@ pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip])
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
         clips.par_iter_mut().for_each(|c| loose.apply(c));
     }
+    // Then what the body does to its own soft skin, everything being where it will be.
+    let softs = crate::soft::Softs::new(asset);
+    let told = softs.apply(clips);
     // Then what the ground does to the skin that rests on it.
     if !asset.layout.pads.is_empty() && !asset.shapes.is_empty() {
         let pads = crate::pads::Pads::new(asset);
         clips.par_iter_mut().for_each(|c| pads.apply(c));
     }
+    softs.tell(recipe, clips, &told);
     clips.par_iter_mut().for_each(|c| glides.check(asset, c));
     Ok(())
 }

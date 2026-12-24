@@ -17,6 +17,7 @@ pub mod links;
 pub mod glide;
 pub mod loose;
 pub mod pads;
+pub mod soft;
 pub mod material;
 pub mod sculpt;
 pub mod cage;

@@ -52,6 +52,7 @@ In suggested order. The order is a judgment.
 | Spline IK, Follow Path | [`along`](../rust/docs/motion-ops.md#follow-a-curve) |
 | Drivers | [Drivers](../rust/docs/drivers.md) |
 | Roots that move over a curved body | [Glides](../rust/docs/glides.md) |
+| Skin that a limb presses in, and that swells beside it | [Soft skin](../rust/docs/soft.md) |
 | Rigid parts and loops of bars | [Slides](../rust/docs/rig-controls.md) and [linked joints](../rust/docs/links.md) |
 | Soft body jiggle | [Loose skin](../rust/docs/loose.md) |
 | Separate objects | [`surface: separate`](../rust/docs/rig-controls.md) |

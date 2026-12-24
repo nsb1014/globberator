@@ -233,12 +233,15 @@ impl Glides {
     }
 
     /// Say where the body has moved since, so that a root isn't where the skin under it is:
-    /// a pad on the ground, or a shape that comes on with a joint of the limb itself.
+    /// a pad on the ground, soft skin that is pressed, or a shape that comes on with a joint of the limb itself.
     pub fn check(&self, asset: &Asset, clip: &mut Clip) {
         if self.is_empty() || clip.glides.len() != self.ways.len() || clip.shapes.is_empty() { return; }
+        // What the clip's own dents do there as well.
+        let mut all = self.clone();
+        for w in &mut all.ways { let more: Vec<_> = clip.dents.iter().map(|d| gb_rig::glide::moved(&w.glide.near, d)).collect(); w.glide.shapes.extend(more); }
         let (quats, trans, scales) = self.keys(clip, &clip.times);
         let height = asset.bones.iter().map(|b| b.rest[1]).fold(0.0, f64::max);
-        for (k, way) in self.ways.iter().enumerate() {
+        for (k, way) in all.ways.iter().enumerate() {
             let enough = 2e-3 * height.max(1e-6);
             let time = |f: usize| round_dp(clip.times[f] as f64, 4);
             // How far off the root is there, and how far it faces another way than the skin.
@@ -247,7 +250,7 @@ impl Glides {
             for f in 0..quats.len() {
                 let on: Vec<(usize, f64)> = clip.shapes.iter().map(|(s, w)| (*s, w[f] as f64)).collect();
                 let g = clip.glides[k][f];
-                let Some((q, t)) = self.place(k, g.at.map(|x| x as f64), &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
+                let Some((q, t)) = all.place(k, g.at.map(|x| x as f64), &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
                 let far = len(sub(t, trans[f][way.carrier]));
                 let d = quat_mul(quat_conj(quats[f][way.carrier]), q);
                 let turned = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();

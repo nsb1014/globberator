@@ -25,7 +25,7 @@ It is for a pose that is nearly right. Look with [`motion touch`](touch.md) firs
 
 - If the bones cross, or a limb is in the wrong place, change the clip.
 - If two parts should touch, say so in [`motion.touches`](touch.md#say-what-is-meant). Touches you ask for are kept.
-- If soft skin should give way, that isn't a job for the joints.
+- If soft skin should give way, make it [soft](soft.md). What it can't give is left for the joints.
 
 ## What it keeps
 

@@ -1,0 +1,86 @@
+# Let skin give way under a limb
+
+When a flipper presses a belly, or a folded thigh a flank, soft skin goes in where it is pressed and swells beside it.
+Without this the limb cuts into the body. Soft skin works in every clip, wherever another part touches it.
+
+```json
+"soft": {"belly": {"by": ["fin"], "depth": 0.05}}
+```
+
+See it: `globberator try RECIPE --clip CLIP --out DIR`.
+
+## Which tool
+
+| What presses | Use |
+| --- | --- |
+| A part of the same creature | `soft` |
+| The ground | [`pads`](pads.md) |
+| Nothing. The skin swings by itself | [`loose`](loose.md) |
+| A joint that bends, with a bulge you have drawn | a [shape](shapes.md) with `follow` |
+
+If a limb goes far into bone or through the body, it is the motion that is wrong. Use
+[`motion clear`](clear.md) first. Use both when a limb should rest against the body: let the skin give a
+little, and turn the joints for the rest.
+
+## Say what gives
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `by` | required | The limbs or parts that press it, by uid. Without `_L` or `_R`, both sides. |
+| `depth` | required | The furthest the skin goes in, up to 0.4 of how thick the body is there. |
+| `mask`, `frame`, `radius` | the whole trunk | Which skin, as in [sculpting](sculpting.md). |
+| `protect` | none | Skin over bone that stays firm, such as a shoulder blade. What one area protects is firm for all of them. |
+| `falloff` | six voxels, or twice the depth | How far the softness fades out. |
+| `bulge` | 1 | How much of what is pressed in comes out beside it. 0 is none. |
+| `spread` | twice the `edge` | How far away it comes out: most of it nearer than this. |
+| `ease` | 0.07 | Seconds before it is touched that a dent may begin, so that it doesn't jump on. |
+| `release` | 0.1 | Seconds in which most of a dent fills again. With both at 0 it follows the limb exactly. |
+| `edge` | 3 times `depth`, or 0.4 of how thick the body is if that is less | How far beyond the limb the skin is drawn in with it. Smaller is a sharper dent, down to 0.75 times the `depth`. |
+| `shapes` | 24 | The most shapes it may have in the file, for all clips together. |
+| `pair` | false | Adds the mirrored side of the mask. |
+
+## Read the result
+
+Each clip in the report has a `soft` row for each area. It is measured last, with every area and pad on:
+
+- **`pressed`** and `time`: the furthest that any of its skin goes in, and when.
+- **`touches`**: the share of the keys at which something presses.
+- **`volume`**: what the dent takes `in` and what comes `out` beside it, in cubic recipe units, measured on the closed skin at `time`.
+  `noRoomFor` is what found no free skin to go to.
+- **`off`**: how far the shapes in the file are from the dents that were worked out, at `most` and on `mean` over the skin that moves,
+  and when. `ranOut` says that it needed more `shapes` than it may have. `check` warns of that.
+- **`stillIn`**: how deep a limb still is `by`, when, and which, if it is over a tenth of the `depth`. It is measured as
+  [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
+  built, and `doubt` says why the depth is only an estimate. `check` warns of it. Raise `depth`, or let
+  [`motion clear`](clear.md) turn the limb away by the rest. With `touches` at 0 the limb is too far under the skin to make a dent at
+  all, so clear it first. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
+  [`motion touch`](touch.md) on the GLB.
+
+The build report has `soft` too: the `area` that gives, and `thin` for the share of it where the body is too thin for the whole
+`depth`.
+
+## Limits
+
+- It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
+- Skin gives less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
+  needs a [shape](shapes.md) that follows the bend.
+- Watch the hip or shoulder first. If the limb folds part of the way along instead of turning at its root, soft skin can't hide it.
+  Draw the first bone's weights with `render RECIPE --bone NAME`: they should be full from just past the joint. If they aren't, lower
+  `clay.weightFalloff`, or [paint](rig-controls.md) them, and put the joint deeper with `mount.depth`.
+- The limb doesn't change shape. Give the limb a `soft` area of its own if it is soft too, with a mask on the limb.
+- What goes into the skin in the pose as built stays there. Only what goes deeper than that is given way to. A limb that has gone
+  right under the skin, by more than the `depth`, is left alone too.
+- Areas may overlap. They are worked out in the order they are written, and together go no deeper than the deepest of them.
+- It comes after glides, links, shapes that follow a bend and loose skin, and before pads. A dent under a root that
+  [glides](glides.md) goes from under it, and `check` says so with `skinMovedAfter`. Protect the skin there.
+- A place that is pressed from two sides at once goes in for both, as far as `depth` allows.
+
+## In the exported file
+
+The dents are a few morph targets, `soft_NAME_1` and on, with their weights baked in each clip. They are
+picked from the clips so that no place is off by more than about a twentieth of the `depth`, unless that takes more than
+`shapes`. However few there are, they never go in further than the `depth`, at the keys or between them. The skin of the body has to
+be clay. An engine that changes the pose at run time gets no new dents.
+
+Each target adds to the size of the file and to the work of the GPU. A limb that sweeps over the skin needs more than one that
+comes to rest on it.

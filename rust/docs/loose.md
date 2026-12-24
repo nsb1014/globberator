@@ -68,7 +68,7 @@ patches that pull on their neighbours. A jolt at one end then travels to the oth
 - **A held patch passes nothing on.** With a [`hold`](motion-ops.md) on `bone:loose_blubber_3`, its neighbours swing
   against skin that is still.
 - **A very fast wave over close patches is refused** before it is worked out. The error gives a `speed` that fits.
-- A flat, heavy belly also needs a [pad](pads.md).
+- A flat, heavy belly also needs a [pad](pads.md), and one that a limb presses needs [soft skin](soft.md).
 
 ## Read the result
 

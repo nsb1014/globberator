@@ -49,6 +49,8 @@ pub struct Glide {
     pub holds: Vec<Vec<(String, f64)>>,
     /// Where each of the asset's shapes moves each place. Filled in once there is skin.
     pub shapes: Vec<Vec<V3>>,
+    /// The skin near each place, and how much each of it counts there.
+    pub near: Vec<Vec<(usize, f64)>>,
 }
 
 /// What a place on the patch is like: where, along, out and across.
@@ -214,7 +216,7 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
             if blend < 1.6 * far { return Err(bad(format!("{root}/blend"), format!("{blend} is too short for skin to follow {far:.3} without folding over"), &format!("Use at least {:.3}, or shorten the range", 1.6 * far))); }
             let carrier = match me.name.strip_suffix("_L").map(|n| (n, "_L")).or_else(|| me.name.strip_suffix("_R").map(|n| (n, "_R"))) { Some((n, side)) => format!("{n}_glide{side}"), None => format!("{}_glide", me.name) };
             if place(&carrier).is_some() { return Err(bad(format!("{root}/bone"), format!("there is already a bone {carrier}"), "Rename it")); }
-            let g = Glide { name: format!("{name}{suffix}"), on: s.regions[region as usize].clone(), bone: me.name.clone(), carrier, range: ranges, blend, stay, at, places, holds, shapes: vec![] };
+            let g = Glide { name: format!("{name}{suffix}"), on: s.regions[region as usize].clone(), bone: me.name.clone(), carrier, range: ranges, blend, stay, at, places, holds, shapes: vec![], near: vec![] };
             check(&g, me.position).map_err(|m| bad(root.clone(), m, "Shorten the range, or move the root closer to the skin"))?;
             out.push((g, b));
         }
@@ -414,7 +416,7 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
 /// same side. No other part's skin counts, however near. The report says when there is none,
 /// and when loose skin there will swing away from the root.
 pub fn shapes(asset: &mut crate::Asset) {
-    if (asset.shapes.is_empty() && asset.layout.loose.is_empty()) || asset.layout.glides.is_empty() || asset.positions.is_empty() { return; }
+    if (asset.shapes.is_empty() && asset.layout.loose.is_empty() && asset.layout.soft.is_empty()) || asset.layout.glides.is_empty() || asset.positions.is_empty() { return; }
     let v3 = |a: &[f32], v: usize| [0, 1, 2].map(|k| a[3 * v + k] as f64);
     let mut done = vec![];
     for g in &asset.layout.glides {
@@ -439,10 +441,13 @@ pub fn shapes(asset: &mut crate::Asset) {
         if near.iter().any(Vec::is_empty) { asset.report["glides"][&g.bone]["noSkinUnder"] = json!(true); }
         let swings = |v: usize| (4 * v..4 * v + 4).filter(|k| asset.skin_weight[*k] > 0.1).find_map(|k| { let b = &asset.bones[asset.skin_index[k] as usize].name; asset.layout.loose.iter().find(|l| *b == l.bone).map(|l| l.name.clone()) });
         if let Some(l) = near.iter().flatten().find_map(|(v, _)| swings(*v)) { asset.report["glides"][&g.bone]["overLoose"] = json!(l); }
-        done.push(asset.shapes.iter().map(|s| near.iter().map(|n| n.iter().fold([0.0; 3], |m, (v, w)| add(m, scale(s.moves[*v].map(|x| x as f64), *w)))).collect()).collect());
+        done.push((asset.shapes.iter().map(|s| moved(&near, s)).collect(), near));
     }
-    for (g, s) in asset.layout.glides.iter_mut().zip(done) { g.shapes = s; }
+    for (g, s) in asset.layout.glides.iter_mut().zip(done) { (g.shapes, g.near) = s; }
 }
+
+/// Where a shape moves places that go by the skin near them.
+pub fn moved(near: &[Vec<(usize, f64)>], s: &crate::asset::Shape) -> Vec<V3> { near.iter().map(|n| n.iter().fold([0.0; 3], |m, (v, w)| add(m, scale(s.moves[*v].map(|x| x as f64), *w)))).collect() }
 
 #[cfg(test)]
 mod tests {

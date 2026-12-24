@@ -125,6 +125,33 @@ fn a_sculpted_face_keeps_its_wrinkle_where_the_clay_is_finer() {
     assert!((deep(&some) - deep(&fine)).abs() < 0.0015 && deep(&some) > 0.006, "{} {}", deep(&some), deep(&fine));
 }
 
+/// Weights are smoothed from neighbour to neighbour, which are nearer each other in finer clay.
+#[test]
+fn a_bend_is_as_soft_where_the_clay_is_finer() {
+    for skin in [json!({"diffusion": {"iterations": 12, "strength": 1.0, "anchor": 0.05}}), json!({"paint": [{"op": "smooth", "iterations": 24, "strength": 0.5}]})] {
+        let mut r = blank(&[[0.6, -0.4, 0.12, 0.12], [0.6, 0.4, 0.12, 0.12]], &["pelvis", "chest"]);
+        // An arm straight out, whose weights change at once at its elbow.
+        r["limbs"] = json!([limb("arm", "arm", json!(["r0", "r1", 0.5]), 0.0, 0.8, json!([[0.3, 0, 0], [0.3, 0, 0]]), json!([0.06, 0.06, 0.06]))]);
+        r["clay"]["weightFalloff"] = json!(0.001);
+        r["skin"] = skin.clone();
+        // How far along the arm the two bones share its skin.
+        let wide = |a: &Asset, side: &str| {
+            let bone = |n: &str| a.bone_index[&format!("arm_{n}_{side}")];
+            let (elbow, lower) = (a.bones[bone("1")].rest, bone("1") as u16);
+            let x: Vec<f64> = (0..a.vertex_count()).filter(|&v| {
+                let w: f32 = (0..4).filter(|k| a.skin_index[4 * v + k] == lower).map(|k| a.skin_weight[4 * v + k]).sum();
+                (a.positions[3 * v] as f64 - elbow[0]).abs() < 0.15 && (0.1..0.9).contains(&w)
+            }).map(|v| a.positions[3 * v] as f64).collect();
+            x.iter().copied().fold(f64::MIN, f64::max) - x.iter().copied().fold(f64::MAX, f64::min)
+        };
+        let (plain, some) = (clay(&r), clay(&with(r.clone(), json!({"detail": {"arms": {"on": "arm", "voxel": 0.0045}}}))));
+        for side in ["L", "R"] {
+            let (a, b) = (wide(&plain, side), wide(&some, side));
+            assert!(a > 0.03 && (b / a - 1.0).abs() < 0.25, "{skin} {side}: {a} in coarse clay, {b} in fine");
+        }
+    }
+}
+
 #[test]
 fn a_separate_surface_gets_its_own_finer_clay_and_the_rest_none() {
     let mut r = with(handed(), json!({"detail": {"hand": {"on": "hand_L", "voxel": 0.007}}}));

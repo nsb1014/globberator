@@ -92,7 +92,7 @@ fn exclude_redistributes_existing_weights_and_falls_back_for_rigid_skin() {
     let mut ids = [0, 1, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0];
     let mut wt = [0.7, 0.2, 0.1, 0., 1., 0., 0., 0., 0.1, 0.9, 0., 0.];
     let skin = json!({"paint":[{"op":"exclude","bone":"a","to":"c","region":{"dominant":"a"}}]});
-    let report = paint(&skin, &bones, &bi, &[0.; 9], &[0, 1, 2], &mut ids, &mut wt).unwrap();
+    let report = paint(&skin, &bones, &bi, &[0.; 9], &[0, 1, 2], &[], &mut ids, &mut wt).unwrap();
     assert_eq!(report[0]["vertices"], 2);
     assert_eq!(&ids[..2], &[1, 2]);
     assert!((wt[0] - 2. / 3.).abs() < 1e-6);
@@ -109,6 +109,7 @@ fn exclude_redistributes_existing_weights_and_falls_back_for_rigid_skin() {
             &bi,
             &[0.; 9],
             &[0, 1, 2],
+            &[],
             &mut ids,
             &mut wt
         )

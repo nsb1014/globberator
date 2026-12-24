@@ -97,3 +97,40 @@ pub fn size(places: &[Place], q: &Prim, region: u32, voxel: f64) -> f64 {
     let levels = places.iter().filter(|p| if p.regions.is_empty() { p.boxes.iter().any(holds) } else { p.regions.contains(&region) }).map(|p| p.levels).max().unwrap_or(0);
     voxel / (1u32 << levels) as f64
 }
+
+/// One pass of blending each vertex with its neighbours, which reaches as far over finer
+/// clay as over the rest. A blend spreads as the square of its step, so skin whose cells were
+/// halved once takes 4 steps for each one elsewhere, and the skin round it waits. `step` gives
+/// a vertex's next value from everyone's now, and is told how many steps make up its pass.
+pub(crate) fn pass<T: Clone + Send + Sync>(levels: &[u8], now: &mut [T], step: impl Fn(usize, &[T], u32) -> T + Sync) {
+    use rayon::prelude::*;
+    let most = levels.iter().copied().max().unwrap_or(0);
+    let on = |level: u8| -> Vec<usize> { (0..now.len()).filter(|&v| levels.get(v).copied().unwrap_or(0) == level).collect() };
+    let groups: Vec<Vec<usize>> = (0..=most).map(on).collect();
+    let next = |group: &[usize], level: usize, now: &[T]| -> Vec<T> { group.par_iter().map(|&v| step(v, now, 1 << (2 * level))).collect() };
+    let coarse = next(&groups[0], 0, now);
+    for turn in 0..1usize << (2 * most) {
+        let due: Vec<(usize, Vec<T>)> = (1..groups.len()).filter(|l| turn % (1 << (2 * (most as usize - l))) == 0).map(|l| (l, next(&groups[l], l, now))).collect();
+        for (l, new) in due { for (&v, x) in groups[l].iter().zip(new) { now[v] = x; } }
+    }
+    for (&v, x) in groups[0].iter().zip(coarse) { now[v] = x; }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_blend_reaches_as_far_over_finer_skin() {
+        // A step in the middle of a line, and points at cells of 1, 1/2 or 1/4.
+        let width = |level: u8| {
+            let h = 1.0 / (1 << level) as f64;
+            let n = (40.0 / h) as usize;
+            let mut x: Vec<f64> = (0..n).map(|i| if i < n / 2 { 0.0 } else { 1.0 }).collect();
+            for _ in 0..12 { pass(&vec![level; n], &mut x, |v, x, _| if v == 0 || v + 1 == n { x[v] } else { 0.5 * x[v] + 0.25 * (x[v - 1] + x[v + 1]) }); }
+            x.iter().filter(|w| (0.1..0.9).contains(*w)).count() as f64 * h
+        };
+        let plain = width(0);
+        for level in [1, 2] { assert!((width(level) / plain - 1.0).abs() < 0.2, "{plain} {}", width(level)); }
+    }
+}

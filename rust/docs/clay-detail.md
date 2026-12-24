@@ -41,3 +41,7 @@ still broken or stair-stepped, it is thinner than that.
 Halving a place's cells takes about four times the triangles there, and eight times the memory, so mark
 the head and not the whole neck. In a game file the detail levels share one triangle budget: they
 keep more triangles where the shape needs them. If the rest of the body comes out rough, raise `--lods`.
+
+The skin bends the same in a finer place: `skin.diffusion` and painted smoothing reach as far as they do
+in the rest. A [stretch](shapes.md) still blends by the average cell of the whole creature, so look at one
+that crosses the edge of a finer place.

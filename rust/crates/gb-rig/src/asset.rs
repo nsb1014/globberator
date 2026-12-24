@@ -410,6 +410,8 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     let mut shells = vec![];
     let mut applied: Vec<Value> = vec![];
     let mut finer: Vec<Value> = vec![];
+    // How many times the clay under each vertex was halved, up to the last that was.
+    let mut levels: Vec<u8> = vec![];
     let mut sculpt_ms = 0.0;
     for (id, field) in fields.iter().enumerate() {
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
@@ -466,8 +468,10 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         let start = std::time::Instant::now();
         let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
         let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
+        let own: Vec<u8> = if patches.is_empty() { vec![] } else { mesh.positions.chunks_exact(3).map(|p| gb_clay::nest::level(&patches, [p[0] as f64, p[1] as f64, p[2] as f64])).collect() };
+        if !own.is_empty() { levels.resize(positions.len() / 3, 0); levels.extend(&own); }
         if let Some(d) = &diffusion {
-            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
+            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, &own, Some(&transfer))?;
         }
         skin_time += start.elapsed();
         let offset = (positions.len() / 3) as u32;
@@ -512,12 +516,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         index.extend_from_slice(&skin_index[index.len()..]);
         weight.extend_from_slice(&skin_weight[weight.len()..]);
         crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, index, weight, 1.5 * falloff);
-        crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, index, weight)?;
+        crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, index, weight)?;
     }
     let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
-    let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
+    let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, &mut skin_index, &mut skin_weight)?;
     skin_time += t_paint.elapsed();
     let colors: Vec<f32> = tones.iter().flat_map(|&t| { let c = srgb_to_linear(t) as f32; [c, c, c] }).collect();
 

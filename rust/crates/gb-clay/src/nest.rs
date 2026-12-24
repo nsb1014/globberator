@@ -31,6 +31,7 @@ pub struct Patch {
     pub level: u32,
     pub voxel: f64,
     pub cells: [usize; 3],
+    pub bounds: Bounds,
     lo: [i64; 3],
     parent: Option<usize>,
     /// Corner values, x fastest.
@@ -80,11 +81,16 @@ fn plan(grid: &Grid, details: &[Detail]) -> Vec<Patch> {
         for (lo, hi) in boxes {
             let parent = out.iter().position(|p| p.level + 1 == level && (0..3).all(|k| p.lo[k] < lo[k] && hi[k] < p.lo[k] + p.cells[k] as i64));
             if level > 1 && parent.is_none() { continue; }
-            out.push(Patch { level, voxel: grid.voxel / (1u64 << level) as f64, cells: [0, 1, 2].map(|k| 2 * (hi[k] - lo[k]) as usize), lo: lo.map(|v| 2 * v), parent, values: vec![] });
+            let cell = grid.voxel / (1u64 << (level - 1)) as f64;
+            let at = |c: [i64; 3]| [0, 1, 2].map(|k| grid.origin[k] + c[k] as f64 * cell);
+            out.push(Patch { level, voxel: 0.5 * cell, bounds: Bounds { min: at(lo), max: at(hi) }, cells: [0, 1, 2].map(|k| 2 * (hi[k] - lo[k]) as usize), lo: lo.map(|v| 2 * v), parent, values: vec![] });
         }
     }
     out
 }
+
+/// How many times the cell was halved where `p` is.
+pub fn level(patches: &[Patch], p: V3) -> u8 { patches.iter().filter(|q| q.bounds.contains(p, 0.0)).map(|q| q.level as u8).max().unwrap_or(0) }
 
 impl Patch {
     fn corners(&self) -> [usize; 3] { self.cells.map(|c| c + 1) }

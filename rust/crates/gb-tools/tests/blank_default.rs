@@ -145,7 +145,7 @@ fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
         let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
         assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some(code), Some(format!("/{key}").as_str())), "{name}");
         // The old format says how to move a recipe over.
-        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "\"frame\": \"world\""] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
+        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "\"frame\": \"world\"", "roll", "look at the shape"] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
     }
 }
 
@@ -182,3 +182,30 @@ fn a_removed_template_is_named_and_writes_nothing() {
     assert!(!out.exists());
 }
 
+
+/// A misspelled size or scale used to build with the default, and so did an edit that wrote one.
+#[test]
+fn a_misspelled_clay_or_scale_is_refused_before_anything_is_written() {
+    let tmp = scratch("blank-blocks");
+    let (blank, _) = new_recipe(&tmp, "blank.json", None);
+    let good = json!({"clay": {"voxel": 0.016, "smoothing": 2, "weightFalloff": 0.02}, "scale": {"measure": "length", "meters": 2}});
+    for (block, key) in [("clay", "weightFaloff"), ("scale", "metres")] {
+        let mut r = read_json(&blank);
+        for k in ["clay", "scale"] { r[k] = good[k].clone(); }
+        let sound = tmp.join(format!("{block}-sound.json"));
+        write_json(&sound, &r);
+        cli(&["rig", "resolve", sound.to_str().unwrap()]).unwrap();
+        r[block][key] = json!(0.05);
+        let path = tmp.join(format!("{block}.json"));
+        write_json(&path, &r);
+        let want = format!("/{block}/{key}");
+        let out = tmp.join(format!("{block}-build"));
+        let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+        assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.unknownField"), Some(want.as_str())));
+        let ops = tmp.join(format!("{block}-ops.json"));
+        write_json(&ops, &json!([{"op": "set", "path": format!("{block}.{key}"), "value": 0.05}]));
+        let next = tmp.join(format!("{block}-next.json"));
+        let d = fails_atomically(&sound, &next, &["apply", sound.to_str().unwrap(), ops.to_str().unwrap(), "--out", next.to_str().unwrap()]);
+        assert_eq!(d["path"].as_str(), Some(want.as_str()));
+    }
+}

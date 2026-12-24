@@ -1,6 +1,6 @@
 # Volumes, membranes and anchors
 
-Version 2 recipes can shape masses and thin spans that hang from the
+A recipe can shape masses and thin spans that hang from the
 skeleton. Both are parts with `"part":
 "volume"` or `"part": "membrane"`. They are laid out after every bone and
 joint, so they can follow an authored branch. Each one keeps its own export

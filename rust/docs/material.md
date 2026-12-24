@@ -2,7 +2,7 @@
 
 A `material` puts color, roughness and fine bumps into the finished model's
 textures. Plain clay stays the default, and the clay itself does not change. Add
-one when the shape and motion are settled. Version 2 recipes only.
+one when the shape and motion are settled.
 
 ```json
 "material": {

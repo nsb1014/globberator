@@ -137,5 +137,5 @@ pointer and before writing anything, an unknown key in any of these:
   carry `joints`);
 - `paw_digitigrade` tip params (`size`, `dewclaw`);
 - authored joints and their constraints;
-- `body.params`, `motion`, `skin`, `anatomy`, `expectations` and `rig`,
+- `clay`, `scale`, `sockets`, `body.params`, `motion`, `skin`, `anatomy`, `expectations` and `rig`,
   though not at every depth.

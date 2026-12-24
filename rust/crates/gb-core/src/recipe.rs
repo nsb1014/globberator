@@ -114,8 +114,9 @@ impl Recipe {
             Some(OLD_FORMAT) => return Err(Diagnostic::error("recipe.oldFormat", self.name(), "/format",
                 format!("{OLD_FORMAT:?} is an older recipe format that this engine no longer reads"),
                 format!("If it says \"version\": 2, only the header changed: set \"format\": {FORMAT:?} and \"version\": {VERSION}. A version 1 recipe \
-                    ignored some fields that are read now, and kept attachments along the world axes: after the same change, \
-                    remove what the errors name, and give the mount of anything that turned \"frame\": \"world\"")).into()),
+                    can come out a different shape after the same change: station fields it ignored (x, roll, left, right, dorsal, \
+                    ventral, exponent, contour) now apply, and attachments follow the trunk. Remove what the errors name, \
+                    give the mount of anything that shouldn't turn \"frame\": \"world\", and look at the shape and rig again")).into()),
             _ => return Err(Diagnostic::error("recipe.format", self.name(), "/format", format!("expected a {FORMAT} recipe"),
                 format!("Set \"format\": {FORMAT:?}")).into()),
         }

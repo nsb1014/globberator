@@ -7,7 +7,7 @@
 //! `dewclaw`), and part params (`prims` parts as prims tips plus `joints`;
 //! `membrane` parts against the membrane keys and each anchor's). `blob`
 //! params and the structural keys around these blocks are checked in
-//! `gb_core::recipe`. Additional nested blocks (`body`, `body.params`,
+//! `gb_core::recipe`. Additional nested blocks (`clay`, `scale`, `sockets`, `body`, `body.params`,
 //! `motion`, `skin`, `anatomy`, `expectations`, `rig`) are checked in `strict`.
 //!
 //! Every unknown key is refused.

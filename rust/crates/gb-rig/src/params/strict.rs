@@ -1,4 +1,4 @@
-//! Nested block validation for `body`, `body.params`, `motion`, `skin`,
+//! Nested block validation for `clay`, `scale`, `sockets`, `body`, `body.params`, `motion`, `skin`,
 //! `anatomy`, `expectations` and `rig`. Unknown keys are refused. Dynamic map keys (clip names, bones, limb IDs, track names) stay
 //! open. Existing typed readers continue to check variant-specific schemas
 //! (ops, finWave, paint, anatomy metrics, diffusion, deformation rules).
@@ -193,6 +193,11 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
 
 fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     let mut out = vec![];
+    collect_fields(&mut out, &r["clay"], "/clay", &["voxel", "smoothing", "weightFalloff"]);
+    collect_fields(&mut out, &r["scale"], "/scale", &["measure", "meters", "metersPerUnit"]);
+    for (i, row) in json::arr(r, "sockets").iter().enumerate() {
+        collect_fields(&mut out, row, &format!("/sockets/{i}"), &["name", "bone", "at"]);
+    }
     let body = &r["body"];
     collect_fields(&mut out, body, "/body", &["part", "params"]);
     let params = &body["params"];

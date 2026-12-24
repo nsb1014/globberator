@@ -49,10 +49,12 @@ twice gives back the first version.
   after it. Say it once. A manifest is fitted to the recipe you give it with, and
   the fit stays. Give the file again to fit it again, or `none` to stop.
   `reference` holds the result and `files.comparisonSheet` the pictures. A version
-  fails when a required view check fails, or when a held-out view got worse than in
-  the last good version.
+  fails only when a required view check fails. `reference.worse` lists views that fit less
+  well than in the last good version, held-out ones too, each with its picture. Decide
+  whether the rest of the change is worth it.
 - **The project's [standard](project-standards.md)**, if it has one, is drawn beside
-  the version in `files.standard`. This never fails a version. `--standard NAME` picks
+  the version in `files.standard`. This never fails a version. `standard.unavailable`
+  says why it couldn't be drawn. `--standard NAME` picks
   another, and `--standard none` leaves it out.
 
 ## Deliver

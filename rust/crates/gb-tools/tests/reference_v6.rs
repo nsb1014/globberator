@@ -242,8 +242,8 @@ fn a_wrong_camera_and_a_missing_image_are_unevaluated_not_scored() {
 #[test]
 fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
     let tmp = scratch("v6-holdout");
-    // A looser front check, so both iterations pass it and only the held-out
-    // regression stands between the second and acceptance.
+    // A looser front check, so both iterations pass it and only the comparison
+    // with the first shows what the second gave up.
     let r = references(&tmp, |sources, _| sources[1]["checks"][0]["min"] = json!(0.8));
     // Iteration 1: the arm too short. Iteration 2: the arm's length fixed
     // from the side, but it now stands far out from the body, which only
@@ -260,19 +260,15 @@ fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
     assert_eq!(held.len(), 1, "{:#?}", c["findings"]);
     assert!(held[0]["detail"].as_str().unwrap().contains("fits one angle"));
     let _ = first;
-    // Kept: the second passes its own checks and still isn't finished.
+    // Kept: the second passes what is asked of it, and says what became worse.
     let live = r.dir.join("live.json");
     let a = keep(&live, &variant("arm"), &["--references", &s(&r.lock)]);
     assert_eq!((&a["finished"], a["reference"]["views"].as_array().unwrap().len()), (&json!(true), 3), "{a}");
     let b = keep(&live, &second, &[]);
-    assert_eq!((&b["check"], &b["finished"], &b["reference"]["heldOutRegression"]), (&json!("failed"), &json!(false), &json!(true)), "{b}");
-    let why: Vec<&Value> = b["failures"].as_array().unwrap().iter().map(|g| &g["gate"]).collect();
-    assert_eq!(why, ["held-out reference view"], "its declared checks pass");
-    assert!(b["failures"][0]["detail"][0].as_str().unwrap().contains("fits one angle"), "{}", b["failures"]);
-    // A deliberate trade is recorded, not silent.
-    assert!(cli(&["kept", &s(&live), "--id", "0002", "--override"]).is_err());
-    let traded = cli(&["kept", &s(&live), "--id", "0002", "--override", "--note", "the arm stands out on purpose"]).unwrap();
-    assert_eq!((&traded["finished"], &traded["check"]), (&json!(true), &json!("failed")));
+    assert_eq!((&b["check"], &b["finished"], &b["failures"]), (&json!("passed"), &json!(true), &json!([])), "{b}");
+    let worse = b["reference"]["worse"].as_array().unwrap().iter().find(|w| w["view"] == "front").unwrap_or_else(|| panic!("{b}"));
+    assert!(worse["heldOut"] == true && worse["detail"].as_str().unwrap().contains("fits one angle"), "{worse}");
+    assert!(std::fs::metadata(worse["overlay"].as_str().unwrap()).unwrap().len() > 1000, "{worse}");
 }
 
 #[test]
@@ -450,7 +446,7 @@ fn every_version_is_held_to_the_views_and_to_the_good_version_before_it() {
     assert!(first["reference"].is_null() && first["finished"] == true, "{first}");
     let a = keep(&live, &variant("arm"), &["--references", &s(&r.manifest)]);
     assert_ne!(a["id"], first["id"]);
-    assert_eq!((&a["check"], &a["reference"]["heldOutRegression"]), (&json!("passed"), &json!(false)), "{a}");
+    assert_eq!((&a["check"], &a["reference"]["worse"]), (&json!("passed"), &json!([])), "{a}");
     assert!(a["reference"]["against"].as_str().is_some_and(|x| x.contains("/0001/")), "the version before it is compared with them now: {a}");
 
     // The views and how they were fitted stay with the versions after it.
@@ -468,6 +464,47 @@ fn every_version_is_held_to_the_views_and_to_the_good_version_before_it() {
     // Held to nothing again, only what the file itself says counts.
     let e = keep(&live, &variant("trunk"), &["--references", "none"]);
     assert!(e["reference"].is_null() && e["finished"] == true, "{e}");
+}
+
+#[test]
+fn the_next_version_is_held_to_what_was_chosen_last() {
+    let tmp = scratch("v6-chosen");
+    let r = references(&tmp, |_, _| {});
+    let live = r.dir.join("live.json");
+    let held = |v: &Value| v["references"].is_string();
+    keep(&live, &variant("arm"), &[]);
+    let with = keep(&live, &variant("arm"), &["--references", &s(&r.lock)]);
+    // Letting go for a recipe that was once kept without views is a choice like any other.
+    let without = keep(&live, &variant("arm"), &["--references", "none"]);
+    assert!(held(&with) && !held(&without), "{without}");
+    assert_eq!(keep(&live, &variant("arm"), &[])["id"], without["id"], "nothing changed");
+    assert!(!held(&keep(&live, &fixture(), &[])), "none stops it for later versions too");
+    // And so is going back to views that an earlier version had.
+    let again = keep(&live, &variant("arm"), &["--references", &s(&r.lock)]);
+    let next = keep(&live, &fixture(), &[]);
+    assert!(held(&again) && next["reference"]["lockId"] == with["reference"]["lockId"], "{next}");
+
+    // The views go with the files that were held to them.
+    let to = tmp.join("out");
+    cli(&["kept", &s(&live), "--deliver", &s(&to), "--no-video"]).unwrap();
+    assert_eq!(std::fs::read(to.join("reference.lock.json")).unwrap(), std::fs::read(next["references"].as_str().unwrap()).unwrap());
+
+    // Nobody can move them under a version: not after its check, nor for the next, nor before its check.
+    let folder = Path::new(next["folder"].as_str().unwrap());
+    let shift = |f: &Path| { let mut l = read_json(f); l["sources"]["side"]["transform"]["scale"] = json!(123.0); write_json(f, &l); };
+    shift(&folder.join("reference.lock.json"));
+    let now = cli(&["kept", &s(&live), "--id", next["id"].as_str().unwrap()]).unwrap();
+    assert_eq!((&now["check"], &now["finished"]), (&json!("damaged"), &json!(false)), "{now}");
+    write_json(&live, &variant("eye"));
+    let args = |more: &[&str]| gb_tools::cmd::Args::parse(&[&["--no-anim"], more].concat().iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    let error = gb_tools::keep::fix(&live, &args(&[])).unwrap_err().to_string();
+    assert!(error.contains("--references"), "{error}");
+    let (dir, new) = gb_tools::keep::fix(&live, &args(&["--references", &s(&r.lock)])).unwrap();
+    assert!(new);
+    shift(&dir.join("reference.lock.json"));
+    gb_tools::keep::check(&dir).unwrap();
+    let v = gb_tools::keep::state(&dir).unwrap();
+    assert!(v["check"] == "error" && v["error"].as_str().unwrap().contains("changed after"), "{v}");
 }
 
 #[test]

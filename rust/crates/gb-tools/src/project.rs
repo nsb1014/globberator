@@ -98,7 +98,9 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     check_name(id)?;
     ensure!(id != "none", "none is reserved to disable comparisons");
     let mut made = read(&delivery.join(crate::keep::DELIVERY)).context("--dir is the folder that kept RECIPE --deliver wrote")?;
+    ensure!(made["format"] == crate::keep::DELIVERY_FORMAT, "{} is not a delivery", delivery.join(crate::keep::DELIVERY).display());
     ensure!(made["check"] == "passed", "only a version that passed its checks can be a standard");
+    for kind in ["recipe", "glb", "report", "sidecar", "sheet"] { ensure!(made["files"][kind].is_object(), "the delivery has no {kind}; deliver the version again"); }
     let mut files = vec![];
     for (kind, f) in made["files"].as_object().context("the delivery lists no files")? {
         let name = Path::new(f["file"].as_str().unwrap_or("")).file_name().context("a file of the delivery has no name")?;
@@ -107,7 +109,6 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
         let to = match kind.as_str() { "glb" => "asset.glb".into(), "report" => "report.json".into(), "sidecar" => "asset.json".into(), _ => name.to_string_lossy().into_owned() };
         files.push((to, bytes));
     }
-    ensure!(files.iter().any(|f| f.0 == "asset.glb") && files.iter().any(|f| f.0 == "recipe.json"), "the delivery has no model or no recipe");
     let dst = root.join("references").join(id);
     fs::create_dir(&dst).context("choose a fresh standard name, existing references are preserved")?;
     // Publish the manifest last. Incomplete snapshots are never selected.
@@ -124,8 +125,12 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
 }
 
 /// Sheets in `out`: the standard beside this model, at rest and in each clip both have.
-pub fn compare(dir: &Path, src: &Source, out: &Path, clips: &[String]) -> Result<Value> {
-    let reference = Source::from_glb(&dir.join("asset.glb"), 0)?;
+/// `sha256` is the model that was chosen, which must be the one that is drawn.
+pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[String]) -> Result<Value> {
+    let glb = dir.join("asset.glb");
+    let bytes = fs::read(&glb).with_context(|| glb.display().to_string())?;
+    ensure!(sha256 == format!("{:x}", Sha256::digest(&bytes)), "{} was changed after it was chosen", glb.display());
+    let reference = Source::from_glb(&glb, 0)?;
     let args = RenderArgs {
         width: 480,
         height: 320,
@@ -197,9 +202,12 @@ mod tests {
         fs::create_dir(&src)?;
         assert!(promote(&root, &src, "v1").is_err(), "nothing was delivered");
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
-        let made = |check: &str| json!({"check": check, "files": {"glb": {"file": "test.glb", "sha256": hash("snapshot")}, "recipe": {"file": "recipe.json", "sha256": hash("{}")}}});
+        let made = |check: &str| json!({"format": "globberator.delivery", "check": check, "files": {"glb": {"file": "test.glb", "sha256": hash("snapshot")},
+            "recipe": {"file": "recipe.json", "sha256": hash("{}")}, "report": {"file": "test.report.json", "sha256": hash("{}")},
+            "sidecar": {"file": "test.asset.json", "sha256": hash("{}")}, "sheet": {"file": "sheet.png", "sha256": hash("")}}});
         let state = |check: &str| fs::write(src.join("delivery.json"), made(check).to_string());
-        fs::write(src.join("recipe.json"), "{}")?;
+        for f in ["recipe.json", "test.report.json", "test.asset.json"] { fs::write(src.join(f), "{}")?; }
+        fs::write(src.join("sheet.png"), "")?;
         state("passed")?;
         assert!(promote(&root, &src, "v1").is_err(), "the model is missing");
         assert!(!root.join("references/v1").exists());
@@ -210,6 +218,18 @@ mod tests {
         assert!(promote(&root, &src, "v1").is_err());
         state("passed")?;
         assert!(promote(&root, &src, "../bad").is_err());
+        // Every part of a delivery has to be there, and it has to be one.
+        fs::remove_file(src.join("test.report.json"))?;
+        assert!(promote(&root, &src, "v1").is_err(), "the report's file is gone");
+        fs::write(src.join("test.report.json"), "{}")?;
+        for (path, why) in [("/files/report", "no report"), ("/format", "not a delivery")] {
+            let mut bad = made("passed");
+            *bad.pointer_mut(path).unwrap() = Value::Null;
+            fs::write(src.join("delivery.json"), bad.to_string())?;
+            let e = promote(&root, &src, "v1").unwrap_err().to_string();
+            assert!(e.contains(why), "{path}: {e}");
+        }
+        state("passed")?;
         promote(&root, &src, "v1")?;
         let pinned = selected(&root, None)?.unwrap();
         assert!(promote(&root, &src, "v1").is_err(), "a standard is written once");

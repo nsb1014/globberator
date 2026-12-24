@@ -1265,7 +1265,7 @@ fn checks_summary(c: &Value) -> Value {
 }
 
 /// Gains, regressions and unchanged measures against an earlier comparison
-/// with the same lock. A held-out view that regresses is an error.
+/// with the same lock. A view that got worse is something to look at, not a failure.
 pub fn against(now: &Value, prev: &Value) -> (Value, Vec<Value>) {
     let mut rows = vec![];
     let mut f = vec![];
@@ -1305,7 +1305,7 @@ pub fn against(now: &Value, prev: &Value) -> (Value, Vec<Value>) {
     for r in &rows {
         if r["verdict"] != "regressed" { continue; }
         let held = r["holdout"] == true;
-        f.push(json!({"code": if held { "reference.heldOutRegression" } else { "reference.regression" }, "severity": if held { "error" } else { "warning" },
+        f.push(json!({"code": if held { "reference.heldOutRegression" } else { "reference.regression" }, "severity": "warning",
             "source": r["source"], "detail": format!("{} view {} regressed against {}{}: {}", r["source"].as_str().unwrap_or(""), if held { "(held out)" } else { "" }, prev["subject"].as_str().unwrap_or("the earlier candidate"),
                 if held && fitted_better { ", while the fitted views improved: the change fits one angle only" } else { "" },
                 r["regressions"].as_array().map(|v| v.iter().map(|x| format!("{} {} -> {}", x["measure"].as_str().unwrap_or(""), x["before"], x["after"])).collect::<Vec<_>>().join(", ")).unwrap_or_default()),

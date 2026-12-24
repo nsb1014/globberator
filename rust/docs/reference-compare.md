@@ -19,7 +19,7 @@ globberator reference compare CANDIDATE.json --lock refs.lock.json --out work/cm
 globberator reference compare NEXT.json --lock refs.lock.json --out work/cmp2 --against work/cmp/comparison.json
 globberator reference propose CANDIDATE.json --lock refs.lock.json --out work/proposal
 globberator check RECIPE.json --references refs.lock.json
-globberator run init RUN --recipe RECIPE.json --references refs/manifest.json
+globberator keep RECIPE.json --references refs/manifest.json
 ```
 
 ## The manifest
@@ -66,9 +66,9 @@ provenance. Paths are relative to the manifest.
 | `landmarks` | `at` is the pixel position. `model` is one of a `bone`, a `region` (the centroid of its vertices) or a fixed `point`. An `anchor` landmark calibrates the view. Other landmarks are measured. A landmark with `visible: false`, or one inside an ignored area, is not used. |
 | `ignore` | Rectangles or polygons that the comparison skips, such as occluders, props and captions. |
 | `regions` | A label image the size of the reference. Each label's colour marks the pixels of the named engine regions. Changes inside the outline need labels to be located. |
-| `holdout` | The view is never used to fit and only checks. A regression in it is an error. |
+| `holdout` | The view is never used to fit. If it gets worse while the others improve, the change fits one angle only. |
 | `checks` | Declared design checks: `iou` (min), `contourP95` (max, as a fraction of the span), `landmark` (max, fraction of the span, with `landmark`), `regionIou` (min, with `region`). |
-| `design` | For a text-only project, the intended `proportions` (the keys of `proportions` in a candidate report) and the `assumptions` behind them. `limits` bound any proposal by JSON pointer. |
+| `design` | For a text-only project, the intended `proportions` (the keys of `restProportions` in a build report) and the `assumptions` behind them. `limits` bound any proposal by JSON pointer. |
 
 `reference render` writes a known orthographic silhouette and its region
 label image. It also prints the manifest source for them, which you can use as
@@ -185,10 +185,9 @@ advisory, so it never blocks.
 Design `proportions` are measured on a recipe build. The build measures
 them on the delivered asset before export scaling, with the build's own
 voxel, smoothing and sculpt options, and stores them as `restProportions`
-in its report. `check --references` and `run finish` use those values, and
+in its report. `check --references` and `keep` use those values, and
 `design.measuredOn` says where they came from. A required text-only
-proportion therefore passes or fails delivery the same way it does at
-candidate time.
+proportion therefore passes or fails the same way in `check` and in a kept version.
 
 ### Against an earlier comparison
 
@@ -218,38 +217,20 @@ compares the result with the start on every view, held-out views included,
 and lists each view's gains, regressions and unchanged measures. The
 proposal is written as `proposal.json`, and the source recipe is not touched.
 
-## In checks and runs
+## In checks and kept versions
 
 - `check RECIPE --references LOCK.json` compares the **exported GLB**'s top
   LOD and adds a blocking `reference` gate. A clean GLB with the wrong
   silhouette passes the structural gates and still fails a declared design
   check.
-- `run init RUN --references MANIFEST.json` locks the manifest on the start
-  recipe as `RUN/reference.lock.json`.
-- `run candidate` then does the following:
-  - It compares the candidate with the lock, and with the last accepted
-    candidate.
-  - It writes `candidates/N/reference/` and `candidates/N/findings.json`.
-    The findings file holds every finding: reference, sculpt, seams and
-    anatomy.
-  - It records `review`, listing the checks that passed, failed or were
-    skipped (with the reason) and those that need artistic review.
-  - For each clip in `--clips`, it plots contact heights.
-- Each candidate records the `lockId` and the accepted `baseline` its
-  comparison used. `run accept` uses evidence for the current lock and the
-  current accepted candidate. If the stored evidence is for another lock,
-  no lock, or an older baseline, it compares the candidate again first and
-  keeps the new comparison with the candidate, marked `recomputed`. This
-  covers a candidate made before the references were locked, and one queued
-  behind a candidate that was accepted since.
-- An accepted candidate from before the lock is compared with the lock
-  beside its own report (`reference_baseline/`), so later candidates still
-  have a baseline.
-- `run accept` refuses a candidate when its required reference checks fail
-  or are unevaluated. `--allow-regression` never overrides that. It also
-  refuses a held-out regression unless you pass `--allow-regression` with a
-  `--note` saying why, and that acceptance is recorded.
-- `run finish` compares the delivered GLB and reports the reference gate.
+- `keep RECIPE.json --references MANIFEST.json` locks the manifest on that recipe
+  and compares the exported GLB with it. Every version kept after it is compared
+  with the same lock, which is copied into its folder. You can give a lock instead.
+- A version is also compared with the last good one. If that one has no comparison
+  with this lock, it is compared first, in `reference_before/`.
+- A version fails when a required check fails or can't be evaluated. A view that only
+  became worse, held out or not, is listed under `reference.worse`. See [keep](keep.md).
+- The overlays, the sheet and `comparison.json` are in the version's `reference/`.
 
 There is no offline viewer yet. The overlays, sheets, plots and JSON are
 the review output.

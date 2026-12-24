@@ -67,10 +67,10 @@ Use recipe units. X points left, Y up and Z forward.
 
 ## Enforcement
 
-A run pins the initial recipe's anatomy. A changed or missing specification
-requires a new run. Candidate review and rig edits expose the measurements.
-Required failures block acceptance, finishing and promotion. Build and
-check still produce diagnostic outputs. The five file and motion gates
+A required failure fails `check` and a kept version, so it can't be delivered or
+made a standard. When a kept version has other anatomy checks than the last good
+one, `changes.anatomyChecksChanged` says so: a looser target is not a better fit.
+Rig edits show the measurements too. Build and check still produce diagnostic outputs. The five file and motion gates
 remain separate from the anatomy result in `diagnostics.anatomy`.
 An unconfigured recipe returns `configured: false` from validation.
 

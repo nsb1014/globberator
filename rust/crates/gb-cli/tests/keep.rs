@@ -200,3 +200,81 @@ fn recipes_side_by_side_keep_their_own_histories() {
     let rows = ok(&["kept", moved.join("a.json").to_str().unwrap()]);
     assert_eq!((&rows["versions"][0]["id"], &rows["versions"][0]["check"]), (&first["id"], &json!("passed")), "{rows}");
 }
+
+#[test]
+fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
+    let d = dir("deliver");
+    let (path, home) = (d.join("r.json"), d.to_str().unwrap().to_string());
+    let r = path.to_str().unwrap();
+    let to = |n: &str| d.join(n).to_str().unwrap().to_string();
+    std::fs::write(&path, text(8.0)).unwrap();
+    let kept = keep(&path, &["--wait", "--project", &home]);
+    let glb = std::fs::read(kept["files"]["glb"].as_str().unwrap()).unwrap();
+
+    let out = ok(&["kept", r, "--deliver", &to("out"), "--brief", "a trunk that nods", "--seconds", "1"]);
+    assert_eq!((&out["id"], &out["check"], &out["clips"]), (&kept["id"], &json!("passed"), &json!(["nod"])), "{out}");
+    let made: Value = serde_json::from_slice(&std::fs::read(d.join("out/delivery.json")).unwrap()).unwrap();
+    assert_eq!(made["brief"], "a trunk that nods");
+    let named: Vec<&String> = made["files"].as_object().unwrap().keys().collect();
+    assert_eq!(named, ["recipe", "glb", "report", "sheet", "sidecar", "video"]);
+    for f in made["files"].as_object().unwrap().values() {
+        let b = std::fs::read(d.join("out").join(f["file"].as_str().unwrap())).unwrap();
+        assert!(!b.is_empty());
+        assert_eq!(f["sha256"], sha(&b).as_str(), "{f}");
+    }
+    assert_eq!(std::fs::read(d.join("out").join(made["files"]["glb"]["file"].as_str().unwrap())).unwrap(), glb);
+    assert_eq!(std::fs::read_to_string(d.join("out/recipe.json")).unwrap(), text(8.0));
+    // One second of a one-second clip at 30 frames a second is its real speed.
+    let probe = Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", &to("out/review.mp4")]).output();
+    if let Ok(p) = probe { let long: f64 = String::from_utf8_lossy(&p.stdout).trim().parse().unwrap(); assert!((long - 1.0).abs() < 0.05, "{long}"); }
+
+    // A folder in use is left alone, and an edit that nobody checked is not delivered.
+    assert!(run(&["kept", r, "--deliver", &to("out")]).unwrap_err().contains("already has something"));
+    std::fs::write(&path, text(20.0)).unwrap();
+    assert!(run(&["kept", r, "--deliver", &to("no")]).unwrap_err().contains("edited since"));
+    ok(&["kept", r, "--id", "0001", "--reject"]);
+    assert!(run(&["kept", r, "--id", "0001", "--deliver", &to("no")]).unwrap_err().contains("rejected"));
+    assert!(!d.join("no").exists());
+
+    // Approved, it is what the next version is drawn beside, unless told otherwise.
+    ok(&["reference", "promote", "v1", "--dir", &to("out"), "--project", &home]);
+    let next = keep(&path, &["--wait", "--project", &home]);
+    assert!(std::fs::metadata(next["files"]["standard"].as_str().unwrap()).unwrap().len() > 1000, "{next}");
+    // It is only for looking at, so one that can't be drawn or is gone undoes nothing.
+    let standard = d.join(".globberator/references/v1");
+    let model = std::fs::read(standard.join("asset.glb")).unwrap();
+    for (file, bytes) in [("asset.glb", &b"not a model"[..]), ("standard.json", b"")] {
+        std::fs::write(standard.join(file), bytes).unwrap();
+        if bytes.is_empty() { std::fs::remove_file(standard.join(file)).unwrap(); }
+        let v = keep(&path, &["--wait", "--project", &home]);
+        assert_eq!((&v["check"], &v["finished"]), (&json!("passed"), &json!(true)), "{file}: {v}");
+        assert!(v["standard"]["unavailable"].as_str().is_some_and(|w| !w.is_empty()) && v["files"]["standard"].is_null(), "{file}: {v}");
+    }
+    // A version kept with no standard isn't handed back as if none was asked for.
+    let none = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
+    let lost = keep(&path, &["--wait", "--project", &home]);
+    assert!(none["standard"].is_null() && lost["id"] != none["id"] && lost["standard"]["unavailable"].is_string(), "{none} {lost}");
+    ok(&["kept", r, "--deliver", &to("lost"), "--id", lost["id"].as_str().unwrap(), "--no-video"]);
+    let sent: Value = serde_json::from_slice(&std::fs::read(d.join("lost/delivery.json")).unwrap()).unwrap();
+    assert_eq!(sent["standard"], lost["standard"]);
+    assert!(run(&["keep", r, "--project", &home, "--standard", "v1"]).unwrap_err().contains("v1"), "one that is asked for by name must be there");
+    std::fs::write(standard.join("asset.glb"), model).unwrap();
+    std::fs::copy(d.join("out/delivery.json"), standard.join("standard.json")).unwrap();
+    let plain = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
+    assert!(plain["files"]["standard"].is_null() && plain["id"] != next["id"], "{plain}");
+
+    // Moving the target is not the same as meeting it.
+    assert!(plain["changes"]["anatomyChecksChanged"].is_null());
+    let mut looser: Value = serde_json::from_str(&text(20.0)).unwrap();
+    looser["anatomy"] = json!({"checks": [{"name": "legs", "metric": "limb_count", "role": "leg", "target": 0, "tolerance": 0.1, "source": "none are asked for", "confidence": "design"}]});
+    std::fs::write(&path, looser.to_string()).unwrap();
+    assert_eq!(keep(&path, &["--wait", "--project", &home])["changes"]["anatomyChecksChanged"], true);
+}
+
+/// The digest another program makes of the same bytes.
+fn sha(b: &[u8]) -> String {
+    use std::io::Write;
+    let mut c = Command::new("sha256sum").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(b).unwrap();
+    String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()[..64].into()
+}

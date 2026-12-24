@@ -78,8 +78,7 @@ Check extension, compression, side clearance and twists. Repeat the poses
 with the exported GLB and LOD index in the spec to check the actual game
 mesh. The dense sculpt and simplified mesh can deform differently.
 
-For a tracked iteration use `run candidate RUN RECIPE --rig-only --note TEXT`
-(MCP `rig_only`). This skips clip generation and still runs rest and joint
-checks. Existing clip expectations remain intact for the full delivery
+To save the version while only the rig is ready, use `keep RECIPE --no-anim --note TEXT`.
+This skips clip generation and still runs rest and joint checks. Existing clip expectations remain intact for the full delivery
 check. After the rig review, exercise the intended motions and verify the
 normal animated export.

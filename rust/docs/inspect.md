@@ -78,7 +78,7 @@ A rule permits a finding; it does not require one.
 
 Within-limit peaks stay visible as `severity: "expected"`. Exceeding the
 limit produces `severity: "error"`, `blocking: true` and fails the physical
-gate in `check`, `build --check` and `run finish`. The original measurements
+gate in `check`, `build --check` and `keep`. The original measurements
 remain alongside `declaration` (rule index, kind, measured value, limit and
 pass). See `declaredDeformations` in inspect JSON and
 `diagnostics.declaredDeformations` in check JSON. In `check` the limits are

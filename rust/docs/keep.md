@@ -9,6 +9,7 @@ pf rust kept RECIPE.json                           # every kept version, and the
 pf rust kept RECIPE.json --id 0002 --wait          # one version in full
 pf rust kept RECIPE.json --id 0002 --reject --note "ears too long"
 pf rust kept RECIPE.json --id 0001 --restore       # put that recipe back
+pf rust kept RECIPE.json --deliver out --brief "a shy fox"   # hand over the checked files
 ```
 
 - **Results belong to the version.** `keep` copies the recipe's exact bytes and
@@ -40,6 +41,33 @@ even in a shared `--out`. Moving the whole project keeps it. Renaming the recipe
 starts a new one. Each holds `recipe.json`, a contact sheet of the
 exported model and the `export` folder. Keeping the same recipe and settings
 twice gives back the first version.
+
+## Hold versions to a reference or a standard
+
+- **`--references FILE`** takes a [reference manifest or lock](reference-compare.md).
+  The exported model is compared with those views, and so is every version kept
+  after it. Say it once. A manifest is fitted to the recipe you give it with, and
+  the fit stays. Give the file again to fit it again, or `none` to stop.
+  `reference` holds the result and `files.comparisonSheet` the pictures. A version
+  fails only when a required view check fails. `reference.worse` lists views that fit less
+  well than in the last good version, held-out ones too, each with its picture. Decide
+  whether the rest of the change is worth it.
+- **The project's [standard](project-standards.md)**, if it has one, is drawn beside
+  the version in `files.standard`. This never fails a version. `standard.unavailable`
+  says why it couldn't be drawn. `--standard NAME` picks
+  another, and `--standard none` leaves it out.
+
+## Deliver
+
+`kept RECIPE --deliver DIR` copies the files that were checked into a new folder. It
+builds nothing. It also records `review.mp4`, with each clip at its real speed.
+`delivery.json` lists every file with its SHA-256, the version, the brief and any
+failure the user accepted.
+
+- It delivers the version that matches the live recipe, or the one you name with
+  `--id`. The version must be `finished`.
+- `--seconds` is how long each clip plays at least, 3 by default. `--view` picks the camera.
+- The video needs ffmpeg. `--no-video` leaves it out.
 
 ## Compare any two checks
 

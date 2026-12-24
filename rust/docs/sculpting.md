@@ -201,7 +201,7 @@ protected vertex that moves anyway is a `sculpt.protectedMoved` fault.
 
 ## Build modes
 
-Every build applies the stack. `build`, `check` and `run finish` take
+Every build applies the stack. `build`, `check` and `keep` take
 `--sculpt MODE`, and the default is `--sculpt bounded`. Each op visits only the cells of its own box. Two other
 modes are available:
 
@@ -276,13 +276,10 @@ connection lists the sculpt ops that moved its own or its targets' surface
 and the moved bounds, for example an `attachment.detachedPiece` on a barbel
 that a deep pinch cut from the body.
 
-In a run, `run candidate` records the repair result under `sculpt` in the
-candidate's entry in `RUN/run.json`. For a sculpted recipe it also records
-the `membranes`, `sculpt` and `connections` gates under `seams`. `run accept`
-refuses a candidate whose stack fails or whose seam gates fail, and the last
-accepted candidate stays current. A sculpt can pass its own checks and still
-pull the body away from an overlapping part. Apply the smaller edit and
-submit a new candidate, or `run reject` to return to the last accepted one.
+A kept version fails when the stack fails its own checks, or when the
+`membranes`, `sculpt` or `connections` gate fails. A sculpt can pass its own
+checks and still pull the body away from an overlapping part. Apply the smaller
+edit and keep it again, or go back with `kept RECIPE --id N --restore`.
 
 ## Editing the stack
 

@@ -181,22 +181,17 @@ fn a_seam_only_failure_is_not_promoted() {
     let c = [0, 1, 2].map(|k| prims.iter().map(|p| 0.5 * (p.bounds.min[k] + p.bounds.max[k])).sum::<f64>() / prims.len() as f64);
     let mut r = start.clone();
     r["sculpt"] = json!({"ops": [{"id": "hollow", "op": "deflate", "target": "body", "mask": {"sphere": c}, "radius": 0.07, "falloff": 0.016, "strength": 0.04}]});
-    let (sp, bad) = (write(&tmp, "start", &start), write(&tmp, "hollow", &r));
+    let bad = write(&tmp, "hollow", &r);
     let check = cli(&["check", &s(&bad), "--out", &s(&tmp.join("check")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
     let gate = |n: &str| check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == n).cloned().unwrap();
     assert_eq!(gate("sculpt")["pass"], true, "the stack itself passes: {}", gate("sculpt"));
     assert_eq!(gate("connections")["pass"], false, "{}", gate("connections"));
-    let run = tmp.join("run");
-    cli(&["run", "init", &s(&run), "--recipe", &s(&sp), "--project", &s(&tmp.join("project"))]).unwrap();
-    let candidate = |p: &Path, note: &str| cli(&["run", "candidate", &s(&run), &s(p), "--note", note, "--rig-only", "--views", "side"]).unwrap();
-    candidate(&sp, "baseline");
-    cli(&["run", "accept", &s(&run), "--note", "baseline"]).unwrap();
-    let c = candidate(&bad, "hollow under the plate");
-    assert_eq!((&c["candidate"]["sculpt"]["pass"], &c["candidate"]["seams"]["pass"]), (&json!(true), &json!(false)), "{}", c["candidate"]["seams"]);
-    let refused = cli(&["run", "accept", &s(&run), "--note", "hollow"]).unwrap_err();
-    assert!(format!("{refused:#}").contains("connections (plate)"), "{refused:#}");
-    let state = read_json(&run.join("run.json"));
-    assert_eq!(state["accepted"], "000");
-    eprintln!("evidence: a body hollow under the plate passes the sculpt gate and fails connections ({}); run accept refused it ({}) and the accepted candidate stays 000",
-        gate("connections")["failed"], format!("{refused:#}").chars().take(80).collect::<String>());
+    // Kept, it isn't finished, and the good version before it stays the one to compare with.
+    let live = write(&tmp, "live", &start);
+    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", &s(&live), "--wait", "--no-anim", "--lods", "40000,1600,700", "--project", &s(&tmp)]).unwrap() };
+    let first = keep(&start);
+    assert_eq!(first["finished"], true, "{first}");
+    let hollow = keep(&r);
+    assert_eq!((&hollow["check"], &hollow["finished"], &hollow["against"]), (&json!("failed"), &json!(false), &first["id"]));
+    assert!(hollow["failures"].as_array().unwrap().iter().any(|g| g["gate"] == "connections" && g.to_string().contains("plate")), "{}", hollow["failures"]);
 }

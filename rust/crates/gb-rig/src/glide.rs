@@ -319,13 +319,18 @@ fn hosted(lay: &crate::Layout, index: &HashMap<String, usize>, parents: &[Option
     host
 }
 
+/// Skin that a bone of the body held, and that a glide's extra bone holds in its place.
+#[derive(Clone, Debug)]
+pub struct Lent { pub vertex: u32, pub from: u16, pub to: u16, pub part: f32 }
+
 /// Let the skin round each limb follow its glide: all of it at the limb, less with each
 /// step over the surface, and none past the blend. Only what the host's own bones hold is
 /// given over, and it runs out before it gets to another limb, so that one keeps its own skin.
-/// Gives a row for each: how far the blend goes, and what is too near for it.
-pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f32], indices: &[u32], region: &[u32], skin_index: &mut [u16], skin_weight: &mut [f32], rim: f64) -> Value {
+/// Gives a row for each: how far the blend goes, and what is too near for it. Gives also what each
+/// bone lent, as who holds the skin once a glide does says nothing of what it is grown to.
+pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f32], indices: &[u32], region: &[u32], skin_index: &mut [u16], skin_weight: &mut [f32], rim: f64) -> (Value, Vec<Lent>) {
     let glides = &lay.glides;
-    if glides.is_empty() || positions.is_empty() { return Value::Null; }
+    if glides.is_empty() || positions.is_empty() { return (Value::Null, vec![]); }
     let parents: Vec<Option<usize>> = lay.bones.iter().map(|b| b.parent.as_ref().map(|p| index[p])).collect();
     let under = |b: usize, top: usize| std::iter::successors(Some(b), |&b| parents[b]).any(|b| b == top);
     let round = crate::skin::neighbours(positions.len() / 3, indices);
@@ -391,6 +396,7 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
         }).collect();
         (index[&g.carrier], hosted(lay, index, &parents, &home, g), share)
     }).collect();
+    let mut lent = vec![];
     for v in 0..n {
         if all.iter().all(|g| g.2[v] == 0.0) { continue; }
         let mut held: Vec<(usize, f64)> = vec![];
@@ -402,14 +408,18 @@ pub fn blend(lay: &crate::Layout, index: &HashMap<String, usize>, positions: &[f
             let total: f64 = shares.iter().map(|s| s.1).sum();
             let left = 1.0 - total.min(1.0);
             put(b, w * left);
-            for (c, s) in shares { put(c, w * (1.0 - left) * s / total); }
+            for (c, s) in shares {
+                let part = w * (1.0 - left) * s / total;
+                if part > 0.0 { lent.push(Lent { vertex: v as u32, from: b as u16, to: c as u16, part: part as f32 }); }
+                put(c, part);
+            }
         }
         held.sort_by(|a, b| b.1.total_cmp(&a.1));
         held.truncate(crate::MAX_INFLUENCES);
         let total: f64 = held.iter().map(|h| h.1).sum();
         for k in 0..4 { let (b, w) = held.get(k).copied().unwrap_or((0, 0.0)); skin_index[4 * v + k] = b as u16; skin_weight[4 * v + k] = (w / total) as f32; }
     }
-    Value::Object(rows)
+    (Value::Object(rows), lent)
 }
 
 /// Where the shapes move each place: as the skin of the part it goes over near it, on the

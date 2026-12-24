@@ -471,7 +471,8 @@ impl Animator {
         }
         if clear_flank { j = self.clear_arm_spans(si, j); }
         // Authored swivel: turn the inner joints about the root-to-end line
-        // (positive lifts the elbow or knee outward, mirrored per side).
+        // (positive takes a joint that points forward outward and one that points back
+        // inward, mirrored per side).
         if let Some(sw) = self.limb_track(si, "swivel") {
             let axis = sub(j[n - 1], root);
             if sw != 0.0 && len2(axis) > 1e-12 && n > 2 {

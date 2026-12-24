@@ -153,3 +153,20 @@ fn watch_survives_a_broken_save_then_redraws_coarse_and_normal() {
     assert_eq!((seen[4]["voxel"].as_f64(), seen[4]["reusedCreature"].as_bool(), seen[4]["try"].as_u64()), (Some(0.008), Some(true), Some(3)));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// An option that isn't there does nothing, and the drawing would look like the answer to it.
+#[test]
+fn an_option_that_is_not_there_is_named() {
+    let ask = |args: &[&str]| dispatch(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap_err().to_string();
+    for (args, option, real) in [(&["try", "none.json", "--skeleton"][..], "--skeleton", "--paths"), (&["render", "none.json", "--width", "64"], "--width", "--size"), (&["check", "none.json", "--texture", "64", "--voxle", "0.03"], "--voxle", "--voxel"),
+        // One that another of the same family takes, and a command that takes none.
+        (&["motion", "deform", "none.glb", "--gap", "0.1"], "--gap", "motion deform has no option --gap. It takes --against"), (&["surface", "none.json", "0", "1", "0", "--skeleton"], "--skeleton", "surface has no option --skeleton. It takes none"),
+        (&["motion", "list", "none.json", "--clips", "walk"], "--clips", "motion list has no"), (&["rig", "fit", "none.json", "--bone", "a"], "--bone", "--spec")] {
+        let e = ask(args);
+        assert!(e.contains(&format!("no option {option}")) && e.contains(real), "{e}");
+    }
+    // The help gives these to the command, one of them through the options of a build.
+    for args in [&["try", "none.json", "--fine"][..], &["check", "none.json", "--lods", "500"], &["keep", "none.json", "--voxel", "0.03"], &["surface", "none.json", "0", "-1", "0"],
+        &["motion", "clear", "none.json", "--clip", "walk", "--gap", "0.1"], &["motion", "deform", "none.glb", "--diagnose", "none", "--lod", "1"], &["reference", "promote", "none", "--project", "none"],
+        &["preset", "apply", "none.json", "none.json", "--project", "none"], &["reference", "render", "--glb", "none.glb", "--lod", "1"], &["reference", "compare", "none.json", "--voxel", "0.03"], &["video", "none.json", "--out", "none.mp4", "--voxel", "0.03"]] { assert!(!ask(args).contains("no option"), "{args:?}"); }
+}

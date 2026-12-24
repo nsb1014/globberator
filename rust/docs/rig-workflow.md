@@ -10,6 +10,30 @@ except where it actually joins them. Use an independent shell for surfaces
 that slide past one another. [Surface controls](rig-controls.md) explain
 which operations can cross a seam.
 
+## Build it in a clear pose
+
+The rest pose is for building the skin. No clip has to show it. Clay that meets there grows into one skin, and
+an arm built against the chest or a thigh against its neighbor drags that skin along with every move. So:
+
+- **Place each limb free of the body and of other limbs** past the root it grows from, even if the animal
+  usually holds it close. A figure with arms is commonly built with them out and down, halfway between hanging and
+  level. A folded wing or a tucked fin is built partly open.
+- **Bend elbows and knees a little** the way they fold, so that the joints know their direction.
+- **Make the usual stance in the clips.** For arms, a steady [`hand`](motion-controls.md#move-the-end-of-a-limb) in each
+  clip lowers them, over a generated clip too:
+
+  ```json
+  "stand": {"base": "idle", "overlay": {"arm.hand": [[0, 0.25, -0.9, 0.1], [1, 0.25, -0.9, 0.1]]}}
+  ```
+
+- **Move the limb before you slim it.** `check` warns with `restFusion` where a limb is grown to something past its
+  root, and `joined` gives how far out along the limb, and how far is meant. If it goes too far, first turn the limb
+  further out. Taper its inner side or move its mount only if that isn't enough. If the animal's upper limb really lies in the
+  body that far, say so with `rootReach`.
+- **Look at the shoulder or hip in the usual stance,** where it is bent furthest from how it was built. If the crease
+  is long and sharp, give the limb a [`skinSpread`](limb-shape.md#let-the-skin-follow-a-deep-swing) of about 0.7.
+- **Look at the join** as well. A passing check doesn't mean that the armpit looks right.
+
 ## Inspect
 
 ```sh

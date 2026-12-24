@@ -628,7 +628,7 @@ pub fn rest_flags(fusion: &Value) -> Vec<Value> {
         f["source"] = json!("restFusion");
         f["class"] = json!("structural");
         f["blocking"] = json!(false);
-        f["look"] = json!(format!("rest pose: {} fused with {} near {}", f["bone"].as_str().unwrap_or(""), f["with"].as_str().unwrap_or(""), f["at"]));
+        f["look"] = json!(format!("rest pose: {} fused with {} near {}, {} out along {} where up to {} is meant", f["bone"].as_str().unwrap_or(""), f["with"].as_str().unwrap_or(""), f["at"], f["joined"]["out"], f["joined"]["limb"].as_str().unwrap_or(""), f["joined"]["meant"]));
         f["cause"] = json!("skin shared past the appendage's root: pose it clear if the animal's limb stands free there; if its upper limb lies inside the body that far, set rootReach on the limb out to where it comes free (describe --part chain)");
         f
     }).collect()

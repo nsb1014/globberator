@@ -1,4 +1,9 @@
-# Direct bone controls
+# Move a creature
+
+To pose the whole body or place a hand, see [Pose the whole body](#pose-the-whole-body) and
+[Move the end of a limb](#move-the-end-of-a-limb).
+
+## Move single bones
 
 Use `globberator describe RECIPE.json` to find the exact bone names. A bone on
 a limb, an attached part or the spine can receive the same local offset on a
@@ -40,6 +45,63 @@ bend to a dog's spine.
 - In a loop, make the last key match the first.
 - These offsets go on top of the clip's own pose, and springs run after them. They can lift a
   planted foot or pass a joint's limit, so look at the clip and run `check`.
+
+## Pose the whole body
+
+These tracks move the body and let the planted feet, knees and arms follow. Use them for a squat, a lean or a
+reach, and single bones for what they don't cover. Keys are `[t, value]`, in `tracks` or `overlay`:
+
+```json
+"squat": {"length": 2, "loop": true, "tracks": {
+  "crouch": [[0, 0], [0.8, 0.3], [1.3, 0.3], [2, 0]],
+  "body_pitch": [[0, 0], [0.8, 12], [1.3, 12], [2, 0]],
+  "arm.hand": [[0, 0.3, -0.8, 0.1], [0.8, 0.35, -0.3, 0.6], [1.3, 0.35, -0.3, 0.6], [2, 0.3, -0.8, 0.1]]}}
+```
+
+| Track | Unit | Above 0 |
+| --- | --- | --- |
+| `crouch`, `body_lift` | leg lengths | `crouch` lowers the body and `body_lift` raises it. The feet stay. |
+| `jump` | 0 to 1 | Lifts the whole creature, feet too, by up to about 0.8 of its height at the hips. |
+| `body_pitch` | degrees | The front goes down and the rump up, about the hips. |
+| `body_roll` | degrees | Its left side goes up. |
+| `spine_arch` | degrees over the spine | Both ends go down, which makes a hump. Below 0 the back sags. |
+| `spine_bend` | degrees over the spine | Both ends go to its left. |
+| `spine_twist` | degrees | The front of the trunk rolls left side up, and the hips stay. The head turns part of the way back. |
+| `head_pitch` | degrees | The face goes down. The neck and chest share the turn. |
+| `head_yaw` | degrees | The face goes to its left. The body turns a quarter as far with it. |
+| `head_tilt` | degrees | The left of the head goes up. |
+| `tail_lift` | degrees over the tail | The tail goes up. |
+| `mouth` | 0 to 1 | Opens the jaws, as far as their own angle. |
+| `arms_up`, `reach` | 0 to 1 | Every arm goes up, or out in front. |
+| `wave`, `hand_to_mouth` | 0 to 1 | The first arm waves, or goes to the mouth. |
+| `shake`, `flap`, `coil` | 0 to 1 | The head shakes, parts with `cap` `flap` beat, or a legless body coils up. |
+
+`grasp`, `finger_curl`, `hold`, `lift_hand`, `release` and `spread` work only in the generated clips `grasp`, `regrip`
+and `display`. To hold on to something, use a [hold](holds.md).
+
+A `crouch` deeper than the legs can fold is cut short, and one that is lifted too far leaves the feet behind. Look at
+the clip's planted feet.
+
+## Move the end of a limb
+
+| Track | Keys | What it does |
+| --- | --- | --- |
+| `LIMB.hand` | `[t, x, y, z]` | Puts the end of an arm, fin or other free limb at a point, and bends the joints to reach it. |
+| `LIMB.weight` | `[t, 0 to 1]` | How much of `hand` counts, against what the clip does with the limb. |
+| `LIMB.swivel` | `[t, degrees]` | Turns the elbow or knee about the line from the root to the end. Above 0, one that points forward goes outward and one that points back goes inward. |
+| `LIMB.hand_pitch`, `hand_yaw`, `hand_roll` | `[t, degrees]` | Turns the limb's last bone. |
+
+- **The point** is counted from the limb's own root, in lengths of the whole limb: `x` out to the limb's own side,
+  `y` up and `z` forward. It turns with the bone that carries the limb. `[0, -1, 0]` is an arm that hangs straight,
+  and `[0, 0, 0.7]` a hand held in front of its shoulder with the elbow bent.
+- **`arm_L.hand`** moves one side and `arm.hand` both, mirrored.
+- **The way there** is the shortest turn between two keys. Add a key where a hand must go around the body.
+- **To touch a place on the body,** use a [hold](holds.md#hold-onto-skin) on its skin. It needs no numbers for the hand.
+- **Legs that stand** take only `swivel`. Their feet are placed by the gait, or by [motion ops](motion-ops.md).
+- **Wings, tails, and any limb in flight or swimming** take none of these. Move their bones instead.
+
+`globberator describe --motion RECIPE.json` gives this creature's limbs with their lengths, its leg length and the
+clips it can play.
 
 ## Start from a generated clip
 
@@ -137,9 +199,3 @@ every copy follows.
   Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
 - A copy takes no `overlay` or `ops`.
-
-## IK controls
-
-`fore_L.hand` moves the end of an arm, fin or other free limb to a point, in limb lengths.
-`fore.hand` moves both sides. Walking legs take only `swivel`, which turns the knee or elbow out.
-For wings, tails, flight and swimming, move the bones instead.

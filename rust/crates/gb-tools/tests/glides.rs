@@ -652,3 +652,50 @@ fn two_that_glide_too_close_together_are_told_so() {
     // Far enough apart, none of it folds. Too close it does, and that is what is told.
     assert!(a.turned == 0 && b.turned > 0 && b.out[2] > a.out[2]);
 }
+
+/// How far a limb's skin is welded to the body at rest is a matter of the shapes, so the check that
+/// says so finds the same with a glide as without, and finds nothing on limbs that stand clear.
+#[test]
+fn a_weld_is_found_whether_or_not_the_limb_glides() {
+    let welds = |mut r: Value, glides: bool| -> Vec<Value> {
+        if !glides { r["rig"].as_object_mut().unwrap().remove("glides"); }
+        let r = Recipe::from_value(r).unwrap();
+        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+        assert_eq!(asset.bones.iter().any(|b| b.name.contains("_glide_")), glides);
+        let found = gb_tools::diag::rest_fusion(&asset, &gb_tools::diag::appendages(&r, &asset));
+        found["fused"].as_array().unwrap().clone()
+    };
+    // Which limb, how many places and how far out: the same body has the same welds.
+    let told = |w: &[Value]| -> Vec<(String, f64)> {
+        let mut t: Vec<(String, f64)> = w.iter().map(|f| (format!("{} {}", f["bone"], f["with"]), f["joined"]["out"].as_f64().unwrap())).collect();
+        t.sort_by(|a, b| a.0.cmp(&b.0));
+        t
+    };
+    // An arm that lies along the flank, and a foreleg that runs down inside the ribs.
+    let lying = |mut r: Value, segments: Value| { r["limbs"][0]["segments"] = segments; r };
+    for (name, bone, clear, welded) in [
+        // This one lies in the barrel a little past a third of its first bone, and says so.
+        ("arm", "fin_0", { let mut r = swimmer(); r["limbs"][0]["rootReach"] = json!(0.45); r }, lying(swimmer(), json!([[0.02, -0.02, -0.24], [0.16, -0.02, -0.04]]))),
+        // The stalker's own forelegs start deep in its chest. These stand out from it.
+        ("foreleg", "fore_0", { let mut r = lying(stalker(), json!([[0.16, -0.12, -0.04], [0.02, -0.28, 0.02], [0.0, -0.1, 0.02], [0, -0.02, 0.06]])); r["limbs"][0]["mount"]["depth"] = json!(0.9); r["limbs"][0]["rootReach"] = json!(0.45); r["limbs"][0]["radii"] = json!([0.05, 0.045, 0.04, 0.035, 0.03]); r }, lying(stalker(), json!([[-0.02, -0.2, -0.08], [0.0, -0.22, 0.056], [0.0, -0.1, 0.02], [0, -0.02, 0.06]]))),
+    ] {
+        let of = |w: &[Value]| -> Vec<Value> { w.iter().filter(|f| f["joined"]["limb"].as_str().unwrap().starts_with(bone)).cloned().collect() };
+        let (without, with) = (of(&welds(welded.clone(), false)), of(&welds(welded, true)));
+        println!("{name}: {:?} and {:?}", told(&without), told(&with));
+        for side in ["_L", "_R"] {
+            for w in [&without, &with] { assert!(w.iter().any(|f| f["joined"]["limb"] == format!("{bone}{side}")), "{name}{side}"); }
+        }
+        assert!(with.iter().all(|f| !f["bone"].as_str().unwrap().contains("_glide_") && !f["with"].as_str().unwrap().contains("_glide_")), "{with:?}");
+        assert!(with.iter().all(|f| f["joined"]["out"].as_f64() > f["joined"]["meant"].as_f64()), "{with:?}");
+        // The same pairs, and each limb is grown to the body as far out. Between, a place that two
+        // bones hold about as much of may count to either, as a vertex keeps only four of them.
+        let pairs = |w: &[Value]| told(w).into_iter().map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(pairs(&without), pairs(&with), "{name}");
+        let most = |w: &[Value], limb: &str| w.iter().filter(|f| f["joined"]["limb"] == limb).map(|f| f["joined"]["out"].as_f64().unwrap()).fold(0.0, f64::max);
+        for side in ["_L", "_R"] {
+            let limb = format!("{bone}{side}");
+            assert!((most(&without, &limb) - most(&with, &limb)).abs() < 2e-3, "{limb}: {} and {}", most(&without, &limb), most(&with, &limb));
+        }
+        for glides in [false, true] { assert!(of(&welds(clear.clone(), glides)).is_empty(), "{name}, glides {glides}: {:?}", of(&welds(clear.clone(), glides))); }
+    }
+}

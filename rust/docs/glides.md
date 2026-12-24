@@ -15,7 +15,7 @@ body as it bends.
   "bone:fore_0_L.glide": [[0, -0.06, 0], [0.6, 0.07, 0.03], [1.2, -0.06, 0]]}}}}
 ```
 
-Look at the path before you build any skin: `globberator try RECIPE --clip prowl --skeleton`.
+Look at the path the limb takes: `globberator try RECIPE --clip prowl --paths fore --views side,front`.
 
 ## Write a glide
 

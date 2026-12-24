@@ -196,7 +196,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
 
 fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     let mut out = vec![];
-    collect_fields(&mut out, &r["clay"], "/clay", &["voxel", "smoothing", "weightFalloff"]);
+    collect_fields(&mut out, &r["clay"], "/clay", &["voxel", "smoothing", "weightFalloff", "detail"]);
     collect_fields(&mut out, &r["scale"], "/scale", &["measure", "meters", "metersPerUnit"]);
     for (i, row) in json::arr(r, "sockets").iter().enumerate() {
         collect_fields(&mut out, row, &format!("/sockets/{i}"), &["name", "bone", "at"]);

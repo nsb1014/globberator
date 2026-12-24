@@ -1,11 +1,11 @@
 //! Naive surface nets, Taubin smoothing, shorter-diagonal triangulation.
 use crate::field::Grid;
 
-const CORNERS: [[usize; 3]; 8] = [
+pub(crate) const CORNERS: [[usize; 3]; 8] = [
     [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
     [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1],
 ];
-const EDGES: [[usize; 2]; 12] = [
+pub(crate) const EDGES: [[usize; 2]; 12] = [
     [0, 1], [2, 3], [4, 5], [6, 7],
     [0, 2], [1, 3], [4, 6], [5, 7],
     [0, 4], [1, 5], [2, 6], [3, 7],
@@ -21,7 +21,7 @@ const FACES: [[usize; 4]; 6] = [
 /// piece; on a face whose inside corners sit diagonally, the inside corners are kept
 /// apart. Two cells sharing a face see the same values and make the same choice, so
 /// every mesh edge has exactly two faces. Pieces are numbered by their first edge.
-struct Pieces { edge: [[u8; 12]; 256], count: [u8; 256] }
+pub(crate) struct Pieces { pub edge: [[u8; 12]; 256], pub count: [u8; 256] }
 
 fn pieces() -> &'static Pieces {
     static TABLE: std::sync::OnceLock<Pieces> = std::sync::OnceLock::new();
@@ -86,13 +86,6 @@ fn split_pinches(positions: &mut Vec<f32>, quads: &mut [u32]) {
         .collect();
     edges.sort_unstable();
     let mut parent: Vec<u32> = (0..quads.len() as u32).collect();
-    fn find(parent: &mut [u32], mut c: u32) -> u32 {
-        while parent[c as usize] != c {
-            parent[c as usize] = parent[parent[c as usize] as usize];
-            c = parent[c as usize];
-        }
-        c
-    }
     for group in edges.chunk_by(|x, y| (x.0, x.1) == (y.0, y.1)) {
         let &[(_, _, c1), (_, _, c2)] = group else { continue };
         let (c1, c2) = (c1 as usize, c2 as usize);
@@ -103,10 +96,23 @@ fn split_pinches(positions: &mut Vec<f32>, quads: &mut [u32]) {
             if rx != ry { parent[rx.max(ry) as usize] = rx.min(ry); }
         }
     }
+    own_vertices(positions, quads, &mut parent);
+}
+
+pub(crate) fn find(parent: &mut [u32], mut c: u32) -> u32 {
+    while parent[c as usize] != c {
+        parent[c as usize] = parent[parent[c as usize] as usize];
+        c = parent[c as usize];
+    }
+    c
+}
+
+/// Give each group of corners a vertex of its own.
+pub(crate) fn own_vertices(positions: &mut Vec<f32>, quads: &mut [u32], parent: &mut [u32]) {
     let mut owner = vec![u32::MAX; positions.len() / 3];
     let mut copies: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     for (c, corner) in quads.iter_mut().enumerate() {
-        let root = find(&mut parent, c as u32);
+        let root = find(parent, c as u32);
         let v = *corner as usize;
         if owner[v] == u32::MAX { owner[v] = root; }
         if owner[v] == root { continue; }
@@ -119,6 +125,8 @@ fn split_pinches(positions: &mut Vec<f32>, quads: &mut [u32]) {
 }
 
 fn next_corner(c: usize) -> usize { c - c % 4 + (c + 1) % 4 }
+
+pub(crate) fn table() -> &'static Pieces { pieces() }
 
 fn dense_nets(grid: &Grid) -> (Vec<f32>, Vec<u32>) {
     let [nx, ny, nz] = grid.dims;
@@ -283,6 +291,7 @@ pub fn quad_adjacency(n: usize, quads: &[u32]) -> (Vec<u32>, Vec<u32>) {
     for q in quads.chunks_exact(4) {
         for e in 0..4 {
             let (a, b) = (q[e] as usize, q[(e + 1) & 3] as usize);
+            if a == b { continue; }
             degree[a + 1] += 1;
             degree[b + 1] += 1;
         }
@@ -293,6 +302,7 @@ pub fn quad_adjacency(n: usize, quads: &[u32]) -> (Vec<u32>, Vec<u32>) {
     for q in quads.chunks_exact(4) {
         for e in 0..4 {
             let (a, b) = (q[e], q[(e + 1) & 3]);
+            if a == b { continue; }
             nb[fill[a as usize] as usize] = b; fill[a as usize] += 1;
             nb[fill[b as usize] as usize] = a; fill[b as usize] += 1;
         }
@@ -353,7 +363,7 @@ pub fn triangulate(positions: &[f32], quads: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(quads.len() / 4 * 6);
     for q in quads.chunks_exact(4) {
         let (a, b, c, d) = (q[0], q[1], q[2], q[3]);
-        if d2(a, c) <= d2(b, d) { out.extend_from_slice(&[a, b, c, a, c, d]) } else { out.extend_from_slice(&[a, b, d, b, c, d]) }
+        if c == d { out.extend_from_slice(&[a, b, c]) } else if d2(a, c) <= d2(b, d) { out.extend_from_slice(&[a, b, c, a, c, d]) } else { out.extend_from_slice(&[a, b, d, b, c, d]) }
     }
     out
 }
@@ -370,8 +380,14 @@ pub fn signed_volume(positions: &[f32], indices: &[u32]) -> f64 {
 
 pub struct ClayMesh { pub positions: Vec<f32>, pub indices: Vec<u32>, pub quad_count: usize }
 
-pub fn mesh_field(grid: &Grid, smoothing: usize) -> ClayMesh {
-    let (mut positions, quads) = surface_nets(grid);
+pub fn mesh_field(grid: &Grid, smoothing: usize) -> ClayMesh { meshed(surface_nets(grid), smoothing) }
+
+/// The mesh of a grid with finer ones inside it.
+pub fn mesh_nested(grid: &Grid, patches: &[crate::nest::Patch], smoothing: usize) -> anyhow::Result<ClayMesh> {
+    Ok(if patches.is_empty() { mesh_field(grid, smoothing) } else { meshed(crate::nest::nets(grid, patches)?, smoothing) })
+}
+
+fn meshed((mut positions, quads): (Vec<f32>, Vec<u32>), smoothing: usize) -> ClayMesh {
     if smoothing > 0 {
         let adj = quad_adjacency(positions.len() / 3, &quads);
         taubin(&mut positions, &adj, smoothing, 0.5, -0.53);

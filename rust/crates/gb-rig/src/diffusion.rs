@@ -122,6 +122,8 @@ impl Diffusion {
         prims: &[Prim],
         index: &HashMap<String, usize>,
         skin: &mut Skin,
+        // How many times the clay under each vertex was halved; empty where none was.
+        levels: &[u8],
         transfer: Option<&crate::skin::Transfer>,
     ) -> Result<()> {
         let n = positions.len() / 3;
@@ -202,17 +204,13 @@ impl Diffusion {
         };
         let mut current = seeds.clone();
         let mut next = vec![Weights::default(); n];
-        for _ in 0..self.iterations {
-            next.par_iter_mut()
-                .enumerate()
-                .for_each_init(Vec::new, |acc, (v, out)| {
+        let step = |v: usize, current: &[Weights], steps: u32, acc: &mut Vec<(u16, f64)>| -> Weights {
                     let seed = seeds[v];
                     let anchor = self.by_bone[seed.bone[0] as usize].anchor;
                     let near = &neighbours[v];
-                    if near.is_empty() || anchor == 1.0 {
-                        *out = seed;
-                        return;
-                    }
+                    if near.is_empty() || anchor == 1.0 { return seed; }
+                    // The steps of one pass together hold on to the seed as one would.
+                    let anchor = if steps == 1 { anchor } else { 1.0 - (1.0 - anchor).powf(1.0 / steps as f64) };
                     acc.clear();
                     seed.contribute(acc, anchor);
                     let share = (1.0 - anchor) / (near.len() + 1) as f64;
@@ -222,10 +220,13 @@ impl Diffusion {
                     }
                     if bone_ok.is_some() {
                         acc.retain(|e| allowed(v, e.0));
-                        if acc.is_empty() { *out = seed; return; }
+                        if acc.is_empty() { return seed; }
                     }
-                    *out = Weights::top(acc);
-                });
+                    Weights::top(acc)
+        };
+        for _ in 0..self.iterations {
+            if !levels.is_empty() { crate::detail::pass(levels, &mut current, |v, now, steps| step(v, now, steps, &mut Vec::new())); continue; }
+            next.par_iter_mut().enumerate().for_each_init(Vec::new, |acc, (v, out)| *out = step(v, &current, 1, acc));
             std::mem::swap(&mut current, &mut next);
         }
         // Blend only at the end. Mixing proximity weights into every pass

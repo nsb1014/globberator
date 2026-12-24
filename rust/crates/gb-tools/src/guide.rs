@@ -29,6 +29,7 @@ const PAGES: &[(&str, &[Page])] = &[
     }),
     ("Shape", pages! {
         "forms": "Which shape to build a part from, with sweeps and sharp rims",
+        "clay-detail": "Finer clay for a face, a hand or a foot, and coarse clay for the rest",
         "trunk-frames": "Bend or roll the trunk, or make its sides differ",
         "creature-assembly": "Put limbs, tips and parts together",
         "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, or stop its skin tearing as it swings",

@@ -67,9 +67,27 @@ impl Skin {
 /// The same is asked of a flipper on a round side and a heavy thigh on a flank, at each
 /// detail level: the skin goes in under the limb and out beside it, by about as much.
 #[test]
-fn it_goes_in_under_the_limb_and_swells_beside_it() {
+fn it_goes_in_under_the_limb_and_swells_beside_it() { gives_way(false); }
+
+/// The same is asked where the limb is cut finer, and the edge of the finer clay runs through
+/// the dent it makes in the coarser body. Finer clay has a sharper crease beside the joint, where
+/// the skin doesn't give, so there it is held against the same creature with all of its
+/// clay fine, at full detail: fewer triangles can lose the crease, and with it what is left there.
+#[test]
+fn it_gives_way_across_the_edge_of_finer_clay() { gives_way(true); }
+
+fn gives_way(finer: bool) {
     // The walker's thigh also folds into the crease of its own hip, where the skin doesn't give.
     for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", sitter(), "hind", 0.09, 0.6)] {
+        let mut r = r;
+        let mut fine = None;
+        if finer {
+            let voxel = r["clay"]["voxel"].as_f64().unwrap();
+            r["clay"]["voxel"] = json!(0.25 * voxel);
+            fine = Some(build(&soft(r.clone(), json!({"by": [limb], "depth": depth}))).unwrap());
+            r["clay"]["voxel"] = json!(voxel);
+            r["clay"]["detail"] = json!({"limb": {"on": limb, "voxel": 0.25 * voxel}});
+        }
         let f = build(&soft(r.clone(), json!({"by": [limb], "depth": depth}))).unwrap();
         let hard = build(&r).unwrap();
         println!("{name} {} {}", f.row(), f.built["soft"]);
@@ -77,9 +95,21 @@ fn it_goes_in_under_the_limb_and_swells_beside_it() {
         let side = format!("{limb}_L");
         for lod in 0..3 {
             let s = f.at(lod, 1.0);
+            if finer && lod == 0 {
+                // Skin that goes in is on both sides of the edge, going by how close its corners are.
+                let size: Vec<f64> = s.tri.iter().filter(|t| t.iter().any(|v| s.out[*v] < -0.2 * depth)).map(|t| len(area(&s.was, t)).sqrt()).collect();
+                let (small, big) = (size.iter().copied().fold(1.0, f64::min), size.iter().copied().fold(0.0, f64::max));
+                let own = f.built["finerClay"].as_array().unwrap();
+                let within = |p: V3| own.iter().any(|b| (0..3).all(|k| (b["box"][0][k].as_f64().unwrap()..=b["box"][1][k].as_f64().unwrap()).contains(&p[k])));
+                let rest = f.at(0, 0.0);
+                let dent: Vec<bool> = (0..s.out.len()).filter(|v| s.out[*v] < -0.2 * depth).map(|v| within(rest.was[v])).collect();
+                println!("   dent: {} of {} in finer clay, faces {small:.4} to {big:.4}", dent.iter().filter(|x| **x).count(), dent.len());
+                assert!(dent.contains(&true) && dent.contains(&false), "the edge doesn't cross the dent");
+            }
             let (before, after) = (hard.overlap("body", &side, lod, 1.0), f.overlap("body", &side, lod, 1.0));
-            println!("{name} lod {lod}: in {:.4} out {:.4} turned {:.5} overlap {before:.4} to {after:.4}", s.deepest(), s.highest(), s.turned());
-            assert!(before > 0.03 && after < left * before, "{before} {after}");
+            println!("{name} lod {lod}, finer {finer}: in {:.4} out {:.4} turned {:.5} overlap {before:.4} to {after:.4}", s.deepest(), s.highest(), s.turned());
+            let most = fine.as_ref().map_or(0.0, |f| f.overlap("body", &side, 0, 1.0)).max(left * before);
+            assert!(before > 0.03 && after < most, "{before} {after}, and at most {most}");
             assert!(s.deepest() > 0.6 * before && s.deepest() < depth + 1e-4);
             assert!(s.highest() > 0.003 && s.highest() < s.deepest());
             // What goes in comes out: the closed body keeps its volume, to a tenth of the dent.

@@ -131,6 +131,7 @@ pub struct Layout {
     pub shapes: Vec<crate::sculpt::Shape>,
     /// Areas of the skin that a spring moves.
     pub loose: Vec<crate::loose::Area>,
+    pub detail: Vec<crate::detail::Place>,
     pub pads: Vec<crate::pads::Pad>,
     /// Skin that gives way where another part presses it.
     pub soft: Vec<crate::soft::Soft>,
@@ -1015,12 +1016,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     // Sculpt last, on the finished rest clay. Defaults scale with the
     // recipe's voxel, not a build override, so an edit is the same shape
     // at every resolution.
-    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), material, cages, (pads, soft)) = {
+    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), (material, detail), cages, (pads, soft)) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
         let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
-        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, crate::material::covers(&recipe.0, &scene)?, crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
+        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
     };
     let mut bones = bones;
     bones.extend(loose_bones);
@@ -1042,7 +1043,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             }
         }
     }
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, pads, soft, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, detail, pads, soft, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
 }
 
 /// The separate objects a recipe asks for, by side.

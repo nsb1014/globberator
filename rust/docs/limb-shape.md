@@ -64,7 +64,7 @@ each joint, and `settled` is false if the solver ran out of rounds.
 ## Paddles and other forms
 
 A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above
-one `clay.voxel`, or its edge comes out ragged.
+one `clay.voxel`, or its edge comes out ragged. [Finer clay](clay-detail.md) on the limb lets it be thinner.
 
 For a mass that isn't round the bone, such as a crest or a hump, add a [volume](volumes-and-membranes.md) or a
 [sculpt stroke](sculpting.md). A limb has `sections` or `shapes`, not both.

@@ -16,6 +16,7 @@ pub mod layer;
 pub mod links;
 pub mod glide;
 pub mod loose;
+pub mod detail;
 pub mod pads;
 pub mod soft;
 pub mod spread;

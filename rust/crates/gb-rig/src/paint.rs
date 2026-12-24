@@ -155,9 +155,10 @@ fn set_weight(w: &mut Vec<(usize, f64)>, bone: usize, target: f64) {
     normalise(w);
 }
 
-/// Apply `skin.paint` to the weights in place. Returns a report per stroke.
+/// Apply `skin.paint` to the weights in place. `levels` is how many times the clay under each
+/// vertex was halved, and may stop short of the end. Returns a report per stroke.
 pub fn paint(recipe_skin: &Value, bones: &[BoneSpec], bone_index: &HashMap<String, usize>, positions: &[f32], indices: &[u32],
-             skin_index: &mut [u16], skin_weight: &mut [f32]) -> Result<Value> {
+             levels: &[u8], skin_index: &mut [u16], skin_weight: &mut [f32]) -> Result<Value> {
     let Some(ops) = recipe_skin.get("paint") else { return Ok(json!([])) };
     let ops = ops.as_array().ok_or_else(|| anyhow!("skin.paint must be a list of strokes"))?;
     for (i, op) in ops.iter().enumerate() { check(op, i)?; }
@@ -227,7 +228,7 @@ pub fn paint(recipe_skin: &Value, bones: &[BoneSpec], bone_index: &HashMap<Strin
                     let iters = op.get("iterations").and_then(Value::as_u64).unwrap_or(4) as usize;
                     let strength = op.get("strength").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.0, 1.0);
                     for _ in 0..iters {
-                        let next: Vec<Vec<(usize, f64)>> = (0..n).map(|v| {
+                        crate::detail::pass(levels, &mut w, |v, w: &[Vec<(usize, f64)>], _| {
                             let a = strength * m[v];
                             if a <= 0.0 || nbr[v].is_empty() { return w[v].clone(); }
                             let mut acc: Vec<(usize, f64)> = w[v].iter().map(|e| (e.0, e.1 * (1.0 - a))).collect();
@@ -235,8 +236,7 @@ pub fn paint(recipe_skin: &Value, bones: &[BoneSpec], bone_index: &HashMap<Strin
                             for &u in &nbr[v] { for e in &w[u] { match acc.iter_mut().find(|x| x.0 == e.0) { Some(x) => x.1 += e.1 * k, None => acc.push((e.0, e.1 * k)) } } }
                             normalise(&mut acc);
                             acc
-                        }).collect();
-                        w = next;
+                        });
                     }
                 }
             }

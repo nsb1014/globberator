@@ -3,7 +3,7 @@ use rayon::prelude::*;
 use crate::skin::{skin_clay, write_influences};
 use crate::{TipContacts, CLAY_TONE};
 use anyhow::{ensure, Context, Result};
-use gb_clay::{mesh_field, primitive_bounds, Grid};
+use gb_clay::{mesh_nested, primitive_bounds, Grid};
 use gb_core::{json, math::*, Recipe};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -409,6 +409,9 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     let mut dims = [0; 3];
     let mut shells = vec![];
     let mut applied: Vec<Value> = vec![];
+    let mut finer: Vec<Value> = vec![];
+    // How many times the clay under each vertex was halved, up to the last that was.
+    let mut levels: Vec<u8> = vec![];
     let mut sculpt_ms = 0.0;
     for (id, field) in fields.iter().enumerate() {
         let prims = if lay.independent.is_empty() { &lay.primitives } else { field };
@@ -431,12 +434,15 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": 0, "changed": 0,
                 "maxChange": 0.0, "changedBounds": null, "empty": true}));
         }
-        let mut grid = if ops.is_empty() { Grid::new(primitive_bounds(prims, voxel), voxel)? } else {
-            Grid::new_dense(sculpt_bounds(primitive_bounds(prims, voxel), &ops, voxel), voxel)?
-        };
+        let detail = crate::detail::within(&lay.detail, prims, prim_regions, &ops.iter().map(|o| &o.op).collect::<Vec<_>>());
+        let mut bounds = primitive_bounds(prims, voxel);
+        // Room for finer clay out to the end of the body, on the same grid lines.
+        if let Some(n) = detail.iter().map(|d| d.levels).max() { let pad = (n + 1) as f64 * voxel; bounds = gb_clay::Bounds::padded(bounds.min, bounds.max, pad); }
+        let mut grid = if ops.is_empty() { Grid::new(bounds, voxel)? } else { Grid::new_dense(sculpt_bounds(bounds, &ops, voxel), voxel)? };
+        let mut list: Vec<gb_clay::sculpt::Op> = vec![];
         grid.sample(prims, &joins)?;
         if !ops.is_empty() {
-            let list: Vec<gb_clay::sculpt::Op> = ops.iter().map(|o| o.op.clone()).collect();
+            list = ops.iter().map(|o| o.op.clone()).collect();
             let s = std::time::Instant::now();
             let done = gb_clay::sculpt::apply(&mut grid, prims, &list, opts.sculpt == SculptMode::Dense)?;
             let ms = s.elapsed().as_secs_f64() * 1e3;
@@ -446,9 +452,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             }
             sculpt_ms += ms;
         }
+        let place = |e: anyhow::Error| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name fewer or smaller places, or give them a larger voxel");
+        let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(place)? };
+        for p in &patches { finer.push(json!({"voxel": p.voxel, "grid": p.cells, "samples": p.cells.map(|c| c + 1).iter().product::<usize>(), "box": [p.bounds.min, p.bounds.max]})); }
         field_time += start.elapsed();
         let start = std::time::Instant::now();
-        let mesh = mesh_field(&grid, smoothing);
+        let mesh = mesh_nested(&grid, &patches, smoothing).map_err(place)?;
         mesh_time += start.elapsed();
         if id == 0 {
             dims = grid.dims;
@@ -460,8 +469,10 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         let start = std::time::Instant::now();
         let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
         let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
+        let own: Vec<u8> = if patches.is_empty() { vec![] } else { mesh.positions.chunks_exact(3).map(|p| gb_clay::nest::level(&patches, [p[0] as f64, p[1] as f64, p[2] as f64])).collect() };
+        if !own.is_empty() { levels.resize(positions.len() / 3, 0); levels.extend(&own); }
         if let Some(d) = &diffusion {
-            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, Some(&transfer))?;
+            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, &own, Some(&transfer))?;
         }
         skin_time += start.elapsed();
         let offset = (positions.len() / 3) as u32;
@@ -506,12 +517,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         index.extend_from_slice(&skin_index[index.len()..]);
         weight.extend_from_slice(&skin_weight[weight.len()..]);
         crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, index, weight, 1.5 * falloff);
-        crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, index, weight)?;
+        crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, index, weight)?;
     }
     let glides = crate::glide::blend(&lay, &bone_index, &positions, &indices, &region, &mut skin_index, &mut skin_weight, 1.5 * falloff);
     // Painted weights: the recipe's `skin.paint` strokes, in order.
     let t_paint = std::time::Instant::now();
-    let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &mut skin_index, &mut skin_weight)?;
+    let painted = crate::paint::paint(recipe.get("skin"), &lay.bones, &bone_index, &positions, &indices, &levels, &mut skin_index, &mut skin_weight)?;
     skin_time += t_paint.elapsed();
     let colors: Vec<f32> = tones.iter().flat_map(|&t| { let c = srgb_to_linear(t) as f32; [c, c, c] }).collect();
 
@@ -551,7 +562,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
         "name": recipe.name(),
         "voxel": voxel,
         "paint": painted, "fittedContacts":fitted_contacts,
-        "thinFeatures": thin_features(&lay.primitives, voxel),
+        "thinFeatures": thin_features(lay.primitives.iter().zip(&lay.prim_region).map(|(q, &r)| (q, crate::detail::size(&lay.detail, q, r, voxel)))),
         "pivots": pivots,
         "partFits": lay.fits,
         "grid": dims,
@@ -571,6 +582,7 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             "total": t0.elapsed().as_millis() as u64,
         },
     });
+    if !finer.is_empty() { report["finerClay"] = json!(finer); }
     if !spread.is_empty() { report["skinSpread"] = json!(spread); }
     if !lay.sculpt_entries.is_empty() {
         let mode = match opts.sculpt { SculptMode::Bounded => "bounded", SculptMode::Dense => "dense", SculptMode::Off => "off" };
@@ -663,10 +675,10 @@ fn sculpt_bounds(base: gb_clay::Bounds, ops: &[&crate::sculpt::SculptOp], voxel:
 
 /// Primitives whose thickest cross-section spans fewer than ~2.5 voxels come
 /// out stair-stepped or broken. Listed by tag with the voxel that would hold them.
-pub fn thin_features(prims: &[gb_clay::Prim], voxel: f64) -> Value {
+pub fn thin_features<'a>(prims: impl Iterator<Item = (&'a gb_clay::Prim, f64)>) -> Value {
     use gb_clay::Shape;
-    let mut worst: std::collections::BTreeMap<String, f64> = Default::default();
-    for p in prims {
+    let mut worst: std::collections::BTreeMap<String, (f64, f64)> = Default::default();
+    for (p, voxel) in prims {
         if p.subtract { continue; }
         let r = match &p.shape {
             Shape::RoundCone { r1, r2, .. } => r1.max(*r2),
@@ -675,12 +687,12 @@ pub fn thin_features(prims: &[gb_clay::Prim], voxel: f64) -> Value {
             Shape::SectionLoft { rings } => rings.iter().map(|g| (g.ring.ra + g.ra_neg).min(g.ring.rb + g.rb_neg) / 2.0).fold(0.0, f64::max),
             _ => continue,
         };
-        let e = worst.entry(p.tag.clone()).or_insert(f64::INFINITY);
-        *e = e.min(r);
+        let e = worst.entry(p.tag.clone()).or_insert((f64::INFINITY, voxel));
+        if r / voxel < e.0 / e.1 { *e = (r, voxel); }
     }
-    Value::Array(worst.into_iter().filter(|(_, r)| 2.0 * r < 2.5 * voxel).map(|(tag, r)| json!({
+    Value::Array(worst.into_iter().filter(|(_, (r, voxel))| 2.0 * r < 2.5 * voxel).map(|(tag, (r, voxel))| json!({
         "tag": tag, "thickness": (2.0 * r * 1e4).round() / 1e4, "voxel": voxel,
-        "fix": format!("if a reference-matched GLB close-up shows it stair-stepped or broken: thicken to >= {:.4} where the reference allows, or compare a finer export (--voxel {:.4}); --texture 2048 keeps baked detail", 2.5 * voxel, 0.8 * r)
+        "fix": format!("if a reference-matched GLB close-up shows it stair-stepped or broken: thicken to >= {:.4} where the reference allows, or give it finer clay with clay.detail (voxel {:.4}); --texture 2048 keeps baked detail", 2.5 * voxel, 0.8 * r)
     })).collect())
 }
 

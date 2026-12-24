@@ -274,7 +274,8 @@ impl<'a> Softs<'a> {
             for ((x, w), o) in asked.iter_mut().zip(&want).zip(&out) { let by = f64::max(0.0, w - o); short = short.max(by); *x += by; }
             if short < self.enough { break; }
         }
-        for (x, p) in out.iter_mut().zip(deep) { *x = x.min(*p); }
+        // Beside its joint, the limb and the skin are one, and to draw that in would turn it over.
+        for ((x, p), on) in out.iter_mut().zip(deep).zip(&a.ask) { *x = (*x * on).min(*p); }
         out
     }
 

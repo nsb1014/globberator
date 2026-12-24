@@ -26,19 +26,28 @@ python3 pf.py rust help
 
 ## Try it: edit, look, edit
 
+Work in a folder of your own beside this checkout, so that nothing you make lands in it:
+
 ```sh
-python3 pf.py rust new --template blank --out base.json
-python3 pf.py rust describe --examples
+mkdir ../my-creature && cd ../my-creature
+python3 ../globberator/pf.py rust new --template blank --out base.json
+python3 ../globberator/pf.py rust describe --examples
 ```
 
 Save one example's `ops` as `ops.json`, then see it on the blank body:
 
 ```sh
-python3 pf.py rust try base.json ops.json --views side,front
+python3 ../globberator/pf.py rust try base.json ops.json --views side,front
 ```
 
-`try` draws the edit and saves the edited recipe for the next one. Repeat until it looks right, then
-[keep](rust/docs/keep.md) the version, which checks it while you go on. [Review and deliver](rust/docs/review.md) covers the rest.
+`try` draws the edit and saves the edited recipe. Its report gives the file under `recipe`. Start the next edit from that one,
+and repeat until it looks right. Then keep that version, which checks it while you go on:
+
+```sh
+python3 ../globberator/pf.py rust keep tries/0001/recipe.json
+```
+
+See [keep](rust/docs/keep.md), then [review and deliver](rust/docs/review.md).
 
 ## Documentation
 

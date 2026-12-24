@@ -2,42 +2,11 @@
 //! exported file and held against the same creature exported without it, not against what
 //! the build says of itself.
 mod common;
-use common::{cli, scratch};
+use common::{cli, clip, press, scratch, seal, sitter};
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
-
-fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
-    let mut r = gb_tools::ops::new_recipe("soft", "blank").unwrap();
-    r["version"] = json!(2);
-    r["clay"] = json!({"voxel": 0.018, "smoothing": 3, "weightFalloff": 0.03});
-    r["spine"] = stations.iter().enumerate().map(|(i, s)| json!({"id": format!("r{i}"), "y": s[0], "z": s[1], "w": s[2], "h": s[3]})).collect();
-    r["rig"] = json!({"spine": bones.iter().enumerate().map(|(i, n)| json!({"name": n, "station": format!("r{i}")})).collect::<Vec<_>>()});
-    r
-}
-fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
-    json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
-}
-fn clip(r: &mut Value, tracks: Value) { r["motion"] = json!({"include": ["press"], "clips": {"press": {"length": 2, "loop": true, "ground": false, "tracks": tracks}}}); }
-/// Away, on from 0.8 s to 1.2 s, and away again.
-fn press(x: f64, y: f64, z: f64) -> Value { json!([[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, x, y, z], [1.2, x, y, z], [1.6, 0, 0, 0], [2, 0, 0, 0]]) }
-
-/// A round body that swims, with a long flipper that swings back against its side.
-fn seal() -> Value {
-    let mut r = blank(&[[0.45, -0.7, 0.08, 0.08], [0.45, -0.35, 0.2, 0.18], [0.45, 0.05, 0.27, 0.25], [0.45, 0.4, 0.2, 0.19], [0.5, 0.75, 0.1, 0.1]], &["tail", "belly", "chest", "neck", "head"]);
-    r["limbs"] = json!([limb("fin", "arm", json!(["r2", "r3", 0.6]), -15.0, 0.8, json!([[0.13, -0.04, -0.05], [0.16, -0.03, -0.12], [0.1, -0.01, -0.1]]), json!([0.07, 0.06, 0.05, 0.03]))]);
-    clip(&mut r, json!({"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0)}));
-    r
-}
-/// A walker that folds a heavy thigh up against its flank.
-fn sitter() -> Value {
-    let mut r = blank(&[[0.6, -0.45, 0.16, 0.18], [0.6, -0.1, 0.2, 0.22], [0.62, 0.3, 0.17, 0.2], [0.72, 0.6, 0.09, 0.1]], &["pelvis", "belly", "ribs", "head"]);
-    let leg = |uid: &str, bind: Value, s: f64| limb(uid, "leg", bind, -5.0, 0.75, json!([[0.07, -0.2, 0.1 * s], [0.0, -0.2, -0.12 * s], [0.0, -0.15, 0.05]]), json!([0.1, 0.07, 0.045, 0.04]));
-    r["limbs"] = json!([limb("hind", "leg", json!(["r0", "r1", 0.15]), -25.0, 0.75, json!([[0.09, -0.2, 0.1], [0.0, -0.24, -0.1], [0.0, -0.13, 0.05]]), json!([0.09, 0.075, 0.05, 0.04])), leg("fore", json!(["r2", "r3", 0.1]), -0.6)]);
-    clip(&mut r, json!({"bone:hind_0_L.rotation": press(-75.0, 20.0, 0.0), "bone:hind_1_L.rotation": press(60.0, 0.0, 0.0)}));
-    r
-}
 
 struct File { glb: GlbAsset, hard: GlbAsset, bytes: Vec<u8>, report: Value, built: Value, scale: f64 }
 fn build(r: &Value) -> anyhow::Result<File> {

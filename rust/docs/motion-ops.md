@@ -369,7 +369,7 @@ Three indicators separate the likely causes:
 - **geometry**: the median rest triangle aspect in the region, against the whole LOD;
 - **motion**: the bone's rotation from rest, its largest step between neighbouring keys, and any `reversedAxis` or `jointLimit` finding on its chain in the clip.
 
-`likely` names the highest score, and `control` names what to edit. For weights, that is a starting `skin.paint` stroke. These are review heuristics, not a gate.
+`likely` names the highest score, and `control` names what to edit. For weights, that is a starting `skin.paint` stroke. For a far bend with sound weights, it is [`motion mend`](mend.md). These are review heuristics, not a gate.
 
 `--like` repeats an earlier diagnosis on another export with the same clip, keys, LOD, region and camera. It reports the before, after and change in the region's stretch, plus `maxTimeShift` when the rebuild moved the keys. To verify recovery, run it again after an undo.
 

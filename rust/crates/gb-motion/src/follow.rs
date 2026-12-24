@@ -54,7 +54,7 @@ pub fn apply(asset: &Asset, clip: &mut Clip) {
                 Channel::Rotation(q) => add(sum, turn(q[i].map(|x| x as f64))),
                 _ => sum,
             });
-            (dot(all, f.by) / dot(f.by, f.by)).clamp(0.0, 1.0) as f32
+            ((dot(all, f.by) / dot(f.by, f.by) - f.from) / (1.0 - f.from)).clamp(0.0, 1.0) as f32
         }).collect();
         // Less than this is only the tail of a spring.
         if on.iter().all(|x| *x < 1e-3) { continue; }

@@ -54,6 +54,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "motion-ops": "Gaits, holds, waves and other typed moves, and motion audits",
         "touch": "See when two parts touch or go into each other, how deep, and what to turn",
         "clear": "Turn joints a little so that parts no longer go into each other, with feet and holds kept",
+        "mend": "Work out a shape for skin that a bend pinches or thins, or that two parts press",
         "drivers": "Fold, raise or curl many bones from one value",
         "shapes": "Fill a pouch, move a face, flex a muscle, or stretch and squash",
         "glides": "Shoulders, hips and flippers whose root slides over the body as it bends",

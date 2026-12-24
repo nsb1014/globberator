@@ -356,7 +356,8 @@ pub fn diagnose(
             "edit":{"op":"smooth","bone":base_name(&bone),"iterations":40,"strength":1.0,"region":{"within":0.9}},
             "note":"Start from this smoothing stroke; narrow region.within (bone lengths) if neighbouring limbs change."}),
         "motion" => json!({"path":format!("motion.clips.{clip}"),"bone":bone,
-            "note":"Revise the ops or bone tracks that write this bone, or its limits under the limb's bendLimits."}),
+            "note":"Revise the ops or bone tracks that write this bone, or its limits under the limb's bendLimits. If the pose is meant, motion mend works out a shape for its skin.",
+            "mend":format!("motion mend RECIPE --clip {clip} --bone {bone} --out DIR")}),
         _ => json!({"path":"parts / sculpt","restCenter":center,
             "note":"Rebuild the surface near the region: the owning part's shape controls, or a sculpt stroke."}),
     };

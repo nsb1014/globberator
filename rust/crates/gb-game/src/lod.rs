@@ -22,7 +22,9 @@ pub struct Atlas { pub info: Value, pub unwrap_ms: u64 }
 
 pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub indices: &'a [u32], pub skin_index: &'a [u16], pub skin_weight: &'a [f32],
     /// Dense vertices every LOD keeps (a feature's attachment points).
-    pub locked: Option<&'a [bool]> }
+    pub locked: Option<&'a [bool]>,
+    /// How far each shape moves each dense vertex, and each mix of them that plays.
+    pub shapes: Vec<&'a [[f32; 3]]> }
 
 fn compact(indices: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let max = indices.iter().copied().max().unwrap_or(0) as usize;
@@ -73,7 +75,7 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
         bail!("LOD triangle targets must be positive");
     }
     let lod0 = simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
-        None, Some((dense.skin_index, dense.skin_weight)), dense.locked);
+        None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes);
     let (base_idx, base_remap) = compact(&lod0);
     let base_pos = gather(dense.positions, &base_remap, 3);
     let base_nrm = gather(dense.normals, &base_remap, 3);
@@ -102,11 +104,13 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
         skin_index: gather(dense.skin_index, &source, 4), skin_weight: gather(dense.skin_weight, &source, 4),
         positions, normals, uvs, indices: uv_idx, source, group: xref, tangents: vec![],
     };
+    let shapes: Vec<Vec<[f32; 3]>> = dense.shapes.iter().map(|s| full.source.iter().map(|&v| s[v as usize]).collect()).collect();
+    let shapes: Vec<&[[f32; 3]]> = shapes.iter().map(|s| s.as_slice()).collect();
     let mut lods = vec![full.clone()];
     for &t in lower_targets {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
-            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref());
+            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes);
         let (ci, remap) = compact(&idx);
         let positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);

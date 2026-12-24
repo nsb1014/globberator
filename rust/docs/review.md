@@ -46,6 +46,7 @@ Compare a finding with the reference before you act on it. Note the ones you lea
 | Do feet slip, or joints pass their limits? | `globberator motion audit GLB --recipe RECIPE` |
 | Do parts go into each other? | [`globberator motion touch GLB --lod all`](touch.md) |
 | Can a small turn of the joints clear them? | [`globberator motion clear RECIPE --clip NAME --out DIR`](clear.md) |
+| Can the skin be put right where a joint bends or two parts press? | [`globberator motion mend RECIPE --clip NAME --bone BONE --out DIR`](mend.md) |
 | Which clips can this rig play, and how? | `globberator motion plan RECIPE` |
 | Does this edit break one thing, such as the feet? | `globberator check RECIPE --only ground --clips walk` |
 | What changed since the last check? | `globberator check RECIPE --against DIR` |

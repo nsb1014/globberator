@@ -16,7 +16,7 @@ use gb_motion::{pose_at, posed_skin, Clip, Poser};
 use gb_rig::Asset;
 use std::collections::{BTreeSet, HashSet};
 
-mod kept;
+pub(super) mod kept;
 use kept::{Kept, Stayed};
 
 pub const USAGE: &str = "motion clear RECIPE --clip NAME [--between A,B ...] [--out DIR [--video]] [--from S] [--to S] [--joints BONE[.xyz][=DEG][*COST],...] [--keep BONE,...] [--most DEG] [--gap U] [--ease S] [--ends keep|free] [--id ID] [--voxel V]";
@@ -48,12 +48,12 @@ const PLACES: usize = 6;
 const LIMIT: f64 = 0.05;
 
 /// How a joint's limit reads a turn from rest.
-enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
+pub(super) enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
     Bend { axis: V3, above: V3, below: V3, low: f64, high: f64 } }
 
 impl Range {
     /// How far past each side of it a turn is, in degrees. Less than 0 is within.
-    fn past(&self, q: Quat) -> Vec<f64> {
+    pub(super) fn past(&self, q: Quat) -> Vec<f64> {
         let split = |a: V3| {
             let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
             let rest = quat_mul(q, quat_axis_angle(a, -about.to_radians()));
@@ -246,7 +246,7 @@ fn asked(text: &str, asset: &Asset) -> Result<(usize, Option<String>, Option<f64
 }
 
 /// What each limb says of its inner joints: the bend it allows, or only the way it bends.
-fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
+pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
     let body = Body::new(recipe, asset)?;
     let (mut out, mut hinge): (Vec<Range>, Vec<Option<V3>>) = (body.limits.iter().map(|l| match l { Limit::Free => Range::None, l => Range::Turn(l.clone()) }).collect(), vec![None; asset.bones.len()]);
     if asset.layout.spine.is_none() || asset.layout.limbs.is_empty() { return Ok((out, hinge)); }
@@ -264,6 +264,18 @@ fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>
         }
     }
     Ok((out, hinge))
+}
+
+pub(super) fn whole_name(s: &Side) -> &str { &s.name }
+
+/// Every two parts, then each by itself, then any others of `more`. Also how many come first.
+pub(super) fn every_two<'a>(l: &Level, more: impl Iterator<Item = &'a [Side; 2]>) -> (Vec<[Side; 2]>, usize) {
+    let mut sides: Vec<[Side; 2]> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).map(|(x, y)| [whole(l, x), whole(l, y)]).collect();
+    let two_parts = sides.len();
+    sides.extend((0..l.groups.len()).map(|x| [whole(l, x), whole(l, x)]));
+    let one = |s: &Side| (0..l.groups.len()).any(|k| whole(l, k).same(s));
+    for p in more { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
+    (sides, two_parts)
 }
 
 fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), parts: l.groups[k].1.clone(), bones: vec![] } }
@@ -349,11 +361,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     times.sort_by(f64::total_cmp);
     times.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
     // Every two parts, then each by itself, then what the recipe says of any others.
-    let mut sides: Vec<[Side; 2]> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).map(|(x, y)| [whole(&l, x), whole(&l, y)]).collect();
-    let two_parts = sides.len();
-    sides.extend((0..l.groups.len()).map(|x| [whole(&l, x), whole(&l, x)]));
-    let one = |s: &Side| (0..l.groups.len()).any(|k| whole(&l, k).same(s));
-    for p in said.iter().flat_map(|s| &s.1).chain(&todo) { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
+    let (sides, two_parts) = every_two(&l, said.iter().flat_map(|s| &s.1).chain(&todo));
     let made: Vec<_> = sides.into_par_iter().enumerate().map(|(k, s)| { let p = pair_of(&s); (k, s, p) }).collect();
     let (mut every, mut parts, mut unmeasured): (Vec<Two>, usize, Vec<([Side; 2], Value)>) = (vec![], 0, vec![]);
     for (k, sides, pair) in made {

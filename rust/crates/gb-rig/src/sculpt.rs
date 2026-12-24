@@ -390,24 +390,81 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
 
 /// A surface the skin can move to and back while a clip plays.
 #[derive(Clone)]
-pub struct Shape { pub name: String, pub ops: Vec<Op>, pub stretch: Option<Stretch>, pub follow: Option<Follow> }
+pub struct Shape { pub name: String, pub ops: Vec<Op>, pub moves: Option<Moves>, pub stretch: Option<Stretch>, pub follow: Option<Follow> }
+
+/// Moves given place by place, as `motion mend` writes them: the skin at each place on the skin
+/// at rest goes by so much, and the skin between goes by a mix of those within `reach`.
+#[derive(Clone)]
+pub struct Moves { pub at: Vec<[V3; 2]>, pub reach: f64, /// Skin that stays, and over what distance it lets go.
+    pub firm: Vec<(Mask, f64)> }
+
+/// More than this is a mesh, not an edit.
+pub const PLACES: usize = 400;
+
+impl Moves {
+    /// How much a place counts for skin at `p` that faces along `n`. The other side of a thin
+    /// part, or of a crease, is near by but faces away.
+    pub fn share(&self, from: V3, facing: V3, p: V3, n: V3) -> f64 {
+        let d = sub(p, from);
+        let near = 1.0 - dot(d, d) / (self.reach * self.reach);
+        if near <= 0.0 { return 0.0; }
+        let same = (0.5 + 0.5 * dot(n, facing)).max(0.0);
+        near * near * near * same * same
+    }
+
+    /// The move of every vertex, from its place at rest and the way it faces.
+    pub fn carry(&self, skin: &[(V3, V3)]) -> Vec<V3> {
+        use rayon::prelude::*;
+        let facing: Vec<V3> = self.at.par_iter().map(|[at, _]| skin.iter().min_by(|a, b| len(sub(a.0, *at)).total_cmp(&len(sub(b.0, *at)))).map_or([0.0; 3], |v| v.1)).collect();
+        skin.par_iter().map(|&(p, n)| {
+            let (mut sum, mut all) = ([0.0; 3], 0.0);
+            for ([at, by], facing) in self.at.iter().zip(&facing) { let w = self.share(*at, *facing, p, n); if w > 0.0 { sum = add(sum, scale(*by, w)); all += w; } }
+            if all <= 0.0 { return [0.0; 3]; }
+            // Past the last places there is less and less of any of them.
+            let let_go = self.firm.iter().fold(1.0, |s, (m, band)| s * (1.0 - gb_clay::sculpt::weight(m.distance(p), *band)));
+            scale(sum, let_go / all.max(0.3))
+        }).collect()
+    }
+}
+
+fn moves(v: &Value, scene: &Scene, root: &str, rid: &str, right: bool) -> Result<Option<Moves>> {
+    let Some(m) = v.get("moves") else { return Ok(None) };
+    let path = format!("{root}/moves");
+    let write = "Write {\"reach\": 0.05, \"at\": [[x, y, z, dx, dy, dz], ...]}, or let motion mend write it";
+    let bad = |path: String, what: String| err("recipe.invalidField", rid, path, what, write);
+    if !m.is_object() { return Err(bad(path, "moves is an object".into())); }
+    unknown(m, &["at", "reach"], &path, rid, "moves")?;
+    if m.get("reach").is_none() { return Err(bad(format!("{path}/reach"), "moves needs a reach: how far each place takes the skin round it along".into())); }
+    let reach = number(m, "reach", &path, rid, 0.0, 1e-6, 10.0)?;
+    let rows = m["at"].as_array().filter(|a| !a.is_empty()).ok_or_else(|| bad(format!("{path}/at"), "at is a list of places".into()))?;
+    if rows.len() > PLACES { return Err(bad(format!("{path}/at"), format!("at has {} places, and the most is {PLACES}", rows.len()))); }
+    let side = if right { [-1.0, 1.0, 1.0] } else { [1.0; 3] };
+    let at = rows.iter().enumerate().map(|(i, r)| {
+        let x: Vec<f64> = r.as_array().into_iter().flatten().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
+        if x.len() != 6 || r.as_array().map(Vec::len) != Some(6) { return Err(bad(format!("{path}/at/{i}"), "a place is six numbers: where it is on the skin at rest, and how far that goes along x, y and z".into())); }
+        Ok([[x[0], x[1], x[2]], [x[3], x[4], x[5]]].map(|p| [0, 1, 2].map(|k| p[k] * side[k])))
+    }).collect::<Result<_>>()?;
+    Ok(Some(Moves { at, reach, firm: protect(scene, v, root, rid)? }))
+}
 
 /// Turn a shape on by how far `bones` have together turned from rest towards
 /// `by`: an axis times an angle in radians.
 #[derive(Clone, Debug)]
-pub struct Follow { pub bones: Vec<String>, pub by: V3 }
+pub struct Follow { pub bones: Vec<String>, pub by: V3, /// The share of `by` at which it starts.
+    pub from: f64 }
 
 fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
     let Some(f) = v.get("follow") else { return Ok(None) };
     let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
     if !f.is_object() { return Err(bad("follow is an object")); }
-    unknown(f, &["bones", "by"], &format!("{root}/follow"), rid, "a follow")?;
+    unknown(f, &["bones", "by", "from"], &format!("{root}/follow"), rid, "a follow")?;
     if v.get("stretch").is_some() { return Err(err("recipe.invalidField", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "Put the ops that follow in a shape of their own")); }
     let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
     let by = vec3(f.get("by").unwrap_or(&Value::Null), &format!("{root}/follow/by"), rid)?;
     if !(1.0..=180.0).contains(&len(by)) { return Err(bad("by is the turn in degrees, about x, y and z, at which the shape is fully on: 1 to 180 in all")); }
-    Ok(Some(Follow { bones, by: scale(by, 1f64.to_radians()) }))
+    let from = match f.get("from") { None => 0.0, Some(x) => x.as_f64().filter(|x| (0.0..=0.95).contains(x)).ok_or_else(|| bad("from is the share of by at which the shape starts to come on, from 0 to 0.95"))? };
+    Ok(Some(Follow { bones, by: scale(by, 1f64.to_radians()), from }))
 }
 
 /// Make the skin on `bones` `by` times as long. `volume` is how much of its
@@ -440,11 +497,13 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
         }
         if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
-        unknown(v, &["ops", "stretch", "follow", "protect", "pair", "note"], &root, rid, "a shape")?;
+        unknown(v, &["ops", "moves", "stretch", "follow", "protect", "pair", "note", "mend"], &root, rid, "a shape")?;
+        // What `motion mend` was asked when it wrote this. It says which shapes are its own.
+        if v.get("mend").is_some_and(|m| !m.is_object()) { return Err(err("recipe.invalidField", rid, format!("{root}/mend"), "mend says what motion mend was asked, as an object".into(), "Leave it out in a shape of your own")); }
         let pair = v["pair"] == true;
         let long = stretch(v, &root, rid)?;
         let turned = follow(v, &root, rid)?;
-        let none = if long.is_some() { Value::Array(vec![]) } else { Value::Null };
+        let none = if long.is_some() || v.get("moves").is_some() { Value::Array(vec![]) } else { Value::Null };
         let mut s = serde_json::json!({"ops": v.get("ops").cloned().unwrap_or(none)});
         if let Some(p) = v.get("protect") { s["protect"] = p.clone(); }
         for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
@@ -457,13 +516,14 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             if pair { op["mirror"] = Value::from("pair"); }
         }
         let (ops, _) = stack(scene, &s, &root, rid)?;
-        if ops.is_empty() && long.is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
+        if ops.is_empty() && long.is_none() && v.get("moves").is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch, or moves".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
         for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
             out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
+                moves: moves(v, scene, &root, rid, side == "_R")?,
                 stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }),
                 follow: match &turned {
                     None => None,
-                    Some(f) => Some(Follow { by: if side == "_R" { [f.by[0], -f.by[1], -f.by[2]] } else { f.by },
+                    Some(f) => Some(Follow { from: f.from, by: if side == "_R" { [f.by[0], -f.by[1], -f.by[2]] } else { f.by },
                         // A bone on the middle line has no side of its own.
                         bones: f.bones.iter().map(|b| [format!("{b}{side}"), b.clone()].into_iter().find(|b| scene.ctx.bones.iter().any(|x| x.name == *b))
                             .ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/follow/bones"), format!("no bone {b}"), "Name bones from `describe`"))).collect::<Result<_>>()? }),

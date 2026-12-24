@@ -174,8 +174,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
             for v in seams { l[v] = true; }
         }
+        // Shapes that are on together are looked at together as well, as they play.
+        let mixed = mixes(&asset, &clips);
         let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
-            locked: locked.as_deref() };
+            locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect() };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
         let mut split = vec![];
         for l in &mut lods {
@@ -309,6 +311,24 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     report["timings"]["export"] = json!(export_ms);
     report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
+}
+
+/// The most mixes of shapes that detail levels are made for.
+const MIXES: usize = 16;
+
+/// What the skin does in each clip when the shapes that are on together move it most, for the
+/// clips in which they move it furthest.
+fn mixes(asset: &gb_rig::Asset, clips: &[gb_motion::Clip]) -> Vec<Vec<[f32; 3]>> {
+    let size: Vec<f64> = asset.shapes.iter().map(|s| s.moves.iter().map(|m| gb_core::len(m.map(|x| x as f64))).fold(0.0, f64::max)).collect();
+    let mut found: Vec<(f64, Vec<(usize, f32)>)> = clips.iter().filter(|c| c.shapes.len() > 1).filter_map(|c| {
+        (0..c.times.len()).filter_map(|i| {
+            let on: Vec<(usize, f32)> = c.shapes.iter().map(|(k, w)| (*k, w[i])).filter(|x| x.1.abs() > 0.05).collect();
+            (on.len() > 1).then(|| (on.iter().map(|(k, w)| size[*k] * w.abs() as f64).sum::<f64>(), on))
+        }).max_by(|a, b| a.0.total_cmp(&b.0))
+    }).collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.truncate(MIXES);
+    found.into_iter().map(|(_, on)| (0..asset.vertex_count()).map(|v| [0, 1, 2].map(|k| on.iter().map(|(s, w)| asset.shapes[*s].moves[v][k] * w).sum())).collect()).collect()
 }
 
 /// The asset's shapes as morph targets. A detail level keeps vertices of the

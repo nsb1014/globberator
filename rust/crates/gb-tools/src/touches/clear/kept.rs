@@ -25,10 +25,10 @@ pub(super) struct Kept<'a, 'b> {
 
 /// The worst a pair became, against what it was at the same time.
 #[derive(Clone)]
-pub(super) struct Worse { pub pair: usize, pub t: f64, pub what: &'static str, pub was: f64, pub now: f64 }
+pub(in super::super) struct Worse { pub pair: usize, pub t: f64, pub what: &'static str, pub was: f64, pub now: f64 }
 
 /// Skin that folds deeper beside the join of a pair than it did at the same time.
-pub(super) struct Folds { pub pair: usize, pub t: f64, pub was: f64, pub now: f64 }
+pub(in super::super) struct Folds { pub pair: usize, pub t: f64, pub was: f64, pub now: f64 }
 
 /// A pair that isn't as it was meant.
 pub(super) struct Off { pub pair: usize, pub t: f64, pub what: &'static str, pub by: f64, pub depth: f64, pub allowed: f64, pub path: String,
@@ -69,44 +69,51 @@ fn worst(all: &mut Vec<Stayed>, one: Stayed) {
     match all.iter_mut().find(|x| x.name == one.name && x.unit == one.unit) { Some(x) => { if one.off - one.most > x.off - x.most { *x = one; } } None => all.push(one) }
 }
 
-impl Kept<'_, '_> {
-    fn look(&self, i: usize, t: f64, pose: &Posed) -> Moment {
-        let two = &self.every[i];
-        super::super::look(self.l, &two.pair, &two.judge, &self.before.name, t, pose, two.judge.meant.is_empty())
-    }
+fn look_at(l: &Level, two: &Two, clip: &str, t: f64, pose: &Posed) -> Moment { super::super::look(l, &two.pair, &two.judge, clip, t, pose, two.judge.meant.is_empty()) }
 
-    /// What `clip` makes worse. Where neither of two parts moved, nothing changed between them.
-    /// `aside` leaves out a pair at a time that is dealt with elsewhere.
+type Pose<'a> = &'a (dyn Fn(f64) -> Posed + Sync);
+
+/// Which pairs of `every` are worse in the second of two skins than in the first, at these times
+/// of a clip. Where neither of two parts moved, nothing changed between them. `aside` leaves out
+/// a pair at a time that is dealt with elsewhere.
+pub(in super::super) fn compare(l: &Level, every: &[Two], enough: f64, clip: &str, [first, then]: [Pose; 2], times: &[f64], aside: &(dyn Fn(usize, f64) -> bool + Sync)) -> (Vec<Worse>, Vec<Folds>) {
+    let mesh = &l.mesh;
+    let (mut worse, mut folds): (BTreeMap<usize, Worse>, BTreeMap<usize, Folds>) = Default::default();
+    for some in times.chunks(16) {
+        let seen: Vec<Vec<(usize, Moment, Moment)>> = some.par_iter().map(|&t| {
+            let (was, now) = (first(t), then(t));
+            let moved: Vec<bool> = was.p.chunks_exact(3).zip(now.p.chunks_exact(3)).map(|(a, b)| (0..3).any(|k| (a[k] - b[k]).abs() as f64 > 0.01 * enough)).collect();
+            let mut parts = vec![false; l.parts.len()];
+            for (f, c) in mesh.indices.chunks_exact(3).enumerate() { if c.iter().any(|v| moved[*v as usize]) { parts[l.part[f] as usize] = true; } }
+            if !parts.contains(&true) { return vec![]; }
+            let went = |s: &Side| !s.bones.is_empty() || s.parts.iter().any(|p| parts[*p as usize]);
+            now.cross_all(mesh);
+            (0..every.len()).filter(|&i| every[i].sides.iter().any(went)).filter_map(|i| {
+                let m = look_at(l, &every[i], clip, t, &now);
+                if over(&every[i].judge, &m) <= enough && m.r.seat <= enough { return None; }
+                Some((i, look_at(l, &every[i], clip, t, &was), m))
+            }).collect()
+        }).collect();
+        for (&t, row) in some.iter().zip(seen) { for (i, a, b) in row {
+            let j = &every[i].judge;
+            let (was, now) = (over(j, &a), over(j, &b));
+            if now - was > enough && !aside(i, t) && worse.get(&i).is_none_or(|w| now - was > w.now - w.was) {
+                worse.insert(i, Worse { pair: i, t, what: j.wrong(&b).map_or("overlap", |w| w.0), was, now });
+            }
+            if b.r.seat - a.r.seat > enough.max(MILD * j.reach) && folds.get(&i).is_none_or(|f| b.r.seat - a.r.seat > f.now - f.was) {
+                folds.insert(i, Folds { pair: i, t, was: a.r.seat, now: b.r.seat });
+            }
+        } }
+    }
+    (worse.into_values().collect(), folds.into_values().collect())
+}
+
+impl Kept<'_, '_> {
+    fn look(&self, i: usize, t: f64, pose: &Posed) -> Moment { look_at(self.l, &self.every[i], &self.before.name, t, pose) }
+
+    /// What `clip` makes worse.
     pub fn compare(&self, clip: &Clip, times: &[f64], aside: &(dyn Fn(usize, f64) -> bool + Sync)) -> (Vec<Worse>, Vec<Folds>) {
-        let mesh = &self.l.mesh;
-        let (mut worse, mut folds): (BTreeMap<usize, Worse>, BTreeMap<usize, Folds>) = Default::default();
-        for some in times.chunks(16) {
-            let seen: Vec<Vec<(usize, Moment, Moment)>> = some.par_iter().map(|&t| {
-                let (was, now) = (pose(self.case.asset, self.before, t).skin, pose(self.case.asset, clip, t).skin);
-                let moved: Vec<bool> = was.p.chunks_exact(3).zip(now.p.chunks_exact(3)).map(|(a, b)| (0..3).any(|k| (a[k] - b[k]).abs() as f64 > 0.01 * self.enough)).collect();
-                let mut parts = vec![false; self.l.parts.len()];
-                for (f, c) in mesh.indices.chunks_exact(3).enumerate() { if c.iter().any(|v| moved[*v as usize]) { parts[self.l.part[f] as usize] = true; } }
-                if !parts.contains(&true) { return vec![]; }
-                let went = |s: &Side| !s.bones.is_empty() || s.parts.iter().any(|p| parts[*p as usize]);
-                now.cross_all(mesh);
-                (0..self.every.len()).filter(|&i| self.every[i].sides.iter().any(went)).filter_map(|i| {
-                    let m = self.look(i, t, &now);
-                    if over(&self.every[i].judge, &m) <= self.enough && m.r.seat <= self.enough { return None; }
-                    Some((i, self.look(i, t, &was), m))
-                }).collect()
-            }).collect();
-            for (&t, row) in some.iter().zip(seen) { for (i, a, b) in row {
-                let j = &self.every[i].judge;
-                let (was, now) = (over(j, &a), over(j, &b));
-                if now - was > self.enough && !aside(i, t) && worse.get(&i).is_none_or(|w| now - was > w.now - w.was) {
-                    worse.insert(i, Worse { pair: i, t, what: j.wrong(&b).map_or("overlap", |w| w.0), was, now });
-                }
-                if b.r.seat - a.r.seat > self.enough.max(MILD * j.reach) && folds.get(&i).is_none_or(|f| b.r.seat - a.r.seat > f.now - f.was) {
-                    folds.insert(i, Folds { pair: i, t, was: a.r.seat, now: b.r.seat });
-                }
-            } }
-        }
-        (worse.into_values().collect(), folds.into_values().collect())
+        compare(self.l, self.every, self.enough, &self.before.name, [&|t| pose(self.case.asset, self.before, t).skin, &|t| pose(self.case.asset, clip, t).skin], times, aside)
     }
 
     /// The pairs that something is meant of and that aren't so in `clip`, each at its worst.

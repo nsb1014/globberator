@@ -46,6 +46,12 @@ pub const USAGE: &str = "usage: globberator <command> [args]
                                        the change under motion.corrections, or says what stands in the way. Without
                                        --between, every two parts that overlap. BONE.glide[=UNITS] is the root of a
                                        limb in rig.glides
+  motion mend RECIPE --clip NAME (--bone BONE | --between A,B) [--out DIR] [--from S] [--to S]
+              [--shapes N] [--id NAME] [--voxel V]
+                                       work out an editable shape for skin that the pose spoils. --bone: a joint whose
+                                       bend pinches or thins it; the shape follows that bend in every clip. --between:
+                                       two parts that press together; it gets a track in this clip. Writes a copy of the
+                                       recipe with before and after, or says why no shape will do
   rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
   rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
   rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
@@ -497,7 +503,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 need(c.gap.is_none_or(|g| g >= 0.0) && c.ease.is_none_or(|e| e >= 0.0), "--gap and --ease can't be less than 0")?;
                 return command(Path::new(&a.pos[1]), &c, a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear ...")?;
+            if a.pos.first().map(String::as_str) == Some("mend") {
+                use crate::touches::mend::{command, Args as Mend, USAGE};
+                need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
+                let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| anyhow!("--shapes is 1 to 6, got {n}"))).transpose()?.unwrap_or(3);
+                let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, id: a.get("id").map(String::from), voxel: a.num("voxel")? };
+                return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
+            }
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

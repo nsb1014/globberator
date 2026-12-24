@@ -303,11 +303,15 @@ pub fn diagnose(
     let (s_prev, _, _) = region_stretch(glb, &lod, lod_index, &clip, times[prev], &region)?;
     let (s_worst, scales_worst, posed_worst) = region_stretch(glb, &lod, lod_index, &clip, times[worst_i], &region)?;
     let (s_next, _, _) = region_stretch(glb, &lod, lod_index, &clip, times[next], &region)?;
-    // Weights: how sharply the bone's weight changes across the region's edges,
+    // Judge the triangles that stretch. The sphere around them also holds sound
+    // skin, and on a wide seam most of it is, which would hide the cause.
+    let stretched: Vec<usize> = region.iter().copied().filter(|&i| scales_worst[i] >= threshold).collect();
+    let judged = if stretched.is_empty() { &region } else { &stretched };
+    // Weights: how sharply the bone's weight changes across their edges,
     // against the rest of the bone's surface.
     let jumps = |set: &[usize]| quantile(set.iter().map(|&i| lod.weight_jump(i, &bone)).collect(), 0.5);
     let own: Vec<usize> = (0..lod.tris.len()).filter(|&i| lod.owner[i] == bone && lod.rest_area[i] >= 1e-12).collect();
-    let (region_jump, bone_jump) = (jumps(&region), jumps(&own));
+    let (region_jump, bone_jump) = (jumps(judged), jumps(&own));
     let mut mix: HashMap<&str, f64> = HashMap::new();
     for &i in &region {
         for &v in &lod.tris[i] {
@@ -320,9 +324,9 @@ pub fn diagnose(
     }
     let mut mix: Vec<(&str, f64)> = mix.into_iter().filter(|x| x.1 > 0.01).collect();
     mix.sort_by(|a, b| b.1.total_cmp(&a.1));
-    // Geometry: thin rest triangles in the region against the whole LOD.
+    // Geometry: thin rest triangles among them against the whole LOD.
     let all: Vec<usize> = (0..lod.tris.len()).filter(|&i| lod.rest_area[i] >= 1e-12).collect();
-    let region_aspect = quantile(region.iter().map(|&i| lod.aspect(i)).collect(), 0.5);
+    let region_aspect = quantile(judged.iter().map(|&i| lod.aspect(i)).collect(), 0.5);
     let mesh_aspect = quantile(all.iter().map(|&i| lod.aspect(i)).collect(), 0.5);
     // Motion: the bone's rotation from rest and between neighbouring samples,
     // and what the audit finds on its chain in this clip.

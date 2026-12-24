@@ -1,7 +1,7 @@
 //! Puts the root of each gliding limb at its place on the body as the body is posed.
 //! See `gb_rig::glide` for how a recipe says which they are and where the patch comes from.
 use crate::anim::{m3::M3, rig::AnimRig};
-use crate::clip::{Channel, Clip, Track};
+use crate::clip::{Channel, Clip, Track, Went};
 use gb_core::math::*;
 use gb_rig::Asset;
 use serde_json::json;
@@ -33,7 +33,7 @@ type World = (M3, Quat, V3);
 impl Way {
     /// The way it has gone from its place at rest, as if the skin were flat. The third axis
     /// points against `across`.
-    fn over(&self, at: [f32; 3]) -> V3 { self.axes.mv([at[0] as f64, 0.0, -at[1] as f64]) }
+    fn over(&self, at: [f32; 2]) -> V3 { self.axes.mv([at[0] as f64, 0.0, -at[1] as f64]) }
     /// How far it may go, along and across.
     pub fn range(&self) -> [[f64; 2]; 2] { self.glide.range }
     pub fn fixed(&self) -> bool { self.glide.range.iter().all(|r| r[1] <= r[0]) }
@@ -110,19 +110,22 @@ impl Glides {
 
     /// Put every root in its place on every key. `put` moves it there, so that it can keep
     /// the end of the limb where it was.
-    pub fn apply(&self, amounts: &[Vec<[f32; 3]>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)], mut put: impl FnMut(usize, usize, &mut Vec<Quat>, &mut Vec<V3>, (Quat, V3))) -> Vec<(usize, usize)> {
+    pub fn apply(&self, amounts: &[Vec<Went>], quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &[(usize, Vec<f32>)], mut put: impl FnMut(usize, usize, &mut Vec<Quat>, &mut Vec<V3>, (Quat, V3))) -> Vec<(usize, usize)> {
         let mut flat = vec![];
         for (k, way) in self.ways.iter().enumerate() {
             let mut last = (QID, self.parents[way.carrier].map_or(self.rest[way.carrier], |p| sub(self.rest[way.carrier], self.rest[p])));
             for f in 0..quats.len() {
                 let on: Vec<(usize, f64)> = shapes.iter().map(|(s, w)| (*s, w[f] as f64)).collect();
-                let here = self.place(k, [amounts[k][f][0] as f64, amounts[k][f][1] as f64], &quats[f], &trans[f], &scales[f], &on);
+                let here = self.place(k, amounts[k][f].at.map(|x| x as f64), &quats[f], &trans[f], &scales[f], &on);
                 match here { Some(x) => last = x, None => flat.push((k, f)) }
                 put(k, f, &mut quats[f], &mut trans[f], last);
             }
         }
         flat
     }
+
+    /// The turn and place of a bone in the scene.
+    pub fn end(&self, bone: usize, q: &[Quat], t: &[V3], s: &[V3]) -> (Quat, V3) { let w = &self.world(q, t, s)[bone]; (w.1, w.2) }
 
     /// Every key of a clip.
     fn keys(&self, clip: &Clip, times: &[f32]) -> (Vec<Vec<Quat>>, Vec<Vec<V3>>, Vec<Vec<V3>>) {
@@ -143,7 +146,7 @@ impl Glides {
         let before = clip.before.take();
         if self.is_empty() || clip.glides.len() != self.ways.len() || clip.times.is_empty() { return; }
         let (mut quats, mut trans, scales) = self.keys(clip, &clip.times);
-        // Where the ends are meant to be.
+        // Where the ends are in the clip before its roots were moved. They may be out of reach there already.
         let limbs = rig.map_or_else(|| vec![None; self.ways.len()], |r| crate::anim::glide::limbs(r, &[]));
         let ends: Vec<Vec<(Quat, V3)>> = {
             let was = before.as_ref().map(|b| self.keys(b, &clip.times));
@@ -153,21 +156,44 @@ impl Glides {
         };
         let own = clip.shapes.clone();
         let mut moved = vec![false; self.ways.len()];
-        let mut off: Vec<Vec<f64>> = clip.glides.iter().map(|g| g.iter().map(|x| x[2] as f64).collect()).collect();
+        // What the clip before says of where they are meant to be.
+        let mut went = clip.glides.clone();
+        if let Some(b) = before.as_ref().filter(|b| b.glides.len() == went.len()) { for (g, own) in went.iter_mut().zip(&b.glides) { for (g, o) in g.iter_mut().zip(own) { (g.off, g.turn) = (o.off, o.turn); } } }
+        // A limb that was stretched as far as it goes has lost the bend it had. Solved from there
+        // each key would bend it another way, so it starts from the bend on either side of that.
+        let starts: Vec<Vec<Vec<(usize, Quat)>>> = limbs.iter().enumerate().map(|(k, l)| {
+            let n = quats.len();
+            let (Some((li, bones)), Some(rig)) = (l, rig) else { return vec![vec![]; n] };
+            let far = 1e-3 * crate::anim::glide::length(rig, *li);
+            let looped = clip.report["loop"] == true && n > 1;
+            let find = |f: usize, step: isize| (1..n as isize).map(|i| (i as f64, f as isize + step * i)).map(|(i, g)| (i, if looped { g.rem_euclid(n as isize - 1) } else { g }))
+                .take_while(|(_, g)| (0..n as isize).contains(g)).find(|(_, g)| went[k][*g as usize].missed() <= far).map(|(i, g)| (i, g as usize));
+            (0..n).map(|f| {
+                if went[k][f].missed() <= far { return vec![]; }
+                match (find(f, -1), find(f, 1)) {
+                    (Some((i, a)), Some((j, b))) => bones.iter().map(|&x| (x, quat_slerp(quats[a][x], quats[b][x], i / (i + j)))).collect(),
+                    (Some((_, a)), None) | (None, Some((_, a))) => bones.iter().map(|&x| (x, quats[a][x])).collect(),
+                    (None, None) => vec![],
+                }
+            }).collect()
+        }).collect();
         let flat = self.apply(&clip.glides, &mut quats, &mut trans, &scales, shapes.unwrap_or(&own), |k, f, q, t, to| {
             let b = self.ways[k].carrier;
             let was = (q[b], t[b]);
             (q[b], t[b]) = to;
             let (Some((li, bones)), Some(rig)) = (&limbs[k], rig) else { return };
             let end = bones[crate::anim::hold::end(bones.len())];
-            let now = &self.world(q, t, &scales[f])[end];
+            let now = self.end(end, q, t, &scales[f]);
             let (turn, place) = ends[f][k];
-            // Rounding, which the file has too, isn't worth another solve.
-            if len(sub(now.2, place)) < 1e-5 * crate::anim::glide::length(rig, *li) && (0..4).map(|i| now.1[i] * turn[i]).sum::<f64>().abs() > 1.0 - 5e-7 { return; }
+            // Nothing moved it, but for rounding, which the file has too and isn't worth another solve.
+            if len(sub(now.1, place)) < 1e-5 * crate::anim::glide::length(rig, *li) && (0..4).map(|i| now.0[i] * turn[i]).sum::<f64>().abs() > 1.0 - 5e-7 { return; }
             (q[b], t[b]) = was;
-            off[k][f] += crate::anim::hold::keep(rig, &self.parents, *li, bones, b, to, Some((turn, place)), q, t, &scales[f]);
+            for (b, own) in &starts[k][f] { q[*b] = *own; }
+            let meant = went[k][f].meant((turn, place));
+            went[k][f].set(crate::anim::hold::keep(rig, &self.parents, *li, bones, b, to, Some(meant), q, t, &scales[f]));
             moved[k] = true;
         });
+        clip.glides = went;
         clip.tracks.retain(|t| !self.moves(t.bone) || matches!(t.channel, Channel::Scale(_)));
         let turns = |b: usize| -> Vec<[f32; 4]> { let mut was = QID; quats.iter().map(|q| { let q = if (0..4).map(|k| q[b][k] * was[k]).sum::<f64>() < 0.0 { q[b].map(|x| -x) } else { q[b] }; was = q; q.map(|x| x as f32) }).collect() };
         if clip.report["glides"].is_null() { clip.report["glides"] = json!({}); }
@@ -180,21 +206,21 @@ impl Glides {
                 clip.tracks.retain(|t| t.bone != *b || !matches!(t.channel, Channel::Rotation(_)));
                 clip.tracks.push(Track { bone: *b, channel: Channel::Rotation(turns(*b)) });
             } }
-            for (g, o) in clip.glides[k].iter_mut().zip(&off[k]) { g[2] = *o as f32; }
             let row = &mut clip.report["glides"][&asset.bones[way.bone].name];
             for (c, name) in ["along", "across"].iter().enumerate() {
                 let [lo, hi] = way.glide.range[c];
-                if hi > lo { row[name] = json!(clip.glides[k].iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], x| [a.min(x[c]), b.max(x[c])]).map(|x| round_dp(x as f64, 5))); }
+                if hi > lo { row[name] = json!(clip.glides[k].iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], x| [a.min(x.at[c]), b.max(x.at[c])]).map(|x| round_dp(x as f64, 5))); }
             }
             if let (Some((li, _)), Some(rig)) = (&limbs[k], rig) {
-                let (f, far) = off[k].iter().copied().enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+                let (f, far) = clip.glides[k].iter().map(Went::missed).enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
                 if far > crate::anim::hold::OFF * crate::anim::glide::length(rig, *li) { row["endOff"] = json!({"distance": round_dp(far, 5), "time": round_dp(clip.times[f] as f64, 4)}); }
+                else if let Some(row) = row.as_object_mut() { row.shift_remove("endOff"); }
             }
             // Two side by side that part or meet have only the skin between them to give.
             let mut close: Option<(f64, usize, usize, f64)> = None;
             for (o, other) in self.ways.iter().enumerate().skip(k + 1) {
                 let Some(gap) = asset.report["glides"][&asset.bones[way.bone].name]["beside"][&asset.bones[other.bone].name].as_f64() else { continue };
-                let went = |k: usize, f: usize| self.ways[k].over(clip.glides[k][f]);
+                let went = |k: usize, f: usize| self.ways[k].over(clip.glides[k][f].at);
                 for f in 0..clip.times.len() {
                     let (a, b) = (went(k, f), went(o, f));
                     let needs = 1.6 * len(sub(a, b));
@@ -221,7 +247,7 @@ impl Glides {
             for f in 0..quats.len() {
                 let on: Vec<(usize, f64)> = clip.shapes.iter().filter(|s| s.0 < asset.shapes.len()).map(|(s, w)| (*s, w[f] as f64)).collect();
                 let g = clip.glides[k][f];
-                let Some((q, t)) = self.place(k, [g[0] as f64, g[1] as f64], &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
+                let Some((q, t)) = self.place(k, g.at.map(|x| x as f64), &quats[f], &trans[f], &scales[f], &on) else { flat.get_or_insert(f); continue };
                 let far = len(sub(t, trans[f][way.carrier]));
                 let d = quat_mul(quat_conj(quats[f][way.carrier]), q);
                 let turned = 2.0 * len([d[0], d[1], d[2]]).atan2(d[3].abs()).to_degrees();
@@ -239,4 +265,4 @@ impl Glides {
 }
 
 /// `clip.glides` for a clip of `n` keys in which nothing glides.
-pub fn still(asset: &Asset, n: usize) -> Vec<Vec<[f32; 3]>> { vec![vec![[0.0; 3]; n]; asset.layout.glides.len()] }
+pub fn still(asset: &Asset, n: usize) -> Vec<Vec<Went>> { vec![vec![Went::to([0.0; 2]); n]; asset.layout.glides.len()] }

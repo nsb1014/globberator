@@ -644,4 +644,15 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     assert!(locked["cleared"] == false && broken(&locked, "the lock on arm_1_L"), "{locked:#}");
     let (little, _) = run("little", &["--joints", &format!("{glides},arm_1_L=1")]);
     assert!(little["cleared"] == false && broken(&little, "the most that arm_1_L may turn"), "{little:#}");
+    // The most for every joint is also for the ones that nobody named, and the default is not.
+    let (all, _) = run("all", &["--joints", glides, "--most", "1"]);
+    assert!(all["cleared"] == false && broken(&all, "the most that arm_1_L may turn"), "{all:#}");
+    let (room, _) = run("room", &["--joints", glides, "--most", "60"]);
+    assert_eq!(room["cleared"], true, "{room:#}");
+    // So is a limit that the recipe declares for it: hardly any room from where it is at rest.
+    r["limbs"][0]["bendLimits"] = json!([[-60, 60], [-1, 1]]);
+    let file = save(&dir, "stiff.json", &r);
+    let out = dir.join("stiff");
+    let stiff = clear(&file, "fold", &["--joints", glides, "--out", out.to_str().unwrap()]).unwrap();
+    assert!(stiff["cleared"] == false && ["arm_1_L", "arm_2_L"].iter().any(|b| broken(&stiff, &format!("the limit of {b}"))), "{stiff:#}");
 }

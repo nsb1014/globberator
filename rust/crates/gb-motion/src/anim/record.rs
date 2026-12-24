@@ -500,6 +500,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         let up: Vec<f64> = travel.iter().map(|t| if looped { 0.0 } else { t[1] }).collect();
         super::settle::apply(&an.rig, parents, ops, &ground, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
     }).unwrap_or_default();
+    // A limb that a grip puts somewhere else is meant to be there, and not where a glide found it.
+    let ungripped = (!glided.is_empty()).then(|| quats.clone());
     // Grips last, so that nothing above moves them again.
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes).with_context(|| format!("clip {name}"))?,
@@ -509,7 +511,13 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let fixed = compiled_ops.as_ref().map(|ops| super::hold::placing(ops, parents, &solved)).unwrap_or_default();
     let layers = super::layer::apply(&an.rig, parents, &fixed, duration, looped, &mut quats, &mut trans, &scales);
     // A grip may have moved what another limb glides over. Feet and grips stay where they are now.
-    if !solved.is_empty() && !glided.is_empty() { let by = compiled_ops.as_ref().map(|ops| super::hold::gripping(ops, &solved)).unwrap_or_default(); super::glide::settle(&an.rig, parents, &super::glide::limbs(&an.rig, &by), &mut glided, &mut quats, &mut trans, &scales, &shapes); }
+    if !solved.is_empty() && !glided.is_empty() { let by = compiled_ops.as_ref().map(|ops| super::hold::gripping(ops, &solved)).unwrap_or_default(); 
+        let limbs = super::glide::limbs(&an.rig, &by);
+        for (g, (_, bones)) in glided.iter_mut().zip(&limbs).filter_map(|(g, l)| Some((g, l.as_ref()?))) { for (f, g) in g.iter_mut().enumerate() {
+            let was = &ungripped.as_ref().unwrap()[f];
+            if bones.iter().any(|b| by.contains(b)) && bones.iter().any(|b| (0..4).any(|i| (quats[f][*b][i] - was[*b][i]).abs() > 1e-9)) { *g = crate::clip::Went::to(g.at); }
+        } }
+        super::glide::settle(&an.rig, parents, &limbs, &mut glided, &mut quats, &mut trans, &scales, &shapes); }
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);

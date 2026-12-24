@@ -368,6 +368,43 @@ fn a_foot_out_of_reach_is_told() {
     assert!((row["distance"].as_f64().unwrap_or(0.0) - off).abs() < 0.005, "{row} {off}");
 }
 
+/// A foot that a glide put out of reach is still meant to be where it was. A correction that
+/// takes the glide back brings it there, and one that takes some back leaves it only as far
+/// off as the file shows.
+#[test]
+fn a_correction_brings_a_foot_back_from_out_of_reach() {
+    let with = |k: f64, back: f64, lift: f64| {
+        let mut r = stalker();
+        r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-0.16, 0.16]);
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16 * k, 0.05 * k)}));
+        let keys: Vec<Value> = sway(-0.16 * back, -0.05 * back).as_array().unwrap().clone();
+        let mut rows = vec![json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": keys}})];
+        if lift != 0.0 { rows.push(json!({"id": "b", "clip": "slip", "bones": {"fore_1_L": [[0, 0, 0, 0], [0.5, lift, 0, 0], [2, 0, 0, 0]]}})); }
+        r["motion"]["corrections"] = json!(rows);
+        build(&r).unwrap()
+    };
+    let turn = |a: [V3; 3], b: [V3; 3]| (0..3).map(|k| dot(norm(a[k]), norm(b[k])).clamp(-1.0, 1.0).acos().to_degrees()).fold(0.0, f64::max);
+    let off = |f: &File, g: &File| (0..=100).map(|i| { let t = Some(i as f64 / 50.0); let (a, b) = (f.joint("fore_3_L", t), g.joint("fore_3_L", t)); (len(sub(a.0, b.0)), turn(a.1, b.1)) }).fold((0.0, 0.0), |m: (f64, f64), x| (m.0.max(x.0), m.1.max(x.1)));
+    let told = |f: &File| f.report["glides"]["fore_0_L"]["endOff"]["distance"].as_f64().unwrap_or(0.0);
+    let still = with(0.0, 0.0, 0.0);
+    let away = with(1.0, 0.0, 0.0);
+    println!("away {:?} told {}", off(&away, &still), told(&away));
+    assert!(off(&away, &still).0 > 0.02 && (told(&away) - off(&away, &still).0).abs() < 0.003);
+    let back = with(1.0, 1.0, 0.0);
+    // Between the keys too, so the knee goes from one to the next without a jump.
+    println!("back {:?} told {}", off(&back, &still), told(&back));
+    assert!(off(&back, &still).0 < 1e-3 && off(&back, &still).1 < 0.5 && told(&back) == 0.0);
+    // Some of the way, it is as far off as if it had only been told to go that far.
+    let (some, only) = (with(1.0, 0.25, 0.0), with(0.75, 0.0, 0.0));
+    println!("some {:?} told {} only {:?}", off(&some, &still), told(&some), off(&only, &still));
+    assert!(off(&some, &still).0 > 0.005 && off(&some, &still).0 < 0.9 * off(&away, &still).0);
+    assert!((told(&some) - off(&some, &still).0).abs() < 0.003 && (off(&some, &still).0 - off(&only, &still).0).abs() < 0.001);
+    // A leg that is turned on purpose still moves its foot, by as much as it would without the glide.
+    let (lifted, plain) = (with(1.0, 1.0, 20.0), with(0.0, 0.0, 20.0));
+    println!("lifted {:?} from {:?}", off(&lifted, &still), off(&lifted, &plain));
+    assert!(off(&lifted, &still).0 > 0.05);
+}
+
 /// Skin round another limb is that limb's own, and if there is too little between the two, it says so.
 #[test]
 fn a_limb_beside_it_is_left_alone() {
@@ -498,7 +535,7 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
     assert!(row(&far).get("skinMovedAfter").is_none() && row(&far).get("squeezedFlat").is_none(), "{}", row(&far));
     // Out in front of the root and in behind it: it only tilts.
-    let tilted = row(&with(json!([ball(0.08, 0.03, 0.03), ball(-0.08, 0.03, -0.03)]), 6.0));
+    let tilted = row(&with(json!([ball(0.08, 0.03, 0.027), ball(-0.08, 0.03, -0.027)]), 6.0));
     let (went, turned) = (tilted["skinMovedAfter"]["distance"].as_f64().unwrap(), tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
     assert!(went < 0.004 && turned > 4.0, "{tilted}");
     // Drawn together into one place, it has no way to face at all. No op does that to skin

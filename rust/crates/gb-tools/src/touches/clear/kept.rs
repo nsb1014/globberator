@@ -17,6 +17,8 @@ pub(super) struct Kept<'a, 'b> {
     pub enough: f64,
     /// The bones that `--keep` names.
     pub locked: &'a [usize],
+    /// The most any joint may turn, in degrees, if `--most` says so.
+    pub most: Option<f64>,
     /// The limits of the bones that aren't in `case.joints`.
     pub range: &'a [Range],
 }
@@ -194,7 +196,7 @@ impl Kept<'_, '_> {
             for j in &self.case.joints {
                 if let Some((k, _)) = j.glide {
                     // What it is sent past its range is cut off, so only the most counts.
-                    let [a, b] = [self.before, clip].map(|c| c.glided(t).get(k).copied().unwrap_or([0.0; 3]));
+                    let [a, b] = [self.before, clip].map(|c| c.glided(t).get(k).map_or([0.0; 2], |x| x.at));
                     let by = ((b[0] - a[0]) as f64).hypot((b[1] - a[1]) as f64);
                     worst(&mut out, Stayed { name: format!("the most that {} may go", j.name), t, off: by, most: j.most + STAYS * self.enough, unit: "m" });
                     continue;
@@ -217,6 +219,7 @@ impl Kept<'_, '_> {
                 let name = &self.case.asset.bones[b].name;
                 if self.locked.contains(&b) { worst(&mut out, Stayed { name: format!("the lock on {name}"), t, off: by, most: STAYS * LIMIT, unit: "deg" }); }
                 if by <= STAYS * LIMIT { continue; }
+                if let Some(most) = self.most { worst(&mut out, Stayed { name: format!("the most that {name} may turn"), t, off: by, most: most + STAYS * LIMIT, unit: "deg" }); }
                 let past = self.range[b].past(was[b]).iter().zip(self.range[b].past(now[b])).map(|(a, b)| b - a.max(0.0)).fold(0.0, f64::max);
                 worst(&mut out, Stayed { name: format!("the limit of {name}"), t, off: past, most: STAYS * LIMIT, unit: "deg" });
             }

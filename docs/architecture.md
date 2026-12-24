@@ -43,12 +43,16 @@ A model made elsewhere can join a recipe through
 
 ## Not supported
 
-- **Pressure and friction.** A planted foot is held in place, but no load is solved.
+- **Pressure and friction.** A planted foot is held in place, but no load is solved. Contact means that two surfaces meet or
+  overlap, and that a recipe can say it is meant. It says nothing about how hard they press.
+- **Proof that parts never touch.** Clips are measured at keys and between them, not at every instant. Fixes are worked out
+  on the dense clay, so measure every detail level of the exported file before you deliver it.
 - **Skin that folds over and touches itself,** and a belly wrapped over an edge or a boulder.
 - **A hinge on the first joint of an authored branch** isn't enforced.
 - **Recipes from a GLB.** You can use a model [as a shape](../rust/docs/import.md), not turn it back into a recipe.
 - **Materials that change over time,** such as drying. Make a wet and a dry version.
-- **Left to Blender:** placing single vertices, retopology, freehand brushes, hair, cloth, fluid and rendering.
+- **Left to Blender:** placing single vertices, retopology, freehand brushes, hair, cloth, fluid and final art renders. The engine draws its own
+  review pictures and videos (`try`, `render`, `video`), so you don't need Blender to look at your work.
 
 ## Blender side
 

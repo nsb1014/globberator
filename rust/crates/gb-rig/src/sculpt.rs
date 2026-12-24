@@ -497,7 +497,9 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
         }
         if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
-        unknown(v, &["ops", "moves", "stretch", "follow", "protect", "pair", "note"], &root, rid, "a shape")?;
+        unknown(v, &["ops", "moves", "stretch", "follow", "protect", "pair", "note", "mend"], &root, rid, "a shape")?;
+        // What `motion mend` was asked when it wrote this. It says which shapes are its own.
+        if v.get("mend").is_some_and(|m| !m.is_object()) { return Err(err("recipe.invalidField", rid, format!("{root}/mend"), "mend says what motion mend was asked, as an object".into(), "Leave it out in a shape of your own")); }
         let pair = v["pair"] == true;
         let long = stretch(v, &root, rid)?;
         let turned = follow(v, &root, rid)?;

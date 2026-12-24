@@ -16,7 +16,7 @@ use gb_motion::{pose_at, posed_skin, Clip, Poser};
 use gb_rig::Asset;
 use std::collections::{BTreeSet, HashSet};
 
-mod kept;
+pub(super) mod kept;
 use kept::{Kept, Stayed};
 
 pub const USAGE: &str = "motion clear RECIPE --clip NAME [--between A,B ...] [--out DIR [--video]] [--from S] [--to S] [--joints BONE[.xyz][=DEG][*COST],...] [--keep BONE,...] [--most DEG] [--gap U] [--ease S] [--ends keep|free] [--id ID] [--voxel V]";
@@ -268,6 +268,16 @@ pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<
 
 pub(super) fn whole_name(s: &Side) -> &str { &s.name }
 
+/// Every two parts, then each by itself, then any others of `more`. Also how many come first.
+pub(super) fn every_two<'a>(l: &Level, more: impl Iterator<Item = &'a [Side; 2]>) -> (Vec<[Side; 2]>, usize) {
+    let mut sides: Vec<[Side; 2]> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).map(|(x, y)| [whole(l, x), whole(l, y)]).collect();
+    let two_parts = sides.len();
+    sides.extend((0..l.groups.len()).map(|x| [whole(l, x), whole(l, x)]));
+    let one = |s: &Side| (0..l.groups.len()).any(|k| whole(l, k).same(s));
+    for p in more { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
+    (sides, two_parts)
+}
+
 fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), parts: l.groups[k].1.clone(), bones: vec![] } }
 
 /// A copy of the recipe, and the op that makes it from the one that was given.
@@ -351,11 +361,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     times.sort_by(f64::total_cmp);
     times.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
     // Every two parts, then each by itself, then what the recipe says of any others.
-    let mut sides: Vec<[Side; 2]> = (0..l.groups.len()).flat_map(|x| (x + 1..l.groups.len()).map(move |y| (x, y))).map(|(x, y)| [whole(&l, x), whole(&l, y)]).collect();
-    let two_parts = sides.len();
-    sides.extend((0..l.groups.len()).map(|x| [whole(&l, x), whole(&l, x)]));
-    let one = |s: &Side| (0..l.groups.len()).any(|k| whole(&l, k).same(s));
-    for p in said.iter().flat_map(|s| &s.1).chain(&todo) { if !p.iter().all(one) && !sides.iter().any(|s| same_two(s, p)) { sides.push(p.clone()); } }
+    let (sides, two_parts) = every_two(&l, said.iter().flat_map(|s| &s.1).chain(&todo));
     let made: Vec<_> = sides.into_par_iter().enumerate().map(|(k, s)| { let p = pair_of(&s); (k, s, p) }).collect();
     let (mut every, mut parts, mut unmeasured): (Vec<Two>, usize, Vec<([Side; 2], Value)>) = (vec![], 0, vec![]);
     for (k, sides, pair) in made {

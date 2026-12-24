@@ -104,8 +104,16 @@ impl Patch {
         self.sunk(&self.fixed(skin), p, &self.normals(p), size, 0.0).into_iter().map(|d| d.unwrap_or(0.0)).collect()
     }
 
-    /// The points that are inside this skin.
-    pub fn inside(&self, skin: &[f32]) -> Vec<bool> { self.depths(skin, &self.take(skin)).into_iter().map(|d| d > 0.0).collect() }
+    /// How deep each point of a skin is in the skin itself.
+    pub fn sits(&self, skin: &[f32]) -> Vec<f64> { self.depths(skin, &self.take(skin)) }
+
+    /// How deep the skin is in itself as it is built, by the deepest within two steps of each
+    /// point: at a rim a point is in or out by a hair.
+    pub fn seat(&self, asset: &Asset) -> Vec<f64> {
+        let mut deep = self.sits(&asset.positions);
+        for _ in 0..2 { deep = (0..deep.len()).map(|i| self.near[i].iter().map(|j| deep[*j]).fold(deep[i], f64::max)).collect(); }
+        deep
+    }
 
     /// The skin that isn't in the patch.
     fn fixed(&self, posed: &[f32]) -> Bvh { Bvh::new(posed, &self.others) }
@@ -182,8 +190,9 @@ fn fit(a: &[V3; 3], mut q: Quat) -> Quat {
 /// to it. Without it a crease opens into a notch, which presses the skin least but thins the limb.
 const TETHER: f64 = 0.05;
 
-/// Where the patch should lie, looked for from `start`. `joint` is where the bones it wraps meet, at rest and posed.
-pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, start: Vec<V3>) -> Vec<V3> {
+/// Where the patch should lie, looked for from `start`. `joint` is where the bones it wraps meet, at
+/// rest and posed. `seat` is how deep each point is in other skin as built, which it may stay.
+pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, seat: &[f64], start: Vec<V3>) -> Vec<V3> {
     let (rest, was) = (patch.take(&pose.flat), patch.take(&pose.skin));
     let mut p = start;
     let n = p.len();
@@ -204,7 +213,7 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, start: Vec<V
         if round % 12 == 0 && (round >= 24 || joint.is_none()) {
             let nrm = patch.normals(&p);
             let margin = 0.25 * edge;
-            stops = patch.sunk(&fixed, &p, &nrm, 0.5 * size, margin).into_iter().enumerate().map(|(i, h)| h.map(|h| (sub(p[i], scale(nrm[i], 0.5 * h)), nrm[i]))).collect();
+            stops = patch.sunk(&fixed, &p, &nrm, 0.5 * size, margin).into_iter().enumerate().map(|(i, h)| h.map(|h| h - seat[i]).filter(|h| seat[i] == 0.0 || *h > 0.0).map(|h| (sub(p[i], scale(nrm[i], 0.5 * h)), nrm[i]))).collect();
         }
         let mut most: f64 = 0.0;
         for i in 0..n {
@@ -240,16 +249,16 @@ pub fn settle(patch: &Patch, pose: &Posed, joint: Option<(V3, V3)>, start: Vec<V
 pub struct Wear { pub pressed: f64, pub pulled: f64, pub into: f64, /// The share of it, by area, that faces against the skin round it.
     pub folded: f64, pub volume: f64 }
 
-/// What is not for a mend to answer for: points that are in other skin without it, and faces
-/// that are pressed or pulled out of shape without it.
+/// What is not for a mend to answer for: how deep each point is in other skin without it, and
+/// the faces that are pressed or pulled out of shape without it. What goes deeper is its own.
 #[derive(Clone)]
-pub struct Without { pub points: Vec<bool>, pub faces: Vec<bool> }
+pub struct Without { pub points: Vec<f64>, pub faces: Vec<bool> }
 
 impl Without {
     /// By how the skin lies with everything as in `posed` but for the joint in question.
     pub fn new(patch: &Patch, asset: &Asset, posed: &[f32]) -> Without {
         let (rest, p) = (patch.take(&asset.positions), patch.take(posed));
-        Without { points: patch.inside(posed), faces: patch.faces.iter().map(|f| strain(f, &rest, &p).is_none_or(|x| x.0 < 0.7 || x.1 > 1.3)).collect() }
+        Without { points: patch.sits(posed), faces: patch.faces.iter().map(|f| strain(f, &rest, &p).is_none_or(|x| x.0 < 0.7 || x.1 > 1.3)).collect() }
     }
 }
 
@@ -280,13 +289,39 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
     let total: f64 = all.iter().map(|x| x.2).sum();
     let mut worst = |by: &dyn Fn(&(f64, f64, f64)) -> f64| { all.sort_by(|a, b| by(a).total_cmp(&by(b))); let mut sum = 0.0; all.iter().find(|x| { sum += x.2; sum > 0.01 * total }).map_or(1.0, |x| by(x).abs()) };
     let (pressed, pulled) = (worst(&|x| x.0), worst(&|x| -x.1));
-    let deep: Vec<f64> = patch.depths(&pose.skin, p).into_iter().zip(&without.points).map(|(d, s)| if *s { 0.0 } else { d }).collect();
+    let deep: Vec<f64> = patch.depths(&pose.skin, p).into_iter().zip(&without.points).map(|(d, s)| (d - s).max(0.0)).collect();
     Wear { pressed, pulled, into: deep.iter().copied().fold(0.0, f64::max), folded: folded / total.max(1e-30),
         volume: joint.map_or(1.0, |(r, m)| patch.holds(p, m) / patch.holds(&rest, r)) }
 }
 
-/// The points that are inside the skin already as it is built.
-pub fn built_in(patch: &Patch, asset: &Asset) -> Vec<bool> { patch.inside(&asset.positions) }
+/// A place in the patch that has no like on the other side of the middle: skin that lies `within`
+/// of its mirror image, and is as free to move. What is protected or carries a part on one side
+/// only is not alike. `matter` is how much a shape moves each point: the skin is never cut quite
+/// the same on both sides, so a twentieth of that may differ.
+pub fn unlike(asset: &Asset, patch: &Patch, there: &[f64], matter: &[f64], within: f64) -> Option<V3> {
+    let near: Vec<u32> = asset.indices.chunks_exact(3).filter(|f| f.iter().any(|v| there[*v as usize] > 0.0)).flatten().copied().collect();
+    let first = |i: usize| -> V3 { let v = patch.points[i][0]; [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64) };
+    let moved: Vec<usize> = (0..patch.points.len()).filter(|i| patch.free[*i] > 0.1).collect();
+    if near.is_empty() { return moved.first().map(|i| first(*i)); }
+    let skin = Bvh::new(&asset.positions, &near);
+    // What is only free over there has no like here either.
+    let own: Vec<u32> = patch.faces.iter().flatten().map(|i| *i as u32).collect();
+    let mine = Bvh::new(&(0..patch.points.len()).flat_map(|i| first(i).map(|x| x as f32)).collect::<Vec<_>>(), &own);
+    let free: Vec<usize> = (0..there.len()).filter(|v| there[*v] > 0.25).collect();
+    let alone: Vec<usize> = free.par_iter().copied().filter(|&v| {
+        let p = [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
+        mine.closest([-p[0], p[1], p[2]], within, |_, _| true).is_none_or(|h| mine.face(h.face).iter().all(|i| patch.free[*i as usize] < there[v] - 0.25))
+    }).collect();
+    if 20 * alone.len() > free.len() { let v = alone[alone.len() / 2]; return Some([0, 1, 2].map(|k| asset.positions[3 * v + k] as f64 * if k == 0 { -1.0 } else { 1.0 })); }
+    let odd: Vec<usize> = moved.par_iter().copied().filter(|&i| {
+        let p = first(i);
+        let Some(h) = skin.closest([-p[0], p[1], p[2]], within, |_, _| true) else { return true };
+        let (lo, hi) = skin.face(h.face).iter().fold((f64::MAX, f64::MIN), |s, v| (s.0.min(there[*v as usize]), s.1.max(there[*v as usize])));
+        patch.free[i] < lo - 0.25 || patch.free[i] > hi + 0.25
+    }).collect();
+    let sum = |l: &[usize]| l.iter().map(|i| matter[*i]).sum::<f64>();
+    (sum(&odd) > 0.05 * sum(&moved)).then(|| first(odd.into_iter().max_by(|a, b| matter[*a].total_cmp(&matter[*b])).unwrap()))
+}
 
 /// How free the skin is around `bone`: where it shares a place with the bone above it, and
 /// less and less for as far again.
@@ -326,19 +361,20 @@ pub fn along(asset: &Asset, from: &[usize], most: f64) -> Vec<f64> {
     far
 }
 
-/// The skin of both sides that is in the other at each of these times, and how deep at most.
+/// The skin of both sides that is in the other at each of these times, and how much deeper it
+/// is at most than it was built.
 /// `side` is 1 or 2 for each vertex, and 0 for the rest.
 pub fn meeting(asset: &Asset, clip: &Clip, times: &[f64], side: &[u8], enough: f64) -> Vec<(Vec<usize>, f64)> {
     let own = side.to_vec();
     let free: Vec<f64> = side.iter().map(|s| (*s > 0) as u8 as f64).collect();
     let all = Patch::new(asset, &free, move |a, b| own[a] + own[b] == 3 && own[a] != 0 && own[b] != 0);
-    let still = built_in(&all, asset);
+    let still = all.seat(asset);
     times.par_iter().map(|t| {
         let posed = posed_skin(asset, Some(clip), *t).0;
         let at = all.take(&posed);
         let size = 0.5 * at.iter().map(|x| len(sub(*x, at[0]))).fold(0.0, f64::max);
         let deep = all.sunk(&all.fixed(&posed), &at, &all.normals(&at), size, 0.0);
-        let on: Vec<(usize, f64)> = deep.into_iter().enumerate().filter_map(|(i, d)| Some((i, d?))).filter(|(i, d)| *d > enough && !still[*i]).collect();
+        let on: Vec<(usize, f64)> = deep.into_iter().enumerate().filter_map(|(i, d)| Some((i, d? - still[i]))).filter(|(_, d)| *d > enough).collect();
         (on.iter().flat_map(|(i, _)| all.points[*i].iter().copied()).collect(), on.iter().map(|x| x.1).fold(0.0, f64::max))
     }).collect()
 }

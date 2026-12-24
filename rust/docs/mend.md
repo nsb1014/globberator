@@ -11,7 +11,7 @@ globberator try RECIPE DIR/ops.json --clip fold --compare                 # look
 globberator apply RECIPE DIR/ops.json                                     # keep it
 ```
 
-It takes about 2 to 6 seconds.
+It takes about 2 to 12 seconds.
 
 ## Ask first if it is the right tool
 
@@ -28,10 +28,12 @@ If the joint is past its limit, the report says so under `first`. A shape would 
 ## A joint, or two parts
 
 - **`--bone`** looks at the furthest bend of that joint in the clip. The shape has a `follow`, so it comes on with the same
-  bend in every clip, at any speed. With a mirrored joint, both sides get it. It is worked out with this joint bent and
-  the others at rest, so it holds whatever else the creature does. Bends count from the rest pose:
+  bend in every clip, at any speed. Both sides get it if the other joint is a mirror image. It is worked out with this
+  joint bent and the others at rest, and then checked on both sides and in every clip. Where it would do harm it is
+  kept away: see [`plays`](#read-the-result). Bends count from the rest pose:
   a creature that stands with its knees bent wears part of the shape as it stands.
-- **`--between`** looks at every key at which the two go into each other. The same bend may meet nothing in another
+- **`--between`** looks at every key at which the two go into each other, and half way between keys. What is set into the skin as
+  built stays, and only what goes deeper is put right. The same bend may meet nothing in another
   clip, so the shape gets a track in this clip only, which eases in for a quarter of a second before
   they meet and out after. Run it again if the clip changes.
 
@@ -39,7 +41,7 @@ If the joint is past its limit, the report says so under `first`. A shape would 
 | --- | --- |
 | `--from S`, `--to S` | Look at this part of the clip only. |
 | `--shapes N` | At most this many shapes, 1 to 6. 3 if left out. |
-| `--id NAME` | What to call them. `mend_` and the bone or parts if left out. Running it again replaces its own. |
+| `--id NAME` | What to call them. `mend_` and the bone or parts if left out. |
 | `--voxel V` | Clay size to work on. |
 
 ## Read the result
@@ -54,22 +56,30 @@ If the joint is past its limit, the report says so under `first`. A shape would 
   | `turnedOver` | 0 | the share of the skin that has folded over |
   | `volume` | 0.9 to 1.08 | what is left of the volume round the joint |
 
+- **`plays`**: on both sides and in every clip, on this side only, or in this clip only. `narrowed` says which clip or side it
+  was kept from, and what went wrong there. `otherSide` says that the two joints aren't alike: run it again for the other one.
+- **`checked`**: the clips in which it plays, and at how many times each was measured. A clip with more than 160 has them spread out, with `of`
+  for all there are. A clip that you add or change later isn't checked. Run `motion touch` on it.
+- **`foldsDeeper`**: skin beside a join folds further. Look there in the pictures.
 - **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
-- **`heldBack`**: some of the skin lies against other skin in this clip and was left alone.
+- **`heldBack`**: some of the skin lies against other skin, or would be pushed into it, and was left alone.
 - **`stillInto`**: what is left for the motion.
 - **`flattened`**: the weights all but flatten some skin, so a shape has little hold on it. Fix the weights.
 - **`offM`** is how far the shape is from what was worked out, `betweenM` how far off it is between two shapes, and
   `elsewhereM` how far any other skin moves.
 
 `fits` is false when no compact shape comes near what is needed, or it does harm: nothing may be pinched, pulled, turned over or pushed into
-other skin more than before. Then nothing is written, and `next` says what to try.
+other skin more than before, between any two parts and at any time it plays. Then nothing is written. `worseAt` or `because` says why, and `next` what to try.
 
 ## Edit it
 
 ```json
-"shapes": {"mend_hind_1_1": {"pair": true, "follow": {"bones": ["hind_1"], "by": [42, -1, -8]},
+"shapes": {"mend_hind_1_1": {"mend": {"clip": "fold", "bone": "hind_1_L"}, "pair": true, "follow": {"bones": ["hind_1"], "by": [42, -1, -8]},
   "moves": {"reach": 0.054, "at": [[0.17, 0.46, -0.41, 0.004, 0.01, 0.012]]}}}
 ```
+
+`mend` says what it was made for. The same command again replaces it, with any edits you made. Take `mend` out to keep it as your own.
+A shape without it, or one made for another clip or joint, is never replaced: use `--id` for a second one.
 
 It is a normal shape. [Move, add or remove places](shapes.md#place-by-place), change `by` or the track, or delete it.
 

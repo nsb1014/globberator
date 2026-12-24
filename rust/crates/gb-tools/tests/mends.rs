@@ -75,7 +75,7 @@ fn mend(name: &str, r: &Value, args: &[&str]) -> (Value, Option<Value>) {
     all.extend(args);
     all.extend(["--out", out.to_str().unwrap()]);
     let v = cli(&all).unwrap();
-    println!("{name}: {} {} -> {} {}", v["fits"], v["before"], v["after"], v["shapes"]);
+    println!("{name}: {} {} -> {} {} {} {}", v["fits"], v["before"], v["after"], v["shapes"], v["plays"], v["narrowed"]);
     let made = v["candidate"].as_str().map(|p| common::read_json(std::path::Path::new(p)));
     if made.is_some() {
         assert!(std::path::Path::new(v["sheet"].as_str().unwrap()).is_file());
@@ -101,7 +101,7 @@ fn a_far_bend_keeps_more_of_its_skin_and_volume_on_both_sides() {
     for (name, r, bone, reach) in [("elbow", elbow(), "fin_1", 0.09), ("knee", knee(), "hind_1", 0.1)] {
         let (v, made) = mend(name, &r, &["--clip", "press", "--bone", &format!("{bone}_L")]);
         let mut made = made.unwrap();
-        assert!(v["fits"] == true && v["shapes"].as_array().unwrap().len() <= 3, "{v}");
+        assert!(v["fits"] == true && v["shapes"].as_array().unwrap().len() <= 3 && v["plays"] == "in every clip that bends it, on both sides", "{v}");
         // Another clip that bends it as far, faster and out of step, has the same good of it. One
         // that keeps it straight has none. The walker stands with its knee bent half as far.
         made["motion"]["include"] = json!(["press", "quick", "calm"]);
@@ -112,8 +112,8 @@ fn a_far_bend_keeps_more_of_its_skin_and_volume_on_both_sides() {
         made["motion"]["clips"]["calm"] = json!({"length": 1, "loop": true, "ground": false, "tracks": {format!("bone:{bone}_L.rotation"): straight, format!("bone:{bone}_R.rotation"): straight}});
         let f = build(&made);
         for lod in 0..3 {
-            let mut gained = vec![];
             for side in ["L", "R"] {
+                let mut gained = vec![];
                 let near = f.joint(&format!("{bone}_{side}"));
                 for t in [1.0, 0.7, 1.0167] {
                     let s = f.at("press", lod, t);
@@ -124,9 +124,9 @@ fn a_far_bend_keeps_more_of_its_skin_and_volume_on_both_sides() {
                     let (lost, left) = (s.volume(&s.rest) - s.volume(&s.was), s.volume(&s.rest) - s.volume(&s.now));
                     assert!(left < lost, "{lost} {left}");
                 }
+                let mean = gained.iter().sum::<f64>() / gained.len() as f64;
+                assert!(mean > 0.05, "{name} {side} lod {lod}: {gained:?}");
             }
-            let mean = gained.iter().sum::<f64>() / gained.len() as f64;
-            assert!(mean > 0.05, "{name} lod {lod}: {gained:?}");
             let s = f.at("press", lod, 1.0);
             let (l, r) = (f.joint(&format!("{bone}_L")), f.joint(&format!("{bone}_R")));
             assert!(s.moved(|p| len(sub(p, l)) > 0.26 && len(sub(p, r)) > 0.26) < 2e-3);
@@ -285,6 +285,146 @@ fn it_says_when_a_shape_is_not_the_answer() {
         let e = format!("{:#}", cli(&all).unwrap_err());
         assert!(e.contains(says), "{args:?}: {e}");
     }
+}
+
+/// The other side gets the shape only if it is alike. If not, that is said, and it can have its own.
+#[test]
+fn a_side_that_is_not_alike_gets_a_shape_of_its_own() {
+    // Bone just under the skin of the right elbow, and none on the left.
+    let mut r = elbow();
+    let shift = 0.45 - build(&r).joint("belly")[1];
+    let j = build(&r).joint("fin_1_R");
+    r["pads"] = json!({"rest": {"mask": {"sphere": [0, 0.2, 0]}, "radius": 0.05, "depth": 0.003, "protect": [{"mask": {"sphere": [j[0], j[1] + shift - 0.05, j[2]]}, "radius": 0.05, "band": 0.03}]}});
+    let (v, one) = mend("alone", &r, &["--clip", "press", "--bone", "fin_1_L"]);
+    let one = one.unwrap();
+    assert!(v["otherSide"]["bone"] == "fin_1_R" && v["plays"] == "in every clip that bends it", "{v}");
+    assert!(one["shapes"].as_object().unwrap().iter().all(|(k, s)| k.starts_with("mend_fin_1_L") && s.get("pair").is_none()));
+    let f = build(&one);
+    for lod in 0..3 { let s = f.at("press", lod, 1.0); assert!(s.moved(|p| p[0] > 0.02) > 0.01 && s.moved(|p| p[0] < -0.02) < 1e-6); }
+    // Then the other one. Neither takes the place of the other, whatever comes of it.
+    let (v, two) = mend("alone-too", &one, &["--clip", "press", "--bone", "fin_1_R"]);
+    if let Some(two) = two {
+        assert!(one["shapes"].as_object().unwrap().iter().all(|(k, s)| two["shapes"][k] == *s) && two["shapes"].as_object().unwrap().keys().any(|k| k.starts_with("mend_fin_1_R")));
+        assert!(build(&two).at("press", 0, 1.0).moved(|p| len(sub(p, [j[0], j[1] - 0.05, j[2]])) < 0.04) < 1e-4);
+    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no room"), "{v}"); }
+}
+
+/// A shape that comes on with a bend would come on in every clip. Where that pushes skin into
+/// other skin it is kept to the clip it was made for, and the other clip is as it was.
+#[test]
+fn it_is_kept_from_a_clip_in_which_it_does_harm() {
+    let mut r = elbow();
+    // The same bend while the whole flipper lies against the side.
+    r["motion"]["include"] = json!(["press", "tuck"]);
+    r["motion"]["clips"]["tuck"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0), "bone:fin_1_L.rotation": press(0.0, 0.0, 80.0)}});
+    let (v, made) = mend("tuck", &r, &["--clip", "press", "--bone", "fin_1_L"]);
+    let made = made.unwrap();
+    assert!(v["plays"] == "in this clip only" && v["narrowed"]["because"]["clip"] == "tuck", "{v}");
+    let f = build(&made);
+    assert!(f.plays("press") && !f.plays("tuck"));
+    let near = f.joint("fin_1_L");
+    for lod in 0..3 {
+        let s = f.at("press", lod, 1.0);
+        assert!(s.worn(&s.now, near, 0.09).0 > s.worn(&s.was, near, 0.09).0 + 0.05 && f.at("tuck", lod, 0.65).moved(|_| true) < 1e-9);
+    }
+    // What it was kept from is there: the same places on the bend push the flipper further in.
+    let mut free = made.clone();
+    free["motion"] = r["motion"].clone();
+    let (_, whole) = mend("no-tuck", &elbow(), &["--clip", "press", "--bone", "fin_1_L"]);
+    free["shapes"] = whole.unwrap()["shapes"].clone();
+    let (was, now) = (build(&r).overlap("tuck", "fin_L", "body", 0, 0.65), build(&free).overlap("tuck", "fin_L", "body", 0, 0.65));
+    println!("{was} {now}");
+    assert!(now > was + 1.5e-3);
+}
+
+/// What only meets between two keys is found, and so is a span that has no key in it. A touch
+/// at the ends of a loop is mended at both ends, and the middle of the clip stays as it was.
+#[test]
+fn it_sees_between_the_keys_and_over_the_ends_of_a_loop() {
+    let mut r = seal();
+    // The flipper goes past the side from one key to the next.
+    clip(&mut r, json!({"bone:fin_0_L.rotation": [[0, 0, 0, 0], [0.9, 0, 0, -70], [1.0, 0, 46, -70], [1.0 + 1.0 / 30.0, 0, 46, 70], [1.2, 0, 0, 70], [2, 0, 0, 0]]}));
+    let hard = build(&r);
+    let mid = 1.0 + 0.5 / 30.0;
+    let was = hard.overlap("press", "fin_L", "body", 0, mid);
+    assert!(was > 0.015, "{was}");
+    let whole = mend("past", &r, &["--clip", "press", "--between", "fin_L,body"]).0;
+    assert!(!whole["next"].as_str().unwrap().contains("don't go into each other"), "{whole}");
+    let (v, made) = mend("past-span", &r, &["--clip", "press", "--between", "fin_L,body", "--from", "1.01", "--to", "1.02"]);
+    let now = build(&made.unwrap()).overlap("press", "fin_L", "body", 0, mid);
+    println!("{was} {now}");
+    assert!(now < 0.75 * was, "{was} {now} {v}");
+
+    clip(&mut r, json!({"bone:fin_0_L.rotation": [[0, 0, 46, 0], [0.4, 0, 0, 0], [1.6, 0, 0, 0], [2, 0, 46, 0]]}));
+    let (hard, f) = (build(&r), build(&mend("seam", &r, &["--clip", "press", "--between", "fin_L,body"]).1.unwrap()));
+    for lod in 0..3 {
+        for t in [0.02, 1.98] { let (a, b) = (hard.overlap("press", "fin_L", "body", lod, t), f.overlap("press", "fin_L", "body", lod, t)); assert!(a > 0.015 && b < 0.5 * a, "{a} {b}"); }
+        let (a, b) = (f.at("press", lod, 0.0), f.at("press", lod, 2.0));
+        assert!((a.moved(|_| true) - b.moved(|_| true)).abs() < 1e-5 && f.at("press", lod, 1.0).moved(|_| true) < 1e-9);
+    }
+}
+
+/// What is set into the skin as it is built is left as it is. Pushed further in, that much more
+/// is put right, and not all of it.
+#[test]
+fn what_is_built_in_is_a_start_and_no_excuse() {
+    let stone = |by: f64| {
+        let mut r = seal();
+        r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.04, 0], "radii": [0.07, 0.07, 0.07]}]}}]);
+        clip(&mut r, json!({"bone:stone.translation": [[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, -by, 0, 0], [1.2, -by, 0, 0], [1.6, 0, 0, 0], [2, 0, 0, 0]]}));
+        r
+    };
+    let set = |f: &File, t: f64| {
+        let dir = scratch("mend-stone");
+        std::fs::write(dir.join("a.glb"), &f.bytes).unwrap();
+        cli(&["motion", "touch", dir.join("a.glb").to_str().unwrap(), "--between", "body,stone", "--from", &format!("{}", t - 0.01), "--to", &format!("{}", t + 0.01)]).unwrap()["pairs"][0]["worst"]["setInM"].as_f64().unwrap() / f.scale
+    };
+    let hard = build(&stone(0.025));
+    let (_, made) = mend("stone", &stone(0.025), &["--clip", "press", "--between", "stone,body"]);
+    let f = build(&made.unwrap());
+    let (start, was, now) = (set(&hard, 0.01), set(&hard, 1.0), set(&f, 1.0));
+    println!("built {start}, was {was}, now {now}");
+    assert!(was > start + 0.015 && now < was - 0.6 * (was - start) && now > start - 0.012, "{start} {was} {now}");
+    // Where it only sits, the body still bends a little from how it was built, which presses the
+    // rim. No more than that is moved, and what is set in stays so.
+    let (_, made) = mend("sits", &stone(0.0), &["--clip", "press", "--between", "stone,body"]);
+    if let Some(made) = made {
+        let f = build(&made);
+        assert!(f.at("press", 0, 1.0).moved(|_| true) < 0.007 && (set(&f, 1.0) - start).abs() < 5e-3);
+    }
+}
+
+/// Only a shape that says it was made here, for the same question, is replaced. A track of one
+/// that is gone is taken out of every clip.
+#[test]
+fn it_replaces_only_its_own() {
+    let r = seal();
+    let args = ["--clip", "press", "--between", "fin_L,body"];
+    let one = mend("mine", &r, &args).1.unwrap();
+    assert!(one["shapes"].as_object().unwrap().values().all(|s| s["mend"] == json!({"clip": "press", "between": "fin_L,body"})));
+    assert_eq!(mend("mine-again", &one, &args).1.unwrap(), one);
+    // With fewer shapes, no track of the last one is left behind in this or any other clip.
+    let last = one["shapes"].as_object().unwrap().keys().last().unwrap().clone();
+    let mut two = one.clone();
+    two["motion"]["include"] = json!(["press", "other"]);
+    two["motion"]["clips"]["other"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:head.rotation": press(0.0, 5.0, 0.0), format!("shape:{last}"): [[0, 0], [1, 0.5], [2, 0]]}});
+    let mut fewer = args.to_vec();
+    fewer.extend(["--shapes", "1"]);
+    let made = mend("fewer", &two, &fewer).1.unwrap();
+    assert!(made["shapes"].as_object().unwrap().len() == 1 && !made["motion"].to_string().contains(&format!("shape:{last}")), "{}", made["motion"]);
+    assert!(made["motion"]["clips"]["other"]["tracks"].get("bone:head.rotation").is_some());
+    build(&made);
+    // Yours, or one for another question.
+    let file = scratch("mend-yours").join("r.json");
+    let mut refused = |r: &Value, args: &[&str]| { std::fs::write(&file, r.to_string()).unwrap(); let mut all = vec!["motion", "mend", file.to_str().unwrap()]; all.extend(args); format!("{:#}", cli(&all).unwrap_err()) };
+    let mut yours = one.clone();
+    for (_, s) in yours["shapes"].as_object_mut().unwrap() { s.as_object_mut().unwrap().remove("mend"); }
+    let e = refused(&yours, &args);
+    assert!(e.contains("/shapes/mend_fin_L_body") && e.contains("--id"), "{e}");
+    let mut other = one.clone();
+    other["motion"]["clips"]["again"] = other["motion"]["clips"]["press"].clone();
+    let e = refused(&other, &["--clip", "again", "--between", "fin_L,body"]);
+    assert!(e.contains("was made for fin_L,body in press") && e.contains("--id"), "{e}");
 }
 
 /// `moves` can be written by hand, and a mistake in one is named with where it is.

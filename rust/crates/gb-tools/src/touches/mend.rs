@@ -16,6 +16,8 @@ pub const USAGE: &str = "motion mend RECIPE --clip NAME (--bone BONE | --between
 
 pub struct Args { pub clip: String, pub bone: Option<String>, pub between: Option<String>, pub from: Option<f64>, pub to: Option<f64>, pub shapes: usize, pub id: Option<String>, pub voxel: Option<f64> }
 
+/// How many times skin that was pushed into other skin is held and the shape worked out again.
+const SPARED: usize = 3;
 /// How finely a bend is gone through.
 const STEPS: usize = 12;
 /// The most places in one shape.
@@ -25,8 +27,15 @@ const POSES: usize = 48;
 /// Skin pulled out by more than this is as bad as skin that is pressed flat.
 const PULLED: f64 = 1.7;
 
-/// A shape and, unless it follows a bend, its track.
-struct Made { value: Value, track: Option<Vec<[f64; 2]>>, reach: f64, off: f64, places: usize }
+/// The most times of one clip at which the skin of a new shape is measured.
+const TIMES: usize = 160;
+
+/// A shape, the bend it comes on with, if it does, and its track in the clip that was looked at.
+struct Made { at: Vec<[V3; 2]>, reach: f64, off: f64, bend: Option<(V3, f64)>, track: Vec<[f64; 2]> }
+
+/// Where a shape plays: with the bend on both sides, with it on this side, or in this clip only.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Scope { Both, Side, Clip }
 
 /// All that a pose shows of the skin there, in the units of the recipe.
 fn told(w: &Wear, unit: f64) -> Value { json!({"pressedTo": round_dp(w.pressed, 3), "pulledTo": round_dp(w.pulled, 3), "intoM": r(w.into * unit), "turnedOver": round_dp(w.folded, 4), "volume": round_dp(w.volume, 3)}) }
@@ -51,20 +60,57 @@ fn flat(asset: &Asset, patch: &Patch, free: &[f64]) -> Vec<(V3, V3)> {
     out
 }
 
-/// A shape for these moves of the patch. On the right side it is written as it is on the left.
-fn written(skin: &[(V3, V3)], mut moves: Vec<V3>, within: f64, right: bool) -> Made {
+/// A shape for these moves of the patch.
+fn written(skin: &[(V3, V3)], mut moves: Vec<V3>, within: f64, bend: Option<(V3, f64)>, track: Vec<[f64; 2]>) -> Made {
     moves.resize(skin.len(), [0.0; 3]);
     let (m, off) = places(skin, &moves, within, PLACES);
-    let side = if right { [-1.0, 1.0, 1.0] } else { [1.0; 3] };
-    let rows: Vec<Value> = m.at.iter().map(|[p, d]| json!([p, d].iter().flat_map(|v| (0..3).map(|k| round_dp(v[k] * side[k], 5))).collect::<Vec<_>>())).collect();
-    Made { places: rows.len(), value: json!({"moves": {"reach": m.reach, "at": rows}}), track: None, reach: m.reach, off }
+    Made { at: m.at, reach: m.reach, off, bend, track }
 }
 
-fn build(recipe: &Recipe, a: &Args) -> Result<(Recipe, Asset, Clip)> {
+impl Made {
+    /// As it is saved. One for both sides is written as it is on the left.
+    fn value(&self, scope: Scope, bone: Option<&str>, asked: &Value, firm: &[Value]) -> Value {
+        let right = scope == Scope::Both && bone.is_some_and(|b| b.ends_with("_R"));
+        let side = if right { [-1.0, 1.0, 1.0] } else { [1.0; 3] };
+        let rows: Vec<Vec<f64>> = self.at.iter().map(|m| m.iter().flat_map(|v| (0..3).map(|k| round_dp(v[k] * side[k], 5))).collect()).collect();
+        let mut v = json!({"mend": asked, "moves": {"reach": self.reach, "at": rows}});
+        if !firm.is_empty() { v["protect"] = json!(firm); }
+        if scope == Scope::Both { v["pair"] = json!(true); }
+        if let (Some((by, from)), Some(bone), true) = (self.bend, bone, scope != Scope::Clip) {
+            let by = by.map(|x| round_dp(x.to_degrees(), 3));
+            v["follow"] = json!({"bones": [if scope == Scope::Both { plain(bone) } else { bone }], "by": if right { [by[0], -by[1], -by[2]] } else { by }});
+            if from > 0.0 { v["follow"]["from"] = json!(round_dp(from, 4)); }
+        }
+        v
+    }
+}
+
+/// A bone without its side.
+fn plain(bone: &str) -> &str { bone.strip_suffix("_L").or(bone.strip_suffix("_R")).unwrap_or(bone) }
+/// The same bone on the other side.
+fn other(bone: &str) -> Option<String> { bone.strip_suffix("_L").map(|n| format!("{n}_R")).or(bone.strip_suffix("_R").map(|n| format!("{n}_L"))) }
+
+/// The recipe as a mesh with every clip it has.
+struct Whole { whole: Recipe, asset: Asset, clips: Vec<Clip> }
+impl Whole { fn clip(&self, name: &str) -> &Clip { self.clips.iter().find(|c| c.name == name).unwrap() } }
+
+fn build(recipe: &Recipe, a: &Args) -> Result<Whole> {
     let whole = recipe.expanded()?.into_owned();
     let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
-    let clip = gb_motion::build_clips(&asset, &whole, Some(std::slice::from_ref(&a.clip)))?.into_iter().next().with_context(|| format!("no clip is called {:?}", a.clip))?;
-    Ok((whole, asset, clip))
+    let mut clips = gb_motion::build_clips(&asset, &whole, None)?;
+    // One that the recipe has and doesn't include can be asked for by name.
+    if !clips.iter().any(|c| c.name == a.clip) { clips.extend(gb_motion::build_clips(&asset, &whole, Some(std::slice::from_ref(&a.clip)))?); }
+    ensure!(clips.iter().any(|c| c.name == a.clip), "no clip is called {:?}", a.clip);
+    Ok(Whole { whole, asset, clips })
+}
+
+/// The keys of a clip in this span, half way between them, and its two ends.
+fn dense(clip: &Clip, span: (f64, f64)) -> Vec<f64> {
+    let mut keys: Vec<f64> = clip.times.iter().map(|t| *t as f64).filter(|t| *t > span.0 + 1e-6 && *t < span.1 - 1e-6).chain([span.0, span.1]).collect();
+    keys.sort_by(f64::total_cmp);
+    let mut all: Vec<f64> = keys.iter().copied().chain(keys.windows(2).map(|w| 0.5 * (w[0] + w[1]))).collect();
+    all.sort_by(f64::total_cmp);
+    all
 }
 
 /// Every area that the recipe keeps as it is, for whatever reason. A mend keeps them too.
@@ -96,11 +142,119 @@ fn hold(asset: &Asset, free: &mut [f64], enough: f64) {
     });
 }
 
-/// The recipe without what an earlier run with this name wrote.
-fn without(given: &mut Value, id: &str, clip: &str) {
-    let own = |n: &str| n == id || n.strip_prefix(id).and_then(|n| n.strip_prefix('_')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    if let Some(s) = given.get_mut("shapes").and_then(Value::as_object_mut) { s.retain(|k, v| !(own(k) && v.get("moves").is_some())); if s.is_empty() { given.as_object_mut().unwrap().remove("shapes"); } }
-    for f in ["tracks", "overlay"] { if let Some(t) = given.pointer_mut(&format!("/motion/clips/{}/{f}", gb_core::diagnostic::pointer(clip))).and_then(Value::as_object_mut) { t.retain(|k, _| !k.strip_prefix("shape:").is_some_and(own)); } }
+/// Whether a shape's name is one that this id gives.
+fn numbered(name: &str, id: &str) -> bool { name == id || name.strip_prefix(id).and_then(|n| n.strip_prefix('_')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) }
+
+/// Take out what an earlier run wrote for the same question, and say which those were. A shape
+/// says itself that it was made here and for what. Any other of the same name is left alone.
+fn without(given: &mut Value, ids: &[String], asked: &Value, most: usize) -> Result<Vec<String>> {
+    let Some(shapes) = given.get_mut("shapes").and_then(Value::as_object_mut) else { return Ok(vec![]) };
+    let same = |v: &Value| v["mend"] == *asked || v["pair"] == true && v["mend"]["clip"] == asked["clip"] && v["mend"]["bone"].as_str().and_then(other).is_some_and(|b| asked["bone"] == b.as_str());
+    let own: Vec<String> = shapes.iter().filter(|(k, v)| ids.iter().any(|id| numbered(k, id)) && same(v)).map(|x| x.0.clone()).collect();
+    shapes.retain(|k, _| !own.contains(k));
+    for id in ids { for n in std::iter::once(id.clone()).chain((1..=most).map(|k| format!("{id}_{k}"))) {
+        let Some(v) = shapes.get(&n) else { continue };
+        let of = &v["mend"];
+        if of.is_object() { bail!("/shapes/{n} was made for {} in {}, so it isn't replaced. Name this one with --id", of["bone"].as_str().or(of["between"].as_str()).unwrap_or("something else"), of["clip"].as_str().unwrap_or("another clip")); }
+        bail!("/shapes/{n} was not made by motion mend, so it isn't replaced. Name this one with --id");
+    } }
+    if shapes.is_empty() { given.as_object_mut().unwrap().remove("shapes"); }
+    Ok(own)
+}
+
+/// Take tracks of shapes out of the clips, of all of them or but one.
+fn untrack(given: &mut Value, clip: Option<&str>, gone: &dyn Fn(&str) -> bool) {
+    for (_, c) in given.pointer_mut("/motion/clips").and_then(Value::as_object_mut).into_iter().flatten().filter(|c| clip.is_none_or(|n| n == c.0)) {
+        for f in ["tracks", "overlay"] { if let Some(t) = c.get_mut(f).and_then(Value::as_object_mut) { t.retain(|k, _| !k.strip_prefix("shape:").is_some_and(gone)); } }
+    }
+}
+
+/// The skin that a new shape is for, on one side.
+struct Site { bone: Option<usize>, by: V3, patch: Patch, /// How deep it is in other skin as built.
+    seat: Vec<f64> }
+
+/// How the skin of a site is at a time, without the new shapes and with them.
+struct Seen { t: f64, was: Wear, now: Wear, share: f64 }
+
+/// Two builds of a recipe, without the new shapes and with them.
+struct Compared<'a> { was: &'a Whole, now: &'a Whole, new: Vec<usize>, limit: f64, enough: f64 }
+
+impl Compared<'_> {
+    /// How much of the new shapes there is at most at this time.
+    fn on(&self, clip: &Clip, t: f64) -> f64 { let w = clip.shape_weights(t, self.now.asset.shapes.len()); self.new.iter().map(|k| w[*k].abs()).fold(0.0, f64::max) }
+
+    /// The times of a clip at which a new shape is on: all of them, or as many as `TIMES` with
+    /// the one at which it is most on.
+    fn when(&self, clip: &str) -> (Vec<f64>, usize) {
+        let clip = self.now.clip(clip);
+        let on: Vec<(f64, f64)> = dense(clip, (0.0, clip.duration)).into_iter().map(|t| (t, self.on(clip, t))).filter(|x| x.1 > 1e-3).collect();
+        let Some(top) = (0..on.len()).max_by(|a, b| on[*a].1.total_cmp(&on[*b].1).then(b.cmp(a))) else { return (vec![], 0) };
+        let every = on.len().div_ceil(TIMES);
+        ((0..on.len()).filter(|i| i % every == top % every).map(|i| on[i].0).collect(), on.len())
+    }
+
+    fn look(&self, s: &Site, clip: &str, t: f64) -> Seen {
+        let asset = &self.was.asset;
+        let (a, b) = (self.was.clip(clip), self.now.clip(clip));
+        let (was, now) = (mend::Posed::new(asset, Some(a), t), mend::Posed::new(&self.now.asset, Some(b), t));
+        let mut p = Poser::new(asset);
+        let mut size = vec![[1.0; 3]; p.len()];
+        a.sample(t, &mut p.q, &mut p.t, &mut size);
+        // What other joints do to this skin is not for this shape to put right.
+        let (without, share) = match s.bone {
+            None => (Without { faces: vec![false; s.patch.faces.len()], points: s.seat.clone() }, 1.0),
+            Some(b) => {
+                let share = dot(turn(p.q[b]), s.by) / dot(s.by, s.by);
+                p.q[b] = [0.0, 0.0, 0.0, 1.0];
+                let (q, at) = p.world_all();
+                (Without::new(&s.patch, asset, &mend::Posed::on(asset, asset.positions.clone(), q.into_iter().map(quat_to_mat3).collect(), at).skin), share)
+            }
+        };
+        let joint = s.bone.map(|b| (asset.bones[b].rest, was.at[b]));
+        let of = |x: &mend::Posed| wear(&s.patch, &mend::Posed { flat: was.flat.clone(), skin: x.skin.clone(), maps: vec![], at: vec![] }, &s.patch.take(&x.skin), joint, &without);
+        Seen { t, was: of(&was), now: of(&now), share }
+    }
+
+    /// The skin that is moved into other skin in a clip, which it wasn't in as far before: at a
+    /// time that is known for it, and through all of it.
+    fn pushed(&self, f: &Found, clip: &str, known: Option<f64>) -> Vec<usize> {
+        let Some(known) = known else { return vec![] };
+        let (a, b) = (self.was.clip(clip), self.now.clip(clip));
+        // Everything can be in the way of the new skin, and not only what it was made for.
+        let all = Patch::new(&self.was.asset, &f.free, |_, _| true);
+        let when = self.when(clip).0;
+        let some: Vec<f64> = when.iter().copied().step_by(when.len().div_ceil(24)).chain([known]).collect();
+        let mut out: Vec<usize> = some.into_par_iter().flat_map_iter(|t| {
+            let (was, now) = (mend::Posed::new(&self.was.asset, Some(a), t).skin, mend::Posed::new(&self.now.asset, Some(b), t).skin);
+            let (was, now) = (all.sits(&was), all.sits(&now));
+            (0..was.len()).filter(|p| now[*p] > was[*p] + 0.5 * self.enough).flat_map(|p| all.points[p].iter().copied()).collect::<Vec<_>>()
+        }).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Whether it does harm. Past the bend up to which it holds it stays on, and need only not
+    /// make things worse than they are there. `elsewhere` is not where it was worked out: the
+    /// skin of the other side is cut a little otherwise, and may touch twice as deep.
+    fn harms(&self, l: &Seen, elsewhere: bool) -> bool {
+        if l.share <= self.limit + 0.02 { !no_worse(&l.was, &l.now, if elsewhere { 2.0 } else { 1.0 } * self.enough) } else { l.now.pressed < 0.9 * l.was.pressed || l.now.into > l.was.into + self.enough || l.now.folded > l.was.folded + 5e-3 }
+    }
+}
+
+/// Write what was found into a copy of the recipe.
+fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[String], asked: &Value, firm: &[Value], duration: f64) {
+    if given.get("shapes").is_none() { given["shapes"] = json!({}); }
+    for (n, m) in names.iter().zip(&f.made) { given["shapes"][n] = m.value(scope, a.bone.as_deref(), asked, firm); }
+    if scope != Scope::Clip { return; }
+    if !given["motion"]["clips"].is_object() { given["motion"]["clips"] = json!({}); }
+    let spec = &mut given["motion"]["clips"][a.clip.as_str()];
+    if !spec.is_object() { *spec = json!({}); }
+    // An overlay counts in shares of the clip, and tracks in seconds.
+    let (field, by) = if spec.get("tracks").is_some() { ("tracks", 1.0) } else { ("overlay", 1.0 / duration) };
+    if spec.get(field).is_none() { spec[field] = json!({}); }
+    if field == "overlay" && spec.get("base").is_none() { spec["base"] = json!(a.clip); }
+    for (n, m) in names.iter().zip(&f.made) { spec[field][format!("shape:{n}")] = json!(m.track.iter().map(|[t, w]| json!([round_dp(t * by, 5), round_dp(*w, 4)])).collect::<Vec<_>>()); }
 }
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
@@ -108,118 +262,163 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     ensure!(path.extension().is_none_or(|e| e != "glb"), "motion mend changes a recipe, and {} is an exported file. Give it the recipe that made this", path.display());
     ensure!(a.bone.is_some() != a.between.is_some(), "{USAGE}\nName the joint that bends, or the two parts that press together");
     let source = Recipe::load(path)?;
-    let what = a.bone.clone().unwrap_or_else(|| a.between.clone().unwrap().replace(',', "_"));
-    let plain = what.strip_suffix("_L").or(what.strip_suffix("_R")).filter(|_| a.bone.is_some()).unwrap_or(&what);
-    let id = a.id.clone().unwrap_or_else(|| format!("mend_{}", plain.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>()));
-    ensure!(!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'), "--id is letters, digits and _");
-    let mut given = source.0.clone();
-    without(&mut given, &id, &a.clip);
-    for k in 0..=a.shapes { let n = if k == 0 { id.clone() } else { format!("{id}_{k}") }; ensure!(given["shapes"].get(&n).is_none(), "the recipe has a shape {n} of its own; name this one with --id"); }
-    let base = Recipe::from_value(given.clone())?;
-    let (recipe, asset, clip) = build(&base, a)?;
-    let unit = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
+    let what = a.bone.clone().unwrap_or_else(|| a.between.clone().unwrap());
+    let asked = json!({"clip": a.clip, (if a.bone.is_some() { "bone" } else { "between" }): what});
+    // A shape for both sides has the name of the joint without its side.
+    let named = |what: &str| format!("mend_{}", what.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>());
+    let ids: Vec<String> = match &a.id { Some(id) => vec![id.clone()], None if a.bone.is_some() && plain(&what) != what => vec![named(plain(&what)), named(&what)], None => vec![named(&what)] };
+    ensure!(ids.iter().all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')), "--id is letters, digits and _");
+    let mut clean = source.0.clone();
+    let gone = without(&mut clean, &ids, &asked, a.shapes)?;
+    untrack(&mut clean, Some(&a.clip), &|n| gone.iter().any(|g| g == n));
+    // Another clip may have a track of an earlier shape, which is read again when there is a new one.
+    let mut bare = clean.clone();
+    untrack(&mut bare, None, &|n| gone.iter().any(|g| g == n));
+    let base = Recipe::from_value(bare)?;
+    let was = build(&base, a)?;
+    let (asset, recipe, clip) = (&was.asset, &was.whole, was.clip(&a.clip));
+    let unit = gb_game::resolve_scale(asset, recipe, None)?.meters_per_unit;
     let height = { let (lo, hi) = asset.bounds(); hi[1] - lo[1] };
     let enough = 2e-3 * height;
     let span = (a.from.unwrap_or(0.0).max(0.0), a.to.unwrap_or(clip.duration).min(clip.duration));
     ensure!(span.0 < span.1, "{} is {:.3} s long, which leaves nothing between --from and --to", a.clip, clip.duration);
-    let keys: Vec<f64> = clip.times.iter().map(|t| *t as f64).filter(|t| *t >= span.0 - 1e-6 && *t <= span.1 + 1e-6).collect();
-    let mut times: Vec<f64> = keys.iter().copied().chain(keys.windows(2).map(|w| 0.5 * (w[0] + w[1]))).collect();
-    times.sort_by(f64::total_cmp);
-    let start = json!({"recipe": path, "clip": a.clip, "id": id, "fits": false});
-    let case = Case { a, asset: &asset, clip: &clip, recipe: &recipe, times: &times, enough, unit };
+    let times = dense(clip, span);
+    let start = json!({"recipe": path, "clip": a.clip, "id": ids[0], "fits": false});
+    let case = Case { a, asset, clip, recipe, times: &times, enough, unit };
+    let firm = protected(&source.0);
+    let bad = |w: &Wear| score(w, enough);
+
+    // Every pair of parts is measured as motion touch does, in every clip that has the shape.
+    let shown = Shown { from: From::Clay(Box::new(asset.clone()), vec![]), built: Built { carriers: Default::default(), rows: rows(&base), onto: Some(onto(&asset.layout, recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
+    let l = shown.level(0)?;
+    let names: Vec<String> = was.clips.iter().map(|c| c.name.clone()).collect();
+    let (mut meant, _) = held(recipe, &names);
+    meant.extend(Meant::read(recipe)?);
+    let said: Said = meant.iter().map(|m| Ok((m, pairs(&l, &m.between[0], &m.between[1]).with_context(|| format!("{}/between", m.path))?))).collect::<Result<_>>()?;
+    let mut every: Option<Vec<Two>> = None;
+
     // A shape that does harm at a deep bend may be right up to a lesser one.
     let mut most = STEPS;
-    let clean = given;
-    let (mut report, given, next, played, f, fits, half, worst) = loop {
-        let (mut given, mut report) = (clean.clone(), start.clone());
-        let Some(f) = (match &a.bone { Some(b) => case.bend(b, most, &mut report)?, None => case.meet(a.between.as_ref().unwrap(), &base, &mut report)? }) else { report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2)); return Ok(report); };
+    // Skin that a try pushed into other skin, which the next one holds.
+    let (mut spared, mut tries): (Vec<usize>, usize) = (vec![], 0);
+    let (mut report, given, now, f, worst) = 'work: loop {
+        let mut report = start.clone();
+        let Some(f) = (match &a.bone { Some(b) => case.bend(b, most, &spared, &mut report)?, None => case.meet(a.between.as_ref().unwrap(), &base, &spared, &mut report)? }) else { report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2)); return Ok(report); };
+        // The same joint of the other side is put right with it, if the two are alike.
+        let scopes: &[Scope] = if a.between.is_some() { &[Scope::Clip] } else if f.twin.is_some() { &[Scope::Both, Scope::Side, Scope::Clip] } else { &[Scope::Side, Scope::Clip] };
+        for &scope in scopes {
+            // As it is saved, built again and measured in every clip.
+            let id = if scope == Scope::Both { &ids[0] } else { &ids[ids.len() - 1] };
+            let names: Vec<String> = (0..f.made.len()).map(|k| if f.made.len() == 1 { id.clone() } else { format!("{id}_{}", k + 1) }).collect();
+            let mut given = clean.clone();
+            untrack(&mut given, None, &|n| gone.iter().any(|g| g == n) && !names.iter().any(|m| m == n));
+            write_in(&mut given, a, &f, scope, &names, &asked, &firm, clip.duration);
+            let now = build(&Recipe::from_value(given.clone())?, a)?;
+            let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();
+            let two = Compared { was: &was, now: &now, new, limit: f.limit, enough };
+            let mut sites: Vec<&Site> = vec![&f.site];
+            if scope == Scope::Both { sites.extend(&f.twin); }
 
-        // As it is saved, built again and measured in the clip.
-        let shapes = given.as_object_mut().unwrap().entry("shapes").or_insert(json!({}));
-        let names: Vec<String> = (0..f.made.len()).map(|k| if f.made.len() == 1 { id.clone() } else { format!("{id}_{}", k + 1) }).collect();
-        let firm = protected(&source.0);
-        for (n, m) in names.iter().zip(&f.made) { shapes[n] = m.value.clone(); if !firm.is_empty() { shapes[n]["protect"] = json!(firm); } }
-        if f.made.iter().any(|m| m.track.is_some()) {
-            let spec = given.pointer_mut("/motion/clips").and_then(Value::as_object_mut);
-            let clips = match spec { Some(c) => c, None => { given["motion"]["clips"] = json!({}); given["motion"]["clips"].as_object_mut().unwrap() } };
-            let spec = clips.entry(a.clip.clone()).or_insert(json!({}));
-            // An overlay counts in shares of the clip, and tracks in seconds.
-            let (field, by) = if spec.get("tracks").is_some() { ("tracks", 1.0) } else { ("overlay", 1.0 / clip.duration) };
-            if spec.get(field).is_none() { spec[field] = json!({}); }
-            if field == "overlay" && spec.get("base").is_none() { spec["base"] = json!(a.clip); }
-            for (n, m) in names.iter().zip(&f.made) { spec[field][format!("shape:{n}")] = json!(m.track.iter().flatten().map(|[t, w]| json!([round_dp(t * by, 5), round_dp(*w, 4)])).collect::<Vec<_>>()); }
-        }
-        let (_, next, played) = build(&Recipe::from_value(given.clone())?, a)?;
-        // What other joints do to this skin is not for this shape to put right.
-        let without = |t: f64| -> Without {
-            let Some(b) = f.bone else { return Without { faces: vec![false; f.patch.faces.len()], points: f.patch.inside(&asset.positions) } };
-            let mut p = case.pose(t);
-            p.q[b] = [0.0, 0.0, 0.0, 1.0];
-            let (q, at) = p.world_all();
-            Without::new(&f.patch, &asset, &mend::Posed::on(&asset, asset.positions.clone(), q.into_iter().map(quat_to_mat3).collect(), at).skin)
-        };
-        // Everything can be in the way of the new skin, and not only what it was made for.
-        let all = Patch::new(&asset, &f.free, |_, _| true);
-        let look = |t: f64| -> (f64, Wear, Wear, f64, f64) {
-            let (was, now) = (mend::Posed::new(&asset, Some(&clip), t), mend::Posed::new(&next, Some(&played), t));
-            let without = without(t);
-            let joint = |p: &mend::Posed| f.bone.map(|b| (asset.bones[b].rest, p.at[b]));
-            let of = |p: &Patch, x: &mend::Posed| wear(p, &mend::Posed { flat: was.flat.clone(), skin: x.skin.clone(), maps: vec![], at: vec![] }, &p.take(&x.skin), joint(&was), &without);
-            (t, of(&f.patch, &was), of(&f.patch, &now), of(&all, &was).into, of(&all, &now).into)
-        };
-        let looks: Vec<_> = f.looks.par_iter().map(|t| look(*t)).collect();
-        // Past where it holds it stays on, and must do no harm there either.
-        let peak = f.peak.map(look);
-        // The same joint of the other side is put right with it.
-        let twin = f.twin.map(|b| around_joint(&asset, b).0);
-        let own = |v: usize| f.free[v] > 0.0 || twin.as_ref().is_some_and(|t| t[v] > 0.0);
-        let far = f.looks.par_iter().map(|&t| {
-            let (a, b) = (gb_motion::posed_skin(&asset, Some(&clip), t).0, gb_motion::posed_skin(&next, Some(&played), t).0);
-            (0..f.free.len()).filter(|v| !own(*v)).map(|v| len([0, 1, 2].map(|k| (a[3 * v + k] - b[3 * v + k]) as f64))).fold(0.0, f64::max)
-        }).reduce(|| 0.0, f64::max);
-        let bad = |w: &Wear| score(w, enough);
-        let worst = looks.iter().max_by(|a, b| bad(&a.1).total_cmp(&bad(&b.1))).unwrap();
-        // What this joint's skin is still in is the doing of others too, and is told of below.
-        let left = |l: &(f64, Wear, Wear, f64, f64)| if f.bone.is_some() { l.1.into.min(l.2.into) / (10.0 * enough) } else { 0.0 };
-        let (sum_was, sum_now) = looks.iter().fold((0.0, 0.0), |s, l| (s.0 + bad(&l.1) - left(l), s.1 + bad(&l.2) - left(l)));
-        let astray = looks.iter().filter(|l| !no_worse(&l.1, &l.2, enough)).chain(peak.iter().filter(|l| l.2.pressed < 0.9 * l.1.pressed || l.2.into > l.1.into + enough || l.2.folded > l.1.folded + 5e-3)).max_by(|a, b| bad(&a.2).total_cmp(&bad(&b.2)));
-        let met = a.bone.is_some() || looks.iter().all(|l| l.2.into <= enough.max(0.5 * l.1.into));
-        let into = looks.iter().filter(|l| l.4 > l.3 + enough && l.4 > l.2.into + enough).max_by(|a, b| a.4.total_cmp(&b.4));
-        if let Some(l) = into { report["nowInto"] = json!({"byM": r(l.4 * unit), "time": r(l.0), "was": r(l.3 * unit)}); }
-        // A shape that is far from what was asked is another shape, and only good by luck.
-        let close = f.made.iter().all(|m| m.off <= (0.35 * f.most).max(enough));
-        let fits = met && close && into.is_none() && astray.is_none() && sum_now < 0.6 * sum_was && far <= enough + 0.1 * f.most;
-        report["time"] = json!(r(worst.0));
-        report["before"] = told(&worst.1, unit);
-        report["after"] = told(&worst.2, unit);
-        if let Some(l) = &peak { report["pastIt"] = json!({"time": r(l.0), "before": told(&l.1, unit), "after": told(&l.2, unit)}); }
-        report["shapes"] = json!(names.iter().zip(&f.made).map(|(n, m)| json!({"shape": n, "places": m.places, "reachM": r(m.reach * unit), "offM": r(m.off * unit), "follow": m.value.get("follow"), "keys": m.track.as_ref().map(Vec::len)})).map(|mut v| { v.as_object_mut().unwrap().retain(|_, v| !v.is_null()); v }).collect::<Vec<_>>());
-        report["mostM"] = json!(r(f.most * unit));
-        report["checked"] = json!({"times": looks.len(), "elsewhereM": r(far * unit)});
-        if !fits {
-            if let Some(l) = astray { report["worseAt"] = json!({"time": r(l.0), "before": told(&l.1, unit), "after": told(&l.2, unit)}); }
-            report["next"] = json!(format!("No shape of at most {PLACES} places puts this right, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator guide shapes.", f.instead));
-        } else {
-            if let Some(l) = looks.iter().filter(|l| l.2.into > 2.0 * enough).max_by(|a, b| a.2.into.total_cmp(&b.2.into)) {
-                report["stillInto"] = json!({"byM": r(l.2.into * unit), "time": r(l.0), "look": if f.bone.is_some() { "Other joints press this skin into other skin in this clip. See motion touch, then motion clear, or motion mend with --between" } else { "The rest is too much for a shape. Turn the joints a little with motion clear" }});
+            // In this clip, where it was asked for: is the skin better, and nowhere worse?
+            let (when, _) = two.when(&a.clip);
+            let looks: Vec<Seen> = when.par_iter().map(|t| two.look(&f.site, &a.clip, *t)).collect();
+            let within: Vec<&Seen> = looks.iter().filter(|l| l.share <= f.limit + 0.02 && l.t >= span.0 - 1e-6 && l.t <= span.1 + 1e-6).collect();
+            let Some(worst) = within.iter().max_by(|a, b| bad(&a.was).total_cmp(&bad(&b.was))) else { bail!("the shape for {what} never comes on in {}. Look at a longer part with --from and --to", a.clip) };
+            // What this joint's skin is still in is the doing of others too, and is told of below.
+            let left = |l: &Seen| if a.bone.is_some() { l.was.into.min(l.now.into) / (10.0 * enough) } else { 0.0 };
+            let (sum_was, sum_now) = within.iter().fold((0.0, 0.0), |s, l| (s.0 + bad(&l.was) - left(l), s.1 + bad(&l.now) - left(l)));
+            let astray = looks.iter().filter(|l| two.harms(l, false)).max_by(|a, b| bad(&a.now).total_cmp(&bad(&b.now)));
+            let met = a.bone.is_some() || within.iter().all(|l| l.now.into <= enough.max(0.5 * l.was.into));
+            // How far it moves any skin but that of its joints, all on.
+            let own = |v: usize| f.free[v] > 0.0 || scope == Scope::Both && f.other[v] > 0.0;
+            let far = (0..f.free.len()).filter(|v| !own(*v)).map(|v| two.new.iter().map(|k| now.asset.shapes[*k].moves.get(v).map_or(0.0, |m| len(m.map(|x| x as f64)))).sum()).fold(0.0, f64::max);
+            // A shape that is far from what was asked is another shape, and only good by luck.
+            let close = f.made.iter().all(|m| m.off <= (0.35 * f.most).max(enough));
+            let good = met && close && astray.is_none() && sum_now < 0.6 * sum_was && far <= enough + 0.1 * f.most;
+
+            report["time"] = json!(r(worst.t));
+            report["before"] = told(&worst.was, unit);
+            report["after"] = told(&worst.now, unit);
+            if let Some(l) = looks.iter().filter(|l| l.share > f.limit + 0.02).max_by(|a, b| a.share.total_cmp(&b.share)) { report["pastIt"] = json!({"time": r(l.t), "before": told(&l.was, unit), "after": told(&l.now, unit)}); }
+            report["shapes"] = json!(names.iter().zip(&f.made).map(|(n, m)| { let v = &given["shapes"][n]; let mut row = json!({"shape": n, "places": m.at.len(), "reachM": r(m.reach * unit), "offM": r(m.off * unit)}); if v.get("follow").is_some() { row["follow"] = v["follow"].clone(); } else { row["keys"] = json!(m.track.len()); } row }).collect::<Vec<_>>());
+            report["mostM"] = json!(r(f.most * unit));
+            report["plays"] = json!(match scope { Scope::Both => "in every clip that bends it, on both sides", Scope::Side => "in every clip that bends it", Scope::Clip => "in this clip only" });
+
+            // Anywhere else it plays, and between any two parts: does it do harm?
+            let (mut harm, mut deeper): (Option<Value>, Vec<Value>) = (None, vec![]);
+            let mut here = !good;
+            let mut checked = vec![json!({"clip": a.clip, "times": looks.len()})];
+            if let Some(l) = astray.filter(|_| !good) { harm = Some(json!({"clip": a.clip, "time": r(l.t), "before": told(&l.was, unit), "after": told(&l.now, unit)})); }
+            if good {
+                let every = every.get_or_insert_with(|| {
+                    let patches = Patches::default();
+                    let (sides, _) = super::clear::every_two(&l, said.iter().flat_map(|s| &s.1));
+                    sides.into_par_iter().filter_map(|s| { let pair = pair_up(&l, &patches, &s, None).ok()?; let judge = judge(&s, Some(&pair), &said, 1.0, enough); Some(Two { sides: s, pair, judge }) }).collect()
+                });
+                for name in std::iter::once(&a.clip).chain(was.clips.iter().map(|c| &c.name).filter(|n| **n != a.clip)) {
+                    let (when, of) = two.when(name);
+                    if when.is_empty() { continue; }
+                    if *name != a.clip { checked.push(json!({"clip": name, "times": when.len()})); }
+                    if when.len() < of { checked.last_mut().unwrap()["of"] = json!(of); }
+                    let skin = |w: &Whole, t: f64| { let (p, n) = gb_motion::posed_skin(&w.asset, Some(w.clip(name)), t); Posed::new(p, n) };
+                    let (worse, folds) = super::clear::kept::compare(&l, every, enough, name, [&|t| skin(&was, t), &|t| skin(&now, t)], &when, &|_, _| false);
+                    let pair = |i: usize| json!([every[i].sides[0].name, every[i].sides[1].name]);
+                    if let Some(w) = worse.iter().max_by(|a, b| (a.now - a.was).total_cmp(&(b.now - b.was))) { harm = Some(json!({"clip": name, "time": r(w.t), "between": pair(w.pair), "wrong": w.what, "beforeM": r(w.was * unit), "afterM": r(w.now * unit)})); }
+                    // Where two are one skin, how deep a fold is can't be told well, so it is only said.
+                    deeper.extend(folds.iter().map(|w| json!({"clip": name, "time": r(w.t), "between": pair(w.pair), "beforeM": r(w.was * unit), "afterM": r(w.now * unit)})));
+                    for (k, s) in sites.iter().enumerate() {
+                        if harm.is_some() || k == 0 && *name == a.clip { continue; }
+                        let seen: Vec<Seen> = when.par_iter().map(|t| two.look(s, name, *t)).collect();
+                        if let Some(l) = seen.iter().filter(|l| two.harms(l, true)).max_by(|a, b| bad(&a.now).total_cmp(&bad(&b.now))) { harm = Some(json!({"clip": name, "time": r(l.t), "bone": asset.bones[s.bone.unwrap()].name, "before": told(&l.was, unit), "after": told(&l.now, unit)})); }
+                        // On this side it would do the same however the shape is told where to play.
+                        here |= harm.is_some() && *name == a.clip && k == 0;
+                    }
+                    if harm.is_some() { break; }
+                }
             }
-            report["fits"] = json!(true);
-            report["next"] = json!(if out.is_some() { "Look at the pictures, then draw the clip with try. The shape is in the candidate's shapes: move, remove or add places, or change how it comes on." } else { "Add --out DIR to save this as a copy of the recipe with pictures of both." });
+            report["checked"] = json!({"clips": checked, "elsewhereM": r(far * unit)});
+            if good && harm.is_none() {
+                report["id"] = json!(id);
+                if !deeper.is_empty() { report["foldsDeeper"] = json!({"pairs": deeper, "next": "Their skin folds deeper beside their join. Look there in the pictures, and take out the places round it if it shows."}); }
+                if let Some(l) = within.iter().filter(|l| l.now.into > 2.0 * enough).max_by(|a, b| a.now.into.total_cmp(&b.now.into)) {
+                    report["stillInto"] = json!({"byM": r(l.now.into * unit), "time": r(l.t), "look": if a.bone.is_some() { "Other joints press this skin into other skin in this clip. See motion touch, then motion clear, or motion mend with --between" } else { "The rest is too much for a shape. Turn the joints a little with motion clear" }});
+                }
+                report["fits"] = json!(true);
+                report["next"] = json!(if out.is_some() { "Look at the pictures, then draw the clip with try. The shape is in the candidate's shapes: move, remove or add places, or change how it comes on." } else { "Add --out DIR to save this as a copy of the recipe with pictures of both." });
+                let worst = worst.t;
+                break 'work (report, given, now, f, worst);
+            }
+            report["worseAt"] = json!(harm);
+            if good && tries < SPARED {
+                let deeper = two.pushed(&f, &a.clip, harm.as_ref().filter(|h| h["clip"] == a.clip.as_str()).and_then(|h| h["time"].as_f64()));
+                if !deeper.is_empty() { tries += 1; spared.extend(deeper); continue 'work; }
+            }
+            if here || scope == Scope::Clip {
+                if a.bone.is_some() && f.held > STEPS / 3 + 1 { most = f.held - 2; continue 'work; }
+                report["plays"] = json!("nowhere");
+                if harm.is_none() { report["because"] = json!(if !close { "the shapes come too far from what is needed (offM, of mostM)" } else if !met { "the parts still go into each other by more than half as far" } else if far > enough + 0.1 * f.most { "it moves other skin (elsewhereM)" } else { "it puts too little right" }); }
+                report["next"] = json!(format!("No shape of at most {PLACES} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator guide shapes.", if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
+                report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
+                return Ok(report);
+            }
+            report["narrowed"] = json!({"from": if scope == Scope::Both { "both sides" } else { "every clip" }, "because": harm, "next": "It does harm there, so it is kept from there. To have it there too, put that clip or that side right first and run this again."});
+            report.as_object_mut().unwrap().remove("worseAt");
         }
-        if !fits && f.held > STEPS / 3 + 1 { most = f.held - 2; continue; }
-        break (report, given, next, played, f.look, fits, f.half, worst.0);
+        unreachable!("the last scope returns or goes on");
     };
+    let (next, played) = (&now.asset, now.clip(&a.clip));
+    let (fits, half) = (true, f.half);
     if let (true, Some(dir)) = (fits, out) {
         std::fs::create_dir_all(dir)?;
         let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
         report["candidate"] = json!(write("recipe.json", &given)?);
         let mut ops = vec![json!({"op": "set", "path": "shapes", "value": given["shapes"]})];
-        if a.between.is_some() { ops.push(json!({"op": "set", "path": format!("motion.clips.{}", a.clip), "value": given["motion"]["clips"][&a.clip]})); }
+        for (name, spec) in given["motion"]["clips"].as_object().into_iter().flatten().filter(|(n, c)| source.0["motion"]["clips"][n.as_str()] != **c) { ops.push(json!({"op": "set", "path": format!("motion.clips.{name}"), "value": spec})); }
         report["ops"] = json!(write("ops.json", &json!(ops))?);
-        let cam = crate::render::joint_camera(&asset, &f)?;
+        let cam = crate::render::joint_camera(asset, &f.look)?;
         let draw = |asset: &Asset, clip: &Clip, t: f64| -> Result<Image> { let src = crate::render::Source::Asset { asset: asset.clone(), clips: vec![clip.clone()] }; crate::render::render_at(&src, &cam, Some(&a.clip), t, &crate::render::RenderArgs { width: 700, height: 600, ..Default::default() }) };
         let mut tiles = vec![];
-        for t in [half, worst] { for (name, a, c) in [("before", &asset, &clip), ("after", &next, &played)] { tiles.push((format!("{name} {t:.3}s"), draw(a, c, t)?)); } }
+        for t in [half, worst] { for (name, a, c) in [("before", asset, clip), ("after", next, played)] { tiles.push((format!("{name} {t:.3}s"), draw(a, c, t)?)); } }
         let sheet = dir.join("mend.png");
         contact_sheet(&tiles, 2, None).save(&sheet)?;
         report["sheet"] = json!(sheet);
@@ -230,18 +429,27 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
 }
 
 /// What was worked out, before it is built.
-struct Found { held: usize, made: Vec<Made>, patch: Patch, free: Vec<f64>, bone: Option<usize>, twin: Option<usize>, peak: Option<f64>, looks: Vec<f64>, half: f64, most: f64, look: String, instead: &'static str }
+struct Found { held: usize, made: Vec<Made>, site: Site, /// The same on the other side, if it is alike.
+    twin: Option<Site>, free: Vec<f64>, other: Vec<f64>, /// The share of the bend up to which it holds.
+    limit: f64, half: f64, most: f64, look: String, instead: &'static str }
 
 struct Case<'a> { a: &'a Args, asset: &'a Asset, clip: &'a Clip, recipe: &'a Recipe, times: &'a [f64], enough: f64, unit: f64 }
 
 impl Case<'_> {
     fn pose(&self, t: f64) -> Poser { let mut p = Poser::new(self.asset); let mut s = vec![[1.0; 3]; p.len()]; self.clip.sample(t, &mut p.q, &mut p.t, &mut s); p }
 
+    /// Hold some of the skin, and less and less of what is round it.
+    fn spare(&self, free: &mut [f64], held: &[usize]) {
+        if held.is_empty() { return; }
+        let reach = 20.0 * self.enough;
+        for (f, d) in free.iter_mut().zip(mend::along(self.asset, held, reach)) { *f *= smoothstep(0.0, reach, d); }
+    }
+
     /// What the skin round `b` needs as that joint alone bends, a step at a time for as long as it
     /// can be put right; how each step was and is; and how little of a move the bones leave.
     fn gone_through(&self, name: &str, b: usize, whole: Quat, most: usize, patch: &Patch) -> (Vec<Vec<V3>>, Vec<(Wear, Wear)>, f64) {
         let asset = self.asset;
-        let without = Without { faces: vec![false; patch.faces.len()], points: patch.inside(&asset.positions) };
+        let without = Without { faces: vec![false; patch.faces.len()], points: patch.sits(&asset.positions) };
         let (mut carry, mut needs, mut seen) = (vec![[0.0; 3]; patch.points.len()], vec![vec![[0.0; 3]; patch.points.len()]], vec![]);
         let mut left: f64 = 1.0;
         for k in 1..=most {
@@ -262,7 +470,7 @@ impl Case<'_> {
             let joint = Some((asset.bones[b].rest, pose.at[b]));
             let moved = |carry: &[V3]| { let mut flat = pose.flat.clone(); for (vs, d) in patch.points.iter().zip(carry) { for v in vs { for k in 0..3 { flat[3 * v + k] += d[k] as f32; } } } patch.take(&pose.on_bones(asset, &flat)) };
             let was = patch.take(&pose.skin);
-            let to = settle(patch, &pose, joint, moved(&carry));
+            let to = settle(patch, &pose, joint, &without.points, moved(&carry));
             let back: Vec<(V3, f64)> = (0..to.len()).map(|i| pose.back(asset, patch.points[i][0], sub(to[i], was[i]))).collect();
             let next: Vec<V3> = back.iter().map(|b| b.0).collect();
             let (before, after) = (wear(patch, &pose, &was, joint, &without), wear(patch, &pose, &moved(&next), joint, &without));
@@ -276,7 +484,7 @@ impl Case<'_> {
     }
 
     /// The skin round a joint, from a little of its worst bend to all of it.
-    fn bend(&self, name: &str, most: usize, report: &mut Value) -> Result<Option<Found>> {
+    fn bend(&self, name: &str, most: usize, spared: &[usize], report: &mut Value) -> Result<Option<Found>> {
         let (a, asset) = (self.a, self.asset);
         let b = *asset.bone_index.get(name).with_context(|| format!("no bone is called {name:?}. There are {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
         ensure!(asset.bones[b].parent.is_some(), "{name} is the root, which has no joint above it");
@@ -290,11 +498,13 @@ impl Case<'_> {
         if past > 0.5 { report["first"] = json!(format!("{name} is bent {past:.1} degrees past its limit at {t:.3}s. Put the clip right first: a shape would only hide it.")); }
         let (mut free, two) = around_joint(asset, b);
         hold(asset, &mut free, self.enough);
+        let area = free.clone();
+        self.spare(&mut free, spared);
         let whole = self.pose(t).q[b];
         let share = |v: &V3| dot(*v, by) / dot(by, by);
         // Up to where it holds, and evenly through the bend.
         let looks = |limit: f64| -> Vec<usize> {
-            let mut l: Vec<usize> = (1..=9).filter_map(|k| { let x = limit * k as f64 / 9.0; (0..turns.len()).filter(|i| share(&turns[*i]) <= limit + 0.02).min_by(|p, q| (share(&turns[*p]) - x).abs().total_cmp(&(share(&turns[*q]) - x).abs())) }).collect();
+            let mut l: Vec<usize> = (1..=24).filter_map(|k| { let x = limit * k as f64 / 24.0; (0..turns.len()).filter(|i| share(&turns[*i]) <= limit + 0.02).min_by(|p, q| (share(&turns[*p]) - x).abs().total_cmp(&(share(&turns[*q]) - x).abs())) }).collect();
             l.sort_unstable();
             l.dedup();
             l
@@ -320,10 +530,9 @@ impl Case<'_> {
                 (0..was.len()).filter(|p| now[*p] > was[*p].max(self.enough) + 0.5 * self.enough).flat_map(|p| patch.points[p].iter().copied()).collect::<Vec<_>>()
             }).collect();
             if deeper.is_empty() { break (patch, needs, seen, left); }
-            let reach = 40.0 * self.enough;
-            for (f, d) in free.iter_mut().zip(mend::along(asset, &deeper, reach)) { *f *= smoothstep(0.0, reach, d); }
+            self.spare(&mut free, &deeper);
         };
-        if again > 1 { report["heldBack"] = json!("Some of this skin lies against other skin in this clip, so the shape is held back there."); }
+        if again > 1 || !spared.is_empty() { report["heldBack"] = json!("Some of this skin lies against other skin in this clip, so the shape is held back there."); }
         let good = seen.len();
         let bent = |k: usize| scale(by, k as f64 / STEPS as f64);
         if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) { report["before"] = told(w, self.unit); report["next"] = json!(format!("The skin round {name} is sound at its furthest bend, so there is nothing to put right.")); return Ok(None); } }
@@ -336,27 +545,38 @@ impl Case<'_> {
         let most = needs.iter().flatten().map(|v| len(*v)).fold(0.0, f64::max);
         let (knots, off) = steps(&needs, (0.12 * most).max(0.5 * self.enough), a.shapes);
         report["betweenM"] = json!(r(off * self.unit));
-        let (right, paired) = match name.strip_suffix("_L").map(|n| (n, "_R")).or(name.strip_suffix("_R").map(|n| (n, "_L"))) { Some((n, o)) if asset.bone_index.contains_key(&format!("{n}{o}")) => (o == "_L", Some(n)), _ => (false, None) };
-        let twin = paired.and_then(|n| asset.bone_index.get(&format!("{n}{}", if right { "_L" } else { "_R" })).copied());
+        // Both sides are given it if the skin of the other is this one's mirror image.
+        let mut there = vec![0.0; free.len()];
+        let mut twin = None;
+        if let Some((n, o)) = other(name).and_then(|n| { let b = *asset.bone_index.get(&n)?; Some((n, b)) }) {
+            there = around_joint(asset, o).0;
+            hold(asset, &mut there, self.enough);
+            let (p, q) = (asset.bones[b].rest, asset.bones[o].rest);
+            let apart = len(sub([-p[0], p[1], p[2]], q));
+            let within = 4.0 * self.enough;
+            // One that has a shape of its own on this bend would have two.
+            let shaped = |n: &str| asset.layout.shapes.iter().filter(|s| s.follow.as_ref().is_some_and(|f| f.bones.iter().any(|b| b == n))).count();
+            let odd = if apart > within || shaped(name) != shaped(&n) { Some(q) } else { mend::unlike(asset, &patch, &there, &needs[needs.len() - 1].iter().map(|v| len(*v)).collect::<Vec<_>>(), within) };
+            match odd {
+                Some(at) => report["otherSide"] = json!({"bone": n, "at": at.map(r), "look": format!("{n} isn't the mirror image of {name} there, so it gets no shape. Run this again with --bone {n}")}),
+                None => { let own = around_joint(asset, o).1; twin = Some(Site { bone: Some(o), by: [by[0], -by[1], -by[2]], patch: Patch::new(asset, &there, move |a, b| own[a] > 0.5 && own[b] > 0.5), seat: vec![] }); }
+            }
+        }
         let skin = flat(asset, &patch, &free);
         let made = knots.windows(2).enumerate().map(|(i, w)| {
             let goal: Vec<V3> = (0..needs[0].len()).map(|p| if i == 0 { needs[w[1]][p] } else { sub(needs[w[1]][p], needs[w[0]][p]) }).collect();
-            let mut m = written(&skin, goal, (0.08 * most).max(0.5 * self.enough), right);
-            let by = bent(w[1]).map(|x| round_dp(x.to_degrees(), 3));
-            let mut f = json!({"bones": [paired.unwrap_or(name)], "by": if right { [by[0], -by[1], -by[2]] } else { by }});
-            if w[0] > 0 { f["from"] = json!(round_dp(w[0] as f64 / w[1] as f64, 4)); }
-            m.value["follow"] = f;
-            if paired.is_some() { m.value["pair"] = json!(true); }
-            m
+            let (whole, from) = (bent(w[1]), w[0] as f64 / w[1] as f64);
+            // What it does with the bend, for one that is to play in this clip only.
+            let track: Vec<[f64; 2]> = self.clip.times.iter().map(|t| { let t = *t as f64; [t, ((dot(turn(self.pose(t).q[b]), whole) / dot(whole, whole) - from) / (1.0 - from)).clamp(0.0, 1.0)] }).collect();
+            written(&skin, goal, (0.08 * most).max(0.5 * self.enough), Some((whole, from)), thin(&track))
         }).collect();
         let limit = good as f64 / STEPS as f64;
-        let looks = looks(limit).into_iter().map(|i| self.times[i]).collect();
         let half = (0..turns.len()).min_by(|p, q| (share(&turns[*p]) - 0.5 * limit).abs().total_cmp(&(share(&turns[*q]) - 0.5 * limit).abs())).map(|i| self.times[i]).unwrap();
-        Ok(Some(Found { held: good, made, patch, free, bone: Some(b), twin, peak: (good < STEPS).then_some(t), looks, half, most, look: name.into(), instead: "Bend the joint less, or share the bend with the ones beside it." }))
+        Ok(Some(Found { held: good, made, site: Site { bone: Some(b), by, patch, seat: vec![] }, twin, free: area, other: there, limit, half, most, look: name.into(), instead: "Bend the joint less, or share the bend with the ones beside it." }))
     }
 
     /// The skin of two parts where they press together in this clip.
-    fn meet(&self, names: &str, base: &Recipe, report: &mut Value) -> Result<Option<Found>> {
+    fn meet(&self, names: &str, base: &Recipe, spared: &[usize], report: &mut Value) -> Result<Option<Found>> {
         let (a, asset) = (self.a, self.asset);
         let (x, y) = names.split_once(',').with_context(|| format!("--between is two parts, A,B: got {names:?}"))?;
         let shown = Shown { from: From::Clay(Box::new(asset.clone()), vec![self.clip.clone()]), built: Built { carriers: Default::default(), rows: rows(base), onto: Some(onto(&asset.layout, self.recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
@@ -367,9 +587,10 @@ impl Case<'_> {
         report["between"] = json!([whole_name(one), whole_name(two)]);
         let of = |v: usize| { let lead = lead(&l.joints[v], &l.weights[v]) as u32; let has = |s: &Side| s.parts.contains(&asset.region[v]) || s.bones.contains(&lead); if has(one) { 1u8 } else if has(two) { 2 } else { 0 } };
         let side: Vec<u8> = (0..asset.vertex_count()).map(of).collect();
-        let keys: Vec<f64> = self.clip.times.iter().map(|t| *t as f64).filter(|t| *t >= self.times[0] - 1e-6 && *t <= self.times[self.times.len() - 1] + 1e-6).collect();
+        // Between two keys too, and at both ends of the part that was asked about.
+        let keys = self.times;
         // Where any skin of one is in the other, a few poses at a time.
-        let deep: Vec<(Vec<usize>, f64)> = meeting(asset, self.clip, &keys, &side, 0.5 * self.enough);
+        let deep: Vec<(Vec<usize>, f64)> = meeting(asset, self.clip, keys, &side, 0.5 * self.enough);
         let bad: Vec<usize> = (0..keys.len()).filter(|i| deep[*i].1 > self.enough).collect();
         let Some(&worst) = bad.iter().max_by(|x, y| deep[**x].1.total_cmp(&deep[**y].1)) else { report["next"] = json!("They don't go into each other then, so there is nothing to put right."); return Ok(None) };
         let deepest = deep[worst].1;
@@ -379,46 +600,43 @@ impl Case<'_> {
         let reach = (4.0 * deepest).max(8.0 * self.enough);
         let mut free: Vec<f64> = mend::along(asset, &from, reach).into_iter().zip(&side).map(|(d, s)| if *s == 0 { 0.0 } else { 1.0 - smoothstep(0.1 * reach, reach, d) }).collect();
         hold(asset, &mut free, self.enough);
-        ensure!(free.iter().any(|f| *f > 0.5), "all of the skin where they meet is protected or carries a part, so no shape may move it. Turn the joints with motion clear");
+        let area = free.clone();
+        self.spare(&mut free, spared);
+        if !spared.is_empty() { report["heldBack"] = json!("Some of this skin would be pushed into other skin, so the shape is held back there."); }
+        ensure!(!spared.is_empty() || free.iter().any(|f| *f > 0.5), "all of the skin where they meet is protected or carries a part, so no shape may move it. Turn the joints with motion clear");
         let sides = side.clone();
         let patch = Patch::new(asset, &free, move |a, b| sides[a] != 0 && sides[b] != 0 && sides[a] != sides[b]);
         let every = bad.len().div_ceil(POSES);
         let mut some: Vec<usize> = bad.iter().copied().step_by(every).chain([worst]).collect();
         some.sort_unstable();
         some.dedup();
+        let seat = patch.seat(asset);
         let needs: Vec<Vec<f32>> = some.par_iter().map(|i| {
             let pose = mend::Posed::new(asset, Some(self.clip), keys[*i]);
             let was = patch.take(&pose.skin);
-            let to = settle(&patch, &pose, None, was.clone());
+            let to = settle(&patch, &pose, None, &seat, was.clone());
             (0..to.len()).flat_map(|i| pose.back(asset, patch.points[i][0], sub(to[i], was[i])).0).map(|x| x as f32).collect()
         }).collect();
         let most = needs.iter().flat_map(|n| n.chunks_exact(3)).map(|v| len([v[0] as f64, v[1] as f64, v[2] as f64])).fold(0.0, f64::max);
         let rows: Vec<Vec<(u32, f32)>> = needs.iter().map(|n| n.iter().enumerate().filter(|x| *x.1 != 0.0).map(|(i, x)| (i as u32, *x)).collect()).collect();
         let (picked, mix) = mend::basis(&rows.iter().collect::<Vec<_>>(), needs[0].len(), (0.12 * most).max(0.5 * self.enough), a.shapes);
-        // Every time at which they press, as stretches of the clip.
-        let gap = self.clip.times.windows(2).map(|w| (w[1] - w[0]) as f64).fold(0.0, f64::max) * 1.01;
+        // Every time at which they press, as stretches of the clip out to the keys round them: a
+        // track is only as good between two keys as it is at both.
+        let around = |t: f64| -> (f64, f64) { let k = &self.clip.times; let i = k.partition_point(|x| (*x as f64) < t - 1e-6); (k[if (k[i.min(k.len() - 1)] as f64) > t + 1e-6 { i.saturating_sub(1) } else { i.min(k.len() - 1) }] as f64, k[i.min(k.len() - 1)] as f64) };
         let mut pressed: Vec<(f64, f64)> = vec![];
-        for i in &bad { match pressed.last_mut() { Some(p) if keys[*i] - p.1 <= gap => p.1 = keys[*i], _ => pressed.push((keys[*i], keys[*i])) } }
+        for (n, i) in bad.iter().enumerate() { let (a, b) = around(keys[*i]); match pressed.last_mut() { Some(p) if n > 0 && bad[n - 1] + 1 == *i || p.1 >= a => p.1 = b.max(p.1), _ => pressed.push((a, b)) } }
         let skin = flat(asset, &patch, &free);
         let made = picked.iter().map(|k| &needs[*k]).enumerate().map(|(k, p)| {
             // A shape is all on where it is needed most.
             let top = mix.iter().map(|w| w[k]).fold(1e-9, f64::max);
             let goal: Vec<V3> = p.chunks_exact(3).map(|v| [v[0] as f64 * top, v[1] as f64 * top, v[2] as f64 * top]).collect();
-            let mut m = written(&skin, goal, (0.08 * most).max(0.5 * self.enough), false);
             let given: Vec<(f64, f64)> = some.iter().zip(&mix).map(|(i, w)| (keys[*i], (w[k] / top).min(1.0))).collect();
             let track: Vec<[f64; 2]> = self.clip.times.iter().map(|t| { let t = *t as f64; [t, eased(t, &given, &pressed, self.clip)] }).collect();
-            m.track = Some(thin(&track));
-            m
+            written(&skin, goal, (0.08 * most).max(0.5 * self.enough), None, thin(&track))
         }).collect();
-        let step = bad.len().div_ceil(9);
-        let mut looks: Vec<f64> = bad.iter().step_by(step).map(|i| keys[*i]).chain([keys[worst]]).chain(self.times.iter().copied().filter(|t| *t > keys[bad[0]] && *t < keys[bad[bad.len() - 1]]).step_by(2 * step + 1)).collect();
-        // And while it comes on and goes off.
-        for p in &pressed { looks.extend([p.0 - 0.5 * EASE, p.1 + 0.5 * EASE].into_iter().filter(|t| *t > 0.0 && *t < self.clip.duration)); }
-        looks.sort_by(f64::total_cmp);
-        looks.dedup();
         let spot = *deep[worst].0.first().unwrap();
         let look = l.names[lead(&l.joints[spot], &l.weights[spot])].clone();
-        Ok(Some(Found { held: 0, made, patch, free, bone: None, twin: None, peak: None, looks, half: keys[bad[0]], most, look, instead: "Turn the joints a little first with motion clear, or let the skin of one give with soft." }))
+        Ok(Some(Found { held: 0, made, site: Site { bone: None, by: [0.0; 3], patch, seat }, twin: None, other: vec![0.0; free.len()], free: area, limit: 1.0, half: keys[bad[0]], most, look, instead: "Turn the joints a little first with motion clear, or let the skin of one give with soft." }))
     }
 }
 

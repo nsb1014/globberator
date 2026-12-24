@@ -211,7 +211,8 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
         let old = read(&v.join("version.json"))?;
         // A copy that someone edited is not this version any more.
         let same = old["recipeSha256"] == hash.as_str() && old["options"] == json!(options) && old["engine"] == ENGINE && bytes(&v, &old).is_ok() && locked(&v, &old).is_ok()
-            && old["references"] == json!(lock_id) && old["standard"] == json!(standard);
+            && old["references"] == json!(lock_id) && old["standard"] == json!(standard)
+            && old["standardUnavailable"] == json!(unavailable);
         if same && state(&v)?["check"] != "stale" { return Ok((v, false)); }
     }
     let mut n = fs::read_dir(&root)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
@@ -300,8 +301,11 @@ fn checked(dir: &Path) -> Result<Value> {
     }
     let mut out = json!({"status": if report["gates"]["pass"] == true && failures.is_empty() { "passed" } else { "failed" }, "failures": failures, "files": files});
     if !held.is_null() { out["reference"] = held; }
+    if !version["standardUnavailable"].is_null() { standard = json!({"unavailable": version["standardUnavailable"]}); }
     if !standard.is_null() { out["standard"] = standard; }
     for (k, file) in files.as_object().unwrap() { out["sha256"][k] = json!(sha(&fs::read(dir.join(file.as_str().unwrap()))?)); }
+    // The views that were compared with, even if someone changed the file since: then the version shows as damaged.
+    if !files["references"].is_null() { out["sha256"]["references"] = version["referencesSha256"].clone(); }
     match before {
         Some((b, stale)) => {
             out["against"] = read(&b.join("version.json"))?["id"].clone();

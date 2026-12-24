@@ -250,6 +250,13 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
         assert_eq!((&v["check"], &v["finished"]), (&json!("passed"), &json!(true)), "{file}: {v}");
         assert!(v["standard"]["unavailable"].as_str().is_some_and(|w| !w.is_empty()) && v["files"]["standard"].is_null(), "{file}: {v}");
     }
+    // A version kept with no standard isn't handed back as if none was asked for.
+    let none = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
+    let lost = keep(&path, &["--wait", "--project", &home]);
+    assert!(none["standard"].is_null() && lost["id"] != none["id"] && lost["standard"]["unavailable"].is_string(), "{none} {lost}");
+    ok(&["kept", r, "--deliver", &to("lost"), "--id", lost["id"].as_str().unwrap(), "--no-video"]);
+    let sent: Value = serde_json::from_slice(&std::fs::read(d.join("lost/delivery.json")).unwrap()).unwrap();
+    assert_eq!(sent["standard"], lost["standard"]);
     assert!(run(&["keep", r, "--project", &home, "--standard", "v1"]).unwrap_err().contains("v1"), "one that is asked for by name must be there");
     std::fs::write(standard.join("asset.glb"), model).unwrap();
     std::fs::copy(d.join("out/delivery.json"), standard.join("standard.json")).unwrap();

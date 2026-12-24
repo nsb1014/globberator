@@ -523,7 +523,7 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
         for (k, g) in asset.layout.glides.iter().enumerate() {
             let to = bones[twin(asset.bone_index[&g.bone])].name.clone();
             let to = other(&g.bone).unwrap_or(to);
-            match asset.layout.glides.iter().position(|o| o.bone == to) { Some(i) => clip.glides[i] = went[k].clone(), None => lost.push(g.bone.clone()) }
+            match asset.layout.glides.iter().position(|o| o.bone == to) { Some(i) => { clip.glides[i] = went[k].clone(); for g in &mut clip.glides[i] { g.off[0] = -g.off[0]; g.turn[1] = -g.turn[1]; g.turn[2] = -g.turn[2]; } } None => lost.push(g.bone.clone()) }
         }
     }
     if let Some(rows) = clip.report["travel"].as_array_mut() {

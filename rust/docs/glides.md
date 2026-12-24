@@ -58,7 +58,7 @@ Each clip has a `glides` row for each limb that moved: how far it went, and
 | `cutShort` | Ask for less, or widen `range`. |
 | `endOff` | The foot moved, by how much and when, since the limb is too short to reach. Glide less, bend the limb more at rest, or set `end` to `"free"`. |
 
-| `skinMovedAfter` | A pad, or a shape that follows the limb itself, moved the body from under the root, or turned it by so many `degrees`. Keep it away from there. |
+| `skinMovedAfter` | A pad, [soft skin](soft.md), or a shape that follows the limb itself, moved the body from under the root, or turned it by so many `degrees`. Keep it away from there. |
 | `squeezedFlat` | At this time the skin under the root is folded flat, so it faces no way at all. Bend or shape the body less there. |
 | `tooClose` | This limb and another that glides go apart or together by more than the skin between them can follow. Glide them less at the same time, or mount them further apart. |
 
@@ -84,7 +84,7 @@ To ease a bad patch, in this order: glide less, share the motion with the joints
   thin body or across a gap. If the surface ends or turns too sharply before the end of `range`, the build
   stops and says how far it got.
 - It follows the bones of the part in `on` and the shapes on that part's skin, also those that come on with a bend. It doesn't follow [loose
-  skin](loose.md), a pad, or a shape that comes on with the limb itself. `check` warns of `overLoose` or `skinMovedAfter`.
+  skin](loose.md), a pad, soft skin that is pressed, or a shape that comes on with the limb itself. `check` warns of `overLoose` or `skinMovedAfter`.
 - The skin eases round the root. It isn't a second skin that slides over muscle, so a long glide
   stretches it on one side and gathers it on the other. For a bulge over the blade, turn on a [shape](shapes.md) with the same driver.
 - It doesn't go over a cage, a kept mesh or a part that a [link](links.md) moves.

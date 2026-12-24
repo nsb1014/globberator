@@ -122,9 +122,9 @@ pub fn turn(asset: &Asset, clip: &mut Clip, curves: &[(usize, Curve)]) {
             for (at, t) in clip.glides[k].iter_mut().zip(&clip.times) {
                 let v = curve.at(*t as f64);
                 for c in 0..2 {
-                    let to = at[c] as f64 + v[c];
-                    at[c] = clamp(to, range[c][0], range[c][1]) as f32;
-                    let over = (to - at[c] as f64).abs();
+                    let to = at.at[c] as f64 + v[c];
+                    at.at[c] = clamp(to, range[c][0], range[c][1]) as f32;
+                    let over = (to - at.at[c] as f64).abs();
                     if over > past.0 { past = (over, *t as f64); }
                 }
             }

@@ -411,9 +411,9 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
 }
 
 /// Move a limb's carrier `to` its place, and turn the limb so that its foot stays where
-/// it was and as flat, or at `want`. Gives how far off the end is left.
+/// it was and as flat, or at `want`. Gives how it would have to turn and move from there to be so.
 #[allow(clippy::too_many_arguments)]
-pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize], carrier: usize, to: (Quat, V3), want: Option<(Quat, V3)>, q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3]) -> f64 {
+pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize], carrier: usize, to: (Quat, V3), want: Option<(Quat, V3)>, q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3]) -> (Quat, V3) {
     let mut pose = PoseMut { q, t, s };
     let n = bones.len();
     // The last bone is only the tip of the foot. Where there are joints to spare, all of the foot stays.
@@ -425,21 +425,27 @@ pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize]
     let hinged = ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str());
     let own: Vec<Quat> = bones.iter().map(|b| pose.q[*b]).collect();
     let along = pose.world(parents, bones[k]);
-    // `x` of the way from where the root would carry it to where it was.
-    let mut stays = |x: f64| {
+    let root = pose.world(parents, bones[0]).2;
+    let mut stays = |aim: V3, x: f64| {
         for (b, q) in bones.iter().zip(&own) { pose.q[*b] = *q; }
-        let aim = lerp3(along.2, was.1, x);
         solve(&mut pose, parents, &bones[..=k], &vec![QID; k + 1], &limits, hinged, aim, [0.; 3], Some(quat_slerp(along.1, was.0, x)), length);
         len(sub(pose.world(parents, bones[k]).2, aim)) < 1e-4 * length
     };
     // Out of reach, it gives by the least it can. A solver sent after a place it can't
-    // reach wanders, and never the same way on two keys.
-    if !stays(1.) {
+    // reach wanders, and never the same way on two keys. The nearest it can come is on the
+    // way there from the root of the limb. Where its joints keep it off that, it goes as far
+    // as it can from where the root would carry it.
+    if !stays(was.1, 1.) {
+        let (r, whole) = (len(sub(along.2, root)), len(sub(was.1, root)));
+        let straight = |x: f64| add(root, scale(sub(was.1, root), lerp(r, whole, x) / whole.max(1e-12)));
+        let across = |x: f64| lerp3(along.2, was.1, x);
+        let way: &dyn Fn(f64) -> V3 = if whole > r && stays(straight(0.), 0.) { &straight } else { &across };
         let (mut lo, mut hi) = (0., 1.);
-        for _ in 0..14 { let x = 0.5 * (lo + hi); if stays(x) { lo = x } else { hi = x } }
-        stays(lo);
+        for _ in 0..14 { let x = 0.5 * (lo + hi); if stays(way(x), x) { lo = x } else { hi = x } }
+        stays(way(lo), lo);
     }
-    len(sub(pose.world(parents, bones[k]).2, was.1))
+    let now = pose.world(parents, bones[k]);
+    (quat_normalize(quat_mul(was.0, quat_conj(now.1))), sub(was.1, now.2))
 }
 
 /// The bones that hold on with a limb's grips.

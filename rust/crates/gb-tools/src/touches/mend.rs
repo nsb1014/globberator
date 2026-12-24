@@ -393,13 +393,14 @@ impl Case<'_> {
             (0..to.len()).flat_map(|i| pose.back(asset, patch.points[i][0], sub(to[i], was[i])).0).map(|x| x as f32).collect()
         }).collect();
         let most = needs.iter().flat_map(|n| n.chunks_exact(3)).map(|v| len([v[0] as f64, v[1] as f64, v[2] as f64])).fold(0.0, f64::max);
-        let (picked, mix) = mend::basis(&needs.iter().collect::<Vec<_>>(), (0.12 * most).max(0.5 * self.enough), a.shapes);
+        let rows: Vec<Vec<(u32, f32)>> = needs.iter().map(|n| n.iter().enumerate().filter(|x| *x.1 != 0.0).map(|(i, x)| (i as u32, *x)).collect()).collect();
+        let (picked, mix) = mend::basis(&rows.iter().collect::<Vec<_>>(), needs[0].len(), (0.12 * most).max(0.5 * self.enough), a.shapes);
         // Every time at which they press, as stretches of the clip.
         let gap = self.clip.times.windows(2).map(|w| (w[1] - w[0]) as f64).fold(0.0, f64::max) * 1.01;
         let mut pressed: Vec<(f64, f64)> = vec![];
         for i in &bad { match pressed.last_mut() { Some(p) if keys[*i] - p.1 <= gap => p.1 = keys[*i], _ => pressed.push((keys[*i], keys[*i])) } }
         let skin = flat(asset, &patch, &free);
-        let made = picked.iter().enumerate().map(|(k, p)| {
+        let made = picked.iter().map(|k| &needs[*k]).enumerate().map(|(k, p)| {
             // A shape is all on where it is needed most.
             let top = mix.iter().map(|w| w[k]).fold(1e-9, f64::max);
             let goal: Vec<V3> = p.chunks_exact(3).map(|v| [v[0] as f64 * top, v[1] as f64 * top, v[2] as f64 * top]).collect();

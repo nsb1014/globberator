@@ -381,7 +381,9 @@ fn what_makes_no_dent_is_told_from_what_needs_none() {
     let seen = sunk.touch("body", "stone", 0, still["time"].as_f64().unwrap());
     println!("{seen}");
     assert!(sunk.row()["touches"] == 0.0 && still["part"] == "stone" && still["into"] == "body" && still["by"].as_f64().unwrap() > 0.05, "{still}");
-    assert!(gb_tools::gates::soft_flags(&json!([sunk.report])).iter().any(|f| f["severity"] == "warning"));
+    // And what to do about it is another thing: no depth would help.
+    let said = |f: &File| gb_tools::gates::soft_flags(&json!([f.report])).iter().find(|f| f["severity"] == "warning").map(|f| f["look"].as_str().unwrap().to_string()).unwrap();
+    assert!(said(&sunk).contains("doesn't give way at all") && !said(&sunk).contains("depth"), "{}", said(&sunk));
 
     let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06}));
     r["soft"]["again"] = json!({"by": ["fin"], "depth": 0.06});

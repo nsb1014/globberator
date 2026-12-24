@@ -153,7 +153,6 @@ fn a_fast_running_shape_is_measured_all_the_way_through() {
 fn authored_joint_limits_are_checked_too() {
     let mut r = recipe(json!([{"op": "along", "chain": ["reed_a", "reed_b", "reed_c", "reed_d"], "blend": "override",
         "path": [[0, 0, 0], [0, 0.1, 0], [0, 0.17, 0.07], [0, 0.17, 0.17], [0, 0.17, 0.4]]}]), json!({}));
-    r = gb_tools::migrate::migrate(&r, 2).unwrap().0;
     let at = |id: &str, on: &str| json!({"id": id, "parent": on, "at": [0, 0.1, 0], "radius": 0.02});
     let mut b = at("reed_b", "reed_a");
     b["constraint"] = json!({"type": "hinge", "axis": [1, 0, 0], "min": -5, "max": 5});

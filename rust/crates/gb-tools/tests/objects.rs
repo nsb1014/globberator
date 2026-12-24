@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 /// shell. It crawls out and leaves both behind.
 fn worm() -> Value {
     let mut r = gb_tools::ops::new_recipe("worm", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     r["spine"] = json!([{"id": "tail", "y": 0.3, "z": -0.4, "w": 0.06, "h": 0.06}, {"id": "mid", "y": 0.3, "z": 0, "w": 0.08, "h": 0.08}, {"id": "front", "y": 0.3, "z": 0.4, "w": 0.07, "h": 0.07}]);
     r["rig"]["spine"] = json!([{"name": "pelvis", "station": "tail"}, {"name": "chest", "station": "mid"}]);

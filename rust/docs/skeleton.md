@@ -1,10 +1,8 @@
 # Author joint trees
 
-A version 2 recipe can declare its own joints in `skeleton.joints`, beside
+A recipe can declare its own joints in `skeleton.joints`, beside
 the bones its trunk, limbs and parts generate. Authored joints can branch,
-mirror, repeat, bind to a trunk station and carry a limit. Generated rigs
-are unchanged: a recipe without `skeleton` builds exactly as before, and a
-version 1 recipe does not build the field.
+mirror, repeat, bind to a trunk station and carry a limit.
 
 ## Joint fields
 
@@ -218,14 +216,13 @@ hinge axis in teal, and swing cones. `rig.json` lists the same limits under
 `limits`, in rest-world axes and degrees, with their `source`
 (`constraint` or `bendLimits`).
 
-## Version 2 trunk frames and paired items
+## Bent trunks and paired items
 
-On a bent or rolled version 2 trunk, mirrored items use the mount's frame
+On a bent or rolled trunk, mirrored items use the mount's frame
 rather than world X. A tip, a part `on` a mirrored part or `onLimb` a
 mirrored limb, and their motion capability frames all sit at the mirror
 across the lateral axis of their spine mount. Assembly checks every pair with
-`rig.reflection` against that plane. A straight trunk, a version 1 recipe or
-a mount with `frame: "world"` keeps world X.
+`rig.reflection` against that plane. A straight trunk or a mount with `frame: "world"` keeps world X.
 
 ## Hang shapes from the tree
 

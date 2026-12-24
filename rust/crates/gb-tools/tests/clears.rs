@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 fn blank(voxel: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("clears", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"] = json!({"voxel": voxel, "smoothing": 3, "weightFalloff": 0.012});
     r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.08, "h": 0.08}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.08, "h": 0.08}]);
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]});

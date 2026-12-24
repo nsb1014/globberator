@@ -150,11 +150,11 @@ fn spine_overlay(img: &mut Image, spine: &gb_core::Spine, recipe: &Recipe, view:
     use crate::spine_report::{boundary, frame_at_u, normal};
     let at = |p: V3| view.project(add(p, shift), center, extent);
     let n = 64;
-    let centres: Vec<V3> = (0..=n).map(|k| frame_at_u(spine, k as f64 / n as f64).map(|f| f.center)).collect::<Result<_>>()?;
+    let centres: Vec<V3> = (0..=n).map(|k| frame_at_u(spine, k as f64 / n as f64).center).collect();
     for w in centres.windows(2) { line(img, at(w[0]), at(w[1]), WHITE, 2); line(img, at(w[0]), at(w[1]), INK, 1); }
     let mut labels = vec![];
     for (i, st) in spine.stations.iter().enumerate() {
-        let f = match spine.frame_at_arc(spine.arc[i]) { Some(f) => f, None => spine.frame_at(&json!([st.id, st.id, 0.0]))? };
+        let f = spine.frame_at_arc(spine.arc[i]);
         let ring: Vec<Point> = (0..=36).map(|k| at(boundary(&f, k as f64 * 10.0, 1.0))).collect();
         for w in ring.windows(2) { line(img, w[0], w[1], [120, 120, 120], 0); }
         let r = 0.8 * f.w.max(f.h);

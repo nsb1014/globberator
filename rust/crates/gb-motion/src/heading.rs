@@ -1,7 +1,7 @@
 //! Plan locomotion in the trunk's heading.
 //!
 //! The walk solver plans ground travel and footprints along world +Z. A
-//! version 2 trunk may face another way. Instead of teaching every plan about
+//! trunk may face another way. Instead of teaching every plan about
 //! a heading, the clip is baked on a canonical copy of the asset turned about
 //! the vertical axis to face +Z, then every track and travel sample is turned
 //! back. Bones carry no rest rotation, so a turn about Y conjugates each local
@@ -54,7 +54,6 @@ pub struct Canonical {
 /// the turned copy would not be the same creature (a trunk whose mounts keep a
 /// world frame, say) and this fails with the bone that differs.
 pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, Recipe)> {
-    anyhow::ensure!(recipe.version() >= 2, "a version 1 trunk cannot turn");
     let mut v = recipe.0.clone();
     let stations = v.get_mut("spine").and_then(Value::as_array_mut)
         .ok_or_else(|| anyhow::anyhow!("the recipe has no spine stations to turn"))?;

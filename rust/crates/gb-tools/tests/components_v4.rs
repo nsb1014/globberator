@@ -24,7 +24,6 @@ fn p(path: &Path) -> &str { path.to_str().unwrap() }
 /// bone named differently from the source.
 fn destination() -> Value {
     let mut r = gb_tools::ops::new_recipe("Eel", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     let spine = r["spine"].as_array_mut().unwrap();
     spine.insert(1, json!({"id": "waist", "x": -0.2, "y": 0.6, "z": 0.05, "w": 0.15, "h": 0.17}));

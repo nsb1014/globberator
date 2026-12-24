@@ -1,6 +1,6 @@
 # Sculpting the clay
 
-A version 2 recipe can carry a `sculpt` stack. It is an ordered list of
+A recipe can carry a `sculpt` stack. It is an ordered list of
 local edits to the clay field: ridges, grooves, smoothing, recessed orbits
 and scars. Each edit is bounded, named and reversible. The build applies the
 stack after layout and before meshing, then checks what moved against an
@@ -24,8 +24,7 @@ To change the proportions of a whole region, with its eyes and joints, use a
 }
 ```
 
-A version 1 recipe ignores `sculpt`. In version 2 an unknown key anywhere in
-the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
+An unknown key anywhere in the stack fails at its JSON Pointer, for example `/sculpt/ops/2/radus`.
 
 ## Operations
 

@@ -87,7 +87,7 @@ A copy is `gone` if its piece was removed or renamed, and has `no preset` if the
 
 ## Local components
 
-A component carries a version 2 joint subtree and everything that hangs from
+A component carries a joint subtree and everything that hangs from
 it as recipe data. That includes membranes and volumes anchored to its
 joints, parts on its joint sockets and parts mounted on those. Applying one
 edits the destination recipe only. It never runs project code.

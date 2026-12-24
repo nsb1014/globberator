@@ -32,12 +32,9 @@ fn default_is_the_blank_template_with_no_clips() {
     assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
     assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
 
-    // CLI help text matches blank-only creation and guarded v1/v2 migration.
     let usage = gb_tools::cmd::USAGE;
     assert!(usage.contains("new --out RECIPE.json [--name NAME] [--template blank]"), "{usage}");
     assert!(!usage.contains("quadruped includes"), "stale quadruped starter help remained:\n{usage}");
-    assert!(usage.contains("migrate RECIPE --to 1|2 --out NEW.json"), "{usage}");
-    assert!(usage.contains("recipe.lossyDowngrade"), "{usage}");
 
     let r = read_json(&a);
     assert_eq!(r["limbs"], json!([]));
@@ -133,74 +130,23 @@ fn stale_invalid_and_missing_host_edits_fail_atomically() {
     assert!(d["message"].as_str().unwrap().contains("MISSING"), "{d}");
 }
 
-/// Decoded RGBA pixels of a render, so PNG encoder changes cannot hide a
-/// geometric difference.
-fn decoded(path: &Path) -> (usize, usize, Vec<u8>) {
-    gb_render::image::Image::load_png(&std::fs::read(path).unwrap()).unwrap()
-}
-
 #[test]
-fn ignored_station_x_warns_without_changing_output() {
-    let tmp = scratch("blank-ignored");
-    let (blank, _) = new_recipe(&tmp, "blank.json", None);
-    let mut r = read_json(&blank);
-    r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
-    r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
-    let control = tmp.join("control.json");
-    write_json(&control, &r);
-    r["spine"][1]["x"] = json!(0.35);
-    let offset = tmp.join("offset.json");
-    write_json(&offset, &r);
-
-    let graph_c = cli(&["rig", "resolve", control.to_str().unwrap()]).unwrap();
-    let graph_o = cli(&["rig", "resolve", offset.to_str().unwrap()]).unwrap();
-    assert!(graph_c.get("warnings").is_none(), "{}", graph_c["warnings"]);
-    let w = graph_o["warnings"].as_array().expect("offset recipe reports warnings");
-    assert_eq!(w.len(), 1, "{w:?}");
-    assert_eq!((w[0]["code"].as_str(), w[0]["path"].as_str(), w[0]["severity"].as_str()),
-        (Some("recipe.ignoredField"), Some("/spine/1/x"), Some("warning")));
-    for key in ["bones", "contacts", "sockets", "anatomy"] {
-        assert_eq!(graph_o[key], graph_c[key], "{key} changed");
-    }
-
-    for (name, path) in [("control", &control), ("offset", &offset)] {
-        let res = cli(&["render", path.to_str().unwrap(), "--views", "top", "--size", "240x180",
-            "--out", tmp.join(name).to_str().unwrap()]).unwrap();
-        assert_eq!(res.get("warnings").is_some(), name == "offset", "{res}");
-    }
-    assert_eq!(decoded(&tmp.join("offset/top.png")), decoded(&tmp.join("control/top.png")),
-        "an ignored field changed the top-view mask");
-
-    let glb_c = build(&control, &tmp.join("glb_control"));
-    let glb_o = build(&offset, &tmp.join("glb_offset"));
-    assert_eq!(std::fs::read(glb_o).unwrap(), std::fs::read(glb_c).unwrap(), "an ignored field changed the GLB");
-}
-
-#[test]
-fn unknown_fields_warn_and_newer_versions_are_rejected() {
+fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
     let tmp = scratch("blank-version");
     let (blank, _) = new_recipe(&tmp, "blank.json", None);
-    let mut r = read_json(&blank);
-    r["colour"] = json!("red");
-    let odd = tmp.join("odd.json");
-    write_json(&odd, &r);
-    let res = cli(&["describe", odd.to_str().unwrap()]).unwrap();
-    assert_eq!(res["warnings"][0]["path"], "/colour", "{res}");
-
-    // Apply reports warnings for the recipe it wrote.
-    let ops = tmp.join("ops.json");
-    write_json(&ops, &json!([{"op": "set", "path": "spine.1.roll", "value": 15}]));
-    let next = tmp.join("next.json");
-    let res = cli(&["apply", blank.to_str().unwrap(), ops.to_str().unwrap(), "--out", next.to_str().unwrap()]).unwrap();
-    assert_eq!(res["warnings"][0]["path"], "/spine/1/roll", "{res}");
-
-    // Phase 2 made version 2 readable; the next unsupported version is 3.
-    r["version"] = json!(3);
-    let v3 = tmp.join("v3.json");
-    write_json(&v3, &r);
-    let out = tmp.join("v3-build");
-    let d = fails_atomically(&v3, &out, &["build", v3.to_str().unwrap(), "--out", out.to_str().unwrap()]);
-    assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.unsupportedVersion"), Some("/version")));
+    let blank = read_json(&blank);
+    for (name, key, value, code) in [("odd", "colour", json!("red"), "recipe.unknownField"), ("newer", "version", json!(2), "recipe.unsupportedVersion"),
+        ("other", "format", json!("something.else"), "recipe.format"), ("old", "format", json!("globberator3js.recipe"), "recipe.oldFormat")] {
+        let mut r = blank.clone();
+        r[key] = value;
+        let path = tmp.join(format!("{name}.json"));
+        write_json(&path, &r);
+        let out = tmp.join(format!("{name}-build"));
+        let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+        assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some(code), Some(format!("/{key}").as_str())), "{name}");
+        // The old format says how to move a recipe over.
+        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "\"frame\": \"world\""] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
+    }
 }
 
 #[test]
@@ -236,24 +182,3 @@ fn a_removed_template_is_named_and_writes_nothing() {
     assert!(!out.exists());
 }
 
-#[test]
-fn zero_radius_is_kept_on_load_but_rejected_as_a_new_edit() {
-    let tmp = scratch("blank-zero");
-    let source = tmp.join("zero.json");
-    write_json(&source, &pointed_tail());
-    let s = source.to_str().unwrap();
-    // The version 1 reader accepted the explicit zero, so loading still does.
-    cli(&["rig", "resolve", s]).unwrap();
-    // An unrelated edit leaves the existing zero untouched and succeeds.
-    let rename = tmp.join("rename.json");
-    write_json(&rename, &json!([{"op": "set", "path": "name", "value": "Renamed"}]));
-    let renamed = tmp.join("renamed.json");
-    cli(&["apply", s, rename.to_str().unwrap(), "--out", renamed.to_str().unwrap()]).unwrap();
-    assert_eq!(read_json(&renamed)["spine"][0]["w"], 0);
-    // Setting a new zero radius is rejected with its path, atomically.
-    let zero = tmp.join("set-zero.json");
-    write_json(&zero, &json!([{"op": "set", "path": "spine.2.h", "value": 0}]));
-    let out = tmp.join("next.json");
-    let d = fails_atomically(&source, &out, &["apply", s, zero.to_str().unwrap(), "--out", out.to_str().unwrap()]);
-    assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("recipe.invalidField"), Some("/spine/2/h")));
-}

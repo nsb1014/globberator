@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 /// A plain round trunk.
 fn recipe(ops: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("lined", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.01);
     if !ops.is_null() { r["sculpt"] = json!({"ops": ops}); }
     r

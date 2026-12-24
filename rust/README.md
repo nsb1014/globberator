@@ -22,4 +22,4 @@ To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the
 structural checks, run `npm ci --prefix tools`. For Blender editing, use the
-[local handoff](../docs/local-handoff.md). The recipe format is `globberator3js.recipe`.
+[local handoff](../docs/local-handoff.md). The recipe format is `globberator.recipe`, version 1.

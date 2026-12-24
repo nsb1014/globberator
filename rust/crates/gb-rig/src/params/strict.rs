@@ -1,7 +1,5 @@
 //! Nested block validation for `body`, `body.params`, `motion`, `skin`,
-//! `anatomy`, `expectations` and `rig`. Version 2 refuses unknown keys; version 1
-//! reports unknown keys as `recipe.ignoredField` warnings at the same JSON
-//! Pointers. Dynamic map keys (clip names, bones, limb IDs, track names) stay
+//! `anatomy`, `expectations` and `rig`. Unknown keys are refused. Dynamic map keys (clip names, bones, limb IDs, track names) stay
 //! open. Existing typed readers continue to check variant-specific schemas
 //! (ops, finWave, paint, anatomy metrics, diffusion, deformation rules).
 use super::pointer;
@@ -18,14 +16,9 @@ struct NestedUnknown {
 }
 
 impl NestedUnknown {
-    fn diagnostic(&self, error: bool) -> Diagnostic {
-        let msg = format!("{} has no field {:?}", self.owner, self.key);
-        let fix = format!("Use one of: {}", self.known.join(", "));
-        if error {
-            Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), msg, fix)
-        } else {
-            Diagnostic::warning("recipe.ignoredField", self.id.clone(), self.path.clone(), msg, fix)
-        }
+    fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), format!("{} has no field {:?}", self.owner, self.key),
+            format!("Use one of: {}", self.known.join(", ")))
     }
 }
 
@@ -232,11 +225,7 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
 
 pub(super) fn refuse(r: &Value) -> Result<()> {
     if let Some(u) = collect_unknown(r).into_iter().next() {
-        return Err(u.diagnostic(true).into());
+        return Err(u.diagnostic().into());
     }
     Ok(())
-}
-
-pub(super) fn warnings(r: &Value) -> Vec<Diagnostic> {
-    collect_unknown(r).into_iter().map(|u| u.diagnostic(false)).collect()
 }

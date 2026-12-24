@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 /// A trunk with a tail of three joints.
 fn recipe(clip: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("drifter", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.03);
     r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.8 + 0.4 * i as f64, "w": 0.12, "h": 0.12})).collect::<Vec<_>>());
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});

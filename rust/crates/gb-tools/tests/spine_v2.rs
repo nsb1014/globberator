@@ -1,6 +1,4 @@
-//! Version 2 stations
-//! with x, roll and section extents, the explicit migration, and the phase 2
-//! row of the swimmer integration slice, asserted on the resolver and on the
+//! Stations with x, roll and section extents, and the bent swimmer integration slice, asserted on the resolver and on the
 //! exported GLB. Everything runs through the command handler shared by the
 //! CLI and MCP.
 mod common;
@@ -20,9 +18,8 @@ const CHAIN: [V3; 3] = [[0.0, 0.0, 0.0], [0.0, 0.12, 0.0], [0.0, 0.22, 0.0]];
 
 /// The integration slice swimmer: the blank template with station `mid` and
 /// bone `bend`, the example sail on `mid`, and an authored swim.
-fn swimmer(version: u64, mid_x: Option<f64>) -> Value {
+fn swimmer(mid_x: Option<f64>) -> Value {
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
-    r["version"] = json!(version);
     // The voxel `build` uses in these tests, so resolver and GLB ground the same clay.
     r["clay"]["voxel"] = json!(0.016);
     let mut mid = json!({"id": "mid", "y": 0.63, "z": 0, "w": 0.16, "h": 0.18});
@@ -91,91 +88,13 @@ fn sag(w: usize, h: usize, m: &[bool]) -> f64 {
 }
 
 #[test]
-fn version_1_ignores_x_roll_and_extents_and_builds_unchanged() {
-    let tmp = scratch("v2-legacy");
-    let control = save(&tmp, "control.json", &swimmer(1, None));
-    let mut r = swimmer(1, None);
-    for (k, v) in [("x", json!(DX)), ("roll", json!(30)), ("left", json!(0.3)), ("ventral", json!(0.05)), ("exponent", json!(4))] {
-        r["spine"][1][k] = v;
-    }
-    let ignored = save(&tmp, "ignored.json", &r);
-    let res = cli(&["rig", "resolve", ignored.to_str().unwrap()]).unwrap();
-    let paths: Vec<&str> = res["warnings"].as_array().unwrap().iter().map(|w| w["path"].as_str().unwrap()).collect();
-    assert_eq!(paths, ["/spine/1/x", "/spine/1/roll", "/spine/1/left", "/spine/1/ventral", "/spine/1/exponent"]);
-    assert!(res["warnings"][0]["fix"].as_str().unwrap().contains("migrate RECIPE --to 2"), "{}", res["warnings"][0]);
-    assert_eq!(resolver_rest(&ignored), resolver_rest(&control));
-    assert_eq!(top_mask(&ignored, &tmp.join("top_ignored")), top_mask(&control, &tmp.join("top_control")));
-    let (a, b) = (build(&control, &tmp.join("glb_control")), build(&ignored, &tmp.join("glb_ignored")));
-    assert_eq!(digest(&a), digest(&b), "an ignored version 1 field changed the GLB");
-}
-
-#[test]
-fn migration_applies_ignored_fields_into_a_new_file_and_is_idempotent() {
-    let tmp = scratch("v2-migrate");
-    let src = save(&tmp, "offset_v1.json", &swimmer(1, Some(DX)));
-    let before = digest(&src);
-    let out = tmp.join("offset_v2.json");
-    let res = cli(&["migrate", src.to_str().unwrap(), "--to", "2", "--out", out.to_str().unwrap()]).unwrap();
-    assert_eq!(digest(&src), before, "migrate changed its source");
-    assert_eq!((res["from"].as_u64(), res["to"].as_u64(), res["unchanged"].as_bool()), (Some(1), Some(2), Some(false)));
-    assert_eq!(res["applied"], json!([{"path": "/spine/1/x", "station": "mid", "field": "x", "value": DX}]));
-    // The sail's mount frame is turned from world axes once x applies, so the
-    // migration keeps its version 1 orientation explicitly and says so.
-    assert_eq!(res["pinned"].as_array().unwrap().len(), 1, "{res}");
-    assert_eq!(res["pinned"][0]["path"], "/parts/0/mount/frame");
-    let moved: Vec<&str> = res["moved"].as_array().unwrap().iter().map(|m| m["bone"].as_str().unwrap()).collect();
-    assert_eq!(moved, ["bend", "sail", "sail_1", "sail_end"], "{res}");
-    assert_eq!(res["moved"][0]["delta"], json!([DX, 0.0, 0.0]));
-    let v2 = read_json(&out);
-    assert_eq!(v2["version"], 2);
-    assert_eq!(v2["parts"][0]["mount"]["frame"], "world");
-
-    // Migrating again names the same content and writes it unchanged.
-    let again = tmp.join("again.json");
-    let res = cli(&["migrate", out.to_str().unwrap(), "--to", "2", "--out", again.to_str().unwrap()]).unwrap();
-    assert_eq!(res["unchanged"], true);
-    assert_eq!(std::fs::read(&again).unwrap(), std::fs::read(&out).unwrap(), "migrating twice changed the file");
-
-    // An existing destination, an unknown field or a version 2 violation
-    // fails before anything is written.
-    let err = cli(&["migrate", src.to_str().unwrap(), "--to", "2", "--out", out.to_str().unwrap()]).unwrap_err();
-    assert!(format!("{err:#}").contains("new file"), "{err:#}");
-    let mut odd = swimmer(1, None);
-    odd["colour"] = json!("red");
-    let odd = save(&tmp, "odd.json", &odd);
-    let dest = tmp.join("odd_v2.json");
-    let err = cli(&["migrate", odd.to_str().unwrap(), "--to", "2", "--out", dest.to_str().unwrap()]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-    assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", "/colour"));
-    assert!(!dest.exists());
-    let zero = save(&tmp, "zero.json", &pointed_tail());
-    let dest = tmp.join("zero_v2.json");
-    let err = cli(&["migrate", zero.to_str().unwrap(), "--to", "2", "--out", dest.to_str().unwrap()]).unwrap_err();
-    let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-    assert_eq!((d.code, d.path.as_str()), ("recipe.invalidField", "/spine/0/w"));
-    assert!(!dest.exists());
-}
-
-#[test]
-fn migrating_a_planar_trunk_keeps_its_rig() {
-    let tmp = scratch("v2-planar");
-    let src = save(&tmp, "control_v1.json", &swimmer(1, None));
-    let out = tmp.join("control_v2.json");
-    let res = cli(&["migrate", src.to_str().unwrap(), "--to", "2", "--out", out.to_str().unwrap()]).unwrap();
-    assert_eq!((res["applied"].clone(), res["pinned"].clone(), res["moved"].clone()), (json!([]), json!([]), json!([])), "{res}");
-    let (a, b) = (resolver_rest(&src), resolver_rest(&out));
-    assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
-    for (k, p) in &a { assert_close(k, b[k], *p, RESOLVER); }
-}
-
-#[test]
 fn swimmer_slice_station_move_follows_the_transported_frame() {
     let tmp = scratch("v2-slice");
-    let control = save(&tmp, "control.json", &swimmer(2, None));
-    let offset = save(&tmp, "offset.json", &swimmer(2, Some(DX)));
+    let control = save(&tmp, "control.json", &swimmer(None));
+    let offset = save(&tmp, "offset.json", &swimmer(Some(DX)));
     for p in [&control, &offset] {
         let res = cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap();
-        assert!(res.get("warnings").is_none(), "a version 2 recipe reported {}", res["warnings"]);
+        assert!(res.get("warnings").is_none(), "the recipe reported {}", res["warnings"]);
     }
 
     // Resolver world rest. Assembly grounds the creature, which moves every
@@ -275,7 +194,7 @@ fn straight_vertical_s_bend_rolled_and_tight_trunks_build() {
     for (name, spine) in shapes {
         let n = spine.as_array().unwrap().len();
         let ids: Vec<String> = spine.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect();
-        let r = json!({"format": "globberator3js.recipe", "version": 2, "name": name, "clay": {"voxel": 0.008},
+        let r = json!({"format": "globberator.recipe", "version": 1, "name": name, "clay": {"voxel": 0.008},
             "spine": spine, "rig": {"spine": [{"name": "pelvis", "station": ids[0]}, {"name": "chest", "station": ids[n - 1]}]},
             "body": {"part": "spine_body", "params": {}}, "limbs": [], "parts": [], "motion": {"include": []}});
         let path = save(&tmp, &format!("{name}.json"), &r);
@@ -292,7 +211,7 @@ fn straight_vertical_s_bend_rolled_and_tight_trunks_build() {
 }
 
 #[test]
-fn version_2_rejects_unknown_fields_bad_values_and_folds_with_a_pointer() {
+fn unknown_fields_bad_values_and_folds_are_refused_with_a_pointer() {
     let tmp = scratch("v2-strict");
     let cases: Vec<(&str, Box<dyn Fn(&mut Value)>, &str, &str)> = vec![
         ("unknown top-level", Box::new(|r: &mut Value| { r["colour"] = json!("red"); }), "recipe.unknownField", "/colour"),
@@ -316,7 +235,7 @@ fn version_2_rejects_unknown_fields_bad_values_and_folds_with_a_pointer() {
         }), "spine.foldover", "/spine"),
     ];
     for (name, edit, code, path) in cases {
-        let mut r = swimmer(2, None);
+        let mut r = swimmer(None);
         edit(&mut r);
         let p = save(&tmp, &format!("{}.json", name.replace(' ', "_")), &r);
         let out = tmp.join(format!("{}_out", name.replace(' ', "_")));
@@ -337,8 +256,8 @@ fn version_2_rejects_unknown_fields_bad_values_and_folds_with_a_pointer() {
 #[test]
 fn paired_seated_parts_mirror_across_the_local_lateral_axis() {
     let tmp = scratch("v2-pairs");
-    let with_ears = |version: u64, x: Option<f64>| {
-        let mut r = swimmer(version, x);
+    let with_ears = |x: Option<f64>| {
+        let mut r = swimmer(x);
         r["parts"].as_array_mut().unwrap().push(json!({"uid": "ear", "part": "prims", "orient": "face", "mirror": true, "params": bead(true),
             "mount": {"bind": ["r0", "mid", 1], "theta": 40, "depth": 1}}));
         r
@@ -357,13 +276,11 @@ fn paired_seated_parts_mirror_across_the_local_lateral_axis() {
     let reflect = |p: V3, c: V3, l: V3| sub(p, scale(l, 2.0 * dot(sub(p, c), l)));
     let world_mirror = |p: V3| [-p[0], p[1], p[2]];
 
-    // A planar version 2 trunk places the pair exactly as version 1 does.
-    let v1 = attachments(&save(&tmp, "v1.json", &with_ears(1, None)));
-    let planar = attachments(&save(&tmp, "planar.json", &with_ears(2, None)));
-    assert_eq!(planar, v1, "a planar version 2 trunk moved a seated pair");
-    assert_eq!(v1[1].0, world_mirror(v1[0].0));
+    // On a trunk in the midplane the pair mirrors across world X.
+    let planar = attachments(&save(&tmp, "planar.json", &with_ears(None)));
+    assert_eq!(planar[1].0, world_mirror(planar[0].0));
 
-    let offset = save(&tmp, "offset.json", &with_ears(2, Some(DX)));
+    let offset = save(&tmp, "offset.json", &with_ears(Some(DX)));
     let frames = cli(&["describe", offset.to_str().unwrap()]).unwrap()["frames"].clone();
     let st = &frames["stations"][1];
     let (c, l) = (v3(&st["center"]), v3(&st["lateral"]));
@@ -390,14 +307,14 @@ fn paired_seated_parts_mirror_across_the_local_lateral_axis() {
     assert_eq!(q["trunkBone"], "bend");
 }
 
-/// `rig edit` takes a world delta. On a bent version 2 trunk a limb pair is
+/// `rig edit` takes a world delta. On a bent trunk a limb pair is
 /// authored in its mount frame, so the left joint moves by the delta and the
 /// right joint by its reflection across the mount's lateral axis, in both
 /// construct and pivot mode.
 #[test]
 fn rig_edit_moves_a_turned_limb_pair_by_the_world_delta() {
     let tmp = scratch("v2-rig-edit");
-    let mut r = swimmer(2, Some(DX));
+    let mut r = swimmer(Some(DX));
     r["limbs"] = json!([{"uid": "fin", "generator": "chain", "role": "fin",
         "mount": {"bind": ["r0", "mid", 1], "theta": -10, "depth": 0.9},
         "segments": [[0.12, -0.03, 0], [0.1, -0.02, -0.03]], "radii": [0.035, 0.025, 0.012]}]);
@@ -438,7 +355,7 @@ fn surface_answers_remount_on_superellipse_and_ellipse_sections() {
         "segments": [[0.05, 0, 0], [0.04, 0, 0]], "radii": [0.02, 0.015, 0.01]});
     let v3 = |v: &Value| -> V3 { [0, 1, 2].map(|i| v[i].as_f64().unwrap()) };
     for (name, exponent) in [("superellipse", 4.0), ("ellipse", 2.0)] {
-        let mut r = swimmer(2, Some(DX));
+        let mut r = swimmer(Some(DX));
         for (k, v) in [("left", 0.16), ("right", 0.22), ("dorsal", 0.2), ("ventral", 0.12), ("roll", 12.0), ("exponent", exponent)] {
             r["spine"][1][k] = json!(v);
         }

@@ -7,7 +7,7 @@
 //! reflection, rotation-minimising), so left and right are never inferred
 //! from world X on a bent trunk. Roll then turns the section about the
 //! tangent. A curve that stays in the YZ plane with no roll keeps lateral =
-//! +X exactly, matching the version 1 frame.
+//! +X exactly.
 use crate::diagnostic::Diagnostic;
 use crate::math::*;
 use crate::pchip::Pchip;
@@ -85,7 +85,7 @@ pub fn rotate_about(v: V3, t: V3, deg: f64) -> V3 {
 
 /// Deterministic first lateral axis: horizontal and perpendicular to the
 /// first tangent, signed toward +X (the creature's left). For any trunk that
-/// starts in the YZ plane this is exactly +X, the version 1 frame. A trunk
+/// starts in the YZ plane this is exactly +X. A trunk
 /// that starts vertically falls back to world X projected off the tangent.
 pub fn initial_lateral(t: V3) -> V3 {
     let h = cross([0.0, 1.0, 0.0], t);
@@ -314,7 +314,7 @@ mod tests {
     }
     /// The resolver tolerance, in recipe units.
     const RESOLVER: f64 = 1e-5;
-    fn curved(stations: Vec<Station>) -> Spine { Spine::curved(stations).unwrap() }
+    fn curved(stations: Vec<Station>) -> Spine { Spine::new(stations).unwrap() }
     fn close(a: V3, b: V3, tol: f64) -> bool { len(sub(a, b)) <= tol }
     fn orthonormal(f: (V3, V3, V3, V3)) {
         let (_, t, l, u) = f;
@@ -337,26 +337,24 @@ mod tests {
     }
 
     #[test]
-    fn straight_trunk_matches_the_version_1_frame() {
+    fn a_trunk_on_the_midline_keeps_its_frame_level() {
         let stations = vec![st("a", 0.0, 0.5, -0.5), st("b", 0.0, 0.62, 0.0), st("c", 0.0, 0.55, 0.5)];
-        let v1 = Spine::new(stations.clone());
-        let v2 = curved(stations);
+        let v2 = curved(stations.clone());
         for u in [0.0, 0.2, 0.5, 0.77, 1.0] {
-            let f = v2.frame_at_arc(u * v2.length()).unwrap();
+            let f = v2.frame_at_arc(u * v2.length());
             assert_eq!(f.lateral, [1.0, 0.0, 0.0], "a YZ trunk keeps lateral exactly +X at u={u}");
             assert!((f.up[0]).abs() == 0.0 && f.up[1] > 0.0);
         }
-        for id in ["a", "b", "c"] {
-            let (a, b) = (v1.frame_at(&json!([id, id, 0])).unwrap(), v2.frame_at(&json!([id, id, 0])).unwrap());
-            assert!(close(a.center, b.center, 1e-12), "station {id} moved");
-            assert_eq!(a.lateral, b.lateral);
+        for s in &stations {
+            let f = v2.frame_at(&json!([s.id, s.id, 0])).unwrap();
+            assert!(close(f.center, s.p(), 1e-12), "station {} moved", s.id);
         }
     }
 
     #[test]
     fn vertical_section_has_a_deterministic_finite_frame() {
         let sp = curved(vec![st("a", 0.0, 0.0, 0.0), st("b", 0.0, 0.5, 0.0), st("c", 0.0, 1.0, 0.0)]);
-        let c = sp.curve.as_ref().unwrap();
+        let c = &sp.curve;
         for k in 0..=10 {
             let f = c.frame(c.length() * k as f64 / 10.0);
             orthonormal(f);
@@ -367,7 +365,7 @@ mod tests {
     #[test]
     fn sideways_s_bend_keeps_up_vertical_through_the_inflection() {
         let sp = curved(vec![st("a", 0.0, 0.5, -0.6), st("b", 0.2, 0.5, -0.2), st("c", -0.2, 0.5, 0.2), st("d", 0.0, 0.5, 0.6)]);
-        let c = sp.curve.as_ref().unwrap();
+        let c = &sp.curve;
         let n = 400;
         let mut prev: Option<(V3, V3)> = None;
         for k in 0..=n {
@@ -387,7 +385,7 @@ mod tests {
     fn transported_lateral_matches_an_independent_rotation_minimising_frame() {
         // The integration slice probe: mid moved 0.35 along +X on a rising trunk.
         let sp = curved(vec![st("r0", 0.0, 0.5, -0.5), st("mid", 0.35, 0.63, 0.0), st("r1", 0.0, 0.5, 0.5)]);
-        let c = sp.curve.as_ref().unwrap();
+        let c = &sp.curve;
         for s in [0.3 * c.length(), sp.arc[1], 0.9 * c.length()] {
             let (_, t, l, _) = c.frame(s);
             let r = reference_lateral(c, s);
@@ -476,17 +474,17 @@ mod tests {
 
     #[test]
     fn a_reversal_names_the_station_and_suggests_a_point() {
-        let err = Spine::curved(vec![st("a", 0.0, 0.5, -0.5), st("b", 0.0, 0.5, 0.0), st("c", 0.0, 0.52, -0.4)]).unwrap_err();
+        let err = Spine::new(vec![st("a", 0.0, 0.5, -0.5), st("b", 0.0, 0.5, 0.0), st("c", 0.0, 0.52, -0.4)]).unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!((d.code, d.id.as_str(), d.path.as_str()), ("spine.reversal", "b", "/spine/1"));
         assert!(d.message.contains("between a and c") && d.fix.contains("Insert a station between a and b near ["), "{d:?}");
-        let err = Spine::curved(vec![st("a", 0.0, 0.5, 0.0), st("b", 0.0, 0.5, 0.0)]).unwrap_err();
+        let err = Spine::new(vec![st("a", 0.0, 0.5, 0.0), st("b", 0.0, 0.5, 0.0)]).unwrap_err();
         assert_eq!(err.downcast_ref::<Diagnostic>().unwrap().code, "spine.coincident");
     }
 
     #[test]
     fn a_folded_profile_fails_with_a_station_id() {
-        let recipe = |w: f64| Recipe(json!({"format": crate::FORMAT, "version": 2, "name": "fold",
+        let recipe = |w: f64| Recipe(json!({"format": crate::FORMAT, "version": 1, "name": "fold",
             "spine": [{"id": "a", "y": 0.5, "z": -0.4, "w": w, "h": w}, {"id": "b", "y": 0.5, "z": 0.0, "w": w, "h": w},
                       {"id": "bend", "x": 0.18, "y": 0.5, "z": 0.12, "w": w, "h": w}, {"id": "back", "x": 0.3, "y": 0.5, "z": -0.05, "w": w, "h": w}],
             "body": {"part": "spine_body", "params": {}}}));

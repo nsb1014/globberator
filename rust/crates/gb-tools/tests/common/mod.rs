@@ -382,7 +382,6 @@ pub fn point_triangle(p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64
 pub fn slice_swimmer() -> Value {
     use serde_json::json;
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
@@ -479,7 +478,6 @@ pub fn star(arms: usize, rigid: bool) -> Value {
 /// Two bodies that press themselves for different reasons, and the pieces they are made of.
 pub fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
     let mut r = gb_tools::ops::new_recipe("soft", "blank").unwrap();
-    r["version"] = serde_json::json!(2);
     r["clay"] = serde_json::json!({"voxel": 0.018, "smoothing": 3, "weightFalloff": 0.03});
     r["spine"] = stations.iter().enumerate().map(|(i, s)| serde_json::json!({"id": format!("r{i}"), "y": s[0], "z": s[1], "w": s[2], "h": s[3]})).collect();
     r["rig"] = serde_json::json!({"spine": bones.iter().enumerate().map(|(i, n)| serde_json::json!({"name": n, "station": format!("r{i}")})).collect::<Vec<_>>()});
@@ -508,10 +506,3 @@ pub fn sitter() -> Value {
     r
 }
 
-/// A version 1 blank whose first station has no width or height.
-pub fn pointed_tail() -> Value {
-    let mut v = gb_tools::ops::new_recipe("Pointed", "blank").unwrap();
-    v["spine"].as_array_mut().unwrap().insert(0, serde_json::json!({"id": "tip", "y": 0.5, "z": -0.9, "w": 0, "h": 0}));
-    v["rig"]["spine"].as_array_mut().unwrap().insert(0, serde_json::json!({"name": "tail_tip", "station": "tip"}));
-    v
-}

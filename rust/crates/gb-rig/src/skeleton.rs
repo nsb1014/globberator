@@ -1,4 +1,4 @@
-//! Authored joint trees (`skeleton.joints`, version 2).
+//! Authored joint trees (`skeleton.joints`).
 //!
 //! A joint has a stable `id`, an optional `parent` (another authored joint
 //! or any generated bone; the scene `root` by default), a rest translation
@@ -117,7 +117,8 @@ impl Generated<'_> {
     /// other generated bone is world-aligned.
     fn axes(&self, name: &str) -> [V3; 3] {
         if let (Some(sp), Some((_, arc))) = (self.spine, self.trunk.iter().find(|(n, _)| n == name)) {
-            if let Some(f) = sp.frame_at_arc(*arc) { return [f.lateral, f.up, f.tangent]; }
+            let f = sp.frame_at_arc(*arc);
+            return [f.lateral, f.up, f.tangent];
         }
         IDENTITY
     }
@@ -383,8 +384,7 @@ impl Place<'_> {
             // A station-bound joint is placed in the station's transported frame.
             let (o, base) = match (&a.station, self.generated.spine) {
                 (Some(st), Some(sp)) => {
-                    let arc = sp.arc[sp.station(st)?];
-                    let f = sp.frame_at_arc(arc).map(Ok).unwrap_or_else(|| sp.frame_at(&serde_json::json!([st, st, 0.0])))?;
+                    let f = sp.frame_at_arc(sp.arc_of(st)?);
                     (f.center, [f.lateral, f.up, f.tangent])
                 }
                 _ => (origin, axes),

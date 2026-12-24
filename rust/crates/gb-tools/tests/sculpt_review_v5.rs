@@ -52,7 +52,6 @@ fn an_empty_selection_is_a_no_op_in_both_modes() {
 #[test]
 fn paired_noise_mirrors_its_pattern() {
     let mut r = gb_tools::ops::new_recipe("Blob", "blank").unwrap();
-    r["version"] = json!(2);
     let recipe_value = r.clone();
     r["sculpt"] = json!({"ops": [{"id": "grain", "op": "noise", "mirror": "pair", "mask": {"sphere": [0.15, 0.5, 0.0]}, "radius": 0.05,
         "falloff": 0.02, "strength": 0.006, "size": 0.04, "seed": 3}]});
@@ -124,11 +123,7 @@ fn removed_protected_surface_is_reported() {
 /// not move, the contact is named.
 #[test]
 fn a_lifted_contact_is_named_while_another_holds_the_ground() {
-    let tmp = scratch("v5-review-contact");
-    let q = write(&tmp, "q1", &bodies::walker("Hound"));
-    let v2 = tmp.join("q2.json");
-    cli(&["migrate", &s(&q), "--to", "2", "--out", &s(&v2)]).unwrap();
-    let r0 = read_json(&v2);
+    let r0 = bodies::walker("Hound");
     let base = assemble(&Recipe::from_value(r0.clone()).unwrap(), &AssembleOptions { sculpt: SculptMode::Off, ..Default::default() }).unwrap();
     let names: Vec<String> = base.contacts.iter().map(|c| c.0.clone()).collect();
     assert!(names.len() >= 2, "{names:?}");

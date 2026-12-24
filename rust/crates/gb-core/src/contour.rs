@@ -1,4 +1,4 @@
-//! Closed custom section contours for version 2 stations.
+//! Closed custom section contours for spine stations.
 //!
 //! A station's `contour` is a closed polygon of `[u, v]` points in its
 //! section plane: `u` along the section's lateral axis (toward the left

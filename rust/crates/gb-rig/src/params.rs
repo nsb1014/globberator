@@ -10,10 +10,7 @@
 //! `gb_core::recipe`. Additional nested blocks (`body`, `body.params`,
 //! `motion`, `skin`, `anatomy`, `expectations`, `rig`) are checked in `strict`.
 //!
-//! Version 2 rejects every unknown key. Version 1 keeps the outcome it always
-//! had: prims params already refused unknown keys (now with this code and
-//! pointer), while the paw and the nested blocks in `strict` warn via
-//! `warnings()`.
+//! Every unknown key is refused.
 mod strict;
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
@@ -27,25 +24,21 @@ pub struct Unknown {
     pub owner: String,
     pub key: String,
     pub known: Vec<String>,
-    /// Version 1 already refused this block's unknown keys.
-    pub v1_rejects: bool,
 }
 
 impl Unknown {
-    pub fn diagnostic(&self, error: bool) -> Diagnostic {
-        let (msg, fix) = (format!("{} has no parameter {:?}", self.owner, self.key),
-            format!("Remove it, or check the spelling against: {}", self.known.join(", ")));
-        if error { Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), msg, fix) }
-        else { Diagnostic::warning("recipe.ignoredField", self.id.clone(), self.path.clone(), msg, fix) }
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), format!("{} has no parameter {:?}", self.owner, self.key),
+            format!("Remove it, or check the spelling against: {}", self.known.join(", ")))
     }
 }
 
 const PAW_KEYS: [&str; 2] = ["size", "dewclaw"];
 
-fn check(out: &mut Vec<Unknown>, params: &Value, known: &[String], path: &str, id: &str, owner: &str, v1_rejects: bool) {
+fn check(out: &mut Vec<Unknown>, params: &Value, known: &[String], path: &str, id: &str, owner: &str) {
     for key in params.as_object().into_iter().flat_map(|o| o.keys()) {
         if !known.iter().any(|k| k == key) {
-            out.push(Unknown { id: id.into(), path: format!("{path}/{}", pointer(key)), owner: owner.into(), key: key.clone(), known: known.to_vec(), v1_rejects });
+            out.push(Unknown { id: id.into(), path: format!("{path}/{}", pointer(key)), owner: owner.into(), key: key.clone(), known: known.to_vec() });
         }
     }
 }
@@ -56,9 +49,9 @@ fn strings(keys: &[&str]) -> Vec<String> { keys.iter().map(|s| s.to_string()).co
 fn prims(out: &mut Vec<Unknown>, params: &Value, extra: &[&str], path: &str, id: &str, owner: &str) {
     let mut known = strings(parts::prims::PARAM_KEYS);
     known.extend(strings(extra));
-    check(out, params, &known, path, id, owner, true);
+    check(out, params, &known, path, id, owner);
     for (k, shape) in params["shapes"].as_array().into_iter().flatten().enumerate() {
-        check(out, shape, &strings(parts::prims::SHAPE_KEYS), &format!("{path}/shapes/{k}"), id, &format!("{owner} shape {k}"), true);
+        check(out, shape, &strings(parts::prims::SHAPE_KEYS), &format!("{path}/shapes/{k}"), id, &format!("{owner} shape {k}"));
     }
 }
 
@@ -73,7 +66,7 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         if id == "prims" || parts::prims::TIP_PRESETS.contains(&id) {
             prims(&mut out, &tip["params"], &[], &path, uid, id);
         } else if id == "paw_digitigrade" {
-            check(&mut out, &tip["params"], &strings(&PAW_KEYS), &path, uid, id, false);
+            check(&mut out, &tip["params"], &strings(&PAW_KEYS), &path, uid, id);
         }
     }
     for (i, part) in json::arr(recipe, "parts").iter().enumerate() {
@@ -83,25 +76,25 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         if id == "prims" {
             prims(&mut out, &part["params"], &["joints"], &path, uid, "prims");
         } else if id == "membrane" {
-            check(&mut out, &part["params"], &strings(&crate::features::MEMBRANE_KEYS), &path, uid, "membrane", true);
+            check(&mut out, &part["params"], &strings(&crate::features::MEMBRANE_KEYS), &path, uid, "membrane");
             for (r, rail) in part["params"]["rails"].as_array().into_iter().flatten().enumerate() {
                 for (k, a) in rail.as_array().into_iter().flatten().enumerate() {
                     let mut at = format!("{path}/rails/{r}/{k}");
                     let mut cur = Some(a);
                     while let Some(x) = cur.filter(|x| x.is_object()) {
-                        check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                        check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor");
                         at.push_str("/from");
                         cur = x.get("from");
                     }
                 }
             }
         } else if id == "volume" {
-            check(&mut out, &part["params"], &strings(&crate::features::VOLUME_KEYS), &path, uid, "volume", true);
+            check(&mut out, &part["params"], &strings(&crate::features::VOLUME_KEYS), &path, uid, "volume");
             for (k, a) in part["params"]["anchors"].as_array().into_iter().flatten().enumerate() {
                 let mut at = format!("{path}/anchors/{k}");
                 let mut cur = Some(a);
                 while let Some(x) = cur.filter(|x| x.is_object()) {
-                    check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor", true);
+                    check(&mut out, x, &strings(crate::anchor::KEYS), &at, uid, "anchor");
                     at.push_str("/from");
                     cur = x.get("from");
                 }
@@ -111,20 +104,10 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
     out
 }
 
-/// The first key the recipe's version refuses, as an error.
+/// The first key the recipe refuses, as an error.
 pub fn refuse(recipe: &gb_core::Recipe) -> anyhow::Result<()> {
-    let strict = recipe.version() >= gb_core::recipe::STRICT_VERSION;
-    match unknown(&recipe.0).into_iter().find(|u| strict || u.v1_rejects) {
-        Some(u) => Err(u.diagnostic(true).into()),
-        None if strict => strict::refuse(&recipe.0),
-        None => Ok(()),
+    match unknown(&recipe.0).into_iter().next() {
+        Some(u) => Err(u.diagnostic().into()),
+        None => strict::refuse(&recipe.0),
     }
-}
-
-/// Version 1 warnings for keys it ignores; none for version 2, which refuses them.
-pub fn warnings(recipe: &Value) -> Vec<Diagnostic> {
-    if gb_core::recipe::version_of(recipe) >= gb_core::recipe::STRICT_VERSION { return vec![]; }
-    let mut out: Vec<Diagnostic> = unknown(recipe).iter().filter(|u| !u.v1_rejects).map(|u| u.diagnostic(false)).collect();
-    out.extend(strict::warnings(recipe));
-    out
 }

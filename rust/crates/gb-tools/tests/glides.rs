@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 
 fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
     let mut r = gb_tools::ops::new_recipe("glides", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"] = json!({"voxel": 0.016, "smoothing": 3, "weightFalloff": 0.03});
     r["spine"] = stations.iter().enumerate().map(|(i, s)| json!({"id": format!("r{i}"), "y": s[0], "z": s[1], "w": s[2], "h": s[3]})).collect();
     r["rig"] = json!({"spine": bones.iter().enumerate().map(|(i, n)| json!({"name": n, "station": format!("r{i}")})).collect::<Vec<_>>()});

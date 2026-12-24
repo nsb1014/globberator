@@ -59,7 +59,7 @@ pub(crate) fn construct(
             l.suffix.is_empty() || mirror,
             "paired limbs share a construction recipe. Pass --mirror or edit one pivot instead"
         );
-        // A limb on a bent version 2 trunk is authored in its mount frame.
+        // A limb on a bent trunk is authored in its mount frame.
         // Take world vectors back into that frame before the side mirror.
         let axes = match (recipe.get("spine").is_null(), recipe.limbs().iter().find(|v| v["uid"] == l.uid)) {
             (false, Some(limb)) => gb_rig::layout::mount_axes(Some(&recipe.spine()?), &limb["mount"])?,
@@ -114,9 +114,6 @@ pub(crate) fn construct(
     } else {
         let station=recipe.get("rig")["spine"].as_array().into_iter().flatten().find(|v|v["name"]==bone)
             .and_then(|v|v["station"].as_str()).context("construction needs a limb joint or explicit rig.spine station. Use pivot mode for other bones")?.to_owned();
-        let lateral = recipe.version() >= gb_core::recipe::STRICT_VERSION;
-        ensure!(delta[0] == 0. || lateral,
-            "version 1 spine stations stay on the midline; migrate the recipe to version 2 to move a station in x");
         ensure!(
             recipe.get("body")["part"] == "spine_body",
             "edit the profile directly for a traced trunk"
@@ -174,7 +171,7 @@ pub fn edit(
             next.0["rig"]["pivots"][bone] = json!(add(before, delta));
             if mirror {
                 let other = partner(bone).context("mirror requires an _L or _R suffix")?;
-                // A limb on a bent version 2 trunk pairs across its mount's
+                // A limb on a bent trunk pairs across its mount's
                 // lateral axis. Everything else pairs across world X.
                 let lateral = match original.layout.limbs.iter().find(|(_, l)| l.bones.iter().any(|b| b == bone)) {
                     Some((_, l)) if !recipe.get("spine").is_null() => recipe.limbs().iter()

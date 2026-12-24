@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 /// a second blade that slides out of the first.
 fn recipe(most: f64, keys: Value) -> Value {
     let mut r = gb_tools::ops::new_recipe("slider", "blank").unwrap();
-    r["version"] = json!(2);
     r["spine"] = json!([(0.0, 0.42, -0.6, 0.05), (0.06, 0.38, -0.2, 0.13), (0.08, 0.36, 0.2, 0.13), (0.0, 0.3, 0.6, 0.05)].iter().enumerate()
         .map(|(i, (x, y, z, w))| json!({"id": format!("s{i}"), "x": x, "y": y, "z": z, "w": w, "h": w})).collect::<Vec<_>>());
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "s0"}, {"name": "chest", "station": "s3"}]});

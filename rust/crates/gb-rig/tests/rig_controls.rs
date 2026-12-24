@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn overlapping() -> Recipe {
     Recipe(json!({
-        "format":"globberator3js.recipe",
+        "format":"globberator.recipe",
         "spine":[
             {"id":"a","z":-0.5,"w":0.2,"h":0.2},
             {"id":"b","z":0.0,"w":0.2,"h":0.2},

@@ -691,8 +691,8 @@ mod tests {
     #[test]
     fn draft_uses_layout_contacts_and_explicit_pivots_without_a_field() {
         let mut recipe = Recipe(json!({
-            "format": "globberator3js.recipe",
-            "spine": [{"id":"a","z":-1,"y":2},{"id":"b","z":0,"y":2},{"id":"c","z":1,"y":2}],
+            "format": "globberator.recipe",
+            "spine": [{"id":"a","z":-1,"y":2,"w":0.1,"h":0.1},{"id":"b","z":0,"y":2,"w":0.1,"h":0.1},{"id":"c","z":1,"y":2,"w":0.1,"h":0.1}],
             "rig": {"pivots":{"chest":[0.0,2.25,0.1]}},
             "limbs": [{"uid":"leg","role":"leg","mirror":false,"mount":{"bind":["a","b",1]},
                 "segments":[[0,-1,0]], "radii":[0.1,0.1], "tip":{"part":"hoof"}}],

@@ -25,8 +25,6 @@ fn refused(args: &[&str], out: &Path) -> (String, String) {
     (d.code.to_string(), d.path.clone())
 }
 
-/// Phase 2 deferral: unknown fields nested in limbs, mounts, tips and parts
-/// fail in version 2 at their full pointer; version 1 still loads them.
 /// A prims part on the quadruped's trunk with extra params and shape keys.
 fn sail(params: Value, shape: Value) -> Value {
     let mut cone = json!({"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.03, 0.01]});
@@ -37,13 +35,9 @@ fn sail(params: Value, shape: Value) -> Value {
 }
 
 #[test]
-fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
+fn unknown_nested_fields_are_refused_at_their_pointer() {
     let tmp = scratch("v3-nested");
-    let base = || {
-        let mut r = bodies::walker("Nested");
-        r["version"] = json!(2);
-        r
-    };
+    let base = || bodies::walker("Nested");
     let cases: Vec<(&str, Box<dyn Fn(&mut Value)>, &str)> = vec![
         ("limb", Box::new(|r: &mut Value| { r["limbs"][0]["lenght"] = json!(1); }), "/limbs/0/lenght"),
         ("limb mount", Box::new(|r: &mut Value| { r["limbs"][1]["mount"]["thetta"] = json!(10); }), "/limbs/1/mount/thetta"),
@@ -77,27 +71,11 @@ fn version_2_rejects_unknown_nested_fields_at_their_pointer() {
         let (code, at) = refused(&["build", p.to_str().unwrap(), "--out", out.to_str().unwrap()], &out.join("creature.glb"));
         assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name}");
         assert_eq!(digest(&p), before);
-        // Version 1 keeps its outcome: prims params always
-        // refused unknown keys (now with the same pointer); the rest load
-        // with a warning at that pointer.
-        let mut v1 = r.clone();
-        v1["version"] = json!(1);
-        let p1 = save(&tmp, &format!("{}_v1.json", name.replace(' ', "_")), &v1);
-        if matches!(name, "own tip params" | "prims tip params" | "prims params" | "prims shape") {
-            let out1 = tmp.join(format!("{}_v1_out", name.replace(' ', "_")));
-            let (code, at) = refused(&["build", p1.to_str().unwrap(), "--out", out1.to_str().unwrap()], &out1.join("creature.glb"));
-            assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name} v1");
-        } else {
-            let res = cli(&["rig", "resolve", p1.to_str().unwrap()]).unwrap_or_else(|e| panic!("{name} v1: {e:#}"));
-            let warned: Vec<(&str, &str)> = res["warnings"].as_array().into_iter().flatten()
-                .map(|w| (w["code"].as_str().unwrap_or(""), w["path"].as_str().unwrap_or(""))).collect();
-            assert_eq!(warned, [("recipe.ignoredField", path)], "{name} v1");
-        }
     }
 }
 
 /// The template, the test bodies and every `describe --examples` recipe
-/// validate under version 2's strict nested rules.
+/// have no field the engine doesn't read.
 #[test]
 fn templates_bodies_and_examples_validate_strictly() {
     let tmp = scratch("v3-strict-corpus");
@@ -118,9 +96,7 @@ fn templates_bodies_and_examples_validate_strictly() {
         sources.push(save(&tmp, &format!("{}.json", ex["id"].as_str().unwrap()), &r));
     }
     for src in sources {
-        let out = tmp.join(format!("{}.v2.json", src.parent().unwrap().file_name().unwrap().to_str().unwrap().to_owned() + src.file_stem().unwrap().to_str().unwrap()));
-        cli(&["migrate", src.to_str().unwrap(), "--to", "2", "--out", out.to_str().unwrap()]).unwrap_or_else(|e| panic!("{}: {e:#}", src.display()));
-        cli(&["rig", "resolve", out.to_str().unwrap()]).unwrap_or_else(|e| panic!("{}: {e:#}", out.display()));
+        cli(&["rig", "resolve", src.to_str().unwrap()]).unwrap_or_else(|e| panic!("{}: {e:#}", src.display()));
     }
 }
 
@@ -132,11 +108,10 @@ const GLB: f64 = 1e-4;
 const DX: f64 = 0.35;
 const CHAIN: [V3; 3] = [[0.0, 0.0, 0.0], [0.0, 0.12, 0.0], [0.0, 0.22, 0.0]];
 
-/// The phase 2 integration slice swimmer, in version 2: the blank template
+/// The integration slice swimmer: the blank template
 /// with station `mid` and bone `bend`, the example sail and an authored swim.
 fn swimmer(mid_x: Option<f64>) -> Value {
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     let mut mid = json!({"id": "mid", "y": 0.63, "z": 0, "w": 0.16, "h": 0.18});
     if let Some(x) = mid_x { mid["x"] = json!(x); }
@@ -1024,7 +999,7 @@ fn local_pairs() -> Value {
     r
 }
 
-/// Phase 2 deferral (phase 3 item 5): on a bent version 2 trunk a hinged
+/// Phase 2 deferral (phase 3 item 5): on a bent trunk a hinged
 /// tip, a child on a paired part and their capability frames sit at the
 /// local mirror, and both sides pass `rig.reflection`.
 #[test]

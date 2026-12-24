@@ -6,7 +6,6 @@ use serde_json::{json, Value};
 
 fn recipe(part: Value, voxel: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("lens", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(voxel);
     r["parts"] = json!([part]);
     r["motion"] = json!({"include": ["idle"]});

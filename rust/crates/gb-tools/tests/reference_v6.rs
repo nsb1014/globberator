@@ -15,7 +15,6 @@ fn s(p: &Path) -> String { p.to_str().unwrap().to_string() }
 
 fn fixture() -> Value {
     let mut r = gb_tools::ops::new_recipe("Ref", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.016);
     let cone = |a: [f64; 3], b: [f64; 3]| json!({"type": "cone", "a": a, "b": b, "r": [0.03, 0.03]});
     r["parts"] = json!([

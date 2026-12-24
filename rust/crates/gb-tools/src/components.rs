@@ -75,7 +75,6 @@ fn part_refs(p: &Value) -> Vec<(&'static str, String, String)> {
 
 /// Derive a component from the joint subtree rooted at `root`.
 pub fn derive(recipe: &Recipe, root: &str) -> Result<Value> {
-    ensure!(gb_core::recipe::version_of(&recipe.0) >= 2, "a component needs a version 2 recipe with a skeleton");
     let all = j::arr(recipe.get("skeleton"), "joints");
     ensure!(all.iter().any(|jn| j::s(jn, "id") == Some(root)), "no authored joint {root}");
     let ids = subtree(all, root);
@@ -247,7 +246,7 @@ pub fn placed(preset: &Value, uid: Option<&str>, given: &Value) -> Result<(Value
 /// Apply a component to `recipe`: (next recipe, warnings).
 pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) -> Result<(Value, Vec<Diagnostic>)> {
     let name = j::s(preset, "name").context("a component names its root joint")?.to_string();
-    ensure!(gb_core::recipe::version_of(&recipe.0) >= 2 && !recipe.get("spine").is_null(), "a component needs a version 2 destination with a spine");
+    ensure!(!recipe.get("spine").is_null(), "a component needs a destination with a spine");
     let (value, warnings) = placed(preset, uid, given)?;
     let remap = preset.get("remap").cloned().unwrap_or(json!({}));
     let mut next = recipe.0.clone();

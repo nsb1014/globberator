@@ -1,6 +1,6 @@
 {
-  "format": "globberator3js.recipe",
-  "version": 2,
+  "format": "globberator.recipe",
+  "version": 1,
   "name": "Flyer",
   "clay": {"voxel": 0.012, "smoothing": 3, "weightFalloff": 0.012},
   "scale": {"measure": "length", "meters": 0.2},

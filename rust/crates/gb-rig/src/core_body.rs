@@ -48,7 +48,6 @@ pub fn build(body: &Value, cell: f64) -> Result<(Trunk, Vec<Prim>, Vec<Socket>)>
     };
     let rigid = match own.remove("rigid") { None => false, Some(v) => v.as_bool().context("radial_body: rigid must be true or false")? };
     let prefix = match own.remove("armName") { None => "arm".to_string(), Some(v) => v.as_str().filter(|s| !s.is_empty()).context("radial_body: armName must be text")?.to_string() };
-    for k in ["chain", "hinges", "contacts", "dynamics", "cap"] { ensure!(!own.contains_key(k), "radial_body: {k} belongs to a part, not to the body"); }
     let made = gb_parts::prims::prims("core", 1., "", [0.; 3], "core", &params, cell)?;
     ensure!(made.meshes.is_empty(), "radial_body: a body must be clay; remove keep from its mesh");
     let mut bones = vec![

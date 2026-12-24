@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 /// two meet at a pin the skeleton can't hold.
 fn jaw(most: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("jaw", "blank").unwrap();
-    r["version"] = json!(2);
     r["clay"]["voxel"] = json!(0.02);
     r["skeleton"] = json!({"joints": [
         {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1]},

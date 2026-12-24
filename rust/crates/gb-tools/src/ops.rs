@@ -786,7 +786,6 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
         })();
         res.with_context(|| format!("op {n} ({name})"))?;
     }
-    gb_core::recipe::check_station_edit(recipe, &next)?;
     Ok((next, changes))
 }
 
@@ -889,7 +888,7 @@ pub fn bind_for_u(recipe: &Recipe, u: f64) -> Result<Value> {
 
 #[derive(Default, Clone, Debug)]
 pub struct Where { pub uid: Option<String>, pub u: Option<f64>, pub theta: Option<f64>, pub depth: Option<f64>, pub bind: Option<Value>, pub on: Option<String>, pub on_limb: Option<String>,
-    /// A socket label on an authored joint (version 2): the part is seated there.
+    /// A socket label on an authored joint: the part is seated there.
     pub socket: Option<String> }
 
 pub fn attach_item(recipe: &Value, shape: &Value, w: &Where) -> Result<(Value, Value)> {
@@ -998,15 +997,7 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     // On a custom contour, the contour itself: the same ray mapping that
     // mounts use, so depth 1 is the lofted surface.
     let contour = f.contour_inverse(dot(d, f.lateral), dot(d, f.up));
-    let (side, theta, depth) = match (&f.section, contour) {
-        (_, Some(c)) => c,
-        (Some(sec), None) => gb_core::curve::section_inverse(sec, dot(d, f.lateral), dot(d, f.up)),
-        (None, None) => {
-            let side = if p[0] < 0.0 { -1.0 } else { 1.0 };
-            let (lat, up) = ((d[0] * f.lateral[0]) * side / f.w, dot(d, f.up) / f.h);
-            (side, up.atan2(lat) * 180.0 / std::f64::consts::PI, hypot2(lat, up))
-        }
-    };
+    let (side, theta, depth) = contour.unwrap_or_else(|| gb_core::curve::section_inverse(&f.section, dot(d, f.lateral), dot(d, f.up)));
     let (mut bd, mut tag, mut bone) = (f64::INFINITY, Value::Null, Value::Null);
     for q in &lay.primitives {
         let v = q.sdf(p);
@@ -1019,11 +1010,8 @@ pub fn surface_point(recipe: &Recipe, p: V3) -> Result<Value> {
     Ok(json!({
         "point": p, "u": r4(u),
         "mount": {"bind": bind, "theta": round_dp(theta, 4), "depth": round_dp(depth, 6)},
-        "side": match (side > 0.0, spine.is_curved()) {
-            (true, false) => "left (+X)", (false, false) => "right (-X, mirror of the left mount)",
-            (true, true) => "left (+lateral)", (false, true) => "right (-lateral, mirror of the left mount across the local midplane)",
-        },
-        "trunkBone": lay.trunk.bone_at(if spine.is_curved() { spine.bind_arc(&bind)? } else { spine.project(p) }),
+        "side": if side > 0.0 { "left (+lateral)" } else { "right (-lateral, mirror of the left mount across the local midplane)" },
+        "trunkBone": lay.trunk.bone_at(spine.bind_arc(&bind)?),
         "clay": {"distance": r4(bd), "inside": bd < 0.0, "nearest": tag, "bone": bone},
         "note": "Coordinates are creature units before the ground shift (recipe space).",
     }))

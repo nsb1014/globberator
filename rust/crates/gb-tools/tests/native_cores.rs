@@ -10,7 +10,7 @@ fn radial_attachment_retains_its_radial_owner() {
     use gb_core::math::*;
     for (arms, rigid, socket) in [(8, false, "arm_1"), (5, false, "arm_1"), (10, true, "arm_1"), (2, false, "arm_0")] {
         let id = arms;
-        let recipe = Recipe::from_value(json!({"format":"globberator3js.recipe",
+        let recipe = Recipe::from_value(json!({"format":"globberator.recipe",
             "body":star(arms, rigid),"limbs":[{"uid":"attachment","role":"arm","mount":{"socket":socket},
             "segments":[[0.1,-0.02,0.03]],"radii":[0.035,0.023],"mirror":true}]}))
         .unwrap();
@@ -41,7 +41,7 @@ fn radial_attachment_retains_its_radial_owner() {
 fn cores_export_their_own_supports() {
     for (action, count) in [("pulse", 8), ("crawl", 5), ("idle", 10), ("swim", 2)] {
         let id = action;
-        let mut v = json!({"format":"globberator3js.recipe","body":star(count, action == "idle"),"clay":{"voxel":if count==2{0.022}else{0.012}}});
+        let mut v = json!({"format":"globberator.recipe","body":star(count, action == "idle"),"clay":{"voxel":if count==2{0.022}else{0.012}}});
         if action != "idle" { v["motion"]["locomotion"] = json!(if action == "swim" { "paddling" } else { action }); }
         let r = Recipe::from_value(v).unwrap();
         let b =
@@ -99,7 +99,7 @@ fn cores_export_their_own_supports() {
 #[test]
 fn arm_sockets_sit_on_the_surface_and_bad_bodies_are_refused() {
     use gb_core::math::*;
-    let layout = |body| gb_rig::layout(&Recipe::from_value(json!({"format":"globberator3js.recipe","body":body})).unwrap());
+    let layout = |body| gb_rig::layout(&Recipe::from_value(json!({"format":"globberator.recipe","body":body})).unwrap());
     let lay = layout(star(6, false)).unwrap();
     assert_eq!(lay.sockets.len(), 6);
     for s in &lay.sockets {
@@ -114,7 +114,7 @@ fn arm_sockets_sit_on_the_surface_and_bad_bodies_are_refused() {
     named["params"]["armName"] = json!("petal");
     assert_eq!(layout(named).unwrap().sockets[2].name, "petal_2");
     // Faults say what to change.
-    for (edit, want) in [(json!({"arms": 1}), "from 2 to 64"), (json!({"cap": "flop"}), "belongs to a part"),
+    for (edit, want) in [(json!({"arms": 1}), "from 2 to 64"), (json!({"cap": "flop"}), "/body/params has no field \"cap\""),
         (json!({"shapes": [{"type": "ellipsoid", "center": [0.5, 0, 0], "radii": [0.1, 0.1, 0.1]}]}), "no clay reaches direction")] {
         let mut b = star(5, false);
         for (k, v) in edit.as_object().unwrap() { b["params"][k] = v.clone(); }
@@ -133,7 +133,7 @@ fn a_body_moved_far_away_costs_no_more_to_measure() {
     let at = |offset: [f64; 3]| {
         let mut b = star(5, false);
         b["params"]["offset"] = json!(offset);
-        gb_rig::layout(&Recipe::from_value(json!({"format":"globberator3js.recipe","body":b})).unwrap())
+        gb_rig::layout(&Recipe::from_value(json!({"format":"globberator.recipe","body":b})).unwrap())
     };
     let t = std::time::Instant::now();
     let err = at([300.0, 0.0, 0.0]).err().unwrap().to_string();

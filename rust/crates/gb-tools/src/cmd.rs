@@ -62,7 +62,7 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig pose RECIPE --spec POSES.json --out DIR
   rig reach RECIPE --spec REACH.json
     Poses hinge joints by angle or at their limits and solves bounded IK targets within
-    authored constraints and limb bendLimits (version 2 joint trees: rust/docs/skeleton.md).
+    authored constraints and limb bendLimits (joint trees: rust/docs/skeleton.md).
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json
@@ -92,10 +92,6 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   new --out RECIPE.json [--name NAME] [--template blank]
     blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
     no limbs, parts or clips.
-  migrate RECIPE --to 1|2 --out NEW.json
-    --to 2 writes a version 2 copy that honours station x, roll and section extents, listing
-    applied fields and moved bones. --to 1 downgrades only when lossless and rejects lossy
-    downgrades with recipe.lossyDowngrade and the incompatible feature paths.
   describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
   surface RECIPE.json X Y Z
   import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
@@ -418,12 +414,11 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
     }
 }
 
-/// Add `warnings` for fields the engine accepts but does not use. Warnings
+/// Add `warnings` about the recipe. Warnings
 /// never change the result, the files written or the exit status.
 fn attach_warnings(result: &mut Value, path: &str) {
     let Ok(raw) = read_json(path) else { return };
     let mut found = gb_core::recipe::recipe_warnings(&raw);
-    found.extend(gb_rig::params::warnings(&raw));
     found.extend(gb_rig::features::resolution_warnings(&raw));
     if found.is_empty() { return; }
     if let Some(o) = result.as_object_mut() {
@@ -842,18 +837,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     Pass --template blank explicitly, or start from another recipe you own."));
             }
             Ok(res)
-        }
-        "migrate" => {
-            need(a.pos.len() == 1 && a.get("out").is_some() && a.get("to").is_some(), "migrate RECIPE --to 2 --out NEW.json")?;
-            let to: u64 = a.get("to").unwrap().parse().map_err(|_| anyhow!("--to must be a recipe version such as 2"))?;
-            let (next, mut report) = crate::migrate::migrate(&read_json(&a.pos[0])?, to)?;
-            let out = a.get("out").unwrap();
-            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
-            let mut file = std::fs::File::create_new(out)
-                .with_context(|| format!("{out}: migrate writes a new file; choose a path that does not exist"))?;
-            std::io::Write::write_all(&mut file, (crate::jsfmt::pretty(&next) + "\n").as_bytes())?;
-            report["recipe"] = json!(out);
-            Ok(report)
         }
         "describe" => {
             if a.flag("generators") { return Ok(ops::generator_list()); }

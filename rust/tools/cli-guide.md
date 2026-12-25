@@ -13,8 +13,11 @@ in a writable project directory.
 
 ```sh
 globberator new --template blank --out base.json
-globberator try base.json ops.json --views side,front
+globberator try base.json --views side,front
 ```
+
+Edit the recipe directly or pass an optional ops file to `try`. `describe --examples`
+shows small edits. `try` runs no checks; use `keep` when a version is ready to check.
 
 ## Runtime and MCP
 

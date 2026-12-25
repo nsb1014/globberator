@@ -2,7 +2,7 @@
 
 Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, checks it and exports a game GLB. Blender takes over for detail work and animation cleanup through a [verified handoff](docs/local-handoff.md). Globberator is not tied to a particular game engine.
 
-**To build or animate a creature,** run `python3 pf.py rust guide`, or read [Build a creature](rust/docs/start.md). The guide lists a page for each task, and `python3 pf.py rust find "feet slide"` finds the tool for a problem. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
+**To build or animate a creature,** run `python3 pf.py rust guide start`, or read [Build a creature](rust/docs/start.md). `guide` alone lists a page for each task, and `python3 pf.py rust find "feet slide"` finds the tool for a problem. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
 
 ## Install
 
@@ -31,20 +31,22 @@ Work in a folder of your own beside this checkout, so that nothing you make land
 ```sh
 mkdir ../my-creature && cd ../my-creature
 python3 ../globberator/pf.py rust new --template blank --out base.json
-python3 ../globberator/pf.py rust describe --examples
+python3 ../globberator/pf.py rust try base.json --views side,front
 ```
 
-Save one example's `ops` as `ops.json`, then see it on the blank body:
+Edit `base.json` directly, or use `python3 ../globberator/pf.py rust describe --examples`
+to find a small edit. Save an example's `ops` as `ops.json` to apply it without
+changing the source:
 
 ```sh
 python3 ../globberator/pf.py rust try base.json ops.json --views side,front
 ```
 
 `try` draws the edit and saves the edited recipe. Its report gives the file under `recipe`. Start the next edit from that one,
-and repeat until it looks right. Then keep that version, which checks it while you go on:
+and repeat until it looks right. Then keep that version using the `recipe` path printed by `try`, which checks it while you go on:
 
 ```sh
-python3 ../globberator/pf.py rust keep tries/0001/recipe.json
+python3 ../globberator/pf.py rust keep PATH_FROM_TRY_RECIPE
 ```
 
 See [keep](rust/docs/keep.md), then [review and deliver](rust/docs/review.md).

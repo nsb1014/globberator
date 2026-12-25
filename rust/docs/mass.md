@@ -45,6 +45,8 @@ It changes nothing in the built file.
 ## What it counts
 
 - The inside of every closed skin: clay, plates, eyes and separate objects. Where two overlap, the space counts once.
-- Skin that isn't closed holds nothing. It is listed under `notCounted` with its area.
+- Skin that isn't closed isn't counted. It is listed under `notCounted` with its area.
+- Where several skins share the points of an edge and nothing says which belong together, the weight is a guess. The bones are listed
+  under `unreliable`, with a place to look. Skins that only touch are fine.
 - Skin that bends with two bones is shared between them, as it is when it bends.
 - Everything is solid. For hollow bones, lungs or a shell, give that part a lower `density`.

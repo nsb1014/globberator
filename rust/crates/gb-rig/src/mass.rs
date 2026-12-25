@@ -29,12 +29,27 @@ pub struct Mass { pub mass: f64, pub at: V3, pub turn: [f64; 6] }
 pub struct Masses {
     /// One for each bone, in order. A bone with no skin of its own weighs nothing.
     pub bones: Vec<Mass>,
-    /// Skins that aren't closed, so that nothing is inside them: their region and area in square metres.
+    /// Skins that aren't closed, so that what is inside them isn't known: their region and area in square metres.
     pub open: Vec<(String, f64)>,
     /// The volume of each bone's part in cubic metres, and how far two halves of the columns are apart on it, as a share.
     pub volume: Vec<(f64, f64)>,
     /// How wide a column is, in metres.
     pub cell: f64,
+    /// Where the mesh doesn't settle what is inside it, so that the weight of these bones is a guess.
+    pub doubts: Vec<Doubt>,
+}
+
+/// A skin that can be read more than one way.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Doubt {
+    /// The bones it goes with.
+    pub bones: Vec<usize>,
+    /// Edges where several skins meet and nothing says which of them belong together, though it changes what is inside.
+    pub edges: usize,
+    /// Columns that go into it and never come out. What is past there isn't counted.
+    pub columns: usize,
+    /// One such place, in recipe units.
+    pub at: V3,
 }
 
 impl Masses {
@@ -42,6 +57,8 @@ impl Masses {
     /// has too. An error says why it can't be simulated.
     pub fn body(&self, a: &Asset, bone: usize, s: f64) -> Result<Mass, String> {
         let (m, name) = (self.bones[bone], &a.bones[bone].name);
+        if self.doubts.iter().any(|d| d.bones.contains(&bone)) { return Err(format!("the weight of {name} is a guess, because its skin can be read more than one way")); }
+        if !m.mass.is_finite() { return Err(format!("{name} has no valid weight")); }
         if m.mass <= 0.0 { return Err(format!("{name} has no weight of its own")); }
         // A real solid resists turning about each axis no more than about the other two together.
         let [xx, yy, zz, xy, yz, zx] = m.turn;
@@ -121,11 +138,19 @@ fn read(recipe: &Recipe, a: &Asset) -> Result<(f64, Vec<Set>)> {
     Ok((more(&v["density"], "/density")?.unwrap_or(DENSITY), sets))
 }
 
-/// Which connected piece each triangle is of, and for each piece whether it is closed.
+struct Pieces {
+    /// Which connected piece each triangle is of.
+    of: Vec<usize>,
+    closed: Vec<bool>,
+    /// Edges where it was a guess which skins go together: the pieces that came of it, and the middle of the edge.
+    guessed: Vec<(Vec<usize>, V3)>,
+}
+
+/// Which triangles make up one skin.
 ///
 /// Two triangles are of one piece if they share an edge and pass it opposite ways. Points at the same place count as one,
 /// but where several skins touch there, each is matched with its own first.
-fn pieces(a: &Asset) -> (Vec<usize>, Vec<bool>) {
+fn pieces(a: &Asset) -> Pieces {
     let mut same: HashMap<[u32; 3], u32> = HashMap::new();
     let of: Vec<u32> = a.positions.chunks_exact(3).enumerate().map(|(i, p)| *same.entry([p[0], p[1], p[2]].map(|x| (x + 0.0).to_bits())).or_insert(i as u32)).collect();
     let count = a.indices.len() / 3;
@@ -150,40 +175,60 @@ fn pieces(a: &Asset) -> (Vec<usize>, Vec<bool>) {
         let n = on.len().min(back.len());
         *left = on[n..].iter().chain(&back[n..]).copied().collect();
     }
-    let mut later: Vec<Vec<(bool, u32)>> = vec![];
+    // One each way is certain. The rest wait until all of those are known.
+    let mut later: Vec<([u32; 2], Vec<(bool, u32)>)> = vec![];
     for edge in sides.chunk_by(|a, b| a.0 == b.0) {
         let mut left: Vec<(bool, u32)> = vec![];
         for own in edge.chunk_by(|a, b| a.1 == b.1) {
             let mut l: Vec<_> = own.iter().map(|x| (x.2, x.3)).collect();
-            pair(&mut l, &mut |x, y| join(&mut up, x, y));
+            if l.len() == 2 { pair(&mut l, &mut |x, y| join(&mut up, x, y)); }
             left.extend(l);
         }
         if left.len() == 2 { pair(&mut left, &mut |x, y| join(&mut up, x, y)); }
-        if !left.is_empty() { later.push(left); }
+        if !left.is_empty() { later.push((edge[0].0, left)); }
     }
-    // Where more than two skins meet at an edge, those already known to be of one piece go together.
+    // Where more than two skins meet at an edge, those already known to be of one piece go together. That can leave one
+    // each way, which are then of one piece too, and settle another edge.
+    loop {
+        let before = later.len();
+        later.retain_mut(|(_, left)| {
+            let mut by: std::collections::BTreeMap<u32, Vec<(bool, u32)>> = Default::default();
+            for (way, t) in left.drain(..) { by.entry(top(&mut up, t)).or_default().push((way, t)); }
+            for (_, mut l) in by { pair(&mut l, &mut |_, _| ()); left.extend(l); }
+            if left.len() == 2 { pair(left, &mut |x, y| join(&mut up, x, y)); }
+            !left.is_empty()
+        });
+        if later.len() == before { break; }
+    }
     let mut loose: Vec<u32> = vec![];
-    for left in later {
-        let mut by: std::collections::BTreeMap<u32, Vec<(bool, u32)>> = Default::default();
-        for (way, t) in left { by.entry(top(&mut up, t)).or_default().push((way, t)); }
-        let mut rest = vec![];
-        for (_, mut l) in by { pair(&mut l, &mut |_, _| ()); rest.extend(l); }
-        pair(&mut rest, &mut |x, y| join(&mut up, x, y));
-        loose.extend(rest.iter().map(|x| x.1));
+    let mut guesses = vec![];
+    for (edge, mut left) in later {
+        let all: Vec<u32> = left.iter().map(|x| x.1).collect();
+        pair(&mut left, &mut |x, y| join(&mut up, x, y));
+        if left.len() < all.len() { guesses.push((edge, all)); }
+        loose.extend(left.iter().map(|x| x.1));
     }
     let (mut number, mut closed) = (HashMap::<u32, usize>::new(), vec![]);
     let piece: Vec<usize> = (0..count as u32).map(|t| { let t = top(&mut up, t); *number.entry(t).or_insert_with(|| { closed.push(true); closed.len() - 1 }) }).collect();
     for t in loose { closed[piece[t as usize]] = false; }
-    (piece, closed)
+    let guessed = guesses.into_iter().map(|(edge, all)| {
+        let mut p: Vec<usize> = all.iter().map(|t| piece[*t as usize]).collect();
+        p.sort_unstable();
+        p.dedup();
+        (p, [0, 1, 2].map(|k| edge.iter().map(|v| a.positions[3 * *v as usize + k] as f64).sum::<f64>() / 2.0))
+    }).collect();
+    Pieces { of: piece, closed, guessed }
 }
 
 /// `s` is how many metres a unit is, and `across` how many columns go across the longest side. The rest pose is
 /// measured, with its feet on the ground.
-pub fn masses(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Masses> { within(a, recipe, s, across, MOST) }
+pub fn masses(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Masses> { within(a, recipe, s, across, MOST, pieces(a)) }
 
-fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3]) -> Result<Masses> {
+fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], found: Pieces) -> Result<Masses> {
     let (density, sets) = read(recipe, a)?;
-    let (piece, closed) = pieces(a);
+    let Pieces { of: piece, closed, guessed } = found;
+    // For each piece that is in doubt: edges, columns and a place.
+    let mut unsure: std::collections::BTreeMap<usize, (usize, usize, V3)> = Default::default();
     let at = |v: u32| [0, 1, 2].map(|k| a.positions[3 * v as usize + k] as f64);
     let mut open: Vec<(String, f64)> = vec![];
     for (f, _) in a.indices.chunks_exact(3).zip(&piece).filter(|x| !closed[*x.1]) {
@@ -260,6 +305,37 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3]) -
             }
             for h in hits { inside[h.1 as usize] = 0; }
         };
+        // A guess matters only where one way of putting the skins together leaves a gap and another fills it. However they
+        // are put together, they add up to the same number of times inside, so that is where the number is 0 between them.
+        if !guessed.is_empty() {
+            let mut group: Vec<usize> = (0..closed.len()).collect();
+            fn top(g: &[usize], mut p: usize) -> usize { while g[p] != p { p = g[p]; } p }
+            for (ps, _) in &guessed { for p in ps { let (x, y) = (top(&group, ps[0]), top(&group, *p)); group[x.max(y)] = x.min(y); } }
+            let some: std::collections::BTreeSet<usize> = guessed.iter().flat_map(|g| g.0.iter().copied()).collect();
+            let mut gaps = std::collections::BTreeSet::new();
+            for hits in &columns {
+                let mut now: HashMap<usize, (f64, i32)> = HashMap::new();
+                for hit in hits.iter().filter(|x| some.contains(&(x.1 as usize))) {
+                    let g = top(&group, hit.1 as usize);
+                    let n = now.entry(g).or_insert((hit.0, 0));
+                    if n.1 == 0 && hit.0 - n.0 > 1e-6 * h { gaps.insert(g); }
+                    *n = (hit.0, n.1 + if hit.2 { 1 } else { -1 });
+                }
+            }
+            for (ps, at) in &guessed { if gaps.contains(&top(&group, ps[0])) { for p in ps { unsure.entry(*p).or_insert((0, 0, *at)).0 += 1; } } }
+        }
+        // Pieces that a column goes into and never comes out of.
+        for (c, hits) in columns.iter().enumerate() {
+            let mut inside: Vec<(u32, i32)> = vec![];
+            if hits.is_empty() { continue; }
+            let mut by: Vec<(u32, i32)> = hits.iter().map(|h| (h.1, if h.2 { 1 } else { -1 })).collect();
+            by.sort_unstable_by_key(|x| x.0);
+            for (p, n) in by { match inside.last_mut() { Some(l) if l.0 == p => l.1 += n, _ => inside.push((p, n)) } }
+            for (p, _) in inside.into_iter().filter(|x| x.1 != 0) {
+                let at = [lo[0] + ((c / wide[1]) as f64 + 0.5) * step[0], hits[0].0, lo[2] + ((c % wide[1]) as f64 + 0.5) * step[1]];
+                unsure.entry(p as usize).or_insert((0, 0, at)).1 += 1;
+            }
+        }
         let cut = |y0: f64, y1: f64| ((y1 - y0) / h).ceil().max(1.0) as usize;
         let steps: usize = columns.par_chunks(1024).map(|cs| { let (mut n, mut inside) = (0, vec![0; closed.len()]); for c in cs { stretches(c, &mut inside, &mut |_, a, b| n += cut(a, b)); } n }).sum();
         if steps > most[2] { return Err(too("pieces of columns", steps)); }
@@ -323,7 +399,19 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3]) -
         let k = d * s * s * s;
         Mass { mass: m.mass * k, at: scale(m.at, s), turn: m.turn.map(|x| x * k * s * s) }
     }).collect();
-    Ok(Masses { bones, open, volume, cell: h * s })
+    let mut on: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> = Default::default();
+    if !unsure.is_empty() {
+        for (f, p) in a.indices.chunks_exact(3).zip(&piece).filter(|x| unsure.contains_key(x.1)) {
+            for c in f.iter().flat_map(|v| 4 * *v as usize..4 * *v as usize + 4) { if a.skin_weight[c] > 0.0 { on.entry(*p).or_default().insert(a.skin_index[c] as usize); } }
+        }
+    }
+    let mut doubts: Vec<Doubt> = vec![];
+    for (p, (edges, columns, at)) in unsure {
+        let bones: Vec<usize> = on.remove(&p).unwrap_or_default().into_iter().collect();
+        // An edge between two pieces is a doubt about both, and is told of once for each set of bones.
+        match doubts.iter_mut().find(|d| d.bones == bones) { Some(d) => { d.edges = d.edges.max(edges); d.columns += columns; } None => doubts.push(Doubt { bones, edges, columns, at }) }
+    }
+    Ok(Masses { bones, open, volume, cell: h * s, doubts })
 }
 
 impl Asset {
@@ -350,6 +438,7 @@ pub fn report(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Value
         if hangs.mass <= 0.0 { return None; }
         let own = &m.bones[i];
         let mut row = json!({"bone": b.name, "kg": r(own.mass), "withAllBelowKg": r(hangs.mass)});
+        if m.doubts.iter().any(|d| d.bones.contains(&i)) { row["unreliable"] = json!(true); }
         if own.mass > 0.0 {
             let (v, spread) = m.volume[i];
             row["centre"] = json!(units(own.at));
@@ -366,7 +455,12 @@ pub fn report(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Value
     let none: Vec<&str> = a.bones.iter().zip(&m.bones).filter(|x| x.1.mass <= 0.0).map(|x| x.0.name.as_str()).collect();
     let mut out = json!({"kg": r(all.mass), "centre": units(all.at), "inertia": all.turn.map(r), "metersPerUnit": s, "columns": across, "columnM": r(m.cell), "bones": rows, "weighNothing": none,
         "note": "An estimate for the rest pose. The volume is measured, the density is what physics says or water's, and flesh is shared out by the nearest skin. centre is in recipe units with the feet on the ground. inertia is about the centre: xx, yy, zz, xy, yz, zx. spread is how far two halves of the columns differ on a part: if it is above about 0.05, use more --columns."});
-    if !m.open.is_empty() { out["notCounted"] = json!(m.open.iter().map(|(n, x)| json!({"region": n, "areaM2": r(*x), "why": "its skin is not closed, so nothing is inside it"})).collect::<Vec<_>>()); }
+    if !m.open.is_empty() { out["notCounted"] = json!(m.open.iter().map(|(n, x)| json!({"region": n, "areaM2": r(*x), "why": "its skin is not closed, so what is inside it isn't known"})).collect::<Vec<_>>()); }
+    if !m.doubts.is_empty() { out["unreliable"] = json!(m.doubts.iter().map(|d| {
+        let why: Vec<String> = [(d.edges, "edges where several skins meet and nothing says which belong together"), (d.columns, "columns that go into the skin and never come out")]
+            .iter().filter(|x| x.0 > 0).map(|(n, w)| format!("{n} {w}")).collect();
+        json!({"bones": d.bones.iter().map(|b| a.bones[*b].name.as_str()).collect::<Vec<_>>(), "at": d.at.map(|x| round_dp(x, 4)), "why": why.join(", and "), "fix": "Move these skins apart, or let one sink into the other"})
+    }).collect::<Vec<_>>()); }
     Ok(out)
 }
 
@@ -473,7 +567,7 @@ mod tests {
         for (k, what) in ["looks", "crossings", "pieces"].iter().enumerate() {
             let mut most = MOST;
             most[k] = 100;
-            let e = format!("{:?}", within(&a, &r, 1.0, 20, most).err().unwrap());
+            let e = format!("{:?}", within(&a, &r, 1.0, 20, most, pieces(&a)).err().unwrap());
             assert!(e.contains(what), "{e}");
         }
     }
@@ -486,5 +580,63 @@ mod tests {
         for k in 0..3 { near(b.at[k] + 2.0 * a.bones[3].rest[k], [0.6, 2.0, -0.4][k], 1e-5); }
         assert!(b.turn == m.bones[3].turn && m.body(&a, 4, 2.0).unwrap_err().contains("no weight"));
         for bad in [[1.0, 1.0, 3.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 2.0, 0.0, 0.0], [f64::NAN; 6], [0.0; 6]] { m.bones[3].turn = bad; assert!(m.body(&a, 3, 2.0).is_err(), "{bad:?}"); }
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0] { m.bones[3] = Mass { mass: bad, ..together(&[Mass { mass: 1.0, at: [0.0; 3], turn: [1.0, 1.0, 1.0, 0.0, 0.0, 0.0] }]) }; assert!(m.body(&a, 3, 2.0).is_err(), "{bad}"); }
+    }
+
+    /// Four tents over one square: two thin shells with a gap, or one in the other. The mesh doesn't say.
+    #[test]
+    fn a_skin_that_can_be_read_two_ways_is_said_to_be_a_guess() {
+        let (mut a, r) = boxes(&[([2.0, 0.5, 0.0], [0.4, 0.4, 0.4], 3)]);
+        let clear = masses(&a, &r, 1.0, 60).unwrap();
+        assert!(clear.doubts.is_empty() && clear.body(&a, 3, 1.0).is_ok());
+        let first = a.vertex_count() as u32;
+        let points = [[-0.5, 0.0, -0.5], [0.5, 0.0, -0.5], [0.5, 0.0, 0.5], [-0.5, 0.0, 0.5], [0.0, 0.2, 0.0], [0.0, 0.4, 0.0], [0.0, 0.6, 0.0], [0.0, 0.8, 0.0]];
+        for p in points { a.positions.extend(p.map(|x| x as f32)); a.skin_index.extend([2, 0, 0, 0]); a.skin_weight.extend([1.0, 0.0, 0.0, 0.0]); a.region.push(0); }
+        for tip in 0..4u32 { for k in 0..4u32 { let (x, y) = (k, (k + 1) % 4); let f = if tip % 2 == 0 { [x, y, 4 + tip] } else { [y, x, 4 + tip] }; a.indices.extend(f.map(|v| first + v)); } }
+        let m = masses(&a, &r, 1.0, 60).unwrap();
+        assert!(m.doubts.len() == 1 && m.doubts[0].bones == [2] && m.doubts[0].edges == 4 && m.doubts[0].columns == 0, "{:?}", m.doubts);
+        assert!(m.body(&a, 2, 1.0).unwrap_err().contains("guess") && m.body(&a, 3, 1.0).is_ok());
+        let said = report(&a, &r, 1.0, 60).unwrap();
+        assert!(said["unreliable"][0]["bones"][0] == a.bones[2].name.as_str() && said["unreliable"][0]["why"].as_str().unwrap().starts_with("4 edges"), "{said}");
+        // Two of them alone make one shell, with nothing to guess.
+        a.indices.truncate(36 + 24);
+        assert!(masses(&a, &r, 1.0, 60).unwrap().doubts.is_empty());
+    }
+
+    /// Blocks that share the points of an edge or a face, as skins that merely touch.
+    #[test]
+    fn blocks_that_share_points_are_no_guess() {
+        let (mut a, r) = boxes(&[([0.0, 0.5, 0.0], [0.4, 0.4, 0.4], 2), ([0.4, 0.5, 0.4], [0.4, 0.4, 0.4], 3), ([0.0, 0.5, -0.4], [0.4, 0.4, 0.4], 4)]);
+        let same = |a: &Asset, v: u32| (0..v).find(|o| (0..3).all(|k| (a.positions[3 * *o as usize + k] - a.positions[3 * v as usize + k]).abs() < 1e-5)).unwrap_or(v);
+        let to: Vec<u32> = a.indices.iter().map(|v| same(&a, *v)).collect();
+        assert_ne!(to, a.indices);
+        a.indices = to;
+        let m = masses(&a, &r, 1.0, 60).unwrap();
+        assert!(m.doubts.is_empty() && m.open.is_empty(), "{:?} {:?}", m.doubts, m.open);
+        near(together(&m.bones).mass, 192.0, 0.03);
+        // The same with one of the two shared faces cut along its other corners.
+        let face: Vec<usize> = (0..12).filter(|t| (0..3).all(|k| (a.positions[3 * a.indices[3 * t + k] as usize + 2] + 0.2).abs() < 1e-5)).collect();
+        let [x, y, z] = [0, 1, 2].map(|k| a.indices[3 * face[0] + k]);
+        let w = (0..3).map(|k| a.indices[3 * face[1] + k]).find(|v| ![x, y, z].contains(v)).unwrap();
+        // The corner of the first that the second doesn't have, and the two after it in turn.
+        let own = [x, y, z].iter().position(|v| (0..3).all(|k| a.indices[3 * face[1] + k] != *v)).unwrap();
+        let [p, q, s] = [0, 1, 2].map(|k| [x, y, z][(own + k) % 3]);
+        a.indices[3 * face[0]..3 * face[0] + 3].copy_from_slice(&[p, q, w]);
+        a.indices[3 * face[1]..3 * face[1] + 3].copy_from_slice(&[p, w, s]);
+        let m = masses(&a, &r, 1.0, 60).unwrap();
+        assert!(m.doubts.is_empty() && m.open.is_empty(), "{:?} {:?}", m.doubts, m.open);
+        near(together(&m.bones).mass, 192.0, 0.03);
+    }
+
+    #[test]
+    fn a_column_that_never_comes_out_is_reported() {
+        let (mut a, r) = boxes(&[([0.0, 0.5, 0.0], [0.4, 0.4, 0.4], 2), ([1.0, 0.5, 0.0], [0.4, 0.4, 0.4], 3)]);
+        // One of the first block's top triangles is missing, but it is taken to be closed.
+        let t = (0..12).find(|t| a.indices[3 * t..3 * t + 3].iter().all(|v| (v >> 1) & 1 == 1)).unwrap();
+        a.indices.drain(3 * t..3 * t + 3);
+        let found = Pieces { closed: vec![true; 2], ..pieces(&a) };
+        let m = within(&a, &r, 1.0, 60, MOST, found).unwrap();
+        assert!(m.doubts.len() == 1 && m.doubts[0].bones == [2] && m.doubts[0].edges == 0 && m.doubts[0].columns > 10, "{:?}", m.doubts);
+        assert!(m.body(&a, 2, 1.0).is_err() && m.body(&a, 3, 1.0).is_ok());
     }
 }

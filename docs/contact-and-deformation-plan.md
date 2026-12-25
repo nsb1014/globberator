@@ -778,8 +778,30 @@ editable motion relationships and observed trajectories, not compulsory dog-like
 features. Other body plans should be able to use arbitrary limb groups, contacts
 or non-grounded movement. Preserve the creature's intended anatomy and distinguish
 incorrect joint motion from skin deformation that requires its own correction.
-If evidence from multiple unlike rigs reveals a generic shortcoming in the existing
-gait tools, improve that shared tool rather than adding species-specific recipes.
+Do not assume a gait generator is necessary. Before committing to retaining or
+reworking either path, run a bounded comparative trial on the same rigs and motion
+briefs: current generated gait (including fallback where it actually dispatches),
+native generic/whole-body gait with the fallback bypassed, and agent-authored
+tracks using the ordinary joint/trajectory/plant tools without any generated gait.
+Once available, include reference fitting on the same rig. Use several unlike
+stances/body plans and speeds, identical reference criteria and comparable iteration
+budgets. Compare natural-speed appearance, support/body transfer, joint motion,
+contact/skin quality, ability to express the intended action, and actual agent
+time/effort to reach a usable result. Distinguish generated gait quality from
+rig/weighting issues; numerical gates alone are not success. Keep the trial small,
+off-repository for creature builds, and do not turn it into a mandatory per-asset
+A/B workflow.
+
+Make an evidence-based decision: consolidate genuinely useful behavior into a single
+generic, optional gait/coordination tool if that improves outcomes; alternatively
+retain only the useful low-level mechanisms (support scheduling, foot trajectories,
+IK, body transfer and motion tracks), and remove redundant stock gait generators
+if direct authoring/fitting produces equal or better motion with less complexity.
+Retire the legacy canine-shaped fallback if it provides no distinct demonstrated
+benefit; preserve useful expressive behavior as authored controls, not compatibility
+routes or animal-specific defaults. Do not add another solver or impose a generic
+gait on non-walking actions. If the evidence is mixed, keep bounded optional tools
+and document when they help rather than hardcoding a default.
 
 ### 10.4 Review, performance and completion
 

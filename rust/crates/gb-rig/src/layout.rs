@@ -424,7 +424,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let params = json::obj(body, "params");
         let p = match id {
             "spine_body" => {
-                parts::body::spine_body(&spine, trunk.weights.clone(), &params)
+                let samples = parts::body::samples(params.get("samples"))?;
+                let caps = parts::body::caps(params.get("caps"), "body", "/body/params/caps")?;
+                parts::body::spine_body(&spine, trunk.weights.clone(), &params, samples, caps)
             }
             "profile_body" => parts::body::profile_body(trunk.weights.clone(), &params),
             _ => return Err(parts::missing("body", id, parts::BODY_IDS)),

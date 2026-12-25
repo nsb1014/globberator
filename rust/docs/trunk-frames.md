@@ -20,6 +20,22 @@ The trunk can't turn more than 150 degrees at a station. `spine.reversal` gives 
 between. `spine.foldover` means that a bend is tighter than the body is thick: make the bend
 wider or the stations slimmer.
 
+## The ends of the trunk
+
+The trunk goes on past its first and last station. `caps` in `body.params` says how. A single mode applies to both ends; an object sets them independently in authored spine order:
+
+| `caps` | The end |
+| --- | --- |
+| `"taper"` | Default. Continues the slope of inward-tapering sections; widening radii use the rounded profile instead |
+| `true` | Intentionally rounded end (half a ball or ellipse). Where the trunk narrows it can leave a crease and a knob |
+| `false` | Flat |
+| `{"start":"taper","end":true}` | Independent modes at the first and final station; either omitted end defaults to taper |
+
+A rounded end is at most as long as the smaller of the station's `w` and `h`, and shorter where the trunk narrows. For a fuller
+rump or a blunter nose, make the end station bigger. For a shorter one, move it in.
+
+Changing an end mode moves the skin at that end, not its stations or mounts defined on the spine. Look again at what is held, pressed or sculpted there, including surface-projected mounts. Meshing can shift sampled vertices slightly, and a length-based scale may rescale the result. An old recipe without `caps` will now taper; use explicit `true` to retain intentionally rounded ends. `samples` is an integer from 2 to 4096 (default 64).
+
 ## Closed section contours
 
 Give a station a `contour` to shape its section with a polygon instead of an

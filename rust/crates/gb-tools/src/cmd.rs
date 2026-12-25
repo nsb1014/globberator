@@ -288,6 +288,25 @@ fn attach_warnings(result: &mut Value, path: &str) {
     }
 }
 
+fn fluid_args(a: &Args) -> Result<crate::touches::fluid::Args> {
+    use crate::touches::fluid::Args as Fluid;
+    let vector = |name: &str| -> Result<Option<gb_core::V3>> {
+        a.get(name).map(|raw| {
+            let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>()
+                .map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+            let v: gb_core::V3 = v.try_into().map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+            Ok(v)
+        }).transpose()
+    };
+    let columns = a.get("columns").map(|v| v.parse::<usize>().map_err(|_| anyhow!("--columns needs a whole number"))).transpose()?
+        .unwrap_or(if a.pos.first().map(String::as_str) == Some("swing") { gb_rig::mass::COLUMNS } else { 120 });
+    let f = Fluid {clip:a.get("clip").unwrap().into(),medium:a.get("medium").unwrap().into(),
+        density:a.num("density")?,normal:a.num("normal")?,tangent:a.num("tangent")?,
+        flow:vector("flow")?.unwrap_or([0.0;3]),in_place:a.flag("in-place"),velocity:vector("velocity")?,
+        from:a.num("from")?,to:a.num("to")?,columns,voxel:a.num("voxel")?};
+    Ok(f)
+}
+
 fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().context("no command")?;
     let a = Args::parse(rest);
@@ -354,8 +373,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("swing") {
                 use crate::touches::swing::{command, Args as Swing};
-                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"),
-                    id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")? };
+                let fluid = a.get("medium").map(|_| fluid_args(&a)).transpose()?;
+                need(fluid.is_some() || !a.flag("in-place") && ["density", "normal", "tangent", "flow", "velocity", "columns"].into_iter().all(|k| a.get(k).is_none()),
+                    "fluid settings need --medium water|air")?;
+                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"), held: a.list("held").unwrap_or_default(), within: a.num("within")?,
+                    id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")?, fluid };
+                need(s.fluid.is_none() || s.held.is_empty(), "--held and fluid swing (--medium) cannot be combined")?;
+                need(s.parts.is_empty() != s.held.is_empty(), "motion swing takes --part for what swings, or --held for what the whole body hangs from or stands on, and one of the two")?;
+                need(s.within.is_none_or(|w| w > 0.0) && (s.within.is_none() || !s.held.is_empty()), "--within is metres above 0, and goes with --held")?;
+                need(s.held.is_empty() || s.hits.is_empty(), "--hits goes with --part. Nothing pushes back yet on a body that is held, so leave it out")?;
                 need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
                 need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;
                 need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
@@ -370,6 +396,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 need(b.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
                 need(b.over.is_none_or(|o| o > 0.0 && o <= 2.0), "--over is seconds, above 0 and up to 2")?;
                 return command(Path::new(&a.pos[1]), &b, a.get("out").map(Path::new));
+            }
+            if a.pos.first().map(String::as_str) == Some("fluid") {
+                use crate::touches::fluid::command;
+                let f = fluid_args(&a)?;
+                return command(Path::new(&a.pos[1]),&f,a.get("out").map(Path::new));
             }
             if a.pos.first().map(String::as_str) == Some("clear") {
                 use crate::touches::clear::{command, Args as Clear, USAGE};
@@ -390,7 +421,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|swing|clear|mend ...")?;
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|fluid|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

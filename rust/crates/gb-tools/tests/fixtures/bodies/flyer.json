@@ -12,7 +12,7 @@
     {"id": "r4", "y": 0.7, "z": 0.5, "w": 0.15, "h": 0.14}
   ],
   "rig": {"spine": [{"name": "pelvis", "station": "r1"}, {"name": "chest", "station": "r2"}, {"name": "head", "station": "r4"}]},
-  "body": {"part": "spine_body", "params": {"samples": 48, "blend": 0.04}},
+  "body": {"part": "spine_body", "params": {"caps": true, "samples": 48, "blend": 0.04}},
   "limbs": [
     {"uid": "forewing", "role": "wing", "mount": {"bind": ["r2", "r3", 0.7], "theta": 25, "depth": 0.85},
       "terminal": "tip", "segments": [[0.6, 0.05, 0.1], [0.6, 0.05, 0.1]], "radii": [0.05, 0.03, 0.02], "rootBlend": 0.05,

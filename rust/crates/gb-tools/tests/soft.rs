@@ -509,3 +509,287 @@ fn the_row_counts_a_pad_on_the_same_skin() {
     println!("plain {} padded {} file {deep} {}", plain.row(), f.row(), f.report["pads"]);
     assert!((f.row()["pressed"].as_f64().unwrap() - deep).abs() < 0.1 * deep + 1e-3);
 }
+
+/// Prescribing the same pressure and thickness on the same contact geometry
+/// changes the allowable strain, not the export rig or the desired motion.
+/// Sample the actual baked GLBs, including across a key and at every LOD.
+#[test]
+fn physical_pressure_limits_the_exported_dent() {
+    let area = |preset: &str, pressure: f64| json!({
+        "by": ["fin"], "depth": 0.06, "physical": {"preset":preset,"pressurePa":pressure,"thickness":0.2}
+    });
+    let hard = build(&soft(seal(), area("rigid", 20000.0))).unwrap();
+    let loaded = build(&soft(seal(), area("soft", 20000.0))).unwrap();
+    let unloaded = build(&soft(seal(), area("soft", 0.0))).unwrap();
+    let ordinary = build(&soft(seal(), json!({"by":["fin"],"depth":0.06}))).unwrap();
+    println!("physical loaded {} and rigid {}", loaded.built["soft"], hard.built["soft"]);
+    assert!((loaded.built["soft"][0]["physical"]["compressionLimitUnits"].as_f64().unwrap() - 0.04).abs() < 1e-10);
+    assert!((hard.built["soft"][0]["physical"]["compressionLimitUnits"].as_f64().unwrap() - 0.000004).abs() < 1e-10);
+    assert_eq!(unloaded.targets(), 0);
+    assert_eq!(unloaded.at(0, 1.0).deepest(), 0.0);
+    assert_eq!(loaded.glb.joint_positions(Some("press"), 1.0).unwrap(), hard.glb.joint_positions(Some("press"), 1.0).unwrap());
+    for lod in 0..3 {
+        let (rigid, gives, plain) = (hard.at(lod, 1.0).deepest(), loaded.at(lod, 1.0).deepest(), ordinary.at(lod, 1.0).deepest());
+        println!("LOD{lod}: rigid {rigid:.6}; prescribed {gives:.6}; geometric {plain:.6}");
+        assert!(rigid < 0.0001 && gives > 0.020 && gives <= 0.0405 && plain >= gives - 0.0005);
+        assert!(loaded.at(lod, 1.018).deepest() <= 0.0405);
+    }
+    let (before, after) = (hard.overlap("body", "fin_L", 0, 1.0), loaded.overlap("body", "fin_L", 0, 1.0));
+    println!("contact depth {before:.5} -> {after:.5}");
+    assert!(after < 0.8 * before);
+    assert!(!hard.row()["stillIn"].is_null());
+    assert!(!unloaded.row()["stillIn"].is_null(), "zero-pressure contact was hidden: {}", unloaded.row());
+    let told = gb_tools::gates::soft_flags(&json!([hard.report]));
+    assert!(told.iter().any(|f| f["look"].as_str().is_some_and(|s| s.contains("prescribed-pressure material"))));
+    assert!(unloaded.row()["physical"]["pressurePa"] == 0.0);
+}
+
+#[test]
+fn physical_pressure_scales_with_layer_thickness_and_export_units() {
+    let make = |mpu: f64, voxel: f64| {
+        let mut r = soft(seal(), json!({"by":["fin"],"depth":0.06,
+            "physical":{"preset":"soft","pressurePa":40000,"thickness":0.2,"maxStrain":0.15}}));
+        r["scale"] = json!({"metersPerUnit": mpu});
+        r["clay"]["voxel"] = json!(voxel);
+        build(&r).unwrap()
+    };
+    let (small, big, fine) = (make(0.5, 0.018), make(2.0, 0.018), make(0.5, 0.012));
+    for (f, expected) in [(&small, 0.015), (&big, 0.060), (&fine, 0.015)] {
+        let p = &f.built["soft"][0]["physical"];
+        assert!(p["strainLimited"] == true);
+        assert!((p["compressionLimitM"].as_f64().unwrap() - expected).abs() < 1e-10);
+        assert!((p["thicknessM"].as_f64().unwrap() - f.scale * 0.2).abs() < 1e-10);
+        let d = f.at(0, 1.0).deepest();
+        println!("scale {}: resolved {p}, actual {} m", f.scale, d * f.scale);
+        assert!(d > 0.015 && d <= 0.0305, "{d}");
+    }
+    assert!((small.at(0, 1.0).deepest() - big.at(0, 1.0).deepest()).abs() < 0.0001);
+    assert!((small.at(0, 1.0).deepest() - fine.at(0, 1.0).deepest()).abs() < 0.006);
+}
+
+/// A second geometric area cannot make pressure-limited skin more compliant;
+/// a different, nonoverlapping patch can still dent as before.
+#[test]
+fn physical_pressure_is_shared_by_overlapping_areas_only() {
+    let ordinary = json!({"by":["fin"],"depth":0.06});
+    let limited = json!({"by":["fin"],"depth":0.06,
+        "physical":{"preset":"soft","pressurePa":0,"thickness":0.2}});
+    for names in [("first", "second"), ("second", "first")] {
+        let mut r = seal();
+        r["soft"][names.0] = ordinary.clone();
+        r["soft"][names.1] = limited.clone();
+        let f = build(&r).unwrap();
+        assert!(f.at(0, 1.0).deepest() < 1e-4, "{}", f.built["soft"]);
+        assert_eq!(f.report["soft"][names.0]["materialConstrained"], true);
+    }
+    // Even a material allowance equal to the geometric allowance is not an
+    // additional tolerance to spend on the next area's morph mixture.
+    let mut equal = seal();
+    equal["soft"] = json!({"side":{"by":["fin"],"depth":0.03,"physical":{"preset":"soft","pressurePa":15000,"thickness":0.2}},
+        "again":{"by":["fin"],"depth":0.03}});
+    let f = build(&equal).unwrap();
+    assert!(range(&f, 0)[0] <= 0.0305, "{}", f.built["soft"]);
+    let mut r = seal();
+    r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_R.rotation"] = press(0.0, -46.0, 0.0);
+    let side = |name: &str, sign: f64| json!({"by":[name],"depth":0.06,"edge":0.08,"spread":0.12,"falloff":0.02,
+        "mask":{"intersect":[{"region":"body"},{"plane":[0.08*sign,0,0],"normal":[-sign,0,0]}]}});
+    // Identify which named fin lies on which side rather than assume the sign.
+    let a = gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap();
+    let sign = a.bone("fin_0_L").unwrap().rest[0].signum();
+    r["soft"] = json!({"side":side("fin_L",sign),"other":side("fin_R",-sign)});
+    let baseline = build(&r).unwrap();
+    r["soft"]["other"]["physical"] = limited["physical"].clone();
+    let mixed = build(&r).unwrap();
+    let half = |s: &Skin, sgn: f64| s.was.iter().zip(&s.out).filter(|(p,_)| p[0]*sgn>0.12).map(|x|-*x.1).fold(0.0,f64::max);
+    let (before, after) = (baseline.at(0,1.0),mixed.at(0,1.0));
+    println!("nonoverlap ordinary {:.5}->{:.5}, limited {:.5}->{:.5}",half(&before,sign),half(&after,sign),half(&before,-sign),half(&after,-sign));
+    assert!(half(&before,sign) > 0.02 && half(&before,-sign) > 0.02);
+    assert!((half(&before,sign)-half(&after,sign)).abs() < 0.002);
+    assert!(half(&after,-sign) < 0.0005);
+}
+
+fn creep_recipe(eta: f64, fps: usize, looped: bool) -> Value {
+    let mut r = soft(seal(), json!({"by":["fin"],"depth":0.06,
+        "physical":{"preset":"soft","pressurePa":20000,"thickness":0.2,"viscosityPaS":eta}}));
+    r["motion"]["fps"] = json!(fps);
+    r["motion"]["clips"]["press"]["loop"] = json!(looped);
+    r
+}
+
+/// Identical pressing motion and pressure: viscous skin yields more slowly and
+/// retains a dent as the contact has left. The pressing pose is still prescribed;
+/// a pressure-limited tissue can have real residual overlap, not fictitious clearance.
+#[test]
+fn physical_creep_loading_and_recovery_on_the_exported_skin() {
+    let recipe = creep_recipe(40000.0, 30, false);
+    let slow = build(&recipe).unwrap();
+    let fast = build(&creep_recipe(1000.0, 30, false)).unwrap();
+    let mut static_recipe = recipe.clone();
+    static_recipe["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
+    let artist = build(&static_recipe).unwrap();
+    // All three use exactly the same joint motion. Time-dependent response only moves skin.
+    for t in [0.0, 0.41, 0.8, 1.0, 1.4, 1.8, 2.0] {
+        assert_eq!(slow.glb.joint_positions(Some("press"),t).unwrap(), fast.glb.joint_positions(Some("press"),t).unwrap());
+        assert_eq!(slow.glb.joint_positions(Some("press"),t).unwrap(), artist.glb.joint_positions(Some("press"),t).unwrap());
+    }
+    let d = |f: &File, t| f.at(0,t).deepest();
+    for t in [0.0,0.2,0.4,0.6,0.7,0.8,0.9,1.0,1.1,1.2,1.4,1.6,1.8,2.0] {
+        println!("creep_curve,{t:.3},{:.6},{:.6},{:.6}", d(&artist,t), d(&fast,t), d(&slow,t));
+    }
+    assert!(d(&slow,0.3)<1e-5 && d(&fast,0.3)<1e-5);
+    assert!(d(&fast,0.85)>d(&slow,0.85)+0.004);
+    assert!(d(&slow,1.2)>d(&slow,0.8)+0.005);
+    assert!(d(&slow,1.8)>d(&fast,1.8)+0.003);
+    assert!(d(&slow,1.8)>d(&slow,2.0));
+    assert!(d(&slow,2.0)>0.0005);
+    for lod in 0..3 {
+        for t in [0.31,0.815,1.0,1.215,1.618,1.8,2.0] {
+            assert!(slow.at(lod,t).deepest()<=0.0405);
+            assert!(fast.at(lod,t).deepest()<=0.0405);
+        }
+    }
+    let left = slow.overlap("body","fin_L",0,0.9);
+    let right = fast.overlap("body","fin_L",0,0.9);
+    println!("same pose actual residual slow {left:.6} fast {right:.6}, {}",slow.row());
+    assert!(left>right+0.002 && !slow.row()["stillIn"].is_null());
+    let c=&slow.row()["creep"];
+    assert!(c["initial"]=="unloaded" && c["retardationSeconds"]==0.4 && c["targetEndUnits"]==0.0);
+    assert!(c["endUnits"].as_f64().unwrap()>0.0005 && c["retained"]["byUnits"].as_f64().unwrap()>0.003);
+    assert!(artist.row().get("creep").is_none());
+    // A causal memory of a dent must not move a protected patch, even on release.
+    let peak=slow.at(0,1.2);
+    let low=(0..peak.out.len()).min_by(|a,b| peak.out[*a].total_cmp(&peak.out[*b])).unwrap();
+    let rest=slow.at(0,0.0).was[low];
+    let mut protected=recipe.clone();
+    protected["soft"]["side"]["protect"]=json!([{"mask":{"sphere":[rest[0],rest[1]+shift(&slow),rest[2]]},"radius":0.06,"band":0.04}]);
+    let firm=build(&protected).unwrap();
+    let built=firm.at(0,0.0).was;
+    for t in [1.2,1.8] {
+        let held=firm.at(0,t);
+        let near=built.iter().zip(&held.out).filter(|(q,_)| len(sub(**q,rest))<0.04).map(|x|x.1.abs()).fold(0.0,f64::max);
+        assert!(near<0.0001,"protected patch at {t}: {near}");
+    }
+    let mut no_load = recipe.clone();
+    no_load["soft"]["side"]["physical"]["pressurePa"] = json!(0.0);
+    let no_load=build(&no_load).unwrap();
+    assert!(no_load.targets()==0 && !no_load.row()["stillIn"].is_null(), "{}", no_load.row());
+    assert_eq!(no_load.row()["creep"]["endUnits"],0.0);
+}
+
+/// Same sampled physical time at different frame rates, voxel resolution and
+/// export scale. Morph approximation residuals remain visible in the report.
+#[test]
+fn physical_creep_converges_in_time_and_keeps_its_scale() {
+    let make = |fps, voxel, mpu| {
+        let mut r=creep_recipe(40000.0,fps,false);
+        r["clay"]["voxel"]=json!(voxel); r["scale"]=json!({"metersPerUnit":mpu});
+        build(&r).unwrap()
+    };
+    let (base, mid, finer_time, fine, big) = (make(30,0.018,0.5),make(60,0.018,0.5),
+        make(120,0.018,0.5),make(60,0.012,0.5),make(30,0.018,2.0));
+    for t in [0.85,1.0,1.2,1.6,1.8,2.0] {
+        let values=[&base,&mid,&finer_time,&fine,&big].map(|f| f.at(0,t).deepest());
+        println!("creep time {t}: 30 / 60 / 120 / finer clay / 4x scale = {values:?}");
+        assert!((values[0]-values[1]).abs()<0.0035 && (values[1]-values[2]).abs()<0.0035);
+        assert!((values[1]-values[3]).abs()<0.005);
+        assert!((values[0]-values[4]).abs()<0.0001);
+    }
+    assert_eq!(base.built["soft"][0]["physical"]["retardationSeconds"], 0.4);
+    assert!((big.built["soft"][0]["physical"]["compressionLimitM"].as_f64().unwrap()-0.08).abs()<1e-10);
+    assert!((base.built["soft"][0]["physical"]["compressionLimitM"].as_f64().unwrap()-0.02).abs()<1e-10);
+}
+
+#[test]
+fn physical_creep_periodic_state_and_overlap_respect_the_cap() {
+    let recipe=creep_recipe(200000.0, 30, true);
+    let looped=build(&recipe).unwrap();
+    let c=&looped.row()["creep"];
+    println!("looped creep {c}, {}",looped.row());
+    assert!(c["initial"]=="periodic" && c["retardationSeconds"]==2.0);
+    assert!(c["stateSeamMaxUnits"].as_f64().unwrap()<1e-8 && c["startUnits"].as_f64().unwrap()>0.001);
+    for lod in 0..3 {
+        let a=looped.at(lod,0.0); let b=looped.at(lod,2.0);
+        let seam=a.now.iter().zip(&b.now).map(|(a,b)|len(sub(*a,*b))).fold(0.0,f64::max);
+        assert!(seam<1e-5 && a.deepest()>0.001, "LOD{lod} seam {seam}");
+        assert!(looped.at(lod,0.918).deepest()<=0.0405);
+    }
+    // The earlier area's geometric deformation occupies part of the very same
+    // material allowance. A delayed dent cannot spend it a second time.
+    let ordinary=json!({"by":["fin"],"depth":0.04});
+    let mut mixed=recipe.clone();
+    mixed["soft"]["again"]=ordinary.clone();
+    let f=build(&mixed).unwrap();
+    assert!(range(&f,0)[0]<=0.0405,"{}",f.built["soft"]);
+    let mut other=recipe.clone();
+    let viscous=other["soft"]["side"].clone();
+    other["soft"]=json!({"side":ordinary,"again":viscous});
+    let f=build(&other).unwrap();
+    assert!(range(&f,0)[0]<=0.0405,"{}",f.built["soft"]);
+    // Explicit artist's timing and causal physical timing are incompatible.
+    for key in ["ease","release"] {
+        let mut bad=recipe.clone(); bad["soft"]["side"][key]=json!(0.1);
+        let err=gb_rig::layout(&Recipe::from_value(bad).unwrap()).err().expect("ambiguous timing was accepted");
+        assert!(format!("{err:#}").contains(&format!("/soft/side/{key}")));
+    }
+}
+
+/// Same review geometry/pressure, two degrees of contact and two relaxation times.
+#[test]
+fn review_pressure_probe() {
+    for eta in [20000.0,80000.0] {
+        for angle in [38.0,46.0] {
+            let mut r=creep_recipe(eta,30,false);
+            r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"]=press(0.0,angle,0.0);
+            let f=build(&r).unwrap();
+            let mut still=r.clone();
+            still["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
+            still["soft"]["side"]["ease"]=json!(0.0); still["soft"]["side"]["release"]=json!(0.0);
+            let static_f=build(&still).unwrap();
+            let d=|g:&File,t| g.at(0,t).deepest();
+            println!("review_pressure eta {eta}, angle {angle}, over hold dynamic {:?}, static {:?}, row {}", [0.8,0.9,1.0,1.1,1.2].map(|t|d(&f,t)),[0.8,0.9,1.0,1.1,1.2].map(|t|d(&static_f,t)),f.row());
+            for lod in 0..3 {
+                for t in [0.8, 0.9, 1.0, 1.0+1.0/60.0, 1.1, 1.2] {
+                    assert!(f.at(lod,t).deepest() <= 0.0405, "material cap exceeded at {lod}/{t}");
+                }
+            }
+            if angle == 38.0 {
+                // Both time constants reach the shallower unilateral stop.
+                assert!(d(&f,1.2) >= 0.94*d(&static_f,1.2));
+            } else if eta == 80000.0 {
+                // Same pressure, deeper stop, still incomplete at the end of the hold.
+                assert!(d(&f,1.2) < 0.9*d(&static_f,1.2));
+            }
+        }
+    }
+}
+
+/// The review concerned a partially overlapping material area at the back of the trunk.
+/// Sweep a few choices of its boundary to locate the actual overlap, not a species tuning.
+#[test]
+fn review_overlap_probe() {
+    for z in [-0.2,-0.05,0.1] {
+        let mut first = None;
+        let material=json!({"by":["fin"],"depth":0.06,"physical":{"preset":"soft","pressurePa":10000,"thickness":0.2},
+            "mask":{"intersect":[{"region":"body"},{"plane":[0,0,z],"normal":[0,0,1]}]},"falloff":0.08});
+        let ordinary=json!({"by":["fin"],"depth":0.06});
+        for reversed in [false,true] {
+            let mut r=seal();
+            r["soft"]=if reversed {json!({"ordinary":ordinary,"side":material})} else {json!({"side":material,"ordinary":ordinary})};
+            let f=build(&r).unwrap();
+            let downs:Vec<f64>=(15..44).map(|k|f.at(0,k as f64/30.0).deepest()).collect();
+            let peak=downs.iter().copied().fold(0.0,f64::max);
+            let normalized: Vec<f64>=downs.iter().map(|d| d/peak).collect();
+            if z == -0.2 {
+                if let Some(prev) = &first { assert_eq!(&downs,prev, "a separate material area changed ordinary skin"); }
+                else { first=Some(downs.clone()); }
+            }
+            if z == 0.1 && !reversed {
+                assert!(normalized[8]>0.98, "overlapping fit lost its smooth approach: {normalized:?}");
+                assert!(f.report["soft"]["ordinary"]["off"]["most"].as_f64().unwrap() < 0.0018);
+            }
+            // The stronger overlap still has an advisory approximation error.
+            // Do not permit a larger global material limit merely to hide it.
+            println!("review_overlap plane {z}, reversed {reversed}, peak {peak:.6}, frames {:?}, ordinary off {}, material off {}",normalized,f.report["soft"]["ordinary"]["off"],f.row()["off"]);
+        }
+    }
+}

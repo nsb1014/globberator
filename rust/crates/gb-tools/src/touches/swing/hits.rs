@@ -233,7 +233,7 @@ impl Hits {
         }
         if self.ground {
             let led: Vec<(usize, Vec<usize>)> = self.tops.iter().enumerate().map(|(t, (_, own))| { let mut v: Vec<usize> = (0..l.part.len()).filter(|f| self.piece[l.led[*f] as usize].is_some_and(|i| own.contains(&i))).flat_map(|f| (0..3).map(move |k| 3 * f + k)).map(|i| l.mesh.indices[i] as usize).collect(); v.sort_unstable(); v.dedup(); (t, v) }).filter(|x| !x.1.is_empty()).collect();
-            let there: Vec<f64> = looks.iter().copied().filter(|t| (seen.grounded)(*t)).collect();
+            let there: Vec<f64> = super::on_ground(seen.spans, &looks);
             let low: Vec<Vec<[f64; 2]>> = there.par_iter().map(|t| {
                 let p = [shown.pose(0, Some((&after, *t)))?, shown.pose(0, Some((&was_name, *t)))?];
                 Ok(led.iter().map(|(_, v)| [0, 1].map(|w| v.iter().map(|v| p[w].p[3 * v + 1] as f64).fold(f64::INFINITY, f64::min))).collect())
@@ -254,7 +254,7 @@ impl Hits {
         }
         if !next.is_empty() { next.push(if !seen.moved { "It was held where it is, so nothing could push it out. Give it room with a higher --most, a lower --freq or wider joint limits.".into() } else if deepest > 0.0 { format!("The shapes are simpler than the skin. Run it again with --gap {}, or clear the rest with motion clear and an --id of its own.", round_sig(1.2 * deepest + gap, 2)) } else { "It is beside where they join, or where the shapes can't push. Clear it with motion clear and an --id of its own.".into() }); }
         let count = |pieces: bool| self.shapes.iter().filter(|x| x.piece.is_some() == pieces).count();
-        let mut report = json!({"how": "The shapes push, so pushes are estimates: the mean over a frame, without friction, so a knock is harder for a moment. Skin is measured on the full clay at each frame and halfway. Check the built file's detail levels with motion touch GLB --lod all", "friction": friction, "gapM": r(gap), "shapes": {"swing": count(true), "stand": count(false)}, "pushes": pushed.iter().take(12).map(|p| p.4.clone()).collect::<Vec<_>>(), "skin": skin});
+        let mut report = json!({"how": "The shapes push, so pushes are estimates: the mean over a frame, without friction, so a knock is harder for a moment. Skin is measured on the full clay at each frame and halfway, and the ground also through each time it is there. Check the built file's detail levels with motion touch GLB --lod all", "friction": friction, "gapM": r(gap), "shapes": {"swing": count(true), "stand": count(false)}, "pushes": pushed.iter().take(12).map(|p| p.4.clone()).collect::<Vec<_>>(), "skin": skin});
         if pushed.len() > 12 { report["morePushes"] = json!(pushed.len() - 12); }
         if pushed.is_empty() { report["pushes"] = json!([]); report["met"] = json!(false); }
         if !self.joined.is_empty() { report["passThroughAsJoined"] = json!(self.joined); }
@@ -307,4 +307,4 @@ impl Hits {
 }
 
 /// The saved clip and the one it was made from.
-pub struct After<'a> { pub before: &'a Clip, pub clip: &'a Clip, pub times: &'a [f64], pub moved: bool, pub grounded: &'a (dyn Fn(f64) -> bool + Sync) }
+pub struct After<'a> { pub before: &'a Clip, pub clip: &'a Clip, pub times: &'a [f64], pub moved: bool, pub spans: &'a [(f64, f64)] }

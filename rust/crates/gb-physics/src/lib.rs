@@ -502,12 +502,13 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             if l.on.is_some() { w.bodies[on].add_torque(vec(scale(pull, -1.0)), true); }
         }
         for (m, b) in touch.movers.iter().zip(&mover) { let (q, p) = way.body(m, t); w.bodies[*b].set_next_kinematic_position(Pose::from_parts(vec(add(p, on)), rot(q))); }
-        if let Some(c) = floor { 
+        if let Some(c) = floor {
             // Any part of this step will do. A loop's end is its beginning.
             let d = frames as f64 / drive.fps;
             let to = if drive.round && t > 0.0 { let x = t % d; if x < 0.5 * h { d } else { x } } else { t };
             let on = touch.ground.iter().any(|g| g[0] < to + 1e-9 && g[1] > to - h + 1e-9);
-            if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); } }
+            if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); }
+        }
         w.step_with_events(&rules, &());
     };
     // What pushed on what in the last step: along the normal, and all of it on the pieces from outside.
@@ -544,6 +545,9 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let sum = |w: &PhysicsWorld| piece.iter().fold([0.0; 3], |s, b| { let b = &w.bodies[*b]; add(s, scale(arr(b.velocity_at_point(b.center_of_mass())), b.mass())) });
     let whole: f64 = links.iter().map(|l| l.mass).sum();
 
+    // The work of a step, which counts from the first one that settles it.
+    let busy = |w: &PhysicsWorld| if touch.solids.is_empty() { 0 } else { links.len() + w.narrow_phase.contact_pairs().map(|p| if p.has_any_active_contact() { PUSH } else { 1 }).sum::<usize>() };
+    let mut spent = 0usize;
     let (mut still, mut went) = (true, [0.0; 3]);
     if !drive.round {
         // It first hangs still, on a body that is under way already.
@@ -555,12 +559,15 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         for k in 1..most {
             went = scale(along, k as f64);
             step(&mut w, 0.0, false, went);
+            spent += busy(&w);
+            if spent > MEETS {
+                return Err(format!("too much meets to go on with: {} pieces and {} shapes, still settling before the clip begins, after {} s. Name fewer parts, or only what they can reach. Holding them firmer with a higher --freq or --damping settles them sooner", links.len(), touch.solids.len(), round_dp(k as f64 * h, 1)));
+            }
             if k % 64 == 0 { let now = look(&w); still = then.iter().zip(&now).all(|(a, b)| apart(*a, *b) < 1e-5); then = now; if still { break; } }
         }
     }
     let (mut rounds, mut left, mut pull, mut done) = (1, 0.0, (0.0, 0.0), !drive.round);
     // From one round to the next: how far apart at the worst frame, and how much faster at the start.
-    let mut spent = 0usize;
     let (mut settled, mut closed) = (false, 0f64);
     let (mut apart_was, mut gap) = (f64::INFINITY, (0.0, 0.0));
     let mut lately = std::collections::VecDeque::new();
@@ -575,8 +582,8 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         let (mut had, began) = (sum(&w), speeds(&w));
         for f in 0..frames {
             let (mut by, mut from) = (Default::default(), [0.0; 3]);
-            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); spent += links.len() + if touch.solids.is_empty() { 0 } else { w.narrow_phase.contact_pairs().map(|p| if p.has_any_active_contact() { PUSH } else { 1 }).sum() }; }
-            if spent > MEETS && !touch.solids.is_empty() {
+            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); spent += busy(&w); }
+            if spent > MEETS {
                 return Err(format!("too much meets to go on with: {} pieces and {} shapes, after {} s{}. Name fewer parts, only what they can reach, or use a shorter clip{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {} rounds that didn't repeat", k) } else { String::new() }, if drive.round { ". Holding them firmer with a higher --freq settles a loop sooner" } else { "" }));
             }
             for (p, much) in by { hits.entry(p).or_default().push((f, much * drive.fps)); }

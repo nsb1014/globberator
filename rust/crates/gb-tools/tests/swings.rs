@@ -487,6 +487,30 @@ fn a_load_is_told_though_nothing_moves() {
     assert!((push(&alone) / push(&both) - 1.0).abs() < 0.01, "{alone} {both}");
 }
 
+/// Ground that is there for less than half a frame is met, and the skin is measured then.
+#[test]
+fn ground_between_two_frames_is_measured_too() {
+    let mut r = rod(1.0);
+    r["motion"]["clips"]["jerk"] = json!({"length": 2, "ground": [[1.003, 1.007]], "tracks": {"bone:pelvis.translation": [[0, 0, -0.18, 0], [2, 0, -0.18, 0]], "bone:rod.rotation": [[0, 61.5, 0, 0], [2, 61.5, 0, 0]]}});
+    let v = swing(&scratch("hits-short"), &r, &["--clip", "jerk", "--part", "rod", "--most", "0.0001", "--hits", "ground"]).unwrap();
+    let row = v["hits"]["skin"].as_array().unwrap().iter().find(|s| s["between"][1] == "ground").unwrap();
+    println!("{}", v["hits"]);
+    assert_eq!(v["hits"]["pushes"][0]["spans"].as_array().unwrap().len(), 1, "{v}");
+    let t = row["time"].as_f64().unwrap();
+    assert!(row["deepestM"].as_f64().unwrap() > 1e-4 && (1.0029..=1.0071).contains(&t), "{v}");
+}
+
+/// Flat skin can't be made a solid. It is named, though what is beside it can be hit.
+#[test]
+fn flat_skin_is_told_beside_a_solid() {
+    let mut r = rod(1.0);
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "sheet", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r0", "r1", 0.5], "theta": 90}, "params": {"chain": [[0, -0.1, 0], [0, -0.3, 0]],
+        "shapes": [{"type": "mesh", "keep": true, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.03, -0.2, 0.0], [0.13, -0.2, 0.0], [0.03, -0.3, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}]}}));
+    let v = swing(&scratch("hits-flat"), &r, &["--clip", "jerk", "--part", "rod", "--limp", "--hits", "body,sheet"]).unwrap();
+    assert_eq!(v["hits"]["passThroughAsThin"], json!(["sheet"]), "{v}");
+    assert!(v["hits"]["shapes"]["stand"].as_u64().unwrap() > 0, "{v}");
+}
+
 /// It says what it can't do, and what isn't named doesn't push.
 #[test]
 fn it_says_what_nothing_can_hit() {

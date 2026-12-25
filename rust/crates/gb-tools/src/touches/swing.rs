@@ -170,8 +170,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
-    // Where the clip says nothing of when, it is there throughout.
-    let grounded = |t: f64| before.report["grounded"] == json!(true) && (spans.is_empty() || spans.iter().any(|s| t >= s.0 - 1e-6 && t <= s.1 + 1e-6));
     let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] != json!(true) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
     if hits.as_ref().is_some_and(|h| h.ground) {
         ensure!(!ground.is_empty(), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
@@ -302,7 +300,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["changed"] = json!(!curves.is_empty());
     let saved = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
     // What lies on something may carry a load and not move at all.
-    let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), grounded: &grounded }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
+    let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
     if curves.is_empty() {
         next.push("The clip doesn't throw it, so there is nothing to change.".into());
         if had { report["removed"] = json!(id); }
@@ -333,6 +331,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     Ok(report)
 }
 
+/// The times to look at the ground: those given that lie in a span when it is there, and each span's ends and three between them,
+/// as a span may be shorter than a frame. None if no span is in the clip.
+fn on_ground(spans: &[(f64, f64)], times: &[f64]) -> Vec<f64> {
+    let d = *times.last().unwrap();
+    let mut out: Vec<f64> = times.iter().copied().filter(|t| spans.is_empty() || spans.iter().any(|s| *t >= s.0 - 1e-6 && *t <= s.1 + 1e-6)).collect();
+    for s in spans.iter().filter(|s| s.0 <= d && s.1 >= 0.0) { let (a, b) = (s.0.max(0.0), s.1.min(d)); out.extend((0..5).map(|k| a + (b - a) * k as f64 / 4.0)); }
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    out
+}
+
 struct Seen<'a> { heavy: &'a [usize], links: &'a [Link], before: &'a Clip, clip: &'a Clip, after: Vec<Poser>, times: &'a [f64], s: f64, up: &'a (dyn Fn(usize) -> Vec<usize> + Sync), hits: Option<&'a Hits> }
 
 /// Nothing pushes back unless it is named, so a quick look at where it goes into the body or the ground. It is no measurement, and says so.
@@ -356,7 +365,7 @@ fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&x.clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
     if x.clip.report["grounded"] != json!(true) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
-        let times: Vec<f64> = x.times.iter().copied().filter(|t| spans.is_empty() || spans.iter().any(|s| *t >= s.0 - 1e-6 && *t <= s.1 + 1e-6)).collect();
+        let times = on_ground(&spans, x.times);
         out["ground"] = if spans.is_empty() { json!("looked at for the whole clip") } else { json!({"lookedAt": spans}) };
         // All skin that any of them moves, near their roots too.
         let led: Vec<usize> = (0..asset.vertex_count()).filter(|&v| (0..4).any(|k| asset.skin_weight[4 * v + k] > 0.0 && { let b = asset.skin_index[4 * v + k] as usize; std::iter::once(b).chain((x.up)(b)).any(|b| x.heavy.contains(&b)) })).collect();

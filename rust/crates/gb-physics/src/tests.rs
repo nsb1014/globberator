@@ -420,6 +420,12 @@ fn a_crowd_is_given_up_in_good_time() {
     let began = std::time::Instant::now();
     let e = swing(&links, &d, RATE).map(|s| s.rounds).unwrap_err();
     assert!(e.contains("too much meets") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    // Before a clip that plays once it first has to hang still, and that counts too.
+    let once = Drive { touch: d.touch.clone(), ..drive(n, 0.1, 30.0, false, |_| (QID, [0.0; 3])) };
+    let began = std::time::Instant::now();
+    let loose: Vec<Link> = (0..n).map(|_| rod(None, 0.3, 0.1, 0.0, 0.0)).collect();
+    let e = swing(&loose, &once, RATE).map(|s| s.still).unwrap_err();
+    assert!(e.contains("before the clip begins") && began.elapsed().as_secs_f64() < 10.0, "{e}");
     d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
     assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
 }

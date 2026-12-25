@@ -688,3 +688,115 @@ exported skin and motion, not simulator proxies.
 Completion of phase 9 is a useful optional offline physics-assisted motion and tissue
 bake, not a claim that any arbitrary creature's natural motion can be simulated from
 geometry alone. It remains possible to build, animate, review and deliver without it.
+
+## Phase 10: Generic landmark-to-animation fitting (after physics)
+
+Natural animation remains an authoring problem even with physically plausible motion.
+Add an optional, agent-facing numerical fitting tool that turns timed observations of
+motion into editable tracks on an existing Globberator rig. An agent may derive
+observations from a reference video, a set of still poses, existing motion-capture data,
+or its own intended trajectories. The tool must be useful without a particular species,
+reference library, pretrained skeleton, or computer-vision service.
+
+**Scope boundary:** this is conventional numerical optimization/kinematics in Rust.
+Do not develop, fine-tune, train, bundle or require an AI model, model weights, GPU,
+inference service or additional repository. An agent can supply landmarks directly, or
+use an independently chosen optional external tracker (such as
+[CoTracker](https://github.com/facebookresearch/co-tracker) or
+[TAPIR](https://deepmind-tapir.github.io/)) and convert its observations into the same
+data format. Tracking surface pixels is not the same as recovering anatomical joint
+centres or true 3D poses. Treat observations as evidence, not truth. No automatic
+downloading of footage or model dependencies.
+
+### 10.1 Observation and correspondence interface
+
+- Define a small documented, tool-neutral observation file: time in seconds, named
+  landmarks, measured 2D pixel/normalized image coordinates or 3D coordinates with
+  explicit units and coordinate frame, optional confidence/visibility, and optional
+  contact or orientation observations. Support missing/occluded samples, irregular
+  timestamps, multiple camera views and partial sequences. Record source scale/camera
+  metadata when known; never silently treat pixel distances as metres.
+- Map observations to arbitrary target-rig bones, bone-local points, or named
+  surface/attachment landmarks. Allow the agent to inspect, edit or omit correspondences
+  (e.g. a shoulder surface landmark need not be the actual shoulder pivot). The source
+  and target may have different proportions, joint counts or limb arrangements; no
+  dog, human or other fixed skeleton schema. Reuse existing resolve/rig/pose and
+  motion-sample interfaces where appropriate.
+- Start with temporally consistent 3D landmark observations and calibrated/fixed-camera
+  2D fitting. For unconstrained single-view footage, separate camera/root motion,
+  scale and pose where observations support it; accept supplied camera estimates and
+  anatomical priors, or report ambiguity. Add joint camera refinement/multi-view
+  triangulation only where independently validated. Never present unobserved depth,
+  rotation about a limb, or hidden limbs as reliably measured.
+
+### 10.2 Bounded numerical motion fitting
+
+Fit the existing rig to the observations with constrained inverse kinematics and
+temporal optimization across the clip (e.g. robust weighted least squares with
+explicit regularization). Parameterize joint degrees of freedom using the existing
+hinge/cone/twist/translation and attachment controls. Fit root translation/orientation,
+body and limb motion together when warranted, rather than treating each extremity as
+an independent rotating piece. Retarget relative positions, directions, phase and
+timing to the actual target's lengths; do not stretch bones or change the clay geometry
+to reduce a reprojection residual.
+
+Use confidence/visibility and outlier handling; preserve the agent's authored pose
+prior, untouched tracks, selected intervals, desired speed/timing, holds and contacts
+unless the agent explicitly permits a change. Fit a loop with continuous pose and
+velocity at the seam, and a one-shot with its actual start/end. Smooth tracking noise
+without washing out genuine acceleration, asymmetry, impact or small body motion.
+Provide bounded CPU solve budgets, deterministic settings, cheap sparse/key-pose
+previews, and warm starts for fast iterative adjustment. Report infeasible/conflicting
+targets, residuals and uncertainty rather than silently relaxing anatomical limits.
+Write ordinary editable recipe tracks/corrections into a candidate, compatible with
+try/keep/kept, existing contact repair and optional phase-9 refinement; do not replace
+authored data or bake physics by default.
+
+### 10.3 Natural gait coordination, not a dog-specific solver
+
+The existing walking tools already include configurable foot phases, duty/stride,
+girdle and pastern cycles, and optional whole-body coordination
+(`motion plan`, `motion.wholeBody`, the gait and walks guides). Do not introduce a
+second quadruped gait engine tuned to a single dog, freeze anatomical defaults, or
+make all walkers move alike. Instead, make the fitter useful for improving those
+controls or producing custom tracks from the relevant source motion. Use a real
+dog walk as one off-repository reference when appropriate, not as a template to
+impose on unrelated creatures.
+
+For stiff locomotion, fit/inspect the relationship between foot support and swing,
+body forward travel and weight transfer, pelvis/chest counter-rotation, spine bend,
+shoulder/hip translation where the rig supports it, coordinated knee/pastern and
+foot roll, and head/tail follow-through when present. These are independently
+editable motion relationships and observed trajectories, not compulsory dog-like
+features. Other body plans should be able to use arbitrary limb groups, contacts
+or non-grounded movement. Preserve the creature's intended anatomy and distinguish
+incorrect joint motion from skin deformation that requires its own correction.
+If evidence from multiple unlike rigs reveals a generic shortcoming in the existing
+gait tools, improve that shared tool rather than adding species-specific recipes.
+
+### 10.4 Review, performance and completion
+
+Expose a focused fit command through the same capability index/CLI/MCP help. Return
+landmark coverage, residuals in pixels or metres as appropriate, uncertainty and
+constraint conflicts by joint/time, what changed, and practical next edits. Produce
+optional synchronized reference/target overlays from the estimated camera plus a
+normal-speed rendered motion preview from independent views, with checkpoints,
+contact/trajectory markers and missing-observation indicators. A good fit to one
+camera alone is not proof of good animation; compare held-out views/times where
+available and judge naturalness independently. Never require a reference video or
+a full fit in the ordinary build path.
+
+Use small generated numerical controls with known 3D motion and projected 2D
+observations (including moving camera, occlusion, noisy/outlier points, partial
+tracks and different target proportions). Test true contact timing, a swing and
+body transfer, independently moving chains, grounded and free-motion cases,
+ambiguous depth and an intentionally infeasible rig. Verify the saved export against
+the intended trajectories and actual joint/skin motion, including interpolation,
+loops, contact and LOD behavior with the existing independent playback tools.
+Compare a normal-speed reference-guided walk against the same rig's unfitted
+walk, not a different animal or a hand-retuned showcase. Use at least one unlike
+motion/body plan to establish generality. Report solve time, preview cost,
+accuracy and limitations; the acceptance criterion is useful improvement in
+motion and iteration effort, not merely a lower numerical score. Keep all real
+reference media and creature demos outside the repository. No new mandatory checks
+or model pins. This phase follows phase 9 and does not block its implementation.

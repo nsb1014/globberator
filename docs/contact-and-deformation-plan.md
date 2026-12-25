@@ -751,9 +751,10 @@ and input/output formats for related actions. Consolidate truly redundant or dea
 paths where it simplifies use; don't delete a capable low-level operation merely
 because it is infrequently used or difficult to benchmark. Remove obsolete docs,
 unreferenced dependencies, stale legacy routes and redundant generated artifacts,
-while retaining meaningful procedural regression coverage. Document known limitations
-and workarounds, including listing an ordinary soft area before an overlapping
-physical area if the shared morph fit hitches.
+while retaining meaningful procedural regression coverage. Document known limitations and practical diagnostics. Correct order-dependent overlapping
+soft-area fits in the engine where feasible, preserving physical caps and causal loading;
+reversing unrelated area order should not change the resulting skin. Do not require agents
+to learn an area-order workaround.
 
 Use a bounded pre/post profile on matched inputs and a few small fresh-brief
 walkthroughs to validate the highest-impact changes. Report the measured speed,

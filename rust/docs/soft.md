@@ -39,6 +39,123 @@ little, and turn the joints for the rest.
 | `edge` | 3 times `depth`, or 0.4 of how thick the body is if that is less | How far beyond the limb the skin is drawn in with it. Smaller is a sharper dent, down to 0.75 times the `depth`. |
 | `shapes` | 24 | The most shapes it may have in the file, for all clips together. |
 | `pair` | false | Adds the mirrored side of the mask. |
+| `physical` | none | Optional prescribed-pressure material, below. |
+
+## Prescribed-pressure material
+
+Use this optional layer on a `soft` area whose normal load is known or estimated by the
+author. It is independent of the visual [material](material.md). It uses the existing
+contact patch, fades, protections, bulge redistribution and baked morphs. It does not
+calculate a load from an intersection or the mass of a limb.
+
+```json
+"soft": {
+  "patch": {
+    "by": ["pressing_part"],
+    "mask": {"region": "body"},
+    "depth": 0.06,
+    "physical": {"preset": "soft", "pressurePa": 20000, "thickness": 0.2}
+  }
+}
+```
+
+| Physical key | Meaning |
+| --- | --- |
+| `preset` | `rigid`, `soft`, `elastic`, or `custom` |
+| `pressurePa` | Required prescribed compressive pressure in pascals (N/m²), 0 or more |
+| `modulusPa` | Compressive modulus in pascals, positive; required for custom (or omit preset) |
+| `thickness` | Required positive thickness of the compressible layer, in recipe length units; scales with the model |
+| `maxStrain` | Allowed compression as a fraction of layer thickness, from 0 to 0.4 |
+| `viscosityPaS` | Optional positive viscosity in pascal-seconds, for causal loading/recovery below |
+
+The illustrative presets are engineering starting values, **not measured tissue data**:
+
+| Preset | Modulus (Pa) | Max strain |
+| --- | ---: | ---: |
+| `rigid` | 1,000,000,000 | 0.001 |
+| `soft` | 100,000 | 0.30 |
+| `elastic` | 1,000,000 | 0.15 |
+| `custom` | supplied | 0.40 |
+
+Override either modulus or maximum strain on any preset. Under a normal pressure
+`p`, the linear compression allowance is `thickness × min(p / modulusPa, maxStrain)`.
+For example, 20 kPa on the 0.2-unit layer above allows 0.04 units of compression;
+the same pressure on the rigid preset allows only 0.000004 units. At 0.5 m/unit
+the former limit is 0.02 m. The actual depression can be smaller: a contact must
+press the skin in, the geometry's `depth` and local thickness bounds still apply,
+and protected or fading parts give less. Zero pressure allows no depression.
+
+A region or spatial mask assigns the material only to this contact area. Where
+several soft areas overlap, the most restrictive prescribed material limit wins in
+the assigned patch, fading out with its mask; the other areas cannot silently add
+compression past it in the dense soft skin’s rest-normal coordinates. If overlapping
+morphs need to be scaled down, the material-aware fit reuses the same shapes
+within the existing caps instead of suppressing unrelated parts of the dent.
+Pads, authored shapes and
+other deformation layers are separate; as always, inspect the actual posed LODs. Ordinary areas with no physical field retain their existing
+geometric/artist-controlled behavior. The build report lists the input, chosen
+strain, analytic allowance and maximum resolved inward allowance; with export
+scale it gives thickness and compression in metres too. Clip reports retain that
+input and measured deformation/residual contact. A contact that cannot fit remains
+a contact diagnostic, not a reason to silently raise pressure.
+
+This is a **one-way quasi-static compression cap** on the geometric contact solver,
+not a force solver or dynamic tissue simulation. It assumes an authored normal
+pressure over the patch, does not compute the contact area/load, and does not
+apply an equal and opposite force to the pressing bone. Recovery and bulge remain
+the existing editable geometric approximations. Local shear, bending, muscle
+activation, material density and dynamic force coupling are not inferred.
+Without `physical`, nothing about a build changes.
+
+### Causal loading and recovery
+
+Add `"viscosityPaS": 20000` inside the physical object to give the patch
+retardation time `viscosityPaS / modulusPa` in seconds. For the 100 kPa
+modulus of the soft preset this is 0.2 s. Under steady prescribed loading,
+a free Kelvin–Voigt response reaches about 63% of its pressure allowance
+after one retardation time, unless the required dent is reached sooner.
+After unloading it has about 37% of its old depth left after the same time. A long pressure gives more time to yield than a fleeting touch.
+
+This optional timing replaces the geometric `ease` and `release` (omit both
+when giving viscosity). Under contact the free response approaches the local
+material compression allowance; the spatially smoothed required dent is a
+unilateral stop. The skin stops at a shallow contact as soon as it reaches it,
+rather than approaching the shallow depth asymptotically. Skin that is already
+deeper than the contact needs unloads and recovers until it reaches the stop.
+With no contact it recovers toward zero. For a fixed required depth `d` smaller
+than the free allowance `D`, the filling time from unloaded is
+`-retardationSeconds × ln(1 - d/D)`. Larger prescribed pressure can therefore
+fill a shallow contact sooner, while a deeper contact can remain unresolved.
+
+For a fixed stop and allowance, the projected exponential step is analytic.
+Moving stops and allowances are interpolated between clip keys and resolved
+with bounded substeps (up to 480 per second, at most 128 per interval); the
+response is projected between free loading and free recovery at each substep.
+At each key it stays within the current remaining material/geometry bounds.
+The usual swelling is based on the actual resulting depression. A loop solves
+the repeating state by a bounded monotone period-map root solve, rather than an
+arbitrary number of warm-up cycles; a one-shot begins unloaded and is not
+automatically lengthened to settle. A one-shot drawn with a pressing part
+already in contact can therefore begin without a dent. This is a stated
+assumption, not inferred history.
+
+The clip's `creep` row gives the retardation time, largest moving-stop substep, initial assumption, raw
+start/end depth, final contact stop depth, largest lag, retained depression
+and safe-cap projection (each with time). A loop also gives its pre-morph
+response seam difference, period residual, final root error bound in recipe
+units and maximum root-solve passes. `realizedPeakStartUnits`
+and `realizedPeakEndUnits` are the peak depressions with the saved shapes and
+pads. Existing `off`, `stillIn`, and shape-limit fields remain visible: a
+slow-yielding layer may leave *more* penetration during loading. The actual
+pressing limb does not move in response, no tension or reaction forces are
+computed, and tightening contact with `motion clear` is still a separate
+choice. This approximates the time-dependent response to prescribed pressure with a geometric
+stop, not true coupled tissue stress dynamics. The contact target is sampled at
+clip keys; raise `motion.fps` to compare fast changes between keys. Inspect the
+actual saved GLB, especially LODs and midpoints.
+
+When viscosity is absent, the original geometric timing remains in place,
+including for a material's non-time-dependent compression.
 
 ## Read the result
 
@@ -52,13 +169,13 @@ Each clip in the report has a `soft` row for each area. It is measured last, wit
   and when. `ranOut` says that it needed more `shapes` than it may have. `check` warns of that.
 - **`noDent`**: each limb that touches the skin where no dent shows at any time in the clip. A limb that isn't listed can still
   have moments without one, or lie in a dent that another limb makes. `because` is `firm` for
-  skin that is protected or outside the area, and `small` for a touch that is slight or right beside the limb's own joint. It isn't
+  skin that is protected or outside the area, `pressureLimit` for insufficient prescribed material compression, and `small` for a touch that is slight or right beside the limb's own joint. It isn't
   always a fault. Raising `depth` won't change it. Run [`motion touch`](touch.md) to see how deep the limb goes.
 - **`stillIn`**: how deep a limb still is `by`, when, and which, if it is over a tenth of the `depth`. It is measured as
   [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
-  built, and `doubt` says why the depth is only an estimate. `check` warns of it. Raise `depth`, or let
+  built, and `doubt` says why the depth is only an estimate. `check` warns of it. If a prescribed-pressure material limits the patch, check that the stated load and material are appropriate instead. Otherwise, raise `depth`, or let
   [`motion clear`](clear.md) turn the limb away by the rest. With `pressed` at 0 the skin doesn't give way at all: the limb is right
-  under it, or goes in only beside its own joint. More `depth` won't help, so clear it first or change the motion. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
+  under it, goes in only beside its own joint, or the material allows no visible compression (possibly because its viscous response is slow). More `depth` won't help, so clear it first or change the motion. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
   [`motion touch`](touch.md) on the GLB.
 
 The build report has `soft` too: the `area` that gives, and `thin` for the share of it where the body is too thin for the whole
@@ -66,7 +183,7 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 
 ## Limits
 
-- It is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`.
+- The default is a likeness of flesh, not a simulation. The volume is kept to about a tenth where there is room, and nothing is stiff or slow but for `release`. The optional prescribed-pressure material above limits compression, but does not simulate dynamics.
 - Skin gives and swells less and less towards the limb's own joint, since there the two are one skin. A deep crease at a hip or an armpit
   needs [`motion mend`](mend.md).
 - Watch the hip or shoulder first. If the limb folds part of the way along instead of turning at its root, soft skin can't hide it.

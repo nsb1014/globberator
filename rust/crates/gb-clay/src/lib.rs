@@ -8,6 +8,6 @@ pub mod mesh_sdf;
 pub mod nest;
 pub mod sculpt;
 
-pub use prim::{Prim, Shape, Ring, SectionRing, Owner, BoneWeights, Bounds};
+pub use prim::{Prim, Shape, Ring, SectionRing, Owner, BoneWeights, Bounds, rounded_end, round_section_ends, Caps};
 pub use field::{Grid, Join, smin, staged, primitive_bounds, OUTSIDE};
 pub use mesh::{surface_nets, quad_adjacency, taubin, triangulate, signed_volume, mesh_field, mesh_nested, ClayMesh};

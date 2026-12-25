@@ -186,7 +186,7 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
     }
     // `bone:arm_0` is both sides of a paired bone.
     for (i, row) in next.pointer_mut("/motion/corrections").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
-        for kind in ["bones", "glides"] { if let Some(bones) = row.get_mut(kind).and_then(Value::as_object_mut) { rekey(bones, &format!("/motion/corrections/{i}/{kind}"), &|k: &str| rename(k), &mut changed)?; } }
+        for kind in ["bones", "glides", "moves"] { if let Some(bones) = row.get_mut(kind).and_then(Value::as_object_mut) { rekey(bones, &format!("/motion/corrections/{i}/{kind}"), &|k: &str| rename(k), &mut changed)?; } }
     }
     changed.extend(touched(next, &mut |n| {
         let b = n.strip_prefix("bone:")?;

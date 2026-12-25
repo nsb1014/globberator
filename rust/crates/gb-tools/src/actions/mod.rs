@@ -551,6 +551,9 @@ mod tests {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");
         }
+        // The recipe field is documented on both trunk and swept-volume guide pages.
+        let f = found("caps taper");
+        assert!(f.iter().take(3).any(|p| p == "trunk-frames") && f.iter().take(3).any(|p| p == "volumes-and-membranes"), "{f:?}");
         // Named, it comes first. What measures comes ahead of what repairs.
         for a in ACTIONS { assert_eq!(found(a.name)[0], a.name); }
         let f = found("collapsed shoulder");

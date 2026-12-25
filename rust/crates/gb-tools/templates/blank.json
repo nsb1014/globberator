@@ -37,7 +37,9 @@
   },
   "body": {
     "part": "spine_body",
-    "params": {}
+    "params": {
+      "caps": "taper"
+    }
   },
   "limbs": [],
   "parts": [],

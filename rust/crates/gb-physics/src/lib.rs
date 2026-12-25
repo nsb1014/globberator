@@ -4,12 +4,15 @@
 //! The body is moved as its clip says, whatever that costs. What hangs on it is held at each joint by a damped
 //! spring that pulls towards the clip's own pose, and by as much steady pull as it takes to hold that pose up while
 //! the body stands as it does at rest. So a clip that is still stays as it is, and one that tips or shakes doesn't.
+//! Or some pieces are held, and the body hangs from them in its turn.
 //! Everything is in kilograms, metres, seconds and radians, with y up.
 use gb_core::math::*;
 use rapier3d_f64::prelude::*;
 use std::f64::consts::{PI, TAU};
 
+mod hang;
 pub mod share;
+pub mod fluid;
 
 pub const GRAVITY: f64 = 9.81;
 /// Steps in a second. Three pieces that swing 13 degrees are then within a fifth of a degree of steps 16 times as short, and
@@ -71,8 +74,39 @@ pub struct Drive {
     pub lap: (Quat, V3),
     /// How fast a clip that plays once is under way as it begins, in metres a second. It was so before, and hangs as that has it.
     pub start: V3,
+    /// Pieces that stay where they are put, by the turn and place of their joints at each frame. If there are any, everything hangs on
+    /// them, and nothing on the body: its way is then only what the turn of the first piece is told from.
+    pub held: Vec<(usize, Vec<(Quat, V3)>)>,
     /// What pushes back. Nothing does unless it is given.
     pub touch: Touch,
+    /// Optional frozen, world-space external wrench per interval and selected
+    /// rigid piece. Force acts at that piece's COM, moment is about that COM.
+    /// A repeating drive must have a repeating world wrench, not a rotated lap.
+    pub fluid: Vec<Vec<Wrench>>,
+    /// Known upward rest-volume buoyancy for powered gravity compensation,
+    /// in the same upright reference as ordinary weight. The force is
+    /// already in the fluid trace, so this must never apply another force.
+    pub buoyancy: Vec<Buoyancy>,
+}
+
+/// Rest-volume force and its centre in the rigid link's rest axes, relative
+/// to its joint (not necessarily its mass centre). Force is upward in N.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Buoyancy { pub force: f64, pub centre: V3 }
+
+/// A prescribed external force in N and a free moment in Nm about its COM.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wrench { pub force: V3, pub moment: V3 }
+impl Wrench {
+    pub fn finite(self) -> bool { self.force.iter().chain(&self.moment).all(|x| x.is_finite()) }
+    /// Move the reference point of a wrench without changing the represented
+    /// force system. 'from' and 'to' are world points in metres.
+    pub fn about(self, from: V3, to: V3) -> Self {
+        Self { force: self.force, moment: add(self.moment, cross(sub(from, to), self.force)) }
+    }
+    pub fn plus(self, other: Self) -> Self {
+        Self { force: add(self.force, other.force), moment: add(self.moment, other.moment) }
+    }
 }
 
 /// What a solid shape goes along with.
@@ -166,6 +200,9 @@ pub struct Room {
     /// twist about it.
     pub cone: Option<(f64, [f64; 2])>,
 }
+impl Room {
+    fn between(a: &Room, b: &Room, s: f64) -> Room { let m = |x: f64, y: f64| x + s * (y - x); Room { most: m(a.most, b.most), hinge: [0, 1].map(|k| m(a.hinge[k], b.hinge[k])), cone: match (a.cone, b.cone) { (Some(a), Some(b)) => Some((m(a.0, b.0), [0, 1].map(|k| m(a.1[k], b.1[k])))), (a, b) => a.or(b) } } }
+}
 impl Default for Room { fn default() -> Self { Room { most: PI, hinge: [-PI, PI], cone: None } } }
 
 /// A turn as a lean of the axis, and before that a twist about it.
@@ -212,6 +249,8 @@ pub struct Swung {
     pub still: bool,
     /// The most pull on the body in newtons, with the weight, and when.
     pub pull: (f64, f64),
+    /// Signed linear external fluid impulse over the last simulated round, Ns.
+    pub fluid_impulse: V3,
     pub hits: Vec<Hit>,
     /// Whether a loop came to repeat by itself. One that is thrown a little otherwise each round is only closed.
     pub settled: bool,
@@ -220,6 +259,8 @@ pub struct Swung {
     pub apart: f64,
     pub faster: f64,
     pub closed: f64,
+    /// The same as `faster` for how fast the middle of any piece goes, in metres in a second. Only a body that is held can differ.
+    pub ahead: f64,
 }
 
 fn vec(v: V3) -> Vector { Vector::new(v[0], v[1], v[2]) }
@@ -257,13 +298,15 @@ impl Smooth<'_> {
         })
     }
     /// Each round of a loop goes on from where the last one ended.
-    fn body(&self, f: &[(Quat, V3)], t: f64) -> (Quat, V3) {
+    fn body(&self, f: &[(Quat, V3)], t: f64) -> (Quat, V3) { self.from(f, t, self.drive.start) }
+    /// The same for something that was under way at another speed.
+    fn from(&self, f: &[(Quat, V3)], t: f64, start: V3) -> (Quat, V3) {
         let last = self.n - 1;
         if !self.round {
             // With a frame more at either end, so that it comes in and goes out at speed.
             let x = (t * self.fps).clamp(0.0, last as f64);
             let first = |k: usize| f[k.min(last)];
-            let get = |k: usize| if k == 0 { (f[0].0, sub(f[0].1, scale(self.drive.start, 1.0 / self.fps))) } else if k > last + 1 { (f[last].0, add(f[last].1, sub(f[last].1, f[last - 1].1))) } else { first(k - 1) };
+            let get = |k: usize| if k == 0 { (f[0].0, sub(f[0].1, scale(start, 1.0 / self.fps))) } else if k > last + 1 { (f[last].0, add(f[last].1, sub(f[last].1, f[last - 1].1))) } else { first(k - 1) };
             let own = Smooth { fps: 1.0, round: false, n: self.n + 2, drive: self.drive };
             return (quat_normalize(self.at(t, |i| f[i].0, true)), own.at(x + 1.0, |k| get(k).1, false));
         }
@@ -304,76 +347,172 @@ fn stand(links: &[Link], turns: impl Fn(usize) -> Quat) -> Vec<(Quat, V3)> {
 }
 fn below(links: &[Link], top: usize) -> Vec<usize> { (top..links.len()).filter(|i| std::iter::successors(Some(*i), |i| links[*i].on).any(|x| x == top)).collect() }
 
-/// How hard each piece and all below it is to turn about its joint, at rest, about the axis that is hardest.
-pub fn heft(links: &[Link]) -> Vec<f64> {
+/// How hard these are to turn together about a joint, at rest, about the axis that is hardest.
+fn heft(links: &[Link], joint: usize, set: &[usize]) -> f64 {
     let rest = stand(links, |_| QID);
-    (0..links.len()).map(|j| {
-        let mut m = [[0.0; 3]; 3];
-        for i in below(links, j) {
-            let r = sub(add(rest[i].1, links[i].centre), rest[j].1);
-            let [xx, yy, zz, xy, yz, zx] = links[i].inertia;
-            let own = [[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]];
-            for a in 0..3 { for b in 0..3 { m[a][b] += own[a][b] + links[i].mass * (if a == b { dot(r, r) } else { 0.0 } - r[a] * r[b]); } }
+    let mut m = [[0.0; 3]; 3];
+    for &i in set {
+        let r = sub(add(rest[i].1, links[i].centre), rest[joint].1);
+        let [xx, yy, zz, xy, yz, zx] = links[i].inertia;
+        let own = [[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]];
+        for a in 0..3 { for b in 0..3 { m[a][b] += own[a][b] + links[i].mass * (if a == b { dot(r, r) } else { 0.0 } - r[a] * r[b]); } }
+    }
+    let by = |v: V3| [0, 1, 2].map(|a| dot(m[a], v));
+    if let Some(h) = links[joint].axis.filter(|_| links[joint].hinge) { let h = norm(h); return dot(h, by(h)); }
+    let mut v = norm([1.0, 0.7, 0.4]);
+    for _ in 0..60 { v = norm(by(v)); }
+    dot(v, by(v))
+}
+
+/// Joints that swing together, and what moves as each turns.
+type Together = Vec<(usize, Vec<usize>)>;
+
+/// Everything that hangs on a piece, itself too, as far as the next one that is held.
+fn free(links: &[Link], held: &[bool], top: usize) -> Vec<usize> {
+    (top..links.len()).filter(|i| std::iter::successors(Some(*i), |i| links[*i].on).take_while(|x| *x == top || !held[*x]).any(|x| x == top)).collect()
+}
+
+/// What swings together. Each piece hangs on what holds it, so where the body hangs from a hand, the arm carries the body and not
+/// the hand. A body with several hands hangs from each in turn, and what a joint needs is the mean of that.
+fn groups(links: &[Link], held: &[bool]) -> Vec<Together> {
+    let mut out = vec![];
+    let hangs = held.iter().any(|h| *h);
+    for top in 0..links.len() {
+        if held[top] || links[top].on.is_some_and(|o| !held[o]) { continue; }
+        let all = free(links, held, top);
+        if links[top].on.is_some() || !hangs { out.push(all.iter().map(|&j| (j, free(links, held, j))).collect()); continue; }
+        for g in (0..links.len()).filter(|g| held[*g] && links[*g].on.is_some_and(|o| all.contains(&o))) {
+            let mut one: Together = all.iter().filter(|j| **j != top).map(|&j| {
+                let own = free(links, held, j);
+                let on_the_way = std::iter::successors(links[g].on, |i| links[*i].on).any(|x| x == j);
+                (j, if on_the_way { all.iter().copied().filter(|i| !own.contains(i)).collect() } else { own })
+            }).collect();
+            one.push((g, all.clone()));
+            out.push(one);
         }
-        let by = |v: V3| [0, 1, 2].map(|a| dot(m[a], v));
-        if let Some(h) = links[j].axis.filter(|_| links[j].hinge) { let h = norm(h); return dot(h, by(h)); }
-        let mut v = norm([1.0, 0.7, 0.4]);
-        for _ in 0..60 { v = norm(by(v)); }
-        dot(v, by(v))
-    }).collect()
+    }
+    out
 }
 
 /// How stiff each joint's spring is, so that what hangs from each root swings at a radian in a second. It goes by the weight
 /// below a joint and how far off that is, so a jerk bends every joint about as much, and a thin tip doesn't flick by itself.
 /// Springs in a row are softer together than any of them is alone, so they are weighed together.
-fn springs(links: &[Link]) -> Vec<f64> {
+fn springs(links: &[Link], tree: &Together) -> Vec<f64> {
     let rest = stand(links, |_| QID);
-    let mut out: Vec<f64> = (0..links.len()).map(|j| below(links, j).into_iter().map(|i| links[i].mass * len(sub(add(rest[i].1, links[i].centre), rest[j].1))).sum::<f64>().max(1e-12)).collect();
-    let share = out.clone();
-    for top in (0..links.len()).filter(|i| links[*i].on.is_none()) {
-        let tree = below(links, top);
-        // Every way that a joint may turn, and how hard each is to turn together with each other.
-        let ways: Vec<(usize, V3)> = tree.iter().flat_map(|&j| match links[j].axis { Some(a) if links[j].hinge => vec![(j, norm(a))], _ => vec![(j, [1.0, 0.0, 0.0]), (j, [0.0, 1.0, 0.0]), (j, [0.0, 0.0, 1.0])] }).collect();
-        let under: Vec<Vec<usize>> = tree.iter().map(|&j| below(links, j)).collect();
-        let place = |j: usize| tree.iter().position(|x| *x == j).unwrap();
-        let mass: Vec<Vec<f64>> = ways.iter().map(|(a, u)| ways.iter().map(|(b, v)| under[place(*a)].iter().filter(|i| under[place(*b)].contains(i)).map(|&i| {
-            let c = add(rest[i].1, links[i].centre);
-            let [xx, yy, zz, xy, yz, zx] = links[i].inertia;
-            let turned = [xx * v[0] + xy * v[1] + zx * v[2], xy * v[0] + yy * v[1] + yz * v[2], zx * v[0] + yz * v[1] + zz * v[2]];
-            dot(*u, turned) + links[i].mass * dot(cross(*u, sub(c, rest[*a].1)), cross(*v, sub(c, rest[*b].1)))
-        }).sum()).collect()).collect();
-        // The slowest swing: the largest of mass over stiffness.
-        let mut x: Vec<f64> = (0..ways.len()).map(|k| 1.0 + 0.1 * k as f64).collect();
-        let mut slow = 1.0;
-        for _ in 0..500 {
-            let y: Vec<f64> = mass.iter().zip(&ways).map(|(row, w)| row.iter().zip(&x).map(|(m, x)| m * x).sum::<f64>() / share[w.0]).collect();
-            slow = y.iter().map(|y| y * y).sum::<f64>().sqrt();
-            x = y.into_iter().map(|y| y / slow).collect();
-        }
-        for j in tree { out[j] *= slow; }
+    let share: Vec<f64> = tree.iter().map(|(j, set)| set.iter().map(|&i| links[i].mass * len(sub(add(rest[i].1, links[i].centre), rest[*j].1))).sum::<f64>().max(1e-12)).collect();
+    // Every way that a joint may turn, and how hard each is to turn together with each other.
+    let ways: Vec<(usize, V3)> = tree.iter().enumerate().flat_map(|(k, (j, _))| match links[*j].axis { Some(a) if links[*j].hinge => vec![(k, norm(a))], _ => vec![(k, [1.0, 0.0, 0.0]), (k, [0.0, 1.0, 0.0]), (k, [0.0, 0.0, 1.0])] }).collect();
+    let mass: Vec<Vec<f64>> = ways.iter().map(|(a, u)| ways.iter().map(|(b, v)| tree[*a].1.iter().filter(|i| tree[*b].1.contains(i)).map(|&i| {
+        let c = add(rest[i].1, links[i].centre);
+        let [xx, yy, zz, xy, yz, zx] = links[i].inertia;
+        let turned = [xx * v[0] + xy * v[1] + zx * v[2], xy * v[0] + yy * v[1] + yz * v[2], zx * v[0] + yz * v[1] + zz * v[2]];
+        dot(*u, turned) + links[i].mass * dot(cross(*u, sub(c, rest[tree[*a].0].1)), cross(*v, sub(c, rest[tree[*b].0].1)))
+    }).sum()).collect()).collect();
+    // The slowest swing: the largest of mass over stiffness.
+    let mut x: Vec<f64> = (0..ways.len()).map(|k| 1.0 + 0.1 * k as f64).collect();
+    let mut slow = 1.0;
+    for _ in 0..500 {
+        let y: Vec<f64> = mass.iter().zip(&ways).map(|(row, w)| row.iter().zip(&x).map(|(m, x)| m * x).sum::<f64>() / share[w.0]).collect();
+        slow = y.iter().map(|y| y * y).sum::<f64>().sqrt();
+        x = y.into_iter().map(|y| y / slow).collect();
     }
-    out
+    share.into_iter().map(|s| s * slow).collect()
 }
 
-/// The pull of the weight of all that hangs on each joint, in the axes of what it hangs on.
-fn weight(links: &[Link], turns: impl Fn(usize) -> Quat) -> Vec<V3> {
+/// For each joint: the stiffness that swings at a radian in a second, how hard it is to turn, and how fast its own weight swings it.
+fn loads(links: &[Link], held: &[bool]) -> Vec<[f64; 3]> {
+    let rest = stand(links, |_| QID);
+    let mut out = vec![([0.0; 3], 0usize); links.len()];
+    for g in groups(links, held) {
+        for ((j, set), one) in g.iter().zip(springs(links, &g)) {
+            let turns = heft(links, *j, set);
+            let m: f64 = set.iter().map(|x| links[*x].mass).sum();
+            let c = scale(set.iter().fold([0.0; 3], |s, x| add(s, scale(sub(add(rest[*x].1, links[*x].centre), rest[*j].1), links[*x].mass))), 1.0 / m);
+            let (sum, many) = &mut out[*j];
+            for (s, x) in sum.iter_mut().zip([one, turns, (m * GRAVITY * len(c) / turns).sqrt()]) { *s += x; }
+            *many += 1;
+        }
+    }
+    // Several hands share the body.
+    let hands = |j: usize| if held[j] { let top = |j: usize| std::iter::successors(links[j].on, |i| if held[*i] { None } else { links[*i].on }).last(); (0..links.len()).filter(|g| held[*g] && top(*g) == top(j)).count() } else { 1 };
+    out.into_iter().enumerate().map(|(j, (sum, many))| { let k = (many * hands(j)).max(1) as f64; [sum[0] / k, sum[1] / k, if many > 0 { sum[2] / many as f64 } else { 0.0 }] }).collect()
+}
+
+/// The moment of effective weight of all that hangs on each joint, in
+/// the axes of what it hangs on, with the body upright. A powered tracker
+/// counters known gravity and rest-volume buoyancy alike, but never drag.
+/// Different mass and volume centres retain their force couple.
+fn weight(links: &[Link], turns: impl Fn(usize) -> Quat, buoyancy: &[Buoyancy]) -> Vec<V3> {
     let at = stand(links, turns);
     (0..links.len()).map(|j| {
         let t = below(links, j).into_iter().fold([0.0; 3], |t, i| {
             let r = sub(add(at[i].1, quat_rotate(at[i].0, links[i].centre)), at[j].1);
-            add(t, cross(r, [0.0, -GRAVITY * links[i].mass, 0.0]))
+            let gravity = add(t, cross(r, [0.0, -GRAVITY * links[i].mass, 0.0]));
+            if let Some(b) = buoyancy.get(i).filter(|b| b.force != 0.0) {
+                let volume = sub(add(at[i].1, quat_rotate(at[i].0, b.centre)), at[j].1);
+                add(gravity, cross(volume, [0.0, b.force, 0.0]))
+            } else { gravity } // exact ordinary path, including density zero
         });
         quat_rotate(quat_conj(links[j].on.map_or(QID, |o| at[o].0)), t)
     }).collect()
+}
+
+/// The spring's stiffness and damping at each joint, and what holds it from twisting. One that is limp is damped as if by its own
+/// weight's swing. It bends freely, but flesh and rope don't spin about their own length, and if they did a loop would never repeat.
+fn firmness(links: &[Link], held: &[bool]) -> Vec<(f64, f64, f64)> {
+    loads(links, held).into_iter().enumerate().map(|(i, [one, heft, hang])| {
+        let l = &links[std::iter::successors(Some(i), |i| links[*i].on).last().unwrap()];
+        let own = TAU * l.freq;
+        (one * own * own, 2.0 * l.damping * if own > 0.0 { one * own } else { heft * hang }, if own > 0.0 { 0.0 } else { heft * hang * hang })
+    }).collect()
+}
+
+fn unsettled(rounds: usize, gap: (f64, f64), hits: bool) -> String {
+    format!("after {rounds} rounds of the loop it still doesn't repeat: from one round to the next it is up to {:.1} degrees off, and at the start {:.1} degrees a second. {}", gap.0.to_degrees(), gap.1.to_degrees(),
+        if hits { "What it hits throws it another way each time. Hold it firmer, with --freq 1 or more and no --limp, raise --damping, or use a clip that plays once" } else { "Raise --damping, or change --freq so that it isn't in step with the loop. If it keeps striking a limit, a higher --freq or --most helps" })
+}
+
+/// Very little is left between the ends of a loop. It is shared out along the way, and the answer is the most that was.
+fn close(out: &mut [Vec<Quat>]) -> f64 {
+    let frames = out.len() - 1;
+    let mut closed = 0f64;
+    for i in 0..out[0].len() {
+        let gap = turn_of(quat_mul(out[0][i], quat_conj(out[frames][i])));
+        closed = closed.max(len(gap));
+        for (f, o) in out.iter_mut().enumerate() { let by = scale(gap, f as f64 / frames as f64); let a = len(by); if a > 1e-12 { o[i] = quat_normalize(quat_mul(quat_axis_angle(scale(by, 1.0 / a), a), o[i])); } }
+    }
+    closed
+}
+
+/// Put every turn back in its room. The answer is the most that one was past it.
+fn kept(links: &[Link], drive: &Drive, out: &mut [Vec<Quat>]) -> f64 {
+    let mut over = 0f64;
+    for (f, o) in out.iter_mut().enumerate() { for (i, q) in o.iter_mut().enumerate() { let to = keep(&links[i], &drive.room[i][f], drive.aim[i][f], *q); over = over.max(apart(*q, to)); *q = to; } }
+    over
 }
 
 /// Let the pieces swing. The answer is the turns at the frames that were given.
 pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
     let n = drive.aim.first().map_or(0, Vec::len);
     if n < 2 || drive.aim.len() != links.len() { return Err("it needs at least two frames".into()); }
+    if !drive.held.is_empty() && (!drive.fluid.is_empty() || !drive.buoyancy.is_empty()) { return Err("held and fluid drives cannot be combined".into()); }
+    if !drive.held.is_empty() { return hang::hang(links, drive, rate); }
     let per = (rate / drive.fps).ceil().max(1.0) as usize;
     let h = 1.0 / (drive.fps * per as f64);
     let frames = n - 1;
+    let has_fluid = !drive.fluid.is_empty();
+    if !drive.buoyancy.is_empty() && (!has_fluid || drive.buoyancy.len() != links.len() ||
+        drive.buoyancy.iter().any(|b| !b.force.is_finite() || b.force < 0.0 || b.centre.iter().any(|x|!x.is_finite()))) {
+        return Err("buoyancy compensation needs a fluid trace and one valid upward rest-volume force and centre per piece".into());
+    }
+    if has_fluid {
+        if drive.fluid.len() != frames || drive.fluid.iter().any(|row| row.len() != links.len() || row.iter().any(|w| !w.finite())) {
+            return Err("fluid drive needs one finite COM wrench per piece per interval".into());
+        }
+        if drive.round && apart(drive.lap.0, QID) > 1e-6 {
+            return Err("fluid drive needs a repeating world orientation, not a rotating lap".into());
+        }
+    }
     if drive.touch.solids.len() > SOLIDS { return Err(format!("{} shapes are too many to simulate together. Up to {SOLIDS} can meet", drive.touch.solids.len())); }
     if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Name up to {PIECES} bones", links.len())); }
     // What comes before the clip counts too.
@@ -382,17 +521,11 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let work = |rounds: usize| (before + rounds * frames * per) * (links.len() + drive.touch.solids.len());
     if work(if drive.round { 4 } else { 1 }) > MOST { return Err(format!("{} s with {} pieces is too long to simulate. Use a shorter clip or fewer bones", round_dp(frames as f64 / drive.fps, 1), links.len())); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
-    let heft = heft(links);
-    // What holds the clip's pose up while the body stands upright.
-    let holds: Vec<Vec<V3>> = (0..n).map(|f| weight(links, |i| drive.aim[i][f])).collect();
-    // The spring's stiffness and damping at each joint, and what holds it from twisting. One that is limp is damped as if by its own
-    // weight's swing. It bends freely, but flesh and rope don't spin about their own length, and if they did a loop would never repeat.
-    let firm: Vec<(f64, f64, f64)> = springs(links).into_iter().enumerate().map(|(i, one)| {
-        let l = &links[std::iter::successors(Some(i), |i| links[*i].on).last().unwrap()];
-        let own = TAU * l.freq;
-        let hang = { let b = below(links, i); let rest = stand(links, |_| QID); let m: f64 = b.iter().map(|x| links[*x].mass).sum(); let c = scale(b.iter().fold([0.0; 3], |s, x| add(s, scale(sub(add(rest[*x].1, links[*x].centre), rest[i].1), links[*x].mass))), 1.0 / m); (m * GRAVITY * len(c) / heft[i]).sqrt() };
-        (one * own * own, 2.0 * l.damping * if own > 0.0 { one * own } else { heft[i] * hang }, if own > 0.0 { 0.0 } else { heft[i] * hang * hang })
-    }).collect();
+    // What holds the clip's pose against effective weight while the body
+    // stands upright. Actual buoyancy is already applied through the fluid
+    // wrench; here it changes only the motor's counter-torque.
+    let holds: Vec<Vec<V3>> = (0..n).map(|f| weight(links, |i| drive.aim[i][f], &drive.buoyancy)).collect();
+    let firm = firmness(links, &vec![false; links.len()]);
     let axes: Vec<Quat> = links.iter().map(|l| l.axis.map_or(QID, |a| quat_from_unit_vectors([1.0, 0.0, 0.0], norm(a)))).collect();
 
     let mut w = PhysicsWorld::new();
@@ -444,7 +577,6 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             quat_normalize(quat_mul(quat_conj(quat(*w.bodies[on].rotation())), quat(*w.bodies[piece[i]].rotation())))
         }).collect()
     };
-    let between = |a: &Room, b: &Room, s: f64| { let m = |x: f64, y: f64| x + s * (y - x); Room { most: m(a.most, b.most), hinge: [0, 1].map(|k| m(a.hinge[k], b.hinge[k])), cone: match (a.cone, b.cone) { (Some(a), Some(b)) => Some((m(a.0, b.0), [0, 1].map(|k| m(a.1[k], b.1[k])))), (a, b) => a.or(b) } } };
     // The way from one direction to another, for a joint whose x axis is to lie along it.
     let along = |v: V3| if len(v) < 1e-9 { QID } else { quat_from_unit_vectors([1.0, 0.0, 0.0], norm(v)) };
     // One step, to time t of the clip.
@@ -464,7 +596,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
                 // Without a spring or damping there is no motor: Rapier takes one of no strength for one that never gives.
                 if firm[i].0 + firm[i].1 > 0.0 { j.set_motor(axis, 0.0, turning[a], firm[i].0, firm[i].1); }
             }
-            let room = between(&drive.room[i][f0], &drive.room[i][f1], s);
+            let room = Room::between(&drive.room[i][f0], &drive.room[i][f1], s);
             // A limit that is a whole turn is none, so one that was set before doesn't stay.
             if l.hinge { j.set_limits(JointAxis::AngX, [room.hinge[0].max(-room.most), room.hinge[1].min(room.most)]); }
             let set = |w: &mut PhysicsWorld, at: Option<ImpulseJointHandle>, one: Quat, other: Quat, [low, high]: [f64; 2]| if let Some(at) = at {
@@ -494,7 +626,23 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
                 set(w, stops[i][2], quat_mul(off, x), x, twist);
             }
         }
-        for b in &piece { w.bodies[*b].reset_torques(false); }
+        let mut impulse = [0.0; 3];
+        for b in &piece {
+            w.bodies[*b].reset_torques(false);
+            if has_fluid { w.bodies[*b].reset_forces(false); }
+        }
+        if has_fluid {
+            // Midstep chooses an interval, not an averaged or peak wrench.
+            // Freeze the initial load during pre-settling. The caller has
+            // already verified the effective forces are periodic for a lap.
+            let clock = if moving { ((t - 0.5 * h) * drive.fps).max(0.0) } else { 0.0 };
+            let f = if drive.round { clock.floor() as usize % frames } else { (clock.floor() as usize).min(frames - 1) };
+            for (b, load) in piece.iter().zip(&drive.fluid[f]) {
+                w.bodies[*b].add_force(vec(load.force), true);
+                w.bodies[*b].add_torque(vec(load.moment), true);
+                impulse = add(impulse, scale(load.force, h));
+            }
+        }
         for (i, l) in links.iter().enumerate() {
             if l.freq <= 0.0 { continue; }
             let hold = scale(add(scale(holds[f0][i], 1.0 - s), scale(holds[f1][i], s)), -1.0);
@@ -512,6 +660,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); }
         }
         w.step_with_events(&rules, &());
+        impulse
     };
     // What pushed on what in the last step: along the normal, and all of it on the pieces from outside.
     let pushed = |w: &PhysicsWorld, by: &mut std::collections::BTreeMap<(u128, u128), f64>, out: &mut V3| {
@@ -553,7 +702,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let (mut still, mut went) = (true, [0.0; 3]);
     if !drive.round {
         // It first hangs still, on a body that is under way already.
-        let along = scale([drive.start[0], 0.0, drive.start[2]], h);
+        let along = scale(if has_fluid { drive.start } else { [drive.start[0], 0.0, drive.start[2]] }, h);
         let most = (SETTLE / h) as usize;
         still = false;
         // By its pose: what Rapier says of its speed never quite reaches nothing under a steady pull.
@@ -575,16 +724,23 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let mut lately = std::collections::VecDeque::new();
     let mut out = vec![];
     let mut hits: std::collections::BTreeMap<(u128, u128), Vec<(usize, f64)>> = Default::default();
+    let mut fluid_impulse = [0.0; 3];
     for k in 0..if drive.round { ROUNDS } else { 1 } {
         if k > 3 && work(k + 1) > MOST { break; }
         rounds = k + 1;
         out = vec![look(&w)];
         pull = (0.0, 0.0);
         hits.clear();
+        fluid_impulse = [0.0; 3];
         let (mut had, began) = (sum(&w), speeds(&w));
         for f in 0..frames {
             let (mut by, mut from) = (Default::default(), [0.0; 3]);
-            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); spent += busy(&w); }
+            for s in 0..per {
+                let fluid = step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went);
+                fluid_impulse = add(fluid_impulse, fluid);
+                from = add(from, fluid); // external, not carrier effort
+                pushed(&w, &mut by, &mut from); spent += busy(&w);
+            }
             if spent > MEETS {
                 return Err(format!("too much meets to go on with: {} pieces and {} shapes, after {} s{}. Name fewer parts, only what they can reach, or use a shorter clip{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {} rounds that didn't repeat", k) } else { String::new() }, if drive.round { ". Holding them firmer with a higher --freq settles a loop sooner" } else { "" }));
             }
@@ -615,21 +771,10 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         lately.truncate(LATELY);
         apart_was = far;
     }
-    if !done {
-        return Err(format!("after {rounds} rounds of the loop it still doesn't repeat: from one round to the next it is up to {:.1} degrees off, and at the start {:.1} degrees a second. {}", gap.0.to_degrees(), gap.1.to_degrees(),
-            if hits.is_empty() { "Raise --damping, or change --freq so that it isn't in step with the loop. If it keeps striking a limit, a higher --freq or --most helps" } else { "What it hits throws it another way each time. Hold it firmer, with --freq 1 or more and no --limp, raise --damping, or use a clip that plays once" }));
-    }
-    if drive.round {
-        // Very little is left between its ends. It is shared out along the way.
-        for i in 0..links.len() {
-            let gap = turn_of(quat_mul(out[0][i], quat_conj(out[frames][i])));
-            closed = closed.max(len(gap));
-            for (f, o) in out.iter_mut().enumerate() { let by = scale(gap, f as f64 / frames as f64); let a = len(by); if a > 1e-12 { o[i] = quat_normalize(quat_mul(quat_axis_angle(scale(by, 1.0 / a), a), o[i])); } }
-        }
-    }
-    let mut over = 0f64;
-    for (f, o) in out.iter_mut().enumerate() { for (i, q) in o.iter_mut().enumerate() { let to = keep(&links[i], &drive.room[i][f], drive.aim[i][f], *q); over = over.max(apart(*q, to)); *q = to; } }
-    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled, apart: gap.0, faster: gap.1, closed,
+    if !done { return Err(unsettled(rounds, gap, !hits.is_empty())); }
+    if drive.round { closed = close(&mut out); }
+    let over = kept(links, drive, &mut out);
+    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, fluid_impulse, settled, apart: gap.0, faster: gap.1, closed, ahead: 0.0,
         hits: hits.into_iter().map(|((a, b), force)| Hit { a: a as usize, b: (b != FLOOR).then_some(b as usize), force }).collect() })
 }
 

@@ -99,6 +99,17 @@ fn generator_card(id: &str) -> Option<Value> {
     });
     let rotation = "pitch, yaw, roll in degrees, applied roll first, then pitch, then yaw. Positive pitch tips the forward (+z) end up; positive yaw turns forward toward outward (+x); positive roll tips the top (+y) inward.";
     Some(match id {
+        "spine_body" => json!({
+            "id": "spine_body", "generator": "built-in",
+            "summary": "Continuous trunk loft through the authored spine stations; each section follows its transported frame.",
+            "params": {
+                "samples": "integer trunk rings (2–4096, default 64)",
+                "caps": "\"taper\" (default) continues the slope on narrowing ends, true is intentionally rounded, false is flat; {start, end} sets each independently in spine order, omitted end defaults to taper",
+                "blend": "fillet radius into the clay before it (default 0)",
+            },
+            "guide": "docs/trunk-frames.md",
+            "source": "crates/gb-parts/src/body.rs"
+        }),
         "prims" => json!({
             "id": "prims", "generator": "built-in",
             "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature (horns, crests, ears, antennae, fins, spikes, jaws).",
@@ -148,7 +159,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "order": "operation order among late features (lower first, where dependencies allow)",
                 "region": "export region name (default the uid with its side); vertices carry it in _REGION",
                 "tone": "albedo 0..1", "subtract": "true carves the volume out (a groove)",
-                "samples": "rings along the path (default 24)", "caps": "round the ends (default true)",
+                "samples": "rings along the path (default 24)", "caps": "\"taper\" (default) continues the slope on narrowing ends, true is intentionally rounded, false is flat; {start, end} sets each independently in anchor order, omitted end defaults to taper",
             },
             "skin": "each point takes the weights of its two nearest anchors along the path, blended by position",
             "errors": "Fewer than two anchors, an unknown key, a bad shape, profile or bulge fails at its pointer (recipe.invalidField, recipe.unknownField); two coincident consecutive anchors fail at the second (volume.collapsedPath); anchors fail like a membrane's.",

@@ -63,7 +63,7 @@ last:
 | `region` | Export region name, with the side suffix added | the UID |
 | `tone` | Clay tone | the clay default |
 | `subtract` | Carve the volume out instead of adding it | `false` |
-| `caps` | Round the ends; `false` leaves them flat | `true` |
+| `caps` | `true` rounds the ends, and `false` leaves them flat. `"taper"` continues the slope of narrowing radii (widening radii use the rounded profile). `{"start":true,"end":"taper"}` sets the modes independently in anchor order; either omitted end defaults to taper | `"taper"` |
 | `samples` | Sections along the path (4–256) | `24` |
 
 Use a joint-anchored swept volume for a **branch profile**: a sampled width

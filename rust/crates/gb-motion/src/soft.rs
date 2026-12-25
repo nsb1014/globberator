@@ -24,6 +24,8 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+mod creep;
+
 /// What isn't nothing, by place. A limb touches little of the skin, and few keys.
 pub type Row = Vec<(u32, f32)>;
 
@@ -115,12 +117,12 @@ struct Ask { need: Vec<f64>, by: Vec<u32>, room: Vec<f64>, touches: bool }
 /// `short` is the most that it still needs at each, and `by` the regions that press it with
 /// one place for each bit of it that they press, the deepest, and how deep. `met` is where
 /// a region touches, by key and place, if its dent may be too small to end up in the file.
-struct Pressed { by: Vec<(u32, u32, f64)>, met: Met, moves: Vec<Row>, touches: Vec<bool>, short: Vec<f64>, lost: Vec<f64>, round: usize }
+struct Pressed { by: Vec<(u32, u32, f64)>, met: Met, moves: Vec<Row>, touches: Vec<bool>, short: Vec<f64>, lost: Vec<f64>, round: usize, creep: Value }
 
 type Met = std::collections::BTreeMap<u32, Vec<(u32, u32)>>;
 
 /// What is known of an area in a clip before the skin is finished.
-pub struct Told { touches: Vec<bool>, lost: Vec<f64>, round: usize, unmet: Vec<f64>, off: Value, met: Met }
+pub struct Told { touches: Vec<bool>, lost: Vec<f64>, round: usize, unmet: Vec<f64>, off: Value, met: Met, creep: Value }
 
 impl<'a> Softs<'a> {
     pub fn new(asset: &'a Asset) -> Self {
@@ -361,6 +363,7 @@ impl<'a> Softs<'a> {
     /// Keep what the shapes make together within what the skin may do, and say how near it
     /// is to what each key asked for.
     fn hold(&self, a: &Area, clip: &Clip, p: &mut Pressed, picked: &[Row], weights: &mut [Vec<f64>], within: f64) -> Told {
+        let has_material = a.soft.skin.iter().any(|p| p.material);
         let keys: Vec<(f64, f64, f64)> = weights.par_iter_mut().enumerate().map(|(i, w)| {
             let want = full(&p.moves[i], a.points.len());
             if w.iter().all(|x| *x == 0.0) && p.moves[i].is_empty() { return (0.0, 0.0, 0.0); }
@@ -370,8 +373,21 @@ impl<'a> Softs<'a> {
             let before = self.before(a, clip, i);
             let over = if before.is_some() { within } else { 0.0 };
             let [deep, out] = a.limits(before.as_deref());
-            let by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = over + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
-            for w in w.iter_mut() { *w *= by; }
+            let mut by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = (if a.soft.skin[v].material { 0.0 } else { over }) + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
+            if has_material && before.is_some() && by < 1.0 {
+                // Reduce contributing shapes first: one constrained vertex
+                // should not immediately suppress every other part of the dent.
+                // Re-fit inside the same hard limits, with global shrink as
+                // the fallback. This adds no material tolerance.
+                let bounds: Vec<[f64;2]> = deep.iter().zip(&out).zip(a.soft.skin.iter()).map(|((d,o),p)| {
+                    let slack=if p.material {0.0}else{over};
+                    [-d-slack,o+slack]
+                }).collect();
+                refit_bounded(picked, w, &mut x, &want, &bounds);
+                by=1.0;
+            } else {
+                for w in w.iter_mut() { *w *= by; }
+            }
             let (mut far, mut sum, mut all): (f64, f64, f64) = (0.0, 0.0, 0.0);
             for ((x, m), p) in x.iter().zip(&want).zip(a.soft.skin.iter()) { let d = (by * x - m).abs(); far = far.max(d); if *m != 0.0 || *x != 0.0 { sum += d * p.area; all += p.area; } }
             let unmet = x.iter().zip(&want).map(|(x, m)| by * x - m).fold(0.0, f64::max);
@@ -383,7 +399,7 @@ impl<'a> Softs<'a> {
             off = json!({"most": round_dp(*far, 5), "mean": round_dp(*mean, 5), "time": round_dp(clip.times[worst] as f64, 4)});
             if *far > 1.5 * within && picked.len() >= a.soft.shapes { off["ranOut"] = json!(a.soft.shapes); }
         }
-        Told { met: std::mem::take(&mut p.met), touches: p.touches.clone(), lost: p.lost.clone(), round: p.round, unmet: keys.iter().zip(&p.short).map(|(k, s)| k.2 + s).collect(), off }
+        Told { met: std::mem::take(&mut p.met), touches: p.touches.clone(), lost: p.lost.clone(), round: p.round, unmet: keys.iter().zip(&p.short).map(|(k, s)| k.2 + s).collect(), off, creep: p.creep.clone() }
     }
 
     /// How far out each place is already at a key, for the areas before this one.
@@ -420,53 +436,80 @@ impl<'a> Softs<'a> {
                 (0..count).filter(|v| x.need[*v] > self.enough).map(|v| [x.by[v], v as u32]).collect())
         }).collect();
         let touches: Vec<bool> = asks.iter().map(|x| x.2).collect();
-        if !touches.contains(&true) { return Pressed { by: vec![], met: Default::default(), moves: vec![vec![]; round], touches, short: vec![0.0; round], lost: vec![0.0; round], round }; }
-        // The edge of what presses comes over a place all at once, so a dent starts a moment
-        // before. The highest of the keys near by, and then the middle of those, is smooth and is
-        // never less than was asked for. In seconds, so that more keys make it no quicker.
-        let whole = (clip.times[n - 1] - clip.times[0]) as f64;
-        let half = 0.5 * a.soft.ease + 1e-6;
-        let gap = |i: usize| if i + 1 < round { (clip.times[i + 1] - clip.times[i]) as f64 } else if looped { (clip.times[n - 1] - clip.times[i]) as f64 } else { 0.0 };
-        let before = |i: usize| if i > 0 { gap(i - 1) } else if looped { gap(round - 1) } else { 0.0 };
-        let near: Vec<Vec<(usize, f64)>> = (0..round).map(|i| {
-            let mut out = vec![(i, 0.5 * (gap(i) + before(i)))];
-            for way in [1i64, -1] {
-                let (mut k, mut far) = (i, 0.0);
-                loop {
-                    let step = if way > 0 { gap(k) } else { before(k) };
-                    far += step;
-                    if step <= 0.0 || far > half || far >= 0.5 * whole { break; }
-                    k = (k as i64 + way).rem_euclid(round as i64) as usize;
-                    out.push((k, 0.5 * (gap(k) + before(k))));
+        let tau = a.soft.physical.as_ref().and_then(|p| p.retardation());
+        if !touches.contains(&true) {
+            let creep = tau.map_or(Value::Null, |tau| json!({"targetSampling":"pressure-driven free response; linear contact stop and safe cap at clip keys",
+                "initial": if looped {"periodic"} else {"unloaded"}, "retardationSeconds":tau,
+                "startUnits":0.0, "endUnits":0.0, "targetEndUnits":0.0,
+                "stateSeamMaxUnits": if looped { json!(0.0) } else { Value::Null }}));
+            return Pressed { by: vec![], met: Default::default(), moves: vec![vec![]; round], touches, short: vec![0.0; round], lost: vec![0.0; round], round, creep };
+        }
+        let small = 0.02 * self.enough;
+        let (ins, tight, creep) = if let Some(tau) = tau {
+            // No anticipatory geometric ease and no instantaneous loading floor.
+            // The spatial geometric dent is a contact stop, not the force target.
+            // Free loading heads for the LOCAL material allowance, or what remains
+            // after earlier areas, then stops at the required dent. Do not let
+            // prior swelling raise the driving allowance above its own cap.
+            let limits = |i: usize| {
+                let [mut deep, _] = a.limits(self.before(a, clip, i).as_deref());
+                for (d,p) in deep.iter_mut().zip(a.soft.skin.iter()) { *d=d.min(p.deep); }
+                deep
+            };
+            let stop: Vec<Row> = asks.par_iter().enumerate().map(|(i,x)| {
+                if x.0.is_empty() { return vec![]; }
+                thin(&self.dent(a, &vec![0.0; count], &full(&x.0, count), &limits(i)), 0.0)
+            }).collect();
+            let (ins, report) = creep::respond(&stop, &clip.times, count, looped, tau, small, limits);
+            (ins, asks.iter().map(|x| x.1.clone()).collect::<Vec<Row>>(), report)
+        } else {
+            // The edge of what presses comes over a place all at once, so a dent starts a moment
+            // before. The highest of the keys near by, and then the middle of those, is smooth and is
+            // never less than was asked for. In seconds, so that more keys make it no quicker.
+            let whole = (clip.times[n - 1] - clip.times[0]) as f64;
+            let half = 0.5 * a.soft.ease + 1e-6;
+            let gap = |i: usize| if i + 1 < round { (clip.times[i + 1] - clip.times[i]) as f64 } else if looped { (clip.times[n - 1] - clip.times[i]) as f64 } else { 0.0 };
+            let before = |i: usize| if i > 0 { gap(i - 1) } else if looped { gap(round - 1) } else { 0.0 };
+            let near: Vec<Vec<(usize, f64)>> = (0..round).map(|i| {
+                let mut out = vec![(i, 0.5 * (gap(i) + before(i)))];
+                for way in [1i64, -1] {
+                    let (mut k, mut far) = (i, 0.0);
+                    loop {
+                        let step = if way > 0 { gap(k) } else { before(k) };
+                        far += step;
+                        if step <= 0.0 || far > half || far >= 0.5 * whole { break; }
+                        k = (k as i64 + way).rem_euclid(round as i64) as usize;
+                        out.push((k, 0.5 * (gap(k) + before(k))));
+                    }
+                }
+                out
+            }).collect();
+            let ease = |of: &[&Row]| -> Vec<Row> {
+                if near.iter().all(|k| k.len() == 1) { return of.iter().map(|r| (*r).clone()).collect(); }
+                let top: Vec<Row> = near.par_iter().map(|k| { let mut x = vec![0f32; count]; for (k, _) in k { for (v, y) in of[*k] { let x = &mut x[*v as usize]; *x = x.max(*y); } } x.iter().enumerate().filter(|x| *x.1 > 0.0).map(|(v, x)| (v as u32, *x)).collect() }).collect();
+                near.par_iter().map(|k| { let all: f64 = k.iter().map(|x| x.1).sum(); let mut x = vec![0.0; count]; for (k, w) in k { for (v, y) in &top[*k] { x[*v as usize] += w / all * *y as f64; } } thin(&x, 0.0) }).collect()
+            };
+            let needs: Vec<Row> = asks.iter().map(|x| x.0.iter().map(|(v, n)| (*v, n.min(a.most[*v as usize][0] as f32))).filter(|x| x.1 > 0.0).collect()).collect();
+            let mut ins = ease(&needs.iter().collect::<Vec<_>>());
+            let tight = ease(&asks.iter().map(|x| &x.1).collect::<Vec<_>>());
+            // A dent takes a moment to fill. Twice round a loop, so that it ends as it began.
+            if a.soft.release > 0.0 {
+                let mut now = vec![0.0; count];
+                for i in 0..if looped { 2 * round } else { round } {
+                    // Two thirds of it in a third of the time.
+                    let keeps = (-3.0 * before(i % round) / a.soft.release).exp();
+                    for x in &mut now { *x *= keeps; }
+                    for (v, x) in &ins[i % round] { let now = &mut now[*v as usize]; *now = now.max(*x as f64); }
+                    if !looped || i >= round { ins[i % round] = thin(&now, small); }
                 }
             }
-            out
-        }).collect();
-        let ease = |of: &[&Row]| -> Vec<Row> {
-            if near.iter().all(|k| k.len() == 1) { return of.iter().map(|r| (*r).clone()).collect(); }
-            let top: Vec<Row> = near.par_iter().map(|k| { let mut x = vec![0f32; count]; for (k, _) in k { for (v, y) in of[*k] { let x = &mut x[*v as usize]; *x = x.max(*y); } } x.iter().enumerate().filter(|x| *x.1 > 0.0).map(|(v, x)| (v as u32, *x)).collect() }).collect();
-            near.par_iter().map(|k| { let all: f64 = k.iter().map(|x| x.1).sum(); let mut x = vec![0.0; count]; for (k, w) in k { for (v, y) in &top[*k] { x[*v as usize] += w / all * *y as f64; } } thin(&x, 0.0) }).collect()
+            // Last, so that where a limb sweeps over the skin its keys leave no marks of their own.
+            let ins: Vec<Row> = ins.par_iter().enumerate().map(|(i, x)| {
+                if x.iter().all(|x| (x.1 as f64) < small) { return vec![]; }
+                thin(&self.dent(a, &full(x, count), &full(&asks[i].0, count), &a.limits(self.before(a, clip, i).as_deref())[0]), small)
+            }).collect();
+            (ins, tight, Value::Null)
         };
-        let needs: Vec<Row> = asks.iter().map(|x| x.0.iter().map(|(v, n)| (*v, n.min(a.most[*v as usize][0] as f32))).filter(|x| x.1 > 0.0).collect()).collect();
-        let mut ins = ease(&needs.iter().collect::<Vec<_>>());
-        let tight = ease(&asks.iter().map(|x| &x.1).collect::<Vec<_>>());
-        let small = 0.02 * self.enough;
-        // A dent takes a moment to fill. Twice round a loop, so that it ends as it began.
-        if a.soft.release > 0.0 {
-            let mut now = vec![0.0; count];
-            for i in 0..if looped { 2 * round } else { round } {
-                // Two thirds of it in a third of the time.
-                let keeps = (-3.0 * before(i % round) / a.soft.release).exp();
-                for x in &mut now { *x *= keeps; }
-                for (v, x) in &ins[i % round] { let now = &mut now[*v as usize]; *now = now.max(*x as f64); }
-                if !looped || i >= round { ins[i % round] = thin(&now, small); }
-            }
-        }
-        // Last, so that where a limb sweeps over the skin its keys leave no marks of their own.
-        let ins: Vec<Row> = ins.par_iter().enumerate().map(|(i, x)| {
-            if x.iter().all(|x| (x.1 as f64) < small) { return vec![]; }
-            thin(&self.dent(a, &full(x, count), &full(&asks[i].0, count), &a.limits(self.before(a, clip, i).as_deref())[0]), small)
-        }).collect();
         let short = asks.iter().zip(&ins).map(|(x, i)| { let i = full(i, count); x.0.iter().filter(|(v, _)| a.ask[*v as usize] > 0.5).map(|(v, n)| *n as f64 - i[*v as usize]).fold(0.0, f64::max) }).collect();
         let swell = |i: usize, more: f64| self.swell(a, &full(&ins[i], count), &full(&tight[i], count).iter().map(|x| depth - x).collect::<Vec<_>>(), &a.limits(self.before(a, clip, i).as_deref())[1], more);
         // What swells spreads as it goes out, so it holds more than it does flat. Measured on
@@ -493,7 +536,7 @@ impl<'a> Softs<'a> {
         for (i, x) in asks.iter().enumerate() { for [r, v] in x.4.iter().filter(|x| gave[&x[0]] < 0.1 * depth + 2.0 * self.enough) { met.entry(*r).or_default().push((i as u32, *v)); } }
         let mut by: std::collections::BTreeMap<(u32, u32), (u32, f64)> = Default::default();
         for ([r, n, v], deep) in asks.iter().flat_map(|x| &x.3) { let at = by.entry((*r, *n)).or_insert((*v, *deep)); if *deep > at.1 { *at = (*v, *deep); } }
-        Pressed { by: by.into_iter().map(|((r, _), (v, deep))| (r, v, deep)).collect(), met, moves, touches, short, lost, round }
+        Pressed { by: by.into_iter().map(|((r, _), (v, deep))| (r, v, deep)).collect(), met, moves, touches, short, lost, round, creep }
     }
 
     /// The volume that goes in and that comes out at a key, on the closed skin.
@@ -527,7 +570,9 @@ impl<'a> Softs<'a> {
         });
         if gives { return None; }
         let firm = 2 * at.iter().filter(|(_, v)| a.most[*v as usize][0] < self.enough).count() > at.len();
-        let (why, reason) = if firm { ("firm", "the skin that it touches doesn't give: it is outside the area or where it fades out, or it is protected") }
+        let limited = 2 * at.iter().filter(|(_, v)| a.soft.skin[*v as usize].limited && a.most[*v as usize][0] < self.enough).count() > at.len();
+        let (why, reason) = if limited { ("pressureLimit", "the prescribed material pressure and strain allow little or no compression here; change the motion rather than exceeding the material limit") }
+            else if firm { ("firm", "the skin that it touches doesn't give: it is outside the area or where it fades out, or it is protected") }
             else { ("small", "what it touches is too little or too shallow to press in, or right beside its own joint. motion touch says how deep it goes elsewhere") };
         Some(((0..round).max_by(|x, y| on[*x].len().cmp(&on[*y].len()).then(y.cmp(x)))?, why, reason))
     }
@@ -587,7 +632,19 @@ impl<'a> Softs<'a> {
         let on = |of: &[&'_ (usize, Vec<f32>)], i: usize| -> Vec<(&Shape, f64)> { of.iter().filter(|s| s.1[i] != 0.0).map(|(k, w)| (clip.shape(self.asset, *k), w[i] as f64)).collect() };
         let deep: Vec<f64> = (0..t.round).into_par_iter().map(|i| { let on = on(&gives, i); if on.is_empty() { 0.0 } else { -a.out(&on).into_iter().fold(0.0, f64::min) } }).collect();
         let worst = (0..t.round).max_by(|x, y| deep[*x].total_cmp(&deep[*y]).then(y.cmp(x))).unwrap();
-        if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return json!({"pressed": 0.0, "touches": 0.0}); }
+        let with_material = |mut row: Value| {
+            if let Some(physical) = &a.soft.physical { row["physical"] = physical.report(); }
+            if a.soft.skin.iter().any(|p| p.material) { row["materialConstrained"] = json!(true); }
+            if !t.creep.is_null() {
+                row["creep"] = t.creep.clone();
+                let end = clip.times.len() - 1;
+                let realized_end = -a.out(&on(&gives, end)).into_iter().fold(0.0, f64::min);
+                row["creep"]["realizedPeakStartUnits"] = json!(deep[0]);
+                row["creep"]["realizedPeakEndUnits"] = json!(realized_end);
+            }
+            row
+        };
+        if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return with_material(json!({"pressed": 0.0, "touches": 0.0})); }
         // The volume of the dents alone. A pad keeps its own by moving skin along as well as out.
         let (dents, under): (Vec<_>, Vec<_>) = clip.shapes.iter().partition(|(k, _)| *k >= own);
         let (ins, outs): (Vec<f64>, Vec<f64>) = a.out(&on(&dents, worst)).iter().map(|x| (x.min(0.0), x.max(0.0))).unzip();
@@ -661,7 +718,7 @@ impl<'a> Softs<'a> {
             if built > self.enough { row["stillIn"]["asBuilt"] = json!(round_dp(built, 5)); }
             if let Some(d) = doubt { row["stillIn"]["doubt"] = json!(d); }
         }
-        row
+        with_material(row)
     }
 }
 
@@ -694,7 +751,9 @@ impl Look {
                 last.as_ref().unwrap().2.clone()
             }
         };
-        let homes: std::collections::BTreeSet<u32> = a.soft.skin.iter().filter(|p| p.deep > 0.0).map(|p| s.asset.region[p.vertex]).collect();
+        // A zero-pressure material has no movable nodes, but it still owns
+        // a contact patch. Measure what presses into it rather than hiding a collision.
+        let homes: std::collections::BTreeSet<u32> = a.soft.skin.iter().filter(|p| p.deep > 0.0 || p.limited).map(|p| s.asset.region[p.vertex]).collect();
         homes.into_iter().map(|home| {
             let pair = self.pairs.borrow_mut().entry((home, by)).or_insert_with(|| {
                 let patch = |r: u32| Arc::new(touch::Patch::new(mesh, &|f| self.part[f] == r));
@@ -716,6 +775,77 @@ fn few(all: &[Pressed], count: usize, within: f64, most: usize) -> (Vec<Row>, Ve
     let picked: Vec<Row> = picked.into_iter().map(|k| keys[k].clone()).collect();
     let mut mix = mix.into_iter();
     (picked, all.iter().map(|p| mix.by_ref().take(p.moves.len()).collect()).collect())
+}
+
+/// Improve the nonnegative morph fit from a feasible starting mix. Each
+/// coordinate's allowable step is the intersection of all of its vertices'
+/// inward/outward intervals. The objective is the same least-squares distance
+/// as the ordinary basis fit; unlike a second unconstrained fit, no step can
+/// spend another area's material allowance. Only used when an overlapping
+/// material actually forced a shrink.
+fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64], bounds: &[[f64;2]]) {
+    let safe_scale = |x: &[f64]| x.iter().zip(bounds).fold(1.0, |f:f64,(q,[lo,hi])| {
+        // Numerical roundoff only (not the geometry's physical tolerance).
+        let eps=1e-12*1.0f64.max(lo.abs()).max(hi.abs()).max(q.abs());
+        if *q > *hi+eps {f.min(hi/q)} else if *q < *lo-eps {f.min(lo/q)} else {f}
+    });
+    // Up to 32 local corrections to the most offending point. Only
+    // contributors that push it farther out of bounds lose weight.
+    // The fallback ensures feasibility even in densely overlapping shapes.
+    for _ in 0..32 {
+        let mut worst = None;
+        let mut excess = 1e-12;
+        for (v, (q, [lo, hi])) in x.iter().zip(bounds).enumerate() {
+            let e = (q - hi).max(lo - q);
+            if e > excess { excess = e; worst = Some((v, if q > hi { 1.0 } else { -1.0 })); }
+        }
+        let Some((v, sign)) = worst else { break };
+        let contributes = |s: &Row| s.binary_search_by_key(&(v as u32), |&(v, _)| v)
+            .map_or(0.0, |i| sign * s[i].1 as f64);
+        let total: f64 = shapes.iter().zip(weights.iter()).map(|(s, w)| contributes(s).max(0.0)*w).sum();
+        if total <= 0.0 { break; }
+        let fraction = (excess/total).min(1.0);
+        for (s, w) in shapes.iter().zip(weights.iter_mut()) {
+            if contributes(s) <= 0.0 { continue; }
+            let dw = *w * fraction;
+            *w -= dw;
+            for &(v,m) in s { x[v as usize] -= dw * m as f64; }
+        }
+    }
+    // Global shrink remains the fallback. Then fit only within the limits.
+    let f=safe_scale(x);
+    for w in weights.iter_mut(){*w*=f;}
+    for q in x.iter_mut(){*q*=f;}
+    let norm:Vec<f64>=shapes.iter().map(|s|s.iter().map(|&(_,m)|(m as f64).powi(2)).sum()).collect();
+    for _ in 0..12 {
+        let mut largest=0.0f64;
+        for (k,shape) in shapes.iter().enumerate(){
+            if norm[k]<=1e-30 {continue;}
+            let (mut lo,mut hi,mut dot)=(-weights[k],f64::INFINITY,0.0);
+            for &(v,m) in shape{
+                let v=v as usize;let m=m as f64;
+                if m==0.0 {continue;}
+                dot+=m*(want[v]-x[v]);
+                let a=(bounds[v][0]-x[v])/m;
+                let b=(bounds[v][1]-x[v])/m;
+                lo=lo.max(a.min(b));hi=hi.min(a.max(b));
+            }
+            if lo>hi {continue;}
+            let step=(dot/norm[k]).clamp(lo,hi);
+            if step==0.0 {continue;}
+            weights[k]+=step;
+            for &(v,m) in shape{x[v as usize]+=step*m as f64;}
+            largest=largest.max(step.abs());
+        }
+        if largest<1e-6 {break;}
+    }
+    // Reconstruct once from the actual saved weights to contain accumulated
+    // arithmetic error, then enforce the same caps again.
+    x.fill(0.0);
+    for (s,w) in shapes.iter().zip(weights.iter()){for &(v,m) in s{x[v as usize]+=w*m as f64;}}
+    let f=safe_scale(x);
+    for w in weights.iter_mut(){*w*=f;}
+    for q in x.iter_mut(){*q*=f;}
 }
 
 /// A few of `keys`, by number, and how much of each makes every one of them. No key has a
@@ -786,6 +916,20 @@ pub fn adopt(asset: &mut Asset, clips: &mut [Clip]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tight_point_does_not_shrink_every_unrelated_shape() {
+        let shapes=vec![vec![(0,-0.01),(1,-0.04)],vec![(2,-0.03)]];
+        // At vertex zero the first area has spent all its inward allowance.
+        // This forced a global zero fit, hiding the unrelated dent at vertex two.
+        let mut w=vec![1.0,1.0];let mut x=vec![-0.01f32 as f64,-0.04f32 as f64,-0.03f32 as f64];
+        let want=vec![0.0,-0.04,-0.03];
+        let bounds=vec![[0.0,0.0],[-0.04,0.0],[-0.03,0.0]];
+        refit_bounded(&shapes,&mut w,&mut x,&want,&bounds);
+        assert_eq!(x[0],0.0);assert_eq!(x[1],0.0);
+        assert!((x[2]+0.03).abs()<1e-9,"{x:?}");
+        assert_eq!(w[0],0.0);assert!(w[1]>0.99);
+    }
 
     /// A place has as many nodes near it on a fine mesh as on a coarse one, and each place
     /// has one close by.

@@ -296,6 +296,15 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     if let Some(b) = buried { report["buried"] = json!(b); }
     if layers.is_object() { report["layers"] = layers; }
     report["metersPerUnit"] = json!(s);
+    // The soft solver works in recipe coordinates. Convert its prescribed-pressure
+    // layer dimensions with the actual export scale (including a --scale override).
+    for area in report.get_mut("soft").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(p) = area.get_mut("physical") {
+            for (units, metres) in [("thicknessUnits", "thicknessM"), ("compressionLimitUnits", "compressionLimitM"), ("resolvedMaxInUnits", "resolvedMaxInM")] {
+                if let Some(n) = p[units].as_f64() { p[metres] = json!(n * s); }
+            }
+        }
+    }
     report["restProportions"] = rest_proportions;
     report["skinnedBones"] = json!(skinned_bones);
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());

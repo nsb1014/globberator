@@ -89,6 +89,14 @@ mod tests {
         assert_eq!(err["result"]["isError"], true);
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);
     }
+    #[test]
+    fn held_fluid_is_refused_by_mcp() {
+        let args = json!({"action":"swing","recipe":"not-opened.json","clip":"idle",
+            "held":"hinge","medium":"water","density":0});
+        let result = call("motion", &args);
+        assert_eq!(result["isError"], true);
+        assert!(result["content"][0]["text"].as_str().unwrap().contains("--held and fluid"), "{result}");
+    }
     /// The table that makes the tools is tested beside it. This asks the server.
     #[test]
     fn a_problem_leads_to_a_call_that_works() {

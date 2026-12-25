@@ -286,6 +286,9 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let mut w = PhysicsWorld::new();
     w.gravity = Vector::new(0.0, -GRAVITY, 0.0);
     w.integration_parameters.dt = h;
+    // The most a joint may turn from the clip goes round with the clip, and a fast wing turns quicker than the 3 radians in a second
+    // that Rapier puts right at most. A limit that lags lets the piece far past it.
+    w.integration_parameters.normalized_max_corrective_velocity = 1e4;
     let mut at: Vec<(Quat, V3)> = vec![];
     let (mut body, mut piece, mut joint, mut stops) = (vec![], vec![], vec![], vec![]);
     for (i, l) in links.iter().enumerate() {
@@ -437,7 +440,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         last = Some(out.clone());
     }
     if !done {
-        return Err(format!("after {rounds} rounds of the loop it still doesn't repeat: from one round to the next it is up to {:.1} degrees off, and at the start {:.1} degrees a second. Raise --damping, or change --freq so that it isn't in step with the loop", gap.0.to_degrees(), gap.1.to_degrees()));
+        return Err(format!("after {rounds} rounds of the loop it still doesn't repeat: from one round to the next it is up to {:.1} degrees off, and at the start {:.1} degrees a second. Raise --damping, or change --freq so that it isn't in step with the loop. If it keeps striking a limit, a higher --freq or --most helps", gap.0.to_degrees(), gap.1.to_degrees()));
     }
     if drive.round {
         // Less than SAME is left between its ends. It is shared out along the way.

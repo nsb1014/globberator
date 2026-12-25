@@ -384,3 +384,21 @@ fn a_turning_loop_throws_it_outwards() {
     assert!((left.0 + right.0 - 2.0 * on).abs() < 0.1 * right.0 && right.1 > 0.08, "{on} {left:?} {right:?}");
     for (it, should) in [left, right] { assert!((0.7..1.1).contains(&((it - on) / should)), "{on} {left:?} {right:?}"); }
 }
+
+/// What moves on a piece that swings is named, as it was weighed where it was when the clip began. Named too, it swings by itself.
+#[test]
+fn it_says_what_moves_on_a_piece_it_took_as_fixed() {
+    let mut r = coned();
+    r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id": "ball_tip", "parent": "ball_end", "at": [0, -0.2, 0], "radius": 0.03}));
+    let ask = |r: &Value, part: &str| swing(&scratch("swing-fixed"), r, &["--clip", "jerk", "--part", part, "--freq", "3"]).unwrap();
+    let still = ask(&r, "ball");
+    assert!(still["pieces"][0].get("takenAsFixed").is_none(), "{still}");
+    assert!((0.0..5.0).contains(&still["saved"]["solverPutBackDeg"].as_f64().unwrap()), "{still}");
+    r["motion"]["clips"]["jerk"]["tracks"]["bone:ball_end.rotation"] = json!([[0, 0, 0, 0], [0.5, 80, 0, 0], [1, 0, 0, 0]]);
+    let v = ask(&r, "ball");
+    let row = &v["pieces"][0]["takenAsFixed"];
+    assert_eq!(row["bones"], json!(["ball_end"]), "{v}");
+    assert!((row["time"].as_f64().unwrap() - 0.5).abs() < 0.05 && v["next"].as_str().unwrap().contains("fixed to a swinging piece: ball_end."), "{v}");
+    let v = ask(&r, "ball,ball_end");
+    assert!(v["pieces"].as_array().unwrap().len() == 2 && v["pieces"].as_array().unwrap().iter().all(|p| p.get("takenAsFixed").is_none()), "{v}");
+}

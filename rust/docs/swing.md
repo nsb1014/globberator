@@ -9,7 +9,7 @@ globberator motion swing RECIPE --clip carried --part fore_L --limp --out DIR
 ```
 
 `--part` takes a limb, a part with a `chain`, or a bone. A name without `_L` or `_R` means both sides. What hangs on a named bone goes
-along with it.
+along with it as one solid piece. If the clip moves something that hangs there, such as a jaw on a head, name that too.
 
 ## Use it, or a spring?
 
@@ -23,7 +23,7 @@ the result takes its place in this clip. You don't have to turn it off.
 | --- | --- |
 | `--freq` | How firmly it is held in the clip's pose: how many times it would swing in a second. Higher follows the clip more closely. 2 unless you say otherwise, which is a place to start and not a fact about any animal |
 | `--damping` | How soon it settles. 0.1 swings on, 1 stops without passing its pose. 0.3 unless you say otherwise |
-| `--limp` | Nothing holds it up, so it hangs as a rope does |
+| `--limp` | Nothing holds it up, so it hangs as a rope does. It is kept from spinning about its own length, which keeps the answer steady and isn't measured from any tissue |
 | `--most` | The most any joint turns away from the clip, in degrees. 60, or no limit with `--limp` |
 
 A bigger body swings slower. A limp part that is 1 m long swings about 0.6 times in a second, one of 25 cm 1.2 times, and one of 4 m
@@ -48,18 +48,19 @@ name only the end of a tail, and it rides on what the rest of the tail does.
 | A clip that plays once | Its path, with each start and stop |
 
 A loop runs round until it repeats by itself. One that never settles is refused, with how far off it is. Raise `--damping`, or move `--freq`
-away from the pace of the loop.
+away from the pace of the loop. A `--most` much smaller than the swing does this too, as the part strikes it and glances off another way
+each round. Raise `--freq` for a smaller swing, and keep `--most` for the odd jerk.
 
 ## Read the answer
 
 | Field | What it says |
 | --- | --- |
-| `pieces` | What each weighs, the most it turns away from the clip and when. `atLimit` is the share of the clip it spends at a limit |
+| `pieces` | What each weighs, the most it turns away from the clip and when. `atLimit` is the share of the clip it spends at a limit. `takenAsFixed` names bones that move on it but were weighed as if they didn't |
 | `pull` | The hardest it pulls on the body, in newtons, and how many times its own weight that is |
 | `body` | Where the clip takes the body, and how closely that was followed |
 | `roundsToRepeat` | How many rounds the loop took to repeat |
 | `insteadOf` | The springs it takes the place of |
-| `saved` | The saved recipe, posed again at every frame and halfway between: how far it is from what was worked out, and past a limit |
+| `saved` | The saved recipe, posed again at every frame and halfway between: how far it is from what was worked out, and past a limit. `solverPutBackDeg` is the most the solver went past a limit before it was put back. If that is more than a degree or two, raise `--damping` or `--freq` |
 | `contact` | A quick look for parts that go into the body or the ground. See below |
 | `next` | What to do about any of this |
 

@@ -20,6 +20,8 @@ pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64
 const MOST: f64 = 60.0;
 /// How often it is worked out again where the part's swing moves what carries it.
 const PASSES: usize = 5;
+/// What moves on a piece counts as fixed to it. This share of the piece's reach is enough to say so.
+const STIRS: f64 = 0.05;
 /// How far the keys that are written may be from what was simulated, in degrees.
 const NEAR: f64 = 0.1;
 
@@ -139,10 +141,13 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (start, _) = pose(&asset, &clean, 0.0);
     let (sq, sp) = start.world_all();
     let mut links: Vec<Link> = vec![];
+    let mut lumps: Vec<Vec<(usize, Mass)>> = vec![];
     for b in &heavy {
         let mut own = vec![];
         for x in under(*b).into_iter().filter(|x| weights.bones[*x].mass != 0.0) {
             let m = weights.body(&asset, x, s).map_err(|why| anyhow!("{why}. globberator rig mass {} says more", path.display()))?;
+            if lumps.len() < links.len() + 1 { lumps.push(vec![]); }
+            lumps[links.len()].push((x, m));
             let q = quat_mul(quat_conj(sq[*b]), sq[x]);
             own.push(Mass { at: add(scale(quat_rotate(quat_conj(sq[*b]), sub(sp[x], sp[*b])), s), quat_rotate(q, m.at)), turn: turned(m.turn, q), ..m });
         }
@@ -232,12 +237,24 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if past > -0.3 { limit_at[i] += 1; }
         }
     }
-    ensure!(over.0 < 0.5, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq, or lower --most", name(over.1), r(over.0, 1), r(over.2, 3));
+    ensure!(over.0 < 0.5, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
+    let whole: Vec<(Vec<Quat>, Vec<V3>)> = after.iter().map(|p| p.world_all()).collect();
+    let mut fixed: Vec<&str> = vec![];
     report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {
         let (far, f) = (0..n).map(|f| (off(aims[i][f], after[f].q[*b]), f)).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
         let mut row = json!({"bone": name(*b), "kg": round_sig(links[i].mass, 4), "mostDeg": r(far, 2), "time": r(times[f], 4)});
         if limit_at[i] > 0 { row["atLimit"] = json!(r(limit_at[i] as f64 / looks as f64, 3)); }
         if links[i].hinge { row["hinge"] = json!(true); }
+        // How far the weight on it moves by itself in the saved clip, each part of it by its share, against how far out it reaches.
+        let spots = |q: &[Quat], p: &[V3]| lumps[i].iter().map(|(x, m)| quat_rotate(quat_conj(q[*b]), add(scale(sub(p[*x], p[*b]), s), quat_rotate(q[*x], m.at)))).collect::<Vec<_>>();
+        let first = spots(&sq, &sp);
+        let reach = first.iter().map(|p| len(*p)).fold(1e-9, f64::max);
+        let (moves, f) = whole.iter().enumerate().map(|(f, (q, p))| (spots(q, p).iter().zip(&first).zip(&lumps[i]).map(|((a, b), (_, m))| m.mass * len(sub(*a, *b))).sum::<f64>() / links[i].mass / reach, f)).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
+        if moves > STIRS {
+            let stirs: Vec<&str> = under(*b).into_iter().filter(|x| x != b && after.iter().any(|p| off(p.q[*x], start.q[*x]) > 1.0 || len(sub(p.t[*x], start.t[*x])) > 0.002 * size(&asset))).map(name).collect();
+            row["takenAsFixed"] = json!({"bones": stirs, "movesShare": r(moves, 3), "time": r(times[f], 4)});
+            fixed.extend(stirs);
+        }
         row
     }).collect::<Vec<_>>());
     let whole: f64 = links.iter().map(|l| l.mass).sum();
@@ -246,6 +263,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let travels = way.iter().any(|(q, p)| off(way[0].0, *q) > 0.01 || len(sub(*p, way[0].1)) > 1e-6);
     report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && posed.report["speed"].as_f64().unwrap_or(0.0) > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
     let mut next: Vec<String> = vec![];
+    if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
     if looped { report["roundsToRepeat"] = json!(swung.rounds); } else {
         if !swung.still { next.push("It was still swinging when the clip began. Raise --damping.".into()); }
         if swung.left > 0.2 { report["stillMovingDegPerS"] = json!(r(swung.left.to_degrees(), 1)); next.push("The clip ends before it comes to rest. Make the clip longer, or raise --damping.".into()); }
@@ -256,7 +274,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if had { report["removed"] = json!(id); if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } }
     } else {
         report["keys"] = json!(curves.iter().map(|c| c.1.keys.len()).sum::<usize>());
-        report["saved"] = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks});
+        report["saved"] = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
         let (contact, more) = glance(&asset, &Seen { heavy: &heavy, links: &links, before: &before, clip: &clip, after, times: &times, s, up: &|b| up(b).collect() });
         report["contact"] = contact;
         if let Some(m) = more { next.push(m); }
@@ -297,6 +315,6 @@ fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
         let (was, now) = (low(x.before), low(x.clip));
         if now.0 < was.0.min(0.0) - 1e-3 * size(asset) { out["belowGround"] = json!({"byM": round_sig(-now.0 * x.s, 3), "time": round_dp(now.1, 4)}); next.push("It goes below the ground, which doesn't push back here."); }
     }
-    let next = (!next.is_empty()).then(|| format!("{} Lower --most or raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")));
+    let next = (!next.is_empty()).then(|| format!("{} Raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")));
     (out, next)
 }

@@ -203,6 +203,18 @@ fn a_ball_joint_keeps_to_its_cone_in_every_direction() {
     assert!(max(&a[..89]) < 0.1 + 1e-6 && max(&a[120..]) > 0.4, "{a:?}");
 }
 
+/// The most it may leave the clip goes round with the clip. A quick beat, 30 radians in a second at its fastest, doesn't leave the piece behind.
+#[test]
+fn a_quick_clip_keeps_its_piece_within_the_most() {
+    let mut d = drive(1, 0.4, 60.0, true, |_| (QID, [0.0; 3]));
+    let n = d.aim[0].len();
+    for (f, a) in d.aim[0].iter_mut().enumerate() { *a = quat_axis_angle([1.0, 0.0, 0.0], 1.9 * (TAU * f as f64 / (n - 1) as f64).sin()); }
+    d.room[0].fill(Room { most: 0.35, ..Default::default() });
+    let s = swing(&[rod(None, 0.3, 0.5, 2.0, 1.0)], &d, RATE).unwrap();
+    let far = s.turns[0].iter().zip(&d.aim[0]).map(|(q, a)| apart(*q, *a)).fold(0.0, f64::max);
+    assert!(far > 0.34 && far < 0.35 + 1e-6 && s.over < 0.005, "{far} {}", s.over);
+}
+
 /// A loop that goes round a bend throws the rod outwards, steadily. Going straight on or round on the spot about itself doesn't.
 #[test]
 fn a_loop_that_turns_throws_it_outwards() {

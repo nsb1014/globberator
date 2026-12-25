@@ -49,9 +49,33 @@ pub const BODY_TRACKS: &[&str] = &["body_pitch", "body_roll", "body_lift", "spin
 /// Per-limb channels, written `KEY.channel` (one limb: arm_R) or `UID.channel` (both sides).
 pub const LIMB_CHANNELS: &[&str] = &["hand", "weight", "swivel", "hand_pitch", "hand_yaw", "hand_roll"];
 
+/// The actual underlay for a tracks/ops clip. Never turn a misspelled
+/// underlay into an idle.
+pub(crate) fn underlay<'a>(spec: &'a Value, clip: &str) -> Result<&'a str> {
+    match spec.get("from") {
+        None => Ok("idle"),
+        Some(v) => {
+            ensure!(spec.get("base").is_none(), "motion.clips.{clip}.from: use from with authored tracks or ops, not base");
+            let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest, idle, walk, run or crawl"))?;
+            ensure!(matches!(from, "rest" | "idle" | "walk" | "run" | "crawl"),
+                "motion.clips.{clip}.from: unknown underlay {from:?}; use rest, idle, walk, run or crawl");
+            Ok(from)
+        }
+    }
+}
+
 /// Reject a track name the animator would ignore, naming what is allowed.
 fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<Vec<BoneTrack>> {
     let base = j::s(spec, "base");
+    let neutral = underlay(spec, clip)? == "rest";
+    if neutral {
+        ensure!(spec.get("style").is_none(), "motion.clips.{clip}.style: rest has no procedural gait to style");
+        for op in j::arr(spec, "ops").iter().filter(|op| matches!(j::s(op, "op"), Some("plant" | "release"))) {
+            let key = j::s(op, "limb").unwrap_or("");
+            ensure!(rig.limbs.iter().any(|l| l.key == key && l.role == "leg"),
+                "motion.clips.{clip}.ops: {key:?} is not a ground support; use hold for other limbs");
+        }
+    }
     if base.is_some() && spec.get("tracks").is_some() {
         anyhow::bail!("motion.clips.{clip}: use overlay with base, or omit base to author tracks in seconds");
     }
@@ -63,6 +87,9 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
         let Some(obj) = spec.get(field) else { continue };
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
         for (k, v) in tracks {
+            if neutral && !["bone:", "driver:", "shape:"].iter().any(|p| k.starts_with(p)) {
+                bail!("motion.clips.{clip}.{field}.{k}: rest has no procedural pose controls; use bone:NAME.rotation/translation, a driver or a hold op, or choose from: idle for body controls");
+            }
             if BODY_TRACKS.contains(&k.as_str()) { continue; }
             let path = format!("motion.clips.{clip}.{field}.{k}");
             if let Some(name) = k.strip_prefix("bone:") {
@@ -212,6 +239,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if let Some(spec) = custom {
         bone_tracks = check_tracks(rig, parents, name, spec)?;
         rig2.style = rig2.style.clone().with(spec.get("style").unwrap_or(&Value::Null));
+        if underlay(spec, name)? == "rest" { rig2.style.whole_body = Some(false); }
         if let Some(b) = j::s(spec, "base") { base = b.to_string(); }
         else if spec.get("tracks").is_some() || spec.get("ops").is_some() {
             let tracks = parse_tracks(&spec["tracks"]);
@@ -222,7 +250,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             // A mistyped time or chain delay must not request an unbounded recording.
             anyhow::ensure!(length * fps * rig.names.len() as f64 <= 8_000_000.,
                 "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
-            authored = Some((Action { length, tracks }, spec["loop"].as_bool() == Some(true), j::s(spec, "from").unwrap_or("idle").to_string()));
+            authored = Some((Action { length, tracks }, spec["loop"].as_bool() == Some(true), underlay(spec, name)?.to_owned()));
         } else { anyhow::bail!("motion.clips.{name}: give \"base\" (a clip to restyle) or \"tracks\" (a new action)"); }
     }
     let compiled_ops = match custom {
@@ -243,22 +271,21 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     if let Some(o) = custom.and_then(|c| c.get("overlay")) { an.overlay = Some(parse_tracks(o)); }
     let bname: &str = &base;
-    let mut action_spec: Option<(bool, String)> = None;
-    if let Some((act, lp, from)) = authored.take() {
-        an.custom.insert(name.to_string(), act);
-        an.clips.push(name.to_string());
-        action_spec = Some((lp, from));
-    }
+    let action_spec = authored.as_ref().map(|(_, lp, from)| (*lp, from.clone()));
     if action_spec.is_none() && !an.can_play(bname) { anyhow::bail!("clip {bname:?} is unavailable for this rig; available: {}", an.clips.join(", ")); }
-    let variant = matches!(an.ground_variant(bname), Some(Variant::Direction(..) | Variant::Curve(..)));
+    let variant = action_spec.is_none() && matches!(an.ground_variant(bname), Some(Variant::Direction(..) | Variant::Curve(..)));
     let mut looped = true;
     let mut frames = 0usize;
     let mut dt = 1.0 / fps;
     let length;
     let ty;
+    let neutral = action_spec.as_ref().is_some_and(|(_, from)| from == "rest");
     if let Some((lp, from)) = &action_spec {
         // An authored action, from a settled idle or over a running gait.
-        if matches!(from.as_str(), "walk" | "run" | "crawl") && an.can_play(from) {
+        if neutral {
+            // Direct recording below starts at the actual bind pose.
+        } else if matches!(from.as_str(), "walk" | "run" | "crawl") {
+            ensure!(an.can_play(from), "motion.clips.{name}.from: {from} is not available for this rig; use rest or idle");
             an.play(from);
             let c = an.cycle_length();
             an.advance_to(3.0 * c, 1.0 / fps);
@@ -266,20 +293,26 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             an.play("idle");
             // A loop that ends partway through a breath would snap back. One
             // too short for a whole breath holds still.
-            let length = an.action_def(name).length;
+            let length = authored.as_ref().unwrap().0.length;
             let rate = if *lp { (length / IDLE_LOOP).round() * IDLE_LOOP / length } else { 1.0 };
             if rate == 0.0 { an.idle_rate = rate; }
             an.advance_to(IDLE_LOOP, 1.0 / fps);
             an.idle_rate = rate;
         }
-        an.play(name);
+        let (act, _, _) = authored.take().unwrap();
+        length = act.length;
+        // Install the action only after settling its underlay. The authored
+        // name may itself be "walk" or "idle"; inserting it sooner shadows
+        // the stock underlay while it is being warmed up.
+        an.custom.insert(name.to_owned(), act);
+        an.clips.push(name.to_owned());
+        if !neutral { an.play(name); }
         // The first sample is what the clip's own tracks say at 0, and not the last of what came
         // before it, which a loop would also end on. Twice, so that nothing swings from the change.
-        if an.action_def(name).tracks.iter().any(|(k, keys)| k.contains('.') || keys.first().is_some_and(|k| k.1 != 0.0)) {
+        if !neutral && an.action_def(name).tracks.iter().any(|(k, keys)| k.contains('.') || keys.first().is_some_and(|k| k.1 != 0.0)) {
             an.pose();
             an.pose();
         }
-        length = an.action_def(name).length;
         looped = *lp;
         ty = if *lp { "locomotion" } else { "action" };
     } else if bname == "idle" {
@@ -367,19 +400,26 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut f = 0usize;
     let mut done_at: Option<usize> = None;
     loop {
-        let (q, t, sc) = local_pose(&an.g, parents, n);
+        let (q, t, sc) = if neutral {
+            (vec![QID; n], poser.rest_local.clone(), vec![[1.; 3]; n])
+        } else { local_pose(&an.g, parents, n) };
         quats.push(q);
         trans.push(t);
         scales.push(sc);
-        let tr = initial.then(&an.world);
+        let tr = if neutral { X::default() } else { initial.then(&an.world) };
         let fwd = tr.b.mv(BACKV);
         travel.push([tr.o[0], tr.o[1], tr.o[2], fwd[0].atan2(fwd[2]).to_degrees()]);
         stance.push(an.legs.iter().map(|&si| {
             let sole = an.world.apply(an.contact(si));
-            !an.st[si].swinging && sole[1] < 0.01 * an.st[si].length
+            !neutral && !an.st[si].swinging && sole[1] < 0.01 * an.st[si].length
         }).collect());
-        worlds.push(an.world);
-        contacts.push(an.legs.iter().map(|&si| an.contact(si)).collect());
+        worlds.push(if neutral { X::default() } else { an.world });
+        contacts.push(an.legs.iter().map(|&si| {
+            if neutral {
+                let st = &an.st[si];
+                add(*st.rest_j.last().unwrap(), st.knuckle_local.unwrap_or(st.sole_local))
+            } else { an.contact(si) }
+        }).collect());
         if coordinated_walk {
             let step = &an.correction;
             correction.passes = correction.passes.max(step.passes);
@@ -402,7 +442,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             if done_at.is_none() && an.motion_done() { done_at = Some(f); }
             if f >= (12.0 * fps) as usize || done_at.map_or(false, |d| f - d >= (0.25 * fps).round() as usize) { break; }
         } else if f >= frames { break; }
-        an.step(dt);
+        if !neutral { an.step(dt); }
         f += 1;
     }
     let frames = quats.len() - 1;
@@ -454,14 +494,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             &an.rig, poser, &bone_tracks, an.overlay.as_ref(), &locked, chains, &mut quats,
             &trans, &scales, &stance, &leg_keys, frames as f64 / duration, speed,
         );
-    } else if chains.iter().any(|c| looped || !c.contacts.is_empty()) {
+    } else if chains.iter().any(|c| (!neutral && looped) || !c.contacts.is_empty()) {
         let mut owners: Vec<Option<&'static str>> = vec![None; poser.len()];
         for &(bone, owner) in &locked {
             secondary::reserve(bone, owner, &poser.parent, &mut owners);
         }
         let free: Vec<crate::dynamics::Chain> = chains
             .iter()
-            .filter(|c| looped || !c.contacts.is_empty())
+            .filter(|c| (!neutral && looped) || !c.contacts.is_empty())
             .filter_map(|c| {
                 let mut c = c.clone();
                 let keep: Vec<bool> = c.bones.iter().map(|&b| owners[b].is_none()).collect();
@@ -549,11 +589,12 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 let w = worlds[fi].apply(add(quat_rotate(q1, local), p1));
                 heights[fi][k] = w[1];
                 grounds[fi][k] = w;
-                stance[fi][k] = stance[fi][k] && w[1] < 0.01 * lengths[k];
+                stance[fi][k] = if neutral { w[1].abs() < 0.01 * lengths[k] }
+                    else { stance[fi][k] && w[1] < 0.01 * lengths[k] };
             }
         }
         if let Some(ops) = &compiled_ops {
-            typed_contacts = check_typed_contacts(name, ops, parents, &leg_keys, &ends, &lengths, &base_stance, &stance, &heights, &grounds, frames, duration, looped)?;
+            typed_contacts = check_typed_contacts(name, ops, parents, &leg_keys, &ends, &lengths, &base_stance, &stance, &heights, &grounds, frames, duration, looped, neutral)?;
         }
     }
     let times: Vec<f32> = (0..=frames).map(|i| (i as f64 * duration / frames as f64) as f32).collect();
@@ -583,9 +624,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             tracks.push(Track { bone: b, channel: Channel::Scale(scales.iter().map(|s| s[b].map(|x| x as f32)).collect()) });
         }
     }
+    if neutral && tracks.is_empty() && shapes.is_empty() && n > 1 {
+        // A deliberately still clip is valid glTF only with a channel.
+        tracks.push(Track { bone: 1, channel: Channel::Translation(
+            vec![poser.rest_local[1].map(|x| x as f32); frames + 1]) });
+    }
     // Footfall events from the recorded stance.
     let mut events = vec![];
-    for (k, key) in leg_keys.iter().enumerate() {
+    for (k, key) in leg_keys.iter().enumerate().filter(|_| !neutral) {
         for i in 0..frames {
             let (a, b) = (stance[i][k], stance[(i + 1).min(frames)][k]);
             if a != b {
@@ -595,9 +641,18 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
     }
     // A foot in the air throughout (flight, a tucked leg) gets a footup at the start.
-    for (k, key) in leg_keys.iter().enumerate() {
+    for (k, key) in leg_keys.iter().enumerate().filter(|_| !neutral) {
         if stance.iter().all(|s| !s[k]) && !events.iter().any(|e| e["foot"] == json!(key)) {
             events.push(json!({"time": 0.0, "phase": 0.0, "type": "footup", "foot": key}));
+        }
+    }
+    if neutral {
+        // An unmarked support is unknown, not an inferred stance or swing.
+        if let Some(ops) = &compiled_ops {
+            events.extend(ops.events.iter().filter(|e| {
+                typed_contacts.iter().any(|c| c["type"] == "plant" && c["limb"] == e["foot"])
+                    && typed_contacts.iter().any(|c| c["op"] == e["source"])
+            }).cloned());
         }
     }
     events.sort_by(|a, b| a["time"].as_f64().partial_cmp(&b["time"].as_f64()).unwrap().then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
@@ -613,6 +668,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },
     });
+    if let Some((_, from)) = &action_spec { report["underlay"] = json!(from); }
+    if neutral {
+        report["stance"] = json!("explicit plant/release only");
+        report["supportIntent"] = json!("explicit");
+        report["drop"] = json!(0.0);
+        report["base"] = json!("rest");
+        report.as_object_mut().unwrap().shift_remove("gait");
+    }
     if let Some(spec) = custom {
         let phase = spec.get("base").is_some();
         match ground {
@@ -758,7 +821,7 @@ fn chain_world(parents: &[Option<usize>], q: &[Quat], t: &[V3], bone: usize) -> 
 #[allow(clippy::too_many_arguments)]
 fn check_typed_contacts(
     clip: &str, ops: &super::ops::Compiled, parents: &[Option<usize>], keys: &[String], ends: &[usize],
-    lengths: &[f64], base: &[Vec<bool>], stance: &[Vec<bool>], heights: &[Vec<f64>], grounds: &[Vec<V3>], frames: usize, duration: f64, looped: bool,
+    lengths: &[f64], base: &[Vec<bool>], stance: &[Vec<bool>], heights: &[Vec<f64>], grounds: &[Vec<V3>], frames: usize, duration: f64, looped: bool, neutral: bool,
 ) -> Result<Vec<Value>> {
     let mut out = vec![];
     for (k, key) in keys.iter().enumerate() {
@@ -784,12 +847,15 @@ fn check_typed_contacts(
             let held: Vec<usize> = (0..=frames).map(|f| f as f64 / frames as f64)
                 .flat_map(|ph| [ph, ph + 1.]).filter(|&u| u >= *a && u < b)
                 .map(|u| ((u.rem_euclid(1.) * frames as f64).round() as usize).min(frames)).collect();
+            ensure!(!neutral || !held.is_empty(), "motion.typedContact: clip {clip}: plant {id:?} has no sampled contact keys; increase fps or widen the interval");
             let start = held.first().copied().unwrap_or(0);
             let (mut drift, mut top) = (0f64, f64::NEG_INFINITY);
             for &f in &held {
                 let t = f as f64 / frames as f64 * duration;
                 if !stance[f][k] {
-                    let cause = if !base[f][k] {
+                    let cause = if neutral {
+                        format!("the authored contact is {:.3} from the ground", heights[f][k])
+                    } else if !base[f][k] {
                         format!("the base clip swings it there ({:.3} above the ground)", heights[f][k])
                     } else {
                         let lifting: Vec<&str> = ops.ops.iter()

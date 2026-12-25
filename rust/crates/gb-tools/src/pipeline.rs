@@ -139,7 +139,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
         }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
-        for k in ["groundTimes", "groundAssumed"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
+        for k in ["groundTimes", "groundAssumed", "underlay", "supportIntent"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
         if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());

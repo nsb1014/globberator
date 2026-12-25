@@ -93,7 +93,7 @@ fn phases(meta: &Value, key: &str, steps: usize) -> Vec<Phase> {
     if marks.is_empty() {
         // Other feet can have explicit events while this one never changes
         // state. The export alone cannot distinguish always up from down.
-        let phase = if events
+        let phase = if meta["supportIntent"] == "explicit" || events
             .iter()
             .any(|e| matches!(e["type"].as_str(), Some("footup" | "footdown")))
             || j::f(meta, "speed", 0.0).abs() > 1e-8

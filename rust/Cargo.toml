@@ -22,6 +22,7 @@ gb-parts = { path = "crates/gb-parts" }
 gb-rig = { path = "crates/gb-rig" }
 gb-motion = { path = "crates/gb-motion" }
 gb-game = { path = "crates/gb-game" }
+gb-physics = { path = "crates/gb-physics" }
 gb-gltf = { path = "crates/gb-gltf" }
 gb-render = { path = "crates/gb-render" }
 gb-tools = { path = "crates/gb-tools" }

@@ -41,6 +41,7 @@ A model made elsewhere can join a recipe through
 | [Loose skin](../rust/docs/loose.md) | An area moves as one lump. Linked areas let a jolt travel, without a simulation. |
 | [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
 | [Finding a tool](../rust/docs/start.md#find-the-right-tool) | One table holds every action. Help, search, option checks and the MCP tools are made from it, so none can fall behind. The search matches words, the same way every time, with no model or network. |
+| [Swinging with weight](../rust/docs/swing.md) | The body keeps to its clip and only the chosen parts are simulated, so nothing can fall over or drift from the animation. It runs when you ask, never in a build, and leaves ordinary keys. Rapier solves it, as it has joints with springs and limits, is written in Rust and gives the same answer each time. Small steps cost less than a second and keep the error under a fifth of a degree. |
 | [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |
 
 ## The order in a clip
@@ -61,6 +62,8 @@ that clip.
 
 ## Not supported
 
+- **Balance.** The body does what its clip says. Only parts named to [`motion swing`](../rust/docs/swing.md) answer to weight, and they pass
+  through whatever they meet.
 - **Pressure and friction.** A planted foot is held in place, but no load is solved. Contact means that two surfaces meet or
   overlap, and that a recipe can say it is meant. It says nothing about how hard they press.
 - **Proof that parts never touch.** Clips are measured at keys and between them, not at every instant. Fixes are worked out

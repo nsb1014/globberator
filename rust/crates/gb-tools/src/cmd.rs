@@ -352,6 +352,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let like = a.get("like").map(read_json).transpose()?;
                 return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
             }
+            if a.pos.first().map(String::as_str) == Some("swing") {
+                use crate::touches::swing::{command, Args as Swing};
+                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"),
+                    id: a.get("id").map(String::from), voxel: a.num("voxel")? };
+                need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
+                need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;
+                need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
+                need(!(s.limp && s.freq.is_some()), "--limp means that no spring holds it up, so it takes no --freq")?;
+                return command(Path::new(&a.pos[1]), &s, a.get("out").map(Path::new));
+            }
             if a.pos.first().map(String::as_str) == Some("clear") {
                 use crate::touches::clear::{command, Args as Clear, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;

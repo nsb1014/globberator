@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 
 pub mod clear;
 pub mod mend;
+pub mod swing;
 
 pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
 

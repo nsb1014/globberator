@@ -62,7 +62,9 @@ There are already many. Before you add one, ask what someone would do differentl
 
 - **How to use a tool** goes in its page in `rust/docs`. List a new page in
   `guide.rs`, with a line that says when to read it.
-- **What a command takes** goes in its help, and in its MCP tool.
+- **What a command takes** goes in its row in `rust/crates/gb-tools/src/actions/table.rs`. Its help,
+  its MCP tool and `find` come from there. Add the words people use for the problem it solves.
+- **What a recipe can hold** gets a row in `FIELDS` there, so that `find` leads to its page.
 - **What to do about a problem** goes in the error or warning.
 - **Why it was built that way** goes in a code comment, or in `docs/architecture.md` if it
   decides more than one tool.

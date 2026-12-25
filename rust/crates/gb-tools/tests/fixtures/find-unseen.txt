@@ -1,0 +1,24 @@
+the ankle twists all the way round|rig pose,motion deform,rom
+my paws hover above the ground|motion audit,pads
+back legs poke into the stomach when it sits|motion touch,motion clear
+ears need to flap about on their own|loose
+nostrils and lips|sculpting
+does the outline agree with my sketch|reference compare
+which parts can I put on it|describe
+undo what I did an hour ago|kept
+send the finished creature to a colleague|kept,build
+the spine should ripple like a snake|motion-ops,drivers,walks,gaits
+file is too heavy for a phone|build
+where do its legs bend from|rig inspect,skeleton,rig edit
+grab a pole with its fingers|holds
+is anything broken in this export|check
+the wing skin tears at the armpit|motion deform,rig pose,limb-shape#let-the-skin-follow-a-deep-swing
+short coat of fur|material,blender
+long shaggy hair groom|blender
+make a clip to look at in slow motion|video
+turn it round in 3D myself|preview
+overlapping plates down the back|rows
+use this tail on another creature|preset derive,preset apply
+the jaw doesn't open|drivers,motion-controls,skeleton
+is it going to topple over|rig mass
+stretchy skin over the ribs when breathing|glides,shapes,limb-shape#let-the-skin-follow-a-deep-swing

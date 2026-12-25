@@ -32,7 +32,7 @@ fn default_is_the_blank_template_with_no_clips() {
     assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
     assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
 
-    let usage = gb_tools::cmd::USAGE;
+    let usage = gb_tools::actions::usage();
     assert!(usage.contains("new --out RECIPE.json [--name NAME] [--template blank]"), "{usage}");
     assert!(!usage.contains("quadruped includes"), "stale quadruped starter help remained:\n{usage}");
 

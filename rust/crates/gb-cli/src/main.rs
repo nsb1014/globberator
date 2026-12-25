@@ -1,4 +1,4 @@
-//! `globberator`: every command but `help` and `guide` prints JSON on stdout; errors print
+//! `globberator`: every command but `help`, `guide` and `find` prints JSON on stdout; errors print
 //! {"error": ...} on stderr and exit non-zero. `globberator mcp` serves the
 //! same commands as MCP tools over stdio.
 mod mcp;
@@ -14,20 +14,33 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
     result
 }
 
+/// What `help`, `guide` and `find` print, and `--help` after any command. It opens no file.
+fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
+    use gb_tools::{actions, cmd::Args, guide::guide};
+    if let Some(at) = argv.iter().position(|a| a == "--help" || a == "-h") {
+        // Any files named before it say nothing about which action.
+        let words: Vec<&str> = argv[..at].iter().map(String::as_str).collect();
+        return Some(actions::help(&words[..actions::action(&words).map_or(words.len(), |a| a.1)]));
+    }
+    match argv[0].as_str() {
+        "help" => Some(actions::help(&argv[1..].iter().flat_map(|a| a.split_whitespace()).collect::<Vec<_>>())),
+        "guide" => Some(guide(Some(&argv[1..].join(" ")))),
+        "find" if !Args::parse(&argv[1..]).flag("json") => Some(gb_tools::cmd::dispatch(argv).map(|v| actions::find_text(&v))),
+        _ => None,
+    }
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if matches!(argv.first().map(String::as_str), Some("--version" | "-V")) {
         println!("globberator {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    if argv.is_empty() || argv[0] == "--help" || argv[0] == "help" {
-        println!("{}", gb_tools::cmd::USAGE);
-        std::process::exit(if argv.is_empty() { 2 } else { 0 });
-    }
-    // A page to read, not a result to parse.
-    if argv[0] == "guide" {
-        match gb_tools::guide::guide(Some(&argv[1..].join(" "))) {
-            Ok(page) => print!("{page}"),
+    if argv.is_empty() { println!("{}", gb_tools::actions::usage()); std::process::exit(2); }
+    // To read, not a result to parse.
+    if let Some(page) = page(&argv) {
+        match page {
+            Ok(page) => println!("{}", page.trim_end()),
             Err(e) => { eprintln!("{}", error_json(&e)); std::process::exit(1); }
         }
         return;
@@ -42,5 +55,21 @@ fn main() {
             eprintln!("{}", error_json(&e));
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// `--help` after a command is that command's help, whatever file is named, and nothing is opened.
+    #[test]
+    fn help_is_for_the_command_it_follows() {
+        let ask = |s: &str| page(&s.split(' ').map(String::from).collect::<Vec<_>>());
+        for s in ["motion mend --help", "motion mend none.json --clip a --help", "help motion mend", "motion mend -h"] { assert!(ask(s).unwrap().unwrap().contains("--bone BONE"), "{s}"); }
+        assert!(ask("try none.json --help").unwrap().unwrap().contains("--paths"));
+        assert_eq!(ask("--help").unwrap().unwrap(), gb_tools::actions::usage());
+        assert!(ask("find feet slide").unwrap().unwrap().contains("motion audit") && ask("find feet slide --json").is_none());
+        assert!(ask("guide --help").unwrap().unwrap().contains("TOPIC") && ask("find --help").unwrap().unwrap().contains("--reads"));
+        assert!(ask("moton --help").unwrap().is_err() && ask("try none.json").is_none());
     }
 }

@@ -14,6 +14,7 @@ cargo build --locked --release
 cargo test --locked --release --workspace
 ```
 
+To find the tool for a problem, run `globberator find "feet slide"`.
 For how to do anything with it, run `globberator guide`. It prints the pages in
 [`docs`](docs/start.md), which are built into the program.
 To see an edit in seconds while you work, use [`try`](docs/try.md). To check a

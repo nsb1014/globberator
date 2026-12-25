@@ -1,7 +1,7 @@
 # Build a creature
 
 `globberator COMMAND` in these guides is `python3 pf.py rust COMMAND` in a checkout. Run
-`globberator help` for every command, and `globberator guide TOPIC` for how to do
+`globberator find WORDS` for the tool for a problem, and `globberator guide TOPIC` for how to do
 one thing. A link to `rows.md` in a guide is the topic `rows`.
 
 The work is the silhouette and form in plain clay, the rig, and natural motion.
@@ -54,8 +54,19 @@ earlier render as a design reference only when the user picks it.
 
 ## Find the right tool
 
-`globberator guide` with no topic lists every page and when to read it. `globberator guide WORDS`
-finds the sections that mention something, such as `guide feathers`.
+Say what you want or what looks wrong, in your own words:
+
+```sh
+globberator find "shoulder goes flat"
+```
+
+It gives a few tools, each with a command to run, what comes back, what it changes and the page that explains it. Tools that
+measure a problem come before those that repair it. `--kind measure` or `--reads glb` narrows it, and `find` alone is a short
+index. It says which tools there are, not what will look good.
+
+- `globberator help motion mend` says what one command takes. So does `--help` after any command.
+- `globberator guide` lists every page and when to read it.
+- `globberator guide feathers` finds the sections that mention a word.
 
 ## Edit without breaking what is attached
 

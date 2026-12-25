@@ -6,9 +6,10 @@ directory to PATH. From the extracted directory you can also substitute
 
 ## Build a creature
 
-Run `globberator guide` for a page on each task, starting with
-`globberator guide start`. Run `globberator help` for every command. Work in a
-writable project directory.
+Start with `globberator guide start`. When you need a tool, say what you want or
+what looks wrong: `globberator find "feet slide"`. `globberator help COMMAND` says
+what one command takes, and `globberator guide` lists a page for each task. Work
+in a writable project directory.
 
 ```sh
 globberator new --template blank --out base.json
@@ -17,7 +18,7 @@ globberator try base.json ops.json --views side,front
 
 ## Runtime and MCP
 
-Commands return JSON on stdout except help, guide and version. Check exit status
+Commands return JSON on stdout except help, guide, find and version. `find --json` does too. Check exit status
 and read stderr for errors. Use fresh output paths. If you keep
 `viewer.html` elsewhere, set `GLOBBERATOR_HOME` to its folder.
 

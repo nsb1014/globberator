@@ -1387,7 +1387,7 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
     v["expectations"] = json!({});
     v["scale"] = json!({"metersPerUnit":0.4});
     v["motion"] = json!({"include":["turn","cycle","still"],"clips":{
-        "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0,-0.02,4],[2,0.03,0,-0.04,8]],
+        "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0.002,-0.02,4],[2,0.03,0.004,-0.04,8]],
             "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]},
         "cycle":{"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,0.2,5],[2,0,0,0.4,0]],
             "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,15,0],[2,0,0,0]]}},
@@ -1402,11 +1402,14 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         assert_eq!(meta("turn")["rootMotion"],true);
         assert_eq!(meta("turn")["authoredRootMotion"],true);
         assert_eq!(meta("still")["rootMotion"],false);
+        let rows = meta("turn")["travel"].as_array().unwrap();
+        assert_eq!(rows.last().unwrap(), &json!([0.012,0.0016,-0.016,8.0]));
+        assert_eq!(meta("cycle")["travel"].as_array().unwrap().last().unwrap(), &json!([0.,0.,0.16,0.]));
         let start=glb_world_at(glb,Some("turn"),0.);
         for i in 0..=120 {
             let t=i as f64/60.;
             let w=glb_world_at(glb,Some("turn"),t);
-            for (k, expect) in [0.006*t,0.,-0.008*t].iter().enumerate() {
+            for (k, expect) in [0.006*t,0.0008*t,-0.008*t].iter().enumerate() {
                 assert!((w["root"].0[k]-expect).abs()<2e-6,"{} {t}",w["root"].0[k]);
             }
             assert!((w["root"].1[2][0]-(4.*t).to_radians().sin()).abs()<1e-5,"yaw {t}");

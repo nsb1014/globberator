@@ -758,8 +758,15 @@ The existing walking tools already include configurable foot phases, duty/stride
 girdle and pastern cycles, and optional whole-body coordination
 (`motion plan`, `motion.wholeBody`, the gait and walks guides). Do not introduce a
 second quadruped gait engine tuned to a single dog, freeze anatomical defaults, or
-make all walkers move alike. Instead, make the fitter useful for improving those
-controls or producing custom tracks from the relevant source motion. Use a real
+make all walkers move alike. Audit the existing legacy quadruped fallback separately:
+its fore/hind-specific phase, pastern, curl, lift and tail/head defaults resemble a
+canine template. The normal animator's walk is a different route with generic
+phase, stride and whole-body heuristics; do not assume every stiff walk comes from
+the fallback. Use the actual dispatch report and isolate which motion parameters or
+coordination produce the stiffness. Retain useful gait-specific behavior only when
+appropriate to the authored motion; avoid silently imposing dog-derived values on
+other body plans. Make the fitter useful for improving shared controls or producing
+custom tracks from the relevant source motion. Use a real
 dog walk as one off-repository reference when appropriate, not as a template to
 impose on unrelated creatures.
 

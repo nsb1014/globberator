@@ -12,7 +12,7 @@ Pillow, or through a regular Blender with
 | `python3 tests/blender/toolkit_glb.py` | `ship`, `look` and `audit` on a small authored rig. Needs `blender` on PATH |
 | `python3 tests/clip_switch.py` | A clip preview shows that clip and nothing else, also in a reopened scene |
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring |
-| `python3 -m unittest tests.test_surface_strain tests.test_local_engine` | Surface strain, and launcher failures |
+| `python3 -m unittest tests.test_surface_strain tests.test_handoff_cli` | Surface strain and Blender handoff routing/failures |
 
 ## Checking a finished asset
 
@@ -24,16 +24,16 @@ measuring. Keep the frame with the worst result so a reviewer can reproduce it.
 | Output question | Starting point | What to adapt or inspect |
 | --- | --- | --- |
 | Does the creature keep its proportions and joint thickness? | `globberator/asset_validation.py` | Use target landmarks and cross-sections. Compare rest, loaded and recovery poses in a consistent local frame. |
-| Does the skin hold together? | `pf audit GLB --surface-strain`, `pf rust motion deform GLB` | Look at the worst frames. At joins on separate pieces, inspect both sides through the bend. |
-| Are supports planted and joints bending plausibly? | `pf rust motion audit GLB` | Read slip, ground contact and joint limits per clip. |
-| Do other actions accomplish their purpose? | `pf rust motion samples GLB` | Choose a measurable outcome, such as a tip reaching its target or a wing unfolding. Then watch the clip boundary in playback. |
+| Does the skin hold together? | `pf audit GLB --surface-strain`, `globberator motion deform GLB` | Look at the worst frames. At joins on separate pieces, inspect both sides through the bend. |
+| Are supports planted and joints bending plausibly? | `globberator motion audit GLB` | Read slip, ground contact and joint limits per clip. |
+| Do other actions accomplish their purpose? | `globberator motion samples GLB` | Choose a measurable outcome, such as a tip reaching its target or a wing unfolding. Then watch the clip boundary in playback. |
 
 ## Rust engine and Blender handoff
 
 ### Three.js playback
 
 From the repository root, install the pinned development dependency and
-check one or more animated game GLBs built with `python3 pf.py rust build`:
+check one or more animated game GLBs built with `globberator build`:
 
 ```sh
 npm ci --prefix rust/tools --include=dev
@@ -79,9 +79,8 @@ A missing seam sample, an open seam or a repeat that departs from the engine fai
 
 ### Handoff
 
-Run `python3 -m unittest tests.test_local_engine` to check launcher
-failure handling without compiling the engine.
+Run `python3 -m unittest tests.test_handoff_cli` to check direct executable selection, handoff and baking routing, and failure handling without compiling the engine.
 
-With Rust and Cargo installed, run `python3 tests/local_handoff.py` with Blender on PATH. This builds a
+With compiled `globberator` and Blender on PATH, run `python3 tests/local_handoff.py`. This builds a
 game GLB, checks its rig against the editable copy, verifies the untouched
 round trip, and checks overwrite protection from outside the checkout.

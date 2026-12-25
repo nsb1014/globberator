@@ -4,7 +4,8 @@ Blender is for surface detail and cleaning up baked clips. It needs a checkout o
 the repository, and its own command, `python3 pf.py`. Use
 `blender -b --python-exit-code 1 -P pf.py --` instead when Python has no `bpy`.
 
-1. Hand off with `python3 pf.py rust handoff RECIPE --out DIR`. It saves
+1. Hand off with `python3 pf.py handoff RECIPE --out DIR`. Put the compiled
+   executable on PATH, or add `--engine /path/to/globberator`. It saves
    `DIR/edit/creature.blend`, exports the untouched scene and compares it with the
    source.
 2. Run `python3 pf.py glb verify DIR/edit` before editing. Work in a copy of the scene.
@@ -17,7 +18,7 @@ the repository, and its own command, `python3 pf.py`. Use
 
 For additive controls, add `--controls` to the handoff. Edit the clip actions in a
 copy of `DIR/controls.blend`, run
-`python3 pf.py rust bake-controls EDITED.blend --out BAKED.blend`, and ship `BAKED.blend`.
+`python3 pf.py bake-controls EDITED.blend --out BAKED.blend`, and ship `BAKED.blend`.
 
 Add `--check-rig GAME.glb` to the handoff to compare it with a game export.
 

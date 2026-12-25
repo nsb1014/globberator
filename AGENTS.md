@@ -26,8 +26,9 @@ See also the [Rust README](rust/README.md).
 ## Build and test
 
 ```sh
-python3 pf.py rust help                      # builds what changed, then runs
 cd rust
+cargo build --locked --release -p gb-cli     # build what changed
+./target/release/globberator help
 cargo test --locked --release -p gb-tools --test rows      # one test file
 cargo test --locked --release --workspace                  # everything, slow
 ```

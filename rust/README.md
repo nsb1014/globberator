@@ -19,9 +19,8 @@ For asset work, call that binary directly from your writable project folder,
 using its absolute path or adding its directory to PATH. If you set
 `CARGO_TARGET_DIR`, use the matching release binary there. Recipe edits do
 not require another Cargo invocation. The guides use `globberator` for this
-executable. Rebuild after changing engine source, or use
-`python3 pf.py rust COMMAND` to have Cargo do so automatically. That Python
-launcher also provides the Blender handoff and additive-control baking.
+executable. Rebuild after changing engine source. Separate Python/Blender
+commands provide the [handoff and additive-control baking](../docs/local-handoff.md).
 
 For engine development, run `cargo test --locked --release --workspace` from
 this directory.

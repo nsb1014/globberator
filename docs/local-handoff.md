@@ -7,14 +7,12 @@ baked animations as GLB. To bring a model the other way, into a recipe, use
 
 ## Set up the local engine
 
-The handoff wrapper uses Rust and Cargo, plus the Blender installation below.
-Each `pf rust` invocation uses `cargo run --locked --release` with the included
-manifest when running the engine. Cargo checks for changes and builds as needed.
-Progress goes to stderr so engine JSON on stdout stays readable; a failed build
-stops the command. For ordinary modeling, animation, previews, and standalone
-exports/checks, use the [compiled CLI directly](../rust/README.md#run-the-cli).
-Use the Python wrapper specifically for handoff and baking additive controls.
-The Blender-only commands do not need Cargo.
+Use the [compiled CLI](../rust/README.md#run-the-cli) for ordinary modeling,
+animation, previews and standalone exports/checks. The Blender handoff calls
+that same executable directly: put `globberator` on PATH, or give
+`--engine /path/to/globberator` to `pf.py handoff`. It never invokes Cargo or
+builds engine source. A failed dense export stops the handoff. Baking additive
+controls only needs Blender, not the Rust executable.
 
 For the optional Khronos validator, install Node and run
 `npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
@@ -29,7 +27,7 @@ the command with a Python installation containing bpy. The import opens a
 fresh scene. Run this in a separate process with a new output directory.
 
 ```sh
-python3 pf.py rust handoff RECIPE.json --out out/creature
+python3 pf.py handoff RECIPE.json --out out/creature
 python3 pf.py glb verify out/creature/edit
 blender out/creature/edit/creature.blend
 ```
@@ -50,7 +48,7 @@ tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
 
 ```sh
 globberator build RECIPE.json --name creature --out out/game
-python3 pf.py rust handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
+python3 pf.py handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
 ```
 
 Game exports can contain multiple skinned detail levels and baked maps.
@@ -62,7 +60,7 @@ nothing about how lifelike the movement looks.
 
 ## Optional additive limb controls
 
-Use `python3 pf.py rust handoff RECIPE --out NEW_DIR --controls` for a
+Use `python3 pf.py handoff RECIPE --out NEW_DIR --controls` for a
 separate `controls.blend`. This requires articulated limb chains. Import
 and verification save the baseline in `edit/` before controls are created.
 The controls use local additive FK rotations on non-deforming bones.
@@ -93,7 +91,7 @@ export refuses keyed FK handles because it mutes constraints. Bake a new
 copy first.
 
 ```sh
-python3 pf.py rust bake-controls edited.blend --out baked.blend
+python3 pf.py bake-controls edited.blend --out baked.blend
 python3 pf.py ship baked.blend --exact --out export
 python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
 globberator check --glb export/baked.glb

@@ -1,6 +1,6 @@
 """Command line for the Blender side: open, view, audit and export models.
 
-Creatures are built by the Rust engine (`pf rust`). These commands work on any
+Creatures are built by the compiled Rust engine (`globberator`). These commands work on any
 GLB or Blender scene.
 """
 import argparse
@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import sys
 
-import bpy
 
 
 def _load(path):
@@ -88,6 +87,7 @@ def cmd_ship(a):
 
 
 def _open_scene(path):
+    import bpy
     if path.lower().endswith((".glb", ".gltf")):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
@@ -100,8 +100,9 @@ def _open_scene(path):
 def build_parser():
     ap = argparse.ArgumentParser(prog="pf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    # pf.py runs these two itself, without Blender where it can.
-    sub.add_parser("rust", help="build creatures with the Rust engine (pf rust help)")
+    # pf.py dispatches these itself; keep the top-level help discoverable.
+    sub.add_parser("handoff", help="export a recipe with the compiled CLI and open it in Blender")
+    sub.add_parser("bake-controls", help="bake additive FK controls into a deform-only scene")
     sub.add_parser("glb", help="open a skinned GLB as an editable scene, compare GLBs (pf glb --help)")
     s = sub.add_parser("look", help="render reference views or a clip contact sheet from an existing asset")
     s.add_argument("file", help=".blend, .glb or .gltf")

@@ -72,9 +72,8 @@ without `--paths`. `clipSeconds` in the result gives both lengths.
 
 ## Repeated calls from a source checkout
 
-Use the compiled executable directly as in [start](start.md). The automatic-build
-`pf.py rust` launcher invokes Cargo each time, adding avoidable overhead to
-otherwise fast previews. It remains useful when changing engine source.
+Use the compiled executable directly as in [start](start.md). Recipe edits
+need no Cargo or Python process.
 
 ## Watch
 

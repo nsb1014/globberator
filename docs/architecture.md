@@ -7,7 +7,7 @@ and exports a creature from a recipe. Blender takes over after a
 ```
 reference ─► globberator (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
                                    │
-                                   └─► pf rust handoff ─► dense GLB ─► Blender scene
+                                   └─► pf handoff ─► dense GLB ─► Blender scene
                                                                         │
                                        detail work, animation cleanup ◄─┘
                                                                         │
@@ -84,7 +84,7 @@ The Python package `globberator/` runs behind `pf.py`:
 
 | Area | Modules |
 | --- | --- |
-| Launch the engine | `local_engine.py` |
+| Recipe-to-Blender handoff | `handoff_cli.py` |
 | Open, compare and verify a GLB | `glb.py`, `glb_compare.py`, `glb_import.py`, `glb_import_blender.py` |
 | Additive animation controls | `handoff_controls.py` |
 | Export, view and author clips | `toolkit.py`, `baker.py` |

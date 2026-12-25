@@ -6,7 +6,7 @@ Globberator is a fast 3D generation suite for rigged, animated creatures. The Ru
 
 ## Install
 
-**Rust engine.** Use an installed `globberator` executable, or [build the release CLI once from this checkout](rust/README.md#run-the-cli). Call the compiled binary directly for asset edits, previews and exports. The optional `pf rust` launcher checks and rebuilds engine source automatically, useful when developing the engine. Core modeling needs no Python, Cargo or Blender at runtime. The review video needs ffmpeg. For Khronos GLB validation, also install Node and run `npm ci --prefix rust/tools`.
+**Rust engine.** Use an installed `globberator` executable, or [build the release CLI once from this checkout](rust/README.md#run-the-cli). Call the compiled binary directly for asset edits, previews and exports. Rebuild with Cargo when changing engine source. Core modeling needs no Python, Cargo or Blender at runtime. The review video needs ffmpeg. For Khronos GLB validation, also install Node and run `npm ci --prefix rust/tools`.
 
 **Blender, for the handoff.** Requires Blender 4.2 or later, with SciPy available to Blender's Python. For headless use, install Blender as a Python module with `pip install bpy numpy scipy pillow`. Every Blender command also runs through a regular Blender: `blender -b --python-exit-code 1 -P pf.py -- <command>`.
 
@@ -16,7 +16,7 @@ Globberator is a fast 3D generation suite for rigged, animated creatures. The Ru
 | --- | --- |
 | See an edit under the version before it in seconds | [`globberator try`](rust/docs/try.md) |
 | Use a GLB or OBJ inside a creature | [`globberator import`](rust/docs/import.md) |
-| Continue a creature in Blender | [`pf rust handoff`](docs/local-handoff.md) |
+| Continue a creature in Blender | [`pf handoff`](docs/local-handoff.md) |
 | Open any single skinned GLB in Blender and verify the round trip | [`pf glb import`](docs/glb-import.md) |
 | View, audit or export a Blender scene | [`pf look`, `audit`, `ship`](docs/glb-toolkit.md) |
 

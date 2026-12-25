@@ -15,16 +15,22 @@ def pf(*args, success=True):
     return run.stdout if success else run.stdout + run.stderr
 
 
+def engine(*args):
+    run = subprocess.run(["globberator", *args], text=True, capture_output=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    return run.stdout
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         parent = Path(tmp)
         recipe = ROOT / "rust/crates/gb-tools/tests/fixtures/bodies/flyer.json"
         out = parent / "flyer handoff"
         game = parent / "game"
-        summary = json.loads(pf("rust", "build", recipe, "--name", "flyer", "--out", game, "--texture", "256"))
+        summary = json.loads(engine("build", recipe, "--name", "flyer", "--out", game, "--texture", "256"))
         validator = summary["validation"]["validator"]
         assert validator and validator == json.loads((game / "flyer.report.json").read_text())["validation"]["validator"]
-        args = ["rust", "handoff", recipe, "--out", out, "--check-rig", game / "flyer.glb"]
+        args = ["handoff", recipe, "--out", out, "--check-rig", game / "flyer.glb"]
         output = pf(*args)
         assert validator in output, output
         assert (out / "recipe.json").read_bytes() == recipe.read_bytes()
@@ -43,7 +49,7 @@ def main():
         source = parent / "shaped.recipe.json"
         source.write_text(json.dumps(shaped))
         out = parent / "shaped"
-        pf("rust", "handoff", source, "--out", out)
+        pf("handoff", source, "--out", out)
         checks = json.loads((out / "edit/import.json").read_text())["round_trip"]["checks"]
         assert checks["shapes"]["ok"] and set(checks["shapes"]["max_difference"]) == {"belly"}
         assert checks["shape_motion"]["ok"] and "flap" in checks["shape_motion"]["max_difference"]

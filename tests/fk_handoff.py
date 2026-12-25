@@ -56,8 +56,9 @@ def main():
         recipe["expectations"] = {"clips": ["idle", "walk"]}
         source.write_text(json.dumps(recipe))
         handoff = root / "handoff"
-        pf("rust", "handoff", source, "--out", handoff, "--controls")
-        subprocess.run([sys.executable, ROOT / "tests/clip_switch.py", handoff / "edit/creature.blend"], check=True)
+        pf("handoff", source, "--out", handoff, "--controls")
+        subprocess.run(["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "tests/clip_switch.py",
+                        "--", handoff / "edit/creature.blend"], check=True)
         edited, baked = root / "edited.blend", root / "baked.blend"
         script = root / "edit.py"
         script.write_text('''
@@ -78,7 +79,7 @@ bpy.ops.wm.save_as_mainfile(filepath=%r)
         subprocess.run(["blender", "-b", handoff / "controls.blend", "--python-exit-code", "1",
                         "-P", script], cwd=ROOT, check=True)
         assert "bake-controls" in ship(edited, root / "bad", success=False)
-        pf("rust", "bake-controls", edited, "--out", baked)
+        pf("bake-controls", edited, "--out", baked)
         ship(baked, root / "game")
         original = handoff / "dense/creature.glb"
         result = root / "game/baked.glb"

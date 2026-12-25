@@ -5,8 +5,8 @@ If you have only a source checkout, build once from its root with
 `cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli`
 and call `rust/target/release/globberator` by its absolute path from your
 project folder (or put its directory on PATH). An existing installed CLI
-needs no build. Rebuild when engine source changes; `python3 pf.py rust COMMAND`
-is the automatic-rebuild alternative, not needed for recipe edits.
+needs no build. Recipe edits do not need another build; rebuild when engine
+source changes.
 
 Run `globberator find WORDS` for the tool for a problem, and `globberator guide TOPIC`
 for how to do one thing. A link to `rows.md` in a guide is the topic `rows`.

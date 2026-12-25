@@ -220,7 +220,7 @@ mod tests {
                 if let Err(e) = crate::actions::known(&argv) { panic!("{name}: {command:?}: {e}"); }
             }
             // One name for the command. Only the Blender step needs a checkout.
-            assert!(!text.contains("pf rust ") && (["start", "blender"].contains(name) || !text.contains("pf.py")), "{name} calls the program by another name");
+            assert!(!text.contains("pf rust ") && !text.contains("pf.py rust ") && (*name == "blender" || !text.contains("pf.py")), "{name} calls the program by another name");
         }
     }
 

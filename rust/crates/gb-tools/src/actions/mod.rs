@@ -551,6 +551,12 @@ mod tests {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");
         }
+        let blender = find("sculpt fur in blender", 5, None, None).unwrap();
+        let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["page"] == "blender").unwrap();
+        assert_eq!(handoff["alsoRun"], "python3 pf.py handoff RECIPE --out DIR");
+        assert_eq!(handoff["call"]["tool"], "guide");
+        assert!(handoff["cliOnly"].as_str().unwrap().contains("Python/Blender"));
+        assert!(handoff["needs"].as_str().unwrap().contains("compiled globberator"));
         // The recipe field is documented on both trunk and swept-volume guide pages.
         let f = found("caps taper");
         assert!(f.iter().take(3).any(|p| p == "trunk-frames") && f.iter().take(3).any(|p| p == "volumes-and-membranes"), "{f:?}");

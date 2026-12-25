@@ -133,13 +133,13 @@ pub(super) struct Foot {
     pub length: f64,
 }
 
-type Xz = [f64; 2];
+pub(crate) type Xz = [f64; 2];
 
 fn turn(a: Xz, b: Xz, c: Xz) -> f64 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-fn hull(mut points: Vec<Xz>) -> Vec<Xz> {
+pub(crate) fn hull(mut points: Vec<Xz>) -> Vec<Xz> {
     points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     points.dedup();
     if points.len() < 3 {
@@ -178,7 +178,7 @@ fn segment_distance(p: Xz, a: Xz, b: Xz) -> f64 {
     (u[0] - f * v[0]).hypot(u[1] - f * v[1])
 }
 
-fn margin(p: Xz, hull: &[Xz]) -> Option<f64> {
+pub(crate) fn margin(p: Xz, hull: &[Xz]) -> Option<f64> {
     match hull {
         [] => None,
         [a] => Some(-(p[0] - a[0]).hypot(p[1] - a[1])),

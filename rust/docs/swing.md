@@ -119,6 +119,6 @@ the row another name.
   it, or give the part a `mass` in `physics.parts`.
 - **Joints that slide.** A bone that slides on another swinging bone, or changes size, is refused.
 - **Feet that stand.** A swinging leg doesn't keep its foot planted, so use this on limbs that hang or are carried.
-- **Balance.** The body does what the clip says, however hard that would be. A heavy tail doesn't push it over.
+- **Balance.** The body does what the clip says, however hard that would be. A heavy tail doesn't push it over. [`motion balance`](balance.md) says whether the whole would.
 - **Water and air.** A fin or a feather swings as if in still air without drag.
 - **Truth about muscle.** Weights are estimates (see `rig mass`), and `--freq` is your choice, not a measurement.

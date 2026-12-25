@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+pub mod balance;
 pub mod clear;
 pub mod mend;
 pub mod swing;

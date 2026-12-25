@@ -22,7 +22,8 @@ the weight comes from above instead, so read `weightTurnsNm` for what hangs or s
 It is an estimate. `spread` says how far two halves of the measurement differ on a part. If it is above about 0.05, as on something very
 thin, run it again with `--columns 480`. `weighNothing` lists bones with no closed skin of their own.
 
-`weightTurnsNm` is a size, without a direction. It isn't how strong a joint has to be in a clip, and doesn't say that a stance will hold.
+`weightTurnsNm` is a size, without a direction. For a clip, [`motion balance`](balance.md) says what each joint and foot carries, and whether the
+stance holds.
 
 ## Say what it is made of
 

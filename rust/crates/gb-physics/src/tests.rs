@@ -11,7 +11,7 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]) }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default() }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -260,4 +260,103 @@ fn it_says_when_it_has_no_answer() {
     assert!(e.contains("too long") && began.elapsed().as_secs_f64() < 0.5, "{e}");
     assert!(swing(&many(PIECES), &drive(PIECES, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).is_ok());
     println!("the most pieces: {:?}", began.elapsed());
+}
+
+/// A thin square bar along a rod of this length, from its joint down.
+fn bar(on: On, long: f64) -> Solid { let r = 0.002; Solid { on, corners: [0.0, -long].iter().flat_map(|y| [[-r, *y, -r], [r, *y, -r], [r, *y, r], [-r, *y, r]]).collect() } }
+fn block(on: On, at: V3, half: V3) -> Solid { Solid { on, corners: (0..8).map(|k| [0, 1, 2].map(|a| at[a] + if k >> a & 1 == 1 { half[a] } else { -half[a] })).collect() } }
+
+/// A rod whose end lies on the floor. The floor carries half of it, as the lever says, and less where it drags behind.
+#[test]
+fn the_floor_carries_its_share_and_rubs() {
+    let (long, mass, high) = (0.5, 2.0, 0.4);
+    let lean = (high / long as f64).acos();
+    let run = |rub: f64, pace: f64| {
+        // It is held out behind the joint, which moves on at one speed.
+        let n = 241;
+        let mut d = drive(1, 4.0, 60.0, false, |t| (QID, [pace * t, high, 0.0]));
+        d.start = [pace, 0.0, 0.0];
+        d.aim[0].fill(about_z(-lean));
+        d.touch = Touch { solids: vec![bar(On::Piece(0), long)], ground: vec![true; n], friction: rub, ..Default::default() };
+        let s = swing(&[rod(None, long, mass, 0.0, 0.7)], &d, RATE).unwrap();
+        let hit = s.hits.iter().find(|h| h.b.is_none()).unwrap();
+        (hit.force[200..].iter().sum::<f64>() / 40.0, angle(s.turns[0][230]), s)
+    };
+    let (still, a, s) = run(0.0, 0.0);
+    near(still, 0.5 * mass * GRAVITY, 0.01 * mass * GRAVITY);
+    near(a.abs(), lean, 0.01);
+    // The joint holds the other half.
+    near(s.pull.0, 0.5 * mass * GRAVITY, 0.03 * mass * GRAVITY);
+    let (drags, a, s) = run(0.5, 0.4);
+    near(a, -lean, 0.01);
+    let floor = 0.5 * mass * GRAVITY * lean.sin() / (lean.sin() + 0.5 * lean.cos());
+    near(drags, floor, 0.02 * mass * GRAVITY);
+    // It holds what the floor doesn't, and drags the rod against the rubbing.
+    near(s.pull.0, (mass * GRAVITY - floor).hypot(0.5 * floor), 0.03 * mass * GRAVITY);
+}
+
+/// A rod that swings into a block stops there, and the push has as much in it as the rod had.
+#[test]
+fn it_stops_where_it_hits() {
+    let (long, mass) = (0.4, 0.5);
+    // Thrown at it by a joint that moves aside and stops.
+    let mut d = drive(1, 0.5, 480.0, false, |t| (QID, [0.12 * (t / 0.05).min(1.0) - 0.12, 0.0, 0.0]));
+    let n = d.body[0].len();
+    d.touch = Touch { movers: vec![vec![(QID, [0.0; 3]); n]], solids: vec![bar(On::Piece(0), long), block(On::Mover(0), [0.052, -0.38, 0.0], [0.05, 0.02, 0.05])], pairs: vec![(0, 1, 0.0)], ..Default::default() };
+    let s = swing(&[rod(None, long, mass, 0.0, 0.0)], &d, RATE).unwrap();
+    let a: Vec<f64> = s.turns[0].iter().map(|q| angle(*q)).collect();
+    let hit = s.hits[0].force.iter().position(|f| *f > 0.0).unwrap();
+    let pace = |f: usize| (a[f + 2] - a[f]) * 240.0;
+    assert!(pace(hit - 3) > 2.0 && pace(hit + 2).abs() < 0.04 * pace(hit - 3) && a.iter().all(|x| *x < 2e-4));
+    let much = s.hits[0].force[hit..hit + 6].iter().sum::<f64>() / 480.0;
+    // Somewhere on the block's edge, from 0.36 to 0.4 below the joint.
+    let turn = mass * long * long / 3.0 * pace(hit - 3);
+    assert!(much > 0.97 * turn / 0.4 && much < 1.05 * turn / 0.36, "{much} {turn}");
+}
+
+/// Two that lie in each other at rest are left there, and pushed on only from there. Without a pair they don't meet at all.
+#[test]
+fn what_is_in_each_other_at_rest_stays_and_goes_no_deeper() {
+    let long = 0.4;
+    let solids = vec![bar(On::Piece(0), long), block(On::Mover(0), [0.04, -0.3, 0.0], [0.05, 0.05, 0.05])];
+    let deep = depth((&solids[0], QID, [0.0; 3]), (&solids[1], QID, [0.0; 3]), 1.0).unwrap();
+    near(deep, 0.012, 1e-6);
+    // Pressed into the block by a body that speeds up away from it.
+    let run = |pairs: Vec<(usize, usize, f64)>, push: f64| {
+        let to = move |t: f64| (QID, [-0.5 * push * t * t, 0.0, 0.0]);
+        let mut d = drive(1, 1.5, 60.0, false, to);
+        d.touch = Touch { movers: vec![d.body[0].clone()], solids: solids.clone(), pairs, ..Default::default() };
+        let s = swing(&[rod(None, long, 0.5, 0.0, 0.5)], &d, RATE).unwrap();
+        (angle(s.turns[0][90]), s)
+    };
+    near(run(vec![(0, 1, deep)], 0.0).0, 0.0, 1e-3);
+    let (a, s) = run(vec![(0, 1, deep)], 4.0);
+    near(a, 0.0, 0.004);
+    // About the joint: the push on the rod's middle against the block's on its edge.
+    let force = s.hits[0].force[80];
+    assert!(force > 0.5 * 4.0 * 0.2 / 0.35 * 0.95 && force < 0.5 * 4.0 * 0.2 / 0.25 * 1.05, "{force}");
+    assert!(run(vec![], 4.0).0 > 0.3);
+    assert!(run(vec![(0, 1, 0.0)], 0.0).0 < -0.02);
+}
+
+/// The floor is there only while the clip says so.
+#[test]
+fn the_floor_comes_and_goes_with_the_clip() {
+    let mut d = drive(1, 2.0, 60.0, false, |_| (QID, [0.0, 0.4, 0.0]));
+    d.touch = Touch { solids: vec![bar(On::Piece(0), 0.5)], ground: (0..121).map(|f| f >= 60).collect(), ..Default::default() };
+    let s = swing(&[rod(None, 0.5, 1.0, 0.0, 0.7)], &d, RATE).unwrap();
+    assert!(s.hits.iter().all(|h| h.force[..59].iter().all(|f| *f == 0.0)));
+    assert!(angle(s.turns[0][58]).abs() < 1e-6);
+}
+
+/// A clip that is cut from the middle of a journey begins and ends on the way. That throws nothing, and a stop does.
+#[test]
+fn a_clip_that_begins_and_ends_on_the_way_throws_nothing() {
+    let mut d = drive(1, 1.0, 60.0, false, |t| (QID, [0.0, 0.0, 3.0 * t]));
+    d.start = [0.0, 0.0, 3.0];
+    let link = [rod(None, 0.4, 0.5, 2.0, 0.3)];
+    let far = |d: &Drive| swing(&link, d, RATE).unwrap().turns[0].iter().map(|q| apart(QID, *q)).fold(0.0, f64::max);
+    assert!(far(&d) < 2e-4, "{}", far(&d));
+    d.start = [0.0; 3];
+    assert!(far(&d) > 0.1);
 }

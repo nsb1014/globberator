@@ -14,10 +14,17 @@ use anyhow::anyhow;
 use gb_rig::Asset;
 use gb_rig::mass::{masses, together, Mass, COLUMNS};
 
-pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64>, pub damping: Option<f64>, pub most: Option<f64>, pub limp: bool, pub id: Option<String>, pub voxel: Option<f64> }
+mod hits;
+use hits::{After, Hits, On_};
+
+pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64>, pub damping: Option<f64>, pub most: Option<f64>, pub limp: bool, pub id: Option<String>, pub voxel: Option<f64>,
+    /// What pushes back: parts, `bone:NAME` or `ground`. The room to leave is in metres.
+    pub hits: Vec<String>, pub gap: Option<f64>, pub friction: Option<f64> }
 
 /// The most a joint turns away from the clip unless it is told otherwise, in degrees.
 const MOST: f64 = 60.0;
+/// About that of skin on dry ground. Fur, mud and water have less.
+const FRICTION: f64 = 0.5;
 /// How often it is worked out again where the part's swing moves what carries it.
 const PASSES: usize = 5;
 /// What moves on a piece counts as fixed to it. This share of the piece's reach is enough to say so.
@@ -157,7 +164,21 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         links.push(Link { on, joint: on.map_or([0.0; 3], |o| scale(sub(asset.bones[*b].rest, asset.bones[heavy[o]].rest), s)), mass: m.mass, centre: m.at, inertia: m.turn, freq, damping, axis, hinge: one });
     }
     // Where the clip takes the whole creature, in metres. A loop that goes straight on at one speed says nothing, and throws nothing.
-    let way: Vec<(Quat, V3)> = gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect();
+    let mut way: Vec<(Quat, V3)> = gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect();
+    let travels = way.iter().any(|(q, p)| off(way[0].0, *q) > 0.01 || len(sub(*p, way[0].1)) > 1e-6);
+    let speed = posed.report["speed"].as_f64().unwrap_or(0.0);
+    let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
+    // Only while the clip says that it is on the ground.
+    let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
+    let grounded = |t: f64| before.report["grounded"] == json!(true) && (spans.is_empty() || spans.iter().any(|s| t >= s.0 - 1e-6 && t <= s.1 + 1e-6));
+    let ground: Vec<bool> = times.iter().map(|t| hits.as_ref().is_some_and(|h| h.ground) && grounded(*t)).collect();
+    if hits.as_ref().is_some_and(|h| h.ground) {
+        ensure!(ground.contains(&true), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
+        ensure!(way.iter().all(|w| w.1[1].abs() < 0.002 * size(&asset) * s), "--hits: {} climbs or falls, and the ground here is level. Leave ground out", a.clip);
+        // On a treadmill the ground slides back under it, which rubs.
+        if looped && !travels { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
+    }
+    let begins = if looped { [0.0; 3] } else { let v = scale(sub(way[1].1, way[0].1), fps); [v[0], 0.0, v[2]] };
     let lap = { let ((a, b), (c, d)) = (way[0], way[n - 1]); let q = quat_mul(c, quat_conj(a)); (q, sub(d, quat_rotate(q, b))) };
     let aims: Vec<Vec<Quat>> = heavy.iter().map(|b| times.iter().map(|t| pose(&asset, &clean, *t).0.q[*b]).collect()).collect();
     let room: Vec<Vec<Room>> = heavy.iter().zip(&aims).map(|(b, aims)| aims.iter().map(|aim| {
@@ -174,7 +195,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // glide, closed loops. A root may glide with the part's own swing, so the answer is looked at and worked out again from there.
     let carried = |c: &Clip| -> Vec<Vec<(Quat, V3)>> {
         let posed: Vec<(Vec<Quat>, Vec<V3>)> = times.iter().map(|t| pose(&asset, c, *t).0.world_all()).collect();
-        heavy.iter().zip(&links).map(|(b, l)| if l.on.is_some() { vec![] } else { posed.iter().zip(&way).map(|((q, p), (turn, to))| (quat_mul(*turn, q[asset.bones[*b].parent.unwrap()]), add(quat_rotate(*turn, scale(p[*b], s)), *to))).collect() }).collect()
+        let along = |turns: usize, at: usize| -> Vec<(Quat, V3)> { posed.iter().zip(&way).map(|((q, p), (turn, to))| (quat_mul(*turn, q[turns]), add(quat_rotate(*turn, scale(p[at], s)), *to))).collect() };
+        heavy.iter().zip(&links).map(|(b, l)| if l.on.is_some() { vec![] } else { along(asset.bones[*b].parent.unwrap(), *b) })
+            // And then what it can hit.
+            .chain(hits.iter().flat_map(|h| &h.movers).map(|b| along(*b, *b))).collect()
     };
     for t in &times {
         let (p, scales) = pose(&asset, &before, *t);
@@ -189,7 +213,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut passes = 0;
     let (swung, curves, next_recipe, clip, off_way) = loop {
         passes += 1;
-        let drive = Drive { body: body.clone(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap };
+        let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
+        let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, touch };
         let swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
         // As turns on top of the clip as it is now, with any spring it has.
         let mut curves: Vec<(usize, Curve)> = heavy.iter().enumerate().map(|(i, b)| {
@@ -260,11 +285,13 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let whole: f64 = links.iter().map(|l| l.mass).sum();
     report["pull"] = json!({"most": round_sig(swung.pull.0, 4), "time": r(swung.pull.1, 4), "timesItsWeight": r(swung.pull.0 / (whole * gb_physics::GRAVITY), 2)});
     if let Some((_, had)) = &bare { report["insteadOf"] = json!(had); }
-    let travels = way.iter().any(|(q, p)| off(way[0].0, *q) > 0.01 || len(sub(*p, way[0].1)) > 1e-6);
-    report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && posed.report["speed"].as_f64().unwrap_or(0.0) > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
+    report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && speed > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
     let mut next: Vec<String> = vec![];
     if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
-    if looped { report["roundsToRepeat"] = json!(swung.rounds); } else {
+    if looped {
+        report["roundsToRepeat"] = json!(swung.rounds);
+        if hits.is_some() { report["repeatsWithinDeg"] = json!(r(swung.apart.to_degrees(), 2)); }
+    } else {
         if !swung.still { next.push("It was still swinging when the clip began. Raise --damping.".into()); }
         if swung.left > 0.2 { report["stillMovingDegPerS"] = json!(r(swung.left.to_degrees(), 1)); next.push("The clip ends before it comes to rest. Make the clip longer, or raise --damping.".into()); }
     }
@@ -275,7 +302,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     } else {
         report["keys"] = json!(curves.iter().map(|c| c.1.keys.len()).sum::<usize>());
         report["saved"] = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
-        let (contact, more) = glance(&asset, &Seen { heavy: &heavy, links: &links, before: &before, clip: &clip, after, times: &times, s, up: &|b| up(b).collect() });
+        if let Some(h) = &hits {
+            let (told, more) = h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, grounded: &grounded }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out)?;
+            report["hits"] = told;
+            if let Some(m) = more { next.push(m); }
+        }
+        let (contact, more) = glance(&asset, &Seen { heavy: &heavy, links: &links, before: &before, clip: &clip, after, times: &times, s, up: &|b| up(b).collect(), hits: hits.as_ref() });
         report["contact"] = contact;
         if let Some(m) = more { next.push(m); }
         if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } else { next.push("Add --out DIR to save the changed recipe.".into()); }
@@ -287,23 +319,26 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     Ok(report)
 }
 
-struct Seen<'a> { heavy: &'a [usize], links: &'a [Link], before: &'a Clip, clip: &'a Clip, after: Vec<Poser>, times: &'a [f64], s: f64, up: &'a (dyn Fn(usize) -> Vec<usize> + Sync) }
+struct Seen<'a> { heavy: &'a [usize], links: &'a [Link], before: &'a Clip, clip: &'a Clip, after: Vec<Poser>, times: &'a [f64], s: f64, up: &'a (dyn Fn(usize) -> Vec<usize> + Sync), hits: Option<&'a Hits> }
 
-/// Nothing pushes back, so a quick look at where it goes into the body or the ground. It is no measurement, and says so.
+/// Nothing pushes back unless it is named, so a quick look at where it goes into the body or the ground. It is no measurement, and says so.
 fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
     let name = |b: usize| asset.bones[b].name.as_str();
+    // What was named is measured for itself.
+    if x.hits.is_some_and(|h| h.ground) { return (json!({"how": "only what --hits names was measured, under hits. Measure the rest with motion touch"}), None); }
     let mut out = json!({"how": "a quick look at the full mesh at each frame, and not a measurement: small touches and the smaller detail levels can be missed. Measure the candidate with motion touch, and the ground with motion audit"});
     let trans: Vec<Vec<V3>> = x.after.iter().map(|p| p.t.clone()).collect();
     let quats: Vec<Vec<Quat>> = x.after.iter().map(|p| p.q.clone()).collect();
     let was: Vec<Vec<Quat>> = x.times.iter().map(|t| pose(asset, x.before, *t).0.q).collect();
     let mut inside = vec![];
-    for top in (0..x.links.len()).filter(|i| x.links[*i].on.is_none()) {
+    if x.hits.is_some() { out["body"] = json!("only what --hits names was measured, under hits. Measure the rest with motion touch"); }
+    for top in (0..x.links.len()).filter(|i| x.links[*i].on.is_none() && x.hits.is_none()) {
         let tree: Vec<usize> = (0..x.links.len()).filter(|i| std::iter::successors(Some(*i), |i| x.links[*i].on).any(|x| x == top)).map(|i| x.heavy[i]).collect();
         let c = Chain { name: name(x.heavy[top]).into(), bones: tree, ends: vec![], params: DynParams::appendage(), contacts: vec![] }.asked_for(asset);
         if let Some((far, f)) = still_inside(&c, &Poser::new(asset), &trans, &was, &quats) { inside.push(json!({"from": c.name, "byM": round_sig(far * x.s, 3), "time": round_dp(x.times[f], 4)})); }
     }
     let mut next = vec![];
-    if !inside.is_empty() { out["goesInside"] = json!(inside); next.push("It seems to go into the body, which doesn't push back here."); }
+    if !inside.is_empty() { out["goesInside"] = json!(inside); next.push("It seems to go into the body, which only pushes back where --hits names it."); }
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&x.clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
     if x.clip.report["grounded"] != json!(true) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
@@ -313,8 +348,8 @@ fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
         let led: Vec<usize> = (0..asset.vertex_count()).filter(|&v| (0..4).any(|k| asset.skin_weight[4 * v + k] > 0.0 && { let b = asset.skin_index[4 * v + k] as usize; std::iter::once(b).chain((x.up)(b)).any(|b| x.heavy.contains(&b)) })).collect();
         let low = |c: &Clip| times.par_iter().map(|t| { let p = gb_motion::posed_skin(asset, Some(c), *t).0; (led.iter().map(|v| p[3 * v + 1] as f64).fold(f64::INFINITY, f64::min), *t) }).reduce(|| (f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
         let (was, now) = (low(x.before), low(x.clip));
-        if now.0 < was.0.min(0.0) - 1e-3 * size(asset) { out["belowGround"] = json!({"byM": round_sig(-now.0 * x.s, 3), "time": round_dp(now.1, 4)}); next.push("It goes below the ground, which doesn't push back here."); }
+        if now.0 < was.0.min(0.0) - 1e-3 * size(asset) { out["belowGround"] = json!({"byM": round_sig(-now.0 * x.s, 3), "time": round_dp(now.1, 4)}); next.push("It goes below the ground, which only pushes back with --hits ground."); }
     }
-    let next = (!next.is_empty()).then(|| format!("{} Raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")));
+    let next = (!next.is_empty()).then(|| format!("{} Name what it goes into with --hits, raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")));
     (out, next)
 }

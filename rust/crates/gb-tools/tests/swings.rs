@@ -402,3 +402,89 @@ fn it_says_what_moves_on_a_piece_it_took_as_fixed() {
     let v = ask(&r, "ball,ball_end");
     assert!(v["pieces"].as_array().unwrap().len() == 2 && v["pieces"].as_array().unwrap().iter().all(|p| p.get("takenAsFixed").is_none()), "{v}");
 }
+
+/// How deep two parts go into each other in the file at the worst, by the tool that measures files, at every detail level.
+fn depths(glb: &Path, clip: &str, a: &str, b: &str) -> Vec<f64> {
+    let v = cli(&["motion", "touch", glb.to_str().unwrap(), "--between", &format!("{a},{b}"), "--clips", clip, "--lod", "all"]).unwrap();
+    let rows = v["pairs"].as_array().unwrap();
+    assert_eq!(rows.len(), v["lods"].as_array().unwrap().len(), "{v}");
+    rows.iter().map(|r| r["worst"]["depthM"].as_f64().unwrap()).collect()
+}
+/// The same recipe swung without and with something in the way, and both files.
+fn with_and_without(name: &str, r: &Value, args: &[&str], hits: &[&str]) -> (Value, [PathBuf; 2]) {
+    let (a, b) = (scratch(&format!("hits-{name}-off")), scratch(&format!("hits-{name}-on")));
+    swing(&a, r, args).unwrap();
+    let v = swing(&b, r, &[args, hits].concat()).unwrap();
+    (v, [&a, &b].map(|d| build_all(&d.join("out/recipe.json"), &d.join("glb"))))
+}
+/// At three detail levels.
+fn build_all(recipe: &Path, dir: &Path) -> PathBuf {
+    cli(&["build", recipe.to_str().unwrap(), "--out", dir.to_str().unwrap(), "--voxel", "0.016", "--lods", "6000,3000,1200"]).unwrap();
+    std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).find(|f| f.extension().is_some_and(|e| e == "glb")).unwrap()
+}
+
+/// Two limp fins lie against the body that they went through, on both sides. The room it asks for clears what is left.
+#[test]
+fn what_hangs_on_both_sides_lies_against_the_body_in_the_file() {
+    let r = bodies::swimmer("hits");
+    let args = ["--clip", "cruise", "--part", "fin", "--limp"];
+    let (v, [off, on]) = with_and_without("fins", &r, &args, &["--hits", "body", "--gap", "0.03"]);
+    let pushes = v["hits"]["pushes"].as_array().unwrap();
+    for side in ["_L", "_R"] {
+        assert!(pushes.iter().any(|p| p["bone"].as_str().unwrap().ends_with(side) && p["mostN"].as_f64().unwrap() > 10.0), "{v}");
+        let (was, now) = (depths(&off, "cruise", &format!("fin{side}"), "body"), depths(&on, "cruise", &format!("fin{side}"), "body"));
+        assert!(was[0] > 0.02 && now.iter().all(|d| *d < 0.004), "{side}: {was:?} {now:?}");
+    }
+    assert!(Path::new(v["hits"]["sheet"].as_str().unwrap()).exists());
+}
+
+/// A limp tail in a trot falls onto the rump and not through it. Something on it slips a little each round, and it is a loop still.
+#[test]
+fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
+    let mut r = bodies::walker("hits");
+    r["motion"] = json!({"include": ["trot"]});
+    let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "trot", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
+    let (was, now) = (depths(&off, "trot", "tail", "body"), depths(&on, "trot", "tail", "body"));
+    assert!(was.iter().zip(&now).all(|(w, n)| *w > 0.03 && *n < 0.4 * w), "{was:?} {now:?} {v}");
+    assert!(v["repeatsWithinDeg"].as_f64().unwrap() <= 0.5, "{v}");
+    let q = turns(&on, "trot", "tail_0", "pelvis");
+    assert!(apart(&q[..1], &q[q.len() - 1..]) < 0.02);
+    // It says how deep the skin still goes, as the file has it.
+    let told = v["hits"]["skin"][0]["deepestM"].as_f64().unwrap();
+    assert!((told - now[0]).abs() < 0.004, "{told} {now:?}");
+}
+
+/// A rod that is let down onto the ground lies on it at any size, and the ground carries what the joint doesn't.
+#[test]
+fn it_rests_on_the_ground_in_the_file() {
+    for units in [0.5, 2.0] {
+        let mut r = rod(units);
+        r["motion"]["clips"]["jerk"] = json!({"length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
+// The lowest skin at each detail level, whenever that is.
+        let low = |glb: &Path| -> Vec<f64> {
+            let g = gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
+            (0..3).map(|lod| glb_clip_times(glb, "jerk").iter().map(|t| g.scene(lod, Some("jerk"), *t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| p[1] as f64).fold(f64::INFINITY, f64::min)).fold(f64::INFINITY, f64::min)).collect()
+        };
+        let (v, [off, on]) = with_and_without(&format!("rod-{units}"), &r, &["--clip", "jerk", "--part", "rod", "--limp"], &["--hits", "ground"]);
+        let (was, now) = (low(&off), low(&on));
+        assert!(was.iter().all(|y| *y < -0.05 * units) && now.iter().all(|y| *y > -0.004 * units), "{units}: {was:?} {now:?} {v}");
+        let kg = v["pieces"][0]["kg"].as_f64().unwrap();
+        let push = &v["hits"]["pushes"][0];
+        assert_eq!(push["on"], "ground");
+        assert!(push["mostN"].as_f64().unwrap() > 0.3 * kg * 9.81, "{v}");
+    }
+}
+
+/// It says what it can't do, and what isn't named doesn't push.
+#[test]
+fn it_says_what_nothing_can_hit() {
+    let dir = scratch("hits-no");
+    let mut r = bodies::walker("hits");
+    r["motion"] = json!({"include": ["walk"]});
+    let no = |r: &Value, more: &[&str]| { let v = swing(&dir, r, more); format!("{:#}", v.unwrap_err()) };
+    let tail = ["--clip", "walk", "--part", "tail"];
+    assert!(no(&r, &[&tail[..], &["--hits", "wheel"]].concat()).contains("--hits: wheel"));
+    assert!(no(&r, &[&tail[..], &["--gap", "0.01"]].concat()).contains("--hits"));
+    assert!(no(&r, &["--clip", "walk", "--part", "tail_0", "--hits", "tail"]).contains("nothing that swings can hit tail"));
+    assert!(no(&rod(1.0), &["--clip", "jerk", "--part", "rod", "--hits", "ground"]).contains("motion.clips.jerk.ground"));
+}

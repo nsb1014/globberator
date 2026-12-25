@@ -6,6 +6,7 @@ physics once and writes the result into the recipe as an ordinary change you can
 ```sh
 globberator motion swing RECIPE --clip walk --part tail --out DIR
 globberator motion swing RECIPE --clip carried --part fore_L --limp --out DIR
+globberator motion swing RECIPE --clip carried --part fore --limp --hits body,ground --out DIR
 ```
 
 `--part` takes a limb, a part with a `chain`, or a bone. A name without `_L` or `_R` means both sides. What hangs on a named bone goes
@@ -36,6 +37,37 @@ stops or turns.
 A joint keeps the limits that the recipe gives it, a cone as a cone, and a knee or an elbow bends only the way it does. Without limits of
 its own, a tail or a neck bends every way. A clip that is past a limit already may stay there but goes no further.
 
+## Let it land on something
+
+Nothing pushes back unless you name it. `--hits body,ground` makes the body and the ground solid to what swings, so a limp limb comes to lie on
+them. Name parts as `motion touch` does: a part, both of a pair, `bone:NAME`, or several joined by commas. Name the swinging part itself, as in
+`--part ear --hits head,ear`, and its pieces and its mirror push on each other too.
+
+| Option | What it does |
+| --- | --- |
+| `--hits` | What pushes back |
+| `--gap` | Metres to keep from it. Less than 0 lets it sink in, as into soft flesh. 0 unless you say otherwise |
+| `--friction` | 0 slides, 0.5 is about dry skin, 1 is rubber. 0.5 unless you say otherwise |
+
+The solver uses simple shapes without hollows, one for the skin that each bone leads. The report then measures the skin of the saved clip, so read
+`hits.skin` and not the shapes. `contact.png` shows the shapes, the skin and the clip as it was, at the hardest pushes.
+
+| Field in `hits` | What it says |
+| --- | --- |
+| `pushes` | Which bone hit what, when, and the hardest push in newtons |
+| `skin` | The deepest the skin goes in now and before. `apartWhilePushedM` is the widest gap while the shapes say they push: a big one means a shape is fatter than the skin |
+| `met` | `false` if nothing was hit |
+| `passThroughAsJoined` | Skin beside a join, which can't push. Skin folds there as it does at any joint |
+| `passThroughAsBuried` | Shapes that lie too deep in each other at rest to tell which way is out |
+
+If skin still goes in, `next` gives a `--gap` to run it again with. Two shapes that overlap at rest may stay that deep, but go no deeper.
+
+In a loop, a part that strikes something may be thrown another way each round and never repeat, and is then refused. A limp part does this most.
+Hold it a little with `--freq 1`, raise `--damping`, or use a clip that plays once. What only slips a little is still a loop:
+`repeatsWithinDeg` says how much, and it is smoothed out over the clip.
+
+What it hits doesn't move or give way, and nothing bounces.
+
 ## What throws it
 
 What carries the part is taken from the finished clip: the path it travels, springs on the bones above, and roots that glide. So you can
@@ -45,7 +77,7 @@ name only the end of a tail, and it rides on what the rest of the tail does.
 | --- | --- |
 | In place, or a loop that goes straight on | The body's own movement. Going straight on at one speed throws nothing |
 | A loop that turns, or drifts to a side | Its path as well, so a tail swings out from the turn |
-| A clip that plays once | Its path, with each start and stop |
+| A clip that plays once | Its path, with each start and stop. One that begins on the way was on its way before |
 
 A loop runs round until it repeats by itself. One that never settles is refused, with how far off it is. Raise `--damping`, or move `--freq`
 away from the pace of the loop. A `--most` much smaller than the swing does this too, as the part strikes it and glances off another way
@@ -61,7 +93,8 @@ each round. Raise `--freq` for a smaller swing, and keep `--most` for the odd je
 | `roundsToRepeat` | How many rounds the loop took to repeat |
 | `insteadOf` | The springs it takes the place of |
 | `saved` | The saved recipe, posed again at every frame and halfway between: how far it is from what was worked out, and past a limit. `solverPutBackDeg` is the most the solver went past a limit before it was put back. If that is more than a degree or two, raise `--damping` or `--freq` |
-| `contact` | A quick look for parts that go into the body or the ground. See below |
+| `hits` | What it met, if `--hits` names something. See above |
+| `contact` | A quick look for parts that go into the body or the ground, for what `--hits` doesn't cover. See below |
 | `next` | What to do about any of this |
 
 ## Try it and change it
@@ -74,9 +107,10 @@ the row another name.
 
 ## What it leaves out
 
-- **Contact.** A swinging part passes through the body and the ground. `contact` only looks at the full mesh at each frame, and at the
+- **Contact you didn't ask for.** Without `--hits`, a swinging part passes through the body and the ground. `contact` only looks at the full mesh at each frame, and at the
   ground only while the clip says it is on it. Measure the candidate with [`motion touch`](touch.md) and `motion audit`. Clear what is left with
   `motion clear`, and give that an `--id` of its own.
+- **Soft contact.** Shapes are rigid. Skin that should dent needs a soft area as well: see [soft skin](soft.md).
 - **Skin that can't be weighed.** An open sheet, or a skin that crosses itself, holds no sure weight, so a part with one is refused. Close
   it, or give the part a `mass` in `physics.parts`.
 - **Joints that slide.** A bone that slides on another swinging bone, or changes size, is refused.

@@ -81,13 +81,15 @@ pub struct Physical {
     pub modulus_pa: f64,
     pub thickness: f64,
     pub max_strain: f64,
+    /// A causal pressure response instead of the geometric ease/release, in Pa seconds.
+    pub viscosity_pa_s: Option<f64>,
 }
 
 impl Physical {
     fn read(v: &Value, root: &str, name: &str) -> Result<Self> {
         let bad = |key: &str, what: &str, fix: &str| err("recipe.invalidField", name, format!("{root}{key}"), what.into(), fix);
         if !v.is_object() { return Err(bad("", "physical is an object", "Give preset, pressurePa and thickness")); }
-        unknown(v, &["preset", "pressurePa", "modulusPa", "thickness", "maxStrain"], root, name, "prescribed-pressure material")?;
+        unknown(v, &["preset", "pressurePa", "modulusPa", "thickness", "maxStrain", "viscosityPaS"], root, name, "prescribed-pressure material")?;
         let preset = match v.get("preset") {
             None if v.get("modulusPa").is_some() => "custom",
             Some(p) => p.as_str().unwrap_or(""),
@@ -108,17 +110,26 @@ impl Physical {
         let n = |k, default, lo, hi| number(v, k, root, name, default, lo, hi);
         Ok(Self { preset: preset.into(), pressure_pa: n("pressurePa", 0.0, 0.0, 1e12)?,
             modulus_pa: n("modulusPa", modulus, 1.0, 1e12)?, thickness: n("thickness", 0.0, 1e-9, 1e6)?,
-            max_strain: n("maxStrain", strain, 0.0, MOST)? })
+            max_strain: n("maxStrain", strain, 0.0, MOST)?,
+            viscosity_pa_s: v.get("viscosityPaS").map(|_| n("viscosityPaS", 0.0, 1e-12, 1e16)).transpose()? })
     }
 
     pub fn strain(&self) -> f64 { (self.pressure_pa / self.modulus_pa).min(self.max_strain) }
     pub fn limit(&self) -> f64 { self.thickness * self.strain() }
+    /// Kelvin–Voigt retardation time; absence keeps the artist's geometric timing.
+    pub fn retardation(&self) -> Option<f64> { self.viscosity_pa_s.map(|eta| eta / self.modulus_pa) }
     pub fn report(&self) -> Value {
-        json!({"model": "prescribed-pressure linear compression (one-way)", "preset": self.preset,
+        let mut row = json!({"model": "prescribed-pressure linear compression (one-way)", "preset": self.preset,
             "pressurePa": self.pressure_pa, "modulusPa": self.modulus_pa,
             "thicknessUnits": self.thickness, "maxStrain": self.max_strain,
             "strain": self.strain(), "compressionLimitUnits": self.limit(),
-            "strainLimited": self.pressure_pa / self.modulus_pa > self.max_strain})
+            "strainLimited": self.pressure_pa / self.modulus_pa > self.max_strain});
+        if let Some(eta) = self.viscosity_pa_s {
+            row["viscosityPaS"] = json!(eta);
+            row["retardationSeconds"] = json!(self.retardation());
+            row["timing"] = json!("causal Kelvin–Voigt response toward the pressure-limited geometric dent");
+        }
+        row
     }
 }
 
@@ -140,6 +151,12 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "soft skin needs a depth: how far it can be pressed in", "Add depth, in recipe units")); }
         let depth = n("depth", 0.0, 1e-6, 10.0)?;
         let physical = v.get("physical").map(|p| Physical::read(p, &format!("{root}/physical"), name)).transpose()?;
+        if physical.as_ref().and_then(Physical::retardation).is_some() {
+            for field in ["ease", "release"] {
+                if v.get(field).is_some() { return Err(bad(format!("{root}/{field}"), "geometric timing would be applied twice with viscosityPaS",
+                    "Remove ease and release for the causal material response, or omit viscosityPaS for geometric timing")); }
+            }
+        }
         let names: Vec<&str> = v["by"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if names.is_empty() || v["by"].as_array().is_some_and(|a| a.len() != names.len()) { return Err(bad(format!("{root}/by"), "say what presses it", "Write by: [\"PART\"], with the uid of each limb or part. Without _L or _R, both sides count")); }
         let mut by = vec![];
@@ -364,6 +381,10 @@ mod physical_tests {
         assert_eq!(capped.report()["strainLimited"], true);
         let override_preset = p(json!({"preset":"rigid","modulusPa":100000,"pressurePa":20000,"thickness":0.2,"maxStrain":0.3}));
         assert_eq!(override_preset.limit(), soft.limit());
+        let viscous = p(json!({"preset":"soft","pressurePa":20000,"thickness":0.2,"viscosityPaS":20000}));
+        assert_eq!(viscous.retardation(), Some(0.2));
+        assert_eq!(soft.retardation(), None);
+        assert_eq!(viscous.report()["viscosityPaS"], 20000.0);
     }
     #[test]
     fn rejects_ambiguous_or_nonphysical_inputs() {
@@ -377,7 +398,10 @@ mod physical_tests {
             (json!({"preset":"soft","pressurePa":-1,"thickness":1}), "/pressurePa"),
             (json!({"preset":"soft","pressurePa":10,"thickness":0}), "/thickness"),
             (json!({"preset":"soft","pressurePa":10,"thickness":1,"maxStrain":0.8}), "/maxStrain"),
-            (json!({"preset":"soft","pressurePa":10,"thickness":1,"presssure":1}), "/presssure")
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"presssure":1}), "/presssure"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"viscosityPaS":0}), "/viscosityPaS"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"viscosityPaS":-1}), "/viscosityPaS"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"viscosityPaS":null}), "/viscosityPaS")
         ] {
             let error = Physical::read(&v, "/soft/test/physical", "test").unwrap_err();
             assert!(format!("{error:#}").contains(field), "{v}: {error:#}");

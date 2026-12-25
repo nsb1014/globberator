@@ -66,6 +66,7 @@ calculate a load from an intersection or the mass of a limb.
 | `modulusPa` | Compressive modulus in pascals, positive; required for custom (or omit preset) |
 | `thickness` | Required positive thickness of the compressible layer, in recipe length units; scales with the model |
 | `maxStrain` | Allowed compression as a fraction of layer thickness, from 0 to 0.4 |
+| `viscosityPaS` | Optional positive viscosity in pascal-seconds, for causal loading/recovery below |
 
 The illustrative presets are engineering starting values, **not measured tissue data**:
 
@@ -103,6 +104,43 @@ the existing editable geometric approximations. Local shear, bending, muscle
 activation, material density and dynamic force coupling are not inferred.
 Without `physical`, nothing about a build changes.
 
+### Causal loading and recovery
+
+Add `"viscosityPaS": 20000` inside the physical object to give the patch
+retardation time `viscosityPaS / modulusPa` in seconds. For the 100 kPa
+modulus of the soft preset this is 0.2 s. Under a steady target dent, a
+Kelvin–Voigt response reaches about 63% of the way after one retardation
+time, and after unloading it has about 37% of its old depth left after that
+same time. A long pressure gives more time to yield than a fleeting touch.
+
+This optional timing replaces the geometric `ease` and `release` (omit both
+when giving viscosity). It uses the existing pressure-limited, spatially
+smoothed equilibrium contact dent as its target. The response is integrated
+analytically over the linear target between clip keys, without looking ahead
+to later frames to begin the dent early. At each key it stays within the
+current remaining material/geometry bounds, and the usual swelling is based
+on the actual resulting depression. A loop solves for its repeating state;
+a one-shot begins unloaded and is not automatically lengthened to settle.
+A one-shot drawn with a pressing part already in contact can therefore
+begin without a dent. This is a stated assumption, not inferred history.
+
+The clip's `creep` row gives the retardation time, initial assumption, raw
+start/end depth, final equilibrium target depth, largest lag, retained
+depression and cap projection (each with time); a loop also gives the
+pre-morph response state's seam difference in recipe units. `realizedPeakStartUnits`
+and `realizedPeakEndUnits` are the peak depressions with the saved shapes and
+pads. Existing `off`, `stillIn`, and shape-limit fields remain visible: a
+slow-yielding layer may leave *more* penetration during loading. The actual
+pressing limb does not move in response, no tension or reaction forces are
+computed, and tightening contact with `motion clear` is still a separate
+choice. This approximates the time-dependent response to a geometric
+target, not true tissue stress dynamics. The contact target is sampled at
+clip keys; raise `motion.fps` to compare fast changes between keys. Inspect the
+actual saved GLB, especially LODs and midpoints.
+
+When viscosity is absent, the original geometric timing remains in place,
+including for a material's non-time-dependent compression.
+
 ## Read the result
 
 Each clip in the report has a `soft` row for each area. It is measured last, with every area and pad on:
@@ -121,7 +159,7 @@ Each clip in the report has a `soft` row for each area. It is measured last, wit
   [`motion touch`](touch.md) does, at the moments that look worst and between the keys. `asBuilt` is how deep it is in the pose as
   built, and `doubt` says why the depth is only an estimate. `check` warns of it. If a prescribed-pressure material limits the patch, check that the stated load and material are appropriate instead. Otherwise, raise `depth`, or let
   [`motion clear`](clear.md) turn the limb away by the rest. With `pressed` at 0 the skin doesn't give way at all: the limb is right
-  under it, goes in only beside its own joint, or the material allows no visible compression. More `depth` won't help, so clear it first or change the motion. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
+  under it, goes in only beside its own joint, or the material allows no visible compression (possibly because its viscous response is slow). More `depth` won't help, so clear it first or change the motion. `on` is `clay`: it is measured on the full skin. For the detail levels of a finished file, run
   [`motion touch`](touch.md) on the GLB.
 
 The build report has `soft` too: the `area` that gives, and `thin` for the share of it where the body is too thin for the whole

@@ -607,3 +607,128 @@ fn physical_pressure_is_shared_by_overlapping_areas_only() {
     assert!((half(&before,sign)-half(&after,sign)).abs() < 0.002);
     assert!(half(&after,-sign) < 0.0005);
 }
+
+fn creep_recipe(eta: f64, fps: usize, looped: bool) -> Value {
+    let mut r = soft(seal(), json!({"by":["fin"],"depth":0.06,
+        "physical":{"preset":"soft","pressurePa":20000,"thickness":0.2,"viscosityPaS":eta}}));
+    r["motion"]["fps"] = json!(fps);
+    r["motion"]["clips"]["press"]["loop"] = json!(looped);
+    r
+}
+
+/// Identical pressing motion and pressure: viscous skin yields more slowly and
+/// retains a dent as the contact has left. The pressing pose is still prescribed;
+/// a pressure-limited tissue can have real residual overlap, not fictitious clearance.
+#[test]
+fn physical_creep_loading_and_recovery_on_the_exported_skin() {
+    let recipe = creep_recipe(40000.0, 30, false);
+    let slow = build(&recipe).unwrap();
+    let fast = build(&creep_recipe(1000.0, 30, false)).unwrap();
+    let mut static_recipe = recipe.clone();
+    static_recipe["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
+    let artist = build(&static_recipe).unwrap();
+    // All three use exactly the same joint motion. Time-dependent response only moves skin.
+    for t in [0.0, 0.41, 0.8, 1.0, 1.4, 1.8, 2.0] {
+        assert_eq!(slow.glb.joint_positions(Some("press"),t).unwrap(), fast.glb.joint_positions(Some("press"),t).unwrap());
+        assert_eq!(slow.glb.joint_positions(Some("press"),t).unwrap(), artist.glb.joint_positions(Some("press"),t).unwrap());
+    }
+    let d = |f: &File, t| f.at(0,t).deepest();
+    for t in [0.0,0.2,0.4,0.6,0.7,0.8,0.9,1.0,1.1,1.2,1.4,1.6,1.8,2.0] {
+        println!("creep_curve,{t:.3},{:.6},{:.6},{:.6}", d(&artist,t), d(&fast,t), d(&slow,t));
+    }
+    assert!(d(&slow,0.3)<1e-5 && d(&fast,0.3)<1e-5);
+    assert!(d(&fast,0.85)>d(&slow,0.85)+0.004);
+    assert!(d(&slow,1.2)>d(&slow,0.8)+0.005);
+    assert!(d(&slow,1.8)>d(&fast,1.8)+0.003);
+    assert!(d(&slow,1.8)>d(&slow,2.0));
+    assert!(d(&slow,2.0)>0.0005);
+    for lod in 0..3 {
+        for t in [0.31,0.815,1.0,1.215,1.618,1.8,2.0] {
+            assert!(slow.at(lod,t).deepest()<=0.0405);
+            assert!(fast.at(lod,t).deepest()<=0.0405);
+        }
+    }
+    let left = slow.overlap("body","fin_L",0,0.9);
+    let right = fast.overlap("body","fin_L",0,0.9);
+    println!("same pose actual residual slow {left:.6} fast {right:.6}, {}",slow.row());
+    assert!(left>right+0.002 && !slow.row()["stillIn"].is_null());
+    let c=&slow.row()["creep"];
+    assert!(c["initial"]=="unloaded" && c["retardationSeconds"]==0.4 && c["targetEndUnits"]==0.0);
+    assert!(c["endUnits"].as_f64().unwrap()>0.0005 && c["retained"]["byUnits"].as_f64().unwrap()>0.003);
+    assert!(artist.row().get("creep").is_none());
+    // A causal memory of a dent must not move a protected patch, even on release.
+    let peak=slow.at(0,1.2);
+    let low=(0..peak.out.len()).min_by(|a,b| peak.out[*a].total_cmp(&peak.out[*b])).unwrap();
+    let rest=slow.at(0,0.0).was[low];
+    let mut protected=recipe.clone();
+    protected["soft"]["side"]["protect"]=json!([{"mask":{"sphere":[rest[0],rest[1]+shift(&slow),rest[2]]},"radius":0.06,"band":0.04}]);
+    let firm=build(&protected).unwrap();
+    let built=firm.at(0,0.0).was;
+    for t in [1.2,1.8] {
+        let held=firm.at(0,t);
+        let near=built.iter().zip(&held.out).filter(|(q,_)| len(sub(**q,rest))<0.04).map(|x|x.1.abs()).fold(0.0,f64::max);
+        assert!(near<0.0001,"protected patch at {t}: {near}");
+    }
+    let mut no_load = recipe.clone();
+    no_load["soft"]["side"]["physical"]["pressurePa"] = json!(0.0);
+    let no_load=build(&no_load).unwrap();
+    assert!(no_load.targets()==0 && !no_load.row()["stillIn"].is_null(), "{}", no_load.row());
+    assert_eq!(no_load.row()["creep"]["endUnits"],0.0);
+}
+
+/// Same sampled physical time at different frame rates, voxel resolution and
+/// export scale. Morph approximation residuals remain visible in the report.
+#[test]
+fn physical_creep_converges_in_time_and_keeps_its_scale() {
+    let make = |fps, voxel, mpu| {
+        let mut r=creep_recipe(40000.0,fps,false);
+        r["clay"]["voxel"]=json!(voxel); r["scale"]=json!({"metersPerUnit":mpu});
+        build(&r).unwrap()
+    };
+    let (base, mid, finer_time, fine, big) = (make(30,0.018,0.5),make(60,0.018,0.5),
+        make(120,0.018,0.5),make(60,0.012,0.5),make(30,0.018,2.0));
+    for t in [0.85,1.0,1.2,1.6,1.8,2.0] {
+        let values=[&base,&mid,&finer_time,&fine,&big].map(|f| f.at(0,t).deepest());
+        println!("creep time {t}: 30 / 60 / 120 / finer clay / 4x scale = {values:?}");
+        assert!((values[0]-values[1]).abs()<0.0035 && (values[1]-values[2]).abs()<0.0035);
+        assert!((values[1]-values[3]).abs()<0.005);
+        assert!((values[0]-values[4]).abs()<0.0001);
+    }
+    assert_eq!(base.built["soft"][0]["physical"]["retardationSeconds"], 0.4);
+    assert!((big.built["soft"][0]["physical"]["compressionLimitM"].as_f64().unwrap()-0.08).abs()<1e-10);
+    assert!((base.built["soft"][0]["physical"]["compressionLimitM"].as_f64().unwrap()-0.02).abs()<1e-10);
+}
+
+#[test]
+fn physical_creep_periodic_state_and_overlap_respect_the_cap() {
+    let recipe=creep_recipe(200000.0, 30, true);
+    let looped=build(&recipe).unwrap();
+    let c=&looped.row()["creep"];
+    println!("looped creep {c}, {}",looped.row());
+    assert!(c["initial"]=="periodic" && c["retardationSeconds"]==2.0);
+    assert!(c["stateSeamMaxUnits"].as_f64().unwrap()<1e-8 && c["startUnits"].as_f64().unwrap()>0.001);
+    for lod in 0..3 {
+        let a=looped.at(lod,0.0); let b=looped.at(lod,2.0);
+        let seam=a.now.iter().zip(&b.now).map(|(a,b)|len(sub(*a,*b))).fold(0.0,f64::max);
+        assert!(seam<1e-5 && a.deepest()>0.001, "LOD{lod} seam {seam}");
+        assert!(looped.at(lod,0.918).deepest()<=0.0405);
+    }
+    // The earlier area's geometric deformation occupies part of the very same
+    // material allowance. A delayed dent cannot spend it a second time.
+    let ordinary=json!({"by":["fin"],"depth":0.04});
+    let mut mixed=recipe.clone();
+    mixed["soft"]["again"]=ordinary.clone();
+    let f=build(&mixed).unwrap();
+    assert!(range(&f,0)[0]<=0.0405,"{}",f.built["soft"]);
+    let mut other=recipe.clone();
+    let viscous=other["soft"]["side"].clone();
+    other["soft"]=json!({"side":ordinary,"again":viscous});
+    let f=build(&other).unwrap();
+    assert!(range(&f,0)[0]<=0.0405,"{}",f.built["soft"]);
+    // Explicit artist's timing and causal physical timing are incompatible.
+    for key in ["ease","release"] {
+        let mut bad=recipe.clone(); bad["soft"]["side"][key]=json!(0.1);
+        let err=gb_rig::layout(&Recipe::from_value(bad).unwrap()).err().expect("ambiguous timing was accepted");
+        assert!(format!("{err:#}").contains(&format!("/soft/side/{key}")));
+    }
+}

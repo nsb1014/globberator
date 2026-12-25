@@ -6,7 +6,7 @@ If you have only a source checkout, build once from its root with
 and call `rust/target/release/globberator` by its absolute path from your
 project folder (or put its directory on PATH). An existing installed CLI
 needs no build. Recipe edits do not need another build; rebuild when engine
-source changes.
+source changes or after you pull the source checkout.
 
 Run `globberator find WORDS` for the tool for a problem, and `globberator guide TOPIC`
 for how to do one thing. A link to `rows.md` in a guide is the topic `rows`.
@@ -39,6 +39,9 @@ Choose tools according to the problem:
   stance and actions; choose and revise reasonable assumptions when the brief
   leaves them open. See [designing a creature](designing-a-creature.md),
   [reference measurement](reference-measure.md) and [anatomy](anatomy.md).
+  For a quick visual comparison, look at your `try` views beside the reference.
+  For calibrated outline overlays showing missing and extra shape, use optional
+  [`reference compare`](reference-compare.md); no reference checks are required.
 - **Hard anatomy or motion.** If you are unsure how something works, targeted
   [research](research.md) or an isolated pose can inform the next edit. Save
   useful evidence in the project. For motion, consider what carries the

@@ -33,7 +33,7 @@ const STIRS: f64 = 0.05;
 const NEAR: f64 = 0.1;
 
 /// The bones that a name means: a limb's, those of a part with a chain, or one bone and its mirror.
-fn named(asset: &Asset, recipe: &Recipe, name: &str) -> Result<Vec<usize>> {
+pub(super) fn named(asset: &Asset, recipe: &Recipe, name: &str) -> Result<Vec<usize>> {
     let mut out = vec![];
     for part in recipe.parts() {
         let uid = j::s(part, "uid").unwrap_or("");
@@ -58,14 +58,14 @@ fn unsprung(asset: &Asset, recipe: &Recipe, bones: &[usize]) -> Result<Option<(R
 }
 
 /// The bones' own turns and places at a time.
-fn pose(asset: &Asset, clip: &Clip, t: f64) -> (Poser, Vec<V3>) { let mut p = Poser::new(asset); let mut s = vec![[1.0; 3]; p.len()]; clip.sample(t, &mut p.q, &mut p.t, &mut s); (p, s) }
+pub(super) fn pose(asset: &Asset, clip: &Clip, t: f64) -> (Poser, Vec<V3>) { let mut p = Poser::new(asset); let mut s = vec![[1.0; 3]; p.len()]; clip.sample(t, &mut p.q, &mut p.t, &mut s); (p, s) }
 fn off(a: Quat, b: Quat) -> f64 { len(gb_physics::turn_of(quat_mul(b, quat_conj(a)))).to_degrees() }
 fn by(v: V3) -> Quat { let a = len(v); if a < 1e-12 { QID } else { quat_axis_angle(scale(v, 1.0 / a), a) } }
 
 /// The creature's longest side, in recipe units.
 fn size(asset: &Asset) -> f64 { let (a, b) = asset.bounds(); (0..3).map(|k| b[k] - a[k]).fold(0.0, f64::max) }
 /// An inertia along other axes.
-fn turned(i: [f64; 6], q: Quat) -> [f64; 6] {
+pub(super) fn turned(i: [f64; 6], q: Quat) -> [f64; 6] {
     let [xx, yy, zz, xy, yz, zx] = i;
     let by = |v: V3| { let v = quat_rotate(quat_conj(q), v); quat_rotate(q, [xx * v[0] + xy * v[1] + zx * v[2], xy * v[0] + yy * v[1] + yz * v[2], zx * v[0] + yz * v[1] + zz * v[2]]) };
     let [x, y, z] = [by([1.0, 0.0, 0.0]), by([0.0, 1.0, 0.0]), by([0.0, 0.0, 1.0])];
@@ -170,7 +170,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
-    let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] != json!(true) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
+    let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] == json!(false) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
     if hits.as_ref().is_some_and(|h| h.ground) {
         ensure!(!ground.is_empty(), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
         ensure!(way.iter().all(|w| w.1[1].abs() < 0.002 * size(&asset) * s), "--hits: {} climbs or falls, and the ground here is level. Leave ground out", a.clip);
@@ -364,7 +364,7 @@ fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
     if !inside.is_empty() { out["goesInside"] = json!(inside); next.push("It seems to go into the body, which only pushes back where --hits names it."); }
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&x.clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
-    if x.clip.report["grounded"] != json!(true) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
+    if x.clip.report["grounded"] == json!(false) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
         let times = on_ground(&spans, x.times);
         out["ground"] = if spans.is_empty() { json!("looked at for the whole clip") } else { json!({"lookedAt": spans}) };
         // All skin that any of them moves, near their roots too.

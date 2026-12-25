@@ -42,6 +42,7 @@ A model made elsewhere can join a recipe through
 | [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
 | [Finding a tool](../rust/docs/start.md#find-the-right-tool) | One table holds every action. Help, search, option checks and the MCP tools are made from it, so none can fall behind. The search matches words, the same way every time, with no model or network. |
 | [Swinging with weight](../rust/docs/swing.md) | The body keeps to its clip and only the chosen parts are simulated, so nothing can fall over or drift from the animation. It runs when you ask, never in a build, and leaves ordinary keys. Rapier solves it, as it has joints with springs and limits, is written in Rust and gives the same answer each time. Small steps cost less than a second and keep the error under a fifth of a degree. What it may hit is named, as every pair costs time and most never meet. Those are simple convex shapes, and the skin of the saved clip is measured afterwards, so the shapes are never the proof. |
+| [What holds it up](../rust/docs/balance.md) | Worked backwards from the finished clip, so nothing is simulated and nothing can drift: the weights move as they move, Newton's laws give the push that takes, and the skin on the ground gives what it can. Animators break balance on purpose, so it is a measurement you ask for and never a check. Each answer is a mean over a short time that grows with the creature, as an animator's keys jitter in ways that a body doesn't. |
 | [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |
 
 ## The order in a clip
@@ -62,9 +63,9 @@ that clip.
 
 ## Not supported
 
-- **Balance.** The body does what its clip says. Only parts named to [`motion swing`](../rust/docs/swing.md) answer to weight. They pass
+- **Keeping its balance.** The body does what its clip says. [`motion balance`](../rust/docs/balance.md) says whether that would stand, and changes nothing. Only parts named to [`motion swing`](../rust/docs/swing.md) answer to weight. They pass
   through whatever `--hits` doesn't name, and what they do hit never gives way.
-- **Pressure and friction.** A planted foot is held in place, but no load is solved. Only a swinging part has its pushes solved, against rigid shapes. Elsewhere, contact means that two surfaces meet or
+- **Pressure and friction.** A planted foot is held in place, whatever load `motion balance` finds on it. Only a swinging part has its pushes solved, against rigid shapes. Elsewhere, contact means that two surfaces meet or
   overlap, and that a recipe can say it is meant. It says nothing about how hard they press.
 - **Proof that parts never touch.** Clips are measured at keys and between them, not at every instant. Fixes are worked out
   on the dense clay, so measure every detail level of the exported file before you deliver it.

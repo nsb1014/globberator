@@ -364,6 +364,13 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 need(!(s.limp && s.freq.is_some()), "--limp means that no spring holds it up, so it takes no --freq")?;
                 return command(Path::new(&a.pos[1]), &s, a.get("out").map(Path::new));
             }
+            if a.pos.first().map(String::as_str) == Some("balance") {
+                use crate::touches::balance::{command, Args as Balance};
+                let b = Balance { clip: a.get("clip").unwrap().into(), held: a.list("held").unwrap_or_default(), friction: a.num("friction")?, over: a.num("over")?, voxel: a.num("voxel")? };
+                need(b.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
+                need(b.over.is_none_or(|o| o > 0.0 && o <= 2.0), "--over is seconds, above 0 and up to 2")?;
+                return command(Path::new(&a.pos[1]), &b, a.get("out").map(Path::new));
+            }
             if a.pos.first().map(String::as_str) == Some("clear") {
                 use crate::touches::clear::{command, Args as Clear, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
@@ -383,7 +390,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear|mend ...")?;
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

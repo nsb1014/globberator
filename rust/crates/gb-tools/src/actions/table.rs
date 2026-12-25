@@ -53,6 +53,8 @@ pub const ACTIONS: &[Action] = &[
         ways: &[way("describe RECIPE", "List the parts, limbs and bones of a recipe", "names uid ids bones parts contents what is in this recipe structure"),
             way("describe --generators", "List every shape, limb and tip you can build with", "which parts exist generator catalogue primitives fin horn ear eye tail tip hoof hand types available"),
             way("describe --part prims", "See how one generator is written", "parameters params of a part fields schema"),
+            way("describe --part spine_body", "Shape the trunk ends independently", "trunk caps rounded taper flat rear rump protrusion lump knob crease end station"),
+            way("describe --part volume", "Shape the ends of a swept volume", "swept volume caps taper flat start end anchor closure"),
             way("describe --examples", "See small worked edits to copy", "example sample ops how to write an edit snippet"),
             way("describe --skin", "See how to paint skin weights", "weight painting paint weights format"),
             way("describe --motion RECIPE", "See a rig as the animator does: gait numbers, limb roles and stances", "gait speed frequency stride legs arms roles dynamics")], ..NONE },

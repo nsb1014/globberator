@@ -22,18 +22,19 @@ wider or the stations slimmer.
 
 ## The ends of the trunk
 
-The trunk goes on past its first and last station. `caps` in `body.params` says how:
+The trunk goes on past its first and last station. `caps` in `body.params` says how. A single mode applies to both ends; an object sets them independently in authored spine order:
 
 | `caps` | The end |
 | --- | --- |
-| `"taper"` | Goes on as the trunk narrows and closes smoothly. `new` starts a recipe with this |
-| `true` | Half a ball. This is what you get without `caps`. Where the trunk narrows it leaves a crease and a knob, such as a lump under a tail |
+| `"taper"` | Default. Continues the slope of inward-tapering sections; widening radii use the rounded profile instead |
+| `true` | Intentionally rounded end (half a ball or ellipse). Where the trunk narrows it can leave a crease and a knob |
 | `false` | Flat |
+| `{"start":"taper","end":true}` | Independent modes at the first and final station; either omitted end defaults to taper |
 
 A rounded end is at most as long as the smaller of the station's `w` and `h`, and shorter where the trunk narrows. For a fuller
 rump or a blunter nose, make the end station bigger. For a shorter one, move it in.
 
-Changing `caps` on a finished creature moves the skin at both ends. Look again at what is held, pressed or sculpted there.
+Changing an end mode moves the skin at that end, not its stations or mounts defined on the spine. Look again at what is held, pressed or sculpted there, including surface-projected mounts. Meshing can shift sampled vertices slightly, and a length-based scale may rescale the result. An old recipe without `caps` will now taper; use explicit `true` to retain intentionally rounded ends. `samples` is an integer from 2 to 4096 (default 64).
 
 ## Closed section contours
 

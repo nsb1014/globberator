@@ -1,22 +1,20 @@
 //! Trunk generators: one loft whose surface is shared across the spine bones.
 use gb_clay::{rounded_end, round_section_ends, BoneWeights, Caps, Prim, Ring, SectionRing};
-use gb_core::{json, linspace, math::*, Pchip, Spine};
+use gb_core::{diagnostic::{pointer, Diagnostic}, json, linspace, math::*, Pchip, Spine};
 use serde_json::Value;
 
 /// The trunk: rings follow the transported frame, so the section's lateral
 /// axis turns with the curve and its roll. Symmetric elliptical sections keep
 /// the plain loft; others use the section loft.
-pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
+pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value, n: usize, caps: [Caps; 2]) -> Prim {
     let curve = &spine.curve;
     let l = spine.length();
-    let n = json::f_or(params, "samples", 64.0) as usize;
     let sections: Vec<(Ring, f64, f64, f64)> = linspace(0.0, l, n).into_iter().map(|t| {
         let (c, tangent, a, b) = curve.frame(t);
         let s = curve.section(t);
         (Ring { c, n: tangent, a, ra: s.left, b, rb: s.dorsal }, s.right, s.ventral, s.exponent)
     }).collect();
     let symmetric = sections.iter().all(|(r, right, ventral, e)| *e == 2.0 && r.ra == *right && r.rb == *ventral);
-    let caps = caps(params.get("caps")).unwrap_or(Caps::Ball);
     let blend = json::f_or(params, "blend", 0.0);
     if curve.has_contours() {
         let rings: Vec<ContourRing> = linspace(0.0, l, n).into_iter().map(|t| {
@@ -34,18 +32,47 @@ pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value) -> Prim {
     Prim::section_loft(round_section_ends(rings, caps)).tag("body").blend(blend).weights(weights)
 }
 
-/// `caps` as a recipe writes it, or nothing if that is no way to end.
-pub fn caps(v: Option<&Value>) -> Option<Caps> {
-    match v { None | Some(Value::Bool(true)) => Some(Caps::Ball), Some(Value::Bool(false)) => Some(Caps::Flat), Some(v) => (v == "taper").then_some(Caps::Taper) }
+/// Parse an end mode or separate start/end modes in authored path order.
+pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[Caps; 2], Diagnostic> {
+    fn one(v: Option<&Value>, id: &str, path: &str) -> Result<Caps, Diagnostic> {
+        match v {
+            None => Ok(Caps::Taper),
+            Some(Value::Bool(true)) => Ok(Caps::Ball),
+            Some(Value::Bool(false)) => Ok(Caps::Flat),
+            Some(v) if v == "taper" => Ok(Caps::Taper),
+            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected true, false or \"taper\"", "Use true for a rounded end, false for a flat end, or \"taper\" to continue a narrowing profile")),
+        }
+    }
+    if let Some(obj) = v.and_then(Value::as_object) {
+        for key in obj.keys() {
+            if !["start", "end"].contains(&key.as_str()) {
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end", "Use the authored path order, e.g. {\"start\": false, \"end\": \"taper\"}"));
+            }
+        }
+        Ok([one(obj.get("start"), id, &format!("{path}/start"))?, one(obj.get("end"), id, &format!("{path}/end"))?])
+    } else {
+        Ok([one(v, id, path)?; 2])
+    }
+}
+
+/// Number of trunk rings. Never construct a loft with fewer than two.
+/// Bound allocation as for other sampled features, without silently clamping.
+pub fn samples(v: Option<&Value>) -> Result<usize, Diagnostic> {
+    match v {
+        None => Ok(64),
+        Some(v) => v.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && (2.0..=4096.0).contains(n))
+            .map(|n| n as usize).ok_or_else(|| Diagnostic::error("recipe.invalidField", "body", "/body/params/samples", "samples must be an integer from 2 to 4096", "Use at least two trunk rings; the default is 64")),
+    }
 }
 
 /// Round both ends of a loft: see `rounded_end`.
-fn cap_ends(rings: Vec<Ring>, caps: Caps) -> Vec<Ring> {
-    let cap = |r: &Ring, next: &Ring, dir: f64| -> Vec<Ring> {
+fn cap_ends(rings: Vec<Ring>, caps: [Caps; 2]) -> Vec<Ring> {
+    let cap = |r: &Ring, next: &Ring, dir: f64, caps: Caps| -> Vec<Ring> {
         rounded_end(caps, (r.c, &[r.ra, r.rb]), (next.c, &[next.ra, next.rb])).into_iter().map(|(d, f)| Ring { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, ra: (r.ra * f[0]).max(1e-4), b: r.b, rb: (r.rb * f[1]).max(1e-4) }).collect()
     };
     let n = rings.len();
-    let (first, last) = (cap(&rings[0], &rings[1], -1.0), cap(&rings[n - 1], &rings[n - 2], 1.0));
+    if n < 2 { return rings; }
+    let (first, last) = (cap(&rings[0], &rings[1], -1.0, caps[0]), cap(&rings[n - 1], &rings[n - 2], 1.0, caps[1]));
     first.into_iter().rev().chain(rings).chain(last).collect()
 }
 
@@ -75,14 +102,15 @@ pub fn profile_body(weights: BoneWeights, params: &Value) -> Prim {
 pub struct ContourRing { pub c: V3, pub n: V3, pub a: V3, pub b: V3, pub points: Vec<[f64; 2]> }
 
 /// Round the open ends: each point of the end contour closes on the curve as a radius does in `rounded_end`.
-fn cap_contours(rings: Vec<ContourRing>, caps: Caps) -> Vec<ContourRing> {
+fn cap_contours(rings: Vec<ContourRing>, caps: [Caps; 2]) -> Vec<ContourRing> {
     let far = |r: &ContourRing| -> Vec<f64> { r.points.iter().map(|q| q[0].hypot(q[1])).collect() };
-    let cap = |r: &ContourRing, next: &ContourRing, dir: f64| -> Vec<ContourRing> {
+    let cap = |r: &ContourRing, next: &ContourRing, dir: f64, caps: Caps| -> Vec<ContourRing> {
         rounded_end(caps, (r.c, &far(r)), (next.c, &far(next))).into_iter().map(|(d, f)| ContourRing { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, b: r.b,
             points: r.points.iter().zip(f).map(|(q, f)| [q[0] * f.max(1e-3), q[1] * f.max(1e-3)]).collect() }).collect()
     };
     let n = rings.len();
-    let (first, last) = (cap(&rings[0], &rings[1], -1.0), cap(&rings[n - 1], &rings[n - 2], 1.0));
+    if n < 2 { return rings; }
+    let (first, last) = (cap(&rings[0], &rings[1], -1.0, caps[0]), cap(&rings[n - 1], &rings[n - 2], 1.0, caps[1]));
     first.into_iter().rev().chain(rings).chain(last).collect()
 }
 

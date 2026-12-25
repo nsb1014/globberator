@@ -293,7 +293,7 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
     let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
     let subtract = match params.get("subtract") { None => false, Some(Value::Bool(b)) => *b,
         Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/subtract"), "subtract is true or false".into(), "Set subtract: true to carve")) };
-    let caps = gb_parts::body::caps(params.get("caps")).ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/caps"), "caps is true, false or \"taper\"".into(), "Set false for flat ends, or \"taper\" for ends that go on as it narrows"))?;
+    let caps = gb_parts::body::caps(params.get("caps"), uid, &format!("{path}/caps"))?;
     let region = match params.get("region") { None => format!("{uid}{suffix}"), Some(Value::String(r)) if !r.is_empty() => format!("{r}{suffix}"),
         Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/region"), "region is a name".into(), "Name the export region, e.g. \"belly\"")) };
     // Bulges: a smooth bump on one quadrant of the section.

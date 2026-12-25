@@ -498,18 +498,19 @@ fn dents(glb: &Path, region: Option<&str>, up: usize) -> Vec<f64> {
         let long = hi - lo;
         // The outline, where the edges cross a row of planes.
         let half = |z: f64| -> f64 {
-            let across = ours.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).filter(|(a, b)| (a[2] - z) * (b[2] - z) < 0.0)
+            let across = ours.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).filter(|(a, b)| (a[2] <= z && z < b[2]) || (b[2] <= z && z < a[2]))
                 .map(|(a, b)| a[up] + (z - a[2]) / (b[2] - a[2]) * (b[up] - a[up]));
             let (a, b) = across.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)));
             0.5 * (b - a)
         };
         let rows: Vec<f64> = (1..100).map(|k| half(lo + long * k as f64 / 100.0)).collect();
+        assert!(long.is_finite() && long > 0.0 && rows.iter().all(|r| r.is_finite() && *r >= 0.0), "missing outline slices");
         (6..rows.len() - 6).map(|k| 0.5 * (rows[k - 6] + rows[k + 6]) - rows[k]).fold(0.0, f64::max) / long
     }).collect()
 }
 
 /// A body that narrows to its ends and bulges nowhere has no dent in its outline: the rounded end goes on as the trunk was going.
-/// Half a ball leaves a crease with a knob behind it, and a recipe that doesn't say still gets that. One narrows fast to a blunt
+/// Half a ball leaves a crease with a knob behind it, while omission defaults to taper. One narrows fast to a blunt
 /// rear, one at both ends, and others have sections of their own, a flatter belly or a bend. The last is a volume along a path, over a trunk.
 #[test]
 fn a_trunk_that_narrows_ends_without_a_crease() {
@@ -544,4 +545,136 @@ fn a_trunk_that_narrows_ends_without_a_crease() {
     r["body"]["params"]["caps"] = json!("round");
     let e = cli(&["build", save(&dir, "wrong.json", &r).to_str().unwrap(), "--out", dir.join("wrong").to_str().unwrap()]).unwrap_err().to_string();
     assert!(e.contains("/body/params/caps") && e.contains("taper"), "{e}");
+}
+
+/// A direct recipe with no cap setting produces the same actual GLB as
+/// explicit taper, for both a trunk and a swept volume. Single-end edits
+/// preserve the opposite end field, station mounts, and volume anchors.
+#[test]
+fn cap_defaults_and_independent_ends() {
+    let dir = scratch("v4-cap-modes");
+    let mut r = blank(&[[0.5, -0.5, 0.1, 0.08], [0.5, -0.3, 0.18, 0.13], [0.5, 0.3, 0.18, 0.13], [0.5, 0.5, 0.1, 0.08]], &["pelvis", "spine", "chest", "end"]);
+    r["scale"] = json!({"metersPerUnit": 1.0});
+    r["parts"] = json!([{"uid": "roll", "part": "volume", "mirror": false,
+        "params": {"anchors": [{"station": "r0", "at": [0, 0.35, 0]}, {"station": "r3", "at": [0, 0.35, 0]}],
+            "width": [[0, 0.045], [0.2, 0.1], [0.8, 0.1], [1, 0.045]], "depth": [[0, 0.04], [0.2, 0.08], [0.8, 0.08], [1, 0.04]]}}]);
+    // Mounts tied to authored stations must not move along with the old cap.
+    r["limbs"] = json!([limb("end_piece", "arm", json!(["r2", "r3", 0.9]), 0.0, 0.8,
+        json!([[0.08, -0.12, 0.0], [0.04, -0.08, 0.0]]), json!([0.045, 0.035, 0.025]))]);
+    let pass = |recipe: &Value, key: &str| {
+        let src = save(&dir, &format!("{key}.json"), recipe);
+        let out = dir.join(key);
+        let v = cli(&["build", src.to_str().unwrap(), "--out", out.to_str().unwrap(), "--voxel", "0.012", "--lods", "6000,2400,1200"]).unwrap();
+        PathBuf::from(v["glb"].as_str().unwrap())
+    };
+    let layout = |recipe: &Value| gb_rig::layout(&gb_core::Recipe(recipe.clone())).unwrap();
+    r["body"]["params"].as_object_mut().unwrap().remove("caps");
+    let omitted = pass(&r, "omitted");
+    let implicit_layout = layout(&r);
+    r["body"]["params"]["caps"] = json!("taper");
+    r["parts"][0]["params"]["caps"] = json!("taper");
+    let explicit = pass(&r, "explicit");
+    assert_eq!(digest(&omitted), digest(&explicit));
+    let both = layout(&r);
+    // Round the start only, leaving the other end implicit.
+    r["body"]["params"]["caps"] = json!({"start": true});
+    r["parts"][0]["params"]["caps"] = json!({"start": true});
+    let mixed = layout(&r);
+    for tag in ["body", "roll"] {
+        let p = |lay: &gb_rig::Layout| lay.primitives.iter().find(|p| p.tag == tag).unwrap().clone();
+        let (a, b, c) = (p(&both), p(&mixed), p(&implicit_layout));
+        assert_eq!(a.bounds.max, b.bounds.max);
+        assert!(b.bounds.min[2] < a.bounds.min[2] - 0.005);
+        assert_eq!(a.bounds.min, c.bounds.min);
+        assert_eq!(a.bounds.max, c.bounds.max);
+        for x in [-0.09, 0.0, 0.09] {
+            for y in [0.43, 0.50, 0.57, 0.8, 0.85, 0.9] {
+                for z in [0.30, 0.44, 0.5, 0.52, 0.6] {
+                    let pos = [x, y, z];
+                    assert_eq!(a.sdf(pos), b.sdf(pos), "{tag}: opposite-end field changed at {pos:?}");
+                }
+            }
+        }
+    }
+    let binds = |l: &gb_rig::Layout| l.bones.iter().map(|b| (b.name.clone(), b.position)).collect::<Vec<_>>();
+    assert_eq!(binds(&mixed), binds(&both));
+    assert_eq!(mixed.volumes[0].anchors.iter().map(|a| a.point).collect::<Vec<_>>(),
+        both.volumes[0].anchors.iter().map(|a| a.point).collect::<Vec<_>>());
+    let one_end = pass(&r, "start-only");
+    let front = |glb: &Path, region: &str| glb_skinned(glb).meshes.iter()
+        .map(|m| m.positions.iter().zip(&m.regions).filter(|(_, id)| id.as_str() == region)
+            .map(|(p, _)| p[2]).fold(f64::NEG_INFINITY, f64::max)).collect::<Vec<_>>();
+    for region in ["body", "roll"] {
+        let (a, b) = (front(&explicit, region), front(&one_end, region));
+        // Exact field above, plus the actual three generated detail levels:
+        // remeshing/reduction may move sampled vertices by a voxel or so.
+        assert_eq!(a.len(), 3);
+        assert_eq!(b.len(), 3);
+        assert!(a.iter().zip(&b).all(|(a, b)| a.is_finite() && b.is_finite() && (a - b).abs() < 0.018), "{region}: {a:?} vs {b:?}");
+    }
+    // Both ends are individually addressable, including a flat far end.
+    r["body"]["params"]["caps"] = json!({"start": true, "end": false});
+    r["parts"][0]["params"]["caps"] = json!({"start": true, "end": false});
+    let flat_end = layout(&r);
+    for tag in ["body", "roll"] {
+        let p = |lay: &gb_rig::Layout| lay.primitives.iter().find(|p| p.tag == tag).unwrap().bounds;
+        assert_eq!(p(&mixed).min, p(&flat_end).min);
+        assert!(p(&flat_end).max[2] < p(&mixed).max[2] - 1e-4);
+    }
+    pass(&r, "mixed");
+    let bind_a = glb_bind_positions(&explicit);
+    let bind_b = glb_bind_positions(&one_end);
+    // Check the unaffected end, not the final edit that intentionally flattens
+    // the end next to the mount. Exact authored positions were checked above.
+    // Ground recentering and mesh-derived root pivots can vary slightly after
+    // remeshing; the unaffected rig must remain within 1 mm (under 1/12 voxel).
+    for (name, a) in &bind_a {
+        let delta = len(sub(sub(*a, bind_a["pelvis"]), sub(bind_b[name], bind_b["pelvis"])));
+        assert!(delta < 0.001, "{name}: {delta} m");
+    }
+}
+
+#[test]
+fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
+    let dir = scratch("v4-bad-caps");
+    let r = blank(&[[0.5, -0.4, 0.1, 0.1], [0.5, 0.4, 0.14, 0.14]], &["pelvis", "chest"]);
+    let error = |r: &Value, path: &str| {
+        let src = save(&dir, "bad.json", r);
+        let e = cli(&["build", src.to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err().to_string();
+        assert!(e.contains(path), "{e}");
+    };
+    for shape in 0..3 {
+        let mut case = r.clone();
+        if shape == 1 { case["spine"][0]["ventral"] = json!(0.08); }
+        if shape == 2 {
+            case["spine"][0]["contour"] = json!([[0.1,0],[0,0.1],[-0.1,0],[0,-0.1]]);
+        }
+        for caps in [json!(true), json!(false), json!("taper"), json!({"start":false,"end":true})] {
+            case["body"]["params"]["caps"] = caps;
+            for samples in [json!(0), json!(1), json!(1.9), json!(-1), json!("two"), json!(4097)] {
+                case["body"]["params"]["samples"] = samples;
+                error(&case, "/body/params/samples");
+            }
+        }
+        // Two is valid, even on the asymmetric and contour paths.
+        case["body"]["params"]["samples"] = json!(2);
+        gb_rig::layout(&gb_core::Recipe(case.clone())).unwrap();
+    }
+    let mut case = r.clone();
+    for (mode, pointer) in [(json!("round"), ""), (json!(null), ""), (json!([true,false]), ""),
+        (json!({"start":"round"}), "/start"), (json!({"end":null}), "/end"), (json!({"rear":true}), "/rear")] {
+        case["body"]["params"]["caps"] = mode.clone();
+        error(&case, &format!("/body/params/caps{pointer}"));
+        case["body"]["params"]["caps"] = json!("taper");
+        case["parts"] = json!([{"uid":"roll","part":"volume","mirror":false,"params":{
+            "anchors":[{"station":"r0","at":[0,0.3,0]},{"station":"r1","at":[0,0.3,0]}],
+            "width":0.05,"caps":mode}}]);
+        error(&case, &format!("/parts/0/params/caps{pointer}"));
+        case["parts"] = json!([]);
+    }
+    for part in ["spine_body","volume"] {
+        let card = gb_tools::ops::describe_part(part).unwrap();
+        let caps = card["params"]["caps"].as_str().unwrap();
+        assert!(caps.contains("taper") && caps.contains("default") && caps.contains("start, end"), "{card}");
+    }
 }

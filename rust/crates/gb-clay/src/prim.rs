@@ -31,8 +31,7 @@ pub struct Ring { pub c: V3, pub n: V3, pub a: V3, pub ra: f64, pub b: V3, pub r
 pub struct SectionRing { pub ring: Ring, pub ra_neg: f64, pub rb_neg: f64, pub exponent: f64 }
 
 /// How a loft ends: flat, with half a ball, or going on as it narrows. Half a ball starts out straight, and leaves a crease with a
-/// knob behind it on a loft that narrows. It is still what a recipe gets that doesn't say, because holds, dents and sculpting have
-/// been fitted to skin with that shape.
+/// knob behind it on a loft that narrows. Taper is the recipe default; choose Ball for an intentionally rounded end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caps { Flat, Ball, Taper }
 
@@ -45,26 +44,32 @@ pub fn rounded_end(caps: Caps, end: (V3, &[f64]), before: (V3, &[f64])) -> Vec<(
     let step = len(sub(end.0, before.0));
     let slope: Vec<f64> = end.1.iter().zip(before.1).map(|(r, b)| if step > 1e-9 && caps == Caps::Taper { (b - r) / step } else { 0.0 }).map(|m| if m < 1e-9 { 0.0 } else { m }).collect();
     // A ball in a cone of that slope would end here.
-    let long = end.1.iter().zip(&slope).map(|(r, m)| if *m == 0.0 { *r } else { r * ((1.0 + m * m).sqrt() - m) }).fold(f64::INFINITY, f64::min);
-    // How far round its ellipse each radius already is.
-    let from: Vec<f64> = end.1.iter().zip(&slope).map(|(r, m)| if *m == 0.0 { 0.0 } else { let k = m * long / r; k / (1.0 - k) }).collect();
+    let long = end.1.iter().zip(&slope).map(|(r, m)| r / (m.hypot(1.0) + m)).fold(f64::INFINITY, f64::min);
+    // A pointed end already closes; do not add coincident rings or divide by zero.
+    if !long.is_finite() || long <= 0.0 { return vec![]; }
+    // k = m * length / radius is at most 1/2. The squared ellipse-radius ratio
+    // simplifies to (1-s) * (1 + (1-2*k)*s), avoiding cancellation when k -> 1/2.
+    let ks: Vec<f64> = end.1.iter().zip(&slope).map(|(r, m)| (m * (long / r)).clamp(0.0, 0.5)).collect();
     (1..=6).map(|i| {
         let s = 0.97 * i as f64 / 6.0;
-        (long * s, from.iter().map(|u| { let x = u + (1.0 - u) * s; (1.0 - x * x).sqrt() / (1.0 - u * u).sqrt() }).collect())
+        (long * s, ks.iter().map(|k| {
+            if *k == 0.0 { (1.0 - s * s).sqrt() } else { ((1.0 - s) * (1.0 + (1.0 - 2.0 * k) * s)).sqrt() }
+        }).collect())
     }).collect()
 }
 
 /// Both ends of a section loft, rounded.
-pub fn round_section_ends(rings: Vec<SectionRing>, caps: Caps) -> Vec<SectionRing> {
+pub fn round_section_ends(rings: Vec<SectionRing>, caps: [Caps; 2]) -> Vec<SectionRing> {
     let radii = |q: &SectionRing| [q.ring.ra, q.ring.rb, q.ra_neg, q.rb_neg];
-    let cap = |q: &SectionRing, next: &SectionRing, dir: f64| -> Vec<SectionRing> {
+    let cap = |q: &SectionRing, next: &SectionRing, dir: f64, caps: Caps| -> Vec<SectionRing> {
         let r = &q.ring;
         rounded_end(caps, (r.c, &radii(q)), (next.ring.c, &radii(next))).into_iter().map(|(d, f)| SectionRing {
             ring: Ring { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, ra: (r.ra * f[0]).max(1e-4), b: r.b, rb: (r.rb * f[1]).max(1e-4) },
             ra_neg: (q.ra_neg * f[2]).max(1e-4), rb_neg: (q.rb_neg * f[3]).max(1e-4), exponent: q.exponent }).collect()
     };
     let n = rings.len();
-    let (first, last) = (cap(&rings[0], &rings[1], -1.0), cap(&rings[n - 1], &rings[n - 2], 1.0));
+    if n < 2 { return rings; }
+    let (first, last) = (cap(&rings[0], &rings[1], -1.0, caps[0]), cap(&rings[n - 1], &rings[n - 2], 1.0, caps[1]));
     first.into_iter().rev().chain(rings).chain(last).collect()
 }
 
@@ -471,4 +476,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn steep_unequal_tapers_have_finite_positive_rings() {
+        for m in [8_900.0, 15_000.0, 1e8] {
+            let step = 0.00001;
+            let r = [0.001, 0.14, 0.08, 0.001];
+            let before = [r[0] + step * m, r[1] + step * 0.01, r[2], r[3] + step * 0.2];
+            let rows = rounded_end(Caps::Taper, ([0.0; 3], &r), ([0.0, 0.0, step], &before));
+            assert_eq!(rows.len(), 6);
+            assert!(rows.iter().all(|(d, f)| d.is_finite() && *d > 0.0 && f.iter().all(|x| x.is_finite() && *x > 0.0 && *x < 1.0)));
+            assert!(rows.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.iter().zip(&w[1].1).all(|(a, b)| a > b)));
+        }
+        assert!(rounded_end(Caps::Taper, ([0.0; 3], &[0.0, 0.0]), ([0.0, 0.0, 0.1], &[0.1, 0.1])).is_empty());
+    }
+
 }

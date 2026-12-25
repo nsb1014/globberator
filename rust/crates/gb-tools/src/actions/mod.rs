@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 pub enum Kind { Start, Look, Measure, Edit, Repair, Check, Share }
 impl Kind {
     pub const ALL: [(Kind, &'static str, &'static str); 7] = [
-        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look, and change nothing"), (Kind::Measure, "measure", "Measure what is wrong"), (Kind::Edit, "edit", "Edit"),
+        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure what is wrong"), (Kind::Edit, "edit", "Edit"),
         (Kind::Repair, "repair", "Repair or search, after measuring"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
     pub fn name(self) -> &'static str { Self::ALL.iter().find(|k| k.0 == self).unwrap().1 }
 }
@@ -25,9 +25,9 @@ enum Value_ { Text, Number, List, Object }
 
 /// One argument. One that goes by its place can be either of two, as in `glb|recipe`.
 #[derive(Clone, Copy)]
-pub struct Arg { pub name: &'static str, pub val: &'static str, pub does: &'static str, pub needed: bool, form: Form, holds: Value_, rest: bool, /// Why it is only in the command line.
+pub struct Arg { pub name: &'static str, pub val: &'static str, pub does: &'static str, pub needed: bool, form: Form, holds: Value_, /// Why it is only in the command line.
     pub cli_only: &'static str }
-const fn arg(name: &'static str, val: &'static str, does: &'static str, form: Form, holds: Value_) -> Arg { Arg { name, val, does, needed: false, form, holds, rest: false, cli_only: "" } }
+const fn arg(name: &'static str, val: &'static str, does: &'static str, form: Form, holds: Value_) -> Arg { Arg { name, val, does, needed: false, form, holds, cli_only: "" } }
 const fn pos(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Place, Value_::Text) }
 const fn opt(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Option, Value_::Text) }
 const fn num(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Option, Value_::Number) }
@@ -40,13 +40,36 @@ impl Arg {
     const fn many(self) -> Arg { Arg { holds: Value_::List, ..self } }
     const fn object(self) -> Arg { Arg { holds: Value_::Object, ..self } }
     /// Takes every place that is left.
-    const fn rest(self) -> Arg { Arg { rest: true, ..self } }
+    const fn rest(self) -> Arg { Arg { holds: Value_::List, ..self } }
     const fn cli(self, why: &'static str) -> Arg { Arg { cli_only: why, ..self } }
     pub fn placed(&self) -> bool { self.form == Form::Place }
     /// `RECIPE` or `--clip NAME`.
     fn shown(&self) -> String {
-        let more = if self.holds == Value_::List || self.rest { " ..." } else { "" };
+        let more = if self.holds == Value_::List { " ..." } else { "" };
         match self.form { Form::Place => format!("{}{more}", self.val), Form::Option => format!("--{} {}{more}", self.name, self.val), Form::Flag => format!("--{}", self.name) }
+    }
+    /// The value of an MCP argument as words of a command line. One of another type, or one that would be read as an option, is refused.
+    fn take(&self, v: &Value) -> Result<Vec<String>> {
+        let wrong = |what: &str| anyhow::anyhow!("{} must be {what}, got {v}", under(self.name).replace('|', " or "));
+        let one = |v: &Value| -> Result<String> {
+            let s = match v {
+                Value::String(s) => s.clone(),
+                // A whole number is written as one, for a command that counts with it.
+                Value::Number(n) => n.as_f64().filter(|n| n.fract() == 0.0 && n.abs() < 1e15).map_or(n.to_string(), |n| format!("{n:.0}")),
+                _ => return Err(wrong("text")),
+            };
+            if s.starts_with("--") { return Err(wrong("a value, and not start with --")); }
+            if let Some(c) = self.choices() { if !c.contains(&s.as_str()) { return Err(wrong(&format!("one of {}", c.join(", ")))); } }
+            Ok(s)
+        };
+        match (self.holds, v) {
+            (Value_::List, Value::Array(l)) if l.iter().all(Value::is_string) => l.iter().map(one).collect(),
+            (Value_::Number, _) => { let s = one(v).map_err(|_| wrong("a number"))?; if s.parse::<f64>().is_ok_and(f64::is_finite) { Ok(vec![s]) } else { Err(wrong("a number")) } }
+            (Value_::Object, Value::Object(_)) => Ok(vec![v.to_string()]),
+            (Value_::Object, _) => Err(wrong("an object")),
+            (Value_::List, _) => Ok(vec![one(v).map_err(|e| if v.is_string() { e } else { wrong("text, or a list of texts") })?]),
+            (Value_::Text, _) => Ok(vec![one(v)?]),
+        }
     }
     /// The words it can be, when those are all there is.
     fn choices(&self) -> Option<Vec<&'static str>> {
@@ -54,8 +77,26 @@ impl Arg {
     }
 }
 
+/// What running something changes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Writes { Nothing, Files, Project, Recipe }
+impl Writes {
+    pub fn name(self) -> &'static str { match self { Writes::Nothing => "nothing", Writes::Files => "files", Writes::Project => "project", Writes::Recipe => "recipe" } }
+    pub fn says(self) -> &'static str {
+        match self { Writes::Nothing => "changes nothing", Writes::Files => "writes files, and leaves the recipe as it is", Writes::Project => "changes what the project has saved", Writes::Recipe => "replaces the recipe you give it" }
+    }
+}
+
 /// One thing to use an action for: what to run, what that does, and the words for the problem it solves.
-pub struct Way { pub run: &'static str, pub does: &'static str, pub words: &'static str }
+#[derive(Clone, Copy)]
+pub struct Way { pub run: &'static str, pub does: &'static str, pub words: &'static str,
+    /// Where these are not as for the action.
+    writes: Option<Writes>, time: &'static str, needs: &'static str }
+impl Way {
+    const fn writes(self, w: Writes) -> Way { Way { writes: Some(w), ..self } }
+    const fn takes(self, time: &'static str) -> Way { Way { time, ..self } }
+    const fn needs(self, needs: &'static str) -> Way { Way { needs, ..self } }
+}
 
 pub struct Action {
     pub name: &'static str,
@@ -64,8 +105,7 @@ pub struct Action {
     /// What it takes, and what comes back.
     pub reads: &'static str,
     pub gives: &'static str,
-    /// Whether it writes a changed recipe. It never changes the one it was given.
-    pub edits: bool,
+    pub writes: Writes,
     pub time: &'static str,
     pub limits: &'static str,
     /// What has to be installed.
@@ -83,6 +123,9 @@ pub struct Action {
 
 impl Action {
     pub fn command(&self) -> &'static str { self.name.split(' ').next().unwrap() }
+    pub fn way_writes(&self, w: &Way) -> Writes { w.writes.unwrap_or(self.writes) }
+    pub fn way_time(&self, w: &Way) -> &'static str { if w.time.is_empty() { self.time } else { w.time } }
+    pub fn way_needs(&self, w: &Way) -> &'static str { if w.needs.is_empty() { self.needs } else { w.needs } }
     /// The second word: `mend` of `motion mend`.
     pub fn act(&self) -> Option<&'static str> { self.name.split_once(' ').map(|n| n.1) }
     pub fn args(&self) -> impl Iterator<Item = &'static Arg> {
@@ -170,13 +213,20 @@ fn help_one(a: &Action) -> String {
         let gap = if l.len() > wide { format!("\n{}", " ".repeat(wide + 4)) } else { " ".repeat(wide + 2 - l.len()) };
         out += &format!("  {l}{gap}{}\n", wrap(&format!("{}{need}{only}", x.does), wide + 4, wide + 4, 118));
     }
-    out += &format!("\nTakes {}. Gives {}. Time: {}.\n", a.reads, a.gives, a.time);
+    out += &format!("\nTakes {}. Gives {}. It {}. Time: {}.\n", a.reads, a.gives, a.writes.says(), a.time);
     if !a.limits.is_empty() { out += &format!("Limits: {}.\n", a.limits); }
     if !a.needs.is_empty() { out += &format!("Needs {} installed.\n", a.needs); }
     if !a.first.is_empty() { out += &format!("Measure first with {}.\n", a.first.join(" or ")); }
     if !a.user_only.is_empty() { out += &format!("Not an MCP tool: {}.\n", a.user_only); }
     out += "\nFor example\n";
-    for w in a.ways { out += &format!("  globberator {}\n      {}\n", w.run, w.does); }
+    for w in a.ways {
+        // Said where it is not as above.
+        let mut also = String::new();
+        if a.way_writes(w) != a.writes { also += &format!(". It {}", a.way_writes(w).says()); }
+        if a.way_time(w) != a.time { also += &format!(". Time: {}", a.way_time(w)); }
+        if a.way_needs(w) != a.needs { also += &format!(". Needs {}", a.way_needs(w)); }
+        out += &format!("  globberator {}\n      {}{also}\n", w.run, w.does);
+    }
     out + &format!("\nMore: globberator guide {}\n", a.guide)
 }
 
@@ -278,9 +328,9 @@ pub fn tools() -> Vec<Value> {
                 (_, Value_::Number) if uses.iter().any(|u| u.1.holds != Value_::Number) => json!({"type": "string"}),
                 (_, Value_::Number) => json!({"type": "number"}),
                 (_, Value_::Object) => json!({"type": "object"}),
-                (_, Value_::List) if uses.iter().all(|u| u.1.holds == Value_::List) => json!({"type": "array", "items": {"type": "string"}}),
+                _ if uses.iter().all(|u| u.1.holds == Value_::List) => json!({"type": "array", "items": {"type": "string"}}),
                 // One action takes several of what another takes one of.
-                (_, Value_::List) => json!({"type": ["array", "string"], "items": {"type": "string"}}),
+                _ if uses.iter().any(|u| u.1.holds == Value_::List) => json!({"type": ["array", "string"], "items": {"type": "string"}}),
                 _ => json!({"type": "string"}),
             };
             let choices = uses[0].1.choices();
@@ -323,15 +373,14 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     if !a.user_only.is_empty() { bail!("{} is not an MCP tool: {}", a.name, a.user_only); }
     let empty = Map::new();
     let given = args.as_object().unwrap_or(&empty);
-    // A whole number is written as one, for a command that counts with it.
-    let text = |v: &Value| match v { Value::String(s) => s.clone(), Value::Number(n) => n.as_f64().filter(|n| n.fract() == 0.0 && n.abs() < 1e15).map_or(n.to_string(), |n| format!("{n:.0}")), v => v.to_string() };
     let there = |k: &str| given.get(k).filter(|v| !v.is_null() && **v != json!(false));
     let mut argv: Vec<String> = a.name.split(' ').map(String::from).collect();
     let mut used = vec![];
     if a.act().is_some() { used.push("action".to_string()); }
+    let mut flags = vec![];
     for x in a.args().filter(|x| x.placed()) {
         if let Some(n) = x.name.split('|').map(under).find(|n| there(n).is_some()) {
-            match there(&n).unwrap() { Value::Array(l) => argv.extend(l.iter().map(text)), v => argv.push(text(v)) }
+            argv.extend(x.take(there(&n).unwrap())?);
             used.push(n);
         }
     }
@@ -342,10 +391,25 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
             bail!("{} has no argument {k}. It takes {}", a.name, a.args().filter(|x| x.cli_only.is_empty()).map(|x| under(x.name).replace('|', ", ")).collect::<Vec<_>>().join(", "));
         };
         if !x.cli_only.is_empty() { bail!("{k} is only in the command line: {}", x.cli_only); }
-        let mut one = |v: &Value| match v { Value::Bool(false) | Value::Null => {} Value::Bool(true) => argv.push(format!("--{}", x.name)), v => argv.extend([format!("--{}", x.name), text(v)]) };
-        match v { Value::Array(l) => l.iter().for_each(&mut one), v => one(v) }
+        if v.is_null() { continue; }
+        if x.form == Form::Flag {
+            let Some(on) = v.as_bool() else { bail!("{k} must be true or false, got {v}") };
+            if on { argv.push(format!("--{}", x.name)); flags.push(x.name); }
+            continue;
+        }
+        for s in x.take(v)? { argv.extend([format!("--{}", x.name), s]); }
     }
+    // What will be read back is what was asked, whatever the values hold.
+    let read = Args::parse(&argv[1..]);
+    if read.flags != flags || read.kv.keys().any(|k| a.args().any(|x| x.name == k && !x.cli_only.is_empty()) || !given.contains_key(&under(k))) { bail!("{}: these arguments can't be told apart from options", a.name); }
     Ok(argv)
+}
+
+/// Why an example can't be asked for over MCP.
+fn cli_only(a: &Action, run: &str) -> Option<&'static str> {
+    if !a.user_only.is_empty() { return Some(a.user_only); }
+    let given = Args::parse(&words(run));
+    a.args().find(|x| !x.cli_only.is_empty() && (given.flag(x.name) || given.get(x.name).is_some())).map(|x| x.cli_only)
 }
 
 /// A command line as an MCP call, for the examples.
@@ -353,7 +417,7 @@ fn as_call(run: &str) -> Option<Value> {
     let argv = words(run);
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
     let (a, taken) = action(&refs)?;
-    if !a.user_only.is_empty() { return None; }
+    if cli_only(a, run).is_some() { return None; }
     let given = Args::parse(&argv[taken..]);
     let mut args = Map::new();
     if let Some(act) = a.act() { args.insert("action".into(), json!(act)); }
@@ -367,7 +431,7 @@ fn as_call(run: &str) -> Option<Value> {
         args.insert(name, number(x, s));
     }
     for (k, v) in &given.kv { let x = a.args().find(|x| x.name == k)?; args.insert(under(k), number(x, v.last()?)); }
-    for k in &given.flags { if !a.args().find(|x| x.name == k)?.cli_only.is_empty() { return None; } args.insert(under(k), json!(true)); }
+    for k in &given.flags { args.insert(under(k), json!(true)); }
     Some(json!({"tool": a.command(), "arguments": args}))
 }
 
@@ -427,7 +491,8 @@ mod tests {
                 accept(&argv(w.run)).unwrap_or_else(|e| panic!("{}: {e}", w.run));
                 assert!(w.run.starts_with(a.name), "{} is not {}", w.run, a.name);
                 // The same thing as an MCP call comes back as the same command.
-                let Some(call) = as_call(w.run) else { assert!(!a.user_only.is_empty() || w.run.contains("--watch"), "{}", w.run); continue };
+                let Some(call) = as_call(w.run) else { assert!(cli_only(a, w.run).is_some(), "{}", w.run); continue };
+                assert_eq!(w.run.contains(" --out ") && !w.run.contains("--deliver"), a.way_writes(w) == Writes::Files && w.run.contains(" --out "), "{}", w.run);
                 complete(a.command(), &call["arguments"]).unwrap();
                 let (x, y) = (Args::parse(&to_argv(a.command(), &call["arguments"]).unwrap()), Args::parse(&argv(w.run)));
                 assert_eq!((x.pos.join(" "), &x.kv, BTreeSet::from_iter(&x.flags)), (y.pos.join(" "), &y.kv, BTreeSet::from_iter(&y.flags)), "{}", w.run);
@@ -494,9 +559,82 @@ mod tests {
         assert!(found("the").is_empty() || find("the", 5, None, None).is_ok());
         assert!(find("feet", 5, Some("nothing"), None).is_err() && find("feet", 0, None, None).is_err());
         for r in find("clip", 20, Some("measure"), Some("glb")).unwrap()["found"].as_array().unwrap() { assert!(r["kind"] == "measure" && r["takes"].as_str().unwrap().contains("GLB"), "{r}"); }
+        let some = find("", 5, None, Some("glb")).unwrap().to_string();
+        assert!(some.contains("motion audit") && !some.contains("rig edit"), "{some}");
         let index = find("", 5, None, None).unwrap();
         for a in ACTIONS { assert!(index["index"].as_array().unwrap().iter().any(|g| g["actions"].as_array().unwrap().iter().any(|x| x == a.name))); }
         assert!(find_text(&index).len() < 2000);
+    }
+
+    /// A value can't become an option, and one of another type is refused before anything runs.
+    #[test]
+    fn a_value_stays_a_value() {
+        let no = |tool: &str, args: Value| complete(tool, &args).and_then(|_| to_argv(tool, &args)).unwrap_err().to_string();
+        assert!(no("kept", json!({"recipe": ["r.json", "--override"], "id": "0002", "note": "reason"})).contains("recipe must be text"));
+        assert!(no("kept", json!({"recipe": "r.json", "id": "0002", "note": "--override"})).contains("note must be a value, and not start with --"));
+        assert!(no("kept", json!({"recipe": "--override", "id": "0002"})).contains("not start with --"));
+        assert!(no("kept", json!({"recipe": "r.json", "restore": "yes"})).contains("restore must be true or false"));
+        assert!(no("motion", json!({"action": "clear", "recipe": "r", "clip": "walk", "between": ["A,B", "--force"]})).contains("not start with --"));
+        // Every argument of every action, given an option for a value.
+        for a in ACTIONS.iter().filter(|a| a.user_only.is_empty()) {
+            for x in a.args().filter(|x| x.cli_only.is_empty()) {
+                for bad in [json!("--override"), json!(["a", "--override"]), json!({"--override": true}), json!(true)] {
+                    let mut args = json!({under(x.name.split('|').next().unwrap()): bad});
+                    if let Some(act) = a.act() { args["action"] = json!(act); }
+                    match to_argv(a.command(), &args) {
+                        Err(_) => {}
+                        // An object is one value of JSON, and true turns an option on.
+                        Ok(argv) => assert!(!argv.iter().any(|s| s == "--override") && (x.form == Form::Flag || x.holds == Value_::Object), "{} {}: {argv:?}", a.name, x.name),
+                    }
+                }
+            }
+        }
+        // What is allowed still goes through whole: a negative number, a list, words with spaces.
+        assert_eq!(to_argv("surface", &json!({"recipe": "r", "x": 0, "y": -1.25, "z": 3})).unwrap(), ["surface", "r", "0", "-1.25", "3"]);
+        assert_eq!(to_argv("kept", &json!({"recipe": "r", "id": "0002", "reject": true, "note": "too thin - see --form"})).unwrap()[4..], ["--reject", "--note", "too thin - see --form"]);
+    }
+
+    /// Asked of the program and not of the table: what is said to change nothing leaves the folder as it was.
+    #[test]
+    fn what_changes_nothing_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!("gb-writes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let recipe = dir.join("r.json");
+        std::fs::write(&recipe, include_str!("../../tests/fixtures/bodies/walker.json")).unwrap();
+        let holds = || std::fs::read_dir(&dir).unwrap().map(|f| { let p = f.unwrap().path(); (p.clone(), std::fs::read(p).unwrap_or_default()) }).collect::<std::collections::BTreeMap<_, _>>();
+        let before = holds();
+        let mut ran = 0;
+        for a in ACTIONS.iter().filter(|a| a.user_only.is_empty()) {
+            for w in a.ways.iter().filter(|w| a.way_writes(w) == Writes::Nothing && w.run.split(' ').any(|s| s == "RECIPE") && !w.run.contains(".json") && !w.run.contains("GLB")) {
+                let argv: Vec<String> = words(w.run).into_iter().map(|s| if s == "RECIPE" { recipe.display().to_string() } else { s }).collect();
+                if crate::cmd::dispatch(&argv).is_ok() { ran += 1; }
+                assert!(holds() == before, "{} wrote something", w.run);
+            }
+        }
+        assert!(ran >= 7, "only {ran} ran");
+        std::fs::remove_dir_all(dir).unwrap();
+        // The three that do more than their command are said to, in both answers.
+        for (q, run, writes) in [("restore an earlier version", "--restore", "recipe"), ("hand over the finished files", "--deliver", "files")] {
+            let v = find(q, 5, None, None).unwrap();
+            let r = v["found"].as_array().unwrap().iter().find(|r| r["run"].as_str().unwrap().contains(run)).unwrap_or_else(|| panic!("{q}: {v}"));
+            assert!(r["writes"] == writes, "{r}");
+            assert!(find_text(&v).contains(if writes == "recipe" { "replaces the recipe" } else { "Needs ffmpeg" }), "{}", find_text(&v));
+        }
+        let v = find("live automatic reload watch file", 5, None, None).unwrap();
+        assert!(v["found"][0]["cliOnly"].as_str().unwrap().contains("never returns") && v["found"][0].get("call").is_none() && find_text(&v).contains("Only in the command line"), "{v}");
+    }
+
+    /// Questions written before the search was scored on them, and not used to choose its words.
+    /// Don't add words for the ones it misses: write new questions for that. When a change makes this worse, look at why.
+    #[test]
+    fn questions_it_was_not_made_for() {
+        let (mut three, mut five, mut missed) = (0, 0, vec![]);
+        for line in include_str!("../../tests/fixtures/find-unseen.txt").lines() {
+            let (q, want) = line.split_once('|').unwrap();
+            let f = found(q);
+            match f.iter().position(|x| want.split(',').any(|w| w == x)) { Some(at) => { five += 1; if at < 3 { three += 1; } } None => missed.push(q) }
+        }
+        assert!(three >= 19 && five >= 21, "top 3 {three}, top 5 {five}, missed {missed:?}");
     }
 
     #[test]

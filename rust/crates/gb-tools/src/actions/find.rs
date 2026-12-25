@@ -12,7 +12,7 @@ const ALIKE: &[&str] = &[
     "lose loss", "inflate puff swell bulge blow", "face cheek snout muzzle mouth jaw", "ground floor", "many count budget number", "collapse flat flatten pinch thin cave crush crumple", "tear rip split hole crack", "stretch distort warp deform deformation", "gap float detach disconnect hover", "differ mismatch difference match compare against",
     "silhouette outline profile contour", "reference photo photograph footage image picture drawing concept", "undo revert restore recover rollback back previous earlier", "fast quick rapid speed slow instant", "export deliver ship send",
     "show see look view draw render preview", "measure test inspect audit examine", "fix repair correct improve", "wobble jiggle swing bounce sway flop", "joint bone skeleton rig", "video movie film record", "heavy weigh weight mass", "balance stand topple",
-    "clip animation motion movement action", "loop cycle seam", "bend rotate turn", "belly stomach torso body trunk", "color colour paint", "shape form", "size scale big bigger small smaller", "reuse share copy", "list available", "check validate verify", "horn spike antler", "mount attach attachment", "version save snapshot", "lod triangle polygon poly", "shoulder hip", "elbow knee wrist ankle",
+    "clip animation motion movement action", "loop cycle seam", "bend rotate turn angle", "drag pull tug", "tuck fold close", "squat crouch kneel sink", "stand upright", "location place position target spot", "rubber elastic stretch", "belly stomach torso trunk body trunk", "color colour paint", "shape form", "size scale big bigger small smaller", "reuse share copy", "list available", "check validate verify", "horn spike antler", "mount attach attachment", "version save snapshot", "lod triangle polygon poly", "shoulder hip", "elbow knee wrist ankle",
 ];
 
 /// A word without its ending, so that `slides`, `sliding` and `slide` are one.
@@ -61,6 +61,11 @@ fn entries() -> &'static (Vec<Entry>, HashMap<String, BTreeSet<usize>>) {
     })
 }
 
+/// Whether what an action takes includes what was asked for.
+fn takes(what: &str, reads: Option<&str>) -> bool {
+    reads.is_none_or(|x| match x { "glb" => what.contains("GLB"), "image" => what.contains("PNG") || what.contains("image"), x => what.contains(x) })
+}
+
 /// A page about a field is for editing it. The others are to read.
 fn page_kind(field: &str) -> &'static str { if field.is_empty() { "start" } else { "edit" } }
 
@@ -85,7 +90,7 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
     let rare: Vec<f64> = (0..asked.len()).map(|k| (1.0 + all.len() as f64 / (1.0 + fit.iter().map(|f| f[k] / 3.0).sum::<f64>())).ln()).collect();
     let wanted = |row: &Row| {
         let (k, r) = match row { Row::Use(a, _) => (a.kind.name(), a.reads), Row::Field(_, field, _) => (page_kind(field), "a recipe") };
-        kind.is_none_or(|x| x == k) && reads.is_none_or(|x| match x { "glb" => r.contains("GLB"), "image" => r.contains("PNG") || r.contains("image"), x => r.contains(x) })
+        kind.is_none_or(|x| x == k) && takes(r, reads)
     };
     let mut ranked: Vec<(f64, usize)> = all.iter().enumerate().filter(|(_, e)| wanted(&e.row)).map(|(i, e)| {
         let met = fit[i].iter().zip(&rare).filter(|(f, _)| **f > 0.0).map(|(_, r)| r).sum::<f64>() / rare.iter().sum::<f64>();
@@ -119,15 +124,18 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
 fn tell(row: &Row) -> Value {
     match row {
         Row::Use(a, w) => {
-            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(), "run": format!("globberator {}", w.run), "takes": a.reads, "gives": a.gives, "editsRecipe": a.edits, "time": a.time, "guide": a.guide});
+            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(), "run": format!("globberator {}", w.run), "takes": a.reads, "gives": a.gives, "writes": a.way_writes(w).name(), "time": a.way_time(w), "guide": a.guide});
             if let Some(c) = as_call(w.run) { v["call"] = c; }
+            if let Some(why) = cli_only(a, w.run) { v["cliOnly"] = json!(why); }
             if !a.limits.is_empty() { v["limits"] = json!(a.limits); }
-            if !a.needs.is_empty() { v["needs"] = json!(a.needs); }
+            if !a.way_needs(w).is_empty() { v["needs"] = json!(a.way_needs(w)); }
             if !a.first.is_empty() { v["measureFirst"] = json!(a.first); }
             v
         }
         Row::Field(page, field, goal) => {
-            let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "call": {"tool": "guide", "arguments": {"topic": page}}});
+            let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "writes": "nothing", "time": "instant", "call": {"tool": "guide", "arguments": {"topic": page}}});
+            // The one tool that is in the launcher and not in this program.
+            if *page == "blender" { v["alsoRun"] = json!("python3 pf.py rust handoff RECIPE --out DIR"); v["cliOnly"] = json!("the handoff is in the launcher of a checkout, and not in the globberator program"); v["needs"] = json!("Blender"); }
             if !field.is_empty() { v["recipeField"] = json!(field); }
             v
         }
@@ -140,13 +148,15 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
     if let Some(r) = reads { if !["recipe", "glb", "image", "preset"].contains(&r) { bail!("--reads is recipe, glb, image or preset, got {r}"); } }
     if !(1..=50).contains(&most) { bail!("--most is 1 to 50, got {most}"); }
     if query.trim().is_empty() {
-        let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k).map(|a| a.name).collect::<Vec<_>>()})).collect();
+        let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k && takes(a.reads, reads)).map(|a| a.name).collect::<Vec<_>>()})).filter(|g| !g["actions"].as_array().unwrap().is_empty()).collect();
         return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes, and guide lists a page for each task, with what a recipe can hold."}));
     }
     let found = rows(query, most, kind, reads);
     let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes." };
     Ok(json!({"query": query, "found": found, "next": next}))
 }
+
+const WRITES: [Writes; 4] = [Writes::Nothing, Writes::Files, Writes::Project, Writes::Recipe];
 
 /// The same, to read.
 pub fn find_text(v: &Value) -> String {
@@ -159,9 +169,12 @@ pub fn find_text(v: &Value) -> String {
     for (i, r) in v["found"].as_array().into_iter().flatten().enumerate() {
         let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else if r["page"].is_string() { "a guide page".into() } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
         out += &format!("{}. {} ({what})\n   {}\n", i + 1, s(&r["goal"]), s(&r["run"]));
+        if r["alsoRun"].is_string() { out += &format!("   {}\n", s(&r["alsoRun"])); }
+        for (k, say) in [("needs", "Needs"), ("cliOnly", "Only in the command line:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
         if r["action"].is_string() {
             out += &format!("   Gives {}\n", wrap(&s(&r["gives"]), 9, 3, 110));
-            for (k, say) in [("limits", "Limits:"), ("needs", "Needs")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
+            if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   It {}\n", w.says()); }
+            for (k, say) in [("limits", "Limits:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
             out += &format!("   More: globberator guide {}\n", s(&r["guide"]));
         }
     }

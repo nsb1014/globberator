@@ -107,7 +107,8 @@ mod tests {
         assert!(answer["isError"] == false && read(&answer).contains("\"kg\""), "{answer}");
         std::fs::remove_file(path).unwrap();
         assert!(read(&call("help", &json!({"command": "motion mend"}))).contains("--bone BONE"));
-        for (tool, args, says) in [("motion", json!({"action": "mend", "recipe": "r"}), "needs clip"), ("motion", json!({"action": "fly"}), "It has list"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "user's decision")] {
+        for (tool, args, says) in [("motion", json!({"action": "mend", "recipe": "r"}), "needs clip"), ("motion", json!({"action": "fly"}), "It has list"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "user's decision"),
+            ("kept", json!({"recipe": ["r", "--override"], "id": "1", "note": "x"}), "recipe must be text"), ("kept", json!({"recipe": "r", "id": "1", "note": "--override"}), "not start with --"), ("rig", json!({"action": "mass", "recipe": "r", "columns": "many"}), "columns must be a number")] {
             let answer = call(tool, &args);
             assert!(answer["isError"] == true && read(&answer).contains(says), "{answer}");
         }

@@ -60,7 +60,7 @@ Say what you want or what looks wrong, in your own words:
 globberator find "shoulder goes flat"
 ```
 
-It gives a few tools, each with a command to run, what comes back and the page that explains it. Tools that
+It gives a few tools, each with a command to run, what comes back, what it changes and the page that explains it. Tools that
 measure a problem come before those that repair it. `--kind measure` or `--reads glb` narrows it, and `find` alone is a short
 index. It says which tools there are, not what will look good.
 

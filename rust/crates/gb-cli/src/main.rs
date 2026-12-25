@@ -17,7 +17,7 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
 /// What `help`, `guide` and `find` print, and `--help` after any command. It opens no file.
 fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
     use gb_tools::{actions, cmd::Args, guide::guide};
-    if let Some(at) = argv.iter().position(|a| a == "--help" || a == "-h").filter(|_| argv[0] != "guide") {
+    if let Some(at) = argv.iter().position(|a| a == "--help" || a == "-h") {
         // Any files named before it say nothing about which action.
         let words: Vec<&str> = argv[..at].iter().map(String::as_str).collect();
         return Some(actions::help(&words[..actions::action(&words).map_or(words.len(), |a| a.1)]));
@@ -69,6 +69,7 @@ mod tests {
         assert!(ask("try none.json --help").unwrap().unwrap().contains("--paths"));
         assert_eq!(ask("--help").unwrap().unwrap(), gb_tools::actions::usage());
         assert!(ask("find feet slide").unwrap().unwrap().contains("motion audit") && ask("find feet slide --json").is_none());
+        assert!(ask("guide --help").unwrap().unwrap().contains("TOPIC") && ask("find --help").unwrap().unwrap().contains("--reads"));
         assert!(ask("moton --help").unwrap().is_err() && ask("try none.json").is_none());
     }
 }

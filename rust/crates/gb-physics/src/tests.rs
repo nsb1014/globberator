@@ -11,7 +11,7 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]) }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default() }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -260,4 +260,172 @@ fn it_says_when_it_has_no_answer() {
     assert!(e.contains("too long") && began.elapsed().as_secs_f64() < 0.5, "{e}");
     assert!(swing(&many(PIECES), &drive(PIECES, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).is_ok());
     println!("the most pieces: {:?}", began.elapsed());
+}
+
+/// A thin square bar along a rod of this length, from its joint down.
+fn bar(on: On, long: f64) -> Solid { let r = 0.002; Solid { on, floor: true, corners: [0.0, -long].iter().flat_map(|y| [[-r, *y, -r], [r, *y, -r], [r, *y, r], [-r, *y, r]]).collect() } }
+fn block(on: On, at: V3, half: V3) -> Solid { Solid { on, floor: true, corners: (0..8).map(|k| [0, 1, 2].map(|a| at[a] + if k >> a & 1 == 1 { half[a] } else { -half[a] })).collect() } }
+
+/// A rod whose end lies on the floor. The floor carries half of it, as the lever says, and less where it drags behind.
+#[test]
+fn the_floor_carries_its_share_and_rubs() {
+    let (long, mass, high) = (0.5, 2.0, 0.4);
+    let lean = (high / long as f64).acos();
+    let run = |rub: f64, pace: f64| {
+        // It is held out behind the joint, which moves on at one speed.
+        let mut d = drive(1, 4.0, 60.0, false, |t| (QID, [pace * t, high, 0.0]));
+        d.start = [pace, 0.0, 0.0];
+        d.aim[0].fill(about_z(-lean));
+        d.touch = Touch { solids: vec![bar(On::Piece(0), long)], ground: vec![[0.0, 4.0]], friction: rub, ..Default::default() };
+        let s = swing(&[rod(None, long, mass, 0.0, 0.7)], &d, RATE).unwrap();
+        let hit = s.hits.iter().find(|h| h.b.is_none()).unwrap();
+        ((200..240).map(|f| hit.at(f)).sum::<f64>() / 40.0, angle(s.turns[0][230]), s)
+    };
+    let (still, a, s) = run(0.0, 0.0);
+    near(still, 0.5 * mass * GRAVITY, 0.01 * mass * GRAVITY);
+    near(a.abs(), lean, 0.01);
+    // The joint holds the other half.
+    near(s.pull.0, 0.5 * mass * GRAVITY, 0.03 * mass * GRAVITY);
+    let (drags, a, s) = run(0.5, 0.4);
+    near(a, -lean, 0.01);
+    let floor = 0.5 * mass * GRAVITY * lean.sin() / (lean.sin() + 0.5 * lean.cos());
+    near(drags, floor, 0.02 * mass * GRAVITY);
+    // It holds what the floor doesn't, and drags the rod against the rubbing.
+    near(s.pull.0, (mass * GRAVITY - floor).hypot(0.5 * floor), 0.03 * mass * GRAVITY);
+}
+
+/// A rod that swings into a block stops there, and the push has as much in it as the rod had.
+#[test]
+fn it_stops_where_it_hits() {
+    let (long, mass) = (0.4, 0.5);
+    // Thrown at it by a joint that moves aside and stops.
+    let mut d = drive(1, 0.5, 480.0, false, |t| (QID, [0.12 * (t / 0.05).min(1.0) - 0.12, 0.0, 0.0]));
+    let n = d.body[0].len();
+    d.touch = Touch { movers: vec![vec![(QID, [0.0; 3]); n]], solids: vec![bar(On::Piece(0), long), block(On::Mover(0), [0.052, -0.38, 0.0], [0.05, 0.02, 0.05])], pairs: vec![(0, 1, 0.0)], ..Default::default() };
+    let s = swing(&[rod(None, long, mass, 0.0, 0.0)], &d, RATE).unwrap();
+    let a: Vec<f64> = s.turns[0].iter().map(|q| angle(*q)).collect();
+    let hit = s.hits[0].force[0].0;
+    let pace = |f: usize| (a[f + 2] - a[f]) * 240.0;
+    assert!(pace(hit - 3) > 2.0 && pace(hit + 2).abs() < 0.04 * pace(hit - 3) && a.iter().all(|x| *x < 2e-4));
+    let much = (hit..hit + 6).map(|f| s.hits[0].at(f)).sum::<f64>() / 480.0;
+    // Somewhere on the block's edge, from 0.36 to 0.4 below the joint.
+    let turn = mass * long * long / 3.0 * pace(hit - 3);
+    assert!(much > 0.97 * turn / 0.4 && much < 1.05 * turn / 0.36, "{much} {turn}");
+}
+
+/// Two that lie in each other at rest are left there, and pushed on only from there. Without a pair they don't meet at all.
+#[test]
+fn what_is_in_each_other_at_rest_stays_and_goes_no_deeper() {
+    let long = 0.4;
+    let solids = vec![bar(On::Piece(0), long), block(On::Mover(0), [0.04, -0.3, 0.0], [0.05, 0.05, 0.05])];
+    let deep = depth((&solids[0], QID, [0.0; 3]), (&solids[1], QID, [0.0; 3]), 1.0).unwrap();
+    near(deep, 0.012, 1e-6);
+    // Pressed into the block by a body that speeds up away from it.
+    let run = |pairs: Vec<(usize, usize, f64)>, push: f64| {
+        let to = move |t: f64| (QID, [-0.5 * push * t * t, 0.0, 0.0]);
+        let mut d = drive(1, 1.5, 60.0, false, to);
+        d.touch = Touch { movers: vec![d.body[0].clone()], solids: solids.clone(), pairs, ..Default::default() };
+        let s = swing(&[rod(None, long, 0.5, 0.0, 0.5)], &d, RATE).unwrap();
+        (angle(s.turns[0][90]), s)
+    };
+    near(run(vec![(0, 1, deep)], 0.0).0, 0.0, 1e-3);
+    let (a, s) = run(vec![(0, 1, deep)], 4.0);
+    near(a, 0.0, 0.004);
+    // About the joint: the push on the rod's middle against the block's on its edge.
+    let force = s.hits[0].at(80);
+    assert!(force > 0.5 * 4.0 * 0.2 / 0.35 * 0.95 && force < 0.5 * 4.0 * 0.2 / 0.25 * 1.05, "{force}");
+    assert!(run(vec![], 4.0).0 > 0.3);
+    assert!(run(vec![(0, 1, 0.0)], 0.0).0 < -0.02);
+}
+
+/// The floor is there only while the clip says so.
+#[test]
+fn the_floor_comes_and_goes_with_the_clip() {
+    let mut d = drive(1, 2.0, 60.0, false, |_| (QID, [0.0, 0.4, 0.0]));
+    d.touch = Touch { solids: vec![bar(On::Piece(0), 0.5)], ground: vec![[1.0, 2.0]], ..Default::default() };
+    let s = swing(&[rod(None, 0.5, 1.0, 0.0, 0.7)], &d, RATE).unwrap();
+    assert!(s.hits.iter().all(|h| h.force.iter().all(|f| f.0 >= 59)));
+    assert!(angle(s.turns[0][58]).abs() < 1e-6);
+}
+
+/// A clip that is cut from the middle of a journey begins and ends on the way. That throws nothing, and a stop does.
+#[test]
+fn a_clip_that_begins_and_ends_on_the_way_throws_nothing() {
+    let mut d = drive(1, 1.0, 60.0, false, |t| (QID, [0.0, 0.0, 3.0 * t]));
+    d.start = [0.0, 0.0, 3.0];
+    let link = [rod(None, 0.4, 0.5, 2.0, 0.3)];
+    let far = |d: &Drive| swing(&link, d, RATE).unwrap().turns[0].iter().map(|q| apart(QID, *q)).fold(0.0, f64::max);
+    assert!(far(&d) < 2e-4, "{}", far(&d));
+    d.start = [0.0; 3];
+    assert!(far(&d) > 0.1);
+}
+
+/// The room it is told to keep is what is left, at any size, though it is more than Rapier looks ahead by itself. Less than none
+/// lets it sink in as deep.
+#[test]
+fn it_keeps_the_room_it_is_told_to() {
+    let (long, high) = (0.5, 0.35);
+    let solids = vec![bar(On::Piece(0), long), block(On::Mover(0), [0.0, -high - 0.05, 0.0], [1.0, 0.05, 1.0])];
+    for gap in [0.1, 0.03, 0.0, -0.01, -0.05] {
+        for floor in [true, false] {
+            let mut d = drive(1, 3.0, 60.0, false, |_| (QID, [0.0, if floor { high } else { 0.0 }, 0.0]));
+            d.aim[0].fill(about_z(1.2));
+            d.touch = Touch { solids: solids.clone(), gap, ..Default::default() };
+            if floor { d.touch.solids.truncate(1); d.touch.ground = vec![[0.0, 3.0]]; } else { d.touch.movers = vec![d.body[0].clone()]; d.touch.pairs = vec![(0, 1, 0.0)]; }
+            let s = swing(&[rod(None, long, 0.5, 0.0, 0.7)], &d, RATE).unwrap();
+            // The lowest corner of the bar's end.
+            let a = angle(s.turns[0][170]).abs();
+            near(high - long * a.cos() - 0.002 * a.sin(), gap, 0.002);
+        }
+    }
+}
+
+/// A floor that is there for less than a frame, between two frames, is met then and not at another time. In a loop too.
+#[test]
+fn a_short_floor_is_met_between_two_frames() {
+    for round in [false, true] {
+        let mut d = drive(1, 1.0, 30.0, round, |_| (QID, [0.0, 0.49, 0.0]));
+        for (spans, want) in [(vec![[0.505, 0.525]], Some(15)), (vec![], None), (vec![[0.0, 0.01]], Some(0))] {
+            d.touch = Touch { solids: vec![bar(On::Piece(0), 0.5)], ground: spans, ..Default::default() };
+            let s = swing(&[rod(None, 0.5, 1.0, 0.0, 1.0)], &d, RATE).unwrap();
+            let when: Vec<usize> = s.hits.iter().flat_map(|h| h.force.iter().map(|f| f.0)).collect();
+            assert!(when.iter().all(|f| Some(*f) == want) && when.is_empty() == want.is_none(), "{round} {want:?} {when:?}");
+        }
+    }
+}
+
+/// A second shape for the same skin, for what it may not hit near a join, adds nothing to what the floor carries.
+#[test]
+fn the_floor_counts_the_same_skin_once() {
+    let run = |more: bool| {
+        let mut d = drive(1, 2.0, 60.0, false, |_| (QID, [0.0, 0.4, 0.0]));
+        d.aim[0].fill(about_z(0.6));
+        let mut solids = vec![bar(On::Piece(0), 0.5)];
+        if more { solids.push(Solid { floor: false, ..bar(On::Piece(0), 0.5) }); solids.push(block(On::Mover(0), [5.0, 0.0, 0.0], [0.1; 3])); }
+        d.touch = Touch { movers: if more { vec![d.body[0].clone()] } else { vec![] }, pairs: if more { vec![(1, 2, 0.0)] } else { vec![] }, solids, ground: vec![[0.0, 2.0]], friction: 0.5, ..Default::default() };
+        let s = swing(&[rod(None, 0.5, 1.0, 0.0, 0.7)], &d, RATE).unwrap();
+        assert_eq!(s.hits.len(), 1);
+        (s.hits[0].at(100), angle(s.turns[0][100]))
+    };
+    assert_eq!(run(false), run(true));
+}
+
+/// A crowd that keeps meeting is given up in good time, and more shapes than can be held aren't begun.
+#[test]
+fn a_crowd_is_given_up_in_good_time() {
+    let n = 40;
+    let mut d = drive(n, 6.0, 30.0, true, |t| (QID, [0.02 * (TAU * t / 6.0 * 9.0).sin(), 0.0, 0.0]));
+    let links: Vec<Link> = (0..n).map(|_| rod(None, 0.3, 0.1, 0.0, 0.05)).collect();
+    d.touch = Touch { solids: (0..n).map(|i| bar(On::Piece(i), 0.3)).collect(), pairs: (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b, 0.001))).collect(), ..Default::default() };
+    let began = std::time::Instant::now();
+    let e = swing(&links, &d, RATE).map(|s| s.rounds).unwrap_err();
+    assert!(e.contains("too much meets") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    // Before a clip that plays once it first has to hang still, and that counts too.
+    let once = Drive { touch: d.touch.clone(), ..drive(n, 0.1, 30.0, false, |_| (QID, [0.0; 3])) };
+    let began = std::time::Instant::now();
+    let loose: Vec<Link> = (0..n).map(|_| rod(None, 0.3, 0.1, 0.0, 0.0)).collect();
+    let e = swing(&loose, &once, RATE).map(|s| s.still).unwrap_err();
+    assert!(e.contains("before the clip begins") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
+    assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
 }

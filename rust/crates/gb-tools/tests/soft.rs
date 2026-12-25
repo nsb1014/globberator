@@ -732,3 +732,64 @@ fn physical_creep_periodic_state_and_overlap_respect_the_cap() {
         assert!(format!("{err:#}").contains(&format!("/soft/side/{key}")));
     }
 }
+
+/// Same review geometry/pressure, two degrees of contact and two relaxation times.
+#[test]
+fn review_pressure_probe() {
+    for eta in [20000.0,80000.0] {
+        for angle in [38.0,46.0] {
+            let mut r=creep_recipe(eta,30,false);
+            r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"]=press(0.0,angle,0.0);
+            let f=build(&r).unwrap();
+            let mut still=r.clone();
+            still["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
+            still["soft"]["side"]["ease"]=json!(0.0); still["soft"]["side"]["release"]=json!(0.0);
+            let static_f=build(&still).unwrap();
+            let d=|g:&File,t| g.at(0,t).deepest();
+            println!("review_pressure eta {eta}, angle {angle}, over hold dynamic {:?}, static {:?}, row {}", [0.8,0.9,1.0,1.1,1.2].map(|t|d(&f,t)),[0.8,0.9,1.0,1.1,1.2].map(|t|d(&static_f,t)),f.row());
+            for lod in 0..3 {
+                for t in [0.8, 0.9, 1.0, 1.0+1.0/60.0, 1.1, 1.2] {
+                    assert!(f.at(lod,t).deepest() <= 0.0405, "material cap exceeded at {lod}/{t}");
+                }
+            }
+            if angle == 38.0 {
+                // Both time constants reach the shallower unilateral stop.
+                assert!(d(&f,1.2) >= 0.94*d(&static_f,1.2));
+            } else if eta == 80000.0 {
+                // Same pressure, deeper stop, still incomplete at the end of the hold.
+                assert!(d(&f,1.2) < 0.9*d(&static_f,1.2));
+            }
+        }
+    }
+}
+
+/// The review concerned a partially overlapping material area at the back of the trunk.
+/// Sweep a few choices of its boundary to locate the actual overlap, not a species tuning.
+#[test]
+fn review_overlap_probe() {
+    for z in [-0.2,-0.05,0.1] {
+        let mut first = None;
+        let material=json!({"by":["fin"],"depth":0.06,"physical":{"preset":"soft","pressurePa":10000,"thickness":0.2},
+            "mask":{"intersect":[{"region":"body"},{"plane":[0,0,z],"normal":[0,0,1]}]},"falloff":0.08});
+        let ordinary=json!({"by":["fin"],"depth":0.06});
+        for reversed in [false,true] {
+            let mut r=seal();
+            r["soft"]=if reversed {json!({"ordinary":ordinary,"side":material})} else {json!({"side":material,"ordinary":ordinary})};
+            let f=build(&r).unwrap();
+            let downs:Vec<f64>=(15..44).map(|k|f.at(0,k as f64/30.0).deepest()).collect();
+            let peak=downs.iter().copied().fold(0.0,f64::max);
+            let normalized: Vec<f64>=downs.iter().map(|d| d/peak).collect();
+            if z == -0.2 {
+                if let Some(prev) = &first { assert_eq!(&downs,prev, "a separate material area changed ordinary skin"); }
+                else { first=Some(downs.clone()); }
+            }
+            if z == 0.1 && !reversed {
+                assert!(normalized[8]>0.98, "overlapping fit lost its smooth approach: {normalized:?}");
+                assert!(f.report["soft"]["ordinary"]["off"]["most"].as_f64().unwrap() < 0.0018);
+            }
+            // The stronger overlap still has an advisory approximation error.
+            // Do not permit a larger global material limit merely to hide it.
+            println!("review_overlap plane {z}, reversed {reversed}, peak {peak:.6}, frames {:?}, ordinary off {}, material off {}",normalized,f.report["soft"]["ordinary"]["off"],f.row()["off"]);
+        }
+    }
+}

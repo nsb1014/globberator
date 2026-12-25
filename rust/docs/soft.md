@@ -88,7 +88,10 @@ and protected or fading parts give less. Zero pressure allows no depression.
 A region or spatial mask assigns the material only to this contact area. Where
 several soft areas overlap, the most restrictive prescribed material limit wins in
 the assigned patch, fading out with its mask; the other areas cannot silently add
-compression past it in the dense soft skin’s rest-normal coordinates. Pads, authored shapes and
+compression past it in the dense soft skin’s rest-normal coordinates. If overlapping
+morphs need to be scaled down, the material-aware fit reuses the same shapes
+within the existing caps instead of suppressing unrelated parts of the dent.
+Pads, authored shapes and
 other deformation layers are separate; as always, inspect the actual posed LODs. Ordinary areas with no physical field retain their existing
 geometric/artist-controlled behavior. The build report lists the input, chosen
 strain, analytic allowance and maximum resolved inward allowance; with export
@@ -108,33 +111,46 @@ Without `physical`, nothing about a build changes.
 
 Add `"viscosityPaS": 20000` inside the physical object to give the patch
 retardation time `viscosityPaS / modulusPa` in seconds. For the 100 kPa
-modulus of the soft preset this is 0.2 s. Under a steady target dent, a
-Kelvin–Voigt response reaches about 63% of the way after one retardation
-time, and after unloading it has about 37% of its old depth left after that
-same time. A long pressure gives more time to yield than a fleeting touch.
+modulus of the soft preset this is 0.2 s. Under steady prescribed loading,
+a free Kelvin–Voigt response reaches about 63% of its pressure allowance
+after one retardation time, unless the required dent is reached sooner.
+After unloading it has about 37% of its old depth left after the same time. A long pressure gives more time to yield than a fleeting touch.
 
 This optional timing replaces the geometric `ease` and `release` (omit both
-when giving viscosity). It uses the existing pressure-limited, spatially
-smoothed equilibrium contact dent as its target. The response is integrated
-analytically over the linear target between clip keys, without looking ahead
-to later frames to begin the dent early. At each key it stays within the
-current remaining material/geometry bounds, and the usual swelling is based
-on the actual resulting depression. A loop solves for its repeating state;
-a one-shot begins unloaded and is not automatically lengthened to settle.
-A one-shot drawn with a pressing part already in contact can therefore
-begin without a dent. This is a stated assumption, not inferred history.
+when giving viscosity). Under contact the free response approaches the local
+material compression allowance; the spatially smoothed required dent is a
+unilateral stop. The skin stops at a shallow contact as soon as it reaches it,
+rather than approaching the shallow depth asymptotically. Skin that is already
+deeper than the contact needs unloads and recovers until it reaches the stop.
+With no contact it recovers toward zero. For a fixed required depth `d` smaller
+than the free allowance `D`, the filling time from unloaded is
+`-retardationSeconds × ln(1 - d/D)`. Larger prescribed pressure can therefore
+fill a shallow contact sooner, while a deeper contact can remain unresolved.
 
-The clip's `creep` row gives the retardation time, initial assumption, raw
-start/end depth, final equilibrium target depth, largest lag, retained
-depression and cap projection (each with time); a loop also gives the
-pre-morph response state's seam difference in recipe units. `realizedPeakStartUnits`
+For a fixed stop and allowance, the projected exponential step is analytic.
+Moving stops and allowances are interpolated between clip keys and resolved
+with bounded substeps (up to 480 per second, at most 128 per interval); the
+response is projected between free loading and free recovery at each substep.
+At each key it stays within the current remaining material/geometry bounds.
+The usual swelling is based on the actual resulting depression. A loop solves
+the repeating state by a bounded monotone period-map root solve, rather than an
+arbitrary number of warm-up cycles; a one-shot begins unloaded and is not
+automatically lengthened to settle. A one-shot drawn with a pressing part
+already in contact can therefore begin without a dent. This is a stated
+assumption, not inferred history.
+
+The clip's `creep` row gives the retardation time, largest moving-stop substep, initial assumption, raw
+start/end depth, final contact stop depth, largest lag, retained depression
+and safe-cap projection (each with time). A loop also gives its pre-morph
+response seam difference, period residual, final root error bound in recipe
+units and maximum root-solve passes. `realizedPeakStartUnits`
 and `realizedPeakEndUnits` are the peak depressions with the saved shapes and
 pads. Existing `off`, `stillIn`, and shape-limit fields remain visible: a
 slow-yielding layer may leave *more* penetration during loading. The actual
 pressing limb does not move in response, no tension or reaction forces are
 computed, and tightening contact with `motion clear` is still a separate
-choice. This approximates the time-dependent response to a geometric
-target, not true tissue stress dynamics. The contact target is sampled at
+choice. This approximates the time-dependent response to prescribed pressure with a geometric
+stop, not true coupled tissue stress dynamics. The contact target is sampled at
 clip keys; raise `motion.fps` to compare fast changes between keys. Inspect the
 actual saved GLB, especially LODs and midpoints.
 

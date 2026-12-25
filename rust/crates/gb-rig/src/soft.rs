@@ -127,7 +127,7 @@ impl Physical {
         if let Some(eta) = self.viscosity_pa_s {
             row["viscosityPaS"] = json!(eta);
             row["retardationSeconds"] = json!(self.retardation());
-            row["timing"] = json!("causal Kelvin–Voigt response toward the pressure-limited geometric dent");
+            row["timing"] = json!("causal Kelvin–Voigt pressure response with a unilateral geometric contact stop");
         }
         row
     }

@@ -21,19 +21,34 @@ the result takes its place in this clip. You don't have to turn it off.
 
 | Option | What it does |
 | --- | --- |
-| `--freq` | How firmly it is held in the clip's pose: how many times it would swing in a second. 2 unless you say otherwise. Higher follows the clip more closely |
+| `--freq` | How firmly it is held in the clip's pose: how many times it would swing in a second. Higher follows the clip more closely. 2 unless you say otherwise, which is a place to start and not a fact about any animal |
 | `--damping` | How soon it settles. 0.1 swings on, 1 stops without passing its pose. 0.3 unless you say otherwise |
 | `--limp` | Nothing holds it up, so it hangs as a rope does |
 | `--most` | The most any joint turns away from the clip, in degrees. 60, or no limit with `--limp` |
 
 A bigger body swings slower. A limp part that is 1 m long swings about 0.6 times in a second, one of 25 cm 1.2 times, and one of 4 m
-0.3 times. For a part with some muscle in it, try two to four times that. Set the creature's size first, with `scale.metersPerUnit`.
+0.3 times. For a part with some muscle in it, try two to four times that. The clip's pace matters too: near the pace of the steps a part swings
+widest, well below it the part lags, and well above it the part follows. Set the creature's size first, with `scale.metersPerUnit`.
 
 A pose in the clip counts as held: the spring already carries the weight there. The part sags or swings when the body tips, speeds up,
 stops or turns.
 
-A joint keeps the limits that the recipe gives it, and a knee or an elbow bends only the way it does. Without limits of its own, a tail
-or a neck bends every way.
+A joint keeps the limits that the recipe gives it, a cone as a cone, and a knee or an elbow bends only the way it does. Without limits of
+its own, a tail or a neck bends every way. A clip that is past a limit already may stay there but goes no further.
+
+## What throws it
+
+What carries the part is taken from the finished clip: the path it travels, springs on the bones above, and roots that glide. So you can
+name only the end of a tail, and it rides on what the rest of the tail does.
+
+| Clip | What the part feels |
+| --- | --- |
+| In place, or a loop that goes straight on | The body's own movement. Going straight on at one speed throws nothing |
+| A loop that turns, or drifts to a side | Its path as well, so a tail swings out from the turn |
+| A clip that plays once | Its path, with each start and stop |
+
+A loop runs round until it repeats by itself. One that never settles is refused, with how far off it is. Raise `--damping`, or move `--freq`
+away from the pace of the loop.
 
 ## Read the answer
 
@@ -41,10 +56,11 @@ or a neck bends every way.
 | --- | --- |
 | `pieces` | What each weighs, the most it turns away from the clip and when. `atLimit` is the share of the clip it spends at a limit |
 | `pull` | The hardest it pulls on the body, in newtons, and how many times its own weight that is |
-| `repeats` | The loop comes back to where it began. If not, `loopGapDeg` was shared out over the loop |
+| `body` | Where the clip takes the body, and how closely that was followed |
+| `roundsToRepeat` | How many rounds the loop took to repeat |
 | `insteadOf` | The springs it takes the place of |
-| `goesInside`, `belowGround` | How far it goes into the body or the ground |
-| `writtenWithinDeg` | How far the saved keys are from what was worked out |
+| `saved` | The saved recipe, posed again at every frame and halfway between: how far it is from what was worked out, and past a limit |
+| `contact` | A quick look for parts that go into the body or the ground. See below |
 | `next` | What to do about any of this |
 
 ## Try it and change it
@@ -57,8 +73,12 @@ the row another name.
 
 ## What it leaves out
 
-- **Contact.** A swinging part passes through the body and the ground. Clear what is left with `motion clear`, and give that an `--id`
-  of its own.
+- **Contact.** A swinging part passes through the body and the ground. `contact` only looks at the full mesh at each frame, and at the
+  ground only while the clip says it is on it. Measure the candidate with [`motion touch`](touch.md) and `motion audit`. Clear what is left with
+  `motion clear`, and give that an `--id` of its own.
+- **Skin that can't be weighed.** An open sheet, or a skin that crosses itself, holds no sure weight, so a part with one is refused. Close
+  it, or give the part a `mass` in `physics.parts`.
+- **Joints that slide.** A bone that slides on another swinging bone, or changes size, is refused.
 - **Feet that stand.** A swinging leg doesn't keep its foot planted, so use this on limbs that hang or are carried.
 - **Balance.** The body does what the clip says, however hard that would be. A heavy tail doesn't push it over.
 - **Water and air.** A fin or a feather swings as if in still air without drag.

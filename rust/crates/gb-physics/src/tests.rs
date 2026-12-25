@@ -7,12 +7,11 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
     let (i, small) = (mass * long * long / 12.0, 1e-3 * mass * long * long);
     Link { on, joint: if on.is_some() { [0.0, -long, 0.0] } else { [0.0; 3] }, mass, centre: [0.0, -long / 2.0, 0.0], inertia: [i, small, i, 0.0, 0.0, 0.0], freq, damping, axis: None, hinge: false }
 }
-const OPEN: [[f64; 2]; 3] = [[-4.0, 4.0]; 3];
 /// A body that goes where it is told, with the pieces' own pose left as it is at rest.
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![OPEN; n]; links], fps, round }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]) }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -82,7 +81,7 @@ fn a_shaken_rod_answers_as_a_damped_spring_does() {
     for shake in [1.0, 3.0, 4.0] {
         let (w, far) = (TAU * shake, 0.001);
         let s = swing(&[rod(None, long, mass, freq, z)], &drive(1, 1.0, 120.0, true, |t| (QID, [far * (w * t).sin(), 0.0, 0.0])), RATE).unwrap();
-        assert!(s.rounds.is_some());
+        assert!(s.rounds > 1);
         // I a'' + 2 z w0 I a' + I hang^2 a = m (L/2) far w^2 sin(w t)
         let drive = mass * long / 2.0 * far * w * w / i;
         let (re, im) = (hang * hang - w * w, 2.0 * z * w0 * w);
@@ -139,14 +138,13 @@ fn a_hinge_bends_about_its_axis_and_stops_at_its_limit() {
     let most = |s: &Swung| s.turns[0].iter().map(|q| turn_of(*q)).fold([0f64; 3], |m, v| [0, 1, 2].map(|k| m[k].max(v[k].abs())));
     let m = most(&free);
     assert!(m[2] > 0.4 && m[0] < 0.03 && m[1] < 0.03, "{m:?}");
-    // The first axis is the hinge. Its least and most are not the same.
-    d.room = vec![vec![[[-0.1, 0.25], [-4.0, 4.0], [-4.0, 4.0]]; 121]];
+    // Its least and most are not the same.
+    d.room = vec![vec![Room { hinge: [-0.1, 0.25], ..Default::default() }; 121]];
     let a: Vec<f64> = swing(&[one], &d, RATE).unwrap().turns[0].iter().map(|q| angle(*q)).collect();
     let (low, high) = a.iter().fold((0f64, 0f64), |m, x| (m.0.min(*x), m.1.max(*x)));
-    near(low, -0.1, 0.01);
-    near(high, 0.25, 0.01);
+    near(low, -0.1, 1e-6);
+    near(high, 0.25, 1e-6);
 }
-
 
 /// However many pieces it is in, it swings as often as was asked, and dies away as it should.
 #[test]
@@ -166,4 +164,88 @@ fn a_row_of_pieces_swings_as_often_as_was_asked() {
         let fell = (top(0) / top(300)).ln() / (300.0 / 480.0 * TAU * f);
         near(fell, z, 0.012);
     }
+}
+
+/// A cone is as wide in every direction, and so is the most it may leave the clip. Told to keep to limits that change, it
+/// is free again when they are gone.
+#[test]
+fn a_ball_joint_keeps_to_its_cone_in_every_direction() {
+    // Shaken round and round, so that it leans every way, between any two axes too.
+    let round = |t: f64| (QID, [0.12 * (TAU * 1.6 * t).sin(), 0.0, 0.12 * (TAU * 1.6 * t).cos()]);
+    let mut one = rod(None, 0.3, 1.0, 1.5, 0.2);
+    one.axis = Some([0.0, -1.0, 0.0]);
+    let run = |d: &Drive| swing(std::slice::from_ref(&one), d, RATE).unwrap();
+    let mut d = drive(1, 1.25, 60.0, true, round);
+    let far = |s: &Swung| s.turns[0].iter().map(|q| len(turn_of(lean(*q, [0.0, -1.0, 0.0]).0))).collect::<Vec<_>>();
+    let max = |a: &[f64]| a.iter().copied().fold(0.0, f64::max);
+    assert!(max(&far(&run(&d))) > 0.5);
+    let cone = Room { cone: Some((0.3, [-0.1, 0.1])), ..Default::default() };
+    d.room[0].fill(cone);
+    let s = run(&d);
+    let a = far(&s);
+    // Before anything was put back, too.
+    assert!(max(&a) < 0.3 + 1e-6 && a.iter().copied().fold(9.0, f64::min) > 0.29 && s.over < 0.02, "{a:?} {}", s.over);
+    d.room[0].fill(Room { most: 0.2, ..Default::default() });
+    let s = run(&d);
+    let a: Vec<f64> = s.turns[0].iter().map(|q| apart(QID, *q)).collect();
+    assert!(max(&a) < 0.2 + 1e-6 && max(&a) > 0.199 && s.over < 0.02, "{a:?} {}", s.over);
+    // A cone that the clip itself is not in the middle of: it is measured from rest.
+    d.room[0].fill(cone);
+    d.aim[0].fill(quat_axis_angle([1.0, 0.0, 0.0], 0.25));
+    let s = run(&d);
+    let back = s.turns[0].iter().map(|q| turn_of(*q)[0]).fold(9.0, f64::min);
+    assert!(max(&far(&s)) < 0.3 + 1e-6 && back < -0.1, "{back}");
+    // Held for a time and then let go.
+    let mut d = drive(1, 3.75, 60.0, false, round);
+    for r in &mut d.room[0][..90] { *r = Room { most: 0.1, ..Default::default() }; }
+    let s = run(&d);
+    let a: Vec<f64> = s.turns[0].iter().map(|q| apart(QID, *q)).collect();
+    assert!(max(&a[..89]) < 0.1 + 1e-6 && max(&a[120..]) > 0.4, "{a:?}");
+}
+
+/// A loop that goes round a bend throws the rod outwards, steadily. Going straight on or round on the spot about itself doesn't.
+#[test]
+fn a_loop_that_turns_throws_it_outwards() {
+    let (long, mass, wide, pace) = (0.4, 1.0, 2.0, 1.5);
+    let (n, time) = (31, 0.5);
+    let run = |at: &dyn Fn(f64) -> (Quat, V3)| {
+        let mut d = drive(1, time, (n - 1) as f64 / time, true, at);
+        d.lap = at(time);
+        swing(&[rod(None, long, mass, 0.0, 0.7)], &d, RATE).unwrap()
+    };
+    // On a circle, facing along it, from the origin.
+    let s = run(&|t| { let q = quat_axis_angle([0.0, 1.0, 0.0], pace * t); (q, sub(quat_rotate(q, [-wide, 0.0, 0.0]), [-wide, 0.0, 0.0])) });
+    // Further out where it leans: the push over the weight, for the rod's own spread along the way out.
+    let way = quat_rotate(s.turns[0][7], [0.0, -1.0, 0.0]);
+    let a = way[0].hypot(way[2]).atan2(-way[1]) * -way[0].signum();
+    let (mut lo, mut hi) = (0.0, 1.5);
+    for _ in 0..60 {
+        let a: f64 = 0.5 * (lo + hi);
+        // w^2 times the sum of m x y, with x from the middle and y down.
+        let throw = pace * pace * mass * (wide * long / 2.0 * a.cos() + long * long / 3.0 * a.sin() * a.cos());
+        if throw > mass * GRAVITY * long / 2.0 * a.sin() { lo = a } else { hi = a }
+    }
+    near(a, lo, 0.002);
+    assert!(lo > 0.4 && way[2].abs() < 0.002);
+    let still = run(&|t| (QID, [0.0, 0.0, 3.0 * t]));
+    assert!(still.turns[0].iter().all(|q| apart(QID, *q) < 1e-3));
+}
+
+/// What never comes to repeat itself is not passed off as a loop, and too much work is refused before it is begun.
+#[test]
+fn it_says_when_it_has_no_answer() {
+    // In step with its own pace, and next to nothing to stop it.
+    let long = 0.4;
+    let w = (1.5 * GRAVITY / long).sqrt();
+    let at = |t: f64| (QID, [0.004 * (w * t).sin(), 0.0, 0.0]);
+    let e = swing(&[rod(None, long, 1.0, 0.0, 0.001)], &drive(1, TAU / w, 24.0 / (TAU / w), true, at), RATE).unwrap_err();
+    assert!(e.contains("still doesn't repeat") && e.contains("--damping"), "{e}");
+    let many = |n: usize| -> Vec<Link> { (0..n).map(|i| rod(i.checked_sub(1), 0.02, 0.01, 2.0, 0.5)).collect() };
+    let began = std::time::Instant::now();
+    let e = swing(&many(400), &drive(400, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).unwrap_err();
+    assert!(e.contains("too many"), "{e}");
+    let e = swing(&many(20), &drive(20, 400.0, 30.0, true, |_| (QID, [0.0; 3])), RATE).unwrap_err();
+    assert!(e.contains("too long") && began.elapsed().as_secs_f64() < 0.5, "{e}");
+    assert!(swing(&many(PIECES), &drive(PIECES, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).is_ok());
+    println!("the most pieces: {:?}", began.elapsed());
 }

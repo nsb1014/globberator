@@ -2,7 +2,7 @@
 mod common;
 #[path = "common/bodies.rs"]
 mod bodies;
-use common::{build, cli, glb_clip_times, glb_world_at, scratch, write_json};
+use common::{build, cli, glb_clip_times, glb_world_at, scratch, seal, write_json};
 use gb_core::math::*;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -129,7 +129,6 @@ fn a_limp_leg_keeps_to_its_limits() {
     // Told to keep some bend, it does.
     r["limbs"][1]["bendLimits"] = json!([[40, 80], [-80, -20]]);
     let (lo, hi) = span(&bend(&r, "swing-leg-held"));
-    println!("free limits {lo} {hi}");
     assert!((39.5..45.0).contains(&lo) && hi < 80.5, "{lo} {hi}");
 }
 
@@ -181,7 +180,207 @@ fn both_sides_swing_at_every_detail_level_and_the_ground_is_told() {
     }
     assert!(all.iter().all(|f| len(sub(*f, all[0])) < 0.1 * len(all[0])), "{all:?}");
     let low = (0..=60).map(|k| skin(&a, 0, Some("hang"), k as f64 / 30.0).iter().map(|p| p[1]).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
-    let said = v["belowGround"]["byM"].as_f64().unwrap_or(0.0);
-    println!("free feet {all:?} low {low} said {said}");
-    assert!((low.min(0.0) + said).abs() < 0.006, "{low} {}", v["belowGround"]);
+    let said = v["contact"]["belowGround"]["byM"].as_f64().unwrap_or(0.0);
+    assert!((low.min(0.0) + said).abs() < 0.006, "{low} {}", v["contact"]);
+}
+
+/// A trunk with a rod on a joint that may lean 20 degrees and twist 10, held 12 degrees off its middle and shaken round and round.
+fn coned() -> Value {
+    let mut r = rod(1.0);
+    r["parts"] = json!([]);
+    r["skeleton"] = json!({"joints": [
+        {"id": "ball", "parent": "pelvis", "at": [0, -0.35, 0.5], "radius": 0.035, "constraint": {"type": "swing", "axis": [0, -1, 0], "cone": 20, "twist": [-10, 10]}},
+        {"id": "ball_end", "parent": "ball", "at": [0, -0.25, 0.03], "radius": 0.03}]});
+    let round: Vec<Value> = (0..=24).map(|k| { let a = std::f64::consts::TAU * k as f64 / 24.0; json!([k as f64 / 24.0, 0.35 * a.sin(), 0, 0.35 * a.cos()]) }).collect();
+    r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 1, "loop": true, "ground": false, "tracks": {"bone:pelvis.translation": round, "bone:ball.rotation": [[0, 12, 0, 0], [1, 12, 0, 0]]}}}});
+    r
+}
+/// The lean of the axis and the twist about it, worked out from where the axis and a line across it go.
+fn lean_of(q: Quat) -> (f64, f64) {
+    let down = quat_rotate(q, [0.0, -1.0, 0.0]);
+    let off = (-down[1]).clamp(-1.0, 1.0).acos();
+    // Straighten it the shortest way, and see how far round it still is.
+    let back = quat_from_unit_vectors(down, [0.0, -1.0, 0.0]);
+    let x = quat_rotate(back, quat_rotate(q, [1.0, 0.0, 0.0]));
+    (off.to_degrees(), x[2].atan2(x[0]).abs().to_degrees())
+}
+
+/// A cone is a cone in the file: between two axes too, at each key and between them. So is the most it may leave the clip.
+#[test]
+fn a_ball_joint_stays_in_its_cone_in_the_file() {
+    let r = coned();
+    let look = |glb: &Path| -> Vec<Quat> {
+        let t = glb_clip_times(glb, "jerk");
+        (0..2 * t.len() - 1).map(|k| if k % 2 == 0 { t[k / 2] } else { 0.5 * (t[k / 2] + t[k / 2 + 1]) }).map(|t| { let w = world(glb, "jerk", t); quat_mul(quat_conj(w["pelvis"].0), w["ball"].0) }).collect()
+    };
+    let max = |a: &mut dyn Iterator<Item = f64>| a.fold(0.0, f64::max);
+    let mut wide = r.clone();
+    wide["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    let dir = scratch("swing-cone-free");
+    swing(&dir, &wide, &["--clip", "jerk", "--part", "ball", "--freq", "1.5", "--damping", "0.2", "--most", "90"]).unwrap();
+    let free = look(&made(&dir));
+    assert!(max(&mut free.iter().map(|q| lean_of(*q).0)) > 30.0);
+    let dir = scratch("swing-cone");
+    let v = swing(&dir, &r, &["--clip", "jerk", "--part", "ball", "--freq", "1.5", "--damping", "0.2", "--most", "90"]).unwrap();
+    let q = look(&made(&dir));
+    let (off, twist) = (max(&mut q.iter().map(|q| lean_of(*q).0)), max(&mut q.iter().map(|q| lean_of(*q).1)));
+    assert!((19.0..20.3).contains(&off) && twist < 10.3, "{off} {twist}");
+    assert!(v["pieces"][0]["atLimit"].as_f64().unwrap() > 0.1 && v["saved"]["pastLimitDeg"].as_f64().unwrap() < 0.3, "{v}");
+    // The whole of its turn from the clip's own, in any direction.
+    let dir = scratch("swing-most");
+    swing(&dir, &wide, &["--clip", "jerk", "--part", "ball", "--freq", "1.5", "--damping", "0.2", "--most", "15"]).unwrap();
+    let held = quat_axis_angle([1.0, 0.0, 0.0], 12f64.to_radians());
+    let far = max(&mut look(&made(&dir)).iter().map(|q| apart(&[held], &[*q])));
+    assert!((14.5..15.3).contains(&far), "{far}");
+}
+
+/// The end of a tail that swings on a spring rides on that spring, and not on the clip without it.
+#[test]
+fn the_end_of_a_springy_tail_rides_on_what_is_left_of_it() {
+    let mut r = bodies::walker("swing-end");
+    r["motion"] = json!({"include": ["walk"]});
+    let tail = ["pelvis", "tail_0", "tail_1", "tail_2"];
+    let ask = ["--clip", "walk", "--part", "tail_2", "--freq", "4"];
+    let dir = scratch("swing-end");
+    swing(&dir, &r, &ask).unwrap();
+    let (a, was) = (made(&dir), build(&dir.join("r.json"), &dir.join("was")));
+    for k in 1..3 { assert!(apart(&turns(&a, "walk", tail[k], tail[k - 1]), &turns(&was, "walk", tail[k], tail[k - 1])) < 0.01, "{}", tail[k]); }
+    // The same tail with no spring, and with what the spring did written down as keys.
+    let mut bare = r.clone();
+    for l in bare["limbs"].as_array_mut().unwrap() { if l["uid"] == "tail" { l["dynamics"] = json!(false); } }
+    let plain = scratch("swing-end-plain");
+    write_json(&plain.join("r.json"), &bare);
+    let stiff = build(&plain.join("r.json"), &plain.join("glb"));
+    let times = glb_clip_times(&was, "walk");
+    let mut keys = serde_json::Map::new();
+    for k in 1..3 {
+        let (on, off) = (turns(&was, "walk", tail[k], tail[k - 1]), turns(&stiff, "walk", tail[k], tail[k - 1]));
+        let mut rows: Vec<[f64; 4]> = on.iter().zip(&off).zip(&times).map(|((a, b), t)| {
+            let q = quat_mul(*a, quat_conj(*b));
+            let q = if q[3] < 0.0 { q.map(|x| -x) } else { q };
+            let v = scale([q[0], q[1], q[2]], 2.0).map(f64::to_degrees);
+            [*t, v[0], v[1], v[2]]
+        }).collect();
+        let first = rows[0];
+        let last = rows.len() - 1;
+        rows[last] = [times[last], first[1], first[2], first[3]];
+        keys.insert(tail[k].into(), json!(rows));
+    }
+    let mut written = bare.clone();
+    written["motion"]["corrections"] = json!([{"id": "spring", "clip": "walk", "bones": keys}]);
+    let (one, two) = (scratch("swing-end-written"), scratch("swing-end-stiff"));
+    swing(&one, &written, &ask).unwrap();
+    swing(&two, &bare, &ask).unwrap();
+    let end = |glb: &Path| turns(glb, "walk", "tail_2", "tail_1");
+    let (it, same, other) = (end(&a), end(&made(&one)), end(&made(&two)));
+    assert!(apart(&it, &same) < 1.0 && apart(&it, &other) > 4.0, "{} {}", apart(&it, &same), apart(&it, &other));
+}
+
+/// It is thrown the same whether the body moves or the joint moves on the body. A joint that slides between two pieces is refused.
+#[test]
+fn a_joint_that_is_moved_carries_it_and_one_between_two_pieces_is_refused() {
+    let ask = ["--clip", "jerk", "--part", "rod", "--limp"];
+    let (r, dir) = (rod(1.0), scratch("swing-moved"));
+    swing(&dir, &r, &ask).unwrap();
+    let a = turns(&made(&dir), "jerk", "rod", "pelvis");
+    let mut own = r.clone();
+    let tracks = own["motion"]["clips"]["jerk"]["tracks"].as_object_mut().unwrap();
+    let t = tracks.remove("bone:pelvis.translation").unwrap();
+    tracks.insert("bone:rod.translation".into(), t);
+    let dir = scratch("swing-moved-own");
+    swing(&dir, &own, &ask).unwrap();
+    let b = turns(&made(&dir), "jerk", "rod", "pelvis");
+    // A track of a part's own bone goes along its mount, which isn't quite the scene's way. How far it swings is the same.
+    let far = |q: &[Quat]| q.iter().map(|q| apart(&[QID], &[*q])).collect::<Vec<_>>();
+    let off = far(&a).iter().zip(far(&b)).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    assert!(off < 0.15 && apart(&a, &vec![QID; a.len()]) > 1.0, "{off}");
+    let mut r = coned();
+    r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id": "ball_tip", "parent": "ball_end", "at": [0, -0.1, 0], "radius": 0.02}));
+    r["motion"]["clips"]["jerk"]["tracks"]["bone:ball_end.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.05, 0], [1, 0, 0, 0]]);
+    let e = format!("{:#}", swing(&scratch("swing-slid"), &r, &["--clip", "jerk", "--part", "ball,ball_end"]).unwrap_err());
+    assert!(e.contains("ball_end slides along ball"), "{e}");
+}
+
+/// A root that glides over the body throws the limb by that alone, on both sides.
+#[test]
+fn a_root_that_glides_is_where_the_file_has_it() {
+    let mut r = seal();
+    r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.1, 0.1]}}});
+    r["motion"]["clips"]["press"]["tracks"] = json!({"bone:fin_0_L.glide": [[0, 0], [0.5, 0.08], [1.5, -0.08], [2, 0]], "bone:fin_0_R.glide": [[0, 0], [0.5, 0.08], [1.5, -0.08], [2, 0]]});
+    let dir = scratch("swing-glide");
+    let v = swing(&dir, &r, &["--clip", "press", "--part", "fin", "--freq", "1.5"]).unwrap();
+    assert!(v["body"]["withinDeg"].as_f64().unwrap() < 0.2 && v["body"]["withinM"].as_f64().unwrap() < 0.004, "{v}");
+    let glb = made(&dir);
+    // It does glide in the file.
+    let at = |t: f64| { let w = world(&glb, "press", t); quat_rotate(quat_conj(w["chest"].0), sub(w["fin_0_L"].1, w["chest"].1)) };
+    let moved = glb_clip_times(&glb, "press").iter().map(|t| len(sub(at(*t), at(0.0)))).fold(0.0, f64::max);
+    assert!(moved > 0.05, "{moved}");
+    let far = |bone: &str| v["pieces"].as_array().unwrap().iter().find(|p| p["bone"] == bone).unwrap()["mostDeg"].as_f64().unwrap();
+    assert!(far("fin_0_L") > 1.0 && (far("fin_0_L") - far("fin_0_R")).abs() < 0.1 * far("fin_0_L"), "{v}");
+}
+
+/// Skin that can't be weighed is refused by name, and not left to weigh nothing. So is a loop that never settles.
+#[test]
+fn it_refuses_what_it_would_have_to_guess() {
+    let mut r = rod(1.0);
+    r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "mesh", "keep": true, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.03, -0.2, 0.0], [0.13, -0.2, 0.0], [0.03, -0.3, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}));
+    let ask = ["--clip", "jerk", "--part", "rod", "--limp"];
+    let e = format!("{:#}", swing(&scratch("swing-open"), &r, &ask).unwrap_err());
+    assert!(e.contains("rod") && e.contains("isn't closed") && e.contains("rig mass"), "{e}");
+    // Its mass can be given instead.
+    r["physics"] = json!({"parts": [{"on": "rod", "mass": 0.4}]});
+    assert_eq!(swing(&scratch("swing-open-given"), &r, &ask).unwrap()["pieces"][0]["kg"], 0.4);
+    let mut r = bodies::walker("swing-never");
+    r["motion"] = json!({"include": ["walk"]});
+    let e = format!("{:#}", swing(&scratch("swing-never"), &r, &["--clip", "walk", "--part", "tail", "--freq", "1.76", "--damping", "0.02"]).unwrap_err());
+    assert!(e.contains("still doesn't repeat") && e.contains("--damping"), "{e}");
+}
+
+/// The ground is looked at only while the clip says it is on it. Where 0 is means nothing to what swims or flies.
+#[test]
+fn it_says_when_it_looked_at_the_ground() {
+    let mut r = bodies::walker("swing-ground");
+    // It is thrown down at once, and hangs on.
+    let tip = json!({"bone:pelvis.rotation": [[0, 0, 0, 0], [0.4, -25, 0, 0], [3, -25, 0, 0]]});
+    let mut run = |ground: Value| {
+        r["motion"] = json!({"include": ["hang"], "clips": {"hang": {"length": 3, "loop": false, "ground": ground, "tracks": tip}}});
+        swing(&scratch("swing-ground"), &r, &["--clip", "hang", "--part", "fore", "--limp", "--damping", "0.6"]).unwrap()["contact"].take()
+    };
+    let whole = run(json!(true));
+    let when = whole["belowGround"]["time"].as_f64().unwrap_or_else(|| panic!("{whole}"));
+    let some = run(json!([[2, 3]]));
+    assert_eq!(some["ground"]["lookedAt"], json!([[2.0, 3.0]]), "{some}");
+    assert!(when < 2.0 && some["belowGround"].get("time").is_none_or(|t| t.as_f64().unwrap() >= 2.0), "{whole} {some}");
+    let free = run(json!(false));
+    assert!(free.get("belowGround").is_none() && free["ground"].as_str().unwrap().contains("not looked at"), "{free}");
+    assert!(free["how"].as_str().unwrap().contains("not a measurement") && free["how"].as_str().unwrap().contains("motion touch"), "{free}");
+}
+
+/// Round a bend, a limp tail hangs out from the turn as far as a plumb line would, to one side as to the other.
+#[test]
+fn a_turning_loop_throws_it_outwards() {
+    let mut r = bodies::walker("swing-turn");
+    r["motion"] = json!({"include": ["run", "run_turn_left", "run_turn_right"]});
+    let weights = scratch("swing-turn-scale");
+    write_json(&weights.join("r.json"), &r);
+    let m = cli(&["rig", "mass", weights.join("r.json").to_str().unwrap()]).unwrap()["metersPerUnit"].as_f64().unwrap();
+    // How far sideways the tail hangs for each unit down, over the loop, and how far a still one would. The gallop shakes this one up
+    // and down too, which holds it a little nearer to straight down.
+    let lean = |clip: &str| {
+        let dir = scratch(&format!("swing-{clip}"));
+        let v = swing(&dir, &r, &["--clip", clip, "--part", "tail", "--limp"]).unwrap();
+        assert_eq!(v["body"]["goes"], if clip == "run" { "straight on at one speed" } else { "along the clip's own path" });
+        let glb = made(&dir);
+        let hang = glb_clip_times(&glb, clip).iter().map(|t| { let w = world(&glb, clip, *t); sub(w["tail_3"].1, w["tail_0"].1) }).fold([0.0; 3], add);
+        let file = std::fs::read_dir(dir.join("glb")).unwrap().map(|f| f.unwrap().path()).find(|p| p.to_string_lossy().ends_with(".report.json")).unwrap();
+        let said: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let c = said["clips"].as_array().unwrap().iter().find(|c| c["name"] == clip).unwrap();
+        let end = c["travel"].as_array().map_or([0.0; 4], |t| [0, 1, 2, 3].map(|k| t.last().unwrap()[k].as_f64().unwrap()));
+        let s = c["duration"].as_f64().unwrap();
+        (hang[0] / -hang[1], -m * (end[0].hypot(end[2]) / s) * (end[3].to_radians() / s) / 9.81)
+    };
+    // A gallop has a side of its own, so each turn is held against the run straight on.
+    let (on, left, right) = (lean("run").0, lean("run_turn_left"), lean("run_turn_right"));
+    assert!((left.0 + right.0 - 2.0 * on).abs() < 0.1 * right.0 && right.1 > 0.08, "{on} {left:?} {right:?}");
+    for (it, should) in [left, right] { assert!((0.7..1.1).contains(&((it - on) / should)), "{on} {left:?} {right:?}"); }
 }

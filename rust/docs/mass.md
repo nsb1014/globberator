@@ -13,10 +13,16 @@ globberator rig mass RECIPE
 | `withAllBelowKg` | The same with everything that hangs on the bone |
 | `centre` | Where it balances, in recipe units with the feet on the ground |
 | `inertia` | How hard it is to turn about its centre, in kg·m²: xx, yy, zz, xy, yz, zx |
+| `volumeM3`, `density` | How big the part is, and what it was taken to weigh |
 | `weightTurnsNm` | How hard the weight of all below the joint turns it, in newton metres, if nothing else holds that up |
 
 It measures the rest pose. A creature that stands still needs its `centre` above the area between its feet. In a leg on the ground,
 the weight comes from above instead, so read `weightTurnsNm` for what hangs or sticks out: a raised arm, a neck, a tail.
+
+It is an estimate. `spread` says how far two halves of the measurement differ on a part. If it is above about 0.05, as on something very
+thin, run it again with `--columns 480`. `weighNothing` lists bones with no closed skin of their own.
+
+`weightTurnsNm` is a size, without a direction. It isn't how strong a joint has to be in a clip, and doesn't say that a stance will hold.
 
 ## Say what it is made of
 

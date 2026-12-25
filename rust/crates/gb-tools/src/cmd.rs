@@ -64,8 +64,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig reach RECIPE --spec REACH.json
     Poses hinge joints by angle or at their limits and solves bounded IK targets within
     authored constraints and limb bendLimits (joint trees: rust/docs/skeleton.md).
-  rig mass RECIPE                      what each bone's part of the body weighs, where its middle is, how hard it is to turn
-                                       and what each joint has to hold up
+  rig mass RECIPE [--columns 240]      what each bone's part of the body weighs, where its middle is, how hard it is to turn
+                                       and how hard the weight below a joint turns it. More columns measure thin parts better
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json
@@ -599,7 +599,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos[0] == "mass" {
                 let asset = gb_rig::assemble(&recipe, &Default::default())?;
                 let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
-                return gb_rig::mass::report(&asset, &recipe, scale);
+                let across = a.get("columns").map(|n| n.parse::<usize>().ok().filter(|n| (20..=1000).contains(n)).ok_or_else(|| anyhow!("--columns is 20 to 1000, got {n}"))).transpose()?;
+                return gb_rig::mass::report(&asset, &recipe, scale, across.unwrap_or(gb_rig::mass::COLUMNS));
             }
             if a.pos[0] == "reach" {
                 let spec = read_json(a.get("spec").context("rig reach needs --spec REACH.json")?)?;

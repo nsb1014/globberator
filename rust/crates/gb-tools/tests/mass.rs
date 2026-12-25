@@ -5,10 +5,11 @@ use gb_core::{math::*, Recipe};
 use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 
-fn mass(name: &str, r: &Value) -> anyhow::Result<Value> {
+fn mass(name: &str, r: &Value) -> anyhow::Result<Value> { with_columns(name, r, "240") }
+fn with_columns(name: &str, r: &Value, n: &str) -> anyhow::Result<Value> {
     let path = scratch(&format!("mass-{name}")).join("r.json");
     common::write_json(&path, r);
-    cli(&["rig", "mass", path.to_str().unwrap()])
+    cli(&["rig", "mass", path.to_str().unwrap(), "--columns", n])
 }
 fn row<'a>(v: &'a Value, bone: &str) -> &'a Value { v["bones"].as_array().unwrap().iter().find(|b| b["bone"] == bone).unwrap_or_else(|| panic!("no {bone}")) }
 fn n(v: &Value) -> f64 { v.as_f64().unwrap_or_else(|| panic!("{v}")) }
@@ -44,11 +45,19 @@ fn the_bones_add_up_to_the_exported_body() {
         for k in 0..3 { assert!((n(&v["centre"][k]) * 0.8 - at[k]).abs() < 0.002, "{} {at:?}", v["centre"]); near(n(&v["inertia"][k]), 1000.0 * turn[k], 0.01, "inertia"); }
         let own: f64 = v["bones"].as_array().unwrap().iter().map(|b| n(&b["kg"])).sum();
         near(own, n(&v["kg"]), 0.002, "sum");
-        let (l, r) = (row(&v, &format!("{limb}_L")), row(&v, &format!("{limb}_R")));
-        near(n(&l["kg"]), n(&r["kg"]), 0.01, "sides");
-        near(n(&l["weightTurnsNm"]), n(&r["weightTurnsNm"]), 0.01, "sides");
-        near(-n(&l["centre"][0]), n(&r["centre"][0]), 0.01, "sides");
+        let (l, o) = (row(&v, &format!("{limb}_L")), row(&v, &format!("{limb}_R")));
+        near(n(&l["kg"]), n(&o["kg"]), 0.01, "sides");
+        near(n(&l["weightTurnsNm"]), n(&o["weightTurnsNm"]), 0.01, "sides");
+        near(-n(&l["centre"][0]), n(&o["centre"][0]), 0.01, "sides");
         assert!(v.get("notCounted").is_none(), "{v}");
+        // Each part is measured well enough by its own word, and as well as with more columns.
+        let fine = with_columns(name, &r, "360").unwrap();
+        for b in v["bones"].as_array().unwrap().iter().filter(|b| n(&b["kg"]) > 0.0) {
+            let was = n(&row(&fine, b["bone"].as_str().unwrap())["kg"]);
+            assert!(n(&b["spread"]) < 0.05 && (n(&b["density"]) - 1000.0).abs() < 1.0, "{b}");
+            near(n(&b["kg"]), was, 0.01 + n(&b["spread"]), "columns");
+        }
+        assert!(v["weighNothing"].as_array().unwrap().iter().any(|b| b == "root"), "{v}");
     }
 }
 
@@ -80,6 +89,10 @@ fn it_changes_no_built_file_and_says_what_is_wrong() {
     let scene = |b: &gb_tools::BuildResult| GlbAsset::load(&b.glb).unwrap().scene(0, Some("press"), 1.0, false).unwrap().meshes.remove(0).positions;
     assert!(scene(&plain) == scene(&set));
     for (physics, at, what) in [
+        (json!(4), "/physics", "an object"),
+        (json!({"parts": {"on": "head", "mass": 4}}), "/physics/parts", "a list"),
+        (json!({"parts": ["head"]}), "/physics/parts/0/on", "names no part"),
+        (json!({"parts": [{"on": "root", "mass": 4}]}), "/physics/parts/0/on", "nothing to weigh"),
         (json!({"density": 0}), "/physics/density", "above 0"),
         (json!({"weight": 4}), "/physics/weight", ""),
         (json!({"parts": [{"on": "wing", "mass": 4}]}), "/physics/parts/0/on", "Bones are"),

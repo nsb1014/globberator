@@ -293,8 +293,7 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
     let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
     let subtract = match params.get("subtract") { None => false, Some(Value::Bool(b)) => *b,
         Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/subtract"), "subtract is true or false".into(), "Set subtract: true to carve")) };
-    let caps = match params.get("caps") { None => true, Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/caps"), "caps is true or false".into(), "Set caps: false for flat ends")) };
+    let caps = gb_parts::body::caps(params.get("caps")).ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/caps"), "caps is true, false or \"taper\"".into(), "Set false for flat ends, or \"taper\" for ends that go on as it narrows"))?;
     let region = match params.get("region") { None => format!("{uid}{suffix}"), Some(Value::String(r)) if !r.is_empty() => format!("{r}{suffix}"),
         Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/region"), "region is a name".into(), "Name the export region, e.g. \"belly\"")) };
     // Bulges: a smooth bump on one quadrant of the section.
@@ -373,23 +372,7 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
         rmax = rmax.max(r.iter().copied().fold(0.0, f64::max));
         rings.push(SectionRing { ring: Ring { c: at(t), n: tn, a: lateral, ra: r[0], b: up, rb: r[2] }, ra_neg: r[1], rb_neg: r[3], exponent: 2.0 });
     }
-    if caps {
-        let cap = |q: &SectionRing, dir: f64| -> Vec<SectionRing> {
-            let r = &q.ring;
-            let l = r.ra.min(r.rb).min(q.ra_neg).min(q.rb_neg);
-            (1..=6).map(|i| {
-                let s = 0.97 * i as f64 / 6.0;
-                let f = (1.0 - s * s).sqrt();
-                SectionRing { ring: Ring { c: add(r.c, scale(r.n, dir * l * s)), n: r.n, a: r.a, ra: (r.ra * f).max(1e-4), b: r.b, rb: (r.rb * f).max(1e-4) },
-                    ra_neg: (q.ra_neg * f).max(1e-4), rb_neg: (q.rb_neg * f).max(1e-4), exponent: 2.0 }
-            }).collect()
-        };
-        let (first, last) = (rings[0].clone(), rings[rings.len() - 1].clone());
-        let mut out: Vec<SectionRing> = cap(&first, -1.0).into_iter().rev().collect();
-        out.append(&mut rings);
-        out.extend(cap(&last, 1.0));
-        rings = out;
-    }
+    let rings = gb_clay::round_section_ends(rings, caps);
     // Skin: the anchors' weights blended by path position.
     let path_pts: Vec<(f64, V3)> = (0..=n).map(|i| { let t = i as f64 / n as f64; (t, at(t)) }).collect();
     let anchor_w: Vec<Vec<(String, f64)>> = anchors.iter().map(|a| a.weights.clone()).collect();

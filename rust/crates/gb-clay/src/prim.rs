@@ -30,6 +30,44 @@ pub struct Ring { pub c: V3, pub n: V3, pub a: V3, pub ra: f64, pub b: V3, pub r
 #[derive(Clone, Debug)]
 pub struct SectionRing { pub ring: Ring, pub ra_neg: f64, pub rb_neg: f64, pub exponent: f64 }
 
+/// How a loft ends: flat, with half a ball, or going on as it narrows. Half a ball starts out straight, and leaves a crease with a
+/// knob behind it on a loft that narrows. It is still what a recipe gets that doesn't say, because holds, dents and sculpting have
+/// been fitted to skin with that shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caps { Flat, Ball, Taper }
+
+/// The rings that round off the end of a loft: how far each is past the end, and what share it has of each radius there. `end` is
+/// the last ring's centre and radii, and `before` is the one next to it. With `Taper`, a loft that narrows goes on as it was
+/// narrowing and then closes, by a part of an ellipse with the same slope. One that doesn't narrow gets half a ball, or as much of
+/// one as its least radius allows.
+pub fn rounded_end(caps: Caps, end: (V3, &[f64]), before: (V3, &[f64])) -> Vec<(f64, Vec<f64>)> {
+    if caps == Caps::Flat { return vec![]; }
+    let step = len(sub(end.0, before.0));
+    let slope: Vec<f64> = end.1.iter().zip(before.1).map(|(r, b)| if step > 1e-9 && caps == Caps::Taper { (b - r) / step } else { 0.0 }).map(|m| if m < 1e-9 { 0.0 } else { m }).collect();
+    // A ball in a cone of that slope would end here.
+    let long = end.1.iter().zip(&slope).map(|(r, m)| if *m == 0.0 { *r } else { r * ((1.0 + m * m).sqrt() - m) }).fold(f64::INFINITY, f64::min);
+    // How far round its ellipse each radius already is.
+    let from: Vec<f64> = end.1.iter().zip(&slope).map(|(r, m)| if *m == 0.0 { 0.0 } else { let k = m * long / r; k / (1.0 - k) }).collect();
+    (1..=6).map(|i| {
+        let s = 0.97 * i as f64 / 6.0;
+        (long * s, from.iter().map(|u| { let x = u + (1.0 - u) * s; (1.0 - x * x).sqrt() / (1.0 - u * u).sqrt() }).collect())
+    }).collect()
+}
+
+/// Both ends of a section loft, rounded.
+pub fn round_section_ends(rings: Vec<SectionRing>, caps: Caps) -> Vec<SectionRing> {
+    let radii = |q: &SectionRing| [q.ring.ra, q.ring.rb, q.ra_neg, q.rb_neg];
+    let cap = |q: &SectionRing, next: &SectionRing, dir: f64| -> Vec<SectionRing> {
+        let r = &q.ring;
+        rounded_end(caps, (r.c, &radii(q)), (next.ring.c, &radii(next))).into_iter().map(|(d, f)| SectionRing {
+            ring: Ring { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, ra: (r.ra * f[0]).max(1e-4), b: r.b, rb: (r.rb * f[1]).max(1e-4) },
+            ra_neg: (q.ra_neg * f[2]).max(1e-4), rb_neg: (q.rb_neg * f[3]).max(1e-4), exponent: q.exponent }).collect()
+    };
+    let n = rings.len();
+    let (first, last) = (cap(&rings[0], &rings[1], -1.0), cap(&rings[n - 1], &rings[n - 2], 1.0));
+    first.into_iter().rev().chain(rings).chain(last).collect()
+}
+
 /// A surface spanning several bones (the trunk): position -> [(bone, weight)].
 pub type BoneWeights = Arc<dyn Fn(V3) -> Vec<(String, f64)> + Send + Sync>;
 pub type CustomSdf = Arc<dyn Fn(V3) -> f64 + Send + Sync>;
@@ -403,4 +441,34 @@ fn section_loft_sdf(rings: &[SectionRing], p: V3) -> f64 {
     if s_first < 0.0 { best = best.min(cap(0, -s_first)); }
     if s_last >= 0.0 { best = best.min(cap(n - 1, s_last)); }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The end sets out with the slope that the loft arrives with, for every radius, and it closes no further on than a ball in a cone.
+    #[test]
+    fn a_rounded_end_goes_on_as_the_loft_narrows() {
+        for m in [[0.0, 0.0], [0.3, 0.3], [0.8, 0.1], [0.0, 1.5]] {
+            let r = [0.11, 0.14];
+            let before = [r[0] + 0.01 * m[0], r[1] + 0.01 * m[1]];
+            let rows = rounded_end(Caps::Taper, ([0.0; 3], &r), ([0.0, 0.0, 0.01], &before));
+            for k in 0..2 {
+                // It bends in and never out: each step is steeper than the last, and the first is as steep as the loft.
+                let mut at = vec![(-0.01, before[k]), (0.0, r[k])];
+                at.extend(rows.iter().map(|(d, f)| (*d, r[k] * f[k])));
+                let slopes: Vec<f64> = at.windows(2).map(|w| (w[0].1 - w[1].1) / (w[1].0 - w[0].0)).collect();
+                assert!(slopes.windows(2).all(|w| w[1] > w[0] - 1e-9), "{m:?} {k}: {slopes:?}");
+                assert!(rows[5].1[k] < 0.3, "{m:?} {k}: {:?}", rows[5]);
+            }
+        }
+        // One that doesn't narrow, or grows, gets half a ball, and so does any that asks for it.
+        for (caps, before) in [(Caps::Taper, [0.11, 0.14]), (Caps::Taper, [0.05, 0.14]), (Caps::Ball, [0.3, 0.2])] {
+            for (i, (d, f)) in rounded_end(caps, ([0.0; 3], &[0.11, 0.14]), ([0.0, 0.0, 0.01], &before)).into_iter().enumerate() {
+                let s = 0.97 * (i + 1) as f64 / 6.0;
+                assert_eq!((d, f), (0.11 * s, vec![(1.0 - s * s).sqrt(); 2]));
+            }
+        }
+    }
 }

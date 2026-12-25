@@ -20,6 +20,21 @@ The trunk can't turn more than 150 degrees at a station. `spine.reversal` gives 
 between. `spine.foldover` means that a bend is tighter than the body is thick: make the bend
 wider or the stations slimmer.
 
+## The ends of the trunk
+
+The trunk goes on past its first and last station. `caps` in `body.params` says how:
+
+| `caps` | The end |
+| --- | --- |
+| `"taper"` | Goes on as the trunk narrows and closes smoothly. `new` starts a recipe with this |
+| `true` | Half a ball. This is what you get without `caps`. Where the trunk narrows it leaves a crease and a knob, such as a lump under a tail |
+| `false` | Flat |
+
+A rounded end is at most as long as the smaller of the station's `w` and `h`, and shorter where the trunk narrows. For a fuller
+rump or a blunter nose, make the end station bigger. For a shorter one, move it in.
+
+Changing `caps` on a finished creature moves the skin at both ends. Look again at what is held, pressed or sculpted there.
+
 ## Closed section contours
 
 Give a station a `contour` to shape its section with a polygon instead of an

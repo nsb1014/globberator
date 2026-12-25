@@ -488,3 +488,58 @@ fn a_neck_in_a_carved_cavity_moves_without_the_shell() {
     }
     assert!(inner > 100 && wall > 100, "{inner} {wall}");
 }
+
+/// How deep a dent the outline of the exported skin has near either end, at each detail level, as a share of its length: the most that
+/// its half-size at one place is under the line between the places either side. `up` is the way that it is measured in.
+fn dents(glb: &Path, region: Option<&str>, up: usize) -> Vec<f64> {
+    glb_skinned(glb).meshes.iter().filter(|m| !m.positions.is_empty()).map(|m| {
+        let ours: Vec<[V3; 3]> = m.triangles.iter().filter(|t| region.is_none_or(|r| t.iter().all(|i| m.regions[*i] == r))).map(|t| t.map(|i| m.positions[i])).collect();
+        let (lo, hi) = ours.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+        let long = hi - lo;
+        // The outline, where the edges cross a row of planes.
+        let half = |z: f64| -> f64 {
+            let across = ours.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).filter(|(a, b)| (a[2] - z) * (b[2] - z) < 0.0)
+                .map(|(a, b)| a[up] + (z - a[2]) / (b[2] - a[2]) * (b[up] - a[up]));
+            let (a, b) = across.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)));
+            0.5 * (b - a)
+        };
+        let rows: Vec<f64> = (1..100).map(|k| half(lo + long * k as f64 / 100.0)).collect();
+        (6..rows.len() - 6).map(|k| 0.5 * (rows[k - 6] + rows[k + 6]) - rows[k]).fold(0.0, f64::max) / long
+    }).collect()
+}
+
+/// A body that narrows to its ends and bulges nowhere has no dent in its outline: the rounded end goes on as the trunk was going.
+/// Half a ball leaves a crease with a knob behind it, and a recipe that doesn't say still gets that. One narrows fast to a blunt
+/// rear, one at both ends, and others have sections of their own or a flatter belly. The last is a volume along a path, over a trunk.
+#[test]
+fn a_trunk_that_narrows_ends_without_a_crease() {
+    let dir = scratch("v4-ends");
+    let ten = |w: f64, h: f64| -> Value { (0..10).map(|i| { let a = std::f64::consts::TAU * i as f64 / 10.0; json!([w * a.cos(), h * a.sin()]) }).collect() };
+    let blunt = blank(&[[0.7, -0.5, 0.11, 0.14], [0.7, -0.4, 0.17, 0.19], [0.7, 0.1, 0.17, 0.19], [0.7, 0.3, 0.14, 0.15]], &["pelvis", "spine", "chest"]);
+    let slim = blank(&[[0.5, -0.3, 0.1, 0.07], [0.5, -0.2, 0.2, 0.13], [0.5, 0.4, 0.2, 0.13], [0.5, 0.5, 0.1, 0.07]], &["pelvis", "spine", "chest"]);
+    let mut own = blunt.clone();
+    for s in own["spine"].as_array_mut().unwrap() { let c = ten(s["w"].as_f64().unwrap(), s["h"].as_f64().unwrap()); s["contour"] = c; }
+    let mut uneven = blunt.clone();
+    for s in uneven["spine"].as_array_mut().unwrap() { s["ventral"] = json!(0.8 * s["h"].as_f64().unwrap()); }
+    let mut path = slim.clone();
+    path["parts"] = json!([{"uid": "roll", "part": "volume", "mirror": false, "params": {"anchors": [{"station": "r1", "at": [0, 0.5, 0]}, {"station": "r2", "at": [0, 0.5, 0]}],
+        "width": [[0, 0.1], [0.8, 0.1], [1, 0.04]], "depth": [[0, 0.08], [0.8, 0.08], [1, 0.035]]}}]);
+    for (name, region, mut r) in [("blunt", None, blunt), ("slim", None, slim), ("own", None, own), ("uneven", None, uneven), ("path", Some("roll"), path)] {
+        let dented = |caps: Value, r: &mut Value| -> Vec<Vec<f64>> {
+            r["body"]["params"]["caps"] = caps.clone();
+            if region.is_some() { r["parts"][0]["params"]["caps"] = caps; }
+            let (recipe, out) = (save(&dir, &format!("{name}.json"), r), dir.join(name));
+            let v = cli(&["build", recipe.to_str().unwrap(), "--out", out.to_str().unwrap(), "--voxel", "0.012", "--lods", "6000,2400,1200"]).unwrap();
+            [0, 1].map(|up| dents(Path::new(v["glb"].as_str().unwrap()), region, up)).to_vec()
+        };
+        let (smooth, ball) = (dented(json!("taper"), &mut r), dented(json!(true), &mut r));
+        for (up, (s, b)) in smooth.iter().zip(&ball).enumerate() {
+            assert!(s.len() == 3 && s.iter().all(|x| *x < 0.0007) && b[0] > 0.0013, "{name}, along {up}: {s:?}, and with half a ball {b:?}");
+        }
+    }
+    // Any other word is an error with its place.
+    let mut r = blank(&[[0.5, -0.3, 0.1, 0.07], [0.5, 0.3, 0.2, 0.13]], &["pelvis", "chest"]);
+    r["body"]["params"]["caps"] = json!("round");
+    let e = cli(&["build", save(&dir, "wrong.json", &r).to_str().unwrap(), "--out", dir.join("wrong").to_str().unwrap()]).unwrap_err().to_string();
+    assert!(e.contains("/body/params/caps") && e.contains("taper"), "{e}");
+}

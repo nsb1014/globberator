@@ -148,7 +148,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "order": "operation order among late features (lower first, where dependencies allow)",
                 "region": "export region name (default the uid with its side); vertices carry it in _REGION",
                 "tone": "albedo 0..1", "subtract": "true carves the volume out (a groove)",
-                "samples": "rings along the path (default 24)", "caps": "round the ends (default true)",
+                "samples": "rings along the path (default 24)", "caps": "true rounds the ends (default), false leaves them flat, \"taper\" goes on as it narrows, with no crease",
             },
             "skin": "each point takes the weights of its two nearest anchors along the path, blended by position",
             "errors": "Fewer than two anchors, an unknown key, a bad shape, profile or bulge fails at its pointer (recipe.invalidField, recipe.unknownField); two coincident consecutive anchors fail at the second (volume.collapsedPath); anchors fail like a membrane's.",

@@ -424,6 +424,9 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let params = json::obj(body, "params");
         let p = match id {
             "spine_body" => {
+                if parts::body::caps(params.get("caps")).is_none() {
+                    return Err(Diagnostic::error("recipe.invalidField", "body", "/body/params/caps", "caps is true, false or \"taper\"", "Set \"taper\" for ends that go on as the trunk narrows, true for half a ball, or false for flat ends").into());
+                }
                 parts::body::spine_body(&spine, trunk.weights.clone(), &params)
             }
             "profile_body" => parts::body::profile_body(trunk.weights.clone(), &params),

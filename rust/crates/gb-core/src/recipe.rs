@@ -28,8 +28,8 @@ pub const VERSION: u64 = 1;
 const OLD_FORMAT: &str = "globberator3js.recipe";
 
 /// Top-level fields of a recipe. `presets` says where copied pieces came from.
-pub const TOP_LEVEL_KEYS: [&str; 25] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft"];
+pub const TOP_LEVEL_KEYS: [&str; 26] = ["format", "version", "name", "notes", "clay", "scale", "spine",
+    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"];
 
 /// Fields a limb may carry.
 pub const LIMB_KEYS: [&str; 32] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",

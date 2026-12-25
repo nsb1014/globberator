@@ -64,6 +64,8 @@ pub const USAGE: &str = "usage: globberator <command> [args]
   rig reach RECIPE --spec REACH.json
     Poses hinge joints by angle or at their limits and solves bounded IK targets within
     authored constraints and limb bendLimits (joint trees: rust/docs/skeleton.md).
+  rig mass RECIPE                      what each bone's part of the body weighs, where its middle is, how hard it is to turn
+                                       and what each joint has to hold up
   rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
   anatomy validate RECIPE [--views side,front,top]
   reference measure --spec MEASURE.json
@@ -565,7 +567,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "rig" => {
             need(
                 a.pos.len() == 2,
-                "rig resolve|reach|inspect|fit|edit|pose|optimize RECIPE --out PATH",
+                "rig resolve|reach|mass|inspect|fit|edit|pose|optimize RECIPE --out PATH",
             )?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             if a.pos[0]=="resolve" {
@@ -593,6 +595,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
                 }
                 return Ok(result);
+            }
+            if a.pos[0] == "mass" {
+                let asset = gb_rig::assemble(&recipe, &Default::default())?;
+                let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
+                return gb_rig::mass::report(&asset, &recipe, scale);
             }
             if a.pos[0] == "reach" {
                 let spec = read_json(a.get("spec").context("rig reach needs --spec REACH.json")?)?;

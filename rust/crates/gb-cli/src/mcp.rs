@@ -19,8 +19,8 @@ fn tool(name: &str, desc: &str, props: Value, required: &[&str]) -> Value {
 pub fn tools() -> Vec<Value> {
     vec![
         tool("guide", "How to do one thing: building, rigging, animating, reviewing. No topic lists the pages. A warning's guide field is a topic.", json!({"topic": s("a page such as rows, a section such as skeleton#constraints, or words to find")}), &[]),
-        tool("rig", "Fit a starting skeleton to reference landmarks or refine a rest rig. Inspect shows skeleton, joint limits, clay, weights and articulation. Pose exercises custom rotations. Reach poses hinge limits and solves bounded IK targets on the joint limits. Optimize searches weights and pivots while preserving shape.", json!({
-            "action":s("resolve | inspect | fit | edit | pose | reach | optimize"), "ops":s("topology or joint edit array JSON path for revision-bound resolve"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
+        tool("rig", "Fit a starting skeleton to reference landmarks or refine a rest rig. Inspect shows skeleton, joint limits, clay, weights and articulation. Pose exercises custom rotations. Reach poses hinge limits and solves bounded IK targets on the joint limits. Mass says what each bone's part of the body weighs, where its centre is and what each joint has to hold up. Optimize searches weights and pivots while preserving shape.", json!({
+            "action":s("resolve | inspect | fit | edit | pose | reach | mass | optimize"), "ops":s("topology or joint edit array JSON path for revision-bound resolve"), "limb":s("limb UID for resolve"), "tip":s("replacement tip ID"), "revision":s("revision from rig resolve"), "recipe":s("recipe path"),
             "out":s("output directory, or fresh recipe file for edit"), "joints":s("comma-separated bone names"),
             "top":n("inspect joint count"), "mode":s("construct or pivot for edit"), "bone":s("exact bone name for edit"),
             "delta":s("x,y,z in recipe units for edit"), "mirror":b("edit a paired limb symmetrically"),

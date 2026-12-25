@@ -179,6 +179,12 @@ fn what_is_held_carries_the_rest() {
     let twice = balance(&dir, &r, &["--clip", "cruise", "--held", "fin,fin_L@0-2,fin_L@1-3"]).unwrap();
     assert_eq!(twice["carries"].as_array().unwrap().len(), 2, "{twice}");
     near(twice["carries"].as_array().unwrap().iter().map(|c| n(&c["shareOfWeight"])).sum(), n(&twice["heldUpBy"]["held"]), 0.003, "sum");
+    // A grip between two frames counts as one frame, also at the seam of the loop.
+    for at in ["0.503-0.507", "2.996-2.999"] {
+        let v = balance(&dir, &r, &["--clip", "cruise", "--held", &format!("fin@{at}")]).unwrap();
+        assert!(v["carries"].as_array().unwrap().len() == 2 && n(&v["heldUpBy"]["held"]) > 0.0 && n(&v["heldUpBy"]["held"]) < 0.1, "{v}");
+        assert!(n(&v["support"]["shareOfClip"]) > 0.0 && n(&v["support"]["shareOfClip"]) < 0.02 && !v["air"].as_array().unwrap().is_empty(), "{v}");
+    }
     let part = balance(&dir, &r, &["--clip", "cruise", "--held", "fin@0-1.5"]).unwrap();
     near(n(&part["heldUpBy"]["held"]), 0.5, 0.03, "half the time");
     for (held, says) in [("wing", "nothing is called"), ("fin@2-1", "Write NAME@"), ("fin@0-99", "seconds up to")] {

@@ -24,7 +24,7 @@ of [`rig mass`](mass.md) as the finished clip says, so set the creature's size a
 | --- | --- |
 | `heldUpBy` | The share of its weight that the `ground`, what is `held`, and `nothing` hold up, over the clip. A walk should have 0 for `nothing` |
 | `missing` | The push and twist that the clip has and nothing in it gives, with the times. `way` is left, up and forward |
-| `support` | The share of the clip with something under it at that very moment, and the share where a foot or grip comes or goes within `overS` |
+| `support` | The share of the clip's frames with something under it, and the share where a foot or grip comes or goes within `overS`. A frame stands for the time up to half a frame from it, so a touch or a grip of a few milliseconds counts as one frame |
 | `air` | Each time with nothing under it, and by how much its middle strays then from moving as a thrown thing does, in m/s². 9.81 is hanging still. `riseTimes` is how many times as far it should rise, where that alone would put it right |
 | `footing` | How far inside its feet the weight presses, counting how the body moves, at the worst time. Less than 0 is outside, where it would tip `toward` that side. Its feet are the ground they cover during `overS`, which is more than they cover at one moment where `feetChange` is `true`. `pastItsFeet` lists when it leans past them by more than 2% of its height |
 | `gripNeeded` | The friction its feet need where they push hardest to the side. Above `friction` they slip |

@@ -122,7 +122,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let stands = by.into_iter().map(|(k, v)| (k, hull(v).into_iter().map(|p| [p[0], 0.0, p[1]]).collect())).collect();
         Ok(Frame { bones, middles, stands })
     }).collect::<Result<_>>()?;
+    let mut frames = frames;
     let lap = { let ((q0, p0), (q1, p1)) = (way[0], way[n - 1]); let q = quat_mul(q1, quat_conj(q0)); (q, sub(p1, quat_rotate(q, p0))) };
+
+    // The last frame of a loop is the first, so what stands near one stands near the other.
+    if looped {
+        let q = quat_conj(lap.0);
+        let last = frames[steps].moved(q, scale(quat_rotate(q, lap.1), -1.0)).stands;
+        let first = frames[0].moved(lap.0, lap.1).stands;
+        frames[0].stands.extend(last);
+        frames[steps].stands.extend(first);
+    }
 
     // How long each answer is a mean over: about as long as the body takes to fall a twentieth of its height, so that a mouse is
     // looked at more closely than an elephant. A pose that is a hair off from one frame to the next is no blow.
@@ -160,12 +170,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut once: Vec<(usize, [f64; 2])> = vec![];
     for (b, w) in held { match once.last_mut() { Some(l) if l.0 == b && w[0] <= l.1[1] + 1e-6 => l.1[1] = l.1[1].max(w[1]), _ => once.push((b, w)) } }
     let held = once;
-    let grips = |b: usize, t: f64| held.iter().any(|(x, w)| *x == b && t >= w[0] - 1e-6 && t <= w[1] + 1e-6);
+    // Each frame stands for the time up to half a frame from it, as for the ground, so that no grip is too short to count.
+    let grips = |b: usize, f: usize| held.iter().any(|(x, w)| *x == b && {
+        let meets = |t: f64| w[0] * fps < t + 0.5 && w[1] * fps > t - 0.5;
+        meets(f as f64) || looped && (f == 0 && meets(steps as f64) || f == steps && meets(0.0))
+    });
     let hands: Vec<usize> = { let mut v: Vec<usize> = held.iter().map(|h| h.0).collect(); v.dedup(); v };
     // Which frame of the clip one of `all` is.
     let clip_frame = |k: usize| if looped { (k + steps * (1 + pad / steps) - pad) % steps } else { k };
-    // Whether anything stands or is held at a frame itself, and not only near it.
-    let now_up = |f: usize| !frames[f].stands.is_empty() || hands.iter().any(|b| grips(*b, times[f]));
+    // Whether anything stands or is held at a frame, or up to half a frame from it.
+    let now_up = |f: usize| !frames[f].stands.is_empty() || hands.iter().any(|b| grips(*b, f));
 
     struct Now { changes: bool, need: Push, middle: V3, who: Vec<(bool, usize)>, places: Vec<V3>, gives: Vec<Push>, left: Push, feet: Vec<[f64; 2]>, lean: Option<(f64, V3, V3)>, joints: Vec<f64> }
     let below: Vec<Vec<usize>> = (0..asset.bones.len()).map(|b| (0..heavy.len()).filter(|i| std::iter::successors(Some(heavy[*i]), |x| asset.bones[*x].parent).any(|x| x == b)).collect()).collect();
@@ -194,11 +208,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         for (b, v) in &down { *points.entry(kind[*b]).or_default() += v.len(); }
         for (b, v) in &down { who.push((true, *b)); places.push([0.0; 3]); rests.push(Rest::Floor(v.iter().map(|p| [p[0], 0.0, p[1]]).collect(), points[&kind[*b]])); }
         for b in &hands {
-            let at: Vec<V3> = between.clone().filter(|k| grips(*b, times[clip_frame(*k)])).map(|k| all[k].bones[*b].1).collect();
+            let at: Vec<V3> = between.clone().filter(|k| grips(*b, clip_frame(*k))).map(|k| all[k].bones[*b].1).collect();
             if !at.is_empty() { let p = scale(at.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / at.len() as f64); who.push((false, *b)); places.push(p); rests.push(Rest::Grip(p)); }
         }
         // Whether the same things hold it up all that time.
-        let set = |k: usize| -> Vec<(bool, usize)> { all[k].stands.iter().map(|s| (true, kind[s.0])).chain(hands.iter().filter(|b| grips(**b, times[clip_frame(k)])).map(|b| (false, *b))).collect::<std::collections::BTreeSet<_>>().into_iter().collect() };
+        let set = |k: usize| -> Vec<(bool, usize)> { all[k].stands.iter().map(|s| (true, kind[s.0])).chain(hands.iter().filter(|b| grips(**b, clip_frame(k))).map(|b| (false, *b))).collect::<std::collections::BTreeSet<_>>().into_iter().collect() };
         let first = set(from + 1);
         let changes = between.clone().any(|k| set(k) != first);
         let (gives, left) = share(need, &rests, friction, middle, high);

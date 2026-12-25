@@ -18,8 +18,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+pub mod balance;
 pub mod clear;
 pub mod mend;
+pub mod swing;
 
 pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
 
@@ -133,14 +135,19 @@ impl Shown {
         ensure!(!a.every_lod && a.lod.unwrap_or(0) == 0, "a recipe has only its clay to measure. Build it, then give the GLB to measure a detail level");
         let recipe = Recipe::load(path)?;
         let whole = recipe.expanded()?.into_owned();
-        let mut asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
-        let mut clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
+        let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
+        let clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
+        Ok((Shown::clay(asset, clips, &whole, rows(&recipe))?, Some(recipe)))
+    }
+
+    /// The clay of an expanded recipe and its clips, in metres.
+    fn clay(mut asset: gb_rig::Asset, mut clips: Vec<gb_motion::Clip>, whole: &Recipe, rows: BTreeMap<String, usize>) -> Result<Shown> {
         gb_motion::soft::adopt(&mut asset, &mut clips);
-        let unit = gb_game::resolve_scale(&asset, &whole, None)?.meters_per_unit;
+        let unit = gb_game::resolve_scale(&asset, whole, None)?.meters_per_unit;
         gb_game::scale_asset(&mut asset, &mut clips, unit);
         let bones = asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect();
-        let built = Built { carriers: asset.layout.glides.iter().map(|g| g.carrier.clone()).collect(), rows: rows(&recipe), onto: Some(onto(&asset.layout, &whole).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) };
-        Ok((Shown { built, from: From::Clay(Box::new(asset), clips), bones, unit }, Some(recipe)))
+        let built = Built { carriers: asset.layout.glides.iter().map(|g| g.carrier.clone()).collect(), rows, onto: Some(onto(&asset.layout, whole).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) };
+        Ok(Shown { built, from: From::Clay(Box::new(asset), clips), bones, unit })
     }
 
     fn levels(&self) -> usize { match &self.from { From::File(g) => g.mesh_nodes().len(), From::Clay(..) => 1 } }

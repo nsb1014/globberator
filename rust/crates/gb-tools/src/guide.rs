@@ -68,6 +68,8 @@ const PAGES: &[(&str, &[Page])] = &[
         "glides": "Shoulders, hips and flippers whose root slides over the body as it bends",
         "links": "Jaws, beaks, pistons and other loops of joined bars",
         "loose": "Bellies, dewlaps, jowls and ears that swing and settle",
+        "balance": "See whether a creature would tip, slip or float in a clip, and what each foot carries",
+        "swing": "Swing a tail, a head, an ear or a limp limb with its real weight",
         "soft": "Skin that gives way where a limb presses it, and swells beside it",
         "pads": "Rest a belly or a flank on the ground, flattened by its weight",
     }),

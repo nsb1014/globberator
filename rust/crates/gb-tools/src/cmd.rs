@@ -352,6 +352,25 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let like = a.get("like").map(read_json).transpose()?;
                 return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
             }
+            if a.pos.first().map(String::as_str) == Some("swing") {
+                use crate::touches::swing::{command, Args as Swing};
+                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"),
+                    id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")? };
+                need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
+                need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;
+                need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
+                need(!s.hits.is_empty() || s.gap.is_none() && s.friction.is_none(), "--gap and --friction say how it meets what --hits names, so give --hits too")?;
+                need(s.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
+                need(!(s.limp && s.freq.is_some()), "--limp means that no spring holds it up, so it takes no --freq")?;
+                return command(Path::new(&a.pos[1]), &s, a.get("out").map(Path::new));
+            }
+            if a.pos.first().map(String::as_str) == Some("balance") {
+                use crate::touches::balance::{command, Args as Balance};
+                let b = Balance { clip: a.get("clip").unwrap().into(), held: a.list("held").unwrap_or_default(), friction: a.num("friction")?, over: a.num("over")?, voxel: a.num("voxel")? };
+                need(b.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
+                need(b.over.is_none_or(|o| o > 0.0 && o <= 2.0), "--over is seconds, above 0 and up to 2")?;
+                return command(Path::new(&a.pos[1]), &b, a.get("out").map(Path::new));
+            }
             if a.pos.first().map(String::as_str) == Some("clear") {
                 use crate::touches::clear::{command, Args as Clear, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
@@ -371,7 +390,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|clear|mend ...")?;
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

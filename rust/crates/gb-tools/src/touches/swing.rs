@@ -1,0 +1,378 @@
+//! `motion swing`: let chosen parts swing in a clip as solid pieces of their real weight, and write what they do as
+//! an ordinary row of `motion.corrections`.
+//!
+//! The rest of the creature does what the clip says, whatever that costs, so this is not a creature that balances
+//! itself. The weights are those of `rig mass`, the joints keep the recipe's limits, and Rapier solves them (see
+//! `gb_physics`). Where the clip already has a spring on the part, the answer takes its place.
+use super::clear::{ranges, Range};
+use super::*;
+use gb_motion::correct::{self, Curve};
+use gb_motion::dynamics::{still_inside, Chain, DynParams};
+use gb_motion::{Clip, Poser};
+use gb_physics::{Drive, Link, Room};
+use anyhow::anyhow;
+use gb_rig::Asset;
+use gb_rig::mass::{masses, together, Mass, COLUMNS};
+
+mod hits;
+use hits::{After, Hits, On_};
+
+pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64>, pub damping: Option<f64>, pub most: Option<f64>, pub limp: bool, pub id: Option<String>, pub voxel: Option<f64>,
+    /// What pushes back: parts, `bone:NAME` or `ground`. The room to leave is in metres.
+    pub hits: Vec<String>, pub gap: Option<f64>, pub friction: Option<f64> }
+
+/// The most a joint turns away from the clip unless it is told otherwise, in degrees.
+const MOST: f64 = 60.0;
+/// About that of skin on dry ground. Fur, mud and water have less.
+const FRICTION: f64 = 0.5;
+/// How often it is worked out again where the part's swing moves what carries it.
+const PASSES: usize = 5;
+/// What moves on a piece counts as fixed to it. This share of the piece's reach is enough to say so.
+const STIRS: f64 = 0.05;
+/// How far the keys that are written may be from what was simulated, in degrees.
+const NEAR: f64 = 0.1;
+
+/// The bones that a name means: a limb's, those of a part with a chain, or one bone and its mirror.
+pub(super) fn named(asset: &Asset, recipe: &Recipe, name: &str) -> Result<Vec<usize>> {
+    let mut out = vec![];
+    for part in recipe.parts() {
+        let uid = j::s(part, "uid").unwrap_or("");
+        let n = j::rows(part["params"].get("chain").unwrap_or(&Value::Null)).len();
+        if uid.is_empty() || n < 2 { continue; }
+        for side in ["", "_L", "_R"].iter().filter(|s| uid == name || format!("{uid}{s}") == name) { out.extend(gb_parts::prims::chain_bone_names(uid, side, n).iter().filter_map(|b| asset.bone_index.get(b).copied())); }
+    }
+    if out.is_empty() { out = asset.named(name); }
+    ensure!(!out.is_empty(), "--part: nothing is called {name:?}. Give a limb, a part with a chain, or a bone: {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", "));
+    Ok(out)
+}
+
+/// The recipe without the springs on these bones, or nothing if they have none, and what those are called.
+fn unsprung(asset: &Asset, recipe: &Recipe, bones: &[usize]) -> Result<Option<(Recipe, Vec<String>)>> {
+    let chains: Vec<Chain> = gb_motion::dynamic_chains(asset, recipe, &Poser::new(asset))?.into_iter().filter(|c| c.bones.iter().any(|b| bones.contains(b))).collect();
+    if chains.is_empty() { return Ok(None); }
+    let is = |uid: &Value| chains.iter().any(|c| uid.as_str().is_some_and(|u| ["", "_L", "_R"].iter().any(|s| c.name == format!("{u}{s}"))));
+    let mut v = recipe.0.clone();
+    for l in v["limbs"].as_array_mut().into_iter().flatten() { if is(&l["uid"]) || chains.iter().any(|c| asset.layout.limbs.iter().any(|(k, e)| *k == c.name && l["uid"] == e.uid.as_str())) { l["dynamics"] = json!(false); } }
+    for p in v["parts"].as_array_mut().into_iter().flatten() { if is(&p["uid"]) { if let Some(o) = p["params"].as_object_mut() { o.remove("dynamics"); } } }
+    Ok(Some((Recipe::from_value(v)?, chains.into_iter().map(|c| c.name).collect())))
+}
+
+/// The bones' own turns and places at a time.
+pub(super) fn pose(asset: &Asset, clip: &Clip, t: f64) -> (Poser, Vec<V3>) { let mut p = Poser::new(asset); let mut s = vec![[1.0; 3]; p.len()]; clip.sample(t, &mut p.q, &mut p.t, &mut s); (p, s) }
+fn off(a: Quat, b: Quat) -> f64 { len(gb_physics::turn_of(quat_mul(b, quat_conj(a)))).to_degrees() }
+fn by(v: V3) -> Quat { let a = len(v); if a < 1e-12 { QID } else { quat_axis_angle(scale(v, 1.0 / a), a) } }
+
+/// The creature's longest side, in recipe units.
+fn size(asset: &Asset) -> f64 { let (a, b) = asset.bounds(); (0..3).map(|k| b[k] - a[k]).fold(0.0, f64::max) }
+/// An inertia along other axes.
+pub(super) fn turned(i: [f64; 6], q: Quat) -> [f64; 6] {
+    let [xx, yy, zz, xy, yz, zx] = i;
+    let by = |v: V3| { let v = quat_rotate(quat_conj(q), v); quat_rotate(q, [xx * v[0] + xy * v[1] + zx * v[2], xy * v[0] + yy * v[1] + yz * v[2], zx * v[0] + yz * v[1] + zz * v[2]]) };
+    let [x, y, z] = [by([1.0, 0.0, 0.0]), by([0.0, 1.0, 0.0]), by([0.0, 0.0, 1.0])];
+    [x[0], y[1], z[2], x[1], y[2], z[0]]
+}
+
+/// As few keys as follow every frame.
+fn keyed(times: &[f64], turns: &[V3], round: bool) -> Curve {
+    let n = times.len();
+    let write = |k: usize| turns[k].map(|x| round_dp(x.to_degrees(), 3).to_radians());
+    let mut on = vec![0, n - 1];
+    loop {
+        let c = Curve { times: on.iter().map(|k| round_dp(times[*k], 5)).collect(), keys: on.iter().map(|k| write(if round && *k == n - 1 { 0 } else { *k })).collect(), round };
+        let worst = (0..n).filter(|k| !on.contains(k)).map(|k| (off(by(turns[k]), by(c.at(times[k]))), k)).max_by(|a, b| a.0.total_cmp(&b.0));
+        match worst { Some((far, k)) if far > NEAR => { let i = on.partition_point(|x| *x < k); on.insert(i, k); } _ => return c }
+    }
+}
+
+pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
+    let began = std::time::Instant::now();
+    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion swing changes a recipe, and {} is an exported file. Give it the recipe that made this", path.display());
+    let source = Recipe::load(path)?;
+    let mut given = source.0.clone();
+    let id = a.id.clone().unwrap_or_else(|| format!("{}-swing-{}", a.clip, a.parts.join("-")));
+    // An answer to the same question is replaced, not swung again.
+    correct::read(&source)?;
+    let mut rows: Vec<Value> = j::arr(source.get("motion"), "corrections").to_vec();
+    let had = rows.iter().position(|r| r["id"] == id.as_str()).map(|i| rows.remove(i)).is_some();
+    if had { given["motion"]["corrections"] = json!(rows); }
+    let recipe = Recipe::from_value(given.clone())?.expanded()?.into_owned();
+    let asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
+    let s = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
+    let name = |b: usize| asset.bones[b].name.as_str();
+    let r = round_dp;
+
+    // The pieces: each named bone, with all that hangs on it and isn't named itself.
+    let mut bones: Vec<usize> = vec![];
+    for p in &a.parts { bones.extend(named(&asset, &recipe, p)?); }
+    bones.sort_unstable();
+    bones.dedup();
+    let up = |b: usize| std::iter::successors(asset.bones[b].parent, |&b| asset.bones[b].parent);
+    let under = |b: usize| (0..asset.bones.len()).filter(|x| std::iter::once(*x).chain(up(*x)).find(|y| bones.contains(y)) == Some(b)).collect::<Vec<_>>();
+    ensure!(bones.len() <= 2 * gb_physics::PIECES, "{} names {} bones, and up to {} can swing together. Name fewer", a.parts.join(", "), bones.len(), gb_physics::PIECES);
+    if let Some(b) = bones.iter().find(|b| asset.bones[**b].parent.is_none()) { bail!("--part: {} carries the whole creature, and something has to carry what swings", name(*b)); }
+    let weights = masses(&asset, &recipe, s, COLUMNS)?;
+    let heavy: Vec<usize> = bones.iter().copied().filter(|b| under(*b).iter().any(|x| weights.bones[*x].mass != 0.0)).collect();
+    // A bone with no skin weighs nothing. Skin that can't be weighed is another matter.
+    for x in bones.iter().flat_map(|b| under(*b)) { weights.known(&asset, x).map_err(|why| anyhow!("{why}. globberator rig mass {} shows where. Mend its skin, or name parts that this doesn't hang on", path.display()))?; }
+    // A tip has no weight of its own, and nothing hangs on it.
+    let at = |b: usize| heavy.iter().position(|h| *h == b);
+    if let Some(b) = bones.iter().find(|b| at(**b).is_none() && heavy.iter().any(|h| up(*h).any(|u| u == **b))) { bail!("{} has no weight, and heavier bones hang on it. Give it skin of its own, or name only the bones below it", name(*b)); }
+    ensure!(!heavy.is_empty(), "nothing in {} has a weight. globberator rig mass {} says why", a.parts.join(", "), path.display());
+    for b in &heavy {
+        if let Some(u) = up(*b).find(|u| at(*u).is_some()) { let p = asset.bones[*b].parent.unwrap(); ensure!(p == u, "{} is between {} and {}, which swing. Name it too", name(p), name(u), name(*b)); }
+    }
+
+    // What the clip asks of them. A spring they already have would be in it twice, so their pose is taken without it.
+    let only = std::slice::from_ref(&a.clip);
+    let one = |c: Vec<Clip>| c.into_iter().next().with_context(|| format!("no clip is called {:?}", a.clip));
+    let take = |r: &Recipe| -> Result<Clip> { one(gb_motion::posed_clips(&asset, r, Some(only))?) };
+    let finish = |r: &Recipe| -> Result<Clip> { one(gb_motion::build_clips(&asset, r, Some(only))?) };
+    let posed = take(&recipe)?;
+    let bare = unsprung(&asset, &recipe, &bones)?;
+    let clean = match &bare { Some((r, _)) => take(r)?, None => posed.clone() };
+    let before = finish(&recipe)?;
+    let looped = posed.report["loop"] != json!(false);
+    let n = posed.times.len();
+    let d = *posed.times.last().unwrap() as f64;
+    ensure!(n > 2 && d > 0.0, "{} has no motion to swing with", a.clip);
+    let times: Vec<f64> = (0..n).map(|f| d * f as f64 / (n - 1) as f64).collect();
+    let fps = (n - 1) as f64 / d;
+    let (range, mut hinge) = ranges(&recipe, &asset)?;
+    // A knee or elbow bends one way without being told. A tail, a neck or an ear bends every way unless its limits say otherwise.
+    if asset.layout.spine.is_some() && !asset.layout.limbs.is_empty() {
+        for l in gb_motion::anim::AnimRig::from_asset(&asset, &recipe)?.limbs { if !matches!(l.role.as_str(), "leg" | "arm") { for b in l.bones { hinge[b] = None; } } }
+    }
+    let most = a.most.or((!a.limp).then_some(MOST)).unwrap_or(180.0);
+    let (freq, damping) = (if a.limp { 0.0 } else { a.freq.unwrap_or(2.0) }, a.damping.unwrap_or(0.3));
+    // Each piece in one lump, as it is when the clip begins.
+    let (start, _) = pose(&asset, &clean, 0.0);
+    let (sq, sp) = start.world_all();
+    let mut links: Vec<Link> = vec![];
+    let mut lumps: Vec<Vec<(usize, Mass)>> = vec![];
+    for b in &heavy {
+        let mut own = vec![];
+        for x in under(*b).into_iter().filter(|x| weights.bones[*x].mass != 0.0) {
+            let m = weights.body(&asset, x, s).map_err(|why| anyhow!("{why}. globberator rig mass {} says more", path.display()))?;
+            if lumps.len() < links.len() + 1 { lumps.push(vec![]); }
+            lumps[links.len()].push((x, m));
+            let q = quat_mul(quat_conj(sq[*b]), sq[x]);
+            own.push(Mass { at: add(scale(quat_rotate(quat_conj(sq[*b]), sub(sp[x], sp[*b])), s), quat_rotate(q, m.at)), turn: turned(m.turn, q), ..m });
+        }
+        let m = together(&own);
+        let on = asset.bones[*b].parent.and_then(at);
+        let (axis, one) = match &range[*b] { Range::Turn(crate::reach::Limit::Hinge { axis, .. }) | Range::Bend { axis, .. } => (Some(*axis), true), Range::Turn(crate::reach::Limit::Swing { axis, .. }) => (Some(*axis), false), _ => (hinge[*b], hinge[*b].is_some()) };
+        links.push(Link { on, joint: on.map_or([0.0; 3], |o| scale(sub(asset.bones[*b].rest, asset.bones[heavy[o]].rest), s)), mass: m.mass, centre: m.at, inertia: m.turn, freq, damping, axis, hinge: one });
+    }
+    // Where the clip takes the whole creature, in metres. A loop that goes straight on at one speed says nothing, and throws nothing.
+    let mut way: Vec<(Quat, V3)> = gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect();
+    let travels = way.iter().any(|(q, p)| off(way[0].0, *q) > 0.01 || len(sub(*p, way[0].1)) > 1e-6);
+    let speed = posed.report["speed"].as_f64().unwrap_or(0.0);
+    let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
+    // Only while the clip says that it is on the ground.
+    let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
+    let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] == json!(false) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
+    if hits.as_ref().is_some_and(|h| h.ground) {
+        ensure!(!ground.is_empty(), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
+        ensure!(way.iter().all(|w| w.1[1].abs() < 0.002 * size(&asset) * s), "--hits: {} climbs or falls, and the ground here is level. Leave ground out", a.clip);
+        // On a treadmill the ground slides back under it, which rubs.
+        if looped && !travels { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
+    }
+    let begins = if looped { [0.0; 3] } else { let v = scale(sub(way[1].1, way[0].1), fps); [v[0], 0.0, v[2]] };
+    let lap = { let ((a, b), (c, d)) = (way[0], way[n - 1]); let q = quat_mul(c, quat_conj(a)); (q, sub(d, quat_rotate(q, b))) };
+    let aims: Vec<Vec<Quat>> = heavy.iter().map(|b| times.iter().map(|t| pose(&asset, &clean, *t).0.q[*b]).collect()).collect();
+    let room: Vec<Vec<Room>> = heavy.iter().zip(&aims).map(|(b, aims)| aims.iter().map(|aim| {
+        // A clip that is past a limit already may stay so, but not go further.
+        let past = range[*b].past(*aim);
+        let wide = |k: usize| past[k].max(0.0).to_radians();
+        match &range[*b] {
+            Range::Turn(crate::reach::Limit::Swing { cone, twist, .. }) => Room { most: most.to_radians(), cone: Some((cone + wide(2), [twist[0] - wide(0), twist[1] + wide(1)])), ..Default::default() },
+            _ if past.len() > 1 => Room { most: most.to_radians(), hinge: [past[0].min(0.0).to_radians(), (-past[1]).max(0.0).to_radians()], cone: None },
+            _ => Room { most: most.to_radians(), ..Default::default() },
+        }
+    }).collect()).collect();
+    // The body's way comes from a finished clip, with all that moves what carries them: springs on the bones above, roots that
+    // glide, closed loops. A root may glide with the part's own swing, so the answer is looked at and worked out again from there.
+    let carried = |c: &Clip| -> Vec<Vec<(Quat, V3)>> {
+        let posed: Vec<(Vec<Quat>, Vec<V3>)> = times.iter().map(|t| pose(&asset, c, *t).0.world_all()).collect();
+        let along = |turns: usize, at: usize| -> Vec<(Quat, V3)> { posed.iter().zip(&way).map(|((q, p), (turn, to))| (quat_mul(*turn, q[turns]), add(quat_rotate(*turn, scale(p[at], s)), *to))).collect() };
+        heavy.iter().zip(&links).map(|(b, l)| if l.on.is_some() { vec![] } else { along(asset.bones[*b].parent.unwrap(), *b) })
+            // And then what it can hit.
+            .chain(hits.iter().flat_map(|h| &h.movers).map(|b| along(*b, *b))).collect()
+    };
+    for t in &times {
+        let (p, scales) = pose(&asset, &before, *t);
+        if let Some(b) = heavy.iter().flat_map(|h| std::iter::once(*h).chain(up(*h))).find(|b| scales[*b].iter().any(|x| (x - 1.0).abs() > 1e-3)) { bail!("{} scales {}, and the weight of something that changes size isn't known", a.clip, name(b)); }
+        for (b, l) in heavy.iter().zip(&links) {
+            let slid = len(sub(p.t[*b], sub(asset.bones[*b].rest, asset.bones[asset.bones[*b].parent.unwrap()].rest)));
+            if l.on.is_some() && slid * s > 0.002 * size(&asset) * s { bail!("{} slides along {} in {}, and a joint that slides can't swing yet. Name only {} and what is above it, or only {} and what is below", name(*b), name(asset.bones[*b].parent.unwrap()), a.clip, name(asset.bones[*b].parent.unwrap()), name(*b)); }
+        }
+    }
+    let posed_q: Vec<Vec<Quat>> = times.iter().map(|t| pose(&asset, &posed, *t).0.q).collect();
+    let mut body = carried(&before);
+    let mut passes = 0;
+    let (swung, curves, next_recipe, clip, off_way) = loop {
+        passes += 1;
+        let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
+        let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, touch };
+        let swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
+        // As turns on top of the clip as it is now, with any spring it has.
+        let mut curves: Vec<(usize, Curve)> = heavy.iter().enumerate().map(|(i, b)| {
+            let mut turns: Vec<V3> = vec![];
+            for f in 0..n {
+                let v = gb_physics::turn_of(quat_mul(swung.turns[i][f], quat_conj(posed_q[f][*b])));
+                // The long way round, if that goes on from the frame before.
+                let long = if len(v) > 1e-9 { scale(v, 1.0 - std::f64::consts::TAU / len(v)) } else { v };
+                turns.push(match turns.last() { Some(l) if len(sub(long, *l)) < len(sub(v, *l)) => long, _ => v });
+            }
+            (*b, keyed(&times, &turns, looped))
+        }).collect();
+        curves.retain(|(_, c)| c.keys.iter().any(|k| len(*k) > 1e-9));
+        let mut next = given.clone();
+        if !curves.is_empty() {
+            let mut rows = rows.clone();
+            rows.push(json!({"id": id, "clip": a.clip, "bones": curves.iter().map(|(b, c)| (name(*b).to_string(), json!(c.times.iter().zip(&c.keys).map(|(t, k)| { let k = k.map(|x| round_dp(x.to_degrees(), 3)); json!([t, k[0], k[1], k[2]]) }).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>()}));
+            next["motion"]["corrections"] = json!(rows);
+        }
+        // From here on it is the recipe that is saved that counts, read and posed afresh.
+        let clip = finish(&Recipe::from_value(next.clone())?.expanded()?.into_owned())?;
+        let to = carried(&clip);
+        let far = body.iter().flatten().zip(to.iter().flatten()).fold((0f64, 0f64), |m, (a, b)| (m.0.max(off(a.0, b.0)), m.1.max(len(sub(a.1, b.1)))));
+        if far.0 < 0.2 && far.1 < 0.002 * size(&asset) * s { break (swung, curves, next, clip, far); }
+        ensure!(passes < PASSES, "what carries {} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. Name what carries it as well, or swing less with a lower --most", a.parts.join(", "), round_sig(far.1, 3), r(far.0, 2));
+        body = to;
+    };
+    given = next_recipe;
+
+    let mut report = json!({"recipe": path.display().to_string(), "clip": a.clip, "id": id, "units": {"mass": "kg", "time": "s", "turn": "deg", "force": "N"}});
+    report["set"] = if a.limp { json!({"limp": true, "damping": damping}) } else { json!({"freq": freq, "damping": damping, "most": r(most, 2)}) };
+    // The saved clip against the limits that the recipe gives and the most it was let go, at each frame and between every two.
+    let after: Vec<Poser> = times.iter().map(|t| pose(&asset, &clip, *t).0).collect();
+    let (mut over, mut looks) = ((0f64, 0usize, 0f64), 0);
+    let wrong = heavy.iter().enumerate().flat_map(|(i, b)| after.iter().enumerate().map(move |(f, p)| (i, f, p.q[*b]))).map(|(i, f, q)| off(swung.turns[i][f], q)).fold(0.0, f64::max);
+    ensure!(wrong < 0.5, "something else in the recipe turns {} after this, by {} degrees: a closed loop of bars, or a correction. Name a part that isn't in it", a.parts.join(", "), r(wrong, 1));
+    let mut limit_at = vec![0usize; heavy.len()];
+    for t in (0..2 * n - 1).map(|k| if k % 2 == 0 { times[k / 2] } else { 0.5 * (times[k / 2] + times[k / 2 + 1]) }) {
+        looks += 1;
+        let (now, aim) = (pose(&asset, &clip, t).0, pose(&asset, &clean, t).0);
+        for (i, b) in heavy.iter().enumerate() {
+            let was = range[*b].past(aim.q[*b]);
+            let past = range[*b].past(now.q[*b]).iter().zip(&was).map(|(x, w)| x - w.max(0.0)).chain([off(aim.q[*b], now.q[*b]) - most]).fold(f64::NEG_INFINITY, f64::max);
+            if past > over.0 { over = (past, *b, t); }
+            if past > -0.3 { limit_at[i] += 1; }
+        }
+    }
+    ensure!(over.0 < 0.5, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
+    let whole: Vec<(Vec<Quat>, Vec<V3>)> = after.iter().map(|p| p.world_all()).collect();
+    let mut fixed: Vec<&str> = vec![];
+    report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {
+        let (far, f) = (0..n).map(|f| (off(aims[i][f], after[f].q[*b]), f)).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
+        let mut row = json!({"bone": name(*b), "kg": round_sig(links[i].mass, 4), "mostDeg": r(far, 2), "time": r(times[f], 4)});
+        if limit_at[i] > 0 { row["atLimit"] = json!(r(limit_at[i] as f64 / looks as f64, 3)); }
+        if links[i].hinge { row["hinge"] = json!(true); }
+        // How far the weight on it moves by itself in the saved clip, each part of it by its share, against how far out it reaches.
+        let spots = |q: &[Quat], p: &[V3]| lumps[i].iter().map(|(x, m)| quat_rotate(quat_conj(q[*b]), add(scale(sub(p[*x], p[*b]), s), quat_rotate(q[*x], m.at)))).collect::<Vec<_>>();
+        let first = spots(&sq, &sp);
+        let reach = first.iter().map(|p| len(*p)).fold(1e-9, f64::max);
+        let (moves, f) = whole.iter().enumerate().map(|(f, (q, p))| (spots(q, p).iter().zip(&first).zip(&lumps[i]).map(|((a, b), (_, m))| m.mass * len(sub(*a, *b))).sum::<f64>() / links[i].mass / reach, f)).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
+        if moves > STIRS {
+            let stirs: Vec<&str> = under(*b).into_iter().filter(|x| x != b && after.iter().any(|p| off(p.q[*x], start.q[*x]) > 1.0 || len(sub(p.t[*x], start.t[*x])) > 0.002 * size(&asset))).map(name).collect();
+            row["takenAsFixed"] = json!({"bones": stirs, "movesShare": r(moves, 3), "time": r(times[f], 4)});
+            fixed.extend(stirs);
+        }
+        row
+    }).collect::<Vec<_>>());
+    let whole: f64 = links.iter().map(|l| l.mass).sum();
+    report["pull"] = json!({"most": round_sig(swung.pull.0, 4), "time": r(swung.pull.1, 4), "timesItsWeight": r(swung.pull.0 / (whole * gb_physics::GRAVITY), 2)});
+    if let Some((_, had)) = &bare { report["insteadOf"] = json!(had); }
+    report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && speed > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
+    let mut next: Vec<String> = vec![];
+    if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
+    if looped {
+        report["roundsToRepeat"] = json!(swung.rounds);
+        if hits.is_some() {
+            report["loop"] = json!({"settled": swung.settled, "lastRoundsApartDeg": r(swung.apart.to_degrees(), 2), "fasterAtEndDegPerS": r(swung.faster.to_degrees(), 1), "closedByDeg": r(swung.closed.to_degrees(), 2)});
+            if !swung.settled { report["loop"]["note"] = json!("It never quite repeats, as contact throws it a little otherwise each round. The end was turned to meet the start, so its pushes are those of one round and not of a steady loop."); }
+        }
+    } else {
+        if !swung.still { next.push("It was still swinging when the clip began. Raise --damping.".into()); }
+        if swung.left > 0.2 { report["stillMovingDegPerS"] = json!(r(swung.left.to_degrees(), 1)); next.push("The clip ends before it comes to rest. Make the clip longer, or raise --damping.".into()); }
+    }
+    report["changed"] = json!(!curves.is_empty());
+    let saved = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
+    // What lies on something may carry a load and not move at all.
+    let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
+    if curves.is_empty() {
+        next.push("The clip doesn't throw it, so there is nothing to change.".into());
+        if had { report["removed"] = json!(id); }
+        if let Some(h) = &hits {
+            report["saved"] = saved;
+            let (told, more) = tell(h)?;
+            report["hits"] = told;
+            if let Some(m) = more { next.push(m); }
+        }
+        if had { if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } }
+    } else {
+        report["keys"] = json!(curves.iter().map(|c| c.1.keys.len()).sum::<usize>());
+        report["saved"] = saved;
+        if let Some(h) = &hits {
+            let (told, more) = tell(h)?;
+            report["hits"] = told;
+            if let Some(m) = more { next.push(m); }
+        }
+        let (contact, more) = glance(&asset, &Seen { heavy: &heavy, links: &links, before: &before, clip: &clip, after, times: &times, s, up: &|b| up(b).collect(), hits: hits.as_ref() });
+        report["contact"] = contact;
+        if let Some(m) = more { next.push(m); }
+        if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } else { next.push("Add --out DIR to save the changed recipe.".into()); }
+    }
+    if !next.is_empty() { report["next"] = json!(next.join(" ")); }
+    report["note"] = json!("The rest of the creature moves as the clip says, however hard that would be. Weights are estimates, and freq is a choice, not a measurement.");
+    report["seconds"] = json!(r(began.elapsed().as_secs_f64(), 2));
+    if let Some(dir) = out { std::fs::create_dir_all(dir)?; std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
+    Ok(report)
+}
+
+/// The times to look at the ground: those given that lie in a span when it is there, and each span's ends and three between them,
+/// as a span may be shorter than a frame. None if no span is in the clip.
+fn on_ground(spans: &[(f64, f64)], times: &[f64]) -> Vec<f64> {
+    let d = *times.last().unwrap();
+    let mut out: Vec<f64> = times.iter().copied().filter(|t| spans.is_empty() || spans.iter().any(|s| *t >= s.0 - 1e-6 && *t <= s.1 + 1e-6)).collect();
+    for s in spans.iter().filter(|s| s.0 <= d && s.1 >= 0.0) { let (a, b) = (s.0.max(0.0), s.1.min(d)); out.extend((0..5).map(|k| a + (b - a) * k as f64 / 4.0)); }
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    out
+}
+
+struct Seen<'a> { heavy: &'a [usize], links: &'a [Link], before: &'a Clip, clip: &'a Clip, after: Vec<Poser>, times: &'a [f64], s: f64, up: &'a (dyn Fn(usize) -> Vec<usize> + Sync), hits: Option<&'a Hits> }
+
+/// Nothing pushes back unless it is named, so a quick look at where it goes into the body or the ground. It is no measurement, and says so.
+fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
+    let name = |b: usize| asset.bones[b].name.as_str();
+    // What was named is measured for itself.
+    if x.hits.is_some_and(|h| h.ground) { return (json!({"how": "only what --hits names was measured, under hits. Measure the rest with motion touch"}), None); }
+    let mut out = json!({"how": "a quick look at the full mesh at each frame, and not a measurement: small touches and the smaller detail levels can be missed. Measure the candidate with motion touch, and the ground with motion audit"});
+    let trans: Vec<Vec<V3>> = x.after.iter().map(|p| p.t.clone()).collect();
+    let quats: Vec<Vec<Quat>> = x.after.iter().map(|p| p.q.clone()).collect();
+    let was: Vec<Vec<Quat>> = x.times.iter().map(|t| pose(asset, x.before, *t).0.q).collect();
+    let mut inside = vec![];
+    if x.hits.is_some() { out["body"] = json!("only what --hits names was measured, under hits. Measure the rest with motion touch"); }
+    for top in (0..x.links.len()).filter(|i| x.links[*i].on.is_none() && x.hits.is_none()) {
+        let tree: Vec<usize> = (0..x.links.len()).filter(|i| std::iter::successors(Some(*i), |i| x.links[*i].on).any(|x| x == top)).map(|i| x.heavy[i]).collect();
+        let c = Chain { name: name(x.heavy[top]).into(), bones: tree, ends: vec![], params: DynParams::appendage(), contacts: vec![] }.asked_for(asset);
+        if let Some((far, f)) = still_inside(&c, &Poser::new(asset), &trans, &was, &quats) { inside.push(json!({"from": c.name, "byM": round_sig(far * x.s, 3), "time": round_dp(x.times[f], 4)})); }
+    }
+    let mut next = vec![];
+    if !inside.is_empty() { out["goesInside"] = json!(inside); next.push("It seems to go into the body, which only pushes back where --hits names it."); }
+    // Only while the clip says that it is on the ground.
+    let spans: Vec<(f64, f64)> = j::rows(&x.clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
+    if x.clip.report["grounded"] == json!(false) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
+        let times = on_ground(&spans, x.times);
+        out["ground"] = if spans.is_empty() { json!("looked at for the whole clip") } else { json!({"lookedAt": spans}) };
+        // All skin that any of them moves, near their roots too.
+        let led: Vec<usize> = (0..asset.vertex_count()).filter(|&v| (0..4).any(|k| asset.skin_weight[4 * v + k] > 0.0 && { let b = asset.skin_index[4 * v + k] as usize; std::iter::once(b).chain((x.up)(b)).any(|b| x.heavy.contains(&b)) })).collect();
+        let low = |c: &Clip| times.par_iter().map(|t| { let p = gb_motion::posed_skin(asset, Some(c), *t).0; (led.iter().map(|v| p[3 * v + 1] as f64).fold(f64::INFINITY, f64::min), *t) }).reduce(|| (f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+        let (was, now) = (low(x.before), low(x.clip));
+        if now.0 < was.0.min(0.0) - 1e-3 * size(asset) { out["belowGround"] = json!({"byM": round_sig(-now.0 * x.s, 3), "time": round_dp(now.1, 4)}); next.push("It goes below the ground, which only pushes back with --hits ground."); }
+    }
+    let next = (!next.is_empty()).then(|| format!("{} Name what it goes into with --hits, raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")));
+    (out, next)
+}

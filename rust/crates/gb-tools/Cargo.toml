@@ -10,6 +10,7 @@ gb-clay.workspace = true
 gb-parts.workspace = true
 gb-rig.workspace = true
 gb-motion.workspace = true
+gb-physics.workspace = true
 gb-game.workspace = true
 gb-gltf.workspace = true
 gb-render.workspace = true

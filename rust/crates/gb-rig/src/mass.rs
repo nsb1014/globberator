@@ -37,6 +37,8 @@ pub struct Masses {
     pub cell: f64,
     /// Where the mesh doesn't settle what is inside it, so that the weight of these bones is a guess.
     pub doubts: Vec<Doubt>,
+    /// Bones with skin that isn't closed, and which the recipe gives no mass.
+    pub unshut: std::collections::BTreeSet<usize>,
 }
 
 /// A skin that can be read more than one way.
@@ -53,6 +55,13 @@ pub struct Doubt {
 }
 
 impl Masses {
+    /// Whether what this bone carries is known. A bone with no skin at all weighs nothing, and that is known.
+    pub fn known(&self, a: &Asset, bone: usize) -> Result<(), String> {
+        let name = &a.bones[bone].name;
+        if self.doubts.iter().any(|d| d.bones.contains(&bone)) { return Err(format!("the weight of {name} is a guess, because its skin can be read more than one way")); }
+        if self.unshut.contains(&bone) { return Err(format!("the weight of {name} isn't known, because some of its skin isn't closed")); }
+        Ok(())
+    }
     /// A bone's own part as a solver takes it: in SI units, from its joint and along the scene's axes, which a bone at rest
     /// has too. An error says why it can't be simulated.
     pub fn body(&self, a: &Asset, bone: usize, s: f64) -> Result<Mass, String> {
@@ -231,7 +240,9 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
     let mut unsure: std::collections::BTreeMap<usize, (usize, usize, V3)> = Default::default();
     let at = |v: u32| [0, 1, 2].map(|k| a.positions[3 * v as usize + k] as f64);
     let mut open: Vec<(String, f64)> = vec![];
+    let mut unshut = std::collections::BTreeSet::new();
     for (f, _) in a.indices.chunks_exact(3).zip(&piece).filter(|x| !closed[*x.1]) {
+        for c in f.iter().flat_map(|v| 4 * *v as usize..4 * *v as usize + 4) { if a.skin_weight[c] > 0.0 { unshut.insert(a.skin_index[c] as usize); } }
         let [x, y, z] = [f[0], f[1], f[2]].map(at);
         let name = a.region.get(f[0] as usize).and_then(|r| a.regions.get(*r as usize)).cloned().unwrap_or_default();
         let area = 0.5 * len(cross(sub(y, x), sub(z, x))) * s * s;
@@ -411,7 +422,8 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
         // An edge between two pieces is a doubt about both, and is told of once for each set of bones.
         match doubts.iter_mut().find(|d| d.bones == bones) { Some(d) => { d.edges = d.edges.max(edges); d.columns += columns; } None => doubts.push(Doubt { bones, edges, columns, at }) }
     }
-    Ok(Masses { bones, open, volume, cell: h * s, doubts })
+    for b in sets.iter().filter(|s| s.mass.is_some()).flat_map(|s| &s.bones) { unshut.remove(b); }
+    Ok(Masses { bones, open, volume, cell: h * s, doubts, unshut })
 }
 
 impl Asset {
@@ -551,6 +563,7 @@ mod tests {
         near(m.bones[2].mass, 64.0, 1e-2);
         near(m.bones[3].mass, 64.0, 1e-2);
         assert!(m.open.len() == 1 && m.bones[4].mass == 0.0, "{:?}", m.open);
+        assert!(m.known(&a, 4).unwrap_err().contains("closed"));
         // One the other way round in another still adds nothing where they overlap.
         let (mut a, r) = boxes(&[([0.0, 0.5, 0.0], [0.4, 0.4, 0.4], 2), ([0.2, 0.5, 0.0], [0.4, 0.4, 0.4], 3)]);
         for f in a.indices[36..].chunks_exact_mut(3) { f.swap(1, 2); }

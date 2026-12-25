@@ -40,7 +40,7 @@ for some of it:
 Size matters more than either: twice the size is eight times the weight. Set it with `"scale": {"metersPerUnit": 0.5}`. Without it a
 unit is a metre.
 
-It changes nothing in the built file.
+It changes nothing in the built file. [`motion swing`](swing.md) uses it to make a part swing with its weight.
 
 ## What it counts
 

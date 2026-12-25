@@ -101,6 +101,8 @@ In every clip it has `stillInside` if the part was left in the body, which can h
 several bones bend at once or reach `maxDeg`.
 Tails follow through in loops by default. Give one a `dynamics` object to get the rest.
 
+To make its real weight show in one clip, use [`motion swing`](swing.md).
+
 ## Limits
 
 - Without [`along`](#let-a-wave-run-through-it), an area moves as one lump. Neither kind folds. For that, let a

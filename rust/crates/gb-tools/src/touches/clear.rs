@@ -281,7 +281,7 @@ pub(super) fn every_two<'a>(l: &Level, more: impl Iterator<Item = &'a [Side; 2]>
 fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), parts: l.groups[k].1.clone(), bones: vec![] } }
 
 /// A copy of the recipe, and the op that makes it from the one that was given.
-fn save(dir: &Path, given: &Value, report: &mut Value) -> Result<std::path::PathBuf> {
+pub(super) fn save(dir: &Path, given: &Value, report: &mut Value) -> Result<std::path::PathBuf> {
     std::fs::create_dir_all(dir)?;
     let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
     let next = write("recipe.json", given)?;

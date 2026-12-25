@@ -14,6 +14,7 @@ edit, look, edit loop for modeling and animation, on any creature.
 | `rust/crates/gb-parts`, `gb-clay`, `gb-rig` | Shapes, clay meshing, skeleton and skin |
 | `rust/crates/gb-motion` | Clips: gaits, ops, drivers, holds, layers |
 | `rust/crates/gb-gltf`, `gb-game` | GLB files, detail levels and baked textures |
+| `rust/crates/gb-physics` | Solid pieces that swing from a body, on the Rapier solver |
 | `rust/crates/gb-render`, `gb-tools`, `gb-cli` | Drawing, commands and checks, the program and MCP server |
 | `rust/docs` | The guides `globberator guide` prints |
 | `globberator/`, `pf.py` | The Blender round trip, in Python |

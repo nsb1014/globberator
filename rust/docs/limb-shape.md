@@ -87,7 +87,8 @@ It covers the clay, not feathers, plates or a mesh of its own. `build` prints `s
 - `rings`, `apart` and `around` are what was cut into the full skin: how many, how far apart and how long. A joint that no clay
   blends across has 0 and says `why`.
 - `levels` is what each detail level kept, largest first. `at` is where, by how much of the skin goes with the bone: 0.5 is the
-  middle of the bend. An empty list means that the level had no room for that joint. Name fewer joints, or give it more triangles.
+  middle of the bend. `points` is how many points it has on each of those, and `leftOut` how many rings it doesn't have. An empty
+  list means that the level had no room for that joint. Name fewer joints, or give it more triangles.
 
 The cuts leave the skin where it was at rest. In a bend the full skin moves a hair, because an edge now bends where it was
 straight. A dent from [soft skin](soft.md) can settle a little differently.

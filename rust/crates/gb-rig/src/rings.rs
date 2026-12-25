@@ -65,7 +65,9 @@ fn read(recipe: &Recipe, a: &Asset) -> Result<Option<Vec<usize>>> {
 #[derive(Clone, Copy)]
 struct Mid { ends: [u32; 2], t: f32 }
 
-pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
+pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> { cut(a, recipe, POINTS) }
+
+fn cut(a: &mut Asset, recipe: &Recipe, most: usize) -> Result<()> {
     let Some(bones) = read(recipe, a)?.filter(|b| !b.is_empty()) else { return Ok(()) };
     let clay = a.mesh_start.first().copied().unwrap_or(a.vertex_count());
     // New points go in after the clay, and not after the meshes that follow it.
@@ -100,6 +102,9 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
                 if ups % 3 == 0 { out.push(*f); continue; }
                 let k = (0..3).find(|k| up[*k] == (ups == 1)).unwrap();
                 let [o, p, q] = [f[k], f[(k + 1) % 3], f[(k + 2) % 3]];
+                if mids.len() + [p, q].iter().filter(|e| !new.contains_key(&[o.min(**e), o.max(**e)])).count() > most {
+                    return Err(err("recipe.invalidField", recipe.name(), "/skin/rings".into(), format!("the rings would add more than {most} points to the clay"), "Name fewer joints, or make clay.voxel larger"));
+                }
                 let [r, s] = [p, q].map(|e| {
                     let ends = [o.min(e), o.max(e)];
                     *new.entry(ends).or_insert_with(|| {
@@ -123,9 +128,6 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
                 out.extend([[o, r, s], [r, p, q], [r, q, s]]);
             }
             blend = out;
-            if mids.len() > POINTS {
-                return Err(err("recipe.invalidField", recipe.name(), "/skin/rings".into(), format!("the rings would add more than {POINTS} points to the clay"), "Name fewer joints, or make clay.voxel larger"));
-            }
             if new.is_empty() { continue; }
             around.push(long);
             rows.push(Ring { bone: *b, nth: n, of: COUNT, apart: 0.0, around: long });
@@ -209,11 +211,39 @@ fn mix(x: &([u16; 4], [f32; 4]), y: &([u16; 4], [f32; 4]), t: f32, rings: &[&Vec
 }
 
 impl Rings {
-    /// Each level's own rings, by the share of skin that goes with the bone, and how many points it has on them.
-    /// `kept` are a level's rings and `source` its vertices in the full mesh.
+    /// The rings that a level has of a joint, and how many points are on each. `kept` are those that it was to
+    /// keep, and `source` its vertices in the full mesh. Fewer than three points go round nothing.
     pub fn level(&self, bone: usize, kept: &[bool], source: &[u32]) -> Value {
-        let mine: Vec<u16> = (0..self.rows.len()).filter(|r| self.rows[*r].bone == bone && kept[*r]).map(|r| r as u16).collect();
-        let points: std::collections::BTreeSet<u32> = source.iter().copied().filter(|v| self.sets[self.on[*v as usize] as usize].iter().any(|r| mine.contains(r))).collect();
-        json!({"at": mine.iter().map(|r| { let r = &self.rows[*r as usize]; round_dp((2 * r.nth + 1) as f64 / (2 * r.of) as f64, 3) }).collect::<Vec<_>>(), "points": points.len()})
+        let mut points: BTreeMap<u16, std::collections::BTreeSet<u32>> = BTreeMap::new();
+        for v in source { for r in &self.sets[self.on[*v as usize] as usize] { if kept[*r as usize] && self.rows[*r as usize].bone == bone { points.entry(*r).or_default().insert(*v); } } }
+        points.retain(|_, p| p.len() > 2);
+        let of = self.rows.iter().filter(|r| r.bone == bone).count();
+        json!({"at": points.keys().map(|r| { let r = &self.rows[*r as usize]; round_dp((2 * r.nth + 1) as f64 / (2 * r.of) as f64, 3) }).collect::<Vec<_>>(),
+            "points": points.values().map(|p| p.len()).collect::<Vec<_>>(), "leftOut": of - points.len()})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_stops_before_it_adds_too_many_points() {
+        let mut r: Value = serde_json::from_str(include_str!("../../gb-tools/tests/fixtures/bodies/walker.json")).unwrap();
+        r["clay"]["voxel"] = json!(0.03);
+        let plain = crate::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap();
+        r["skin"]["rings"] = json!(["hind_lower"]);
+        let r = Recipe::from_value(r).unwrap();
+        let mut a = plain.clone();
+        cut(&mut a, &r, POINTS).unwrap();
+        let added = a.vertex_count() - plain.vertex_count();
+        assert!(added > 50);
+        for most in [0, added / 2, added - 1] {
+            let mut b = plain.clone();
+            let e = format!("{:?}", cut(&mut b, &r, most).unwrap_err());
+            assert!(e.contains("/skin/rings") && e.contains(&format!("more than {most} points")) && e.contains("voxel"), "{e}");
+            assert!(b.positions == plain.positions && b.indices == plain.indices);
+        }
+        cut(&mut plain.clone(), &r, added).unwrap();
     }
 }

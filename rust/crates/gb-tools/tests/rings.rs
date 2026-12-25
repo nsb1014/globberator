@@ -129,11 +129,14 @@ fn no_triangle_crosses_a_ring_that_a_level_kept() {
                 let (bone, level) = (row["bone"].as_str().unwrap(), &row["levels"][lod]);
                 assert_eq!(level["triangles"].as_u64().unwrap() as usize, f.skin.meshes[lod].triangles.len());
                 let (w, was) = (f.share(lod, bone), plain.share(lod, bone));
-                for at in level["at"].as_array().unwrap().iter().map(|a| a.as_f64().unwrap()) {
+                let list = |k: &str| level[k].as_array().unwrap().iter().map(|a| a.as_f64().unwrap()).collect::<Vec<_>>();
+                assert_eq!(list("at").len() + level["leftOut"].as_u64().unwrap() as usize, row["rings"].as_u64().unwrap() as usize);
+                assert_eq!(list("at").len(), list("points").len());
+                for (at, points) in list("at").into_iter().zip(list("points")).map(|(a, p)| (a, p as usize)) {
                     // A point holds four bones at most, which moves a few a little off the line.
                     let across = |f: &File, w: &[f64]| f.skin.meshes[lod].triangles.iter().filter(|t| t.iter().any(|v| w[*v] < at - 0.012) && t.iter().any(|v| w[*v] > at + 0.012)).count();
                     let on: std::collections::BTreeSet<[u64; 3]> = (0..w.len()).filter(|v| (w[*v] - at).abs() < 0.012).map(|v| f.skin.meshes[lod].positions[v].map(f64::to_bits)).collect();
-                    assert!(across(&f, &w) == 0 && on.len() >= 4 && level["points"].as_u64().unwrap() >= 4, "{name} {bone} lod{lod} at {at}: {} across, {} on it", across(&f, &w), on.len());
+                    assert!(across(&f, &w) == 0 && on.len() >= points && points > 2, "{name} {bone} lod{lod} at {at}: {} across, {} on it", across(&f, &w), on.len());
                     cut += across(&plain, &was);
                     rings.push((bone.to_string(), at, on));
                 }
@@ -145,6 +148,26 @@ fn no_triangle_crosses_a_ring_that_a_level_kept() {
     }
     println!("{crossed} pairs of rings cross");
     assert!(crossed > 4, "{crossed}");
+}
+
+/// A smaller level is made from the largest, so it can't have a ring that one lost, however tight they are.
+#[test]
+fn a_smaller_level_has_no_ring_that_the_largest_lost() {
+    let r = ringed(&knee(), json!(["hind_0", "hind_1"]));
+    for levels in [[3000, 2900, 1500], [1500, 1400, 700], [900, 2500, 500]] {
+        let f = build(&format!("tight-{}", levels[0]), &r, &levels);
+        for row in f.report["skinRings"].as_array().unwrap() {
+            let at = |l: usize| row["levels"][l]["at"].as_array().unwrap().clone();
+            println!("{levels:?} {} {:?} {:?} {:?}", row["bone"], at(0), at(1), at(2));
+            for lod in 0..3 {
+                assert!(at(lod).iter().all(|a| at(0).contains(a)), "{levels:?} {row}");
+                let w = f.share(lod, row["bone"].as_str().unwrap());
+                for a in at(lod).iter().map(|a| a.as_f64().unwrap()) {
+                    assert_eq!(f.skin.meshes[lod].triangles.iter().filter(|t| t.iter().any(|v| w[*v] < a - 0.012) && t.iter().any(|v| w[*v] > a + 0.012)).count(), 0, "{levels:?} lod{lod} {a} {row}");
+                }
+            }
+        }
+    }
 }
 
 /// A level keeps the same rings whatever size the creature is delivered at.

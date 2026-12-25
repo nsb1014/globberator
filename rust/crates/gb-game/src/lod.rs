@@ -161,7 +161,8 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     let mut lods = vec![full.clone()];
     for &t in lower_targets {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
-        let rings = kept(t);
+        // It is made from the largest level, so it can only have rings that level still has.
+        let rings: Vec<bool> = kept(t).iter().zip(&full.rings).map(|(a, b)| *a && *b).collect();
         let on = ringed.then(|| Kept::new(dense.rings, &rings, Some(&full.source)));
         let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
             Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes, on.as_ref());

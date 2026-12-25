@@ -709,8 +709,8 @@ pub fn glide_flags(built: &Value, clips: &Value) -> Vec<Value> {
 /// Soft skin that is pressed further than it can give. Once for each area and what presses
 /// it, at the worst of its clips.
 pub fn soft_flags(clips: &Value) -> Vec<Value> {
-    // How far, when, in which clip, into what, how far as built, why that is an estimate, and whether any skin gave way.
-    let mut worst: std::collections::BTreeMap<(String, String), (f64, f64, String, String, f64, String, bool)> = Default::default();
+    // How far, when, in which clip, into what, how far as built, why that is an estimate, whether any skin gave way, and whether a prescribed material limits the area.
+    let mut worst: std::collections::BTreeMap<(String, String), (f64, f64, String, String, f64, String, bool, bool)> = Default::default();
     let mut few: std::collections::BTreeMap<String, (f64, f64, String, u64)> = Default::default();
     for c in clips.as_array().into_iter().flatten() { for (name, s) in c["soft"].as_object().into_iter().flatten() {
         let clip = || c["name"].as_str().unwrap_or("").to_string();
@@ -720,16 +720,17 @@ pub fn soft_flags(clips: &Value) -> Vec<Value> {
         }
         let still = &s["stillIn"];
         let (Some(by), Some(t), Some(part)) = (still["by"].as_f64(), still["time"].as_f64(), still["part"].as_str()) else { continue };
-        let row = worst.entry((name.clone(), part.to_string())).or_insert((0.0, 0.0, String::new(), String::new(), 0.0, String::new(), false));
-        if by > row.0 { *row = (by, t, clip(), still["into"].as_str().unwrap_or("").to_string(), still["asBuilt"].as_f64().unwrap_or(0.0), still["doubt"].as_str().unwrap_or("").to_string(), s["pressed"].as_f64() > Some(0.0)); }
+        let row = worst.entry((name.clone(), part.to_string())).or_insert((0.0, 0.0, String::new(), String::new(), 0.0, String::new(), false, false));
+        if by > row.0 { *row = (by, t, clip(), still["into"].as_str().unwrap_or("").to_string(), still["asBuilt"].as_f64().unwrap_or(0.0), still["doubt"].as_str().unwrap_or("").to_string(), s["pressed"].as_f64() > Some(0.0), s["materialConstrained"] == true); }
     } }
     let flag = |issue: &str, area: &str, clip: &str, t: f64, look: String| json!({"severity": "warning", "class": "design", "blocking": false, "source": "soft", "issue": issue, "area": area, "clip": clip, "time": t, "look": look});
-    let still = worst.into_iter().map(|((name, part), (by, t, clip, into, built, doubt, gave))| {
+    let still = worst.into_iter().map(|((name, part), (by, t, clip, into, built, doubt, gave, physical))| {
         let built = if built > 0.0 { format!(", {built:.3} of it as built") } else { String::new() };
         let doubt = if doubt.is_empty() { String::new() } else { format!(" ({doubt})") };
         let clear = format!("motion clear --clip {clip} --between {into},{part}");
         // More depth is no help for a limb that is right under the skin.
-        let look = if gave { format!("still {by:.3} into the soft skin {name} after it has given way{built}{doubt}; raise its depth, or turn the limb away with {clear}") }
+        let look = if physical { format!("{by:.3} into {name}{built}{doubt}; a prescribed-pressure material applies here and may limit how far it can give. Check the assigned material and load, or adjust the motion with {clear}") }
+            else if gave { format!("still {by:.3} into the soft skin {name} after it has given way{built}{doubt}; raise its depth, or turn the limb away with {clear}") }
             else { format!("{by:.3} into the soft skin {name}, which doesn't give way at all: the limb is right under the skin there, or goes in only beside its own joint{built}{doubt}. Turn it away with {clear}, or change the motion") };
         let mut f = flag("stillIn", &name, &clip, t, format!("{clip} at {t:.4}s: {part} is {look}"));
         f["part"] = json!(part);

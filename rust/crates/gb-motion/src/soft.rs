@@ -370,7 +370,7 @@ impl<'a> Softs<'a> {
             let before = self.before(a, clip, i);
             let over = if before.is_some() { within } else { 0.0 };
             let [deep, out] = a.limits(before.as_deref());
-            let by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = over + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
+            let by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = (if a.soft.skin[v].material { 0.0 } else { over }) + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
             for w in w.iter_mut() { *w *= by; }
             let (mut far, mut sum, mut all): (f64, f64, f64) = (0.0, 0.0, 0.0);
             for ((x, m), p) in x.iter().zip(&want).zip(a.soft.skin.iter()) { let d = (by * x - m).abs(); far = far.max(d); if *m != 0.0 || *x != 0.0 { sum += d * p.area; all += p.area; } }
@@ -527,7 +527,9 @@ impl<'a> Softs<'a> {
         });
         if gives { return None; }
         let firm = 2 * at.iter().filter(|(_, v)| a.most[*v as usize][0] < self.enough).count() > at.len();
-        let (why, reason) = if firm { ("firm", "the skin that it touches doesn't give: it is outside the area or where it fades out, or it is protected") }
+        let limited = 2 * at.iter().filter(|(_, v)| a.soft.skin[*v as usize].limited && a.most[*v as usize][0] < self.enough).count() > at.len();
+        let (why, reason) = if limited { ("pressureLimit", "the prescribed material pressure and strain allow little or no compression here; change the motion rather than exceeding the material limit") }
+            else if firm { ("firm", "the skin that it touches doesn't give: it is outside the area or where it fades out, or it is protected") }
             else { ("small", "what it touches is too little or too shallow to press in, or right beside its own joint. motion touch says how deep it goes elsewhere") };
         Some(((0..round).max_by(|x, y| on[*x].len().cmp(&on[*y].len()).then(y.cmp(x)))?, why, reason))
     }
@@ -587,7 +589,12 @@ impl<'a> Softs<'a> {
         let on = |of: &[&'_ (usize, Vec<f32>)], i: usize| -> Vec<(&Shape, f64)> { of.iter().filter(|s| s.1[i] != 0.0).map(|(k, w)| (clip.shape(self.asset, *k), w[i] as f64)).collect() };
         let deep: Vec<f64> = (0..t.round).into_par_iter().map(|i| { let on = on(&gives, i); if on.is_empty() { 0.0 } else { -a.out(&on).into_iter().fold(0.0, f64::min) } }).collect();
         let worst = (0..t.round).max_by(|x, y| deep[*x].total_cmp(&deep[*y]).then(y.cmp(x))).unwrap();
-        if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return json!({"pressed": 0.0, "touches": 0.0}); }
+        let with_material = |mut row: Value| {
+            if let Some(physical) = &a.soft.physical { row["physical"] = physical.report(); }
+            if a.soft.skin.iter().any(|p| p.material) { row["materialConstrained"] = json!(true); }
+            row
+        };
+        if touching.is_empty() && deepest.is_empty() && deep[worst] <= 0.0 { return with_material(json!({"pressed": 0.0, "touches": 0.0})); }
         // The volume of the dents alone. A pad keeps its own by moving skin along as well as out.
         let (dents, under): (Vec<_>, Vec<_>) = clip.shapes.iter().partition(|(k, _)| *k >= own);
         let (ins, outs): (Vec<f64>, Vec<f64>) = a.out(&on(&dents, worst)).iter().map(|x| (x.min(0.0), x.max(0.0))).unzip();
@@ -661,7 +668,7 @@ impl<'a> Softs<'a> {
             if built > self.enough { row["stillIn"]["asBuilt"] = json!(round_dp(built, 5)); }
             if let Some(d) = doubt { row["stillIn"]["doubt"] = json!(d); }
         }
-        row
+        with_material(row)
     }
 }
 
@@ -694,7 +701,9 @@ impl Look {
                 last.as_ref().unwrap().2.clone()
             }
         };
-        let homes: std::collections::BTreeSet<u32> = a.soft.skin.iter().filter(|p| p.deep > 0.0).map(|p| s.asset.region[p.vertex]).collect();
+        // A zero-pressure material has no movable nodes, but it still owns
+        // a contact patch. Measure what presses into it rather than hiding a collision.
+        let homes: std::collections::BTreeSet<u32> = a.soft.skin.iter().filter(|p| p.deep > 0.0 || p.limited).map(|p| s.asset.region[p.vertex]).collect();
         homes.into_iter().map(|home| {
             let pair = self.pairs.borrow_mut().entry((home, by)).or_insert_with(|| {
                 let patch = |r: u32| Arc::new(touch::Patch::new(mesh, &|f| self.part[f] == r));

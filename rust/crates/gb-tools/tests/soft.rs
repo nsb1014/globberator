@@ -509,3 +509,101 @@ fn the_row_counts_a_pad_on_the_same_skin() {
     println!("plain {} padded {} file {deep} {}", plain.row(), f.row(), f.report["pads"]);
     assert!((f.row()["pressed"].as_f64().unwrap() - deep).abs() < 0.1 * deep + 1e-3);
 }
+
+/// Prescribing the same pressure and thickness on the same contact geometry
+/// changes the allowable strain, not the export rig or the desired motion.
+/// Sample the actual baked GLBs, including across a key and at every LOD.
+#[test]
+fn physical_pressure_limits_the_exported_dent() {
+    let area = |preset: &str, pressure: f64| json!({
+        "by": ["fin"], "depth": 0.06, "physical": {"preset":preset,"pressurePa":pressure,"thickness":0.2}
+    });
+    let hard = build(&soft(seal(), area("rigid", 20000.0))).unwrap();
+    let loaded = build(&soft(seal(), area("soft", 20000.0))).unwrap();
+    let unloaded = build(&soft(seal(), area("soft", 0.0))).unwrap();
+    let ordinary = build(&soft(seal(), json!({"by":["fin"],"depth":0.06}))).unwrap();
+    println!("physical loaded {} and rigid {}", loaded.built["soft"], hard.built["soft"]);
+    assert!((loaded.built["soft"][0]["physical"]["compressionLimitUnits"].as_f64().unwrap() - 0.04).abs() < 1e-10);
+    assert!((hard.built["soft"][0]["physical"]["compressionLimitUnits"].as_f64().unwrap() - 0.000004).abs() < 1e-10);
+    assert_eq!(unloaded.targets(), 0);
+    assert_eq!(unloaded.at(0, 1.0).deepest(), 0.0);
+    assert_eq!(loaded.glb.joint_positions(Some("press"), 1.0).unwrap(), hard.glb.joint_positions(Some("press"), 1.0).unwrap());
+    for lod in 0..3 {
+        let (rigid, gives, plain) = (hard.at(lod, 1.0).deepest(), loaded.at(lod, 1.0).deepest(), ordinary.at(lod, 1.0).deepest());
+        println!("LOD{lod}: rigid {rigid:.6}; prescribed {gives:.6}; geometric {plain:.6}");
+        assert!(rigid < 0.0001 && gives > 0.020 && gives <= 0.0405 && plain >= gives - 0.0005);
+        assert!(loaded.at(lod, 1.018).deepest() <= 0.0405);
+    }
+    let (before, after) = (hard.overlap("body", "fin_L", 0, 1.0), loaded.overlap("body", "fin_L", 0, 1.0));
+    println!("contact depth {before:.5} -> {after:.5}");
+    assert!(after < 0.8 * before);
+    assert!(!hard.row()["stillIn"].is_null());
+    assert!(!unloaded.row()["stillIn"].is_null(), "zero-pressure contact was hidden: {}", unloaded.row());
+    let told = gb_tools::gates::soft_flags(&json!([hard.report]));
+    assert!(told.iter().any(|f| f["look"].as_str().is_some_and(|s| s.contains("prescribed-pressure material"))));
+    assert!(unloaded.row()["physical"]["pressurePa"] == 0.0);
+}
+
+#[test]
+fn physical_pressure_scales_with_layer_thickness_and_export_units() {
+    let make = |mpu: f64, voxel: f64| {
+        let mut r = soft(seal(), json!({"by":["fin"],"depth":0.06,
+            "physical":{"preset":"soft","pressurePa":40000,"thickness":0.2,"maxStrain":0.15}}));
+        r["scale"] = json!({"metersPerUnit": mpu});
+        r["clay"]["voxel"] = json!(voxel);
+        build(&r).unwrap()
+    };
+    let (small, big, fine) = (make(0.5, 0.018), make(2.0, 0.018), make(0.5, 0.012));
+    for (f, expected) in [(&small, 0.015), (&big, 0.060), (&fine, 0.015)] {
+        let p = &f.built["soft"][0]["physical"];
+        assert!(p["strainLimited"] == true);
+        assert!((p["compressionLimitM"].as_f64().unwrap() - expected).abs() < 1e-10);
+        assert!((p["thicknessM"].as_f64().unwrap() - f.scale * 0.2).abs() < 1e-10);
+        let d = f.at(0, 1.0).deepest();
+        println!("scale {}: resolved {p}, actual {} m", f.scale, d * f.scale);
+        assert!(d > 0.015 && d <= 0.0305, "{d}");
+    }
+    assert!((small.at(0, 1.0).deepest() - big.at(0, 1.0).deepest()).abs() < 0.0001);
+    assert!((small.at(0, 1.0).deepest() - fine.at(0, 1.0).deepest()).abs() < 0.006);
+}
+
+/// A second geometric area cannot make pressure-limited skin more compliant;
+/// a different, nonoverlapping patch can still dent as before.
+#[test]
+fn physical_pressure_is_shared_by_overlapping_areas_only() {
+    let ordinary = json!({"by":["fin"],"depth":0.06});
+    let limited = json!({"by":["fin"],"depth":0.06,
+        "physical":{"preset":"soft","pressurePa":0,"thickness":0.2}});
+    for names in [("first", "second"), ("second", "first")] {
+        let mut r = seal();
+        r["soft"][names.0] = ordinary.clone();
+        r["soft"][names.1] = limited.clone();
+        let f = build(&r).unwrap();
+        assert!(f.at(0, 1.0).deepest() < 1e-4, "{}", f.built["soft"]);
+        assert_eq!(f.report["soft"][names.0]["materialConstrained"], true);
+    }
+    // Even a material allowance equal to the geometric allowance is not an
+    // additional tolerance to spend on the next area's morph mixture.
+    let mut equal = seal();
+    equal["soft"] = json!({"side":{"by":["fin"],"depth":0.03,"physical":{"preset":"soft","pressurePa":15000,"thickness":0.2}},
+        "again":{"by":["fin"],"depth":0.03}});
+    let f = build(&equal).unwrap();
+    assert!(range(&f, 0)[0] <= 0.0305, "{}", f.built["soft"]);
+    let mut r = seal();
+    r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_R.rotation"] = press(0.0, -46.0, 0.0);
+    let side = |name: &str, sign: f64| json!({"by":[name],"depth":0.06,"edge":0.08,"spread":0.12,"falloff":0.02,
+        "mask":{"intersect":[{"region":"body"},{"plane":[0.08*sign,0,0],"normal":[-sign,0,0]}]}});
+    // Identify which named fin lies on which side rather than assume the sign.
+    let a = gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(), &Default::default()).unwrap();
+    let sign = a.bone("fin_0_L").unwrap().rest[0].signum();
+    r["soft"] = json!({"side":side("fin_L",sign),"other":side("fin_R",-sign)});
+    let baseline = build(&r).unwrap();
+    r["soft"]["other"]["physical"] = limited["physical"].clone();
+    let mixed = build(&r).unwrap();
+    let half = |s: &Skin, sgn: f64| s.was.iter().zip(&s.out).filter(|(p,_)| p[0]*sgn>0.12).map(|x|-*x.1).fold(0.0,f64::max);
+    let (before, after) = (baseline.at(0,1.0),mixed.at(0,1.0));
+    println!("nonoverlap ordinary {:.5}->{:.5}, limited {:.5}->{:.5}",half(&before,sign),half(&after,sign),half(&before,-sign),half(&after,-sign));
+    assert!(half(&before,sign) > 0.02 && half(&before,-sign) > 0.02);
+    assert!((half(&before,sign)-half(&after,sign)).abs() < 0.002);
+    assert!(half(&after,-sign) < 0.0005);
+}

@@ -16,11 +16,13 @@ use gb_core::{bvh::Bvh, json, math::*};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub const KEYS: [&str; 15] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note"];
+pub const KEYS: [&str; 16] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note", "physical"];
 /// More than this share of the way through to the other side would fold the skin.
 const MOST: f64 = 0.4;
 #[derive(Clone)]
 pub struct Soft {
+    /// Optional one-way, prescribed-pressure compression of this masked area.
+    pub physical: Option<Physical>,
     /// Its name in the recipe, with the side of a pair.
     pub name: String,
     /// The name without the side.
@@ -53,6 +55,10 @@ pub struct Soft {
 
 /// A vertex of soft skin.
 pub struct Place {
+    /// A material is assigned here, including in an overlapping geometric area.
+    pub material: bool,
+    /// The material actually reduced the geometric allowance at this point.
+    pub limited: bool,
     pub vertex: usize,
     /// Which way it goes out, at rest and without the small bumps.
     pub out: V3,
@@ -63,6 +69,57 @@ pub struct Place {
     pub area: f64,
     /// The places that share an edge with it.
     pub near: Vec<u32>,
+}
+
+/// A simple linear compressive layer loaded by a prescribed normal pressure.
+/// The pressure is an input, NOT derived from intersecting skin or measured forces.
+/// Thickness uses recipe length units (the exported thickness is thickness * metresPerUnit).
+#[derive(Clone, Debug)]
+pub struct Physical {
+    pub preset: String,
+    pub pressure_pa: f64,
+    pub modulus_pa: f64,
+    pub thickness: f64,
+    pub max_strain: f64,
+}
+
+impl Physical {
+    fn read(v: &Value, root: &str, name: &str) -> Result<Self> {
+        let bad = |key: &str, what: &str, fix: &str| err("recipe.invalidField", name, format!("{root}{key}"), what.into(), fix);
+        if !v.is_object() { return Err(bad("", "physical is an object", "Give preset, pressurePa and thickness")); }
+        unknown(v, &["preset", "pressurePa", "modulusPa", "thickness", "maxStrain"], root, name, "prescribed-pressure material")?;
+        let preset = match v.get("preset") {
+            None if v.get("modulusPa").is_some() => "custom",
+            Some(p) => p.as_str().unwrap_or(""),
+            None => "",
+        };
+        // Illustrative engineering starting values, not measured biological constants.
+        let (modulus, strain) = match preset {
+            "rigid" => (1e9, 0.001),
+            "soft" => (1e5, 0.3),
+            "elastic" => (1e6, 0.15),
+            "custom" if v.get("modulusPa").is_some() => (0.0, MOST),
+            "custom" => return Err(bad("/modulusPa", "custom material needs a compressive modulus", "Supply modulusPa in pascals")),
+            _ => return Err(bad("/preset", "unknown physical material", "Choose rigid, soft, elastic, or custom with modulusPa")),
+        };
+        for (key, fix) in [("pressurePa", "Supply the prescribed compressive pressure in pascals (0 is unloaded)"), ("thickness", "Supply the layer thickness in recipe length units")] {
+            if v.get(key).is_none() { return Err(bad(&format!("/{key}"), "physical material needs this field", fix)); }
+        }
+        let n = |k, default, lo, hi| number(v, k, root, name, default, lo, hi);
+        Ok(Self { preset: preset.into(), pressure_pa: n("pressurePa", 0.0, 0.0, 1e12)?,
+            modulus_pa: n("modulusPa", modulus, 1.0, 1e12)?, thickness: n("thickness", 0.0, 1e-9, 1e6)?,
+            max_strain: n("maxStrain", strain, 0.0, MOST)? })
+    }
+
+    pub fn strain(&self) -> f64 { (self.pressure_pa / self.modulus_pa).min(self.max_strain) }
+    pub fn limit(&self) -> f64 { self.thickness * self.strain() }
+    pub fn report(&self) -> Value {
+        json!({"model": "prescribed-pressure linear compression (one-way)", "preset": self.preset,
+            "pressurePa": self.pressure_pa, "modulusPa": self.modulus_pa,
+            "thicknessUnits": self.thickness, "maxStrain": self.max_strain,
+            "strain": self.strain(), "compressionLimitUnits": self.limit(),
+            "strainLimited": self.pressure_pa / self.modulus_pa > self.max_strain})
+    }
 }
 
 /// An edge of this share of the depth, or of the most that the body could give, is coarse enough to be smoothed a step at a time.
@@ -82,6 +139,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
         if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "soft skin needs a depth: how far it can be pressed in", "Add depth, in recipe units")); }
         let depth = n("depth", 0.0, 1e-6, 10.0)?;
+        let physical = v.get("physical").map(|p| Physical::read(p, &format!("{root}/physical"), name)).transpose()?;
         let names: Vec<&str> = v["by"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if names.is_empty() || v["by"].as_array().is_some_and(|a| a.len() != names.len()) { return Err(bad(format!("{root}/by"), "say what presses it", "Write by: [\"PART\"], with the uid of each limb or part. Without _L or _R, both sides count")); }
         let mut by = vec![];
@@ -100,7 +158,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
-            out.push(Soft { name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, given: ["edge", "spread"].map(|k| !v[k].is_null()), edge, spread,
+            out.push(Soft { physical: physical.clone(), name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, given: ["edge", "spread"].map(|k| !v[k].is_null()), edge, spread,
                 bulge: n("bulge", 1.0, 0.0, 1.0)?, release: n("release", 0.1, 0.0, 10.0)?, ease: n("ease", 0.07, 0.0, 1.0)?, shapes: n("shapes", 24.0, 1.0, 128.0)? as usize, skin: Default::default(), carried: Default::default() });
         }
     }
@@ -112,20 +170,62 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
 
 /// Find the places of each on the finished skin, after any cage.
 pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
+    let mut constraints = vec![];
     for i in 0..asset.layout.soft.len() {
         if let Some(s) = asset.layout.shapes.iter().find(|s| s.name.starts_with("soft_")) {
             return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with soft_ belong to soft skin".into(), "Rename the shape"));
         }
         let mut soft = asset.layout.soft[i].clone();
         size(asset, &mut soft);
-        let (skin, carried, row) = places(asset, &soft)?;
+        let (skin, carried, row, limits) = places(asset, &soft)?;
+        constraints.extend(limits);
         asset.layout.soft[i] = soft;
         asset.layout.soft[i].skin = skin.into();
         asset.layout.soft[i].carried = carried.into();
         if asset.report["soft"].is_null() { asset.report["soft"] = json!([]); }
         asset.report["soft"].as_array_mut().unwrap().push(row);
     }
+    if !constraints.is_empty() { constrain(asset, &constraints); }
     Ok(())
+}
+
+/// Overlapping contact areas ordinarily share the largest geometric allowance. Where a
+/// pressure material is explicitly assigned, all of them respect its limit. At the
+/// edge of its mask, fade from that limit to the geometric allowance. The most
+/// restrictive blended limit wins, independent of the order assignments are written.
+fn constrain(asset: &mut Asset, limits: &[(usize, f64, f64)]) {
+    use std::collections::HashMap;
+    let mut maximum: HashMap<usize, [f64; 2]> = HashMap::new();
+    for p in asset.layout.soft.iter().flat_map(|s| s.skin.iter()) {
+        let m = maximum.entry(p.vertex).or_default();
+        *m = [m[0].max(p.deep), m[1].max(p.swell)];
+    }
+    let mut caps: HashMap<usize, [f64; 2]> = HashMap::new();
+    for &(v, share, compression) in limits {
+        let baseline = maximum[&v];
+        let limit = baseline.map(|d| d + share * (compression.min(d) - d));
+        let c = caps.entry(v).or_insert(baseline);
+        *c = [c[0].min(limit[0]), c[1].min(limit[1])];
+    }
+    for (i, s) in asset.layout.soft.iter_mut().enumerate() {
+        // All these vectors were freshly allocated above, not the input mesh's.
+        let skin = std::sync::Arc::get_mut(&mut s.skin).expect("newly resolved soft skin");
+        for p in skin.iter_mut() {
+            if let Some(c) = caps.get(&p.vertex) {
+                let baseline = maximum[&p.vertex];
+                p.material |= p.deep > 0.0 || p.swell > 0.0;
+                p.limited |= (p.deep > 0.0 || p.swell > 0.0) && (c[0] < baseline[0] || c[1] < baseline[1]);
+                p.deep = p.deep.min(c[0]);
+                p.swell = p.swell.min(c[1]);
+            }
+        }
+        let row = &mut asset.report["soft"][i];
+        row["vertices"] = json!(skin.iter().filter(|p| p.deep > 0.0).count());
+        if let Some(physical) = &s.physical {
+            row["physical"] = physical.report();
+            row["physical"]["resolvedMaxInUnits"] = json!(skin.iter().map(|p| p.deep).fold(0.0, f64::max));
+        }
+    }
 }
 
 /// A deep dent in a small body would draw in all of it, so by default it goes no wider than a
@@ -149,7 +249,7 @@ fn thick(asset: &Asset, soft: &Soft) -> Option<f64> {
     thick.get(thick.len() / 2).copied()
 }
 
-fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>, Value)> {
+fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>, Value, Vec<(usize, f64, f64)>)> {
     let n = asset.vertex_count();
     let at = |v: usize| [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64);
     let path = format!("/soft/{}", soft.id);
@@ -171,7 +271,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     for f in clay_faces.chunks_exact(3) { let [a, b, c] = [f[0], f[1], f[2]].map(|v| at(v as usize)); let s = len(cross(sub(b, a), sub(c, a))) / 6.0; for v in f { area[*v as usize] += s; } }
     let mut index = vec![u32::MAX; clay];
     for (i, v) in some.iter().enumerate() { index[*v] = i as u32; }
-    let mut skin: Vec<Place> = some.iter().map(|&v| Place { vertex: v, out: [0, 1, 2].map(|k| asset.normals[3 * v + k] as f64), deep: 0.0, swell: 0.0, area: area[v], near: near[v].iter().map(|u| index[*u as usize]).filter(|u| *u != u32::MAX).collect() }).collect();
+    let mut skin: Vec<Place> = some.iter().map(|&v| Place { material: false, limited: false, vertex: v, out: [0, 1, 2].map(|k| asset.normals[3 * v + k] as f64), deep: 0.0, swell: 0.0, area: area[v], near: near[v].iter().map(|u| index[*u as usize]).filter(|u| *u != u32::MAX).collect() }).collect();
     // Which way is out is smoothed as far over fine clay as over coarse, or a crease in fine
     // clay would send its places every way. `pass` takes four steps for each halving of a cell.
     let coarse = STEP * thick(asset, soft).map_or(soft.depth, |t| soft.depth.min(MOST * t));
@@ -193,6 +293,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
         return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), &format!("Lower depth to {:.4} or less", MOST * thickest)));
     }
     for _ in 0..8 { crate::detail::pass(&fine, &mut thick, |i, x, _| skin[i].near.iter().fold(x[i], |s, u| s + x[*u as usize]) / (1 + skin[i].near.len()) as f64); }
+    let mut limits = vec![];
     for (i, p) in skin.iter_mut().enumerate() {
         let most = soft.depth.min(MOST * thick[i]);
         (p.out, p.deep, p.swell) = (out[i], most * on[p.vertex], most * swells[p.vertex]);
@@ -202,7 +303,20 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     let (all, thin) = skin.iter().filter(|p| on[p.vertex] > 0.3).fold((0.0, 0.0), |s, p| (s.0 + p.area, s.1 + if p.deep < 0.95 * soft.depth * on[p.vertex] { p.area } else { 0.0 }));
     let mut row = json!({"name": soft.name, "vertices": skin.iter().filter(|p| p.deep > 0.0).count(), "area": round_dp(all, 4)});
     if thin > 0.01 * all { row["thin"] = json!({"share": round_dp(thin / all, 3), "depth": round_dp(MOST * thick.iter().copied().fold(f64::INFINITY, f64::min), 4)}); }
-    Ok((skin, under, row))
+    if let Some(physical) = &soft.physical {
+        let compression = physical.limit();
+        for p in &mut skin {
+            if on[p.vertex] > 0.0 { limits.push((p.vertex, on[p.vertex], compression)); }
+            let (deep, swell) = (p.deep.min(compression * on[p.vertex]), p.swell.min(compression * swells[p.vertex]));
+            p.material = p.deep > 0.0 || p.swell > 0.0;
+            p.limited = deep < p.deep || swell < p.swell;
+            (p.deep, p.swell) = (deep, swell);
+        }
+        row["physical"] = physical.report();
+        row["physical"]["resolvedMaxInUnits"] = json!(skin.iter().map(|p| p.deep).fold(0.0, f64::max));
+        row["vertices"] = json!(skin.iter().filter(|p| p.deep > 0.0).count());
+    }
+    Ok((skin, under, row, limits))
 }
 
 /// Whether what presses the skin can get to a place: no further from where it joins than it
@@ -229,4 +343,44 @@ fn neighbours(asset: &Asset, clay: usize) -> Vec<Vec<u32>> {
     }
     for n in &mut near { n.sort_unstable(); n.dedup(); }
     near
+}
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+    #[test]
+    fn linear_pressure_compression_is_scale_aware_and_bounded() {
+        let p = |v: Value| Physical::read(&v, "/soft/test/physical", "test").unwrap();
+        let hard = p(json!({"preset":"rigid","pressurePa":20000,"thickness":0.2}));
+        let soft = p(json!({"preset":"soft","pressurePa":20000,"thickness":0.2}));
+        assert!((soft.limit() - 0.04).abs() < 1e-12);
+        assert!((hard.limit() - 0.000004).abs() < 1e-12);
+        let twice = p(json!({"preset":"soft","pressurePa":20000,"thickness":0.4}));
+        assert!((twice.limit() - 2.0 * soft.limit()).abs() < 1e-12);
+        let unloaded = p(json!({"preset":"soft","pressurePa":0,"thickness":0.2}));
+        assert_eq!(unloaded.limit(), 0.0);
+        let capped = p(json!({"modulusPa":100000,"pressurePa":200000,"thickness":0.2,"maxStrain":0.1}));
+        assert!((capped.limit() - 0.02).abs() < 1e-12);
+        assert_eq!(capped.report()["strainLimited"], true);
+        let override_preset = p(json!({"preset":"rigid","modulusPa":100000,"pressurePa":20000,"thickness":0.2,"maxStrain":0.3}));
+        assert_eq!(override_preset.limit(), soft.limit());
+    }
+    #[test]
+    fn rejects_ambiguous_or_nonphysical_inputs() {
+        for (v, field) in [
+            (json!(null), "/physical"),
+            (json!({"preset":"flesh","pressurePa":10,"thickness":1}), "/preset"),
+            (json!({"preset":"soft","thickness":1}), "/pressurePa"),
+            (json!({"preset":"soft","pressurePa":10}), "/thickness"),
+            (json!({"preset":"custom","pressurePa":10,"thickness":1}), "/modulusPa"),
+            (json!({"modulusPa":0,"pressurePa":10,"thickness":1}), "/modulusPa"),
+            (json!({"preset":"soft","pressurePa":-1,"thickness":1}), "/pressurePa"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":0}), "/thickness"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"maxStrain":0.8}), "/maxStrain"),
+            (json!({"preset":"soft","pressurePa":10,"thickness":1,"presssure":1}), "/presssure")
+        ] {
+            let error = Physical::read(&v, "/soft/test/physical", "test").unwrap_err();
+            assert!(format!("{error:#}").contains(field), "{v}: {error:#}");
+        }
+    }
 }

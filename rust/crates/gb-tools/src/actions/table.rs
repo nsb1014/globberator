@@ -321,5 +321,6 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("links", "rig.links", "linkage bars jaw beak piston four bar mechanism closed loop connected rods"),
     ("loose", "loose", "belly jiggle wobble dewlap jowl ears flop sway secondary motion fat bounce drag settle overlap action"),
     ("soft", "soft", "arm presses into belly skin gives way dent squish soft tissue bulge beside contact fat flesh pressure"),
+    ("soft#prescribed-pressure-material", "soft.physical", "prescribed load physical material compressive modulus strain rigid compliant elastic thickness normal pressure pascals stiffness"),
     ("pads", "pads", "lying down rest on ground flatten belly weight seal sit body touches floor flat contact"),
 ];

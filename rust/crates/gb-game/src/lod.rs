@@ -24,7 +24,9 @@ pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub ind
     /// Dense vertices every LOD keeps (a feature's attachment points).
     pub locked: Option<&'a [bool]>,
     /// How far each shape moves each dense vertex, and each mix of them that plays.
-    pub shapes: Vec<&'a [[f32; 3]]> }
+    pub shapes: Vec<&'a [[f32; 3]]>,
+    /// Edges that run round joints, which triangles are only taken away along.
+    pub rings: Rings<'a> }
 
 fn compact(indices: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let max = indices.iter().copied().max().unwrap_or(0) as usize;
@@ -66,6 +68,39 @@ pub fn welded_normals(positions: &[f32], indices: &[u32], group: &[u32], fallbac
     }).collect()
 }
 
+/// The most of a level's corners that rings get. With half of this a bend gained less, and with rings
+/// round every joint of four legs the form at rest lost more than any bend gained.
+const SHARE: f64 = 0.2;
+/// How close rings may be, against an even edge. At 0.8 a knee lost more at rest, for a little more in its bend.
+const NEAR: f64 = 1.2;
+
+/// The ring that each vertex lies on, counted from 1, and what each ring is.
+#[derive(Clone, Copy, Default)]
+pub struct Rings<'a> { pub on: &'a [u16], pub rows: &'a [gb_rig::rings::Ring] }
+
+impl Rings<'_> {
+    /// The rings to keep with this many triangles for all of this skin. Rings closer together than
+    /// about the other edges would take triangles from the form, so every other one goes until they
+    /// aren't, and the last too where a joint is itself so thin.
+    fn kept(&self, area: f64, triangles: usize) -> Option<Vec<u16>> {
+        if self.on.is_empty() { return None; }
+        // An even triangle of its share of the area has sides of this length.
+        let edge = (4.0 / 3f64.sqrt() * area / triangles as f64).sqrt();
+        let mut near = NEAR;
+        let keep = loop {
+            let keep: Vec<bool> = self.rows.iter().map(|r| {
+                let middle = r.of / 2;
+                let step = (0..).map(|k| 1usize << k).find(|s| *s as f64 * r.apart >= near * edge || *s > middle).unwrap();
+                r.around > 5.0 * near * edge && r.nth.abs_diff(middle) % step == 0
+            }).collect();
+            let long: f64 = self.rows.iter().zip(&keep).filter(|x| *x.1).map(|x| x.0.around).sum();
+            if long / edge <= SHARE * triangles as f64 / 2.0 { break keep; }
+            near *= 1.2;
+        };
+        Some(self.on.iter().map(|r| if *r > 0 && keep[*r as usize - 1] { *r } else { 0 }).collect())
+    }
+}
+
 pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(Vec<Lod>, Atlas)> {
     let padding = (resolution as f64 / 256.0).round().max(2.0) as u32;
     let Some((&base_target, lower_targets)) = targets.split_first() else {
@@ -74,8 +109,12 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     if base_target == 0 || lower_targets.contains(&0) {
         bail!("LOD triangle targets must be positive");
     }
+    let area: f64 = dense.indices.chunks_exact(3).map(|t| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| { let i = 3 * i as usize; [0, 1, 2].map(|k| dense.positions[i + k] as f64) });
+        0.5 * gb_core::len(gb_core::cross(gb_core::sub(b, a), gb_core::sub(c, a)))
+    }).sum();
     let lod0 = simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
-        None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes);
+        None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes, dense.rings.kept(area, base_target).as_deref());
     let (base_idx, base_remap) = compact(&lod0);
     let base_pos = gather(dense.positions, &base_remap, 3);
     let base_nrm = gather(dense.normals, &base_remap, 3);
@@ -109,8 +148,9 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     let mut lods = vec![full.clone()];
     for &t in lower_targets {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
+        let rings: Option<Vec<u16>> = dense.rings.kept(area, t).map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
-            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes);
+            Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes, rings.as_deref());
         let (ci, remap) = compact(&idx);
         let positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);

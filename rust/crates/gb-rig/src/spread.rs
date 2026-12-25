@@ -80,7 +80,7 @@ fn add_to(mix: &mut Vec<(usize, f64)>, bone: usize, w: f64) { match mix.iter_mut
 
 /// The skin holds four bones. One that has to go gives its weight to the nearest that stays, a
 /// knee's to the hip or the ankle and not to the body, so that a limb keeps its share.
-fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64)> {
+pub(crate) fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64)> {
     mix.retain(|e| e.1 > 0.0);
     mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let up = |b: usize| -> Vec<usize> { std::iter::successors(Some(b), |b| parent[*b]).collect() };

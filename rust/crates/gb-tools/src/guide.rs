@@ -32,7 +32,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "clay-detail": "Finer clay for a face, a hand or a foot, and coarse clay for the rest",
         "trunk-frames": "Bend or roll the trunk, or make its sides differ",
         "creature-assembly": "Put limbs, tips and parts together",
-        "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, or stop its skin tearing as it swings",
+        "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, stop its skin tearing as it swings, or keep a far bend smooth in the smaller detail levels",
         "tips-and-hinges": "Feet, hands, claws and hinged pieces",
         "rows": "Scales, plates, spines and feathers, and which lies on top",
         "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",

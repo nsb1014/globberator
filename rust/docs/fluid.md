@@ -49,7 +49,10 @@ velocity. This signed pressure works from either side, including membranes,
 and does not depend on triangle winding. It can overestimate loads on
 overlapping panels and the back of a solid. The transverse component is the
 part of local pressure not parallel to local relative velocity, **not a measured
-airfoil lift**. A moving fin can impart horizontal force; the prescribed motion
+airfoil lift**. The dense clay's finite triangulation can create small
+lateral forces even on a nominally symmetric body; treat small side forces
+as numerical noise, not physical sideways thrust, and check convergence
+with a refined clay size before interpreting them. A moving fin can impart horizontal force; the prescribed motion
 supplies its energy. Increase authored clip fps to resolve very rapid motion.
 
 Archimedes' buoyancy is density × 9.81 × the disjoint closed **rest** volume

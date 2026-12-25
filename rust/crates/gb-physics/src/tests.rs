@@ -11,7 +11,7 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default(), fluid: vec![] }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default(), fluid: vec![], buoyancy: vec![] }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -482,4 +482,65 @@ fn fluid_load_trace_is_sampled_by_interval_and_rotating_laps_refuse() {
     assert!(swing(&link,&d,RATE).unwrap_err().contains("rotating lap"));
     d.lap.0=QID;d.fluid.pop();
     assert!(swing(&link,&d,RATE).unwrap_err().contains("one finite COM wrench"));
+}
+
+/// The effective weight is evaluated in the same upright reference as the
+/// normal gravity motor, including children's moments. Equal forces at
+/// different centres still make a couple; mass alone does not tell it.
+#[test]
+fn neutral_buoyancy_and_unequal_centres_on_nested_links() {
+    let mut l=[rod(None,0.5,2.0,2.0,0.5),rod(Some(0),0.3,1.0,2.0,0.5)];
+    l[0].centre=[0.25,0.0,0.0];l[1].joint=[0.5,0.0,0.0];l[1].centre=[0.15,0.0,0.0];
+    let mut b=[0,1].map(|i|Buoyancy{force:l[i].mass*GRAVITY,centre:l[i].centre});
+    let effective=weight(&l,|_|QID,&b);
+    assert!(effective.iter().all(|t|len(*t)<1e-12));
+    b[1].centre[0]+=0.04;
+    let couple=weight(&l,|_|QID,&b);
+    near(couple[0][2],0.04*GRAVITY,1e-12);
+    near(couple[1][2],0.04*GRAVITY,1e-12);
+}
+
+/// Neutral and half-buoyant powered horizontal links hold their authored
+/// pose; limp still responds to the real external force and weight.
+#[test]
+fn buoyancy_only_changes_the_powered_effective_weight_counter_torque() {
+    let link=|freq:f64|{
+        let mut l=rod(None,0.5,2.0,freq,0.7);
+        l.centre=[0.25,0.0,0.0];l.axis=Some([0.0,0.0,1.0]);l.hinge=true;l
+    };
+    let make=|share:f64|{
+        let mut d=drive(1,1.0,60.0,false,|_|(QID,[0.0;3]));
+        d.fluid=vec![vec![Wrench{force:[0.0,share*2.0*GRAVITY,0.0],moment:[0.0;3]}];d.aim[0].len()-1];
+        d.buoyancy=vec![Buoyancy{force:share*2.0*GRAVITY,centre:[0.25,0.0,0.0]}];d
+    };
+    for freq in [1.5,5.0] {
+        for share in [0.5,1.0] {
+            let d=make(share);let s=swing(&[link(freq)],&d,RATE).unwrap();
+            assert!(s.turns[0].iter().all(|q|angle(*q).abs()<1e-4),"{freq} {share}");
+            near(s.fluid_impulse[1],share*2.0*GRAVITY,1e-9);
+            near(s.pull.0,(1.0-share)*2.0*GRAVITY,0.03);
+        }
+    }
+    // Same buoyancy and gravity magnitude, distinct physical centres: the
+    // powered motor cancels the couple in its upright aim; limp does not.
+    let mut couple=make(1.0);
+    couple.buoyancy[0].centre[0]+=0.04;
+    for row in &mut couple.fluid { row[0].moment[2]=0.04*2.0*GRAVITY; }
+    let a=swing(&[link(2.0)],&couple,RATE).unwrap();
+    assert!(a.turns[0].iter().all(|q|angle(*q).abs()<1e-4));
+    let b=swing(&[link(0.0)],&couple,RATE).unwrap();
+    assert!(angle(*b.turns[0].last().unwrap())>0.1);
+    let mut neutral=make(1.0);
+    let no=make(0.5);
+    let a=swing(&[link(0.0)],&neutral,RATE).unwrap();
+    assert!(a.turns[0].iter().all(|q|angle(*q).abs()<1e-4));
+    let b=swing(&[link(0.0)],&no,RATE).unwrap();
+    assert!(angle(*b.turns[0].last().unwrap()) < -0.5);
+    neutral.buoyancy.clear();
+    let c=swing(&[link(0.0)],&neutral,RATE).unwrap();
+    assert_eq!(a.turns,c.turns,"limp must not use the compensation");
+    let mut no_trim=no.clone();no_trim.buoyancy.clear();
+    assert_eq!(b.turns,swing(&[link(0.0)],&no_trim,RATE).unwrap().turns);
+    let original=drive(1,1.0,60.0,false,|_|(QID,[0.0;3]));
+    assert_eq!(swing(&[link(2.0)],&original,RATE).unwrap().turns,swing(&[link(2.0)],&make(0.0),RATE).unwrap().turns);
 }

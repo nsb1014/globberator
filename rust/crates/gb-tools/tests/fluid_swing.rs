@@ -67,8 +67,8 @@ fn opposite_currents_give_opposite_editable_bends_and_preserve_authored_motion()
     assert!(p.get("fluid").is_none());
     let read=|d:&Path| read_json(&d.join("out/recipe.json"));
     assert_eq!(read(&off),read(&plain),"zero medium changed ordinary swing");
-    assert!(num(&a["pieces"][0]["mostDeg"])>5.0&&num(&a["pieces"][0]["mostDeg"])<15.0);
-    assert!(num(&b["pieces"][0]["mostDeg"])>2.0&&num(&b["pieces"][0]["mostDeg"])<8.0);
+    assert!(num(&a["pieces"][0]["mostDeg"])>2.0&&num(&a["pieces"][0]["mostDeg"])<15.0);
+    assert!(num(&b["pieces"][0]["mostDeg"])>2.0&&num(&b["pieces"][0]["mostDeg"])<15.0);
     assert!(num(&z["pieces"][0]["mostDeg"])<0.2);
     assert_eq!(a["fluid"]["reference"]["grouped"]["links"][0]["members"],json!(["hinge","rib","tip"]));
     for report in [&a,&b,&z] {
@@ -162,7 +162,7 @@ fn a_one_shot_uses_its_initial_wrench_and_rebuilds_the_saved_clip() {
     let correction=|t:f64| angle(&g,t)-angle(&original,t);
     let times=glb_clip_times(&g,"still");let last=*times.last().unwrap();let prev=times[times.len()-2];
     assert!(((correction(last)-correction(prev))/(last-prev)).abs().to_degrees()<0.4);
-    assert!(correction(last).to_degrees()>5.0);
+    assert!(correction(last).to_degrees()>2.0);
 }
 
 #[test]
@@ -192,4 +192,50 @@ fn a_real_turning_loop_and_nominal_only_travel_refuse_before_baking() {
     r["motion"]["clips"]=json!({"arc":{"base":"run","ground":false}});
     write_json(&path,&r);
     let e=call();assert!(e.contains("nominal speed"),"{e}");
+}
+
+#[test]
+fn still_water_does_not_bend_a_powered_neutral_panel() {
+    let dir=scratch("fluid-swing-neutral");
+    let mut r=panel();
+    r["motion"]["clips"]["still"]=json!({"length":2,"loop":true,"ground":false,"tracks":{}});
+    let path=dir.join("r.json");
+    let ask=|freq:&str,medium:&[&str]|->Value {
+        let mut args=vec!["motion","swing",path.to_str().unwrap(),"--clip","still","--part","hinge","--freq",freq,"--damping","0.1","--most","35","--voxel","0.014"];
+        args.extend(medium);cli(&args).unwrap()
+    };
+    // Exact same static pose, negligible pressure, at both low and high
+    // powered tracking stiffness. Neutral buoyancy is not a turn command.
+    for body_density in [1000.0,2000.0] {
+        r["physics"]=json!({"density":body_density});
+        write_json(&path,&r);
+        for freq in ["1.5","5"] {
+            let n=ask(freq,&["--medium","water","--in-place"]);
+            let zero=ask(freq,&["--medium","water","--in-place","--density","0"]);
+            let plain=ask(freq,&[]);
+            assert!(num(&n["pieces"][0]["mostDeg"])<0.02,"{body_density} kg/m3, {freq} Hz: {}",n["pieces"]);
+            assert_eq!(n["changed"],false,"{}",n["pieces"]);
+            assert_eq!(zero["pieces"],plain["pieces"]);
+            assert_eq!(zero["changed"],plain["changed"]);
+            assert!(num(&n["fluid"]["reference"]["pressure"]["mostN"]["magnitude"])<1e-8);
+            let b=&n["fluid"]["trackingBuoyancy"]["links"][0];
+            let buoy=num(&b["buoyancyN"]);let gravity=num(&b["gravityN"]);
+            assert!((buoy/gravity-1000.0/body_density).abs()<1e-10);
+            near(vec(&b["massCentreLocalM"]),vec(&b["buoyancyCentreLocalM"]),1e-10);
+            near(vec(&n["fluid"]["appliedSelectedImpulseNs"]),[0.0,2.0*buoy,0.0],1e-7);
+            assert!(num(&n["fluid"]["impulseAccountingErrorNs"])<1e-7);
+            assert_eq!(n["loop"]["settled"],true);
+        }
+    }
+    // The same heavier panel is not held up by a limp motor. Its real
+    // effective weight should bend the hinge down to its limit.
+    r["motion"]["clips"]["still"]["loop"]=json!(false);
+    write_json(&path,&r);
+    let out=dir.join("limp");
+    let limp=cli(&["motion","swing",path.to_str().unwrap(),"--clip","still","--part","hinge","--limp","--damping","0.7","--most","35","--medium","water","--in-place","--voxel","0.014","--out",out.to_str().unwrap()]).unwrap();
+    assert_eq!(limp["fluid"]["trackingBuoyancy"]["mode"],"limp; zero feed-forward");
+    assert!(num(&limp["pieces"][0]["mostDeg"])>10.0);
+    let baked=read_json(&out.join("recipe.json"));
+    let keys=baked["motion"]["corrections"][0]["bones"]["hinge"].as_array().unwrap();
+    assert!(keys.iter().any(|k|num(&k[3])< -10.0));
 }

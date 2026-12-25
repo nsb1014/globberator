@@ -9,7 +9,7 @@ use super::*;
 use gb_motion::correct::{self, Curve};
 use gb_motion::dynamics::{still_inside, Chain, DynParams};
 use gb_motion::{Clip, Poser};
-use gb_physics::{Drive, Link, Room};
+use gb_physics::{Buoyancy, Drive, Link, Room};
 use anyhow::anyhow;
 use gb_rig::Asset;
 use gb_rig::mass::{masses, together, Mass, COLUMNS};
@@ -199,6 +199,31 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         }
         _=>None
     };
+    // Match the disjoint rest volumes used by the actual fluid analysis.
+    // A bone's mass centre is also its volume centre, since density is
+    // uniform inside that bone's measured part. Across a rigid lump this
+    // is not necessarily true: density or explicit masses can differ.
+    let buoyancy: Vec<Buoyancy> = if let (Some(g),Some(scan))=(&grouping,&fluid_before) {
+        let rho=scan.report["medium"]["density"].as_f64().context("fluid density")?;
+        let mut volume=vec![0.0;links.len()];
+        let mut centres=vec![[0.0;3];links.len()];
+        for (x,i) in g.owner.iter().enumerate().filter_map(|(x,i)|i.map(|i|(x,i))) {
+            let v=weights.volume[x].0;
+            if v==0.0 {continue;}
+            let b=heavy[i];
+            let local=sub(weights.bones[x].at,scale(asset.bones[x].rest,s));
+            let q=quat_mul(quat_conj(sq[b]),sq[x]);
+            let at=add(scale(quat_rotate(quat_conj(sq[b]),sub(sp[x],sp[b])),s),quat_rotate(q,local));
+            volume[i]+=v;
+            centres[i]=add(centres[i],scale(at,v));
+        }
+        volume.into_iter().zip(centres).map(|(v,c)|{
+            ensure!(v>0.0&&v.is_finite(), "fluid swing needs a closed displaced volume for every piece");
+            let b=Buoyancy{force:rho*gb_physics::GRAVITY*v,centre:scale(c,1.0/v)};
+            ensure!(b.force.is_finite()&&b.centre.iter().all(|x|x.is_finite()),"fluid swing has a nonfinite buoyancy centre or force");
+            Ok(b)
+        }).collect::<Result<_>>()?
+    } else {vec![]};
     // Where the clip takes the whole creature, in metres. A loop that goes straight on at one speed says nothing, and throws nothing.
     let mut way: Vec<(Quat, V3)> = if let (Some(f),Some(c))=(fluid,&reference) {
         let travel=super::fluid::Travel::read(c,f,s)?;
@@ -264,7 +289,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         passes += 1;
         let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
         let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, touch,
-            fluid: fluid_before.as_ref().map_or_else(Vec::new,|a|a.wrenches.clone()) };
+            fluid: fluid_before.as_ref().map_or_else(Vec::new,|a|a.wrenches.clone()), buoyancy: buoyancy.clone() };
         let swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
         // As turns on top of the clip as it is now, with any spring it has.
         let mut curves: Vec<(usize, Curve)> = heavy.iter().enumerate().map(|(i, b)| {
@@ -363,6 +388,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             "reference":old.compact(),"candidate":now.compact(),"candidateMinusReference":changed,
             "appliedSelectedImpulseNs":swung.fluid_impulse,"expectedSelectedImpulseNs":expected,
             "impulseAccountingErrorNs":len(sub(swung.fluid_impulse,expected)),
+            "trackingBuoyancy":{"mode":if a.limp {"limp; zero feed-forward"}else{"powered; effective weight in upright reference"},
+                "links":heavy.iter().zip(links.iter().zip(&buoyancy)).map(|(bone,(l,b))|json!({
+                    "bone":name(*bone),"gravityN":l.mass*gb_physics::GRAVITY,"buoyancyN":b.force,
+                    "effectiveWeightN":l.mass*gb_physics::GRAVITY-b.force,"massCentreLocalM":l.centre,"buoyancyCentreLocalM":b.centre
+                })).collect::<Vec<_>>(),
+                "note":"Buoyancy modifies only powered tracking's nominal gravity counter-torque, about each joint including its selected descendants. The actual fluid wrench remains applied once. Distinct centres can give a couple even at neutral total density; limp gets no compensation."},
             "savedSkin":{"maxDisplacementM":moved.0,"timeS":moved.1,"vertex":moved.2,"looks":2*n-1,"note":"actual posed dense skin vs original clip, not LOD or strain acceptance"},
             "correctionId":id,"note":"Only selected rigid links receive prescribed fluid impulse. Pull excludes this impulse; prescribed carrier load is reported but carrier dynamics are not solved. Candidate loads are a new measurement and were not used to solve it. The first wrench is frozen for one-shot pre-settling."
         });

@@ -152,7 +152,12 @@ The solver samples the finished unsprung **reference** skin on every
 interval and maps pressure and rest-volume buoyancy to the nearest
 selected ancestor exactly once. It transforms moment from the body COM
 to each reference link's COM, then applies world force at the moving
-simulated COM plus that free moment. The ordinary tracking motor still assumes its original gravity compensation; buoyancy is an added external force, not a retuned motor. The kinematic carrier follows its
+simulated COM plus that free moment. The powered tracking motor counters **effective weight** (gravity less known
+rest-volume buoyancy), in the same upright-carrier reference convention as
+ordinary swing. It does not cancel pressure or tangential drag. The actual
+buoyancy force is applied once, not again by the motor. A limp link receives
+no weight compensation. Mass and displaced-volume centres need not coincide:
+even equal total weight and buoyancy can create a couple. The kinematic carrier follows its
 authored motion: its own fluid loads are reported, not solved. Reported
 carrier pull subtracts the impulse exerted by fluid on simulated links.
 For a one-shot clip the first wrench is held constant during initial
@@ -163,8 +168,10 @@ The usual editable correction ID is used, replacing its own previous
 answer (not accumulating another swing). Report `fluid.reference` is
 the frozen one-way estimate used by the solver; `fluid.candidate` is
 a fresh fluid diagnosis of the rebuilt answer, including signed changes
-in load and estimated missing external force. The second estimate does
-not feed back into the answer. `appliedSelectedImpulseNs` distinguishes
+in load and estimated missing external force. The second estimate does not feed back into the answer. The **extra swing itself meets no dynamic
+fluid drag** in this one-way approximation: raise `--damping` if you want a
+water-damped response. `trackingBuoyancy` reports the effective weight and
+separate centres used by the powered motor. `appliedSelectedImpulseNs` distinguishes
 the actual external impulse from carrier effort. `savedSkin` measures
 posed dense skin displacement; review the candidate's all-LOD skin,
 contacts, and natural motion at normal speed before keeping it.

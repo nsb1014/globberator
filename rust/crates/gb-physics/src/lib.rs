@@ -78,7 +78,16 @@ pub struct Drive {
     /// rigid piece. Force acts at that piece's COM, moment is about that COM.
     /// A repeating drive must have a repeating world wrench, not a rotated lap.
     pub fluid: Vec<Vec<Wrench>>,
+    /// Known upward rest-volume buoyancy for powered gravity compensation,
+    /// in the same upright reference as ordinary weight. The force is
+    /// already in the fluid trace, so this must never apply another force.
+    pub buoyancy: Vec<Buoyancy>,
 }
+
+/// Rest-volume force and its centre in the rigid link's rest axes, relative
+/// to its joint (not necessarily its mass centre). Force is upward in N.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Buoyancy { pub force: f64, pub centre: V3 }
 
 /// A prescribed external force in N and a free moment in Nm about its COM.
 #[derive(Clone, Copy, Debug, Default)]
@@ -377,13 +386,20 @@ fn springs(links: &[Link]) -> Vec<f64> {
     out
 }
 
-/// The pull of the weight of all that hangs on each joint, in the axes of what it hangs on.
-fn weight(links: &[Link], turns: impl Fn(usize) -> Quat) -> Vec<V3> {
+/// The moment of effective weight of all that hangs on each joint, in
+/// the axes of what it hangs on, with the body upright. A powered tracker
+/// counters known gravity and rest-volume buoyancy alike, but never drag.
+/// Different mass and volume centres retain their force couple.
+fn weight(links: &[Link], turns: impl Fn(usize) -> Quat, buoyancy: &[Buoyancy]) -> Vec<V3> {
     let at = stand(links, turns);
     (0..links.len()).map(|j| {
         let t = below(links, j).into_iter().fold([0.0; 3], |t, i| {
             let r = sub(add(at[i].1, quat_rotate(at[i].0, links[i].centre)), at[j].1);
-            add(t, cross(r, [0.0, -GRAVITY * links[i].mass, 0.0]))
+            let gravity = add(t, cross(r, [0.0, -GRAVITY * links[i].mass, 0.0]));
+            if let Some(b) = buoyancy.get(i).filter(|b| b.force != 0.0) {
+                let volume = sub(add(at[i].1, quat_rotate(at[i].0, b.centre)), at[j].1);
+                add(gravity, cross(volume, [0.0, b.force, 0.0]))
+            } else { gravity } // exact ordinary path, including density zero
         });
         quat_rotate(quat_conj(links[j].on.map_or(QID, |o| at[o].0)), t)
     }).collect()
@@ -397,6 +413,10 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let h = 1.0 / (drive.fps * per as f64);
     let frames = n - 1;
     let has_fluid = !drive.fluid.is_empty();
+    if !drive.buoyancy.is_empty() && (!has_fluid || drive.buoyancy.len() != links.len() ||
+        drive.buoyancy.iter().any(|b| !b.force.is_finite() || b.force < 0.0 || b.centre.iter().any(|x|!x.is_finite()))) {
+        return Err("buoyancy compensation needs a fluid trace and one valid upward rest-volume force and centre per piece".into());
+    }
     if has_fluid {
         if drive.fluid.len() != frames || drive.fluid.iter().any(|row| row.len() != links.len() || row.iter().any(|w| !w.finite())) {
             return Err("fluid drive needs one finite COM wrench per piece per interval".into());
@@ -414,8 +434,10 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     if work(if drive.round { 4 } else { 1 }) > MOST { return Err(format!("{} s with {} pieces is too long to simulate. Use a shorter clip or fewer bones", round_dp(frames as f64 / drive.fps, 1), links.len())); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     let heft = heft(links);
-    // What holds the clip's pose up while the body stands upright.
-    let holds: Vec<Vec<V3>> = (0..n).map(|f| weight(links, |i| drive.aim[i][f])).collect();
+    // What holds the clip's pose against effective weight while the body
+    // stands upright. Actual buoyancy is already applied through the fluid
+    // wrench; here it changes only the motor's counter-torque.
+    let holds: Vec<Vec<V3>> = (0..n).map(|f| weight(links, |i| drive.aim[i][f], &drive.buoyancy)).collect();
     // The spring's stiffness and damping at each joint, and what holds it from twisting. One that is limp is damped as if by its own
     // weight's swing. It bends freely, but flesh and rope don't spin about their own length, and if they did a loop would never repeat.
     let firm: Vec<(f64, f64, f64)> = springs(links).into_iter().enumerate().map(|(i, one)| {

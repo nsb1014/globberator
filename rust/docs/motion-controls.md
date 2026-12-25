@@ -70,7 +70,8 @@ actual ground intervals if known.
 
 ## Travel along an authored path
 
-For an explicit `from: rest` clip, add `rootMotion` as timed rows
+For an explicit `from: rest` clip in the existing axial authored-motion
+route, add `rootMotion` as timed rows
 `[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
 units (scaled once on export); positive yaw turns +Z toward +X. Begin
 with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
@@ -97,7 +98,9 @@ them. Pose/shape tracks remain root-relative internally; previews and
 path drawings display the explicitly authored journey, as does the
 exported GLB. A cyclic path does not by itself drive the existing passive
 loop spring model; use explicit motion refinement if desired. No path or
-predefined gait is required.
+predefined gait is required. The separate spineless core recorder did
+not yet support direct authored rest clips before this addition; it keeps
+its stock stroke/copy behavior.
 
 ## Pose the whole body
 

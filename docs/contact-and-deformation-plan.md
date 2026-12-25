@@ -689,7 +689,7 @@ Completion of phase 9 is a useful optional offline physics-assisted motion and t
 bake, not a claim that any arbitrary creature's natural motion can be simulated from
 geometry alone. It remains possible to build, animate, review and deliver without it.
 
-## Phase 10: Generic landmark-to-animation fitting (after physics)
+## Phase 10: Generic landmark-to-animation fitting and motion-capture retargeting (after physics)
 
 Natural animation remains an authoring problem even with physically plausible motion.
 Add an optional, agent-facing numerical fitting tool that turns timed observations of
@@ -728,6 +728,51 @@ downloading of footage or model dependencies.
   anatomical priors, or report ambiguity. Add joint camera refinement/multi-view
   triangulation only where independently validated. Never present unobserved depth,
   rotation about a limb, or hidden limbs as reliably measured.
+
+### 10.1.1 Motion-capture import and retargeting
+
+Accept existing motion-capture files as a first-class, optional source of observations,
+not as another animation catalog. Provide a lightweight native BVH adapter for
+skeletal motion (hierarchy, rest offsets, declared channel order, frame time and
+animated root/joint transforms), a C3D marker-trajectory adapter (point labels,
+timestamps/rate, declared length units and missing/invalid markers), and reuse the
+existing GLB animation reader where a source already has animated joints. Prefer
+small maintained parsers or existing code; do not build a general FBX stack or ship
+a new heavyweight DCC dependency. FBX and other proprietary/container formats may
+be converted outside the tool to BVH, GLB or the documented observation format
+(e.g. through an independently installed Blender). Verify what each adapter reads
+and disclose unsupported variants rather than guessing at channel or marker data.
+
+An import/inspection action should expose the source skeleton or marker names,
+sample rate, duration, available tracks, coordinate/axis and unit metadata, and a
+compact preview/sample export for the agent to establish correspondence. Require
+explicit units/up/forward when they are absent or ambiguous; support handedness,
+rest-frame conventions, root position/orientation, translation channels and the
+source's actual Euler channel order. Preserve timing and meaningful root travel;
+allow explicit trimming, resampling, speed scaling and root-motion choices.
+Mark occluded/missing C3D points as such; a marker is not necessarily a bone or joint
+centre. Do not silently use zero positions for missing points.
+
+Retarget through the common fitter to the target's existing rig, not by replacing
+the rig or blindly copying joint-local Euler angles. Convert skeletal observations
+to world/root-relative joint positions, directions and orientation constraints
+as appropriate; permit editable arbitrary source-to-target correspondences, rest-pose
+offsets, proportions and joint axes, one-to-many/many-to-one/omitted mappings,
+and mixed landmark and orientation targets. Fit body/root motion, limb trajectories,
+contacts and the target's joint limits together; preserve target bone lengths and
+rigging. Let the agent select/edit a subset of the source motion and its intended
+style, and author missing actions separately. Handle very different body plans
+honestly, with residuals, uncertain mappings and unavailable directions, rather
+than assuming human or dog anatomy or promising an exact transfer.
+
+Verify the adapters with small procedurally created text/marker fixtures and known
+poses, axis/unit conversions, nontrivial channel order, root motion, noisy/missing
+markers, partial mappings and different target proportions. Validate retargeted
+tracks, normal-speed preview, saved GLB playback and contact/loop behavior through
+10.4. Use a user-provided or appropriately licensed recording off-repository in an
+optional realistic trial. No bundled mocap datasets, animal clip catalog, external
+service, AI training, mandatory import stage or mandatory motion-capture dependency
+for ordinary modeling and animation.
 
 ### 10.2 Bounded numerical motion fitting
 
@@ -788,7 +833,10 @@ stances/body plans and speeds, identical reference criteria and comparable itera
 budgets. Compare natural-speed appearance, support/body transfer, joint motion,
 contact/skin quality, ability to express the intended action, and actual agent
 time/effort to reach a usable result. Distinguish generated gait quality from
-rig/weighting issues; numerical gates alone are not success. Keep the trial small,
+rig/weighting issues; numerical gates alone are not success. In particular, measure
+whether fresh agents leave a poor generated gait untouched and deliver it as finished,
+rather than merely timing how quickly a starting gait is generated. Score the final
+autonomously iterated result against the brief. Keep the trial small,
 off-repository for creature builds, and do not turn it into a mandatory per-asset
 A/B workflow.
 

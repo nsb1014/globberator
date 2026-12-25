@@ -29,7 +29,7 @@ The four deliverables are:
 This is an offline, deterministic authoring/baking toolkit. Standard glTF joints, skinning, morph
 targets, and animation channels are the deliverable; no custom game-runtime solver, Blender
 dependency, physics engine, mandatory model, or animal-specific starter is required. Blender can
-still refine the result. The separate phase 8 follow-up may add an optional offline simulation backend but does not change this baseline. No old-recipe compatibility requirement: keep useful existing controls
+still refine the result. The separate phase 9 follow-up may add an optional offline simulation backend but does not change this baseline. No old-recipe compatibility requirement: keep useful existing controls
 and consolidate overlap rather than preserve parallel APIs. Fine hair, fur, surface texture and
 other detail-pass work are outside scope.
 
@@ -440,9 +440,104 @@ on the integrated head before cleanup and after it; do not rewrite Git history.
   agent performance.
 
 
-## Separate follow-up implementation (phase 8): physics-assisted animation and tissues
+## Phase 8: Agent-facing capability discovery and targeted help (before physics)
 
-**Ordering:** complete and integrate phases 1–7 first. This follow-up is not a prerequisite
+**Ordering:** phases 1–7 landed in #112–130 (main `d3cd522`, matching the reviewed
+stack). Improve discovery on that implementation before adding physics in phase 9.
+This is a focused tooling/documentation PR (or small series), not another modeling
+workflow, a new rule set, or a change to existing geometry/animation algorithms.
+
+### 8.1 One compact capability index
+
+The merged engine already has 52 task guides, 26 MCP tool groups, `describe` views
+and a complete CLI usage listing. Preserve that coverage. The current entry points
+are useful when an agent knows the tool name, but the full help is about 13,000
+characters and `guide WORDS` is a literal all-words-in-one-section search. An agent
+describing a visual problem may miss the capability that solves it.
+
+- Add a concise discovery entry point (for example `globberator find "collapsed
+  shoulder"`), available through the CLI and MCP. With no query, show a short
+  task-oriented index; with a query, rank a small number of relevant capabilities.
+  Include synonyms and problem-oriented vocabulary as well as canonical names.
+  Match both exact actions and plain-language descriptions. Use local deterministic
+  search/ranking, no model, network, vector database, or heavy new dependency.
+- Index individual actions, not just broad families. Each entry identifies the
+  goal/problem, exact command/action, use case and limitations, required input
+  kind (recipe, GLB, reference, etc.), optional setup, output/artifact, whether it
+  reads or writes, rough cost class, and a link to the exact guide section.
+  Return a compact human-readable view and structured data on request/through MCP.
+  Default to a few top matches; allow expansion or filtering by task/input kind.
+  No need to read all guides before making a change.
+- Make the distinction between measuring, editing, optional repair and final
+  verification visible. For example, a collapsed joint should point to
+  `rig pose` / `motion deform --diagnose` before proposing `motion mend --form`;
+  an intersecting limb should point to `motion touch`, bounded `motion clear`,
+  and local tissue/shape controls as applicable. Foot slip, inaccurate silhouette,
+  a buried attachment, loop discontinuity and slow preview should likewise lead
+  to the relevant existing tools, not generic advice or animal-specific fixes.
+  Preserve routes to `describe --generators`, `describe --examples`, `motion list`,
+  `check --list`, project-local presets and optional Blender/detail work.
+  A capability listing describes what is available, not what will pass or look good.
+- Keep the existing task guides and precise sections as the deeper explanation.
+  Return a minimal working invocation with placeholders and a compact example
+  where useful; don't duplicate long schema/recipe text. Show units, prerequisites,
+  defaults, expected report/artifact and meaningful failure/next-action information
+  in targeted help. Do not add full creature recipes or resurrect the library.
+
+### 8.2 Targeted help and shared CLI/MCP metadata
+
+- Add focused help for a command or subcommand (e.g. `globberator help motion mend`
+  or `globberator motion mend --help`) that returns only the applicable options,
+  valid values, required arguments and one concise invocation. It must not open
+  a recipe, build geometry or run checks. Keep full `help` available on request.
+- Consolidate the public action metadata behind the capability index, CLI help,
+  accepted argument validation, and MCP descriptions/schemas. Prefer extending
+  the existing metadata/dispatcher over a broad rewrite. Generate or validate
+  these views from one authoritative action definition so new tools cannot be
+  available in one interface but invisible in another. For grouped MCP tools,
+  make action-specific arguments and required inputs clear (including real enums
+  where appropriate); split an action into a small tool only if that materially
+  reduces ambiguity/context cost. Do not register dozens of duplicate aliases
+  as separate tools. Keep exact command names and useful existing low-level
+  operations. Explicitly identify intentional CLI-only operations such as a
+  persistent watch process or human-only override and developer-only parity sampling.
+- Update the concise entry guide and package quickstart to lead an unfamiliar
+  agent to discovery and targeted help. Keep `guide TOPIC#SECTION` and existing
+  working `describe`/recipe format. The existing fast edit → look → edit → keep
+  path and optional expensive operations remain unchanged. No new mandatory
+  stage, check, metadata field in an asset recipe, or install requirement.
+
+### 8.3 Acceptance
+
+- Inventory all currently supported public actions, including subcommands, against
+  the CLI dispatch and MCP action schemas. Verify every action is searchable,
+  relevant guide links resolve, action-specific help names all accepted public
+  arguments and examples invoke real commands. Verify a representative real CLI
+  and MCP call for each changed route; test invalid action/option handling and
+  intentional exclusions. Preserve existing checks and exact delivery semantics.
+- Compare discovery against the current help/guide baseline with a small fixed
+  set of problem statements rather than a costly full-agent creature benchmark.
+  Include unfamiliar wording across modeling, fitting, rigging, motion, deformation,
+  reference comparison, rapid iteration and delivery (e.g. shoulder goes flat,
+  feet drift in stance, flipper intersects body, silhouette differs, mesh tears,
+  need to inspect a joint or recover a kept version). Record whether the right
+  actionable tool appears in the top few results, misleading results, returned
+  text size and latency. Include exact action names, synonyms, ambiguous queries,
+  unknown queries and queries for tools with optional dependencies.
+- A fresh agent should be able to find a relevant tool and valid invocation with
+  one discovery call and at most one focused help/guide lookup for these cases.
+  Compare response bytes or measured token counts to loading all help/guide text;
+  show improvement without concealing limitations. Verify installed binary and
+  source launcher behave consistently, MCP discovery returns equivalent usable
+  answers, and ordinary preview/animation speed is unchanged. No committed GLBs,
+  new model pins, mandatory benchmark, or new gate.
+- Land this before the optional physics implementation so each new physics
+  analysis/baking capability is indexed through the same mechanism, not a second
+  bespoke tool catalogue.
+
+## Separate follow-up implementation (phase 9): physics-assisted animation and tissues
+
+**Ordering:** complete and integrate phases 1–8 first. This follow-up is not a prerequisite
 for their acceptance, not a replacement for their existing bounded kinematic/deformation
 tools, and not a reason to delay cleanup. Land it in focused independently reviewable PRs.
 The user wants established simulation methods rather than new animal-specific animation rules.
@@ -462,9 +557,9 @@ common output path. In phase 6 record solver inputs, resolved material assignmen
 contact/constraint state and revision provenance for exact candidate invalidation. Make these
 small, useful extensions where the relevant code is already being changed; do not reopen
 completed work merely to add speculative abstractions. No simulation dependency, force solver,
-mass-property preprocessing or new gate is required for phases 1–7.
+mass-property preprocessing or new gate is required for phases 1–8.
 
-### 8.1 Established dynamics backend and physical description
+### 9.1 Established dynamics backend and physical description
 
 Start with a small proof of integration, not a new physics engine. Evaluate the native Rust
 [Rapier rigid-body and joint solver](https://rapier.rs/docs/user_guides/rust/rigid_bodies/)
@@ -488,7 +583,7 @@ Do not derive physics from visual clay color or part names. Use fixed internal t
 bounded substeps/iterations, reproducible configuration and stable ordering. Reuse phase 1
 actual posed-mesh measurements to validate proxy approximations and final output.
 
-### 8.2 Physical material presets (independent of appearance)
+### 9.2 Physical material presets (independent of appearance)
 
 Define a small set of tunable, scale-aware *physical* presets, applicable by region/mask and
 independent of surface shading, mesh generator or species:
@@ -524,7 +619,7 @@ forces where dynamic coupling is enabled, and explicitly report one-way approxim
 when not. Bake localized displacement through the existing corrective-shape path, including
 errors due to skinning, reduction and limited morph basis size.
 
-### 8.3 Motion tracking, environmental forces and bake
+### 9.3 Motion tracking, environmental forces and bake
 
 Follow the established reference-motion approach to physics-based character animation:
 use the agent's authored pose sequence (or a researched/reference trajectory) as a desired
@@ -560,7 +655,7 @@ the canonical workflow. Reconcile collision repairs, sliding, hold constraints a
 response without applying the same correction twice. Final checks operate on actual
 exported skin and motion, not simulator proxies.
 
-### 8.4 Progressive fidelity and acceptance
+### 9.4 Progressive fidelity and acceptance
 
 - Keep ordinary authoring and unchecked previews as fast as today; physics is an explicit
   optional operation on a selected clip, interval, chain, region or whole asset. Offer
@@ -590,6 +685,6 @@ exported skin and motion, not simulator proxies.
   simulation, learned policies, CFD and runtime dynamics explicitly out of scope.
   Keep the documentation lean with a targeted guide entry and compact CLI/MCP help.
 
-Completion of phase 8 is a useful optional offline physics-assisted motion and tissue
+Completion of phase 9 is a useful optional offline physics-assisted motion and tissue
 bake, not a claim that any arbitrary creature's natural motion can be simulated from
 geometry alone. It remains possible to build, animate, review and deliver without it.

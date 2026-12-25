@@ -54,17 +54,21 @@ The solver uses simple shapes without hollows, one for the skin that each bone l
 
 | Field in `hits` | What it says |
 | --- | --- |
-| `pushes` | Which bone hit what, when, and the hardest push in newtons |
-| `skin` | The deepest the skin goes in now and before. `apartWhilePushedM` is the widest gap while the shapes say they push: a big one means a shape is fatter than the skin |
+| `pushes` | Which bone hit what, when, and `mostFrameN`, the hardest push in newtons as a mean over one frame. A knock is harder for a moment. It comes from the simple shapes and leaves out friction |
+| `skin` | The deepest the skin goes in now and before. `apartWhilePushedM` is the narrowest and the widest gap while the shapes push, to compare with `--gap`. `itsOwn` names other pieces of the same part |
 | `met` | `false` if nothing was hit |
+| `passThroughAsThin` | Skin that is too thin or too small to make a solid of, so it can't push |
 | `passThroughAsJoined` | Skin beside a join, which can't push. Skin folds there as it does at any joint |
 | `passThroughAsBuried` | Shapes that lie too deep in each other at rest to tell which way is out |
 
 If skin still goes in, `next` gives a `--gap` to run it again with. Two shapes that overlap at rest may stay that deep, but go no deeper.
 
 In a loop, a part that strikes something may be thrown another way each round and never repeat, and is then refused. A limp part does this most.
-Hold it a little with `--freq 1`, raise `--damping`, or use a clip that plays once. What only slips a little is still a loop:
-`repeatsWithinDeg` says how much, and it is smoothed out over the clip.
+Hold it a little with `--freq 1`, raise `--damping`, or use a clip that plays once. What only slips a little is closed by hand: `loop.settled` is
+then `false`, `closedByDeg` says by how much, and its pushes are those of one round and not of a steady loop.
+
+The skin is measured on the full clay. Check the detail levels of the built file with `motion touch GLB --between A,B --lod all`. A big crowd of parts that
+keep meeting is given up after about 20 seconds, so name only what they can reach.
 
 What it hits doesn't move or give way, and nothing bounces.
 

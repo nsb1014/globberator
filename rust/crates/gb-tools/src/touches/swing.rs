@@ -170,10 +170,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
     // Only while the clip says that it is on the ground.
     let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
+    // Where the clip says nothing of when, it is there throughout.
     let grounded = |t: f64| before.report["grounded"] == json!(true) && (spans.is_empty() || spans.iter().any(|s| t >= s.0 - 1e-6 && t <= s.1 + 1e-6));
-    let ground: Vec<bool> = times.iter().map(|t| hits.as_ref().is_some_and(|h| h.ground) && grounded(*t)).collect();
+    let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] != json!(true) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
     if hits.as_ref().is_some_and(|h| h.ground) {
-        ensure!(ground.contains(&true), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
+        ensure!(!ground.is_empty(), "--hits: {} is off the ground, as its own ground setting says, so there is none to hit. Leave ground out, or set motion.clips.{}.ground", a.clip, a.clip);
         ensure!(way.iter().all(|w| w.1[1].abs() < 0.002 * size(&asset) * s), "--hits: {} climbs or falls, and the ground here is level. Leave ground out", a.clip);
         // On a treadmill the ground slides back under it, which rubs.
         if looped && !travels { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
@@ -290,20 +291,33 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
     if looped {
         report["roundsToRepeat"] = json!(swung.rounds);
-        if hits.is_some() { report["repeatsWithinDeg"] = json!(r(swung.apart.to_degrees(), 2)); }
+        if hits.is_some() {
+            report["loop"] = json!({"settled": swung.settled, "lastRoundsApartDeg": r(swung.apart.to_degrees(), 2), "fasterAtEndDegPerS": r(swung.faster.to_degrees(), 1), "closedByDeg": r(swung.closed.to_degrees(), 2)});
+            if !swung.settled { report["loop"]["note"] = json!("It never quite repeats, as contact throws it a little otherwise each round. The end was turned to meet the start, so its pushes are those of one round and not of a steady loop."); }
+        }
     } else {
         if !swung.still { next.push("It was still swinging when the clip began. Raise --damping.".into()); }
         if swung.left > 0.2 { report["stillMovingDegPerS"] = json!(r(swung.left.to_degrees(), 1)); next.push("The clip ends before it comes to rest. Make the clip longer, or raise --damping.".into()); }
     }
     report["changed"] = json!(!curves.is_empty());
+    let saved = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
+    // What lies on something may carry a load and not move at all.
+    let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), grounded: &grounded }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
     if curves.is_empty() {
         next.push("The clip doesn't throw it, so there is nothing to change.".into());
-        if had { report["removed"] = json!(id); if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } }
+        if had { report["removed"] = json!(id); }
+        if let Some(h) = &hits {
+            report["saved"] = saved;
+            let (told, more) = tell(h)?;
+            report["hits"] = told;
+            if let Some(m) = more { next.push(m); }
+        }
+        if had { if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } }
     } else {
         report["keys"] = json!(curves.iter().map(|c| c.1.keys.len()).sum::<usize>());
-        report["saved"] = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
+        report["saved"] = saved;
         if let Some(h) = &hits {
-            let (told, more) = h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, grounded: &grounded }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out)?;
+            let (told, more) = tell(h)?;
             report["hits"] = told;
             if let Some(m) = more { next.push(m); }
         }
@@ -315,7 +329,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if !next.is_empty() { report["next"] = json!(next.join(" ")); }
     report["note"] = json!("The rest of the creature moves as the clip says, however hard that would be. Weights are estimates, and freq is a choice, not a measurement.");
     report["seconds"] = json!(r(began.elapsed().as_secs_f64(), 2));
-    if let Some(dir) = out { std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
+    if let Some(dir) = out { std::fs::create_dir_all(dir)?; std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
     Ok(report)
 }
 

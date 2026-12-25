@@ -431,7 +431,7 @@ fn what_hangs_on_both_sides_lies_against_the_body_in_the_file() {
     let (v, [off, on]) = with_and_without("fins", &r, &args, &["--hits", "body", "--gap", "0.03"]);
     let pushes = v["hits"]["pushes"].as_array().unwrap();
     for side in ["_L", "_R"] {
-        assert!(pushes.iter().any(|p| p["bone"].as_str().unwrap().ends_with(side) && p["mostN"].as_f64().unwrap() > 10.0), "{v}");
+        assert!(pushes.iter().any(|p| p["bone"].as_str().unwrap().ends_with(side) && p["mostFrameN"].as_f64().unwrap() > 10.0), "{v}");
         let (was, now) = (depths(&off, "cruise", &format!("fin{side}"), "body"), depths(&on, "cruise", &format!("fin{side}"), "body"));
         assert!(was[0] > 0.02 && now.iter().all(|d| *d < 0.004), "{side}: {was:?} {now:?}");
     }
@@ -446,7 +446,7 @@ fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
     let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "trot", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
     let (was, now) = (depths(&off, "trot", "tail", "body"), depths(&on, "trot", "tail", "body"));
     assert!(was.iter().zip(&now).all(|(w, n)| *w > 0.03 && *n < 0.4 * w), "{was:?} {now:?} {v}");
-    assert!(v["repeatsWithinDeg"].as_f64().unwrap() <= 0.5, "{v}");
+    assert!(v["loop"]["lastRoundsApartDeg"].as_f64().unwrap() <= 0.5 && v["loop"]["settled"].as_bool() == Some(v["loop"].get("note").is_none()), "{v}");
     let q = turns(&on, "trot", "tail_0", "pelvis");
     assert!(apart(&q[..1], &q[q.len() - 1..]) < 0.02);
     // It says how deep the skin still goes, as the file has it.
@@ -471,8 +471,20 @@ fn it_rests_on_the_ground_in_the_file() {
         let kg = v["pieces"][0]["kg"].as_f64().unwrap();
         let push = &v["hits"]["pushes"][0];
         assert_eq!(push["on"], "ground");
-        assert!(push["mostN"].as_f64().unwrap() > 0.3 * kg * 9.81, "{v}");
+        assert!(push["mostFrameN"].as_f64().unwrap() > 0.3 * kg * 9.81, "{v}");
     }
+}
+
+/// A part that is held where it is carries a load, though nothing changes. The body, which is well away, adds none.
+#[test]
+fn a_load_is_told_though_nothing_moves() {
+    let mut r = rod(1.0);
+    r["motion"]["clips"]["jerk"] = json!({"length": 2, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, -0.18, 0], [2, 0, -0.18, 0]], "bone:rod.rotation": [[0, 61.5, 0, 0], [2, 61.5, 0, 0]]}});
+    let go = |name: &str, hits: &str| swing(&scratch(name), &r, &["--clip", "jerk", "--part", "rod", "--most", "0.0001", "--hits", hits]).unwrap();
+    let (alone, both) = (go("hits-load", "ground"), go("hits-load-both", "ground,body"));
+    let push = |v: &Value| v["hits"]["pushes"].as_array().unwrap().iter().find(|p| p["on"] == "ground").unwrap_or_else(|| panic!("{v}"))["mostFrameN"].as_f64().unwrap();
+    for v in [&alone, &both] { assert!(v["changed"] == false && push(v) > 0.1 && !v["hits"]["skin"].as_array().unwrap().is_empty() && v["saved"]["withinDeg"].is_number(), "{v}"); }
+    assert!((push(&alone) / push(&both) - 1.0).abs() < 0.01, "{alone} {both}");
 }
 
 /// It says what it can't do, and what isn't named doesn't push.

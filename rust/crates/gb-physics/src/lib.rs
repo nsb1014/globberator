@@ -18,6 +18,11 @@ pub const PIECES: usize = 64;
 const ROUNDS: usize = 60;
 const SETTLE: f64 = 12.0;
 const MOST: usize = 12_000_000;
+/// The most work where there is anything to hit: for each step, the pieces, the pairs of shapes near each other, and for each pair
+/// that pushes as much again as this many of those. That is about 20 seconds, as each takes a third of a microsecond. It is counted
+/// and not timed, so the answer is the same everywhere.
+const MEETS: usize = if cfg!(test) { 3_000_000 } else { 60_000_000 };
+const PUSH: usize = 15;
 /// Two rounds of a loop are the same if no piece is turned further than this from one to the other, nor would be in all the rounds
 /// to come, and none turns so much faster that it would be off by as much a frame later.
 const SAME: f64 = 0.05 * std::f64::consts::PI / 180.0;
@@ -74,7 +79,12 @@ pub enum On { Piece(usize), Mover(usize) }
 
 /// A shape without hollows, by its corners, from the joint of what it is on and along the axes that has at rest.
 #[derive(Clone, Debug)]
-pub struct Solid { pub on: On, pub corners: Vec<V3> }
+pub struct Solid { pub on: On, pub corners: Vec<V3>,
+    /// Whether the floor pushes on it, if it is a piece's. Only one of two shapes for the same skin may say so, or it counts twice.
+    pub floor: bool }
+
+/// The most shapes to simulate together.
+pub const SOLIDS: usize = 256;
 
 /// The shapes that push back, and which on which.
 #[derive(Clone, Debug, Default)]
@@ -84,8 +94,8 @@ pub struct Touch {
     pub solids: Vec<Solid>,
     /// Two solids that push on each other, and how deep they may lie in each other before they do.
     pub pairs: Vec<(usize, usize, f64)>,
-    /// Whether the floor, at height 0, is there at each frame. It pushes on every solid of a piece.
-    pub ground: Vec<bool>,
+    /// When the floor, at height 0, is there: from and to, in seconds of the clip. No time is too short.
+    pub ground: Vec<[f64; 2]>,
     /// Room to leave between them. Less than nothing lets them sink in.
     pub gap: f64,
     /// Nothing bounces: Rapier's own bounce leaves a piece on a joint with about half the speed it is asked for.
@@ -98,8 +108,12 @@ pub struct Hit {
     pub a: usize,
     /// None is the floor.
     pub b: Option<usize>,
-    /// How hard they pushed on each other from each frame to the next, on average, in newtons and without friction.
-    pub force: Vec<f64>,
+    /// How hard they pushed on each other from a frame to the next, for each where they did. It is the mean over that time, in
+    /// newtons and without friction, so a knock is harder for a moment than this says.
+    pub force: Vec<(usize, f64)>,
+}
+impl Hit {
+    pub fn at(&self, frame: usize) -> f64 { self.force.iter().find(|f| f.0 == frame).map_or(0.0, |f| f.1) }
 }
 
 /// How deep two solids lie in each other in these poses, or how far apart they are, which is less than nothing. It isn't
@@ -125,9 +139,9 @@ const FLOOR: u128 = u128::MAX;
 const PART: f64 = 3.0;
 
 /// Which solids push on each other, and from how deep.
-struct Rules { deep: std::collections::HashMap<(u128, u128), f64>, gap: f64, deepest: f64 }
+struct Rules { floor: Vec<bool>, deep: std::collections::HashMap<(u128, u128), f64>, gap: f64, deepest: f64 }
 impl Rules {
-    fn of(&self, a: u128, b: u128) -> Option<f64> { if a == FLOOR || b == FLOOR { Some(0.0) } else { self.deep.get(&(a.min(b), a.max(b))).copied() } }
+    fn of(&self, a: u128, b: u128) -> Option<f64> { if a == FLOOR || b == FLOOR { self.floor[a.min(b) as usize].then_some(0.0) } else { self.deep.get(&(a.min(b), a.max(b))).copied() } }
 }
 impl PhysicsHooks for Rules {
     fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
@@ -197,8 +211,13 @@ pub struct Swung {
     /// The most pull on the body in newtons, with the weight, and when.
     pub pull: (f64, f64),
     pub hits: Vec<Hit>,
-    /// How far apart the last two rounds of a loop were.
+    /// Whether a loop came to repeat by itself. One that is thrown a little otherwise each round is only closed.
+    pub settled: bool,
+    /// How far apart the last two rounds of a loop were at the most, how much faster anything turned at the end than at the start,
+    /// and how much its end was turned to meet its start.
     pub apart: f64,
+    pub faster: f64,
+    pub closed: f64,
 }
 
 fn vec(v: V3) -> Vector { Vector::new(v[0], v[1], v[2]) }
@@ -353,6 +372,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let per = (rate / drive.fps).ceil().max(1.0) as usize;
     let h = 1.0 / (drive.fps * per as f64);
     let frames = n - 1;
+    if drive.touch.solids.len() > SOLIDS { return Err(format!("{} shapes are too many to simulate together. Up to {SOLIDS} can meet", drive.touch.solids.len())); }
     if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Name up to {PIECES} bones", links.len())); }
     // What comes before the clip counts too.
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
@@ -379,6 +399,8 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     // The most a joint may turn from the clip goes round with the clip, and a fast wing turns quicker than the 3 radians in a second
     // that Rapier puts right at most. A limit that lags lets the piece far past it.
     w.integration_parameters.normalized_max_corrective_velocity = 1e4;
+    // Rapier only looks for contacts this near. Room to keep has to be seen before it is gone.
+    w.integration_parameters.normalized_prediction_distance += drive.touch.gap.max(0.0);
     let mut at: Vec<(Quat, V3)> = vec![];
     let (mut body, mut piece, mut joint, mut stops) = (vec![], vec![], vec![], vec![]);
     for (i, l) in links.iter().enumerate() {
@@ -412,8 +434,8 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         let c = ColliderBuilder::convex_hull(&s.corners.iter().map(|p| vec(*p)).collect::<Vec<_>>()).ok_or("a solid needs four corners that don't lie in a plane")?;
         w.insert_collider(pushes(c, k as u128), Some(match s.on { On::Piece(i) => piece[i], On::Mover(m) => mover[m] }));
     }
-    let floor = touch.ground.iter().any(|g| *g).then(|| w.insert_collider(pushes(ColliderBuilder::new(SharedShape::halfspace(Vector::Y)), FLOOR), None));
-    let rules = Rules { deep: touch.pairs.iter().map(|(a, b, d)| ((*a.min(b) as u128, *a.max(b) as u128), *d)).collect(), gap: touch.gap, deepest: PART * h };
+    let floor = (!touch.ground.is_empty()).then(|| w.insert_collider(pushes(ColliderBuilder::new(SharedShape::halfspace(Vector::Y)), FLOOR), None));
+    let rules = Rules { floor: touch.solids.iter().map(|s| s.floor && matches!(s.on, On::Piece(_))).collect(), deep: touch.pairs.iter().map(|(a, b, d)| ((*a.min(b) as u128, *a.max(b) as u128), *d)).collect(), gap: touch.gap, deepest: PART * h };
     let look = |w: &PhysicsWorld| -> Vec<Quat> {
         links.iter().enumerate().map(|(i, l)| {
             let on = l.on.map_or_else(|| body[i].unwrap(), |o| piece[o]);
@@ -480,7 +502,12 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             if l.on.is_some() { w.bodies[on].add_torque(vec(scale(pull, -1.0)), true); }
         }
         for (m, b) in touch.movers.iter().zip(&mover) { let (q, p) = way.body(m, t); w.bodies[*b].set_next_kinematic_position(Pose::from_parts(vec(add(p, on)), rot(q))); }
-        if let Some(c) = floor { let on = touch.ground[f0] && touch.ground[f1]; if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); } }
+        if let Some(c) = floor { 
+            // Any part of this step will do. A loop's end is its beginning.
+            let d = frames as f64 / drive.fps;
+            let to = if drive.round && t > 0.0 { let x = t % d; if x < 0.5 * h { d } else { x } } else { t };
+            let on = touch.ground.iter().any(|g| g[0] < to + 1e-9 && g[1] > to - h + 1e-9);
+            if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); } }
         w.step_with_events(&rules, &());
     };
     // What pushed on what in the last step: along the normal, and all of it on the pieces from outside.
@@ -533,10 +560,12 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     }
     let (mut rounds, mut left, mut pull, mut done) = (1, 0.0, (0.0, 0.0), !drive.round);
     // From one round to the next: how far apart at the worst frame, and how much faster at the start.
+    let mut spent = 0usize;
+    let (mut settled, mut closed) = (false, 0f64);
     let (mut apart_was, mut gap) = (f64::INFINITY, (0.0, 0.0));
     let mut lately = std::collections::VecDeque::new();
     let mut out = vec![];
-    let mut hits: std::collections::BTreeMap<(u128, u128), Vec<f64>> = Default::default();
+    let mut hits: std::collections::BTreeMap<(u128, u128), Vec<(usize, f64)>> = Default::default();
     for k in 0..if drive.round { ROUNDS } else { 1 } {
         if k > 3 && work(k + 1) > MOST { break; }
         rounds = k + 1;
@@ -546,8 +575,11 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         let (mut had, began) = (sum(&w), speeds(&w));
         for f in 0..frames {
             let (mut by, mut from) = (Default::default(), [0.0; 3]);
-            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); }
-            for (p, much) in by { hits.entry(p).or_insert_with(|| vec![0.0; frames])[f] = much * drive.fps; }
+            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); spent += links.len() + if touch.solids.is_empty() { 0 } else { w.narrow_phase.contact_pairs().map(|p| if p.has_any_active_contact() { PUSH } else { 1 }).sum() }; }
+            if spent > MEETS && !touch.solids.is_empty() {
+                return Err(format!("too much meets to go on with: {} pieces and {} shapes, after {} s{}. Name fewer parts, only what they can reach, or use a shorter clip{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {} rounds that didn't repeat", k) } else { String::new() }, if drive.round { ". Holding them firmer with a higher --freq settles a loop sooner" } else { "" }));
+            }
+            for (p, much) in by { hits.entry(p).or_default().push((f, much * drive.fps)); }
             out.push(look(&w));
             // What moves it, less what its weight and what it touches do.
             let now = sum(&w);
@@ -567,7 +599,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         let rest = if far == 0.0 { 0.0 } else if share < 1.0 { far * share / (1.0 - share) } else { f64::INFINITY };
         let faster = began.iter().zip(speeds(&w)).map(|(a, b)| len(sub(*a, b))).fold(0.0, f64::max);
         gap = (far.min(PI), faster);
-        if far < SAME && rest < SAME && faster < SAME * drive.fps { done = true; break; }
+        if far < SAME && rest < SAME && faster < SAME * drive.fps { (done, settled) = (true, true); break; }
         lately.push_front(out.clone());
         let slips = |l: &Vec<Vec<Quat>>| l.iter().flatten().zip(out.iter().flatten()).map(|(a, b)| apart(*a, *b)).fold(0.0, f64::max);
         if !hits.is_empty() && lately.len() > LATELY && faster < NEARLY * drive.fps && far < NEARLY && lately.iter().all(|l| slips(l) < LATELY as f64 * NEARLY) { done = true; break; }
@@ -582,12 +614,13 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         // Very little is left between its ends. It is shared out along the way.
         for i in 0..links.len() {
             let gap = turn_of(quat_mul(out[0][i], quat_conj(out[frames][i])));
+            closed = closed.max(len(gap));
             for (f, o) in out.iter_mut().enumerate() { let by = scale(gap, f as f64 / frames as f64); let a = len(by); if a > 1e-12 { o[i] = quat_normalize(quat_mul(quat_axis_angle(scale(by, 1.0 / a), a), o[i])); } }
         }
     }
     let mut over = 0f64;
     for (f, o) in out.iter_mut().enumerate() { for (i, q) in o.iter_mut().enumerate() { let to = keep(&links[i], &drive.room[i][f], drive.aim[i][f], *q); over = over.max(apart(*q, to)); *q = to; } }
-    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, apart: gap.0,
+    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled, apart: gap.0, faster: gap.1, closed,
         hits: hits.into_iter().map(|((a, b), force)| Hit { a: a as usize, b: (b != FLOOR).then_some(b as usize), force }).collect() })
 }
 

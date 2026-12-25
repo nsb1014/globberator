@@ -324,6 +324,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("skeleton#constraints", "articulation", "limit joint angle stop bending backwards hinge ball range"),
     ("motion-controls", "motion.clips", "make an action attack jump look crouch squat stand sit lean nod keyframe pose bone rotation custom clip idle breathing"),
     ("motion-controls#start-at-the-rigs-rest-pose", "motion.clips.from", "author animation from rest pose bind no idle no gait underlay direct tracks independent start"),
+    ("motion-controls#travel-along-an-authored-path", "motion.clips.rootMotion", "author explicit root trajectory timed world translation yaw travel path scene hold loop displacement"),
     ("motion-controls#move-the-end-of-a-limb", "motion.clips", "hand foot target location position reach arm forward place hand without angles ik limb end position"),
     ("motion-controls#small-irregular-motion", "motion.clips", "stiff robotic lifeless idle twitch noise irregular natural variation"),
     ("motion-controls#say-when-a-clip-is-on-the-ground", "motion.clips.ground", "floating in the air hover sinks into floor jump leaves the ground swim fly clip ground contact"),

@@ -215,7 +215,16 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
             for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
         }
         let pad = scale(sub(hi, lo), 0.06);
-        let cam = gb_render::camera_for("side", sub(lo, pad), add(hi, pad), None, None, a.width as f64 / a.height as f64);
+        let aspect = a.width as f64 / a.height as f64;
+        let lo = sub(lo, pad);
+        let hi = add(hi, pad);
+        let mut cam = gb_render::camera_for("side", lo, hi, None, None, aspect);
+        let dir = norm(sub(cam.eye, cam.target));
+        let fill = (1.0 - 48.0 / a.height as f64).clamp(0.05, 0.92);
+        let dist = gb_render::fit_box(lo, hi, cam.target, dir, cam.fov_deg, aspect, fill);
+        cam.eye = add(cam.target, scale(dir, dist));
+        cam.near = dist / 100.0;
+        cam.far = dist * 10.0;
         let drawn = Bench::default().draw(before, newer, &a, false).unwrap();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         assert_eq!(drawn.sheet.w, a.width * a.frames);
@@ -235,4 +244,44 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
     check(Some(&absent), vec![0.0; 3], None, &new, vec![0.0, 1.0, 2.0], false, &a);
     a.frames = 1;
     check(None, vec![], None, &new, vec![2.0], false, &a);
+}
+
+/// A dark clay body is not the pale ground or its shadow. Both the side and low
+/// side must actually draw the body in the final, lifted pose, away from the
+/// tile edges (captions occupy the first 22 rows).
+#[test]
+fn lifted_body_pixels_are_visible_in_side_and_low_side() {
+    let mut r = recipe(0.0);
+    r["motion"]["clips"]["nod"] = json!({"length": 1.0, "loop": false, "ground": false,
+        "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 2.8, 0]]}});
+    let a = TryArgs { views: vec!["side".into(), "low_side".into()], frames: 2, ..args(Some("nod")) };
+    let sheet = Bench::default().draw(None, &r, &a, false).unwrap().sheet;
+    assert_eq!((sheet.w, sheet.h), (a.width * 2, 28 + a.height * 2));
+    for row in 0..2 {
+        for col in 0..2 {
+            let mut body = 0;
+            for y in 22..a.height {
+                for x in 0..a.width {
+                    let p = sheet.get(col * a.width + x, 28 + row * a.height + y);
+                    if *p.iter().max().unwrap() < 145 {
+                        body += 1;
+                        assert!(x >= 2 && x < a.width - 2 && y >= 24 && y < a.height - 2, "body at the edge of row {row}, frame {col}: {x},{y}");
+                    }
+                }
+            }
+            assert!(body > 40, "row {row}, frame {col}: only {body} dark body pixels");
+        }
+    }
+}
+
+#[test]
+fn try_rejects_unknown_view_names_instead_of_drawing_another_view() {
+    let r = recipe(0.0);
+    for bad in ["back", "part:", "joint:"] {
+        let a = TryArgs { views: vec![bad.into()], ..args(None) };
+        let e = Bench::default().draw(None, &r, &a, false).err().unwrap().to_string();
+        assert!(e.contains(bad) && e.contains("rear") && e.contains("low_side") && e.contains("joint:BONE"), "{e}");
+    }
+    let a = TryArgs { views: vec!["joint:chest".into(), "low_side".into()], ..args(None) };
+    Bench::default().draw(None, &r, &a, false).unwrap();
 }

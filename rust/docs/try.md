@@ -14,10 +14,11 @@ globberator try RECIPE.json --watch --clip trot             # redraw on every sa
 - **One version by default.** Add `--compare` when the change is hard to judge
   alone. It costs a second build and drawing.
 - **Same camera.** Compared rows share one camera per view and the same fractions
-  of the clip. The side, front, three-quarter, top and rear views fit all
-  the displayed poses from both versions, even when the body travels far from its
-  rest pose. Close-ups keep their tighter rest framing. A note says when the clip's
-  length changed.
+  of the clip. The side, front, three-quarter, top, rear and low-side clip strips
+  fit all the displayed poses from both versions, even when the body travels far
+  from its rest pose, with room for the tile caption. Close-ups keep their tighter rest framing. A note says when
+  the clip's length changed. View names are `side,front,three_quarter,top,rear,head,paw,paw_side,low_side`,
+  `part:UID` and `joint:BONE`.
 - **Last pose.** Frames of a one-shot action run from its first pose to its last.
   A loop ends where it starts, so its last frame is left out.
 - **Coarse clay first.** Clay is drawn at twice the recipe's voxel size and the

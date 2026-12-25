@@ -21,6 +21,35 @@ impl Default for TryArgs {
     fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, width: 600, height: 400, voxel: None } }
 }
 
+impl TryArgs {
+    fn validate_views(&self) -> Result<()> {
+        anyhow::ensure!(!self.views.is_empty(), "--views needs at least one view");
+        for view in &self.views {
+            let named = ["part:", "joint:"].iter().any(|p| view.strip_prefix(*p).is_some_and(|n| !n.is_empty()));
+            anyhow::ensure!(gb_render::VIEWS.contains(&view.as_str()) || named,
+                "unknown try view {view:?}. Use {}, part:UID or joint:BONE (rear looks from behind)", gb_render::VIEWS.join(", "));
+        }
+        Ok(())
+    }
+}
+
+/// Low side keeps its low target and direction, but for a clip strip it
+/// must stand far enough back to frame the same posed skin as other views.
+/// Leave room for the sheet's 22-pixel caption as well: on a small tile a
+/// pose can be inside the viewport yet entirely hidden behind its label.
+fn clip_camera(view: &str, lo: gb_core::V3, hi: gb_core::V3, aspect: f64, height: usize) -> gb_render::Camera {
+    let mut cam = gb_render::camera_for(view, lo, hi, None, None, aspect);
+    let fill = (1.0 - 48.0 / height as f64).clamp(0.05, 0.92);
+    if view == "low_side" || fill < 0.92 {
+        let dir = gb_core::norm(gb_core::sub(cam.eye, cam.target));
+        let d = gb_render::fit_box(lo, hi, cam.target, dir, cam.fov_deg, aspect, fill);
+        cam.eye = gb_core::add(cam.target, gb_core::scale(dir, d));
+        cam.near = d / 100.0;
+        cam.far = d * 10.0;
+    }
+    cam
+}
+
 /// The clay size to draw at: `--voxel`, the recipe's own, or twice that.
 pub fn voxel(recipe: &Value, a: &TryArgs, fine: bool) -> f64 {
     a.voxel.unwrap_or_else(|| j::f(&recipe["clay"], "voxel", 0.008) * if fine { 1.0 } else { 2.0 })
@@ -76,6 +105,7 @@ impl Bench {
     /// Draw `after`, under `before` when there is one, through one camera per
     /// view and at the same fractions of the clip.
     pub fn draw(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
+        a.validate_views()?;
         let t0 = Instant::now();
         let size = voxel(after, a, fine);
         let clip = a.clip.as_deref();
@@ -123,10 +153,11 @@ impl Bench {
             _ => None,
         };
         let whole_view = |v: &str| matches!(v, "side" | "front" | "three_quarter" | "top" | "rear");
+        let strip_view = |v: &str| whole_view(v) || v == "low_side";
         // Frame only the poses that will actually be in the strips, in both
         // versions. A traveling one-shot may be nowhere near its rest pose.
         // Compute this once, not once per camera. Keep no posed meshes here.
-        let clip_bounds = if clip.is_some() && whole.is_none() && a.views.iter().any(|v| whole_view(v)) {
+        let clip_bounds = if clip.is_some() && whole.is_none() && a.views.iter().any(|v| strip_view(v)) {
             let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
             let mut take = |src: &Source, c: Option<&str>| -> Result<()> {
                 // A missing old clip draws the same rest pose in every tile.
@@ -145,8 +176,8 @@ impl Bench {
         let mut rows: Vec<Vec<(String, Image)>> = vec![];
         let mut changed = serde_json::Map::new();
         for view in &a.views {
-            let mut cam = match clip_bounds.filter(|_| whole_view(view)) {
-                Some((lo, hi)) => gb_render::camera_for(view, lo, hi, None, None, a.width as f64 / a.height as f64),
+            let mut cam = match clip_bounds.filter(|_| strip_view(view)) {
+                Some((lo, hi)) => clip_camera(view, lo, hi, a.width as f64 / a.height as f64, a.height),
                 None => shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?,
             };
             if let (Some((now, was)), true) = (&whole, whole_view(view)) {
@@ -259,6 +290,7 @@ fn update(dir: &Path, n: usize, d: &Drawing, extra: Value) -> Result<Value> {
 /// Redraw on every save until the process is stopped or `emit` fails, under
 /// the version drawn before it when `compare` is set.
 pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: bool, emit: &mut dyn FnMut(&Value) -> Result<()>) -> Result<()> {
+    a.validate_views()?;
     let mut bench = Bench::default();
     let (mut text, mut before, mut now): (String, Option<Value>, Option<Value>) = (String::new(), None, None);
     let mut pending: Option<(PathBuf, usize, Instant)> = None;

@@ -689,7 +689,71 @@ Completion of phase 9 is a useful optional offline physics-assisted motion and t
 bake, not a claim that any arbitrary creature's natural motion can be simulated from
 geometry alone. It remains possible to build, animate, review and deliver without it.
 
-## Phase 10: Generic landmark-to-animation fitting and motion-capture retargeting (after physics)
+### 9.5 Post-physics workflow optimization (before phase 10)
+
+After the combined physics implementation is reviewed and integrated, make a focused
+optimization pass across the entire agent-first modeling workflow. The goals, in order
+of practical importance, are fast edit-to-visible-result iteration, the capability to
+author lifelike organic animals and other rigged assets, and concise, discoverable
+agent-facing documentation and controls. This is not a purge or a requirement to prove
+that every optional feature earns its keep in a benchmark. Retain useful expressive
+mechanisms, including specialist tools not used by every brief.
+
+**Iteration speed.** Profile the normal agent path from edit through unchecked preview,
+visual self-review, keep and exact checked export on representative simple and complex
+recipes. Measure cold/warm setup, actual wall time and peak memory, not just isolated
+solver calls. Identify repeated parsing, assembly, meshing/skinning, per-frame work,
+rendering, unnecessary subprocesses and redundant diagnostics. Reuse valid intermediate
+results where the change cannot affect them; cache/invalidate by relevant geometry,
+rig, motion, settings and references, never by stale preview identity. Offer cheap
+scoped geometry/pose/motion previews, meaningful time/view/region selections and
+compact visual feedback; preserve the actual exported result separately. Keep expensive
+analysis, full validation and physics refinement explicit and optional during iteration.
+Do not sacrifice final mesh, rig, animation or independent export verification for
+preview speed. A check-free preview must still be honestly marked as unchecked.
+
+**Lifelike capability.** Walk through the tools as an agent building an unseen organic
+asset from one brief. Check whether the system actually permits accurate silhouette,
+proportions, organic joins and continuous skin, neutral bind and anatomical joint
+movement, shape/volume retention under bending, coordinated full-body motion and
+expressive, natural-speed animation. Inspect a small, diverse set of freshly authored
+off-repository examples and focused poses; use visuals and actionable diagnostics to
+locate missing controls or needless friction. Distinguish geometry, rig/weights, motion
+and tissue behavior rather than applying generic numeric gates or species-specific
+fixes. Prioritize shared tissue/attachment and deformation quality over further fluid
+fidelity. The tools should make good results achievable and quick to improve, not
+restrict every agent to canned motion or claim naturalness from validation alone.
+Leave landmark fitting and the stock-gait decision to phase 10. Do not require every
+tool to demonstrate value across every creature, create a large permanent benchmark
+or reintroduce showcase files and catalogs.
+
+**Agent usability and repository maintenance.** Audit entry instructions, task guides,
+CLI/MCP discovery, command options and diagnostics together. A fresh agent should be
+able to locate a capability by the problem it is solving, obtain a minimal usable
+example with units and side effects, see the result quickly, and know the next edit
+without loading the whole repository. Keep shared machine-readable action definitions
+as the source of truth; use concise task-oriented guides with links for details,
+not duplicated rules or mandatory checklists. Prefer consistent naming, defaults
+and input/output formats for related actions. Consolidate truly redundant or dead
+paths where it simplifies use; don't delete a capable low-level operation merely
+because it is infrequently used or difficult to benchmark. Remove obsolete docs,
+unreferenced dependencies, stale legacy routes and redundant generated artifacts,
+while retaining meaningful procedural regression coverage. Document known limitations
+and workarounds, including listing an ordinary soft area before an overlapping
+physical area if the shared morph fit hitches.
+
+Use a bounded pre/post profile on matched inputs and a few small fresh-brief
+walkthroughs to validate the highest-impact changes. Report the measured speed,
+the observed capability gains or limitations, and whether agent discovery/use is
+simpler. Avoid an elaborate scorecard for each command; do not add a new required
+stage, model pin, backward-compatibility route, runtime dependency, or binary
+fixture. Keep the ordinary workflow edit → fast preview → self-review → iterate;
+when the result is ready, run full checks on the exact kept export, then return to
+iteration if needed. Land focused optimization fixes separately from phase 9's
+integration so any remaining physics review does not block design work, and start
+phase 10 from the integrated optimized tree.
+
+## Phase 10: Generic landmark-to-animation fitting and motion-capture retargeting (after physics and workflow optimization)
 
 Natural animation remains an authoring problem even with physically plausible motion.
 Add an optional, agent-facing numerical fitting tool that turns timed observations of
@@ -887,4 +951,4 @@ motion/body plan to establish generality. Report solve time, preview cost,
 accuracy and limitations; the acceptance criterion is useful improvement in
 motion and iteration effort, not merely a lower numerical score. Keep all real
 reference media and creature demos outside the repository. No new mandatory checks
-or model pins. This phase follows phase 9 and does not block its implementation.
+or model pins. This phase follows phase 9 and its workflow-optimization pass; it does not block their implementation.

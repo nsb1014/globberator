@@ -299,9 +299,16 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // The soft solver works in recipe coordinates. Convert its prescribed-pressure
     // layer dimensions with the actual export scale (including a --scale override).
     for area in report.get_mut("soft").and_then(Value::as_array_mut).into_iter().flatten() {
-        if let Some(p) = area.get_mut("physical") {
+        let scale_physical = |p: &mut Value| {
             for (units, metres) in [("thicknessUnits", "thicknessM"), ("compressionLimitUnits", "compressionLimitM"), ("resolvedMaxInUnits", "resolvedMaxInM")] {
                 if let Some(n) = p[units].as_f64() { p[metres] = json!(n * s); }
+            }
+        };
+        if let Some(p) = area.get_mut("physical") { scale_physical(p); }
+        if let Some(layers) = area.get_mut("materials").and_then(Value::as_object_mut) {
+            for layer in layers.values_mut() {
+                scale_physical(&mut layer["physical"]);
+                if let Some(n) = layer["weightedArea"].as_f64() { layer["weightedAreaM2"] = json!(n * s * s); }
             }
         }
     }

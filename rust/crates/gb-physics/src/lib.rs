@@ -74,6 +74,25 @@ pub struct Drive {
     pub start: V3,
     /// What pushes back. Nothing does unless it is given.
     pub touch: Touch,
+    /// Optional frozen, world-space external wrench per interval and selected
+    /// rigid piece. Force acts at that piece's COM, moment is about that COM.
+    /// A repeating drive must have a repeating world wrench, not a rotated lap.
+    pub fluid: Vec<Vec<Wrench>>,
+}
+
+/// A prescribed external force in N and a free moment in Nm about its COM.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wrench { pub force: V3, pub moment: V3 }
+impl Wrench {
+    pub fn finite(self) -> bool { self.force.iter().chain(&self.moment).all(|x| x.is_finite()) }
+    /// Move the reference point of a wrench without changing the represented
+    /// force system. 'from' and 'to' are world points in metres.
+    pub fn about(self, from: V3, to: V3) -> Self {
+        Self { force: self.force, moment: add(self.moment, cross(sub(from, to), self.force)) }
+    }
+    pub fn plus(self, other: Self) -> Self {
+        Self { force: add(self.force, other.force), moment: add(self.moment, other.moment) }
+    }
 }
 
 /// What a solid shape goes along with.
@@ -213,6 +232,8 @@ pub struct Swung {
     pub still: bool,
     /// The most pull on the body in newtons, with the weight, and when.
     pub pull: (f64, f64),
+    /// Signed linear external fluid impulse over the last simulated round, Ns.
+    pub fluid_impulse: V3,
     pub hits: Vec<Hit>,
     /// Whether a loop came to repeat by itself. One that is thrown a little otherwise each round is only closed.
     pub settled: bool,
@@ -375,6 +396,15 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let per = (rate / drive.fps).ceil().max(1.0) as usize;
     let h = 1.0 / (drive.fps * per as f64);
     let frames = n - 1;
+    let has_fluid = !drive.fluid.is_empty();
+    if has_fluid {
+        if drive.fluid.len() != frames || drive.fluid.iter().any(|row| row.len() != links.len() || row.iter().any(|w| !w.finite())) {
+            return Err("fluid drive needs one finite COM wrench per piece per interval".into());
+        }
+        if drive.round && apart(drive.lap.0, QID) > 1e-6 {
+            return Err("fluid drive needs a repeating world orientation, not a rotating lap".into());
+        }
+    }
     if drive.touch.solids.len() > SOLIDS { return Err(format!("{} shapes are too many to simulate together. Up to {SOLIDS} can meet", drive.touch.solids.len())); }
     if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Name up to {PIECES} bones", links.len())); }
     // What comes before the clip counts too.
@@ -495,7 +525,23 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
                 set(w, stops[i][2], quat_mul(off, x), x, twist);
             }
         }
-        for b in &piece { w.bodies[*b].reset_torques(false); }
+        let mut impulse = [0.0; 3];
+        for b in &piece {
+            w.bodies[*b].reset_torques(false);
+            if has_fluid { w.bodies[*b].reset_forces(false); }
+        }
+        if has_fluid {
+            // Midstep chooses an interval, not an averaged or peak wrench.
+            // Freeze the initial load during pre-settling. The caller has
+            // already verified the effective forces are periodic for a lap.
+            let clock = if moving { ((t - 0.5 * h) * drive.fps).max(0.0) } else { 0.0 };
+            let f = if drive.round { clock.floor() as usize % frames } else { (clock.floor() as usize).min(frames - 1) };
+            for (b, load) in piece.iter().zip(&drive.fluid[f]) {
+                w.bodies[*b].add_force(vec(load.force), true);
+                w.bodies[*b].add_torque(vec(load.moment), true);
+                impulse = add(impulse, scale(load.force, h));
+            }
+        }
         for (i, l) in links.iter().enumerate() {
             if l.freq <= 0.0 { continue; }
             let hold = scale(add(scale(holds[f0][i], 1.0 - s), scale(holds[f1][i], s)), -1.0);
@@ -513,6 +559,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             if w.colliders[c].is_enabled() != on { w.colliders[c].set_enabled(on); }
         }
         w.step_with_events(&rules, &());
+        impulse
     };
     // What pushed on what in the last step: along the normal, and all of it on the pieces from outside.
     let pushed = |w: &PhysicsWorld, by: &mut std::collections::BTreeMap<(u128, u128), f64>, out: &mut V3| {
@@ -554,7 +601,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let (mut still, mut went) = (true, [0.0; 3]);
     if !drive.round {
         // It first hangs still, on a body that is under way already.
-        let along = scale([drive.start[0], 0.0, drive.start[2]], h);
+        let along = scale(if has_fluid { drive.start } else { [drive.start[0], 0.0, drive.start[2]] }, h);
         let most = (SETTLE / h) as usize;
         still = false;
         // By its pose: what Rapier says of its speed never quite reaches nothing under a steady pull.
@@ -576,16 +623,23 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let mut lately = std::collections::VecDeque::new();
     let mut out = vec![];
     let mut hits: std::collections::BTreeMap<(u128, u128), Vec<(usize, f64)>> = Default::default();
+    let mut fluid_impulse = [0.0; 3];
     for k in 0..if drive.round { ROUNDS } else { 1 } {
         if k > 3 && work(k + 1) > MOST { break; }
         rounds = k + 1;
         out = vec![look(&w)];
         pull = (0.0, 0.0);
         hits.clear();
+        fluid_impulse = [0.0; 3];
         let (mut had, began) = (sum(&w), speeds(&w));
         for f in 0..frames {
             let (mut by, mut from) = (Default::default(), [0.0; 3]);
-            for s in 0..per { step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went); pushed(&w, &mut by, &mut from); spent += busy(&w); }
+            for s in 0..per {
+                let fluid = step(&mut w, (k * frames) as f64 / drive.fps + (f as f64 + (s + 1) as f64 / per as f64) / drive.fps, true, went);
+                fluid_impulse = add(fluid_impulse, fluid);
+                from = add(from, fluid); // external, not carrier effort
+                pushed(&w, &mut by, &mut from); spent += busy(&w);
+            }
             if spent > MEETS {
                 return Err(format!("too much meets to go on with: {} pieces and {} shapes, after {} s{}. Name fewer parts, only what they can reach, or use a shorter clip{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {} rounds that didn't repeat", k) } else { String::new() }, if drive.round { ". Holding them firmer with a higher --freq settles a loop sooner" } else { "" }));
             }
@@ -630,7 +684,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     }
     let mut over = 0f64;
     for (f, o) in out.iter_mut().enumerate() { for (i, q) in o.iter_mut().enumerate() { let to = keep(&links[i], &drive.room[i][f], drive.aim[i][f], *q); over = over.max(apart(*q, to)); *q = to; } }
-    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled, apart: gap.0, faster: gap.1, closed,
+    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, fluid_impulse, settled, apart: gap.0, faster: gap.1, closed,
         hits: hits.into_iter().map(|((a, b), force)| Hit { a: a as usize, b: (b != FLOOR).then_some(b as usize), force }).collect() })
 }
 

@@ -288,6 +288,25 @@ fn attach_warnings(result: &mut Value, path: &str) {
     }
 }
 
+fn fluid_args(a: &Args) -> Result<crate::touches::fluid::Args> {
+    use crate::touches::fluid::Args as Fluid;
+    let vector = |name: &str| -> Result<Option<gb_core::V3>> {
+        a.get(name).map(|raw| {
+            let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>()
+                .map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+            let v: gb_core::V3 = v.try_into().map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+            Ok(v)
+        }).transpose()
+    };
+    let columns = a.get("columns").map(|v| v.parse::<usize>().map_err(|_| anyhow!("--columns needs a whole number"))).transpose()?
+        .unwrap_or(if a.pos.first().map(String::as_str) == Some("swing") { gb_rig::mass::COLUMNS } else { 120 });
+    let f = Fluid {clip:a.get("clip").unwrap().into(),medium:a.get("medium").unwrap().into(),
+        density:a.num("density")?,normal:a.num("normal")?,tangent:a.num("tangent")?,
+        flow:vector("flow")?.unwrap_or([0.0;3]),in_place:a.flag("in-place"),velocity:vector("velocity")?,
+        from:a.num("from")?,to:a.num("to")?,columns,voxel:a.num("voxel")?};
+    Ok(f)
+}
+
 fn run_command(argv: &[String]) -> Result<Value> {
     let (cmd, rest) = argv.split_first().context("no command")?;
     let a = Args::parse(rest);
@@ -354,8 +373,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("swing") {
                 use crate::touches::swing::{command, Args as Swing};
+                let fluid = a.get("medium").map(|_| fluid_args(&a)).transpose()?;
+                need(fluid.is_some() || !a.flag("in-place") && ["density", "normal", "tangent", "flow", "velocity", "columns"].into_iter().all(|k| a.get(k).is_none()),
+                    "fluid settings need --medium water|air")?;
                 let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"),
-                    id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")? };
+                    id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")?, fluid };
                 need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
                 need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;
                 need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
@@ -372,20 +394,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 return command(Path::new(&a.pos[1]), &b, a.get("out").map(Path::new));
             }
             if a.pos.first().map(String::as_str) == Some("fluid") {
-                use crate::touches::fluid::{command, Args as Fluid};
-                let vector = |name: &str| -> Result<Option<gb_core::V3>> {
-                    a.get(name).map(|raw| {
-                        let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>()
-                            .map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
-                        let v: gb_core::V3 = v.try_into().map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
-                        Ok(v)
-                    }).transpose()
-                };
-                let columns = a.get("columns").map(|v| v.parse::<usize>().map_err(|_| anyhow!("--columns needs a whole number"))).transpose()?.unwrap_or(120);
-                let f = Fluid {clip:a.get("clip").unwrap().into(),medium:a.get("medium").unwrap().into(),
-                    density:a.num("density")?,normal:a.num("normal")?,tangent:a.num("tangent")?,
-                    flow:vector("flow")?.unwrap_or([0.0;3]),in_place:a.flag("in-place"),velocity:vector("velocity")?,
-                    from:a.num("from")?,to:a.num("to")?,columns,voxel:a.num("voxel")?};
+                use crate::touches::fluid::command;
+                let f = fluid_args(&a)?;
                 return command(Path::new(&a.pos[1]),&f,a.get("out").map(Path::new));
             }
             if a.pos.first().map(String::as_str) == Some("clear") {

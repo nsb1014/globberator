@@ -11,7 +11,7 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default() }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default(), fluid: vec![] }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -428,4 +428,58 @@ fn a_crowd_is_given_up_in_good_time() {
     assert!(e.contains("before the clip begins") && began.elapsed().as_secs_f64() < 10.0, "{e}");
     d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
     assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
+}
+
+/// A prescribed external force acts at COM, with an independently specified
+/// free moment. Re-reference it and the physical torque is unchanged.
+#[test]
+fn a_fluid_wrench_has_the_right_origin_and_spring_equilibrium() {
+    let (long,mass,freq)=(0.5,2.0,1.1);
+    let mut l=rod(None,long,mass,freq,0.7);
+    l.axis=Some([0.0,0.0,1.0]);
+    l.hinge=true;
+    let (force,torque)=(3.0,0.15);
+    let k=mass*long*long/3.0*(TAU*freq).powi(2);
+    let mut lo=0.0f64;
+    let mut hi=1.0f64;
+    for _ in 0..60 {
+        let a=0.5*(lo+hi);
+        if force*long*0.5*a.cos()+torque > mass*GRAVITY*long*0.5*a.sin()+k*a {lo=a;}else{hi=a;}
+    }
+    let run=|sign:f64,rate:f64| {
+        let mut d=drive(1,1.0,60.0,true,|_|(QID,[0.0;3]));
+        let w=Wrench{force:[sign*force,0.0,0.0],moment:[0.0,0.0,sign*torque]};
+        let shifted=w.about([0.0,-long*0.5,0.0],[0.1,0.2,0.3]).about([0.1,0.2,0.3],[0.0,-long*0.5,0.0]);
+        assert!(len(sub(shifted.moment,w.moment))<1e-12);
+        d.fluid=vec![vec![shifted];d.aim[0].len()-1];
+        let answer=swing(&[l.clone()],&d,rate).unwrap();
+        assert!(answer.settled);
+        near(answer.fluid_impulse[0],sign*force,1e-9);
+        // Static carrier reaction is opposite to weight plus fluid force.
+        near(answer.pull.0,(mass*GRAVITY).hypot(force),0.04);
+        near(angle(answer.turns[0][30]),sign*lo,0.003);
+        angle(answer.turns[0][30])
+    };
+    let a=run(1.0,RATE);
+    let b=run(1.0,RATE*0.5);
+    near(a,b,0.001);
+    near(a,-run(-1.0,RATE),0.001);
+}
+
+/// A varying reference load must not be replaced by its zero mean or its peak.
+#[test]
+fn fluid_load_trace_is_sampled_by_interval_and_rotating_laps_refuse() {
+    let link=[rod(None,0.5,2.0,1.5,0.7)];
+    let mut d=drive(1,1.0,60.0,true,|_|(QID,[0.0;3]));
+    d.fluid=(0..60).map(|f|vec![Wrench{force:[3.0*(TAU*(f as f64+0.5)/60.0).sin(),0.0,0.0],moment:[0.0;3]}]).collect();
+    let out=swing(&link,&d,RATE).unwrap();
+    assert!(out.settled&&len(out.fluid_impulse)<1e-9);
+    assert!(out.turns[0].iter().map(|q|angle(*q).abs()).fold(0.0,f64::max)>0.01);
+    assert!(apart(out.turns[0][0],*out.turns[0].last().unwrap())<1e-6);
+    let short=swing(&link,&d,RATE*0.5).unwrap();
+    assert!(out.turns[0].iter().zip(&short.turns[0]).all(|(a,b)|apart(*a,*b)<0.002));
+    d.lap.0=quat_axis_angle([0.0,1.0,0.0],0.2);
+    assert!(swing(&link,&d,RATE).unwrap_err().contains("rotating lap"));
+    d.lap.0=QID;d.fluid.pop();
+    assert!(swing(&link,&d,RATE).unwrap_err().contains("one finite COM wrench"));
 }

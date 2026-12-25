@@ -1,0 +1,195 @@
+//! An authored hinged panel, not a creature preset. The same brief and clip
+//! are used with fluid off, and with opposite uniform currents.
+mod common;
+#[path = "common/bodies.rs"]
+mod bodies;
+use common::*;
+use gb_core::math::*;
+use serde_json::{json,Value};
+use std::path::{Path,PathBuf};
+
+fn panel() -> Value {
+    let mut r=gb_tools::ops::new_recipe("Hinged membrane control","blank").unwrap();
+    r["scale"]=json!({"metersPerUnit":1});
+    r["clay"]=json!({"voxel":0.014,"smoothing":2,"weightFalloff":0.012});
+    r["spine"].as_array_mut().unwrap().insert(1,json!({"id":"mid","y":0.5,"z":0,"w":0.15,"h":0.15}));
+    r["rig"]["spine"].as_array_mut().unwrap().insert(1,json!({"name":"carrier","station":"mid"}));
+    r["skeleton"]=json!({"joints":[
+        {"id":"hinge","parent":"carrier","station":"mid","at":[0.12,0,0],"radius":0.04,"constraint":{"type":"hinge","axis":[0,0,1],"min":-35,"max":35}},
+        {"id":"rib","parent":"hinge","at":[0.18,0,0],"radius":0.023},
+        {"id":"tip","parent":"rib","at":[0.18,0,0],"radius":0.014}
+    ]});
+    r["parts"]=json!([
+        {"uid":"support","part":"volume","mirror":false,"connect":{"mode":"weld","to":"body"},"params":{"anchors":[{"joint":"hinge","at":[-0.03,0,0]},{"joint":"rib"},{"joint":"tip"}],
+            "width":[[0,0.05],[0.5,0.035],[1,0.018]],"depth":[[0,0.045],[0.5,0.03],[1,0.018]],"blend":0.02}},
+        {"uid":"panel","part":"membrane","mirror":false,"params":{"thickness":0.02,"edge":0.022,"rows":5,"columns":8,
+            "rails":[[{"joint":"hinge","at":[0.025,0,0.055]},{"joint":"rib","at":[0,0,0.095]},{"joint":"tip","at":[-0.005,0,0.035]}],
+                     [{"joint":"hinge","at":[0.025,0,-0.055]},{"joint":"rib","at":[0,0,-0.095]},{"joint":"tip","at":[-0.005,0,-0.035]}]]}}
+    ]);
+    r["motion"]=json!({"fps":24,"include":["pulse","still"],"clips":{
+        "pulse":{"length":2,"loop":true,"ground":false,"tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.5,0,0.02,0],[1,0,0,0],[1.5,0,-0.02,0],[2,0,0,0]]}},
+        "still":{"length":1,"ground":false,"tracks":{"bone:pelvis.translation":[[0,0,0,0],[1,0,0,0]]}}
+    }});
+    r
+}
+fn swing(dir:&Path,r:&Value,clip:&str,extra:&[&str])->anyhow::Result<Value> {
+    let path=dir.join("input.json");
+    write_json(&path,r);let digest0=digest(&path);
+    let out=dir.join("out");
+    let mut args=vec!["motion","swing",path.to_str().unwrap(),"--clip",clip,"--part","hinge","--freq","5","--damping","0.7","--most","30","--voxel","0.014","--out",out.to_str().unwrap()];
+    args.extend(extra);
+    let result=cli(&args);
+    assert_eq!(digest(&path),digest0);
+    result
+}
+fn vec(v:&Value)->V3 {let row=v.as_array().unwrap();[0,1,2].map(|i|row[i].as_f64().unwrap())}
+fn num(v:&Value)->f64 {v.as_f64().unwrap()}
+fn near(a:V3,b:V3,eps:f64) {assert!(len(sub(a,b))<eps,"{a:?} != {b:?}");}
+fn build_3_lods(path:&Path,out:&Path)->PathBuf {
+    let result=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--voxel","0.014","--lods","3000,1200,500"]).unwrap();
+    assert_eq!(result["validation"]["errors"],0,"{result}");
+    let report=read_json(Path::new(result["report"].as_str().unwrap()));
+    assert_eq!(report["connections"]["pass"],true,"{}",report["connections"]);
+    for connection in report["connections"]["connections"].as_array().unwrap() {
+        assert_eq!(connection["pass"],true,"{connection}");
+    }
+    assert!(report["membranes"][0]["clips"]["pulse"]["faults"].as_array().unwrap().is_empty());
+    PathBuf::from(result["glb"].as_str().unwrap())
+}
+#[test]
+fn opposite_currents_give_opposite_editable_bends_and_preserve_authored_motion() {
+    let dir=scratch("fluid-swing");
+    let r=panel();
+    let (up,down,off,plain)=(dir.join("up"),dir.join("down"),dir.join("off"),dir.join("plain"));
+    let calc=|d:&Path,flow:&str,density:&str|swing(d,&r,"pulse",&["--medium","water","--in-place","--flow",flow,"--density",density,"--columns","240"]).unwrap();
+    let (a,b,z)=(calc(&up,"0,0.7,0","1000"),calc(&down,"0,-0.7,0","1000"),calc(&off,"0,0.7,0","0"));
+    let p=swing(&plain,&r,"pulse",&[]).unwrap();
+    assert!(p.get("fluid").is_none());
+    let read=|d:&Path| read_json(&d.join("out/recipe.json"));
+    assert_eq!(read(&off),read(&plain),"zero medium changed ordinary swing");
+    assert!(num(&a["pieces"][0]["mostDeg"])>5.0&&num(&a["pieces"][0]["mostDeg"])<15.0);
+    assert!(num(&b["pieces"][0]["mostDeg"])>2.0&&num(&b["pieces"][0]["mostDeg"])<8.0);
+    assert!(num(&z["pieces"][0]["mostDeg"])<0.2);
+    assert_eq!(a["fluid"]["reference"]["grouped"]["links"][0]["members"],json!(["hinge","rib","tip"]));
+    for report in [&a,&b,&z] {
+        assert_eq!(report["loop"]["settled"],true);
+        assert!(num(&report["saved"]["pastLimitDeg"])<0.01);
+        let f=&report["fluid"];
+        assert!(num(&f["impulseAccountingErrorNs"])<1e-7);
+        assert!(num(&f["reference"]["grouped"]["maxForcePartitionErrorN"])<1e-7);
+        assert!(num(&f["reference"]["grouped"]["maxMomentPartitionErrorNm"])<1e-7);
+        for key in ["reference","candidate"] {
+            let q=&f[key];
+            for (k,pair) in [("meanN","meanFluidN"),("meanNm","meanFluidNm")] {
+                near(add(vec(&q["grouped"]["selectedAboutBodyCom"][k]),vec(&q["grouped"]["prescribedCarrierAboutBodyCom"][k])),vec(&q[pair]),1e-7);
+            }
+        }
+        near(vec(&f["appliedSelectedImpulseNs"]),scale(vec(&f["reference"]["grouped"]["selectedAboutBodyCom"]["meanN"]),2.0),1e-7);
+    }
+    assert!(num(&a["fluid"]["appliedSelectedImpulseNs"][1])>20.0);
+    assert!(num(&b["fluid"]["appliedSelectedImpulseNs"][1])<0.0);
+    assert!(num(&a["fluid"]["savedSkin"]["maxDisplacementM"])>0.03);
+    let mut candidate=read(&up);
+    let original=candidate.clone();
+    let undone=candidate["motion"].as_object_mut().unwrap().remove("corrections").unwrap();
+    assert_eq!(candidate,r);
+    assert_eq!(undone.as_array().unwrap().len(),1);
+    let repeat=dir.join("again");
+    swing(&repeat,&original,"pulse",&["--medium","water","--in-place","--flow","0,0.7,0","--columns","240"]).unwrap();
+    assert_eq!(read(&repeat),original,"same correction ID accumulated another solve");
+    let glb=|d:&Path|build_3_lods(&d.join("out/recipe.json"),&d.join("glb"));
+    let (g_up,g_down,g_off)=(glb(&up),glb(&down),glb(&off));
+    for g in [&g_up,&g_down,&g_off] {
+        assert_eq!(glb_json(g)["nodes"].as_array().unwrap().iter().filter(|n|n.get("skin").is_some()&&n.get("mesh").is_some()).count(),3);
+        let start=glb_world_at(g,Some("pulse"),0.0);
+        let end=glb_world_at(g,Some("pulse"),2.0);
+        near(start["tip"].0,end["tip"].0,1e-5);
+    }
+    // Independent read of the actual serialized joint matrices: compare the
+    // rib's movement vs carrier and root, not the solver's requested angle.
+    let tip_y=|g:&Path,t:f64| {let w=glb_world_at(g,Some("pulse"),t);w["tip"].0[1]-w["hinge"].0[1]};
+    assert!(tip_y(&g_up,0.5)>tip_y(&g_off,0.5)+0.03);
+    assert!(tip_y(&g_down,0.5)<tip_y(&g_off,0.5)-0.012);
+    for t in glb_clip_times(&g_off,"pulse") {
+        let a=glb_world_at(&g_up,Some("pulse"),t);let z=glb_world_at(&g_off,Some("pulse"),t);
+        near(a["carrier"].0,z["carrier"].0,1e-6);
+        assert!((len(sub(a["tip"].0,a["hinge"].0))-len(sub(z["tip"].0,z["hinge"].0))).abs()<1e-6);
+    }
+    for t in glb_clip_times(&g_off,"still") {
+        let a=glb_world_at(&g_up,Some("still"),t);let z=glb_world_at(&g_off,Some("still"),t);
+        for (bone,(p,_)) in &a {near(*p,z[bone].0,1e-7);}
+    }
+    // Standalone diagnosis on the actual saved candidate agrees with the
+    // second measurement rather than accidentally reporting the old skin.
+    let saved=up.join("out/recipe.json");
+    let measured=cli(&["motion","fluid",saved.to_str().unwrap(),"--clip","pulse","--medium","water","--in-place","--flow","0,0.7,0","--columns","240","--voxel","0.014"]).unwrap();
+    near(vec(&measured["meanFluidN"]),vec(&a["fluid"]["candidate"]["meanFluidN"]),1e-7);
+    assert!(len(vec(&a["fluid"]["candidateMinusReference"]["meanFluidN"]))>1.0);
+}
+#[test]
+fn fluid_bake_refuses_unsupported_combinations() {
+    let mut r=panel();
+    let dir=scratch("fluid-swing-invalid");
+    let check=|r:&Value,args:&[&str],needle:&str| {
+        let e=swing(&dir,r,"pulse",args).unwrap_err().to_string();
+        assert!(e.contains(needle),"{e}");
+    };
+    check(&r,&["--flow","0,0.2,0"],"--medium");
+    check(&r,&["--medium","water","--in-place","--hits","body"],"does not combine");
+    check(&r,&["--medium","water","--velocity","0,0,1"],"--in-place");
+    r["motion"]["clips"]["pulse"]["ground"]=json!([[0.503,0.507]]);
+    check(&r,&["--medium","water","--in-place"],"grounded");
+}
+
+#[test]
+fn a_one_shot_uses_its_initial_wrench_and_rebuilds_the_saved_clip() {
+    let dir=scratch("fluid-one-shot");
+    let r=panel();
+    let result=swing(&dir,&r,"still",&["--medium","water","--in-place","--flow","0,0.7,0"]).unwrap();
+    assert_eq!(result["changed"],true);
+    assert!(result["loop"].is_null());
+    assert!(result["stillMovingDegPerS"].as_f64().unwrap_or(0.0)<0.2);
+    assert!(num(&result["fluid"]["appliedSelectedImpulseNs"][1])>20.0);
+    let path=dir.join("out/recipe.json");
+    let g=build_3_lods(&path,&dir.join("export"));
+    let original=build_3_lods(&dir.join("input.json"),&dir.join("original"));
+    // End settling is secondary motion relative to the authored motion,
+    // not a requirement to freeze the underlying clip.
+    let angle=|g:&Path,t:f64| {
+        let w=glb_world_at(g,Some("still"),t);
+        let v=sub(w["tip"].0,w["hinge"].0);v[1].atan2(v[0])
+    };
+    let correction=|t:f64| angle(&g,t)-angle(&original,t);
+    let times=glb_clip_times(&g,"still");let last=*times.last().unwrap();let prev=times[times.len()-2];
+    assert!(((correction(last)-correction(prev))/(last-prev)).abs().to_degrees()<0.4);
+    assert!(correction(last).to_degrees()>5.0);
+}
+
+#[test]
+fn descendant_has_one_owner_between_nested_dynamic_links() {
+    let dir=scratch("fluid-swing-partition");
+    let r=panel();
+    let source=dir.join("r.json");write_json(&source,&r);
+    let call=|parts:&str|cli(&["motion","swing",source.to_str().unwrap(),"--clip","pulse","--part",parts,"--medium","water","--in-place","--flow","0,0.7,0","--freq","5","--damping","0.7","--most","30","--columns","120","--voxel","0.014"]).unwrap();
+    let (one,two)=(call("hinge"),call("hinge,rib"));
+    let g=&two["fluid"]["reference"]["grouped"];
+    assert_eq!(g["links"][0]["members"],json!(["hinge"]));
+    assert_eq!(g["links"][1]["members"],json!(["rib","tip"]));
+    near(add(vec(&g["links"][0]["meanN"]),vec(&g["links"][1]["meanN"])),vec(&one["fluid"]["reference"]["grouped"]["links"][0]["meanN"]),1e-7);
+    near(vec(&one["fluid"]["appliedSelectedImpulseNs"]),vec(&two["fluid"]["appliedSelectedImpulseNs"]),1e-7);
+    near(vec(&one["fluid"]["reference"]["grouped"]["prescribedCarrierAboutBodyCom"]["meanN"]),vec(&g["prescribedCarrierAboutBodyCom"]["meanN"]),1e-7);
+}
+#[test]
+fn a_real_turning_loop_and_nominal_only_travel_refuse_before_baking() {
+    let dir=scratch("fluid-swing-journey");
+    let path=dir.join("r.json");
+    let mut r=bodies::walker("free rotating math control");
+    r["motion"]["include"]=json!(["arc"]);
+    r["motion"]["clips"]=json!({"arc":{"base":"run_turn_left","ground":false}});
+    write_json(&path,&r);
+    let call=||cli(&["motion","swing",path.to_str().unwrap(),"--clip","arc","--part","tail","--medium","water","--freq","5","--damping","0.7","--most","30","--columns","120","--voxel","0.018"]).unwrap_err().to_string();
+    let e=call();assert!(e.contains("rotating world lap"),"{e}");
+    r["motion"]["clips"]=json!({"arc":{"base":"run","ground":false}});
+    write_json(&path,&r);
+    let e=call();assert!(e.contains("nominal speed"),"{e}");
+}

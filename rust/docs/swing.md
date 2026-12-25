@@ -122,3 +122,51 @@ the row another name.
 - **Balance.** The body does what the clip says, however hard that would be. A heavy tail doesn't push it over. [`motion balance`](balance.md) says whether the whole would.
 - **Water and air.** A fin or a feather swings as if in still air without drag.
 - **Truth about muscle.** Weights are estimates (see `rig mass`), and `--freq` is your choice, not a measurement.
+
+## Optional water or air loads
+
+Start from an authored free-motion clip, not a gait to be generated. Use
+[motion fluid](fluid.md) first to see estimated pressure, buoyancy and
+which parts carry the load. Then, only if it helps a selected flexible
+part, try:
+
+```sh
+globberator motion swing RECIPE --clip swim --part fin --medium water --in-place --velocity 0,0,1 --out DIR
+globberator motion swing RECIPE --clip fly --part wing --medium air --in-place --flow 0,0,-3 --freq 3 --damping 0.7 --out DIR
+```
+
+`--medium water|air` enables the one-way load bake. The optional `--density`
+(kg/m³), `--normal`, `--tangent`, `--flow` (world m/s), `--columns` and
+`--voxel` use the same definitions as the fluid diagnosis (swing defaults to 240 volume columns, preserving its ordinary mass estimate). For clips that
+only give a nominal speed, choose `--in-place` and an explicit
+`--velocity X,Y,Z` (m/s; zero if omitted). Recorded world journeys are otherwise
+used; authored local tracks still play. A rotating world lap is refused,
+since repeated world pressure in a fixed current would not generally match.
+This first bake does not combine `--hits`, grounded intervals, held,
+planted, locked or balance-support motion with fluid. Skin with uncertain
+closed volume/mass or changing bone scale is refused. Refine the rig or
+measure only. All chosen pieces must be adequately represented by solid
+linked lumps; if a descendant moves independently, name that bone too.
+
+The solver samples the finished unsprung **reference** skin on every
+interval and maps pressure and rest-volume buoyancy to the nearest
+selected ancestor exactly once. It transforms moment from the body COM
+to each reference link's COM, then applies world force at the moving
+simulated COM plus that free moment. The ordinary tracking motor still assumes its original gravity compensation; buoyancy is an added external force, not a retuned motor. The kinematic carrier follows its
+authored motion: its own fluid loads are reported, not solved. Reported
+carrier pull subtracts the impulse exerted by fluid on simulated links.
+For a one-shot clip the first wrench is held constant during initial
+settling; any remaining motion at the end is reported. Loops must converge
+under the prescribed repeated load rather than merely close their keys.
+
+The usual editable correction ID is used, replacing its own previous
+answer (not accumulating another swing). Report `fluid.reference` is
+the frozen one-way estimate used by the solver; `fluid.candidate` is
+a fresh fluid diagnosis of the rebuilt answer, including signed changes
+in load and estimated missing external force. The second estimate does
+not feed back into the answer. `appliedSelectedImpulseNs` distinguishes
+the actual external impulse from carrier effort. `savedSkin` measures
+posed dense skin displacement; review the candidate's all-LOD skin,
+contacts, and natural motion at normal speed before keeping it.
+This is not CFD, true aerodynamic lift, a swimming/flying controller,
+or a self-consistent simulation. No work is added to ordinary previews.

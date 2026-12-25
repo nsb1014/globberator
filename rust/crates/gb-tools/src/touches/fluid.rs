@@ -4,11 +4,12 @@
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{math::*, json as j, Recipe};
 use gb_motion::{Channel, Clip};
-use gb_physics::{fluid::{self, Load, Medium}, GRAVITY};
+use gb_physics::{fluid::{self, Load, Medium}, GRAVITY, Wrench};
 use gb_rig::{Asset, mass::{masses, Masses}};
 use serde_json::{json, Value};
 use std::path::Path;
 
+#[derive(Clone, Debug)]
 pub struct Args {
     pub clip: String, pub medium: String, pub density: Option<f64>, pub normal: Option<f64>, pub tangent: Option<f64>,
     pub flow: V3, pub in_place: bool, pub velocity: Option<V3>, pub from: Option<f64>, pub to: Option<f64>,
@@ -30,9 +31,9 @@ fn affordable(faces: usize, verts: usize, intervals: usize) -> Result<()> {
 
 /// Recorded world journey, or an explicitly substituted straight velocity.
 /// Internal pose tracks (including authored pelvis translations) always play.
-struct Travel<'a> { times: &'a [f32], recorded: Option<Vec<(Quat, V3)>>, velocity: V3, mode: &'static str }
+pub(super) struct Travel<'a> { times: &'a [f32], recorded: Option<Vec<(Quat, V3)>>, velocity: V3, mode: &'static str }
 impl<'a> Travel<'a> {
-    fn read(c: &'a Clip, a: &Args, s: f64) -> Result<Self> {
+    pub(super) fn read(c: &'a Clip, a: &Args, s: f64) -> Result<Self> {
         ensure!(a.velocity.is_none() || a.in_place, "--velocity is supplied world travel for an in-place clip; use --in-place too");
         let has = c.report["travel"].as_array().is_some_and(|r| r.len() >= 2);
         if a.in_place {
@@ -48,7 +49,7 @@ impl<'a> Travel<'a> {
             Ok(Self {times:&c.times, recorded:None, velocity:[0.0;3], mode:"no recorded journey; local pose only"})
         }
     }
-    fn at(&self, t: f64) -> (Quat,V3) {
+    pub(super) fn at(&self, t: f64) -> (Quat,V3) {
         let Some(v) = &self.recorded else { return (QID,scale(self.velocity,t)); };
         let k = self.times.partition_point(|a| (*a as f64) <= t).clamp(1,self.times.len()-1)-1;
         let (a,b) = (self.times[k] as f64,self.times[k+1] as f64);
@@ -59,7 +60,7 @@ impl<'a> Travel<'a> {
 
 /// Exact chosen interval ends and every existing key between them. A mixed
 /// clip's explicitly grounded sub-key spans cannot be missed by sampling.
-fn times(c: &Clip, from: Option<f64>, to: Option<f64>) -> Result<Vec<f64>> {
+pub(super) fn times(c: &Clip, from: Option<f64>, to: Option<f64>) -> Result<Vec<f64>> {
     ensure!(c.times.len() >= 2 && c.times.iter().all(|t| t.is_finite()) && c.times.windows(2).all(|w| w[1] > w[0]),
         "clip {} has no increasing sample times", c.name);
     let (start,end) = (c.times[0] as f64,*c.times.last().unwrap() as f64);
@@ -165,26 +166,80 @@ fn residual(samples: &mut [Sample], kg:f64)->Option<Value> {
         "meaning":"additional external force required by estimated COM acceleration after gravity and fluid; no endpoint or torque balance estimate"}))
 }
 
-pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
-    let began=std::time::Instant::now();
-    ensure!(path.extension().is_none_or(|e|e!="glb"),"motion fluid needs a recipe, not an exported GLB");
+/// Nearest selected ancestor owns each bone's skin load exactly once. A
+/// missing owner is a prescribed carrier, not another dynamic piece.
+pub(super) struct Grouping {
+    pub links: Vec<(usize, V3)>, // selected root bone, fixed rigid COM in its rest axes
+    pub owner: Vec<Option<usize>>,
+}
+pub(super) struct Analysis {
+    pub report: Value,
+    samples: Vec<Sample>,
+    /// Per sampled interval, per rigid link, in world axes and about the
+    /// reference link COM. Only available when the grouping is requested.
+    pub wrenches: Vec<Vec<Wrench>>,
+}
+impl Analysis {
+    pub fn compact(mut self) -> Value {
+        for (rows, more) in [("bones", "moreBones"), ("regions", "moreRegions")] {
+            let n = self.report[rows].as_array().map_or(0, Vec::len);
+            if n > MOST_ROWS {
+                self.report[rows].as_array_mut().unwrap().truncate(MOST_ROWS);
+                self.report[more] = json!(n - MOST_ROWS);
+            }
+        }
+        self.report
+    }
+}
+fn medium(a: &Args) -> Result<Medium> {
     let density=match a.medium.as_str() {"water"=>1000.0,"air"=>1.225,_=>bail!("--medium is water or air")};
     let medium=Medium{density:a.density.unwrap_or(density),flow:a.flow,normal:a.normal.unwrap_or(1.0),tangent:a.tangent.unwrap_or(0.01)};
     ensure!((0.0..=1e9).contains(&medium.density),"--density is 0 to 1e9 kg/m3");
     ensure!((0.0..=100.0).contains(&medium.normal)&&(0.0..=100.0).contains(&medium.tangent),"--normal and --tangent are coefficients from 0 to 100");
     ensure!(a.flow.iter().chain(a.velocity.iter().flatten()).all(|x|x.is_finite()&&x.abs()<=1e5),"--flow and --velocity are finite X,Y,Z metres per second (up to 100000 per component)");
     ensure!((20..=400).contains(&a.columns),"--columns is 20 to 400");
+    Ok(medium)
+}
+
+pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
+    let began=std::time::Instant::now();
+    ensure!(path.extension().is_none_or(|e|e!="glb"),"motion fluid needs a recipe, not an exported GLB");
+    medium(a)?;
     if let Some(o)=out {ensure!(o!=path && std::fs::canonicalize(o).ok().zip(std::fs::canonicalize(path).ok()).is_none_or(|(a,b)|a!=b),"--out must not replace the source recipe");}
     let recipe=Recipe::load(path)?.expanded()?.into_owned();
     let asset=gb_rig::assemble(&recipe,&gb_rig::AssembleOptions{voxel:a.voxel,..Default::default()})?;
     let s=gb_game::resolve_scale(&asset,&recipe,None)?.meters_per_unit;
     ensure!(s.is_finite()&&s>0.0,"the recipe has no valid metre scale");
-    let clip=gb_motion::build_clips(&asset,&recipe,Some(std::slice::from_ref(&a.clip)))?.into_iter().next().with_context(||format!("no clip {}",a.clip))?;
+    let clip=gb_motion::build_clips(&asset,&recipe,Some(std::slice::from_ref(&a.clip)))?.into_iter().find(|c|c.name==a.clip).with_context(||format!("no clip {}",a.clip))?;
     let t=times(&clip,a.from,a.to)?;
     affordable(asset.indices.len()/3,asset.vertex_count(),t.len()-1)?;
-    ensure!(!asset.indices.is_empty()&&asset.vertex_count()>0,"fluid loads need a nonempty skin");
-    let travel=Travel::read(&clip,a,s)?;
+    Travel::read(&clip,a,s)?;
     let weights=masses(&asset,&recipe,s,a.columns)?;
+    let mut scanned=analyze(path,&asset,&clip,&weights,s,a,None)?;
+    scanned.report["seconds"]=json!(began.elapsed().as_secs_f64());
+    if let Some(path)=out {
+        if let Some(dir)=path.parent().filter(|p|!p.as_os_str().is_empty()) {std::fs::create_dir_all(dir)?;}
+        scanned.report["samples"]=json!(scanned.samples.iter().map(Sample::report).collect::<Vec<_>>());
+        std::fs::write(path,serde_json::to_string_pretty(&scanned.report)?)?;
+        scanned.report.as_object_mut().unwrap().remove("samples");
+        scanned.report["report"]=json!(path);
+    }
+    Ok(scanned.compact())
+}
+
+/// Common bounded posed-panel sampler; neither standalone diagnosis nor
+/// selected-chain bake uses mean/peak loads as a time trace.
+pub(super) fn analyze(path:&Path,asset:&Asset,clip:&Clip,weights:&Masses,s:f64,a:&Args,grouping:Option<&Grouping>)->Result<Analysis> {
+    let began=std::time::Instant::now();
+    let medium=medium(a)?;
+    let t=times(clip,a.from,a.to)?;
+    affordable(asset.indices.len()/3,asset.vertex_count(),t.len()-1)?;
+    ensure!(!asset.indices.is_empty()&&asset.vertex_count()>0,"fluid loads need a nonempty skin");
+    let travel=Travel::read(clip,a,s)?;
+    if let Some(g)=grouping {
+        ensure!(g.owner.len()==asset.bones.len()&&g.owner.iter().flatten().all(|x|*x<g.links.len())&&g.links.iter().all(|(i,c)|*i<asset.bones.len()&&c.iter().all(|x|x.is_finite())),
+            "invalid fluid rigid-link grouping");
+    }
     let kg=weights.bones.iter().map(|b|b.mass).sum::<f64>();
     let volume=weights.volume.iter().map(|v|v.0).sum::<f64>();
     ensure!(kg.is_finite()&&volume.is_finite(),"nonfinite rest mass or volume");
@@ -197,11 +252,28 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
         why.push("animated bone scales change volume; only rigid rest-volume buoyancy is supported".into());
     }
     let reliable=why.is_empty();
-    let weighed=reliable.then_some(&weights);
+    if let Some(g)=grouping {
+        let spread=if volume>0.0 {weights.volume.iter().map(|(v,e)|v*e).sum::<f64>()/volume}else{1.0};
+        ensure!(spread.is_finite() && spread<=0.05,"fluid swing volume columns disagree by {:.1}%; use more --columns and recheck rig mass before baking",100.0*spread);
+        ensure!(reliable, "fluid swing needs reliable rest mass and displacement: {}. See rig mass/motion fluid; fix the skin or remove --medium", why.join("; "));
+        for (i,(bone,_)) in g.links.iter().enumerate() {
+            let (v,e)=g.owner.iter().zip(&weights.volume).filter(|(o,_)|**o==Some(i)).fold((0.0,0.0),|(v,e),(_,w)|(v+w.0,e+w.0*w.1));
+            ensure!(v>0.0 && (e/v).is_finite() && e/v<=0.05,
+                "fluid swing needs a reliable closed volume for {}. Use more --columns, inspect rig mass, or measure with motion fluid only",asset.bones[*bone].name);
+        }
+    }
+    let weighed=reliable.then_some(weights);
     let mut total=Both::default();
     let mut bones=vec![Both::default();asset.bones.len()];
     let mut regions=vec![Stats::default();asset.regions.len()];
     let mut samples=Vec::with_capacity(t.len()-1);
+    let group_count=grouping.map_or(0,|g|g.links.len());
+    let mut wrenches=Vec::new();
+    let mut link_stats=vec![Stats::default();group_count];
+    let mut selected=Stats::default();
+    let mut carrier=Stats::default();
+    let mut partition_error=0.0f64;
+    let mut moment_error=0.0f64;
     let mut left=frame(&asset,&clip,t[0],&travel,s,weighed);
     for w in t.windows(2) {
         let dt=w[1]-w[0];let at=(w[0]+w[1])*0.5;
@@ -216,6 +288,7 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
             push=push.plus(f);
             // Split a triangle's one load by the mean of its vertex weights, not once for each bone or region that touches it.
             let sum=ids.iter().flat_map(|i|(0..4).map(move|k|4*(*i)+k)).map(|i|asset.skin_weight[i] as f64).sum::<f64>();
+            if grouping.is_some() {ensure!(sum>0.0&&sum.is_finite(),"unassigned skin panel in fluid swing at {at} s");}
             if sum>0.0 {
                 for i in ids { for k in 4*i..4*i+4 {
                     let b=asset.skin_index[k] as usize;
@@ -233,6 +306,39 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
         }
         ensure!(push.finite()&&buoy.finite()&&on.iter().chain(&where_).chain(&by).all(|f|f.finite()),"nonfinite fluid load at {at} s; inspect the scale and pose");
         total.add(push,buoy,at,dt);
+        if let Some(g)=grouping {
+            let (q,p)=travel.at(at);
+            let (m,position)=gb_motion::pose_at(asset,Some(clip),at);
+            let link_com:Vec<V3>=g.links.iter().map(|(i,centre)| {
+                let rotated=[0,1,2].map(|k|m[*i][k]*centre[0]+m[*i][k+3]*centre[1]+m[*i][k+6]*centre[2]);
+                add(quat_rotate(q,add(scale(position[*i],s),rotated)),p)
+            }).collect();
+            // Both skin influences and rest-volume loads are disjoint in
+            // this list. Do not duplicate a descendant on multiple links.
+            let mut links=vec![Load::default();group_count];
+            let mut other=Load::default();
+            for (owner,load) in g.owner.iter().zip(on.iter().zip(&by).map(|(p,b)|p.plus(*b))) {
+                if let Some(i)=owner {links[*i]=links[*i].plus(load);} else {other=other.plus(load);}
+            }
+            let own=links.iter().fold(Load::default(),|l,x|l.plus(*x));
+            let force_error=len(sub(add(own.force,other.force),add(push.force,buoy.force)));
+            let torque_error=len(sub(add(own.turn,other.turn),add(push.turn,buoy.turn)));
+            ensure!(force_error<=1e-8*(len(own.force)+len(other.force)+len(push.force)+len(buoy.force)).max(1.0) &&
+                torque_error<=1e-8*(len(own.turn)+len(other.turn)+len(push.turn)+len(buoy.turn)).max(1.0),
+                "fluid swing cannot account for all loads at {at} s");
+            partition_error=partition_error.max(force_error);
+            moment_error=moment_error.max(torque_error);
+            selected.add(own,at,dt);
+            carrier.add(other,at,dt);
+            let row=links.into_iter().zip(link_com).zip(&mut link_stats).map(|((mut load,com),stats)|{
+                let wrench=Wrench{force:load.force,moment:load.turn}.about(about,com);
+                load.turn=wrench.moment;
+                stats.add(load,at,dt);
+                wrench
+            }).collect::<Vec<_>>();
+            ensure!(row.iter().all(|w|w.finite()),"nonfinite grouped COM wrench at {at} s");
+            wrenches.push(row);
+        }
         for ((b,p),f) in bones.iter_mut().zip(on).zip(by) {b.add(p,f,at,dt);}
         for (r,f) in regions.iter_mut().zip(where_) {r.add(f,at,dt);}
         let com_velocity=left.com.zip(right.com).map(|(a,b)|scale(sub(b,a),1.0/dt));
@@ -262,16 +368,22 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
         "unaccounted":remaining,"bones":bone_rows.iter().map(|v|&v.1).collect::<Vec<_>>(),"regions":region_rows.iter().map(|v|&v.1).collect::<Vec<_>>(),
         "note":"Analysis only: two-sided independent panel pressure and tangential drag; transverse is a local reaction, not measured aerodynamic lift. Occlusion, wake, added mass, free surface, propulsion control and fluid feedback are not modeled. Buoyancy uses disjoint closed REST volumes moved with their bones; actual pose-dependent shape volume is not measured. Signed world vectors; per-region pressure shares and per-bone pressure plus buoyancy shares are separate, not double loads. A missing volume is not zero buoyancy. Nothing in the recipe or clip changes.",
         "seconds":began.elapsed().as_secs_f64()});
-    if let Some(path)=out {
-        if let Some(dir)=path.parent().filter(|p|!p.as_os_str().is_empty()) {std::fs::create_dir_all(dir)?;}
-        report["samples"]=json!(samples.iter().map(Sample::report).collect::<Vec<_>>());
-        std::fs::write(path,serde_json::to_string_pretty(&report)?)?;
-        report.as_object_mut().unwrap().remove("samples");
-        report["report"]=json!(path);
+    if let Some(g)=grouping {
+        report["grouped"]=json!({
+            "selectedAboutBodyCom":selected.report(),
+            "prescribedCarrierAboutBodyCom":carrier.report(),
+            "links":g.links.iter().enumerate().map(|(i,(b,_))|{
+                let mut row=link_stats[i].report();
+                row["bone"]=json!(asset.bones[*b].name);
+                row["members"]=json!(g.owner.iter().enumerate().filter(|(_,o)|**o==Some(i)).map(|(b,_)|asset.bones[b].name.as_str()).collect::<Vec<_>>());
+                row
+            }).collect::<Vec<_>>(),
+            "maxForcePartitionErrorN":partition_error,
+            "maxMomentPartitionErrorNm":moment_error,
+            "note":"Selected and prescribed carrier groups partition every pressure and buoyancy wrench about body COM. Link moments are shifted to that link's reference rigid COM; its force is applied at the simulated COM. Prescribed carrier loads are reported, not solved."
+        });
     }
-    if bone_rows.len()>MOST_ROWS {report["bones"].as_array_mut().unwrap().truncate(MOST_ROWS);report["moreBones"]=json!(bone_rows.len()-MOST_ROWS);}
-    if region_rows.len()>MOST_ROWS {report["regions"].as_array_mut().unwrap().truncate(MOST_ROWS);report["moreRegions"]=json!(region_rows.len()-MOST_ROWS);}
-    Ok(report)
+    Ok(Analysis{report,samples,wrenches})
 }
 
 #[cfg(test)]

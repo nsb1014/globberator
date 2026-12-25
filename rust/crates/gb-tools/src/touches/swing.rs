@@ -19,7 +19,7 @@ use hits::{After, Hits, On_};
 
 pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64>, pub damping: Option<f64>, pub most: Option<f64>, pub limp: bool, pub id: Option<String>, pub voxel: Option<f64>,
     /// What pushes back: parts, `bone:NAME` or `ground`. The room to leave is in metres.
-    pub hits: Vec<String>, pub gap: Option<f64>, pub friction: Option<f64> }
+    pub hits: Vec<String>, pub gap: Option<f64>, pub friction: Option<f64>, pub fluid: Option<super::fluid::Args> }
 
 /// The most a joint turns away from the clip unless it is told otherwise, in degrees.
 const MOST: f64 = 60.0;
@@ -86,6 +86,9 @@ fn keyed(times: &[f64], turns: &[V3], round: bool) -> Curve {
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
+    if a.fluid.is_some() {
+        ensure!(a.hits.is_empty(), "fluid swing does not combine external fluid loads with --hits yet; analyze them separately with motion fluid");
+    }
     ensure!(path.extension().is_none_or(|e| e != "glb"), "motion swing changes a recipe, and {} is an exported file. Give it the recipe that made this", path.display());
     let source = Recipe::load(path)?;
     let mut given = source.0.clone();
@@ -110,7 +113,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let under = |b: usize| (0..asset.bones.len()).filter(|x| std::iter::once(*x).chain(up(*x)).find(|y| bones.contains(y)) == Some(b)).collect::<Vec<_>>();
     ensure!(bones.len() <= 2 * gb_physics::PIECES, "{} names {} bones, and up to {} can swing together. Name fewer", a.parts.join(", "), bones.len(), gb_physics::PIECES);
     if let Some(b) = bones.iter().find(|b| asset.bones[**b].parent.is_none()) { bail!("--part: {} carries the whole creature, and something has to carry what swings", name(*b)); }
-    let weights = masses(&asset, &recipe, s, COLUMNS)?;
+    let columns = a.fluid.as_ref().map_or(COLUMNS, |f| f.columns);
+    ensure!((20..=400).contains(&columns), "--columns is 20 to 400");
+    let weights = masses(&asset, &recipe, s, columns)?;
     let heavy: Vec<usize> = bones.iter().copied().filter(|b| under(*b).iter().any(|x| weights.bones[*x].mass != 0.0)).collect();
     // A bone with no skin weighs nothing. Skin that can't be weighed is another matter.
     for x in bones.iter().flat_map(|b| under(*b)) { weights.known(&asset, x).map_err(|why| anyhow!("{why}. globberator rig mass {} shows where. Mend its skin, or name parts that this doesn't hang on", path.display()))?; }
@@ -131,6 +136,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let bare = unsprung(&asset, &recipe, &bones)?;
     let clean = match &bare { Some((r, _)) => take(r)?, None => posed.clone() };
     let before = finish(&recipe)?;
+    if a.fluid.is_some() {
+        free_for_fluid(&before)?;
+    }
     let looped = posed.report["loop"] != json!(false);
     let n = posed.times.len();
     let d = *posed.times.last().unwrap() as f64;
@@ -163,8 +171,41 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let (axis, one) = match &range[*b] { Range::Turn(crate::reach::Limit::Hinge { axis, .. }) | Range::Bend { axis, .. } => (Some(*axis), true), Range::Turn(crate::reach::Limit::Swing { axis, .. }) => (Some(*axis), false), _ => (hinge[*b], hinge[*b].is_some()) };
         links.push(Link { on, joint: on.map_or([0.0; 3], |o| scale(sub(asset.bones[*b].rest, asset.bones[heavy[o]].rest), s)), mass: m.mass, centre: m.at, inertia: m.turn, freq, damping, axis, hinge: one });
     }
+    // The optional fluid path uses the finished reference skin with the
+    // selected springs taken out; not a second, coupled fluid iteration.
+    let fluid = a.fluid.as_ref();
+    let reference = fluid.map(|_| match &bare { Some((r,_)) => finish(r), None => Ok(before.clone()) }).transpose()?;
+    let grouping = fluid.map(|_| super::fluid::Grouping {
+        links: heavy.iter().zip(&links).map(|(bone, link)| (*bone, link.centre)).collect(),
+        // A skin influence below a massless selected tip still belongs to
+        // the nearest real dynamic link: no pressure is silently discarded.
+        owner: (0..asset.bones.len()).map(|b| std::iter::once(b).chain(up(b)).find_map(at)).collect()
+    });
+    let mut fluid_before = match (fluid,&reference,&grouping) {
+        (Some(f),Some(c),Some(g)) => {
+            free_for_fluid(c)?;
+            // Swing uses a uniform frame clock. Don't remap irregular keys
+            // or accidentally average them into a different wrench trace.
+            ensure!(c.times.len()==times.len() && c.times.iter().zip(&times).all(|(a,b)|(*a as f64-*b).abs()<1e-5),
+                "fluid swing needs an evenly sampled reference clip; rebake it at a fixed fps");
+            let travel=super::fluid::Travel::read(c,f,s)?;
+            if looped {
+                ensure!(off(travel.at(times[0]).0,travel.at(times[n-1]).0)<1e-5,
+                    "fluid swing cannot repeat a rotating world lap in a uniform current. Use an explicitly in-place motion or a clip that plays once");
+            }
+            let loaded=super::fluid::analyze(path,&asset,c,&weights,s,f,Some(g))?;
+            ensure!(loaded.wrenches.len()+1==n,"fluid swing needs one wrench interval per swing frame");
+            Some(loaded)
+        }
+        _=>None
+    };
     // Where the clip takes the whole creature, in metres. A loop that goes straight on at one speed says nothing, and throws nothing.
-    let mut way: Vec<(Quat, V3)> = gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect();
+    let mut way: Vec<(Quat, V3)> = if let (Some(f),Some(c))=(fluid,&reference) {
+        let travel=super::fluid::Travel::read(c,f,s)?;
+        times.iter().map(|t|travel.at(*t)).collect()
+    } else {
+        gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect()
+    };
     let travels = way.iter().any(|(q, p)| off(way[0].0, *q) > 0.01 || len(sub(*p, way[0].1)) > 1e-6);
     let speed = posed.report["speed"].as_f64().unwrap_or(0.0);
     let hits = if a.hits.is_empty() { None } else { Some(Hits::new(&a.hits, &On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s })?) };
@@ -177,8 +218,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         // On a treadmill the ground slides back under it, which rubs.
         if looped && !travels { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
     }
-    let begins = if looped { [0.0; 3] } else { let v = scale(sub(way[1].1, way[0].1), fps); [v[0], 0.0, v[2]] };
+    let begins = if looped { [0.0; 3] } else { let v = scale(sub(way[1].1, way[0].1), fps); if fluid.is_some() { v } else { [v[0], 0.0, v[2]] } };
     let lap = { let ((a, b), (c, d)) = (way[0], way[n - 1]); let q = quat_mul(c, quat_conj(a)); (q, sub(d, quat_rotate(q, b))) };
+    if let Some(c)=&reference {
+        if looped {
+            ensure!(off(lap.0,QID)<1e-5, "fluid swing cannot repeat a rotating world lap in a uniform current. Use an explicitly in-place motion or a clip that plays once");
+            let a=gb_motion::posed_skin(&asset,Some(c),times[0]).0;
+            let b=gb_motion::posed_skin(&asset,Some(c),times[n-1]).0;
+            let seam=a.chunks_exact(3).zip(b.chunks_exact(3)).map(|(a,b)|len(sub([a[0] as f64,a[1] as f64,a[2] as f64],[b[0] as f64,b[1] as f64,b[2] as f64]))).fold(0.0,f64::max);
+            ensure!(seam<1e-4*size(&asset).max(1e-9),"fluid swing requires a repeating local skin and world orientation; the reference has a visible loop seam");
+        }
+    }
     let aims: Vec<Vec<Quat>> = heavy.iter().map(|b| times.iter().map(|t| pose(&asset, &clean, *t).0.q[*b]).collect()).collect();
     let room: Vec<Vec<Room>> = heavy.iter().zip(&aims).map(|(b, aims)| aims.iter().map(|aim| {
         // A clip that is past a limit already may stay so, but not go further.
@@ -213,7 +263,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (swung, curves, next_recipe, clip, off_way) = loop {
         passes += 1;
         let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
-        let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, touch };
+        let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, touch,
+            fluid: fluid_before.as_ref().map_or_else(Vec::new,|a|a.wrenches.clone()) };
         let swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
         // As turns on top of the clip as it is now, with any spring it has.
         let mut curves: Vec<(usize, Curve)> = heavy.iter().enumerate().map(|(i, b)| {
@@ -283,13 +334,47 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }).collect::<Vec<_>>());
     let whole: f64 = links.iter().map(|l| l.mass).sum();
     report["pull"] = json!({"most": round_sig(swung.pull.0, 4), "time": r(swung.pull.1, 4), "timesItsWeight": r(swung.pull.0 / (whole * gb_physics::GRAVITY), 2)});
+    if let (Some(f),Some(g),Some(old))=(fluid,&grouping,fluid_before.take()) {
+        // Validate real rebuilt candidate before saving. This is a second
+        // measurement, not another solve or proof of fluid convergence.
+        free_for_fluid(&clip)?;
+        ensure!(fixed.is_empty(),"fluid swing has moving descendants treated as rigid: {}. Name them in --part too, or use motion fluid to diagnose only",fixed.join(", "));
+        let now=super::fluid::analyze(path,&asset,&clip,&weights,s,f,Some(g))?;
+        let expected=old.wrenches.iter().flatten().fold([0.0;3],|p,w|add(p,scale(w.force,1.0/fps)));
+        let delta = |p:&Value,q:&Value| {
+            let (a,b)=(j::nums(p),j::nums(q));
+            if a.len()==3&&b.len()==3 {json!([b[0]-a[0],b[1]-a[1],b[2]-a[2]])}else{Value::Null}
+        };
+        let changed=json!({
+            "meanFluidN":delta(&old.report["meanFluidN"],&now.report["meanFluidN"]),
+            "meanUnaccountedN":delta(&old.report["unaccounted"]["meanN"],&now.report["unaccounted"]["meanN"]),
+            "meanSelectedFluidN":delta(&old.report["grouped"]["selectedAboutBodyCom"]["meanN"],&now.report["grouped"]["selectedAboutBodyCom"]["meanN"])
+        });
+        let mut moved=(0.0,0.0,0usize);
+        for t in (0..2*n-1).map(|k|if k%2==0{times[k/2]}else{0.5*(times[k/2]+times[k/2+1])}) {
+            let a=gb_motion::posed_skin(&asset,Some(&before),t).0;
+            let b=gb_motion::posed_skin(&asset,Some(&clip),t).0;
+            for (i,(a,b)) in a.chunks_exact(3).zip(b.chunks_exact(3)).enumerate() {
+                let length=len(sub([a[0] as f64,a[1] as f64,a[2] as f64],[b[0] as f64,b[1] as f64,b[2] as f64]))*s;
+                if length>moved.0 {moved=(length,t,i);}
+            }
+        }
+        report["fluid"]=json!({"mode":"one-way frozen reference-path wrenches, not fluid feedback",
+            "reference":old.compact(),"candidate":now.compact(),"candidateMinusReference":changed,
+            "appliedSelectedImpulseNs":swung.fluid_impulse,"expectedSelectedImpulseNs":expected,
+            "impulseAccountingErrorNs":len(sub(swung.fluid_impulse,expected)),
+            "savedSkin":{"maxDisplacementM":moved.0,"timeS":moved.1,"vertex":moved.2,"looks":2*n-1,"note":"actual posed dense skin vs original clip, not LOD or strain acceptance"},
+            "correctionId":id,"note":"Only selected rigid links receive prescribed fluid impulse. Pull excludes this impulse; prescribed carrier load is reported but carrier dynamics are not solved. Candidate loads are a new measurement and were not used to solve it. The first wrench is frozen for one-shot pre-settling."
+        });
+        report["pull"]["meaning"]=json!("carrier force after subtracting external fluid and contact impulse, not total thrust");
+    }
     if let Some((_, had)) = &bare { report["insteadOf"] = json!(had); }
     report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && speed > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
     let mut next: Vec<String> = vec![];
     if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
     if looped {
         report["roundsToRepeat"] = json!(swung.rounds);
-        if hits.is_some() {
+        if hits.is_some() || fluid.is_some() {
             report["loop"] = json!({"settled": swung.settled, "lastRoundsApartDeg": r(swung.apart.to_degrees(), 2), "fasterAtEndDegPerS": r(swung.faster.to_degrees(), 1), "closedByDeg": r(swung.closed.to_degrees(), 2)});
             if !swung.settled { report["loop"]["note"] = json!("It never quite repeats, as contact throws it a little otherwise each round. The end was turned to meet the start, so its pushes are those of one round and not of a steady loop."); }
         }
@@ -304,6 +389,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if curves.is_empty() {
         next.push("The clip doesn't throw it, so there is nothing to change.".into());
         if had { report["removed"] = json!(id); }
+        if fluid.is_some() { report["saved"] = saved.clone(); }
         if let Some(h) = &hits {
             report["saved"] = saved;
             let (told, more) = tell(h)?;
@@ -329,6 +415,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["seconds"] = json!(r(began.elapsed().as_secs_f64(), 2));
     if let Some(dir) = out { std::fs::create_dir_all(dir)?; std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
     Ok(report)
+}
+
+/// This first fluid bake is explicitly isolated from grounded support and
+/// authored firm contacts. Unknown/mixed held behavior must not be ignored.
+fn free_for_fluid(c:&Clip)->Result<()> {
+    super::fluid::times(c,None,None)?;
+    ensure!(j::arr(&c.report,"holds").is_empty() && j::arr(&c.report,"typedContacts").is_empty() &&
+        j::arr(&c.report["ops"],"ops").iter().all(|o|!matches!(o["op"].as_str(),Some("hold"|"plant"|"lock"|"balance"))),
+        "fluid swing does not solve held, planted, locked or balanced motion yet; use motion fluid to measure, not bake it");
+    Ok(())
 }
 
 /// The times to look at the ground: those given that lie in a span when it is there, and each span's ends and three between them,

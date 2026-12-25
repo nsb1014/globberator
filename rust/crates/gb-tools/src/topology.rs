@@ -296,7 +296,7 @@ fn sculpts(next: &mut Value, to: &mut dyn FnMut(String, &str, &str) -> Option<St
             _ => {}
         }
     }
-    for k in ["clay", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
+    for k in ["clay", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"] { if let Some(v) = next.get_mut(k) { walk(v, &format!("/{k}"), to); } }
 }
 
 /// Offer every name in `motion.touches` for a new one. One entry can join several with `+`.

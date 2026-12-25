@@ -229,6 +229,7 @@ pub fn describe_skin() -> Value {
     json!({
         "clay.detail": "Finer clay in named places: {\"NAME\": {\"on\": \"face\", \"voxel\": 0.003}}. on is a limb or part, or a list of them, both sides unless it ends in _L or _R. Or give a mask with frame, radius and pair, as in sculpt. margin is how far the finer clay goes on past it. See docs/clay-detail.md.",
         "rig.pivots": "Exact bone names mapped to absolute [x,y,z] in ungrounded recipe units. Use rig edit --mode pivot to move a joint without reshaping the clay.",
+        "physics": "What the creature is made of, for rig mass: {\"density\": 1000, \"parts\": [{\"on\": \"tail\", \"density\": 700}, {\"on\": \"head\", \"mass\": 4}]}. density is kg for each cubic metre, mass is kg. See docs/mass.md.",
         "skin.rings": "Edges that run round the joints that bend far, so that the smaller detail levels keep the bend: a list of bones or limbs, such as [\"arm_0\", \"hind_1\"]. The bone is the one below the joint. See docs/limb-shape.md.",
         "skin.diffusion": "Optional mesh-edge diffusion from primitive ownership. iterations 1..256, strength and anchor 0..1. Use regions with exact bone names for local overrides. See docs/rig-controls.md.",
         "summary": "skin.paint: brush strokes applied in order to the automatic skin weights, the way a rigger paints weights. Each stroke acts in a region measured in a bone's own frame, so it stays on the same anatomy when the model changes. A stroke naming a bone without its side suffix (fore_upper) paints both sides, mirrored.",

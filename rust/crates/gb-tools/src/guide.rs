@@ -47,6 +47,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "rig-fit": "Fit a skeleton to measured landmarks",
         "rig-inspect": "See joints, limits and skin weights",
         "rig-pose": "Pose joints at their extremes",
+        "mass": "See what each part weighs, where the creature balances and which joints carry the most",
         "rig-optimize": "Improve bending without changing the rest shape",
         "rig-controls": "How a part meets the body: blends, weights, joints, slides, and separate objects",
         "skeleton": "Joints that branch, with limits and reach targets",

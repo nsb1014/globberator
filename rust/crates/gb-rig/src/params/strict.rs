@@ -217,6 +217,10 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     }
     collect_fields(&mut out, &r["skin"], "/skin", &["paint", "diffusion", "transfer", "rings"]);
     collect_fields(&mut out, &r["anatomy"], "/anatomy", &["checks"]);
+    collect_fields(&mut out, &r["physics"], "/physics", &["density", "parts"]);
+    for (i, row) in json::arr(&r["physics"], "parts").iter().enumerate() {
+        collect_fields(&mut out, row, &format!("/physics/parts/{i}"), &["on", "density", "mass"]);
+    }
     collect_fields(&mut out, &r["expectations"], "/expectations", &["clips", "views", "deformations"]);
     for (i, rule) in json::arr(&r["expectations"], "deformations").iter().enumerate() {
         let path = format!("/expectations/deformations/{i}");

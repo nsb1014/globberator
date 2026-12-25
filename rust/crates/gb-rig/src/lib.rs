@@ -21,6 +21,7 @@ pub mod pads;
 pub mod soft;
 pub mod spread;
 pub mod rings;
+pub mod mass;
 pub mod material;
 pub mod sculpt;
 pub mod cage;

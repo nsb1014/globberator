@@ -3,7 +3,7 @@
 use super::{flag, num, opt, pos, Action, Arg, Kind::*, Way, Writes::*};
 
 const fn way(run: &'static str, does: &'static str, words: &'static str) -> Way { Way { run, does, words, writes: None, time: "", needs: "" } }
-const NONE: Action = Action { name: "", does: "", kind: Look, reads: "", gives: "", writes: Nothing, time: "", limits: "", needs: "", guide: "", args: &[], either: &[], first: &[], user_only: "", ways: &[] };
+const NONE: Action = Action { name: "", does: "", kind: Look, reads: "", gives: "", writes: Nothing, time: "", limits: "", needs: "", guide: "", args: &[], either: &[], which: "", first: &[], user_only: "", ways: &[] };
 
 const RECIPE: Arg = pos("recipe", "RECIPE", "recipe path").need();
 const GLB: Arg = pos("glb", "GLB", "the exported file to measure").need();
@@ -172,7 +172,7 @@ pub const ACTIONS: &[Action] = &[
         first: &["rig pose", "motion deform"],
         args: &[&[RECIPE, opt("clip", "NAME", "the clip").need(), opt("bone", "BONE", "the joint whose bend pinches or thins the skin. The shape follows that bend in every clip"), opt("between", "A,B", "two parts that press together. The shape gets a track in this clip"), opt("out", "DIR", "folder for the changed recipe, the report and a picture"), num("from", "S", "start, seconds"), num("to", "S", "end, seconds"), num("shapes", "N", "at most this many shapes, 1 to 6 (3)"),
             flag("form", "with bone: give what shows of a shoulder or hip the form it was built with, crease aside"), opt("id", "NAME", "what to call it; a second run replaces its own"), VOXEL]],
-        either: &["bone", "between"],
+        either: &["bone", "between"], which: "Name the joint that bends, or the two parts that press together",
         ways: &[way("motion mend RECIPE --clip walk --bone BONE --form --out DIR", "Give a bent shoulder, hip or knee its form back", "corrective shape blendshape morph collapsed flat shoulder pinched elbow fix deformation restore volume"),
             way("motion mend RECIPE --clip fold --between A,B --out DIR", "Shape the skin of two parts that press together", "squash press contact skin bulge corrective both sides")], ..NONE },
     Action { name: "motion samples", writes: Files, does: "Playback samples of a GLB, for an independent player to compare", kind: Check, reads: "a GLB", gives: "vertices and markers at keys, between them, at plant, release and wrap", time: "seconds", guide: "motion-audit",

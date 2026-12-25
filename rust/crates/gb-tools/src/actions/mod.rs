@@ -114,6 +114,8 @@ pub struct Action {
     args: &'static [&'static [Arg]],
     /// One of these is needed.
     either: &'static [&'static str],
+    /// How to choose between them, for whoever named none.
+    which: &'static str,
     /// What to measure with before it.
     pub first: &'static [&'static str],
     /// Why it isn't an MCP tool.
@@ -291,13 +293,15 @@ fn needs(argv: &[String]) -> Result<()> {
     let Some((action, taken)) = action(&words) else { return Ok(()) };
     let given = a.pos.len() + 1 - taken;
     let has = |name: &str| a.get(name).is_some() || a.flag(name);
+    let mut which = "";
     let mut missing: Vec<String> = action.args().filter(|x| x.placed() && x.needed).skip(given).map(|x| x.val.to_string()).collect();
     missing.extend(action.args().filter(|x| !x.placed() && x.needed && a.get(x.name).is_none()).map(|x| x.shown()));
     if !action.either.is_empty() && !action.args().any(|x| action.either.contains(&x.name) && if x.placed() { given > 0 } else { has(x.name) }) {
         missing.push(action.args().filter(|x| action.either.contains(&x.name)).map(|x| x.shown()).collect::<Vec<_>>().join(" or "));
+        which = action.which;
     }
     if missing.is_empty() { return Ok(()); }
-    bail!("{} needs {}. See globberator help {}", action.name, missing.join(", "), action.name)
+    bail!("{} needs {}. {which}{}See globberator help {}", action.name, missing.join(", "), if which.is_empty() { "" } else { ". " }, action.name)
 }
 
 /// The MCP tools: one for each command, with an `action` where it has several.
@@ -361,10 +365,11 @@ fn called(tool: &str, args: &Value) -> Result<&'static Action> {
 pub fn complete(tool: &str, args: &Value) -> Result<()> {
     let a = called(tool, args)?;
     let there = |k: &str| k.split('|').any(|k| args.get(under(k)).is_some_and(|v| !v.is_null() && *v != json!(false)));
+    let mut which = "";
     let mut missing: Vec<String> = a.args().filter(|x| x.needed && !there(x.name)).map(|x| under(x.name).replace('|', " or ")).collect();
-    if !a.either.is_empty() && !a.either.iter().any(|e| there(e)) { missing.push(a.either.iter().map(|e| under(e)).collect::<Vec<_>>().join(" or ")); }
+    if !a.either.is_empty() && !a.either.iter().any(|e| there(e)) { missing.push(a.either.iter().map(|e| under(e)).collect::<Vec<_>>().join(" or ")); which = a.which; }
     if missing.is_empty() { return Ok(()); }
-    bail!("{} needs {}. The help tool with command {:?} says what it takes", a.name, missing.join(", "), a.name)
+    bail!("{} needs {}. {which}{}The help tool with command {:?} says what it takes", a.name, missing.join(", "), if which.is_empty() { "" } else { ". " }, a.name)
 }
 
 /// MCP arguments as a command line. What an action doesn't take, or only the user can ask for, is refused.
@@ -527,7 +532,7 @@ mod tests {
         assert!(no("motion clear r.json").contains("--clip NAME") && no("render --out d").contains("RECIPE or --glb FILE"));
         assert!(no("motion men r.json").contains("motion has no action \"men\". It has list") && no("motion").contains("motion needs an action"));
         let call = |tool: &str, args: Value| complete(tool, &args).and_then(|_| to_argv(tool, &args)).unwrap_err().to_string();
-        assert!(call("motion", json!({"action": "mend", "recipe": "r"})).contains("needs clip, bone or between"));
+        assert!(call("motion", json!({"action": "mend", "recipe": "r"})).contains("needs clip, bone or between. Name the joint that bends"));
         assert!(call("motion", json!({"action": "audit", "glb": "a.glb", "gap": 1})).contains("motion audit has no argument gap. It takes glb"));
         assert!(call("kept", json!({"recipe": "r", "id": "1", "override": true})).contains("the user's decision"));
         assert!(call("try", json!({"recipe": "r", "watch": true})).contains("never returns"));

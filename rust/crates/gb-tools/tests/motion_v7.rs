@@ -1346,3 +1346,35 @@ fn authored_contact_patch_has_width_and_every_marker_plants() {
         assert!(flat <= crossing, "{foot}: the patch is off flat by {flat:.4} m, tolerance {crossing:.4}");
     }
 }
+
+#[test]
+fn authored_rest_glb_has_no_gait_underlay_or_nominal_root_motion() {
+    let temp = scratch("neutral-underlay");
+    let r = temp.join("r.json");
+    let mut v = bodies::walker("neutral");
+    v["expectations"] = json!({});
+    let tracks = json!({"bone:head.rotation": [[0,0,0,0],[1,0,15,0],[2,0,0,0]]});
+    v["motion"] = json!({"include":["direct","walking"],"clips":{
+        "direct":{"from":"rest","length":2,"loop":true,"tracks":tracks},
+        "walking":{"from":"walk","length":2,"loop":true,"tracks":tracks}}});
+    write_json(&r, &v);
+    let glb = game(&r, &temp.join("out"), true);
+    let j = glb_json(&glb);
+    let meta = |name: &str| &j["animations"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["extras"]["globberator"];
+    assert_eq!(meta("direct")["underlay"], "rest");
+    assert_eq!(meta("direct")["supportIntent"], "explicit");
+    assert_eq!(meta("direct")["events"], json!([]));
+    assert_eq!(meta("direct")["rootMotion"], false);
+    assert_eq!(meta("walking")["underlay"], "walk");
+    assert_eq!(meta("walking")["rootMotion"], true);
+    let bind = glb_world_at(&glb, None, 0.);
+    let end = glb_world_at(&glb, Some("direct"), 1.);
+    for name in ["root","pelvis","chest","fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"] {
+        for k in 0..3 {
+            assert!((bind[name].0[k] - end[name].0[k]).abs() < 1e-6, "{name}");
+        }
+    }
+    assert!((bind["head"].1[0][0] - end["head"].1[0][0]).abs() > 0.01);
+    let travel = glb_world_at(&glb, Some("walking"), 2.);
+    assert!(travel["root"].0[2].abs() > 0.05);
+}

@@ -128,14 +128,15 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         if meta["grounded"].as_bool() == Some(false) { per.insert(name, json!({"grounded": false})); continue; }
         for foot in &feet {
             let key = foot.trim_start_matches("socket_");
-            let has_events = events.iter().any(|e| e["type"] == "footdown" || e["type"] == "footup");
+            let explicit = meta["supportIntent"] == "explicit";
+            let has_events = explicit || events.iter().any(|e| e["type"] == "footdown" || e["type"] == "footup");
             let mut marks: Vec<(f64, bool)> = events.iter().filter(|e| e["foot"] == key).filter_map(|e| Some((e["phase"].as_f64()?, e["type"] == "footdown"))).collect();
             marks.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
             let looping = meta["loop"].as_bool() != Some(false);
             // Stance windows from footdown to the next footup, shrunk a little at each
             // end. Loops wrap; one-shot clips run from the start or to the end.
             let mut windows: Vec<(f64, f64)> = vec![];
-            if marks.is_empty() { windows.push((0.0, 1.0)); }
+            if marks.is_empty() && !explicit { windows.push((0.0, 1.0)); }
             for (i, &(ph, down)) in marks.iter().enumerate() {
                 if !down { continue; }
                 let next_up = if looping { (1..=marks.len()).map(|k| marks[(i + k) % marks.len()]).find(|m| !m.1).map(|m| m.0) }
@@ -180,9 +181,9 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling,
                 "units":"m","slideFrame":slide_frame,"sinkFrame":sink_frame,"slideTime":times[slide_frame],
                 "sinkTime":times[sink_frame],"intervalSeconds":d/n as f64,"class":"physical","blocking":!assumed}));
-            if groups.is_empty() && meta["groundTimes"].is_array() {
+            if groups.is_empty() && (explicit || meta["groundTimes"].is_array()) {
                 clip[key]["slide"] = Value::Null;
-                clip[key]["note"] = json!("this foot is not planted in any of the clip's ground times, so whether it slides was not measured");
+                clip[key]["note"] = if explicit { json!("no declared plant window was measured for this foot; slide unknown, sink still checked") } else { json!("this foot is not planted in any of the clip's ground times, so whether it slides was not measured") };
             }
         }
         per.insert(name, Value::Object(clip));

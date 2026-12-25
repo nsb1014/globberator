@@ -373,3 +373,76 @@ fn report_dispatch_before_baking_without_changing_the_walk() {
     assert_eq!(plans[0].report["reason"],"authored base");
     assert_eq!(plans[1].report["engine"],"quadruped");
 }
+
+#[test]
+fn authored_rest_is_independent_of_procedural_underlays() {
+    let (mut recipe, asset) = walker();
+    let tracks = json!({"bone:head.rotation": [[0,0,0,0],[1,0,15,0],[2,0,0,0]]});
+    for from in ["rest", "idle", "walk"] {
+        recipe.0["motion"]["clips"][from] = json!({"from":from,"length":2,"loop": true,"tracks":tracks});
+    }
+    let names = ["rest".into(), "idle".into(), "walk".into()];
+    let (.., plans) = gb_motion::dispatch::select(&asset, &recipe, Some(&names), false).unwrap();
+    let clips = build_clips(&asset, &recipe, Some(&names)).unwrap();
+    for (i, from) in ["rest", "idle", "walk"].iter().enumerate() {
+        assert_eq!(plans[i].report["underlay"], *from);
+        assert_eq!(clips[i].report["underlay"], *from);
+    }
+    let rest = &clips[0];
+    assert_eq!(rest.report["supportIntent"], "explicit");
+    assert_eq!(rest.report["events"], json!([]));
+    assert_eq!(rest.report["speed"], 0.);
+    let (rot, at) = gb_motion::pose_at(&asset, Some(rest), 1.);
+    for name in ["pelvis", "chest", "fore_paw_L", "fore_paw_R", "hind_paw_L", "hind_paw_R", "tail_0"] {
+        if let Some(&b) = asset.bone_index.get(name) {
+            assert!(len(sub(at[b], asset.bones[b].rest)) < 1e-6, "{name}");
+        }
+    }
+    let head = asset.bone_index["head"];
+    assert!(rot[head][0] < 0.99);
+    assert!(clips[2].report["speed"].as_f64().unwrap() > 0.);
+    recipe.0["motion"]["clips"]["rest"]["from"] = json!("typo");
+    assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string().contains("unknown underlay"));
+    recipe.0["motion"]["clips"]["rest"]["from"] = json!("rest");
+    recipe.0["motion"]["clips"]["rest"]["tracks"]["body_pitch"] = json!([[0,10],[2,0]]);
+    assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string().contains("rest has no procedural pose controls"));
+}
+
+
+#[test]
+fn neutral_plant_checks_authored_pose_without_inventing_other_supports() {
+    let (mut recipe, asset) = walker();
+    let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
+    let leg = rig.limbs.iter().find(|l| l.key == "fore_L").unwrap();
+    let below = rig.rest[*leg.bones.last().unwrap()][1] + leg.sole_local[1];
+    let track = format!("bone:{}.translation", rig.names[leg.bones[0]]);
+    recipe.0["motion"]["clips"]["direct"] = json!({"from":"rest","length":1,"loop":true,"ground": true,
+        "tracks": {(track.clone()): [[0,0,-below,0],[1,0,-below,0]]},
+        "ops":[{"id":"plant","op":"plant","limb":"fore_L","at":0.0}]});
+    let names = ["direct".into()];
+    let clip = build_clips(&asset, &recipe, Some(&names)).unwrap().remove(0);
+    assert_eq!(clip.report["typedContacts"][0]["verified"], true);
+    let events = clip.report["events"].as_array().unwrap();
+    assert_eq!(events.len(),1);
+    assert_eq!(events[0]["type"],"footdown");
+    assert_eq!(events[0]["foot"],"fore_L");
+    recipe.0["motion"]["clips"]["direct"]["tracks"][track] = json!([[0,0,0.15-below,0],[1,0,0.15-below,0]]);
+    assert!(build_clips(&asset, &recipe, Some(&names)).unwrap_err().to_string().contains("not planted"));
+}
+
+#[test]
+fn neutral_body_keys_and_scene_hold_work_together() {
+    let (mut recipe, asset) = walker();
+    recipe.0["motion"]["clips"]["shift"] = json!({"from":"rest","length":2,"loop":true,
+        "tracks":{"bone:chest.translation":[[0,0,0,0],[1,0,-0.03,0],[2,0,0,0]]},
+        "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]});
+    let clip = build_clips(&asset, &recipe, Some(&["shift".into()])).unwrap().remove(0);
+    let (_, a) = gb_motion::pose_at(&asset, Some(&clip), 0.);
+    let (_, b) = gb_motion::pose_at(&asset, Some(&clip), 1.);
+    let chest = asset.bone_index["chest"];
+    let left = asset.bone_index["fore_paw_L"];
+    let right = asset.bone_index["fore_paw_R"];
+    assert!((a[chest][1] - b[chest][1] - 0.03).abs() < 1e-5);
+    assert!(len(sub(a[left], b[left])) < 0.01, "scene hold moved");
+    assert!(len(sub(a[right], b[right])) > 0.02, "unheld side should follow the chest");
+}

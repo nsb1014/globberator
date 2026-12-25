@@ -46,6 +46,28 @@ bend to a dog's spine.
 - These offsets go on top of the clip's own pose, and springs run after them. They can lift a
   planted foot or pass a joint's limit, so look at the clip and run `check`.
 
+## Start at the rig's rest pose
+
+An authored clip can choose its underlay with `from`: `idle` (the default),
+`walk`, `run`, `crawl` or `rest`. A walking underlay keeps stepping while
+the authored tracks play. `rest` starts directly from the resolved bind pose,
+without the stock stand, breathing, looking, gait, planted-foot IK or default
+tail spring. Direct bone, shape and driver tracks, typed ops and explicitly
+requested secondary chains still work; use `hold` to place a limb. Procedural
+body and hand tracks require a procedural underlay, not `rest`. The plan
+and exported clip report the actual underlay. The scene root is still
+reserved; this route is in place.
+
+```json
+"roll_head": {"from":"rest", "length":2, "loop":true,
+  "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,0,15],[2,0,0,0]]}}
+```
+
+Rest clips do not infer footfall timing from a default gait. A plant/release
+op asserts the contact of the authored motion; other support timing is unknown.
+Ground clearance remains independent of that intent. Set `ground` to the
+actual ground intervals if known.
+
 ## Pose the whole body
 
 These tracks move the body and let the planted feet, knees and arms follow. Use them for a squat, a lean or a

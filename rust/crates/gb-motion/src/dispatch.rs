@@ -304,11 +304,18 @@ pub fn select(
         let active = if custom {
             let mut resolved = rig.clone();
             resolved.style = resolved.style.with(&spec["style"]);
+            if tracks && record::underlay(spec, &name)? == "rest" { resolved.style.whole_body = Some(false); }
             styled = Animator::new(resolved);
             &styled
         } else {
             &probe
         };
+        let underlay = if tracks {
+            let from = record::underlay(spec, &name)?;
+            ensure!(matches!(from, "rest" | "idle") || active.can_play(from),
+                "motion.clips.{name}.from: {from} is not available for this rig; use rest or idle");
+            Some(from)
+        } else { None };
         let (last, ops_report) = if custom {
             record::validate_tracks(&rig, &parents, &name, spec)?
         } else {
@@ -506,11 +513,18 @@ pub fn select(
                 }
             }
         }
-        let report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
+        let mut report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
             "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
             "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,"gait":route.gait,"ops":ops_report,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
             "diagnostics":diagnostics});
+        if let Some(from) = underlay {
+            report["underlay"] = json!(from);
+            if from == "rest" {
+                report["base"] = json!("rest");
+                report["supportIntent"] = json!("explicit");
+            }
+        }
         selections.push(Selection {
             name,
             custom: custom.then(|| Value::Object(inputs.read)),

@@ -1,7 +1,7 @@
 # Develop Globberator
 
 This page is for changing Globberator itself. To build or animate a creature, run
-`python3 pf.py rust guide`. In a standalone copy, run `globberator guide`.
+`python3 pf.py rust guide start`. In a standalone copy, run `globberator guide start`.
 
 Globberator is a general 3D generation suite. Its aim is the shortest possible
 edit, look, edit loop for modeling and animation, on any creature.

@@ -1,7 +1,8 @@
 # Review and deliver
 
-Choose the checks that fit what changed. See `check`. A local edit needs a look at the changed
-feature on its host. A finished animated creature needs all of this page.
+While editing, use `try` without checks and look at the changed feature on its host.
+If a diagnostic will help, select the checks that fit what changed; see `check`.
+The final kept export needs full checks and visual review.
 
 **Checks find broken files. They don't say the creature fits the brief or looks
 good.** Only looking does.
@@ -55,8 +56,10 @@ See `keep`.
 | What changed since the last check? | `globberator check RECIPE --against DIR` |
 | Is a file from Blender or another tool sound? | `globberator check --glb FILE` |
 
-A gate that fails means the output is broken. A warning is something to look at. It
-can be right for your design. A warning names the topic that explains it.
+A failing gate means an export is invalid or misses a blocking requirement (for
+example, a declared contact, anatomical requirement, deformation limit or required
+reference). Warnings flag quality issues worth reviewing, not automatic failure;
+they can be right for your design. A warning names the topic that explains it.
 
 ## Export
 

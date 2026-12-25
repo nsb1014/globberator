@@ -75,7 +75,10 @@ route, add `rootMotion` as timed rows
 `[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
 units (scaled once on export); positive yaw turns +Z toward +X. Begin
 with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
-Keys are interpolated linearly and baked at the clip's sample rate.
+One-shot keys ease exactly like direct bone tracks. Cyclic paths carry
+velocity through the displaced seam, keeping constant-speed keys at
+constant speed. They can therefore differ from eased local bone tracks.
+Both are baked at the clip's sample rate; yaw is authored unwrapped.
 The scene-root track is exported even without `--root-motion`, which
 still controls the old nominal-speed export for procedural clips.
 
@@ -98,9 +101,8 @@ them. Pose/shape tracks remain root-relative internally; previews and
 path drawings display the explicitly authored journey, as does the
 exported GLB. A cyclic path does not by itself drive the existing passive
 loop spring model; use explicit motion refinement if desired. No path or
-predefined gait is required. The separate spineless core recorder did
-not yet support direct authored rest clips before this addition; it keeps
-its stock stroke/copy behavior.
+predefined gait is required. Creatures without a spine do not support direct authored rest clips yet;
+their stock stroke/copy behavior is unchanged.
 
 ## Pose the whole body
 

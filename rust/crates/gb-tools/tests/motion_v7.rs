@@ -1386,12 +1386,15 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
     let mut v = bodies::walker("Root trajectory");
     v["expectations"] = json!({});
     v["scale"] = json!({"metersPerUnit":0.4});
-    v["motion"] = json!({"include":["turn","cycle","still"],"clips":{
+    v["motion"] = json!({"include":["turn","cycle","still","brake","cancel"],"clips":{
         "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0.002,-0.02,4],[2,0.03,0.004,-0.04,8]],
             "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]},
-        "cycle":{"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,0.2,5],[2,0,0,0.4,0]],
+        "cycle":{"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[0.5,0,0,0.1,5],[1,0,0,0.2,5],[2,0,0,0.4,0]],
             "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,15,0],[2,0,0,0]]}},
-        "still":{"from":"rest","length":2,"tracks":{"bone:head.rotation":[[0,0,0,0],[2,0,0,0]]}}
+        "still":{"from":"rest","length":2,"tracks":{"bone:head.rotation":[[0,0,0,0],[2,0,0,0]]}},
+        "brake":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.3,0],[2,0,0,0.3,90]],"ground":false},
+        "cancel":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.3,0],[2,0,0,0.3,0]],
+            "tracks":{"bone:pelvis.translation":[[0,0,0,0],[1,0,0,-0.3],[2,0,0,-0.3]]},"ground":false}
     }});
     write_json(&recipe,&v);
     let a=game(&recipe,&tmp.join("a"),false);
@@ -1409,13 +1412,33 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         for i in 0..=120 {
             let t=i as f64/60.;
             let w=glb_world_at(glb,Some("turn"),t);
-            for (k, expect) in [0.006*t,0.0008*t,-0.008*t].iter().enumerate() {
+            let eased = |t: f64| { let u=t.fract(); t.floor() + u*u*(3.-2.*u) };
+            // GLB lerps the baked keys, not the cubic itself.
+            let e=(eased((i/2) as f64/30.)+eased(((i+1)/2) as f64/30.))*0.5;
+            for (k, expect) in [0.006*e,0.0008*e,-0.008*e].iter().enumerate() {
                 assert!((w["root"].0[k]-expect).abs()<2e-6,"{} {t}",w["root"].0[k]);
             }
-            assert!((w["root"].1[2][0]-(4.*t).to_radians().sin()).abs()<1e-5,"yaw {t}");
+            assert!((w["root"].1[2][0]-(4.*e).to_radians().sin()).abs()<1e-5,"yaw {t}");
             let held=(0..3).map(|k|(w["fore_paw_L"].0[k]-start["fore_paw_L"].0[k]).powi(2)).sum::<f64>().sqrt();
             assert!(held<0.004,"scene hold {held} at {t}");
         }
+        let root_z=|name:&str,t:f64| glb_world_at(glb,Some(name),t)["root"].0[2];
+        // Reviewer reproduction: a move and stop at 1s, then 90 degree turn.
+        let speed=|i: i32| 30.*(root_z("brake",(i+1) as f64/30.)-root_z("brake",i as f64/30.));
+        assert!(speed(0).abs()<0.015 && speed(29).abs()<0.015 && speed(30).abs()<1e-6);
+        assert!((speed(29)-speed(30)).abs()<0.015);
+        eprintln!("brake start {:.6}, last seven {:?}, after {:.6} m/s", speed(0), (23..30).map(speed).collect::<Vec<_>>(), speed(30));
+        assert!((root_z("brake",1.)-0.12).abs()<2e-6);
+        let pelvis=glb_world_at(glb,Some("cancel"),0.)["pelvis"].0;
+        for i in 0..=120 {
+            let t=i as f64/60.;
+            let p=glb_world_at(glb,Some("cancel"),t)["pelvis"].0;
+            assert!((p[2]-pelvis[2]).abs()<2e-6,"matching roots cancel at {t}: {p:?} {pelvis:?}");
+            assert!((root_z("cycle",t)-0.08*t).abs()<2e-6,"constant path through interior keys & seam at {t}");
+        }
+        let seam = [30.*(root_z("cycle",1./30.)-root_z("cycle",0.)),30.*(root_z("cycle",2.)-root_z("cycle",2.-1./30.))];
+        eprintln!("cycle seam speeds: {seam:?} m/s");
+        assert!((seam[0]-seam[1]).abs()<1e-5);
         let c0=glb_world_at(glb,Some("cycle"),0.);
         let c1=glb_world_at(glb,Some("cycle"),2.);
         for name in ["root","pelvis","chest","fore_paw_L","fore_paw_R","head"] {

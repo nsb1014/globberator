@@ -226,6 +226,50 @@ fn root_path(clip: &str, spec: &Value) -> Result<Option<Vec<[f64; 5]>>> {
     Ok(Some(rows))
 }
 
+/// One-shots use the direct bone-track ease. Periodic journeys inherit
+/// adjacent secants through the displaced seam, rather than stopping at
+/// every key. A shape-preserving tangent per coordinate avoids overshoot,
+/// and equal secants give exactly constant velocity, including at the seam.
+fn sample_root_path(path: &[[f64; 5]], duration: f64, frames: usize, looped: bool, name: &str) -> Result<Vec<[f64; 4]>> {
+    let last = path.len() - 1;
+    let secant = |i: usize, k: usize| (path[i+1][k] - path[i][k]) / (path[i+1][0] - path[i][0]);
+    let tangent = |i: usize, k: usize| {
+        if !looped { return 0.; }
+        let prev = if i == 0 || i == last { last - 1 } else { i - 1 };
+        let next = if i == last { 0 } else { i };
+        let a = secant(prev, k);
+        let b = secant(next, k);
+        if a == 0. || b == 0. || a.signum() != b.signum() { return 0.; }
+        // Weighted harmonic mean (PCHIP). The last and first secants are
+        // adjacent in the unwrapped journey, with identical seam tangents.
+        let h0 = path[prev+1][0] - path[prev][0];
+        let h1 = path[next+1][0] - path[next][0];
+        let w0 = (2. * h1 + h0) / (3. * (h0 + h1));
+        let w1 = 1. - w0;
+        1. / (w0 / a + w1 / b)
+    };
+    let travel: Vec<[f64; 4]> = (0..=frames).map(|f| {
+        let t = duration * f as f64 / frames as f64;
+        let i = path.partition_point(|k| k[0] <= t).clamp(1, last) - 1;
+        let h = path[i+1][0] - path[i][0];
+        let u = ((t - path[i][0]) / h).clamp(0., 1.);
+        let e = super::m3::smooth(u);
+        [1,2,3,4].map(|k| {
+            let a = path[i][k];
+            let b = path[i+1][k];
+            let eased = a + (b - a) * e;
+            if !looped { eased } else {
+                eased + h * (u*(1.-u)*(1.-u)*tangent(i,k) - u*u*(1.-u)*tangent(i+1,k))
+            }
+        })
+    }).collect();
+    ensure!(travel.iter().flatten().all(|v| (*v as f32).is_finite()),
+        "motion.clips.{name}.rootMotion: interpolated path must fit glTF numbers");
+    ensure!(travel.windows(2).all(|w| (w[1][3] - w[0][3]).abs() < 179.0),
+        "motion.clips.{name}.rootMotion: yaw changes too far between baked samples; increase fps");
+    Ok(travel)
+}
+
 /// Keep the independently authored scene journey when the local pose closes.
 pub(super) fn close_local(quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>]) {
     let end = quats.len() - 1;
@@ -517,11 +561,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         stance[frames] = stance[0].clone();
     }
     if let Some(path) = &path {
-        let coords: Vec<[f64; 4]> = path.iter().map(|k| [k[1], k[2], k[3], k[4]]).collect();
-        let times: Vec<f64> = path.iter().map(|k| k[0]).collect();
-        travel = (0..=frames).map(|f| crate::reuse::along(&coords, &times, duration * f as f64 / frames as f64, duration)).collect();
-        ensure!(travel.windows(2).all(|w| (w[1][3] - w[0][3]).abs() < 179.0),
-            "motion.clips.{name}.rootMotion: yaw changes too far between baked samples; increase fps");
+        travel = sample_root_path(path, duration, frames, looped, name)?;
     }
     let speed = if path.is_some() { 0.0 } else if ty == "locomotion" || is_free(bname) { an.speed } else { 0.0 };
     // Secondary follow-through on looping clips (frames wrap).

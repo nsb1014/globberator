@@ -727,6 +727,19 @@ Leave landmark fitting and the stock-gait decision to phase 10. Do not require e
 tool to demonstrate value across every creature, create a large permanent benchmark
 or reintroduce showcase files and catalogs.
 
+**Tools, not process constraints.** Prefer composable, directly callable primitives and
+optional convenience actions with clear inputs, outputs, and useful failure diagnostics.
+Agents may select, skip, reorder, combine or automate these operations as suits the
+asset, and should be able to go directly from an authored change to a useful view.
+Do not enforce a prescribed sequence of intermediate checks, compulsory research or
+planning artifacts, repeated approvals, mandatory physics, or forced use of a
+particular helper when a faster authoring route is equally valid. Keep only genuine
+output correctness/safety requirements on the final checked export; optional diagnostic
+warnings should explain and guide, not prevent experimentation. Judge new workflow
+changes by whether they reduce time to the desired result or expand expressive
+capability, rather than compliance with a preferred process. Remove procedural
+friction even if a capable agent could work around it.
+
 **Agent usability and repository maintenance.** Audit entry instructions, task guides,
 CLI/MCP discovery, command options and diagnostics together. A fresh agent should be
 able to locate a capability by the problem it is solving, obtain a minimal usable

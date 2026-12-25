@@ -100,7 +100,13 @@ def main() -> None:
                         expected_members.add(f"licenses/{package['name']}-{package['version']}/{file.name}")
                         copied += 1
                 if copied == 0:
-                    raise SystemExit(f"Missing license for {dest.name}")
+                    # Some crates are published without their text. The crate that brings one in keeps a copy, for that version.
+                    for file in sorted(rust_root.glob(f"crates/*/licenses/{dest.name}/LICENSE*")):
+                        copy_regular(file, dest / file.name, rust_root)
+                        expected_members.add(f"licenses/{dest.name}/{file.name}")
+                        copied += 1
+                if copied == 0:
+                    raise SystemExit(f"Missing license for {dest.name}. Put the project's own text in crates/CRATE/licenses/{dest.name}/")
 
         archive = Path(shutil.make_archive(str(dist / name), fmt, tmp, name))
         actual = archive_file_members(archive, fmt)

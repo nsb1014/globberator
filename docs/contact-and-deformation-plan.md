@@ -840,6 +840,17 @@ autonomously iterated result against the brief. Keep the trial small,
 off-repository for creature builds, and do not turn it into a mandatory per-asset
 A/B workflow.
 
+Before spending on that trial, verify the comparison arms with a tiny exported
+tracks/ops-only control. An authored clip may still inherit a stock `base` or a
+locomotion `from` underlay; an `authored tracks` label alone does not establish
+independence. Inspect dispatch, pose curves and actual exported root travel. Compare
+matched in-place clips for visual coordination if independent root travel is not
+available; do not infer world-space foot planting from an in-place trial. For
+traveling comparisons, use the same verified explicit root trajectory in each arm.
+Retain the unedited starting samples and compare the final hip/chest/foot curves
+and normal-speed appearance to establish whether the agent improved the stock
+motion at all; do not score a passing check or unchanged wrapper as improvement.
+
 Make an evidence-based decision: consolidate genuinely useful behavior into a single
 generic, optional gait/coordination tool if that improves outcomes; alternatively
 retain only the useful low-level mechanisms (support scheduling, foot trajectories,

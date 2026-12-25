@@ -40,6 +40,7 @@ little, and turn the joints for the rest.
 | `shapes` | 24 | The most shapes it may have in the file, for all clips together. |
 | `pair` | false | Adds the mirrored side of the mask. |
 | `physical` | none | Optional prescribed-pressure material, below. |
+| `materials` | none | Optional named masked static pressure limits within this same contact. |
 
 ## Prescribed-pressure material
 
@@ -107,7 +108,41 @@ the existing editable geometric approximations. Local shear, bending, muscle
 activation, material density and dynamic force coupling are not inferred.
 Without `physical`, nothing about a build changes.
 
-### Causal loading and recovery
+#### Local pressure limits in one contact
+
+Use one broad soft area when the same limb presses skin with different local
+materials. Its optional `materials` map assigns pressure limits, not more dents:
+
+```json
+"soft": {
+  "trunk": {
+    "by": ["fore"], "depth": 0.06,
+    "materials": {
+      "side": {"mask": {"region": "body"},
+               "physical": {"preset": "soft", "pressurePa": 20000, "thickness": 0.2}},
+      "firmPatch": {"mask": {"intersect": [{"region": "body"}, {"plane": [0, 0, 0], "normal": [0, 0, 1]}]},
+                    "physical": {"preset": "soft", "pressurePa": 10000, "thickness": 0.2}}
+    }
+  }
+}
+```
+
+Each assignment uses the same static `physical` fields, the parent frame and
+radius, and optionally its own `falloff` (otherwise inherited). Only skin capable
+of moving in the operation receives these caps. A mask fades from its pressure
+limit toward the geometric allowance; the most restrictive shared limit wins
+at each covered point, regardless of map order. Existing shared skin caps also
+apply where a different contact overlaps this skin. A local limit creates no
+extra morph target or separate dent; the original operation still measures the
+finished contact, with named material coverage and pressure limits in the build
+report. A zero-pressure assignment permits no displacement at full coverage.
+This is static prescribed-pressure response, not a new load solver. If a local
+assignment covers no moving skin, its coverage is zero in the report. Local
+viscosity and local assignments under a homogeneous viscous operation are not
+yet supported: use a homogeneous causal material or static local assignments.
+Distinct contact areas remain distinct.
+
+## Causal loading and recovery
 
 Add `"viscosityPaS": 20000` inside the physical object to give the patch
 retardation time `viscosityPaS / modulusPa` in seconds. For the 100 kPa

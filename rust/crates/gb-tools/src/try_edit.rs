@@ -122,11 +122,34 @@ impl Bench {
             }
             _ => None,
         };
+        let whole_view = |v: &str| matches!(v, "side" | "front" | "three_quarter" | "top" | "rear");
+        // Frame only the poses that will actually be in the strips, in both
+        // versions. A traveling one-shot may be nowhere near its rest pose.
+        // Compute this once, not once per camera. Keep no posed meshes here.
+        let clip_bounds = if clip.is_some() && whole.is_none() && a.views.iter().any(|v| whole_view(v)) {
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            let mut take = |src: &Source, c: Option<&str>| -> Result<()> {
+                // A missing old clip draws the same rest pose in every tile.
+                for i in 0..if c.is_some() { n } else { 1 } {
+                    let t = c.map(|c| time(src, c, i)).transpose()?.unwrap_or(0.0);
+                    let (l, h) = src.scene(c, t, None)?.bounds();
+                    for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
+                }
+                Ok(())
+            };
+            if let Some((s, c)) = &old { take(s, *c)?; }
+            take(&new, clip)?;
+            let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
+            Some((gb_core::sub(lo, pad), gb_core::add(hi, pad)))
+        } else { None };
         let mut rows: Vec<Vec<(String, Image)>> = vec![];
         let mut changed = serde_json::Map::new();
         for view in &a.views {
-            let mut cam = shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?;
-            if let (Some((now, was)), true) = (&whole, matches!(view.as_str(), "side" | "front" | "three_quarter" | "top" | "rear")) {
+            let mut cam = match clip_bounds.filter(|_| whole_view(view)) {
+                Some((lo, hi)) => gb_render::camera_for(view, lo, hi, None, None, a.width as f64 / a.height as f64),
+                None => shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?,
+            };
+            if let (Some((now, was)), true) = (&whole, whole_view(view)) {
                 let (mut lo, mut hi) = now.bounds()?;
                 if let Some(w) = was {
                     let (l, h) = w.bounds()?;

@@ -170,3 +170,69 @@ fn an_option_that_is_not_there_is_named() {
         &["motion", "clear", "none.json", "--clip", "walk", "--gap", "0.1"], &["motion", "deform", "none.glb", "--diagnose", "none", "--lod", "1"], &["reference", "promote", "none", "--project", "none"],
         &["preset", "apply", "none.json", "none.json", "--project", "none"], &["reference", "render", "--glb", "none.glb", "--lod", "1"], &["reference", "compare", "none.json", "--voxel", "0.03"], &["video", "none.json", "--out", "none.mp4", "--voxel", "0.03"]] { assert!(!ask(args).contains("no option"), "{args:?}"); }
 }
+
+/// Verify the pixels actually drawn for each tile against independent rendering
+/// using the union of the displayed poses (rather than rest), including a final
+/// one-shot, fraction vs clock matching and the missing earlier clip.
+#[test]
+fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
+    use gb_core::math::*;
+    use gb_tools::render::{render_at, RenderArgs, Source};
+    let shift = |length: f64, y: f64, z: f64| {
+        let mut r = recipe(0.0);
+        r["motion"]["clips"]["nod"] = json!({"length": length, "loop": false, "ground": false,
+            "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [length, 0, y, z]]}});
+        r
+    };
+    let old = shift(1.0, 2.8, 0.0);
+    let new = shift(2.0, 0.0, 2.4);
+    let mut absent = recipe(0.0);
+    absent["motion"]["clips"] = json!({});
+    let mut a = args(Some("nod"));
+    a.frames = 3;
+
+    // Reconstruct the expected camera from the known times. For each
+    // actual rendered tile, compare pixels outside the contact-sheet caption.
+    // The stationary sample's mesh, unlike a clipped pose, fits entirely inside.
+    let check = |before: Option<&Value>, old_times: Vec<f64>, before_clip: Option<&str>,
+                 newer: &Value, new_times: Vec<f64>, clock: bool, a: &TryArgs| {
+        let mut a = a.clone();
+        a.clock = clock;
+        let source = |r: &Value, c: Option<&str>| {
+            let r = gb_core::Recipe::from_value(r.clone()).unwrap();
+            let asset = gb_rig::assemble(&r, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() }).unwrap();
+            let clips = c.map(|n| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()])).unwrap()).unwrap_or_default();
+            Source::Asset { asset, clips }
+        };
+        let after = source(newer, Some("nod"));
+        let earlier = before.map(|r| source(r, before_clip));
+        let mut poses: Vec<(&Source, Option<&str>, f64)> = Vec::new();
+        if let Some(b) = &earlier { poses.extend(old_times.into_iter().map(|t| (b, before_clip, t))); }
+        poses.extend(new_times.into_iter().map(|t| (&after, Some("nod"), t)));
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for (src, c, t) in &poses {
+            let (l, h) = src.scene(*c, *t, None).unwrap().bounds();
+            for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
+        }
+        let pad = scale(sub(hi, lo), 0.06);
+        let cam = gb_render::camera_for("side", sub(lo, pad), add(hi, pad), None, None, a.width as f64 / a.height as f64);
+        let drawn = Bench::default().draw(before, newer, &a, false).unwrap();
+        let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
+        assert_eq!(drawn.sheet.w, a.width * a.frames);
+        for (i, (src, c, t)) in poses.iter().enumerate() {
+            let expected = render_at(src, &cam, *c, *t, &ra).unwrap();
+            let (ox, oy) = (a.width * (i % a.frames), 28 + a.height * (i / a.frames));
+            for y in 22..a.height {
+                for x in 0..a.width {
+                    assert_eq!(drawn.sheet.get(ox + x, oy + y), expected.get(x, y), "tile {i}, time {t}");
+                }
+            }
+        }
+    };
+    check(None, vec![], None, &old, vec![0.0, 0.5, 1.0], false, &a);
+    check(Some(&old), vec![0.0, 0.5, 1.0], Some("nod"), &new, vec![0.0, 1.0, 2.0], false, &a);
+    check(Some(&old), vec![0.0, 1.0, 1.0], Some("nod"), &new, vec![0.0, 1.0, 2.0], true, &a);
+    check(Some(&absent), vec![0.0; 3], None, &new, vec![0.0, 1.0, 2.0], false, &a);
+    a.frames = 1;
+    check(None, vec![], None, &new, vec![2.0], false, &a);
+}

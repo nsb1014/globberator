@@ -40,6 +40,7 @@ A model made elsewhere can join a recipe through
 | [Rings round a joint](../rust/docs/limb-shape.md#keep-the-form-of-a-bend-with-fewer-triangles) | Each ring is a line of equal skin weight, so its points turn together. A detail level may drop a whole ring but not break one. Finer clay in the full mesh doesn't help here, because the smaller levels throw it away. |
 | [Loose skin](../rust/docs/loose.md) | An area moves as one lump. Linked areas let a jolt travel, without a simulation. |
 | [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
+| [Finding a tool](../rust/docs/start.md#find-the-right-tool) | One table holds every action. Help, search, option checks and the MCP tools are made from it, so none can fall behind. The search matches words, the same way every time, with no model or network. |
 | [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |
 
 ## The order in a clip

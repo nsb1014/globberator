@@ -129,6 +129,13 @@ fn index() -> String {
     out
 }
 
+/// What a page or a section is for, in a line.
+pub fn goal(link: &str) -> String {
+    let (name, part) = link.split_once('#').map_or((link, None), |(n, p)| (n, Some(p)));
+    let Some((_, when, text)) = pages().find(|p| p.0 == name) else { return String::new() };
+    match part.and_then(|p| section(text, p)) { Some(s) => s.lines().next().unwrap_or("").trim_start_matches('#').trim().into(), None => when.to_string() }
+}
+
 /// The index, a page, a section of one, or the sections that mention some words.
 pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
     let Some(topic) = topic.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(index()) };
@@ -139,7 +146,7 @@ pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
         return section(text, &slug(part)).ok_or_else(|| anyhow::anyhow!("{name} has no section {part:?}. It has: {}", headings(text).iter().skip(1).map(|h| h.2.as_str()).collect::<Vec<_>>().join(", ")));
     }
     let found = search(topic);
-    anyhow::ensure!(!found.is_empty(), "no guide mentions {topic:?}. Run guide with no topic for the list");
+    anyhow::ensure!(!found.is_empty(), "no guide mentions {topic:?}. globberator find {topic:?} looks for the tool, and guide with no topic lists the pages");
     Ok(format!("Sections that mention {topic:?}. Read one with globberator guide TOPIC#SECTION\n\n{}\n", found.join("\n")))
 }
 
@@ -200,14 +207,14 @@ mod tests {
                     "json" => assert!(is_json(code) || is_json(&format!("{{{code}}}")) || is_json(&format!("[{code}]")) || code.lines().all(is_json), "{name}: this example is not JSON:\n{code}"),
                     _ => for line in code.lines() {
                         let Some(command) = line.trim().strip_prefix("globberator ").and_then(|c| c.split_whitespace().next()) else { continue };
-                        assert!(crate::cmd::USAGE.lines().any(|l| l.split_whitespace().next() == Some(command)), "{name}: no command {command:?} in {line:?}");
+                        assert!(crate::actions::commands().contains(&command), "{name}: no command {command:?} in {line:?}");
                     },
                 }
             }
             // An option that isn't there would teach readers to ask for it.
             for command in text.split("globberator ").skip(1).map(|c| c.split(['`', '\n', '#']).next().unwrap()) {
                 let argv: Vec<String> = command.split_whitespace().map(String::from).collect();
-                if let Err(e) = crate::cmd::known_options(&argv) { panic!("{name}: {command:?}: {e}"); }
+                if let Err(e) = crate::actions::known(&argv) { panic!("{name}: {command:?}: {e}"); }
             }
             // One name for the command. Only the Blender step needs a checkout.
             assert!(!text.contains("pf rust ") && (["start", "blender"].contains(name) || !text.contains("pf.py")), "{name} calls the program by another name");

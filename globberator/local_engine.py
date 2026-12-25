@@ -64,7 +64,8 @@ def handoff(args, argv):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="pf rust", description=__doc__,
-                                     epilog="Other commands go to the local binary. Use pf rust help for its command list.")
+                                     epilog="Other commands go to the local binary. Use pf rust find WORDS for the tool for a problem, "
+                                            "and pf rust help for its command list.")
     sub = parser.add_subparsers()
     bake = sub.add_parser("bake-controls", help="bake edited FK keys into a new deform-only .blend")
     bake.add_argument("scene", type=Path)

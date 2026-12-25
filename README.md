@@ -2,7 +2,7 @@
 
 Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, checks it and exports a game GLB. Blender takes over for detail work and animation cleanup through a [verified handoff](docs/local-handoff.md). Globberator is not tied to a particular game engine.
 
-**To build or animate a creature,** run `python3 pf.py rust guide`, or read [Build a creature](rust/docs/start.md). The guide lists a page for each task. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
+**To build or animate a creature,** run `python3 pf.py rust guide`, or read [Build a creature](rust/docs/start.md). The guide lists a page for each task, and `python3 pf.py rust find "feet slide"` finds the tool for a problem. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
 
 ## Install
 

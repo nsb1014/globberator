@@ -1,0 +1,169 @@
+//! `find`: from words for a problem to the few tools for it. Plain word matching, the same every time.
+use super::*;
+use std::collections::{BTreeSet, HashMap};
+
+/// Words that say nothing about which tool.
+const EMPTY: &str = "a an the i im my me it its is are was be been being do does did how what which when where why who to of in on at by for from with without and or but not no than then that this these those there \
+    want need would like can could should will cant dont doesnt isnt have has had get gets got make makes made so too very really just some any all thing something one two if as into about you your we our they them their use using way please help tool command after before while during only more most creature animal bit through";
+
+/// Words that mean much the same here.
+const ALIKE: &[&str] = &[
+    "limb arm leg flipper fin wing paddle", "foot paw hoof hand toe claw", "slip slide skate drift moonwalk", "intersect overlap penetrate clip collide collision inside poke cross",
+    "lose loss", "inflate puff swell bulge blow", "face cheek snout muzzle mouth jaw", "ground floor", "many count budget number", "collapse flat flatten pinch thin cave crush crumple", "tear rip split hole crack", "stretch distort warp deform deformation", "gap float detach disconnect hover", "differ mismatch difference match compare against",
+    "silhouette outline profile contour", "reference photo photograph footage image picture drawing concept", "undo revert restore recover rollback back previous earlier", "fast quick rapid speed slow instant", "export deliver ship send",
+    "show see look view draw render preview", "measure test inspect audit examine", "fix repair correct improve", "wobble jiggle swing bounce sway flop", "joint bone skeleton rig", "video movie film record", "heavy weigh weight mass", "balance stand topple",
+    "clip animation motion movement action", "loop cycle seam", "bend rotate turn", "belly stomach torso body trunk", "color colour paint", "shape form", "size scale big bigger small smaller", "reuse share copy", "list available", "check validate verify", "horn spike antler", "mount attach attachment", "version save snapshot", "lod triangle polygon poly", "shoulder hip", "elbow knee wrist ankle",
+];
+
+/// A word without its ending, so that `slides`, `sliding` and `slide` are one.
+fn stem(word: &str) -> String {
+    let mut w: String = word.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    match w.as_str() { "feet" => return "foot".into(), // On a fish, and not a size.
+        "scales" => return "scales".into(), "hooves" => return "hoof".into(), "knives" => return "knife".into(), "vertices" => return "vertex".into(), "torn" | "tore" => return "tear".into(), "bent" => return "bend".into(), "went" | "goes" => return "go".into(), _ => {} }
+    if !w.is_ascii() { return w; }
+    for (end, to, least) in [("ies", "y", 5), ("sses", "ss", 6), ("ing", "", 6), ("ed", "", 5), ("ly", "", 6), ("es", "e", 5), ("s", "", 4)] {
+        if w.len() >= least && w.ends_with(end) && !(end == "s" && (w.ends_with("ss") || w.ends_with("us") || w.ends_with("is"))) {
+            w.truncate(w.len() - end.len());
+            w += to;
+            let b = w.as_bytes();
+            if ["ing", "ed"].contains(&end) && b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] && !matches!(b[b.len() - 1], b'l' | b's' | b'e') { w.pop(); }
+            break;
+        }
+    }
+    if w.len() > 3 && w.ends_with('e') { w.pop(); }
+    w
+}
+fn stems(text: &str) -> Vec<String> { text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(stem).collect() }
+
+/// One row of the index: a use of an action, or a page about a field of a recipe.
+enum Row { Use(&'static Action, &'static Way), Field(&'static str, &'static str, String) }
+
+struct Entry { row: Row, /// Each word and how much it says here: a name most, then the words for the problem, then the rest.
+    words: HashMap<String, f64> }
+
+fn entries() -> &'static (Vec<Entry>, HashMap<String, BTreeSet<usize>>) {
+    static ALL: std::sync::OnceLock<(Vec<Entry>, HashMap<String, BTreeSet<usize>>)> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out = vec![];
+        let make = |row: Row, parts: &[(&str, f64)]| {
+            let mut words: HashMap<String, f64> = HashMap::new();
+            for (text, by) in parts { for w in stems(text) { let v = words.entry(w).or_default(); *v = v.max(*by); } }
+            Entry { row, words }
+        };
+        for a in ACTIONS {
+            let args = a.args().map(|x| format!("{} ", x.name)).collect::<String>();
+            for w in a.ways { out.push(make(Row::Use(a, w), &[(a.name, 3.0), (w.words, 3.0), (w.does, 3.0), (a.does, 1.5), (a.gives, 1.0), (a.reads, 0.5), (&args, 0.7), (a.needs, 2.0)])); }
+        }
+        for (page, field, words) in FIELDS { let goal = crate::guide::goal(page); out.push(make(Row::Field(page, field, goal.clone()), &[(field, 3.0), (page, 2.5), (words, 3.0), (&goal, 2.5)])); }
+        let mut alike: HashMap<String, BTreeSet<usize>> = HashMap::new();
+        for (i, group) in ALIKE.iter().enumerate() { for w in stems(group) { alike.entry(w).or_default().insert(i); } }
+        (out, alike)
+    })
+}
+
+/// A page about a field is for editing it. The others are to read.
+fn page_kind(field: &str) -> &'static str { if field.is_empty() { "start" } else { "edit" } }
+
+/// How well one word of the question fits an entry: the word itself, or one like it for a little over half.
+fn fits(word: &str, e: &Entry, alike: &HashMap<String, BTreeSet<usize>>) -> f64 {
+    let own = e.words.get(word).copied().unwrap_or(0.0);
+    let Some(groups) = alike.get(word) else { return own };
+    e.words.iter().filter(|(w, _)| alike.get(*w).is_some_and(|g| !g.is_disjoint(groups))).map(|(_, v)| 0.6 * v).fold(own, f64::max)
+}
+
+pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -> Vec<Value> {
+    let (all, alike) = entries();
+    let empty: BTreeSet<String> = stems(EMPTY).into_iter().collect();
+    let mut asked: Vec<String> = stems(query);
+    let whole = asked.join(" ");
+    if asked.iter().any(|w| !empty.contains(w)) { asked.retain(|w| !empty.contains(w)); }
+    asked.sort();
+    asked.dedup();
+    if asked.is_empty() { return vec![]; }
+    let fit: Vec<Vec<f64>> = all.iter().map(|e| asked.iter().map(|w| fits(w, e, alike)).collect()).collect();
+    // A word that few entries have says more.
+    let rare: Vec<f64> = (0..asked.len()).map(|k| (1.0 + all.len() as f64 / (1.0 + fit.iter().map(|f| f[k] / 3.0).sum::<f64>())).ln()).collect();
+    let wanted = |row: &Row| {
+        let (k, r) = match row { Row::Use(a, _) => (a.kind.name(), a.reads), Row::Field(_, field, _) => (page_kind(field), "a recipe") };
+        kind.is_none_or(|x| x == k) && reads.is_none_or(|x| match x { "glb" => r.contains("GLB"), "image" => r.contains("PNG") || r.contains("image"), x => r.contains(x) })
+    };
+    let mut ranked: Vec<(f64, usize)> = all.iter().enumerate().filter(|(_, e)| wanted(&e.row)).map(|(i, e)| {
+        let met = fit[i].iter().zip(&rare).filter(|(f, _)| **f > 0.0).map(|(_, r)| r).sum::<f64>() / rare.iter().sum::<f64>();
+        let sum: f64 = fit[i].iter().zip(&rare).map(|(f, r)| f * r).sum();
+        let named = matches!(&e.row, Row::Use(a, _) if stems(a.name).join(" ") == whole);
+        // One that meets the whole question is better than one that meets a word of it well.
+        (sum * (0.4 + 0.6 * met) + if named { 1000.0 } else { 0.0 }, i)
+    }).collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let best = ranked.first().map_or(0.0, |r| r.0);
+    if best < 2.0 { return vec![]; }
+    let mut out: Vec<Value> = vec![];
+    let mut had: Vec<String> = vec![];
+    let mut add = |row: &Row, out: &mut Vec<Value>| {
+        let name = match row { Row::Use(a, _) => a.name, Row::Field(p, ..) => p };
+        if had.iter().any(|h| h == name) || out.len() >= most { return; }
+        had.push(name.into());
+        out.push(tell(row));
+    };
+    for (score, i) in &ranked {
+        if *score < 0.35 * best || out.len() >= most { break; }
+        // What shows the problem goes ahead of what repairs it.
+        if let Row::Use(a, _) = &all[*i].row { if a.name != "help" && *score < 1000.0 {
+            for f in a.first { if let Some((_, k)) = ranked.iter().find(|r| matches!(&all[r.1].row, Row::Use(b, _) if b.name == *f)) { add(&all[*k].row, &mut out); } }
+        } }
+        add(&all[*i].row, &mut out);
+    }
+    out
+}
+
+fn tell(row: &Row) -> Value {
+    match row {
+        Row::Use(a, w) => {
+            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(), "run": format!("globberator {}", w.run), "takes": a.reads, "gives": a.gives, "editsRecipe": a.edits, "time": a.time, "guide": a.guide});
+            if let Some(c) = as_call(w.run) { v["call"] = c; }
+            if !a.limits.is_empty() { v["limits"] = json!(a.limits); }
+            if !a.needs.is_empty() { v["needs"] = json!(a.needs); }
+            if !a.first.is_empty() { v["measureFirst"] = json!(a.first); }
+            v
+        }
+        Row::Field(page, field, goal) => {
+            let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "call": {"tool": "guide", "arguments": {"topic": page}}});
+            if !field.is_empty() { v["recipeField"] = json!(field); }
+            v
+        }
+    }
+}
+
+/// The tools for some words, or a short index of all of them.
+pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -> Result<Value> {
+    if let Some(k) = kind { if !Kind::ALL.iter().any(|x| x.1 == k) { bail!("--kind is {}, got {k}", Kind::ALL.map(|x| x.1).join(", ")); } }
+    if let Some(r) = reads { if !["recipe", "glb", "image", "preset"].contains(&r) { bail!("--reads is recipe, glb, image or preset, got {r}"); } }
+    if !(1..=50).contains(&most) { bail!("--most is 1 to 50, got {most}"); }
+    if query.trim().is_empty() {
+        let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k).map(|a| a.name).collect::<Vec<_>>()})).collect();
+        return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes, and guide lists a page for each task, with what a recipe can hold."}));
+    }
+    let found = rows(query, most, kind, reads);
+    let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes." };
+    Ok(json!({"query": query, "found": found, "next": next}))
+}
+
+/// The same, to read.
+pub fn find_text(v: &Value) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let mut out = String::new();
+    for g in v["index"].as_array().into_iter().flatten() {
+        let names = g["actions"].as_array().unwrap().iter().map(s).collect::<Vec<_>>().join(", ");
+        out += &format!("{}\n  {}\n", s(&g["for"]), wrap(&names, 2, 2, 100));
+    }
+    for (i, r) in v["found"].as_array().into_iter().flatten().enumerate() {
+        let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else if r["page"].is_string() { "a guide page".into() } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
+        out += &format!("{}. {} ({what})\n   {}\n", i + 1, s(&r["goal"]), s(&r["run"]));
+        if r["action"].is_string() {
+            out += &format!("   Gives {}\n", wrap(&s(&r["gives"]), 9, 3, 110));
+            for (k, say) in [("limits", "Limits:"), ("needs", "Needs")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
+            out += &format!("   More: globberator guide {}\n", s(&r["guide"]));
+        }
+    }
+    out + &format!("\n{}\n", s(&v["next"]))
+}

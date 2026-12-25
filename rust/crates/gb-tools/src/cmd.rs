@@ -7,149 +7,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const USAGE: &str = "usage: globberator <command> [args]
-
-  guide                                start here: how to build and animate a creature, one page per task
-  guide TOPIC[#SECTION] | WORDS        read a page or a section, or find the sections that mention something
-  preview MODEL.glb --out VIEWER.html
-  mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
-                                       pilot: per part, seating (how much of it is inside the host's shell, how deep) and
-                                       tip direction (against the host's normal at the seat) apart, and a cross-section
-                                       drawing; a part fused into the host's clay reports that it has no inside to cut
-  motion list RECIPE                   the clips this recipe can bake, generated or its own, the ones to look at closely,
-                                       and what the others need
-  motion plan RECIPE [--clips a,b] [--strict]
-                                       the rig's capabilities and, per clip, the route the bake takes: engine, gait,
-                                       support schedule, typed ops (units, order, events, conflicts) and diagnostics
-  motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]
-                                       slip, doubled root, reversed axis, joint limit and between-key crossing findings
-                                       with chain and time, measured strides, and the recipe's track conflicts
-  motion samples GLB --out FILE [--clips a,b] [--every N]
-                                       engine-sampled vertices and markers per LOD at keys, midpoints, plant, release and
-                                       loop wrap, for an independent playback check (rust/tools/three_motion_parity.mjs)
-  motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
-                                       per-LOD triangle stretch and compression per bone over every key, the weight change
-                                       against an earlier export, and which correction paths are supported
-  motion deform GLB --diagnose DIR [--recipe RECIPE] [--clips a,b] [--bones a,b] [--lod N] [--like DIAGNOSIS.json]
-                                       the worst deformation: clip, interval, sample, LOD, chain and region, matched crops of
-                                       the rest surface, weight overlay and worst pose with its neighbours, weight, geometry
-                                       and motion indicators and the control to edit; --like repeats an earlier diagnosis
-                                       on the same samples and camera to measure one edit and its undo
-  motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE]
-               [--out DIR [--video]] [--like TOUCH.json] [--seat M] [--tolerance M] [--voxel V]
-                                       which parts touch or go into each other in a clip: when, how deep, where on each, and
-                                       what a turn of each joint between them does. Without --between, every pair that
-                                       overlaps. --out also draws the worst; --like measures an earlier report again
-  motion clear RECIPE --clip NAME [--between A,B ...] [--out DIR [--video]] [--from S] [--to S]
-               [--joints BONE[.xyz][=DEG][*COST],...] [--keep BONE,...] [--most DEG] [--gap U] [--ease S]
-               [--ends keep|free] [--id ID] [--voxel V]
-                                       turn joints a little so that parts no longer go into each other, within joint limits
-                                       and with planted feet, holds and the ground kept. Writes a copy of the recipe with
-                                       the change under motion.corrections, or says what stands in the way. Without
-                                       --between, every two parts that overlap. BONE.glide[=UNITS] is the root of a
-                                       limb in rig.glides
-  motion mend RECIPE --clip NAME (--bone BONE | --between A,B) [--out DIR] [--from S] [--to S]
-              [--shapes N] [--form] [--id NAME] [--voxel V]
-                                       work out an editable shape for skin that the pose spoils. --bone: a joint whose
-                                       bend pinches or thins it; the shape follows that bend in every clip. --form: give what
-                                       shows of a shoulder or hip the form it was built with, crease aside. --between:
-                                       two parts that press together; it gets a track in this clip. Writes a copy of the
-                                       recipe with before and after, or says why no shape will do
-  rig resolve RECIPE [--limb UID --tip ID|TIP.json --revision SHA [--out NEW.json]]
-  rig resolve RECIPE --ops OPS.json --revision SHA [--out NEW.json]
-  rig inspect RECIPE --out DIR [--joints a,b] [--top 4]
-  rig fit RECIPE --spec FIT.json --out DIR
-  rig edit RECIPE --mode construct|pivot --bone NAME --delta x,y,z [--mirror] --out NEXT.json
-  rig pose RECIPE --spec POSES.json --out DIR
-  rig reach RECIPE --spec REACH.json
-    Poses hinge joints by angle or at their limits and solves bounded IK targets within
-    authored constraints and limb bendLimits (joint trees: rust/docs/skeleton.md).
-  rig mass RECIPE [--columns 240]      what each bone's part of the body weighs, where its middle is, how hard it is to turn
-                                       and how hard the weight below a joint turns it. More columns measure thin parts better
-  rig optimize RECIPE --preserve-shape --out DIR [--joints a,b] [--rounds 1]
-  anatomy validate RECIPE [--views side,front,top]
-  reference measure --spec MEASURE.json
-  reference render RECIPE|--glb FILE --view side|front|top --scale PX_PER_UNIT --out DIR [--id ID] [--pad 16] [--lod N] [--voxel V]
-                                       a known orthographic silhouette, a region label image and the manifest source for them
-  reference lock MANIFEST.json --recipe RECIPE|--glb FILE [--lod N] --out LOCK.json
-                                       calibrate every reference view once; comparisons reuse the transforms
-  reference compare RECIPE|--glb FILE --lock LOCK.json --out DIR [--against COMPARISON.json] [--lod N] [--voxel V]
-                                       masks, contours, landmarks, regions, gaps and findings per view; gains and
-                                       regressions against an earlier comparison, held-out views flagged
-  reference propose RECIPE --lock LOCK.json --out DIR [--spec SEARCH.json] [--rounds N] [--voxel V]
-                                       bounded search over the suggested controls on the fitted views, then every
-                                       view's gains, regressions and unchanged measures
-  reference list|use NAME|promote NAME --dir DELIVERY [--project DIR]
-  preset list [--project DIR]
-  preset derive KIND ID [--recipe FILE] [--out FILE] [--project DIR] [--summary TEXT] [--replace]
-  preset apply RECIPE PRESET --out FILE [--uid UID] [--inputs JSON] [--project DIR]
-  preset status RECIPE|DIR ... [--project DIR]
-                                       which copies are behind the project's presets, and what changed on each side
-  preset update RECIPE [--uid UID] [--out NEXT] [--project DIR]
-                                       take what the preset improved and keep the model's own changes; a preview without --out
-  preset sample RECIPE COMPONENT --out FILE [--uid ROOT] [--lods N,N,N] [--renders DIR] [--views V,V]
-  preset search TERM [--socket LABEL] [--fits NAME=VALUE] [--project DIR]
-  inspect RECIPE --out DIR [--glb FILE [--video]] [--clips a,b] [--top 4]
-  study RECIPE --spec STUDY.json --out DIR [--draft]
-  optimize RECIPE --spec SPEC.json --out DIR
-  new --out RECIPE.json [--name NAME] [--template blank]
-    blank (default and only public starter) is a two-station trunk with bones pelvis and chest,
-    no limbs, parts or clips.
-  describe --part ID | --generators | --skin | --examples | --motion RECIPE.json | RECIPE.json
-  surface RECIPE.json X Y Z
-  import FILE.glb|FILE.obj --out SHAPE.json [--uid UID] [--size SPAN] [--node NAME] [--keep]
-                                       an outside model as a shape to attach: geometry only, fused into the clay or kept as it is
-  attach RECIPE.json SHAPE.json --out NEXT.json [--uid UID]
-         [--u U --theta DEG --depth D | --bind A,B,T --theta DEG --depth D | --on PART_UID | --on-limb LIMB_UID | --socket NAME]
-  apply RECIPE.json OPS.json --out NEXT.json   ops: set, scale, add, remove, rename; paths accept JSON Pointer
-                                       (/motion/clips/.../bone:tail_1.rotation), segment arrays, or dot-paths
-                                       (\\. escapes literal dots); keep a part's uid when you revise it
-  build RECIPE.json --out DIR [--name N] [--no-anim] [--clips a,b] [--root-motion] [--dense]
-        [--lods 20000,8000,3000] [--texture 1024] [--voxel V] [--smoothing N] [--textures] [--check]
-        [--sculpt bounded|dense|off]   the sculpt stack: per-op boxes, the every-cell reference, or none
-  check RECIPE.json [--out DIR] [--references LOCK.json] [build options]
-  check RECIPE.json --against DIR|REPORT.json
-                                       only what changed since that check; the full list stays in the report file
-                                       build, then the hard gates, flags + diagnostics; with references, the
-                                       exported GLB's declared design checks as the reference gate
-  check --list                         the checks, what each asks and when its result no longer stands
-  check RECIPE.json --list             which of them already have a result for this version
-  check RECIPE.json --only a,b [--clips a,b]
-                                       only the checks named. A result still stands while what it looked at is the same, so
-                                       a full check later repeats nothing; --fresh runs them again. pass is null until all have run
-  check --glb FILE.glb [--clips a,b] [--out DIR]
-                                       every check that needs only the file, from any tool; --clips
-                                       names clips it must hold. Lists the checks it had to skip
-  render RECIPE.json --out DIR [--views side,front,...] [--size 1200x800] [--clip NAME --frames 8]
-         [--bone NAME (weight heat map)] [--wire] [--voxel V]
-  render --glb FILE.glb --out DIR [--lod N] [...]
-  sculpt list RECIPE.json               the sculpt stack as resolved: each op by side, its frame, axes and box
-  sculpt preview RECIPE.json --out DIR [--op ID] [--voxel V] [--size 800x600]
-                                       per op: before, after, mask weight and displacement close-ups;
-                                       the whole creature's displacement from side, front and top
-  rom RECIPE.json --out DIR [--joints BONE,...] [--top 8] [--voxel V]
-                                       every joint bent, side-bent and twisted alone: volume kept, strips
-  try RECIPE.json [OPS.json] [--compare|--against RECIPE.json] [--views side,head] [--clip walk [--paths leg,head [--hold-still chest]] [--clock]] [--frames 4] [--fine] [--voxel V] [--size 600x400] [--out DIR]
-                                       draw an edit with no checks; saves a numbered recipe and sheet; coarse clay unless --fine;
-                                       --compare also draws the version before the edit, above it;
-                                       --paths draws the clip as one picture: the path of each limb, part or bone, over ghosts;
-                                       head:top follows a marker held off the point, which shows a turn; --hold-still draws all of it as seen from a bone;
-                                       --clock matches compared frames by seconds, to judge timing
-  keep RECIPE.json [--note TEXT] [--wait] [--out DIR] [--references MANIFEST.json|LOCK.json|none] [--standard NAME|none] [--project DIR] [build options]
-                                       fix this version under an ID, then export and check that copy while you edit;
-                                       --references also compares it, and every version kept after it, with those views
-  kept RECIPE.json [--id N] [--wait] [--out DIR]
-                                       each kept version: pending, passed or failed, and what changed since the last good one
-  kept RECIPE.json --id N --reject|--restore|--override --note TEXT
-                                       reject it, put its exact recipe back, or accept a failed check (the user's call)
-  kept RECIPE.json --deliver DIR [--id N] [--brief TEXT] [--seconds 3] [--view three_quarter] [--no-video]
-                                       copy the checked files of a finished version, with each clip on video and a list of the files
-  try RECIPE.json --watch              redraw on every save, one JSON line per draw; motion edits reuse the built creature
-  video RECIPE.json|--glb FILE.glb --out FILE.mp4 [--clips a,b] [--view side] [--seconds 3] [--fps 30] [--size 960x540] [--no-label] [--lod N] [--voxel V]
-  mcp                                  MCP server over stdio
-
-views: side front three_quarter top rear head paw paw_side low_side part:UID joint:BONE";
-
 #[derive(Default, Debug)]
 pub struct Args { pub pos: Vec<String>, pub kv: BTreeMap<String, Vec<String>>, pub flags: Vec<String> }
 
@@ -396,49 +253,13 @@ fn source(a: &Args, with_clips: bool) -> Result<Source> {
 }
 
 pub fn dispatch(argv: &[String]) -> Result<Value> {
-    known_options(argv)?;
+    if argv.is_empty() { bail!("{}", crate::actions::usage()); }
+    crate::actions::accept(argv)?;
     let mut result = run_command(argv)?;
     if let Some(path) = argv.split_first().and_then(|(cmd, rest)| warned_recipe(cmd, &Args::parse(rest))) {
         attach_warnings(&mut result, &path);
     }
     Ok(result)
-}
-
-/// Refuse an option that the help doesn't give the command. Left alone, a misspelled one would do
-/// nothing, and what comes back would look like the answer to it.
-pub(crate) fn known_options(argv: &[String]) -> Result<()> {
-    let Some((cmd, rest)) = argv.split_first() else { return Ok(()) };
-    let a = Args::parse(rest);
-    // A line of help starts with the command and, for some, what it is to do: `motion clear RECIPE`.
-    let entry = |l: &'static str| -> Option<(&'static str, Vec<&'static str>)> {
-        let l = l.strip_prefix("  ").filter(|l| l.starts_with(|c: char| c.is_ascii_lowercase()))?;
-        let mut words = l.split("  ").next()?.split(' ');
-        Some((words.next()?, words.take_while(|w| !w.trim_start_matches(['[', '(']).starts_with("--")).flat_map(|w| w.split('|')).filter(|w| w.bytes().all(|c| c.is_ascii_lowercase())).collect()))
-    };
-    let first = a.pos.first().map(String::as_str);
-    let named = |cmd: &str| -> Option<Vec<&str>> {
-        let (mut out, mut known, mut mine) = (vec![], false, false);
-        for line in USAGE.lines() {
-            if let Some((c, does)) = entry(line) { mine = c == cmd && (does.is_empty() || first.is_some_and(|f| does.contains(&f))); known |= mine; }
-            if line.is_empty() { mine = false; }
-            if mine { out.extend(line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter_map(|w| w.strip_prefix("--")).filter(|w| !w.is_empty())); }
-        }
-        known.then_some(out)
-    };
-    // What isn't in the help says so itself.
-    let Some(mut takes) = named(cmd) else { return Ok(()) };
-    // The help says `[build options]` for these.
-    if matches!(cmd.as_str(), "check" | "keep") { takes.extend(named("build").unwrap()); }
-    takes.sort_unstable();
-    takes.dedup();
-    // For the engine's own tests.
-    let quiet = ["ao-rays", "debug-clip"];
-    if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| !takes.contains(&o.as_str()) && !quiet.contains(&o.as_str())) {
-        let whole = USAGE.lines().filter_map(entry).find_map(|(c, does)| (c == cmd).then(|| does.into_iter().find(|d| first == Some(*d))).flatten()).map_or(cmd.clone(), |f| format!("{cmd} {f}"));
-        if takes.is_empty() { bail!("{whole} has no option --{o}. It takes none"); }
-        bail!("{whole} has no option --{o}. It takes {}", takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
-    }
-    Ok(())
 }
 
 /// The recipe a command reads (or, for apply, writes) whose ignored input
@@ -468,7 +289,7 @@ fn attach_warnings(result: &mut Value, path: &str) {
 }
 
 fn run_command(argv: &[String]) -> Result<Value> {
-    let (cmd, rest) = argv.split_first().ok_or_else(|| anyhow!("{USAGE}"))?;
+    let (cmd, rest) = argv.split_first().context("no command")?;
     let a = Args::parse(rest);
     match cmd.as_str() {
         "preview" => {
@@ -1077,8 +898,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), a.num("seconds")?.unwrap_or(3.0), a.num("fps")?.unwrap_or(30.0), w, h, !a.flag("no-label"))
         }
         "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
-        "help" | "--help" => Ok(json!({"usage": USAGE})),
-        other => bail!("unknown command \"{other}\"\n\n{USAGE}"),
+        "help" => Ok(json!({"help": crate::actions::help(&a.pos.iter().flat_map(|p| p.split_whitespace()).collect::<Vec<_>>())?})),
+        "find" => crate::actions::find(&a.pos.join(" "), a.num("most")?.map_or(5, |n| n as usize), a.get("kind"), a.get("reads")),
+        other => bail!("unknown command {other:?}"),
     }
 }
 

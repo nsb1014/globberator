@@ -5,7 +5,7 @@ and exports a creature from a recipe. Blender takes over after a
 [verified handoff](local-handoff.md) for detail work and animation cleanup.
 
 ```
-reference ─► pf rust (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
+reference ─► globberator (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
                                    │
                                    └─► pf rust handoff ─► dense GLB ─► Blender scene
                                                                         │
@@ -15,7 +15,7 @@ reference ─► pf rust (recipe ─► parts ─► rig ─► clips) ─► ga
 ```
 
 A model made elsewhere can join a recipe through
-[`pf rust import`](../rust/docs/import.md).
+[`globberator import`](../rust/docs/import.md).
 
 ## Principles
 

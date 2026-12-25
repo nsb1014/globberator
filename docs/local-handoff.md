@@ -7,15 +7,14 @@ baked animations as GLB. To bring a model the other way, into a recipe, use
 
 ## Set up the local engine
 
-Run from the repository root with Rust and Cargo installed. Each
-`pf rust` invocation uses `cargo run --locked --release` with the included
-manifest. Cargo checks for changes and builds as needed. Download and build progress
-goes to stderr so engine JSON on stdout stays readable. A failed
-build stops the command. The Blender commands do not need Cargo.
-
-```sh
-python3 pf.py rust help
-```
+The handoff wrapper uses Rust and Cargo, plus the Blender installation below.
+Each `pf rust` invocation uses `cargo run --locked --release` with the included
+manifest when running the engine. Cargo checks for changes and builds as needed.
+Progress goes to stderr so engine JSON on stdout stays readable; a failed build
+stops the command. For ordinary modeling, animation, previews, and standalone
+exports/checks, use the [compiled CLI directly](../rust/README.md#run-the-cli).
+Use the Python wrapper specifically for handoff and baking additive controls.
+The Blender-only commands do not need Cargo.
 
 For the optional Khronos validator, install Node and run
 `npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
@@ -50,14 +49,14 @@ tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
 ## Game export
 
 ```sh
-python3 pf.py rust build RECIPE.json --name creature --out out/game
+globberator build RECIPE.json --name creature --out out/game
 python3 pf.py rust handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
 ```
 
 Game exports can contain multiple skinned detail levels and baked maps.
 The optional rig check compares skeleton and motion against that file before
 importing the single dense mesh. It does not regenerate detail levels from
-Blender edits. Use `pf rust check` separately for the engine's delivery
+Blender edits. Use `globberator check` separately for the engine's delivery
 gates and inspect the JSON `pass` field. Passing the round trip alone says
 nothing about how lifelike the movement looks.
 
@@ -97,7 +96,7 @@ copy first.
 python3 pf.py rust bake-controls edited.blend --out baked.blend
 python3 pf.py ship baked.blend --exact --out export
 python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
-python3 pf.py rust check --glb export/baked.glb
+globberator check --glb export/baked.glb
 ```
 
 The bake compares evaluated deform matrices and sampled mesh landmarks

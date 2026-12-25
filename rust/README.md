@@ -2,17 +2,28 @@
 
 This directory holds Globberator's Rust engine and its tests.
 See [LICENSE](LICENSE). It builds from this checkout alone and is
-Globberator's default builder. Run it from the repository root with
-`python3 pf.py rust COMMAND`, or directly as shown below.
+Globberator's default builder.
 
-From this directory, run
+## Run the CLI
+
+Use an installed `globberator` executable if you have one. When working from
+this source checkout, build the release CLI once if it is not already built.
+From the repository root:
 
 ```sh
-cargo build --locked --release
-./target/release/globberator help
-./target/release/globberator describe --examples
-cargo test --locked --release --workspace
+cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli
+./rust/target/release/globberator guide start
 ```
+
+For asset work, call that binary directly from your writable project folder,
+using its absolute path or adding its directory to PATH. If you set
+`CARGO_TARGET_DIR`, use the matching release binary there. Recipe edits do
+not require another Cargo invocation. The guides use `globberator` for this
+executable. Rebuild after changing engine source. Separate Python/Blender
+commands provide the [handoff and additive-control baking](../docs/local-handoff.md).
+
+For engine development, run `cargo test --locked --release --workspace` from
+this directory.
 
 To find the tool for a problem, run `globberator find "feet slide"`.
 For how to do anything with it, run `globberator guide`. It prints the pages in

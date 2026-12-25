@@ -134,8 +134,8 @@ fn tell(row: &Row) -> Value {
         }
         Row::Field(page, field, goal) => {
             let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "writes": "nothing", "time": "instant", "call": {"tool": "guide", "arguments": {"topic": page}}});
-            // The one tool that is in the launcher and not in this program.
-            if *page == "blender" { v["alsoRun"] = json!("python3 pf.py rust handoff RECIPE --out DIR"); v["cliOnly"] = json!("the handoff is in the launcher of a checkout, and not in the globberator program"); v["needs"] = json!("Blender"); }
+            // The Blender handoff uses Python/Blender and the compiled engine.
+            if *page == "blender" { v["alsoRun"] = json!("python3 pf.py handoff RECIPE --out DIR"); v["cliOnly"] = json!("the handoff is a Python/Blender action in a checkout, not a globberator command"); v["needs"] = json!("Blender and a compiled globberator executable"); }
             if !field.is_empty() { v["recipeField"] = json!(field); }
             v
         }

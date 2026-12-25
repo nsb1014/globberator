@@ -70,6 +70,11 @@ globberator try RECIPE.json OPS.json --clip strike --compare --clock
 A shorter action waits in its last pose, and a shorter loop comes round again. It works with or
 without `--paths`. `clipSeconds` in the result gives both lengths.
 
+## Repeated calls from a source checkout
+
+Use the compiled executable directly as in [start](start.md). Recipe edits
+need no Cargo or Python process.
+
 ## Watch
 
 `--watch` stays open and prints one line of JSON per drawing. With `--compare`,

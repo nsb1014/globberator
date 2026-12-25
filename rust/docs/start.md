@@ -1,8 +1,15 @@
 # Build a creature
 
-`globberator COMMAND` in these guides is `python3 pf.py rust COMMAND` in a checkout. Run
-`globberator find WORDS` for the tool for a problem, and `globberator guide TOPIC` for how to do
-one thing. A link to `rows.md` in a guide is the topic `rows`.
+Use the compiled `globberator` executable for the commands in these guides.
+If you have only a source checkout, build once from its root with
+`cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli`
+and call `rust/target/release/globberator` by its absolute path from your
+project folder (or put its directory on PATH). An existing installed CLI
+needs no build. Recipe edits do not need another build; rebuild when engine
+source changes.
+
+Run `globberator find WORDS` for the tool for a problem, and `globberator guide TOPIC`
+for how to do one thing. A link to `rows.md` in a guide is the topic `rows`.
 
 The work is the silhouette and form in plain clay, the rig, and natural motion.
 Leave fur and fine surface detail for the optional [Blender step](blender.md), unless

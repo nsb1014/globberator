@@ -35,16 +35,20 @@ Choose tools according to the problem:
 - **Hard anatomy or motion.** If you are unsure how something works, targeted
   [research](research.md) or an isolated pose can inform the next edit. Save
   useful evidence in the project. For motion, consider what carries the
-  animal's weight, what propels it and when each changes.
+  animal's weight, what propels it and when each changes. If a recipe can't express
+  the intended behavior, report the limitation rather than hiding it with pose edits.
 - **Rig and skin.** Build limbs clear of the body past their roots where
   appropriate, then pose them in the usual stance. [Rig workflow](rig-workflow.md)
   and [rig pose](rig-pose.md) help diagnose difficult joins and bends.
-- **Animation.** Author poses and timing using the controls you need. Watch
+- **Animation.** Author poses and timing using the controls you need. For a difficult
+  clip, blocking a few key poses, filling in the motion and refining soft skin later
+  can help. Watch
   motion at normal speed; if it looks wrong, isolate joints, skin, and
   body transfer instead of compensating blindly. See [motion controls](motion-controls.md).
 
 When a version looks right, use `globberator keep RECIPE` to check it while
-you keep working. Once satisfied with the brief and the visible motion, run
+you keep working. Keep improving while changes still matter to the brief. Once
+satisfied with the brief and the visible motion, run
 the full checks on the exact kept version and deliver those files, not a
 rebuild. Passing checks does not establish natural motion or a good design.
 See [keep](keep.md) and [review](review.md).

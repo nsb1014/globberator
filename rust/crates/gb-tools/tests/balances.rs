@@ -124,16 +124,20 @@ fn a_jump_falls_as_a_ball_does() {
     let first = balance(&dir, &hop(0.2), &["--clip", "act"]).unwrap();
     let s = n(&first["metersPerUnit"]);
     // As high as a ball that is up for 0.4 s, in recipe units.
+    // Off the ground from just after it leaves to just before it lands, whatever the means around that say.
+    let air = &first["air"][0];
+    assert!((0.38..0.5).contains(&n(&air["from"])) && (0.7..0.82).contains(&n(&air["to"])), "{first}");
+    assert!(n(&first["support"]["changingShare"]) > 0.05 && n(&first["support"]["shareOfClip"]) < 0.8, "{first}");
     let right = 9.81 * 0.4 * 0.4 / 8.0 / s;
     let words = first["next"].as_str().unwrap();
-    let times: f64 = words.split("make that ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let times: f64 = words.split("make it rise ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
     println!("{times} for {}: {words}", right / 0.2);
     near(times, right / 0.2, 0.15 * times, "how much higher");
     assert!(n(&first["missing"]["way"][1]) > 0.3 * n(&first["weightN"]), "{first}");
     let v = balance(&dir, &hop(right), &["--clip", "act"]).unwrap();
     // Clear of the ground by the time a mean is taken over.
     assert!(v.get("missing").is_none() || n(&v["missing"]["timesItsWeight"]) < 0.15, "{v}");
-    assert!(!v["next"].as_str().unwrap_or("").contains("nothing holds it"), "{v}");
+    assert!(!v["next"].as_str().unwrap_or("").contains("nothing holds it") && n(&v["air"][0]["offMPerS2"]) < 1.0, "{v}");
     // While it is up the ground gives nothing, so it gave more before and after.
     assert!(n(&carry(&v, "fore_L")["timesItsWeight"]) > 0.6, "{v}");
 }
@@ -171,6 +175,10 @@ fn what_is_held_carries_the_rest() {
     near(n(&c[0]["shareOfWeight"]), 0.5, 0.02, "each fin");
     assert!(held["joints"].as_array().unwrap().iter().any(|j| j["bone"].as_str().unwrap().starts_with("fin")), "{held}");
     assert!(dir.join("out/balance.png").exists() && dir.join("out/report.json").exists());
+    // Named twice, a fin still has one grip, and what each carries adds up.
+    let twice = balance(&dir, &r, &["--clip", "cruise", "--held", "fin,fin_L@0-2,fin_L@1-3"]).unwrap();
+    assert_eq!(twice["carries"].as_array().unwrap().len(), 2, "{twice}");
+    near(twice["carries"].as_array().unwrap().iter().map(|c| n(&c["shareOfWeight"])).sum(), n(&twice["heldUpBy"]["held"]), 0.003, "sum");
     let part = balance(&dir, &r, &["--clip", "cruise", "--held", "fin@0-1.5"]).unwrap();
     near(n(&part["heldUpBy"]["held"]), 0.5, 0.03, "half the time");
     for (held, says) in [("wing", "nothing is called"), ("fin@2-1", "Write NAME@"), ("fin@0-99", "seconds up to")] {
@@ -189,4 +197,41 @@ fn a_trot_is_on_the_ground() {
     near(n(&v["heldUpBy"]["ground"]), 1.0, 0.02, "ground");
     let v = cli(&["motion", "swing", dir.join("r.json").to_str().unwrap(), "--clip", "trot", "--part", "tail", "--hits", "ground", "--voxel", "0.016", "--out", dir.join("swing").to_str().unwrap()]).unwrap();
     assert!(v["hits"]["skin"].as_array().unwrap().iter().any(|s| s["between"][1] == "ground"), "{v}");
+}
+
+/// Ground that is there for a moment between two frames gives a push then, and the rest of the time is still told as in the air.
+#[test]
+fn ground_for_a_moment_hides_nothing() {
+    let mut r = stands("bal-moment", 1.0, json!([[0, 0, 0, 0], [1, 0, 0, 0]]));
+    r["motion"]["clips"]["act"].as_object_mut().unwrap().remove("ops");
+    r["motion"]["clips"]["act"]["ground"] = json!([[0.503, 0.507]]);
+    let v = balance(&scratch("bal-moment"), &r, &["--clip", "act"]).unwrap();
+    assert!(n(&v["support"]["shareOfClip"]) < 0.05 && n(&v["heldUpBy"]["ground"]) > 0.0 && n(&v["heldUpBy"]["ground"]) < 0.2, "{v}");
+    let air = v["air"].as_array().unwrap();
+    assert_eq!(air.len(), 2, "{v}");
+    for a in air { near(n(&a["offMPerS2"]), 9.81, 0.3, "it hangs in the air"); }
+    assert!(v["next"].as_str().unwrap().contains("nothing holds it"), "{v}");
+}
+
+/// What rests on its elbow spares the hand: below the ground's push a joint carries only what hangs on it.
+#[test]
+fn an_elbow_on_the_ground_spares_the_hand() {
+    let mut r = gb_tools::ops::new_recipe("bal-elbow", "blank").unwrap();
+    r["clay"]["voxel"] = json!(0.02);
+    let leg = |uid: &str, bind: Value| json!({"uid": uid, "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": bind, "theta": -20}, "params": {"chain": [[0, 0, 0], [0.02, -0.4, 0], [0.02, -0.25, 0.22]],
+        "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.02, -0.4, 0], "r": [0.05, 0.04], "bone": 0}, {"type": "cone", "a": [0.02, -0.4, 0], "b": [0.02, -0.25, 0.22], "r": [0.035, 0.035], "bone": 1}]}});
+    r["parts"] = json!([leg("a", json!(["r0", "r1", 0.05])), leg("b", json!(["r0", "r1", 0.95]))]);
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}});
+    let dir = scratch("bal-elbow");
+    let v = balance(&dir, &r, &["--clip", "act", "--out", dir.join("out").to_str().unwrap()]).unwrap();
+    let w = cli(&["rig", "mass", dir.join("r.json").to_str().unwrap()]).unwrap();
+    for part in ["a", "b"] { for side in ["_L", "_R"] {
+        let hangs = n(&w["bones"].as_array().unwrap().iter().find(|b| b["bone"] == format!("{part}_1{side}")).unwrap()["weightTurnsNm"]);
+        let works = |b: String| n(&v["joints"].as_array().unwrap().iter().find(|j| j["bone"] == b).unwrap()["mostNm"]);
+        let foot = carry(&v, &format!("{part}{side}"));
+        // A quarter of the whole, on the elbow. With that on it too, the hand's joint would work ten times as hard.
+        near(n(&foot["shareOfWeight"]), 0.25, 0.02, "each leg");
+        near(works(format!("{part}_1{side}")), hangs, 0.15 * hangs, "the hand");
+        assert!(works(format!("{part}{side}")) > 5.0 * hangs, "{v}");
+    } }
 }

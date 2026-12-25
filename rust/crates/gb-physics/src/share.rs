@@ -8,8 +8,9 @@ use gb_core::math::*;
 /// Something that stands still and can push on a body.
 #[derive(Clone, Debug)]
 pub enum Rest {
-    /// Points on level ground, each `at` its place. They push up, and rub up to the friction.
-    Floor(Vec<V3>),
+    /// Points on level ground. They push up, and rub up to the friction. The number is how many points the whole foot has, which may
+    /// be more than these if other bones have some of them: a foot counts once.
+    Floor(Vec<V3>, usize),
     /// A grip. It holds, pulls and twists any way.
     Grip(V3),
 }
@@ -41,8 +42,8 @@ pub fn share(need: Push, rests: &[Rest], friction: f64, mid: V3, size: f64) -> (
     let mut ways: Vec<(usize, [f64; 6], bool)> = vec![];
     for (i, r) in rests.iter().enumerate() {
         match r {
-            Rest::Floor(at) => {
-                let k = 1.0 / (at.len() as f64).sqrt();
+            Rest::Floor(at, of) => {
+                let k = 1.0 / (*of as f64).sqrt();
                 for p in at {
                     let n = if friction > 0.0 { SIDES } else { 1 };
                     for s in 0..n {
@@ -121,14 +122,14 @@ mod tests {
     #[test]
     fn a_beam_is_shared_as_the_lever_says() {
         for x in [0.0, 50.0] {
-            let feet = [Rest::Floor(vec![[x, 0.0, 0.0]]), Rest::Floor(vec![[x + 2.0, 0.0, -0.1], [x + 2.0, 0.0, 0.0], [x + 2.0, 0.0, 0.1]])];
+            let feet = [Rest::Floor(vec![[x, 0.0, 0.0]], 1), Rest::Floor(vec![[x + 2.0, 0.0, -0.1], [x + 2.0, 0.0, 0.0], [x + 2.0, 0.0, 0.1]], 3)];
             let (g, left) = share(weight(10.0, [x + 0.5, 1.0, 0.0]), &feet, 0.5, [x + 0.5, 1.0, 0.0], 1.0);
             near(g[0].force[1], 0.75 * 98.1, 1e-2);
             near(g[1].force[1], 0.25 * 98.1, 1e-2);
             assert!(len(left.force) < 1e-2 && len(left.about([x, 0.0, 0.0]).turn) < 1e-2, "{left:?}");
         }
         // Where the lever doesn't say, it is even.
-        let square: Vec<Rest> = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().enumerate().map(|(i, p)| Rest::Floor(vec![[p[0], 0.0, p[1]]; 1 + 3 * i])).collect();
+        let square: Vec<Rest> = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().enumerate().map(|(i, p)| Rest::Floor(vec![[p[0], 0.0, p[1]]; 1 + 3 * i], 1 + 3 * i)).collect();
         let (g, _) = share(weight(4.0, [0.0, 1.0, 0.0]), &square, 0.5, [0.0, 1.0, 0.0], 1.0);
         for p in &g { near(p.force[1], 9.81, 1e-3); }
     }
@@ -136,7 +137,7 @@ mod tests {
     /// Ground can't pull, so weight that is past the edge tips, by as much as it is past. A slope of push is held only up to the friction.
     #[test]
     fn ground_only_pushes_and_rubs_so_far() {
-        let foot = [Rest::Floor(vec![[-0.1, 0.0, -0.1], [0.1, 0.0, -0.1], [0.1, 0.0, 0.1], [-0.1, 0.0, 0.1]])];
+        let foot = [Rest::Floor(vec![[-0.1, 0.0, -0.1], [0.1, 0.0, -0.1], [0.1, 0.0, 0.1], [-0.1, 0.0, 0.1]], 4)];
         // With twists as dear as this, the push stays the whole weight.
         let (g, left) = share(weight(1.0, [0.3, 0.5, 0.0]), &foot, 0.5, [0.3, 0.5, 0.0], 100.0);
         near(g[0].force[1], 9.81, 0.02);
@@ -169,7 +170,7 @@ mod tests {
             let foot: Vec<V3> = (0..3).map(|_| [any(), 0.0, any()]).collect();
             let need = Push { force: [6.0 * any(), 5.0 + 5.0 * any(), 6.0 * any()], turn: [4.0 * any(), 4.0 * any(), 4.0 * any()] };
             let much = |p: &Push| (dot(p.force, p.force) + dot(p.turn, p.turn)).sqrt();
-            let least = much(&share(need, &[Rest::Floor(foot.clone())], 0.6, [0.0; 3], 1.0).1);
+            let least = much(&share(need, &[Rest::Floor(foot.clone(), 3)], 0.6, [0.0; 3], 1.0).1);
             // Downhill, a little at a time, with each push put back into its cone.
             let mut f = vec![[0.0f64; 3]; 3];
             for _ in 0..6000 {

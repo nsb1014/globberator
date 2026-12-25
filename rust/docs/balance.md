@@ -24,7 +24,9 @@ of [`rig mass`](mass.md) as the finished clip says, so set the creature's size a
 | --- | --- |
 | `heldUpBy` | The share of its weight that the `ground`, what is `held`, and `nothing` hold up, over the clip. A walk should have 0 for `nothing` |
 | `missing` | The push and twist that the clip has and nothing in it gives, with the times. `way` is left, up and forward |
-| `footing` | How far inside its feet the weight presses, counting how the body moves, at the worst time. Less than 0 is outside, where it would tip `toward` that side. `pastItsFeet` lists when it leans past them by more than 2% of its height |
+| `support` | The share of the clip with something under it at that very moment, and the share where a foot or grip comes or goes within `overS` |
+| `air` | Each time with nothing under it, and by how much its middle strays then from moving as a thrown thing does, in m/s². 9.81 is hanging still. `riseTimes` is how many times as far it should rise, where that alone would put it right |
+| `footing` | How far inside its feet the weight presses, counting how the body moves, at the worst time. Less than 0 is outside, where it would tip `toward` that side. Its feet are the ground they cover during `overS`, which is more than they cover at one moment where `feetChange` is `true`. `pastItsFeet` lists when it leans past them by more than 2% of its height |
 | `gripNeeded` | The friction its feet need where they push hardest to the side. Above `friction` they slip |
 | `carries` | Each foot or grip: its hardest push, when, and the share of the whole weight it carries on average |
 | `joints` | The hardest each joint has to work, in newton metres. The 12 hardest, and all of them in `report.json`. Where something is `missing` it isn't known, and `jointsAt` says how much of the clip that leaves |
@@ -41,12 +43,14 @@ would have to be. Red inside green is in balance. A red line from the middle is 
 - **It tips where it speeds up or stops.** Lean into it, as a runner does, or take longer over it.
 - **A trot or a run leans past its feet a little.** Two feet at a time are a line, and a real animal catches itself with the next step.
   Look only if it is far or lasts long.
-- **It floats.** `next` says how many times as high a ball would go in that time. A jump that is up for 0.4 s rises 20 cm whatever jumps.
+- **It floats.** `riseTimes` says how many times as far to lift the arc above the straight line from where it leaves to where it lands. A jump
+  that is up for 0.4 s rises 20 cm whatever jumps. Without `riseTimes`, height isn't what is wrong: look at the time in `air`.
 - **A swimmer or a flyer** has `nothing` at 1, which is right. `missing.way` then says how much the water or the air has to give.
 
 ## What it leaves out
 
-- **Blows.** A push is a mean over `overS` seconds. A hard landing is harder for a moment.
+- **Blows.** A push is a mean over `overS` seconds. A hard landing is harder for a moment, and a foot that is down for a part of that time
+  counts for all of it.
 - **How feet share.** Four feet can share a weight in many ways. This is the one with the least push in all, so read a foot's number as
   fair and not as the only one.
 - **Ground that isn't level,** and things it stands on. Name what it stands on with `--held` if it has a bone of its own.

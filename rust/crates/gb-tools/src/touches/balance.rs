@@ -28,7 +28,9 @@ const PRESSES: f64 = 0.5;
 
 /// Everything at one frame, in metres and where the clip has taken it.
 #[derive(Clone)]
-struct Frame { bones: Vec<(Quat, V3)>, middles: Vec<V3>, stands: Vec<(usize, Vec<V3>)> }
+struct Frame { bones: Vec<(Quat, V3)>, middles: Vec<V3>, 
+    /// The skin on the ground by the bone that moves it, at the frame or up to half a frame from it where the ground comes or goes.
+    stands: Vec<(usize, Vec<V3>)> }
 impl Frame {
     /// The same a whole loop later or earlier.
     fn moved(&self, q: Quat, by: V3) -> Frame {
@@ -92,25 +94,32 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let shown = Shown::clay(asset.clone(), vec![clip.clone()], &recipe, rows(&source))?;
     let level = shown.level(0)?;
     let limb_of = |b: usize| std::iter::successors(Some(b), |b| asset.bones[*b].parent).find_map(|x| asset.layout.limbs.iter().find(|(_, l)| l.bones.iter().any(|n| *n == asset.bones[x].name)).map(|(k, _)| k.clone()));
-    let mut kinds: Vec<(String, usize)> = vec![];
-    // A limb stands as one, and other skin by its bone. The first bone of a kind says where it belongs.
-    let kind: Vec<usize> = (0..asset.bones.len()).map(|b| { let k = limb_of(b).unwrap_or_else(|| name(b).to_string()); kinds.iter().position(|x| x.0 == k).unwrap_or_else(|| { kinds.push((k, b)); kinds.len() - 1 }) }).collect();
+    let mut kinds: Vec<String> = vec![];
+    // A limb is told as one, and other skin by its bone. What each bone stands with is kept apart, as an elbow on the ground
+    // spares the hand.
+    let kind: Vec<usize> = (0..asset.bones.len()).map(|b| { let k = limb_of(b).unwrap_or_else(|| name(b).to_string()); kinds.iter().position(|x| *x == k).unwrap_or_else(|| { kinds.push(k); kinds.len() - 1 }) }).collect();
     let lead: Vec<usize> = level.joints.iter().zip(&level.weights).map(|(j, w)| j[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b]).then(b.cmp(a))).unwrap()]).collect();
     let frames: Vec<Frame> = (0..n).into_par_iter().map(|f| {
         let (q, p) = pose(&asset, &clip, times[f]).0.world_all();
         let (turn, to) = way[f];
         let bones: Vec<(Quat, V3)> = q.iter().zip(&p).map(|(q, p)| (quat_mul(turn, *q), add(quat_rotate(turn, scale(*p, s)), to))).collect();
         let middles = bones.iter().enumerate().map(|(b, (q, p))| add(*p, quat_rotate(*q, sub(weights.bones[b].at, scale(asset.bones[b].rest, s))))).collect();
-        let mut stands = vec![];
-        if there(times[f]) {
-            let skin = shown.pose(0, Some((&a.clip, times[f])))?;
-            let mut by: BTreeMap<usize, Vec<[f64; 2]>> = BTreeMap::new();
+        let mut by: BTreeMap<usize, Vec<[f64; 2]>> = BTreeMap::new();
+        // Ground that comes or goes between two frames is looked at then too.
+        let near = |t: f64| (t * fps - f as f64).abs() <= 0.5 + 1e-9;
+        let mut at: Vec<f64> = spans.iter().flat_map(|s| (0..5).map(move |k| s.0 + (s.1 - s.0) * k as f64 / 4.0)).filter(|t| near(*t) && (0.0..=d).contains(t) && (t * fps - f as f64).abs() > 1e-6).collect();
+        if there(times[f]) { at.push(times[f]); }
+        for t in at {
+            let skin = shown.pose(0, Some((&a.clip, t)))?;
+            let (i, k) = (((t * fps) as usize).min(steps - 1), (t * fps - ((t * fps) as usize).min(steps - 1) as f64).clamp(0.0, 1.0));
+            let ((q0, p0), (q1, p1)) = (way[i], way[i + 1]);
+            let (turn, to) = (quat_slerp(q0, q1, k), lerp3(p0, p1, k));
             for (v, c) in skin.p.chunks_exact(3).enumerate() {
                 let p = add(quat_rotate(turn, [c[0] as f64, c[1] as f64, c[2] as f64]), to);
-                if p[1] < NEAR * high { by.entry(kind[lead[v]]).or_default().push([p[0], p[2]]); }
+                if p[1] < NEAR * high { by.entry(lead[v]).or_default().push([p[0], p[2]]); }
             }
-            stands = by.into_iter().map(|(k, v)| (k, hull(v).into_iter().map(|p| [p[0], 0.0, p[1]]).collect())).collect();
         }
+        let stands = by.into_iter().map(|(k, v)| (k, hull(v).into_iter().map(|p| [p[0], 0.0, p[1]]).collect())).collect();
         Ok(Frame { bones, middles, stands })
     }).collect::<Result<_>>()?;
     let lap = { let ((q0, p0), (q1, p1)) = (way[0], way[n - 1]); let q = quat_mul(q1, quat_conj(q0)); (q, sub(p1, quat_rotate(q, p0))) };
@@ -141,14 +150,24 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     for h in &a.held { held.extend(holding(&asset, &recipe, h, d)?); }
     // A grip on a place that stands still is one the clip already tells of. A foot that is pinned to the ground only stands there,
     // also while its heel comes up.
-    let stood = |b: usize, w: [f64; 2]| frames.iter().zip(&times).any(|(x, t)| *t >= w[0] - 1e-6 && *t <= w[1] + 1e-6 && x.stands.iter().any(|s| s.0 == kind[b]));
+    let stood = |b: usize, w: [f64; 2]| frames.iter().zip(&times).any(|(x, t)| *t >= w[0] - 1e-6 && *t <= w[1] + 1e-6 && x.stands.iter().any(|s| kind[s.0] == kind[b]));
     for h in j::arr(&clip.report, "holds").iter().filter(|h| h["holds"] == "scene") {
         let Some(b) = h["by"].as_str().and_then(|b| asset.bone_index.get(b).copied()) else { continue };
         for k in j::rows(&h["firmKeys"]) { if k.len() == 2 { if !stood(b, [k[0], k[1]]) && !held.iter().any(|x| x.0 == b && x.1 == [k[0], k[1]]) { held.push((b, [k[0], k[1]])); } } }
     }
     held.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])));
+    // Said twice, it is still one grip.
+    let mut once: Vec<(usize, [f64; 2])> = vec![];
+    for (b, w) in held { match once.last_mut() { Some(l) if l.0 == b && w[0] <= l.1[1] + 1e-6 => l.1[1] = l.1[1].max(w[1]), _ => once.push((b, w)) } }
+    let held = once;
+    let grips = |b: usize, t: f64| held.iter().any(|(x, w)| *x == b && t >= w[0] - 1e-6 && t <= w[1] + 1e-6);
+    let hands: Vec<usize> = { let mut v: Vec<usize> = held.iter().map(|h| h.0).collect(); v.dedup(); v };
+    // Which frame of the clip one of `all` is.
+    let clip_frame = |k: usize| if looped { (k + steps * (1 + pad / steps) - pad) % steps } else { k };
+    // Whether anything stands or is held at a frame itself, and not only near it.
+    let now_up = |f: usize| !frames[f].stands.is_empty() || hands.iter().any(|b| grips(*b, times[f]));
 
-    struct Now { need: Push, middle: V3, who: Vec<(bool, usize)>, grips: Vec<V3>, gives: Vec<Push>, left: Push, feet: Vec<[f64; 2]>, lean: Option<(f64, V3, V3)>, joints: Vec<f64> }
+    struct Now { changes: bool, need: Push, middle: V3, who: Vec<(bool, usize)>, places: Vec<V3>, gives: Vec<Push>, left: Push, feet: Vec<[f64; 2]>, lean: Option<(f64, V3, V3)>, joints: Vec<f64> }
     let below: Vec<Vec<usize>> = (0..asset.bones.len()).map(|b| (0..heavy.len()).filter(|i| std::iter::successors(Some(heavy[*i]), |x| asset.bones[*x].parent).any(|x| x == b)).collect()).collect();
     let on: Vec<Now> = (0..n).into_par_iter().map(|f| {
         let f = f + pad;
@@ -168,10 +187,20 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let mut down: BTreeMap<usize, Vec<[f64; 2]>> = BTreeMap::new();
         for k in between.clone() { for (g, v) in &all[k].stands { down.entry(*g).or_default().extend(v.iter().map(|p| [p[0], p[2]])); } }
         let mut who: Vec<(bool, usize)> = vec![];
-        let (mut rests, mut grips) = (vec![], vec![]);
-        for (g, v) in &down { who.push((true, *g)); grips.push([0.0; 3]); rests.push(Rest::Floor(hull(v.clone()).into_iter().map(|p| [p[0], 0.0, p[1]]).collect())); }
-        let t = times[f - pad];
-        for (b, w) in &held { if t >= w[0] - 1e-6 && t <= w[1] + 1e-6 { who.push((false, *b)); let p = mean(&|x| x.bones[*b].1); grips.push(p); rests.push(Rest::Grip(p)); } }
+        let (mut rests, mut places) = (vec![], vec![]);
+        // Whatever stands or is held for any part of the time can give some of the mean.
+        for v in down.values_mut() { *v = hull(std::mem::take(v)); }
+        let mut points: BTreeMap<usize, usize> = BTreeMap::new();
+        for (b, v) in &down { *points.entry(kind[*b]).or_default() += v.len(); }
+        for (b, v) in &down { who.push((true, *b)); places.push([0.0; 3]); rests.push(Rest::Floor(v.iter().map(|p| [p[0], 0.0, p[1]]).collect(), points[&kind[*b]])); }
+        for b in &hands {
+            let at: Vec<V3> = between.clone().filter(|k| grips(*b, times[clip_frame(*k)])).map(|k| all[k].bones[*b].1).collect();
+            if !at.is_empty() { let p = scale(at.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / at.len() as f64); who.push((false, *b)); places.push(p); rests.push(Rest::Grip(p)); }
+        }
+        // Whether the same things hold it up all that time.
+        let set = |k: usize| -> Vec<(bool, usize)> { all[k].stands.iter().map(|s| (true, kind[s.0])).chain(hands.iter().filter(|b| grips(**b, times[clip_frame(k)])).map(|b| (false, *b))).collect::<std::collections::BTreeSet<_>>().into_iter().collect() };
+        let first = set(from + 1);
+        let changes = between.clone().any(|k| set(k) != first);
         let (gives, left) = share(need, &rests, friction, middle, high);
         // Where one push from level ground would have to be, and how far that is inside or outside of what stands.
         let feet = hull(down.values().flatten().copied().collect());
@@ -184,13 +213,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let joints = (0..asset.bones.len()).map(|b| {
             if below[b].is_empty() || asset.bones[b].parent.is_none() { return 0.0; }
             let mut p = below[b].iter().fold(Push::default(), |s, i| s.plus(&each[*i]));
-            for ((floor, w), g) in who.iter().zip(&gives) {
-                let at = if *floor { kinds[*w].1 } else { *w };
-                if std::iter::successors(Some(at), |x| asset.bones[*x].parent).any(|x| x == b) || *floor && kind[b] == *w { p = p.plus(&Push { force: scale(g.force, -1.0), turn: scale(g.turn, -1.0) }); }
+            for ((_, w), g) in who.iter().zip(&gives) {
+                if std::iter::successors(Some(*w), |x| asset.bones[*x].parent).any(|x| x == b) { p = p.plus(&Push { force: scale(g.force, -1.0), turn: scale(g.turn, -1.0) }); }
             }
             len(p.about(mean(&|x| x.bones[b].1)).turn)
         }).collect();
-        Now { need, middle, who, grips, gives, left, feet, lean, joints }
+        Now { changes, need, middle, who, places, gives, left, feet, lean, joints }
     }).collect();
 
     // Around a loop the last frame is the first.
@@ -227,7 +255,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let (_, p, edge) = on[f].lean.unwrap();
         let past = |f: usize| on[f].lean.is_some_and(|l| l.0 < -LEANS * high);
         let side = toward(if least < 0.0 { sub(p, edge) } else { sub(edge, p) }, f);
-        report["footing"] = json!({"leastInsideM": r(least), "time": round_dp(times[f], 3), "toward": side, "pastItsFeet": runs(&past).iter().take(12).collect::<Vec<_>>()});
+        report["footing"] = json!({"leastInsideM": r(least), "feetChange": on[f].changes, "time": round_dp(times[f], 3), "toward": side, "pastItsFeet": runs(&past).iter().take(12).collect::<Vec<_>>()});
         if past(f) { next.push(format!("At {} s it would tip to the {side}: its weight, with how it moves, presses {} m past what stands. Shift the body to the {} by that, slow it there, or put a foot down on that side.", round_dp(times[f], 3), r(-least), opposite(side))); }
     }
     let rub = |x: &Now| if x.need.force[1] > PRESSES * load && !x.who.is_empty() && x.who.iter().all(|w| w.0) { x.need.force[0].hypot(x.need.force[2]) / x.need.force[1] } else { f64::NEG_INFINITY };
@@ -236,26 +264,43 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["gripNeeded"] = json!({"friction": r(slides), "time": round_dp(times[at], 3), "toward": toward(on[at].need.force, at)});
         if slides > friction { next.push(format!("At {} s its feet would slip: it needs a friction of {}, and has {friction}. Let it speed up or stop over a longer time, or give --friction for a rougher ground.", round_dp(times[at], 3), r(slides))); }
     }
-    // In the air only weight acts, so it has to rise and fall as a ball does.
-    let at_time = |t: f64| ((t * fps).round() as usize).min(steps);
-    let loose = |x: &Now| x.who.is_empty();
-    let floats = runs(&|f| loose(&on[f]) && short(&on[f]));
-    if let Some(s) = floats.first() {
-        next.push(if floats.len() == 1 && s[0] == 0.0 && s[1] >= round_dp(d, 3) { "Nothing touches the ground or is held. That is right for something that swims, flies or hangs from what isn't in the recipe: missing says what the water, the air or the rope gives. Name what is held with --held.".into() }
-            else { format!("From {} to {} s nothing holds it, and it doesn't fall as a thrown ball does, which gains 9.81 m/s downward each second. {}Or change how long it is up. If it holds on to something, name that with --held.", s[0], s[1],
-                // As high as a ball goes that is up for so long, from the first frame off the ground to the last.
-                if s[1] > s[0] && s[0] > 0.0 && s[1] < round_dp(d, 3) { let (a, b) = (at_time(s[0]), at_time(s[1])); let rose = (a..=b).map(|f| on[f].middle[1]).fold(f64::NEG_INFINITY, f64::max) - 0.5 * (on[a].middle[1] + on[b].middle[1]);
-                    format!("Its middle rises {} m there and a ball would rise {}: make that {} times as high. ", r(rose), r(GRAVITY * (s[1] - s[0]).powi(2) / 8.0), r(GRAVITY * (s[1] - s[0]).powi(2) / 8.0 / rose.max(1e-6))) } else { String::new() }) });
+    // In the air only weight acts. That is looked at from the first frame with nothing under it to the last, and in no mean that the
+    // ground has a part in.
+    let ups: Vec<bool> = (0..count).map(now_up).collect();
+    report["support"] = json!({"shareOfClip": round_dp(ups.iter().filter(|u| **u).count() as f64 / count as f64, 3), "changingShare": round_dp(told.iter().filter(|x| x.changes).count() as f64 / count as f64, 3)});
+    if ups.iter().all(|u| !u) {
+        next.push("Nothing touches the ground or is held. That is right for something that swims, flies or hangs from what isn't in the recipe: missing says what the water, the air or the rope gives. Name what is held with --held.".into());
+    } else {
+        let whole_middle = |x: &Frame| scale(heavy.iter().fold([0.0; 3], |s, b| add(s, scale(x.middles[*b], weights.bones[*b].mass))), 1.0 / whole);
+        let path: Vec<V3> = frames[..count].iter().map(whole_middle).collect();
+        let at = |k: usize| if k < count { path[k] } else { add(quat_rotate(lap.0, path[k - count]), lap.1) };
+        let mut air = vec![];
+        let mut k = 0;
+        while k < count {
+            // One that goes on over the seam of a loop is told from where it begins.
+            if ups[k] || looped && !ups[(k + count - 1) % count] || k > 0 && !ups[k - 1] { k += 1; continue; }
+            let mut end = k;
+            while (if looped { end + 1 < k + count } else { end + 1 < count }) && !ups[(end + 1) % count] { end += 1; }
+            let whole_jump = looped || k > 0 && end + 1 < count;
+            air.push(flight(&(k..=end).map(at).collect::<Vec<_>>(), fps, half, k as f64 / fps, whole_jump));
+            k = end + 1;
+        }
+        for f in air.iter().filter(|f| f.off.is_some_and(|o| o.0 > SOME * GRAVITY)).take(3) {
+            let (off, when) = f.off.unwrap();
+            next.push(format!("From {} to {} s nothing holds it, and it doesn't move as a thrown thing does: by {} m/s² at {} s, where only the 9.81 of its weight should act. {}If it holds on to something then, name that with --held.", round_dp(f.from, 3), round_dp(f.to, 3), r(off), round_dp(when % d, 3),
+                f.higher.map_or(String::new(), |h| format!("Its middle goes up and down as a ball's does but the wrong amount for that time: make it rise {} times as far above the straight line from where it leaves to where it lands, or change how long it is up. ", r(h)))));
+        }
+        if !air.is_empty() { report["air"] = json!(air.iter().take(12).map(|f| { let mut v = json!({"from": round_dp(f.from, 3), "to": round_dp(f.to, 3)}); match f.off { Some((o, t)) => { v["offMPerS2"] = json!(r(o)); v["time"] = json!(round_dp(t % d, 3)); } None => v["offMPerS2"] = Value::Null } if let Some(h) = f.higher { v["riseTimes"] = json!(r(h)); } v }).collect::<Vec<_>>()); }
     }
-    let mut keys: Vec<(bool, usize)> = told.iter().flat_map(|x| x.who.iter().copied()).collect();
+    let mut keys: Vec<(bool, usize)> = told.iter().flat_map(|x| x.who.iter().map(|w| if w.0 { (true, kind[w.1]) } else { *w })).collect();
     keys.sort_unstable();
     keys.dedup();
     let mut carry: Vec<(f64, Value)> = keys.iter().map(|k| {
-        let get = |x: &Now| x.who.iter().position(|w| w == k).map_or([0.0; 3], |i| x.gives[i].force);
+        let get = |x: &Now| x.who.iter().zip(&x.gives).filter(|(w, _)| w.0 == k.0 && (if w.0 { kind[w.1] } else { w.1 }) == k.1).fold([0.0; 3], |s, (_, g)| add(s, g.force));
         let (n, f) = most(&|x| len(get(x)));
         let mean = told.iter().map(|x| get(x)[1]).sum::<f64>() / count as f64;
-        let mut row = json!({"by": if k.0 { kinds[k.1].0.as_str() } else { name(k.1) }, "on": if k.0 { "ground" } else { "held" }, "mostN": r(n), "timesItsWeight": r(n / load), "time": round_dp(times[f], 3), "shareOfWeight": round_dp(mean / load, 3)});
-        if !k.0 { row["mostNm"] = json!(r(most(&|x| x.who.iter().position(|w| w == k).map_or(0.0, |i| len(x.gives[i].about(x.grips[i]).turn))).0)); }
+        let mut row = json!({"by": if k.0 { kinds[k.1].as_str() } else { name(k.1) }, "on": if k.0 { "ground" } else { "held" }, "mostN": r(n), "timesItsWeight": r(n / load), "time": round_dp(times[f], 3), "shareOfWeight": round_dp(mean / load, 3)});
+        if !k.0 { row["mostNm"] = json!(r(most(&|x| x.who.iter().position(|w| w == k).map_or(0.0, |i| len(x.gives[i].about(x.places[i]).turn))).0)); }
         (n, row)
     }).collect();
     carry.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -269,7 +314,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let unknown: Vec<&str> = (0..asset.bones.len()).filter(|b| weights.known(&asset, *b).is_err()).map(name).collect();
     if !unknown.is_empty() { report["weightNotSure"] = json!(unknown); next.push(format!("The weight of {} isn't sure. globberator rig mass {} says why.", unknown.join(", "), path.display())); }
     if !next.is_empty() { report["next"] = json!(next.join(" ")); }
-    report["note"] = json!("Weights are estimates, and pushes are means over overS seconds, so a hard landing is harder for a moment. Several feet can share a load in many ways, and this is the one with the least push. missing is what the clip has and nothing in it gives.");
+    report["note"] = json!("Weights are estimates, and pushes are means over overS seconds, so a hard landing is harder for a moment. A foot that is down for any part of that time counts for all of it, so feetChange and changingShare say where a foot comes or goes. Several feet can share a load in many ways, and this is the one with the least push. missing is what the clip has and nothing in it gives.");
     if let Some(dir) = out {
         std::fs::create_dir_all(dir)?;
         // The worst of each kind, each time once.
@@ -280,7 +325,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         look(most(&|x| x.need.force[1]).1, "heaviest");
         let sheet = dir.join("balance.png");
         draw(&level, &shown, &a.clip, &looks, &|f| { let x = &on[f]; Marks { t: times[f], way: way[f], load, high, middle: x.middle, need: x.lean.map(|l| l.1), around: x.feet.clone(), feet: frames[f].stands.iter().map(|s| s.1.clone()).collect(),
-            pushes: x.who.iter().zip(&x.gives).zip(&x.grips).filter(|((w, g), _)| !w.0 || g.force[1] > 1e-6 * load)
+            pushes: x.who.iter().zip(&x.gives).zip(&x.places).filter(|((w, g), _)| !w.0 || g.force[1] > 1e-6 * load)
                 .map(|((w, g), grip)| (if w.0 { [g.turn[2] / g.force[1], 0.0, -g.turn[0] / g.force[1]] } else { *grip }, g.force)).collect(), left: x.left.force } })?.save(&sheet)?;
         report["sheet"] = json!(sheet);
         std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?;
@@ -289,6 +334,35 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if joints.len() > 12 { report["joints"].as_array_mut().unwrap().truncate(12); report["moreJoints"] = json!(joints.len() - 12); }
     report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
     Ok(report)
+}
+
+/// A time with nothing under it.
+struct Flight { from: f64, to: f64,
+    /// How far its middle is from moving as a thrown thing, in m/s², and when. None if it is up for too few frames to say.
+    off: Option<(f64, f64)>,
+    /// How many times as far it should rise, if that alone would put it right.
+    higher: Option<f64> }
+
+/// `path` is where its middle is at each frame that nothing holds it.
+fn flight(path: &[V3], fps: f64, half: usize, from: f64, whole: bool) -> Flight {
+    let n = path.len();
+    let to = from + (n - 1) as f64 / fps;
+    if n < 4 { return Flight { from, to, off: None, higher: None }; }
+    // The change of speed between two frame intervals, as far apart as the other means are where there is room for it.
+    let wide = (2 * half - 1).clamp(1, n - 2);
+    let off = (0..n - 1 - wide).map(|i| {
+        let v = |i: usize| scale(sub(path[i + 1], path[i]), fps);
+        (len(add(scale(sub(v(i + wide), v(i)), fps / wide as f64), [0.0, GRAVITY, 0.0])), from + (i as f64 + 0.5 * (wide + 1) as f64) / fps)
+    }).fold((0.0, from), |m, x| if x.0 > m.0 { x } else { m });
+    // Over the straight line between its ends a thrown thing rises by the same arc, wherever it lands. That is only the whole story
+    // for a whole jump, and the answer only helps if the arc has the right form.
+    let arc: Vec<(f64, f64)> = (0..n).map(|k| { let (a, b) = (k as f64 / fps, (n - 1 - k) as f64 / fps); (0.5 * GRAVITY * a * b, path[k][1] - (path[0][1] + (path[n - 1][1] - path[0][1]) * k as f64 / (n - 1) as f64)) }).collect();
+    let share = arc.iter().map(|x| x.0 * x.1).sum::<f64>() / arc.iter().map(|x| x.0 * x.0).sum::<f64>();
+    let top = arc.iter().map(|x| x.0).fold(0.0, f64::max);
+    let form = arc.iter().map(|x| (x.1 - share * x.0).abs()).fold(0.0, f64::max);
+    let level = (1..n - 1).map(|i| { let a = scale(add(sub(path[i + 1], path[i]), sub(path[i - 1], path[i])), fps * fps); a[0].hypot(a[2]) }).fold(0.0, f64::max);
+    let higher = (whole && share > 0.1 && (share - 1.0).abs() > SOME && form < 0.1 * share * top && level < SOME * GRAVITY).then(|| 1.0 / share);
+    Flight { from, to, off: Some(off), higher }
 }
 
 struct Marks { t: f64, way: (Quat, V3), load: f64, high: f64, middle: V3, need: Option<V3>, around: Vec<[f64; 2]>, feet: Vec<Vec<V3>>, pushes: Vec<(V3, V3)>, left: V3 }
@@ -325,4 +399,37 @@ fn draw(l: &Level, shown: &Shown, clip: &str, looks: &[(usize, String)], marks: 
         }
     }
     Ok(contact_sheet(&tiles, 3, Some("Black: middle  Green: what stands  Blue: pushes  Red: where a push is needed")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const FPS: f64 = 60.0;
+    /// Up for 0.4 s from one height to another, with so many times the arc of a ball.
+    fn jump(share: f64, land: f64, more: &dyn Fn(f64) -> f64) -> Vec<V3> { (0..25).map(|k| { let t = k as f64 / FPS; [0.0, 1.0 + land * t / 0.4 + share * 0.5 * GRAVITY * t * (0.4 - t) + more(t), 1.5 * t] }).collect() }
+
+    /// It lands higher, lower or level, and is told the same: how much more of an arc it needs. One that is right is told nothing.
+    #[test]
+    fn a_jump_is_told_its_arc_wherever_it_lands() {
+        for land in [-0.5, 0.0, 0.3] {
+            for share in [0.5, 1.0, 1.6] {
+                let f = flight(&jump(share, land, &|_| 0.0), FPS, 3, 0.2, true);
+                let off = f.off.unwrap().0;
+                assert!((off - GRAVITY * (share - 1.0).abs()).abs() < 1e-6 && (f.to - 0.6).abs() < 1e-9, "{off}");
+                assert!(match f.higher { None => share == 1.0, Some(h) => (h * share - 1.0).abs() < 1e-9 }, "{land} {share} {:?}", f.higher);
+            }
+        }
+    }
+
+    /// Part of a jump, a jerk in one that is right, a push to the side, and too few frames to say: none is told to go higher.
+    #[test]
+    fn what_more_height_would_not_mend_is_not_told_to_rise() {
+        let part = flight(&jump(0.5, 0.0, &|_| 0.0), FPS, 3, 0.0, false);
+        let jerk = flight(&jump(1.0, 0.0, &|t| 0.08 * (-((t - 0.25) / 0.02).powi(2)).exp()), FPS, 3, 0.0, true);
+        assert!((jerk.off.unwrap().1 - 0.25).abs() < 0.05, "{:?}", jerk.off);
+        let mut side = jump(0.7, 0.0, &|_| 0.0);
+        for (k, p) in side.iter_mut().enumerate() { p[0] = 2.0 * (k as f64 / FPS).powi(2); }
+        for f in [part, jerk, flight(&side, FPS, 3, 0.0, true)] { assert!(f.off.unwrap().0 > 1.0 && f.higher.is_none(), "{:?} {:?}", f.off, f.higher); }
+        assert!(flight(&jump(0.5, 0.0, &|_| 0.0)[..3], FPS, 3, 0.0, true).off.is_none());
+    }
 }

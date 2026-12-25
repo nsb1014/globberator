@@ -793,3 +793,54 @@ fn review_overlap_probe() {
         }
     }
 }
+
+/// Local pressure patches on one broad contact should not create separate
+/// deformation bases or acquire order-dependent timing/smoothing.
+#[test]
+fn local_material_layers_share_one_dent_and_static_caps() {
+    let all = json!({"mask":{"sphere":[0,0,0],"radius":3.0},"physical":{"preset":"soft","pressurePa":20000,"thickness":0.2}});
+    let patch = json!({"mask":{"intersect":[{"region":"body"},{"plane":[0,0,0],"normal":[0,0,1]}]},
+        "physical":{"preset":"soft","pressurePa":10000,"thickness":0.2}});
+    let make = |layers:Value| soft(seal(), json!({"by":["fin"],"depth":0.06,"materials":layers}));
+    let r=make(json!({"all":all,"local":patch}));
+    let f=build(&r).unwrap();
+    let reversed=build(&make(json!({"local":patch,"all":all}))).unwrap();
+    let plain=build(&soft(seal(),json!({"by":["fin"],"depth":0.06}))).unwrap();
+    let empty=build(&make(json!({}))).unwrap();
+    assert_eq!(plain.bytes,empty.bytes,"empty materials should not change the export");
+    println!("one contact plain timing {}, local materials timing {}, reversed timing {}",
+        plain.built["timings"],f.built["timings"],reversed.built["timings"]);
+    assert!(f.targets()>0);
+    assert!(f.glb.glb.json["meshes"][0]["extras"]["targetNames"].as_array().unwrap().iter().all(|n|n.as_str().unwrap().starts_with("soft_side_")));
+    let row=&f.built["soft"][0]["materials"];
+    assert!(row["local"]["vertices"].as_u64().unwrap()>0 && row["all"]["vertices"].as_u64().unwrap()>row["local"]["vertices"].as_u64().unwrap());
+    assert!(row["local"]["physical"]["compressionLimitM"].as_f64().unwrap()>0.0);
+    for lod in 0..3 {
+        let rest=f.at(lod,0.0);
+        for k in 0..=120 {
+            let t=k as f64/60.0;
+            let a=f.at(lod,t); let b=reversed.at(lod,t);
+            assert_eq!(a.now,b.now,"material layer order changes skin at {lod}/{t}");
+            assert!(a.deepest()<=0.0405,"shared cap exceeded at {lod}/{t}: {}",a.deepest());
+            // The local rear patch has a 20 mm full-weight cap. Sample
+            // comfortably inside its region (away from the mask fade and
+            // simplified silhouette seams); use the actual posed normal.
+            let rear=rest.was.iter().zip(&rest.part).zip(&a.out)
+                .filter(|((p,region),_)|p[2]< -0.12 && *region=="body")
+                .map(|(_,x)| -*x).fold(0.0,f64::max);
+            assert!(rear<=0.0215,"local cap exceeded at {lod}/{t}: {rear}");
+            assert!(a.turned()<0.01,"fold at {lod}/{t}");
+            let v=volume(&a.was,&a.tri);
+            assert!((volume(&a.now,&a.tri)-v).abs()<0.02*v.abs(),"volume change at {lod}/{t}");
+        }
+        let a=f.at(lod,0.0);let b=f.at(lod,2.0);
+        assert!(a.now.iter().zip(&b.now).map(|(a,b)|len(sub(*a,*b))).fold(0.0,f64::max)<1e-5);
+    }
+    let mut unloaded=all.clone();unloaded["physical"]["pressurePa"]=json!(0);
+    let no_load=build(&make(json!({"zero":unloaded,"local":patch}))).unwrap();
+    assert_eq!(no_load.targets(),0);
+    assert!(!no_load.row()["stillIn"].is_null(),"unpaid contact should remain visible");
+    let mut invalid=r.clone();invalid["soft"]["side"]["materials"]["local"]["physical"]["viscosityPaS"]=json!(10000);
+    let err=gb_rig::layout(&Recipe::from_value(invalid).unwrap()).err().expect("unsupported local causal timing was accepted");
+    assert!(format!("{err:#}").contains("/soft/side/materials/local/physical/viscosityPaS"));
+}

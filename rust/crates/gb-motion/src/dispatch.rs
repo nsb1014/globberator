@@ -294,7 +294,7 @@ pub fn select(
             if spec.get("base").is_some() {
                 inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
             } else {
-                inputs.take(&["tracks", "from", "length", "loop"]);
+                inputs.take(&["tracks", "from", "length", "loop", "rootMotion"]);
             }
         }
         let reason = route.reason;
@@ -523,6 +523,7 @@ pub fn select(
             if from == "rest" {
                 report["base"] = json!("rest");
                 report["supportIntent"] = json!("explicit");
+                if spec.get("rootMotion").is_some() { report["authoredRootMotion"] = json!(true); }
             }
         }
         selections.push(Selection {

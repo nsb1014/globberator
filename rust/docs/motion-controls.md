@@ -56,7 +56,7 @@ tail spring. Direct bone, shape and driver tracks, typed ops and explicitly
 requested secondary chains still work; use `hold` to place a limb. Procedural
 body and hand tracks require a procedural underlay, not `rest`. The plan
 and exported clip report the actual underlay. The scene root is still
-reserved; this route is in place.
+reserved for the optional scene journey below; without one this route is in place.
 
 ```json
 "roll_head": {"from":"rest", "length":2, "loop":true,
@@ -67,6 +67,37 @@ Rest clips do not infer footfall timing from a default gait. A plant/release
 op asserts the contact of the authored motion; other support timing is unknown.
 Ground clearance remains independent of that intent. Set `ground` to the
 actual ground intervals if known.
+
+## Travel along an authored path
+
+For an explicit `from: rest` clip, add `rootMotion` as timed rows
+`[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
+units (scaled once on export); positive yaw turns +Z toward +X. Begin
+with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
+Keys are interpolated linearly and baked at the clip's sample rate.
+The scene-root track is exported even without `--root-motion`, which
+still controls the old nominal-speed export for procedural clips.
+
+```json
+"step": {"from":"rest","loop":true,
+  "rootMotion":[[0,0,0,0,0],[1,0,0,0.2,0],[2,0,0,0.4,0]],
+  "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,0,8],[2,0,0,0]]}}
+```
+
+A traveling loop closes its **local** pose, not the root displacement.
+Repeat by composing the cycle's translation once per cycle; a regular
+GLB mixer restarts its root track when the clip loops. The first version
+requires matching start/end height and facing for looping journeys;
+one-shots may turn or climb. Scene holds are solved in the traveling
+frame, and authored plant/release events verify rather than invent
+contact. Release a fixed scene hold before translating through the
+seam. Copying a clip with a scene-fixed hold and a root journey requires
+reauthoring its destination anchors, rather than guessing how to rebase
+them. Pose/shape tracks remain root-relative internally; previews and
+path drawings display the explicitly authored journey, as does the
+exported GLB. A cyclic path does not by itself drive the existing passive
+loop spring model; use explicit motion refinement if desired. No path or
+predefined gait is required.
 
 ## Pose the whole body
 

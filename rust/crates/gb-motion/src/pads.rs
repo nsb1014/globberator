@@ -43,7 +43,7 @@ impl<'a> Pads<'a> {
 
     pub fn apply(&self, clip: &mut Clip) {
         let rest: Vec<V3> = self.asset.bones.iter().map(|b| b.rest).collect();
-        let heights = crate::loose::journey(clip, clip.report["loop"].as_bool() != Some(false));
+        let heights = crate::loose::journey(clip, clip.report["loop"].as_bool() != Some(false) && clip.report["authoredRootMotion"] != true);
         let grounded = |t: f64| json::on_ground(&clip.report, t);
         // All pads at once, so that skin they share is lifted only as far as it needs.
         let shapes = self.pads.iter().map(|p| p.1.len()).sum();

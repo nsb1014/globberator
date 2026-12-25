@@ -446,3 +446,61 @@ fn neutral_body_keys_and_scene_hold_work_together() {
     assert!(len(sub(a[left], b[left])) < 0.01, "scene hold moved");
     assert!(len(sub(a[right], b[right])) > 0.02, "unheld side should follow the chest");
 }
+
+#[test]
+fn explicit_path_pins_in_world_and_rejects_sliding_support() {
+    let (mut recipe, asset) = walker();
+    let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
+    let leg = rig.limbs.iter().find(|l| l.key == "fore_L").unwrap();
+    let below = rig.rest[*leg.bones.last().unwrap()][1] + leg.sole_local[1];
+    let track = format!("bone:{}.translation", rig.names[leg.bones[0]]);
+    let path = json!([[0,0,0,0,0],[1,0.015,0,-0.02,4],[2,0.03,0,-0.04,8]]);
+    recipe.0["motion"]["clips"]["travel"] = json!({"from":"rest","length":2,"rootMotion":path,
+        "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]});
+    let names = ["travel".into()];
+    let clip = build_clips(&asset, &recipe, Some(&names)).unwrap().remove(0);
+    assert_eq!(clip.report["authoredRootMotion"],true);
+    assert_eq!(clip.report["holds"][0]["reached"],true,"{}",clip.report["holds"]);
+    let world = |t| {
+        let (_, p) = gb_motion::pose_at(&asset, Some(&clip), t);
+        let (q,d) = gb_motion::loose::authored_root_at(&clip,t).unwrap();
+        p.iter().map(|v| add(quat_rotate(q,*v),d)).collect::<Vec<_>>()
+    };
+    let a = world(0.);
+    let b = world(1.);
+    let left = asset.bone_index["fore_paw_L"];
+    let right = asset.bone_index["fore_paw_R"];
+    assert!(len(sub(a[left], b[left])) < 0.01);
+    assert!(len(sub(a[right], b[right])) > 0.01);
+    let root = asset.bone_index["root"];
+    assert!(len(sub(b[root], [0.015,0.,-0.02])) < 1e-5);
+    recipe.0["motion"]["clips"]["travel"] = json!({"from":"rest","length":1,"loop":true,"ground":true,
+        "rootMotion":[[0,0,0,0,0],[1,0,0,0.25,0]],
+        "tracks":{(track.clone()):[[0,0,-below,0],[1,0,-below,0]]},
+        "ops":[{"id":"plant","op":"plant","limb":"fore_L","at":0}]});
+    assert!(build_clips(&asset,&recipe,Some(&names)).err().unwrap().to_string().contains("drifts"));
+    recipe.0["motion"]["clips"]["travel"] = json!({"from":"rest","length":1,"ground":true,
+        "rootMotion":[[0,0,0,0,0],[1,0,0,-0.01,0]],
+        "tracks":{(track):[[0,0,-below,0],[1,0,-below,0]]},
+        "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":1,"turn":true},
+               {"id":"plant","op":"plant","limb":"fore_L","at":0}]});
+    let c=build_clips(&asset,&recipe,Some(&names)).unwrap().remove(0);
+    assert_eq!(c.report["typedContacts"][0]["verified"],true);
+    assert_eq!(c.report["events"].as_array().unwrap().len(),1);
+}
+
+#[test]
+fn explicit_root_path_requires_rest_and_valid_cycle() {
+    let (mut recipe,asset)=walker();
+    let names=["path".into()];
+    for (spec, expected) in [
+        (json!({"from":"walk","rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"from: rest"),
+        (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[0,0,0,1,0]]}),"strictly increasing"),
+        (json!({"from":"rest","length":2,"rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"last key"),
+        (json!({"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,1,90]]}),"matching start/end"),
+    ] {
+        recipe.0["motion"]["clips"]["path"]=spec;
+        let e=gb_motion::dispatch::select(&asset,&recipe,Some(&names),false).err().unwrap();
+        assert!(format!("{e:#}").contains(expected),"{e:#}");
+    }
+}

@@ -16,7 +16,7 @@ const OUT: Arg = opt("out", "DIR", "folder to write to").need();
 const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
-    flag("root-motion", "move the root bone with the body"),
+    flag("root-motion", "export nominal procedural root travel; explicit authored rootMotion is always exported"),
     flag("dense", "all of the clay, with no smaller detail levels"),
     opt("lods", "20000,8000,3000", "triangles in each detail level"),
     num("texture", "PX", "texture size (1024)"),

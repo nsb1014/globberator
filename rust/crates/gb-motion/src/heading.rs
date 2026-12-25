@@ -65,6 +65,21 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
     for g in v.pointer_mut("/rig/glides").and_then(Value::as_object_mut).into_iter().flatten() { for lane in ["along", "across"] {
         if let Some(w) = g.1.get_mut(lane).and_then(|l| l.get_mut("way")) { if let Some(p) = gb_core::json::v3(w) { *w = json!(turn(p, angle)); } }
     } }
+    for (_, clip) in v.pointer_mut("/motion/clips").and_then(Value::as_object_mut).into_iter().flatten() {
+        if clip.get("rootMotion").is_none() { continue; }
+        if let Ok(mut rows) = serde_json::from_value::<Vec<[f64; 5]>>(clip["rootMotion"].clone()) {
+            for r in &mut rows { let p = turn([r[1],r[2],r[3]],angle); r[1..4].copy_from_slice(&p); }
+            clip["rootMotion"] = json!(rows);
+        }
+        for op in clip.get_mut("ops").and_then(Value::as_array_mut).into_iter().flatten().filter(|o| o["op"] == "hold" && o["to"] == "scene") {
+            let Some(at) = op.get_mut("at") else { continue };
+            if let Ok(p) = serde_json::from_value::<V3>(at.clone()) { *at=json!(turn(p,angle)); }
+            else if let Ok(mut rows) = serde_json::from_value::<Vec<[f64; 4]>>(at.clone()) {
+                for r in &mut rows { let p=turn([r[1],r[2],r[3]],angle); r[1..4].copy_from_slice(&p); }
+                *at=json!(rows);
+            }
+        }
+    }
     let turned = Recipe::from_value(v)?;
     let mut layout = gb_rig::layout(&turned)?;
     // Links are written in the recipe's space, which the turned copy leaves.
@@ -169,6 +184,7 @@ impl Canonical {
                     "clip {} scales a bone unevenly, which does not turn with the trunk", clip.name),
             }
         }
+        let explicit = clip.report["authoredRootMotion"] == true;
         if let Some(rows) = clip.report.get_mut("travel").and_then(Value::as_array_mut) {
             for row in rows {
                 let n = gb_core::json::nums(row);
@@ -176,7 +192,7 @@ impl Canonical {
                     let p = turn([n[0], n[1], n[2]], self.yaw);
                     // The yaw column is a rotation about Y of the body's own points:
                     // they already face the heading, so it stays as recorded.
-                    *row = json!([round6(p[0]), round6(p[1]), round6(p[2]), n[3]]);
+                    *row = if explicit { json!([p[0],p[1],p[2],n[3]]) } else { json!([round6(p[0]), round6(p[1]), round6(p[2]), n[3]]) };
                 }
             }
         }

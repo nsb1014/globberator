@@ -340,7 +340,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 if f == firm { bend = clip.iter().zip(&h.bones).map(|(c, &b)| quat_normalize(quat_mul(quat_conj(*c), pose.q[b]))).collect(); }
             }
         }
-        if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
+        if looped { super::record::close_local(quats, trans); }
         // A loop it drives closes before the next hold looks for its grip.
         if !rig.links.led_by(&h.bones).is_empty() { rig.links.apply(quats, trans, scales); }
         let baked = keys.iter().filter_map(|&(a, b)| {

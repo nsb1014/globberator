@@ -115,7 +115,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
             if d.abs() > moved.0.abs() { moved = (d, at); }
             if a.abs() > tilted.0.abs() { tilted = (a, at); }
         }
-        if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
+        if looped { super::record::close_local(quats, trans); }
         let mut row = json!({"id": op.id, "moves": round_dp(moved.0, 5), "time": round_dp(moved.1, 4)});
         if s.tilt { row["tiltDeg"] = json!(round_dp(tilted.0, 2)); row["tiltAt"] = json!(round_dp(tilted.1, 4)); }
         if !rests_at_all { row["offTheGround"] = json!(true); }

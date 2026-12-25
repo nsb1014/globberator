@@ -39,6 +39,27 @@ pub fn journey(clip: &Clip, looped: bool) -> Vec<(Quat, V3)> {
     }).collect()
 }
 
+/// The explicit authored scene journey, for consumers that need world poses.
+/// All ordinary clip tracks remain local. Interpolate the baked samples just
+/// as the exported root channel does; yaw steps are shorter than 180 degrees.
+pub fn authored_root_at(clip: &Clip, t: f64) -> Option<(Quat, V3)> {
+    if clip.report["authoredRootMotion"] != true { return None; }
+    let rows = clip.report["travel"].as_array()?;
+    if rows.len() < 2 { return None; }
+    let times = clip.report["travelTimes"].as_array();
+    let last = rows.len() - 1;
+    let time = |i: usize| if rows.len() == clip.times.len() { clip.times[i] as f64 }
+        else if let Some(times) = times.filter(|t| t.len() == rows.len()) { times[i].as_f64().unwrap_or(0.) }
+        else { clip.duration * i as f64 / last as f64 };
+    let mut lo = 0; let mut hi = last;
+    while hi - lo > 1 { let mid = (hi + lo) / 2; if time(mid) <= t { lo = mid; } else { hi = mid; } }
+    let u = ((t - time(lo)) / (time(hi) - time(lo)).max(1e-12)).clamp(0.,1.);
+    let row = |i: usize| -> Option<[f64; 4]> { let a = rows[i].as_array()?; if a.len() != 4 { return None; } Some([a[0].as_f64()?,a[1].as_f64()?,a[2].as_f64()?,a[3].as_f64()?]) };
+    let (a,b) = (row(lo)?,row(hi)?);
+    Some((quat_axis_angle([0.,1.,0.], (a[3] + (b[3]-a[3])*u).to_radians()),
+        [0,1,2].map(|k| a[k]+(b[k]-a[k])*u)))
+}
+
 /// How long the skin takes to come to rest before a grip, and to swing again after.
 const EASE: f64 = 0.2;
 

@@ -26,7 +26,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], duration: f64, looped: bo
     }
     let mut at: Vec<Vec<Went>> = went.iter().map(|g| g.iter().map(|x| Went::to(x.map(|x| x as f32))).collect()).collect();
     settle(rig, parents, &limbs(rig, &[]), &mut at, quats, trans, scales, shapes);
-    if looped { quats[frames] = quats[0].clone(); trans[frames] = trans[0].clone(); }
+    if looped { super::record::close_local(quats, trans); }
     (rows, at)
 }
 

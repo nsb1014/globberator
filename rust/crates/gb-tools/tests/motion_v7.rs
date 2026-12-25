@@ -1378,3 +1378,56 @@ fn authored_rest_glb_has_no_gait_underlay_or_nominal_root_motion() {
     let travel = glb_world_at(&glb, Some("walking"), 2.);
     assert!(travel["root"].0[2].abs() > 0.05);
 }
+
+#[test]
+fn explicit_root_trajectory_exports_once_and_plays_in_world() {
+    let tmp = scratch("explicit-root");
+    let recipe = tmp.join("r.json");
+    let mut v = bodies::walker("Root trajectory");
+    v["expectations"] = json!({});
+    v["scale"] = json!({"metersPerUnit":0.4});
+    v["motion"] = json!({"include":["turn","cycle","still"],"clips":{
+        "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0,-0.02,4],[2,0.03,0,-0.04,8]],
+            "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]},
+        "cycle":{"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,0.2,5],[2,0,0,0.4,0]],
+            "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,15,0],[2,0,0,0]]}},
+        "still":{"from":"rest","length":2,"tracks":{"bone:head.rotation":[[0,0,0,0],[2,0,0,0]]}}
+    }});
+    write_json(&recipe,&v);
+    let a=game(&recipe,&tmp.join("a"),false);
+    let b=game(&recipe,&tmp.join("b"),true);
+    for glb in [&a,&b] {
+        let j=glb_json(glb);
+        let meta=|name:&str| &j["animations"].as_array().unwrap().iter().find(|a|a["name"]==name).unwrap()["extras"]["globberator"];
+        assert_eq!(meta("turn")["rootMotion"],true);
+        assert_eq!(meta("turn")["authoredRootMotion"],true);
+        assert_eq!(meta("still")["rootMotion"],false);
+        let start=glb_world_at(glb,Some("turn"),0.);
+        for i in 0..=120 {
+            let t=i as f64/60.;
+            let w=glb_world_at(glb,Some("turn"),t);
+            for (k, expect) in [0.006*t,0.,-0.008*t].iter().enumerate() {
+                assert!((w["root"].0[k]-expect).abs()<2e-6,"{} {t}",w["root"].0[k]);
+            }
+            assert!((w["root"].1[2][0]-(4.*t).to_radians().sin()).abs()<1e-5,"yaw {t}");
+            let held=(0..3).map(|k|(w["fore_paw_L"].0[k]-start["fore_paw_L"].0[k]).powi(2)).sum::<f64>().sqrt();
+            assert!(held<0.004,"scene hold {held} at {t}");
+        }
+        let c0=glb_world_at(glb,Some("cycle"),0.);
+        let c1=glb_world_at(glb,Some("cycle"),2.);
+        for name in ["root","pelvis","chest","fore_paw_L","fore_paw_R","head"] {
+            let delta=(0..3).map(|k|(c1[name].0[k]-c0[name].0[k]-if k==2 {0.16} else {0.}).abs()).fold(0.,f64::max);
+            assert!(delta<2e-6,"cycle {name}: {delta}");
+        }
+    }
+    let tools=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+    let three=std::env::var_os("GB_THREE_DIR").map(PathBuf::from).unwrap_or_else(||tools.clone());
+    if three.join("node_modules/three/package.json").exists() {
+        let samples=tmp.join("samples.json");
+        cli(&["motion","samples",a.to_str().unwrap(),"--out",samples.to_str().unwrap(),"--every","9"]).unwrap();
+        let out=tmp.join("three.json");
+        let status=std::process::Command::new("node").arg(tools.join("three_motion_parity.mjs")).arg(&three).arg(&a).arg(&samples).arg(&out).status().unwrap();
+        let r=read_json(&out);
+        assert!(status.success() && r["pass"]==true,"{r}");
+    } else { eprintln!("Three.js parity skipped: install pinned npm dependency in rust/tools or set GB_THREE_DIR"); }
+}

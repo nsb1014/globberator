@@ -70,6 +70,24 @@ globberator try RECIPE.json OPS.json --clip strike --compare --clock
 A shorter action waits in its last pose, and a shorter loop comes round again. It works with or
 without `--paths`. `clipSeconds` in the result gives both lengths.
 
+## Repeated calls from a source checkout
+
+The `pf.py rust` launcher asks Cargo to check the source on every call. When
+iterating on recipes with an unchanged engine, you can instead build once and
+run that binary from your project's working directory:
+
+```sh
+cargo build --locked --release --manifest-path /path/to/globberator/rust/Cargo.toml -p gb-cli
+/path/to/globberator/rust/target/release/globberator try RECIPE.json --views side
+```
+
+Use your actual checkout path (and target directory if configured). The direct
+CLI takes the same options and works with the same recipe/project paths, avoiding
+the Cargo launch overhead. Rebuild after changing engine source, or use the
+launcher for automatic rebuilding. The launcher also provides the
+Blender-specific `handoff` and `bake-controls` commands. If you already have
+an installed `globberator` binary, just use it.
+
 ## Watch
 
 `--watch` stays open and prints one line of JSON per drawing. With `--compare`,

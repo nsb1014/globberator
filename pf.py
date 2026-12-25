@@ -12,6 +12,9 @@ args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 
 if args[:1] == ["rust"]:
     print("Use the compiled globberator CLI directly for engine commands. "
+          "From a source checkout, build once with cargo build --locked --release "
+          "--manifest-path rust/Cargo.toml -p gb-cli. "
+          "Put globberator on PATH or use rust/target/release/globberator by absolute path. "
           "For Blender, use pf.py handoff or pf.py bake-controls.", file=sys.stderr)
     code = 2
 elif args and args[0] in ("handoff", "bake-controls"):

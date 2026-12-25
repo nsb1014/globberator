@@ -354,9 +354,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("swing") {
                 use crate::touches::swing::{command, Args as Swing};
-                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"), held: a.list("held").unwrap_or_default(),
+                let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"), held: a.list("held").unwrap_or_default(), within: a.num("within")?,
                     id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")? };
                 need(s.parts.is_empty() != s.held.is_empty(), "motion swing takes --part for what swings, or --held for what the whole body hangs from or stands on, and one of the two")?;
+                need(s.within.is_none_or(|w| w > 0.0) && (s.within.is_none() || !s.held.is_empty()), "--within is metres above 0, and goes with --held")?;
                 need(s.held.is_empty() || s.hits.is_empty(), "--hits goes with --part. Nothing pushes back yet on a body that is held, so leave it out")?;
                 need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
                 need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;

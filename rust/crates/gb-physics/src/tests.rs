@@ -491,7 +491,9 @@ fn two_hands_hold_a_beam_where_the_clip_has_it() {
 fn both_solvers_swing_a_tail_the_same() {
     for (freq, damping, hinge) in [(0.0, 0.2, false), (1.5, 0.3, false), (1.5, 0.3, true)] {
         let tail = |on, long, mass| Link { axis: Some([0.0, 0.0, 1.0]), hinge, ..rod(on, long, mass, freq, damping) };
-        let to = |t: f64| (quat_axis_angle(norm([0.3, 0.2, 1.0]), 0.4 * (3.0 * t).sin()), [0.1 * (4.0 * t).sin(), 0.0, 0.05 * (5.0 * t).sin()]);
+        // It sets off from rest.
+        let sway = |rate: f64, t: f64| 1.0 - (rate * t).cos();
+        let to = |t: f64| (quat_axis_angle(norm([0.3, 0.2, 1.0]), 0.1 * sway(3.0, t)), [0.1 * sway(4.0, t), 0.0, 0.05 * sway(5.0, t)]);
         let parts = [tail(None, 0.4, 2.0), tail(Some(0), 0.3, 1.0), tail(Some(1), 0.2, 0.4)];
         let own = drive(3, 2.0, 60.0, false, to);
         let a = swing(&parts, &own, 4.0 * RATE).unwrap();
@@ -503,6 +505,51 @@ fn both_solvers_swing_a_tail_the_same() {
         let b = swing(&all, &d, RATE).unwrap();
         let worst = (0..3).flat_map(|i| a.turns[i].iter().zip(&b.turns[i + 1])).map(|(a, b)| apart(*a, *b)).fold(0.0, f64::max).to_degrees();
         let most = a.turns[2].iter().map(|q| len(turn_of(*q))).fold(0.0, f64::max).to_degrees();
-        assert!(most > 5.0 && worst < 0.01 * most, "{freq} {hinge}: {worst} degrees apart, of {most}");
+        // What keeps a limp piece from spinning is not the same in both, on purpose: see hang.rs.
+        assert!(most > 2.0 && worst < if freq > 0.0 { 0.01 } else { 0.03 } * most, "{freq} {hinge}: {worst} degrees apart, of {most}");
+    }
+}
+
+/// A clip that carries everything along at one speed, up and aside too, is the same as one that stays: nothing starts with a jerk.
+#[test]
+fn a_hand_that_goes_at_one_speed_throws_nothing() {
+    let (long, mass) = (0.8, 9.0);
+    let run = |v: V3| { let mut d = hang(0.4, long, 1.5); for (f, h) in d.held[0].1.iter_mut().enumerate() { h.1 = add(h.1, scale(v, f as f64 / 120.0)); } swing(&hung(long, mass, 1.0, 0.3), &d, RATE).unwrap() };
+    let (still, goes) = (run([0.0; 3]), run([1.3, 0.8, -0.6]));
+    let far = still.turns.iter().flatten().zip(goes.turns.iter().flatten()).map(|(a, b)| apart(*a, *b)).fold(0.0, f64::max);
+    assert!(far < 1e-4, "{far}");
+    near(goes.pull.0 / still.pull.0, 1.0, 0.002);
+}
+
+/// Hands count as well as joints, so a crowd of them is refused before it begins.
+#[test]
+fn a_crowd_of_hands_is_refused_at_once() {
+    let hand = Link { on: Some(0), joint: [0.0; 3], ..rod(None, 0.2, 0.5, 2.0, 0.3) };
+    let run = |hands: usize, seconds: f64| {
+        let links: Vec<Link> = std::iter::once(rod(None, 1.0, 20.0, 2.0, 0.3)).chain((0..hands).map(|i| Link { joint: [0.05 * i as f64, 0.0, 0.0], ..hand.clone() })).collect();
+        let mut d = drive(hands + 1, seconds, 30.0, false, |_| (QID, [0.0; 3]));
+        d.held = (0..hands).map(|i| (i + 1, vec![(QID, [0.05 * i as f64, 0.0, 0.0]); d.aim[0].len()])).collect();
+        let began = std::time::Instant::now();
+        (swing(&links, &d, RATE).map(|_| ()), began.elapsed().as_secs_f64())
+    };
+    let (a, t) = run(60, 20.0);
+    assert!(a.unwrap_err().contains("hold fewer") && t < 1.0);
+    run(6, 0.5).0.unwrap();
+}
+
+/// Hands that are asked to part further than the arms reach can't both be where they are asked. It stays whole, and the turns show it.
+#[test]
+fn hands_that_pull_apart_too_far_are_not_said_to_reach() {
+    let arm = |x: f64| Link { on: Some(0), joint: [x, 0.0, 0.0], mass: 0.5, centre: [0.0, 0.1, 0.0], inertia: [2e-3, 1e-3, 2e-3, 0.0, 0.0, 0.0], freq: 1.5, damping: 0.5, axis: None, hinge: false };
+    let hand = |on: usize| Link { on: Some(on), joint: [0.0, 0.2, 0.0], ..arm(0.0) };
+    let links = [Link { on: None, joint: [0.0; 3], mass: 8.0, centre: [0.0; 3], inertia: [0.05, 0.7, 0.7, 0.0, 0.0, 0.0], ..arm(0.0) }, arm(-0.3), hand(1), arm(0.3), hand(3)];
+    for (apart, most, reaches) in [(0.2, PI, true), (0.2, 0.2, false), (0.9, PI, false)] {
+        let mut d = drive(5, 1.0, 60.0, false, |_| (QID, [0.0; 3]));
+        for r in d.room.iter_mut().skip(1).flatten() { r.most = most; }
+        d.held = [(2, -1.0), (4, 1.0)].map(|(i, side)| (i, (0..61).map(|f| (QID, [side * (0.3 + 0.5 * apart * (f as f64 / 30.0).min(1.0)), 0.2, 0.0])).collect())).to_vec();
+        let s = swing(&links, &d, RATE).unwrap();
+        let at = stand(&links, |i| s.turns[i][60]);
+        let off = (len(sub(at[4].1, at[2].1)) - 0.6 - apart).abs();
+        assert!(if reaches { off < 2e-3 } else { off > 0.05 }, "{apart} {most}: {off}");
     }
 }

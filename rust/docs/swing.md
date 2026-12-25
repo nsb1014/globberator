@@ -40,7 +40,7 @@ its own, a tail or a neck bends every way. A clip that is past a limit already m
 
 ## Let the whole body hang or give way
 
-`--held` turns it round: what you name stays exactly where the clip has it, and the whole body hangs from it, or stands on it. Use it in place of
+`--held` turns it round: what you name stays where the clip has it, within a tolerance, and the whole body hangs from it, or stands on it. Use it in place of
 `--part`, for a body that hangs from a branch by its hands, one that is carried by its neck, or one that gives way on its feet as the floor jerks.
 Name a limb to hold its last bone, or a bone. A name without `_L` or `_R` holds both sides.
 
@@ -50,6 +50,7 @@ First make a clip that puts what is held where it should be, at the right height
 | --- | --- |
 | `--freq 2` | Keeps its pose and sways a little |
 | `--freq 1` | Gives way more. Off to one side of the hand, it swings some of the way down |
+| `--within 0.001` | How far a held bone may stray, in metres, before the answer is refused. 0.002 of the creature's size unless you say otherwise. It may turn by 1 degree |
 | `--limp` | Hangs straight down, with every joint loose. Set limits for its joints, or a lower `--most`, or it folds up as no body does |
 
 A pose that the hands could hold by pushing and pulling alone stays as it is. They don't twist, so one that leans out from a single hand sinks
@@ -57,8 +58,12 @@ towards hanging straight, as far as `--freq` lets it.
 
 It holds for the whole clip, so make a clip of its own for the part where it holds on. Nothing pushes back on a body that is held, so `--hits`
 doesn't go with it. `--held` moves the body as well as its joints: that is `moves` in its row of `motion.corrections`, in recipe units along the axes
-of the bone's parent. `held` in the report says how far each hand strays in the saved recipe, and `bodyMoves` how far the body goes.
+of the bone's parent. A clip that plays once begins with the body hanging still from its hands, going along at their speed and not turning.
 [`motion balance`](balance.md) `--held` on the saved recipe says what each hand and each joint carries.
+
+It is the bone that stays. Skin near its joint bends with what is above it, and `skinMovesM` says by how much. Name a bone further from the joint if that
+shows. The saved clip is measured at every frame and halfway. A quick clip may be fine at its frames and stray between them, which a
+higher `motion.fps` mends.
 
 The hands hold however hard that is, and a foot that is held pulls on the ground as well as it pushes. `motion balance` without `--held` says whether
 feet alone could do it.
@@ -118,8 +123,10 @@ each round. Raise `--freq` for a smaller swing, and keep `--most` for the odd je
 | Field | What it says |
 | --- | --- |
 | `pieces` | What each weighs, the most it turns away from the clip and when. `atLimit` is the share of the clip it spends at a limit. `takenAsFixed` names bones that move on it but were weighed as if they didn't |
-| `pull` | The hardest it pulls on the body, in newtons, and how many times its own weight that is |
-| `held`, `bodyMoves` | With `--held`: how far each thing that is held strays from its place, and how far the body goes from the clip's |
+| `pull` | The hardest it pulls on the body, in newtons, and how many times its own weight that is. With `--held` it is the pull on all that is held: `most` in the simulation, and `savedMost` in the saved clip. If they differ much, trust the saved one, and look at `solverPutBackDeg` |
+| `held` | With `--held`, for each bone that is held in the saved clip: how far it strays and turns, how far its skin moves, and when each is most. `heldWithin` is what was allowed |
+| `bodyMoves` | With `--held`: how far the body goes from where the clip has it, and when |
+| `loop` | With `--held` or `--hits`: how closely the last two rounds repeat, and with `--held` how far the ends of the saved clip are apart |
 | `body` | Where the clip takes the body, and how closely that was followed |
 | `roundsToRepeat` | How many rounds the loop took to repeat |
 | `insteadOf` | The springs it takes the place of |

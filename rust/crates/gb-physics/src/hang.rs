@@ -11,8 +11,14 @@ const STOP: f64 = 40.0;
 const THICK: f64 = 5.0;
 /// How much of what a further hand is off is put right in a step.
 const BACK: f64 = 0.2;
-/// The most work: steps, times the cube of the ways to turn. That is about 20 seconds.
-const LONG: f64 = 6e10;
+/// The most work: steps, times the sums that each takes. That is about 20 seconds. It is counted and not timed, so the answer is the
+/// same everywhere.
+const LONG: f64 = 2e10;
+/// The sums of a step for `ways` to turn, `pieces`, and `rows` that hold the other hands.
+fn sums(ways: usize, pieces: usize, rows: usize) -> f64 {
+    let (n, p, m) = (ways as f64, pieces as f64, rows as f64);
+    n * n * n / 6.0 + 60.0 * p * p + m * n * n / 2.0 + m * m * n / 2.0 + m * m * m / 6.0
+}
 
 type M3 = [V3; 3];
 fn times(m: &M3, v: V3) -> V3 { [dot(m[0], v), dot(m[1], v), dot(m[2], v)] }
@@ -115,6 +121,8 @@ struct State { t: f64,
 struct Body<'a> { links: &'a [Link], drive: &'a Drive, way: Smooth<'a>, h: f64,
     /// The hand that everything is reckoned from, and the others.
     first: usize, more: Vec<usize>,
+    /// How fast each was under way as the clip began.
+    starts: Vec<(usize, V3)>,
     /// The joints, whether what turns with each is its own side or the other, and what that is.
     joints: Vec<usize>, sign: Vec<f64>, moved: Vec<Vec<usize>>,
     /// Of two joints, the one with less that turns with it, if that turns with the other too.
@@ -124,7 +132,7 @@ struct Body<'a> { links: &'a [Link], drive: &'a Drive, way: Smooth<'a>, h: f64,
     firm: Vec<(f64, f64, f64)>, heft: Vec<f64>, holds: Vec<Vec<V3>> }
 
 impl Body<'_> {
-    fn hand(&self, i: usize, t: f64) -> (Quat, V3) { self.way.body(&self.drive.held.iter().find(|h| h.0 == i).unwrap().1, t) }
+    fn hand(&self, i: usize, t: f64) -> (Quat, V3) { self.way.from(&self.drive.held.iter().find(|h| h.0 == i).unwrap().1, t, self.starts.iter().find(|s| s.0 == i).unwrap().1) }
 
     /// Where every piece is, from the first hand on.
     fn stand(&self, s: &State) -> Vec<(Quat, V3)> {
@@ -309,11 +317,15 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
     let (mut dof, mut all) = (vec![], 0);
     for j in &joints { dof.push(all); all += if links[*j].hinge { 1 } else { 3 }; }
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
-    let work = |rounds: usize| (before + rounds * frames * per) as f64 * (all as f64).powi(3).max(1e5);
-    if work(if drive.round { 4 } else { 1 }) > LONG { return Err(format!("{} s with {count} pieces is too long to simulate. Use a shorter clip", round_dp(frames as f64 / drive.fps, 1))); }
+    let work = |rounds: usize| (before + rounds * frames * per) as f64 * sums(all, count, 6 * (drive.held.len() - 1));
+    if work(if drive.round { 4 } else { 1 }) > LONG { return Err(format!("{} s with {count} pieces, held at {}, is too long to simulate. Use a shorter clip, or hold fewer", round_dp(frames as f64 / drive.fps, 1), drive.held.len())); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     let holds = (0..n).map(|f| hanging(links, &held, &stand(links, |i| if links[i].on.is_none() { quat_mul(drive.body[i][f].0, drive.aim[i][f]) } else { drive.aim[i][f] }))).collect();
-    let body = Body { links, drive, way, h, first, more: drive.held[1..].iter().map(|h| h.0).collect(), sign: path.iter().map(|p| if *p { -1.0 } else { 1.0 }).collect(), moved, inner, dof, all, firm: firmness(links, &held), heft: loads(links, &held).iter().map(|l| l[1]).collect(), holds, joints };
+    // By the clip's first three frames, so that one that sets off from rest does so.
+    let starts: Vec<(usize, V3)> = drive.held.iter().map(|(i, w)| { let p = |k: usize| w[k.min(frames)].1; (*i, if frames < 2 { scale(sub(p(1), p(0)), drive.fps) } else { scale(sub(scale(sub(p(1), p(0)), 4.0), sub(p(2), p(0))), 0.5 * drive.fps) }) }).collect();
+    let under_way = scale(starts.iter().fold([0.0; 3], |s, v| add(s, v.1)), 1.0 / starts.len() as f64);
+    let reach = { let rest = stand(links, |_| QID); (0..count).map(|i| len(sub(add(rest[i].1, links[i].centre), rest[first].1))).fold(0.0, f64::max) };
+    let body = Body { links, drive, way, h, first, starts, more: drive.held[1..].iter().map(|h| h.0).collect(), sign: path.iter().map(|p| if *p { -1.0 } else { 1.0 }).collect(), moved, inner, dof, all, firm: firmness(links, &held), heft: loads(links, &held).iter().map(|l| l[1]).collect(), holds, joints };
     let mut s = State { t: 0.0, off: vec![QID; count], speed: vec![([0.0; 3], [0.0; 3]); count] };
     let lost = || "it did not stay finite".to_string();
     let mut still = true;
@@ -326,13 +338,13 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
             for v in &mut s.speed { let k = 1.0 - THICK * h; *v = (scale(v.0, k), scale(v.1, k)); }
             if k % 64 == 0 { let now = body.look(&s); still = then.iter().zip(&now).all(|(a, b)| apart(*a, *b) < 1e-4); then = now; if still { break; } }
         }
-        // It hung so on the way here as well.
-        for v in &mut s.speed { v.1 = add(v.1, [drive.start[0], 0.0, drive.start[2]]); }
+        // It hung so on the way here as well, going along with its hands and not turning. What went at one speed feels nothing of it.
+        s.speed = vec![([0.0; 3], under_way); count];
     }
     let whole: f64 = links.iter().map(|l| l.mass).sum();
     let sum = |s: &State| s.speed.iter().zip(links).fold([0.0; 3], |t, (v, l)| add(t, scale(v.1, l.mass)));
     let (mut out, mut last): (Vec<Vec<Quat>>, Option<Vec<Vec<Quat>>>) = (vec![], None);
-    let (mut rounds, mut left, mut pull, mut was, mut gap, mut closed) = (0, 0.0, (0.0, 0.0), f64::INFINITY, (0.0, 0.0), 0f64);
+    let (mut rounds, mut left, mut pull, mut was, mut gap, mut closed, mut ahead) = (0, 0.0, (0.0, 0.0), f64::INFINITY, (0.0, 0.0), 0f64, 0f64);
     let mut done = !drive.round;
     for k in 0..if drive.round { ROUNDS } else { 1 } {
         if k > 3 && work(k + 1) > LONG { break; }
@@ -362,12 +374,13 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
         let back = |v: V3| (0..=k).fold(v, |v, _| quat_rotate(turn, v));
         let forth = |v: V3| (0..k).fold(v, |v, _| quat_rotate(turn, v));
         let faster = began.iter().zip(&s.speed).map(|(a, b)| len(sub(forth(a.0), back(b.0)))).fold(0.0, f64::max);
+        ahead = began.iter().zip(&s.speed).map(|(a, b)| len(sub(forth(a.1), back(b.1)))).fold(0.0, f64::max);
         gap = (far.min(PI), faster);
-        if far < SAME && rest < SAME && faster < SAME * drive.fps { done = true; break; }
+        if far < SAME && rest < SAME && faster < SAME * drive.fps && ahead < SAME * drive.fps * reach { done = true; break; }
         (last, was) = (Some(out.clone()), far);
     }
     if !done { return Err(unsettled(rounds, gap, false)); }
     if drive.round { closed = close(&mut out); }
     let over = kept(links, drive, &mut out);
-    Ok(Swung { turns: (0..count).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled: drive.round, apart: gap.0, faster: gap.1, closed, hits: vec![] })
+    Ok(Swung { turns: (0..count).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled: drive.round, apart: gap.0, faster: gap.1, closed, ahead, hits: vec![] })
 }

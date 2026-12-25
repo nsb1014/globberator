@@ -228,6 +228,8 @@ pub struct Swung {
     pub apart: f64,
     pub faster: f64,
     pub closed: f64,
+    /// The same as `faster` for how fast the middle of any piece goes, in metres in a second. Only a body that is held can differ.
+    pub ahead: f64,
 }
 
 fn vec(v: V3) -> Vector { Vector::new(v[0], v[1], v[2]) }
@@ -265,13 +267,15 @@ impl Smooth<'_> {
         })
     }
     /// Each round of a loop goes on from where the last one ended.
-    fn body(&self, f: &[(Quat, V3)], t: f64) -> (Quat, V3) {
+    fn body(&self, f: &[(Quat, V3)], t: f64) -> (Quat, V3) { self.from(f, t, self.drive.start) }
+    /// The same for something that was under way at another speed.
+    fn from(&self, f: &[(Quat, V3)], t: f64, start: V3) -> (Quat, V3) {
         let last = self.n - 1;
         if !self.round {
             // With a frame more at either end, so that it comes in and goes out at speed.
             let x = (t * self.fps).clamp(0.0, last as f64);
             let first = |k: usize| f[k.min(last)];
-            let get = |k: usize| if k == 0 { (f[0].0, sub(f[0].1, scale(self.drive.start, 1.0 / self.fps))) } else if k > last + 1 { (f[last].0, add(f[last].1, sub(f[last].1, f[last - 1].1))) } else { first(k - 1) };
+            let get = |k: usize| if k == 0 { (f[0].0, sub(f[0].1, scale(start, 1.0 / self.fps))) } else if k > last + 1 { (f[last].0, add(f[last].1, sub(f[last].1, f[last - 1].1))) } else { first(k - 1) };
             let own = Smooth { fps: 1.0, round: false, n: self.n + 2, drive: self.drive };
             return (quat_normalize(self.at(t, |i| f[i].0, true)), own.at(x + 1.0, |k| get(k).1, false));
         }
@@ -692,7 +696,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     if !done { return Err(unsettled(rounds, gap, !hits.is_empty())); }
     if drive.round { closed = close(&mut out); }
     let over = kept(links, drive, &mut out);
-    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled, apart: gap.0, faster: gap.1, closed,
+    Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, settled, apart: gap.0, faster: gap.1, closed, ahead: 0.0,
         hits: hits.into_iter().map(|((a, b), force)| Hit { a: a as usize, b: (b != FLOOR).then_some(b as usize), force }).collect() })
 }
 

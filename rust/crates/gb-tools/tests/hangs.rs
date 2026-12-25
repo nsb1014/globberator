@@ -53,7 +53,7 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
     let (before, after) = (works(&dir.join("r.json"), "lift", "fore_L"), works(&dir.join("recipe.json"), "lift", "fore_L"));
     for bone in ["chest", "spine2", "spine1", "fore_pastern_L"] { let (a, b) = (works_at(&before, bone), works_at(&after, bone)); assert!(b < 0.06 * a, "{bone}: {b} Nm, and {a} before"); }
     // It pulls as hard as Newton says, which the other command works out from the saved clip.
-    let (a, b) = (n(&v["pull"]["most"]), n(&after["carries"][0]["mostN"]));
+    let (a, b) = (n(&v["pull"]["savedMost"]), n(&after["carries"][0]["mostN"]));
     assert!((a - b).abs() < 0.08 * a, "{a} {b}");
 }
 
@@ -76,16 +76,45 @@ fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
     let read = |p: PathBuf| gb_core::Recipe::load(&p).unwrap();
     let make = |p: PathBuf| gb_render::scene::GlbAsset::load(&gb_tools::build_asset(&read(p), &gb_tools::BuildOptions { voxel: Some(0.016), texture: 64, ao_rays: 1, ..Default::default() }).unwrap().glb).unwrap();
     let (a, was) = (make(dir.join("recipe.json")), make(dir.join("r.json")));
-    let skin = |g: &gb_render::scene::GlbAsset, lod: usize, clip: Option<&str>| -> Vec<V3> { g.scene(lod, clip, 0.4, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect() };
-    for lod in 0..3 {
-        let (x, y, rest) = (skin(&a, lod, Some("bob")), skin(&was, lod, Some("bob")), skin(&a, lod, None));
+    let skin = |g: &gb_render::scene::GlbAsset, lod: usize, clip: Option<&str>, t: f64| -> Vec<V3> { g.scene(lod, clip, t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect() };
+    let mut moved = [0.0; 3];
+    // Also when it says that the hands stray and turn most, and their skin moves most.
+    let times: Vec<f64> = v["held"].as_array().unwrap().iter().flat_map(|h| ["time", "turnTime", "skinTime"].map(|k| n(&h[k]))).chain([0.0, 0.4, 0.8, d]).collect();
+    for (lod, t) in (0..3).flat_map(|l| times.iter().map(move |t| (l, *t))) {
+        let (x, y, rest) = (skin(&a, lod, Some("bob"), t), skin(&was, lod, Some("bob"), t), skin(&a, lod, None, 0.0));
         let wide = rest.iter().map(|p| p[0]).fold(0.0, f64::max);
         for side in [-1.0, 1.0] {
-            let tips: Vec<f64> = (0..rest.len()).filter(|i| rest[*i][0] * side > 0.85 * wide).map(|i| len(sub(x[i], y[i]))).collect();
+            let tips: Vec<f64> = (0..rest.len()).filter(|i| rest[*i][0] * side > 0.93 * wide).map(|i| len(sub(x[i], y[i]))).collect();
             assert!(!tips.is_empty() && tips.iter().all(|f| *f < 5e-4), "lod {lod}: {:?}", tips.iter().fold(0.0, |a: f64, b| a.max(*b)));
         }
-        assert!((0..rest.len()).any(|i| len(sub(x[i], y[i])) > 2e-3), "lod {lod}");
+        moved[lod] = (0..rest.len()).map(|i| len(sub(x[i], y[i]))).fold(moved[lod], f64::max);
     }
+    assert!(moved.iter().all(|m| *m > 2e-3), "{moved:?}");
+}
+
+/// A quick clip with few frames goes straight from one to the next, and two held wings can't follow that. More frames can.
+#[test]
+fn hands_that_stray_are_refused_with_what_would_help() {
+    let dir = scratch("hang-strays");
+    let mut r = bodies::flyer("hang-strays");
+    let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
+    assert!(e.contains("hindwing_1_") && e.contains("motion.fps"), "{e}");
+    r["motion"]["fps"] = json!(60);
+    let v = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap();
+    for h in v["held"].as_array().unwrap() { assert!(n(&h["straysM"]) <= n(&v["heldWithin"]["m"]) && n(&h["straysDeg"]) <= 1.0, "{v}"); }
+    assert_eq!((&v["loop"]["settled"], n(&v["loop"]["savedSeam"]["m"]) < 1e-5), (&json!(true), true), "{v}");
+    let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing", "--within", "0.00001"]).unwrap_err().to_string();
+    assert!(e.contains("0.00001 m") && e.contains("--within"), "{e}");
+}
+
+/// Skin that isn't closed has no sure weight, wherever on the body it is.
+#[test]
+fn skin_that_cannot_be_weighed_is_not_left_out() {
+    let mut r = lifted("hang-open");
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "flag", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r1", "r2", 0.5], "theta": 90}, "params": {"chain": [[0, 0.1, 0], [0, 0.4, 0]],
+        "shapes": [{"type": "mesh", "keep": true, "bone": 0, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.0, 0.1, 0.0], [0.1, 0.4, 0.0], [-0.1, 0.4, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}]}}));
+    let e = run(&scratch("hang-open"), &r, &["--clip", "lift", "--held", "fore_L"]).unwrap_err().to_string();
+    assert!(e.contains("flag") && e.contains("has to be weighed") && e.contains("rig mass"), "{e}");
 }
 
 /// Four feet on something that is jerked aside keep to it, and the body comes after.

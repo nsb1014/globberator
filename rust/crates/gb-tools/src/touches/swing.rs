@@ -20,7 +20,9 @@ use hits::{After, Hits, On_};
 
 pub struct Args { pub clip: String, pub parts: Vec<String>, pub freq: Option<f64>, pub damping: Option<f64>, pub most: Option<f64>, pub limp: bool,
     /// What stays where the clip has it, while all the rest hangs from it. Then no parts are named.
-    pub held: Vec<String>, pub id: Option<String>, pub voxel: Option<f64>,
+    pub held: Vec<String>,
+    /// How far that may stray, in metres.
+    pub within: Option<f64>, pub id: Option<String>, pub voxel: Option<f64>,
     /// What pushes back: parts, `bone:NAME` or `ground`. The room to leave is in metres.
     pub hits: Vec<String>, pub gap: Option<f64>, pub friction: Option<f64> }
 
@@ -38,9 +40,10 @@ const NEAR: f64 = 0.1;
 /// of the creature's size.
 const NEAR_HELD: f64 = 0.02;
 const NEAR_WAY: f64 = 1e-4;
-/// How far something held may stray in the saved clip, as a share of the creature's size, and be turned, in degrees.
-const STRAYS: f64 = 0.01;
-const TWISTS: f64 = 5.0;
+/// How far something held may stray in the saved clip unless it is told otherwise, as a share of the creature's size, and how far it
+/// may be turned, in degrees.
+const STRAYS: f64 = 0.002;
+const TWISTS: f64 = 1.0;
 
 /// The bones that a name means: a limb's, those of a part with a chain, or one bone and its mirror.
 pub(super) fn named(asset: &Asset, recipe: &Recipe, name: &str) -> Result<Vec<usize>> {
@@ -117,6 +120,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // A body that is held swings with every bone that weighs something.
     let hangs = !a.held.is_empty();
     let parts = if hangs { "the body".to_string() } else { a.parts.join(", ") };
+    // Skin that can't be weighed counts as nothing, and would be left out without a word.
+    if hangs { for b in 0..asset.bones.len() { weights.known(&asset, b).map_err(|why| anyhow!("{why}, and all of the body has to be weighed for --held. globberator rig mass {} shows where. Close its skin, or give the part a mass", path.display()))?; } }
     let mut bones: Vec<usize> = if hangs { (0..asset.bones.len()).filter(|b| weights.bones[*b].mass != 0.0).collect() } else { vec![] };
     for p in &a.parts { bones.extend(named(&asset, &recipe, p)?); }
     bones.sort_unstable();
@@ -339,24 +344,48 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }).collect::<Vec<_>>());
     let whole: f64 = links.iter().map(|l| l.mass).sum();
     report["pull"] = json!({"most": round_sig(swung.pull.0, 4), "time": r(swung.pull.1, 4), "timesItsWeight": r(swung.pull.0 / (whole * gb_physics::GRAVITY), 2)});
-    if hangs { report["pull"]["note"] = json!("of the whole body on all that is held"); }
+    if hangs {
+        // The same from the saved keys: how the weights go there, by three frames at a time.
+        let round = |f: isize| -> V3 {
+            let at = |k: usize| { let (q, p) = after[k].world_all(); let (turn, to) = way[k]; scale((0..heavy.len()).fold([0.0; 3], |c, i| add(c, scale(add(to, quat_rotate(turn, add(scale(p[heavy[i]], s), quat_rotate(q[heavy[i]], links[i].centre)))), links[i].mass))), 1.0 / links.iter().map(|l| l.mass).sum::<f64>()) };
+            let last = (n - 1) as isize;
+            if f < 0 { quat_rotate(quat_conj(lap.0), sub(at((f + last) as usize), lap.1)) } else if f > last { add(quat_rotate(lap.0, at((f - last) as usize)), lap.1) } else { at(f as usize) }
+        };
+        let path: Vec<V3> = (-1..=n as isize).map(|f| if looped || (0..n as isize).contains(&f) { round(f) } else { [f64::NAN; 3] }).collect();
+        let (most, f) = (0..n).map(|f| (len(add(scale(add(sub(path[f + 2], path[f + 1]), sub(path[f], path[f + 1])), fps * fps), [0.0, gb_physics::GRAVITY, 0.0])), f)).filter(|x| x.0.is_finite()).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
+        report["pull"]["savedMost"] = json!(round_sig(most * links.iter().map(|l| l.mass).sum::<f64>(), 4));
+        report["pull"]["savedTime"] = json!(r(times[f], 4));
+        report["pull"]["note"] = json!("on all that is held, together. most is of the simulation, before its turns were put back in their limits and written as keys, and savedMost is of the saved clip");
+    }
     if let Some((_, had)) = &bare { report["insteadOf"] = json!(had); }
     report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && speed > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
     let mut next: Vec<String> = vec![];
     if hangs {
         // In the saved clip, at each frame and halfway to the next.
-        let mut strays = vec![];
-        for &i in &held {
+        let within = a.within.unwrap_or(STRAYS * size(&asset) * s);
+        let looks: Vec<f64> = (0..2 * n - 1).map(|k| if k % 2 == 0 { times[k / 2] } else { 0.5 * (times[k / 2] + times[k / 2 + 1]) }).collect();
+        // The skin that each leads. Its bone stays, but skin near the joint bends with what is above it.
+        let lead: Vec<usize> = (0..asset.vertex_count()).map(|v| asset.skin_index[4 * v + (0..4).max_by(|a, c| asset.skin_weight[4 * v + a].total_cmp(&asset.skin_weight[4 * v + c]).then(c.cmp(a))).unwrap()] as usize).collect();
+        let own: Vec<Vec<usize>> = held.iter().map(|i| (0..lead.len()).filter(|v| lead[*v] == heavy[*i]).collect()).collect();
+        // For each time and each that is held: how far it strays, how far it is turned, and how far its skin goes.
+        let seen: Vec<Vec<[f64; 3]>> = looks.par_iter().map(|t| {
+            let ((q, p), (q0, p0)) = (pose(&asset, &clip, *t).0.world_all(), pose(&asset, &before, *t).0.world_all());
+            let (x, y) = (gb_motion::posed_skin(&asset, Some(&clip), *t).0, gb_motion::posed_skin(&asset, Some(&before), *t).0);
+            held.iter().zip(&own).map(|(i, own)| {
+                let b = heavy[*i];
+                let skin = own.iter().map(|v| (0..3).map(|c| (x[3 * v + c] - y[3 * v + c]) as f64).map(|d| d * d).sum::<f64>().sqrt()).fold(0.0, f64::max);
+                [len(sub(p[b], p0[b])) * s, off(q[b], q0[b]), skin * s]
+            }).collect()
+        }).collect();
+        let strays: Vec<Value> = held.iter().enumerate().map(|(h, &i)| {
             let b = heavy[i];
-            let mut most_off = 0.0;
-            let far = (0..2 * n - 1).map(|k| {
-                let t = if k % 2 == 0 { times[k / 2] } else { 0.5 * (times[k / 2] + times[k / 2 + 1]) };
-                let ((q, p), (q0, p0)) = (pose(&asset, &clip, t).0.world_all(), pose(&asset, &before, t).0.world_all());
-                (len(sub(p[b], p0[b])) * s, off(q[b], q0[b]), t)
-            }).fold((0.0, 0.0, 0.0), |m: (f64, f64, f64), x| (m.0.max(x.0), m.1.max(x.1), if x.0 / size(&asset) / s + x.1 > most_off { most_off = x.0 / size(&asset) / s + x.1; x.2 } else { m.2 }));
-            ensure!(far.0 < STRAYS * size(&asset) * s && far.1 < TWISTS, "{} would be {} m and {} degrees from where the clip has it, at {} s, as the joints don't reach. Raise --most or --freq, or hold fewer", name(b), r(far.0, 3), r(far.1, 1), r(far.2, 3));
-            strays.push(json!({"bone": name(b), "straysM": round_sig(far.0, 2), "straysDeg": r(far.1, 2)}));
-        }
+            let [far, turned, skin] = [0, 1, 2].map(|a| (0..looks.len()).map(|k| (seen[k][h][a], looks[k])).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m }));
+            // The file blends from one frame to the next, which cuts the corners of a quick clip.
+            let at_frames = (0..looks.len()).step_by(2).all(|k| seen[k][h][0] <= within && seen[k][h][1] <= TWISTS);
+            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames { "At the frames it is, but not between them: raise motion.fps" } else { "The joints don't reach, or two hands pull apart: raise --most, hold fewer, mend the clip" }, if a.within.is_some() { ", or allow more with --within" } else { "" });
+            Ok(json!({"bone": name(b), "straysM": round_sig(far.0, 2), "time": r(far.1, 4), "straysDeg": r(turned.0, 2), "turnTime": r(turned.1, 4), "skinMovesM": round_sig(skin.0, 2), "skinTime": r(skin.1, 4)}))
+        }).collect::<Result<_>>()?;
+        report["heldWithin"] = json!({"m": round_sig(within, 3), "deg": TWISTS});
         report["held"] = json!(strays);
         if let Some((b, c)) = &went {
             let (far, t) = times.iter().map(|t| (len(c.at(*t)) * s, *t)).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m });
@@ -366,8 +395,14 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
     if looped {
         report["roundsToRepeat"] = json!(swung.rounds);
-        if hits.is_some() {
+        if hits.is_some() || hangs {
             report["loop"] = json!({"settled": swung.settled, "lastRoundsApartDeg": r(swung.apart.to_degrees(), 2), "fasterAtEndDegPerS": r(swung.faster.to_degrees(), 1), "closedByDeg": r(swung.closed.to_degrees(), 2)});
+            if hangs {
+                // Where the saved clip ends against where it begins.
+                let (a, b) = (after[0].world_all(), after[n - 1].world_all());
+                report["loop"]["fasterAtEndMPerS"] = json!(round_sig(swung.ahead, 2));
+                report["loop"]["savedSeam"] = json!({"m": round_sig(heavy.iter().map(|b_| len(sub(a.1[*b_], b.1[*b_]))).fold(0.0, f64::max) * s, 2), "deg": r(heavy.iter().map(|b_| off(a.0[*b_], b.0[*b_])).fold(0.0, f64::max), 3)});
+            }
             if !swung.settled { report["loop"]["note"] = json!("It never quite repeats, as contact throws it a little otherwise each round. The end was turned to meet the start, so its pushes are those of one round and not of a steady loop."); }
         }
     } else {

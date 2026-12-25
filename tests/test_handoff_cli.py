@@ -17,6 +17,8 @@ class HandoffCliTests(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 2)
         self.assertIn("compiled globberator CLI directly", run.stderr)
+        self.assertIn("cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli", run.stderr)
+        self.assertIn("rust/target/release/globberator", run.stderr)
         self.assertNotIn("Traceback", run.stderr)
 
     def test_missing_engine_stops_before_creating_output(self):

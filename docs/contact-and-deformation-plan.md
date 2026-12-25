@@ -723,7 +723,7 @@ and tissue behavior rather than applying generic numeric gates or species-specif
 fixes. Prioritize shared tissue/attachment and deformation quality over further fluid
 fidelity. The tools should make good results achievable and quick to improve, not
 restrict every agent to canned motion or claim naturalness from validation alone.
-Leave landmark fitting and the stock-gait decision to phase 10. Do not require every
+Move the stock-gait decision into the optimization pass below; leave landmark fitting to phase 10. Do not require every
 tool to demonstrate value across every creature, create a large permanent benchmark
 or reintroduce showcase files and catalogs.
 
@@ -765,6 +765,78 @@ when the result is ready, run full checks on the exact kept export, then return 
 iteration if needed. Land focused optimization fixes separately from phase 9's
 integration so any remaining physics review does not block design work, and start
 phase 10 from the integrated optimized tree.
+
+### 9.6 Gait and gate audit (part of workflow optimization)
+
+The existing walking tools already include configurable foot phases, duty/stride,
+girdle and pastern cycles, and optional whole-body coordination
+(`motion plan`, `motion.wholeBody`, the gait and walks guides). Do not introduce a
+second quadruped gait engine tuned to a single dog, freeze anatomical defaults, or
+make all walkers move alike. Audit the existing legacy quadruped fallback separately:
+its fore/hind-specific phase, pastern, curl, lift and tail/head defaults resemble a
+canine template. The normal animator's walk is a different route with generic
+phase, stride and whole-body heuristics; do not assume every stiff walk comes from
+the fallback. Use the actual dispatch report and isolate which motion parameters or
+coordination produce the stiffness. Retain useful gait-specific behavior only when
+appropriate to the authored motion; avoid silently imposing dog-derived values on
+other body plans. Improve shared authoring controls and custom tracks from relevant source motion;
+phase 10 fitting can build on the outcome. Use a real
+dog walk as one off-repository reference when appropriate, not as a template to
+impose on unrelated creatures.
+
+For stiff locomotion, fit/inspect the relationship between foot support and swing,
+body forward travel and weight transfer, pelvis/chest counter-rotation, spine bend,
+shoulder/hip translation where the rig supports it, coordinated knee/pastern and
+foot roll, and head/tail follow-through when present. These are independently
+editable motion relationships and observed trajectories, not compulsory dog-like
+features. Other body plans should be able to use arbitrary limb groups, contacts
+or non-grounded movement. Preserve the creature's intended anatomy and distinguish
+incorrect joint motion from skin deformation that requires its own correction.
+Do not assume a gait generator is necessary. Before committing to retaining or
+reworking either path, run a bounded comparative trial on the same rigs and motion
+briefs: current generated gait (including fallback where it actually dispatches),
+native generic/whole-body gait with the fallback bypassed, and agent-authored
+tracks using the ordinary joint/trajectory/plant tools without any generated gait.
+Reference fitting is phase 10 follow-up, not a prerequisite for this audit. Use several unlike
+stances/body plans and speeds, identical reference criteria and comparable iteration
+budgets. Compare natural-speed appearance, support/body transfer, joint motion,
+contact/skin quality, ability to express the intended action, and actual agent
+time/effort to reach a usable result. Distinguish generated gait quality from
+rig/weighting issues; numerical gates alone are not success. In particular, measure
+whether fresh agents leave a poor generated gait untouched and deliver it as finished,
+rather than merely timing how quickly a starting gait is generated. Score the final
+autonomously iterated result against the brief. Keep the trial small,
+off-repository for creature builds, and do not turn it into a mandatory per-asset
+A/B workflow.
+
+Before spending on that trial, verify the comparison arms with a tiny exported
+tracks/ops-only control. An authored clip may still inherit a stock `base` or a
+locomotion `from` underlay; an `authored tracks` label alone does not establish
+independence. Inspect dispatch, pose curves and actual exported root travel. Compare
+matched in-place clips for visual coordination if independent root travel is not
+available; do not infer world-space foot planting from an in-place trial. For
+traveling comparisons, use the same verified explicit root trajectory in each arm.
+Retain the unedited starting samples and compare the final hip/chest/foot curves
+and normal-speed appearance to establish whether the agent improved the stock
+motion at all; do not score a passing check or unchanged wrapper as improvement.
+
+Make an evidence-based decision: consolidate genuinely useful behavior into a single
+generic, optional gait/coordination tool if that improves outcomes; alternatively
+retain only the useful low-level mechanisms (support scheduling, foot trajectories,
+IK, body transfer and motion tracks), and remove redundant stock gait generators
+if direct authoring/fitting produces equal or better motion with less complexity.
+Retire the legacy canine-shaped fallback if it provides no distinct demonstrated
+benefit; preserve useful expressive behavior as authored controls, not compatibility
+routes or animal-specific defaults. Do not add another solver or impose a generic
+gait on non-walking actions. If the evidence is mixed, keep bounded optional tools
+and document when they help rather than hardcoding a default.
+
+Audit existing validation gates alongside gait behavior, focusing on whether they help
+an agent identify and correct actual problems. Keep fast optional diagnostics and
+final export correctness checks, but remove redundant process enforcement, unnecessary
+preview blocking and misleading proxies for naturalness. An agent may choose how to
+review and iterate; passing checks alone does not make an asset good. No mandatory
+per-asset gait comparison, audit checklist or additional workflow stage.
 
 ## Phase 10: Generic landmark-to-animation fitting and motion-capture retargeting (after physics and workflow optimization)
 
@@ -846,7 +918,7 @@ Verify the adapters with small procedurally created text/marker fixtures and kno
 poses, axis/unit conversions, nontrivial channel order, root motion, noisy/missing
 markers, partial mappings and different target proportions. Validate retargeted
 tracks, normal-speed preview, saved GLB playback and contact/loop behavior through
-10.4. Use a user-provided or appropriately licensed recording off-repository in an
+10.3. Use a user-provided or appropriately licensed recording off-repository in an
 optional realistic trial. No bundled mocap datasets, animal clip catalog, external
 service, AI training, mandatory import stage or mandatory motion-capture dependency
 for ordinary modeling and animation.
@@ -874,72 +946,7 @@ Write ordinary editable recipe tracks/corrections into a candidate, compatible w
 try/keep/kept, existing contact repair and optional phase-9 refinement; do not replace
 authored data or bake physics by default.
 
-### 10.3 Natural gait coordination, not a dog-specific solver
-
-The existing walking tools already include configurable foot phases, duty/stride,
-girdle and pastern cycles, and optional whole-body coordination
-(`motion plan`, `motion.wholeBody`, the gait and walks guides). Do not introduce a
-second quadruped gait engine tuned to a single dog, freeze anatomical defaults, or
-make all walkers move alike. Audit the existing legacy quadruped fallback separately:
-its fore/hind-specific phase, pastern, curl, lift and tail/head defaults resemble a
-canine template. The normal animator's walk is a different route with generic
-phase, stride and whole-body heuristics; do not assume every stiff walk comes from
-the fallback. Use the actual dispatch report and isolate which motion parameters or
-coordination produce the stiffness. Retain useful gait-specific behavior only when
-appropriate to the authored motion; avoid silently imposing dog-derived values on
-other body plans. Make the fitter useful for improving shared controls or producing
-custom tracks from the relevant source motion. Use a real
-dog walk as one off-repository reference when appropriate, not as a template to
-impose on unrelated creatures.
-
-For stiff locomotion, fit/inspect the relationship between foot support and swing,
-body forward travel and weight transfer, pelvis/chest counter-rotation, spine bend,
-shoulder/hip translation where the rig supports it, coordinated knee/pastern and
-foot roll, and head/tail follow-through when present. These are independently
-editable motion relationships and observed trajectories, not compulsory dog-like
-features. Other body plans should be able to use arbitrary limb groups, contacts
-or non-grounded movement. Preserve the creature's intended anatomy and distinguish
-incorrect joint motion from skin deformation that requires its own correction.
-Do not assume a gait generator is necessary. Before committing to retaining or
-reworking either path, run a bounded comparative trial on the same rigs and motion
-briefs: current generated gait (including fallback where it actually dispatches),
-native generic/whole-body gait with the fallback bypassed, and agent-authored
-tracks using the ordinary joint/trajectory/plant tools without any generated gait.
-Once available, include reference fitting on the same rig. Use several unlike
-stances/body plans and speeds, identical reference criteria and comparable iteration
-budgets. Compare natural-speed appearance, support/body transfer, joint motion,
-contact/skin quality, ability to express the intended action, and actual agent
-time/effort to reach a usable result. Distinguish generated gait quality from
-rig/weighting issues; numerical gates alone are not success. In particular, measure
-whether fresh agents leave a poor generated gait untouched and deliver it as finished,
-rather than merely timing how quickly a starting gait is generated. Score the final
-autonomously iterated result against the brief. Keep the trial small,
-off-repository for creature builds, and do not turn it into a mandatory per-asset
-A/B workflow.
-
-Before spending on that trial, verify the comparison arms with a tiny exported
-tracks/ops-only control. An authored clip may still inherit a stock `base` or a
-locomotion `from` underlay; an `authored tracks` label alone does not establish
-independence. Inspect dispatch, pose curves and actual exported root travel. Compare
-matched in-place clips for visual coordination if independent root travel is not
-available; do not infer world-space foot planting from an in-place trial. For
-traveling comparisons, use the same verified explicit root trajectory in each arm.
-Retain the unedited starting samples and compare the final hip/chest/foot curves
-and normal-speed appearance to establish whether the agent improved the stock
-motion at all; do not score a passing check or unchanged wrapper as improvement.
-
-Make an evidence-based decision: consolidate genuinely useful behavior into a single
-generic, optional gait/coordination tool if that improves outcomes; alternatively
-retain only the useful low-level mechanisms (support scheduling, foot trajectories,
-IK, body transfer and motion tracks), and remove redundant stock gait generators
-if direct authoring/fitting produces equal or better motion with less complexity.
-Retire the legacy canine-shaped fallback if it provides no distinct demonstrated
-benefit; preserve useful expressive behavior as authored controls, not compatibility
-routes or animal-specific defaults. Do not add another solver or impose a generic
-gait on non-walking actions. If the evidence is mixed, keep bounded optional tools
-and document when they help rather than hardcoding a default.
-
-### 10.4 Review, performance and completion
+### 10.3 Review, performance and completion
 
 Expose a focused fit command through the same capability index/CLI/MCP help. Return
 landmark coverage, residuals in pixels or metres as appropriate, uncertainty and

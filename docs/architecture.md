@@ -37,6 +37,7 @@ A model made elsewhere can join a recipe through
 | [Resting on the ground](../rust/docs/pads.md) | A morph is applied before the joints bend the skin, so on a tilted body its push isn't straight up. Every key is solved on the final posed skin. |
 | [Soft skin](../rust/docs/soft.md) | The dent is worked out for each place and key, then a few keys' dents are kept as shapes. A fixed grid of dents left a hollow round the limb and took many times more shapes. |
 | [Mending](../rust/docs/mend.md) | Skin is relaxed towards its form at rest from small bends up. From the full bend alone it settles into folds. |
+| [Rings round a joint](../rust/docs/limb-shape.md#keep-the-form-of-a-bend-with-fewer-triangles) | Each ring is a line of equal skin weight, so its points turn together. A detail level may drop a whole ring but not break one. Finer clay in the full mesh doesn't help here, because the smaller levels throw it away. |
 | [Loose skin](../rust/docs/loose.md) | An area moves as one lump. Linked areas let a jolt travel, without a simulation. |
 | [Layers of feathers and scales](../rust/docs/rows.md) | Lifting pieces apart isn't enough on a bending back. Pieces that follow each other must open about their roots. |
 | [Folding](../rust/docs/drivers.md) | One value turns every joint, each over its own range and with its own delay, as animators rig a wing. |

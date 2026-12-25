@@ -177,7 +177,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         // Shapes that are on together are looked at together as well, as they play.
         let mixed = mixes(&asset, &clips);
         let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
-            locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect() };
+            locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
         let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
         let mut split = vec![];
         for l in &mut lods {
@@ -207,6 +207,14 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
             regions: regions_of(&asset, Some(&l.source)), targets: targets_of(&asset, Some(&l.source)), object: None,
         }).collect();
+        // What each level has left of the rings, which it may not have had room for.
+        if !asset.rings.on.is_empty() {
+            let bones: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
+            for row in asset.report["skinRings"].as_array_mut().unwrap().iter_mut().filter(|r| r["rings"] != 0) {
+                let bone = bones.iter().position(|b| row["bone"] == b.as_str()).unwrap();
+                row["levels"] = lods.iter().map(|l| { let mut v = asset.rings.level(bone, &l.rings, &l.source); v["triangles"] = json!(l.indices.len() / 3); v }).collect();
+            }
+        }
         lods_out = lods;
         (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
     };

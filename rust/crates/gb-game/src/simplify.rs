@@ -358,7 +358,7 @@ pub(crate) fn simplify(
     uvs_and_groups: Option<(&[f32], &[u32])>,
     skin: Option<(&[u16], &[f32])>,
 ) -> Vec<u32> {
-    simplify_locked(indices, positions, normals, target_tris, uvs_and_groups, skin, None, &[])
+    simplify_locked(indices, positions, normals, target_tris, uvs_and_groups, skin, None, &[], None)
 }
 
 /// [`simplify`], never collapsing away a `locked` vertex (any wedge of it):
@@ -374,6 +374,7 @@ pub(crate) fn simplify_locked(
     skin: Option<(&[u16], &[f32])>,
     locked: Option<&[bool]>,
     shapes: &[&[[f32; 3]]],
+    rings: Option<&crate::lod::Kept>,
 ) -> Vec<u32> {
     if indices.len() / 3 <= target_tris {
         return indices.to_vec();
@@ -493,6 +494,8 @@ pub(crate) fn simplify_locked(
                 continue;
             }
             let (ab, ba) = (legal_src(&r, e, e.a) && !pinned[a], legal_src(&r, e, e.b) && !pinned[b]);
+            // A vertex of a ring only goes along its ring.
+            let (ab, ba) = rings.map_or((ab, ba), |g| (ab && g.along(a, b), ba && g.along(b, a)));
             if !ab && !ba {
                 continue;
             }
@@ -569,6 +572,7 @@ pub(crate) fn simplify_locked(
             }
             for rev in [choice.rev, !choice.rev] {
                 let (src, dst) = if rev { (e.b, e.a) } else { (e.a, e.b) };
+                if rings.is_some_and(|g| !g.along(src as usize, dst as usize)) { continue; }
                 serial = serial.wrapping_add(1);
                 if serial == 0 {
                     stamp.fill(0);

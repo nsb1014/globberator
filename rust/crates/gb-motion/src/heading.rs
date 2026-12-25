@@ -127,6 +127,7 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         uncaged: None,
         reshape: asset.reshape.as_ref().map(|r| r.turned(angle)),
         rests: vec![],
+        rings: asset.rings.clone(),
     };
     Ok((out, turned))
 }

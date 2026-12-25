@@ -47,6 +47,8 @@ pub struct Asset {
     pub reshape: Option<crate::cage::Reshape>,
     /// Where each vertex was before the cages, in the recipe's space. Empty without any.
     pub rests: Vec<V3>,
+    /// Edges that run round joints.
+    pub rings: crate::rings::Rings,
 }
 
 /// A shape that came on only after the holds of a clip were solved.
@@ -306,7 +308,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![],
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![], rings: Default::default(),
     };
     if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
@@ -613,9 +615,10 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![],
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![], rings: Default::default(),
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
+    if !opts.uncaged { crate::rings::apply(&mut asset, recipe)?; }
     if !draft { crate::stretch::apply(&mut asset)?; crate::pads::apply(&mut asset)?; crate::glide::shapes(&mut asset); crate::soft::apply(&mut asset)?; }
     crate::invariants::validate(&asset)?;
     Ok(asset)

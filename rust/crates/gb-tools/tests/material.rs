@@ -140,7 +140,7 @@ fn surfaces_that_lie_together_keep_their_own_material() {
 fn a_texel_that_misses_the_clay_is_painted_too() {
     let r = Recipe::from_value(recipe(json!({"all": {"color": [0, 1, 0], "roughness": 0.3}}))).unwrap();
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-    let dense = gb_game::lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, locked: None, shapes: vec![] };
+    let dense = gb_game::lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, locked: None, shapes: vec![], rings: &Default::default() };
     let (mut lods, _) = gb_game::build_lods(&dense, &[3000], 256).unwrap();
     let l = &mut lods[0];
     l.tangents = gb_game::mikk_tangents(&l.positions, &l.normals, &l.uvs, &l.indices).0;

@@ -61,6 +61,38 @@ Joints and feet stay where they were, and one limb never takes on another's bone
 Where limbs stand so close that their spreads want the same skin, each gets a part of it. The build report's `skinSpread` has a row for
 each joint, and `settled` is false if the solver ran out of rounds.
 
+## Keep the form of a bend with fewer triangles
+
+The clay's triangles don't follow the joints, and a detail level keeps the ones that matter at rest. A shoulder or a knee
+that bends far then goes angular in the smaller levels. Modelers put loops of edges round such a joint. `rings` does that
+for the joints you name:
+
+```json
+{"skin": {"rings": ["arm_0", "hind_1"]}}
+```
+
+- **Name the bone below the joint:** `hind_1` for the knee, `fore_0` for the shoulder. Without `_L` or `_R` it means both sides. A
+  limb's `uid` means all its joints.
+- **Name only joints that bend far.** Rings take triangles from the rest of the body. A level has the same count as before and
+  keeps only as many rings as it has room for, so a list of every small joint does little for any of them. The most is 24
+  joints, counting both sides.
+- **What to expect:** in tests on a shoulder, a hip, an elbow and a knee, a far bend was 15 to 55% nearer to the full skin at 6,000 and
+  2,500 triangles. The form at rest got a little rougher at some joints at 2,500. At 14,000 there is little to gain.
+- **What it can't do:** it doesn't change how the skin bends. For a crease or a tear use `skinSpread`, or
+  [mend the bend](mend.md).
+- **Look at it:** `build RECIPE.json --out DIR`, then `render --glb DIR/NAME.glb --lod 2 --clip CLIP --frames 8 --wire --out DIR`.
+
+It covers the clay, not feathers, plates or a mesh of its own. `build` prints `skinRings`, with a row for each joint:
+
+- `rings`, `apart` and `around` are what was cut into the full skin: how many, how far apart and how long. A joint that no clay
+  blends across has 0 and says `why`.
+- `levels` is what each detail level kept, largest first. `at` is where, by how much of the skin goes with the bone: 0.5 is the
+  middle of the bend. `points` is how many points it has on each of those, and `leftOut` how many rings it doesn't have. An empty
+  list means that the level had no room for that joint. Name fewer joints, or give it more triangles.
+
+The cuts leave the skin where it was at rest. In a bend the full skin moves a hair, because an edge now bends where it was
+straight. A dent from [soft skin](soft.md) can settle a little differently.
+
 ## Paddles and other forms
 
 A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above

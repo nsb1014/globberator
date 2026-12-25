@@ -510,7 +510,7 @@ fn dents(glb: &Path, region: Option<&str>, up: usize) -> Vec<f64> {
 
 /// A body that narrows to its ends and bulges nowhere has no dent in its outline: the rounded end goes on as the trunk was going.
 /// Half a ball leaves a crease with a knob behind it, and a recipe that doesn't say still gets that. One narrows fast to a blunt
-/// rear, one at both ends, and others have sections of their own or a flatter belly. The last is a volume along a path, over a trunk.
+/// rear, one at both ends, and others have sections of their own, a flatter belly or a bend. The last is a volume along a path, over a trunk.
 #[test]
 fn a_trunk_that_narrows_ends_without_a_crease() {
     let dir = scratch("v4-ends");
@@ -521,10 +521,12 @@ fn a_trunk_that_narrows_ends_without_a_crease() {
     for s in own["spine"].as_array_mut().unwrap() { let c = ten(s["w"].as_f64().unwrap(), s["h"].as_f64().unwrap()); s["contour"] = c; }
     let mut uneven = blunt.clone();
     for s in uneven["spine"].as_array_mut().unwrap() { s["ventral"] = json!(0.8 * s["h"].as_f64().unwrap()); }
+    let mut bent = blunt.clone();
+    for (s, x) in bent["spine"].as_array_mut().unwrap().iter_mut().zip([0.09, 0.05, 0.0, 0.06]) { s["x"] = json!(x); }
     let mut path = slim.clone();
     path["parts"] = json!([{"uid": "roll", "part": "volume", "mirror": false, "params": {"anchors": [{"station": "r1", "at": [0, 0.5, 0]}, {"station": "r2", "at": [0, 0.5, 0]}],
         "width": [[0, 0.1], [0.8, 0.1], [1, 0.04]], "depth": [[0, 0.08], [0.8, 0.08], [1, 0.035]]}}]);
-    for (name, region, mut r) in [("blunt", None, blunt), ("slim", None, slim), ("own", None, own), ("uneven", None, uneven), ("path", Some("roll"), path)] {
+    for (name, region, mut r) in [("blunt", None, blunt), ("slim", None, slim), ("own", None, own), ("uneven", None, uneven), ("bent", None, bent), ("path", Some("roll"), path)] {
         let dented = |caps: Value, r: &mut Value| -> Vec<Vec<f64>> {
             r["body"]["params"]["caps"] = caps.clone();
             if region.is_some() { r["parts"][0]["params"]["caps"] = caps; }

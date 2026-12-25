@@ -276,6 +276,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("trunk-frames", "spine", "bend trunk curve body roll asymmetric flat belly cross section spine shape torso hump back"),
     ("creature-assembly", "limbs, parts", "add legs limbs body put together mount seat join parts how many legs"),
     ("limb-shape", "limbs", "muscular thigh haunch shoulder calf leg looks like a tube cylinder sausage paddle profile limb thickness tapers"),
+    ("limb-shape#let-a-limb-or-a-head-flow-into-the-body", "limbs.rootBlend", "stuck on glued separate pieces cap knob lump at the join seam where a part meets smooth continuous flow into blend neck organic"),
     ("limb-shape#let-the-skin-follow-a-deep-swing", "limbs", "shoulder tears armpit crotch skin web stretches between leg and body when it swings follow skin spread"),
     ("limb-shape#keep-the-form-of-a-bend-with-fewer-triangles", "skin.rings", "knee elbow looks angular faceted in smaller low detail level lod bend rings edge loops"),
     ("tips-and-hinges", "limbs.tip", "foot feet hand claws toes hoof fingers hinge lid flap thumb"),

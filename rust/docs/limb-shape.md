@@ -38,6 +38,23 @@ Between two sections the shape flows smoothly and never swells past either. The 
 4. **Keep the inner side flat,** so that two thighs don't meet.
 5. **Look at it bent:** `rom RECIPE --joints hind_0_L --out DIR` draws the joint both ways.
 
+## Let a limb or a head flow into the body
+
+A limb or a head can share one skin with the body and still look stuck on, with a round cap where it begins. Its root is too far out, or
+its blend too narrow. Fix it in this order:
+
+1. **Sink the root.** `mount.depth` is how far out from the middle of the body the joint sits: 0 is the middle and 1 the surface. At 0.9 half
+   of a thick thigh stands out as a knob. Try 0.5 to 0.7, until the root's own roundness is inside.
+2. **Widen the blend.** `rootBlend` on a limb fills the crease at its root. It is 0.05 units unless you set it, which is narrow on a thick
+   limb. Try about the limb's first radius. On a head, a snout or another part, set `blend` in its `params`, or on each of its `shapes`.
+3. **Carry the muscle over the joint** with [`sections`](#make-it-look-alive) that start above it.
+
+Too much blend swells the body round the join and washes out small forms such as a brow. Keep `surface` as `joined`: `independent` and
+`separate` are for plates, shells and things that are worn, and never blend.
+
+Judge it in plain clay: `render RECIPE --views three_quarter,rear,top,head --out DIR`. The outline from above and behind shows a cap at once. Then look
+at the usual stance.
+
 ## Let the skin follow a deep swing
 
 Skin far from a joint has a long way to go when the limb turns. If only a narrow band takes part, it tears open on

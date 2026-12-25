@@ -17,8 +17,10 @@ globberator check RECIPE --only ground,overlap --clips walk
 | `bend` | Does each joint bend well alone, through its whole range? | A shape or joint edit |
 
 `overlap` is usually the slowest, and its cost grows with the length of the clips.
-Whether the file is valid is always checked. So are the findings that come free with
-a build, such as hidden pieces and layers that cut.
+Every recipe check still builds and validates the export and reports rest/build findings
+and authored invariants (such as required anatomy, declared connections and holds).
+`overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
+limits can also fail a check. For a quick visual edit without checks, use `try`.
 
 ## Results that still stand
 
@@ -28,13 +30,14 @@ share them. When you deliver, only what you haven't checked yet runs.
 
 | You changed | Runs again |
 | --- | --- |
-| Nothing | Nothing |
+| Nothing | Cached selectable checks are reused; the export is still built |
 | One clip | `clips`, `ground` and `pieces`, and `overlap` and `stretch` for that clip |
 | The shape or rig | Everything |
 | The engine | Everything |
 
-- `globberator check RECIPE --list` shows which checks already have a result for
-  this version, and runs none.
+- `globberator check --list` lists available checks without building. `globberator
+  check RECIPE --list` builds a temporary export to identify cached results for the
+  current version; it does not run missing selectable checks. It still costs a build.
 - `--fresh` runs them again.
 - `pass` is `null` while some checks have not run, or `false` if one that ran failed.
   `gates.complete` says whether all of them have a result. A partial check can't be

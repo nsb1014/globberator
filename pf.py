@@ -1,4 +1,4 @@
-"""Globberator command line entry point.
+"""Globberator Blender tool entry point (use the compiled globberator CLI for engine commands).
 
     python3 pf.py <command> ...            (pip install bpy numpy scipy pillow)
     blender -b -P pf.py -- <command> ...   (a regular Blender install)
@@ -11,8 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
 
 if args[:1] == ["rust"]:
-    from globberator import local_engine
-    code = local_engine.main(args[1:])
+    print("Use the compiled globberator CLI directly for engine commands. "
+          "For Blender, use pf.py handoff or pf.py bake-controls.", file=sys.stderr)
+    code = 2
+elif args and args[0] in ("handoff", "bake-controls"):
+    from globberator import handoff_cli
+    code = handoff_cli.main(args)
 elif args[:1] == ["glb"]:
     # `pf glb compare` and `verify` run without Blender; only `pf glb import` imports bpy.
     from globberator import glb_import  # noqa: E402

@@ -1,6 +1,7 @@
 """A clip preview shows that clip and nothing else. Needs bpy.
 
-Run python3 tests/clip_switch.py. Add a saved handoff scene to check that one.
+Run python3 tests/clip_switch.py, or blender -b -P tests/clip_switch.py --.
+Add a saved handoff scene after -- to check that one.
 """
 from pathlib import Path
 import sys
@@ -90,4 +91,5 @@ def show(arm, name):
 
 
 if __name__ == "__main__":
-    reopened(sys.argv[1]) if len(sys.argv) > 1 else main()
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    reopened(args[0]) if args else main()

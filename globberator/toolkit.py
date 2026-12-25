@@ -670,7 +670,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                 if c.data_path.startswith('pose.bones["'):
                     bone = c.data_path.split('"')[1]
                     if exact and bone in nondeform and bone.startswith("FK_"):
-                        raise ValueError(f"Clip {t.name} keys {bone}. Run pf rust bake-controls before exact export.")
+                        raise ValueError(f"Clip {t.name} keys {bone}. Run pf bake-controls before exact export.")
                     if bone in nondeform:
                         values = [k.co[1] for k in c.keyframe_points]
                         if values and max(values) - min(values) > 1e-5:

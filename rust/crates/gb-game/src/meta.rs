@@ -21,6 +21,7 @@ pub fn scale_asset(asset: &mut Asset, clips: &mut [Clip], s: f64) {
             if let Channel::Translation(v) = &mut t.channel { for p in v { for c in p.iter_mut() { *c = (*c as f64 * s) as f32; } } }
         }
     }
+    for r in &mut asset.rings.rows { r.apart *= s; r.around *= s; }
     asset.ground *= s;
 }
 

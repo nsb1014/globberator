@@ -16,6 +16,20 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone, Copy, Debug)]
 pub struct Ring { pub bone: usize, pub nth: usize, pub of: usize, pub apart: f64, pub around: f64 }
 
+/// What a creature's skin has of them.
+#[derive(Clone, Debug, Default)]
+pub struct Rings {
+    /// For each vertex, which of `sets` it has. Empty without any rings.
+    pub on: Vec<u32>,
+    /// Sets of rings, counted from 0. The first is empty. Where two rings cross, a point is on both.
+    pub sets: Vec<Vec<u16>>,
+    pub rows: Vec<Ring>,
+}
+
+/// Names that are lists of more joints than this are a mistake: the smaller levels have room for a few.
+const JOINTS: usize = 24;
+/// The most points that the cuts may add.
+const POINTS: usize = 200_000;
 /// More than any level has use for. Each keeps as many as it has triangles for.
 const COUNT: usize = 9;
 
@@ -41,6 +55,9 @@ fn read(recipe: &Recipe, a: &Asset) -> Result<Option<Vec<usize>>> {
     }
     bones.sort_unstable();
     bones.dedup();
+    if bones.len() > JOINTS {
+        return wrong("", format!("it names {} joints, counting both sides, and {JOINTS} is the most", bones.len()), "Name only the joints that bend far. Use a bone's name in place of a limb's to leave the rest of the limb out");
+    }
     Ok(Some(bones))
 }
 
@@ -49,7 +66,7 @@ fn read(recipe: &Recipe, a: &Asset) -> Result<Option<Vec<usize>>> {
 struct Mid { ends: [u32; 2], t: f32 }
 
 pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
-    let Some(bones) = read(recipe, a)? else { return Ok(()) };
+    let Some(bones) = read(recipe, a)?.filter(|b| !b.is_empty()) else { return Ok(()) };
     let clay = a.mesh_start.first().copied().unwrap_or(a.vertex_count());
     // New points go in after the clay, and not after the meshes that follow it.
     let old = a.vertex_count();
@@ -57,21 +74,28 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
     let mut skin: Vec<([u16; 4], [f32; 4])> = (0..old).map(|v| ([0, 1, 2, 3].map(|k| a.skin_index[4 * v + k]), [0, 1, 2, 3].map(|k| a.skin_weight[4 * v + k]))).collect();
     let (meshes, mut faces): (Vec<[u32; 3]>, Vec<[u32; 3]>) = a.indices.chunks_exact(3).map(|f| [f[0], f[1], f[2]]).partition(|f| f[0] as usize >= clay);
     let mut mids: Vec<Mid> = vec![];
-    let mut on: Vec<u16> = vec![0; old];
+    let mut on: Vec<u32> = vec![0; old];
+    let mut sets: Vec<Vec<u16>> = vec![vec![]];
+    let mut known: HashMap<Vec<u16>, u32> = HashMap::from([(vec![], 0)]);
     let mut rows: Vec<Ring> = vec![];
     let parent: Vec<Option<usize>> = a.bones.iter().map(|b| b.parent).collect();
-    for b in bones {
-        let below: Vec<bool> = (0..a.bones.len()).map(|x| std::iter::successors(Some(x), |x| a.bones[*x].parent).any(|x| x == b)).collect();
+    let (lo, hi) = (0.5 / COUNT as f64, 1.0 - 0.5 / COUNT as f64);
+    let hangs: BTreeMap<usize, Vec<bool>> = bones.iter().map(|b| (*b, (0..a.bones.len()).map(|x| std::iter::successors(Some(x), |x| parent[*x]).any(|x| x == *b)).collect())).collect();
+    for b in &bones {
+        let below = &hangs[b];
         let share = |s: &([u16; 4], [f32; 4])| (0..4).filter(|k| below[s.0[*k] as usize]).map(|k| s.1[k] as f64).sum::<f64>();
+        let mut w: Vec<f64> = skin.iter().map(share).collect();
+        // Only the skin that blends across the joint is gone through again for each cut.
+        let (mut blend, whole): (Vec<[u32; 3]>, Vec<[u32; 3]>) = faces.into_iter().partition(|f| { let w = f.map(|v| w[v as usize]); w.iter().any(|w| *w < hi) && w.iter().any(|w| *w > lo) });
         let (first, mut around) = (rows.len(), vec![]);
         for n in 0..COUNT {
             let at = (2 * n + 1) as f64 / (2 * COUNT) as f64;
             // A point right on the line counts as past it, so that no cut has no length.
-            let w: Vec<f64> = skin.iter().map(|s| share(s) - at).map(|w| if w.abs() < 1e-6 { 1e-6 } else { w }).collect();
-            let id = (rows.len() + 1) as u16;
-            let (mut new, mut out, mut long) = (HashMap::<[u32; 2], u32>::new(), Vec::with_capacity(faces.len()), 0.0);
-            for f in &faces {
-                let up = f.map(|v| w[v as usize] > 0.0);
+            let past = |w: f64| if (w - at).abs() < 1e-6 { 1e-6 } else { w - at };
+            let id = rows.len() as u16;
+            let (mut new, mut out, mut long) = (HashMap::<[u32; 2], u32>::new(), Vec::with_capacity(blend.len()), 0.0);
+            for f in &blend {
+                let up = f.map(|v| past(w[v as usize]) > 0.0);
                 let ups = up.iter().filter(|x| **x).count();
                 if ups % 3 == 0 { out.push(*f); continue; }
                 let k = (0..3).find(|k| up[*k] == (ups == 1)).unwrap();
@@ -80,10 +104,17 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
                     let ends = [o.min(e), o.max(e)];
                     *new.entry(ends).or_insert_with(|| {
                         let [x, y] = ends.map(|v| v as usize);
-                        let t = (w[x] / (w[x] - w[y])) as f32;
+                        let [p, q] = [past(w[x]), past(w[y])];
+                        let t = (p / (p - q)) as f32;
                         positions.push(lerp3(positions[x], positions[y], t as f64));
-                        skin.push(mix(&skin[x], &skin[y], t, &parent));
-                        on.push(id);
+                        // An edge between two points of a ring is a piece of it, and so is a point on that edge.
+                        let mut set: Vec<u16> = sets[on[x] as usize].iter().filter(|r| sets[on[y] as usize].contains(r)).copied().collect();
+                        let mut sides: Vec<&Vec<bool>> = set.iter().map(|r| &hangs[&rows[*r as usize].bone]).collect();
+                        sides.push(below);
+                        skin.push(mix(&skin[x], &skin[y], t, &sides, &parent));
+                        w.push(share(&skin[skin.len() - 1]));
+                        set.push(id);
+                        on.push(*known.entry(set).or_insert_with_key(|set| { sets.push(set.clone()); (sets.len() - 1) as u32 }));
                         mids.push(Mid { ends, t });
                         (positions.len() - 1) as u32
                     })
@@ -91,18 +122,28 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
                 long += len(sub(positions[r as usize], positions[s as usize]));
                 out.extend([[o, r, s], [r, p, q], [r, q, s]]);
             }
-            faces = out;
+            blend = out;
+            if mids.len() > POINTS {
+                return Err(err("recipe.invalidField", recipe.name(), "/skin/rings".into(), format!("the rings would add more than {POINTS} points to the clay"), "Name fewer joints, or make clay.voxel larger"));
+            }
             if new.is_empty() { continue; }
             around.push(long);
-            rows.push(Ring { bone: b, nth: n, of: COUNT, apart: 0.0, around: long });
+            rows.push(Ring { bone: *b, nth: n, of: COUNT, apart: 0.0, around: long });
         }
         // How wide the skin between the first and the last ring is, by its area.
-        let (lo, hi) = (0.5 / COUNT as f64, 1.0 - 0.5 / COUNT as f64);
-        let area: f64 = faces.iter().filter(|f| { let m = f.iter().map(|v| share(&skin[*v as usize])).sum::<f64>() / 3.0; m > lo && m < hi })
+        let area: f64 = blend.iter().filter(|f| { let m = f.iter().map(|v| w[*v as usize]).sum::<f64>() / 3.0; m > lo && m < hi })
             .map(|f| { let [p, q, r] = f.map(|v| positions[v as usize]); 0.5 * len(cross(sub(q, p), sub(r, p))) }).sum();
         let apart = area / (around.iter().sum::<f64>() / around.len().max(1) as f64).max(1e-12) / (COUNT - 1) as f64;
         for r in &mut rows[first..] { r.apart = apart; }
+        faces = whole;
+        faces.append(&mut blend);
     }
+    a.report["skinRings"] = json!(bones.iter().map(|b| {
+        let l: Vec<&Ring> = rows.iter().filter(|r| r.bone == *b).collect();
+        let name = &a.bones[*b].name;
+        if l.is_empty() { return json!({"bone": name, "rings": 0, "why": "no clay blends across this joint"}); }
+        json!({"bone": name, "rings": l.len(), "apart": round_dp(l[0].apart, 4), "around": round_dp(l.iter().map(|r| r.around).sum::<f64>() / l.len() as f64, 4)})
+    }).collect::<Vec<_>>());
     let added = mids.len();
     if added == 0 { return Ok(()); }
 
@@ -115,7 +156,7 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
     let order: Vec<usize> = (0..clay).chain(old..old + added).chain(clay..old).collect();
     a.skin_index = order.iter().flat_map(|v| skin[*v].0).collect();
     a.skin_weight = order.iter().flat_map(|v| skin[*v].1).collect();
-    a.rings = order.iter().map(|v| on[*v]).collect();
+    a.rings = Rings { on: order.iter().map(|v| on[*v]).collect(), sets, rows };
     // Which part a point belongs to, or to whom its skin was lent, goes by its nearer end.
     let mut near: Vec<u32> = (0..old as u32).collect();
     for m in &mids { near.push(near[m.ends[usize::from(m.t > 0.5)] as usize]); }
@@ -135,12 +176,8 @@ pub fn apply(a: &mut Asset, recipe: &Recipe) -> Result<()> {
     }
     for m in &mut a.mesh_start { *m += added; }
     a.indices = faces.iter().chain(&meshes).flatten().map(|v| place(*v)).collect();
-    let mut by: BTreeMap<usize, Vec<&Ring>> = BTreeMap::new();
-    for r in &rows { by.entry(r.bone).or_default().push(r); }
-    a.report["skinRings"] = json!(by.iter().map(|(b, l)| json!({"bone": a.bones[*b].name, "rings": l.len(), "apart": round_dp(l[0].apart, 4), "around": round_dp(l.iter().map(|r| r.around).sum::<f64>() / l.len() as f64, 4)})).collect::<Vec<_>>());
     a.report["vertices"] = json!(a.vertex_count());
     a.report["triangles"] = json!(a.indices.len() / 3);
-    a.ring_rows = rows;
     Ok(())
 }
 
@@ -152,12 +189,31 @@ fn fill(v: &[f32], mids: &[Mid], clay: usize, mix: impl Fn([f32; 3], [f32; 3], f
     (0..clay).chain(old..all.len()).chain(clay..old).flat_map(|i| all[i]).collect()
 }
 
-/// The skin of a point between two. Four bones at most can hold it, and a limb keeps its share.
-fn mix(x: &([u16; 4], [f32; 4]), y: &([u16; 4], [f32; 4]), t: f32, parent: &[Option<usize>]) -> ([u16; 4], [f32; 4]) {
+/// The skin of a point between two. It can hold four bones, and of more the smallest gives its weight to the
+/// nearest that goes the same way at each of the point's `rings`, given as the bones below each joint. So the
+/// point stays on them.
+fn mix(x: &([u16; 4], [f32; 4]), y: &([u16; 4], [f32; 4]), t: f32, rings: &[&Vec<bool>], parent: &[Option<usize>]) -> ([u16; 4], [f32; 4]) {
     let mut m: Vec<(usize, f64)> = vec![];
     for (s, by) in [(x, 1.0 - t), (y, t)] { for k in 0..4 { let (b, w) = (s.0[k] as usize, (s.1[k] * by) as f64); if w > 0.0 { match m.iter_mut().find(|e| e.0 == b) { Some(e) => e.1 += w, None => m.push((b, w)) } } } }
-    let m = crate::spread::four(m, parent);
+    m.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    while m.len() > 4 {
+        let same = |a: usize, b: usize| rings.iter().all(|r| r[a] == r[b]);
+        let last = (0..m.len()).rev().find(|k| m.iter().enumerate().any(|(o, e)| o != *k && same(e.0, m[*k].0)));
+        let (b, w) = m.remove(last.unwrap_or(m.len() - 1));
+        let to = crate::spread::nearest(b, m.iter().map(|e| e.0).enumerate().filter(|o| last.is_none() || same(o.1, b)), parent).unwrap();
+        m[to].1 += w;
+    }
     let all: f64 = m.iter().map(|e| e.1).sum();
     let at = |k: usize| m.get(k).map_or((0, 0.0), |e| (e.0 as u16, (e.1 / all) as f32));
     ([0, 1, 2, 3].map(|k| at(k).0), [0, 1, 2, 3].map(|k| at(k).1))
+}
+
+impl Rings {
+    /// Each level's own rings, by the share of skin that goes with the bone, and how many points it has on them.
+    /// `kept` are a level's rings and `source` its vertices in the full mesh.
+    pub fn level(&self, bone: usize, kept: &[bool], source: &[u32]) -> Value {
+        let mine: Vec<u16> = (0..self.rows.len()).filter(|r| self.rows[*r].bone == bone && kept[*r]).map(|r| r as u16).collect();
+        let points: std::collections::BTreeSet<u32> = source.iter().copied().filter(|v| self.sets[self.on[*v as usize] as usize].iter().any(|r| mine.contains(r))).collect();
+        json!({"at": mine.iter().map(|r| { let r = &self.rows[*r as usize]; round_dp((2 * r.nth + 1) as f64 / (2 * r.of) as f64, 3) }).collect::<Vec<_>>(), "points": points.len()})
+    }
 }

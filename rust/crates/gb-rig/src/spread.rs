@@ -80,24 +80,28 @@ fn add_to(mix: &mut Vec<(usize, f64)>, bone: usize, w: f64) { match mix.iter_mut
 
 /// The skin holds four bones. One that has to go gives its weight to the nearest that stays, a
 /// knee's to the hip or the ankle and not to the body, so that a limb keeps its share.
-pub(crate) fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64)> {
+fn four(mut mix: Vec<(usize, f64)>, parent: &[Option<usize>]) -> Vec<(usize, f64)> {
     mix.retain(|e| e.1 > 0.0);
     mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let up = |b: usize| -> Vec<usize> { std::iter::successors(Some(b), |b| parent[*b]).collect() };
     for (b, w) in mix.split_off(mix.len().min(4)) {
-        let from = up(b);
-        // Steps through the tree, and for as many steps the one that shares more of the way up.
-        let near = (0..mix.len()).min_by_key(|k| {
-            let to = up(mix[*k].0);
-            let same = from.iter().rev().zip(to.iter().rev()).take_while(|(a, b)| a == b).count();
-            (from.len() + to.len() - 2 * same, usize::MAX - same)
-        });
-        if let Some(k) = near { mix[k].1 += w; }
+        if let Some(k) = nearest(b, mix.iter().map(|e| e.0).enumerate(), parent) { mix[k].1 += w; }
     }
     let sum: f64 = mix.iter().map(|e| e.1).sum();
     mix.iter_mut().for_each(|e| e.1 /= sum.max(1e-12));
     mix.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     mix
+}
+
+/// Which of some bones, each with its key, is the fewest steps through the tree from `bone`, and for as many
+/// steps the one that shares more of the way up.
+pub(crate) fn nearest(bone: usize, among: impl Iterator<Item = (usize, usize)>, parent: &[Option<usize>]) -> Option<usize> {
+    let up = |b: usize| -> Vec<usize> { std::iter::successors(Some(b), |b| parent[*b]).collect() };
+    let from = up(bone);
+    among.min_by_key(|(_, b)| {
+        let to = up(*b);
+        let same = from.iter().rev().zip(to.iter().rev()).take_while(|(a, b)| a == b).count();
+        (from.len() + to.len() - 2 * same, usize::MAX - same)
+    }).map(|(k, _)| k)
 }
 
 struct Joint<'a> { name: &'a str, own: Option<usize>, k: f64, at: V3, long: f64, bone: usize, above: usize }

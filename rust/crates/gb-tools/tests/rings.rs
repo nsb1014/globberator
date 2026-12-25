@@ -107,23 +107,53 @@ fn a_far_bend_keeps_its_form_with_fewer_triangles() {
     }); });
 }
 
-/// At every level the edges go all the way round: no triangle has one corner on the body's side of
-/// the middle ring and one on the limb's. A point holds four bones at most, which moves a few a little off it.
+/// Two short legs close together, whose joints' blends run into each other and into the other side's.
+fn crowded() -> Value {
+    let mut r = striding(0.0, 60.0);
+    r["limbs"][0]["segments"] = json!([[0.02, -0.13, 0.03], [0.0, -0.16, -0.04]]);
+    r["clay"] = json!({"voxel": 0.01, "smoothing": 3, "weightFalloff": 0.06});
+    pinned(r, "hind_0")
+}
+
+/// Every ring that the report says a level kept goes all the way round in the file, also where the rings of two
+/// joints cross: no triangle has one corner on the body's side of it and one on the limb's.
 #[test]
-fn no_triangle_crosses_the_middle_ring_at_any_level() {
-    for (name, bone, r) in bends().into_iter().skip(1).step_by(2) {
-        for (rings, f) in [(true, build(&format!("{name}-round"), &ringed(&r, json!([bone])), &LEVELS[1..])), (false, build(&format!("{name}-none"), &r, &LEVELS[1..]))] {
-            for lod in 0..3 { for side in ["L", "R"] {
-                let w = f.share(lod, &format!("{bone}_{side}"));
-                // Between the hips the other side's rings run through these.
-                let other = f.share(lod, &format!("{bone}_{}", if side == "L" { "R" } else { "L" }));
-                let on = w.iter().filter(|w| (*w - 0.5).abs() < 2e-3).count();
-                let over = f.skin.meshes[lod].triangles.iter().filter(|t| t.iter().all(|v| other[*v] < 0.05) && t.iter().any(|v| w[*v] < 0.49) && t.iter().any(|v| w[*v] > 0.51)).count();
-                println!("{name} {side} lod{lod} {rings}: {on} on it, {over} across");
-                assert!(if rings { over == 0 && on >= 6 } else { over > 6 }, "{name} {side} lod{lod} {rings}: {on} {over}");
-            } }
+fn no_triangle_crosses_a_ring_that_a_level_kept() {
+    let mut crossed = 0;
+    for (name, on, r) in [("hip", json!(["hind_0"]), bends().remove(1).2), ("knee", json!(["hind_1"]), knee()), ("crowded", json!(["hind"]), crowded())] {
+        let (f, plain) = (build(&format!("{name}-round"), &ringed(&r, on), &LEVELS[1..]), build(&format!("{name}-none"), &r, &LEVELS[1..]));
+        for lod in 0..3 {
+            let (mut rings, mut cut) = (vec![], 0);
+            for row in f.report["skinRings"].as_array().unwrap() {
+                if row["rings"] == 0 { println!("{row}"); assert!(row["why"].is_string() && name == "crowded"); continue; }
+                let (bone, level) = (row["bone"].as_str().unwrap(), &row["levels"][lod]);
+                assert_eq!(level["triangles"].as_u64().unwrap() as usize, f.skin.meshes[lod].triangles.len());
+                let (w, was) = (f.share(lod, bone), plain.share(lod, bone));
+                for at in level["at"].as_array().unwrap().iter().map(|a| a.as_f64().unwrap()) {
+                    // A point holds four bones at most, which moves a few a little off the line.
+                    let across = |f: &File, w: &[f64]| f.skin.meshes[lod].triangles.iter().filter(|t| t.iter().any(|v| w[*v] < at - 0.012) && t.iter().any(|v| w[*v] > at + 0.012)).count();
+                    let on: std::collections::BTreeSet<[u64; 3]> = (0..w.len()).filter(|v| (w[*v] - at).abs() < 0.012).map(|v| f.skin.meshes[lod].positions[v].map(f64::to_bits)).collect();
+                    assert!(across(&f, &w) == 0 && on.len() >= 4 && level["points"].as_u64().unwrap() >= 4, "{name} {bone} lod{lod} at {at}: {} across, {} on it", across(&f, &w), on.len());
+                    cut += across(&plain, &was);
+                    rings.push((bone.to_string(), at, on));
+                }
+            }
+            for (i, a) in rings.iter().enumerate() { crossed += rings[..i].iter().filter(|b| a.0 != b.0 && a.2.intersection(&b.2).next().is_some()).count(); }
+            println!("{name} lod{lod}: {} rings, {cut} across without", rings.len());
+            assert!(if name == "crowded" { lod > 0 || !rings.is_empty() } else { rings.len() >= 2 && cut > 6 }, "{}", f.report["skinRings"]);
         }
     }
+    println!("{crossed} pairs of rings cross");
+    assert!(crossed > 4, "{crossed}");
+}
+
+/// A level keeps the same rings whatever size the creature is delivered at.
+#[test]
+fn a_creatures_size_changes_none_of_it() {
+    let r = ringed(&knee(), json!(["hind_1"]));
+    let kept = [1.0, 0.05, 20.0].map(|s| { let mut r = r.clone(); r["scale"] = json!({"metersPerUnit": s}); let f = build(&format!("size-{s}"), &r, &LEVELS[1..]); f.report["skinRings"].as_array().unwrap().iter().flat_map(|r| r["levels"].as_array().unwrap().iter().map(|l| l["at"].to_string()).collect::<Vec<_>>()).collect::<Vec<_>>() });
+    println!("{:?}", kept[0]);
+    assert!(kept[0] == kept[1] && kept[0] == kept[2] && kept[0].iter().all(|k| k != "[]"), "{kept:?}");
 }
 
 /// The cuts themselves move nothing, bent or not, whatever else the skin does: slide, dent, stretch, or
@@ -165,8 +195,14 @@ fn a_cut_moves_no_skin() {
 #[test]
 fn what_it_cannot_do_it_says_and_where() {
     let root = gb_rig::assemble(&Recipe::from_value(seal()).unwrap(), &Default::default()).unwrap().bones[0].name.clone();
-    for (v, at, what) in [(json!(true), "/skin/rings", "list of the joints"), (json!([1]), "/skin/rings", "list of the joints"), (json!(["fin", "wing"]), "/skin/rings/1", "Bones are"), (json!([root]), "/skin/rings/0", "is the root")] {
-        let e = gb_rig::assemble(&Recipe::from_value(ringed(&seal(), v)).unwrap(), &Default::default()).err().unwrap();
+    let mut many = seal();
+    let mut long = many["limbs"][0].clone();
+    long["uid"] = json!("long");
+    long["segments"] = json!(vec![[0.02, 0.0, 0.0]; 13]);
+    long["radii"] = json!(vec![0.03; 14]);
+    many["limbs"].as_array_mut().unwrap().push(long);
+    for (v, at, what) in [(json!(true), "/skin/rings", "list of the joints"), (json!([1]), "/skin/rings", "list of the joints"), (json!(["long"]), "/skin/rings", "24 is the most"), (json!(["fin", "wing"]), "/skin/rings/1", "Bones are"), (json!([root]), "/skin/rings/0", "is the root")] {
+        let e = gb_rig::assemble(&Recipe::from_value(ringed(&many, v)).unwrap(), &Default::default()).err().unwrap();
         let e = format!("{e:?}");
         assert!(e.contains(at) && e.contains(what), "{e}");
     }

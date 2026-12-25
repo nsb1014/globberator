@@ -66,7 +66,7 @@ fn crease(voxel: f64, width: f64, depth: f64) -> Row {
     let spread = stations.iter().cloned().fold(f64::INFINITY, f64::min);
     // Normals from the edited surface, then the game LODs.
     asset.normals = gb_rig::asset::vertex_normals(&asset.positions, &asset.indices);
-    let dense = Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, locked: None, shapes: vec![], rings: Default::default() };
+    let dense = Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, locked: None, shapes: vec![], rings: &Default::default() };
     let (lods, _) = build_lods(&dense, &[4000, 1600, 700], 256).unwrap();
     let lods = lods.iter().map(|l| l.source.iter().map(|&s| disp[s as usize]).fold(0.0, f64::max) / depth).collect();
     Row { voxel, width, region_kept, mean, spread, lods }

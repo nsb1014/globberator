@@ -193,6 +193,8 @@ The build report has `soft` too: the `area` that gives, and `thin` for the share
 - What goes into the skin in the pose as built stays there. Only what goes deeper than that is given way to. A limb that has gone
   right under the skin, by more than the `depth`, is left alone too.
 - Areas may overlap. They are worked out in the order they are written, and together go no deeper than the deepest of them.
+  With overlapping ordinary and physical-material areas, list the ordinary area first if the dent hitches or `off.most` is large.
+  This can improve the shared shape fit without relaxing the physical compression cap; inspect the actual motion.
 - It comes after glides, links, shapes that follow a bend and loose skin, and before pads. A dent under a root that
   [glides](glides.md) goes from under it, and `check` says so with `skinMovedAfter`. Protect the skin there.
 - A place that is pressed from two sides at once goes in for both, as far as `depth` allows.

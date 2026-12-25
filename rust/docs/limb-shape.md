@@ -40,20 +40,29 @@ Between two sections the shape flows smoothly and never swells past either. The 
 
 ## Let a limb or a head flow into the body
 
-A limb or a head can share one skin with the body and still look stuck on, with a round cap where it begins. Its root is too far out, or
-its blend too narrow. Fix it in this order:
+A limb or a head can share one skin with the body and still look stuck on, with a round cap where it begins. Put the joint first, then
+shape the skin over it.
 
-1. **Sink the root.** `mount.depth` is how far out from the middle of the body the joint sits: 0 is the middle and 1 the surface. At 0.9 half
-   of a thick thigh stands out as a knob. Try 0.5 to 0.7, until the root's own roundness is inside.
-2. **Widen the blend.** `rootBlend` on a limb fills the crease at its root. It is 0.05 units unless you set it, which is narrow on a thick
+1. **Put the joint where the animal turns.** `mount.depth` places it on a line out from the middle of the body: 0 is the middle and 1 the
+   surface. It moves the joint and not only the skin, so set it for the hip or shoulder you want. A joint near the surface leaves half
+   of a thick thigh standing out as a knob, and real hips and shoulders lie deeper. On a walker, 0.5 to 0.7 is worth a try.
+2. **If the joint is right, change only the shape.** Carry the muscle over it with [`sections`](#make-it-look-alive) that start above it. A part
+   that stands on the surface sinks with [`inset`](creature-assembly.md#seat-a-part-on-the-surface).
+3. **Widen the blend.** `rootBlend` on a limb fills the crease at its root. It is 0.05 units unless you set it, which is narrow on a thick
    limb. Try about the limb's first radius. On a head, a snout or another part, set `blend` in its `params`, or on each of its `shapes`.
-3. **Carry the muscle over the joint** with [`sections`](#make-it-look-alive) that start above it.
 
-Too much blend swells the body round the join and washes out small forms such as a brow. Keep `surface` as `joined`: `independent` and
-`separate` are for plates, shells and things that are worn, and never blend.
+Too much blend swells the body round the join and washes out small forms such as a brow. A limb that is `joined` blends only near its root. For
+one that lies in the body along its length, set [`surface`](rig-controls.md) to `continuous`. `independent` and `separate` never blend.
 
-Judge it in plain clay: `render RECIPE --views three_quarter,rear,top,head --out DIR`. The outline from above and behind shows a cap at once. Then look
-at the usual stance.
+Judge it in plain clay, at rest and then in a clip that uses the joint:
+
+```sh
+globberator render RECIPE --views three_quarter,rear,top,head --out DIR
+globberator render RECIPE --clip walk --views joint:hind_0_L,three_quarter --frames 5 --out DIR
+```
+
+The outline from above and behind shows a cap at once. If the join is smooth at rest but swivels or caves in as it moves, more blend
+won't help. Look at the joint's place and at the skin's weights, as the next section does.
 
 ## Let the skin follow a deep swing
 

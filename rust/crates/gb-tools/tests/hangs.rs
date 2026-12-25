@@ -1,0 +1,150 @@
+//! `motion swing --held`, read from the exported file and weighed by `motion balance`, which shares no physics with it.
+mod common;
+#[path = "common/bodies.rs"]
+mod bodies;
+use common::{build, cli, glb_clip_times, glb_world_at, scratch, write_json};
+use gb_core::math::*;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+fn n(v: &Value) -> f64 { v.as_f64().unwrap_or_else(|| panic!("{v} is no number")) }
+fn run(dir: &Path, r: &Value, more: &[&str]) -> anyhow::Result<Value> {
+    let path = dir.join("r.json");
+    write_json(&path, r);
+    let mut all = vec!["motion", "swing", path.to_str().unwrap(), "--out", dir.to_str().unwrap(), "--voxel", "0.016"];
+    all.extend(more);
+    cli(&all)
+}
+/// The file made from what it wrote, and from what it was given.
+fn both(dir: &Path) -> [PathBuf; 2] { [build(&dir.join("recipe.json"), &dir.join("glb")), build(&dir.join("r.json"), &dir.join("was"))] }
+fn at(glb: &Path, clip: &str, t: f64, bone: &str) -> ([V3; 3], V3) { let w = glb_world_at(glb, Some(clip), t); (w[bone].1, w[bone].0) }
+/// How far a bone is from where it was, in the file's own metres, and how far its axes are turned, at every key and between.
+fn strays(glb: &[PathBuf; 2], clip: &str, bone: &str) -> (f64, f64) {
+    let times = glb_clip_times(&glb[0], clip);
+    times.iter().copied().chain(times.windows(2).map(|w| 0.5 * (w[0] + w[1]))).map(|t| {
+        let ((a, p), (b, q)) = (at(&glb[0], clip, t, bone), at(&glb[1], clip, t, bone));
+        (len(sub(p, q)), (0..3).map(|k| len(sub(norm(a[k]), norm(b[k])))).fold(0.0, f64::max))
+    }).fold((0.0, 0.0), |m, x| (m.0.max(x.0), m.1.max(x.1)))
+}
+/// Held up high, and then lifted aside.
+fn lifted(name: &str) -> Value {
+    let mut r = bodies::walker(name);
+    r["motion"] = json!({"include": ["lift"], "clips": {"lift": {"length": 3, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 1.6, 0], [0.6, 0, 1.6, 0], [1, 0, 1.9, 0.3], [3, 0, 1.9, 0.3]]}}}});
+    r
+}
+fn works(path: &Path, clip: &str, held: &str) -> Value {
+    let out = path.parent().unwrap().join("balance");
+    cli(&["motion", "balance", path.to_str().unwrap(), "--clip", clip, "--held", held, "--out", out.to_str().unwrap()]).unwrap();
+    common::read_json(&out.join("report.json"))
+}
+fn works_at(v: &Value, bone: &str) -> f64 { n(&v["joints"].as_array().unwrap().iter().find(|j| j["bone"] == bone).unwrap()["mostNm"]) }
+
+/// The paw stays where it was and the body hangs below it. With nothing to hold them, no joint works that isn't at a limit.
+#[test]
+fn a_limp_body_hangs_from_its_paw_in_the_file() {
+    let dir = scratch("hang-paw");
+    let v = run(&dir, &lifted("hang-paw"), &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
+    assert_eq!(v["held"][0]["bone"], "fore_paw_L", "{v}");
+    let glb = both(&dir);
+    let (far, turned) = strays(&glb, "lift", "fore_paw_L");
+    assert!(far < 5e-4 && turned < 0.004, "{far} {turned}");
+    let (paw, hip) = (at(&glb[0], "lift", 0.0, "fore_paw_L").1, at(&glb[0], "lift", 0.0, "pelvis").1);
+    assert!(paw[1] - hip[1] > 0.3 && (paw[0] - hip[0]).hypot(paw[2] - hip[2]) < 0.1, "{paw:?} {hip:?}");
+    let (before, after) = (works(&dir.join("r.json"), "lift", "fore_L"), works(&dir.join("recipe.json"), "lift", "fore_L"));
+    for bone in ["chest", "spine2", "spine1", "fore_pastern_L"] { let (a, b) = (works_at(&before, bone), works_at(&after, bone)); assert!(b < 0.06 * a, "{bone}: {b} Nm, and {a} before"); }
+    // It pulls as hard as Newton says, which the other command works out from the saved clip.
+    let (a, b) = (n(&v["pull"]["most"]), n(&after["carries"][0]["mostN"]));
+    assert!((a - b).abs() < 0.08 * a, "{a} {b}");
+}
+
+/// Both sides, every detail level, and a loop that goes on as it came. Springs let it give way, but not far.
+#[test]
+fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
+    let mut r = bodies::flyer("hang-wings");
+    r["motion"] = json!({"include": ["bob"], "clips": {"bob": {"length": 1.2, "loop": true, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.3, 0, 0.12, 0], [0.9, 0, -0.12, 0], [1.2, 0, 0, 0]]}}}});
+    let dir = scratch("hang-wings");
+    let v = run(&dir, &r, &["--clip", "bob", "--held", "forewing", "--freq", "1.5"]).unwrap();
+    assert_eq!(v["held"].as_array().unwrap().len(), 2, "{v}");
+    assert!(v["insteadOf"].as_array().is_some_and(|a| !a.is_empty()), "the hind wings had springs: {v}");
+    let glb = both(&dir);
+    let d = *glb_clip_times(&glb[0], "bob").last().unwrap();
+    for bone in ["forewing_1_L", "forewing_1_R"] { let (far, turned) = strays(&glb, "bob", bone); assert!(far < 2e-4 && turned < 0.004, "{bone} {far} {turned}"); }
+    let hips = |g: &Path, t: f64| at(g, "bob", t, "pelvis").1;
+    assert!(len(sub(hips(&glb[0], 0.0), hips(&glb[0], d))) < 1e-5);
+    let gave = (0..=24).map(|k| len(sub(hips(&glb[0], d * k as f64 / 24.0), hips(&glb[1], d * k as f64 / 24.0)))).fold(0.0, f64::max);
+    assert!(gave > 1e-3 && gave < 0.05, "{gave}");
+    let read = |p: PathBuf| gb_core::Recipe::load(&p).unwrap();
+    let make = |p: PathBuf| gb_render::scene::GlbAsset::load(&gb_tools::build_asset(&read(p), &gb_tools::BuildOptions { voxel: Some(0.016), texture: 64, ao_rays: 1, ..Default::default() }).unwrap().glb).unwrap();
+    let (a, was) = (make(dir.join("recipe.json")), make(dir.join("r.json")));
+    let skin = |g: &gb_render::scene::GlbAsset, lod: usize, clip: Option<&str>| -> Vec<V3> { g.scene(lod, clip, 0.4, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect() };
+    for lod in 0..3 {
+        let (x, y, rest) = (skin(&a, lod, Some("bob")), skin(&was, lod, Some("bob")), skin(&a, lod, None));
+        let wide = rest.iter().map(|p| p[0]).fold(0.0, f64::max);
+        for side in [-1.0, 1.0] {
+            let tips: Vec<f64> = (0..rest.len()).filter(|i| rest[*i][0] * side > 0.85 * wide).map(|i| len(sub(x[i], y[i]))).collect();
+            assert!(!tips.is_empty() && tips.iter().all(|f| *f < 5e-4), "lod {lod}: {:?}", tips.iter().fold(0.0, |a: f64, b| a.max(*b)));
+        }
+        assert!((0..rest.len()).any(|i| len(sub(x[i], y[i])) > 2e-3), "lod {lod}");
+    }
+}
+
+/// Four feet on something that is jerked aside keep to it, and the body comes after.
+#[test]
+fn a_body_on_its_feet_gives_way() {
+    let mut r = bodies::walker("hang-feet");
+    r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 2, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0], [0.7, 0, 0, 0.35], [2, 0, 0, 0.35]]}}}});
+    let dir = scratch("hang-feet");
+    run(&dir, &r, &["--clip", "jerk", "--held", "fore,hind", "--freq", "1.2"]).unwrap();
+    let glb = both(&dir);
+    for bone in ["fore_paw_L", "fore_paw_R", "hind_paw_L", "hind_paw_R"] { let (far, turned) = strays(&glb, "jerk", bone); assert!(far < 1e-3 && turned < 0.01, "{bone} {far} {turned}"); }
+    // Late on the way, and then past it.
+    let behind = |t: f64| at(&glb[0], "jerk", t, "chest").1[2] - at(&glb[1], "jerk", t, "chest").1[2];
+    let late: Vec<f64> = (0..=60).map(|k| behind(0.5 + 1.5 * k as f64 / 60.0)).collect();
+    let (least, most) = (late.iter().copied().fold(f64::MAX, f64::min), late.iter().copied().fold(f64::MIN, f64::max));
+    assert!(least < -0.002 && most > 0.0005 && late[60].abs() < 0.3 * -least, "{late:?}");
+}
+
+/// A row may move a bone as well as turn it, by hand too, and `amount` takes a part of both.
+#[test]
+fn a_row_moves_a_bone_and_says_what_is_wrong_with_it() {
+    let dir = scratch("hang-moves");
+    let mut r = lifted("hang-moves");
+    let row = |moves: Value| json!([{"id": "by-hand", "clip": "lift", "amount": 0.5, "moves": moves}]);
+    r["motion"]["corrections"] = row(json!({"pelvis": [[0, 0, 0, 0], [1.5, 0.2, 0, -0.1], [3, 0, 0, 0]]}));
+    write_json(&dir.join("recipe.json"), &r);
+    write_json(&dir.join("r.json"), &lifted("hang-moves"));
+    let glb = both(&dir);
+    let s = n(&cli(&["rig", "mass", dir.join("r.json").to_str().unwrap()]).unwrap()["metersPerUnit"]);
+    let by = sub(at(&glb[0], "lift", 1.5, "pelvis").1, at(&glb[1], "lift", 1.5, "pelvis").1);
+    assert!(len(sub(by, scale([0.1, 0.0, -0.05], s))) < 1e-4, "{by:?} {s}");
+    for (moves, says) in [(json!({"nobody": [[0, 0, 0, 0]]}), "/moves/nobody"), (json!({"pelvis": [[0, 0, 0]]}), "/moves/pelvis"), (json!({"pelvis": [[0, 0, 0, 0], [9, 0, 0, 0]]}), "past the end"), (json!([]), "/moves")] {
+        r["motion"]["corrections"] = row(moves);
+        write_json(&dir.join("bad.json"), &r);
+        let e = cli(&["build", dir.join("bad.json").to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    }
+}
+
+#[test]
+fn it_says_what_it_cannot_hold() {
+    let dir = scratch("hang-refuse");
+    let r = lifted("hang-refuse");
+    for (args, says) in [
+        (vec!["--held", "fore_L", "--part", "tail"], "one of the two"),
+        (vec![], "one of the two"),
+        (vec!["--held", "fore_L", "--hits", "ground"], "--hits goes with --part"),
+        (vec!["--held", "fore_L@0-1"], "for the whole clip"),
+        (vec!["--held", "nobody"], "--held: nothing is called"),
+        (vec!["--held", "root"], "Name the bone next to it"),
+    ] {
+        let mut all = vec!["--clip", "lift"];
+        all.extend(args);
+        let e = run(&dir, &r, &all).unwrap_err().to_string();
+        assert!(e.contains(says), "{all:?}: {e}");
+    }
+    // The same question again takes the place of its own row.
+    run(&dir, &r, &["--clip", "lift", "--held", "head"]).unwrap();
+    let once = common::read_json(&dir.join("recipe.json"));
+    run(&dir, &once, &["--clip", "lift", "--held", "head"]).unwrap();
+    assert_eq!(common::read_json(&dir.join("recipe.json"))["motion"]["corrections"], once["motion"]["corrections"]);
+}

@@ -11,7 +11,7 @@ fn rod(on: Option<usize>, long: f64, mass: f64, freq: f64, damping: f64) -> Link
 fn drive(links: usize, seconds: f64, fps: f64, round: bool, to: impl Fn(f64) -> (Quat, V3)) -> Drive {
     let n = (seconds * fps).round() as usize + 1;
     let body: Vec<_> = (0..n).map(|f| to(f as f64 / fps)).collect();
-    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], touch: Touch::default() }
+    Drive { body: vec![body; links], aim: vec![vec![QID; n]; links], room: vec![vec![Room::default(); n]; links], fps, round, lap: (QID, [0.0; 3]), start: [0.0; 3], held: vec![], touch: Touch::default() }
 }
 fn about_z(d: f64) -> Quat { quat_axis_angle([0.0, 0.0, 1.0], d) }
 fn angle(q: Quat) -> f64 { turn_of(q)[2] }
@@ -428,4 +428,81 @@ fn a_crowd_is_given_up_in_good_time() {
     assert!(e.contains("before the clip begins") && began.elapsed().as_secs_f64() < 10.0, "{e}");
     d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
     assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
+}
+
+/// A long body whose hand is held up: the body comes first and the hand hangs on it, as in a skeleton.
+fn hung(long: f64, mass: f64, freq: f64, damping: f64) -> [Link; 2] {
+    let i = mass * long * long / 12.0;
+    let hand = 0.05 * mass;
+    [Link { on: None, joint: [0.0; 3], mass, centre: [0.0; 3], inertia: [i, 1e-3 * mass * long * long, i, 0.0, 0.0, 0.0], freq, damping, axis: None, hinge: false },
+     Link { on: Some(0), joint: [0.0, 0.5 * long, 0.0], mass: hand, centre: [0.0, 0.05 * long, 0.0], inertia: [1e-3 * hand; 6].map(|x| x * long * long), freq, damping, axis: None, hinge: false }]
+}
+/// The body leans by this and the hand is where that puts it, turned as the body is.
+fn hang(lean: f64, long: f64, seconds: f64) -> Drive {
+    let mut d = drive(2, seconds, 120.0, false, |_| (about_z(lean), [0.0; 3]));
+    let at = quat_rotate(about_z(lean), [0.0, 0.5 * long, 0.0]);
+    d.held = vec![(1, vec![(about_z(lean), at); d.aim[0].len()])];
+    d.body[1] = vec![];
+    d
+}
+
+/// Limp, a body that hangs from its hand swings as a rod does, and hangs straight down in the end.
+#[test]
+fn a_body_hangs_from_its_hand_as_a_rod_does() {
+    let (long, mass) = (1.1, 30.0);
+    let w = (1.5 * GRAVITY / long).sqrt();
+    // The hand moves aside a little and stops.
+    let mut d = hang(0.0, long, 0.05 + 5.0 * TAU / w);
+    for (f, h) in d.held[0].1.iter_mut().enumerate() { h.1[0] = 0.005 * (f as f64 / 6.0).min(1.0); }
+    let s = swing(&hung(long, mass, 0.0, 0.0), &d, RATE).unwrap();
+    let c = crossings(&s.turns[0].iter().map(|q| angle(*q)).skip(8).collect::<Vec<_>>(), 120.0);
+    near((c[c.len() - 1] - c[0]) / (c.len() - 1) as f64, TAU / w, 0.006 * TAU / w);
+    let s = swing(&hung(long, mass, 0.0, 0.5), &hang(0.6, long, 1.0), RATE).unwrap();
+    near(angle(s.turns[0][60]) + 0.6, 0.0, 0.01);
+}
+
+/// With springs it keeps some of the lean: as much as they can hold. One that hangs straight stays.
+#[test]
+fn springs_hold_some_of_a_lean() {
+    let (long, mass, freq) = (0.9, 12.0, 1.0);
+    let end = |lean: f64| { let s = swing(&hung(long, mass, freq, 0.7), &hang(lean, long, 1.0), RATE).unwrap(); angle(s.turns[0][60]) };
+    near(end(0.0), 0.0, 1e-4);
+    let k = mass * long * long / 3.0 * (TAU * freq).powi(2);
+    let (mut lo, mut hi) = (0.0, 0.5);
+    for _ in 0..60 { let a: f64 = 0.5 * (lo + hi); if mass * GRAVITY * long / 2.0 * (0.5 - a).sin() > k * a { lo = a } else { hi = a } }
+    near(-end(0.5), lo, 0.01);
+}
+
+/// Two hands hold a beam level, wherever along it they are, and it doesn't fall between them.
+#[test]
+fn two_hands_hold_a_beam_where_the_clip_has_it() {
+    let arm = |x: f64| Link { on: Some(0), joint: [x, 0.0, 0.0], mass: 0.5, centre: [0.0, 0.1, 0.0], inertia: [2e-3, 1e-3, 2e-3, 0.0, 0.0, 0.0], freq: 1.5, damping: 0.5, axis: None, hinge: false };
+    let hand = |on: usize| Link { on: Some(on), joint: [0.0, 0.2, 0.0], ..arm(0.0) };
+    let beam = Link { on: None, joint: [0.0; 3], mass: 8.0, centre: [0.0; 3], inertia: [0.05, 0.7, 0.7, 0.0, 0.0, 0.0], ..arm(0.0) };
+    let mut d = drive(5, 1.0, 60.0, false, |_| (QID, [0.0; 3]));
+    for i in 1..5 { d.body[i] = vec![]; }
+    d.held = [(2, -0.4), (4, 0.2)].map(|(i, x)| (i, vec![(QID, [x, 0.2, 0.0]); 61])).to_vec();
+    let s = swing(&[beam, arm(-0.4), hand(1), arm(0.2), hand(3)], &d, RATE).unwrap();
+    for q in s.turns.iter().flatten() { assert!(len(turn_of(*q)) < 0.002, "{q:?}"); }
+}
+
+/// Two solvers that share nothing but the question: a tail that Rapier swings on a body, and the same tail on the same body, held.
+#[test]
+fn both_solvers_swing_a_tail_the_same() {
+    for (freq, damping, hinge) in [(0.0, 0.2, false), (1.5, 0.3, false), (1.5, 0.3, true)] {
+        let tail = |on, long, mass| Link { axis: Some([0.0, 0.0, 1.0]), hinge, ..rod(on, long, mass, freq, damping) };
+        let to = |t: f64| (quat_axis_angle(norm([0.3, 0.2, 1.0]), 0.4 * (3.0 * t).sin()), [0.1 * (4.0 * t).sin(), 0.0, 0.05 * (5.0 * t).sin()]);
+        let parts = [tail(None, 0.4, 2.0), tail(Some(0), 0.3, 1.0), tail(Some(1), 0.2, 0.4)];
+        let own = drive(3, 2.0, 60.0, false, to);
+        let a = swing(&parts, &own, 4.0 * RATE).unwrap();
+        // With the body as a piece before them.
+        let mut all = vec![Link { on: None, ..rod(None, 1.0, 5.0, freq, damping) }];
+        all.extend(parts.iter().map(|p| Link { on: Some(p.on.map_or(0, |o| o + 1)), ..p.clone() }));
+        let mut d = drive(4, 2.0, 60.0, false, to);
+        d.held = vec![(0, d.body[0].clone())];
+        let b = swing(&all, &d, RATE).unwrap();
+        let worst = (0..3).flat_map(|i| a.turns[i].iter().zip(&b.turns[i + 1])).map(|(a, b)| apart(*a, *b)).fold(0.0, f64::max).to_degrees();
+        let most = a.turns[2].iter().map(|q| len(turn_of(*q))).fold(0.0, f64::max).to_degrees();
+        assert!(most > 5.0 && worst < 0.01 * most, "{freq} {hinge}: {worst} degrees apart, of {most}");
+    }
 }

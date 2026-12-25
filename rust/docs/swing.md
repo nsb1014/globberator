@@ -7,6 +7,7 @@ physics once and writes the result into the recipe as an ordinary change you can
 globberator motion swing RECIPE --clip walk --part tail --out DIR
 globberator motion swing RECIPE --clip carried --part fore_L --limp --out DIR
 globberator motion swing RECIPE --clip carried --part fore --limp --hits body,ground --out DIR
+globberator motion swing RECIPE --clip hang --held hand_L --out DIR
 ```
 
 `--part` takes a limb, a part with a `chain`, or a bone. A name without `_L` or `_R` means both sides. What hangs on a named bone goes
@@ -25,7 +26,7 @@ the result takes its place in this clip. You don't have to turn it off.
 | `--freq` | How firmly it is held in the clip's pose: how many times it would swing in a second. Higher follows the clip more closely. 2 unless you say otherwise, which is a place to start and not a fact about any animal |
 | `--damping` | How soon it settles. 0.1 swings on, 1 stops without passing its pose. 0.3 unless you say otherwise |
 | `--limp` | Nothing holds it up, so it hangs as a rope does. It is kept from spinning about its own length, which keeps the answer steady and isn't measured from any tissue |
-| `--most` | The most any joint turns away from the clip, in degrees. 60, or no limit with `--limp` |
+| `--most` | The most any joint turns away from the clip, in degrees. 60, or no limit with `--limp`. With `--held` it is 60 for both |
 
 A bigger body swings slower. A limp part that is 1 m long swings about 0.6 times in a second, one of 25 cm 1.2 times, and one of 4 m
 0.3 times. For a part with some muscle in it, try two to four times that. The clip's pace matters too: near the pace of the steps a part swings
@@ -36,6 +37,31 @@ stops or turns.
 
 A joint keeps the limits that the recipe gives it, a cone as a cone, and a knee or an elbow bends only the way it does. Without limits of
 its own, a tail or a neck bends every way. A clip that is past a limit already may stay there but goes no further.
+
+## Let the whole body hang or give way
+
+`--held` turns it round: what you name stays exactly where the clip has it, and the whole body hangs from it, or stands on it. Use it in place of
+`--part`, for a body that hangs from a branch by its hands, one that is carried by its neck, or one that gives way on its feet as the floor jerks.
+Name a limb to hold its last bone, or a bone. A name without `_L` or `_R` holds both sides.
+
+First make a clip that puts what is held where it should be, at the right height, and moves it if whatever it holds moves. Then the body follows.
+
+| Set | What the body does |
+| --- | --- |
+| `--freq 2` | Keeps its pose and sways a little |
+| `--freq 1` | Gives way more. Off to one side of the hand, it swings some of the way down |
+| `--limp` | Hangs straight down, with every joint loose. Set limits for its joints, or a lower `--most`, or it folds up as no body does |
+
+A pose that the hands could hold by pushing and pulling alone stays as it is. They don't twist, so one that leans out from a single hand sinks
+towards hanging straight, as far as `--freq` lets it.
+
+It holds for the whole clip, so make a clip of its own for the part where it holds on. Nothing pushes back on a body that is held, so `--hits`
+doesn't go with it. `--held` moves the body as well as its joints: that is `moves` in its row of `motion.corrections`, in recipe units along the axes
+of the bone's parent. `held` in the report says how far each hand strays in the saved recipe, and `bodyMoves` how far the body goes.
+[`motion balance`](balance.md) `--held` on the saved recipe says what each hand and each joint carries.
+
+The hands hold however hard that is, and a foot that is held pulls on the ground as well as it pushes. `motion balance` without `--held` says whether
+feet alone could do it.
 
 ## Let it land on something
 
@@ -93,6 +119,7 @@ each round. Raise `--freq` for a smaller swing, and keep `--most` for the odd je
 | --- | --- |
 | `pieces` | What each weighs, the most it turns away from the clip and when. `atLimit` is the share of the clip it spends at a limit. `takenAsFixed` names bones that move on it but were weighed as if they didn't |
 | `pull` | The hardest it pulls on the body, in newtons, and how many times its own weight that is |
+| `held`, `bodyMoves` | With `--held`: how far each thing that is held strays from its place, and how far the body goes from the clip's |
 | `body` | Where the clip takes the body, and how closely that was followed |
 | `roundsToRepeat` | How many rounds the loop took to repeat |
 | `insteadOf` | The springs it takes the place of |
@@ -118,7 +145,7 @@ the row another name.
 - **Skin that can't be weighed.** An open sheet, or a skin that crosses itself, holds no sure weight, so a part with one is refused. Close
   it, or give the part a `mass` in `physics.parts`.
 - **Joints that slide.** A bone that slides on another swinging bone, or changes size, is refused.
-- **Feet that stand.** A swinging leg doesn't keep its foot planted, so use this on limbs that hang or are carried.
+- **Feet that stand.** A leg that is named with `--part` doesn't keep its foot planted. Use `--held` on the feet to let the body give way on them.
 - **Balance.** The body does what the clip says, however hard that would be. A heavy tail doesn't push it over. [`motion balance`](balance.md) says whether the whole would.
 - **Water and air.** A fin or a feather swings as if in still air without drag.
 - **Truth about muscle.** Weights are estimates (see `rig mass`), and `--freq` is your choice, not a measurement.

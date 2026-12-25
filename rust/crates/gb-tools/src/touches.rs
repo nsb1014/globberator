@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 
 pub mod balance;
 pub mod clear;
+pub mod fluid;
 pub mod mend;
 pub mod swing;
 

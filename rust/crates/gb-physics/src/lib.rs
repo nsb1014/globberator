@@ -10,6 +10,7 @@ use rapier3d_f64::prelude::*;
 use std::f64::consts::{PI, TAU};
 
 pub mod share;
+pub mod fluid;
 
 pub const GRAVITY: f64 = 9.81;
 /// Steps in a second. Three pieces that swing 13 degrees are then within a fifth of a degree of steps 16 times as short, and

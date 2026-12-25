@@ -371,6 +371,23 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 need(b.over.is_none_or(|o| o > 0.0 && o <= 2.0), "--over is seconds, above 0 and up to 2")?;
                 return command(Path::new(&a.pos[1]), &b, a.get("out").map(Path::new));
             }
+            if a.pos.first().map(String::as_str) == Some("fluid") {
+                use crate::touches::fluid::{command, Args as Fluid};
+                let vector = |name: &str| -> Result<Option<gb_core::V3>> {
+                    a.get(name).map(|raw| {
+                        let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>()
+                            .map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+                        let v: gb_core::V3 = v.try_into().map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+                        Ok(v)
+                    }).transpose()
+                };
+                let columns = a.get("columns").map(|v| v.parse::<usize>().map_err(|_| anyhow!("--columns needs a whole number"))).transpose()?.unwrap_or(120);
+                let f = Fluid {clip:a.get("clip").unwrap().into(),medium:a.get("medium").unwrap().into(),
+                    density:a.num("density")?,normal:a.num("normal")?,tangent:a.num("tangent")?,
+                    flow:vector("flow")?.unwrap_or([0.0;3]),in_place:a.flag("in-place"),velocity:vector("velocity")?,
+                    from:a.num("from")?,to:a.num("to")?,columns,voxel:a.num("voxel")?};
+                return command(Path::new(&a.pos[1]),&f,a.get("out").map(Path::new));
+            }
             if a.pos.first().map(String::as_str) == Some("clear") {
                 use crate::touches::clear::{command, Args as Clear, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
@@ -390,7 +407,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
-            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|swing|clear|mend ...")?;
+            need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|fluid|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }

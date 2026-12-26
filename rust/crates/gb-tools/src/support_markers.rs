@@ -4,7 +4,7 @@
 use anyhow::{ensure, Context, Result};
 use gb_render::scene::GlbAsset;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashSet};
 
 #[derive(Debug, Deserialize)]
@@ -15,9 +15,14 @@ pub(crate) struct Support {
     pub toe: Option<String>,
     #[serde(default)]
     pub extra: Vec<String>,
+    /// A valid descriptor may refer to absent nodes in a damaged export.
+    #[serde(skip)]
+    pub missing_markers: Vec<String>,
 }
 
 impl Support {
+    pub fn measured(&self) -> bool { self.missing_markers.is_empty() }
+
     pub fn rolling(&self) -> bool { self.heel.is_some() && self.toe.is_some() }
 
     /// The contact points that can anchor a rolling or flat foot; retain the
@@ -41,6 +46,12 @@ pub(crate) struct Supports {
     pub unresolved_events: Vec<String>,
 }
 
+impl Supports {
+    pub fn unmeasured(&self) -> Vec<Value> {
+        self.feet.iter().filter(|f| !f.measured()).map(|f| json!({"key":f.key,"missingMarkers":f.missing_markers})).collect()
+    }
+}
+
 pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) -> Result<Supports> {
     let names: HashSet<&str> = joint_names.iter().map(String::as_str).collect();
     let scene = glb.glb.json["scene"].as_u64().unwrap_or(0) as usize;
@@ -49,14 +60,19 @@ pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) 
         e["phase"].as_f64().is_some_and(|p| (0. ..=1.).contains(&p)))
         .filter_map(|e| e["foot"].as_str().filter(|k| !k.is_empty()).map(str::to_owned)).collect();
     if let Some(raw) = metadata.get("groundSupports") {
-        let feet: Vec<Support> = serde_json::from_value(raw.clone()).context("groundSupports: expected support descriptors")?;
+        let mut feet: Vec<Support> = serde_json::from_value(raw.clone()).context("groundSupports: expected support descriptors")?;
         let mut keys = HashSet::new();
-        for foot in &feet {
+        for foot in &mut feet {
             ensure!(!foot.key.is_empty() && keys.insert(foot.key.as_str()), "groundSupports: empty or duplicate support key {:?}", foot.key);
             ensure!(foot.sole.is_some() && foot.heel.is_some() == foot.toe.is_some(),
                 "groundSupports {}: need a sole and either both heel/toe or neither", foot.key);
             for name in foot.sole.iter().chain(foot.heel.iter()).chain(foot.toe.iter()).chain(&foot.extra) {
-                ensure!(names.contains(name.as_str()), "groundSupports {}: marker {name:?} is missing", foot.key);
+                // An empty name is malformed metadata; a real name that no
+                // longer resolves means this support cannot be measured.
+                // Keep its descriptor intact instead of converting a rolling
+                // contact to a sole or abandoning unrelated gate results.
+                ensure!(!name.is_empty(), "groundSupports {}: empty marker name", foot.key);
+                if !names.contains(name.as_str()) { foot.missing_markers.push(name.clone()); }
             }
         }
         let unresolved_events = event_keys.into_iter().filter(|k| !keys.contains(k.as_str())).collect();
@@ -87,7 +103,7 @@ pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) 
         if sole.is_none() && heel.is_none() {
             unresolved_events.push(key);
         } else {
-            feet.push(Support { key, sole, heel, toe, extra });
+            feet.push(Support { key, sole, heel, toe, extra, missing_markers: vec![] });
         }
     }
     Ok(Supports { source: "inferred from footfall events or paired heel/toe markers", feet, unresolved_events })

@@ -210,6 +210,13 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
             let points = support.points();
             let windows = stance_windows(&events, foot, looping);
             let declared: f64 = windows.iter().map(|w| w.1 - w.0).sum();
+            if !support.measured() {
+                supports.insert(foot.clone(), json!({"measured":false,"missingMarkers":support.missing_markers,
+                    "markers":points,"sole":support.sole,"stanceWindows":windows.iter().map(|w| interval(w.0,w.1)).collect::<Vec<_>>(),
+                    "declaredDuty":round_dp(declared,4),"measuredDuty":null,"maxDrift":null,"markerDrift":null,
+                    "note":"required support markers are missing; support motion unmeasured"}));
+                continue;
+            }
             // Measured duty: samples whose lowest marker is on the ground.
             let low = times.iter().enumerate().filter(|(i, _)| points.iter().filter_map(|p| poses[*i].get(p)).map(|p| p[1]).fold(f64::INFINITY, f64::min) <= tol.crossing * height).count();
             let mut worst: Option<(f64, f64, f64, f64, f64)> = None; // drift, t0, t1, ratio, cos
@@ -442,14 +449,19 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         } else {
             0.
         };
+        // If the speed would rely on the incomplete contact patch and no
+        // complete planted window was sampled, do not invent zero travel.
+        let speed_unmeasured = grounded && times.iter().any(|&t| j::on_ground(m, t)) && !root_motion && planted_speed.is_empty() && resolved.feet.iter().any(|f| !f.measured());
         let entry = json!({"clip":name,"duration":d,"loop":looping,"rootMotion":root_motion,
             "keys":keys.len(),"samples":times.len(),"frequencyHz":if looping && d > 0. {1. / d} else {0.},
-            "stride":{"measured":round_dp(measured_speed * d, 5),"measuredRecipeUnits":round_dp(measured_speed * d / mpu, 5),
-                "declared":round_dp(declared_speed * d, 5),"source":if root_motion {"root translation"} else {"planted contact speed"},"units":"m per cycle"},
-            "speed":{"measured":round_dp(measured_speed, 5),"declared":declared_speed,"units":"m/s"},
+            "stride":{"measured":(!speed_unmeasured).then(||round_dp(measured_speed * d, 5)),"measuredRecipeUnits":(!speed_unmeasured).then(||round_dp(measured_speed * d / mpu, 5)),
+                "declared":round_dp(declared_speed * d, 5),"source":if root_motion {"root translation"} else if speed_unmeasured {"unmeasured: missing support markers"} else {"planted contact speed"},"units":"m per cycle"},
+            "speed":{"measured":(!speed_unmeasured).then(||round_dp(measured_speed, 5)),"declared":declared_speed,"units":"m/s"},
             "rootTravel":round_dp(root_distance, 5),"supports":supports,
             "supportClassification":{"source":resolved.source,"unresolvedEvents":resolved.unresolved_events,
-                "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") } else { None }},
+                "unmeasuredSupports":resolved.unmeasured(),
+                "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") }
+                    else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }},
             "findings":clip_findings.len()});
         findings.extend(clip_findings);
         out.push(entry);

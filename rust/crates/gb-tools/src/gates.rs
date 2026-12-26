@@ -117,7 +117,9 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         support_classification.insert(name.clone(), json!({"source":resolved.source,
             "supports":resolved.feet.iter().map(|f| &f.key).collect::<Vec<_>>(),
             "unresolvedEvents":resolved.unresolved_events,
-            "note":if resolved.feet.is_empty() { Some("no identified support markers; foot slide and sink unmeasured") } else { None }}));
+            "unmeasuredSupports":resolved.unmeasured(),
+            "note":if resolved.feet.is_empty() { Some("no identified support markers; foot slide and sink unmeasured") }
+                else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }}));
         if meta["grounded"].as_bool() == Some(false) {
             per.insert(name, json!({"grounded": false}));
             continue;
@@ -137,8 +139,20 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         let samples: Vec<HashMap<String, V3>> = times.iter().map(|&t| glb.joint_positions(Some(&name), t).map(|v| v.into_iter().collect())).collect::<Result<_>>()?;
         let ground = |p: V3, t: f64| travel.point(p, t, d);
         let mut clip = serde_json::Map::new();
+        let ground_sampled = times.iter().any(|&t| j::on_ground(meta, t));
         for foot in &resolved.feet {
             let key = foot.key.as_str();
+            if !foot.measured() {
+                let assumed = meta["groundAssumed"] == true;
+                // Cannot certify an incomplete contact patch. This is not a
+                // measured slip/sink; keep every other gate/support available.
+                ok &= assumed || !ground_sampled;
+                clip.insert(key.to_string(), json!({"measured":false,"slide":null,"sink":null,"pass":ground_sampled.then_some(false),
+                    "rolling":foot.rolling(),"markers":foot.anchors(),"sole":foot.sole,
+                    "missingMarkers":foot.missing_markers,"units":"m","class":"physical","blocking":ground_sampled && !assumed,
+                    "note":"required support markers are missing; slide and sink unmeasured"}));
+                continue;
+            }
             let explicit = meta["supportIntent"] == "explicit";
             let has_events = explicit || events.iter().any(|e| e["type"] == "footdown" || e["type"] == "footup");
             let mut marks: Vec<(f64, bool)> = events.iter().filter(|e| e["foot"] == key && matches!(e["type"].as_str(), Some("footdown" | "footup")))
@@ -214,7 +228,7 @@ pub fn ground_flags(gates: &Value) -> Vec<Value> {
     }
     for (clip, (deep, t)) in worst { found.entry(clip).or_default().push(format!("goes {deep:.3} m below the ground at {t:.3} s")); }
     for (clip, feet) in detail["clips"].as_object().into_iter().flatten() {
-        let bad: Vec<&str> = feet.as_object().into_iter().flatten().filter(|(_, r)| r["pass"] == false && r["blocking"] == false).map(|(k, _)| k.as_str()).collect();
+        let bad: Vec<&str> = feet.as_object().into_iter().flatten().filter(|(_, r)| r["pass"] == false && r["blocking"] == false && r["measured"] != false).map(|(k, _)| k.as_str()).collect();
         if !bad.is_empty() { found.entry(clip).or_default().push(format!("slides or sinks {}", bad.join(", "))); }
     }
     found.into_iter().map(|(clip, what)| json!({"severity": "warning", "class": "physical", "blocking": false, "source": "ground", "clip": clip,
@@ -497,8 +511,13 @@ fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, exp
                     for clip in per.values_mut(){
                         if let Some(row)=clip.get_mut(&key){
                             row["legLengthM"]=json!(length);
-                            row["slideOfLeg"]=json!(j::f(row,"slide",0.)/length);
-                            row["sinkOfLeg"]=json!(j::f(row,"sink",0.)/length);
+                            if row["measured"] == false {
+                                row["slideOfLeg"] = Value::Null;
+                                row["sinkOfLeg"] = Value::Null;
+                            } else {
+                                row["slideOfLeg"]=json!(j::f(row,"slide",0.)/length);
+                                row["sinkOfLeg"]=json!(j::f(row,"sink",0.)/length);
+                            }
                         }
                     }
                 }

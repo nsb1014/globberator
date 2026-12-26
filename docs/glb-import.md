@@ -35,10 +35,18 @@ move the motion relative to the event timestamps.
 | Compared | Required |
 | --- | --- |
 | Joint set, parents, clip names and durations, triangles, scene and clip metadata | Exact |
+| Named Globberator region assignment per matched vertex | Exact (source `_REGION` with scene `globberator.regions`) |
 | Positions, inverse binds, weights, colours | Within float precision (weights after the exporter drops influences of 1e-4 or less) |
 | Normals | 1e-3 on Blender 5. 5e-3 on Blender 4.2 to 4.5, which store custom normals compressed. |
 | World joint transforms at 240 times through every clip | 1e-5 m for position; 1e-4 per rotation/scale matrix element |
 | Vertex count | Exact, except that Blender before 5.0 splits vertices on edges shared by more than two triangles. Splits are allowed there and only there. |
+
+The optional detail pass can select vertices by the point attribute `_REGION`.
+Its scalar values are indices into the named `regions` list in the scene's
+`globberator` custom property. Exact export includes custom vertex attributes;
+the baseline comparison checks those named region assignments, including at
+matched split vertices. Other arbitrary custom attributes, UVs, textures and
+morph-normal deltas are not verified by this comparison.
 
 ## Edit and re-export
 

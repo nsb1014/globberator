@@ -147,11 +147,16 @@ impl Measurements<'_> {
                 ensure!(denom > 1e-9, "zero landmark baseline");
                 span(bones)? / denom
             }
-            Metric::Ratio { key } => self
-                .ratios
-                .get_or_insert_with(|| crate::diag::proportions(a))["ratios"][key]["ratio"]
-                .as_f64()
-                .with_context(|| format!("unknown proportion {key}"))?,
+            Metric::Ratio { key } => {
+                let p = self.ratios.get_or_insert_with(|| crate::diag::proportions(a));
+                p["ratios"][key]["ratio"].as_f64().with_context(|| {
+                    let why = &p["unavailableRatios"][key];
+                    if !why.is_null() { format!("unavailable proportion {key}: {why}") }
+                    else if let Some(reason) = p["legacyBaseline"]["unavailable"].as_str() {
+                        format!("unknown proportion {key}: {reason}; use explicit landmarks")
+                    } else { format!("unknown proportion {key}") }
+                })?
+            },
             Metric::LimbCount { role } => a
                 .layout
                 .limbs

@@ -203,7 +203,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             gates["gates"].as_array_mut().unwrap().push(g);
         }
         diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods);
-        diag["proportions"] = crate::diag::proportions(&res.asset);
+        // The exported asset has metre-space vertices/bones but a recipe-space layout.
+        // Reuse the same grounded, unscaled measurements made by this build.
+        diag["proportions"] = report["restProportions"].clone();
         diag["thinFeatures"] = res.asset.report["thinFeatures"].clone();
         diag["partFits"] = res.asset.report["partFits"].clone();
         diag["motionFit"] = crate::diag::motion_fit(&res.asset, recipe, &res.clips);

@@ -1235,8 +1235,15 @@ fn design_proportions(d: &Design, p: Option<Value>, measured_on: &str) -> Value 
     let rows: Vec<Value> = d.proportions.iter().map(|(n, t)| {
         let actual = p.as_ref().and_then(|p| p["ratios"][n]["ratio"].as_f64());
         match actual {
-            None => json!({"name": n, "target": t.target, "tolerance": t.tolerance, "required": t.required, "status": "unevaluated",
-                "reason": if !known { "proportions are measured on a recipe build" } else { "unknown proportion" }}),
+            None => {
+                let why = p.as_ref().map(|p| &p["unavailableRatios"][n]).filter(|v| !v.is_null());
+                let reason = if !known { "proportions are measured on a recipe build" }
+                    else if let Some(reason) = why.and_then(|v| v["reason"].as_str()) { reason }
+                    else { p.as_ref().and_then(|p| p["legacyBaseline"]["unavailable"].as_str()).unwrap_or("unknown proportion") };
+                let mut row = json!({"name": n, "target": t.target, "tolerance": t.tolerance, "required": t.required, "status": "unevaluated", "reason":reason});
+                if let Some(instances) = why.and_then(|v| v.get("instances")) { row["instances"] = instances.clone(); }
+                row
+            },
             Some(a) => json!({"name": n, "target": t.target, "tolerance": t.tolerance, "required": t.required, "actual": r6(a),
                 "status": if (a - t.target).abs() <= t.tolerance { "pass" } else { "fail" }}),
         }

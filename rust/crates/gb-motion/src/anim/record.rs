@@ -232,35 +232,9 @@ fn root_path(clip: &str, spec: &Value) -> Result<Option<Vec<[f64; 5]>>> {
 /// secants disagree. One-shots ease in/out at their endpoints; loops inherit
 /// adjacent secants through the displaced seam (constant speed if equal).
 fn sample_root_path(path: &[[f64; 5]], duration: f64, frames: usize, looped: bool, name: &str) -> Result<Vec<[f64; 4]>> {
-    let last = path.len() - 1;
-    let secant = |i: usize, k: usize| (path[i+1][k] - path[i][k]) / (path[i+1][0] - path[i][0]);
-    let tangent = |i: usize, k: usize| {
-        if !looped && (i == 0 || i == last) { return 0.; }
-        let prev = if i == 0 || i == last { last - 1 } else { i - 1 };
-        let next = if i == last { 0 } else { i };
-        let a = secant(prev, k);
-        let b = secant(next, k);
-        if a == 0. || b == 0. || a.signum() != b.signum() { return 0.; }
-        // Weighted harmonic mean (PCHIP). The last and first secants are
-        // adjacent in the unwrapped journey, with identical seam tangents.
-        let h0 = path[prev+1][0] - path[prev][0];
-        let h1 = path[next+1][0] - path[next][0];
-        let w0 = (2. * h1 + h0) / (3. * (h0 + h1));
-        let w1 = 1. - w0;
-        1. / (w0 / a + w1 / b)
-    };
     let travel: Vec<[f64; 4]> = (0..=frames).map(|f| {
         let t = duration * f as f64 / frames as f64;
-        let i = path.partition_point(|k| k[0] <= t).clamp(1, last) - 1;
-        let h = path[i+1][0] - path[i][0];
-        let u = ((t - path[i][0]) / h).clamp(0., 1.);
-        let e = super::m3::smooth(u);
-        [1,2,3,4].map(|k| {
-            let a = path[i][k];
-            let b = path[i+1][k];
-            let eased = a + (b - a) * e;
-            eased + h * (u*(1.-u)*(1.-u)*tangent(i,k) - u*u*(1.-u)*tangent(i+1,k))
-        })
+        super::continuous::sample(path,t,looped)
     }).collect();
     ensure!(travel.iter().flatten().all(|v| (*v as f32).is_finite()),
         "motion.clips.{name}.rootMotion: interpolated path must fit glTF numbers");
@@ -347,6 +321,12 @@ fn baked_tracks(poser: &Poser, bone_tracks: &[BoneTrack], quats: &[Vec<Quat>], t
     tracks
 }
 
+/// Report explicit numeric interpolation choices without changing default clip metadata.
+pub(crate) fn continuous_tracks(spec:&Value) -> Vec<String> {
+    ["tracks","overlay"].iter().flat_map(|field|spec[*field].as_object().into_iter().flatten())
+        .filter(|(_,v)|v["interpolation"]=="continuous").map(|(k,_)|k.clone()).collect()
+}
+
 /// Check clip tracks before baking, and return the last timed key in seconds.
 /// Also compiles typed ops, rejecting ambiguous writes; returns their report.
 pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<(f64, Value)> {
@@ -358,6 +338,9 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let length = if phase { 1. } else { j::f(spec, "length", last.max(0.1)) };
     let looped = if phase { true } else { spec["loop"].as_bool() == Some(true) };
     if let Some(path) = &path { ensure!((path.last().unwrap()[0] - length).abs() < 1e-9, "motion.clips.{clip}.rootMotion: last key must equal clip length {length}"); }
+    // Procedural base clips resolve one-shot vs loop during recording.
+    // Direct clips already know their duration and loop intent here.
+    if !phase { for track in &bones { track.validate_timing(length, looped).with_context(|| format!("motion.clips.{clip}"))?; } }
     read_ground(clip, spec, length)?;
     let ops = super::ops::compile_checked(rig, parents, clip, spec, phase, length, looped)?;
     Ok((last, ops.map_or(Value::Null, |o| o.report)))
@@ -593,6 +576,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     }
     let frames = quats.len() - 1;
     let duration = if turning { frames as f64 / fps } else { length };
+    for track in &bone_tracks { track.validate_timing(duration, looped).with_context(|| format!("motion.clips.{name}"))?; }
     let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
@@ -775,6 +759,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     });
     if let Some((_, from)) = &action_spec { report["underlay"] = json!(from); }
     if path.is_some() { report["authoredRootMotion"] = json!(true); }
+    let continuous: Vec<_> = bone_tracks.iter().filter_map(BoneTrack::continuous_name).collect();
+    if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
     if neutral {
         report["stance"] = json!("explicit plant/release only");
         report["supportIntent"] = json!("explicit");

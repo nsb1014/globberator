@@ -526,6 +526,10 @@ pub fn select(
                 if spec.get("rootMotion").is_some() { report["authoredRootMotion"] = json!(true); }
             }
         }
+        if custom {
+            let continuous = record::continuous_tracks(spec);
+            if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
+        }
         selections.push(Selection {
             name,
             custom: custom.then(|| Value::Object(inputs.read)),

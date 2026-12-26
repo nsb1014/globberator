@@ -30,6 +30,7 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, nam
     for side in sides {
         for (key, v) in moves {
             let at = || format!("motion.drivers.{}.moves.{key}", name);
+            ensure!(v.get("interpolation").is_none(), "{}: interpolation is a clip time-track option, not a driver value-space move", at());
             if let Some(limb) = key.strip_prefix("pose:") {
                 poses.extend(pose(rig, &format!("{limb}{side}"), v).with_context(at)?);
             } else if let Some(k) = key.strip_prefix("bone:") {

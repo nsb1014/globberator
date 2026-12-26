@@ -65,6 +65,7 @@ impl Direct {
             None => false,
             Some(v) => v.as_bool().with_context(|| format!("{at}.loop: expected true or false"))?,
         };
+        for track in &bones { track.validate_timing(duration, looped).context(at.clone())?; }
         let ground = read_ground(name, spec, duration)?;
         Ok(Self { bones, names, shape_names, duration, frames: frames as usize, looped, ground, path })
     }
@@ -84,6 +85,8 @@ impl Direct {
             Ground::Unsaid => out["groundAssumed"] = json!(true),
         }
         if self.path.is_some() { out["authoredRootMotion"] = json!(true); }
+        let continuous:Vec<_> = self.bones.iter().filter_map(BoneTrack::continuous_name).collect();
+        if !continuous.is_empty() { out["continuousTracks"] = json!(continuous); }
         out
     }
 

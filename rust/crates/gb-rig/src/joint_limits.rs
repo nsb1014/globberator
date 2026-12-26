@@ -154,7 +154,7 @@ pub fn limb_limits(asset:&Asset,e:&LimbEntry,side:f64)->Result<LimbLimits>{
             let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis")).collect::<Vec<_>>(), inner)
                 .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
             // Written like the segments: on the left side, in the mount's frame.
-            let turn = crate::layout::mount_axes(asset.layout.spine.as_ref(), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+            let turn = crate::layout::mount_axes(asset.layout.spine.as_deref(), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
             let hinges: Vec<Option<V3>> = j::arr(&limb["articulation"], "joints").iter().map(|jt| j::v3k(jt, "axis").map(|v| {
                 let v = if e.side < 0.0 { [v[0], -v[1], -v[2]] } else { v };
                 unit(turn.map_or(v, |a| add(add(scale(a[0], v[0]), scale(a[1], v[1])), scale(a[2], v[2]))))

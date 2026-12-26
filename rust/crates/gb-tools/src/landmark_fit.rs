@@ -2,6 +2,7 @@
 //! deliberately handles direct, free one-shots and periodic local motion; no inferred contacts,
 //! procedural underlay, scale fitting, or change to the rig.
 mod camera;
+mod contact;
 use camera::{Camera, CameraSpec};
 use crate::reach::{self, Body, Limit};
 use anyhow::{ensure, Context, Result};
@@ -36,6 +37,8 @@ struct Spec {
     warm_weight: Option<f64>,
     #[serde(default, deserialize_with = "present")]
     cameras: Option<BTreeMap<String,CameraSpec>>,
+    #[serde(default,deserialize_with="present")]
+    contact_anchors: Option<BTreeMap<String,contact::AnchorSpec>>,
 }
 fn iterations() -> usize { 24 }
 fn huber() -> f64 { 0.04 }
@@ -88,6 +91,7 @@ struct Target {
     position: V3,
     sigma: f64,
     confidence: f64,
+    contact: bool,
 }
 
 struct ObservedSample {
@@ -151,6 +155,7 @@ struct Fit<'a> {
     asset: &'a Asset,
     controls: Vec<Control>,
     marks: Vec<Landmark>,
+    observed_marks: usize,
     scale: f64,
     huber: f64,
     cameras: &'a [Camera],
@@ -214,8 +219,11 @@ impl Fit<'_> {
     fn damping(&self) -> f64 { if self.cameras.is_empty() {2e-5} else {0.8} }
 
     fn objective(&self, p: &[V3], obs: &[Target], x: &[f64], prior: &[f64], warm: &[f64]) -> f64 {
-        let data: f64 = p.iter().zip(obs).map(|(p,o)| (len(sub(*p,scale(o.position,1./o.sigma))),o.confidence)).map(|(r,w)| {
-            w * if r <= self.huber { r*r } else { self.huber*(2.*r-self.huber) }
+        let data: f64 = p.iter().zip(obs).map(|(p,o)| {
+            let r=len(sub(*p,scale(o.position,1./o.sigma)));
+            // Explicit physical constraints are quadratic, not image/point
+            // outliers that the robust loss may decide to ignore.
+            o.confidence * if o.contact || r <= self.huber { r*r } else { self.huber*(2.*r-self.huber) }
         }).sum();
         // All x are dimensionless: radians or root displacement / L.
         // Multiply the priors by the data scale before normalization. For
@@ -273,7 +281,7 @@ impl Fit<'_> {
             }).collect::<Result<_>>()?;
             for (m, o) in obs.iter().enumerate() {
                 let residual = sub(scale(o.position,1./o.sigma),p[m]);
-                let w = o.confidence * (self.huber / len(residual).max(self.huber)).min(1.);
+                let w = if o.contact {o.confidence}else{o.confidence * (self.huber / len(residual).max(self.huber)).min(1.)};
                 for i in 0..n {
                     rhs[i] += w*dot(cols[i][m],residual);
                     for j in 0..=i { gram[i][j] += w*dot(cols[i][m],cols[j][m]); }
@@ -357,7 +365,11 @@ fn sample(asset: &Asset, c: &Clip, t: f64) -> Poser {
 }
 
 fn bake(asset: &Asset, recipe: &Recipe, clip: &str) -> Result<Clip> {
-    let mut clips = gb_motion::posed_clips(asset,recipe,Some(&[clip.to_owned()]))?;
+    bake_impl(asset,recipe,clip,false)
+}
+fn bake_impl(asset: &Asset, recipe: &Recipe, clip: &str, assembled:bool) -> Result<Clip> {
+    let mut clips = if assembled {gb_motion::build_clips(asset,recipe,Some(&[clip.to_owned()]))?}
+        else {gb_motion::posed_clips(asset,recipe,Some(&[clip.to_owned()]))?};
     ensure!(clips.len()==1,"motion fit expected exactly one selected clip");
     let c=clips.remove(0);
     // Match the standard exporter: internal posed clips retain journey
@@ -365,7 +377,23 @@ fn bake(asset: &Asset, recipe: &Recipe, clip: &str) -> Result<Clip> {
     if c.report["authoredRootMotion"]==true {gb_game::meta::with_authored_root_motion(&c,1.)} else {Ok(c)}
 }
 
+fn grounded_bake(asset:&Asset,recipe:&Recipe,clip:&str)->Result<(Clip,Option<String>)>{
+    match bake_impl(asset,recipe,clip,true) {
+        Ok(c)=>Ok((c,None)),
+        Err(e)=>{
+            // Only the existing named typed-contact check may be temporarily
+            // bypassed on an internal copy for diagnosis. All other build
+            // failures remain real errors, not silent changes to the recipe.
+            let reason=format!("{e:#}");
+            ensure!(reason.contains("motion.typedContact:"),"motion fit: cannot evaluate grounded clip: {reason}");
+            let unchecked=contact::without_checks(recipe,clip)?;
+            Ok((bake_impl(asset,&unchecked,clip,true)?,Some(reason)))
+        }
+    }
+}
+
 pub(crate) fn finite(v: V3) -> bool { v.iter().all(|x|x.is_finite() && x.abs() <= 1e4) }
+
 
 fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<(Vec<Control>, Vec<Landmark>, f64, Prepared)> {
     ensure!(spec.frame=="recipeWorld", "motion fit: use frame: recipeWorld (+Y up, +Z forward, without the floor shift)");
@@ -400,11 +428,13 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     let length = clip.get("length").and_then(Value::as_f64).filter(|x|*x>0. && *x<=60.).context("motion fit: selected clip needs explicit length in (0,60] seconds")?;
     ensure!(spec.interval==[0.,length],"motion fit: this route supports only interval [0,clip.length]; missing observations are allowed");
     let periodic=clip.get("loop")==Some(&json!(true));
-    ensure!(clip.get("ground")==Some(&json!(false)) && clip.get("loop").is_none_or(Value::is_boolean)
-        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit supports only ungrounded direct-rest clips: use ground:false and from:rest");
+    let grounded=spec.contact_anchors.is_some();
+    ensure!(clip.get("ground")==Some(&json!(grounded)) && clip.get("loop").is_none_or(Value::is_boolean)
+        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit: use direct-rest clips; ground:false, or ground:true with explicit contactAnchors for a one-shot");
+    ensure!(!grounded || (!periodic&&!image),"motion fit: contactAnchors currently fit metric 3D grounded one-shots only, not loops or mixed camera/metric objectives");
     ensure!(!periodic || !spec.root_translation,
         "motion fit: loop:true fits periodic local rotation only; omit rootTranslation or set it false to retain authored rootMotion");
-    ensure!(clip.keys().all(|k|matches!(k.as_str(),"from"|"length"|"loop"|"ground"|"tracks"|"rootMotion")),
+    ensure!(clip.keys().all(|k|matches!(k.as_str(),"from"|"length"|"loop"|"ground"|"tracks"|"rootMotion") || (grounded&&k=="ops")),
         "motion fit: selected clip uses procedural, copied, driven, or contact operations; use a direct-rest clip without them");
     let tracks = clip.get("tracks").and_then(Value::as_object).context("motion fit: selected clip needs tracks (an empty object is allowed)")?;
     ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["copy"]==spec.clip), "motion fit: another clip copies this one; fit an independent named clip so other motion is not changed");
@@ -413,6 +443,8 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     ensure!(asset.layout.glides.is_empty() && asset.layout.links.is_empty() && asset.layout.pads.is_empty() && asset.layout.loose.is_empty()
         && asset.layout.soft.is_empty() && asset.layout.cages.is_empty(),
         "motion fit: this initial draft solver does not handle glide, link, pad, loose/soft skin or cage interactions");
+    ensure!(!grounded || asset.layout.shapes.iter().all(|s|s.stretch.is_none()),
+        "motion fit: grounded contact fitting does not approximate mesh-dependent stretch/shape-driven bone pulls");
     // Neutral direct-rest clips use only chains with explicit contacts
     // in record.rs, including loops. Ordinary implicit tails are inactive.
     // Use the expanded recipe just as the recorder does for repeated parts.
@@ -423,10 +455,10 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     } else { vec![] };
     ensure!(active.is_empty(),"motion fit: secondary dynamics run in this {} for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",if periodic {"loop"}else{"one-shot"},active.join(", "));
     ensure!(spec.iterations>0 && spec.iterations<=40,"motion fit: iterations 1..40");
-    ensure!(!spec.samples.is_empty() && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
+    ensure!((grounded||!spec.samples.is_empty()) && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
         "motion fit: 1..128 ordered, distinct sample times within the interval");
-    ensure!((1..=32).contains(&spec.landmarks.len()),"motion fit: map 1..32 landmarks");
+    ensure!((grounded||!spec.landmarks.is_empty())&&spec.landmarks.len()<=32,"motion fit: map 1..32 landmarks (contact-only fitting may map none)");
     let mut controls = vec![];
     let mut names = BTreeSet::new();
     for n in &spec.rotations {
@@ -485,7 +517,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
                         if o.confidence==0. {zero_confidence+=1;continue;}
                         let position=c.pixels(o.position,spec.units=="normalized")
                             .with_context(||format!("landmark {} at time {}",m.name,s.time))?;
-                        targets.push(Target {mark,view:Some(view),position,sigma:o.sigma_px,confidence:o.confidence});
+                        targets.push(Target {mark,view:Some(view),position,sigma:o.sigma_px,confidence:o.confidence,contact:false});
                     } else {missing+=1;}
                 }
             }
@@ -497,13 +529,13 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
                 if let Some(o)=points.get(&m.name).and_then(Option::as_ref) {
                     ensure!(finite(o.position) && (0.0..=1.).contains(&o.confidence),"motion fit: invalid position/confidence for {}",m.name);
                     if o.confidence==0. {zero_confidence+=1;continue;}
-                    targets.push(Target {mark,view:None,position:o.position,sigma:1.,confidence:o.confidence});
+                    targets.push(Target {mark,view:None,position:o.position,sigma:1.,confidence:o.confidence,contact:false});
                 } else {missing+=1;}
             }
         }
         samples.push(ObservedSample {time:s.time,targets,missing,zero_confidence});
     }
-    ensure!(samples.iter().any(|s|!s.targets.is_empty()),"motion fit: no visible landmarks with positive confidence");
+    ensure!(grounded||samples.iter().any(|s|!s.targets.is_empty()),"motion fit: no visible landmarks with positive confidence");
     Ok((controls,marks,meters,Prepared {cameras,samples,huber,pose_weight,warm_weight}))
 }
 
@@ -516,7 +548,7 @@ fn evaluate(fit: &Fit, before: &Clip, after: &Clip, t: f64, targets: &[Target], 
     let a = fit.points(&sample(fit.asset,after,t));
     let mut rows=vec![];
     if fit.cameras.is_empty() {
-        for (i,m) in fit.marks.iter().enumerate() {
+        for (i,m) in fit.marks[..fit.observed_marks].iter().enumerate() {
             rows.push(match targets.iter().find(|o|o.mark==i) {
                 Some(o) => json!({"landmark":m.name,"confidence":o.confidence,"targetM":o.position,"beforeM":b[i],"afterM":a[i],
                     "beforeResidualM":len(sub(b[i],o.position)),"afterResidualM":len(sub(a[i],o.position))}),
@@ -525,7 +557,7 @@ fn evaluate(fit: &Fit, before: &Clip, after: &Clip, t: f64, targets: &[Target], 
         }
     } else {
         for (view,c) in fit.cameras.iter().enumerate() {
-            for (i,m) in fit.marks.iter().enumerate() {
+            for (i,m) in fit.marks[..fit.observed_marks].iter().enumerate() {
                 rows.push(match targets.iter().find(|o|o.mark==i && o.view==Some(view)) {
                     Some(o) => {
                         let advisory=kind=="interpolated midpoint";
@@ -667,9 +699,24 @@ fn loop_seam(asset:&Asset,clip:&Clip,fit:&Fit) -> Value {
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let started = Instant::now();
     let expanded = recipe.expanded()?;
-    let asset = gb_rig::asset::draft(&expanded)?;
+    let grounded=spec.contact_anchors.is_some();
+    if grounded {
+        let c=&recipe.get("motion")["clips"][&spec.clip];
+        ensure!(spec.units=="meters"&&c["ground"]==true&&c["loop"]!=true
+            &&c["from"].as_str().is_none_or(|v|v=="rest"),"motion fit: contactAnchors need a metric 3D direct-rest grounded one-shot");
+        ensure!(c["ops"].as_array().is_some_and(|ops|!ops.is_empty()&&ops.iter().all(|o|matches!(o["op"].as_str(),Some("plant"|"release")))),
+            "motion fit: contactAnchors require explicit plant/release ops only");
+    }
+    // Ground anchors depend on the actual assembled floor, marker offsets
+    // and pivots. Do this once only on the optional grounded route.
+    let asset = if grounded {gb_rig::asset::assemble(&expanded,&Default::default())?}
+        else {gb_rig::asset::draft(&expanded)?};
     let body = Body::new(&expanded,&asset)?;
-    let (controls,marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
+    let (controls,mut marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
+    let observed_marks=marks.len();
+    let anchors=contact::prepare(&expanded,spec,&asset,meters,&mut marks)?;
+    let (before,prior_contact_error)=if grounded {grounded_bake(&asset,&expanded,&spec.clip)?}
+        else {(bake(&asset,&expanded,&spec.clip)?,None)};
     // A joint with no visible descendant (or off-pivot point on itself)
     // cannot affect any observation. Keep that whole authored track verbatim.
     let observed=|c:Control,marks:&[Landmark],seen:&[Target],t:f64| {
@@ -679,7 +726,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         control_observed(&body,c,marks,seen.iter().map(|o|o.mark),t)
     };
     let (controls,skipped): (Vec<_>,Vec<_>)=controls.into_iter().partition(|c|
-        prepared.samples.iter().any(|s|observed(*c,&marks,&s.targets,s.time)));
+        prepared.samples.iter().any(|s|observed(*c,&marks,&s.targets,s.time))
+            ||anchors.iter().any(|a|observed(*c,&marks,&a.targets,a.end)));
     let skipped: Vec<_> = skipped.iter().map(|c|if matches!(c,Control::Root) {"rootTranslation".to_owned()}else{body.names[c.bone()].clone()}).collect();
     let fit_root=controls.iter().any(|c|matches!(c,Control::Root));
     // A physical characteristic length from the rest skeleton and mapped
@@ -695,9 +743,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let reference_length_m=if span.is_finite() && span.max(offset)>0. {span.max(offset)} else if offset>0. {offset} else {meters};
     ensure!(reference_length_m.is_finite() && reference_length_m.powi(2)>0. && reference_length_m.powi(2).is_finite(),
         "motion fit: rig scale cannot supply a finite positive squared reference length");
-    let fit = Fit { body:&body, asset:&asset, controls, marks, scale:meters, huber:prepared.huber, cameras:&prepared.cameras,
+    let fit = Fit { body:&body, asset:&asset, controls, marks, observed_marks, scale:meters, huber:prepared.huber, cameras:&prepared.cameras,
         reference_length_m, pose_weight:prepared.pose_weight, warm_weight:prepared.warm_weight };
-    let before = bake(&asset,&expanded,&spec.clip)?;
     let setup_ms = started.elapsed().as_secs_f64()*1000.;
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
     let periodic=before.report["loop"]==true;
@@ -708,7 +755,15 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let mut seam_controls=vec![];
     let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
     times.extend(spec.interval);
+    if grounded {contact::add_times(&anchors,&before,&mut times)?;}
     times.sort_by(f64::total_cmp); times.dedup();
+    if grounded {
+        let dofs:usize=fit.controls.iter().map(|c|c.len()).sum();
+        let work=times.len()*spec.iterations;
+        ensure!(times.len()<=128 && work*dofs*asset.bones.len()*2<=40_000_000
+            && work*dofs*dofs*fit.marks.len()<=120_000_000,
+            "motion fit: planted-key plus observation work exceeds the 128 sample/FK/normal-matrix bound; shorten the direct clip or select fewer joints");
+    }
     let mut tracks = BTreeMap::<String,Vec<[f64;4]>>::new();
     let mut travel = vec![];
     let mut solves = vec![];
@@ -719,7 +774,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let mut gaps=vec![Vec::<f64>::new();fit.controls.len()];
     for &t in &times {
         let old = sample(&asset,&before,t);
-        let seen = row_time(&prepared.samples,t);
+        let real_seen = row_time(&prepared.samples,t);
+        let combined;
+        let seen=if grounded {
+            combined=real_seen.iter().copied().chain(contact::at(&anchors,t)).collect::<Vec<_>>();
+            combined.as_slice()
+        }else{real_seen};
         if !fit.cameras.is_empty() && !seen.is_empty() {
             fit.predictions(&fit.points(&old),seen).with_context(||format!("motion fit: authored projection at {t}s"))?;
         }
@@ -795,6 +855,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
             "activeLimits":limits});
         if periodic && t==0. {solve["sharedEndpointTime"]=json!(period);solve["endpointVisible"]=json!(seam_targets.len());}
+        if grounded {solve["visible"]=json!(real_seen.len());solve["contactTargets"]=json!(seen.len()-real_seen.len());}
         solves.push(solve);
     }
     let solve_ms = started.elapsed().as_secs_f64()*1000.-setup_ms;
@@ -810,7 +871,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let root_retained=!fit_root && clip.get("rootMotion").is_some();
     // Reparse serialized ordinary recipe data, not the optimizer's pose buffer.
     let saved = Recipe::from_value(serde_json::from_slice(&serde_json::to_vec(&candidate)?)?)?;
-    let after = bake(&asset,&*saved.expanded()?,&spec.clip)?;
+    let (after,candidate_contact_error)=if grounded {grounded_bake(&asset,&*saved.expanded()?,&spec.clip)?}
+        else {(bake(&asset,&*saved.expanded()?,&spec.clip)?,None)};
     let measured: Vec<_> = prepared.samples.iter().map(|s|evaluate(&fit,&before,&after,s.time,&s.targets,"observed")).collect::<Result<_>>()?;
     let mut mids = vec![];
     // Midpoints only have a target when both bounding observations are present
@@ -864,7 +926,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let safe = max_limit_off<=0.05;
     let mut report = json!({"clip":spec.clip,"interval":spec.interval,"frame":"recipeWorld","units":"meters","metersPerUnit":meters,
         "draftGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract draft floor shift before metres; actual export ground/auto pivots may differ",
-        "landmarkMappings":fit.marks.iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
+        "landmarkMappings":fit.marks[..fit.observed_marks].iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
         "changedTracks":changed,"untouchedTracks":untouched,"rootTranslationSelected":fit_root,"unobservedControlsKept":skipped,
         "unobservedControlAdvisory":{"strategy":"No interior keys at times without an affected positive-confidence landmark; interpolate neighboring keys. Missing endpoints retain authored pose/path. Root at zero is locked.",
             "byControl":fit.controls.iter().zip(&gaps).map(|(c,t)|json!({"control":if matches!(c,Control::Root) {"rootTranslation"}else{&body.names[c.bone()]},"unobservedTimes":t})).collect::<Vec<_>>()},
@@ -872,7 +934,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         "regularization":{"referenceLengthM":fit.reference_length_m,"poseWeight":fit.pose_weight,"warmWeight":fit.warm_weight,
             "poseCoefficientM2":fit.pose_weight*fit.reference_length_m.powi(2),"warmCoefficientM2":fit.warm_weight*fit.reference_length_m.powi(2),
             "parameters":"rotation radians; root translation divided by reference length","warmStart":"previous observed correction per control; sample-local, not a speed or temporal optimization"},"rootMotionRetained":root_retained,
-        "coverage":{"mappedLandmarks":fit.marks.len(),"samples":spec.samples.len(),
+        "coverage":{"mappedLandmarks":fit.observed_marks,"samples":spec.samples.len(),
             "missing":prepared.samples.iter().map(|s|s.missing).sum::<usize>(),
             "zeroConfidence":prepared.samples.iter().map(|s|s.zero_confidence).sum::<usize>()},
         "summary":if fit.cameras.is_empty() {summary(&measured)}else{pixel_summary(&fit,&measured,false)},
@@ -911,6 +973,24 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         });
         report["unobservedControlAdvisory"]["strategy"]=json!("No interior keys without affected positive-confidence landmarks; interpolate neighboring keys. Periodic endpoints share one pose fitted to both endpoints, or retain the authored boundary when neither is observed.");
     }
+    if grounded {
+        let (prior,_) = contact::report(&fit,&before,&anchors);
+        let (candidate,anchors_safe) = contact::report(&fit,&after,&anchors);
+        let verified=candidate_contact_error.is_none()&&contact::verified(&after,&anchors);
+        report["contactConstraints"]=json!({
+            "before":prior,"after":candidate,"priorTypedContactError":prior_contact_error,
+            "candidateTypedContactError":candidate_contact_error,
+            "candidateTypedContacts":after.report["typedContacts"],"existingTypedContactsVerified":verified,
+            "strategy":"Explicit world anchor targets use quadratic physical residuals jointly with observed metre targets; no robust outlier discount.",
+            "candidateSatisfiesContactIntent":anchors_safe&&verified
+        });
+        report.as_object_mut().unwrap().shift_remove("draftGroundShiftM");
+        report["assembledGroundShiftM"]=json!(asset.ground*meters);
+        report["coordinateMapping"]=json!("subtract the actual assembled floor lift before metres; future build option overrides can change the rig/floor");
+        report["uncertainty"]=json!("Local Jacobian rank is approximate; contact anchors enforce only the named point constraints, not natural movement, whole-mesh floor or collision. Warm correction is not a global temporal solve.");
+        report["unobservedControlAdvisory"]["strategy"]=json!("Interior keys are emitted only with affected positive-confidence landmarks or explicit contact targets; interpolate other gaps. Missing endpoints retain authored pose; root at zero stays locked.");
+        report["next"]=json!("Review the actual kept export with motion audit, normal-speed playback and full checks. If the explicit contact intent cannot be met, inspect marker/time residuals and the original typed-contact error; choose feasible anchors/DOFs or edit the direct pose. Do not change the rig to hide residuals.");
+    }
     Ok((candidate,report))
 }
 
@@ -923,7 +1003,8 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
     let recipe_out=out.join("recipe.json");
     let report_out=out.join("landmark_fit.json");
     ensure!(!recipe_out.exists() && !report_out.exists(),"motion fit: choose an output folder without recipe.json or landmark_fit.json");
-    let safe=report["candidateSafeForSelectedLimits"]==true;
+    let safe=report["candidateSafeForSelectedLimits"]==true
+        && report["contactConstraints"]["candidateSatisfiesContactIntent"]!=false;
     report["candidateWritten"]=json!(safe);
     if safe {
         fs::write(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;

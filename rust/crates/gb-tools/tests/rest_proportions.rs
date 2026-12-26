@@ -142,10 +142,11 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
         for action in ["build","check"] {
             let out=tmp.join(format!("{name}-{action}"));
             let res=cli(&[action,path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
-            let report=read_json(std::path::Path::new(res["report"].as_str().unwrap()));
+            let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
             assert_eq!(report["metersPerUnit"],json!(0.37));
             same_measurements(&report["restProportions"],&expected);
             if action=="check" {
+                same_measurements(&res["diagnostics"]["proportions"],&expected);
                 same_measurements(&report["diagnostics"]["proportions"],&expected);
                 assert!(!report["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="required anatomy"));
             }
@@ -166,7 +167,7 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
             same_measurements(&obs["proportions"],&expected);
             let out=tmp.join(format!("{name}-{label}"));
             let res=cli(&["check",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
-            let report=read_json(std::path::Path::new(res["report"].as_str().unwrap()));
+            let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
             same_measurements(&report["diagnostics"]["proportions"],&expected);
             let gate=report["gates"]["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="required anatomy").unwrap();
             assert_eq!(gate["pass"],obs["pass"]);

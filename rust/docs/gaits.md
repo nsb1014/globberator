@@ -61,16 +61,17 @@ A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` 
 
 | Key | Meaning |
 | --- | --- |
-| `groups` | Accepted forms: `alternating` (or `tripod`), `wave`, or a list of groups of limb keys. Group *k* of *n* starts at phase *k/n*. |
+| `groups` | Accepted forms: `alternating` (or `tripod`), `wave`, or a list of groups of limb keys. Without explicit touchdown phases, group *k* of *n* uses the historical walk offset *k/n*, so its touchdown is *(-k/n) mod 1*. |
+| `touchdownPhases` | Optional array of one cycle fraction per group, in group order, each finite and in [0, 1). 0 is the start of the cycle; 0.25 lands a quarter cycle later. Groups may share a phase. Omit to keep historical offsets. |
 | `duty` | The fraction of the cycle each foot is planted. Values outside 0.05–0.95, the range the walk solver bakes, are refused rather than clamped. |
 | `frequencyHz` or `period` | The cycle rate. |
 | `stride` | Ground travel per cycle, in grounded recipe units. The speed is `stride × frequencyHz`. |
 | `footRoll` | Scales heel strike and toe-off (default 1). |
-| `aerial` | Allows intervals with no foot down. Without it, such an interval is an error naming the interval. Intervals are found exactly, at each support's touchdown and liftoff phase, so two alternating groups at duty 0.4999 report both 0.0001-cycle gaps. |
+| `aerial` | Allows intervals with no foot down. Without it, such an interval is an error naming the interval. Intervals are found exactly, at each support's touchdown and liftoff phase, so two alternating groups at duty 0.4999 report both 0.0001-cycle gaps. This allows scheduling flight, not solving airborne dynamics or guaranteeing a feasible landing: the walk planner may still report infeasibility. |
 
 A gait compiles onto the coordinated walk:
 
 - It sets per-limb phase offsets, duty, rate and speed. It turns on whole-body planning when there are three or more legs.
 - Root displacement is applied once. With `--root-motion` it is on the root; otherwise the clip runs in place.
 - A gait key that replaces an authored `style` value is reported as `motion.gaitOverridesStyle`.
-- The plan reports the smallest group, the low-support intervals and the schedule's minimum support count.
+- The plan reports the smallest group, the low-support intervals and the schedule's minimum support count. `gait.touchdownPhases` is the exact requested touchdown timing; `gait.phases` remains the internal walk offset for compatibility. The exported events reflect sampled contact timing.

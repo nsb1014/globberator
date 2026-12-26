@@ -10,7 +10,7 @@ carries the measurements so moving it between runs preserves the targets.
    Record its view, baseline, source and any inference. For a project reference
    recipe, use `anatomy validate RECIPE --views side,top,front` to obtain its
    profiles and proportions.
-2. Put a nonempty `anatomy.checks` array in the recipe. Copy a measured
+2. If the project needs pinned targets, put a nonempty `anatomy.checks` array in the recipe. Copy a measured
    profile or ratio into the appropriate check. Keep that target fixed as the
    model changes. An example check for a left foreleg is shown below.
 3. Run `globberator anatomy validate RECIPE.json`. Read
@@ -39,6 +39,36 @@ carries the measurements so moving it between runs preserves the targets.
 }
 ```
 
+## Observe without targets
+
+Run `globberator anatomy validate RECIPE.json` on any assembled recipe,
+with or without `anatomy.checks`. The same observations are in
+`restProportions` in a build report and `diagnostics.proportions` in a check
+report. No new check or gate is implied.
+
+- `observations.whole` and `observations.regions` give XYZ min/max bounds
+  and XYZ spans of the **actual dense rest vertices** in recipe units, before
+  export scale. Region keys are the exact source region IDs; count zero means
+  absent surface measurements, not a zero-sized part.
+- `observations.limbs` keys are the full instance names (including sides,
+  e.g. `appendage_L`), independent of role. Each gives its actual rest
+  joint heads, chain segment lengths, end-to-end span, and joint bounds.
+  These capture resolved pivots, not just constructor coordinates. Separate
+  tip bones and girdles are not counted as chain segments.
+- This works for upright, horizontal and spineless rigs without choosing a
+  normalization axis. Use the view or exact bone pair that measures your
+  brief. All observations use grounded XYZ recipe axes, Y up; spans do not
+  depend on the chosen export scale.
+
+Historical `bodyLength` and `ratios` still measure the Z extent of
+trunk-dominated skin as their normalization baseline, not longest-axis
+length. The legacy named spans retain their definitions for existing locks.
+Without a measurable nonzero trunk Z extent, the ratio is unavailable (or
+null), never divided by a made-up epsilon. A repeated fore/hind/tail role
+has no unique legacy alias; `unavailableRatios` lists the conflicting
+instance names. Use an explicit joint pair or the target-free per-instance
+observations instead of silently changing a lock.
+
 ## Measurements
 
 Use unique names, a source and a positive absolute tolerance. Confidence is
@@ -56,7 +86,7 @@ Use recipe units. X points left, Y up and Z forward.
 | `distance` | Two `bones`, straight-line distance or absolute separation along optional `axis`. |
 | `offset` | Two `bones`, second minus first along `axis`. Uses actual rest pivots. |
 | `landmark_ratio` | Absolute separation of two `bones` along `axis` divided by `baseline`. Use `spine` for the first-to-last station Z span, `withers` for ground to trunk top, or `joints` with a second `reference` bone pair on the same axis. |
-| `ratio` | A `key` from `proportions.ratios`, normalized by measured trunk length. |
+| `ratio` | A `key` from `proportions.ratios`, normalized by the legacy measured trunk Z extent. Ambiguous or unavailable legacy aliases cannot be pinned. |
 | `aspect` | Two distinct `axes` such as `xz`, first whole-mesh span divided by second. |
 | `width_ratio` | For `side` L or R, compare maximum lateral reach in two Z intervals, `band` and `reference`, within the same Y `height` interval. Bounds include the low end only. |
 | `silhouette` | Copy `view` and the 64-value `profile` from a reference. Target zero. Mean absolute error in fractions of projected width. A missing strip costs one per coordinate. |

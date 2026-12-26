@@ -25,7 +25,8 @@ except ImportError:
     bpy = None
 
 
-def write_glb(path, rotate, start=0, unnamed=False, name="flop", events=None, malformed=False):
+def write_glb(path, rotate, start=0, unnamed=False, name="flop", events=None, malformed=False,
+              regions=None, region_names=None):
     """One skinned triangle with a stationary joint origin and optional rotation."""
     data = bytearray()
     views, accessors = [], []
@@ -56,6 +57,11 @@ def write_glb(path, rotate, start=0, unnamed=False, name="flop", events=None, ma
                          samplers=[dict(input=t, output=r, interpolation="LINEAR")])],
         buffers=[dict(byteLength=len(data))], accessors=accessors, bufferViews=views,
     )
+    if regions is not None:
+        document["meshes"][0]["primitives"][0]["attributes"]["_REGION"] = attr(regions, 5126, "SCALAR", "<f4")
+        document["buffers"][0]["byteLength"] = len(data)
+    if region_names is not None:
+        document["scenes"][0]["extras"] = {"globberator": {"regions": region_names}}
     if malformed:
         del document["animations"][0]["samplers"][0]["input"]
     if events:
@@ -85,6 +91,53 @@ class AnimationRegressions(unittest.TestCase):
         p = subprocess.run([sys.executable, str(ROOT / "pf.py"), "glb", "compare",
                             str(self.source), str(other)], capture_output=True, text=True, check=False)
         return p.returncode, json.loads(p.stdout)
+
+    def test_named_regions_detect_missing_zeroed_and_invalid_indices(self):
+        names = ["body", "horn"]
+        write_glb(self.source, rotate=True, regions=[0, 1, 1], region_names=names)
+        self.assertEqual(self.compare(self.source)[0], 0)
+        result = self.root / "region.glb"
+        for regions in (None, [0, 0, 0], [0, 1, 2], [0, 1, .5]):
+            with self.subTest(regions=regions):
+                write_glb(result, rotate=True, regions=regions, region_names=names)
+                status, report = self.compare(result)
+                self.assertEqual(status, 1, report)
+                self.assertIn("regions", report["differences"])
+
+    def test_region_comparison_follows_vertex_map_including_copies(self):
+        from globberator.glb_compare import compare_regions
+
+        class Scene:
+            def __init__(self, names):
+                self.names = names
+
+            def scene_extras(self):
+                return {"globberator": {"regions": self.names}}
+
+        a, b = Scene(["body", "horn"]), Scene(["horn", "body"])
+        ma = {"POSITION": np.zeros((3, 3)), "_REGION": np.array([[0], [1], [1]])}
+        # Vertex map is reordered, and source vertex 1 appears twice (as at a seam).
+        source_of = np.array([1, 0, 2, 1])
+        mb = {"POSITION": np.zeros((4, 3)), "_REGION": np.array([[0], [1], [0], [0]])}
+        report = {"checks": {}, "differences": []}
+        compare_regions(a, b, ma, mb, source_of, report)
+        self.assertTrue(report["checks"]["regions"]["ok"])
+        mb["_REGION"][3, 0] = 1
+        report = {"checks": {}, "differences": []}
+        compare_regions(a, b, ma, mb, source_of, report)
+        self.assertEqual(report["differences"], ["regions"])
+        self.assertEqual(report["checks"]["regions"]["vertices_changed"], 1)
+
+    @unittest.skipIf(bpy is None, "requires Blender")
+    def test_named_regions_survive_exact_export(self):
+        from globberator import glb_import
+        from globberator.glb_compare import compare
+
+        write_glb(self.source, rotate=True, regions=[0, 1, 1], region_names=["body", "horn"])
+        out = self.root / "regions"
+        glb_import.import_glb(self.source, out)
+        result = compare(self.source, out / "roundtrip/source.glb")
+        self.assertTrue(result["checks"]["regions"]["ok"], result)
 
     def test_lost_leaf_rotation_is_detected(self):
         frozen = self.root / "frozen.glb"

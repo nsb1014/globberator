@@ -140,7 +140,7 @@ pub const ACTIONS: &[Action] = &[
     Action { name: "rom", writes: Files, does: "Bend, side-bend and twist every joint alone", kind: Measure, reads: "a recipe", gives: "volume kept and folds for each pose, and a strip of pictures for the worst", time: "seconds", guide: "rig-workflow#exercise-and-verify",
         args: &[&[RECIPE, OUT, opt("joints", "BONE,...", "joints to draw"), num("top", "N", "how many of the worst to draw (8)"), VOXEL]],
         ways: &[way("rom RECIPE --out DIR", "Test every joint at once", "range of motion sweep all joints limits which joint is worst collapse")], ..NONE },
-    Action { name: "anatomy validate", does: "Measure the pinned proportions and landmarks", kind: Check, reads: "a recipe with anatomy", gives: "each measure against what was asked", time: "seconds", guide: "anatomy",
+    Action { name: "anatomy validate", does: "Measure rest bounds and pinned proportions and landmarks", kind: Check, reads: "a recipe (anatomy checks optional)", gives: "rest bounds and joint spans; any pinned measures against their targets", time: "seconds", guide: "anatomy",
         args: &[&[RECIPE, opt("views", "side,front,top", "only these profiles")]],
         ways: &[way("anatomy validate RECIPE", "Check that proportions still hold", "proportion ratio leg length head size landmark drifted anatomy wrong")], ..NONE },
 

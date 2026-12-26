@@ -37,16 +37,17 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[Caps; 2], Diagno
     fn one(v: Option<&Value>, id: &str, path: &str) -> Result<Caps, Diagnostic> {
         match v {
             None => Ok(Caps::Taper),
-            Some(Value::Bool(true)) => Ok(Caps::Ball),
-            Some(Value::Bool(false)) => Ok(Caps::Flat),
+            Some(v) if v == "round" => Ok(Caps::Ball),
+            Some(v) if v == "flat" => Ok(Caps::Flat),
             Some(v) if v == "taper" => Ok(Caps::Taper),
-            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected true, false or \"taper\"", "Use true for a rounded end, false for a flat end, or \"taper\" to continue a narrowing profile")),
+            Some(Value::Bool(_)) => Err(Diagnostic::error("recipe.invalidField", id, path, "boolean caps are no longer accepted", "Replace true with \"round\" or false with \"flat\"; omit the mode for \"taper\"")),
+            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", "Use \"round\" for an intentionally rounded end, \"flat\" for a flat end, or \"taper\" to continue a narrowing profile")),
         }
     }
     if let Some(obj) = v.and_then(Value::as_object) {
         for key in obj.keys() {
             if !["start", "end"].contains(&key.as_str()) {
-                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end", "Use the authored path order, e.g. {\"start\": false, \"end\": \"taper\"}"));
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end", "Use the authored path order, e.g. {\"start\": \"flat\", \"end\": \"taper\"}"));
             }
         }
         Ok([one(obj.get("start"), id, &format!("{path}/start"))?, one(obj.get("end"), id, &format!("{path}/end"))?])

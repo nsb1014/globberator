@@ -28,6 +28,20 @@ fn asset(v: Value) -> gb_rig::Asset {
     gb_rig::assemble(&Recipe::from_value(v).unwrap(),&Default::default()).unwrap()
 }
 
+// Canonical recipe/report JSON prints integral floating-point values as
+// integers. Compare numerical values, preserving every nonnumeric field.
+fn same_measurements(a:&Value,b:&Value) {
+    fn numeric(v:&Value)->Value {
+        match v {
+            Value::Number(n) => json!(n.as_f64().unwrap()),
+            Value::Array(a) => Value::Array(a.iter().map(numeric).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k,v)|(k.clone(),numeric(v))).collect()),
+            _ => v.clone(),
+        }
+    }
+    assert_eq!(numeric(a),numeric(b));
+}
+
 fn verify_observations(a:&gb_rig::Asset,s:&Value) {
     let obs=&s["observations"];
     assert_eq!(obs["units"],"recipe units before export scale");
@@ -124,15 +138,15 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
         let standalone=cli(&["anatomy","validate",path.to_str().unwrap()]).unwrap();
         assert_eq!(standalone["configured"],false);
         assert_eq!(standalone["checks"],json!([]));
-        assert_eq!(standalone["proportions"],expected);
+        same_measurements(&standalone["proportions"],&expected);
         for action in ["build","check"] {
             let out=tmp.join(format!("{name}-{action}"));
             let res=cli(&[action,path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
             let report=read_json(std::path::Path::new(res["report"].as_str().unwrap()));
             assert_eq!(report["metersPerUnit"],json!(0.37));
-            assert_eq!(report["restProportions"],expected);
+            same_measurements(&report["restProportions"],&expected);
             if action=="check" {
-                assert_eq!(report["diagnostics"]["proportions"],expected);
+                same_measurements(&report["diagnostics"]["proportions"],&expected);
                 assert!(!report["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="required anatomy"));
             }
         }
@@ -149,11 +163,11 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
                 {"name":"fixed joint span","metric":"distance","bones":[first,last],"target":distance,"tolerance":0.00001,"source":"design","confidence":"design"}]});
             write_json(&path,&v);
             let obs=cli(&["anatomy","validate",path.to_str().unwrap()]).unwrap();
-            assert_eq!(obs["proportions"],expected);
+            same_measurements(&obs["proportions"],&expected);
             let out=tmp.join(format!("{name}-{label}"));
             let res=cli(&["check",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
             let report=read_json(std::path::Path::new(res["report"].as_str().unwrap()));
-            assert_eq!(report["diagnostics"]["proportions"],expected);
+            same_measurements(&report["diagnostics"]["proportions"],&expected);
             let gate=report["gates"]["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="required anatomy").unwrap();
             assert_eq!(gate["pass"],obs["pass"]);
             assert_eq!(obs["checks"][1]["pass"],true);

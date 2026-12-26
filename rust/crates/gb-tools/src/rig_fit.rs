@@ -36,6 +36,11 @@ struct View {
 #[serde(rename_all = "camelCase")]
 struct Measurement {
     image: String,
+    // reference measure reports its decoded dimensions as "size". Older
+    // hand-authored measurements may omit them; fitting still works, but an
+    // image overlay needs actual dimensions, never a guessed image frame.
+    #[serde(default)]
+    size: Option<[usize; 2]>,
     view: String,
     #[serde(default)]
     flip_x: bool,
@@ -93,7 +98,7 @@ fn observe(a: &Asset, dir: &Path, views: &[View]) -> Result<(Vec<Observation>, V
         );
         ensure!(!v.targets.is_empty(), "view {i} has no targets");
         sources.push(
-            json!({"measurement":v.measurement,"source":m.image,"view":m.view,"flipX":m.flip_x,
+            json!({"measurement":v.measurement,"source":m.image,"imageSize":m.size,"view":m.view,"flipX":m.flip_x,
             "baseline":m.baseline,"bones":v.baseline,"originPixels":[u,w],"origin":anchor,"unitsPerPixel":scale,"note":v.note}),
         );
         for (bone, key) in &v.targets {

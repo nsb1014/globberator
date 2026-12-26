@@ -106,3 +106,28 @@ globberator study first/candidate.json --spec trot.json --out assembled
 globberator anatomy validate first/candidate.json
 globberator render first/candidate.json --clip trot --views side,front --frames 12 --out review
 ```
+
+
+## Review on the reference image
+
+Optional: draw the exact reported target, prior and evaluated candidate joint
+locations over the original PNG, without fitting again:
+
+```sh
+globberator reference overlay --fit first/fit.json --image side.png --view side --out annotated.png
+```
+
+Use the original image with its recorded pixel dimensions, not a crop or
+resize. For repeated rest view names use the zero-based source index. Older
+measurement files missing their size need a fresh `reference measure` and
+fit report. The overlay uses the saved baseline, scale, origin and flip,
+not a new camera. The image stays unscaled with an annotation legend beneath
+it; the command also reports each named point's pixel and visible, outside or
+missing status. No image path in the report is opened. A draft point is not
+an assembled mesh or an acceptance score.
+
+For calibrated [motion fitting](motion-fit.md), use its saved
+`landmark_fit.json`, the camera name and the exact observed sample time:
+`--view front --time 0.5`. No interpolated midpoint or nearest frame is used;
+a missing observation is not invented. A low pixel error in one view does
+not establish depth; use two independent calibrated views when depth matters.

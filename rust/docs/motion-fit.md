@@ -518,3 +518,9 @@ separately.
 
 See [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
 for standard node transforms and sampler conventions.
+
+
+To inspect saved calibrated image points on the actual source PNG, see
+[reference overlay](rig-fit.md#review-on-the-reference-image). It uses the
+recorded camera and exact measured time without re-fitting; it is optional
+and does not validate depth, skin or natural movement.

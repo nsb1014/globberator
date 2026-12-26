@@ -125,7 +125,7 @@ fn integer_and_float_marker_equivalence_and_provenance(){
     assert_eq!(oa["samples"][1]["points"]["one"],Value::Null);
     assert_eq!(oa["samples"][1]["points"]["two"]["confidence"].as_f64(),Some(1.));
     let q=&ra["mapping"][0];
-    assert_eq!(q["validSamples"],2);assert_eq!(q["missingSamples"],1);assert_eq!(q["maxResidualSourceUnits"].as_f64(),Some(100.));
+    assert_eq!(q["validSamples"],2);assert_eq!(q["missingSamples"],1);assert_eq!(q["packedMissingSamples"],1);assert_eq!(q["nanMissingSamples"],0);assert_eq!(q["maxResidualSourceUnits"].as_f64(),Some(100.));
     assert_eq!(q["minResidualSourceUnits"].as_f64(),Some(64.));assert_eq!(q["maxResidualM"].as_f64(),Some(0.1));
     assert_eq!(ra["mapping"],rb["mapping"]);
     assert_eq!(ra["mapping"][1]["zeroResidualSamples"],2); // zero residual isn't missing
@@ -169,7 +169,7 @@ fn refuses_malformed_storage_and_mapping(){
         let mut bad=b.clone();putf(&mut bad,D+12,value);assert!(inspect(&d,&bad).is_err());
         assert!(call(&d,&bad,&mapping(),"bad-packed").is_err());
     }
-    let mut bad=b.clone();putf(&mut bad,D,f32::NAN);assert!(inspect(&d,&bad).is_err());
+    let mut bad=b.clone();putf(&mut bad,D,f32::INFINITY);assert!(inspect(&d,&bad).is_err());
     for (key,val) in [("metersPerUnit",json!(1)),("up",json!("-Y")),("frame",json!("rootRelative")),("targetOriginM",json!([20000.,0,0]))]{
         let mut m=mapping();m["source"][key]=val;assert!(call(&d,&a,&m,"bad-source").is_err(),"{key}");
     }
@@ -326,4 +326,30 @@ fn long_frame_sentinel_is_a_value_not_storage_type(){
         assert!(call(&d,&extended,&m,"kept").is_err());
         assert_eq!(common::digest(&d.join("kept.json")),prior);
     }
+}
+
+#[test]
+fn valid_packed_nan_coordinate_is_missing_but_infinity_is_malformed(){
+    let d=common::scratch("c3d-nan-missing");
+    let mut f=sample_frames();
+    // ezc3d-style missing data: valid, zero packed residual, NaN XYZ.
+    f[1][0]=Pt{xyz:[f32::NAN,45.,60.],packed:0};
+    let b=fixture(-0.5,RATE,&["a","b"],"mm",&f,[2,3],true,false);
+    let i=inspect(&d,&b).unwrap();
+    assert_eq!(i["markers"][0]["missingSamples"],1);
+    assert_eq!(i["markers"][0]["packedMissingSamples"],0);
+    assert_eq!(i["markers"][0]["nanMissingSamples"],1);
+    assert_eq!(i["markers"][0]["zeroResidualSamples"],0);
+    let mut m=mapping();m["length"]=json!(2./59.94f64); // nominal decimal rate, not the stored FLOAT rate
+    let(r,o)=call(&d,&b,&m,"nan-null").unwrap();
+    assert_eq!(o["samples"][1]["points"]["one"],Value::Null);
+    assert_eq!(r["mapping"][0]["nanMissingSamples"],1);
+    assert_eq!(r["mapping"][0]["packedMissingSamples"],0);
+    assert_eq!(r["retimed"],false);
+    assert_eq!(o["samples"][2]["time"].as_f64(),Some(2./59.94f64));
+    assert!(r["endpointSnapSeconds"].as_f64().unwrap().abs()<0.01/RATE as f64);
+    f[1][0].xyz=[f32::NAN,f32::INFINITY,60.];
+    let b=fixture(-0.5,RATE,&["a","b"],"mm",&f,[2,3],true,false);
+    let e=inspect(&d,&b).unwrap_err();assert!(format!("{e:#}").contains("infinite valid C3D XYZ"));
+    assert!(call(&d,&b,&mapping(),"infinity").is_err());
 }

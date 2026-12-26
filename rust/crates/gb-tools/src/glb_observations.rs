@@ -242,30 +242,35 @@ struct Map{
     #[serde(default)]iterations:Option<usize>,#[serde(default)]huber_m:Option<f64>,
 }
 fn one()->usize{1}
-fn select(c:&Clip,m:&Map)->Result<(Vec<f64>,Vec<f64>)>{
+fn select(c:&Clip,m:&Map)->Result<(Vec<f64>,Vec<f64>,f64)>{
     let [start,end]=m.source_interval.unwrap_or([c.from,c.to]);
     ensure!(start.is_finite() && end.is_finite() && c.from<=start && start<end && end<=c.to,"GLB sourceInterval must have positive span inside actual clip keys [{},{}]",c.from,c.to);
     let span=end-start;
-    ensure!(m.retime || (span-m.length).abs()<=1e-10*span.max(m.length).max(1.),"target length differs from selected GLB key span {span}; set retime:true to explicitly scale observation times");
     ensure!(m.every>0,"GLB every must be positive");
+    let mut keys=vec![start];keys.extend(c.keys.iter().copied().filter(|&t|start<t && t<end));keys.push(end);
+    let raw_step=keys.windows(2).map(|w|w[1]-w[0]).fold(f64::INFINITY,f64::min);
     let times=if let Some(t)=&m.source_times{
         ensure!(m.every==1 && (2..=128).contains(&t.len()) && t.first()==Some(&start) && t.last()==Some(&end)
             && t.windows(2).all(|w|w[0].is_finite() && w[0]<w[1]),"GLB sourceTimes must be 2..128 increasing finite times including the selected interval start/end, without every stride");
         t.clone()
     }else{
-        let mut keys=vec![start];keys.extend(c.keys.iter().copied().filter(|&t|start<t && t<end));keys.push(end);
         let mut picked:Vec<_>=keys.iter().step_by(m.every).copied().collect();
         if picked.last()!=Some(&end){picked.push(end);}
         ensure!(picked.len()<=128,"GLB selected key union would yield {} samples; motion fit accepts at most 128. Choose sourceTimes, a sourceInterval or a larger every stride",picked.len());
         picked
     };
+    let selected_step=times.windows(2).map(|w|w[1]-w[0]).fold(raw_step,f64::min);
+    // GLB key times are FLOAT values. Bound the span uncertainty from both
+    // endpoints, not a percentage of the possibly very long clip.
+    let rounding=f32::EPSILON as f64*(start.abs()+end.abs());
+    let duration_tolerance=capture::duration_tolerance("GLB",span,m.length,selected_step,rounding,m.retime)?;
     let mut target=vec![];
     for &t in &times{
         let v=if t==end{m.length}else if m.retime{(t-start)/span*m.length}else{t-start};
         ensure!(target.last().is_none_or(|x|*x<v) && v.is_finite() && v<=m.length,"GLB target observation times must be increasing inside the target interval");
         target.push(v);
     }
-    Ok((times,target))
+    Ok((times,target,duration_tolerance))
 }
 pub fn inspect(path:&Path)->Result<Value>{
     let src=SourceGlb::read(path)?;
@@ -293,7 +298,7 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
         ensure!(crate::landmark_fit::finite(v.offset_m),"GLB landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
     let mut budget=MAX_FLOAT_READ;let c=src.clip(m.animation,&mut budget)?;
-    let (times,target)=select(&c,&m)?;
+    let (times,target,duration_tolerance)=select(&c,&m)?;
     ensure!((c.work+src.nodes().len()).checked_mul(times.len()).is_some_and(|n|n<=MAX_SAMPLE_WORK),
         "GLB sampled animation work exceeds bound; choose fewer samples or a smaller source clip");
     let source_name=src.clips()[m.animation].get("name").cloned();
@@ -319,7 +324,8 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     let report=json!({"format":"animatedGLB","sourceAnimation":m.animation,"sourceAnimationName":source_name,"sourceClip":c.report(),
         "selectedSourceInterval":[times[0],times.last()],"sourceTimesSeconds":times,
         "sourceSampleSpanSeconds":times.last().unwrap()-times[0],"targetLengthSeconds":m.length,
-        "sampleCount":times.len(),"retimed":m.retime,"sourceConvention":s.report(),"mapping":mapping,
+        "sampleCount":times.len(),"retimed":m.retime,"durationToleranceSeconds":duration_tolerance,
+        "endpointSnapSeconds":(!m.retime).then_some(m.length-(times.last().unwrap()-times[0])),"sourceConvention":s.report(),"mapping":mapping,
         "scope":"world node pivots only; verified morph weight channels ignored; no inferred source root or surface motion"});
     capture::write_observations(path,map,out,obs,report)
 }

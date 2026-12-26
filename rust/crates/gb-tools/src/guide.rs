@@ -54,7 +54,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "topology-edits": "Swap a tip or trunk, previewed first",
     }),
     ("Animate", pages! {
-        "motion-fit": "Fit a direct action to timed 3D observations",
+        "motion-fit": "Fit a direct action to timed 3D or calibrated image observations",
         "motion-controls": "Crouch, lean, look or reach, move single bones, start from a generated clip, and reuse or mirror one",
         "gaits": "See what a rig can do, and say which feet move together and how fast",
         "walks": "Tune a generated walk, gallop or fin stroke",

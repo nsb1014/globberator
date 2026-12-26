@@ -212,7 +212,7 @@ impl C3d {
     }
     fn dt(&self)->f64{self.rate.recip()}
     fn marker_supported(&self,i:usize)->bool{self.types[i].iter().all(|s|position_type(s))}
-    fn point(&self,frame:usize,marker:usize)->Result<Option<Point>>{
+    fn point(&self,frame:usize,marker:usize)->Result<PointSample>{
         ensure!(self.marker_supported(marker),"C3D point {marker} is declared nonposition or unknown type");
         let at=self.data_start+frame*self.stride+marker*4*self.word;
         let bytes=&self.data[at..at+4*self.word];
@@ -224,13 +224,17 @@ impl C3d {
                 "unsupported/malformed C3D packed float residual at stored frame {frame}, marker {marker}");
             v as i16
         };
-        if packed<0{return Ok(None)}
+        if packed<0{return Ok(PointSample::PackedMissing)}
         let mut xyz=[0.;3];
         for (i,v) in xyz.iter_mut().enumerate(){
             *v=if self.word==2{i16_at(bytes,i*2)? as f64*self.scale}else{f32_at(bytes,i*4)?};
         }
-        ensure!(xyz.into_iter().all(f64::is_finite),"non-finite valid C3D XYZ at stored frame {frame}, marker {marker}");
-        Ok(Some(Point{xyz,residual:(packed as u16&0xff) as f64*self.scale.abs()}))
+        // Some marker writers (e.g. ezc3d) encode missing coordinates
+        // as NaN without setting the packed invalid flag. Do not create a
+        // target from them; infinity in a nominally valid marker is malformed.
+        ensure!(!xyz.into_iter().any(f64::is_infinite),"infinite valid C3D XYZ at stored frame {frame}, marker {marker}");
+        if xyz.into_iter().any(f64::is_nan){return Ok(PointSample::NanMissing)}
+        Ok(PointSample::Valid(Point{xyz,residual:(packed as u16&0xff) as f64*self.scale.abs()}))
     }
     fn metadata(&self)->Value{
         json!({"format":"C3D","processor":"Intel/IEEE little-endian","storage":if self.word==2{"integer16"}else{"float32"},
@@ -243,18 +247,24 @@ impl C3d {
     }
 }
 struct Point{xyz:V3,residual:f64}
+enum PointSample{Valid(Point),PackedMissing,NanMissing}
 #[derive(Default)]
-struct Quality{valid:usize,missing:usize,zero:usize,min:Option<f64>,max:Option<f64>}
+struct Quality{valid:usize,packed_missing:usize,nan_missing:usize,zero:usize,min:Option<f64>,max:Option<f64>}
 impl Quality{
-    fn add(&mut self,p:Option<&Point>){
-        if let Some(p)=p{
-            self.valid+=1;if p.residual==0.{self.zero+=1}
-            self.min=Some(self.min.map_or(p.residual,|r|r.min(p.residual)));
-            self.max=Some(self.max.map_or(p.residual,|r|r.max(p.residual)));
-        }else{self.missing+=1}
+    fn add(&mut self,p:&PointSample){
+        match p{
+            PointSample::Valid(p)=>{
+                self.valid+=1;if p.residual==0.{self.zero+=1}
+                self.min=Some(self.min.map_or(p.residual,|r|r.min(p.residual)));
+                self.max=Some(self.max.map_or(p.residual,|r|r.max(p.residual)));
+            }
+            PointSample::PackedMissing=>self.packed_missing+=1,
+            PointSample::NanMissing=>self.nan_missing+=1,
+        }
     }
     fn report(&self)->Value{
-        json!({"validSamples":self.valid,"missingSamples":self.missing,"zeroResidualSamples":self.zero,
+        json!({"validSamples":self.valid,"missingSamples":self.packed_missing+self.nan_missing,
+            "packedMissingSamples":self.packed_missing,"nanMissingSamples":self.nan_missing,"zeroResidualSamples":self.zero,
             "minResidualSourceUnits":self.min,"maxResidualSourceUnits":self.max})
     }
 }
@@ -296,7 +306,7 @@ fn convert(c:&C3d,m:&Map)->Result<(Value,Value)>{
         ensure!(c.marker_supported(v.marker),"C3D landmark {name} maps to point {} ({}) declared nonposition or unknown type {:?}; choose a positional marker",v.marker,c.labels[v.marker],c.types[v.marker]);
         ensure!(crate::landmark_fit::finite(v.offset_m),"C3D landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
-    let plan=capture::select("C3D",c.frames,c.dt(),m.frames,m.every,m.length,m.retime)?;
+    let plan=capture::select("C3D",c.frames,c.dt(),c.dt()*f32::EPSILON as f64,m.frames,m.every,m.length,m.retime)?;
     let mut quality:BTreeMap<_,_>=m.landmarks.keys().map(|n|(n,Quality::default())).collect();
     let landmarks:BTreeMap<_,_>=m.landmarks.iter().map(|(k,v)|(k,json!({"bone":v.bone,"offsetM":v.offset_m}))).collect();
     let mut samples=vec![];
@@ -304,8 +314,8 @@ fn convert(c:&C3d,m:&Map)->Result<(Value,Value)>{
         let mut points=BTreeMap::new();
         for (name,v) in &m.landmarks{
             let p=c.point(f,v.marker)?;
-            quality.get_mut(name).unwrap().add(p.as_ref());
-            let point=if let Some(p)=p{
+            quality.get_mut(name).unwrap().add(&p);
+            let point=if let PointSample::Valid(p)=p{
                 let xyz=add(vector(p.xyz),s.target_origin_m);
                 ensure!(crate::landmark_fit::finite(xyz),"C3D landmark {name} position at stored frame {f} after unit/axis/origin conversion must contain finite components within ±10000 metres (motion fit limit)");
                 json!({"position":xyz,"confidence":1.})
@@ -332,18 +342,19 @@ fn convert(c:&C3d,m:&Map)->Result<(Value,Value)>{
     report["storedFrameNumbers"]=json!(plan.frames.iter().map(|f|f+1).collect::<Vec<_>>());
     report["sourceTimesSeconds"]=json!(plan.frames.iter().map(|f|*f as f64*c.dt()).collect::<Vec<_>>());
     report["sourceSampleSpanSeconds"]=json!(plan.span);report["targetLengthSeconds"]=json!(m.length);report["sampleCount"]=json!(plan.frames.len());report["retimed"]=json!(m.retime);
+    report["durationToleranceSeconds"]=json!(plan.duration_tolerance);report["endpointSnapSeconds"]=json!((!m.retime).then_some(m.length-plan.span));
     report["sourceConvention"]=s.report();report["pointUnitsVerified"]=json!(unit.is_some());
-    report["confidenceConvention"]=json!("valid packed word: 1 (including residual zero); negative packed word: null; residual is not confidence");
+    report["confidenceConvention"]=json!("valid packed word and finite XYZ: 1 (including residual zero); negative packed word or NaN XYZ: null, reported separately; residual is not confidence");
     report["sourceRootTravelM"]=Value::Null;
     report["mapping"]=json!(mapping);
     Ok((obs,report))
 }
 pub fn inspect(path:&Path)->Result<Value>{
     let c=C3d::read(path)?;let mut report=c.metadata();let mut quality:Vec<_>=(0..c.labels.len()).map(|_|Quality::default()).collect();
-    for f in 0..c.frames{for (i,q) in quality.iter_mut().enumerate(){if c.marker_supported(i){q.add(c.point(f,i)?.as_ref());}}}
+    for f in 0..c.frames{for (i,q) in quality.iter_mut().enumerate(){if c.marker_supported(i){q.add(&c.point(f,i)?);}}}
     report["markers"]=json!(c.labels.iter().enumerate().map(|(i,label)|{
         let supported=c.marker_supported(i);
-        let mut q=if supported{quality[i].report()}else{json!({"validSamples":null,"missingSamples":null,"zeroResidualSamples":null,"minResidualSourceUnits":null,"maxResidualSourceUnits":null})};
+        let mut q=if supported{quality[i].report()}else{json!({"validSamples":null,"missingSamples":null,"packedMissingSamples":null,"nanMissingSamples":null,"zeroResidualSamples":null,"minResidualSourceUnits":null,"maxResidualSourceUnits":null})};
         q["id"]=json!(i);q["label"]=json!(label);q["markerSupported"]=json!(supported);q["declaredPointTypes"]=json!(c.types[i]);q
     }).collect::<Vec<_>>());
     report["sourceFile"]=json!(path);Ok(report)

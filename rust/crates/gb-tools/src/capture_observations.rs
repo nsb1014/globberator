@@ -46,14 +46,23 @@ pub(crate) fn validate_controls(clip:&str,length:f64,rotations:&[String],root_tr
     ensure!((1..=32).contains(&landmarks),"motion fit needs 1..32 mapped landmarks");
     Ok(())
 }
-pub(crate) struct Selection {pub start:usize,pub end:usize,pub span:f64,pub frames:Vec<usize>,pub times:Vec<f64>}
-pub(crate) fn select(format:&str,total:usize,dt:f64,range:Option<[usize;2]>,every:usize,length:f64,retime:bool)->Result<Selection>{
+// Match a requested clip span without rescaling the source clock. Permit a
+// small fraction of a raw sample and documented source timestamp rounding,
+// capped at one tenth of a sample so a substantive duration mismatch still needs
+// the caller's explicit retime. Only the final target timestamp is snapped.
+pub(crate) fn duration_tolerance(format:&str,span:f64,length:f64,step:f64,rounding:f64,retime:bool)->Result<f64>{
+    ensure!(span>0. && span.is_finite() && step>0. && step.is_finite() && rounding>=0. && rounding.is_finite(),"invalid {format} source clock");
+    let tolerance=(1e-10*span.max(length).max(1.)).max(0.01*step).max(rounding).min(0.1*step);
+    ensure!(retime || (span-length).abs()<=tolerance,"target length differs from selected {format} sample span {span} (tolerance {tolerance} seconds); set retime:true to explicitly scale observation times");
+    Ok(tolerance)
+}
+pub(crate) struct Selection {pub start:usize,pub end:usize,pub span:f64,pub duration_tolerance:f64,pub frames:Vec<usize>,pub times:Vec<f64>}
+pub(crate) fn select(format:&str,total:usize,dt:f64,tick_rounding:f64,range:Option<[usize;2]>,every:usize,length:f64,retime:bool)->Result<Selection>{
     ensure!(total>0,"{format} contains no sample frames");
     let [start,end]=range.unwrap_or([0,total-1]);
     ensure!(start<end && end<total && every>0,"{format} frames must select at least two source frames in range, every must be positive");
     let span=(end-start) as f64*dt;
-    ensure!(span>0. && span.is_finite(),"invalid {format} sample span");
-    ensure!(retime || (span-length).abs()<=1e-10*span.max(length).max(1.),"target length differs from selected {format} sample span {span}; set retime:true to explicitly scale observation times");
+    let duration_tolerance=duration_tolerance(format,span,length,dt,(end-start) as f64*tick_rounding,retime)?;
     let count=(end-start)/every+1+usize::from((end-start)%every!=0);
     ensure!(count<=128,"motion fit accepts at most 128 samples; choose an explicit frames range or increase every");
     let mut frames:Vec<_>=(start..=end).step_by(every).collect();
@@ -64,7 +73,7 @@ pub(crate) fn select(format:&str,total:usize,dt:f64,range:Option<[usize;2]>,ever
         ensure!(times.last().is_none_or(|v|*v<time) && time<=length,"{format} observation times are not distinct inside target interval");
         times.push(time);
     }
-    Ok(Selection{start,end,span,frames,times})
+    Ok(Selection{start,end,span,duration_tolerance,frames,times})
 }
 pub(crate) fn read_bounded(path:&Path,max:u64)->Result<Vec<u8>>{
     let f=fs::File::open(path).with_context(||format!("reading {}",path.display()))?;

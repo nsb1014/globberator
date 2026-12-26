@@ -27,7 +27,13 @@ impl Channel {
 }
 
 struct Node { name: String, parent: Option<usize>, offset: V3, channels: Vec<Channel>, end: bool }
-struct Bvh { nodes: Vec<Node>, frames: usize, dt: f64, width: usize, values: Vec<f64> }
+struct Bvh { nodes: Vec<Node>, frames: usize, dt: f64, dt_rounding:f64, width: usize, values: Vec<f64> }
+#[derive(Clone,Copy,Deserialize,PartialEq)]
+#[serde(rename_all="lowercase")]
+enum PositionChannels{Absolute,Relative}
+impl PositionChannels{
+    fn name(self)->&'static str{match self{Self::Absolute=>"absolute",Self::Relative=>"relative"}}
+}
 
 // Split braces even when adjacent to names/numbers, but leave namespace
 // colons inside joint names alone. Accept both "Frames:" and "Frames :".
@@ -112,33 +118,69 @@ fn checked_name(n:&str)->Result<String>{
     Ok(n.into())
 }
 
+// BVH writers such as Blender print frame time to six decimals. A fine
+// printed clock can accumulate half its last decimal unit per source frame;
+// do not infer coarse clocks (e.g. "0.1") were rounded from another rate.
+fn tick_rounding(token:&str,dt:f64)->f64{
+    let (mantissa,exp)=if let Some((m,e))=token.split_once(['e','E']){
+        let Ok(exp)=e.parse::<i32>() else{return 0.};(m,exp)
+    }else{(token,0)};
+    let digits=mantissa.split_once('.').map_or(0,|(_,digits)|digits.len());
+    let power=exp.saturating_sub(i32::try_from(digits).unwrap_or(i32::MAX));
+    let r=0.5*10f64.powi(power);
+    if r.is_finite() && r<=0.01*dt {r}else{0.}
+}
+
 fn parse(text: &str) -> Result<Bvh> {
     let mut p=Parser{remaining:text.trim_start_matches('\u{feff}'),nodes:vec![],width:0};
     p.expect("HIERARCHY")?; p.expect("ROOT")?; let name=p.name()?; p.node(name,None,false,1,false)?;
     p.expect("MOTION")?; p.heading("Frames")?; let frames=p.count()?;
-    p.expect("Frame")?; p.heading("Time")?; let dt=p.number()?;
+    p.expect("Frame")?; p.heading("Time")?; let dt_text=p.take()?;
+    let dt=dt_text.parse::<f64>().context("invalid BVH frame time")?;
+    let dt_rounding=tick_rounding(dt_text,dt);
     ensure!(frames>0 && frames<=1_000_000 && p.width>0 && dt>0. && dt.recip().is_finite() && (frames as f64*dt).is_finite(),"BVH needs positive frame count, channels and finite positive frame time");
     let count=frames.checked_mul(p.width).filter(|n|*n<=MAX_VALUES).context("BVH motion exceeds bounded channel-value count")?;
     let mut values=Vec::with_capacity(count);
     for _ in 0..count { values.push(p.number()?); }
     ensure!(p.next().is_none(),"extra BVH motion values beyond declared frames/channels");
-    Ok(Bvh{nodes:p.nodes,frames,dt,width:p.width,values})
+    Ok(Bvh{nodes:p.nodes,frames,dt,dt_rounding,width:p.width,values})
 }
 
 fn read(path:&Path)->Result<Bvh> {let data=capture::read_bounded(path,MAX_FILE)?;parse(std::str::from_utf8(&data).context("BVH must be UTF-8 text")?)}
 
 impl Bvh {
-    fn inspect(&self) -> Value {
-        json!({"format":"BVH","frames":self.frames,"frameTimeSeconds":self.dt,"sampleRateHz":self.dt.recip(),
-            "sampleSpanSeconds":(self.frames-1) as f64*self.dt,"nominalFrameDurationSeconds":self.frames as f64*self.dt,
-            "channelsPerFrame":self.width,"source":{"metersPerUnit":null,"up":null,"forward":null,"handedness":null},
-            "nodes":self.nodes.iter().enumerate().map(|(id,n)|json!({"id":id,"name":n.name,"parent":n.parent,"endSite":n.end,
-                "offsetSourceUnits":n.offset,"channels":n.channels.iter().map(|c|c.name()).collect::<Vec<_>>() })).collect::<Vec<_>>()})
+    fn position_channels_required(&self)->bool {
+        self.nodes.iter().any(|n|n.offset.iter().any(|x|*x!=0.) && n.channels.iter().any(|c|!c.rotation))
     }
-    fn positions(&self, frame: usize, left: bool) -> Result<Vec<V3>> {
+    fn inspect(&self) -> Result<Value> {
+        let mut values=self.values[..self.width].iter();
+        let mut evidence=vec![];
+        for (id,n) in self.nodes.iter().enumerate(){
+            let mut raw=[None;3];let mut minus=[None;3];
+            for c in &n.channels{
+                let v=*values.next().unwrap();
+                if !c.rotation{
+                    let d=v-n.offset[c.axis];
+                    ensure!(d.is_finite(),"BVH first-frame channel-minus-offset evidence overflow at node {id}");
+                    raw[c.axis]=Some(v);minus[c.axis]=Some(d);
+                }
+            }
+            if raw.iter().any(Option::is_some){
+                evidence.push(json!({"id":id,"name":n.name,"offsetSourceUnits":n.offset,
+                    "firstPositionChannelsSourceUnits":raw,"firstChannelMinusOffsetSourceUnits":minus}));
+            }
+        }
+        Ok(json!({"format":"BVH","frames":self.frames,"frameTimeSeconds":self.dt,"frameTimeRoundingBoundSeconds":self.dt_rounding,"sampleRateHz":self.dt.recip(),
+            "sampleSpanSeconds":(self.frames-1) as f64*self.dt,"nominalFrameDurationSeconds":self.frames as f64*self.dt,
+            "channelsPerFrame":self.width,"source":{"metersPerUnit":null,"up":null,"forward":null,"handedness":null,"positionChannels":null},
+            "positionChannelsRequired":self.position_channels_required(),"firstFramePositionEvidence":evidence,
+            "nodes":self.nodes.iter().enumerate().map(|(id,n)|json!({"id":id,"name":n.name,"parent":n.parent,"endSite":n.end,
+                "offsetSourceUnits":n.offset,"channels":n.channels.iter().map(|c|c.name()).collect::<Vec<_>>() })).collect::<Vec<_>>() }))
+    }
+    fn positions(&self, frame: usize, left: bool, convention:PositionChannels) -> Result<Vec<V3>> {
         let mut world:Vec<(V3,Quat)>=vec![];
         let mut values=self.values[frame*self.width..(frame+1)*self.width].iter();
-        for n in &self.nodes {
+        for (id,n) in self.nodes.iter().enumerate() {
             // T(offset) followed by each declared transform in file order.
             // Rotations are intrinsic, and a translation after a rotation is
             // expressed in the axes already rotated by preceding channels.
@@ -152,7 +194,15 @@ impl Bvh {
                     // numeric source angle in its explicitly declared rule.
                     let radians=(v%360.).to_radians()*if left {-1.} else {1.};
                     q=quat_normalize(quat_mul(q,quat_axis_angle(axis,radians)));
-                } else { p=add(p,quat_rotate(q,scale(axis,v))); }
+                } else {
+                    // Absolute-position writers include the corresponding
+                    // OFFSET component in the numeric channel. Remove it
+                    // from that channel, not from other axes nor from the
+                    // ordered transform. Unchanneled axes retain OFFSET.
+                    let v=if convention==PositionChannels::Absolute {v-n.offset[c.axis]}else{v};
+                    ensure!(v.is_finite(),"BVH position channel adjustment overflow at frame {frame}, node {id}");
+                    p=add(p,quat_rotate(q,scale(axis,v)));
+                }
             }
             if let Some(parent)=n.parent {
                 let (r,s)=world[parent]; p=add(r,quat_rotate(s,p)); q=quat_normalize(quat_mul(s,q));
@@ -172,6 +222,7 @@ struct Mapping { joint:usize, bone:String, #[serde(default)] offset_m:V3 }
 struct Map {
     source:Source, clip:String, length:f64, rotations:Vec<String>, root_translation:bool,
     landmarks:BTreeMap<String,Mapping>,
+    #[serde(default)] position_channels:Option<PositionChannels>,
     #[serde(default)] frames:Option<[usize;2]>,
     #[serde(default="one")] every:usize,
     #[serde(default)] retime:bool,
@@ -188,11 +239,13 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
         ensure!(!name.trim().is_empty() && v.joint<b.nodes.len() && !v.bone.trim().is_empty(),"invalid BVH mapping for {name}: inspect source ID and declare target bone/offsetM");
         ensure!(crate::landmark_fit::finite(v.offset_m),"BVH landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
-    let plan=capture::select("BVH",b.frames,b.dt,m.frames,m.every,m.length,m.retime)?;
+    ensure!(!b.position_channels_required() || m.position_channels.is_some(),"BVH has translated joints with nonzero OFFSET; inspect first-frame position evidence and declare positionChannels:absolute or relative (no convention inferred)");
+    let convention=m.position_channels.unwrap_or(PositionChannels::Relative);
+    let plan=capture::select("BVH",b.frames,b.dt,b.dt_rounding,m.frames,m.every,m.length,m.retime)?;
     let landmarks:BTreeMap<_,_>=m.landmarks.iter().map(|(k,v)|(k,json!({"bone":v.bone,"offsetM":v.offset_m}))).collect();
     let mut samples=vec![];let mut roots=vec![];
     for (&f,&time) in plan.frames.iter().zip(&plan.times) {
-        let src=b.positions(f,left)?;
+        let src=b.positions(f,left,convention)?;
         let root=convert_vector(src[0]);ensure!(root.into_iter().all(f64::is_finite),"BVH source root coordinate conversion overflow at frame {f}");
         roots.push(root);
         let origin=if s.frame==Frame::RootRelative {src[0]} else {[0.;3]};
@@ -212,14 +265,15 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
     if let Some(n)=m.huber_m {obs["huberM"]=json!(n);}
     let report=json!({"sourceFrames":[plan.start,plan.end],"sourceFrameTimeSeconds":b.dt,"sourceSampleSpanSeconds":plan.span,"targetLengthSeconds":m.length,
         "retimed":m.retime,"selectedFrames":plan.frames,"sampleCount":plan.frames.len(),
-        "sourceConvention":s.report(),
+        "durationToleranceSeconds":plan.duration_tolerance,"endpointSnapSeconds":(!m.retime).then_some(m.length-plan.span),
+        "sourceConvention":s.report(),"positionChannels":convention.name(),"positionChannelsExplicit":m.position_channels.is_some(),
         "sourceRootStartM":roots[0],"sourceRootEndM":roots.last(),"sourceRootTravelM":travel,
         "observationsRetainRootTranslation":s.frame==Frame::World,
         "mapping":m.landmarks.iter().map(|(name,v)|json!({"landmark":name,"joint":v.joint,"sourceName":b.nodes[v.joint].name,"bone":v.bone,"offsetM":v.offset_m})).collect::<Vec<_>>()});
     Ok((obs,report))
 }
 
-pub fn inspect(path:&Path)->Result<Value>{let mut report=read(path)?.inspect();report["sourceFile"]=json!(path);Ok(report)}
+pub fn inspect(path:&Path)->Result<Value>{let mut report=read(path)?.inspect()?;report["sourceFile"]=json!(path);Ok(report)}
 pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     let b=read(path)?;
     let m:Map=capture::read_map("BVH",map)?;

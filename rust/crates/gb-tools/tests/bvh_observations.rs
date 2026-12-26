@@ -23,7 +23,7 @@ Frame Time: 0.125
 ";
 fn mapping()->Value {
     json!({"source":{"metersPerUnit":0.1,"up":"+Z","forward":"-Y","handedness":"right","frame":"world","targetOriginM":[1,2,3]},
-        "clip":"act","length":0.25,"rotations":["joint"],"rootTranslation":true,
+        "clip":"act","length":0.25,"rotations":["joint"],"rootTranslation":true,"positionChannels":"relative",
         "landmarks":{"root":{"joint":0,"bone":"pelvis"},"child":{"joint":1,"bone":"joint"},"tip":{"joint":2,"bone":"joint","offsetM":[0.1,0,0]}}})
 }
 fn call(dir:&Path, bvh:&str, map:&Value, label:&str)->anyhow::Result<(Value,Value)> {
@@ -123,7 +123,7 @@ fn actual_canonical_fitter_and_export() {
     let p=|a:V3|format!("{} {} {}",a[0]*100.,a[1]*100.,a[2]*100.);
     let capture=format!("HIERARCHY ROOT capture {{ OFFSET {} CHANNELS 3 Xposition Yposition Zposition JOINT branch {{ OFFSET {} CHANNELS 1 Zrotation End Site {{ OFFSET {} }} }} }} MOTION Frames: 3 Frame Time: 0.5\n0 0 0 0\n3 -1 5 20\n6 -2 10 -15\n",p(pelvis),p(hinge),p(tip));
     let m=json!({"source":{"metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
-        "clip":"act","length":1,"rotations":["hinge"],"rootTranslation":true,
+        "clip":"act","length":1,"rotations":["hinge"],"rootTranslation":true,"positionChannels":"relative",
         "landmarks":{"pelvis":{"joint":0,"bone":"pelvis"},"hinge":{"joint":1,"bone":"hinge"},"tip":{"joint":2,"bone":"tip"}}});
     let (rc,obs)=call(&d,&capture,&m,"observations").unwrap();near(&rc["sourceRootTravelM"],[0.06,-0.02,0.10]);
     // Independently verify the point at 20 degrees using a planar rotation.
@@ -334,4 +334,86 @@ fn noisy_bvh_chain_with_midmovement_marker_gap_and_default_priors(){
         "uncertainty":report["uncertainty"],"scope":"known synthetic two-hinge chain; no naturalness or surface-motion claim"}));
     std::fs::write(d.join("known.glb"),known_built.glb).unwrap();
     std::fs::write(d.join("actual.glb"),built.glb).unwrap();
+}
+
+#[test]
+fn explicit_position_channel_conventions_match_nonzero_offset_world_positions(){
+    let d=common::scratch("bvh-position-conventions");
+    // Standard six-channel layout written by Blender for translated parent
+    // and child, but authored here independently with known world positions.
+    let hierarchy="HIERARCHY ROOT pelvis { OFFSET 0 70 78 CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation JOINT branch { OFFSET 20 10 0 CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation End Site { OFFSET 0 30 0 } } } MOTION Frames: 2 Frame Time: 0.5\n";
+    let relative=format!("{hierarchy}0 0 0 0 0 0 0 0 0 0 0 0\n2 3 4 90 0 0 1 -2 3 0 0 0\n");
+    let absolute=format!("{hierarchy}0 70 78 0 0 0 20 10 0 0 0 0\n2 73 82 90 0 0 21 8 3 0 0 0\n");
+    let mut m=json!({"source":{"metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
+        "clip":"act","length":0.5,"rotations":["branch"],"rootTranslation":true,
+        "landmarks":{"root":{"joint":0,"bone":"pelvis"},"child":{"joint":1,"bone":"branch"},"tip":{"joint":2,"bone":"tip"}}});
+    let err=call(&d,&relative,&m,"missing-convention").unwrap_err();
+    assert!(format!("{err:#}").contains("positionChannels:absolute or relative"));
+    m["positionChannels"]=json!("relative");let(r,a)=call(&d,&relative,&m,"relative-six").unwrap();
+    assert_eq!(r["positionChannels"],"relative");
+    let i=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();
+    let e=i["firstFramePositionEvidence"].as_array().unwrap();
+    assert_eq!(e.len(),2);near(&e[0]["firstPositionChannelsSourceUnits"],[0.,0.,0.]);near(&e[0]["firstChannelMinusOffsetSourceUnits"],[0.,-70.,-78.]);
+    m["positionChannels"]=json!("absolute");let(r,b)=call(&d,&absolute,&m,"absolute-six").unwrap();
+    assert_eq!(r["positionChannels"],"absolute");assert_eq!(a,b);
+    let i=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();
+    let e=i["firstFramePositionEvidence"].as_array().unwrap();
+    assert_eq!(i["positionChannelsRequired"],true);assert_eq!(i["source"]["positionChannels"],Value::Null);
+    near(&e[0]["firstPositionChannelsSourceUnits"],[0.,70.,78.]);near(&e[0]["firstChannelMinusOffsetSourceUnits"],[0.,0.,0.]);
+    near(&e[1]["firstChannelMinusOffsetSourceUnits"],[0.,0.,0.]);
+    near(&b["samples"][0]["points"]["root"]["position"],[0.,0.7,0.78]);
+    near(&b["samples"][0]["points"]["child"]["position"],[0.2,0.8,0.78]);
+    near(&b["samples"][0]["points"]["tip"]["position"],[0.2,1.1,0.78]);
+    near(&b["samples"][1]["points"]["root"]["position"],[0.02,0.73,0.82]);
+    near(&b["samples"][1]["points"]["child"]["position"],[-0.06,0.94,0.85]);
+    near(&b["samples"][1]["points"]["tip"]["position"],[-0.36,0.94,0.85]);
+
+    // Both conventions must remain equivalent for partial/interleaved
+    // channels too: subtract corresponding OFFSET *inside* the channel
+    // transform, without erasing unchanneled axes or reordering rotations.
+    let relative=BVH.replace("OFFSET 0 1 0","OFFSET 0 1 2");
+    let absolute=relative.replace("0 0 0 0 0 0\n","0 1 0 2 0 2\n")
+        .replace("45 1 45 1 45 1","45 2 45 3 45 3")
+        .replace("90 2 90 3 90 2","90 3 90 5 90 4");
+    let mut m=mapping();let (_,rel)=call(&d,&relative,&m,"interleaved-relative").unwrap();
+    m["positionChannels"]=json!("absolute");let (_,abs)=call(&d,&absolute,&m,"interleaved-absolute").unwrap();
+    assert_eq!(rel,abs);
+    let i=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();
+    assert_eq!(i["firstFramePositionEvidence"][1]["firstPositionChannelsSourceUnits"],json!([null,null,2.]));
+    assert_eq!(i["firstFramePositionEvidence"][1]["firstChannelMinusOffsetSourceUnits"],json!([null,null,0.]));
+    // No choice is necessary when both conventions are mathematically equal.
+    let zero=BVH.replace("OFFSET 1 2 3","OFFSET 0 0 0").replace("OFFSET 0 1 0","OFFSET 0 0 0");
+    m.as_object_mut().unwrap().remove("positionChannels");let(r,_)=call(&d,&zero,&m,"unambiguous").unwrap();
+    assert_eq!(r["positionChannelsExplicit"],false);
+}
+#[test]
+fn printed_clock_rounding_snaps_only_final_time_and_refuses_actual_mismatch(){
+    let d=common::scratch("bvh-printed-clock");
+    let h=BVH.split("MOTION").next().unwrap();
+    let build=|frames:usize,dt:&str|format!("{h}MOTION Frames: {frames} Frame Time: {dt}\n{}","0 0 0 0 0 0\n".repeat(frames));
+    let bvh=build(37,"0.033333");let mut m=mapping();m["length"]=json!(1.2);
+    let(r,o)=call(&d,&bvh,&m,"rounded-clock").unwrap();
+    assert_eq!(r["retimed"],false);
+    assert!((r["sourceSampleSpanSeconds"].as_f64().unwrap()-1.199988).abs()<1e-12);
+    assert!((r["endpointSnapSeconds"].as_f64().unwrap()-0.000012).abs()<1e-12);
+    assert_eq!(o["samples"][1]["time"].as_f64(),Some(0.033333));
+    assert_eq!(o["samples"][36]["time"].as_f64(),Some(1.2));
+    let mut m=mapping();m["frames"]=json!([6,36]);m["every"]=json!(7);m["length"]=json!(1.0);
+    let(r,o)=call(&d,&bvh,&m,"trim-stride-rounded").unwrap();
+    assert_eq!(r["selectedFrames"],json!([6,13,20,27,34,36]));
+    assert_eq!(r["retimed"],false);assert_eq!(o["samples"][5]["time"].as_f64(),Some(1.));
+    assert!((o["samples"][4]["time"].as_f64().unwrap()-28.*0.033333).abs()<1e-12);
+    assert!(o["samples"].as_array().unwrap().windows(2).all(|w|w[0]["time"].as_f64()<w[1]["time"].as_f64()));
+    m["length"]=json!(0.99);assert!(call(&d,&bvh,&m,"real-mismatch").is_err());
+    m["retime"]=json!(true);let(r,o)=call(&d,&bvh,&m,"explicit-retime").unwrap();assert_eq!(r["endpointSnapSeconds"],Value::Null);
+    assert_eq!(o["samples"][5]["time"].as_f64(),Some(0.99));
+    // Printed rounding accumulates across source frames, beyond 1% of one
+    // raw step but still well below the 0.1-step cap. Stride isn't used to
+    // expand the permitted mismatch.
+    let long=build(1801,"3.3333e-2");let mut m=mapping();m["length"]=json!(60.);m["every"]=json!(20);
+    let (r,o)=call(&d,&long,&m,"long-printed-clock").unwrap();
+    let snap=r["endpointSnapSeconds"].as_f64().unwrap();
+    assert!(snap>0.01*0.033333 && snap<0.1*0.033333);
+    assert_eq!(o["samples"].as_array().unwrap().last().unwrap()["time"].as_f64(),Some(60.));
+    m["length"]=json!(59.99);assert!(call(&d,&long,&m,"long-real-mismatch").is_err());
 }

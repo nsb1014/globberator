@@ -313,3 +313,37 @@ fn cubic_rotation_zero_interpolant_refused_only_for_capture(){
     near(&o["samples"][1]["points"]["child"]["position"],[0.,1.,0.]);
     near(&o["samples"][2]["points"]["child"]["position"],[-1.,0.,0.]);
 }
+
+#[test]
+fn float_clock_endpoint_snap_and_short_irregular_mismatch(){
+    let d=common::scratch("glb-capture-clock-precision");
+    let make=|keys:&[f32]|{
+        let mut f=Fixture::new();f.j["nodes"]=json!([{"name":"root"}]);
+        f.j["scenes"]=json!([{"nodes":[0]}]);f.j["scene"]=json!(0);
+        let positions:Vec<f32>=keys.iter().flat_map(|&t|[t,0.,0.]).collect();
+        let t=f.acc("SCALAR",keys,true);let p=f.acc("VEC3",&positions,false);
+        f.j["animations"]=json!([{"samplers":[sampler(t,p,"LINEAR")],"channels":[channel(0,0,"translation")]}]);f.glb()
+    };
+    let b=make(&[0.,0.3,0.6,0.9,1.2]);
+    let mut m=json!({"source":{"metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
+        "animation":0,"clip":"act","length":1.2,"rotations":[],"rootTranslation":true,"landmarks":{"root":{"node":0,"bone":"pelvis"}}});
+    let(r,o)=call(&d,&b,&m,"float-endpoint").unwrap();
+    assert_eq!(r["retimed"],false);
+    assert_eq!(r["sourceTimesSeconds"][4].as_f64(),Some(1.2f32 as f64));
+    assert_eq!(o["samples"][4]["time"].as_f64(),Some(1.2));
+    assert_eq!(o["samples"][3]["time"].as_f64(),Some(0.9f32 as f64));
+    assert!(r["endpointSnapSeconds"].as_f64().unwrap()<0.);
+    let start=0.3f32 as f64;let end=1.2f32 as f64;
+    m["sourceInterval"]=json!([start,end]);m["every"]=json!(2);m["length"]=json!(0.9);
+    let(r,o)=call(&d,&b,&m,"trim-float-stride").unwrap();
+    assert_eq!(r["sourceTimesSeconds"],json!([start,0.9f32 as f64,end]));
+    assert_eq!(r["retimed"],false);assert_eq!(o["samples"][2]["time"].as_f64(),Some(0.9));
+    assert!(o["samples"].as_array().unwrap().windows(2).all(|w|w[0]["time"].as_f64()<w[1]["time"].as_f64()));
+    // A close pair of true keys prevents a large arbitrary tolerance even
+    // with a long span. Snap cannot consume or reorder the prior sample.
+    let short=make(&[0.,0.9999,1.]);m.as_object_mut().unwrap().remove("sourceInterval");m["every"]=json!(1);m["length"]=json!(0.9999);
+    assert!(call(&d,&short,&m,"irregular-mismatch").is_err());
+    m["retime"]=json!(true);let(r,o)=call(&d,&short,&m,"irregular-explicit-retime").unwrap();
+    assert_eq!(r["endpointSnapSeconds"],Value::Null);
+    assert!(o["samples"].as_array().unwrap().windows(2).all(|w|w[0]["time"].as_f64()<w[1]["time"].as_f64()));
+}

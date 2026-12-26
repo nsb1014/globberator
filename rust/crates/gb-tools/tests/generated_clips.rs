@@ -51,6 +51,90 @@ fn a_body_on_many_legs_moves_and_bob_zero_stills_it() {
     assert!(on > 0.012 && off < 0.002, "{on} {off}");
 }
 
+/// Explicit gait stride specifies travel, while style stride can still
+/// affect a speed-responsive hinge through the animator's run speed.
+#[test]
+fn gait_stride_precedence_is_informational_not_unused() {
+    let gait = json!({"groups":"alternating","duty":0.6,"frequencyHz":1.2,"stride":0.14});
+    let plan = |gait: Value, style: Value, inherited: Value| {
+        // Three support pairs keep the slow alternating gait feasible, so
+        // strict planning tests the diagnostic independently of support gaps.
+        let r = Recipe::from_value(walker(3, Value::Null, json!({"style":inherited,
+            "clips":{"walk":{"gait":gait,"style":style}}}))).unwrap();
+        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+        let p = gb_motion::dispatch::plan(&asset, &r, None, true).unwrap();
+        let c = &p["clips"][0];
+        assert_eq!(c["unused"], json!([]), "{c}");
+        c["diagnostics"].as_array().unwrap().iter().filter(|d|
+            d["code"] == "motion.gaitOverridesStyle" && d["path"].as_str().is_some_and(|p| p.ends_with("/stride")))
+            .cloned().collect::<Vec<_>>()
+    };
+    for (local, inherited, want) in [
+        (json!({"stride":0.4}), json!({}), Some("/motion/clips/walk/style/stride")),
+        (json!({}), json!({"stride":0.4}), Some("/motion/style/stride")),
+        (json!({"stride":0.4}), json!({"stride":0.8}), Some("/motion/clips/walk/style/stride")),
+        (json!({"lift":0.4,"bob":0}), json!({}), None),
+        (json!({}), json!({}), None),
+    ] {
+        let notes = plan(gait.clone(), local, inherited);
+        match want {
+            Some(path) => {
+                assert_eq!(notes.len(), 1, "{notes:?}");
+                assert_eq!(notes[0]["path"], path);
+                assert_eq!(notes[0]["severity"], "info");
+                assert!(notes[0]["message"].as_str().unwrap().contains("may still affect"));
+            }
+            None => assert!(notes.is_empty(), "{notes:?}"),
+        }
+    }
+    let mut no_stride = gait.clone();
+    no_stride.as_object_mut().unwrap().remove("stride");
+    assert!(plan(no_stride, json!({"stride":0.4}), json!({})).is_empty());
+    let mut no_rate = gait;
+    no_rate.as_object_mut().unwrap().remove("frequencyHz");
+    assert_eq!(plan(no_rate, json!({"stride":0.4}), json!({})).len(), 1);
+}
+
+#[test]
+fn style_stride_can_still_move_a_hinge_in_an_explicit_gait() {
+    let build = |hinge: bool, style: Value| {
+        let mut r = walker(2, Value::Null, json!({"clips":{"walk":{
+            "gait":{"groups":"alternating","duty":0.6,"frequencyHz":1.2,"stride":0.14},"style":style}}}));
+        if hinge {
+            r["parts"].as_array_mut().unwrap().push(json!({"uid":"hinged_panel","part":"prims","orient":"surface",
+                "mount":{"bind":["r2","r3",0.4],"theta":90},"params":{
+                    "hinges":{"flap":{"pivot":[0,0,0.04],"axis":[1,0,0],"angle":45,"role":"spine"}},
+                    "shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.03,0.02,0.05]},
+                        {"type":"ellipsoid","hinge":"flap","center":[0,0.025,0],"radii":[0.035,0.01,0.045]}]}}));
+        }
+        let r = Recipe::from_value(r).unwrap();
+        let b = gb_tools::build_asset(&r,&gb_tools::BuildOptions {root_motion:true,texture:64,ao_rays:4,
+            triangles:vec![12000,5000,2000],..Default::default()}).unwrap();
+        assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+        assert!((b.report["clips"][0]["speed"].as_f64().unwrap()-0.168).abs()<1e-9);
+        assert_eq!(b.report["clips"][0]["dispatch"]["unused"], json!([]));
+        b.glb
+    };
+    assert!(build(false,json!({})) == build(false,json!({"stride":0.4})));
+    let plain = gb_gltf::Glb::parse(&build(true,json!({}))).unwrap();
+    let styled = gb_gltf::Glb::parse(&build(true,json!({"stride":0.4}))).unwrap();
+    let rotations = |g: &gb_gltf::Glb| {
+        let a = &g.json["animations"][0];
+        let c = a["channels"].as_array().unwrap().iter().find(|c|
+            c["target"]["path"] == "rotation" &&
+            g.json["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"] == "hinged_panel_flap").unwrap();
+        g.read(a["samplers"][c["sampler"].as_u64().unwrap() as usize]["output"].as_u64().unwrap() as usize).unwrap().0
+    };
+    let (a,b) = (rotations(&plain),rotations(&styled));
+    assert_eq!(a.len(),b.len());
+    let difference = a.chunks_exact(4).zip(b.chunks_exact(4)).map(|(a,b)| {
+        let dot = a.iter().zip(b).map(|(x,y)|x*y).sum::<f64>().abs();
+        let norms = (a.iter().map(|x|x*x).sum::<f64>()*b.iter().map(|x|x*x).sum::<f64>()).sqrt();
+        (2.*(dot/norms).min(1.).acos()).to_degrees()
+    }).fold(0.,f64::max);
+    assert!(difference>1., "speed-responsive hinge changed only {difference} degrees");
+}
+
 /// An upright trunk on two legs with feet that roll. Limb directions follow the
 /// trunk, so down is its -z.
 fn upright(motion: Value) -> Value {

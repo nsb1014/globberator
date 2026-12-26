@@ -91,7 +91,7 @@ impl Copy {
 
     /// Keys for a drawn timing: even frames, every row and every footfall, event
     /// or grip of the source, and its own keys too where they pass faster than the frames.
-    fn keys(&self, at: &str, c: &[(f64, f64)], from: &Clip, fps: f64, bones: f64) -> Result<Vec<(f64, f64)>> {
+    fn keys(&self, at: &str, c: &[(f64, f64)], from: &Clip, clock: &[f64], fps: f64, bones: f64) -> Result<Vec<(f64, f64)>> {
         let (lasts, duration) = (from.duration, c[c.len() - 1].0);
         let step = lasts / (from.times.len() - 1) as f64;
         let frames = (duration * fps.max(1. / step) - 1e-6).ceil().max(2.);
@@ -127,7 +127,7 @@ impl Copy {
                     let (x, y) = (Self::on(c, i, e[0]), Self::on(c, i, e[1]));
                     if (y - x).abs() <= 1.01 * step { continue; }
                     for l in laps(x, y, lasts, from.report["loop"] != json!(false)) {
-                        for t in &from.times { let s = *t as f64 + l as f64 * lasts; if s > x.min(y) && s < x.max(y) { put(when(s), s); } }
+                        for t in clock { let s = *t + l as f64 * lasts; if s > x.min(y) && s < x.max(y) { put(when(s), s); } }
                     }
                 }
             }
@@ -143,10 +143,18 @@ impl Copy {
         let source_loops = from.report["loop"] != json!(false);
         let duration = self.duration(lasts);
         let bones = asset.bones.len() as f64;
+        // Baked keys are f32, but report/event time and copy duration are f64.
+        // Recognize the serialized representation of the nominal endpoint, not
+        // an arbitrary near-end time. Interior keys retain their actual clock.
+        let clock = source_clock(lasts, &from.times).with_context(|| format!("{at}.copy: invalid key times in {}", self.of))?;
         // Times here and in the source.
         let keys: Vec<(f64, f64)> = match (&self.pace, self.even(lasts).unwrap_or(1.)) {
             (Pace::Even(_) | Pace::Lasting(_), x) => {
-                let mut k: Vec<(f64, f64)> = from.times.iter().map(|&s| (if x > 0. { s as f64 / x } else { (lasts - s as f64) / -x }, s as f64)).collect();
+                let mut k: Vec<(f64, f64)> = clock.iter().map(|&s| (
+                    if x > 0. {
+                        if s == lasts { duration } else { s / x }
+                    } else if s == 0. { duration } else { (lasts - s) / -x },
+                    s)).collect();
                 if x < 0. { k.reverse(); }
                 k
             }
@@ -156,11 +164,12 @@ impl Copy {
                 // Which time round a loop it starts on makes no difference.
                 let back = if source_loops { (c[0].1 / lasts).floor() * lasts } else { 0. };
                 let c: Vec<(f64, f64)> = c.iter().map(|r| (r.0, r.1 - back)).collect();
-                self.keys(&at, &c, from, fps, bones)?
+                self.keys(&at, &c, from, &clock, fps, bones)?
             }
         };
         ensure!(keys.len() as f64 * bones <= SAMPLES, "{at}: more than 8 million bone samples; make it shorter");
         ensure!(duration * fps * bones <= SAMPLES, "{at}: {duration:.4} seconds is more than 8 million bone samples at {fps} frames a second; make it shorter");
+        ensure!(keys.iter().all(|k| k.0 >= 0. && k.0 <= duration && (k.0 as f32).is_finite()), "{at}: key times must be finite and within the clip duration");
         ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32), "{at}: {duration:.3e} seconds is too short to keep the {} keys of {} apart; make it longer", keys.len(), self.of);
         let (first, last) = (keys[0].1, keys[keys.len() - 1].1);
         // It ends on the pose it starts with: a whole number of loops, or there and back.
@@ -182,7 +191,14 @@ impl Copy {
                 }
                 c
             }
-            None => sampled(asset, from, keys.iter().map(|k| wrap(k.1))),
+            None => sampled(asset, from, keys.iter().map(|k| {
+                // Selecting the nominal end means the exact last baked pose,
+                // even when its f32 time was rounded up.
+                let t = wrap(k.1);
+                if t == lasts && from.times.last() == Some(&(lasts as f32)) {
+                    lasts as f32 as f64
+                } else { t }
+            })),
         };
         clip.name = name.to_owned();
         clip.duration = duration;
@@ -273,6 +289,20 @@ impl Copy {
                 if j::arr(own, "path").len() > 1 { own["lost"] = json!("it slides, in a clip that is a copy"); } }
         }
     }
+}
+
+/// The logical source clock for copy timing and metadata. Only the actual
+/// encoded terminal key can stand for duration; no other out-of-range key
+/// is repaired, and a genuinely earlier terminal key stays where authored.
+fn source_clock(duration: f64, times: &[f32]) -> Result<Vec<f64>> {
+    ensure!(duration.is_finite() && duration > 0. && (duration as f32).is_finite() && duration as f32 > 0. && times.len() >= 2, "invalid source duration or empty key clock");
+    let mut clock: Vec<f64> = times.iter().map(|&s| s as f64).collect();
+    if times.last() == Some(&(duration as f32)) {
+        *clock.last_mut().unwrap() = duration;
+    }
+    ensure!(clock.iter().all(|&s| s.is_finite() && s >= 0. && s <= duration) &&
+        clock.windows(2).all(|w| w[1] > w[0]), "source keys must be finite, ordered and within duration");
+    Ok(clock)
 }
 
 /// Rows of two numbers.
@@ -577,5 +607,24 @@ fn swap(v: &mut Value, other: &dyn Fn(&str) -> Option<String>) {
         Value::Array(a) => a.iter_mut().for_each(|x| swap(x, other)),
         Value::Object(o) => *o = std::mem::take(o).into_iter().map(|(k, mut x)| { swap(&mut x, other); (other(&k).unwrap_or(k), x) }).collect(),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::source_clock;
+
+    #[test]
+    fn only_the_encoded_terminal_key_is_canonicalized() {
+        for duration in [0.2, 0.7] {
+            let middle = 0.1_f32;
+            assert_eq!(source_clock(duration, &[0., middle, duration as f32]).unwrap(),
+                [0., middle as f64, duration]);
+        }
+        assert_eq!(source_clock(1., &[0., 0.5]).unwrap(), [0., 0.5]);
+        assert!(source_clock(0.2, &[0., 0.201]).is_err());
+        assert!(source_clock(0.2, &[0., 0.2, 0.2]).is_err());
+        assert!(source_clock(0.2, &[-0.0001, 0.2]).is_err());
+        assert!(source_clock(0.2, &[0., f32::NAN, 0.2]).is_err());
     }
 }

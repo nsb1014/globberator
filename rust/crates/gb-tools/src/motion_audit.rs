@@ -134,7 +134,7 @@ fn stance_windows(events: &[Value], foot: &str, looping: bool) -> Vec<(f64, f64)
     let mut marks: Vec<(f64, bool)> = events
         .iter()
         .filter(|e| e["foot"] == foot && (e["type"] == "footdown" || e["type"] == "footup"))
-        .filter_map(|e| Some((e["phase"].as_f64()?, e["type"] == "footdown")))
+        .filter_map(|e| Some((e["phase"].as_f64().filter(|p| (0. ..=1.).contains(p))?, e["type"] == "footdown")))
         .collect();
     marks.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut out = vec![];
@@ -172,7 +172,6 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
     let chain_of = |bone: &str| chains.of.get(bone).cloned().unwrap_or_else(|| bone.to_owned());
     let names = clips.unwrap_or_else(|| glb.animation_names());
     let joint_names: Vec<String> = glb.joint_positions(None, 0.)?.into_iter().map(|(n, _)| n).collect();
-    let feet: Vec<String> = joint_names.iter().filter_map(|n| n.strip_prefix("socket_")).map(str::to_owned).collect();
     let (skin_names, skin_joints, skin_weights) = lod_skin(glb, 0)?;
     let rest_joints: HashMap<String, V3> = glb.joint_positions(None, 0.)?.into_iter().collect();
     let mut out = vec![];
@@ -205,21 +204,19 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         let mut supports = BTreeMap::new();
         let grounded = m["grounded"].as_bool() != Some(false);
         let mut planted_speed = vec![];
-        for foot in &feet {
-            let markers = [format!("contact_{foot}_heel"), format!("contact_{foot}_toe")];
-            let points: Vec<String> = if markers.iter().all(|x| poses[0].contains_key(x)) {
-                // Heel and toe first, then any further point of the patch
-                // (`contact_FOOT_NAME`, a single word, so another foot's
-                // markers are not taken for this one's).
-                let prefix = format!("contact_{foot}_");
-                let mut more: Vec<String> = poses[0].keys()
-                    .filter(|k| k.strip_prefix(&prefix).is_some_and(|n| !n.is_empty() && !n.contains('_') && n != "heel" && n != "toe"))
-                    .cloned().collect();
-                more.sort();
-                markers.into_iter().chain(more).collect()
-            } else { vec![format!("socket_{foot}")] };
+        let resolved = crate::support_markers::resolve(glb, &joint_names, &events)?;
+        for support in &resolved.feet {
+            let foot = &support.key;
+            let points = support.points();
             let windows = stance_windows(&events, foot, looping);
             let declared: f64 = windows.iter().map(|w| w.1 - w.0).sum();
+            if !support.measured() {
+                supports.insert(foot.clone(), json!({"measured":false,"missingMarkers":support.missing_markers,
+                    "markers":points,"sole":support.sole,"stanceWindows":windows.iter().map(|w| interval(w.0,w.1)).collect::<Vec<_>>(),
+                    "declaredDuty":round_dp(declared,4),"measuredDuty":null,"maxDrift":null,"markerDrift":null,
+                    "note":"required support markers are missing; support motion unmeasured"}));
+                continue;
+            }
             // Measured duty: samples whose lowest marker is on the ground.
             let low = times.iter().enumerate().filter(|(i, _)| points.iter().filter_map(|p| poses[*i].get(p)).map(|p| p[1]).fold(f64::INFINITY, f64::min) <= tol.crossing * height).count();
             let mut worst: Option<(f64, f64, f64, f64, f64)> = None; // drift, t0, t1, ratio, cos
@@ -452,12 +449,20 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         } else {
             0.
         };
+        // If the speed would rely on the incomplete contact patch and no
+        // complete planted window was sampled, do not invent zero travel.
+        let speed_unmeasured = grounded && times.iter().any(|&t| j::on_ground(m, t)) && !root_motion && planted_speed.is_empty() && resolved.feet.iter().any(|f| !f.measured());
         let entry = json!({"clip":name,"duration":d,"loop":looping,"rootMotion":root_motion,
             "keys":keys.len(),"samples":times.len(),"frequencyHz":if looping && d > 0. {1. / d} else {0.},
-            "stride":{"measured":round_dp(measured_speed * d, 5),"measuredRecipeUnits":round_dp(measured_speed * d / mpu, 5),
-                "declared":round_dp(declared_speed * d, 5),"source":if root_motion {"root translation"} else {"planted contact speed"},"units":"m per cycle"},
-            "speed":{"measured":round_dp(measured_speed, 5),"declared":declared_speed,"units":"m/s"},
-            "rootTravel":round_dp(root_distance, 5),"supports":supports,"findings":clip_findings.len()});
+            "stride":{"measured":(!speed_unmeasured).then(||round_dp(measured_speed * d, 5)),"measuredRecipeUnits":(!speed_unmeasured).then(||round_dp(measured_speed * d / mpu, 5)),
+                "declared":round_dp(declared_speed * d, 5),"source":if root_motion {"root translation"} else if speed_unmeasured {"unmeasured: missing support markers"} else {"planted contact speed"},"units":"m per cycle"},
+            "speed":{"measured":(!speed_unmeasured).then(||round_dp(measured_speed, 5)),"declared":declared_speed,"units":"m/s"},
+            "rootTravel":round_dp(root_distance, 5),"supports":supports,
+            "supportClassification":{"source":resolved.source,"unresolvedEvents":resolved.unresolved_events,
+                "unmeasuredSupports":resolved.unmeasured(),
+                "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") }
+                    else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }},
+            "findings":clip_findings.len()});
         findings.extend(clip_findings);
         out.push(entry);
     }

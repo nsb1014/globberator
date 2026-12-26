@@ -67,11 +67,19 @@ pub fn with_authored_root_motion(clip: &Clip, s: f64) -> Result<Clip> {
     Ok(out)
 }
 
+/// Socket and ground support identities exported together. The support
+/// descriptors name the exact marker nodes, independently of their coordinates.
+pub struct SocketMetadata {
+    pub sockets: Vec<Value>,
+    pub ground_supports: Vec<Value>,
+}
+
 /// Zero-weight socket bones appended to the skeleton (head, mouth, paws, tail tip, recipe.sockets).
-pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<Vec<Value>> {
+pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<SocketMetadata> {
     let spine = spine_names(recipe);
     let head = spine.last().cloned();
     let mut wanted: Vec<(String, String, V3)> = vec![];
+    let mut ground_supports = vec![];
     let put = |w: &mut Vec<(String, String, V3)>, name: String, bone: String, at: V3| {
         if let Some(e) = w.iter_mut().find(|e| e.0 == name) { *e = (name, bone, at) } else { w.push((name, bone, at)) }
     };
@@ -101,6 +109,16 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
                 put(&mut wanted, format!("contact_{key}_heel"), last.clone(), h);
                 put(&mut wanted, format!("contact_{key}_toe"), last.clone(), t);
             }
+            // A leg-shaped limb playing a fin/wing/tail role keeps its socket,
+            // but is not a walking support under that resolved motion role.
+            if gb_motion::anim::rig::limb_motion_role(limb) == "leg" {
+                let mut support = json!({"key": key, "sole": format!("socket_{key}"), "extra": []});
+                if heel.is_some() && toe.is_some() {
+                    support["heel"] = json!(format!("contact_{key}_heel"));
+                    support["toe"] = json!(format!("contact_{key}_toe"));
+                }
+                ground_supports.push(support);
+            }
         } else if role == "tail" {
             let r = rest_of(asset, &last).unwrap();
             put(&mut wanted, "socket_tail_tip".into(), last, r);
@@ -119,12 +137,19 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
         // ball) is a marker too, so a patch with width is audited off its
         // heel-to-toe line. Names stay one word so `contact_KEY_NAME` is unambiguous.
         let own = format!("{key}.");
+        let mut extra = vec![];
         for (k, p) in asset.contacts.iter().filter(|(k, _)| k.starts_with(&own)) {
             let name = &k[own.len()..];
             if matches!(name, "heel" | "toe" | "sole") || name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) { continue; }
-            put(&mut wanted, format!("contact_{key}_{name}"), key.clone(), *p);
+            let marker = format!("contact_{key}_{name}");
+            put(&mut wanted, marker.clone(), key.clone(), *p);
+            extra.push(marker);
         }
+        ground_supports.push(json!({"key":key, "sole":format!("socket_{key}"),
+            "heel":format!("contact_{key}_heel"), "toe":format!("contact_{key}_toe"), "extra":extra}));
     }
+    // User sockets may override the location/parent of an existing sole;
+    // this does not create or remove an anatomical support identity.
     for sk in j::arr(&recipe.0, "sockets") {
         let name = j::s(sk, "name").unwrap_or("socket");
         let name = if name.starts_with("socket_") { name.to_string() } else { format!("socket_{name}") };
@@ -138,7 +163,7 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
         asset.bones.push(Bone { name: name.clone(), parent: Some(parent), rest: at, leaf: true });
         out.push(json!({"name": name, "bone": bone, "position": at.map(|v| round_dp(v, 5))}));
     }
-    Ok(out)
+    Ok(SocketMetadata { sockets: out, ground_supports })
 }
 
 pub fn collision_shapes(asset: &Asset, recipe: &Recipe) -> Value {

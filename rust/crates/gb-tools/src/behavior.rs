@@ -409,7 +409,7 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
         &names,
         &rest.iter().map(|j| j.position).collect::<Vec<_>>(),
     );
-    let feet: Vec<_> = resolved
+    let mut feet: Vec<_> = resolved
         .iter()
         .filter(|c| c.leg)
         .filter_map(|c| {
@@ -435,10 +435,16 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             .fold(0., f64::max);
         (span.max(1e-6), "rest root to farthest joint")
     };
+    // The advisory recipe-based report must not quietly fall back to the
+    // sole of a declared rolling support whose marker has gone missing.
+    // Preserve the prior normalization of unrelated joint/foot measures.
+    let supports = crate::support_markers::resolve(glb, &names, &[])?;
+    let missing: Vec<_> = supports.feet.iter().filter(|f| !f.measured()).collect();
+    feet.retain(|f| !missing.iter().any(|m| m.key == f.key));
     let animations = gb_core::json::arr(&glb.glb.json, "animations");
     let is_walk =
         |anim: &Value| anim["name"] == "walk" || anim["extras"]["globberator"]["base"] == "walk";
-    let mass_center = if !feet.is_empty() && animations.iter().any(is_walk) {
+    let mass_center = if missing.is_empty() && !feet.is_empty() && animations.iter().any(is_walk) {
         let carrier = names
             .iter()
             .position(|n| n == "pelvis")
@@ -507,6 +513,24 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             mass_center,
             is_walk(anim),
         );
+        if meta["grounded"] != false && !missing.is_empty() {
+            ground["unmeasuredSupports"] = json!(supports.unmeasured());
+            ground["support"] = Value::Null;
+            ground["supportNote"] = json!("support polygon unmeasured: required support markers are missing");
+            if ground["status"] == "measured" {
+                ground["status"] = json!("partial");
+            }
+            if feet.is_empty() && (0..=n).any(|i| gb_core::json::on_ground(meta, d * i as f64 / n as f64)) {
+                ground["status"] = json!("unmeasured");
+                ground["reason"] = json!("required support markers are missing");
+            }
+            if !ground["feet"].is_array() { ground["feet"] = json!([]); }
+            let rows = ground["feet"].as_array_mut().unwrap();
+            rows.extend(missing.iter().map(|f| json!({"foot":f.key,"measured":false,
+                "markers":f.points(),"missingMarkers":f.missing_markers,
+                "peakHorizontalSlip":null,"peakGroundPenetration":null,"minSwingClearance":null,"peakSwingClearance":null,
+                "note":"required support markers are missing; support motion unmeasured"})));
+        }
         if let Some(findings) = ground.get_mut("findings").and_then(Value::as_array_mut) {
             report["findings"].as_array_mut().unwrap().append(findings);
             ground.as_object_mut().unwrap().remove("findings");

@@ -117,7 +117,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let rest_proportions = crate::diag::proportions(&asset);
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
-    let sockets = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
+    let socket_meta = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
+    let sockets = socket_meta.sockets;
     let collision = gb_game::collision_shapes(&asset, recipe);
 
     let mut clip_meta = Map::new();
@@ -253,7 +254,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "metersPerUnit": r(s, 6), "scaleSource": scale.source,
         "lods": lods_summary, "material": material_info,
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
-        "sockets": sockets, "collision": collision, "clips": clip_meta,
+        "sockets": sockets, "groundSupports": socket_meta.ground_supports, "collision": collision, "clips": clip_meta,
         "regions": asset.regions,
         // Which regions were built onto each other, so that `motion touch` can tell a mount from two parts that only came to overlap.
         "builtOnto": crate::touches::onto(&asset.layout, recipe),

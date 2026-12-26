@@ -44,7 +44,7 @@
   "limbs": [],
   "parts": [],
   "motion": {
-    "include": []
+    "clips": {}
   },
   "expectations": {
     "clips": []

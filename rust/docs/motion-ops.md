@@ -3,7 +3,7 @@
 Write a movement as a few named moves on limbs, chains and bones. For the gait underneath, see
 [gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
 
-`ops` is a list on a clip. It can stand alone, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. 
+`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. Choose `from: idle` (or a gait) when an authored action should start with a procedural pose.
 The time units depend on the clip:
 
 - On a clip with a `base` or `gait`, times are cycle phase from 0 to 1.

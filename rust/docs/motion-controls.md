@@ -30,7 +30,7 @@ bend to a dog's spine.
 - Direct bone keys use `[t,x,y,z]` in strictly increasing time order. In
   `overlay`, time and delay are fractions of the recorded clip (0 to 1).
   For a new action, omit `base` and put the keys in `tracks` in seconds.
-  `length` can trim or extend it. A looping action breathes, unless it lasts under 3 seconds.
+  `length` can trim or extend it. A looping action on an idle underlay breathes, unless it lasts under 3 seconds.
   Then it stands still and looks straight ahead.
 - Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
   recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
@@ -94,10 +94,12 @@ not take this option. Continuous clips work on the same axial and spineless
 direct bone and shape routes; continuous angular curves do not infer
 anatomically correct joint motion or replace pose/contact review.
 
+For a loop with a chain delay, set length to the time of the last key. Without it, the delay is added to the loop and the motion pauses at the seam.
+
 ## Start at the rig's rest pose
 
-An authored clip can choose its underlay with `from`: `idle` (the default),
-`walk`, `run`, `crawl` or `rest`. A walking underlay keeps stepping while
+An authored clip can choose its underlay with `from`: `rest` (the default),
+`idle`, `walk`, `run` or `crawl`. A walking underlay keeps stepping while
 the authored tracks play. `rest` starts directly from the resolved bind pose,
 without the stock stand, breathing, looking, gait, planted-foot IK or default
 tail spring. Direct bone, shape and driver tracks, typed ops and explicitly
@@ -116,7 +118,7 @@ op asserts the contact of the authored motion; other support timing is unknown.
 Ground clearance remains independent of that intent. Set `ground` to the
 actual ground intervals if known.
 
-A body with no spine can also author `from: rest` on its actual hierarchy:
+A body with no spine can also author rest motion on its actual hierarchy:
 core, radial arms, socket attachments and custom joint trees. Use rotation and
 translation bone tracks, direct shapes, timed keys or phase overlays, and
 optionally the root path below. Named/retimed copies work as before. No fake
@@ -130,7 +132,7 @@ unchanged.
 
 ## Travel along an authored path
 
-For an explicit `from: rest` clip, including a spineless core, add
+For a rest clip (the default underlay), including a spineless core, add
 `rootMotion` as timed rows
 `[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
 units (scaled once on export); positive yaw turns +Z toward +X. Begin
@@ -170,11 +172,11 @@ predefined gait is required.
 
 ## Pose the whole body
 
-These tracks move the body and let the planted feet, knees and arms follow. Use them for a squat, a lean or a
+Choose a procedural underlay such as `from: idle` for these tracks. They move the body and let the planted feet, knees and arms follow. Use them for a squat, a lean or a
 reach, and single bones for what they don't cover. Keys are `[t, value]`, in `tracks` or `overlay`:
 
 ```json
-"squat": {"length": 2, "loop": true, "tracks": {
+"squat": {"from": "idle", "length": 2, "loop": true, "tracks": {
   "crouch": [[0, 0], [0.8, 0.3], [1.3, 0.3], [2, 0]],
   "body_pitch": [[0, 0], [0.8, 12], [1.3, 12], [2, 0]],
   "arm.hand": [[0, 0.3, -0.8, 0.1], [0.8, 0.35, -0.3, 0.6], [1.3, 0.35, -0.3, 0.6], [2, 0.3, -0.8, 0.1]]}}
@@ -228,7 +230,10 @@ clips it can play.
 ## Start from a generated clip
 
 `idle`, `walk`, `run`, `hop`, `fly`, `glide`, `swim` and the others that `motion list` offers are
-generated from the skeleton. They are starting points. They know the legs' lengths, not the animal's
+generated from the skeleton. They are starting points. Use `motion.include` to select them for export
+(or `--clips` for a one-off command). With no include list, only names declared in
+`motion.clips` are exported; a recipe with neither exports its rig and mesh without animation.
+`motion list` still lists the available generated clips. They know the legs' lengths, not the animal's
 character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
 [write the gait](gaits.md) yourself.
 

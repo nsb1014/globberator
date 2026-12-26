@@ -41,7 +41,7 @@ fn middles(glb: &Path, clip: &str) -> (Vec<f64>, Vec<(f64, V3)>) {
 fn stands(name: &str, length: f64, pelvis: Value) -> Value {
     let mut r = bodies::walker(name);
     let ops: Vec<Value> = ["fore_L", "fore_R", "hind_L", "hind_R"].iter().map(|k| json!({"id": k, "op": "hold", "limb": k, "to": "scene", "end": length})).collect();
-    r["motion"] = json!({"include": ["act"], "clips": {"act": {"length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"idle","length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
     r
 }
 
@@ -117,7 +117,7 @@ fn a_jump_falls_as_a_ball_does() {
         let up = |t: f64| high * 4.0 * t * (1.0 - t);
         for k in 0..=24 { let t = k as f64 / 24.0; rows.push(json!([0.4 + 0.4 * t, 0, up(t), 0])); }
         rows.push(json!([1.2, 0, 0, 0]));
-        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
+        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"from":"idle","length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
         r
     };
     let dir = scratch("bal-hop");
@@ -227,7 +227,7 @@ fn an_elbow_on_the_ground_spares_the_hand() {
     let leg = |uid: &str, bind: Value| json!({"uid": uid, "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": bind, "theta": -20}, "params": {"chain": [[0, 0, 0], [0.02, -0.4, 0], [0.02, -0.25, 0.22]],
         "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.02, -0.4, 0], "r": [0.05, 0.04], "bone": 0}, {"type": "cone", "a": [0.02, -0.4, 0], "b": [0.02, -0.25, 0.22], "r": [0.035, 0.035], "bone": 1}]}});
     r["parts"] = json!([leg("a", json!(["r0", "r1", 0.05])), leg("b", json!(["r0", "r1", 0.95]))]);
-    r["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"idle","length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}});
     let dir = scratch("bal-elbow");
     let v = balance(&dir, &r, &["--clip", "act", "--out", dir.join("out").to_str().unwrap()]).unwrap();
     let w = cli(&["rig", "mass", dir.join("r.json").to_str().unwrap()]).unwrap();

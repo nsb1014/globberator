@@ -2,6 +2,8 @@
 //! motion-free blank, proved on the exported GLB. Everything
 //! runs through the command handler shared by the CLI and MCP.
 mod common;
+#[path = "common/bodies.rs"]
+mod bodies;
 use common::*;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -39,7 +41,7 @@ fn default_is_the_blank_template_with_no_clips() {
     let r = read_json(&a);
     assert_eq!(r["limbs"], json!([]));
     assert_eq!(r["parts"], json!([]));
-    assert_eq!(r["motion"], json!({"include": []}));
+    assert_eq!(r["motion"], json!({"clips": {}}));
     let stations: Vec<&str> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(stations, ["r0", "r1"]);
     assert_eq!(r["rig"]["spine"], json!([{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]));
@@ -207,5 +209,71 @@ fn a_misspelled_clay_or_scale_is_refused_before_anything_is_written() {
         let next = tmp.join(format!("{block}-next.json"));
         let d = fails_atomically(&sound, &next, &["apply", sound.to_str().unwrap(), ops.to_str().unwrap(), "--out", next.to_str().unwrap()]);
         assert_eq!(d["path"].as_str(), Some(want.as_str()));
+    }
+}
+
+/// No implicit catalogue, even on a rig that can generate gaits or a stroke.
+/// The actual skinned positions of a default still clip are the bind mesh,
+/// and explicit stock and copied clips remain available.
+#[test]
+fn declared_clips_only_and_neutral_default_on_axial_and_core() {
+    use gb_render::scene::GlbAsset;
+    let tmp = scratch("motion-selection-default");
+    let cases = [
+        ("axial", bodies::walker("defaults"), "idle", "head"),
+        ("core", json!({"format":"globberator.recipe","name":"defaults","body":star(4,false),"clay":{"voxel":0.02}}), "crawl", "core"),
+    ];
+    for (label, mut v, stock, bone) in cases {
+        let dir = tmp.join(label);
+        std::fs::create_dir_all(&dir).unwrap();
+        v.as_object_mut().unwrap().remove("expectations");
+        v.as_object_mut().unwrap().remove("motion");
+        if label == "core" {
+            v["motion"]["locomotion"] = json!("crawl");
+        }
+        let recipe = dir.join("recipe.json");
+        write_json(&recipe, &v);
+        let no_anim = build(&recipe, &dir.join("no_motion"));
+        assert!(glb_animations(&no_anim).is_empty());
+        assert_eq!(glb_skins(&no_anim), 1);
+        let list = cli(&["motion","list",recipe.to_str().unwrap()]).unwrap();
+        assert!(list["available"].as_array().unwrap().contains(&json!(stock)), "{list}");
+        assert!(cli(&["motion","plan",recipe.to_str().unwrap()]).unwrap()["clips"].as_array().unwrap().is_empty());
+        // Explicit preview requests must not require adding a generated clip to the recipe.
+        cli(&["render",recipe.to_str().unwrap(),"--clip",stock,"--out",dir.join("render").to_str().unwrap(),
+            "--views","side","--frames","3","--size","160x120","--voxel","0.025"]).unwrap();
+        v["motion"]["clips"] = json!({"still":{"length":1,"tracks":{}},
+            "gesture":{"length":1,"tracks":{(format!("bone:{bone}.rotation")):[[0,0,0,0],[1,0,10,0]]}},
+            "copied":{"copy":stock}, "path":{"rootMotion":[[0,0,0,0,0],[1,0,0,0.1,0]]}});
+        write_json(&recipe, &v);
+        let plan = cli(&["motion","plan",recipe.to_str().unwrap(),"--strict"]).unwrap();
+        let selected:Vec<_> = plan["clips"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(selected, ["still","gesture","copied","path"]);
+        for p in plan["clips"].as_array().unwrap().iter().filter(|p| p["name"]!="copied") {
+            assert_eq!(p["underlay"],"rest","{p}");
+        }
+        let authored = build(&recipe, &dir.join("authored"));
+        assert_eq!(glb_animations(&authored), ["still","gesture","copied","path"]);
+        let actual = GlbAsset::load(&std::fs::read(&authored).unwrap()).unwrap();
+        let rig = GlbAsset::load(&std::fs::read(&no_anim).unwrap()).unwrap();
+        let bind = rig.scene(0,None,0.,false).unwrap().meshes.remove(0).positions;
+        for t in [0.,0.25,0.5,0.75,1.] {
+            let fixed = actual.scene(0,Some("still"),t,false).unwrap().meshes.remove(0).positions;
+            assert_eq!(bind.len(),fixed.len());
+            assert!(bind.iter().zip(fixed).all(|(a,b)|(*a-b).abs()<2e-6),"{label} rest mesh changed at {t}");
+        }
+        // Explicit rest and implicit rest export identically.
+        for name in ["still","gesture","path"] {v["motion"]["clips"][name]["from"]=json!("rest");}
+        write_json(&recipe, &v);
+        let explicit = build(&recipe, &dir.join("explicit"));
+        assert_eq!(digest(&authored),digest(&explicit),"{label} rest defaults differ");
+        v["motion"]["include"] = json!([stock]);
+        write_json(&recipe, &v);
+        let generated = build(&recipe, &dir.join("stock"));
+        assert_eq!(glb_animations(&generated),[stock]);
+        let stock_asset = GlbAsset::load(&std::fs::read(&generated).unwrap()).unwrap();
+        let a = stock_asset.scene(0,Some(stock),0.,false).unwrap().meshes.remove(0).positions;
+        let b = stock_asset.scene(0,Some(stock),0.3,false).unwrap().meshes.remove(0).positions;
+        assert!(a.iter().zip(b).any(|(a,b)|(*a-b).abs()>1e-4),"{label} selected generated clip did not animate");
     }
 }

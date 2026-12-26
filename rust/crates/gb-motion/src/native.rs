@@ -77,5 +77,5 @@ pub fn curl_spec(asset: &Asset, recipe: &Recipe) -> Result<Value> {
         !tracks.is_empty(),
         "motion.curl: no limb with motionCap curl"
     );
-    Ok(json!({"length":duration,"loop":true,"tracks":tracks}))
+    Ok(json!({"from":"idle","length":duration,"loop":true,"tracks":tracks}))
 }

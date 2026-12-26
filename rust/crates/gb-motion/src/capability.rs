@@ -25,7 +25,7 @@ pub struct Route {
 
 /// Fields that make a clip spec authored rather than stock.
 pub fn authored(spec: &Value) -> bool {
-    ["base", "tracks", "gait", "ops", "copy", "drift", "rootMotion"].iter().any(|k| spec.get(*k).is_some())
+    ["base", "tracks", "gait", "ops", "copy", "drift", "rootMotion", "from"].iter().any(|k| spec.get(*k).is_some())
 }
 
 fn side_name(side: f64) -> &'static str {
@@ -388,7 +388,7 @@ pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<
 
 fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
     let generated_curl = name == "curl" && !authored(raw) && crate::native::actions(recipe).iter().any(|a| a == name);
-    ensure!(raw.get("rootMotion").is_none() || (raw.get("base").is_none() && raw.get("gait").is_none() && raw.get("copy").is_none() && raw["from"] == "rest"), "motion.clips.{name}.rootMotion: use explicit from: rest without base, gait or copy");
+    ensure!(raw.get("rootMotion").is_none() || (raw.get("base").is_none() && raw.get("gait").is_none() && raw.get("copy").is_none() && (raw.get("from").is_none() || raw["from"] == "rest")), "motion.clips.{name}.rootMotion: use from: rest (the default) without base, gait or copy");
     if raw.get("gait").is_some() {
         let (spec, gait, diagnostics) = compile_gait(an, name, raw)?;
         return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), gait: Some(gait), diagnostics });

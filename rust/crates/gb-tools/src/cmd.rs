@@ -249,7 +249,8 @@ fn source(a: &Args, with_clips: bool) -> Result<Source> {
         Some(g) => Source::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize),
         None => {
             need(a.pos.len() == 1, "needs RECIPE.json or --glb FILE.glb")?;
-            Source::from_recipe(&Recipe::load(Path::new(&a.pos[0]))?, a.num("voxel")?, with_clips)
+            let only = a.get("clip").map(|name| vec![name.to_owned()]).or_else(|| a.list("clips"));
+            Source::from_recipe_selected(&Recipe::load(Path::new(&a.pos[0]))?, a.num("voxel")?, with_clips, only.as_deref())
         }
     }
 }
@@ -960,10 +961,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
 fn motion_authoring() -> Value {
     json!({
         "rig": "Clips come from the rig: limbs whose role contains leg plan footprints and swing between them; arms counter-swing; motion.locomotion crawl slithers a legless body; axial_lateral, axial_vertical and paddling swim; flight flaps wing limbs or prims parts with cap flap; pulse pulses a bell. Parts animate by params.cap (look, flop, flap, sway, paddle). Actions (roar, wave, hop, reach, landing, startle, scan, walk_halt, takeoff, coil ...) appear in clips only when the anatomy supports them. trot, gallop and sniff come from the quadruped engine on fore+hind bodies.",
-        "include": "motion.include picks clips (default every clip above). Directional and turning variants are requested by name (walk_left, run_back_right, walk_turn_left, turn_left_90). Declare the clips the asset needs in expectations.clips; any the rig can't play are listed in diagnostics.motionFit.missing.",
+        "include": "motion.include picks clips; if omitted only names declared in motion.clips are selected. A recipe with neither exports no animation. motion list shows available generated clips. Directional and turning variants are requested by name (walk_left, run_back_right, walk_turn_left, turn_left_90). Declare the clips the asset needs in expectations.clips; any the rig can't play are listed in diagnostics.motionFit.missing.",
         "style": "motion.style, or per clip: stride, lift, frequency, bob (multipliers), settle (extra crouch, leg lengths), duty {walk, run}, offsets per limb uid or key ({fore: 0} puts both fore limbs in phase).",
         "restyle": "motion.clips.NAME = {base: walk, style: {...}, overlay: {TRACK: [[phase, value], ...]}}: a restyled loop, overlay tracks over each stride (phase 0..1).",
-        "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false, from: idle}: a new action; from a gait plays it over that gait. ground: false for a clip that swims or flies, or [[from, to], ...] for the seconds it is on the ground.",
+        "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false}: a new action from rest. Choose from: idle (required for procedural body or limb controls), or from a gait to play over it. ground: false for a clip that swims or flies, or [[from, to], ...] for the seconds it is on the ground.",
         "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error. Which way each goes and in what unit: globberator guide motion-controls.",
         "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See docs/motion-controls.md.",
         "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees: above 0, one that points forward goes outward and one that points back goes inward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",

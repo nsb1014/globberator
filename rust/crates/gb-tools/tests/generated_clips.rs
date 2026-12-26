@@ -148,7 +148,7 @@ fn the_list_offers_what_can_be_baked() {
     let mut walker = common::sitter();
     walker["motion"] = json!({"clips": clips});
     let mut swimmer = common::seal();
-    swimmer["motion"] = json!({"clips": {"nod": {"length": 1, "loop": true, "tracks": {"body_pitch": [[0, 0], [0.5, 5], [1, 0]]}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
+    swimmer["motion"] = json!({"clips": {"nod": {"from":"idle","length": 1, "loop": true, "tracks": {"body_pitch": [[0, 0], [0.5, 5], [1, 0]]}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
     let core = json!({"format": "globberator.recipe", "body": common::star(5, false), "clay": {"voxel": 0.02},
         "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "speed": 0.5}, "none": {"copy": "gone"}}}});
     for (what, r, has, not) in [

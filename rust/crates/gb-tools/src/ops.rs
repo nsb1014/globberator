@@ -327,7 +327,7 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
 }
 
 /// Template `new` writes when none is named. The blank template selects no
-/// clips (`motion.include: []`), so a new project carries no assumed motion.
+/// clips. As names are authored, they are selected unless an include list is supplied.
 pub const DEFAULT_TEMPLATE: &str = "blank";
 
 pub fn new_recipe(name: &str, template: &str) -> Result<Value> {

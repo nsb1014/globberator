@@ -15,7 +15,7 @@ Start from `blank` and build the anatomy the brief calls for.
 
 Every creature starts from `new`. It writes a short trunk with two stations, `r0` at the rear and
 `r1` at the front, and the bones `pelvis` and `chest`. You can rename or replace them. There are no
-limbs, parts or clips. List the clips you want in `motion.include`, as the example below does.
+limbs, parts or clips. List the clips you want in `motion.include`, as the example below does. If omitted, the recipe exports only the clips named in `motion.clips`; if neither is given, it exports no animation.
 
 Stations can bend the trunk sideways, roll its section or give each side its
 own extent, as [trunk frames](trunk-frames.md) describes. A recipe can also

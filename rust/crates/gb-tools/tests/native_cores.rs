@@ -42,6 +42,7 @@ fn cores_export_their_own_supports() {
     for (action, count) in [("pulse", 8), ("crawl", 5), ("idle", 10), ("swim", 2)] {
         let id = action;
         let mut v = json!({"format":"globberator.recipe","body":star(count, action == "idle"),"clay":{"voxel":if count==2{0.022}else{0.012}}});
+        v["motion"]["include"] = if action == "idle" { json!(["idle"]) } else { json!(["idle", action]) };
         if action != "idle" { v["motion"]["locomotion"] = json!(if action == "swim" { "paddling" } else { action }); }
         let r = Recipe::from_value(v).unwrap();
         let b =

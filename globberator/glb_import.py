@@ -14,6 +14,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import shlex
 import sys
 
 MANIFEST = "import-manifest.json"
@@ -57,6 +58,18 @@ def verify(folder):
     return result
 
 
+
+def comparison_profile(normals):
+    """The same explicit comparison settings used for the untouched import."""
+    from . import glb_compare
+    float_point = normals == "float_point"
+    return {
+        "normal_storage": normals,
+        "normal_tolerance": glb_compare.TOLERANCE["normal"] if float_point else glb_compare.COMPRESSED_NORMAL,
+        "allow_splits": not float_point,
+        "compare_flags": ["--exact-mesh"] if float_point else ["--compressed-normals"],
+    }
+
 # ---------------------------------------------------------------- import
 
 def _asset_name(path):
@@ -99,6 +112,15 @@ def import_glb(src, out, rig=None, fps=None, *, rig_sha256=None):
                   "stopped": str(error) or type(error).__name__, "exception": type(error).__name__}
         if (out / (name + ".blend")).is_file():
             report["blend"] = name + ".blend"
+    if report.get("normals") is not None:
+        report["comparison_profile"] = comparison_profile(report["normals"])
+        # Give the exact runnable replay of this baseline, not a guess from
+        # the Blender version used by some later edited scene.
+        report["compare_command"] = shlex.join([
+            "python3", "blender_tools.py", "glb", "compare",
+            str(out / "source" / src.name), str(out / "roundtrip" / (name + ".glb")),
+            *report["comparison_profile"]["compare_flags"],
+        ])
     (out / "import.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
     src_dir = out / "source"
     src_dir.mkdir()
@@ -115,7 +137,8 @@ def import_glb(src, out, rig=None, fps=None, *, rig_sha256=None):
     if not report["ok"]:
         raise Failure(report["stopped"] + f" (details in {out / 'import.json'})")
     return {"import": str(out), "blend": str(out / report["blend"]), "normals": report["normals"],
-            "round_trip": "unchanged", "report": str(out / "import.json")}
+            "round_trip": "passed within comparison profile", "comparison_profile": report["comparison_profile"],
+            "compare_command": report["compare_command"], "report": str(out / "import.json")}
 
 
 # ---------------------------------------------------------------- command line
@@ -132,7 +155,7 @@ def build_parser():
     s.add_argument("source")
     s.add_argument("result")
     s.add_argument("--exact-mesh", action="store_true", help="allow no split vertices")
-    s.add_argument("--compressed-normals", action="store_true", help="normal tolerance for Blender before 5.0")
+    s.add_argument("--compressed-normals", action="store_true", help="use the import profile for compressed corner normals (Blender 4.2–4.5); see import.json")
     s = sub.add_parser("verify", help="re-hash an import folder")
     s.add_argument("folder")
     return ap

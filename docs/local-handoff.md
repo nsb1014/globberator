@@ -123,8 +123,10 @@ copy first.
 
 ```sh
 python3 blender_tools.py bake-controls edited.blend --out baked.blend
-python3 blender_tools.py ship baked.blend --exact --out export
-python3 blender_tools.py glb compare handoff/dense/creature.glb export/baked.glb
+blender -b --python-exit-code 1 -P blender_tools.py -- ship baked.blend --exact --out export
+# Use comparison_profile.compare_flags from handoff/edit/import.json.
+# For Blender 4.2–4.5 compressed corner normals:
+python3 blender_tools.py glb compare handoff/dense/creature.glb export/baked.glb --compressed-normals
 globberator check --glb export/baked.glb
 ```
 

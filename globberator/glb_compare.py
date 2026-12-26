@@ -148,7 +148,7 @@ def compare_mesh(a, b, report, allow_splits=True):
         dist = np.abs(pa - pb).max(axis=1)
     else:
         if len(np.unique(pa.round(9), axis=0)) != len(pa):
-            _check(report, "vertex_match", False, reason="source has coincident vertices and the order changed")
+            _check(report, "vertex_match", False, reason="source has coincident vertices and the order changed; vertex identity is ambiguous. Use the dense editable handoff where possible; no correspondence was guessed.")
             return
         dist, source_of = _match(pa, pb)
     worst = float(dist.max()) if len(dist) else 0.0

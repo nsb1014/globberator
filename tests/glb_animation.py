@@ -135,7 +135,13 @@ class AnimationRegressions(unittest.TestCase):
 
         write_glb(self.source, rotate=True, regions=[0, 1, 1], region_names=["body", "horn"])
         out = self.root / "regions"
-        glb_import.import_glb(self.source, out)
+        imported = glb_import.import_glb(self.source, out)
+        saved = json.loads((out / "import.json").read_text())
+        self.assertEqual(imported["comparison_profile"], saved["comparison_profile"])
+        self.assertEqual(imported["comparison_profile"]["normal_tolerance"],
+                         saved["round_trip"]["tolerance"]["normal"])
+        self.assertEqual(imported["comparison_profile"]["allow_splits"], saved["round_trip"]["allow_splits"])
+        self.assertEqual(imported["compare_command"], saved["compare_command"])
         result = compare(self.source, out / "roundtrip/source.glb")
         self.assertTrue(result["checks"]["regions"]["ok"], result)
 

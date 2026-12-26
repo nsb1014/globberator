@@ -572,7 +572,10 @@ pub(crate) fn simplify_locked(
             }
             for rev in [choice.rev, !choice.rev] {
                 let (src, dst) = if rev { (e.b, e.a) } else { (e.a, e.b) };
-                if rings.is_some_and(|g| !g.along(src as usize, dst as usize)) { continue; }
+                // The reverse fallback must obey the same lock as the preferred direction.
+                if pinned[src as usize] || rings.is_some_and(|g| !g.along(src as usize, dst as usize)) {
+                    continue;
+                }
                 serial = serial.wrapping_add(1);
                 if serial == 0 {
                     stamp.fill(0);
@@ -739,4 +742,25 @@ mod tests {
         assert_eq!(simplify(&ix, &p, &n, 1, None, Some((&joints, &w))), ix);
         assert_eq!(simplify(&ix, &p, &n, 1, None, None).len(), 3);
     }
+    #[test]
+    fn reverse_fallback_respects_locked_source() {
+        // A, B, C, D: concave two-triangle patch. B -> A flips the
+        // surviving face while A -> B is topologically valid.
+        let p = [0., 0., 0., 1., 0., 0., 1., 1., 0., 0.3, 0.2, 0.];
+        let ix = [0, 1, 3, 1, 2, 3];
+        let n = [0., 0., 1.].repeat(4);
+        let w = [1., 0., 0., 0.].repeat(4);
+        let joints = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+        let run = |locked| simplify_locked(
+            &ix, &p, &n, 1, None, Some((&joints, &w)), locked, &[], None,
+        );
+        assert_eq!(run(None).len(), 3, "unlocked patch can meet its budget");
+        assert_eq!(run(Some(&[false, false, true, true])), [1, 2, 3],
+            "the A -> B direction is legal when A is unlocked");
+        assert_eq!(run(Some(&[false, true, true, true])), [1, 2, 3],
+            "an unlocked source can still collapse onto a locked destination");
+        assert_eq!(run(Some(&[true, false, true, true])), ix,
+            "the budget cannot erase locked A using reverse fallback");
+    }
+
 }

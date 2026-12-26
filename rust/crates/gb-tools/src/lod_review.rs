@@ -22,6 +22,30 @@ fn load(path: &Path) -> Result<GlbAsset> {
 }
 fn meta(g: &GlbAsset) -> &Value { &g.glb.json["scenes"][0]["extras"]["globberator"] }
 
+// GlbAsset gathers generated separate objects back onto their tagged tiers,
+// but otherwise enumerates every mesh node. A foreign multi-object file is
+// not an LOD hierarchy and choosing its first node is not a complete reference.
+fn hierarchy(g: &GlbAsset, role: &str) -> Result<&'static str> {
+    let nodes = g.mesh_nodes();
+    ensure!(!nodes.is_empty(), "{role} GLB has no mesh nodes");
+    if nodes.len() == 1 { return Ok("singleMesh"); }
+    let refuse = || anyhow::anyhow!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy. Combine the intended objects into one mesh, or use a generated game/dense export with matching LOD metadata.", nodes.len());
+    if let Some(lods) = meta(g).get("lods") {
+        let lods = lods.as_array().ok_or_else(refuse)?;
+        ensure!(meta(g)["format"] == "globberator.asset" && lods.len() == nodes.len() &&
+            lods.iter().zip(&nodes).all(|(l,(_,name))| !name.is_empty() && l["name"] == *name) &&
+            nodes.iter().map(|(_,name)|name).collect::<BTreeSet<_>>().len() == nodes.len(),
+            "{role} GLB has inconsistent Globberator LOD metadata and mesh-node order; use the actual generated export or combine the intended objects into one mesh");
+        return Ok("globberatorMetadata");
+    }
+    let prefix = nodes[0].1.strip_suffix("_LOD0").filter(|s| !s.is_empty()).ok_or_else(refuse)?;
+    if g.glb.json["asset"]["generator"] == "globberator" &&
+        nodes.iter().enumerate().all(|(i,(_,name))| *name == format!("{prefix}_LOD{i}")) {
+        Ok("globberatorSequentialNames")
+    } else { Err(refuse()) }
+}
+
+
 /// Named region vertex entries only when actually identified by exported
 /// metadata. Missing labels never mean that a region was removed.
 struct Counts {
@@ -183,12 +207,13 @@ pub fn review(a: Review<'_>) -> Result<Value> {
     ensure!(!a.views.is_empty() && a.views.iter().all(|v| matches!(v.as_str(),"side"|"front"|"top")), "--views must contain side, front or top");
     ensure!(a.views.iter().collect::<BTreeSet<_>>().len() == a.views.len(), "duplicate view");
     let g = load(a.glb)?;
+    let provenance = hierarchy(&g,"source")?;
     let nodes = g.mesh_nodes();
-    ensure!(!nodes.is_empty(), "GLB has no mesh nodes");
     let mut levels = a.levels.unwrap_or_else(|| (0..nodes.len()).collect());
     ensure!(!levels.is_empty() && levels.iter().all(|l| *l < nodes.len()), "--levels must name actual LOD indices 0..{}", nodes.len()-1);
     ensure!(levels.iter().collect::<BTreeSet<_>>().len() == levels.len(), "duplicate LOD index");
     let r = a.reference.map(load).transpose()?;
+    let reference_provenance = r.as_ref().map(|r|hierarchy(r,"reference")).transpose()?.unwrap_or(provenance);
     if r.is_none() && !levels.contains(&0) { levels.insert(0,0); }
     ensure!(levels.len() <= 8, "select at most 8 detail levels");
     if let Some(t) = &a.targets {
@@ -277,13 +302,13 @@ pub fn review(a: Review<'_>) -> Result<Value> {
     }
     let cameras: Vec<_> = a.views.iter().zip(&frames).map(|(v,(c,h,px,origin))|json!({"view":v,"eye":c.eye,"target":c.target,"orthographicHeight":h,"pixelsPerGlbUnit":px,"origin":origin})).collect();
     let report = json!({
-        "report":a.out.join("lod_review.json"),"source":a.glb,"sourceMetersPerUnit":recorded_scale(&g),"baseline":{"kind":if r.is_some() {"explicitReferenceGlbLod0"} else {"exportLod0"},"path":a.reference.unwrap_or(a.glb),"lod":0,
+        "report":a.out.join("lod_review.json"),"source":a.glb,"sourceLodProvenance":provenance,"sourceMetersPerUnit":recorded_scale(&g),"baseline":{"kind":if r.is_some() {"explicitReferenceGlbLod0"} else {"exportLod0"},"path":a.reference.unwrap_or(a.glb),"lod":0,"lodProvenance":reference_provenance,
             "triangles":base_counts.triangles,"vertices":base_counts.vertices,"requestedTriangles":if r.is_some(){None}else{a.targets.as_ref().map(|t|t[0])},"metersPerUnit":recorded_scale(base_g),"compatibility":compatibility,
             "regionVertexCounts":if base_counts.named.is_empty()&&!base_counts.complete {Value::Null} else {json!(base_counts.named)},
             "regionMetadataComplete":base_counts.complete,"unknownRegionVertices":base_counts.unknown},
         "clip":a.clip,"timesSeconds":times,"size":[w,h],"commonBounds":{"min":bounds.lo,"max":bounds.hi},"cameras":cameras,
         "levels":tiers,"targetsSource":a.targets.as_ref().map(|_|"explicit --targets"),
-        "samples":samples,"notes":["Actual GLB skinned and morphed geometry; no rebuild or gate.","Vertex counts are exported primitive entries, including splits, not welded vertices.","Missing region names are reported only with complete exported label metadata.","Masks measure projected triangle coverage, not texture, lighting, hidden detail, skin correspondence or a quality score.","No dense baseline is assumed: absent an explicit reference, LOD0 is the baseline. Separate reference LOD0 is assumed co-registered; matching sampled skin transforms are checked when available."]});
+        "samples":samples,"notes":["Actual GLB skinned and morphed geometry; no rebuild or gate.","Vertex counts are exported primitive entries, including splits, not welded vertices.","Missing region names are reported only with complete exported label metadata.","Masks measure projected triangle coverage, not texture, lighting, hidden detail, skin correspondence or a quality score.","No dense baseline is assumed: absent an explicit reference, LOD0 is the baseline. Separate reference LOD0 is assumed co-registered; matching sampled skin transforms are checked when available.","A sole mesh is index 0, not evidence of an LOD hierarchy. Multi-mesh inputs need recognizable generated LOD metadata or sequential generated LOD names."]});
     std::fs::write(a.out.join("lod_review.json"),crate::jsfmt::pretty(&report)+"\n")?;
     Ok(report)
 }

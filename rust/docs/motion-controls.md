@@ -68,10 +68,22 @@ op asserts the contact of the authored motion; other support timing is unknown.
 Ground clearance remains independent of that intent. Set `ground` to the
 actual ground intervals if known.
 
+A body with no spine can also author `from: rest` on its actual hierarchy:
+core, radial arms, socket attachments and custom joint trees. Use rotation and
+translation bone tracks, direct shapes, timed keys or phase overlays, and
+optionally the root path below. Named/retimed copies work as before. No fake
+spine or procedural stroke is used; no footfall intent is inferred. This
+direct spineless route does not yet support drivers, procedural body/limb
+controls, slides, typed ops (including holds and plants), glides or layering.
+Joint limits and actual skin clearance can still be inspected; the tracks
+themselves are not IK or a contact solver. For a still rest clip give
+`"tracks": {}`, optionally with a length. Stock core idle and stroke clips are
+unchanged.
+
 ## Travel along an authored path
 
-For an explicit `from: rest` clip in the existing axial authored-motion
-route, add `rootMotion` as timed rows
+For an explicit `from: rest` clip, including a spineless core, add
+`rootMotion` as timed rows
 `[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
 units (scaled once on export); positive yaw turns +Z toward +X. Begin
 with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
@@ -79,7 +91,8 @@ Path keys carry velocity through intermediate samples and brake at holds
 or reversals. One-shots ease in/out at the endpoints; cyclic paths carry
 velocity through the displaced seam, keeping constant-speed keys at
 constant speed. Equal moving middle keys on a local bone track and path
-need not cancel; use a scene hold for a fixed foot. Both are baked at the
+need not cancel; use a scene hold for a fixed foot on a rig that supports
+hold ops. Both are baked at the
 clip's sample rate; yaw is authored unwrapped.
 The scene-root track is exported even without `--root-motion`, which
 still controls the old nominal-speed export for procedural clips.
@@ -94,8 +107,8 @@ A traveling loop closes its **local** pose, not the root displacement.
 Repeat by composing the cycle's translation once per cycle; a regular
 GLB mixer restarts its root track when the clip loops. The first version
 requires matching start/end height and facing for looping journeys;
-one-shots may turn or climb. Scene holds are solved in the traveling
-frame, and authored plant/release events verify rather than invent
+one-shots may turn or climb. On axial rigs, scene holds are solved in the
+traveling frame, and authored plant/release events verify rather than invent
 contact. Release a fixed scene hold before translating through the
 seam. Copying a clip with a scene-fixed hold and a root journey requires
 reauthoring its destination anchors, rather than guessing how to rebase
@@ -103,8 +116,7 @@ them. Pose/shape tracks remain root-relative internally; previews and
 path drawings display the explicitly authored journey, as does the
 exported GLB. A cyclic path does not by itself drive the existing passive
 loop spring model; use explicit motion refinement if desired. No path or
-predefined gait is required. Creatures without a spine do not support direct authored rest clips yet;
-their stock stroke/copy behavior is unchanged.
+predefined gait is required.
 
 ## Pose the whole body
 

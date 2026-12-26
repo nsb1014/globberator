@@ -424,7 +424,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|fluid|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
-            if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
+            if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&asset,&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
             let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
             let mut plan = gb_motion::dispatch::plan(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
             for clip in plan["clips"].as_array_mut().into_iter().flatten() {

@@ -14,6 +14,7 @@ use gb_core::math::*;
 use serde_json::{json, Value};
 
 mod secondary;
+pub(crate) mod direct;
 
 /// The least that stretches together may leave of a bone's length or thickness.
 const LEAST_STRETCH: f64 = 0.15;
@@ -278,6 +279,74 @@ pub(super) fn close_local(quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>]) {
     trans[end][0] = t;
 }
 
+/// Blend authored shapes and their bone pulls, shared by all direct motion routes.
+fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[Vec<(usize, [f64; 2])>], pulls: &[Vec<(usize, V3)>], bone_tracks: &[BoneTrack], duration: f64, looped: bool, trans: &mut [Vec<V3>]) -> Result<Vec<(usize, Vec<f32>)>> {
+    let frames = trans.len() - 1;
+    // Shapes from several tracks add up, and none goes past full.
+    let mut on = std::collections::BTreeMap::new();
+    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
+    for w in on.values_mut() {
+        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
+        if looped { w[frames] = w[0]; }
+    }
+    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    // Stretches that are on together add up, and can turn a bone inside out.
+    let stretched: std::collections::BTreeSet<usize> = shapes.iter().flat_map(|(s, _)| gains[*s].iter().map(|g| g.0)).collect();
+    for b in stretched {
+        let on: Vec<(&str, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s, w)| gains[*s].iter().filter(|g| g.0 == b).map(move |g| (g.1, w)).map(|(g, w)| (shape_names[*s].as_str(), g, w))).collect();
+        if on.len() < 2 { continue; }
+        for i in 0..=frames {
+            let [long, thick] = [0, 1].map(|k| 1.0 + on.iter().map(|(_, g, w)| g[k] * w[i] as f64).sum::<f64>());
+            if long < LEAST_STRETCH || thick < LEAST_STRETCH {
+                let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| o.0).collect();
+                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
+            }
+        }
+    }
+    for (s, w) in &shapes {
+        for &(b, by) in &pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
+    }
+    Ok(shapes)
+}
+
+/// Emit the same root-local TRS channels for both axial and spineless rigs.
+fn baked_tracks(poser: &Poser, bone_tracks: &[BoneTrack], quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], neutral: bool, has_shapes: bool) -> Vec<Track> {
+    let n = poser.len();
+    let frames = quats.len() - 1;
+    let mut tracks = vec![];
+    for b in 1..n {
+        let mut vals: Vec<[f32; 4]> = Vec::with_capacity(frames + 1);
+        let mut moving = bone_tracks.iter().any(|track| track.rotates(b));
+        for fq in quats {
+            let mut q = fq[b];
+            if let Some(pv) = vals.last() {
+                let d = pv[0] as f64 * q[0] + pv[1] as f64 * q[1] + pv[2] as f64 * q[2] + pv[3] as f64 * q[3];
+                if d < 0.0 { q = [-q[0], -q[1], -q[2], -q[3]]; }
+            }
+            vals.push(q.map(|x| x as f32));
+            if q[3].abs() < 0.999999 { moving = true; }
+        }
+        if moving { tracks.push(Track { bone: b, channel: Channel::Rotation(vals) }); }
+    }
+    for b in 1..n {
+        let rest_local = poser.rest_local[b];
+        if bone_tracks.iter().any(|track| track.translates(b)) || trans.iter().any(|t| len(sub(t[b], rest_local)) > 1e-6) {
+            tracks.push(Track { bone: b, channel: Channel::Translation(trans.iter().map(|t| t[b].map(|x| x as f32)).collect()) });
+        }
+    }
+    for b in 0..n {
+        if scales.iter().any(|s| len(sub(s[b], [1.0; 3])) > 1e-6) {
+            tracks.push(Track { bone: b, channel: Channel::Scale(scales.iter().map(|s| s[b].map(|x| x as f32)).collect()) });
+        }
+    }
+    if neutral && tracks.is_empty() && !has_shapes && n > 1 {
+        // A deliberately still clip is valid glTF only with a channel.
+        tracks.push(Track { bone: 1, channel: Channel::Translation(
+            vec![poser.rest_local[1].map(|x| x as f32); frames + 1]) });
+    }
+    tracks
+}
+
 /// Check clip tracks before baking, and return the last timed key in seconds.
 /// Also compiles typed ops, rejecting ambiguous writes; returns their report.
 pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value) -> anyhow::Result<(f64, Value)> {
@@ -528,30 +597,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
     if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
-    // Shapes from several tracks add up, and none goes past full.
-    let mut on = std::collections::BTreeMap::new();
-    for t in bone_tracks.iter().filter(|t| t.shapes()) { t.blend(duration, looped, &mut on, frames); }
-    for w in on.values_mut() {
-        for x in w.iter_mut() { *x = x.clamp(0., 1.); }
-        if looped { w[frames] = w[0]; }
-    }
-    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
-    // Stretches that are on together add up, and can turn a bone inside out.
-    let stretched: std::collections::BTreeSet<usize> = shapes.iter().flat_map(|(s, _)| an.rig.gains[*s].iter().map(|g| g.0)).collect();
-    for b in stretched {
-        let on: Vec<(&str, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s, w)| an.rig.gains[*s].iter().filter(|g| g.0 == b).map(move |g| (g.1, w)).map(|(g, w)| (an.rig.shapes[*s].as_str(), g, w))).collect();
-        if on.len() < 2 { continue; }
-        for i in 0..=frames {
-            let [long, thick] = [0, 1].map(|k| 1.0 + on.iter().map(|(_, g, w)| g[k] * w[i] as f64).sum::<f64>());
-            if long < LEAST_STRETCH || thick < LEAST_STRETCH {
-                let names: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| o.0).collect();
-                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, names.join(" and "), an.rig.names[b]);
-            }
-        }
-    }
-    for (s, w) in &shapes {
-        for &(b, by) in &an.rig.pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
-    }
+    let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &bone_tracks, duration, looped, &mut trans)?;
     if looped {
         quats[frames] = quats[0].clone();
         trans[frames] = trans[0].clone();
@@ -687,37 +733,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }
     }
     let times: Vec<f32> = (0..=frames).map(|i| (i as f64 * duration / frames as f64) as f32).collect();
-    let mut tracks = vec![];
-    for b in 1..n {
-        let mut vals: Vec<[f32; 4]> = Vec::with_capacity(frames + 1);
-        let mut moving = bone_tracks.iter().any(|track| track.rotates(b));
-        for fq in &quats {
-            let mut q = fq[b];
-            if let Some(pv) = vals.last() {
-                let d = pv[0] as f64 * q[0] + pv[1] as f64 * q[1] + pv[2] as f64 * q[2] + pv[3] as f64 * q[3];
-                if d < 0.0 { q = [-q[0], -q[1], -q[2], -q[3]]; }
-            }
-            vals.push(q.map(|x| x as f32));
-            if q[3].abs() < 0.999999 { moving = true; }
-        }
-        if moving { tracks.push(Track { bone: b, channel: Channel::Rotation(vals) }); }
-    }
-    for b in 1..n {
-        let rest_local = poser.rest_local[b];
-        if bone_tracks.iter().any(|track| track.translates(b)) || trans.iter().any(|t| len(sub(t[b], rest_local)) > 1e-6) {
-            tracks.push(Track { bone: b, channel: Channel::Translation(trans.iter().map(|t| t[b].map(|x| x as f32)).collect()) });
-        }
-    }
-    for b in 0..n {
-        if scales.iter().any(|s| len(sub(s[b], [1.0; 3])) > 1e-6) {
-            tracks.push(Track { bone: b, channel: Channel::Scale(scales.iter().map(|s| s[b].map(|x| x as f32)).collect()) });
-        }
-    }
-    if neutral && tracks.is_empty() && shapes.is_empty() && n > 1 {
-        // A deliberately still clip is valid glTF only with a channel.
-        tracks.push(Track { bone: 1, channel: Channel::Translation(
-            vec![poser.rest_local[1].map(|x| x as f32); frames + 1]) });
-    }
+    let tracks = baked_tracks(poser, &bone_tracks, &quats, &trans, &scales, neutral, !shapes.is_empty());
     // Footfall events from the recorded stance.
     let mut events = vec![];
     for (k, key) in leg_keys.iter().enumerate().filter(|_| !neutral) {

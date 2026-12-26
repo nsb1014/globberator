@@ -145,3 +145,132 @@ fn a_body_moved_far_away_costs_no_more_to_measure() {
     }
     assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
 }
+
+/// Direct authoring on a real core with two different kinds of branches: a
+/// socket-mounted appendage and a user-defined fork. No axial skeleton.
+#[test]
+fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
+    use gb_core::math::*;
+    use common::{cli, glb_world_at, scratch, write_json, read_json};
+    use std::path::{Path, PathBuf};
+    let tmp = scratch("spineless-authored");
+    let mut v = json!({"format":"globberator.recipe","name":"core_controls",
+        "body":star(5,false),"clay":{"voxel":0.015},"scale":{"metersPerUnit":0.4},
+        "limbs":[{"uid":"attachment","role":"arm","mount":{"socket":"arm_1"},
+            "segments":[[0.08,-0.025,0.01],[0.06,0.025,0.01]],"radii":[0.035,0.023,0.014]}],
+        "skeleton":{"joints":[{"id":"fork","parent":"core","at":[0,0.07,0],"radius":0.035},
+            {"id":"prong","parent":"fork","at":[0.06,0.07,0],"radius":0.022,"socket":"tip"},
+            {"id":"side","parent":"fork","at":[-0.06,0.06,0],"radius":0.021}]},
+        "shapes":{"bulge":{"ops":[{"op":"inflate","mask":{"sphere":[0,0.06,0]},"radius":0.09,"falloff":0.07,"strength":0.025}]}},
+        "motion":{"locomotion":"pulse","include":["idle","pulse","retimed"],"clips":{"retimed":{"copy":"pulse","speed":1.4}}}});
+    let opts=gb_tools::BuildOptions { triangles:vec![3000,1500,700],texture:64,ao_rays:4,..Default::default() };
+    let stock=gb_tools::build_asset(&Recipe::from_value(v.clone()).unwrap(),&opts).unwrap();
+    let socket_owner=&stock.asset.layout.sockets.iter().find(|s|s.name=="arm_1").unwrap().owner;
+    assert_eq!(socket_owner,"arm_1");
+    assert!(stock.asset.layout.spine.is_none() && stock.asset.bone("fork").is_some());
+    let child = stock.asset.layout.limbs[0].1.bones[0].clone();
+    let a = stock.asset.bone(&child).unwrap();
+    assert_eq!(a.parent,Some(stock.asset.bone_index["arm_1"]));
+    v["motion"]["clips"]["still"]=json!({"from":"rest","length":1,"tracks":{},"ground":[[0,0.4],[0.6,1]]});
+    v["motion"]["clips"]["gesture"]=json!({"from":"rest","length":1,"ground":false,
+        "rootMotion":[[0,0,0,0,0],[0.5,0.05,0.04,0.18,15],[1,0.1,0.08,0.36,30]],
+        "tracks":{"bone:fork.rotation":{"keys":[[0,0,0,0],[0.5,25,0,0],[0.9,0,0,0]],"chain":["prong"],"delay":0.1},
+            "bone:side.translation":[[0,0,0,0],[0.5,0.03,0,0],[1,0,0,0]],
+            "bone:arm_1.rotation":[[0,0,0,0],[0.5,0,0,22],[1,0,0,0]],
+            "shape:bulge":[[0,0],[0.5,1],[1,0]]}});
+    v["motion"]["clips"]["lap"]=json!({"from":"rest","loop":true,"ground":false,
+        "rootMotion":[[0,0,0,0,0],[0.5,0,0,0.15,0],[1,0,0,0.3,0]],
+        "overlay":{"bone:fork.rotation":[[0,0,0,0],[0.5,0,15,0],[1,0,0,0]]}});
+    v["motion"]["clips"]["fast_lap"]=json!({"copy":"lap","speed":2});
+    let r=Recipe::from_value(v.clone()).unwrap();
+    // Adding authored clips does not alter explicitly selected stock output.
+    let same=gb_tools::build_asset(&r,&opts).unwrap();
+    assert!(stock.glb==same.glb,"stock GLB changed with unselected authored clips");
+    v["motion"]["include"]=json!(["still","gesture","lap","fast_lap"]);
+    let recipe=tmp.join("r.json"); write_json(&recipe,&v);
+    let plan=cli(&["motion","plan",recipe.to_str().unwrap(),"--strict"]).unwrap();
+    assert!(plan["clips"].as_array().unwrap().iter().all(|p| p["underlay"]=="rest"),"{plan}");
+    let list=cli(&["motion","list",recipe.to_str().unwrap()]).unwrap();
+    for clip in ["still","gesture","lap","fast_lap"] { assert!(list["available"].as_array().unwrap().contains(&json!(clip)),"{list}"); }
+    let build=|name:&str, root_flag:bool| {
+        let path=tmp.join(name);
+        let mut args=vec!["build",recipe.to_str().unwrap(),"--out",path.to_str().unwrap(),"--lods","3000,1500,700","--texture","64"];
+        if root_flag { args.push("--root-motion"); }
+        let out=cli(&args).unwrap(); assert_eq!(out["validation"]["errors"],0,"{out}");
+        PathBuf::from(out["glb"].as_str().unwrap())
+    };
+    let p=build("a",false); let q=build("b",true);
+    assert_eq!(common::digest(&p),common::digest(&q),"root export option must not duplicate authored path");
+    let meta=common::glb_json(&p);
+    let clip_meta=|name:&str| &meta["animations"].as_array().unwrap().iter().find(|a|a["name"]==name).unwrap()["extras"]["globberator"];
+    assert_eq!(clip_meta("still")["groundTimes"],json!([[0.,0.4],[0.6,1.]]));
+    assert_eq!(clip_meta("still")["rootMotion"],false);
+    assert_eq!(clip_meta("gesture")["travel"].as_array().unwrap().last().unwrap(),&json!([0.04,0.032,0.144,30.]));
+    assert_eq!(clip_meta("lap")["travel"].as_array().unwrap().last().unwrap(),&json!([0.,0.,0.12,0.]));
+    assert_eq!(clip_meta("fast_lap")["travel"].as_array().unwrap().last().unwrap(),&json!([0.,0.,0.12,0.]));
+    assert_eq!(clip_meta("gesture")["events"],json!([]));
+    let rest=glb_world_at(&p,None,0.);
+    for clip in ["still","gesture","lap"] {
+        let start=glb_world_at(&p,Some(clip),0.);
+        for name in stock.asset.bones.iter().map(|b| &b.name) {
+            assert!(len(sub(start[name].0,rest[name].0))<2e-6,"{clip} {name} moved at start");
+        }
+    }
+    let mid=glb_world_at(&p,Some("gesture"),0.5);
+    let expected_root=[0.02,0.016,0.072];
+    assert!(len(sub(mid["root"].0,expected_root))<2e-6);
+    let undo=|p:V3| quat_rotate(quat_axis_angle([0.,1.,0.],-15f64.to_radians()),sub(p,expected_root));
+    assert!(len(sub(undo(mid["arm_0"].0),rest["arm_0"].0))<2e-6,"untracked radial arm moved");
+    assert!(len(sub(undo(mid[&child].0),rest[&child].0))>0.015,"socket appendage did not follow owner");
+    assert!(len(sub(undo(mid["prong"].0),rest["prong"].0))>0.008,"authored child did not move");
+    assert!(len(sub(undo(mid["side"].0),rest["side"].0))>0.008,"authored side branch did not move");
+    let glb=GlbAsset::load(&std::fs::read(&p).unwrap()).unwrap();
+    let mut unmorphed=GlbAsset::load(&std::fs::read(&p).unwrap()).unwrap();
+    for animation in unmorphed.glb.json["animations"].as_array_mut().unwrap() {
+        animation["channels"].as_array_mut().unwrap().retain(|c| c["target"]["path"]!="weights");
+    }
+    assert_eq!(glb.mesh_nodes().len(),3);
+    for lod in 0..3 {
+        let sample=|g:&GlbAsset,t:f64| g.scene(lod,Some("gesture"),t,false).unwrap().meshes.remove(0).positions;
+        let a=sample(&glb,0.5); let b=sample(&unmorphed,0.5);
+        let d=a.chunks_exact(3).zip(b.chunks_exact(3)).map(|(x,y)|len(sub([x[0],x[1],x[2]].map(|v|v as f64),[y[0],y[1],y[2]].map(|v|v as f64)))).fold(0.,f64::max);
+        assert!(d>0.006 && d<0.014,"LOD {lod} morph displacement {d}");
+    }
+    for (name,duration) in [("lap",1.),("fast_lap",0.5)] {
+        let a=glb_world_at(&p,Some(name),0.); let b=glb_world_at(&p,Some(name),duration);
+        for id in stock.asset.bones.iter().map(|b| &b.name) { assert!(len(sub(sub(b[id].0,a[id].0),[0.,0.,0.12]))<2e-6,"{name} {id} does not close locally"); }
+    }
+    let tools=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools");
+    let three=std::env::var_os("GB_THREE_DIR").map(PathBuf::from).unwrap_or_else(||tools.clone());
+    if three.join("node_modules/three/package.json").exists() {
+        let samples=tmp.join("samples.json");
+        cli(&["motion","samples",p.to_str().unwrap(),"--out",samples.to_str().unwrap(),"--every","9"]).unwrap();
+        let out=tmp.join("three.json");
+        let status=std::process::Command::new("node").arg(tools.join("three_motion_parity.mjs")).arg(&three).arg(&p).arg(&samples).arg(&out).status().unwrap();
+        let r=read_json(&out);
+        assert!(status.success() && r["pass"]==true,"{r}");
+    } else { eprintln!("Three.js parity skipped: install pinned dependency"); }
+}
+
+#[test]
+fn spineless_rest_refuses_unknown_or_unsupported_authoring() {
+    let v=json!({"format":"globberator.recipe","body":star(3,false),"clay":{"voxel":0.02}});
+    let r=Recipe::from_value(v.clone()).unwrap();
+    let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+    for (clip,expected) in [
+        (json!({"from":"rest","tracks":{"bone:no_such.rotation":[[0,0,0,0]]}}),"unknown bone"),
+        (json!({"from":"rest","tracks":{"bone:root.translation":[[0,0,0,0]]}}),"scene root is reserved"),
+        (json!({"from":"rest","tracks":{"bone:arm_0.rotation":{"keys":[[0,0,0,0]],"chain":["arm_1"]}}}),"direct child"),
+        (json!({"from":"rest","tracks":{"body_lift":[[0,1]]}}),"spineless rest clips use"),
+        (json!({"from":"rest","ops":[]}),"typed ops are not supported"),
+        (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.2,90]],"loop":true}),"matching start/end"),
+        (json!({"from":"idle","tracks":{}}),"requires from: rest"),
+        (json!({"from":"rest","tracks":{"shape:no_such":[[0,0]]}}),"no shape"),
+        (json!({"from":"rest","tracks":{},"length":1000000}),"8 million bone samples"),
+    ] {
+        let mut r=r.clone(); r.0["motion"]["clips"]["bad"]=clip;
+        let err=gb_motion::core_body::plan(&asset,&r,Some(&["bad".into()]),false).unwrap_err();
+        assert!(format!("{err:#}").contains(expected),"{err:#}");
+        assert!(gb_motion::build_clips(&asset,&r,Some(&["bad".into()])).is_err());
+    }
+}

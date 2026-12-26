@@ -52,6 +52,7 @@ pub mod landmark_fit;
 pub mod bvh;
 mod capture_observations;
 pub mod c3d;
+pub mod glb_observations;
 pub mod membranes;
 pub mod connections;
 pub mod objects;

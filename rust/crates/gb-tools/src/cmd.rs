@@ -328,6 +328,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
             crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
         }
         "motion" => {
+            if a.pos.first().map(String::as_str)==Some("glb-capture-inspect") {
+                need(a.pos.len()==2,"motion glb-capture-inspect FILE.glb")?;
+                return crate::glb_observations::inspect(Path::new(&a.pos[1]));
+            }
+            if a.pos.first().map(String::as_str)==Some("glb-observations") {
+                need(a.pos.len()==2 && a.get("map").is_some() && a.get("out").is_some(),"motion glb-observations FILE.glb --map MAP.json --out OBSERVATIONS.json")?;
+                return crate::glb_observations::observations(Path::new(&a.pos[1]),Path::new(a.get("map").unwrap()),Path::new(a.get("out").unwrap()));
+            }
             if a.pos.first().map(String::as_str)==Some("c3d-inspect") {
                 need(a.pos.len()==2,"motion c3d-inspect FILE.c3d")?;
                 return crate::c3d::inspect(Path::new(&a.pos[1]));

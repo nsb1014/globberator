@@ -233,3 +233,78 @@ Format details: [C3D parameter section](https://www.c3d.org/HTML/Documents/thepa
 [integer point records](https://www.c3d.org/HTML/Documents/notesforprogrammersinteger3ddata.htm),
 [floating point records](https://www.c3d.org/HTML/Documents/notesforprogrammersfloatingpoint3ddata1.htm),
 and [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).
+
+## Import animated GLB pivots
+
+```sh
+globberator motion glb-capture-inspect source.glb
+globberator motion glb-observations source.glb --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+This optional adapter samples the existing GLB animation/world-transform
+evaluator without loading a renderable scene. Inspection lists **original
+zero-based node IDs**, optional names (not unique), parent IDs, skin
+membership and indexed source clips. Key spans come from actual sampler
+input values, not guessed frame rates or accessor min/max metadata.
+Inspection marks unsupported clips with their reason; conversion validates
+the explicitly selected one independently.
+
+Example mapping (replace IDs, clip names and source times from inspection):
+
+```json
+{
+  "source":{
+    "metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "animation":0,"clip":"gesture","length":1,
+  "rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "tip":{"node":7,"bone":"wrist"},
+    "center":{"node":8,"bone":"chest"}
+  },
+  "sourceInterval":[2,3],"sourceTimes":[2,2.25,2.5,3]
+}
+```
+
+Use index identity for both source animations and nodes, including duplicate
+or absent names. Source GLB world positions are already **metres**; declare
+`metersPerUnit:1` and do not multiply a Globberator export's world positions
+by its design scale again. Signed source axes and optional additive
+`targetOriginM` are explicit alignment, before the target recipe's automatic
+floor lift. Only `frame:"world"` is supported: source root and ancestor
+translations remain in the world observations. The adapter does not infer a
+source root, anatomy or target correspondence. A source point is a node's
+world **pivot**, not a skinned vertex; optional `offsetM` is the existing
+target bone bind offset.
+
+By default select the union of the actual channel key times, including the
+earliest key and latest key (even if the first time is not zero). Optional
+`sourceInterval` trims within those bounds; its endpoints are included.
+`every` selects every Nth union key, always including the final endpoint.
+Alternatively give explicit increasing absolute `sourceTimes` including
+both selected endpoints, without stride. Use those to observe between keys.
+At most 128 samples and 32 landmarks; excessive key unions require
+explicit times, trim, or stride rather than silently downsampling. The
+target interval begins at zero and preserves the selected source span
+unless `retime:true` explicitly rescales times to target `length`.
+There is no hidden loop or inserted zero-time prefix. The report preserves
+source interval, actual source times, and chosen animation/node IDs.
+
+Supported source subset: embedded glTF 2.0 GLB, finite static TRS/affine
+matrix, single-parent acyclic node hierarchy, and ordinary FLOAT dense
+contiguous LINEAR, STEP and CUBICSPLINE animation samplers with valid finite
+strictly increasing nonnegative input times and output shapes. Static matrix
+parents and animated scales are supported; animated matrix nodes, sparse or
+strided animation accessors, external buffers, compression and unsupported
+transform/animation extensions are refused. File size (64 MiB), JSON size,
+node depth/count, key/value counts and selected sampling work are bounded.
+Geometry and textures are not decoded. Morph weight channels have their
+counts/values checked but are ignored when computing node pivots; this does
+not capture surface or morph motion. The ordinary direct-rest landmark
+fitter and its limits remain unchanged. Inspect the actual candidate motion
+separately.
+
+See [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+for standard node transforms and sampler conventions.

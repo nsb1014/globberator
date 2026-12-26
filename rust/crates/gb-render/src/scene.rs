@@ -140,6 +140,32 @@ impl GlbAsset {
         let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
         Ok(GlbAsset { glb, parents, names, tex_cache: Default::default() })
     }
+    /// Node-only source capture: do not gather Globberator objects, read
+    /// geometry, skin, or textures. The caller must preflight the animation
+    /// accessors and TRS/matrix values before invoking the existing sampler.
+    /// Check the hierarchy here so its recursive world evaluator is bounded.
+    pub fn from_node_glb(glb: Glb) -> Result<Self> {
+        let nodes = glb.json["nodes"].as_array().ok_or_else(|| anyhow!("GLB nodes must be an array"))?;
+        let mut parents = vec![None; nodes.len()];
+        for (i, n) in nodes.iter().enumerate() {
+            if let Some(children) = n.get("children") {
+                for c in children.as_array().ok_or_else(|| anyhow!("GLB node {i} children must be an array"))? {
+                    let child = c.as_u64().and_then(|x| usize::try_from(x).ok()).filter(|&x| x < nodes.len())
+                        .ok_or_else(|| anyhow!("GLB node {i} child index outside nodes"))?;
+                    if parents[child].replace(i).is_some() { bail!("GLB node {child} has multiple parent references"); }
+                }
+            }
+        }
+        for i in 0..nodes.len() {
+            let mut cursor = Some(i);
+            for _ in 0..64 { cursor = cursor.and_then(|n| parents[n]); }
+            if cursor.is_some() { bail!("GLB node {i} hierarchy is cyclic or exceeds 64 levels"); }
+        }
+        let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
+        Ok(Self { glb, parents, names, tex_cache: Default::default() })
+    }
+    pub fn node_parents(&self) -> &[Option<usize>] { &self.parents }
+
     pub fn animation_names(&self) -> Vec<String> {
         self.glb.json["animations"].as_array().into_iter().flatten().map(|a| a["name"].as_str().unwrap_or("").to_string()).collect()
     }

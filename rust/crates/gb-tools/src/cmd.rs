@@ -328,6 +328,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
             crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
         }
         "motion" => {
+            if a.pos.first().map(String::as_str)==Some("bvh-inspect") {
+                need(a.pos.len()==2,"motion bvh-inspect FILE.bvh")?;
+                return crate::bvh::inspect(Path::new(&a.pos[1]));
+            }
+            if a.pos.first().map(String::as_str)==Some("bvh-observations") {
+                need(a.pos.len()==2 && a.get("map").is_some() && a.get("out").is_some(),"motion bvh-observations FILE.bvh --map MAP.json --out OBSERVATIONS.json")?;
+                return crate::bvh::observations(Path::new(&a.pos[1]),Path::new(a.get("map").unwrap()),Path::new(a.get("out").unwrap()));
+            }
             if a.pos.first().map(String::as_str) == Some("fit") {
                 need(a.pos.len()==2 && a.get("observations").is_some() && a.get("out").is_some(),
                     "motion fit RECIPE --observations FILE.json --out DIR")?;

@@ -88,3 +88,69 @@ the prior and peak angular speeds on the actual recorded local channels
 An ordinary tail's default follow-through is inactive in this direct
 one-shot route and does not block fitting. Explicit dynamics that would
 run during this one-shot are named and refused rather than ignored.
+
+## Import BVH observations
+
+A BVH capture supplies a source hierarchy and moving joint positions, not a
+semantic match to another rig. Inspect it first, then write a small editable
+map to your recipe skeleton (see `rig inspect` for target names).
+
+```sh
+globberator motion bvh-inspect performance.bvh
+globberator motion bvh-observations performance.bvh --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+Inspection lists numbered nodes (including End Sites), names, parents, rest
+offsets in **unknown source units**, actual ordered channels, frame count and
+frame time. Sample span is (frames−1) × frame time, not frames × frame time.
+BVH does not declare units or axis conventions; find these out from the
+capture source, rather than assuming centimetres or a particular up axis.
+
+Example mapping (adapt source IDs, axes, units and target names):
+
+```json
+{
+  "source":{
+    "metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "wrist":{"joint":7,"bone":"wrist"},
+    "tip":{"joint":8,"bone":"wrist","offsetM":[0.03,0,0]}
+  },
+  "frames":[0,60],"every":2
+}
+```
+
+Use signed axes (+X, -X, +Y, -Y, +Z, -Z), orthogonal up and forward;
+handedness is `right` or `left` (including the corresponding rotation
+sign convention). The adapter performs the source's ordered intrinsic Euler
+and translation transforms, including non-root translations, then converts
+positions to the fitter's right-handed +Y up, +Z forward metre frame.
+A node ID from inspection identifies a joint or End Site, even with duplicate
+names. `offsetM` is a target bone bind offset, not a source offset.
+There is no automatic mapping or copying of Euler angles to the target.
+
+`world` retains the source's absolute translation and root travel;
+`targetOriginM` is an optional additive metre offset (default zero) for
+explicit alignment to the target's recipeWorld coordinates before the
+automatic floor lift. `rootRelative` removes the source root's translation
+each frame, **not its rotation**, before that same additive offset. Select
+`rootTranslation:false` with rootRelative; align target origin explicitly.
+It does not silently infer target rest height, scale, or initial pose.
+
+`frames` is an optional inclusive zero-based start/end (default all), at
+least two frames. `every` defaults to 1 and selects every Nth frame,
+always including the end, without estimating intervening source motion.
+The fitter accepts at most 128 samples and 32 landmarks. Start is time zero;
+target `length` must equal selected sample span unless `retime:true` is
+explicit, in which case selected times scale to that length. Optional
+`iterations` and `huberM` pass through to the fitter. Capture and map are
+read-only and the adapter writes a new ordinary 3D observation JSON.
+Inspect the returned source root displacement and selected source frames,
+then run the fitter and preview the resulting editable candidate separately.
+The fitter still has the direct-rest one-shot, joint-limit, and selected
+root-translation (not root yaw) scope above; residuals may reflect different
+proportions or impossible targets. No inferred contacts or loop repair.

@@ -49,6 +49,7 @@ pub mod resolve;
 pub mod topology;
 pub mod reach;
 pub mod landmark_fit;
+pub mod bvh;
 pub mod membranes;
 pub mod connections;
 pub mod objects;

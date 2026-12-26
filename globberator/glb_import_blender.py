@@ -53,7 +53,7 @@ def import_file(src_path, fps=30):
     co = co.reshape(-1, 3)
     expected = prim["POSITION"][:, [0, 2, 1]] * [1, -1, 1]      # glTF Y-up -> Blender Z-up
     if len(co) != len(expected) or np.abs(co - expected).max() > 1e-6:
-        raise RuntimeError("the importer changed the vertex order; the import cannot restore exact colours")
+        raise RuntimeError("the importer changed the vertex order; cannot safely restore per-vertex colours or normals. Use the dense editable handoff where possible.")
 
     # The importer stores COLOR_0 as 8-bit colour per face corner; restore exact float colour per vertex.
     if "COLOR_0" in prim:
@@ -145,11 +145,14 @@ def import_and_verify(src_path, rig_path, out_dir, name, fps=30, *, rig_sha256=N
     report["ok"] = report["round_trip"]["ok"]
     if not report["ok"]:
         report["stopped"] = "the untouched round trip changed: " + ", ".join(report["round_trip"]["differences"])
+        match = report["round_trip"]["checks"].get("vertex_match", {})
+        if not match.get("ok", True):
+            report["stopped"] += "; " + match["reason"]
     return report
 
 
 def tolerances(normals):
     """Comparison settings for a re-export of a scene imported with `normals` storage."""
-    if normals == "float_point":
-        return dict(allow_splits=False)
-    return dict(allow_splits=True, tolerance=dict(normal=glb_compare.COMPRESSED_NORMAL))
+    from .glb_import import comparison_profile
+    profile = comparison_profile(normals)
+    return dict(allow_splits=profile["allow_splits"], tolerance=dict(normal=profile["normal_tolerance"]))

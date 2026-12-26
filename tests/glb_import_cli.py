@@ -37,6 +37,39 @@ class GlbCli(unittest.TestCase):
         commands = glb_import.build_parser()._subparsers._group_actions[0].choices
         self.assertEqual(sorted(commands), ["compare", "import", "verify"])
 
+    def test_comparison_profile_matches_import_normal_storage(self):
+        from globberator.glb_compare import COMPRESSED_NORMAL, TOLERANCE
+        for normals, flags, splits, tolerance in (
+            ("compressed_corner", ["--compressed-normals"], True, COMPRESSED_NORMAL),
+            ("float_point", ["--exact-mesh"], False, TOLERANCE["normal"]),
+            ("none", ["--compressed-normals"], True, COMPRESSED_NORMAL),
+        ):
+            profile = glb_import.comparison_profile(normals)
+            self.assertEqual((profile["compare_flags"], profile["allow_splits"], profile["normal_tolerance"]),
+                             (flags, splits, tolerance))
+            args = glb_import.build_parser().parse_args(["compare", "a.glb", "b.glb", *flags])
+            self.assertEqual(args.compressed_normals, not args.exact_mesh)
+
+    def test_ambiguous_reordered_coincident_vertices_recommend_dense(self):
+        import numpy as np
+        from globberator.glb_compare import compare_mesh
+
+        class Mesh:
+            def __init__(self, points):
+                self.points = np.array(points)
+            def skinned_meshes(self):
+                return [("seam", 0, 0)]
+            def primitive(self, _):
+                return {"POSITION": self.points, "indices": np.array([0, 1, 2])}
+
+        source = Mesh([[0, 0, 0], [1, 0, 0], [0, 0, 0]])
+        reordered = Mesh([[1, 0, 0], [0, 0, 0], [0, 0, 0]])
+        report = {"checks": {}, "differences": []}
+        compare_mesh(source, reordered, report)
+        self.assertEqual(report["differences"], ["vertex_match"])
+        self.assertIn("ambiguous", report["checks"]["vertex_match"]["reason"])
+        self.assertIn("dense editable handoff", report["checks"]["vertex_match"]["reason"])
+
     def test_import_refuses_before_blender(self):
         code, out = run("import", self.tmp / "missing.glb", "--out", self.tmp / "i")
         self.assertEqual(code, 1)

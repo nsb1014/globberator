@@ -790,6 +790,21 @@ fn gait_schedule_is_checked_at_contact_boundaries() {
     // Exactly half: each group lifts as the other lands, no gap.
     let p = with("half", json!({"groups": "alternating", "duty": 0.5, "frequencyHz": 1.2})).unwrap();
     assert_eq!(clip(&p, "g")["gait"]["aerialIntervals"], json!([]), "{}", clip(&p, "g"));
+    // The omitted phase field keeps the historical evenly spaced offset,
+    // not a new, reversed touchdown convention for a three-or-more group wave.
+    let p = with("historical", json!({"groups": "wave", "duty": 0.85, "frequencyHz": 1.2})).unwrap();
+    let g = &clip(&p, "g")["gait"];
+    assert_eq!(g["phases"].as_array().unwrap().len(), 6);
+    for k in 0..6 {
+        let want = k as f64/6.;
+        assert!((g["phases"][k].as_f64().unwrap()-want).abs()<1e-12, "{g}");
+        assert!((g["touchdownPhases"][k].as_f64().unwrap()-(-want).rem_euclid(1.)).abs()<1e-12, "{g}");
+    }
+    // Simultaneous touchdown of distinct groups is intentionally allowed.
+    let p = with("together", json!({"groups": "alternating", "touchdownPhases":[0.2,0.2], "duty": 0.6, "frequencyHz": 1.2, "aerial":true})).unwrap();
+    let g = &clip(&p, "g")["gait"];
+    assert!((g["touchdownPhases"][0].as_f64().unwrap()-0.2).abs()<1e-12, "{g}");
+    assert_eq!(g["touchdownPhases"][0], g["touchdownPhases"][1]);
     // Duty outside what the walk solver bakes is refused, not clamped.
     for d in [0.03, 0.97] {
         let e = err(with("range", json!({"groups": "alternating", "duty": d, "frequencyHz": 1.2})));
@@ -1481,4 +1496,86 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         let r=read_json(&out);
         assert!(status.success() && r["pass"]==true,"{r}");
     } else { eprintln!("Three.js parity skipped: install pinned npm dependency in rust/tools or set GB_THREE_DIR"); }
+}
+
+#[test]
+fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
+    let tmp = scratch("v7-irregular-touchdowns");
+    let input = tmp.join("irregular.json");
+    let groups = json!([["hind_L", "middle_R"], ["fore_L", "hind_R"], ["fore_R", "middle_L"]]);
+    let gait = |phases: Value, aerial: bool, duty: f64| {
+        json!({"groups":groups,"touchdownPhases":phases,"aerial":aerial,"duty":duty,"footRoll":0,"period":0.8,"stride":0.3})
+    };
+    let recipe = |gait: Value| {
+        let mut v = hexapod();
+        v["scale"] = json!({"metersPerUnit":0.5});
+        v["motion"]["include"] = json!(["irregular"]);
+        v["motion"]["clips"]["irregular"] = json!({"gait":gait});
+        write_json(&input, &v);
+    };
+    // Deliberately unsorted, non-symmetric phases catch the offset sign
+    // reversal and accidental sorting/re-normalization to an even schedule.
+    let phases = json!([0.12, 0.85, 0.52]);
+    recipe(gait(phases.clone(), false, 0.75));
+    let p = plan(&input);
+    let c = clip(&p, "irregular");
+    let g = &c["gait"];
+    for (k, want) in [0.12, 0.85, 0.52].into_iter().enumerate() {
+        assert!((g["touchdownPhases"][k].as_f64().unwrap() - want).abs() < 1e-12, "{g}");
+    }
+    assert_eq!(g["aerialIntervals"], json!([]), "{g}");
+    let support = c["schedule"]["supports"].as_array().unwrap();
+    for (k, row) in groups.as_array().unwrap().iter().enumerate() {
+        for foot in row.as_array().unwrap() {
+            let got = support.iter().find(|s| s["limb"] == *foot).unwrap();
+            let want = 1. - phases[k].as_f64().unwrap();
+            assert!((got["offset"].as_f64().unwrap() - want).abs() < 1e-12, "{got}");
+        }
+    }
+    let glb = game(&input, &tmp.join("b"), true);
+    let meta = glb_json(&glb);
+    let anim = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "irregular").unwrap();
+    let events = anim["extras"]["globberator"]["events"].as_array().unwrap();
+    let duration = 0.8;
+    let cycle_error = |a: f64, b: f64| ((a - b + 0.5).rem_euclid(1.) - 0.5).abs();
+    for (k, row) in groups.as_array().unwrap().iter().enumerate() {
+        for foot in row.as_array().unwrap() {
+            for (kind, want) in [("footdown", phases[k].as_f64().unwrap()), ("footup", (phases[k].as_f64().unwrap() + 0.75).rem_euclid(1.))] {
+                let e = events.iter().find(|e| e["foot"] == *foot && e["type"] == kind).unwrap();
+                assert!(cycle_error(e["phase"].as_f64().unwrap(), want) <= 1.0/64.0 + 1e-5, "{foot}: {e} expected {want}");
+                assert!(cycle_error(e["time"].as_f64().unwrap() / duration, want) <= 1.0/64.0 + 1e-5, "{foot}: {e}");
+            }
+        }
+    }
+    let a = audit(&glb, &input);
+    let c = a["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "irregular").unwrap();
+    // motion audit reports measured root travel, not the requested distance.
+    assert!((c["rootTravel"].as_f64().unwrap() - 0.15).abs() < 1e-5, "{c}");
+    for (k, row) in groups.as_array().unwrap().iter().enumerate() {
+        for foot in row.as_array().unwrap() {
+            let w = &c["supports"][foot.as_str().unwrap()]["stanceWindows"][0];
+            assert!(cycle_error(w[0].as_f64().unwrap(), phases[k].as_f64().unwrap()) <= 1.0/64.0 + 0.0001, "{foot}: {w}");
+            assert!((w[1].as_f64().unwrap() - w[0].as_f64().unwrap() - 0.75).abs() <= 1.0/64.0+0.0001, "{foot}: {w}");
+        }
+    }
+    // Deliberate flight gaps are exact even between sampling points; do not
+    // claim the existing support-transfer planner solved flight/landing.
+    recipe(gait(phases.clone(), true, 0.26));
+    let p = plan(&input);
+    let c = clip(&p, "irregular");
+    let intervals: Vec<[f64;2]> = serde_json::from_value(c["gait"]["aerialIntervals"].clone()).unwrap();
+    assert_eq!(intervals.len(), 3, "{intervals:?}");
+    for (got, want) in intervals.iter().zip([[0.11,0.12],[0.38,0.52],[0.78,0.85]]) {
+        assert!((got[0]-want[0]).abs()<1e-12 && (got[1]-want[1]).abs()<1e-12, "{intervals:?}");
+    }
+    assert!(c["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.aerialScheduleOnly"));
+    assert_eq!(c["schedule"]["feasible"], false, "{c}");
+    recipe(gait(phases, false, 0.26));
+    let p = plan(&input);
+    assert!(clip(&p, "irregular")["error"].as_str().unwrap().contains("leaves 3 interval(s)"));
+    for bad in [json!([0.1,0.2]),json!([0.1,0.2,1]),json!([-0.1,0.2,0.3]),json!([0.1,"0.2",0.3]),json!(null)] {
+        recipe(gait(bad,true,0.5));
+        let p = plan(&input);
+        assert!(clip(&p, "irregular")["error"].as_str().unwrap().contains("touchdownPhases"), "{p}");
+    }
 }

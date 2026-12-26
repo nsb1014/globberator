@@ -914,6 +914,20 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let drawn = crate::try_edit::Bench::default().draw(before.as_ref(), &after, &t, a.flag("fine"))?;
             crate::try_edit::save(&out, &after, &drawn, json!({"from": a.pos[0], "changes": changes}))
         }
+        "lod" => {
+            need(a.pos.len() == 2 && a.pos[0] == "review", "lod review needs GLB --out DIR")?;
+            let parse_ints = |key: &str| -> Result<Option<Vec<usize>>> {
+                a.get(key).map(|s| s.split(',').map(|v| v.parse::<usize>().with_context(|| format!("--{key} needs comma-separated integers"))).collect()).transpose()
+            };
+            let times = a.get("times").map(|s| s.split(',').map(|v| v.parse::<f64>().context("--times needs comma-separated seconds")).collect::<Result<Vec<_>>>()).transpose()?;
+            crate::lod_review::review(crate::lod_review::Review {
+                glb: Path::new(&a.pos[1]), reference: a.get("reference").map(Path::new),
+                levels: parse_ints("levels")?, targets: parse_ints("targets")?,
+                clip: a.get("clip"), times,
+                views: a.list("views").unwrap_or_else(|| ["side","front","top"].map(String::from).to_vec()),
+                size: a.size((600,400))?, out: Path::new(a.get("out").context("lod review needs --out DIR")?),
+            })
+        }
         "render" => {
             let out = a.get("out").ok_or_else(|| anyhow!("render needs --out DIR"))?;
             let src = source(&a, a.get("clip").is_some())?;

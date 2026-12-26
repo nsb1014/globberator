@@ -341,6 +341,7 @@ mod tests {
         assert!(actual.ground.abs()>1e-6);
         for row in actual_report["observations"].as_array().unwrap() {
             let p=position(&actual,row["bone"].as_str().unwrap())?;
+            println!("{} assembled delta {}",row["bone"],row["assemblyDelta"]);
             let actual_p:V3=serde_json::from_value(row["afterAssembled"].clone())?;
             let after:V3=serde_json::from_value(row["after"].clone())?;
             let delta:V3=serde_json::from_value(row["assemblyDelta"].clone())?;

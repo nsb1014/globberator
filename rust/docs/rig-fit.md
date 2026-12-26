@@ -88,7 +88,10 @@ Automatic skin-based pivot centering can shift the actual fitted root
 away from the draft location; the extra values show this without
 automatically pinning or fitting it again. If an intentional pin is
 needed, use the existing [pivot controls](rig-controls.md#override-a-joint-pivot)
-after examining the skin and actual joint. This is not a pass/fail gate.
+after examining the skin and actual joint. Cage reshaping may change both
+the draft used for calibration and the actual inspected pivot after placement;
+fit on an uncaged working recipe if you need recipe-space centers before the
+cage. This is not a pass/fail gate.
 
 To play the same motion before and after fitting, add a top-level
 `"study": "trot.json"` to the mapping. For the quadruped seed,

@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/bodies.rs"]
+mod bodies;
 use gb_core::{math::*,Recipe};
 use gb_render::Image;
 use serde_json::{json,Value};
@@ -41,7 +43,8 @@ fn frozen_flipped_rest_overlay_uses_real_measurement_dimensions(){
     let report=gb_tools::rig_fit::fit(&r,&dir.join("spec.json"),&dir.join("fit")).unwrap();
     assert_eq!(report["sources"][0]["imageSize"],json!([360,220]));
     let report_path=dir.join("fit/fit.json");let report_digest=common::digest(&report_path);
-    let out=dir.join("annotated.png");let v=cli(&report_path,&png,"side",None,&out).unwrap();
+    let out=dir.join("annotated.png");let start=std::time::Instant::now();let v=cli(&report_path,&png,"side",None,&out).unwrap();
+    println!("saved flipped rest overlay: {:.3}ms",start.elapsed().as_secs_f64()*1000.);
     assert_eq!(v["sourceImageSize"],json!([360,220]));assert_eq!(v["outputImageSize"],json!([360,268]));
     assert_eq!(v["evaluation"],"draft and assembled rest");
     let row=&v["points"][0];assert_eq!(row["landmark"],"elbow");assert_eq!(row["bone"],"a_tip");
@@ -106,7 +109,8 @@ fn calibrated_motion_report_overlays_exact_observations_only(){
     let obs_path=dir.join("obs.json");common::write_json(&obs_path,&obs);
     let result=gb_tools::landmark_fit::command(&Recipe::from_value(r).unwrap(),&obs_path,&dir.join("fit")).unwrap();
     let report=dir.join("fit/landmark_fit.json");let out=dir.join("overlay.png");
-    let v=cli(&report,&png,"front",Some("0.5"),&out).unwrap();
+    let start=std::time::Instant::now();let v=cli(&report,&png,"front",Some("0.5"),&out).unwrap();
+    println!("saved calibrated motion overlay: {:.3}ms",start.elapsed().as_secs_f64()*1000.);
     let actual=result["observations"][1]["landmarks"].as_array().unwrap().iter().find(|r|r["landmark"]=="tip").unwrap();
     let row=v["points"].as_array().unwrap().iter().find(|r|r["landmark"]=="tip").unwrap();
     assert_eq!(row["target"]["positionPx"],actual["targetPx"]);assert_eq!(row["prior"]["positionPx"],actual["beforePx"]);
@@ -121,4 +125,32 @@ fn calibrated_motion_report_overlays_exact_observations_only(){
     common::write_json(&dir.join("not-written.json"),&not_written);
     let v=cli(&dir.join("not-written.json"),&png,"front",Some("0.5"),&dir.join("evaluated.png")).unwrap();
     assert_eq!(v["candidateWritten"],false);
+}
+
+
+// This is the independently assembled construction fixture from rig_fit's
+// unit test, with actual picture dimensions. Its automatic root pivot moves
+// substantially: the assembled report/blue point must not copy the draft.
+#[test]
+fn assembled_overlay_exposes_real_shifted_construction_pivot(){
+    let dir=common::scratch("overlay-constructed");let png=image(&dir,"source.png",1040,520);
+    let measurement=gb_tools::silhouette::measure(&json!({"image":png,"view":"side","flipX":true,"mask":{"mode":"dark"},
+        "baseline":["hip","rib"],"landmarks":{"hip":[0,0],"rib":[750,0],"shoulder":[800,80],"elbow":[690,300]}})).unwrap();
+    common::write_json(&dir.join("measure.json"),&measurement);
+    common::write_json(&dir.join("spec.json"),&json!({"mode":"construct","mirror":true,"assembled":true,
+        "views":[{"measurement":"measure.json","baseline":["pelvis","chest"],"targets":{"fore_upper_R":"shoulder","fore_lower_R":"elbow"}}]}));
+    let recipe=Recipe::from_value(bodies::walker("overlay_construct")).unwrap();
+    let report=gb_tools::rig_fit::fit(&recipe,&dir.join("spec.json"),&dir.join("fit")).unwrap();
+    let joint=report["observations"].as_array().unwrap().iter().find(|p|p["bone"]=="fore_upper_R").unwrap();
+    let delta:V3=serde_json::from_value(joint["assemblyDelta"].clone()).unwrap();
+    assert!(len(delta)>0.01,"actual automatic pivot moved, not merely copied: {delta:?}");
+    let out=dir.join("annotated.png");let start=std::time::Instant::now();
+    let v=cli(&dir.join("fit/fit.json"),&png,"side",None,&out).unwrap();
+    let q=v["points"].as_array().unwrap().iter().find(|r|r["bone"]=="fore_upper_R").unwrap();
+    let a:[f64;2]=serde_json::from_value(q["candidate"]["positionPx"].clone()).unwrap();
+    let b:[f64;2]=serde_json::from_value(q["assembled"]["positionPx"].clone()).unwrap();
+    assert!((a[0]-b[0]).hypot(a[1]-b[1])>10.);
+    assert_eq!(q["assembled"]["status"],"visible");
+    println!("assembled root shift {:.3} recipe units, projected draft/actual separation {:.3}px, saved overlay {:.3}ms",len(delta),
+        (a[0]-b[0]).hypot(a[1]-b[1]),start.elapsed().as_secs_f64()*1000.);
 }

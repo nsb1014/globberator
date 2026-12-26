@@ -74,8 +74,9 @@ pub struct SocketMetadata {
     pub ground_supports: Vec<Value>,
 }
 
-/// Zero-weight socket bones appended to the skeleton (head, mouth, paws, tail tip, recipe.sockets).
-pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<SocketMetadata> {
+/// Exact marker placements and support identities used by the exporter,
+/// without appending bones or copying the mesh.
+pub fn socket_layout(asset: &Asset, recipe: &Recipe, s: f64, ground_units: f64) -> (Vec<(String,String,V3)>,Vec<Value>) {
     let spine = spine_names(recipe);
     let head = spine.last().cloned();
     let mut wanted: Vec<(String, String, V3)> = vec![];
@@ -100,9 +101,10 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
             let at = match (heel, toe) { (Some(h), Some(t)) => lerp3(h, t, 0.5), _ => rest_of(asset, &last).unwrap() };
             // The sole where the foot actually is (feet need not be the lowest point at rest).
             let sole_y = match (heel, toe) { (Some(h), Some(t)) => h[1].min(t[1]), _ => at[1] };
-            let sole = if limb.tip_contacts != gb_rig::TipContacts::TerminalMesh {
-                asset.contacts.iter().find(|(k, _)| *k == format!("{key}.sole")).map(|c| c.1)
-            } else { None };
+            // The recorder reads the fitted sole from asset.contacts for every
+            // contact mode. A rounded terminal mesh need not have its lowest
+            // point at the heel/toe midpoint; do not replace measured data.
+            let sole = asset.contacts.iter().find(|(k, _)| *k == format!("{key}.sole")).map(|c| c.1);
             put(&mut wanted, format!("socket_{key}"), last.clone(), sole.unwrap_or([at[0], sole_y, at[2]]));
             // Heel and toe markers: a rolling foot stays planted on one of them.
             if let (Some(h), Some(t)) = (heel, toe) {
@@ -156,6 +158,12 @@ pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64
         let at = j::v3k(sk, "at").unwrap_or([0.0; 3]);
         put(&mut wanted, name, j::s(sk, "bone").unwrap_or("").to_string(), [at[0] * s, (at[1] + ground_units) * s, at[2] * s]);
     }
+    (wanted,ground_supports)
+}
+
+/// Zero-weight socket bones appended to the skeleton (head, mouth, paws, tail tip, recipe.sockets).
+pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<SocketMetadata> {
+    let (wanted,ground_supports)=socket_layout(asset,recipe,s,ground_units);
     let mut out = vec![];
     for (name, bone, at) in wanted {
         let parent = *asset.bone_index.get(&bone).ok_or_else(|| anyhow!("socket {name}: no bone {bone}"))?;

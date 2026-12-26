@@ -2,16 +2,19 @@
 
 `globberator motion fit RECIPE --observations landmarks.json --out fitted` is an
 optional numerical draft aid. It does not see images or infer anatomy. Fit one
-existing direct-rest one-shot with explicit length and `ground:false`; use
-`tracks:{ }` for a neutral prior. No contact-aware solve, procedural/copy
-underlay, driven or chained overlapping rotations, loops, or partial-clip edit
-yet. It never changes the rig or exports animation automatically.
+existing direct-rest clip with explicit length and `ground:false`; use
+`tracks:{ }` for a neutral prior. One-shots can fit selected rotations and
+root translation; `loop:true` fits periodic local rotations only, retaining
+the authored scene journey. Metric grounded one-shots and periodic clips can
+also fit explicit plant anchors (below). No inferred contacts, procedural/copy underlay,
+driven or chained overlapping rotations, or partial-clip edit yet. It never changes the rig or exports animation automatically.
 
 3D observations use **metres**, in `recipeWorld` (+X lateral, +Y up, +Z forward,
 before the automatic floor lift). Set explicit positive
 `scale.metersPerUnit` in the recipe. To use points from a game GLB, subtract
-the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting uses a draft rig; exported
-auto pivots and floor alignment may differ. An offset is in metres in the
+the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting assembles the actual rig once under recipe/default build options,
+including automatic pivots and floor alignment, then reuses it for the
+fit and recorded candidate. Keep later build geometry options consistent. An offset is in metres in the
 bone's translation-only bind axes, not a surface pixel or an anatomical joint
 frame. Zero offset observes the joint pivot.
 
@@ -89,7 +92,7 @@ projections are still errors. There is no video decoder, tracking, camera fittin
 Missing, null and zero-confidence landmarks carry no target. Confidence is
 0–1, default 1. Times are seconds, increasing and inside the clip;
 `interval` must currently equal its full duration. Select only rotations
-to change; root translation is optional, starts at zero, and uses ordinary
+to change; root translation is optional in one-shots, starts at zero, and uses ordinary
 `rootMotion` rows (existing yaw travel is not editable by this route).
 Unselected direct tracks and other independent clips remain as authored.
 A source clip shared by another copy, contact intent, correction rows or
@@ -99,11 +102,12 @@ The deterministic damped fit uses all visible mapped points at each time,
 joint constraints, a small authored-pose prior, robust residual weighting
 (`huberM` for 3D, default 0.04 m; `huberSigma` for calibrated views), and a warm start from the previous correction.
 It is not a global temporal optimizer. It accepts 1–128 samples, 1–32
-landmarks, at most 48 selected DOFs, up to 40 iterations per sample
+landmarks, at most 48 selected DOFs (for a larger rig, fit the spine first
+and then legs from that editable candidate if useful), up to 40 iterations per sample
 (`iterations`, default 24), and limits total skeleton and normal-equation work.
 
 The output directory contains `landmark_fit.json` and, if selected joint
-limit checks hold on the recorded draft keys and midpoints, ordinary
+limit checks hold on the recorded keys and midpoints, ordinary
 `recipe.json`. The residuals are evaluated by reparsing and recording that
 candidate; midpoint targets are interpolated, not independently measured.
 Rank estimates and active limits show ambiguity, not proof of a unique
@@ -120,8 +124,23 @@ key: continuous interpolation spans the gap, with warm history from its last
 observation. Unobserved endpoints retain the authored boundary pose or root
 path value (root travel at zero stays locked). The report lists unobserved
 times per control; these interpolated gaps are not measured residuals. Null
-and zero confidence have the same effect. The route does not infer hidden
-joint rotation, long turns,
+and zero confidence have the same effect.
+
+For `loop:true`, omit `rootTranslation` or set it false. Supply time 0 and/or
+the actual end of the clip in recipeWorld, including any authored horizontal
+lap displacement and yaw; do not wrap endpoint world positions to the start.
+The fitter solves a shared local endpoint pose against both sets of targets
+using their independent baked world transforms and camera projections. One
+missing endpoint uses the other; a control unobserved at both retains its
+authored boundary. Conflicting observations retain their residuals. The
+ordinary continuous quaternion track has identical endpoint rotations.
+`periodicBoundary` records endpoint coverage, actual baked local quaternion
+closure, incoming/outgoing parent-local adjacent-key angular velocity
+vectors, and the separate root lap. These finite-frame secants are advisory,
+not exact derivatives or a guarantee of natural movement. The root journey
+is unchanged, not fitted.
+
+The route does not infer hidden joint rotation, long turns,
 or camera motion from sparse positional evidence.
 
 For noisy target points, use the optional `poseWeight` and `warmWeight`.
@@ -149,9 +168,112 @@ solve. The advisory report measures each fitted bone's maximum change from
 the prior and peak angular speeds on the actual recorded local channels
 (keys and midpoints); these are measurements, not quality gates.
 
-An ordinary tail's default follow-through is inactive in this direct
-one-shot route and does not block fitting. Explicit dynamics that would
-run during this one-shot are named and refused rather than ignored.
+An ordinary tail's default follow-through is inactive in these neutral
+direct-rest clips (including loops). Explicit dynamics that would run
+during the selected clip are named and refused rather than ignored.
+
+## Explicit planted contacts (metric grounded clips)
+
+Use `ground:true` on a direct-rest clip, with existing named
+`plant` and `release` ops on actual resolved ground supports. A plant/release
+specifies when a support must stay planted; it does not name a place or
+solve the pose. Supply the desired place in the observation file, keyed by
+that **plant op id**, not a guessed part name or by release id:
+
+```json
+{
+  "contactAnchors": {
+    "left_down": {
+      "positionM": [0.12, 0.03, 0.24],
+      "heelM": [0.12, 0.03, 0.20],
+      "toeM": [0.12, 0.03, 0.28],
+      "weight": 100
+    }
+  }
+}
+```
+
+The coordinates shown are illustrative. Supply `positionM` for the actual
+sole in **recipeWorld metres**, as with other observations. Its Y must equal
+the exact floor in that frame, `-groundShift * metersPerUnit` from the normal
+assembled build (not necessarily zero). `heelM` and `toeM`, if both supplied,
+add explicit heel and toe anchors at their intended measured heights (on
+or above the floor). Rounded feet may have raised heel/toe markers while
+their actual sole is on the floor; do not flatten these points by assumption.
+A sole-only anchor does not guarantee the whole patch stays flat or eliminate other contact/slip
+issues. Give an anchor for each actual plant event, ending at its release or
+the clip end. Choose physically reachable points and joint controls.
+For a one-shot, `rootTranslation:true` may also be used, with root still
+locked at time zero. For a periodic clip, omit it (or set false); the authored
+`rootMotion` journey is retained exactly.
+An anchor's weight (default 100, range 1–1000000) scales its squared metric
+residual relative to measured landmarks, but never uses Huber outlier
+discount. Camera-mode observations and metric contact anchors are not mixed
+in this route. Contacts-only fitting can set `landmarks:{},samples:[]`.
+
+The fitter assembles the asset once under recipe/default build options,
+since nominal floor and automatic pivots may differ from the real mesh. It uses the existing recorder's sole and actual export
+support descriptors; mismatched user socket overrides or unresolved contact
+points are refused, not guessed. The initial scope is axial rigs with
+genuine heel/toe support patches and only plant/release ops in the selected
+clip; other ops, active dynamics, mesh-dependent stretch pulls, spineless
+core plant ops and partial ground intervals remain separate.
+Keep a build's geometry/scale options consistent when using these coordinates.
+
+The solver includes joint and root controls affecting explicitly anchored
+points at plant/release boundaries and baked keys, even where no separate
+landmarks were observed. The existing bounded 128-sample/work limits apply
+to the combined sample times; shorten the clip or select fewer joints if
+refused. At an anchor-only synthetic key, the solver centers pose/warm
+priors on the neighboring actual observation's fitted correction (wrapped
+across the shared seam for loops), not a new landmark residual or a reset
+to the original pose. Fully observed solves are reused. A synthetic event
+or baked key within a quarter of the actual frame can share a nearby
+authored observation key; distinct observations remain distinct and exact
+physical plant/release boundaries remain independently measured.
+`contactConstraints` reports actual marker height, lateral anchor
+error and lateral drift at baked keys, midpoints and interval boundaries
+before and after. The tolerances use the recorder's existing neutral-plant
+height (1% of limb length) and lateral drift (5% of limb length); the explicit
+world anchor is checked against the same bounds. A candidate is written only
+if those requested contact constraints, selected joint limits and the
+original typed plant checks actually hold on the serialized candidate.
+An invalid initial plant can be diagnosed on an internal copy without the
+check-only ops; the input and written candidate retain all original ops.
+The report names any existing typed-contact error and the unmet marker
+targets rather than inventing success. No contact is held after its release.
+
+These point constraints do not prove whole-mesh floor clearance, natural
+motion or rolling-foot dynamics. Review the actual final GLB using
+`motion audit`, normal-speed playback and the ordinary final checks.
+Existing [scene holds](holds.md) and [motion clear](clear.md) remain useful
+for editable fixed grips and later collision corrections; they are not
+mandatory steps in this fit.
+
+### A planted support across a periodic seam
+
+A loop's plant and release events must alternate around the lap, or declare
+one whole-lap plant. For example, a release at 0.2s followed by a plant at
+0.7s in a 1s loop holds the foot from 0.7 through 1.2s. Supply the anchor in
+recipeWorld at its **plant in the authored first lap** (0.7s here), not a
+phase-zero or root-relative point. At the beginning of that first lap, the
+wrapped stance is the previous lap's anchor: subtract the actual baked
+root lap translation. At the end, use the supplied anchor. Both actual
+world endpoints enter one shared local rotation solve. Intermediate root
+yaw is retained; the existing root journey rules require matching final
+height and physical orientation (unwrapped yaw may make whole turns).
+A traveling loop requires explicit authored `rootMotion`; in-place loops
+have zero world lap. A whole-lap stationary contact cannot remain fixed
+through a nonzero lap displacement: give it a genuine release interval.
+
+The existing plant check still verifies the original operations. The
+contact report's wrapped interval and worst times are unwrapped seconds
+(e.g. 0.7–1.2), and actual marker measurements in the second lap add the
+measured world lap, not a second root application. The periodic boundary
+report separates observed landmarks and contact constraints, measures
+local quaternion closure and finite adjacent-key velocity, and records
+the separate retained scene journey. No inferred gait or stationary foot
+is added. The tool does not solve periodic root travel; author that path.
 
 ## Import BVH observations
 

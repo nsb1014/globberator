@@ -172,6 +172,72 @@ An ordinary tail's default follow-through is inactive in these neutral
 direct-rest clips (including loops). Explicit dynamics that would run
 during the selected clip are named and refused rather than ignored.
 
+## Fit segment directions without forcing source proportions
+
+For metric 3D targets whose proportions differ from the capture, explicitly
+map a source direction to two existing landmark mappings. Use
+`fitPosition:false` on landmarks that supply evidence for a direction but
+should not make the target chase their absolute source location. For example:
+
+```json
+{
+  "landmarks": {
+    "chest": {"bone":"chest"},
+    "neck": {"bone":"neck","fitPosition":false},
+    "head": {"bone":"head","fitPosition":false}
+  },
+  "directions": {
+    "neck_axis": {"from":"chest","to":"neck"},
+    "head_axis": {"from":"neck","to":"head","weight":1}
+  }
+}
+```
+
+This is an excerpt of an ordinary metre observation file. Include the named
+source points at each sample as usual. The chest still fits an actual world
+position; the other points can supply segment directions without imposing
+their source lengths on the target. Map the actual anatomical points on
+your rig: the placement, orientation and correspondence remain explicit.
+This does not change the skeleton, estimate a source scale, or invent a
+retargeted correspondence. Without `directions` and `fitPosition:false`,
+ordinary position fitting is unchanged.
+
+For each direction the solver measures the two target-rest mapped points'
+physical separation as its lever (reported as `targetRestLeverM`).
+At each observed time, it compares the actual posed segment's unit vector
+with the supplied source unit vector; multiplying their difference by that
+lever gives a metre chord residual in the existing robust Huber objective.
+The smaller source endpoint confidence times the explicit `weight` (default
+1, range 0.001–100) weights that row. This is direction evidence, not a
+claim to recover twist or every motion from a single axis. Use noncollinear
+directions or point offsets when orientation is weakly observed, and a
+reasonable authored prior when ambiguous. Direction differences cancel
+common translation; direction-only observations never make the root chase
+source positions. Existing root and contact behavior otherwise remains
+unchanged.
+
+Missing/null or zero-confidence endpoints and coincident source points
+are unmeasured directions, not fabricated directions. A coincident
+target-rest pair or invalid target pose direction is refused rather than
+normalizing a zero vector. This route accepts up to 32 explicit directions
+within the existing sample/solver bounds. It uses metric 3D observations
+only (including imported 3D captures), not calibrated image directions.
+It also works with the existing periodic and explicit grounded routes,
+with shared local endpoint fitting and unchanged plant checks.
+
+`directionConstraints` separately reports measured-time angular errors
+in degrees (no synthetic midpoint angle), the metric lever and effective
+weights, source segment length ranges/median relative to the target-rest
+span, and adjacent positive-confidence observed point speeds (m/s) and
+direction angular speeds (degrees/s), including peak time interval and
+median. Missing observation gaps are not bridged for input speed. Two
+points on one rigid bone have a fixed separation; other articulated
+endpoint distances may vary, so a rest-span discrepancy is not by itself
+a proof of infeasibility. These are advisory measurements, not new gates
+or automatic outlier rejection. Source points excluded from positional
+fitting remain visible as supplied evidence; they do not count toward
+position residuals or fabricate zero residuals.
+
 ## Explicit planted contacts (metric grounded clips)
 
 Use `ground:true` on a direct-rest clip, with existing named

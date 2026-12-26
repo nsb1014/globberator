@@ -35,33 +35,75 @@ pub struct SectionRing { pub ring: Ring, pub ra_neg: f64, pub rb_neg: f64, pub e
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caps { Flat, Ball, Taper }
 
-/// The rings that round off the end of a loft: how far each is past the end, and what share it has of each radius there. `end` is
-/// the last ring's centre and radii, and `before` is the one next to it. With `Taper`, a loft that narrows goes on as it was
-/// narrowing and then closes, by a part of an ellipse with the same slope. One that doesn't narrow gets half a ball, or as much of
-/// one as its least radius allows.
-pub fn rounded_end(caps: Caps, end: (V3, &[f64]), before: (V3, &[f64])) -> Vec<(f64, Vec<f64>)> {
-    if caps == Caps::Flat { return vec![]; }
+/// Cap mode with an optional authored axial extent in recipe units, measured
+/// from the endpoint centre to the final generated ring plane. The implicit
+/// length and the sampled profile are unchanged when no extent is supplied.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CapSpec { pub mode: Caps, pub extent: Option<f64> }
+impl From<Caps> for CapSpec {
+    fn from(mode: Caps) -> Self { Self { mode, extent: None } }
+}
+impl Caps {
+    pub fn name(self) -> &'static str { match self { Self::Flat => "flat", Self::Ball => "round", Self::Taper => "taper" } }
+}
+
+/// Shared cap fit for generation and endpoint diagnostics. Positive raw slopes
+/// narrow toward the endpoint; the widening radii get rounded profiles.
+pub struct CapFit {
+    pub raw_slopes: Vec<f64>,
+    pub taper_slopes: Vec<f64>,
+    pub effective_slopes: Vec<f64>,
+    pub auto_extent: f64,
+    pub emitted_extent: f64,
+    pub slope_limited: bool,
+    pub pointed: bool,
+    long: f64,
+    ks: Vec<f64>,
+}
+
+pub fn resolve_end(caps: CapSpec, end: (V3, &[f64]), before: (V3, &[f64])) -> CapFit {
     let step = len(sub(end.0, before.0));
-    let slope: Vec<f64> = end.1.iter().zip(before.1).map(|(r, b)| if step > 1e-9 && caps == Caps::Taper { (b - r) / step } else { 0.0 }).map(|m| if m < 1e-9 { 0.0 } else { m }).collect();
-    // A ball in a cone of that slope would end here.
-    let long = end.1.iter().zip(&slope).map(|(r, m)| r / (m.hypot(1.0) + m)).fold(f64::INFINITY, f64::min);
-    // A pointed end already closes; do not add coincident rings or divide by zero.
-    if !long.is_finite() || long <= 0.0 { return vec![]; }
-    // k = m * length / radius is at most 1/2. The squared ellipse-radius ratio
-    // simplifies to (1-s) * (1 + (1-2*k)*s), avoiding cancellation when k -> 1/2.
-    let ks: Vec<f64> = end.1.iter().zip(&slope).map(|(r, m)| (m * (long / r)).clamp(0.0, 0.5)).collect();
+    let raw_slopes: Vec<f64> = end.1.iter().zip(before.1).map(|(r, b)| if step > 1e-9 { (b - r) / step } else { 0.0 }).collect();
+    let slope: Vec<f64> = raw_slopes.iter().map(|&m| if caps.mode != Caps::Taper || m < 1e-9 { 0.0 } else { m }).collect();
+    // A ball in a cone of that slope would end here (the final ring is
+    // sampled at 0.97, not at the zero-radius singularity).
+    let auto_long = end.1.iter().zip(&slope).map(|(r, m)| r / (m.hypot(1.0) + m)).fold(f64::INFINITY, f64::min);
+    let pointed = !auto_long.is_finite() || auto_long <= 0.0;
+    let auto_extent = if caps.mode == Caps::Flat || pointed { 0.0 } else { auto_long * (0.97 * 6.0 / 6.0) };
+    let emitted_extent = if caps.mode == Caps::Flat || pointed { 0.0 } else { caps.extent.unwrap_or(auto_extent) };
+    let long = if emitted_extent <= 0.0 { 0.0 } else { caps.extent.map_or(auto_long, |v| v / 0.97) };
+    // k = m * ellipse-length / radius. For a lengthened explicit cap it
+    // may exceed 1/2; limiting it keeps the profile monotone and reports
+    // that the incoming slope cannot be retained at that length.
+    let raw_k: Vec<f64> = if long == 0.0 { vec![] } else { end.1.iter().zip(&slope).map(|(r, m)| {
+        if *m == 0.0 { 0.0 } else { m * (long / r) }
+    }).collect() };
+    let slope_limited = raw_k.iter().any(|&k| k > 0.5);
+    let ks: Vec<f64> = raw_k.into_iter().map(|k| k.clamp(0.0, 0.5)).collect();
+    let effective_slopes = end.1.iter().zip(&ks).map(|(r,k)| (r * k) / long).collect();
+    CapFit { raw_slopes, taper_slopes: slope, effective_slopes, auto_extent, emitted_extent, slope_limited, pointed, long, ks }
+}
+
+/// The rings that round off the end: how far each is past the last section,
+/// and what share of each radius it retains. Without an explicit extent,
+/// this uses the original inward-tapered ellipse or half-ball precisely.
+pub fn rounded_end(caps: impl Into<CapSpec>, end: (V3, &[f64]), before: (V3, &[f64])) -> Vec<(f64, Vec<f64>)> {
+    let caps = caps.into();
+    let fit = resolve_end(caps, end, before);
+    if fit.emitted_extent <= 0.0 { return vec![]; }
     (1..=6).map(|i| {
         let s = 0.97 * i as f64 / 6.0;
-        (long * s, ks.iter().map(|k| {
+        let d = if caps.extent.is_some() { fit.emitted_extent * (i as f64 / 6.0) } else { fit.long * s };
+        (d, fit.ks.iter().map(|k| {
             if *k == 0.0 { (1.0 - s * s).sqrt() } else { ((1.0 - s) * (1.0 + (1.0 - 2.0 * k) * s)).sqrt() }
         }).collect())
     }).collect()
 }
 
 /// Both ends of a section loft, rounded.
-pub fn round_section_ends(rings: Vec<SectionRing>, caps: [Caps; 2]) -> Vec<SectionRing> {
+pub fn round_section_ends(rings: Vec<SectionRing>, caps: [CapSpec; 2]) -> Vec<SectionRing> {
     let radii = |q: &SectionRing| [q.ring.ra, q.ring.rb, q.ra_neg, q.rb_neg];
-    let cap = |q: &SectionRing, next: &SectionRing, dir: f64, caps: Caps| -> Vec<SectionRing> {
+    let cap = |q: &SectionRing, next: &SectionRing, dir: f64, caps: CapSpec| -> Vec<SectionRing> {
         let r = &q.ring;
         rounded_end(caps, (r.c, &radii(q)), (next.ring.c, &radii(next))).into_iter().map(|(d, f)| SectionRing {
             ring: Ring { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, ra: (r.ra * f[0]).max(1e-4), b: r.b, rb: (r.rb * f[1]).max(1e-4) },
@@ -475,6 +517,30 @@ mod tests {
                 assert_eq!((d, f), (0.11 * s, vec![(1.0 - s * s).sqrt(); 2]));
             }
         }
+    }
+
+    #[test]
+    fn explicit_cap_extent_keeps_profile_and_handles_zero_and_limits() {
+        let r = [0.12, 0.08, 0.10, 0.06];
+        let near = [0.13, 0.10, 0.11, 0.08];
+        let end = ([0.0;3], r.as_slice());
+        let before = ([0.0,0.0,0.1], near.as_slice());
+        let spec = |mode, extent| CapSpec { mode, extent: Some(extent) };
+        for m in [Caps::Ball, Caps::Taper] {
+            let fit = resolve_end(spec(m, 0.02), end, before);
+            assert_eq!(fit.emitted_extent, 0.02);
+            assert!(fit.auto_extent > 0.02 && !fit.slope_limited);
+            assert!(fit.effective_slopes.iter().zip(&fit.taper_slopes).all(|(a,b)|(a-b).abs()<1e-12));
+            let rows = rounded_end(spec(m, 0.02), end, before);
+            assert_eq!(rows.last().unwrap().0, 0.02);
+            assert!(rows.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1.iter().zip(&w[1].1).all(|(a,b)| a>b)));
+            assert!(rounded_end(spec(m, 0.0), end, before).is_empty());
+        }
+        let fit = resolve_end(spec(Caps::Taper, 1.0), end, before);
+        assert!(fit.slope_limited);
+        assert_eq!(rounded_end(spec(Caps::Taper, 1.0), end, before).last().unwrap().0, 1.0);
+        let fit = resolve_end(spec(Caps::Taper, 0.03), ([0.0;3], &[0.0,0.1]), ([0.0,0.0,0.1], &[0.03,0.14]));
+        assert!(fit.pointed && fit.emitted_extent == 0.0);
     }
 
     #[test]

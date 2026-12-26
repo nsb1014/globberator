@@ -1,26 +1,38 @@
 //! Trunk generators: one loft whose surface is shared across the spine bones.
-use gb_clay::{rounded_end, round_section_ends, BoneWeights, Caps, Prim, Ring, SectionRing};
+use gb_clay::{rounded_end, round_section_ends, resolve_end, BoneWeights, Caps, CapSpec, Prim, Ring, SectionRing};
 use gb_core::{diagnostic::{pointer, Diagnostic}, json, linspace, math::*, Pchip, Spine};
-use serde_json::Value;
+use serde_json::{json as value, Value};
 
 /// The trunk: rings follow the transported frame, so the section's lateral
 /// axis turns with the curve and its roll. Symmetric elliptical sections keep
 /// the plain loft; others use the section loft.
-pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value, n: usize, caps: [Caps; 2]) -> Prim {
+fn sampled_sections(spine: &Spine, n: usize) -> Vec<(Ring, f64, f64, f64)> {
     let curve = &spine.curve;
-    let l = spine.length();
-    let sections: Vec<(Ring, f64, f64, f64)> = linspace(0.0, l, n).into_iter().map(|t| {
+    linspace(0.0, spine.length(), n).into_iter().map(|t| {
         let (c, tangent, a, b) = curve.frame(t);
         let s = curve.section(t);
         (Ring { c, n: tangent, a, ra: s.left, b, rb: s.dorsal }, s.right, s.ventral, s.exponent)
-    }).collect();
-    let symmetric = sections.iter().all(|(r, right, ventral, e)| *e == 2.0 && r.ra == *right && r.rb == *ventral);
+    }).collect()
+}
+
+fn symmetric_sections(sections: &[(Ring, f64, f64, f64)]) -> bool {
+    sections.iter().all(|(r, right, ventral, e)| *e == 2.0 && r.ra == *right && r.rb == *ventral)
+}
+
+fn sampled_contours(spine: &Spine, n: usize) -> Vec<ContourRing> {
+    let curve = &spine.curve;
+    linspace(0.0, spine.length(), n).into_iter().map(|t| {
+        let (c, tangent, a, b) = curve.frame(t);
+        ContourRing { c, n: tangent, a, b, points: curve.contour(t).expect("contours") }
+    }).collect()
+}
+
+pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value, n: usize, caps: [CapSpec; 2]) -> Prim {
+    let sections = sampled_sections(spine, n);
+    let symmetric = symmetric_sections(&sections);
     let blend = json::f_or(params, "blend", 0.0);
-    if curve.has_contours() {
-        let rings: Vec<ContourRing> = linspace(0.0, l, n).into_iter().map(|t| {
-            let (c, tangent, a, b) = curve.frame(t);
-            ContourRing { c, n: tangent, a, b, points: curve.contour(t).expect("contours") }
-        }).collect();
+    if spine.curve.has_contours() {
+        let rings = sampled_contours(spine, n);
         return contour_loft(cap_contours(rings, caps)).tag("body").blend(blend).weights(weights);
     }
     if symmetric {
@@ -32,9 +44,10 @@ pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value, n: usize,
     Prim::section_loft(round_section_ends(rings, caps)).tag("body").blend(blend).weights(weights)
 }
 
-/// Parse an end mode or separate start/end modes in authored path order.
-pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[Caps; 2], Diagnostic> {
-    fn one(v: Option<&Value>, id: &str, path: &str) -> Result<Caps, Diagnostic> {
+/// Parse named modes, optional explicit extent, or separate start/end specifications
+/// in authored path order. An omitted mode or end keeps taper.
+pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Diagnostic> {
+    fn mode(v: Option<&Value>, id: &str, path: &str) -> Result<Caps, Diagnostic> {
         match v {
             None => Ok(Caps::Taper),
             Some(v) if v == "round" => Ok(Caps::Ball),
@@ -44,10 +57,25 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[Caps; 2], Diagno
             _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", "Use \"round\" for an intentionally rounded end, \"flat\" for a flat end, or \"taper\" to continue a narrowing profile")),
         }
     }
-    if let Some(obj) = v.and_then(Value::as_object) {
+    fn one(v: Option<&Value>, id: &str, path: &str) -> Result<CapSpec, Diagnostic> {
+        let Some(obj) = v.and_then(Value::as_object) else { return Ok(mode(v, id, path)?.into()); };
+        for key in obj.keys() {
+            if !["mode", "extent"].contains(&key.as_str()) {
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "cap specification has only mode and extent", "Write {mode: \"taper\", extent: 0.035} in recipe units"));
+            }
+        }
+        let mode = mode(obj.get("mode"), id, &format!("{path}/mode"))?;
+        let extent = obj.get("extent").map(|v| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && (n / 0.97).is_finite())
+            .ok_or_else(|| Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "cap extent must be a finite nonnegative number of recipe units", "Set extent to 0 for no added cap, or omit for the automatic extent"))).transpose()?;
+        if mode == Caps::Flat && extent.is_some_and(|x| x > 0.0) {
+            return Err(Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "flat caps cannot have a positive extent", "Use taper or round for a shaped extension, or set extent to 0"));
+        }
+        Ok(CapSpec { mode, extent })
+    }
+    if let Some(obj) = v.and_then(Value::as_object).filter(|o| !o.contains_key("mode") && !o.contains_key("extent")) {
         for key in obj.keys() {
             if !["start", "end"].contains(&key.as_str()) {
-                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end", "Use the authored path order, e.g. {\"start\": \"flat\", \"end\": \"taper\"}"));
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end, or mode and extent", "Use the authored path order, e.g. {\"start\": \"flat\", \"end\": \"taper\"}"));
             }
         }
         Ok([one(obj.get("start"), id, &format!("{path}/start"))?, one(obj.get("end"), id, &format!("{path}/end"))?])
@@ -66,9 +94,47 @@ pub fn samples(v: Option<&Value>) -> Result<usize, Diagnostic> {
     }
 }
 
+/// The exact sampled endpoint neighbourhoods and emitted cap fit. This is the
+/// primitive before clay blending/meshing/grounding, not a final skin bound.
+pub fn spine_cap_report(spine: &Spine, n: usize, caps: [CapSpec; 2]) -> Value {
+    let sections = sampled_sections(spine, n);
+    let report = |c: V3, tangent: V3, end: &[f64], neighbor_c: V3, before: &[f64], dir: f64, spec: CapSpec, radius_source: &str| {
+        let fit = resolve_end(spec, (c, end), (neighbor_c, before));
+        let axis = scale(tangent, dir);
+        value!({"mode": spec.mode.name(), "requestedExtent": spec.extent, "autoExtent": fit.auto_extent,
+            "emittedExtent": fit.emitted_extent, "endpointCenter": c, "adjacentCenter": neighbor_c,
+            "outwardAxis": axis, "finalRingCenter": add(c, scale(axis, fit.emitted_extent)),
+            "radiusSource": radius_source, "endpointRadii": end, "adjacentRadii": before,
+            "rawNarrowingSlopes": fit.raw_slopes, "requestedTaperSlopes": fit.taper_slopes, "effectiveInitialTaperSlopes": fit.effective_slopes,
+            "taperIsRounded": spec.mode == Caps::Taper && fit.emitted_extent > 0.0 && fit.taper_slopes.iter().all(|m| *m == 0.0),
+            "slopeLimited": spec.extent.is_some() && fit.slope_limited,
+            "pointedEnd": fit.pointed})
+    };
+    let [start, end] = if spine.curve.has_contours() {
+        let rings = sampled_contours(spine, n);
+        let cap = |i: usize, j: usize, k: usize, dir: f64| {
+            let (r, next) = (&rings[i], &rings[j]);
+            report(r.c, r.n, &contour_radii(r), next.c, &contour_radii(next), dir, caps[k], "contour radial distances in canonical point order")
+        };
+        [cap(0, 1, 0, -1.0), cap(n-1, n-2, 1, 1.0)]
+    } else {
+        let symmetric = symmetric_sections(&sections);
+        let radii = |q: &(Ring, f64, f64, f64)| if symmetric { vec![q.0.ra, q.0.rb] } else { vec![q.0.ra, q.0.rb, q.1, q.2] };
+        let cap = |i: usize, j: usize, k: usize, dir: f64| {
+            let (r, next) = (&sections[i], &sections[j]);
+            report(r.0.c, r.0.n, &radii(r), next.0.c, &radii(next), dir, caps[k],
+                if symmetric { "lateral, up (symmetric)" } else { "left, dorsal, right, ventral" })
+        };
+        [cap(0, 1, 0, -1.0), cap(n-1, n-2, 1, 1.0)]
+    };
+    value!({"units":"recipe units before grounding/scale", "scope":"generated spine loft before blend and mesh", "samples":n,
+        "note":"The taper only continues inward-narrowing radii. Equal or widening adjacent radii use the rounded profile. Explicit extent limits the axial extension without changing stations or spine binds. A pointed end emits no rings.",
+        "start":start, "end":end})
+}
+
 /// Round both ends of a loft: see `rounded_end`.
-fn cap_ends(rings: Vec<Ring>, caps: [Caps; 2]) -> Vec<Ring> {
-    let cap = |r: &Ring, next: &Ring, dir: f64, caps: Caps| -> Vec<Ring> {
+fn cap_ends(rings: Vec<Ring>, caps: [CapSpec; 2]) -> Vec<Ring> {
+    let cap = |r: &Ring, next: &Ring, dir: f64, caps: CapSpec| -> Vec<Ring> {
         rounded_end(caps, (r.c, &[r.ra, r.rb]), (next.c, &[next.ra, next.rb])).into_iter().map(|(d, f)| Ring { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, ra: (r.ra * f[0]).max(1e-4), b: r.b, rb: (r.rb * f[1]).max(1e-4) }).collect()
     };
     let n = rings.len();
@@ -103,10 +169,11 @@ pub fn profile_body(weights: BoneWeights, params: &Value) -> Prim {
 pub struct ContourRing { pub c: V3, pub n: V3, pub a: V3, pub b: V3, pub points: Vec<[f64; 2]> }
 
 /// Round the open ends: each point of the end contour closes on the curve as a radius does in `rounded_end`.
-fn cap_contours(rings: Vec<ContourRing>, caps: [Caps; 2]) -> Vec<ContourRing> {
-    let far = |r: &ContourRing| -> Vec<f64> { r.points.iter().map(|q| q[0].hypot(q[1])).collect() };
-    let cap = |r: &ContourRing, next: &ContourRing, dir: f64, caps: Caps| -> Vec<ContourRing> {
-        rounded_end(caps, (r.c, &far(r)), (next.c, &far(next))).into_iter().map(|(d, f)| ContourRing { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, b: r.b,
+fn contour_radii(r: &ContourRing) -> Vec<f64> { r.points.iter().map(|q| q[0].hypot(q[1])).collect() }
+
+fn cap_contours(rings: Vec<ContourRing>, caps: [CapSpec; 2]) -> Vec<ContourRing> {
+    let cap = |r: &ContourRing, next: &ContourRing, dir: f64, caps: CapSpec| -> Vec<ContourRing> {
+        rounded_end(caps, (r.c, &contour_radii(r)), (next.c, &contour_radii(next))).into_iter().map(|(d, f)| ContourRing { c: add(r.c, scale(r.n, dir * d)), n: r.n, a: r.a, b: r.b,
             points: r.points.iter().zip(f).map(|(q, f)| [q[0] * f.max(1e-3), q[1] * f.max(1e-3)]).collect() }).collect()
     };
     let n = rings.len();

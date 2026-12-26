@@ -104,7 +104,7 @@ fn generator_card(id: &str) -> Option<Value> {
             "summary": "Continuous trunk loft through the authored spine stations; each section follows its transported frame.",
             "params": {
                 "samples": "integer trunk rings (2–4096, default 64)",
-                "caps": "\"taper\" (default) continues the slope on narrowing ends, \"round\" is intentionally rounded, \"flat\" is flat; {start, end} sets each independently in spine order, omitted end defaults to taper",
+                "caps": "\"taper\" (default) continues the slope on narrowing ends, \"round\" is intentionally rounded, \"flat\" is flat; {start, end} sets each independently in spine order, omitted end defaults to taper; a mode object {mode, extent} fixes axial extension in recipe units (0 is flat)",
                 "blend": "fillet radius into the clay before it (default 0)",
             },
             "guide": "docs/trunk-frames.md",
@@ -159,7 +159,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "order": "operation order among late features (lower first, where dependencies allow)",
                 "region": "export region name (default the uid with its side); vertices carry it in _REGION",
                 "tone": "albedo 0..1", "subtract": "true carves the volume out (a groove)",
-                "samples": "rings along the path (default 24)", "caps": "\"taper\" (default) continues the slope on narrowing ends, \"round\" is intentionally rounded, \"flat\" is flat; {start, end} sets each independently in anchor order, omitted end defaults to taper",
+                "samples": "rings along the path (default 24)", "caps": "\"taper\" (default) continues the slope on narrowing ends, \"round\" is intentionally rounded, \"flat\" is flat; {start, end} sets each independently in anchor order, omitted end defaults to taper; a mode object {mode, extent} fixes axial extension in recipe units (0 is flat)",
             },
             "skin": "each point takes the weights of its two nearest anchors along the path, blended by position",
             "errors": "Fewer than two anchors, an unknown key, a bad shape, profile or bulge fails at its pointer (recipe.invalidField, recipe.unknownField); two coincident consecutive anchors fail at the second (volume.collapsedPath); anchors fail like a membrane's.",

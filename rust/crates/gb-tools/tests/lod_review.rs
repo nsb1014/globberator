@@ -1,0 +1,105 @@
+//! Tiny generated export controls: actual posed/morphed geometry, same-tier
+//! zero, differing lower tier, unavailable metadata and invalid selection.
+mod common;
+use common::*;
+use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Target, Track};
+use serde_json::{json,Value};
+use std::path::{Path,PathBuf};
+
+fn file(tmp: &Path, name: &str, metadata: bool, motion: f32) -> PathBuf {
+    let mesh = |lod: usize| {
+        let low = lod==2;
+        let positions = if low {vec![-1.,-1.,0.,1.,-1.,0.,1.,1.,0.]} else {vec![-1.,-1.,0.,1.,-1.,0.,1.,1.,0.,-1.,1.,0.]};
+        let n = positions.len()/3;
+        let regions = metadata.then(|| if low {vec![0,0,0]} else {vec![0,0,1,1]});
+        MeshData { name: format!("control_LOD{lod}"),positions,normals:[0.,0.,1.].repeat(n),
+            joints:vec![0;n*4],weights:[1.,0.,0.,0.].repeat(n),
+            indices: if low {vec![0,1,2]} else {vec![0,1,2,0,2,3]},regions,
+            targets:vec![Target {name:"offset".into(),positions:if low {[0.6,0.,0.].repeat(n)} else {vec![0.;n*3]},normals:vec![0.;n*3]}],
+            ..Default::default()}
+    };
+    let d = Document {scene_name:"control".into(),joints:vec![Joint{name:"joint".into(),parent:None,rest:[0.;3]}],
+        meshes:(0..3).map(mesh).collect(),material:Material::Clay{name:"clay".into(),roughness:0.6},
+        animations:vec![Animation{name:"pose".into(),tracks:vec![Track{joint:0,times:vec![0.,1.],channel:Channel::Translation(vec![[0.;3],[0.,motion,0.]])}],
+            extras:None,weights:Some((vec![0.,1.],vec![0.,1.]))}],
+        scene_extras:metadata.then(||json!({"regions":["body","tip"],"metersPerUnit":1.0}))};
+    let p=tmp.join(name);
+    std::fs::write(&p,d.to_glb().unwrap()).unwrap();
+    p
+}
+fn run(f:&Path,out:&Path,args:&[&str])->anyhow::Result<Value>{
+    let mut a=vec!["lod","review",f.to_str().unwrap(),"--out",out.to_str().unwrap(),"--size","240x240"];
+    a.extend_from_slice(args);
+    cli(&a)
+}
+fn level<'a>(sample:&'a Value,l:usize)->&'a Value {
+    &sample["comparisons"].as_array().unwrap().iter().find(|c|c["lod"]==l).unwrap()["silhouette"]
+}
+
+#[test]
+fn shared_ortho_grid_compares_actual_skin_and_morphs() {
+    let tmp=scratch("lod-review");
+    let f=file(&tmp,"export.glb",true,0.4);
+    let hash=std::fs::read(&f).unwrap();
+    let out=tmp.join("review");
+    let v=run(&f,&out,&["--clip","pose","--times","0,1","--views","front","--targets","2,2,1"]).unwrap();
+    assert_eq!(v["baseline"]["kind"],"exportLod0");
+    assert_eq!(v["baseline"]["triangles"],2);
+    assert_eq!(v["levels"][2]["triangles"],1);
+    assert_eq!(v["levels"][2]["vertices"],3);
+    assert_eq!(v["levels"][2]["requestedTriangles"],1);
+    assert_eq!(v["levels"][2]["missingNamedRegions"],json!(["tip"]));
+    assert_eq!(v["levels"][0]["regionVertexCounts"],json!({"body":2,"tip":2}));
+    assert_eq!(v["levels"][2]["regionVertexCounts"],json!({"body":3}));
+    assert_eq!(v["cameras"].as_array().unwrap().len(),1);
+    assert!((v["commonBounds"]["max"][1].as_f64().unwrap()-1.4).abs()<1e-5,"{v}");
+    assert!((v["commonBounds"]["max"][0].as_f64().unwrap()-1.6).abs()<1e-5,"{v}");
+    let s=v["samples"].as_array().unwrap();
+    assert_eq!(s.len(),2);
+    for s in s {
+        assert!(Path::new(s["sheet"].as_str().unwrap()).is_file());
+        assert!(level(s,0)["baselinePixels"].as_u64().unwrap()>1000);
+        assert_eq!(level(s,0)["differentPixels"],0);
+        assert_eq!(level(s,1)["differentPixels"],0);
+        assert!(level(s,2)["missingPixels"].as_u64().unwrap()>1000);
+    }
+    // Only LOD2's morph extends it beyond the identical high tiers. Parts
+    // translated by bone at t=1 still share the same orthographic grid.
+    assert_eq!(level(&s[0],2)["excessPixels"],0);
+    assert!(level(&s[1],2)["excessPixels"].as_u64().unwrap()>1000);
+    assert!(out.join("lod_review.json").is_file());
+    assert_eq!(std::fs::read(f).unwrap(),hash,"review must not modify the GLB");
+}
+
+#[test]
+fn missing_metadata_and_bad_selection_are_not_quality_claims() {
+    let tmp=scratch("lod-review-unknown");
+    let f=file(&tmp,"unknown.glb",false,0.4);
+    let out=tmp.join("review");
+    let v=run(&f,&out,&["--levels","2","--views","front"]).unwrap();
+    assert_eq!(v["levels"].as_array().unwrap().len(),2);
+    assert_eq!(v["levels"][0]["lod"],0); // implicit LOD0 baseline
+    for t in v["levels"].as_array().unwrap() {
+        assert!(t["requestedTriangles"].is_null());
+        assert_eq!(t["regionMetadataComplete"],false);
+        assert!(t["regionVertexCounts"].is_null());
+        assert!(t["missingNamedRegions"].is_null());
+        assert_eq!(t["unknownRegionVertices"],t["vertices"]);
+    }
+    for args in [vec!["--levels","3"],vec!["--levels","0,0"],vec!["--levels",""],vec!["--clip","absent"],vec!["--times","0.1"],vec!["--clip","pose","--times","1.2"],vec!["--clip","pose","--times","NaN"],vec!["--targets","3"],vec!["--views","bad"]] {
+        assert!(run(&f,&out,&args).is_err(),"accepted {args:?}");
+    }
+    let r=file(&tmp,"reference.glb",true,0.4);
+    let res=run(&f,&out,&["--reference",r.to_str().unwrap(),"--levels","0","--clip","pose","--times","1","--views","front"]).unwrap();
+    assert_eq!(res["baseline"]["kind"],"explicitReferenceGlbLod0");
+    assert_eq!(res["levels"].as_array().unwrap().len(),1);
+    assert_eq!(level(&res["samples"][0],0)["differentPixels"],0);
+    let bad=file(&tmp,"other-pose.glb",true,0.7);
+    let err=run(&f,&out,&["--reference",bad.to_str().unwrap(),"--clip","pose","--times","1","--views","front"]).unwrap_err().to_string();
+    assert!(err.contains("joint")&&err.contains("differs"),"{err}");
+    let a=gb_tools::actions::to_argv("lod",&json!({"action":"review","glb":f,"out":out,"levels":"0,2","views":"front","size":"240x240"})).unwrap();
+    assert_eq!(a[0..2],["lod","review"]);
+    let reply=gb_tools::cmd::dispatch(&a).unwrap();
+    assert_eq!(reply["levels"][1]["lod"],2);
+    assert!(gb_tools::actions::tools().iter().any(|t|t["name"]=="lod"));
+}

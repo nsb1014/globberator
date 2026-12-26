@@ -134,6 +134,7 @@ pub const ACTIONS: &[Action] = &[
         args: &[&[RECIPE, num("columns", "N", "columns across the longest side, 20 to 1000 (240). More measure thin parts better")]],
         ways: &[way("rig mass RECIPE", "See if a pose can stand, or a head is too heavy", "weight heavy balance centre of mass gravity tips forward tip over falls inertia physics top-heavy")], ..NONE },
     Action { name: "rig fit", writes: Files, does: "Fit a starting skeleton to measured landmarks", kind: Edit, reads: "a recipe and landmarks", gives: "a new recipe and what is left over", time: "seconds", guide: "rig-fit",
+        limits: "Draft fit; optional assembled:true in the specification measures actual fitted pivots without changing the candidate or pinning joints.",
         args: &[&[RECIPE, SPEC, OUT]],
         ways: &[way("rig fit RECIPE --spec fit.json --out DIR", "Put joints where a reference shows them", "fitting skeleton landmarks proportions joint positions from photo reference match bones")], ..NONE },
     Action { name: "rig edit", writes: Files, does: "Move one joint", kind: Edit, reads: "a recipe", gives: "a new recipe", time: "seconds", guide: "rig-inspect",

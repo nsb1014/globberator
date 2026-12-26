@@ -36,17 +36,22 @@ fn frozen_flipped_rest_overlay_uses_real_measurement_dimensions(){
         "landmarks":{"hip":[70,100],"rib":[200,100],"elbow":[205,146]}});
     let measure=gb_tools::silhouette::measure(&spec).unwrap();assert_eq!(measure["size"],json!([360,220]));
     common::write_json(&dir.join("measure.json"),&measure);
-    common::write_json(&dir.join("spec.json"),&json!({"mode":"pivot","views":[{"measurement":"measure.json","baseline":["pelvis","chest"],"targets":{"a_tip":"elbow"}}]}));
+    common::write_json(&dir.join("spec.json"),&json!({"mode":"pivot","assembled":true,"views":[{"measurement":"measure.json","baseline":["pelvis","chest"],"targets":{"a_tip":"elbow"}}]}));
     let r=Recipe::from_value(seed()).unwrap();
     let report=gb_tools::rig_fit::fit(&r,&dir.join("spec.json"),&dir.join("fit")).unwrap();
     assert_eq!(report["sources"][0]["imageSize"],json!([360,220]));
     let report_path=dir.join("fit/fit.json");let report_digest=common::digest(&report_path);
     let out=dir.join("annotated.png");let v=cli(&report_path,&png,"side",None,&out).unwrap();
     assert_eq!(v["sourceImageSize"],json!([360,220]));assert_eq!(v["outputImageSize"],json!([360,268]));
+    assert_eq!(v["evaluation"],"draft and assembled rest");
     let row=&v["points"][0];assert_eq!(row["landmark"],"elbow");assert_eq!(row["bone"],"a_tip");
     assert_eq!(row["target"]["positionPx"],json!([205.,146.]));
     let after: [f64;2]=serde_json::from_value(row["candidate"]["positionPx"].clone()).unwrap();
     assert!((after[0]-205.).abs()<1e-6&&(after[1]-146.).abs()<1e-6,"{after:?}");
+    let assembled:[f64;2]=serde_json::from_value(row["assembled"]["positionPx"].clone()).unwrap();
+    // This fixture pins the fitted tip, so its actual and draft projection
+    // coincide; the overlay must still attach an actual, not inferred point.
+    assert!((assembled[0]-205.).abs()<1e-6&&(assembled[1]-146.).abs()<1e-6);
     let s=&report["sources"][0];let b:V3=serde_json::from_value(report["observations"][0]["before"].clone()).unwrap();
     let p:V3=serde_json::from_value(s["origin"].clone()).unwrap();let scale=s["unitsPerPixel"].as_f64().unwrap();
     let prior:[f64;2]=serde_json::from_value(row["prior"]["positionPx"].clone()).unwrap();

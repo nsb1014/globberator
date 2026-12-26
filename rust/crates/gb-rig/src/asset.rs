@@ -266,6 +266,18 @@ fn skeleton(
         rest: if b.parent.is_none() { [0.0; 3] } else { lift(b.position) }, leaf: b.leaf,
     }).collect();
     let mut pivots = auto_pivots(&mut bones);
+    // Publish exact ungrounded recipe coordinates beside the legacy rounded
+    // display values. Sculpted builds may reuse an unsculpted pivot report:
+    // those recipe coordinates already apply at the new floor, so never lift
+    // or round them a second time.
+    for row in &mut pivots {
+        if row.get("fromRecipe").is_some() { continue; }
+        if let Some(&b)=row["bone"].as_str().and_then(|name|bone_index.get(name)) {
+            let p=bones[b].rest;
+            row["fromRecipe"]=json!(lay.bones[b].position);
+            row["toRecipe"]=json!([p[0],p[1]-ground,p[2]]);
+        }
+    }
     // Bone heads are absolute rest coordinates. Changing a head preserves
     // all child positions and the mesh. Export derives fresh local transforms
     // and inverse binds from the adjusted bones.
@@ -279,7 +291,8 @@ fn skeleton(
             let from = bones[b].rest;
             bones[b].rest = to;
             pivots.retain(|row| row["bone"] != name.as_str());
-            pivots.push(json!({"bone": name, "source":"rig.pivots", "from":from, "to":to, "shift":len(sub(to,from))}));
+            pivots.push(json!({"bone": name, "source":"rig.pivots", "from":from, "to":to, "shift":len(sub(to,from)),
+                "fromRecipe":[from[0],from[1]-ground,from[2]],"toRecipe":p}));
         }
     }
     let contacts: Vec<(String, V3)> = lay.contacts.iter().map(|(k, p)| (k.clone(), lift(*p))).collect();
@@ -717,6 +730,46 @@ pub fn thin_features<'a>(prims: impl Iterator<Item = (&'a gb_clay::Prim, f64)>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pivot_report_recipe_coordinates_are_exact_and_floor_independent() {
+        let recipe=Recipe(json!({
+            "format":"globberator.recipe",
+            "spine":[{"id":"a","z":-1,"y":2,"w":0.1,"h":0.1},{"id":"b","z":0,"y":2,"w":0.1,"h":0.1},{"id":"c","z":1,"y":2,"w":0.1,"h":0.1}],
+            "rig":{"pivots":{"chest":[0.00123456789,2.253456789,0.1]}},
+            "limbs":[{"uid":"leg","role":"leg","mirror":false,"mount":{"bind":["a","b",1]},
+                "segments":[[0,-1,0]],"radii":[0.1,0.1],"tip":{"part":"hoof"}}]
+        }));
+        let lay=layout(&recipe).unwrap();let index=index_bones(&lay);
+        let b=index["leg_0"];let e=index["leg_end"];
+        let d=[0.0123456789,0.,0.];let original=lay.bones[b].position;
+        let (bones,rows,_)=skeleton(&recipe,&lay,&index,2.5,|bones|{
+            let head=bones[b].rest;let moved=add(head,d);bones[b].rest=moved;
+            vec![json!({"bone":"leg_0","from":head.map(|x|round_dp(x,4)),"to":moved.map(|x|round_dp(x,4)),"shift":round_dp(len(d),4)}),
+                json!({"bone":"leg_end","shift":0.,"kept":"test"})]
+        }).unwrap();
+        let moved=&rows.iter().find(|row|row["bone"]=="leg_0").unwrap();
+        assert_eq!(moved["fromRecipe"],json!(original));
+        let p:V3=serde_json::from_value(moved["toRecipe"].clone()).unwrap();
+        assert!(len(sub(p,add(original,d)))<1e-12);
+        assert_eq!(moved["to"],json!(bones[b].rest.map(|x|round_dp(x,4))));
+        let kept=rows.iter().find(|row|row["bone"]=="leg_end").unwrap();
+        let q:V3=serde_json::from_value(kept["toRecipe"].clone()).unwrap();
+        assert!(len(sub(q,lay.bones[e].position))<1e-12);
+        assert!(kept.get("to").is_none());
+        let override_row=rows.iter().find(|row|row["bone"]=="chest").unwrap();
+        assert_eq!(override_row["toRecipe"],recipe.get("rig")["pivots"]["chest"]);
+        // Simulate unsculpted report reuse at a different floor. Its exact
+        // recipe coordinates must survive; an explicit override is reapplied.
+        let report=rows.iter().filter(|row|row["bone"]!="chest").cloned().collect::<Vec<_>>();
+        let (_,reused,_)=skeleton(&recipe,&lay,&index,3.7,|new|{
+            new[b].rest=add(p,[0.,3.7,0.]);report
+        }).unwrap();
+        let again=reused.iter().find(|row|row["bone"]=="leg_0").unwrap();
+        assert_eq!(again["toRecipe"],moved["toRecipe"]);
+        assert_eq!(again["fromRecipe"],moved["fromRecipe"]);
+        assert_eq!(again["to"],moved["to"]);
+    }
 
     #[test]
     fn draft_uses_layout_contacts_and_explicit_pivots_without_a_field() {

@@ -106,6 +106,7 @@ offsets in **unknown source units**, actual ordered channels, frame count and
 frame time. Sample span is (frames−1) × frame time, not frames × frame time.
 BVH does not declare units or axis conventions; find these out from the
 capture source, rather than assuming centimetres or a particular up axis.
+Joint and explicit End Site labels are bounded to 1024 bytes.
 
 Example mapping (adapt source IDs, axes, units and target names):
 
@@ -144,7 +145,8 @@ It does not silently infer target rest height, scale, or initial pose.
 `frames` is an optional inclusive zero-based start/end (default all), at
 least two frames. `every` defaults to 1 and selects every Nth frame,
 always including the end, without estimating intervening source motion.
-The fitter accepts at most 128 samples and 32 landmarks. Start is time zero;
+The fitter accepts at most 128 samples and 32 landmarks; mapped position and
+target offset components must be finite, within ±10000 metres. Start is time zero;
 target `length` must equal selected sample span unless `retime:true` is
 explicit, in which case selected times scale to that length. Optional
 `iterations` and `huberM` pass through to the fitter. Capture and map are

@@ -9,6 +9,7 @@ const MAX_FILE: u64 = 32 * 1024 * 1024;
 const MAX_VALUES: usize = 8_000_000;
 const MAX_NODES: usize = 512;
 const MAX_DEPTH: usize = 64;
+const MAX_NAME_BYTES: usize = 1024;
 
 #[derive(Clone, Copy, Debug)]
 struct Channel { axis: usize, rotation: bool }
@@ -62,7 +63,7 @@ impl<'a> Parser<'a> {
     }
     fn count(&mut self) -> Result<usize> { self.take()?.parse().context("invalid BVH count") }
     fn name(&mut self) -> Result<String> {
-        let n=self.take()?; ensure!(!matches!(n,"{"|"}"),"BVH joint name missing"); Ok(n.into())
+        checked_name(self.take()?)
     }
     fn node(&mut self, name: String, parent: Option<usize>, end: bool, depth: usize, open: bool) -> Result<()> {
         ensure!(depth<=MAX_DEPTH && self.nodes.len()<MAX_NODES,"BVH hierarchy too large or deep");
@@ -93,13 +94,21 @@ impl<'a> Parser<'a> {
                     // Standard BVH End Sites are unnamed; also accept an explicit
                     // single-token label. Numeric inspection IDs remain unambiguous.
                     if n=="{" {self.node(format!("{}:EndSite",self.nodes[id].name),Some(id),true,depth+1,true)?;}
-                    else {ensure!(n!="}","malformed BVH End Site");self.node(n.into(),Some(id),true,depth+1,false)?;}
+                    else {self.node(checked_name(n)?,Some(id),true,depth+1,false)?;}
                 }
                 got => bail!("unexpected BVH hierarchy token {got}"),
             }
         }
         Ok(())
     }
+}
+
+// Bound before cloning any joint label or synthesizing a label for an End
+// Site. A large parent token could otherwise multiply across unnamed sites.
+fn checked_name(n:&str)->Result<String>{
+    ensure!(!n.is_empty() && !matches!(n,"{"|"}"),"BVH joint or End Site name missing");
+    ensure!(n.len()<=MAX_NAME_BYTES,"BVH joint or End Site name exceeds {MAX_NAME_BYTES} bytes");
+    Ok(n.into())
 }
 
 fn parse(text: &str) -> Result<Bvh> {
@@ -208,7 +217,8 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
     ensure!(m.iterations.is_none_or(|n|(1..=40).contains(&n)) && m.huber_m.is_none_or(|n|(0.001..=10.).contains(&n)),"motion fit controls iterations 1..40, huberM 0.001..10");
     ensure!((1..=32).contains(&m.landmarks.len()),"motion fit needs 1..32 mapped landmarks");
     for (name,v) in &m.landmarks {
-        ensure!(!name.trim().is_empty() && v.joint<b.nodes.len() && !v.bone.trim().is_empty() && v.offset_m.into_iter().all(f64::is_finite),"invalid BVH mapping for {name}: inspect source ID and declare target bone/offsetM");
+        ensure!(!name.trim().is_empty() && v.joint<b.nodes.len() && !v.bone.trim().is_empty(),"invalid BVH mapping for {name}: inspect source ID and declare target bone/offsetM");
+        ensure!(crate::landmark_fit::finite(v.offset_m),"BVH landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
     let [start,end]=m.frames.unwrap_or([0,b.frames-1]);
     ensure!(start<end && end<b.frames && m.every>0,"BVH frames must select at least two source frames in range, every must be positive");
@@ -223,13 +233,13 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
     let mut samples=vec![];let mut roots=vec![];
     for f in frames.iter().copied() {
         let src=b.positions(f,left)?;
-        let root=convert_vector(src[0]);ensure!(root.into_iter().all(f64::is_finite),"BVH root conversion overflow");
+        let root=convert_vector(src[0]);ensure!(root.into_iter().all(f64::is_finite),"BVH source root coordinate conversion overflow at frame {f}");
         roots.push(root);
         let origin=if s.frame==Frame::RootRelative {src[0]} else {[0.;3]};
         let mut points=BTreeMap::new();
         for (name,v) in &m.landmarks {
             let p=add(convert_vector(sub(src[v.joint],origin)),s.target_origin_m);
-            ensure!(p.into_iter().all(f64::is_finite),"BVH coordinate conversion overflow for {name}");
+            ensure!(crate::landmark_fit::finite(p),"BVH landmark {name} position at source frame {f} after unit/axis/origin conversion must contain finite components within ±10000 metres (motion fit limit)");
             points.insert(name,json!({"position":p}));
         }
         let time=if f==end {m.length} else if m.retime {(f-start) as f64/(end-start) as f64*m.length} else {(f-start) as f64*b.dt};

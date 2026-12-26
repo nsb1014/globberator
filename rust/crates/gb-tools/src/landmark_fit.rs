@@ -275,7 +275,7 @@ fn bake(asset: &Asset, recipe: &Recipe, clip: &str) -> Result<Clip> {
     if c.report["authoredRootMotion"]==true {gb_game::meta::with_authored_root_motion(&c,1.)} else {Ok(c)}
 }
 
-fn finite(v: V3) -> bool { v.iter().all(|x|x.is_finite() && x.abs() <= 1e4) }
+pub(crate) fn finite(v: V3) -> bool { v.iter().all(|x|x.is_finite() && x.abs() <= 1e4) }
 
 fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<(Vec<Control>, Vec<Landmark>, f64)> {
     ensure!(spec.units=="meters" && spec.frame=="recipeWorld", "motion fit: use units: meters and frame: recipeWorld (+Y up, +Z forward, without the floor shift)");

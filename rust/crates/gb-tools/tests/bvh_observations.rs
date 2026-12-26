@@ -153,3 +153,57 @@ fn actual_canonical_fitter_and_export() {
     assert!(worst<0.002);assert!(len(sub(root.position,[0.06,-0.02,0.10]))<0.002);
     std::fs::write(d.join("actual.glb"),built.glb).unwrap();
 }
+
+#[test]
+fn bounded_names_and_canonical_coordinate_range() {
+    let d=common::scratch("bvh-bounds");
+    // Reject a long parent before copying it into unnamed End Site labels.
+    let giant="n".repeat(1025);
+    let many_sites="End Site { OFFSET 0 0 1 }\n".repeat(40);
+    let wide=BVH.replace("ROOT ns:joint",&format!("ROOT {giant}"))
+        .replace("End Site { OFFSET 0 0 2 }",&many_sites);
+    for (label,bad) in [
+        ("long-parent",wide.clone()),
+        ("long-child",BVH.replace("JOINT ns:joint",&format!("JOINT {giant}"))),
+        ("long-site",BVH.replace("End Site labelled",&format!("End Site {giant}"))),
+        ("long-utf8",BVH.replace("ROOT ns:joint",&format!("ROOT {}","é".repeat(513)))),
+    ] {
+        let err=call(&d,&bad,&mapping(),label).unwrap_err();
+        assert!(format!("{err:#}").contains("name exceeds 1024 bytes"),"{label}: {err:#}");
+    }
+    let err=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap_err();
+    assert!(format!("{err:#}").contains("name exceeds 1024 bytes"));
+    let near_limit=wide.replace(&giant,&"n".repeat(1024));
+    assert!(call(&d,&near_limit,&mapping(),"bounded-parent").is_ok());
+    let inspection=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();
+    assert_eq!(inspection["nodes"].as_array().unwrap().len(),43);
+    assert_eq!(inspection["nodes"][0]["name"].as_str().unwrap().len(),1024);
+    assert_ne!(inspection["nodes"][3]["id"],inspection["nodes"][4]["id"]);
+
+    let mut m=mapping();m["landmarks"]["tip"]["offsetM"]=json!([10000.01,0.,0.]);
+    let err=call(&d,BVH,&m,"offset-bound").unwrap_err();
+    assert!(format!("{err:#}").contains("landmarks.tip.offsetM"),"{err:#}");
+    let mut m=mapping();m["source"]["metersPerUnit"]=json!(100000.);
+    let err=call(&d,BVH,&m,"units-bound").unwrap_err();
+    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 0") && msg.contains("10000 metres"),"{msg}");
+    let mut m=mapping();m["source"]["targetOriginM"]=json!([20000.,0.,0.]);
+    let err=call(&d,BVH,&m,"aligned-bound").unwrap_err();
+    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 0") && msg.contains("origin conversion"),"{msg}");
+    let large_translation=BVH.replace("90 2 90 3 90 2","90 200000 90 3 90 2");
+    let err=call(&d,&large_translation,&mapping(),"translation-bound").unwrap_err();
+    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 2"),"{msg}");
+    // The limit is on actual output positions, not raw capture coordinates.
+    // Explicit root-relative conversion may safely remove large source travel.
+    let mut m=mapping();m["source"]["frame"]=json!("rootRelative");m["rootTranslation"]=json!(false);
+    let (_,o)=call(&d,&large_translation,&m,"relative-bounded").unwrap();
+    near(&o["samples"][2]["points"]["root"]["position"],[1.,2.,3.]);
+    // Exactly the common inclusive bound is valid.
+    let mut m=mapping();m["landmarks"]["tip"]["offsetM"]=json!([-10000.,0.,10000.]);
+    assert!(call(&d,BVH,&m,"offset-edge").is_ok());
+
+    let (_,o)=call(&d,BVH,&mapping(),"world").unwrap();
+    let prior=common::digest(&d.join("world.json"));
+    assert!(call(&d,&large_translation,&mapping(),"world").is_err());
+    assert_eq!(common::digest(&d.join("world.json")),prior);
+    assert_eq!(common::read_json(&d.join("world.json")),o);
+}

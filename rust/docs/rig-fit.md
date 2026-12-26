@@ -78,6 +78,21 @@ error in one view leaves depth, placement inside the mesh and deformation
 unresolved. The editable result is `first/candidate.json`. Use a fresh
 directory for each trial.
 
+For an optional actual check of the starting construction, add
+`"assembled": true` at the top level of the fit specification. This
+assembles the fitted candidate once under its normal recipe/default
+geometry settings and reports `afterAssembled`, `afterAssembledPixels`
+and `assemblyDelta` (actual minus draft; recipe units except the pixel
+residual). The baseline, target and candidate recipe are unchanged.
+Automatic skin-based pivot centering can shift the actual fitted root
+away from the draft location; the extra values show this without
+automatically pinning or fitting it again. If an intentional pin is
+needed, use the existing [pivot controls](rig-controls.md#override-a-joint-pivot)
+after examining the skin and actual joint. Cage reshaping may change both
+the draft used for calibration and the actual inspected pivot after placement;
+fit on an uncaged working recipe if you need recipe-space centers before the
+cage. This is not a pass/fail gate.
+
 To play the same motion before and after fitting, add a top-level
 `"study": "trot.json"` to the mapping. For the quadruped seed,
 `trot.json` can start with the following study.
@@ -106,3 +121,30 @@ globberator study first/candidate.json --spec trot.json --out assembled
 globberator anatomy validate first/candidate.json
 globberator render first/candidate.json --clip trot --views side,front --frames 12 --out review
 ```
+
+
+## Review on the reference image
+
+Optional: draw the exact reported target, prior and evaluated candidate joint
+locations over the original PNG, without fitting again:
+
+```sh
+globberator reference overlay --fit first/fit.json --image side.png --view side --out annotated.png
+```
+
+Use the original image with its recorded pixel dimensions, not a crop or
+resize. For repeated rest view names use the zero-based source index. Older
+measurement files missing their size need a fresh `reference measure` and
+fit report. The overlay uses the saved baseline, scale, origin and flip,
+not a new camera. The image stays unscaled with an annotation legend beneath
+it; the command also reports each named point's pixel and visible, outside or
+missing status. No image path in the report is opened. For an optional
+assembled rest report, the blue point shows the actual measured assembled
+pivot under that same frozen image calibration. A draft point is not an
+assembled mesh or an acceptance score.
+
+For calibrated [motion fitting](motion-fit.md), use its saved
+`landmark_fit.json`, the camera name and the exact observed sample time:
+`--view front --time 0.5`. No interpolated midpoint or nearest frame is used;
+a missing observation is not invented. A low pixel error in one view does
+not establish depth; use two independent calibrated views when depth matters.

@@ -731,7 +731,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             spec["image"] = json!(Path::new(path).parent().unwrap_or(Path::new(".")).join(image));
             crate::silhouette::measure(&spec)
         }
-        "reference" if a.pos.first().is_some_and(|x| matches!(x.as_str(), "render" | "lock" | "compare" | "propose")) => reference_command(&a),
+        "reference" if a.pos.first().is_some_and(|x| matches!(x.as_str(), "render" | "lock" | "compare" | "propose" | "overlay")) => reference_command(&a),
         "reference" => {
             let root = crate::project::folder(a.get("project"))?;
             match a.pos.first().map(String::as_str) {
@@ -1082,6 +1082,12 @@ fn reference_command(a: &Args) -> Result<Value> {
     use crate::reference as rf;
     let act = a.pos[0].as_str();
     match act {
+        "overlay" => crate::reference_overlay::overlay(
+            Path::new(a.get("fit").context("reference overlay needs --fit FIT_REPORT.json")?),
+            Path::new(a.get("image").context("reference overlay needs --image LOCAL.png")?),
+            a.get("view").context("reference overlay needs --view VIEW")?,
+            a.num("time")?,
+            Path::new(a.get("out").context("reference overlay needs --out annotated.png")?)),
         "render" => {
             let (subject, _) = reference_subject(a, 1)?;
             let view = a.get("view").context("reference render needs --view side|front|top")?;
@@ -1118,6 +1124,6 @@ fn reference_command(a: &Args) -> Result<Value> {
             let (recipe, _) = built.context("reference propose needs RECIPE.json")?;
             rf::propose(&recipe, &lock, Path::new(lock_path), &subject, out, a.num("rounds")?.map(|r| r as u32), a.get("spec").map(read_json).transpose()?)
         }
-        _ => bail!("reference render | lock | compare | propose"),
+        _ => bail!("reference render | lock | compare | propose | overlay"),
     }
 }

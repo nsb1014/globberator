@@ -18,6 +18,8 @@ struct Fit {
     mode: String,
     #[serde(default)]
     mirror: bool,
+    #[serde(default)]
+    assembled: bool,
     views: Vec<View>,
     study: Option<PathBuf>,
 }
@@ -36,6 +38,11 @@ struct View {
 #[serde(rename_all = "camelCase")]
 struct Measurement {
     image: String,
+    // reference measure reports its decoded dimensions as "size". Older
+    // hand-authored measurements may omit them; fitting still works, but an
+    // image overlay needs actual dimensions, never a guessed image frame.
+    #[serde(default)]
+    size: Option<[usize; 2]>,
     view: String,
     #[serde(default)]
     flip_x: bool,
@@ -93,7 +100,7 @@ fn observe(a: &Asset, dir: &Path, views: &[View]) -> Result<(Vec<Observation>, V
         );
         ensure!(!v.targets.is_empty(), "view {i} has no targets");
         sources.push(
-            json!({"measurement":v.measurement,"source":m.image,"view":m.view,"flipX":m.flip_x,
+            json!({"measurement":v.measurement,"source":m.image,"imageSize":m.size,"view":m.view,"flipX":m.flip_x,
             "baseline":m.baseline,"bones":v.baseline,"originPixels":[u,w],"origin":anchor,"unitsPerPixel":scale,"note":v.note}),
         );
         for (bone, key) in &v.targets {
@@ -220,6 +227,11 @@ pub fn fit(recipe: &Recipe, path: &Path, out: &Path) -> Result<Value> {
     let (points, sources) = observe(&original, dir, &spec.views)?;
     let next = apply(recipe, &original, &spec, &points)?;
     let fitted = draft(&next)?;
+    // Optional actual assembly is a measurement of the unchanged candidate,
+    // not a second fit or a hidden pivot override.
+    let assembled = if spec.assembled {
+        Some(gb_rig::assemble(&next, &Default::default()).context("assembling fitted candidate")?)
+    } else { None };
     let mut rows = vec![];
     for obs in points {
         let before = position(&original, &obs.bone)?;
@@ -233,10 +245,15 @@ pub fn fit(recipe: &Recipe, path: &Path, out: &Path) -> Result<Value> {
                 .sqrt()
                 / obs.units_per_pixel
         };
-        rows.push(
-            json!({"view":obs.view,"bone":obs.bone,"landmark":obs.landmark,"pixel":obs.pixel,"target":obs.target,
-            "before":before,"after":after,"beforePixels":error(before),"afterPixels":error(after)}),
-        );
+        let mut row=json!({"view":obs.view,"bone":obs.bone,"landmark":obs.landmark,"pixel":obs.pixel,"target":obs.target,
+            "before":before,"after":after,"beforePixels":error(before),"afterPixels":error(after)});
+        if let Some(a)=&assembled {
+            let p=position(a,&obs.bone)?;
+            row["afterAssembled"]=json!(p);
+            row["afterAssembledPixels"]=json!(error(p));
+            row["assemblyDelta"]=json!(sub(p,after));
+        }
+        rows.push(row);
     }
     let report = out.join("fit.json");
     let candidate = out.join("candidate.json");
@@ -249,7 +266,7 @@ pub fn fit(recipe: &Recipe, path: &Path, out: &Path) -> Result<Value> {
         fs::create_dir_all(parent)?;
     }
     fs::create_dir(out).context("choose a fresh fit output directory")?;
-    let mut result = json!({"draft":true,"mode":spec.mode,"mirror":spec.mirror,"recipe":candidate,
+    let mut result = json!({"draft":true,"assembled":spec.assembled,"mode":spec.mode,"mirror":spec.mirror,"recipe":candidate,
         "report":report,"sources":sources,"observations":rows,
         "review":"Compare residuals across views. Unobserved axes inherit the layout. Validate anatomy, contacts and the assembled mesh before acceptance."});
     if let Some(s) = study {
@@ -293,6 +310,8 @@ mod tests {
         )?;
         let out = dir.join("result");
         let report = fit(&r, &spec, &out)?;
+        assert_eq!(report["assembled"],false);
+        assert!(report["observations"].as_array().unwrap().iter().all(|row|row.get("afterAssembled").is_none()));
         let next = Recipe::load(&out.join("candidate.json"))?;
         let b = draft(&next)?;
         for name in ["fore_lower_L", "fore_lower_R"] {
@@ -308,6 +327,31 @@ mod tests {
                 && out.join("after/motion-study.svg").exists()
         );
         assert!(fit(&r, &spec, &out).is_err());
+        let mut verify:Value=read(&spec)?;
+        verify["assembled"]=json!(true);
+        let verify_spec=dir.join("verify.json");
+        save(&verify_spec,&verify)?;
+        let verify_out=dir.join("verified");
+        let actual_report=fit(&r,&verify_spec,&verify_out)?;
+        assert_eq!(actual_report["assembled"],true);
+        assert_eq!(actual_report["draft"],true);
+        assert_eq!(actual_report["sources"],report["sources"],"frozen source calibration unchanged");
+        assert_eq!(Recipe::load(&verify_out.join("candidate.json"))?.0,next.0,"verification does not edit candidate");
+        let actual=gb_rig::assemble(&next,&Default::default())?;
+        assert!(actual.ground.abs()>1e-6);
+        for row in actual_report["observations"].as_array().unwrap() {
+            let p=position(&actual,row["bone"].as_str().unwrap())?;
+            println!("{} assembled delta {}",row["bone"],row["assemblyDelta"]);
+            let actual_p:V3=serde_json::from_value(row["afterAssembled"].clone())?;
+            let after:V3=serde_json::from_value(row["after"].clone())?;
+            let delta:V3=serde_json::from_value(row["assemblyDelta"].clone())?;
+            assert!(len(sub(p,actual_p))<1e-10);
+            assert!(len(sub(delta,sub(p,after)))<1e-10);
+            let target:[Option<f64>;3]=serde_json::from_value(row["target"].clone())?;
+            let scale=actual_report["sources"][row["view"].as_u64().unwrap() as usize]["unitsPerPixel"].as_f64().unwrap();
+            let error=target.into_iter().zip(p).filter_map(|(a,b)|a.map(|a|(a-b).powi(2))).sum::<f64>().sqrt()/scale;
+            assert!((row["afterAssembledPixels"].as_f64().unwrap()-error).abs()<1e-8);
+        }
         fs::remove_dir_all(dir)?;
         Ok(())
     }

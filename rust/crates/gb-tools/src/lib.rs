@@ -44,6 +44,7 @@ mod deformations;
 pub mod study;
 mod study_plot;
 pub mod rig_fit;
+pub mod reference_overlay;
 
 pub mod resolve;
 pub mod topology;

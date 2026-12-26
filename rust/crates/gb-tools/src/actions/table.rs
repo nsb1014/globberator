@@ -134,6 +134,7 @@ pub const ACTIONS: &[Action] = &[
         args: &[&[RECIPE, num("columns", "N", "columns across the longest side, 20 to 1000 (240). More measure thin parts better")]],
         ways: &[way("rig mass RECIPE", "See if a pose can stand, or a head is too heavy", "weight heavy balance centre of mass gravity tips forward tip over falls inertia physics top-heavy")], ..NONE },
     Action { name: "rig fit", writes: Files, does: "Fit a starting skeleton to measured landmarks", kind: Edit, reads: "a recipe and landmarks", gives: "a new recipe and what is left over", time: "seconds", guide: "rig-fit",
+        limits: "Draft fit; optional assembled:true in the specification measures actual fitted pivots without changing the candidate or pinning joints.",
         args: &[&[RECIPE, SPEC, OUT]],
         ways: &[way("rig fit RECIPE --spec fit.json --out DIR", "Put joints where a reference shows them", "fitting skeleton landmarks proportions joint positions from photo reference match bones")], ..NONE },
     Action { name: "rig edit", writes: Files, does: "Move one joint", kind: Edit, reads: "a recipe", gives: "a new recipe", time: "seconds", guide: "rig-inspect",
@@ -257,6 +258,10 @@ pub const ACTIONS: &[Action] = &[
     // References.
     Action { name: "reference measure", does: "Measure proportions and outlines in an image", kind: Measure, reads: "a PNG and landmarks", gives: "distances, ratios and an outline", time: "instant", guide: "reference-measure",
         args: &[&[SPEC]], ways: &[way("reference measure --spec measure.json", "Measure a photo or drawing", "image picture proportions ratio silhouette landmark concept art pixel length from reference")], ..NONE },
+    Action { name: "reference overlay", writes: Files, does: "Overlay saved fit landmarks on the original image", kind: Look, reads: "a rig fit or calibrated motion fit report and a local PNG", gives: "labelled target, prior and evaluated candidate points in the frozen image coordinates", time: "instant", guide: "rig-fit#review-on-the-reference-image",
+        limits: "Exact recorded image dimensions and observed view/time only; no re-fit, paths loaded from the report, interpolation or quality gate.",
+        args: &[&[opt("fit", "FIT_REPORT.json", "saved rig or calibrated motion fit report").need(), opt("image", "LOCAL.png", "explicit original local image").need(), opt("view", "VIEW", "rest source index or unique view name, or calibrated camera name").need(), num("time", "SECONDS", "exact observed time for motion"), opt("out", "annotated.png", "new PNG to write").need()]],
+        ways: &[way("reference overlay --fit fit.json --image side.png --view side --out annotated.png", "See joint fit over the reference", "reference image photo overlay joint landmarks retarget candidate before after pixels residual calibration visual review")], ..NONE },
     Action { name: "reference render", writes: Files, does: "Draw a true side, front or top outline with labels", kind: Look, reads: "a recipe or a GLB", gives: "a silhouette, a picture of its regions and a manifest entry", time: "seconds", guide: "reference-compare#the-manifest",
         args: &[REFERENCE_FILE, &[opt("view", "side|front|top", "view").need(), num("scale", "PX_PER_UNIT", "pixels for each unit").need(), OUT, opt("id", "ID", "what to call it"), num("pad", "PX", "room round the outline (16)")]],
         either: &["recipe", "glb"],

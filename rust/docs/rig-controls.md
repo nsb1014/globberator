@@ -215,8 +215,14 @@ stay. The bones beside it change length, so look at the motion again. `root` can
 {"rig":{"pivots":{"fore_upper_L":[0.12,0.67,0.31]}}}
 ```
 
-The report's `pivots` include the ground shift. Subtract `groundShift` from Y before you
-copy one into a recipe.
+Copy the exact ungrounded `toRecipe` from the current report's `pivots`
+entry, or the non-root joint's `rest` from `rig inspect` **without cages**.
+The legacy `from` and `to` are display values in grounded coordinates
+(and on a sculpted asset may be inherited from the unsculpted pivot fit).
+Do not copy them or `groundedRest` directly into a recipe. `fromRecipe`
+and `toRecipe` expose the unrounded recipe-space pivot before any later
+cage reshaping. A caged inspection's `rest` is post-cage, not the location
+to put directly into `rig.pivots`; see [cages](cages.md).
 
 ## Articulation
 

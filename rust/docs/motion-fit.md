@@ -14,7 +14,8 @@ before the automatic floor lift). Set explicit positive
 `scale.metersPerUnit` in the recipe. To use points from a game GLB, subtract
 the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting assembles the actual rig once under recipe/default build options,
 including automatic pivots and floor alignment, then reuses it for the
-fit and recorded candidate. Keep later build geometry options consistent. An offset is in metres in the
+fit and recorded candidate. This costs mesh assembly, not another GLB export.
+The report identifies this as assembled evaluation. Keep later build geometry options consistent. An offset is in metres in the
 bone's translation-only bind axes, not a surface pixel or an anatomical joint
 frame. Zero offset observes the joint pivot.
 
@@ -112,6 +113,15 @@ limit checks hold on the recorded keys and midpoints, ordinary
 candidate; midpoint targets are interpolated, not independently measured.
 Rank estimates and active limits show ambiguity, not proof of a unique
 solution. An infeasible landmark remains a residual, not a stretched bone.
+`selectedLimitCheck` names free (unconstrained) rotations and resolved
+limits, actual resolved axes and reference angles. For a generated hinge,
+its sampled geometric bend is reported separately from the local rotation
+check: retained translations can affect the physical span. A declared bend
+without a resolved axis is unverified, not a passed hinge. `withinTolerance`
+is not an anatomical assessment. Where anatomy
+calls for it, define signed [bend limits and planes](rig-controls.md#articulation)
+or [joint constraints](skeleton.md#constraints), and inspect the fitted
+bend direction in actual playback rather than relying on a pass.
 Inspect error per landmark and time. Confirm actual exported motion and skin,
 using ordinary preview, normal-speed playback and full checks before delivery.
 
@@ -171,6 +181,72 @@ the prior and peak angular speeds on the actual recorded local channels
 An ordinary tail's default follow-through is inactive in these neutral
 direct-rest clips (including loops). Explicit dynamics that would run
 during the selected clip are named and refused rather than ignored.
+
+## Fit segment directions without forcing source proportions
+
+For metric 3D targets whose proportions differ from the capture, explicitly
+map a source direction to two existing landmark mappings. Use
+`fitPosition:false` on landmarks that supply evidence for a direction but
+should not make the target chase their absolute source location. For example:
+
+```json
+{
+  "landmarks": {
+    "chest": {"bone":"chest"},
+    "neck": {"bone":"neck","fitPosition":false},
+    "head": {"bone":"head","fitPosition":false}
+  },
+  "directions": {
+    "neck_axis": {"from":"chest","to":"neck"},
+    "head_axis": {"from":"neck","to":"head","weight":1}
+  }
+}
+```
+
+This is an excerpt of an ordinary metre observation file. Include the named
+source points at each sample as usual. The chest still fits an actual world
+position; the other points can supply segment directions without imposing
+their source lengths on the target. Map the actual anatomical points on
+your rig: the placement, orientation and correspondence remain explicit.
+This does not change the skeleton, estimate a source scale, or invent a
+retargeted correspondence. Without `directions` and `fitPosition:false`,
+ordinary position fitting is unchanged.
+
+For each direction the solver measures the two target-rest mapped points'
+physical separation as its lever (reported as `targetRestLeverM`).
+At each observed time, it compares the actual posed segment's unit vector
+with the supplied source unit vector; multiplying their difference by that
+lever gives a metre chord residual in the existing robust Huber objective.
+The smaller source endpoint confidence times the explicit `weight` (default
+1, range 0.001–100) weights that row. This is direction evidence, not a
+claim to recover twist or every motion from a single axis. Use noncollinear
+directions or point offsets when orientation is weakly observed, and a
+reasonable authored prior when ambiguous. Direction differences cancel
+common translation; direction-only observations never make the root chase
+source positions. Existing root and contact behavior otherwise remains
+unchanged.
+
+Missing/null or zero-confidence endpoints and coincident source points
+are unmeasured directions, not fabricated directions. A coincident
+target-rest pair or invalid target pose direction is refused rather than
+normalizing a zero vector. This route accepts up to 32 explicit directions
+within the existing sample/solver bounds. It uses metric 3D observations
+only (including imported 3D captures), not calibrated image directions.
+It also works with the existing periodic and explicit grounded routes,
+with shared local endpoint fitting and unchanged plant checks.
+
+`directionConstraints` separately reports measured-time angular errors
+in degrees (no synthetic midpoint angle), the metric lever and effective
+weights, source segment length ranges/median relative to the target-rest
+span, and adjacent positive-confidence observed point speeds (m/s) and
+direction angular speeds (degrees/s), including peak time interval and
+median. Missing observation gaps are not bridged for input speed. Two
+points on one rigid bone have a fixed separation; other articulated
+endpoint distances may vary, so a rest-span discrepancy is not by itself
+a proof of infeasibility. These are advisory measurements, not new gates
+or automatic outlier rejection. Source points excluded from positional
+fitting remain visible as supplied evidence; they do not count toward
+position residuals or fabricate zero residuals.
 
 ## Explicit planted contacts (metric grounded clips)
 
@@ -236,8 +312,12 @@ error and lateral drift at baked keys, midpoints and interval boundaries
 before and after. The tolerances use the recorder's existing neutral-plant
 height (1% of limb length) and lateral drift (5% of limb length); the explicit
 world anchor is checked against the same bounds. A candidate is written only
-if those requested contact constraints, selected joint limits and the
-original typed plant checks actually hold on the serialized candidate.
+if selected joint limits and the original typed plant checks hold on the
+serialized candidate. The optional fit anchors can still be unmet:
+`contactConstraints.anchorsMet:false` and
+`candidateSatisfiesContactIntent:false` explicitly identify that best-effort
+editable draft, with unchanged tolerances and every residual retained. It
+can be previewed and adjusted, but is not an accepted or checked delivery.
 An invalid initial plant can be diagnosed on an internal copy without the
 check-only ops; the input and written candidate retain all original ops.
 The report names any existing typed-contact error and the unmet marker

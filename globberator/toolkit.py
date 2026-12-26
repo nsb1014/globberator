@@ -571,7 +571,7 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
     sc = bpy.context.scene
     arm = next((o for o in sc.objects if o.type == "ARMATURE"), None)
     shapes = {pb.custom_shape for o in sc.objects if o.type == "ARMATURE" for pb in o.pose.bones if pb.custom_shape}
-    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith(("TK_", "PF_"))
+    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith("TK_")
               and o not in shapes and not o.hide_render and o.visible_get()]
     _setup_render(size)
     floor = _floor()
@@ -641,7 +641,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     warnings = []
     shapes = {pb.custom_shape for pb in arm.pose.bones if pb.custom_shape}
     meshes = [o for o in bpy.context.view_layer.objects if o.type == "MESH" and o not in shapes
-              and not o.name.startswith(("TK_", "PF_")) and not o.hide_render]
+              and not o.name.startswith("TK_") and not o.hide_render]
     bound = [o for o in meshes if any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
     for o in meshes:
         if o not in bound:

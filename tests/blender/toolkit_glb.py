@@ -18,7 +18,7 @@ def fixture():
     import bpy
     from mathutils import Matrix
     sys.path.insert(0, str(ROOT))
-    from globberator import toolkit as tk
+    from globberator import baker, file_format, toolkit as tk
 
     source = Path(sys.argv[-1])
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -49,6 +49,24 @@ def fixture():
             arm.pose.bones["pivot"].rotation_euler.x = amp * wave
             arm.pose.bones["tip"].rotation_axis_angle = (2 * amp * wave, 1, 0, 0)
         tk.clip(arm, name, duration, pose)
+        action = arm.animation_data.nla_tracks[name].strips[0].action
+        assert bool(action["globberator_loop"])
+        assert action["globberator_length"] == duration
+    # The current authoring producer and the audit consumer use matching
+    # Globberator custom properties, without any legacy aliases.
+    assert file_format.RECIPE_FORMAT == "globberator.recipe"
+    rig_metadata = {"names": ["control", "pivot", "tip"], "limbs": []}
+    arm["globberator_rig"] = json.dumps(rig_metadata)
+    assert baker.rig_of(arm) == rig_metadata
+    del arm["globberator_rig"]
+    # Exercise the optional root-travel property on an existing baked action.
+    # Keep the actual toolkit fixture's original clip intent afterward.
+    action = arm.animation_data.nla_tracks["lift"].strips[0].action
+    travel = [[0., 0., 0., 0.], [0.1, 0., 0., 0.]]
+    baker.save_clip(arm, "lift", action=action, loop=True, seconds=2.,
+                    root_travel=travel, interpolation="KEEP")
+    assert json.loads(action["globberator_root_travel"])["samples"] == travel
+    del action["globberator_root_travel"]
     try:
         tk.clip(arm, "wrong_rate", 1, pose, fps=24)
     except ValueError as exc:
@@ -152,6 +170,15 @@ def main():
             times = [gltf["accessors"][s["input"]] for s in clips[name]["samplers"]]
             assert abs(min(t["min"][0] for t in times)) < 1e-5
             assert abs(max(t["max"][0] for t in times) - length) < 1e-5
+
+        # The saved authored .blend still carries the action metadata, and
+        # the independent deformation audit must read the renamed loop key.
+        authored_report = out / "authored-audit.json"
+        run_blender_tools("audit", out / "source.blend", "--out", authored_report,
+                          "--expect-clip", "sway", "--expect-clip", "lift")
+        authored_clips = json.loads(authored_report.read_text())["clips"]
+        assert set(authored_clips) == {"sway", "lift"}
+        assert all(c["loop"] for c in authored_clips.values())
 
         report = out / "audit.json"
         audit = ["audit", glb, "--out", report, "--expect-clip", "sway", "--expect-clip", "lift"]

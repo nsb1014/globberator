@@ -1,19 +1,16 @@
-"""Stable identifiers stored in recipes, .blend files and exported assets.
+"""Globberator identifiers stored in recipes, .blend files and exported assets.
 
-They keep the project's original "polyforge" prefix on purpose: renaming them
-would stop existing recipes, Blender files and exports from loading. Change
-them only together with a migration.
+Use the same names in producers and consumers. These identifiers have no
+legacy serialization aliases or migration path.
 """
-RECIPE_FORMAT = "polyforge.recipe"   # recipe JSON "format" field
+RECIPE_FORMAT = "globberator.recipe"   # recipe JSON "format" field
 
 # Custom properties on the generated armature.
-ARMATURE_RECIPE = "polyforge_recipe"
-ARMATURE_RIG = "polyforge_rig"
-ARMATURE_REPORT = "polyforge_report"
+ARMATURE_RECIPE = "globberator_recipe"
+ARMATURE_RIG = "globberator_rig"
+ARMATURE_REPORT = "globberator_report"
 
 # Custom properties on baked clip actions.
-ACTION_LOOP = "polyforge_loop"
-ACTION_LENGTH = "polyforge_length"
-ACTION_ROOT_TRAVEL = "polyforge_root_travel"
-
-LEGACY_COLLECTION = "PolyForge"      # scene collection name in older .blend files
+ACTION_LOOP = "globberator_loop"
+ACTION_LENGTH = "globberator_length"
+ACTION_ROOT_TRAVEL = "globberator_root_travel"

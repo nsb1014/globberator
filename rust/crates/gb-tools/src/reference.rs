@@ -429,6 +429,25 @@ fn rasterize(s: &Subject, t: &Transform, w: usize, h: usize) -> Raster {
     r
 }
 
+/// Geometry coverage on an explicitly shared orthographic pixel grid.
+/// The same triangle rasterizer used by reference comparisons; no colour,
+/// lighting or threshold is used to infer the silhouette.
+pub(crate) fn coverage_subject(scene: &gb_render::Scene) -> Result<Subject> {
+    let mut subject = Subject { label: String::new(), lod: String::new(), positions: vec![], indices: vec![], region: vec![], regions: vec![], bones: vec![], dominant: None, voxel: None, units: Value::Null };
+    for m in &scene.meshes {
+        let base = u32::try_from(subject.positions.len()).context("too many vertices to rasterize")?;
+        ensure!(subject.positions.len().saturating_add(m.positions.len()/3) <= u32::MAX as usize,"too many vertices to rasterize");
+        subject.positions.extend(m.positions.chunks_exact(3).map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]));
+        subject.indices.extend(m.indices.iter().map(|i| i + base));
+    }
+    subject.region.resize(subject.positions.len(), 0);
+    Ok(subject)
+}
+pub(crate) fn coverage_mask(subject: &Subject, view: &str, scale: f64, origin: [f64; 2], w: usize, h: usize) -> Result<Vec<bool>> {
+    let t = Transform::new(view, false, scale, origin)?;
+    Ok(rasterize(subject, &t, w, h).tri.into_iter().map(|i| i >= 0).collect())
+}
+
 // ---------------------------------------------------------------- reference images
 
 struct RefImage { w: usize, h: usize, fg: Vec<bool>, ignored: Vec<bool>, mode: String, threshold: u8, labels: Option<Vec<i32>>, label_names: Vec<String> }

@@ -77,3 +77,19 @@ they can be right for your design. A warning names the topic that explains it.
    clip. For a full creature that usually means idle, its way of moving at each
    speed, feeding if it applies, and the actions in the brief.
 3. Report what you checked, and anything unresolved or untested, with the file.
+
+
+## Compare exported detail levels
+
+When a lower LOD looks wrong, compare the actual exported geometry without rebuilding:
+
+```sh
+globberator lod review model.glb --out lod-look
+globberator lod review model.glb --clip walk --times 0,0.25,0.5 --views side,front --out posed-look
+```
+
+The pictures and `lod_review.json` use one orthographic camera per view, fitted to the union of all selected levels and times. All displayed meshes are evaluated from the loaded GLB (including skin and morph animation). Red mask pixels are missing projected coverage, blue excess, and gray shared. The pixel counts are not a quality score; look at the actual shaded surfaces as well.
+
+By default LOD0 is the baseline, **not** dense clay. `--reference DENSE.glb` explicitly nominates its LOD0 as the baseline; use an aligned export in the same units and pose. Named skin joints and sampled transforms must agree for posed comparisons; known scales must match. A static unskinned comparison relies on your explicit co-registration. There is no automatic alignment. `--levels 0,2` selects actual exported indices in the loaded GLB mesh-node order (the same convention as render; a multiple-mesh file must have matching Globberator LOD metadata or recognizable generated sequential LOD names; arbitrary foreign objects are refused, not compared as tiers. Combine the intended objects into one mesh, or use a generated game/dense export. A sole mesh may be reviewed as index 0 without inferring an LOD hierarchy); `--targets 14000,6000,2500` is optional known build provenance, never guessed. Exported vertex entries include splits. Named region counts come only from exported region labels; missing metadata is unknown, not a lost region. Without a clip, review rest; with a clip, default samples are at 0, 1/4, 1/2, 3/4 of its duration. `--times` gives seconds, not normalized phases.
+
+The review limits are eight levels, eight times, three views and 128–1200 pixels per axis, with pixel-work limits per sample and overall. This is an optional visual diagnostic, not a required stage, rebuild, fidelity gate, or surface-distance test. It cannot by itself determine whether loss came from decimation, construction, skin weights or morph transfer.

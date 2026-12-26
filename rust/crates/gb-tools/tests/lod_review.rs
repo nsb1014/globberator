@@ -103,3 +103,68 @@ fn missing_metadata_and_bad_selection_are_not_quality_claims() {
     assert_eq!(reply["levels"][1]["lod"],2);
     assert!(gb_tools::actions::tools().iter().any(|t|t["name"]=="lod"));
 }
+
+fn rewrite(src:&Path,dst:&Path,edit:impl FnOnce(&mut Value)) {
+    let mut g=gb_gltf::Glb::parse(&std::fs::read(src).unwrap()).unwrap();
+    edit(&mut g.json);
+    let mut js=serde_json::to_vec(&g.json).unwrap();
+    while js.len()%4!=0 { js.push(b' '); }
+    while g.bin.len()%4!=0 { g.bin.push(0); }
+    let mut b=b"glTF".to_vec();
+    for n in [2,28+js.len()+g.bin.len(),js.len()] { b.extend((n as u32).to_le_bytes()); }
+    b.extend(b"JSON");b.extend(js);b.extend((g.bin.len() as u32).to_le_bytes());b.extend(b"BIN\0");b.extend(g.bin);
+    std::fs::write(dst,b).unwrap();
+}
+
+#[test]
+fn refuses_ambiguous_multi_object_sources_and_references() {
+    let tmp=scratch("lod-review-hierarchy");
+    let input=file(&tmp,"generated.glb",true,0.4);
+    let out=tmp.join("review");
+    let ambiguous=tmp.join("objects.glb");
+    rewrite(&input,&ambiguous,|j|{
+        j["asset"]["generator"]=json!("another editor");
+        for (i,n) in j["nodes"].as_array_mut().unwrap().iter_mut().filter(|n|n.get("mesh").is_some()).enumerate() {
+            n["name"]=json!(format!("object-{i}"));
+        }
+    });
+    let e=run(&ambiguous,&out,&["--views","front"]).unwrap_err().to_string();
+    assert!(e.contains("source GLB")&&e.contains("Combine"),"{e}");
+    let e=run(&input,&out,&["--reference",ambiguous.to_str().unwrap(),"--views","front"]).unwrap_err().to_string();
+    assert!(e.contains("reference GLB")&&e.contains("Combine"),"{e}");
+
+    let single=tmp.join("single.glb");
+    rewrite(&ambiguous,&single,|j|{
+        for n in j["nodes"].as_array_mut().unwrap().iter_mut().filter(|n|n.get("mesh").is_some()).skip(1) {
+            let n=n.as_object_mut().unwrap(); n.remove("mesh");n.remove("skin");
+        }
+        for n in j["nodes"].as_array_mut().unwrap() { n.as_object_mut().unwrap().remove("skin"); }
+        for m in j["meshes"].as_array_mut().unwrap() {
+            for p in m["primitives"].as_array_mut().unwrap() {
+                let attrs=p["attributes"].as_object_mut().unwrap();
+                attrs.remove("JOINTS_0"); attrs.remove("WEIGHTS_0");
+            }
+        }
+        j.as_object_mut().unwrap().remove("animations");
+    });
+    let v=run(&single,&out,&["--views","front"]).unwrap();
+    assert_eq!(v["sourceLodProvenance"],"singleMesh");
+    assert_eq!(v["levels"].as_array().unwrap().len(),1);
+    let v=run(&input,&out,&["--reference",single.to_str().unwrap(),"--views","front"]).unwrap();
+    assert_eq!(v["baseline"]["lodProvenance"],"singleMesh");
+
+    let tagged=tmp.join("tagged.glb");
+    rewrite(&input,&tagged,|j|{
+        let m=&mut j["scenes"][0]["extras"]["globberator"];
+        m["format"]=json!("globberator.asset");
+        m["lods"]=json!((0..3).map(|i|json!({"name":format!("control_LOD{i}")})).collect::<Vec<_>>());
+    });
+    let v=run(&tagged,&out,&["--views","front"]).unwrap();
+    assert_eq!(v["sourceLodProvenance"],"globberatorMetadata");
+    let bad=tmp.join("bad-metadata.glb");
+    rewrite(&tagged,&bad,|j|{j["scenes"][0]["extras"]["globberator"]["lods"][0]["name"]=json!("not-the-node");});
+    let e=run(&bad,&out,&["--views","front"]).unwrap_err().to_string();
+    assert!(e.contains("inconsistent"),"{e}");
+    let v=run(&input,&out,&["--views","front"]).unwrap();
+    assert_eq!(v["sourceLodProvenance"],"globberatorSequentialNames");
+}

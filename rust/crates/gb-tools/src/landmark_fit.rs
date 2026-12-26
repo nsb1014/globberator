@@ -399,6 +399,19 @@ fn summary(rows: &[Value]) -> Value {
         "beforeMaxM":(weight>0.).then_some(max[0]),"afterMaxM":(weight>0.).then_some(max[1])})
 }
 
+fn control_observed(body: &Body, c: Control, marks: &[Landmark], visible: impl Iterator<Item=usize>, t: f64) -> bool {
+    if matches!(c,Control::Root) && t==0. {return false;}
+    visible.into_iter().any(|i| {
+        if matches!(c,Control::Root) {return true;}
+        let m=&marks[i];
+        let b=c.bone();
+        if m.bone==b {return len(m.local)>1e-12;}
+        let mut p=body.parent[m.bone];
+        while let Some(i)=p {if i==b {return true;} p=body.parent[i];}
+        false
+    })
+}
+
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let started = Instant::now();
     let expanded = recipe.expanded()?;
@@ -407,20 +420,11 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let (controls,marks,meters) = validate(recipe,spec,&asset,&body)?;
     // A joint with no visible descendant (or off-pivot point on itself)
     // cannot affect any observation. Keep that whole authored track verbatim.
-    let seen: BTreeSet<_> = spec.samples.iter().flat_map(|s|s.points.iter().filter(|(_,o)|o.as_ref().is_some_and(|o|o.confidence>0.)).map(|(k,_)|k.as_str())).collect();
-    let affects = |c: Control| {
-        if matches!(c,Control::Root) {
-            return spec.samples.iter().any(|s|s.time>0. && s.points.values().flatten().any(|o|o.confidence>0.));
-        }
-        let b=c.bone();
-        marks.iter().filter(|m|seen.contains(m.name.as_str())).any(|m| {
-            if m.bone==b {return len(m.local)>1e-12;}
-            let mut p=body.parent[m.bone];
-            while let Some(i)=p {if i==b {return true;} p=body.parent[i];}
-            false
-        })
+    let observed = |c: Control, marks: &[Landmark], seen: &[Option<&Observation>], t: f64| {
+        control_observed(&body,c,marks,seen.iter().enumerate().filter_map(|(i,o)|o.is_some().then_some(i)),t)
     };
-    let (controls,skipped): (Vec<_>,Vec<_>)=controls.into_iter().partition(|c|affects(*c));
+    let (controls,skipped): (Vec<_>,Vec<_>)=controls.into_iter().partition(|c|
+        spec.samples.iter().any(|s|observed(*c,&marks,&observations(&marks,Some(s)),s.time)));
     let skipped: Vec<_> = skipped.iter().map(|c|if matches!(c,Control::Root) {"rootTranslation".to_owned()}else{body.names[c.bone()].clone()}).collect();
     let fit_root=controls.iter().any(|c|matches!(c,Control::Root));
     // A physical characteristic length from the rest skeleton and mapped
@@ -441,28 +445,52 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let before = bake(&asset,&expanded,&spec.clip)?;
     let setup_ms = started.elapsed().as_secs_f64()*1000.;
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
-    let mut times: Vec<f64> = spec.samples.iter().filter(|s|s.points.values().flatten().any(|o|o.confidence>0.)).map(|s|s.time).collect();
+    let mut times: Vec<f64> = spec.samples.iter().map(|s|s.time).collect();
     times.extend(spec.interval);
     times.sort_by(f64::total_cmp); times.dedup();
     let mut tracks = BTreeMap::<String,Vec<[f64;4]>>::new();
     let mut travel = vec![];
     let mut solves = vec![];
-    let mut previous: Option<(Vec<f64>,Vec<f64>)> = None;
-    let dofs: usize = fit.controls.iter().map(|c|c.len()).sum();
+    // Keep warm correction history only at observations of each control;
+    // hidden controls are not in the normal system and do not emit interior
+    // keys. The serialized continuous track bridges the neighboring keys.
+    let mut previous: Vec<Option<(Vec<f64>,Vec<f64>)>> = vec![None;fit.controls.len()];
+    let mut gaps=vec![Vec::<f64>::new();fit.controls.len()];
     for &t in &times {
         let old = sample(&asset,&before,t);
         let seen = observations(&fit.marks,row_time(&spec.samples,t));
-        let prior = fit.parameters(&old,previous.as_ref().map(|(_,p)|p.as_slice()));
-        let (pose, iterations, rank, parameters) = if !fit.controls.is_empty() && seen.iter().any(Option::is_some) {
-            fit.solve(&old,&seen,previous.as_ref().map(|(x,p)|(x.as_slice(),p.as_slice())),t==0.,spec.iterations)
+        let active: Vec<_>=fit.controls.iter().enumerate().filter_map(|(i,c)|
+            observed(*c,&fit.marks,&seen,t).then_some(i)).collect();
+        let local=Fit{controls:active.iter().map(|&i|fit.controls[i]).collect(),marks:fit.marks.clone(),..fit};
+        let mut warm_x=vec![];
+        let mut warm_prior=vec![];
+        let raw=local.parameters(&old,None);
+        let mut k=0;
+        for &i in &active {
+            let n=fit.controls[i].len();
+            let (x,p)=previous[i].clone().unwrap_or_else(||(raw[k..k+n].to_vec(),raw[k..k+n].to_vec()));
+            warm_x.extend(x);warm_prior.extend(p);k+=n;
+        }
+        let prior=local.parameters(&old,Some(&warm_prior));
+        let (pose,iterations,rank,parameters) = if active.is_empty() {
+            (old.clone(),0,0,vec![])
         } else {
-            let pose = fit.pose(&old,&prior,t==0.);
-            let x = fit.parameters(&pose,Some(&prior));
-            (pose,0,0,x)
+            local.solve(&old,&seen,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
         };
-        if seen.iter().any(Option::is_some) { previous=Some((parameters,prior)); }
+        let mut k=0;
+        for &i in &active {
+            let n=fit.controls[i].len();
+            previous[i]=Some((parameters[k..k+n].to_vec(),prior[k..k+n].to_vec()));
+            k+=n;
+        }
         let mut limits = vec![];
-        for c in &fit.controls {
+        for (i,c) in fit.controls.iter().enumerate() {
+            if !active.contains(&i) {
+                gaps[i].push(t);
+                // Missing endpoints retain the authored boundary pose/path.
+                // At time zero scene travel remains locked by convention.
+                if !spec.interval.contains(&t) {continue;}
+            }
             match *c {
                 Control::Root => {
                     let [x,y,z] = sub(pose.t[0],pose.rest_local[0]);
@@ -478,7 +506,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                 }
             }
         }
-        let active_dofs=dofs-if t==0. && fit_root {3}else{0};
+        let active_dofs:usize=local.controls.iter().map(|c|c.len()).sum();
         solves.push(json!({"time":t,"visible":seen.iter().flatten().count(),"iterations":iterations,"rankEstimate":rank,
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
             "activeLimits":limits}));
@@ -551,10 +579,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         "draftGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract draft floor shift before metres; actual export ground/auto pivots may differ",
         "landmarkMappings":fit.marks.iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
         "changedTracks":changed,"untouchedTracks":untouched,"rootTranslationSelected":fit_root,"unobservedControlsKept":skipped,
+        "unobservedControlAdvisory":{"strategy":"No interior keys at times without an affected positive-confidence landmark; interpolate neighboring keys. Missing endpoints retain authored pose/path. Root at zero is locked.",
+            "byControl":fit.controls.iter().zip(&gaps).map(|(c,t)|json!({"control":if matches!(c,Control::Root) {"rootTranslation"}else{&body.names[c.bone()]},"unobservedTimes":t})).collect::<Vec<_>>()},
         "rootInitialLocked":fit_root,"robustHuberM":spec.huber_m,"maxIterationsPerSample":spec.iterations,
         "regularization":{"referenceLengthM":fit.reference_length_m,"poseWeight":spec.pose_weight,"warmWeight":spec.warm_weight,
             "poseCoefficientM2":spec.pose_weight*fit.reference_length_m.powi(2),"warmCoefficientM2":spec.warm_weight*fit.reference_length_m.powi(2),
-            "parameters":"rotation radians; root translation divided by reference length","warmStart":"previous pose correction; sample-local, not a speed or temporal optimization"},"rootMotionRetained":root_retained,
+            "parameters":"rotation radians; root translation divided by reference length","warmStart":"previous observed correction per control; sample-local, not a speed or temporal optimization"},"rootMotionRetained":root_retained,
         "coverage":{"mappedLandmarks":fit.marks.len(),"samples":spec.samples.len(),
             "missing":spec.samples.iter().map(|s|fit.marks.iter().filter(|m|s.points.get(&m.name).is_none_or(Option::is_none)).count()).sum::<usize>(),
             "zeroConfidence":spec.samples.iter().flat_map(|s|s.points.values().flatten()).filter(|o|o.confidence==0.).count()},

@@ -59,12 +59,18 @@ using ordinary preview, normal-speed playback and full checks before delivery.
 Selected rotations with no visible descendant or off-pivot landmark on that
 bone are explicitly listed as unobserved and their original tracks are kept
 as written. Root translation with observations only at time zero is likewise
-left unchanged. The route does not infer hidden joint rotation, long turns,
+left unchanged. For a partially observed control, a time with no affected
+positive-confidence point does not create an interior key: continuous
+interpolation spans the gap, with warm history from its last observation.
+Unobserved endpoints retain the authored boundary pose or root path value
+(root travel at zero stays locked). The report lists unobserved times per
+control; these interpolated gaps are not measured residuals. Null and zero
+confidence have the same effect. The route does not infer hidden joint rotation, long turns,
 or camera motion from sparse positional evidence.
 
 For noisy target points, use the optional `poseWeight` and `warmWeight`
 (default 0.0001 each, range 0–1). They weight the authored pose and the
-previous sample's correction, respectively. Rotation differences are in
+previous observed correction of that control, respectively. Rotation differences are in
 radians, root translation differences in multiples of the rig reference
 length. The fit reports that length in metres (the rest skeleton's
 bounding-box diagonal, excluding the scene root, or twice the largest mapped

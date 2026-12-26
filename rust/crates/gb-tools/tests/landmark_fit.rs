@@ -374,3 +374,67 @@ fn inactive_default_tail_is_allowed_but_active_one_shot_dynamics_are_named() {
     std::fs::write(dir.join("disabled.glb"),&off.glb).unwrap();
     std::fs::write(dir.join("active.glb"),&active.glb).unwrap();
 }
+
+/// A branch disappears while another remains visible. Missing positions
+/// are not measurements of the authored rest pose.
+#[test]
+fn interior_occlusion_bridges_observed_keys_per_branch() {
+    let r=rig();
+    let mut known=r.clone();
+    known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,0],[0.4,0,0,-32],[0.8,0,0,-32],[1.2,0,0,0]],"interpolation":"continuous"});
+    known["motion"]["clips"]["act"]["tracks"]["bone:b.rotation"]=json!({"keys":[[0,0,0,0],[0.6,18,0,0],[1.2,0,0,0]],"interpolation":"continuous"});
+    let target=built(&known);
+    let g=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let times=[0.,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.,1.1,1.2];
+    let samples:Vec<_>=times.into_iter().map(|t|{
+        let joints=g.joint_transforms(Some("act"),t).unwrap();
+        let points=["a_tip","b_tip"].into_iter().map(|n|(n.to_owned(),json!({"position":sub(joints.iter().find(|j|j.name==n).unwrap().position,[0.,floor,0.])}))).collect::<serde_json::Map<_,_>>();
+        json!({"time":t,"points":points})
+    }).collect();
+    let clean=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],"rotations":["a","b","tag"],
+        "landmarks":{"a_tip":{"bone":"a_tip"},"b_tip":{"bone":"b_tip"}},"samples":samples});
+    let mut equivalent=None;
+    for (label,missing,zero) in [("clean",vec![],false),("one",vec![6],false),("two",vec![6,7],false),("two-zero",vec![6,7],true),("boundary",vec![0,12],false)] {
+        let mut o=clean.clone();
+        for &i in &missing {o["samples"][i]["points"]["a_tip"]=if zero {json!({"position":[9.,9.,9.],"confidence":0.})}else{Value::Null};}
+        let (report,dir)=invoke(&r,&o,&format!("landmark-gap-{label}")).unwrap();
+        assert_eq!(report["candidateWritten"],true,"{report:#}");
+        assert_eq!(report["summary"]["observations"],26-missing.len());
+        let c=common::read_json(&dir.join("recipe.json"));
+        let keys=&c["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]["keys"];
+        let gap_times:Vec<_>=missing.iter().map(|&i|times[i]).collect();
+        let advisory=report["unobservedControlAdvisory"]["byControl"].as_array().unwrap();
+        assert_eq!(advisory.iter().find(|a|a["control"]=="a").unwrap()["unobservedTimes"],json!(gap_times));
+        assert_eq!(advisory.iter().find(|a|a["control"]=="b").unwrap()["unobservedTimes"],json!([]));
+        assert_eq!(keys.as_array().unwrap().len(),13-missing.iter().filter(|&&i|i!=0&&i!=12).count());
+        for &i in &missing {
+            let key=keys.as_array().unwrap().iter().find(|k|k[0]==times[i]);
+            if i==0||i==12 {assert_eq!(key.unwrap(),&json!([times[i],0.,0.,0.]));}
+            else {assert!(key.is_none());}
+            let row=report["observations"][i]["landmarks"].as_array().unwrap().iter().find(|l|l["landmark"]=="a_tip").unwrap();
+            assert_eq!(row["observed"],false);
+            assert!(row.get("afterResidualM").is_none());
+        }
+        assert_eq!(c["motion"]["clips"]["other"],r["motion"]["clips"]["other"]);
+        assert_eq!(c["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"],r["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"]);
+        if label=="two" {equivalent=Some(c.clone());}
+        if label=="two-zero" {assert_eq!(Some(&c),equivalent.as_ref());}
+        let b=built(&c);
+        assert_eq!(b.report["validation"]["errors"],0);
+        let a=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        let at=|gl:&gb_render::scene::GlbAsset,t|{let joints=gl.joint_transforms(Some("act"),t).unwrap();(joints.iter().find(|j|j.name=="a").unwrap().basis,joints.iter().find(|j|j.name=="a_tip").unwrap().position)};
+        let mut worst_angle=0f64;let mut worst_tip=0f64;let mut peak=[0f64;2];let mut previous=None;
+        for i in 0..=144 {
+            let t=i as f64/120.;
+            let (q,p)=at(&g,t);let (v,w)=at(&a,t);
+            worst_angle=worst_angle.max(angle_basis(q,v));worst_tip=worst_tip.max(len(sub(p,w)));
+            if let Some((x,y))=previous {peak[0]=peak[0].max(angle_basis(x,q)*120.);peak[1]=peak[1].max(angle_basis(y,v)*120.);}
+            previous=Some((q,v));
+        }
+        println!("gap {label}: actual known angle error {worst_angle:.3}°, tip {worst_tip:.6}m, peak known/fitted {peak:?}");
+        assert!(worst_angle<3. && worst_tip<0.01 && peak[1]<peak[0]*1.4,"{label}: {worst_angle}°, {worst_tip}m, {peak:?}");
+        std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+        std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+    }
+}

@@ -90,9 +90,9 @@ pub const ACTIONS: &[Action] = &[
             opt("size", "WxH", "picture size (960x540)"), flag("no-label", "leave out the clip names"), num("lod", "N", "detail level of the GLB"), VOXEL]],
         either: &["recipe", "glb"],
         ways: &[way("video RECIPE --clips walk --out walk.mp4", "Watch a clip at normal speed", "movie film mp4 record playback animation looks unnatural stiff watch")], ..NONE },
-    Action { name: "preview", writes: Files, does: "Make one offline page that shows a GLB", kind: Share, reads: "a GLB", gives: "an HTML viewer with the model inside", time: "instant", guide: "review#export",
+    Action { name: "preview", writes: Files, does: "Make an offline interactive 3D GLB viewer", kind: Share, reads: "a GLB", gives: "an HTML viewer with the model inside", time: "instant", guide: "review#export",
         args: &[&[pos("glb", "MODEL.glb", "the file to show").need(), opt("out", "VIEWER.html", "page to write").need()]],
-        ways: &[way("preview MODEL.glb --out viewer.html", "Share a model someone can turn in a browser", "html viewer browser orbit interactive share send web")], ..NONE },
+        ways: &[way("preview MODEL.glb --out viewer.html", "Share an interactive 3D model someone can turn in a browser", "html viewer browser orbit interactive share send web")], ..NONE },
 
     // Editing.
     Action { name: "apply", writes: Files, does: "Write an edited copy of a recipe", kind: Edit, reads: "a recipe and an edit", gives: "a new recipe and what changed", time: "instant", guide: "try",
@@ -160,6 +160,10 @@ pub const ACTIONS: &[Action] = &[
     Action { name: "motion plan", does: "How each clip will be made, before it is", kind: Look, reads: "a recipe", gives: "for each clip the engine, gait, support schedule, ops and unused inputs", time: "seconds", guide: "gaits#routes",
         args: &[&[RECIPE, opt("clips", "a,b", "only these clips"), flag("strict", "fail when a clip has input that nothing uses")]],
         ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands schedule footfall which feet down support ignored setting has no effect route engine ops order")], ..NONE },
+    Action { name: "motion fit", writes: Files, does: "Fit timed 3D landmarks to selected joints and root translation", kind: Edit, reads: "a recipe and explicit metre observations", gives: "ordinary candidate recipe and measured before/after residuals", time: "seconds", guide: "motion-fit",
+        limits: "Direct-rest ungrounded one-shot only; draft skeleton, no contact solver, 2D or mocap input. Reports ambiguity and selected limit checks.",
+        args: &[&[RECIPE, opt("observations", "FILE.json", "timed 3D landmarks and selected degrees of freedom").need(), OUT]],
+        ways: &[way("motion fit RECIPE --observations landmarks.json --out fitted", "Fit motion to timed landmark positions", "fit timed landmarks trajectory inverse kinematics multi joints shared chains motion animation retarget observed coordinates")], ..NONE },
     Action { name: "motion audit", does: "Slipping feet, joints past their limits and skin under the ground", kind: Measure, reads: "a GLB", gives: "each finding with its limb and time, and measured strides", time: "seconds", guide: "motion-audit#feet-joints-and-the-ground-motion-audit",
         args: &[&[GLB, opt("recipe", "RECIPE", "the recipe, to name conflicting tracks"), opt("clips", "a,b", "only these clips"), opt("out", "FILE", "report to write")]],
         ways: &[way("motion audit GLB --recipe RECIPE", "Find feet that slide while they are planted", "foot slip skate sliding feet drift in stance moonwalk float through floor ground knee bends backwards hyperextend stride speed")], ..NONE },

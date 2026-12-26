@@ -48,6 +48,7 @@ pub mod rig_fit;
 pub mod resolve;
 pub mod topology;
 pub mod reach;
+pub mod landmark_fit;
 pub mod membranes;
 pub mod connections;
 pub mod objects;

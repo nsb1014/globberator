@@ -1,6 +1,7 @@
 //! Additive tracks on the exported hierarchy. This layer sits after procedural
 //! posing (including IK) and before spring simulation, for every locomotion mode.
 use super::m3::{euler, smooth};
+use super::rotation_curve::RotationKeys;
 use anyhow::{ensure, Context, Result};
 use gb_core::math::{add, lerp3, quat_conj, quat_mul, quat_slerp, Quat, QID, V3};
 use serde_json::Value;
@@ -31,8 +32,9 @@ pub(super) struct BoneTrack {
     under: Vec<usize>,
     /// Read the keys at this driver value instead of at the time.
     by: Option<Vec<[f64; 2]>>,
-    /// Opt-in numeric continuity; stores the authored channel name for diagnostics.
+    /// Opt-in continuity; stores the authored channel name for diagnostics.
     continuous: Option<String>,
+    rotation: Option<RotationKeys>,
 }
 
 impl BoneTrack {
@@ -59,7 +61,7 @@ impl BoneTrack {
             for r in &rows { for (d, ([least, most], way)) in r[1..].iter().zip(range.iter().zip(["along", "across"])) {
                 ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} {way} at {} is past the glide's range, {least} to {most}", r[0]);
             } }
-            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None });
+            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None, rotation: None });
         }
         if channel == "slide" {
             let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
@@ -96,7 +98,6 @@ impl BoneTrack {
                 );
             }
             if continuous_mode(value)? {
-                ensure!(channel==Channel::Translation,"continuous rotation is not supported yet; use eased rotation (short orientation steps), or continuous numeric translation/shape tracks");
                 continuous=Some(format!("bone:{name}"));
             }
             if let Some(chain) = obj.get("chain") {
@@ -139,6 +140,7 @@ impl BoneTrack {
             "bone track values and delay must fit glTF numbers"
         );
         if continuous.is_some() { numeric_times(&keys)?; }
+        let rotation = if continuous.is_some() && channel==Channel::Rotation {Some(RotationKeys::new(&keys)?)} else {None};
         Ok(Self {
             bones,
             channel,
@@ -149,6 +151,7 @@ impl BoneTrack {
             under: vec![],
             by: None,
             continuous,
+            rotation,
         })
     }
 
@@ -157,7 +160,7 @@ impl BoneTrack {
     /// `under` are the bones just above it that the pose leaves alone, from the top.
     pub(super) fn pose(bone: usize, turn: Quat, under: Vec<usize>, range: [f64; 2]) -> Self {
         let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
-        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None, continuous: None }
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None, continuous: None, rotation: None }
     }
 
     /// `shape:NAME`, or both sides of a paired shape written without its side.
@@ -176,7 +179,7 @@ impl BoneTrack {
         ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");
         let keys:Vec<_> = rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect();
         if continuous.is_some() { numeric_times(&keys)?; }
-        Ok(Self { bones, channel: Channel::Shape, keys, delay: 0., phase, turn: QID, under: vec![], by: None, continuous })
+        Ok(Self { bones, channel: Channel::Shape, keys, delay: 0., phase, turn: QID, under: vec![], by: None, continuous, rotation: None })
     }
 
     pub(super) fn shapes(&self) -> bool { self.channel == Channel::Shape }
@@ -224,8 +227,8 @@ impl BoneTrack {
             if looped {
                 let period=if self.phase {1.} else {duration};
                 ensure!(self.keys.last().unwrap()[0] <= period, "{name}: continuous loop keys must fit its period {period}");
-                ensure!(self.keys[0][1..] == self.keys.last().unwrap()[1..],
-                    "{name}: continuous local loop first and last values must match; close the track or use a one-shot");
+                ensure!(self.rotation.as_ref().map_or_else(||self.keys[0][1..] == self.keys.last().unwrap()[1..],RotationKeys::closed),
+                    "{name}: continuous local loop first and last values must match (physical orientations for rotations); close the track or use a one-shot");
             }
         }
         Ok(())
@@ -267,11 +270,21 @@ impl BoneTrack {
         looped: bool,
         q: &mut [Vec<Quat>],
         t: &mut [Vec<V3>],
-    ) {
-        if self.idle() { return; }
+    ) -> Result<()> {
+        if self.idle() { return Ok(()); }
         let frames = q.len() - 1;
+        let period=if self.phase {1.} else {duration};
+        let seam=looped && self.keys[0][0]==0. && self.keys.last().unwrap()[0]==period;
+        let curve=self.rotation.as_ref().map(|r|r.curve(seam));
+        if let Some(c)=&curve { c.check_sampling(period/frames as f64).with_context(||self.continuous.clone().unwrap_or_else(||"rotation".into()))?; }
+
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
             for (k, &b) in self.bones.iter().enumerate() {
+                if let Some(c)=&curve {
+                    let at=period*i as f64/frames as f64-k as f64*self.delay;
+                    rot[b]=quat_mul(rot[b],c.sample(if looped { at.rem_euclid(period) } else { at }));
+                    continue;
+                }
                 let value = self.value(i, frames, duration, looped, k);
                 match self.channel {
                     Channel::Rotation => {
@@ -287,6 +300,7 @@ impl BoneTrack {
                 }
             }
         }
+        Ok(())
     }
 
     pub(super) fn translates(&self, bone: usize) -> bool {
@@ -299,7 +313,7 @@ impl BoneTrack {
 }
 
 /// No ambiguity at the authoring boundary: implicit/explicit eased tracks
-/// retain the old pose-blocking sampler; only continuous numeric tracks opt in.
+/// retain the old pose-blocking sampler; continuous tracks explicitly opt in.
 fn continuous_mode(value: &Value) -> Result<bool> {
     match value.get("interpolation") {
         None => Ok(false),

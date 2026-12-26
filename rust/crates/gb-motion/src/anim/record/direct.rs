@@ -98,7 +98,7 @@ impl Direct {
         let mut quats = vec![vec![QID; poser.len()]; n];
         let mut trans = vec![poser.rest_local.clone(); n];
         let scales = vec![vec![[1.; 3]; poser.len()]; n];
-        for track in &self.bones { track.apply(duration, self.looped, &mut quats, &mut trans); }
+        for track in &self.bones { track.apply(duration, self.looped, &mut quats, &mut trans)?; }
         let gains: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect();
         let pulls: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect();
         let shapes = blend_shapes(&name, &self.names, &self.shape_names, &gains, &pulls, &self.bones, duration, self.looped, &mut trans)?;

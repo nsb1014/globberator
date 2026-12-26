@@ -579,7 +579,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     for track in &bone_tracks { track.validate_timing(duration, looped).with_context(|| format!("motion.clips.{name}"))?; }
     let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
-    for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans); }
+    for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans)?; }
     if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
     let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &bone_tracks, duration, looped, &mut trans)?;
     if looped {

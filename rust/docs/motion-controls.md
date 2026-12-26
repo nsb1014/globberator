@@ -49,8 +49,8 @@ bend to a dog's spine.
 ### Carry motion through intermediate keys
 
 Array tracks ease to each key (the pose-blocking default). For a moving
-translation or morph that should not pause at every key, opt into a
-continuous numeric curve:
+translation, orientation or morph that should not pause at every key, opt into a
+continuous track:
 
 ```json
 "tracks": {
@@ -74,12 +74,25 @@ unkeyed time holds. These are local authoring curves, sampled at the clip
 rate; exported interpolation still uses the baked keys, and other motion
 constraints can alter the final motion.
 
-Continuous rotation is not yet supported: rotations retain their existing
-eased local Euler controls and need short, intentional turns. A continuous
-three-axis rotation curve requires quaternion/hemisphere-aware tangents,
-not component smoothing across a 360-degree wrap. Drivers, slide/glide
-and procedural body tracks do not take this option. Continuous clips work
-on the same axial and spineless direct bone and shape routes.
+Rotation tracks may also use `"interpolation":"continuous"`. Key values
+remain degrees in the existing local Euler convention, but each keyed
+orientation becomes a unit quaternion. The curve carries a shared physical
+angular tangent through intermediate keys, with time-aware speed limits;
+equal orientations hold and reversals brake. It follows the shortest turn
+between each pair of keyed orientations, including across +180/-180.
+To author an intentional spin, give intermediate orientations with every
+relative turn strictly less than 180 degrees; exact half-turn pairs are
+ambiguous and refused. A 0-to-360 pair alone is a hold, not a spin. A
+rotational loop closes on the same physical orientation (0 and 360 can
+match), not necessarily the same Euler numbers. The curve's derivative
+bound must fit the baked sample rate; raise fps or spread the keys if
+the turn moves too far per saved interval.
+
+Implicit and explicit eased rotations retain the original Euler
+pose-blocking sampler. Drivers, slide/glide and procedural body tracks do
+not take this option. Continuous clips work on the same axial and spineless
+direct bone and shape routes; continuous angular curves do not infer
+anatomically correct joint motion or replace pose/contact review.
 
 ## Start at the rig's rest pose
 

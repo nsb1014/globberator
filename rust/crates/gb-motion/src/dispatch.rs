@@ -427,6 +427,21 @@ pub fn select(
             ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
         }
         let mut diagnostics:Vec<_> = route.diagnostics.clone();
+        // An explicit gait stride is converted to requested walk speed with a
+        // fixed rate. Style stride no longer sets that travel, but still
+        // feeds runSpeed (e.g. speed-responsive hinges), so it is not unused.
+        if route.gait.as_ref().and_then(|g| j::fo(g, "stride")).is_some() {
+            let path = if j::fo(&raw["style"], "stride").is_some() {
+                Some(format!("{}/style/stride", inputs.prefix))
+            } else if j::fo(&motion["style"], "stride").is_some() {
+                Some("/motion/style/stride".to_owned())
+            } else { None };
+            if let Some(path) = path {
+                diagnostics.push(json!({"code":"motion.gaitOverridesStyle","severity":"info","id":name,"path":path,
+                    "message":"gait.stride sets the requested distance per cycle; style.stride does not set this gait's travel, but may still affect run-speed-dependent motion.",
+                    "next":"Change gait.stride to adjust travel. Keep style.stride if its dependent motion is intended."}));
+            }
+        }
         // A trunk that turns is planned facing +Z and turned back, when its
         // layout allows; the warning stays only when it does not.
         let heading = if diagnostics.iter().any(|d| d["code"] == "motion.trunkHeading") { heading_cache.get_or_insert_with(|| crate::heading::planned(asset, recipe)).as_ref().map_err(|e| e.to_string()).copied() } else { Ok(None) };

@@ -73,5 +73,5 @@ A gait compiles onto the coordinated walk:
 
 - It sets per-limb phase offsets, duty, rate and speed. It turns on whole-body planning when there are three or more legs.
 - Root displacement is applied once. With `--root-motion` it is on the root; otherwise the clip runs in place.
-- A gait key that replaces an authored `style` value is reported as `motion.gaitOverridesStyle`.
+- A gait key that replaces an authored `style` value is reported as `motion.gaitOverridesStyle`. With an explicit `gait.stride`, an authored `style.stride` is reported as informational: it does not set the gait’s travel distance, but may still affect motion driven by the animator’s run speed.
 - The plan reports the smallest group, the low-support intervals and the schedule's minimum support count. `gait.touchdownPhases` is the exact requested touchdown timing; `gait.phases` remains the internal walk offset for compatibility. The exported events reflect sampled contact timing.

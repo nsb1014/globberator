@@ -207,3 +207,131 @@ fn bounded_names_and_canonical_coordinate_range() {
     assert_eq!(common::digest(&d.join("world.json")),prior);
     assert_eq!(common::read_json(&d.join("world.json")),o);
 }
+
+// Read the actual exported *local* rotation channel and compare samples on
+// its encoded key clock. This test-only independent SLERP checks the result
+// of export, rather than solver draft angles or world-angle cancellation.
+fn local_rotation_track(bytes:&[u8],bone:&str)->(Vec<f64>,Vec<Quat>){
+    let g=gb_gltf::Glb::parse(bytes).unwrap();
+    let n=g.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]==bone).unwrap();
+    let a=g.json["animations"].as_array().unwrap().iter().find(|a|a["name"]=="act").unwrap();
+    let ch=a["channels"].as_array().unwrap().iter().find(|c|c["target"]["node"]==n && c["target"]["path"]=="rotation").unwrap();
+    let s=&a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+    assert!(s.get("interpolation").is_none_or(|v|v=="LINEAR"),"{s}");
+    let(t,_)=g.read(s["input"].as_u64().unwrap() as usize).unwrap();
+    let(q,c)=g.read(s["output"].as_u64().unwrap() as usize).unwrap();assert_eq!(c,4);assert_eq!(q.len(),t.len()*4);
+    (t,q.chunks_exact(4).map(|q|quat_normalize([q[0],q[1],q[2],q[3]])).collect())
+}
+fn local_at(track:&(Vec<f64>,Vec<Quat>),t:f64)->Quat{
+    let (keys,values)=track;let t=t.clamp(keys[0],*keys.last().unwrap());
+    let k=keys.partition_point(|v|*v<=t).saturating_sub(1);
+    if k+1==keys.len(){values[k]}else{quat_slerp(values[k],values[k+1],(t-keys[k])/(keys[k+1]-keys[k]))}
+}
+fn geo(a:Quat,b:Quat)->f64{
+    2.*a.iter().zip(b).map(|(x,y)|x*y).sum::<f64>().abs().clamp(0.,1.).acos().to_degrees()
+}
+#[test]
+fn noisy_bvh_chain_with_midmovement_marker_gap_and_default_priors(){
+    let d=common::scratch("bvh-noisy-gap");
+    let mut r=gb_tools::ops::new_recipe("bvh_noisy_gap","blank").unwrap();
+    r["scale"]=json!({"metersPerUnit":0.8});r["clay"]["voxel"]=json!(0.018);
+    let hinge=json!({"type":"hinge","axis":[0,0,1],"min":-55,"max":55});
+    r["skeleton"]=json!({"joints":[
+        {"id":"upper","parent":"chest","at":[0.18,0.02,0.03],"constraint":hinge},
+        {"id":"lower","parent":"upper","at":[0.23,-0.02,0.03],"constraint":hinge},
+        {"id":"end","parent":"lower","at":[0.19,0.035,0.02]}
+    ]});
+    r["motion"]=json!({"fps":60,"include":["act"],"clips":{"act":{"from":"rest","length":1.2,"loop":false,"ground":false,"tracks":{}}}});
+    let draft=gb_rig::asset::draft(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let source_origin=scale(sub(draft.bone("pelvis").unwrap().rest,[0.,draft.ground,0.]),0.8);
+    let relative=|a:&str,b:&str|scale(sub(draft.bone(a).unwrap().rest,draft.bone(b).unwrap().rest),0.8);
+    let upper=relative("upper","pelvis");let lower=relative("lower","upper");let tip=relative("end","lower");
+    let p=|a:V3|format!("{} {} {}",a[0]*100.,a[1]*100.,a[2]*100.);
+    let mut bvh=format!("HIERARCHY ROOT capture {{ OFFSET {} CHANNELS 0 JOINT upper {{ OFFSET {} CHANNELS 1 Zrotation JOINT lower {{ OFFSET {} CHANNELS 1 Zrotation End Site {{ OFFSET {} }} }} }} }} MOTION Frames: 13 Frame Time: 0.1\n",p(source_origin),p(upper),p(lower),p(tip));
+    // Independently authored moving two-link chain. Lower keeps moving
+    // during the internal missing-observation interval, rather than pausing.
+    let angles:Vec<_>=(0..=12).map(|i|{
+        let x=i as f64/12.;
+        [25.*(2.*std::f64::consts::PI*x).sin(),-30.*x+10.*(std::f64::consts::PI*x).sin()]
+    }).collect();
+    for a in &angles {bvh.push_str(&format!("{} {}\n",a[0],a[1]));}
+    let m=json!({"source":{"metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
+        "clip":"act","length":1.2,"rotations":["upper","lower"],"rootTranslation":false,
+        "landmarks":{"lower":{"joint":2,"bone":"lower"},"end":{"joint":3,"bone":"end"}}});
+    let (_,clean)=call(&d,&bvh,&m,"raw-observations").unwrap();
+    let raw=d.join("raw-observations.json");let raw_digest=common::digest(&raw);
+    let src_digest=common::digest(&d.join("source.bvh"));let map_digest=common::digest(&d.join("map.json"));
+    assert!(clean.get("poseWeight").is_none() && clean.get("warmWeight").is_none());
+    // Actual known comparison export with the authored local rotations.
+    let mut known=r.clone();
+    for (k,bone) in ["upper","lower"].into_iter().enumerate(){
+        let keys:Vec<_>=angles.iter().enumerate().map(|(i,a)|json!([i as f64/10.,0.,0.,a[k]])).collect();
+        known["motion"]["clips"]["act"]["tracks"][format!("bone:{bone}.rotation")]=json!({"keys":keys,"interpolation":"continuous"});
+    }
+    let options=gb_tools::BuildOptions{texture:64,ao_rays:2,triangles:vec![3000,1500,700],..Default::default()};
+    let known_built=gb_tools::build_asset(&Recipe::from_value(known.clone()).unwrap(),&options).unwrap();
+    assert_eq!(known_built.report["validation"]["errors"],0);
+    let actual_known=gb_render::scene::GlbAsset::load(&known_built.glb).unwrap();
+    let floor=known_built.report["groundShift"].as_f64().unwrap()*0.8;
+    let mut clean_import_error=0f64;
+    for row in clean["samples"].as_array().unwrap(){
+        let t=row["time"].as_f64().unwrap();let all=actual_known.joint_transforms(Some("act"),t).unwrap();
+        for (name,point) in row["points"].as_object().unwrap(){
+            let p=all.iter().find(|j|j.name==*name).unwrap().position;
+            clean_import_error=clean_import_error.max(len(sub(sub(p,[0.,floor,0.]),v(&point["position"]))));
+        }
+    }
+    assert!(clean_import_error<0.0001,"raw import versus known GLB {clean_import_error}m");
+    // BVH itself has no missing-marker semantics. Apply deterministic ±4mm
+    // coordinate noise and explicit canonical null/zero-confidence masks
+    // *after* conversion; keep raw imported observations untouched.
+    let mut noisy=clean.clone();let mut state=47u64;
+    for row in noisy["samples"].as_array_mut().unwrap(){
+        for point in row["points"].as_object_mut().unwrap().values_mut(){
+            let p=v(&point["position"]).map(|x|{state=state.wrapping_mul(6364136223846793005).wrapping_add(1);x+0.004*(2.*((state>>32) as f64/u32::MAX as f64)-1.)});
+            point["position"]=json!(p);
+        }
+    }
+    let gap_times:Vec<_>=[5,6,7].into_iter().map(|i|noisy["samples"][i]["time"].clone()).collect();
+    noisy["samples"][5]["points"]["end"]=Value::Null;noisy["samples"][6]["points"]["end"]=Value::Null;
+    noisy["samples"][7]["points"]["end"]["confidence"]=json!(0.);
+    let np=d.join("noisy-observations.json");common::write_json(&np,&noisy);
+    let np_digest=common::digest(&np);
+    let rp=d.join("recipe.json");common::write_json(&rp,&r);let rp_digest=common::digest(&rp);
+    let fitted=d.join("fitted");
+    let report=common::cli(&["motion","fit",rp.to_str().unwrap(),"--observations",np.to_str().unwrap(),"--out",fitted.to_str().unwrap()]).unwrap();
+    assert_eq!(report["candidateWritten"],true);assert_eq!(report["regularization"]["poseWeight"].as_f64(),Some(1e-4));assert_eq!(report["regularization"]["warmWeight"].as_f64(),Some(1e-4));
+    assert_eq!(report["coverage"]["missing"],2);assert_eq!(report["coverage"]["zeroConfidence"],1);
+    let c=report["unobservedControlAdvisory"]["byControl"].as_array().unwrap();
+    assert_eq!(c.iter().find(|x|x["control"]=="lower").unwrap()["unobservedTimes"],json!(gap_times));
+    assert_eq!(c.iter().find(|x|x["control"]=="upper").unwrap()["unobservedTimes"],json!([]));
+    assert_eq!(common::digest(&raw),raw_digest);assert_eq!(common::digest(&np),np_digest);
+    assert_eq!(common::digest(&rp),rp_digest);assert_eq!(common::digest(&d.join("source.bvh")),src_digest);assert_eq!(common::digest(&d.join("map.json")),map_digest);
+    let candidate=Recipe::load(&fitted.join("recipe.json")).unwrap();
+    let built=gb_tools::build_asset(&candidate,&options).unwrap();
+    assert_eq!(built.report["validation"]["errors"],0);
+    // Check actual GLB local quaternion geodesic error and successive sampled
+    // angular speed vs the known GLB, including across the unobserved gap.
+    let mut motion=serde_json::Map::new();
+    for bone in ["upper","lower"]{
+        let truth=local_rotation_track(&known_built.glb,bone);let fit=local_rotation_track(&built.glb,bone);
+        let mut maxerr=0f64;let mut sq=0.;let mut peak=[0f64;2];let mut previous=None;
+        for i in 0..=144{
+            let t=i as f64/120.;
+            let q=[local_at(&truth,t),local_at(&fit,t)];
+            let e=geo(q[0],q[1]);maxerr=maxerr.max(e);sq+=e*e;
+            if let Some(p)=previous{let p:[Quat;2]=p;for k in 0..2 {peak[k]=peak[k].max(geo(q[k],p[k])*120.);}}
+            previous=Some(q);
+        }
+        println!("BVH noisy default {bone}: max geodesic {maxerr:.3} deg, peak known/fitted {:.1}/{:.1} deg/s",peak[0],peak[1]);
+        assert!(maxerr<15. && peak[1]<peak[0]*2.5+10.,"{bone}: {maxerr} deg, {peak:?}");
+        motion.insert(bone.into(),json!({"maxLocalGeodesicDegrees":maxerr,"rmsLocalGeodesicDegrees":(sq/145.).sqrt(),"knownPeakDegPerSec":peak[0],"fittedPeakDegPerSec":peak[1]}));
+    }
+    println!("BVH noisy default point RMS {:?}, clean import vs known {:?}",report["summary"]["afterRmsM"],clean_import_error);
+    assert!(report["summary"]["afterRmsM"].as_f64().unwrap()<0.01);
+    common::write_json(&d.join("comparison.json"),&json!({"noiseCoordinateBoundM":0.004,"gapTimes":gap_times,"cleanImportMaxVsKnownM":clean_import_error,
+        "localQuaternionSamples":145,"sampleRateHz":120,"defaultFitSummary":report["summary"],"regularization":report["regularization"],"localMotion":motion,
+        "uncertainty":report["uncertainty"],"scope":"known synthetic two-hinge chain; no naturalness or surface-motion claim"}));
+    std::fs::write(d.join("known.glb"),known_built.glb).unwrap();
+    std::fs::write(d.join("actual.glb"),built.glb).unwrap();
+}

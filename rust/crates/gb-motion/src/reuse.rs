@@ -170,6 +170,8 @@ impl Copy {
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
         let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };
+        ensure!(from.report["authoredRootMotion"] != true || !j::arr(&from.report,"holds").iter().any(|h| h["holds"] == "scene"),
+            "{at}: copying scene-fixed holds over an explicit root journey needs reauthoring their world anchors; author the destination clip's holds");
         let mut clip = match self.even(lasts) {
             Some(x) => {
                 let mut c = from.clone();

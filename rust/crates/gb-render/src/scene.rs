@@ -28,8 +28,18 @@ impl Scene {
 
 /// Asset at time t of a clip (None = rest), optionally as a weight heat map of one bone.
 pub fn from_asset(asset: &Asset, clip: Option<&Clip>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
-    let (_, wp) = pose_at(asset, clip, t);
-    let (positions, normals) = posed_skin(asset, clip, t);
+    let (_, mut wp) = pose_at(asset, clip, t);
+    let (mut positions, mut normals) = posed_skin(asset, clip, t);
+    if let Some((q, shift)) = clip.and_then(|c| gb_motion::loose::authored_root_at(c, t)) {
+        let each = |v: &mut Vec<f32>, point: bool| for p in v.chunks_exact_mut(3) {
+            let mut v = quat_rotate(q, [p[0] as f64,p[1] as f64,p[2] as f64]);
+            if point { v = add(v,shift); }
+            p.copy_from_slice(&v.map(|x| x as f32));
+        };
+        each(&mut positions,true);
+        each(&mut normals,false);
+        for p in &mut wp { *p = add(quat_rotate(q,*p),shift); }
+    }
     let heat = match heat_bone {
         Some(b) => {
             let bi = *asset.bone_index.get(b).ok_or_else(|| anyhow!("no bone {b}"))? as u16;

@@ -43,6 +43,7 @@ fn bones(asset: &Asset, clip: &Clip, t: f64) -> Vec<World> {
     let mut p = crate::pose::Poser::new(asset);
     let mut s = vec![[1.0; 3]; p.q.len()];
     clip.sample(t, &mut p.q, &mut p.t, &mut s);
+    if let Some((q, t)) = crate::loose::authored_root_at(clip, t) { p.q[0] = q; p.t[0] = t; }
     let pose = Pose { q: &p.q, t: &p.t, s: &s };
     let mut out: Vec<World> = Vec::with_capacity(p.q.len());
     for b in 0..p.q.len() { let w = match p.parent[b] { Some(a) if a < b => pose.under(&out[a], b), _ => pose.world(&p.parent, b) }; out.push(w); }

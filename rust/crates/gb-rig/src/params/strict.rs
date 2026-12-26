@@ -114,6 +114,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
                 "drift",
                 "tracks",
                 "from",
+                "rootMotion",
                 "loop",
                 "length",
                 "style",

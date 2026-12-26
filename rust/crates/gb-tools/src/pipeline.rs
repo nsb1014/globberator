@@ -125,7 +125,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     for c in &clips {
         let rp = &c.report;
         let speed = j::f(rp, "speed", 0.0) * s;
-        let root_motion = opts.root_motion && speed != 0.0;
+        let explicit = rp["authoredRootMotion"] == true;
+        let root_motion = explicit || opts.root_motion && speed != 0.0;
         let mut m = json!({
             "type": j::s(rp, "type").unwrap_or("action"),
             "loop": rp.get("loop") != Some(&Value::Bool(false)),
@@ -139,7 +140,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
         }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
-        for k in ["groundTimes", "groundAssumed", "underlay", "supportIntent"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
+        for k in ["groundTimes", "groundAssumed", "underlay", "supportIntent", "authoredRootMotion"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
         if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
@@ -151,7 +152,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             m["gait"] = g;
         }
         clip_meta.insert(c.name.clone(), m);
-        out_clips.push(if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
+        out_clips.push(if explicit { gb_game::meta::with_authored_root_motion(c, s)? } else if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
     }
 
     let name = asset.name.clone();

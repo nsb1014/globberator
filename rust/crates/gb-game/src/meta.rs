@@ -41,6 +41,32 @@ pub fn with_root_motion(clip: &Clip, speed: f64, heading_deg: f64) -> Clip {
     out
 }
 
+/// Bake the explicit recipe-space journey once, after local track scaling.
+/// The same travel rows place the root for scene-space holds in the recorder.
+pub fn with_authored_root_motion(clip: &Clip, s: f64) -> Result<Clip> {
+    let rows: Vec<[f64; 4]> = serde_json::from_value(clip.report["travel"].clone())?;
+    anyhow::ensure!(rows.len() >= 2, "clip {}: missing explicit root journey", clip.name);
+    let times = j::nums(&clip.report["travelTimes"]);
+    let mut out = clip.clone();
+    out.tracks.retain(|t| t.bone != 0 || !matches!(t.channel, Channel::Translation(_) | Channel::Rotation(_)));
+    let mut positions = vec![];
+    let mut rotations: Vec<[f32; 4]> = vec![];
+    for (i, &t) in clip.times.iter().enumerate() {
+        let r = if rows.len() == clip.times.len() { rows[i] }
+            else { gb_motion::reuse::along(&rows, &times, t as f64, clip.duration) };
+        positions.push([r[0], r[1], r[2]].map(|x| (x * s) as f32));
+        let mut q = quat_axis_angle([0., 1., 0.], r[3].to_radians()).map(|x| x as f32);
+        if rotations.last().is_some_and(|a| a.iter().zip(&q).map(|(a,b)| a*b).sum::<f32>() < 0.) {
+            q = q.map(|x| -x);
+        }
+        rotations.push(q);
+    }
+    anyhow::ensure!(positions.iter().flatten().all(|v| v.is_finite()), "clip {}: scaled root journey does not fit glTF", clip.name);
+    out.tracks.push(Track { bone: 0, channel: Channel::Translation(positions) });
+    out.tracks.push(Track { bone: 0, channel: Channel::Rotation(rotations) });
+    Ok(out)
+}
+
 /// Zero-weight socket bones appended to the skeleton (head, mouth, paws, tail tip, recipe.sockets).
 pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<Vec<Value>> {
     let spine = spine_names(recipe);

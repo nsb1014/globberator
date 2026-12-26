@@ -16,7 +16,7 @@ const OUT: Arg = opt("out", "DIR", "folder to write to").need();
 const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
-    flag("root-motion", "move the root bone with the body"),
+    flag("root-motion", "export nominal procedural root travel; explicit authored rootMotion is always exported"),
     flag("dense", "all of the clay, with no smaller detail levels"),
     opt("lods", "20000,8000,3000", "triangles in each detail level"),
     num("texture", "PX", "texture size (1024)"),
@@ -324,6 +324,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("skeleton#constraints", "articulation", "limit joint angle stop bending backwards hinge ball range"),
     ("motion-controls", "motion.clips", "make an action attack jump look crouch squat stand sit lean nod keyframe pose bone rotation custom clip idle breathing"),
     ("motion-controls#start-at-the-rigs-rest-pose", "motion.clips.from", "author animation from rest pose bind no idle no gait underlay direct tracks independent start"),
+    ("motion-controls#travel-along-an-authored-path", "motion.clips.rootMotion", "author explicit root trajectory timed world translation yaw travel path scene hold loop displacement"),
     ("motion-controls#move-the-end-of-a-limb", "motion.clips", "hand foot target location position reach arm forward place hand without angles ik limb end position"),
     ("motion-controls#small-irregular-motion", "motion.clips", "stiff robotic lifeless idle twitch noise irregular natural variation"),
     ("motion-controls#say-when-a-clip-is-on-the-ground", "motion.clips.ground", "floating in the air hover sinks into floor jump leaves the ground swim fly clip ground contact"),
@@ -338,8 +339,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("links", "rig.links", "linkage bars jaw beak piston four bar mechanism closed loop connected rods"),
     ("loose", "loose", "belly jiggle wobble dewlap jowl ears flop sway secondary motion fat bounce drag settle overlap action"),
     ("soft", "soft", "arm presses into belly skin gives way dent squish soft tissue bulge beside contact fat flesh pressure"),
-    ("soft#prescribed-pressure-material", "soft.physical", "prescribed load physical material compressive modulus strain rigid compliant elastic thickness normal pressure pascals stiffness"),
-    ("soft#local-pressure-limits-in-one-contact", "soft.materials", "local pressure material mask patch firmness regional compliance limit one dent shared cap overlapping areas"),
+    ("soft#prescribed-pressure-material", "soft.physical, soft.materials", "prescribed load physical material compressive modulus strain rigid compliant elastic thickness normal pressure pascals stiffness local patch firmness mask"),
     ("soft#causal-loading-and-recovery", "soft.physical.viscosityPaS", "viscoelastic creep viscous viscosity slow loading compression release damped recovery tissue physical retardation time"),
     ("pads", "pads", "lying down rest on ground flatten belly weight seal sit body touches floor flat contact"),
 ];

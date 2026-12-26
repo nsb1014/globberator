@@ -100,6 +100,20 @@ impl Place {
     }
 }
 
+/// Match the explicit world journey shown by the renderer.
+fn pose(asset: &Asset, clip: &Clip, t: f64) -> (Vec<[f64; 9]>, Vec<V3>) {
+    let (mut basis, mut points) = gb_motion::pose_at(asset,Some(clip),t);
+    if let Some((q,shift)) = gb_motion::loose::authored_root_at(clip,t) {
+        for m in &mut basis {
+            for c in m.chunks_exact_mut(3) {
+                c.copy_from_slice(&quat_rotate(q,[c[0],c[1],c[2]]));
+            }
+        }
+        for p in &mut points { *p = add(quat_rotate(q,*p),shift); }
+    }
+    (basis,points)
+}
+
 /// Every path of a clip.
 pub struct Paths<'a> {
     asset: &'a Asset,
@@ -119,7 +133,7 @@ impl<'a> Paths<'a> {
         let clip: &Clip = clips.iter().find(|c| c.name == clip).ok_or_else(|| anyhow::anyhow!("no clip {clip}"))?;
         let held = held.map(|b| {
             let bone = *asset.bone_index.get(b).ok_or_else(|| anyhow::anyhow!("--hold-still: no bone {b}. Bones: {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
-            let (turn, at) = gb_motion::pose_at(asset, Some(clip), poses[0]);
+            let (turn, at) = pose(asset, clip, poses[0]);
             anyhow::Ok((bone, Place(turn[bone], at[bone])))
         }).transpose()?;
         // By the clock, and then the clip's own end.
@@ -138,7 +152,7 @@ impl<'a> Paths<'a> {
     }
 
     fn places(&self, t: f64, of: impl Fn(&Point) -> V3) -> Vec<V3> {
-        let (turn, at) = gb_motion::pose_at(self.asset, Some(self.clip), t);
+        let (turn, at) = pose(self.asset, self.clip, t);
         let hold = self.hold(&turn, &at);
         self.points.iter().map(|p| {
             let q = Place(turn[p.bone], at[p.bone]).at(sub(of(p), self.asset.bones[p.bone].rest));
@@ -148,7 +162,7 @@ impl<'a> Paths<'a> {
 
     fn scene(&self, t: f64) -> Result<Scene> {
         let mut s = gb_render::from_asset(self.asset, Some(self.clip), t, None)?;
-        let (turn, at) = gb_motion::pose_at(self.asset, Some(self.clip), t);
+        let (turn, at) = pose(self.asset, self.clip, t);
         if let Some(h) = self.hold(&turn, &at) {
             let each = |v: &mut Vec<f32>, f: &dyn Fn(V3) -> V3| for p in v.chunks_exact_mut(3) { p.copy_from_slice(&f([p[0], p[1], p[2]].map(f64::from)).map(|x| x as f32)); };
             for m in &mut s.meshes { each(&mut m.positions, &|p| h.at(p)); each(&mut m.normals, &|n| norm(h.turn(n))); }

@@ -147,8 +147,8 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
             ensure!(parent==&asset.bones[bone].name&&len(sub(actual,local))*meters<=1e-7,
                 "motion fit: {key} {kind} marker does not match recorder contact point; use a genuine resolved contact or remove a conflicting socket override");
             let mark=marks.len();
-            marks.push(Landmark{name:format!("@plant:{id}:{kind}"),bone,local:actual});
-            targets.push(Target{mark,view:None,position,sigma:1.,confidence:def.weight,contact:true});
+            marks.push(Landmark{name:format!("@plant:{id}:{kind}"),bone,local:actual,fit_position:false});
+            targets.push(Target{mark,view:None,position,sigma:1.,confidence:def.weight,contact:true,direction:None});
             marker_names.push(name.to_owned());
         }
         out.push(Anchor{id,support:key,start,end,end_local,end_second_lap,targets,marker_names,height_tolerance_m:ht,lateral_tolerance_m:lt});
@@ -333,7 +333,7 @@ mod clock_tests {
         let clip=Clip{name:"clock".into(),duration:1.,times:(0..=30).map(|i|i as f32/30.).collect(),
             tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
         let anchor=Anchor{id:"plant".into(),support:"probe".into(),start:0.701,end:0.9,end_local:0.9,end_second_lap:false,
-            targets:vec![Target{mark:0,view:None,position:[0.;3],sigma:1.,confidence:100.,contact:true}],
+            targets:vec![Target{mark:0,view:None,position:[0.;3],sigma:1.,confidence:100.,contact:true,direction:None}],
             marker_names:vec!["sole".into()],height_tolerance_m:0.002,lateral_tolerance_m:0.01};
         let mut times=vec![0.,0.7,0.7002,1.];
         let clock=add_times(&[anchor],&clip,&mut times,None).unwrap();

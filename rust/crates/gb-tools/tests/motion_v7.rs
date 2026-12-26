@@ -1386,7 +1386,7 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
     let mut v = bodies::walker("Root trajectory");
     v["expectations"] = json!({});
     v["scale"] = json!({"metersPerUnit":0.4});
-    v["motion"] = json!({"include":["turn","cycle","still","brake","cancel"],"clips":{
+    v["motion"] = json!({"include":["turn","cycle","still","brake","cancel","leap","curve"],"clips":{
         "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0.002,-0.02,4],[2,0.03,0.004,-0.04,8]],
             "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]},
         "cycle":{"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[0.5,0,0,0.1,5],[1,0,0,0.2,5],[2,0,0,0.4,0]],
@@ -1394,7 +1394,9 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         "still":{"from":"rest","length":2,"tracks":{"bone:head.rotation":[[0,0,0,0],[2,0,0,0]]}},
         "brake":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.3,0],[2,0,0,0.3,90]],"ground":false},
         "cancel":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.3,0],[2,0,0,0.3,0]],
-            "tracks":{"bone:pelvis.translation":[[0,0,0,0],[1,0,0,-0.3],[2,0,0,-0.3]]},"ground":false}
+            "tracks":{"bone:pelvis.translation":[[0,0,0,0],[1,0,0,-0.3],[2,0,0,-0.3]]},"ground":false},
+        "leap":{"from":"rest","rootMotion":[[0,0,0,0,0],[0.3,0,0.4,0.6,0],[0.6,0,0,1.2,0]],"ground":false},
+        "curve":{"from":"rest","rootMotion":[[0,0,0,0,0],[0.5,0.3,0,0.6,15],[1,0.8,0,1.1,40],[1.5,1.4,0,1.4,80]],"ground":false}
     }});
     write_json(&recipe,&v);
     let a=game(&recipe,&tmp.join("a"),false);
@@ -1412,7 +1414,12 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         for i in 0..=120 {
             let t=i as f64/60.;
             let w=glb_world_at(glb,Some("turn"),t);
-            let eased = |t: f64| { let u=t.fract(); t.floor() + u*u*(3.-2.*u) };
+            let eased = |t: f64| {
+                // Equal secants on both segments: tangent 1 at the middle,
+                // zero at both endpoints. End value is exact.
+                let u=t.fract();
+                t.floor() + u*u*(3.-2.*u) + if t<1. { -u*u*(1.-u) } else { u*(1.-u)*(1.-u) }
+            };
             // GLB lerps the baked keys, not the cubic itself.
             let e=(eased((i/2) as f64/30.)+eased(((i+1)/2) as f64/30.))*0.5;
             for (k, expect) in [0.006*e,0.0008*e,-0.008*e].iter().enumerate() {
@@ -1439,6 +1446,24 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         let seam = [30.*(root_z("cycle",1./30.)-root_z("cycle",0.)),30.*(root_z("cycle",2.)-root_z("cycle",2.-1./30.))];
         eprintln!("cycle seam speeds: {seam:?} m/s");
         assert!((seam[0]-seam[1]).abs()<1e-5);
+        // Reviewer leap: the apex is a vertical reversal, not a horizontal stop.
+        let leap_speed=|i:i32| 30.*(root_z("leap",(i+1) as f64/30.)-root_z("leap",i as f64/30.));
+        let apex = [leap_speed(8),leap_speed(9)];
+        eprintln!("leap apex horizontal speeds: {apex:?} m/s");
+        assert!(apex.iter().all(|s| *s>0.7) && (apex[0]-apex[1]).abs()<1e-5);
+        let leap=glb_world_at(glb,Some("leap"),0.3)["root"].0;
+        assert!((leap[1]-0.16).abs()<2e-6 && (leap[2]-0.24).abs()<2e-6);
+        // Both horizontal components change slope across two moving keys.
+        let curve_speed=|i:i32| {
+            let a=glb_world_at(glb,Some("curve"),i as f64/30.)["root"].0;
+            let b=glb_world_at(glb,Some("curve"),(i+1) as f64/30.)["root"].0;
+            30.*(b[0]-a[0]).hypot(b[2]-a[2])
+        };
+        for i in [15,30] {
+            let adjacent=[curve_speed(i-1),curve_speed(i)];
+            eprintln!("curve {i}/30s horizontal speeds: {adjacent:?} m/s");
+            assert!(adjacent.iter().all(|v| *v>0.35) && (adjacent[1]-adjacent[0]).abs()<0.08);
+        }
         let c0=glb_world_at(glb,Some("cycle"),0.);
         let c1=glb_world_at(glb,Some("cycle"),2.);
         for name in ["root","pelvis","chest","fore_paw_L","fore_paw_R","head"] {

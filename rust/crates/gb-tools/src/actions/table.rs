@@ -340,6 +340,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("loose", "loose", "belly jiggle wobble dewlap jowl ears flop sway secondary motion fat bounce drag settle overlap action"),
     ("soft", "soft", "arm presses into belly skin gives way dent squish soft tissue bulge beside contact fat flesh pressure"),
     ("soft#prescribed-pressure-material", "soft.physical", "prescribed load physical material compressive modulus strain rigid compliant elastic thickness normal pressure pascals stiffness"),
+    ("soft#local-pressure-limits-in-one-contact", "soft.materials", "local pressure material mask patch firmness regional compliance limit one dent shared cap overlapping areas"),
     ("soft#causal-loading-and-recovery", "soft.physical.viscosityPaS", "viscoelastic creep viscous viscosity slow loading compression release damped recovery tissue physical retardation time"),
     ("pads", "pads", "lying down rest on ground flatten belly weight seal sit body touches floor flat contact"),
 ];

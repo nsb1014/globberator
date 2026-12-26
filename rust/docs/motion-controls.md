@@ -75,10 +75,12 @@ route, add `rootMotion` as timed rows
 `[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
 units (scaled once on export); positive yaw turns +Z toward +X. Begin
 with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
-One-shot keys ease exactly like direct bone tracks. Cyclic paths carry
+Path keys carry velocity through intermediate samples and brake at holds
+or reversals. One-shots ease in/out at the endpoints; cyclic paths carry
 velocity through the displaced seam, keeping constant-speed keys at
-constant speed. They can therefore differ from eased local bone tracks.
-Both are baked at the clip's sample rate; yaw is authored unwrapped.
+constant speed. Equal moving middle keys on a local bone track and path
+need not cancel; use a scene hold for a fixed foot. Both are baked at the
+clip's sample rate; yaw is authored unwrapped.
 The scene-root track is exported even without `--root-motion`, which
 still controls the old nominal-speed export for procedural clips.
 

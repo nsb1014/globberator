@@ -226,15 +226,15 @@ fn root_path(clip: &str, spec: &Value) -> Result<Option<Vec<[f64; 5]>>> {
     Ok(Some(rows))
 }
 
-/// One-shots use the direct bone-track ease. Periodic journeys inherit
-/// adjacent secants through the displaced seam, rather than stopping at
-/// every key. A shape-preserving tangent per coordinate avoids overshoot,
-/// and equal secants give exactly constant velocity, including at the seam.
+/// Journeys carry speed through intermediate keys. A shape-preserving
+/// tangent per coordinate avoids overshoot and stops/resumes where adjacent
+/// secants disagree. One-shots ease in/out at their endpoints; loops inherit
+/// adjacent secants through the displaced seam (constant speed if equal).
 fn sample_root_path(path: &[[f64; 5]], duration: f64, frames: usize, looped: bool, name: &str) -> Result<Vec<[f64; 4]>> {
     let last = path.len() - 1;
     let secant = |i: usize, k: usize| (path[i+1][k] - path[i][k]) / (path[i+1][0] - path[i][0]);
     let tangent = |i: usize, k: usize| {
-        if !looped { return 0.; }
+        if !looped && (i == 0 || i == last) { return 0.; }
         let prev = if i == 0 || i == last { last - 1 } else { i - 1 };
         let next = if i == last { 0 } else { i };
         let a = secant(prev, k);
@@ -258,9 +258,7 @@ fn sample_root_path(path: &[[f64; 5]], duration: f64, frames: usize, looped: boo
             let a = path[i][k];
             let b = path[i+1][k];
             let eased = a + (b - a) * e;
-            if !looped { eased } else {
-                eased + h * (u*(1.-u)*(1.-u)*tangent(i,k) - u*u*(1.-u)*tangent(i+1,k))
-            }
+            eased + h * (u*(1.-u)*(1.-u)*tangent(i,k) - u*u*(1.-u)*tangent(i+1,k))
         })
     }).collect();
     ensure!(travel.iter().flatten().all(|v| (*v as f32).is_finite()),

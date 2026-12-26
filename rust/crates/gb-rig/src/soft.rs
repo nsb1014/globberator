@@ -16,13 +16,15 @@ use gb_core::{bvh::Bvh, json, math::*};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub const KEYS: [&str; 16] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note", "physical"];
+pub const KEYS: [&str; 17] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note", "physical", "materials"];
 /// More than this share of the way through to the other side would fold the skin.
 const MOST: f64 = 0.4;
 #[derive(Clone)]
 pub struct Soft {
     /// Optional one-way, prescribed-pressure compression of this masked area.
     pub physical: Option<Physical>,
+    /// Local static pressure limits on this contact operation; never separate dents.
+    pub materials: Vec<MaterialLayer>,
     /// Its name in the recipe, with the side of a pair.
     pub name: String,
     /// The name without the side.
@@ -51,6 +53,14 @@ pub struct Soft {
     pub skin: std::sync::Arc<Vec<Place>>,
     /// For each vertex past the clay, the clay's own that it goes with.
     pub carried: std::sync::Arc<Vec<Option<usize>>>,
+}
+
+#[derive(Clone)]
+pub struct MaterialLayer {
+    pub name: String,
+    pub mask: Mask,
+    pub falloff: f64,
+    pub physical: Physical,
 }
 
 /// A vertex of soft skin.
@@ -175,7 +185,32 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
-            out.push(Soft { physical: physical.clone(), name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, given: ["edge", "spread"].map(|k| !v[k].is_null()), edge, spread,
+            let mut materials = vec![];
+            if let Some(layers) = v.get("materials") {
+                let path = format!("{root}/materials");
+                let layers = layers.as_object().ok_or_else(|| bad(path.clone(), "materials is an object of named local pressure limits", "Give named {mask,physical} objects"))?;
+                if physical.as_ref().and_then(Physical::retardation).is_some() && !layers.is_empty() {
+                    return Err(bad(path, "local materials cannot yet share causal timing", "Use one homogeneous viscous physical material, or static local materials"));
+                }
+                for (layer_name, layer) in layers {
+                    let path = format!("{root}/materials/{}", gb_core::diagnostic::pointer(layer_name));
+                    if layer_name.is_empty() || !layer_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                        return Err(bad(path, "its name is letters, digits and _", "Rename it"));
+                    }
+                    if !layer.is_object() { return Err(bad(path, "each material is an object", "Give mask and physical")); }
+                    unknown(layer, &["mask", "falloff", "physical"], &path, name, "local prescribed-pressure material")?;
+                    let physical = Physical::read(&layer["physical"], &format!("{path}/physical"), name)?;
+                    if physical.retardation().is_some() {
+                        return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", "Use one homogeneous viscous physical material, or omit viscosityPaS"));
+                    }
+                    let falloff = number(layer, "falloff", &path, name, falloff, 1e-6, 10.0)?;
+                    let local_mask = layer.get("mask").ok_or_else(|| bad(format!("{path}/mask"), "a local material needs a mask", "Give the region of this contact operation to limit"))?;
+                    let local_mask = crate::sculpt::mask(scene, local_mask, &f, radius, falloff + 2.0 * scene.voxel, &format!("{path}/mask"), name, suffix)?;
+                    materials.push(MaterialLayer { name: layer_name.clone(), physical, mask: local_mask, falloff });
+                }
+                materials.sort_by(|a, b| a.name.cmp(&b.name));
+            }
+            out.push(Soft { physical: physical.clone(), materials, name: format!("{name}{suffix}"), id: name.clone(), by: by.clone(), mask, falloff, firm: firm.clone(), depth, given: ["edge", "spread"].map(|k| !v[k].is_null()), edge, spread,
                 bulge: n("bulge", 1.0, 0.0, 1.0)?, release: n("release", 0.1, 0.0, 10.0)?, ease: n("ease", 0.07, 0.0, 1.0)?, shapes: n("shapes", 24.0, 1.0, 128.0)? as usize, skin: Default::default(), carried: Default::default() });
         }
     }
@@ -332,6 +367,28 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
         row["physical"] = physical.report();
         row["physical"]["resolvedMaxInUnits"] = json!(skin.iter().map(|p| p.deep).fold(0.0, f64::max));
         row["vertices"] = json!(skin.iter().filter(|p| p.deep > 0.0).count());
+    }
+    // Resolve local assignments only where this operation can deform. These
+    // contribute to the same shared static cap as homogeneous materials. They
+    // do not get their own normals, swelling, presses or animation shapes.
+    if !soft.materials.is_empty() {
+        let mut rows = serde_json::Map::new();
+        for layer in &soft.materials {
+            let compression = layer.physical.limit();
+            let mut covered = 0usize;
+            let mut full = 0usize;
+            let mut area = 0.0;
+            for p in skin.iter().filter(|p| p.deep > 0.0 || p.swell > 0.0) {
+                let share = crate::pads::share(asset, p.vertex, &layer.mask, layer.falloff, 0.0, &soft.firm);
+                if share <= 0.0 { continue; }
+                limits.push((p.vertex, share, compression));
+                covered += 1;
+                full += usize::from(share >= 1.0 - 1e-9);
+                area += share * p.area;
+            }
+            rows.insert(layer.name.clone(), json!({"physical":layer.physical.report(),"vertices":covered,"fullVertices":full,"weightedArea":round_dp(area,4)}));
+        }
+        row["materials"] = Value::Object(rows);
     }
     Ok((skin, under, row, limits))
 }

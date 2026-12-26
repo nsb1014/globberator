@@ -11,14 +11,21 @@
     {"id": "r3", "y": 0.7, "z": 0.3, "w": 0.2, "h": 0.18},
     {"id": "r4", "y": 0.7, "z": 0.5, "w": 0.15, "h": 0.14}
   ],
-  "rig": {"spine": [{"name": "pelvis", "station": "r1"}, {"name": "chest", "station": "r2"}, {"name": "head", "station": "r4"}]},
+  "rig": {"spine": [{"name": "pelvis", "station": "r1"}, {"name": "chest", "station": "r2"}, {"name": "head", "station": "r4"}],
+    "constraints": {
+      "pelvis": {"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-25,25],"translation":[[-0.1,0.1],[-0.25,0.25],[-0.1,0.1]]},
+      "chest": {"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]},
+      "head": {"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
+    }},
   "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.04}},
   "limbs": [
     {"uid": "forewing", "role": "wing", "mount": {"bind": ["r2", "r3", 0.7], "theta": 25, "depth": 0.85},
+      "articulation": {"each": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":100,"twist":[-80,80]}, "first": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":145,"twist":[-80,80]}, "last": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":60,"twist":[-45,45]}},
       "terminal": "tip", "segments": [[0.6, 0.05, 0.1], [0.6, 0.05, 0.1]], "radii": [0.05, 0.03, 0.02], "rootBlend": 0.05,
       "shapes": [{"type": "loft", "across": [0, 0, 1],
         "rings": [[0, 0, -0.05, 0.16, 0.03], [0.6, 0.05, 0.05, 0.2, 0.026], [1.2, 0.1, 0.18, 0.05, 0.018]]}]},
     {"uid": "hindwing", "role": "wing", "mount": {"bind": ["r1", "r2", 0.6], "theta": 25, "depth": 0.85},
+      "articulation": {"each": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":100,"twist":[-80,80]}, "first": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":145,"twist":[-80,80]}, "last": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":60,"twist":[-45,45]}},
       "terminal": "tip", "segments": [[0.5, 0, -0.25], [0.3, 0, -0.35]], "radii": [0.05, 0.03, 0.02], "rootBlend": 0.05,
       "shapes": [{"type": "loft", "across": [0, 0, 1],
         "rings": [[0, 0, -0.08, 0.1, 0.03], [0.4, 0, -0.22, 0.16, 0.026], [0.8, 0, -0.55, 0.06, 0.018]]}],

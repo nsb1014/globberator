@@ -7,6 +7,8 @@ fn recipe(bend: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("traced", "blank").unwrap();
     r["parts"] = json!([{"uid": "pole", "part": "prims", "mirror": true, "surface": "independent", "mount": {"bind": ["r0", "r1", 0.5], "theta": 45, "depth": 1},
         "params": {"joint": true, "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.3, 0], "r": [0.03, 0.03]}]}}]);
+    // Fixed intent across comparison variants; the right pole stays rigid.
+    r["rig"]["constraints"]["pole_L"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":80});
     r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "tracks": {"bone:pole_L.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}}});
     r
 }
@@ -101,6 +103,10 @@ fn a_marker_shows_a_turn_that_the_far_end_does_not() {
     // The pole turns about its own length while the chest swings under it.
     let mut r = recipe(0.0);
     r["parts"][0]["mount"]["theta"] = json!(90);
+    // This distinct marker control twists the pole about Y, instead of the
+    // path-arc fixture's X hinge, while its trunk turns about X.
+    r["rig"]["constraints"]["pole_L"] = json!({"type":"hinge","axis":[0,1,0],"min":0,"max":60});
+    r["rig"]["constraints"]["pelvis"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":25});
     r["motion"]["clips"]["nod"]["tracks"] = json!({"bone:pole_L.rotation": [[0, 0, 0, 0], [0.5, 0, 60, 0], [1, 0, 0, 0]], "bone:pelvis.rotation": [[0, 0, 0, 0], [0.5, 25, 0, 0], [1, 0, 0, 0]]});
     let go = |names: &[&str], hold: Option<&str>| Bench::default().draw(None, &r, &TryArgs { hold_still: hold.map(String::from), ..args(names) }, false).unwrap().report["paths"].clone();
     let length = |p: &Value, n: &str| p[n]["length"].as_f64().unwrap();

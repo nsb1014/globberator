@@ -1,0 +1,112 @@
+//! Global zero-range contract on actual authored motion; no literal lock or
+//! guessed role. These controls are deliberately generic procedural bodies.
+mod common;
+use gb_core::{math::*,Recipe};
+use gb_motion::{Channel,Clip,Track};
+use serde_json::{json,Value};
+
+fn recipe()->Value{
+    let mut r=common::blank(&[[0.2,-0.3,0.12,0.1],[0.25,0.,0.14,0.12],[0.3,0.3,0.09,0.08]],&["base","chest","head"]);
+    r["scale"]=json!({"metersPerUnit":0.7});
+    r["skeleton"]=json!({"joints":[{"id":"probe","parent":"chest","at":[0.04,0.09,0.05],"radius":0.03},
+        {"id":"tip","parent":"probe","at":[0.05,0.08,0.02],"radius":0.02}]});
+    r
+}
+fn clip(r:&mut Value,tracks:Value){
+    r["motion"]=json!({"fps":30,"include":["act"],"clips":{"act":{"from":"rest","ground":false,"length":1,"tracks":tracks}}});
+}
+fn build(r:&Value,label:&str,extra:&[&str])->anyhow::Result<Value>{
+    let dir=common::scratch(label);let p=dir.join("recipe.json");
+    common::write_json(&p,r);
+    let out=dir.join("out");
+    let mut a=vec!["build",p.to_str().unwrap(),"--out",out.to_str().unwrap(),"--lods","3000,1500,700","--texture","128"];
+    a.extend_from_slice(extra);common::cli(&a)
+}
+fn failure(r:&Value,label:&str)->String{
+    format!("{:#}",build(r,label,&[]).unwrap_err())
+}
+#[test]
+fn default_zero_declares_no_lock_and_geometry_only_still_builds(){
+    let mut r=recipe();clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,25,0,0]]}));
+    assert!(build(&r,"joint-intent-geometry-only",&["--no-anim"]).is_ok());
+    let e=failure(&r,"joint-intent-zero-rotation");
+    assert!(e.contains("jointIntent")&&e.contains("probe")&&e.contains("zero allowed rotation"),"{e}");
+    clip(&mut r,json!({}));
+    let out=build(&r,"joint-intent-zero-still",&[]).unwrap();
+    assert_eq!(out["validation"]["errors"],0);
+    let rr=Recipe::from_value(r).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&a,&rr).unwrap();
+    let b=a.bone_index["probe"];
+    assert!(matches!(table.rows[b].intent.rotation,gb_rig::joint_limits::RotationIntent::Undeclared));
+    assert!(matches!(table.rows[b].intent.effective_rotation(),gb_rig::joint_limits::Limit::Zero));
+}
+#[test]
+fn priority_overwrites_and_eased_full_turns_cannot_hide_undeclared_motion(){
+    let mut r=recipe();clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,360,0,0]]}));
+    let e=failure(&r,"joint-intent-full-turn");
+    assert!(e.contains("Euler sweep")&&e.contains("probe"),"{e}");
+    clip(&mut r,json!({"bone:probe.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1,360,0,0]]}}));
+    assert!(build(&r,"joint-intent-continuous-hold",&[]).is_ok());
+    clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,20,0,0]]}));
+    r["motion"]["clips"]["act"]["overlay"]=json!({"bone:probe.rotation":[[0,0,0,0],[1,-20,0,0]]});
+    assert!(failure(&r,"joint-intent-cancel").contains("explicitly requests rotation"));
+    clip(&mut r,json!({}));
+    r["motion"]["clips"]["act"]["ops"]=json!([
+        {"id":"sweep","op":"wave","chain":"bone:probe","axis":[1,0,0],"amp":20,"cycles":1,"start":0,"end":1}
+    ]);
+    let e=failure(&r,"joint-intent-typed-wave");
+    assert!(e.contains("jointIntent")&&e.contains("probe"),"{e}");
+}
+#[test]
+fn explicit_nonzero_pose_and_actual_declared_bounds_not_bind_pose_are_checked(){
+    let mut r=recipe();
+    r["rig"]["constraints"]=json!({"probe":{"type":"hinge","axis":[1,0,0],"min":10,"max":40}});
+    clip(&mut r,json!({"bone:probe.rotation":[[0,20,0,0],[1,35,0,0]]}));
+    assert!(build(&r,"joint-intent-nonzero-pose",&[]).is_ok());
+    clip(&mut r,json!({}));
+    let e=failure(&r,"joint-intent-omitted");
+    assert!(e.contains("probe")&&e.contains("declared rotation range"),"{e}");
+    clip(&mut r,json!({"bone:probe.rotation":[[0,20,0,0],[1,60,0,0]]}));
+    assert!(failure(&r,"joint-intent-outside").contains("declared rotation range"));
+    // This is an explicitly declared zero-width allowed pose, not a
+    // permanent lock. Bind identity is not an animated allowed pose here.
+    r["rig"]["constraints"]["probe"]["min"]=json!(25);
+    r["rig"]["constraints"]["probe"]["max"]=json!(25);
+    clip(&mut r,json!({"bone:probe.rotation":[[0,25,0,0],[1,25,0,0]]}));
+    assert!(build(&r,"joint-intent-explicit-constant-pose",&[]).is_ok());
+}
+#[test]
+fn translation_uses_placed_frame_and_scale_is_independently_declared(){
+    let mut r=recipe();
+    r["skeleton"]["joints"][0]["rotate"]=json!([0,0,90]);
+    r["skeleton"]["joints"][0]["constraint"]=json!({"translation":[[0,0],[-0.04,0.04],[0,0]]});
+    // Local declared Y is actual rest-world -X on this placed joint.
+    clip(&mut r,json!({"bone:probe.translation":[[0,0,0,0],[1,0.03,0,0]]}));
+    assert!(build(&r,"joint-intent-local-translation",&[]).is_ok());
+    clip(&mut r,json!({"bone:probe.translation":[[0,0,0,0],[1,0,0.03,0]]}));
+    assert!(failure(&r,"joint-intent-wrong-translation-axis").contains("zero-range coordinate"));
+    let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let b=a.bone_index["tip"];
+    let clip=Clip{name:"scale_probe".into(),duration:1.,times:vec![0.,1.],tracks:vec![Track{bone:b,channel:Channel::Scale(vec![[1.,1.,1.],[1.,1.1,1.]])}],
+        report:json!({}),shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
+    assert!(gb_motion::intent::require_baked(&a,&rr,&[clip.clone()]).unwrap_err().to_string().contains("scale"));
+    r["rig"]["constraints"]=json!({"tip":{"scale":[[1,1],[0.9,1.2],[1,1]]}});
+    let rr=Recipe::from_value(r).unwrap();
+    assert!(gb_motion::intent::require_baked(&a,&rr,&[clip]).is_ok());
+}
+#[test]
+fn authored_rotated_heading_tracks_remain_in_original_actual_bind_axes(){
+    let mut r=recipe();
+    for s in r["spine"].as_array_mut().unwrap(){s["x"]=s["z"].clone();s["z"]=json!(0.);}
+    r["limbs"]=json!([common::limb("leg","leg",json!(["r0","r1",0.6]),145.,0.7,
+        json!([[0.,-0.1,0.03],[0.,-0.11,-0.02]]),json!([0.035,0.028,0.02]))]);
+    r["rig"]["constraints"]=json!({"chest":{"type":"hinge","axis":[1,0,0],"min":-30,"max":40}});
+    clip(&mut r,json!({"bone:chest.rotation":[[0,0,0,0],[0.5,30,0,0],[1,30,0,0]]}));
+    let out=build(&r,"joint-intent-turned-direct",&[]).unwrap();
+    let g=gb_render::scene::GlbAsset::load(&std::fs::read(out["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let joints=g.joint_transforms(Some("act"),0.5).unwrap();
+    let chest=joints.iter().find(|j|j.name=="chest").unwrap();
+    let x=norm(chest.basis[0]);let y=norm(chest.basis[1]);
+    assert!(len(sub(x,[1.,0.,0.]))<1e-4,"world X was reinterpreted: {x:?}");
+    assert!(len(sub(y,[0.,30_f64.to_radians().cos(),30_f64.to_radians().sin()]))<1e-3,"{y:?}");
+}

@@ -30,7 +30,7 @@ use std::f64::consts::PI;
 
 pub use gb_rig::joint_limits::Limit;
 pub(crate) use gb_rig::joint_limits::project;
-use gb_rig::joint_limits::{angle_wrap,quat_angle};
+use gb_rig::joint_limits::quat_angle;
 
 /// The bones of an assembled asset with their limits.
 pub struct Body {
@@ -48,12 +48,23 @@ fn invalid(code: &'static str, id: &str, path: String, message: String, fix: &st
 }
 
 impl Body {
-    pub fn new(_recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Body> {
+    pub fn new(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Body> {
         let names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
         let parent = asset.bones.iter().map(|b| b.parent).collect();
         let rest = asset.bones.iter().map(|b| b.rest).collect();
-        let table=gb_rig::joint_limits::JointTable::new(asset)?;
-        let (limits,sources)=table.rows.iter().map(|r|r.reach_limit(asset.layout.spine.is_some()&&!asset.layout.limbs.is_empty())).unzip();
+        let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
+        let (limits,sources)=table.rows.iter().map(|r|{
+            let limit=r.intent.effective_rotation();
+            let source=match &r.intent.rotation{
+                gb_rig::joint_limits::RotationIntent::Undeclared=>"undeclared",
+                gb_rig::joint_limits::RotationIntent::Unresolved{..}=>"unresolved",
+                gb_rig::joint_limits::RotationIntent::Declared{source,..} if source.starts_with("/skeleton/")=>"constraint",
+                gb_rig::joint_limits::RotationIntent::Declared{source,..} if source.starts_with("/rig/constraints/")=>"rig.constraints",
+                gb_rig::joint_limits::RotationIntent::Declared{..} if r.declared_bend.is_some()=>"bendLimits",
+                gb_rig::joint_limits::RotationIntent::Declared{..}=>"articulation",
+            };
+            (limit,source)
+        }).unzip();
         Ok(Body { names, parent, rest, limits, sources, joint_table:table })
     }
 
@@ -169,7 +180,14 @@ fn two_link(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, pole: Opt
     let r0 = body.rest[c0];
     let to_rest = |x: V3| add(r0, quat_rotate(quat_conj(base), sub(x, p[c0])));
     let t = to_rest(target);
-    let pole = pole.map(to_rest);
+    let pole=pole.map(to_rest).or_else(||{
+        let a=sub(body.rest[c1],r0);let b=sub(body.rest[c2],body.rest[c1]);
+        if len(cross(a,b))>1e-6*len(a)*len(b){return None;}
+        let frame=body.joint_table.rows[c0].intent.reference_frame()?;
+        let toward=norm(sub(t,r0));
+        let side=frame.into_iter().map(|v|sub(v,scale(toward,dot(v,toward)))).max_by(|a,b|len(*a).total_cmp(&len(*b)))?;
+        Some(add(r0,side))
+    });
     let (wv, v) = (sub(body.rest[c1], r0), sub(body.rest[c2], body.rest[c1]));
     let d = len(sub(t, r0));
     let (axis, lo, hi) = match &body.limits[c1] {
@@ -178,7 +196,10 @@ fn two_link(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, pole: Opt
             let bend = cross(wv, v);
             let axis = if len(bend) > 1e-9 { norm(bend) }
                 else if let Some(pl) = pole.map(|pl| cross(sub(t, r0), sub(pl, r0))).filter(|n| len(*n) > 1e-9) { norm(pl) }
-                else { let a = cross(wv, [0.0, 1.0, 0.0]); if len(a) > 1e-9 { norm(a) } else { norm(cross(wv, [1.0, 0.0, 0.0])) } };
+                else {
+                    let frame=body.joint_table.rows[c1].intent.reference_frame().expect("declared free joint reference");
+                    frame.into_iter().map(|a|cross(wv,a)).max_by(|a,b|len(*a).total_cmp(&len(*b))).map(norm).unwrap()
+                };
             (axis, -PI, PI)
         }
     };
@@ -192,7 +213,7 @@ fn two_link(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, pole: Opt
     if r > 1e-12 {
         let phi = b.atan2(a);
         let k = (c / r).clamp(-1.0, 1.0).acos();
-        for th in [phi + k, phi - k, phi, phi + PI] { candidates.push(angle_wrap(th).clamp(lo, hi)); }
+        for th in [phi + k, phi - k, phi, phi + PI] { candidates.push(gb_rig::joint_limits::nearest_equivalent(th,lo,hi,None).clamp(lo,hi)); }
     }
     let theta = candidates.into_iter().min_by(|x, y| {
         let (ex, ey) = ((reach(*x) - d).abs(), (reach(*y) - d).abs());
@@ -284,9 +305,15 @@ fn iterate(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, max: usize
         for &i in &chain[..n - 1] {
             let base = body.parent[i].map_or(ID, |b| w[b]);
             match &body.limits[i] {
-                Limit::Fixed => {}
-                Limit::Hinge { axis, .. } => dofs.push(Dof { joint: i, axis: quat_rotate(base, *axis), hinge: true }),
-                _ => for a in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] { dofs.push(Dof { joint: i, axis: a, hinge: false }); },
+                Limit::Fixed|Limit::Zero => {}
+                Limit::Hinge{axis,min,max,..}=>{
+                    if max-min>1e-12{dofs.push(Dof{joint:i,axis:quat_rotate(base,*axis),hinge:true});}
+                }
+                Limit::Free|Limit::Swing{..}=>{
+                    let frame=body.joint_table.rows[i].intent.reference_frame().expect("declared rotation reference");
+                    let allowed=match body.limits[i]{Limit::Swing{cone,twist,..}=>[cone>1e-12,cone>1e-12,twist[1]-twist[0]>1e-12],_=>[true;3]};
+                    for (a,on) in frame.into_iter().zip(allowed){if on{dofs.push(Dof{joint:i,axis:quat_rotate(base,a),hinge:false});}}
+                }
             }
         }
         let err = { let d = sub(target, e); let m = len(d); if m > trust * span { scale(d, trust * span / m) } else { d } };
@@ -427,6 +454,10 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let at = |a: &Aim| match a { Aim::Point(x) => *x, Aim::Bone(b) => p[*b] };
         let target = at(&s.target);
         let pole = s.pole.as_ref().map(at);
+        for &i in &s.chain[..s.chain.len()-1]{
+            let h=if let Limit::Hinge{axis,min,max,..}=body.limits[i]{gb_rig::joint_limits::hinge_angle(pose.q[i],axis,min,max,Some(pose.hinge[i]))}else{0.};
+            let(q,h,_)=project(&body.limits[i],pose.q[i],h);pose.q[i]=q;pose.hinge[i]=h;
+        }
         let two = s.chain.len() == 3 && matches!(body.limits[s.chain[0]], Limit::Free)
             && matches!(body.limits[s.chain[1]], Limit::Free | Limit::Hinge { .. });
         if s.solver == "twoLink" && !two {
@@ -452,7 +483,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
             .map(|(i, l)| json!({"joint": body.names[i], "limit": l, "source": body.sources[i]})).collect();
         let joints: Vec<Value> = s.chain.iter().map(|&i| {
             let mut v = json!({"joint": body.names[i], "position": p[i], "rotation": pose.q[i], "world": w[i], "limit": match &body.limits[i] {
-                Limit::Free => "free", Limit::Fixed => "fixed", Limit::Hinge { .. } => "hinge", Limit::Swing { .. } => "swing" }, "source": body.sources[i]});
+                Limit::Free => "free", Limit::Fixed => "fixed", Limit::Zero => "undeclared", Limit::Hinge { .. } => "hinge", Limit::Swing { .. } => "swing" }, "source": body.sources[i]});
             if let Limit::Hinge { reference, min, max, .. } = &body.limits[i] {
                 v["degrees"] = json!((pose.hinge[i] + reference).to_degrees());
                 v["range"] = json!([(min + reference).to_degrees(), (max + reference).to_degrees()]);
@@ -489,7 +520,7 @@ pub struct ReachRange { pub min: f64, pub max: f64, pub exact: bool }
 pub fn reach_range(body: &Body, chain: &[usize]) -> ReachRange {
     let (root, end) = (chain[0], chain[chain.len() - 1]);
     let mut pivots = vec![root];
-    pivots.extend(chain[1..chain.len() - 1].iter().copied().filter(|&i| !matches!(body.limits[i], Limit::Fixed)));
+    pivots.extend(chain[1..chain.len() - 1].iter().copied().filter(|&i| !matches!(body.limits[i], Limit::Fixed|Limit::Zero)));
     pivots.push(end);
     let links: Vec<V3> = pivots.windows(2).map(|w| sub(body.rest[w[1]], body.rest[w[0]])).collect();
     let lens: Vec<f64> = links.iter().map(|v| len(*v)).collect();

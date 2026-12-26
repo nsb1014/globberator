@@ -224,7 +224,7 @@ fn limits_overlay(img: &mut Image, asset: &Asset, body: &crate::reach::Body, vie
         let r = len(d).min(0.12 * extent);
         let d = scale(norm(d), r);
         match limit {
-            crate::reach::Limit::Free => continue,
+            crate::reach::Limit::Free|crate::reach::Limit::Zero => continue,
             crate::reach::Limit::Fixed => { line(img, at(o), at(o), PLUM, 3); }
             crate::reach::Limit::Hinge { axis, min, max, .. } => {
                 let n = 24;
@@ -257,6 +257,7 @@ fn limit_rows(body: &crate::reach::Body) -> Value {
         let row = match l {
             Limit::Free => return None,
             Limit::Fixed => json!({"kind": "fixed"}),
+            Limit::Zero => json!({"kind": "undeclared"}),
             Limit::Hinge { axis, min, max, reference } => json!({"kind": "hinge", "axis": axis, "min": r(*min), "max": r(*max), "restBend": r(*reference)}),
             Limit::Swing { axis, cone, twist } => json!({"kind": "swing", "axis": axis, "cone": r(*cone), "twist": [r(twist[0]), r(twist[1])]}),
         };

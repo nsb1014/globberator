@@ -13,6 +13,7 @@ pub mod contour;
 pub mod json;
 pub mod diagnostic;
 pub mod identity;
+pub mod joint_intent;
 
 pub use math::*;
 pub use pchip::{linspace, Pchip};

@@ -2,9 +2,8 @@
 //! symmetry, joint limits and axes, and the one routing decision that
 //! `motion plan`, animation discovery and baking all consume.
 //!
-//! Legacy routing is derived from the same data: a rig whose supports are one
-//! foreleg pair and one hindleg pair keeps the quadruped engine for clips the
-//! animator cannot play, and every use of it is reported.
+//! No role-based legacy animation fallback: unsupported actions need explicit
+//! generic schedules or direct tracks.
 use crate::anim::Animator;
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
@@ -12,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 /// The decision for one clip name.
 pub struct Route {
-    /// animator, quadruped or (on error) none.
+    /// The animator route; errors report unavailable actions.
     pub engine: &'static str,
     pub reason: &'static str,
     /// The spec the recorder bakes: the authored spec with any support-group
@@ -85,15 +84,6 @@ pub fn wave(an: &Animator) -> Vec<Vec<String>> {
     side(true).chain(side(false)).map(|si| vec![an.limb(si).key.clone()]).collect()
 }
 
-pub fn legacy_quadruped(an: &Animator, recipe: &Recipe) -> bool {
-    let roles: Vec<&str> = recipe.limbs().iter().filter_map(|l| j::s(l, "role")).collect();
-    roles.contains(&"foreleg") && roles.contains(&"hindleg") && pairs(an).len() == 2
-}
-
-fn legacy_roles(recipe: &Recipe) -> bool {
-    let roles: Vec<&str> = recipe.limbs().iter().filter_map(|l| j::s(l, "role")).collect();
-    roles.contains(&"foreleg") && roles.contains(&"hindleg")
-}
 
 /// The rig's capabilities as reported by `motion plan`.
 pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
@@ -151,8 +141,6 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
         .filter(|l| l.role == "tail")
         .map(|l| l.key.as_str())
         .collect();
-    let quadruped = legacy_quadruped(an, recipe);
-    let roles = legacy_roles(recipe);
     // Contacts on authored joints. A branch whose tip carries both a heel and
     // a toe is a support (its chain is listed in `chains`, under the tip's
     // name); any other contact is a reported point, not planted.
@@ -178,9 +166,7 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
         "symmetry": rig.limbs.iter().filter(|l| l.side > 0.).filter_map(|l| rig.limbs.iter()
             .find(|o| o.uid == l.uid && o.side == -l.side).map(|o| json!([l.key, o.key]))).collect::<Vec<_>>(),
         "clips": an.clips,
-        "legacy": {"quadruped": quadruped, "roles": roles,
-            "fallbackClips": if quadruped { json!(["trot","gallop","sniff"]) } else if roles { json!(["gallop","sniff"]) } else { json!([]) },
-            "note": "Recipes with foreleg and hindleg roles keep the quadruped engine for clips the animator cannot play. Rigs with three or more support pairs use support groups for trot; their gallop and sniff keep the quadruped engine with a partial-fallback warning, as before support groups."},
+
     })
 }
 
@@ -438,8 +424,8 @@ fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result
         return Ok(Route { engine: "animator", reason: "stock animator", spec: None, gait: None, diagnostics: vec![] });
     }
     let pair_count = pairs(an).len();
-    if name == "trot" && pair_count >= 3 {
-        // A trot on three or more support pairs: two alternating groups at a
+    if name == "trot" && pair_count >= 2 {
+        // Optional generic trot when explicitly selected: two alternating groups at a
         // quicker rate, with stance overlap so a group is always planted.
         let spec = json!({"base":"walk","gait":{"groups":"alternating","duty":0.54,
             "frequencyHz": 1.45 * an.natural_freq("walk")}});
@@ -448,51 +434,10 @@ fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result
             "next":"Author motion.clips.trot.gait to set groups, duty, rate and stride."}));
         return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), gait: Some(gait), diagnostics });
     }
-    let quadruped = legacy_quadruped(an, recipe);
-    let legacy = legacy_roles(recipe);
-    if (quadruped && name == "trot") || (legacy && matches!(name, "gallop" | "sniff")) {
-        let mut diagnostics = vec![json!({"code":"motion.legacyFallback","severity":"info","id":name,
-            "next":"The quadruped engine bakes this clip from foreleg and hindleg roles."})];
-        if !quadruped {
-            let role_of = |uid: &str| {
-                recipe.limbs().iter().find(|r| j::s(r, "uid").or(j::s(r, "id")) == Some(uid)).and_then(|r| j::s(r, "role")).map(str::to_owned)
-            };
-            // Supports the quadruped engine does not pose at all: no leg role.
-            let idle: Vec<String> = an
-                .legs
-                .iter()
-                .map(|&si| an.limb(si))
-                .filter(|l| role_of(&l.uid).is_none_or(|r| !matches!(r.as_str(), "foreleg" | "hindleg")))
-                .map(|l| l.key.clone())
-                .collect();
-            if !idle.is_empty() {
-                diagnostics.push(json!({"code":"motion.legacyFallbackPartial","severity":"warning","id":name,"limbs":idle,
-                    "next":"The quadruped engine poses foreleg and hindleg roles only. Author this clip with tracks or ops to move every support."}));
-            }
-            // A repeated role: every pair after the first copies that role's
-            // controls with no phase of its own.
-            let mut seen: Vec<String> = vec![];
-            let mut shared: Vec<String> = vec![];
-            for l in an.legs.iter().map(|&si| an.limb(si)) {
-                let Some(role) = role_of(&l.uid).filter(|r| matches!(r.as_str(), "foreleg" | "hindleg")) else { continue };
-                let first = seen.iter().find(|u| role_of(u).as_deref() == Some(role.as_str())).cloned();
-                match first {
-                    Some(u) if u != l.uid => shared.push(l.key.clone()),
-                    Some(_) => {}
-                    None => seen.push(l.uid.clone()),
-                }
-            }
-            if !shared.is_empty() {
-                diagnostics.push(json!({"code":"motion.legacyFallbackSharedRole","severity":"warning","id":name,"limbs":shared,
-                    "next":"The quadruped engine gives these supports the controls of the first limb with the same role and no phase of their own. Author this clip with tracks or ops to stagger them."}));
-            }
-        }
-        return Ok(Route { engine: "quadruped", reason: "quadruped fallback", spec: None, gait: None, diagnostics });
-    }
     let need = match name {
-        "trot" => "two alternating support groups: foreleg and hindleg roles, or three or more support pairs",
-        "gallop" => "foreleg and hindleg roles, or an authored gait with aerial: true",
-        "sniff" => "foreleg and hindleg roles",
+        "trot" => "two or more support pairs, or an explicit gait schedule",
+        "gallop" => "an explicit generic gait with authored timing and aerial intent, or direct tracks",
+        "sniff" => "direct authored pose and motion tracks",
         "walk" | "run" | "hop" => "ground supports",
         "swim" => "an axial swimming profile or paddling supports",
         "fly" | "glide" => "a flight profile and wings",

@@ -18,6 +18,21 @@ fn recipe(tracks: Value) -> Value {
          "params": {"joint": true, "pitch": -90, "shapes": [{"type": "plate", "length": 0.25, "width": 0.05}]}, "row": {"count": 5, "to": {"at": 0.9}}},
         {"uid": "crest", "part": "prims", "orient": "surface", "mount": {"bind": bind(0.2), "theta": 90}, "inset": 0.02,
          "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.12, "width": 0.06}]}, "row": {"count": 4, "to": {"mount": {"bind": bind(0.8)}}}}]);
+    // This deliberately non-anatomical fold aims each of the three
+    // segments in opposing directions while carrying an arbitrary face.
+    // Each driven segment needs a free reference; the terminal stays rigid.
+    let free=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
+    r["limbs"][0]["articulation"]=json!({"first":free,"joints":[free,free]});
+    // The row drivers actually request signed relative turns: the paired
+    // blade mirrors its Y axis, whereas the unpaired crest turns about X.
+    for i in 1..=5 {
+        let angle=20+10*(i-1);
+        r["rig"]["constraints"][format!("blade_{i}_L")]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":angle});
+        r["rig"]["constraints"][format!("blade_{i}_R")]=json!({"type":"hinge","axis":[0,1,0],"min":-angle,"max":0});
+    }
+    for i in 1..=4 {
+        r["rig"]["constraints"][format!("crest_{i}")]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":80});
+    }
     r["motion"] = json!({"include": ["act"], "drivers": {
         "fold": {"pair": true, "moves": {
             "pose:arm": [{"aim": [0.1, 0, -1], "face": [1, 0, 0], "to": 0.6}, {"aim": [0.05, 0, 1], "face": [1, 0, 0], "from": 0.2, "to": 0.8}, {"aim": [0.05, 0, -1], "face": [1, 0, 0], "from": 0.4}],

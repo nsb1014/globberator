@@ -103,7 +103,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         &motion_recipe
     } else { recipe };
     let tm = std::time::Instant::now();
-    let mut clips = if opts.anim { gb_motion::build_clips(&asset, plan_recipe, opts.clips.as_deref())? } else { vec![] };
+    let joint_table=gb_rig::joint_limits::JointTable::new(&asset,plan_recipe)?;
+    let mut clips = if opts.anim { gb_motion::quadruped::build_clips_with_table(&asset, plan_recipe, opts.clips.as_deref(), &joint_table)? } else { vec![] };
     gb_motion::soft::adopt(&mut asset, &mut clips);
     let t_motion = tm.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
@@ -115,6 +116,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let ground_units = asset.ground;
     // Design proportions on the delivered build itself, before export scaling.
     let rest_proportions = crate::diag::proportions(&asset);
+    let joint_contract=crate::behavior::limits::export_contract(&asset,&joint_table,recipe,s)?;
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let socket_meta = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
@@ -152,8 +154,11 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             g["stride"] = json!(r(j::f(&g, "stride", 0.0) * s, 4));
             m["gait"] = g;
         }
+        let out=if explicit { gb_game::meta::with_authored_root_motion(c, s)? } else if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() };
+        let provenance=crate::behavior::limits::clip_provenance(&asset,&out,explicit,root_motion&&!explicit);
+        if provenance.as_object().is_some_and(|p|!p.is_empty()){m["jointMotionProvenance"]=provenance;}
         clip_meta.insert(c.name.clone(), m);
-        out_clips.push(if explicit { gb_game::meta::with_authored_root_motion(c, s)? } else if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() });
+        out_clips.push(out);
     }
 
     let name = asset.name.clone();
@@ -251,7 +256,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         "clayVoxelM": seat,
         "format": "globberator.asset", "version": 1, "name": recipe.name(),
         "units": "meters", "up": "+Y", "forward": "+Z",
-        "metersPerUnit": r(s, 6), "scaleSource": scale.source,
+        "metersPerUnit": r(s, 6), "scaleSource": scale.source, "jointMotionContract":joint_contract,
         "lods": lods_summary, "material": material_info,
         "skeleton": {"root": "root", "bones": bone_names.len(), "sockets": sockets.iter().map(|k| k["name"].clone()).collect::<Vec<_>>()},
         "sockets": sockets, "groundSupports": socket_meta.ground_supports, "collision": collision, "clips": clip_meta,

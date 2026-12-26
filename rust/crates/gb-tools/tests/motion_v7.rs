@@ -12,7 +12,15 @@ use std::path::{Path, PathBuf};
 fn hexapod() -> Value {
     let mut v = bodies::six_legs("Hexapod");
     for limb in v["limbs"].as_array_mut().unwrap().iter_mut().filter(|l| l["uid"] != "tail") {
-        limb["bendLimits"] = json!([[0, 150], [0, 150]]);
+        // Each of these deliberately bent procedural spans has a known
+        // positive bend plane in its authored mount frame. Give the signed
+        // axis explicitly rather than treating an unsigned angle as free.
+        let spans: Vec<gb_core::math::V3> = serde_json::from_value(limb["segments"].clone()).unwrap();
+        limb["articulation"]["joints"] = json!(spans.windows(2).map(|w| {
+            let n = gb_core::math::cross(w[0], w[1]);
+            assert!(gb_core::math::len(n) > 1e-8, "fixture spans must define a bend plane");
+            json!({"axis": gb_core::math::norm(n), "bend": [0, 150]})
+        }).collect::<Vec<_>>());
     }
     v["motion"] = json!({"fps": 30, "include": ["idle", "walk", "trot", "stride_short", "stride_long"],
         "clips": {"stride_short": gait(0.3), "stride_long": gait(0.55)}});
@@ -60,7 +68,7 @@ fn plan_discovery_and_bake_share_one_route() {
     let cap = &p["capability"];
     assert_eq!(cap["pairs"], json!([["hind_L", "hind_R"], ["middle_L", "middle_R"], ["fore_L", "fore_R"]]));
     assert_eq!(cap["supportGroups"]["alternating"], json!([["hind_L", "middle_R", "fore_L"], ["hind_R", "middle_L", "fore_R"]]));
-    assert_eq!(cap["legacy"]["quadruped"], false);
+    assert!(cap.get("legacy").is_none());
     let fore = cap["chains"].as_array().unwrap().iter().find(|c| c["key"] == "fore_L").unwrap();
     assert_eq!(fore["effector"], "fore_paw_L");
     assert_eq!(fore["contacts"], json!(["heel", "sole", "toe"]));
@@ -84,70 +92,93 @@ fn plan_discovery_and_bake_share_one_route() {
         let (a, b) = (&baked["dispatch"]["gait"][k], &trot["gait"][k]);
         assert!(a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9), "{k}: {a} vs {b}");
     }
-    // Four legs keep (and report) the fallback. Six legs trot on support
-    // groups and keep it for sniff and gallop.
-    let four = tmp.join("four.json");
-    write_json(&four, &bodies::walker("Four"));
-    let q = plan(&four);
-    for name in ["trot", "sniff"] {
-        assert_eq!(clip(&q, name)["reason"], "quadruped fallback");
-        assert!(clip(&q, name)["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.legacyFallback"));
-    }
-    assert_eq!(q["capability"]["legacy"]["quadruped"], true);
-    let mut v = bodies::six_legs("Six");
-    v["motion"]["include"].as_array_mut().unwrap().push(json!("gallop"));
-    let six = tmp.join("six.json");
-    write_json(&six, &v);
-    let six = plan(&six);
-    assert_eq!(six["capability"]["legacy"]["fallbackClips"], json!(["gallop", "sniff"]));
-    assert_eq!(clip(&six, "gallop")["reason"], "quadruped fallback");
-    assert_eq!(clip(&six, "trot")["reason"], "support groups");
-    let sniff = clip(&six, "sniff");
-    assert_eq!(sniff["reason"], "quadruped fallback");
-    // Its middle pair carries the foreleg role: posed, but in phase with the forelegs.
-    let ds = sniff["diagnostics"].as_array().unwrap();
-    assert!(!ds.iter().any(|d| d["code"] == "motion.legacyFallbackPartial"), "{ds:?}");
-    let shared = ds.iter().find(|d| d["code"] == "motion.legacyFallbackSharedRole").unwrap();
-    assert_eq!(shared["limbs"], json!(["middle_L", "middle_R"]));
-}
-
-/// The gallop that six legs fall back to, in the exported file.
-#[test]
-fn six_legs_gallop_with_the_middle_pair_landing_together() {
-    use gb_core::math::{len, sub, V3};
-    let tmp = scratch("v7-six-gallop");
-    let r = tmp.join("six.json");
-    let mut v = bodies::six_legs("Six");
-    v["motion"]["include"] = json!(["gallop"]);
-    write_json(&r, &v);
-    let glb = game(&r, &tmp.join("b"), false);
-    assert_eq!(glb_animations(&glb), ["gallop"]);
-    let clip = plan(&r)["clips"].as_array().unwrap().iter().find(|c| c["name"] == "gallop").unwrap().clone();
-    assert!(clip["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.legacyFallbackSharedRole" && d["limbs"] == json!(["middle_L", "middle_R"])), "{clip}");
-    let whole = clip["duration"].as_f64().unwrap();
-    let poses: Vec<_> = (0..=24).map(|k| glb_world_at(&glb, Some("gallop"), whole * k as f64 / 24.0)).collect();
-    // Each foot from its own hip, so that what the trunk does isn't counted.
-    let path = |leg: &str, side: &str| -> Vec<V3> {
-        poses.iter().map(|p| sub(p[&format!("{leg}_paw_{side}")].0, p[&format!("{leg}_upper_{side}")].0)).collect()
-    };
-    // Along the body and up only: the two sides differ across it.
-    let apart = |a: &[V3], b: &[V3]| a.iter().zip(b).map(|(a, b)| (a[1] - b[1]).hypot(a[2] - b[2])).fold(0.0, f64::max);
-    for leg in ["fore", "middle", "hind"] {
-        for side in ["L", "R"] {
-            let p = path(leg, side);
-            assert!(p.iter().flatten().all(|x| x.is_finite()));
-            let swept = |k: usize| p.iter().map(|q| q[k]).fold(f64::MIN, f64::max) - p.iter().map(|q| q[k]).fold(f64::MAX, f64::min);
-            println!("{leg} {side}: along {:.3}, up {:.3}, seam {:.4}", swept(2), swept(1), len(sub(p[0], p[24])));
-            assert!(swept(2) > 0.15 && swept(1) > 0.03, "{leg}_{side} hardly moves: {} {}", swept(2), swept(1));
-            assert!(len(sub(p[0], p[24])) < 1e-3, "{leg}_{side} jumps where the clip repeats");
+    // Four and six legs use generic support groups, never a role fallback.
+    for (name,mut v) in [("four",bodies::walker("Four")),("six",bodies::six_legs("Six"))]{
+        v["motion"]["include"]=json!(["trot"]);
+        let file=tmp.join(format!("{name}.json"));
+        write_json(&file,&v);
+        let p=plan(&file);
+        assert_eq!(clip(&p,"trot")["reason"],"support groups");
+        assert!(p["capability"].get("legacy").is_none());
+        let list=cli(&["motion","list",file.to_str().unwrap()]).unwrap();
+        for old in ["gallop","sniff"]{
+            assert!(list["blocked"][old].is_string(),"{name} {old}: {list}");
+            let err=cli(&["motion","plan",file.to_str().unwrap(),"--clips",old]).unwrap_err().to_string();
+            assert!(err.contains("motion.unavailable"),"{err}");
         }
     }
-    // The plan gives the middle pair no phase of its own, and says so. Its two feet then move as
-    // one, where the front pair is a tenth of a cycle apart and half a cycle away.
-    let (middle, front) = ([path("middle", "L"), path("middle", "R")], [path("fore", "L"), path("fore", "R")]);
-    let (own, pair, away) = (apart(&middle[0], &middle[1]), apart(&front[0], &front[1]), apart(&middle[0], &front[0]));
-    println!("middle sides {own:.4} apart, front sides {pair:.3}, middle to front {away:.3}");
-    assert!(own < 0.01 && pair > 0.05 && away > 0.2, "{own} {pair} {away}");
+}
+
+/// A six-leg bound/gallop is now an explicit support schedule, not an
+/// automatic first-pair role copy. The middle pair deliberately lands
+/// together while the two front feet have different touchdown phases.
+#[test]
+fn explicit_six_leg_gallop_has_distinct_authored_support_timing(){
+    use gb_core::math::{len,sub,V3};
+    let tmp=scratch("v7-six-gallop");
+    let file=tmp.join("six.json");
+    let mut v=hexapod();
+    v["motion"]["include"]=json!(["gallop"]);
+    v["motion"]["clips"]["gallop"]=json!({"gait":{
+        "groups":[["fore_L"],["fore_R"],["middle_L","middle_R"],["hind_L","hind_R"]],
+        "touchdownPhases":[0.0,0.1,0.5,0.7],"aerial":true,"duty":0.28,"period":0.8,"stride":0.55
+    }});
+    write_json(&file,&v);
+    let p=plan(&file);
+    let c=clip(&p,"gallop");
+    assert_eq!(c["reason"],"support groups");
+    for (got,want) in c["gait"]["touchdownPhases"].as_array().unwrap().iter().zip([0.,0.1,0.5,0.7]){
+        assert!((got.as_f64().unwrap()-want).abs()<1e-12,"{c}");
+    }
+    assert!(!c["gait"]["aerialIntervals"].as_array().unwrap().is_empty());
+    let glb=game(&file,&tmp.join("b"),false);
+    assert_eq!(glb_animations(&glb),["gallop"]);
+    let whole=c["duration"].as_f64().unwrap();
+    let poses:Vec<_>=(0..=24).map(|k|glb_world_at(&glb,Some("gallop"),whole*k as f64/24.)).collect();
+    let path=|leg:&str,side:&str|->Vec<V3>{
+        poses.iter().map(|p|sub(p[&format!("{leg}_paw_{side}")].0,p[&format!("{leg}_upper_{side}")].0)).collect()
+    };
+    for leg in ["fore","middle","hind"]{
+        for side in ["L","R"]{
+            let p=path(leg,side);
+            assert!(p.iter().flatten().all(|x|x.is_finite()));
+            let swept=|k:usize|p.iter().map(|q|q[k]).fold(f64::MIN,f64::max)-p.iter().map(|q|q[k]).fold(f64::MAX,f64::min);
+            // The old canned-gallop sweep threshold was unrelated to this
+            // authored period/duty and actual metre scale. Verify that the
+            // local limb moves and closes; verify the requested travel and
+            // schedule separately on the actual exported channels below.
+            assert!(swept(2)>1e-4&&swept(1)>1e-4,"{leg}_{side}: no sampled motion");
+            println!("{leg}_{side} local sampled span: {:.6}m fore-aft, {:.6}m vertical",swept(2),swept(1));
+            assert!(len(sub(p[0],p[24]))<1e-3,"{leg}_{side} loop seam");
+        }
+    }
+    // Use actual named exported events, not inferred role symmetry.
+    let info=glb_json(&glb);
+    let events=info["animations"][0]["extras"]["globberator"]["events"].as_array().unwrap();
+    let down=|foot:&str|events.iter().find(|e|e["foot"]==foot&&e["type"]=="footdown")
+        .and_then(|e|e["phase"].as_f64()).unwrap();
+    let phase_gap=|a:f64,b:f64|{let d=(a-b).abs();d.min(1.-d)};
+    assert!(phase_gap(down("middle_L"),down("middle_R"))<0.03);
+    assert!(phase_gap(down("fore_L"),down("fore_R"))>0.05);
+    for (foot,expected) in [("fore_L",0.),("fore_R",0.1),("middle_L",0.5),("middle_R",0.5),("hind_L",0.7),("hind_R",0.7)] {
+        assert!(phase_gap(down(foot),expected)<0.016,"{foot}: {}",down(foot));
+    }
+    let report=read_json(&glb.with_extension("report.json"));
+    let baked=&report["clips"][0];
+    let misses=baked["proceduralIk"]["peakSolverAttemptEndpointMissRecipeUnits"].as_object().unwrap();
+    assert_eq!(misses.len(),6);
+    assert!(misses.values().all(|v|v.as_f64().unwrap()<1e-5),"{misses:?}");
+    assert!(baked["wholeBodyCorrection"]["maxPlantedError"].as_f64().unwrap()<1e-5,"{baked}");
+    // The reusable scheduler can request aerial windows, but a locomotion
+    // draft with insufficient supports is not a verified flight or landing.
+    assert_eq!(baked["dispatch"]["schedule"]["feasible"],false);
+    assert!(baked["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d|d["code"]=="motion.aerialScheduleOnly"));
+    println!("aerial schedule: actual endpoint misses {misses:?}, collision residual {}",baked["wholeBodyCorrection"]["maxSweptPenetration"]);
+    let traveling=game(&file,&tmp.join("travel"),true);
+    let actual=audit(&traveling,&file);
+    let a=actual["clips"].as_array().unwrap().iter().find(|c|c["clip"]=="gallop").unwrap();
+    assert!((a["stride"]["measuredRecipeUnits"].as_f64().unwrap()-0.55).abs()<0.005,"{a}");
+    assert!((a["frequencyHz"].as_f64().unwrap()-1.25).abs()<0.01,"{a}");
 }
 
 #[test]
@@ -290,6 +321,23 @@ fn swimmer() -> Value {
         {"id": "fold_a_R", "op": "oscillate", "chain": "bone:fin_a_R", "axis": [0, 1, 0], "amp": 11, "bias": -11, "cycles": 1},
         {"id": "fold_b_R", "op": "oscillate", "chain": "bone:fin_b_R", "axis": [0, -1, 0], "amp": 11, "bias": -11, "cycles": 1}
     ]}}});
+    // The original skeleton root carries the deliberately lateral axial
+    // wave around the interior trunk hub. Permit that base displacement,
+    // not translation of any child span.
+    r["rig"]["constraints"]["pelvis"]["translation"]=json!([[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]);
+    // Typed fold axes are expressed in actual rest-world coordinates;
+    // rotate the signed intended hinge direction with the mounted socket
+    // instead of using a nominal world-Y turn off the declared plane.
+    let recipe=gb_core::Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&recipe).unwrap();
+    for op in r["motion"]["clips"]["cruise"]["ops"].as_array_mut().unwrap().iter_mut().skip(1){
+        let name=op["chain"].as_str().unwrap().strip_prefix("bone:").unwrap();
+        let old=gb_core::json::v3(&op["axis"]).unwrap();
+        let gb_rig::joint_limits::Limit::Hinge{axis,..}=table.rows[asset.bone_index[name]].intent.effective_rotation()else{panic!("expected declared hinge {name}")};
+        let sign=if gb_core::math::dot(axis,old)<0.{-1.}else{1.};
+        op["axis"]=json!(gb_core::math::scale(axis,sign));
+    }
     r
 }
 
@@ -340,6 +388,53 @@ fn curved_swimmer_axial_wave_and_folding_fin_tips() {
     assert!(report["clean"] == true, "{}", report["findings"]);
 }
 
+/// A socket-mounted inactive claw carrier must inherit the current fin
+/// pose without consuming any local range. The explicitly articulated
+/// finger can still move independently on its real mounted hinge axis.
+#[test]
+fn socket_carrier_stays_local_zero_while_declared_finger_can_turn(){
+    use gb_core::math::*;
+    let mut r=swimmer();
+    let recipe=gb_core::Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&recipe).unwrap();
+    let carrier=asset.bone_index["claw_L"];
+    let host=asset.bones[carrier].parent.unwrap();
+    let (finger,hinge)=table.rows.iter().find_map(|row|row.part_hinges.iter()
+        .find(|h|h.owner=="claw_L"&&h.role=="grip").map(|h|(&row.name,h))).expect("actual grip hinge");
+    let finger=finger.clone();
+    intent(&mut r,&finger,json!({"type":"hinge","axis":hinge.axis_rest_world,"min":-20,"max":20}));
+    r["motion"]["include"]=json!(["cruise","pinch"]);
+    r["motion"]["clips"]["pinch"]=json!({"from":"rest","ground":false,"length":1,
+        "ops":[{"id":"pinch","op":"wave","chain":format!("bone:{finger}"),"axis":hinge.axis_rest_world,"amp":15,"cycles":1}]});
+    let tmp=scratch("v7-current-socket-parent");
+    let file=tmp.join("r.json");write_json(&file,&r);
+    let path=game(&file,&tmp.join("b"),false);
+    let glb=gb_render::scene::GlbAsset::load(&std::fs::read(path).unwrap()).unwrap();
+    let rest=glb.joint_transforms(None,0.).unwrap();
+    let rest_delta=sub(rest[carrier].position,rest[host].position);
+    let local_rest=rest[host].basis.map(|b|dot(norm(b),rest_delta));
+    for clip in ["cruise","pinch"]{
+        let dur=glb.animation_duration(clip).unwrap();
+        for k in 0..=24{
+            let js=glb.joint_transforms(Some(clip),dur*k as f64/24.).unwrap();
+            let delta=sub(js[carrier].position,js[host].position);
+            let local=js[host].basis.map(|b|dot(norm(b),delta));
+            assert!(len(sub(local,local_rest))<1e-5,"{clip}: carrier translation {local:?}");
+            for a in 0..3{
+                assert!(len(sub(norm(js[carrier].basis[a]),norm(js[host].basis[a])))<1e-5,
+                    "{clip}: carrier rotated against host");
+            }
+        }
+    }
+    let js=glb.joint_transforms(Some("pinch"),0.25).unwrap();
+    let f=js.iter().find(|j|j.name==finger).unwrap();
+    let palm=&js[carrier];
+    let angle=dot(norm(f.basis[0]),norm(palm.basis[0])).clamp(-1.,1.).acos();
+    let angle2=dot(norm(f.basis[1]),norm(palm.basis[1])).clamp(-1.,1.).acos();
+    assert!(angle.max(angle2)>0.1,"declared finger did not move");
+}
+
 #[test]
 fn seeded_faults_name_the_chain_and_interval() {
     let tmp = scratch("v7-faults");
@@ -356,17 +451,46 @@ fn seeded_faults_name_the_chain_and_interval() {
     slip["overlay"] = json!({"bone:fore_paw_L.translation": [[0.0, 0, 0, 0], [0.5, 0, 0, 0.08], [1.0, 0, 0, 0]]});
     let mut doubled = gait(0.3);
     doubled["overlay"] = json!({"bone:pelvis.translation": [[0.0, 0, 0, 0], [1.0, 0, 0, 0.3]]});
-    let mut reversed = gait(0.3);
-    // An override replaces the walk's knee rotation, so the angle counts from rest.
-    reversed["ops"] = json!([{"op": "oscillate", "chain": "bone:middle_lower_L", "axis": "bend", "amp": 0, "bias": -(rest + 45.), "blend": "override"}]);
+    // A valid motion may still plant badly or double up its travel. Author
+    // only those deliberate additional translation ranges, retaining the
+    // existing pelvis base allowance plus the authored +0.3 local travel.
+    intent(&mut v,"fore_paw_L",json!({"translation":[[0,0],[0,0],[0,0.08]]}));
+    v["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.45);
     v["motion"]["clips"]["slip"] = slip;
     v["motion"]["clips"]["doubled"] = doubled;
-    v["motion"]["clips"]["reversed"] = reversed;
+
+    // A reversed hinge is not valid authored animation any more. Show that
+    // the exact former bad override is refused, without changing the hinge.
+    let mut reversed = gait(0.3);
+    reversed["ops"] = json!([{"op": "oscillate", "chain": "bone:middle_lower_L", "axis": "bend", "amp": 0, "bias": -(rest + 45.), "blend": "override"}]);
+    let mut invalid = v.clone();
+    invalid["motion"]["clips"]["reversed"] = reversed;
+    invalid["motion"]["include"] = json!(["reversed"]);
+    let invalid_path = tmp.join("invalid-hinge.json");
+    write_json(&invalid_path, &invalid);
+    let err = cli(&["build", invalid_path.to_str().unwrap(), "--out", tmp.join("refused").to_str().unwrap(),
+        "--lods", "6000,3000,1200", "--texture", "128"]).unwrap_err().to_string();
+    assert!(err.contains("motion.jointIntent") && err.contains("middle_lower_L"), "{err}");
+
+    // Treat the old reversed-knee fault as corrupt external animation for
+    // the audit. Export the valid gait, then replace only that actual local
+    // quaternion channel; the original clip, timing and contacts survive.
+    v["motion"]["clips"]["reversed"] = gait(0.3);
     v["motion"]["include"] = json!(["stride_short", "slip", "doubled", "reversed"]);
     let r = tmp.join("faults.json");
     write_json(&r, &v);
-    let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
-    let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
+    let axis: gb_core::math::V3 = serde_json::from_value(knee["axis"].clone()).unwrap();
+    let q = gb_core::math::quat_axis_angle(axis, -(rest + 45.).to_radians()).map(|x| x as f32);
+    let corrupt = |root_motion: bool, name: &str| {
+        let clean = game(&r, &tmp.join(name), root_motion);
+        let broken = tmp.join(format!("{name}-reversed.glb"));
+        patch_channel(&clean, &broken, "reversed", "middle_lower_L", "rotation", |values, _, _| {
+            for v in values.chunks_exact_mut(4) { v.copy_from_slice(&q); }
+        });
+        audit(&broken, &r)
+    };
+    let rm = corrupt(true, "rm");
+    let ip = corrupt(false, "ip");
     // Rigid control: the unseeded clip in the same files is clean.
     assert!(findings(&rm, "stride_short").is_empty() && findings(&ip, "stride_short").is_empty(), "{}", rm["findings"]);
     // Slip: the seeded paw, in travel space, during one of its stance windows.
@@ -869,6 +993,16 @@ fn turned_hexapod(yaw: f64) -> Value {
         st["x"] = json!(x * c + z * s);
         st["z"] = json!(-x * s + z * c);
     }
+    // Exact rig constraints are declared in rest-world axes, unlike the
+    // generated local mount articulations. Rotate the intended spine frame
+    // along with this manually turned construction.
+    for (_, d) in v["rig"]["constraints"].as_object_mut().unwrap() {
+        for key in ["axis", "up"] {
+            if let Some(p) = gb_core::json::v3(&d[key]) {
+                d[key] = json!([p[0] * c + p[2] * s, p[1], -p[0] * s + p[2] * c]);
+            }
+        }
+    }
     for list in ["limbs", "parts"] {
         for item in v[list].as_array_mut().unwrap() {
             if let Some(m) = item.get_mut("mount").and_then(Value::as_object_mut) {
@@ -1078,8 +1212,10 @@ fn exact_rotation(cages: Value) {
         assert!(gb_core::math::len(gb_core::math::sub(there, p)) > 1e-3);
         assert!(gb_core::math::len(gb_core::math::sub(turn(there, yaw), t.carry(turn(p, yaw)))) < 1e-9);
     }
-    let a = gb_motion::build_clips(&straight, &recipe, None).unwrap();
-    let b = gb_motion::build_clips(&turned, &turned_recipe, None).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&straight,&recipe).unwrap();
+    let turned_table=table.turned_yaw(yaw).unwrap();
+    let a = gb_motion::quadruped::build_clips_with_table(&straight, &recipe, None,&table).unwrap();
+    let b = gb_motion::quadruped::build_clips_with_table(&turned, &turned_recipe, None,&turned_table).unwrap();
     let (a, b) = (&a[0], &b[0]);
     assert_eq!(a.times, b.times);
     assert_eq!(a.tracks.len(), b.tracks.len());
@@ -1245,6 +1381,9 @@ fn patch_hexapod() -> Value {
         {"id": "prop_knee", "parent": "prop", "at": [0, -0.33, 0.06], "radius": 0.028,
          "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 110}},
         {"id": "prop_foot", "parent": "prop_knee", "at": [0, -0.32, -0.06], "radius": 0.025,
+         // The flat support patch requires the ankle to counter the hip
+         // and knee's signed X turn, not to rotate about an arbitrary axis.
+         "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -150, "max": 40},
          "contacts": {"heel": [0, -0.02, -0.02], "toe": [0, -0.02, 0.02], "outer": [0.03, -0.02, 0], "inner": [-0.03, -0.02, 0]}}
     ]});
     v
@@ -1401,6 +1540,9 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
     let mut v = bodies::walker("Root trajectory");
     v["expectations"] = json!({});
     v["scale"] = json!({"metersPerUnit":0.4});
+    // The cancel control deliberately travels -0.3 along pelvis local Z.
+    // Preserve the existing other ranges; scene root motion is separate.
+    v["rig"]["constraints"]["pelvis"]["translation"][2][0] = json!(-0.3);
     v["motion"] = json!({"include":["turn","cycle","still","brake","cancel","leap","curve"],"clips":{
         "turn":{"from":"rest","rootMotion":[[0,0,0,0,0],[1,0.015,0.002,-0.02,4],[2,0.03,0.004,-0.04,8]],
             "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]},

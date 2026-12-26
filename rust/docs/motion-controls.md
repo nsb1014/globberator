@@ -7,11 +7,11 @@ To pose the whole body or place a hand, see [Pose the whole body](#pose-the-whol
 
 Use `globberator describe RECIPE.json` to find the exact bone names. A bone on
 a limb, an attached part or the spine can receive the same local offset on a
-ground, flight or swimming clip. The scene root is reserved for root motion.
+ground, flight or swimming clip. Declare its [joint intent](skeleton.md#constraints) before requesting motion. Undeclared rotation/translation ranges are zero; use the scene root's separate root motion path for travel.
 
 For a named clip in `motion.clips`, supply `base` and `overlay` to layer
 offsets on a supported procedural clip. This fragment applies a traveling
-bend to a dog's spine.
+bend to explicitly declared spine joints.
 
 ```json
 {
@@ -44,7 +44,8 @@ bend to a dog's spine.
 - `chain` repeats the keys down the bones that follow, each `delay` later than the one before.
 - In a loop, make the last key match the first.
 - These offsets go on top of the clip's own pose, and springs run after them. They can lift a
-  planted foot or pass a joint's limit, so look at the clip and run `check`.
+  planted foot; baked joint ranges are verified, not a proxy for natural motion.
+  Inspect the clip and run `check` on the final export.
 
 ### Carry motion through intermediate keys
 
@@ -236,9 +237,8 @@ generated from the skeleton. They are starting points. Use `motion.include` to s
 `motion list` still lists the available generated clips. They know the legs' lengths, not the animal's
 character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
 [write the gait](gaits.md) yourself. For a supported stock animator clip, `motion.clips.walk.style`
-is shorthand for the same style on `motion.clips.walk` with `base: "walk"`. Generated fallback,
-legacy quadruped and spineless core clips do not use this shorthand; use their explicit gait
-controls or direct tracks instead.
+is shorthand for the same style on `motion.clips.walk` with `base: "walk"`. Generic scheduled clips and spineless core clips do not use this shorthand;
+use explicit gait controls or direct tracks instead.
 
 - **Give the creature its real size** with `scale`, for example `{"measure": "height", "meters": 0.12}`. Then
   small animals step, flap and swim faster than large ones. Without it, one recipe unit counts as a metre.
@@ -329,3 +329,23 @@ every copy follows.
   Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
 - A copy takes no `overlay` or `ops`.
+
+### Checking an exported joint contract
+
+The standard GLB includes the versioned resolved joint motion contract in
+scene extras. `check` and `check --glb` measure actual parent-local rotation,
+translation and scale against that frozen contract, at each channel's own
+keys, adjacent midpoints and held endpoints (including omitted bind channels).
+The existing clip check reports the source declaration, observed value,
+excess and worst time; undeclared zero range is distinct from explicit fixed.
+A changed supplied rig/geometry declaration source is a mismatch, not a new
+limit applied retroactively to an old file. Rebuild to use the changed intent.
+An external file without the contract is explicitly unmeasured for this check;
+a pass on its other clip checks does not verify joint limits.
+
+The scene journey is separate from anatomical rotation/translation: only its
+specific exported channels match the recorded journey provenance. Native linear
+slides are measured on their declared axis and range. Native surface glides
+retain keyed UV provenance and exact carrier-channel identity, but the original
+surface patch is not reconstructed from a GLB; the surface constraint remains
+partially unmeasured. None of these checks establishes lifelike motion.

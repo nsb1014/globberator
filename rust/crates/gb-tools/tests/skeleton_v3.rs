@@ -390,7 +390,7 @@ fn invalid_joint_trees_fail_at_their_pointer() {
         ("generated name", Box::new(|j| { j.push(json!({"id": "s", "name": "sail_1", "parent": "chest"})); }), "rig.contradiction", "/skeleton/joints/4/id"),
         ("zero axis", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 0]}); }), "rig.invalidFrame", "/skeleton/joints/3/constraint/axis"),
         ("inverted limit", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": 30, "max": -10}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/min"),
-        ("reference outside", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -15, "max": 40, "reference": 50}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
+        ("reference outside signed chart", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -15, "max": 40, "reference": 200}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
         ("swing reference", Box::new(|j| { j[3]["constraint"] = json!({"type": "swing", "cone": 30, "reference": 5}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
         ("duplicate id", Box::new(|j| { j[1]["id"] = json!("fin_b"); }), "rig.ambiguous", "/skeleton/joints/1/id"),
         ("duplicate after mirror", Box::new(|j| { j.push(json!({"id": "other", "name": "fin_L", "parent": "chest"})); }), "rig.ambiguous", "/skeleton/joints/4"),

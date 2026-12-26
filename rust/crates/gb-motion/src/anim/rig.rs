@@ -219,6 +219,7 @@ pub struct AnimRig {
     pub layers: Vec<super::layer::Piece>,
     /// Limits authored on the skeleton's joints, by bone.
     pub joint_limits: HashMap<usize, JointLimit>,
+    pub joint_intents:gb_rig::joint_limits::JointTable,
     /// The finished skin, when some clip holds onto it.
     pub skin: Option<std::sync::Arc<super::skin::Skin>>,
     /// The recipe's pads by name, one entry a side, and their skin when some clip settles onto them.
@@ -278,7 +279,13 @@ fn per_joint<T: Clone>(values: &[T], count: usize) -> Vec<T> {
 }
 
 impl AnimRig {
-    pub fn from_asset(asset: &Asset, recipe: &gb_core::Recipe) -> Result<AnimRig> {
+    pub fn from_asset(asset:&Asset,recipe:&gb_core::Recipe)->Result<AnimRig>{
+        let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
+        Self::from_asset_with_table(asset,recipe,table)
+    }
+    pub(crate) fn from_asset_with_table(asset:&Asset,recipe:&gb_core::Recipe,resolved_limits:gb_rig::joint_limits::JointTable)->Result<AnimRig>{
+        anyhow::ensure!(resolved_limits.rows.len()==asset.bones.len()&&resolved_limits.rows.iter().zip(&asset.bones).all(|(r,b)|r.name==b.name),
+            "joint intent table does not match actual animator skeleton");
         let bi = |n: &str| asset.bone_index.get(n).copied().ok_or_else(|| anyhow!("missing bone {n}"));
         let rest: Vec<V3> = asset.bones.iter().map(|b| b.rest).collect();
         let names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
@@ -296,7 +303,6 @@ impl AnimRig {
         let body_len = sp.length();
         let body_w = sp.stations.iter().map(|s| s.w).fold(0.0, f64::max);
 
-        let resolved_limits=gb_rig::joint_limits::JointTable::new(asset)?;
         let motion = recipe.get("motion");
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
@@ -328,7 +334,11 @@ impl AnimRig {
             let inner = joints.len().saturating_sub(2);
             // Joint limits and poses: the recipe's articulation, then bendLimits.
             let swept_flight = gb_parts::articulation::swept_flight(&limb);
-            let gb_rig::joint_limits::LimbLimits{joint_limits,joint_any,joint_axes,hinges,root_range,normalized:fm}=resolved_limits.limbs[key].clone();
+            let fm=resolved_limits.limbs[key].normalized.clone();
+            let (joint_limits,joint_any,joint_axes,hinges)=signed_limb_view(&resolved_limits,&bones,&joints);
+            // Old root steering magnitude did not declare a signed joint axis.
+            // Actual root intent is checked in its local rotation frame.
+            let root_range=None;
             let turn = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
             let mut states = HashMap::new();
             let mut flank = vec![];
@@ -405,7 +415,7 @@ impl AnimRig {
             });
         }
         for chain in lay.skeleton.support_chains() {
-            limbs.push(authored_support(asset, &chain, &spine, &|p| sp.project(at(p)) / body_len.max(1e-9))?);
+            limbs.push(authored_support(asset,&resolved_limits, &chain, &spine, &|p| sp.project(at(p)) / body_len.max(1e-9))?);
         }
         let legs: Vec<&LimbInfo> = limbs.iter().filter(|l| l.role == "leg").collect();
         let n = spine.len();
@@ -478,7 +488,11 @@ impl AnimRig {
             pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
             gains: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect(),
             layers: super::layer::pieces(asset),
-            joint_limits: resolved_limits.rows.iter().enumerate().filter_map(|(i,r)|r.explicit.clone().map(|l|(i,l))).collect(),
+            joint_limits: resolved_limits.rows.iter().enumerate().filter_map(|(i,r)|{
+                let l=r.intent.effective_rotation();
+                if matches!(l,JointLimit::Free){None}else{Some((i,l))}
+            }).collect(),
+            joint_intents:resolved_limits,
             links: crate::links::Links::new(asset),
             glides: crate::glides::Glides::new(asset),
             skin: super::skin::Skin::of(asset, motion),
@@ -501,7 +515,26 @@ impl AnimRig {
 /// the tip joint's name (`prop_foot_L`) and its uid the tip's authored id.
 /// Hinge limits on inner joints become signed bend limits; a joint without
 /// one bends freely.
-fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[usize], project: &dyn Fn(V3) -> f64) -> Result<LimbInfo> {
+/// The existing planar IK adapter reads the actual signed hinge reference
+/// from the shared table. An undeclared inner joint has no inferred plane or
+/// fallback range; unsupported solve routes are refused when invoked.
+fn signed_limb_view(table:&gb_rig::joint_limits::JointTable,bones:&[usize],joints:&[V3])
+    ->(Vec<Option<(f64,f64)>>,Vec<bool>,Vec<Option<V3>>,Vec<Option<V3>>){
+    let mut limits=vec![];let mut any=vec![];let mut axes=vec![];let mut hinges=vec![];
+    for k in 1..bones.len().saturating_sub(1){
+        match table.rows[bones[k]].intent.effective_rotation(){
+            JointLimit::Hinge{axis,min,max,..}=>{
+                let rest=gb_rig::joint_limits::bend_about(axis,sub(joints[k],joints[k-1]),sub(joints[k+1],joints[k]));
+                limits.push(Some(((min+rest).to_degrees(),(max+rest).to_degrees())));
+                any.push(false);axes.push(Some(axis));hinges.push(Some(axis));
+            }
+            JointLimit::Free|JointLimit::Swing{..}=>{limits.push(None);any.push(true);axes.push(None);hinges.push(None);}
+            JointLimit::Zero|JointLimit::Fixed=>{limits.push(None);any.push(false);axes.push(None);hinges.push(None);}
+        }
+    }
+    (limits,any,axes,hinges)
+}
+fn authored_support(asset:&Asset,table:&gb_rig::joint_limits::JointTable,chain: &[&gb_rig::skeleton::Joint], spine: &[usize], project: &dyn Fn(V3) -> f64) -> Result<LimbInfo> {
     let tip = chain.last().unwrap();
     let bi = |n: &str| asset.bone_index.get(n).copied().ok_or_else(|| anyhow!("missing bone {n}"));
     let bones: Vec<usize> = chain.iter().map(|j| bi(&j.name)).collect::<Result<_>>()?;
@@ -515,8 +548,7 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
     let contacts = Contacts { heel: sub(heel, end), sole: sub(sole, end), toe: sub(toe, end) };
     let side = match tip.side { gb_core::identity::Side::Left => 1.0, gb_core::identity::Side::Right => -1.0, _ => 0.0 };
     let radii: Vec<f64> = chain.iter().map(|j| j.radius.unwrap_or(0.03)).collect();
-    let inner = joints.len().saturating_sub(2);
-    let gb_rig::joint_limits::LimbLimits{joint_limits,joint_axes,..}=gb_rig::joint_limits::support_limits(chain,&joints);
+    let (joint_limits,joint_any,joint_axes,hinges)=signed_limb_view(table,&bones,&joints);
     let parent_bone = bi(&chain[0].parent)?;
     let mut spine_bone = parent_bone;
     while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
@@ -529,10 +561,10 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
     Ok(LimbInfo {
         uid: tip.id.clone(), key: tip.name.clone(), role: "leg".into(), joints: joints.clone(), bones, side, u: project(joints[0]),
         sole_local, support_radius: spread.max(0.002 * length), parent_bone, spine_bone, lateral: tip.axes[0], girdle: None,
-        radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any: vec![false; joint_limits.len()], joint_limits, joint_axes,
+        radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any, joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
-        knuckle_local: None, swept_flight: false, flank: vec![], hinges: vec![], authored_poses: false, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
+        knuckle_local: None, swept_flight: false, flank: vec![], hinges, authored_poses: false, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
         motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
 }

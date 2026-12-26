@@ -2,7 +2,8 @@
 //! They run last, after tracks, other ops and springs, so nothing moves the
 //! grip afterward. Lengths never change: what is out of reach is reported.
 use gb_rig::asset::Felt;
-use super::ops::{bends, Compiled};
+use super::ops::Compiled;
+use gb_rig::joint_limits::{JointIntent, Limit, hinge_angle, project};
 use super::rig::AnimRig;
 use super::skin::{Patch, Posed, Spot};
 use anyhow::{ensure, Context, Result};
@@ -216,13 +217,14 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 }
 
 /// A hold as solved, to be measured once every hold is.
-pub struct Solved { op: usize, place: Place, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
+pub struct Solved { op: usize, facing: Quat, place: Place, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
-fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>) {
+fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>, f64) {
     let frames = quats.len() - 1;
     let (mut off, mut when, mut keys, mut unsure) = (0f64, 0., 0, None);
+    let mut angular = 0f64;
     for &(a, b) in &s.spans {
         let mut times = vec![a, b];
         for f in 0..=2 * frames {
@@ -237,13 +239,18 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
             let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
             let (mut t3, s3) = (mix(trans), mix(scales));
             let pose = PoseMut { q: &mut q, t: &mut t3, s: &s3 };
-            let (goal, _, clear) = h.goal(rig, s.place, s.from.as_ref(), &s.path, &pose, parents, t / duration * period, &shapes_at(shapes, x));
+            let (goal, held, clear) = h.goal(rig, s.place, s.from.as_ref(), &s.path, &pose, parents, t / duration * period, &shapes_at(shapes, x));
             if !clear && unsure.is_none() { unsure = Some(t); }
-            let miss = len(sub(point(&pose.world(parents, *h.bones.last().unwrap()), s.grip), goal));
+            let hand = pose.world(parents, *h.bones.last().unwrap());
+            let miss = len(sub(point(&hand, s.grip), goal));
+            if h.turn || h.limb.is_none() {
+                let wanted = quat_mul(held,s.facing);
+                angular = angular.max(gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(wanted),hand.1))).to_degrees());
+            }
             if miss > off { (off, when) = (miss, t); }
         }
     }
-    (off, when, keys, unsure)
+    (off, when, keys, unsure, angular)
 }
 
 /// Solve every hold on the finished clip.
@@ -299,9 +306,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             (place, quat_mul(quat_conj(held), hand.1))
         };
         let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
-        let limits = h.limb.map(|li| bends(rig, li)).unwrap_or_default();
-        // A tail or tentacle bends any way it likes unless the recipe says otherwise.
-        let hinged = h.limb.is_some_and(|li| ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str()));
+        let intents: Vec<_> = h.bones.iter().map(|&b| &rig.joint_intents.rows[b].intent).collect();
         // A clip only has poses on its keys. A firm grip that starts or ends
         // between two needs the key on either side too, unless another hold
         // already has these bones there. The report says when that is.
@@ -331,12 +336,24 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             if h.limb.is_none() {
                 // Carried: it moves with what it is held by, turning about the grip.
                 carry(&mut pose, parents, end, quat_slerp(hand.1, turned, w), lerp3(point(&hand, grip), goal, w), grip);
+                // Rigid carry is an exact requested TRS write, not generic IK
+                // authority. Check its actual local result before a later
+                // operation or a native link can obscure the illegal write.
+                let row = &rig.joint_intents.rows[end];
+                let limit = row.intent.effective_rotation();
+                let rest_t = parents[end].map_or(rig.rest[end], |p| sub(rig.rest[end],rig.rest[p]));
+                let delta = sub(pose.t[end],rest_t);
+                let coordinates = row.intent.translation.frame_rest_world.map(|a| dot(a,delta));
+                let range = row.intent.translation.range;
+                ensure!(limit.past(pose.q[end]) <= 1e-5 && (0..3).all(|k| coordinates[k] >= range[k][0]-1e-6 && coordinates[k] <= range[k][1]+1e-6),
+                    "motion.jointIntent hold {:?}: carried joint {} at {:.6}s needs rotation and translation in its declared local ranges ({}); declare the required authority or use its native mechanism",
+                    op.id,row.name,duration*f as f64/frames as f64,crate::intent::rotation_path(row));
             } else {
                 let aim = lerp3(point(&hand, grip), goal, w);
                 let wrist = h.turn.then(|| quat_slerp(hand.1, turned, w));
                 let clip: Vec<Quat> = h.bones.iter().map(|&b| pose.q[b]).collect();
                 let start: Vec<Quat> = bend.iter().map(|b| quat_slerp(QID, *b, w)).collect();
-                solve(&mut pose, parents, &h.bones, &start, &limits, hinged, aim, grip, wrist, length);
+                solve(&mut pose, parents, &h.bones, &start, &intents, aim, grip, wrist, length);
                 if f == firm { bend = clip.iter().zip(&h.bones).map(|(c, &b)| quat_normalize(quat_mul(quat_conj(*c), pose.q[b]))).collect(); }
             }
         }
@@ -348,7 +365,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let first = on.next()?;
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
-        solved.push(Solved { op: i, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked });
+        solved.push(Solved { op: i, facing, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked });
     }
     Ok(solved)
 }
@@ -373,7 +390,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys, unsure) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()));
+        let (off, when, keys, unsure, angular) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()));
         let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
@@ -413,6 +430,12 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         row["maxErrorOfLength"] = json!(round_dp(off / s.length, 5));
         row["worstAt"] = json!(round_dp(when, 4));
         row["reached"] = json!(off <= OFF * s.length);
+        if h.turn || h.limb.is_none() {
+            // Position is remeasured by grip::tell after subsequent shape
+            // refinement/copies. Do not imply that this earlier orientation
+            // measurement is a final export angular check.
+            row["bakedTurnErrorDegrees"] = json!(round_dp(angular, 5));
+        }
         if off > OFF * s.length {
             row["code"] = json!("motion.holdOutOfReach");
             let last = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64);
@@ -438,14 +461,13 @@ pub fn keep(rig: &AnimRig, parents: &[Option<usize>], li: usize, bones: &[usize]
     let was = want.unwrap_or_else(|| { let w = pose.world(parents, bones[k]); (w.1, w.2) });
     (pose.q[carrier], pose.t[carrier]) = to;
     let length = rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f64>().max(1e-9);
-    let limits: Vec<_> = bends(rig, li).into_iter().filter(|b| bones.contains(&b.0)).collect();
-    let hinged = ["leg", "arm", "wing", "fin"].contains(&rig.limbs[li].role.as_str());
+    let intents: Vec<_> = bones[..=k].iter().map(|&b| &rig.joint_intents.rows[b].intent).collect();
     let own: Vec<Quat> = bones.iter().map(|b| pose.q[*b]).collect();
     let along = pose.world(parents, bones[k]);
     let root = pose.world(parents, bones[0]).2;
     let mut stays = |aim: V3, x: f64| {
         for (b, q) in bones.iter().zip(&own) { pose.q[*b] = *q; }
-        solve(&mut pose, parents, &bones[..=k], &vec![QID; k + 1], &limits, hinged, aim, [0.; 3], Some(quat_slerp(along.1, was.0, x)), length);
+        solve(&mut pose, parents, &bones[..=k], &vec![QID; k + 1], &intents, aim, [0.; 3], Some(quat_slerp(along.1, was.0, x)), length);
         len(sub(pose.world(parents, bones[k]).2, aim)) < 1e-4 * length
     };
     // Out of reach, it gives by the least it can. A solver sent after a place it can't
@@ -481,114 +503,151 @@ fn carry(pose: &mut PoseMut, parents: &[Option<usize>], bone: usize, q: Quat, ai
     pose.t[bone] = up.as_ref().map_or(at, |u| local(u, at));
 }
 
-/// Turn a limb's joints until its grip is at `aim`, starting from its pose in
-/// the clip with each joint turned by `start`. Nothing moves when it is there.
-#[allow(clippy::too_many_arguments)]
-fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], limits: &[super::ops::Bend], hinged: bool, aim: V3, grip: V3, wrist: Option<Quat>, length: f64) {
-    let n = bones.len();
-    let twist = |q: Quat, a: V3| { let r = 2. * (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]).atan2(q[3]).to_degrees(); (r + 180.).rem_euclid(360.) - 180. };
-    // A clip already past a limit is not snapped back, but goes no further.
-    let limits: Vec<super::ops::Bend> = limits.iter().map(|&(b, axis, rest, range)| {
-        let now = axis.map(|a| rest + twist(pose.q[b], a));
-        (b, axis, rest, range.zip(now).map(|((lo, hi), now)| (lo.min(now), hi.max(now))))
-    }).collect();
-    for (&b, q) in bones.iter().zip(start) {
-        pose.q[b] = quat_normalize(quat_mul(pose.q[b], *q));
-        if let Some(&(_, Some(axis), rest, Some((lo, hi)))) = limits.iter().find(|x| x.0 == b) {
-            let now = rest + twist(pose.q[b], axis);
-            pose.q[b] = quat_mul(quat_axis_angle(axis, (now.clamp(lo, hi) - now).to_radians()), pose.q[b]);
-        }
+/// A real rotational DOF, not a role- or shape-derived guess. Equality
+/// ranges still constrain the pose but have no differential freedom.
+pub(super) fn can_turn(intent: &JointIntent) -> bool {
+    match intent.effective_rotation() {
+        Limit::Hinge { min, max, .. } => max > min + 1e-12,
+        Limit::Swing { cone, twist, .. } => cone > 1e-12 || twist[1] > twist[0] + 1e-12,
+        Limit::Free => true,
+        Limit::Zero | Limit::Fixed => false,
     }
-    let at: Vec<_> = bones.iter().map(|&b| pose.world(parents, b)).collect();
-    let mut turn: Vec<Quat> = at.iter().map(|w| w.1).collect();
-    let base = parents[bones[0]].map_or(([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3]), |p| pose.world(parents, p));
-    let above = base.1;
-    // The joints and then the grip, where these turns put them, scale included.
-    let place = |turn: &[Quat]| -> Vec<V3> {
-        let (mut w, mut out) = (base, vec![]);
-        for (&b, q) in bones.iter().zip(turn) {
-            let own = quat_mul(quat_conj(w.1), *q);
-            let go = |v: V3| sub(point(&w, v), w.2);
-            let axes = [[pose.s[b][0], 0., 0.], [0., pose.s[b][1], 0.], [0., 0., pose.s[b][2]]].map(|v| go(quat_rotate(own, v)));
-            w = (axes, *q, point(&w, pose.t[b]));
-            out.push(w.2);
+}
+
+/// Axes in the actual local bind frame. At a swing, the instantaneous
+/// twist axis follows its current swung direction.
+fn axes(intent: &JointIntent, q: Quat) -> Vec<V3> {
+    match intent.effective_rotation() {
+        Limit::Hinge { axis, .. } if can_turn(intent) => vec![axis],
+        Limit::Free => intent.reference_frame().expect("resolved free frame").to_vec(),
+        Limit::Swing { axis, cone, twist } => {
+            let frame = intent.reference_frame().expect("resolved swing frame");
+            let mut out = if cone > 1e-12 { frame[..2].to_vec() } else { vec![] };
+            if twist[1] > twist[0] + 1e-12 { out.push(quat_rotate(q, axis)); }
+            out
         }
-        out.push(point(&w, grip));
-        out
+        _ => vec![],
+    }
+}
+
+/// Preserve the signed local hinge chart including the authored reference.
+/// Fixed/zero joints are never solver variables or rewritten by a bend seed.
+fn projected(intent: &JointIntent, q: Quat, prior: Quat) -> Quat {
+    let limit = intent.effective_rotation();
+    match limit {
+        Limit::Zero | Limit::Fixed => prior,
+        Limit::Hinge { axis, min, max, .. } => {
+            let near = hinge_angle(prior, axis, min, max, None);
+            project(&limit, q, hinge_angle(q, axis, min, max, Some(near))).0
+        }
+        _ => project(&limit, quat_normalize(q), 0.).0,
+    }
+}
+
+/// Reusable local-chain solve for agent-authored/procedural goals. Uses the
+/// same projected constraints as holds, and returns the actual point miss.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn solve_local(q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3],
+    parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent],
+    aim: V3, grip: V3, wrist: Option<Quat>, length: f64) -> f64 {
+    let mut pose = PoseMut { q, t, s };
+    solve(&mut pose,parents,bones,start,intents,aim,grip,wrist,length);
+    len(sub(point(&pose.world(parents,*bones.last().unwrap()),grip),aim))
+}
+
+/// Damped least squares on the actual parent-local rotations and actual
+/// scaled FK. Finite differences include the projected limit and the grip
+/// offset (including the wrist's constrained response), not an assumed
+/// spherical joint or a world-axis derivative under nonuniform scale.
+#[allow(clippy::too_many_arguments)]
+fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent], aim: V3, grip: V3, wrist: Option<Quat>, length: f64) {
+    let end = *bones.last().unwrap();
+    let n = bones.len();
+    let free = if wrist.is_some() || len(grip) < 1e-9 { n - 1 } else { n };
+    let prior: Vec<_> = bones.iter().map(|&b| pose.q[b]).collect();
+    let set = |pose: &mut PoseMut, qs: &[Quat]| {
+        for (&b, &q) in bones.iter().zip(qs) { pose.q[b] = q; }
+        if let Some(want) = wrist {
+            let up = parents[end].map_or(QID, |p| pose.world(parents, p).1);
+            let q = quat_mul(quat_conj(up), want);
+            pose.q[end] = projected(intents[n - 1], q, prior[n - 1]);
+        }
+        point(&pose.world(parents, end), grip)
     };
-    // With the end's direction set, only the joints above it bring the grip in.
-    let tip = if let Some(q) = wrist { turn[n - 1] = q; n - 1 } else { n };
-    let mut joint = place(&turn);
-    let free = if tip == n && len(grip) < 1e-9 { n - 1 } else { tip };
-    // Damped least squares: each pass makes the smallest set of turns that
-    // brings the grip closer. Starting from the clip's pose, neighbouring
-    // frames get neighbouring answers. Solving joint by joint does not: the
-    // limb can jump to another pose when one joint meets its limit.
-    let rotate = |r: Quat, k: usize, turn: &mut [Quat]| {
-        for q in turn[..tip].iter_mut().skip(k) { *q = quat_normalize(quat_mul(r, *q)); }
-    };
+    let mut qs: Vec<_> = prior.iter().zip(start).zip(intents)
+        .map(|((&q, &d), intent)| projected(intent, quat_mul(q, d), q)).collect();
+    let mut at = set(pose, &qs);
+    // Keep the prior as a competing seed, especially where the first firm
+    // bend is inappropriate for a later pose.
+    let unseeded: Vec<_> = prior.iter().zip(intents).map(|(&q,i)| projected(i,q,q)).collect();
+    let before = set(pose, &unseeded);
+    if len(sub(aim, before)) < len(sub(aim, at)) {
+        qs = unseeded;
+        at = before;
+    }
     let mut nudged = false;
-    for _ in 0..200 {
-        let mut e = sub(aim, joint[n]);
+    const H: f64 = 1e-4;
+    for _ in 0..100 {
+        let mut e = sub(aim, at);
         let miss = len(e);
         if miss < 1e-7 * length { break; }
         if miss > 0.2 * length { e = scale(e, 0.2 * length / miss); }
-        // Every way a joint may turn: any axis, or a hinge within its range.
-        let mut ways: Vec<(usize, V3, f64, f64)> = vec![];
-        for k in 0..free {
-            let up = if k > 0 { turn[k - 1] } else { above };
-            match limits.iter().find(|x| x.0 == bones[k] && x.1.is_some() && (hinged || x.3.is_some())) {
-                Some(&(_, Some(axis), rest, range)) => {
-                    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-                    if let Some(range) = range {
-                        let now = rest + twist(quat_mul(quat_conj(up), turn[k]), axis);
-                        (lo, hi) = ((range.0 - now).min(0.).to_radians(), (range.1 - now).max(0.).to_radians());
-                    }
-                    ways.push((k, quat_rotate(up, axis), lo, hi));
-                }
-                _ => for a in 0..3 { let mut v = [0.; 3]; v[a] = 1.; ways.push((k, v, f64::NEG_INFINITY, f64::INFINITY)); }
-            }
+        let ways: Vec<_> = (0..free).flat_map(|k| axes(intents[k], qs[k]).into_iter().map(move |a| (k,a))).collect();
+        if ways.is_empty() { break; }
+        let mut derivatives = Vec::with_capacity(ways.len());
+        for &(k, axis) in &ways {
+            let mut trial = qs.clone();
+            let turn = |d| projected(intents[k], quat_mul(quat_axis_angle(axis, d), qs[k]), qs[k]);
+            trial[k] = turn(H);
+            let a = set(pose, &trial);
+            trial[k] = turn(-H);
+            let b = set(pose, &trial);
+            derivatives.push(scale(sub(a,b), 0.5/H));
         }
-        // A joint against its limit drops out, and the others make up for it.
-        let mut by = vec![0.; ways.len()];
         let damp = (miss / length).powi(2) * 0.1 * length * length + 1e-10 * length * length;
-        for _ in 0..=ways.len() {
-            let moves: Vec<V3> = ways.iter().map(|w| cross(w.1, sub(joint[tip], joint[w.0]))).collect();
-            let mut m = [[damp, 0., 0.], [0., damp, 0.], [0., 0., damp]];
-            for v in &moves { for a in 0..3 { for b in 0..3 { m[a][b] += v[a] * v[b]; } } }
-            let det = dot(m[0], cross(m[1], m[2]));
-            let y = [dot(e, cross(m[1], m[2])) / det, dot(e, cross(m[2], m[0])) / det, dot(e, cross(m[0], m[1])) / det];
-            by = moves.iter().map(|v| dot(*v, y)).collect();
-            let stuck = |i: usize| (by[i] > 0. && ways[i].3 <= 1e-9) || (by[i] < 0. && ways[i].2 >= -1e-9);
-            let Some(i) = (0..ways.len()).find(|&i| stuck(i)) else { break };
-            ways.remove(i);
-            by.remove(i);
-        }
-        let largest = by.iter().fold(0f64, |a, b| a.max(b.abs()));
-        // A straight limb pushed along its own line has nowhere to start: bend it a little.
-        if largest < 1e-9 && !nudged {
-            nudged = true;
-            for x in &limits {
-                let (Some(k), Some(axis)) = (bones.iter().position(|b| *b == x.0), x.1) else { continue };
-                let up = if k > 0 { turn[k - 1] } else { above };
-                let now = x.2 + twist(quat_mul(quat_conj(up), turn[k]), axis);
-                let a = match x.3 { Some((lo, hi)) if hi - now < now - lo => -2f64, _ => 2. };
-                rotate(quat_axis_angle(quat_rotate(up, axis), a.to_radians()), k, &mut turn);
+        let mut m = [[damp, 0., 0.], [0., damp, 0.], [0., 0., damp]];
+        for v in &derivatives { for a in 0..3 { for b in 0..3 { m[a][b] += v[a] * v[b]; } } }
+        let det = dot(m[0], cross(m[1], m[2]));
+        let y = [dot(e, cross(m[1], m[2])) / det, dot(e, cross(m[2], m[0])) / det, dot(e, cross(m[0], m[1])) / det];
+        let by: Vec<_> = derivatives.iter().map(|v| dot(*v,y)).collect();
+        let largest = by.iter().fold(0f64, |a,b| a.max(b.abs()));
+        let ease = (0.5 / largest.max(1e-12)).min(1.);
+        let mut accepted = false;
+        // Projection can change the unconstrained least-squares step. Keep
+        // only a real improvement, rather than oscillating along a limit.
+        for j in 0..8 {
+            let mut trial = qs.clone();
+            let fraction = ease * 0.5f64.powi(j);
+            for (&(k,axis), &step) in ways.iter().zip(&by) {
+                trial[k] = projected(intents[k], quat_mul(quat_axis_angle(axis,step*fraction),trial[k]),trial[k]);
             }
-            joint = place(&turn);
-            continue;
+            let p = set(pose, &trial);
+            if len(sub(aim,p)) < miss - 1e-12*length {
+                qs = trial; at = p; accepted = true; break;
+            }
         }
-        if largest < 1e-12 { break; }
-        let ease = (0.5 / largest).min(1.);
-        for (w, a) in ways.iter().zip(&by).rev() {
-            rotate(quat_axis_angle(w.1, (a * ease).clamp(w.2, w.3)), w.0, &mut turn);
+        if accepted { continue; }
+        // Exactly straight chains can have a zero first-order derivative
+        // along their length. Try a small legal bend in the declared axes,
+        // never an inferred bend plane, and only keep genuine improvement.
+        if !nudged {
+            nudged = true;
+            let mut best = miss;
+            let mut seed = qs.clone();
+            for &(k,axis) in &ways {
+                for d in [2f64.to_radians(), -2f64.to_radians()] {
+                    let mut trial = qs.clone();
+                    trial[k] = projected(intents[k],quat_mul(quat_axis_angle(axis,d),qs[k]),qs[k]);
+                    let p = set(pose,&trial);
+                    let gap = len(sub(aim,p));
+                    if gap < best - 1e-12*length { best=gap; seed=trial; at=p; }
+                }
+            }
+            if best < miss { qs=seed; continue; }
         }
-        joint = place(&turn);
+        break;
     }
-    for k in 0..n {
-        let up = if k > 0 { turn[k - 1] } else { above };
-        pose.q[bones[k]] = quat_normalize(quat_mul(quat_conj(up), turn[k]));
-    }
+    set(pose, &qs);
 }
 
 #[cfg(test)]
@@ -609,8 +668,11 @@ mod tests {
         let grip = [0.08, 0.05, -0.03];
         let turned = quat_axis_angle(norm([0., 1., 1.]), 1.);
         let mut pose = PoseMut { q: &mut q, t: &mut t, s: &s };
+        let mut free = JointIntent::default();
+        free.rotation = gb_rig::joint_limits::RotationIntent::Declared{
+            source:"test".into(),limit:Limit::Free,reference_frame:Some([[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]])};
         for (aim, wrist) in [([0.6, 0.4, 0.2], None), ([0.5, 0.3, -0.2], Some(turned))] {
-            solve(&mut pose, &parents, &[1, 2, 3], &[QID; 3], &[], false, aim, grip, wrist, 0.7);
+            solve(&mut pose, &parents, &[1, 2, 3], &[QID; 3], &[&free; 3], aim, grip, wrist, 0.7);
             let off = len(sub(point(&pose.world(&parents, 3), grip), aim));
             assert!(off < 1e-5, "{off}");
         }

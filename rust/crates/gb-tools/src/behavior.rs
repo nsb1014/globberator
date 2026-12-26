@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 pub(crate) mod ground;
-mod limits;
+pub(crate) mod limits;
 
 fn range(v: impl Iterator<Item = f64>) -> f64 {
     let (lo, hi) = v.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
@@ -234,7 +234,6 @@ fn motion_axes(
 }
 
 struct Chain {
-    uid: String,
     key: String,
     indices: Vec<usize>,
     length: f64,
@@ -273,7 +272,6 @@ fn chains(recipe: &Recipe, names: &[String], rest: &[V3]) -> Vec<Chain> {
                 .sum();
             if length > 1e-8 {
                 chains.push(Chain {
-                    uid: uid.into(),
                     key: format!("{uid}{side}"),
                     indices,
                     length,
@@ -383,6 +381,10 @@ pub(crate) fn rest_mass_center(
 }
 
 pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
+    let joint_limits=limits::measure(glb,Some(recipe),None);
+    report_with_limits(glb,recipe,&joint_limits)
+}
+pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value)->Result<Value>{
     let mut clips = serde_json::Map::new();
     let mut spine: Vec<_> = gb_core::json::arr(recipe.get("rig"), "spine")
         .iter()
@@ -497,12 +499,13 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
             flexible,
             &mut report,
         );
-        let limits = limits::measure(recipe, &resolved, &rest, &transforms, d, name);
+        let limits = gb_core::json::arr(&joint_limits["clips"][name],"rows");
         report["findings"]
             .as_array_mut()
             .unwrap()
             .extend(limits.iter().filter(|l| l["blocking"] == true).cloned());
         report["jointLimits"] = json!(limits);
+        report["jointLimitStatus"] = joint_limits["clips"][name]["status"].clone();
         chain_motion(&resolved, &names, &frames, d / n as f64, &mut report);
         let mut ground = ground::report(
             meta,
@@ -547,7 +550,7 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
         }
         clips.insert(name.into(), report);
     }
-    Ok(json!({"schema":1,"space":"root-relative","reference":null,
+    Ok(json!({"schema":1,"space":"root-relative","reference":null,"jointLimitContract":joint_limits,
         "normalizationLengthM":length,"normalizationSource":length_source,"clips":clips}))
 }
 #[cfg(test)]

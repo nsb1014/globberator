@@ -512,6 +512,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         frames = ((length * fps).round() as usize).max(2);
         dt = length / frames as f64;
     }
+    an.joint_misses.clear();
     let initial = an.world.inv();
     let n = an.rest.len();
     let mut quats: Vec<Vec<Quat>> = vec![];
@@ -581,8 +582,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     for track in &bone_tracks { track.validate_timing(duration, looped).with_context(|| format!("motion.clips.{name}"))?; }
     let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
-    for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans)?; }
-    if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
+    for track in &bone_tracks { track.apply(duration,looped,&mut quats,&mut trans,&an.rig.joint_intents,name)?; }
+    if let Some(ops) = &compiled_ops { ops.apply_checked(duration,&mut quats,&an.rig.joint_intents,name)?; }
     let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &bone_tracks, duration, looped, &mut trans)?;
     if looped {
         quats[frames] = quats[0].clone();
@@ -810,6 +811,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
+    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses}); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();

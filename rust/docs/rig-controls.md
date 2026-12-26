@@ -226,28 +226,29 @@ to put directly into `rig.pivots`; see [cages](cages.md).
 
 ## Articulation
 
-`articulation` on a limb says how it bends, so motion does not depend on which
-part the limb came from. Every field is optional.
+Use `articulation` to declare a generated limb's joint motion in the same
+frame as its authored segments. The declaration follows the mount and
+mirrors appropriately. Every undeclared joint has a zero allowed range;
+this is not a permanent lock. The same [joint types and ranges](skeleton.md#constraints)
+work on generated and authored joints.
 
 ```json
 "articulation": {
-  "root": [0, 150],
-  "joints": [{"bend": [10, 115], "axis": [0.2, -0.98, 0.08]}, {"bend": [0, 115]}],
-  "poses": {"stand": "stowed", "move": "stowed", "stowed": [74, 56], "air": "rest"},
-  "sweptFlight": true
+  "first": {"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":55,"twist":[-25,25]},
+  "joints": [{"bend":[10,115],"axis":[0.2,-0.98,0.08]}, {"bend":[0,115],"axis":[1,0,0]}],
+  "last": {"type":"hinge","axis":[1,0,0],"min":-25,"max":35}
 }
 ```
 
-- `root` limits how far the first joint turns, in degrees.
-- `joints` has one entry for each inner joint, from the root outward. `bend` is
-  its minimum and maximum bend in degrees. `type` is `hinge` or `ball`.
-  `limbs[].bendLimits` still overrides `bend`.
-- `axis` is the direction a joint turns about. Write it in the same frame as
-  `segments`, for the left or unpaired limb. The right side is mirrored. The
-  joint then turns only about that axis, even when the resting limb already bends
-  another way, and its bends and limits are measured around it by the right-hand
-  rule. Without an `axis`, the resting bend sets the direction. A ball joint
-  takes no axis, and an axis along the bone is refused.
+- `each` is an optional shared declaration for the chain. `first`, `last`,
+  and indexed inner `joints` override it; null inherits. A mirrored pair uses
+  the same declarations. Avoid duplicate declarations elsewhere.
+- An inner `bend: [min,max]` with explicit `axis` describes signed geometric
+  bend about the actual assembled spans, not a generic Euler range.
+  `bendLimits` can supply the geometric range only if it is not duplicated;
+  supply an explicit axis instead of guessing a plane from nearly straight
+  geometry. Use a local `hinge`, `swing` or explicitly framed `free` when
+  geometric bend is not the intended control.
 - `poses` names what the limb does while it stands (`stand`), moves on the ground
   (`move`), is put away (`stowed`), flies (`air`) or swims (`water`). A pose is one
   bend per inner joint in degrees, `"rest"`, or the name of another pose. A bend

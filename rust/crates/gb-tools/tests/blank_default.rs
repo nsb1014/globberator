@@ -42,6 +42,7 @@ fn default_is_the_blank_template_with_no_clips() {
     assert_eq!(r["limbs"], json!([]));
     assert_eq!(r["parts"], json!([]));
     assert_eq!(r["motion"], json!({"clips": {}}));
+    assert!(r["rig"].get("constraints").is_none(), "blank must not imply joint permissions");
     let stations: Vec<&str> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(stations, ["r0", "r1"]);
     assert_eq!(r["rig"]["spine"], json!([{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]));
@@ -59,6 +60,12 @@ fn exported_blank_has_no_animations_and_authored_swim_exports_alone() {
     let mut r = read_json(&blank);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
+    // The production blank stays undeclared. This separate authored axial
+    // swimmer declares the three trunk joints that take the stock stroke.
+    for n in ["pelvis","bend","chest"] {
+        intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],25.,[-20.,20.]));
+    }
+    intent(&mut r,"pelvis",json!({"translation":[[-0.08,0.08],[-0.10,0.10],[-0.08,0.08]]}));
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     let swim = tmp.join("swim.json");
     write_json(&swim, &r);
@@ -229,6 +236,13 @@ fn declared_clips_only_and_neutral_default_on_axial_and_core() {
         v.as_object_mut().unwrap().remove("expectations");
         v.as_object_mut().unwrap().remove("motion");
         if label == "core" {
+            // The explicit crawl control flexes four named radial arms in
+            // horizontal planes; the authored gesture turns the core on Y.
+            // No automatic declaration is added to star().
+            for n in ["arm_0","arm_1","arm_2","arm_3"] {
+                intent(&mut v,n,swing([0.,1.,0.],[0.,0.,1.],20.,[0.,0.]));
+            }
+            intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":0,"max":10}));
             v["motion"]["locomotion"] = json!("crawl");
         }
         let recipe = dir.join("recipe.json");

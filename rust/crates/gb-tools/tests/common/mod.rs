@@ -387,10 +387,14 @@ pub fn slice_swimmer() -> Value {
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
+    for n in ["pelvis","bend","chest"] {
+        intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
+    }
+    intent(&mut r,"pelvis",json!({"translation":[[-0.10,0.10],[-0.12,0.12],[-0.10,0.10]]}));
     let hinge = json!({"type": "hinge", "axis": [0, 1, 0], "min": -30, "max": 30});
     r["skeleton"] = json!({"joints": [
-        {"id": "fin", "parent": "bend", "station": "mid", "at": [0.14, -0.04, 0], "rotate": [0, 0, -20], "mirror": true, "radius": 0.03},
-        {"id": "fin_mid", "parent": "fin", "at": [0.12, 0, 0], "radius": 0.022},
+        {"id": "fin", "parent": "bend", "station": "mid", "at": [0.14, -0.04, 0], "rotate": [0, 0, -20], "mirror": true, "radius": 0.03, "constraint": swing([1.,0.,0.],[0.,1.,0.],80.,[-65.,65.])},
+        {"id": "fin_mid", "parent": "fin", "at": [0.12, 0, 0], "radius": 0.022, "constraint": swing([1.,0.,0.],[0.,1.,0.],65.,[-50.,50.])},
         {"id": "fin_a", "parent": "fin_mid", "at": [0.1, 0, 0.05], "radius": 0.012, "constraint": hinge},
         {"id": "fin_b", "parent": "fin_mid", "at": [0.1, 0, -0.06], "radius": 0.012, "constraint": hinge},
         {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008, "socket": "claw", "facing": [0.08, 0, 0.03]},
@@ -420,7 +424,8 @@ pub fn slice_swimmer() -> Value {
     ]);
     let barbel = |uid: &str, u: f64| json!({"uid": uid, "generator": "chain", "role": "fin", "mirror": false,
         "mount": {"bind": ["r0", "mid", u], "theta": -90, "depth": 0.9},
-        "segments": [[0, -0.08, 0.0], [0, -0.06, 0.02]], "radii": [0.022, 0.016, 0.01]});
+        "segments": [[0, -0.08, 0.0], [0, -0.06, 0.02]], "radii": [0.022, 0.016, 0.01],
+        "articulation":{"each":swing([0.,-1.,0.],[0.,0.,1.],65.,[-45.,45.])}});
     let mut a = barbel("barbel_a", 0.3);
     a["connect"] = json!([{"mode": "weld"}, {"mode": "clear", "to": "barbel_b"}]);
     let mut b = barbel("barbel_b", 0.7);
@@ -477,6 +482,24 @@ pub fn star(arms: usize, rigid: bool) -> Value {
     serde_json::json!({"part": "radial_body", "params": {"arms": arms, "rigid": rigid, "shapes": shapes}})
 }
 
+/// Explicit test-only local intent on one resolved bone. Deliberately
+/// requires the caller to name its bone and range; never scans tracks or
+/// unlocks an entire asset. Keep independent angular and linear fields.
+pub fn intent(r: &mut Value, bone: &str, fields: Value) {
+    let row = &mut r["rig"]["constraints"][bone];
+    if row.is_null() { *row = serde_json::json!({}); }
+    for (k,v) in fields.as_object().expect("typed intent object") {
+        assert!(row.get(k).is_none() || row[k] == *v, "conflicting test intent for {bone}.{k}");
+        row[k] = v.clone();
+    }
+}
+pub fn swing(axis: [f64;3], up: [f64;3], cone: f64, twist: [f64;2]) -> Value {
+    serde_json::json!({"type":"swing","axis":axis,"up":up,"cone":cone,"twist":twist})
+}
+pub fn free() -> Value {
+    serde_json::json!({"type":"free","forward":[0,0,1],"up":[0,1,0]})
+}
+
 /// Two bodies that press themselves for different reasons, and the pieces they are made of.
 pub fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
     let mut r = gb_tools::ops::new_recipe("soft", "blank").unwrap();
@@ -498,6 +521,13 @@ pub fn press(x: f64, y: f64, z: f64) -> Value { serde_json::json!([[0, 0, 0, 0],
 pub fn seal() -> Value {
     let mut r = blank(&[[0.45, -0.7, 0.08, 0.08], [0.45, -0.35, 0.2, 0.18], [0.45, 0.05, 0.27, 0.25], [0.45, 0.4, 0.2, 0.19], [0.5, 0.75, 0.1, 0.1]], &["tail", "belly", "chest", "neck", "head"]);
     r["limbs"] = serde_json::json!([limb("fin", "arm", serde_json::json!(["r2", "r3", 0.6]), -15.0, 0.8, serde_json::json!([[0.13, -0.04, -0.05], [0.16, -0.03, -0.12], [0.1, -0.01, -0.1]]), serde_json::json!([0.07, 0.06, 0.05, 0.03]))]);
+    // This matched flipper-press family deliberately holds a moving shoulder
+    // and uses idle as its base. Its tip and unrelated parts stay at bind.
+    r["limbs"][0]["articulation"]["first"] = swing([1.,0.,0.],[0.,1.,0.],70.,[-60.,60.]);
+    for n in ["tail", "belly", "chest", "neck", "head"] {
+        intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],25.,[-25.,25.]));
+    }
+    intent(&mut r,"tail",serde_json::json!({"translation":[[-0.03,0.03],[-0.12,0.12],[-0.03,0.03]]}));
     clip(&mut r, serde_json::json!({"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0)}));
     r
 }
@@ -506,6 +536,19 @@ pub fn sitter() -> Value {
     let mut r = blank(&[[0.6, -0.45, 0.16, 0.18], [0.6, -0.1, 0.2, 0.22], [0.62, 0.3, 0.17, 0.2], [0.72, 0.6, 0.09, 0.1]], &["pelvis", "belly", "ribs", "head"]);
     let leg = |uid: &str, bind: Value, s: f64| limb(uid, "leg", bind, -5.0, 0.75, serde_json::json!([[0.07, -0.2, 0.1 * s], [0.0, -0.2, -0.12 * s], [0.0, -0.15, 0.05]]), serde_json::json!([0.1, 0.07, 0.045, 0.04]));
     r["limbs"] = serde_json::json!([limb("hind", "leg", serde_json::json!(["r0", "r1", 0.15]), -25.0, 0.75, serde_json::json!([[0.09, -0.2, 0.1], [0.0, -0.24, -0.1], [0.0, -0.13, 0.05]]), serde_json::json!([0.09, 0.075, 0.05, 0.04])), leg("fore", serde_json::json!(["r2", "r3", 0.1]), -0.6)]);
+    // A deliberately mobile two-pair support fixture, including a deep
+    // authored thigh press above the ordinary idle bend.
+    for l in r["limbs"].as_array_mut().unwrap() {
+        l["articulation"] = serde_json::json!({
+            "each":swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.]),
+            "first":swing([0.,-1.,0.],[0.,0.,1.],100.,[-80.,80.]),
+            "last":swing([0.,0.,1.],[0.,1.,0.],80.,[-65.,65.])
+        });
+    }
+    for n in ["pelvis","belly","ribs","head"] {
+        intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],35.,[-30.,30.]));
+    }
+    intent(&mut r,"pelvis",serde_json::json!({"translation":[[-0.06,0.06],[-0.18,0.18],[-0.06,0.06]]}));
     clip(&mut r, serde_json::json!({"bone:hind_0_L.rotation": press(-75.0, 20.0, 0.0), "bone:hind_1_L.rotation": press(60.0, 0.0, 0.0)}));
     r
 }

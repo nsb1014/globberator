@@ -54,15 +54,14 @@ pub(super) enum Range { None, Turn(Limit), /// The bend from the bone above to t
 impl Range {
     /// How far past each side of it a turn is, in degrees. Less than 0 is within.
     pub(super) fn past(&self, q: Quat) -> Vec<f64> {
-        let split = |a: V3| {
-            let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
-            let rest = quat_mul(q, quat_axis_angle(a, -about.to_radians()));
-            (about, (2.0 * len([rest[0], rest[1], rest[2]]).atan2(rest[3].abs())).to_degrees())
-        };
         match self {
-            Range::Turn(Limit::Hinge { axis, min, max, .. }) => { let (t, _) = split(*axis); vec![min.to_degrees() - t, t - max.to_degrees()] }
-            Range::Turn(Limit::Swing { axis, cone, twist }) => { let (t, off) = split(*axis); vec![twist[0].to_degrees() - t, t - twist[1].to_degrees(), off - cone.to_degrees()] }
-            Range::Bend { axis, above, below, low, high } => { let b = bend_about(*axis, *above, quat_rotate(q, *below)).to_degrees(); vec![low - b, b - high] }
+            Range::Turn(l@Limit::Hinge{..})=>l.excess_components(q)[..2].to_vec(),
+            Range::Turn(l@Limit::Swing{..})=>l.excess_components(q),
+            Range::Bend { axis, above, below, low, high }=>{
+                let raw=bend_about(*axis,*above,quat_rotate(q,*below));
+                let b=gb_rig::joint_limits::nearest_equivalent(raw,low.to_radians(),high.to_radians(),None).to_degrees();
+                vec![low-b,b-high]
+            }
             _ => vec![],
         }
     }
@@ -471,7 +470,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let name = asset.bones[b].name.clone();
         let own = say.get(&b);
         let why = if keep.contains(&b) { Some("--keep") } else if b == 0 { Some("it is the root, which only the clip moves") } else if own.is_none() && trunk.contains(&b) { Some("it is in the trunk. Name it in --joints to let it turn") }
-            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
+            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if matches!(range[b],Range::Turn(Limit::Zero)) { Some("its joint has zero allowed motion; declare intent") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
         if let Some(why) = why { left_out.insert(name, why); continue; }
         let (axes, most, dear) = own.cloned().unwrap_or((None, None, 1.0));
         if let Some(k) = case.glides.ways.iter().position(|w| w.carrier == b) {

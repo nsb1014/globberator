@@ -2,8 +2,9 @@
 //! Geometry/authoring provenance is kept distinct from the effective rotation
 //! constraint. The initial extraction retains existing consumer policies;
 //! missing declarations will become zero-range in the explicit intent stage.
-use anyhow::Result;
-use gb_core::{json as j, math::*};
+use anyhow::{Context,Result,ensure};
+use gb_core::{json as j, math::*,Recipe,joint_intent::{self,Declaration,BoxRange}};
+use serde::{Deserialize,Serialize};
 use serde_json::Value;
 use crate::{Asset, LimbEntry, skeleton::{Constraint,Joint}};
 use std::{collections::BTreeMap, f64::consts::PI};
@@ -17,8 +18,11 @@ fn angle(a:V3,b:V3)->f64{
     (dot(a,b)/(la*lb)).clamp(-1.,1.).acos()
 }
 /// A joint limit in rest-world coordinates, radians from rest.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="camelCase")]
 pub enum Limit {
+    /// Effective zero motion for an undeclared or unresolved rotation.
+    Zero,
     Free,
     Fixed,
     Hinge { axis: V3, min: f64, max: f64, reference: f64 },
@@ -27,15 +31,32 @@ pub enum Limit {
 
 pub fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; } if a <= -PI { a += 2.0 * PI; } a }
 
-/// Split `q` into a swing and a twist about unit `d` (q = swing * twist).
-fn swing_twist(q: Quat, d: V3) -> (Quat, f64) {
-    let v = [q[0], q[1], q[2]];
-    let p = scale(d, dot(v, d));
-    let tw = [p[0], p[1], p[2], q[3]];
-    let n = (tw.iter().map(|x| x * x).sum::<f64>()).sqrt();
-    let twist = if n < 1e-12 { ID } else { tw.map(|x| x / n) };
-    let angle = angle_wrap(2.0 * dot([twist[0], twist[1], twist[2]], d).atan2(twist[3]));
-    (quat_normalize(quat_mul(q, quat_conj(twist))), angle)
+/// Choose the signed equivalent nearest the permitted interval, then the
+/// prior chart (if supplied). A physical half-turn is not automatically the
+/// negative representation, and q and -q represent the same rotation.
+pub fn nearest_equivalent(raw:f64,min:f64,max:f64,near:Option<f64>)->f64{
+    use std::f64::consts::TAU;
+    let t=(raw+PI).rem_euclid(TAU)-PI;
+    let near=near.unwrap_or(if raw.abs()<=PI+1e-9{raw}else{t});
+    let distance=|x:f64|(x-x.clamp(min,max)).abs();
+    [t,t+TAU,t-TAU].into_iter().min_by(|&a,&b|{
+        let(da,db)=(distance(a),distance(b));
+        if (da-db).abs()>1e-9{da.total_cmp(&db)}
+        else{(a-near).abs().total_cmp(&(b-near).abs())}
+    }).unwrap()
+}
+pub fn hinge_angle(q:Quat,axis:V3,min:f64,max:f64,near:Option<f64>)->f64{
+    nearest_equivalent(2.*dot([q[0],q[1],q[2]],axis).atan2(q[3]),min,max,near)
+}
+/// Split a normalized q into swing and twist in the permitted angle chart.
+/// A pure half-turn about a perpendicular axis has no observable twist;
+/// choose the nearest permitted prior (or bind) rather than invent a side.
+fn swing_twist(q:Quat,axis:V3,range:[f64;2],near:Option<f64>)->(Quat,f64){
+    let q=quat_normalize(q);
+    let proj=dot([q[0],q[1],q[2]],axis);
+    let angle=if proj.hypot(q[3])<1e-12{near.unwrap_or(0.).clamp(range[0],range[1])}
+        else{hinge_angle(q,axis,range[0],range[1],near)};
+    (quat_normalize(quat_mul(q,quat_conj(quat_axis_angle(axis,angle)))),angle)
 }
 
 pub fn quat_angle(q: Quat) -> f64 { 2.0 * q[3].abs().min(1.0).acos() }
@@ -46,6 +67,7 @@ pub fn project(limit: &Limit, q: Quat, hinge: f64) -> (Quat, f64, Vec<&'static s
     let mut active = vec![];
     match limit {
         Limit::Free => (q, hinge, active),
+        Limit::Zero => (ID,0.,vec!["undeclaredRange"]),
         Limit::Fixed => (ID, 0.0, vec!["fixed"]),
         Limit::Hinge { axis, min, max, .. } => {
             let t = hinge.clamp(*min, *max);
@@ -54,7 +76,7 @@ pub fn project(limit: &Limit, q: Quat, hinge: f64) -> (Quat, f64, Vec<&'static s
             (quat_axis_angle(*axis, t), t, active)
         }
         Limit::Swing { axis, cone, twist } => {
-            let (swing, tw) = swing_twist(q, *axis);
+            let (swing, tw) = swing_twist(q, *axis,*twist,None);
             let t = tw.clamp(twist[0], twist[1]);
             // A bound counts once the twist reaches it; a range of one value
             // (no twist allowed) is always on it and is not reported.
@@ -119,6 +141,7 @@ pub struct LimbLimits {
     pub hinges:Vec<Option<V3>>,
     pub root_range:Option<(f64,f64)>,
     pub normalized:Value,
+    pub intents:Vec<Option<gb_parts::articulation::ScopedDeclaration>>,
 }
 pub fn limit_pair(v:&Value)->Option<(f64,f64)> {
     let a=v.as_array()?;Some((a.first()?.as_f64()?,a.get(1)?.as_f64()?))
@@ -140,7 +163,9 @@ fn per_joint<T:Clone>(values:&[T],count:usize)->Vec<T>{
 pub fn limb_limits(asset:&Asset,e:&LimbEntry,side:f64)->Result<LimbLimits>{
     let limb=e.resolved.as_ref();
     let inner=e.bones.len().saturating_sub(2);
-    let fm=gb_parts::articulation::read(limb,e.bones.len().saturating_sub(1))?.unwrap_or(Value::Null);
+    let fm=gb_parts::articulation::read(limb,e.bones.len().saturating_sub(1))?;
+    let intents=fm.as_ref().map(|a|a.intents.clone()).unwrap_or_else(||vec![None;e.bones.len()]);
+    let fm=fm.map(|a|a.normalized).unwrap_or(Value::Null);
             let fam_joints = j::arr(&fm, "joints");
             let mut joint_limits: Vec<Option<(f64, f64)>> = per_joint(&fam_joints.iter().map(|jt| limit_pair(&jt["bend_deg"])).collect::<Vec<_>>(), inner);
             let mut joint_any: Vec<bool> = per_joint(&fam_joints.iter().map(|jt| matches!(j::s(jt, "type"), Some("ball" | "hydrostatic"))).collect::<Vec<_>>(), inner);
@@ -161,7 +186,7 @@ pub fn limb_limits(asset:&Asset,e:&LimbEntry,side:f64)->Result<LimbLimits>{
             })).collect();
 
     let root_range=fm.get("root").and_then(|r|limit_pair(&r["range_deg"]));
-    Ok(LimbLimits{joint_limits,joint_any,joint_axes,hinges,root_range,normalized:fm})
+    Ok(LimbLimits{joint_limits,joint_any,joint_axes,hinges,root_range,normalized:fm,intents})
 }
 
 /// Existing support chain geometric ranges; carry authored axes and signed
@@ -171,7 +196,7 @@ pub fn support_limits(chain:&[&Joint],joints:&[V3])->LimbLimits{
     let mut joint_limits: Vec<Option<(f64, f64)>> = vec![None; inner];
     let mut joint_axes: Vec<Option<V3>> = vec![None; inner];
     for k in 1..=inner {
-        let Some(Constraint::Hinge { axis, min, max, reference }) = &chain[k].constraint else { continue };
+        let Some(Constraint::Hinge { axis, min, max, reference }) = chain[k].constraint.as_ref().and_then(|d|d.rotation.as_ref()) else { continue };
         let a = chain[k].axes;
         let world = unit([0, 1, 2].map(|i| a[0][i] * axis[0] + a[1][i] * axis[1] + a[2][i] * axis[2]));
         let (incoming, outgoing) = (sub(joints[k], joints[k - 1]), sub(joints[k + 1], joints[k]));
@@ -188,9 +213,122 @@ pub fn support_limits(chain:&[&Joint],joints:&[V3])->LimbLimits{
         joint_axes[k - 1] = Some(world);
     }
 
-    LimbLimits{joint_any:vec![false;joint_limits.len()],joint_limits,joint_axes,hinges:vec![],root_range:None,normalized:Value::Null}
+    LimbLimits{joint_any:vec![false;joint_limits.len()],joint_limits,joint_axes,hinges:vec![],root_range:None,normalized:Value::Null,intents:vec![]}
 }
 
+const IDENTITY_FRAME:[V3;3]=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+fn apply_frame(frame:[V3;3],v:V3)->V3{
+    add(add(scale(frame[0],v[0]),scale(frame[1],v[1])),scale(frame[2],v[2]))
+}
+fn axial_frame(frame:[V3;3],v:V3)->V3{
+    scale(apply_frame(frame,v),dot(cross(frame[0],frame[1]),frame[2]).signum())
+}
+fn part_frame(a:&Value)->[V3;3]{
+    let cols=j::arr(a,"frame").iter().filter_map(j::v3).collect::<Vec<_>>();
+    if cols.len()==3{[cols[0],cols[1],cols[2]]}else{IDENTITY_FRAME}
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="status",rename_all="camelCase")]
+pub enum RotationIntent {
+    /// A normal editable joint, with an effective range of zero until declared.
+    Undeclared,
+    /// A declaration exists, but cannot establish an intentional range/frame.
+    Unresolved{source:String,reason:String},
+    Declared{source:String,limit:Limit,reference_frame:Option<[V3;3]>},
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct TranslationIntent {
+    pub source:Option<String>,
+    pub frame_rest_world:[V3;3],
+    /// Deltas expressed in the declared frame, in recipe units.
+    pub range:BoxRange,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct ScaleIntent {
+    pub source:Option<String>,
+    // Local emitted TRS scale factors in actual translation-only bind axes
+    // (a rotated anisotropic scale would require shear).
+    pub range:BoxRange,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct JointIntent {
+    pub rotation:RotationIntent,
+    pub translation:TranslationIntent,
+    pub scale:ScaleIntent,
+}
+impl Default for JointIntent{
+    fn default()->Self{
+        Self{rotation:RotationIntent::Undeclared,
+            translation:TranslationIntent{source:None,frame_rest_world:IDENTITY_FRAME,range:[[0.;2];3]},
+            scale:ScaleIntent{source:None,range:[[1.;2];3]}}
+    }
+}
+impl JointIntent{
+    pub fn effective_rotation(&self)->Limit{
+        match &self.rotation{RotationIntent::Declared{limit,..}=>limit.clone(),_=>Limit::Zero}
+    }
+    pub fn reference_frame(&self)->Option<[V3;3]>{
+        match &self.rotation{RotationIntent::Declared{reference_frame,..}=>*reference_frame,_=>None}
+    }
+    fn apply(&mut self,d:&Declaration,basis:[V3;3],source:&str,pair:Option<[V3;2]>)->Result<()>{
+        if d.rotation.is_some()||!d.unresolved.is_empty(){
+            ensure!(matches!(self.rotation,RotationIntent::Undeclared),
+                "{source}: conflicting rotation declaration; use one source for an actual joint (existing {:?})",self.rotation);
+            let unresolved=|reason:String|RotationIntent::Unresolved{source:source.into(),reason};
+            self.rotation=if !d.unresolved.is_empty(){unresolved(format!("missing explicit {}",d.unresolved.join(", ")))}
+            else{
+                let world=|v|norm(apply_frame(basis,v));
+                let resolved=match d.rotation.as_ref().unwrap(){
+                    Constraint::Fixed=>Some((Limit::Fixed,None)),
+                    Constraint::Free{forward,up}=>Some((Limit::Free,Some(joint_intent::frame(world(*forward),world(*up),"joint",source)?))),
+                    Constraint::Swing{axis,cone,twist,up}=>{
+                        let axis=world(*axis);
+                        Some((Limit::Swing{axis,cone:cone.to_radians(),twist:twist.map(f64::to_radians)},
+                            Some(joint_intent::frame(axis,world(up.unwrap()),"joint",source)?)))
+                    }
+                    Constraint::Hinge{axis,min,max,reference}=>Some((Limit::Hinge{axis:world(*axis),min:(min-reference).to_radians(),
+                        max:(max-reference).to_radians(),reference:reference.to_radians()},None)),
+                    Constraint::Bend{axis,range}=>{
+                        let axis=world(axis.unwrap());
+                        pair.and_then(|[a,b]|{
+                            // A collinear pair still has a stable explicit
+                            // plane if the authored hinge axis is nonparallel
+                            // to both actual spans. Never infer that plane.
+                            if len(a)<=1e-9||len(b)<=1e-9||len(reject(a,axis))<=1e-6*len(a)||len(reject(b,axis))<=1e-6*len(b){return None;}
+                            let reference=bend_about(axis,a,b);
+                            let min=range[0].to_radians()-reference;let max=range[1].to_radians()-reference;
+                            if min< -PI-1e-9||max>PI+1e-9{return None;}
+                            Some((Limit::Hinge{axis,min,max,reference},None))
+                        })
+                    }
+                };
+                if let Some((limit,reference_frame))=resolved{RotationIntent::Declared{source:source.into(),limit,reference_frame}}
+                else{unresolved("declared bend axis/range cannot resolve a signed angle on the actual assembled spans".into())}
+            };
+        }
+        if let Some(range)=d.translation{
+            ensure!(self.translation.source.is_none(),"{source}: conflicting translation declaration at {:?}",self.translation.source);
+            self.translation=TranslationIntent{source:Some(source.into()),frame_rest_world:basis,range};
+        }
+        if let Some(range)=d.scale{
+            ensure!(self.scale.source.is_none(),"{source}: conflicting scale declaration at {:?}",self.scale.source);
+            self.scale=ScaleIntent{source:Some(source.into()),range};
+        }
+        Ok(())
+    }
+}
+/// Part actuator metadata identifies the actual owner and placed frame.
+/// Its amplitude is NOT an authored allowable rotation range.
+#[derive(Clone,Debug,Serialize)]
+pub struct PartActuator{
+    pub owner:String,pub frame:[V3;3],pub axis_rest_world:V3,pub amplitude_degrees:f64,pub role:String,pub source:String,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct LinearSlide{
+    pub frame:[V3;3],pub axis_rest_world:V3,pub range:[f64;2],pub source:String,
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct SurfaceGlide{pub name:String,pub host:String,pub carrier:String,pub range:[[f64;2];2]}
 /// One rotation-constraint row per actual bone. Raw root steering, part
 /// actuator and surface-slide declarations are retained separately: they
 /// describe different DOFs, and cannot safely be treated as hinge bounds.
@@ -203,8 +341,10 @@ pub struct JointRow {
     pub declared_bend:Option<[f64;2]>,
     pub bend_neighbors:Option<[usize;2]>,
     pub root_range:Option<(f64,f64)>,
-    pub part_hinges:Vec<Value>,
-    pub slide_range:Option<[[f64;2];2]>,
+    pub part_hinges:Vec<PartActuator>,
+    pub linear_slide:Option<LinearSlide>,
+    pub surface_glide:Option<SurfaceGlide>,
+    pub intent:JointIntent,
 }
 #[derive(Clone,Debug)]
 pub struct JointTable {
@@ -214,21 +354,26 @@ pub struct JointTable {
 impl JointTable {
     /// Resolve against the supplied actual layout and bone positions, after
     /// mesh-centred pivots and any cage assembly. No mesh build or motion bake.
-    pub fn new(asset:&Asset)->Result<Self>{
+    pub fn new(asset:&Asset,recipe:&Recipe)->Result<Self>{
         let mut rows:Vec<_>=asset.bones.iter().map(|b|JointRow{
             name:b.name.clone(),parent:b.parent,explicit:None,generated_bend:None,
-            declared_bend:None,bend_neighbors:None,root_range:None,part_hinges:vec![],slide_range:None,
+            declared_bend:None,bend_neighbors:None,root_range:None,part_hinges:vec![],linear_slide:None,surface_glide:None,intent:JointIntent::default(),
         }).collect();
         for jt in &asset.layout.skeleton.joints {
-            let Some(c)=&jt.constraint else{continue};
             let Some(&i)=asset.bone_index.get(&jt.name) else{continue};
+            let Some(declaration)=&jt.constraint else{continue};
+            let path=format!("/skeleton/joints/{}/constraint",jt.source);
+            rows[i].intent.apply(declaration,jt.axes,&path,None)?;
+            let Some(c)=declaration.rotation.as_ref() else{continue};
             let world=|a:V3|norm(add(add(scale(jt.axes[0],a[0]),scale(jt.axes[1],a[1])),scale(jt.axes[2],a[2])));
             rows[i].explicit=Some(match c{
                 Constraint::Fixed=>Limit::Fixed,
                 Constraint::Hinge{axis,min,max,reference}=>Limit::Hinge{
                     axis:world(*axis),min:(min-reference).to_radians(),max:(max-reference).to_radians(),reference:reference.to_radians()},
-                Constraint::Swing{axis,cone,twist}=>Limit::Swing{
+                Constraint::Swing{axis,cone,twist,..}=>Limit::Swing{
                     axis:world(*axis),cone:cone.to_radians(),twist:twist.map(f64::to_radians)},
+                Constraint::Free{..}=>Limit::Free,
+                Constraint::Bend{..}=>unreachable!("skeleton has no inner bend declaration"),
             });
         }
         let mut limbs=BTreeMap::new();
@@ -244,7 +389,21 @@ impl JointTable {
                 })
             } else {e.side};
             let l=limb_limits(asset,e,side)?;
-            if let Some(&root)=bones.first(){rows[root].root_range=l.root_range;}
+            let owner=recipe.limbs().iter().position(|r|r["uid"]==e.uid).map_or_else(||format!("/limbs/{}",e.uid),|i|format!("/limbs/{i}"));
+            let frame=if l.intents.iter().any(Option::is_some){crate::layout::mount_axes(asset.layout.spine.as_deref(),&e.resolved["mount"])?.unwrap_or(IDENTITY_FRAME)}else{IDENTITY_FRAME};
+            for (k,decl) in l.intents.iter().enumerate(){
+                let Some(decl)=decl else{continue};
+                let Some(&i)=bones.get(k) else{continue};
+                let d=if e.side<0.{joint_intent::mirrored(&decl.declaration)}else{decl.declaration.clone()};
+                let pair=if k>0&&k+1<joints.len(){Some([sub(joints[k],joints[k-1]),sub(joints[k+1],joints[k])])}else{None};
+                rows[i].intent.apply(&d,frame,&format!("{owner}/{}",decl.path),pair)?;
+            }
+            if let Some(&root)=bones.first(){
+                rows[root].root_range=l.root_range;
+                if l.root_range.is_some()&&matches!(rows[root].intent.rotation,RotationIntent::Undeclared){
+                    rows[root].intent.rotation=RotationIntent::Unresolved{source:format!("{owner}/articulation/root"),reason:"root steering range is not a signed local rotation; declare first with explicit axis/frame".into()};
+                }
+            }
             Self::resolve_bends(&mut rows,&bones,&joints,&l);
             limbs.insert(key.clone(),l);
         }
@@ -258,18 +417,87 @@ impl JointTable {
                 Self::resolve_bends(&mut rows,&bones,&joints,&l);
             }
         }
-        for a in asset.layout.parts.iter().filter_map(|p|p.anim.as_ref())
-            .chain(asset.layout.limbs.iter().filter_map(|(_,l)|l.tip_anim.as_ref())) {
-            for h in j::arr(a,"hinges"){
-                if let Some(i)=j::s(h,"bone").and_then(|n|asset.bone_index.get(n)){
-                    rows[*i].part_hinges.push(h.clone());
+        for p in &asset.layout.parts {
+            if let Some(a)=&p.anim{
+                let path=format!("/parts/{}/anim",gb_core::diagnostic::pointer(&p.uid));
+                if let Some(&i)=asset.bone_index.get(&p.bone){
+                    if let Some(axis)=j::v3k(&a["slide"],"axis"){
+                        let frame=part_frame(a);
+                        let range=joint_intent::range(&a["slide"]["range"],&p.uid,&format!("{path}/slide/range"))?;
+                        ensure!(len(axis)>1e-9,"{path}/slide/axis: nonzero direction required");
+                        rows[i].linear_slide=Some(LinearSlide{frame,axis_rest_world:norm(apply_frame(frame,axis)),range,source:format!("{path}/slide")});
+                    }
                 }
+                Self::part_actuators(asset,&mut rows,a,&p.bone,&path);
+            }
+        }
+        for (_,l) in &asset.layout.limbs{
+            if let Some(a)=&l.tip_anim{
+                let owner=l.tip_bone.as_deref().unwrap_or_else(||l.bones.last().map(String::as_str).unwrap_or(""));
+                Self::part_actuators(asset,&mut rows,a,owner,&format!("/limbs/{}/tip",gb_core::diagnostic::pointer(&l.uid)));
             }
         }
         for glide in &asset.layout.glides{
-            if let Some(&i)=asset.bone_index.get(&glide.carrier){rows[i].slide_range=Some(glide.range);}
+            if let Some(&i)=asset.bone_index.get(&glide.carrier){rows[i].surface_glide=Some(SurfaceGlide{name:glide.name.clone(),host:glide.on.clone(),carrier:glide.carrier.clone(),range:glide.range});}
+        }
+        if let Some(raw)=recipe.get("rig").get("constraints"){
+            let defs=raw.as_object().context("rig.constraints: expected a map of exact resolved bone names")?;
+            for (name,value) in defs{
+                let path=format!("/rig/constraints/{}",gb_core::diagnostic::pointer(name));
+                let &i=asset.bone_index.get(name).with_context(||format!("{path}: unknown resolved bone; use rig resolve"))?;
+                let d=joint_intent::read(value,name,&path,false)?;
+                ensure!(d.rotation.is_some()||d.translation.is_some()||d.scale.is_some(),"{path}: empty declaration");
+                ensure!(d.unresolved.is_empty(),"{path}: missing explicit {}",d.unresolved.join(", "));
+                rows[i].intent.apply(&d,IDENTITY_FRAME,&path,None)?;
+            }
+        }
+        for row in &rows{
+            if let Some(slide)=&row.linear_slide{
+                ensure!(row.intent.translation.source.is_none(),
+                    "{}: conflicting direct translation intent {:?} and native linear slide {}; use one displacement declaration",
+                    row.name,row.intent.translation.source,slide.source);
+            }
+            if let Some(glide)=&row.surface_glide{
+                ensure!(row.intent.translation.source.is_none()&&matches!(row.intent.rotation,RotationIntent::Undeclared),
+                    "{}: surface glide {} determines carrier translation and rotation; do not declare competing direct carrier intent",
+                    row.name,glide.name);
+            }
         }
         Ok(Self{rows,limbs})
+    }
+    /// Change coordinate representation for a procedural canonical heading.
+    /// The original actual table remains authoritative. In particular a
+    /// translation box keeps its declared axes; it does not become a new
+    /// larger axis-aligned box. Arbitrary anisotropic scale has no equivalent
+    /// rotated local-TRS representation.
+    pub fn turned_yaw(&self,yaw:f64)->Result<Self>{
+        ensure!(self.rows.iter().all(|r|r.intent.scale.range==[[1.;2];3]),
+            "canonical heading cannot turn a declared nonidentity local scale range; author direct motion in the original frame");
+        let(s,c)=yaw.sin_cos();
+        let turn=|v:V3|[c*v[0]+s*v[2],v[1],-s*v[0]+c*v[2]];
+        let limit=|l:&mut Limit|match l{Limit::Hinge{axis,..}|Limit::Swing{axis,..}=>*axis=turn(*axis),_=>{}};
+        let mut out=self.clone();
+        for row in &mut out.rows{
+            if let Some(l)=&mut row.explicit{limit(l);}
+            if let Some(l)=&mut row.generated_bend{limit(l);}
+            if let RotationIntent::Declared{limit:l,reference_frame,..}=&mut row.intent.rotation{
+                limit(l);if let Some(f)=reference_frame{*f=f.map(turn);}
+            }
+            row.intent.translation.frame_rest_world=row.intent.translation.frame_rest_world.map(turn);
+            if let Some(s)=&mut row.linear_slide{s.frame=s.frame.map(turn);s.axis_rest_world=turn(s.axis_rest_world);}
+            for h in &mut row.part_hinges{h.frame=h.frame.map(turn);h.axis_rest_world=turn(h.axis_rest_world);}
+        }
+        for l in out.limbs.values_mut(){for axis in l.hinges.iter_mut().flatten(){*axis=turn(*axis);}}
+        Ok(out)
+    }
+    fn part_actuators(asset:&Asset,rows:&mut[JointRow],a:&Value,owner:&str,path:&str){
+        let frame=part_frame(a);
+        for (k,h) in j::arr(a,"hinges").iter().enumerate(){
+            if let Some(&i)=j::s(h,"bone").and_then(|n|asset.bone_index.get(n)){
+                let axis=j::v3k(h,"axis").unwrap_or([1.,0.,0.]);
+                rows[i].part_hinges.push(PartActuator{owner:owner.into(),frame,axis_rest_world:norm(axial_frame(frame,axis)),amplitude_degrees:j::f(h,"angle",0.),role:j::s(h,"role").unwrap_or("jaw").into(),source:format!("{path}/hinges/{k}")});
+            }
+        }
     }
     fn resolve_bends(rows:&mut[JointRow],bones:&[usize],joints:&[V3],limits:&LimbLimits){
         let refs=bend_references(joints,&limits.joint_limits,&limits.joint_any,&limits.joint_axes,&limits.hinges);
@@ -295,21 +523,28 @@ impl JointRow {
 }
 
 impl Limit {
-    /// Angular excess in degrees, retaining the existing recorder convention.
-    /// The closed interval chart is [-180,180); projection may receive an
-    /// explicitly unwrapped hinge coordinate from a trajectory solver.
-    pub fn past(&self,q:Quat)->f64{
-        let size=|q:Quat|quat_angle(q).to_degrees();
-        let split=|a:V3|{
-            let about=(2.*dot([q[0],q[1],q[2]],a).atan2(q[3]).to_degrees()+180.).rem_euclid(360.)-180.;
-            (about,size(quat_mul(q,quat_axis_angle(a,-about.to_radians()))))
-        };
+    /// Signed degrees beyond each bound, vertex of the same rotational
+    /// constraint surface used by project. Nonpositive means within bounds.
+    /// For hinges the third value is off-axis angular residual.
+    pub fn excess_components(&self,q:Quat)->Vec<f64>{
+        let q=quat_normalize(q);
+        let size=|q:Quat|(2.*len([q[0],q[1],q[2]]).atan2(q[3].abs())).to_degrees();
         match self{
-            Limit::Free=>0.,
-            Limit::Fixed=>size(q),
-            Limit::Hinge{axis,min,max,..}=>{let(t,off)=split(*axis);(min.to_degrees()-t).max(t-max.to_degrees()).max(off)}
-            Limit::Swing{axis,cone,twist}=>{let(t,off)=split(*axis);(twist[0].to_degrees()-t).max(t-twist[1].to_degrees()).max(off-cone.to_degrees())}
+            Limit::Free=>vec![],
+            Limit::Fixed|Limit::Zero=>vec![size(q)],
+            Limit::Hinge{axis,min,max,..}=>{
+                let t=hinge_angle(q,*axis,*min,*max,None);
+                let off=size(quat_mul(q,quat_axis_angle(*axis,-t)));
+                vec![(min-t).to_degrees(),(t-max).to_degrees(),off]
+            }
+            Limit::Swing{axis,cone,twist}=>{
+                let(swing,t)=swing_twist(q,*axis,*twist,None);
+                vec![(twist[0]-t).to_degrees(),(t-twist[1]).to_degrees(),size(swing)-cone.to_degrees()]
+            }
         }
+    }
+    pub fn past(&self,q:Quat)->f64{
+        self.excess_components(q).into_iter().reduce(f64::max).unwrap_or(0.)
     }
 }
 
@@ -331,6 +566,26 @@ mod tests {
         let (p,_,active)=project(&swing,q,0.);
         assert!(active.contains(&"cone")&&active.contains(&"twistMax"));
         assert!(swing.past(p)<1e-7);
+    }
+    #[test]
+    fn equivalent_half_turn_uses_the_declared_sign_and_ambiguous_swing_keeps_allowed_twist(){
+        let axis=[1.,0.,0.];
+        let q=quat_axis_angle(axis,PI);
+        for (min,max) in [(0.,PI),(-PI,0.)]{
+            let l=Limit::Hinge{axis,min,max,reference:0.};
+            for q in [q,q.map(|x|-x)]{
+                let h=hinge_angle(q,axis,min,max,None);
+                assert!(h>=min-1e-12&&h<=max+1e-12);
+                assert!(l.past(q)<1e-7);
+                let (p,_,_)=project(&l,q,h);
+                assert!(quat_angle(quat_mul(p,quat_conj(q)))<1e-7);
+            }
+        }
+        let l=Limit::Swing{axis,cone:PI,twist:[0.3,0.9]};
+        let q=quat_axis_angle([0.,1.,0.],PI);
+        let (p,_,_)=project(&l,q,0.);
+        assert!(l.past(q)<1e-7&&l.past(p)<1e-7);
+        assert!(quat_angle(quat_mul(p,quat_conj(q)))<1e-7);
     }
     #[test]
     fn declared_bounds_keep_original_indices_and_explicit_axis_on_straight_chain() {

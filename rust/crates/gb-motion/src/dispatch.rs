@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 pub struct Selection {
     pub name: String,
     pub custom: Option<Value>,
-    pub fallback: bool,
     /// Another clip played over again instead of one of its own.
     pub copy: Option<crate::reuse::Copy>,
     pub report: Value,
@@ -31,7 +30,7 @@ impl Inputs<'_> {
             }
         }
     }
-    fn unused(&self, probe: &Animator, gait: bool) -> Vec<String> {
+    fn unused(&self, probe: &Animator) -> Vec<String> {
         let mut paths = vec![];
         if let Some(fields) = self.spec.as_object() {
             for (key, value) in fields {
@@ -39,7 +38,7 @@ impl Inputs<'_> {
                 if !self.read.contains_key(key) {
                     paths.push(path);
                 } else {
-                    check_fields(probe, gait, key, value, &path, &mut paths);
+                    check_fields(probe, key, value, &path, &mut paths);
                 }
             }
         } else if !self.spec.is_null() {
@@ -50,11 +49,9 @@ impl Inputs<'_> {
     }
 }
 
-// Mirror the nested controls accepted by gait_pose and
-// Articulation::read. Track and fin-wave payloads have their own parsers.
+// Style is checked here; tracks, gait and typed operations have their own parsers.
 fn check_fields(
     probe: &Animator,
-    gait: bool,
     parent: &str,
     value: &Value,
     path: &str,
@@ -79,51 +76,6 @@ fn check_fields(
                 unused.push(full);
             }
         });
-        return;
-    }
-    let Some(fields) = value.as_object() else {
-        return;
-    };
-    for (field, child) in fields {
-        let next = format!("{path}/{}", pointer(field));
-        let known = match parent {
-            "offsets" => {
-                child.is_number() && probe.legs.iter().any(|&si| probe.limb(si).key == *field)
-            }
-            "legs" => matches!(field.as_str(), "foreleg" | "hindleg"),
-            "foreleg" | "hindleg" => matches!(
-                field.as_str(),
-                "girdleCycle"
-                    | "bendLimits"
-                    | "pasternEnd"
-                    | "pasternCycle"
-                    | "pasternFollow"
-                    | "pasternBias"
-                    | "lift"
-                    | "foldEnd"
-                    | "pastern"
-                    | "curl"
-                    | "reach"
-                    | "reachStart"
-                    | "reachPastern"
-                    | "center"
-            ),
-            "pitch" | "flex" => matches!(field.as_str(), "phase" | "amp"),
-            "bob" | "headNod" => {
-                matches!(field.as_str(), "amp" | "phase" | "harmonic")
-                    || (parent == "headNod" && field == "bias")
-            }
-            "breath" => matches!(field.as_str(), "period" | "lift" | "pitch"),
-            "look" => matches!(field.as_str(), "yaw" | "pitch"),
-            "tail" if gait => matches!(field.as_str(), "wag" | "lift" | "harmonic"),
-            "tail" => matches!(field.as_str(), "wag" | "rate"),
-            _ => return,
-        };
-        if !known {
-            unused.push(next);
-        } else if parent == "legs" {
-            check_fields(probe, gait, field, child, &next, unused);
-        }
     }
 }
 
@@ -184,13 +136,23 @@ fn animator_schedule(probe: &Animator, base: &str) -> Value {
 /// with no selected or declared clips exports without animations.
 pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<String>> {
     let motion = recipe.get("motion");
-    if let Some(names) = only {
-        Ok(names.to_vec())
-    } else if let Some(names) = motion.get("include") {
-        serde_json::from_value(names.clone()).context("motion.include: expected an array of clip names")
-    } else {
-        Ok(motion["clips"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect())
+    let names:Vec<String>=if let Some(names)=only {names.to_vec()}
+    else if let Some(names)=motion.get("include") {
+        serde_json::from_value(names.clone()).context("motion.include: expected an array of clip names")?
+    } else { motion["clips"].as_object().into_iter().flatten().map(|(name,_)|name.clone()).collect() };
+    // Validate selected declarations before dispatch, including copied and
+    // spineless clips. A retired field is never silently ignored by a
+    // different route or copied source.
+    for name in &names {
+        let raw=&motion["clips"][name];
+        for key in ["type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
+            "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
+            if raw.get(key).is_some() {
+                bail!("motion.legacyControls: motion.clips.{name}.{key} belongs to the retired role-driven clip engine. Author an explicit gait schedule or direct motion tracks instead");
+            }
+        }
     }
+    Ok(names)
 }
 
 pub fn select(
@@ -199,7 +161,14 @@ pub fn select(
     only: Option<&[String]>,
     strict: bool,
 ) -> Result<(AnimRig, Vec<Selection>)> {
-    let rig = AnimRig::from_asset(asset, recipe)?;
+    let rig=AnimRig::from_asset(asset,recipe)?;
+    select_rig(asset,recipe,only,strict,rig)
+}
+pub(crate) fn select_with_table(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,table:&gb_rig::joint_limits::JointTable)->Result<(AnimRig,Vec<Selection>)>{
+    let rig=AnimRig::from_asset_with_table(asset,recipe,table.clone())?;
+    select_rig(asset,recipe,only,strict,rig)
+}
+fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig:AnimRig)->Result<(AnimRig,Vec<Selection>)>{
     let probe = Animator::new(rig.clone());
     let motion = recipe.get("motion");
     let specs = &motion["clips"];
@@ -211,14 +180,13 @@ pub fn select(
         "motion.fps: expected a positive sampling rate"
     );
     let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
-    let fallback_specs = super::quadruped::clip_specs(recipe);
     let mut heading_cache: Option<Result<Option<f64>>> = None;
     for name in names {
         let raw = &specs[&name];
         if raw.get("copy").is_some() {
             crate::reuse::check_chain(recipe, &name)?;
             let source = crate::reuse::source(raw).map(str::to_owned);
-            let from = match &source { Some(s) => select(asset, recipe, Some(std::slice::from_ref(s)), strict).with_context(|| format!("motion.clips.{name}.copy"))?.1.remove(0), None => bail!("motion.clips.{name}.copy: expected the name of a clip") };
+            let from = match &source { Some(s) => select_with_table(asset,recipe,Some(std::slice::from_ref(s)),strict,&rig.joint_intents).with_context(|| format!("motion.clips.{name}.copy"))?.1.remove(0), None => bail!("motion.clips.{name}.copy: expected the name of a clip") };
             // Some clips only know their length once they are recorded.
             let lasts = from.report["duration"].as_f64();
             let copy = crate::reuse::Copy::read(&name, raw)?;
@@ -230,18 +198,13 @@ pub fn select(
             report["reason"] = json!(format!("copy of {}", copy.of));
             report["duration"] = json!(lasts.map(|t| copy.duration(t)));
             report["source"] = json!(format!("/motion/clips/{}", pointer(&name)));
-            selections.push(Selection { name, custom: None, fallback: false, copy: Some(copy), report });
+            selections.push(Selection { name, custom: None, copy: Some(copy), report });
             continue;
         }
         let route = crate::capability::route(&probe, recipe, &name, raw)?;
-        let fallback = route.engine == "quadruped";
         let generated = route.reason == "native curl";
         let custom = route.spec.is_some() || generated;
-        let source = if fallback && name == "gallop" && specs.get("gallop").is_none() {
-            "run"
-        } else {
-            &name
-        };
+        let source = &name;
         let generated_spec;
         let spec = if generated {
             generated_spec = crate::native::curl_spec(asset, recipe)?;
@@ -256,30 +219,7 @@ pub fn select(
             spec,
             read: Default::default(),
         };
-        if fallback {
-            inputs.take(&["type", "tail"]);
-            let resolved = &fallback_specs;
-            match resolved[&name]["type"].as_str() {
-                Some("gait") => inputs.take(&[
-                    "period", "stride", "duty", "lift", "drop", "legs", "offsets", "bob", "roll",
-                    "yaw", "headNod", "pitch", "flex",
-                ]),
-                Some("sniff") => inputs.take(&[
-                    "duration",
-                    "dips",
-                    "lower",
-                    "trunkPitch",
-                    "chestPitch",
-                    "headPitch",
-                    "sniffAmp",
-                    "sniffRate",
-                    "noseHeight",
-                    "maxNeck",
-                ]),
-                Some("idle") => inputs.take(&["duration", "breath", "sway", "look"]),
-                _ => {}
-            }
-        } else if custom {
+        if custom {
             inputs.take(&["style", "overlay", "finWave", "ops", "ground", "drift"]);
             if spec.get("base").is_some() {
                 inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
@@ -312,28 +252,14 @@ pub fn select(
             (0., Value::Null)
         };
         ensure!(
-            fallback || tracks || active.can_play(base),
+            tracks || active.can_play(base),
             "motion.unavailable: {name} needs base clip {base:?}"
         );
-        let resolved = fallback_specs.get(&name);
-        let gait = fallback && resolved.is_some_and(|v| v["type"] == "gait");
-        let mut unused = inputs.unused(active, gait);
-        if !fallback {
-            check_fields(
-                active,
-                false,
-                "style",
-                &motion["style"],
-                "/motion/style",
-                &mut unused,
-            );
-            if base == "walk"
-                && !tracks
-                && motion.get("walkSpeed").is_some()
-                && (active.legs.is_empty() || rig.requested_walk_speed.is_none())
-            {
-                unused.push("/motion/walkSpeed".into());
-            }
+        let mut unused = inputs.unused(active);
+        check_fields(active,"style",&motion["style"],"/motion/style",&mut unused);
+        if base == "walk" && !tracks && motion.get("walkSpeed").is_some()
+            && (active.legs.is_empty() || rig.requested_walk_speed.is_none()) {
+            unused.push("/motion/walkSpeed".into());
         }
         if generated && !raw.is_null() {
             unused.extend(
@@ -353,50 +279,7 @@ pub fn select(
         let mut schedule = Value::Null;
         let mut defaults = vec![];
         if reason == "styled stock animator" { defaults.push("base".to_owned()); }
-        let duration = if fallback {
-            let v = &fallback_specs[&name];
-            defaults.extend(
-                v.as_object()
-                    .into_iter()
-                    .flatten()
-                    .filter(|(k, _)| spec.get(*k).is_none())
-                    .map(|(k, _)| k.clone()),
-            );
-            if gait {
-                let period = j::f(v, "period", 0.6);
-                let duty = j::f(v, "duty", 0.6);
-                let stride = j::f(v, "stride", 0.5);
-                ensure!(
-                    period > 0. && duty > 0. && duty < 1.,
-                    "motion.invalidGait: {name} needs period > 0 and duty between 0 and 1"
-                );
-                let rate = fps
-                    * (super::quadruped::MIN_CYCLE_KEYS / (period * fps))
-                        .ceil()
-                        .max(1.);
-                schedule = json!({"period":period,"frequencyHz":1./period,"speed":stride/(duty*period),
-                    "stride":stride,"duty":duty,"offsets":v["offsets"],"samplingHz":rate,"units":"grounded recipe units"});
-                Some((period * rate).round().max(2.) / rate)
-            } else {
-                let duration = match j::s(v, "type") {
-                    Some("idle") => j::f(v, "duration", 4.),
-                    Some("sniff") => {
-                        ensure!(
-                            v["dips"].as_array().is_some_and(|rows| !rows.is_empty()
-                                && rows.iter().all(|row| row
-                                    .as_array()
-                                    .is_some_and(|r| r.len() >= 2
-                                        && r[0].is_number()
-                                        && r[1].is_number()))),
-                            "motion.invalidDips: {name} needs [start,end] intervals"
-                        );
-                        j::f(v, "duration", 3.6)
-                    }
-                    _ => anyhow::bail!("motion.unknownType: {name}"),
-                };
-                Some((duration * fps).round().max(2.) / fps)
-            }
-        } else if tracks {
+        let duration = if tracks {
             if spec.get("length").is_none() {
                 defaults.push("length".to_owned());
             }
@@ -467,7 +350,7 @@ pub fn select(
                 "next":"Reduce walk speed or revise support placement and stance offsets."}));
         }
         let mut controls = serde_json::Map::new();
-        if !fallback && !tracks && matches!(base, "walk" | "run") {
+        if !tracks && matches!(base, "walk" | "run") {
             let style = &active.rig.style;
             for (key, value) in [
                 ("frequency", style.frequency),
@@ -519,7 +402,7 @@ pub fn select(
                 }
             }
         }
-        let mut report = json!({"schedule":schedule,"controls":controls,"engine":if fallback{"quadruped"}else{"animator"},"reason":reason,
+        let mut report = json!({"schedule":schedule,"controls":controls,"engine":route.engine,"reason":reason,
             "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
             "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,"gait":route.gait,"ops":ops_report,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
@@ -539,7 +422,6 @@ pub fn select(
         selections.push(Selection {
             name,
             custom: custom.then(|| Value::Object(inputs.read)),
-            fallback,
             copy: None,
             report,
         });

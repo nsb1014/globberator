@@ -389,7 +389,7 @@ impl Animator {
         (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
 
-    pub fn solve(&mut self, si: usize, target: V3, is_leg: bool, clear_flank: bool) {
+    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool,clear_flank:bool){
         self.follow_girdle(si, target);
         let pb = self.limb(si).parent_bone;
         let gp = self.g[pb];
@@ -400,8 +400,17 @@ impl Animator {
         let root = j[0];
         let mut target = target;
         let mut end_b = I3;
+        // The positional plan describes a sole (or roll pivot/knuckle),
+        // not the ankle origin. Use the exact point later measured by the
+        // recorder when the declared terminal orientation cannot follow
+        // the requested wrist/foot basis exactly.
+        let (mut contact_aim,mut grip) = (target,ZERO);
         if is_leg {
             let (ankle, basis, pivot) = self.ankle_target(si, target);
+            if let Some(k)=self.st[si].knuckle_local { grip=k; }
+            else if let Some(p)=pivot.filter(|p|len2(*p)>0.) {
+                grip=p; contact_aim=add(target,sub(p,self.st[si].sole_local));
+            } else { grip=self.st[si].sole_local; }
             target = ankle;
             end_b = basis;
             if pivot.is_some() { self.st[si].pivot = pivot; }
@@ -482,28 +491,66 @@ impl Animator {
             }
         }
         let bones = self.st[si].bones.clone();
-        let mut prev = gp.b;
+        // The scheduling heuristic above supplies a candidate posture only.
+        // Its independent world arcs are not valid parent-local joint turns.
+        // Solve the actual hierarchy using the shared constrained grip solver.
+        let mut seed_world = Vec::with_capacity(n);
         for k in 0..n - 1 {
             let d0 = unit(gp.b.mv(sub(rj[k + 1], rj[k])));
             let d1 = unit(sub(j[k + 1], j[k]));
-            let b = arc(d0, d1).mul(&gp.b);
-            self.set(bones[k], X::new(b, j[k]));
-            prev = b;
+            seed_world.push(arc(d0, d1).mul(&gp.b));
         }
+        let prev = *seed_world.last().unwrap_or(&gp.b);
         if !is_leg {
             end_b = prev;
-            // Authored wrist: pitch (tip up), yaw (tip outward), roll (outward), in degrees.
             let (wp, wy, wr) = (self.limb_track(si, "hand_pitch"), self.limb_track(si, "hand_yaw"), self.limb_track(si, "hand_roll"));
             if wp.is_some() || wy.is_some() || wr.is_some() {
                 let m = if side < 0.0 { -1.0 } else { 1.0 };
                 end_b = end_b.mul(&euler(-wp.unwrap_or(0.0).to_radians(), m * wy.unwrap_or(0.0).to_radians(), -m * wr.unwrap_or(0.0).to_radians()));
             }
-        }
-        else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
+        } else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
             let follow = (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin();
             end_b = mix(&end_b, &prev, follow);
         }
-        self.set(bones[n - 1], X::new(end_b, j[n - 1]));
+        seed_world.push(end_b);
+        let parents: Vec<_> = self.parents.iter().map(|&p| (p >= 0).then_some(p as usize)).collect();
+        let count = parents.len();
+        let mut q = vec![QID; count];
+        let mut t = vec![ZERO; count];
+        let mut sc = vec![[1.; 3]; count];
+        let mut world = vec![X::default(); count];
+        let warm = self.joint_warm.get(&si);
+        let mut start = vec![QID; n];
+        let order = self.joint_order.clone();
+        for &i in &order {
+            let up = parents[i].map_or(X::default(), |p| world[p]);
+            let local = if let Some(k) = bones.iter().position(|&b| b == i) {
+                let seed_parent = if k == 0 { gp.b } else { seed_world[k-1] };
+                let seed = seed_parent.inv().mul(&seed_world[k]).normalized().to_quat();
+                let prior = warm.and_then(|w| w.get(k)).copied().unwrap_or(QID);
+                start[k] = quat_mul(quat_conj(prior),seed);
+                X::new(M3::from_quat(prior), self.rest_rel(i))
+            } else if self.flag[i] {
+                up.inv().then(&self.g[i])
+            } else {
+                X::new(I3,self.rest_rel(i))
+            };
+            sc[i] = [len(local.b.col(0)),len(local.b.col(1)),len(local.b.col(2))];
+            q[i] = local.b.normalized().to_quat();
+            t[i] = local.o;
+            world[i] = up.then(&local);
+        }
+        let intents: Vec<_> = bones.iter().map(|&b| &self.rig.joint_intents.rows[b].intent).collect();
+        let miss = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
+            contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8));
+        self.joint_warm.insert(si,bones.iter().map(|&b| q[b]).collect());
+        let label = self.limb(si).key.clone();
+        self.joint_misses.entry(label).and_modify(|m| *m=m.max(miss)).or_insert(miss);
+        for &i in &order {
+            let up = parents[i].map_or(X::default(), |p| world[p]);
+            world[i] = up.then(&X::new(M3::from_quat(q[i]).mul(&M3::diag(sc[i][0],sc[i][1],sc[i][2])),t[i]));
+            if bones.contains(&i) { self.set(i,world[i]); }
+        }
         self.pose_joint_support(si);
     }
 

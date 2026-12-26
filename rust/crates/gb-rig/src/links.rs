@@ -58,7 +58,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], skeleton: &Skeleton, slides: im
                 let at = format!("{root}/follow/{i}");
                 let bone = bone(f, at.clone())?;
                 if follow.iter().any(|f: &Follow| f.bone == bone) { return Err(bad(at, format!("{bone} is listed twice"), "Leave one of them out")); }
-                let hinge = skeleton.get(&bone).and_then(|j| match &j.constraint {
+                let hinge = skeleton.get(&bone).and_then(|j| match j.constraint.as_ref().and_then(|d|d.rotation.as_ref()) {
                     Some(Constraint::Hinge { axis, min, max, reference }) => Some((norm(add(add(scale(j.axes[0], axis[0]), scale(j.axes[1], axis[1])), scale(j.axes[2], axis[2]))), [(min - reference).to_radians(), (max - reference).to_radians()])),
                     _ => None,
                 });

@@ -27,6 +27,11 @@ impl Project {
         let mut r = gb_tools::ops::new_recipe("chosen", "blank").unwrap();
         r["clay"]["voxel"] = json!(0.02);
         r["spine"][0]["w"] = json!(thick);
+        // Same declared nod/sway budget for every edited version, so cache
+        // identity remains affected by exactly the intended motion/body edit.
+        r["rig"]["constraints"]["chest"] = json!({
+            "type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[0,0]
+        });
         let clip = |axis: usize, deg: f64| { let mut k = json!([[0, 0, 0, 0], [0.5, 0, 0, 0], [1, 0, 0, 0]]); k[1][axis] = json!(deg); json!({"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": k}}) };
         r["motion"] = json!({"include": ["nod", "sway"], "clips": {"nod": clip(1, nod), "sway": clip(2, 12.0)}});
         std::fs::write(self.0.join("r.json"), r.to_string()).unwrap();

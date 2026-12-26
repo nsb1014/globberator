@@ -33,7 +33,12 @@ fn recipe(first_quill: f64) -> Value {
         {"uid": "scale", "part": "prims", "orient": "surface", "mirror": true, "mount": {"bind": bind(0.1), "theta": 0}, "inset": 0.004,
          "params": {"pitch": -75, "shapes": [{"type": "plate", "length": 0.07, "width": 0.06}]}, "row": {"count": 4, "to": {"mount": {"bind": bind(0.5)}}}}]);
     let mut tracks = serde_json::Map::new();
-    for k in 1..=8 { tracks.insert(format!("bone:quill_{k}_L.rotation"), json!([[0, 0, 0, 0], [0.5, 0, 3 * k, 0], [1, 0, 0, 0]])); }
+    for k in 1..=8 {
+        // Each intentionally moving left quill is a Y hinge. The matching
+        // right quills and other static plates have no motion range.
+        r["rig"]["constraints"][format!("quill_{k}_L")]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":3*k});
+        tracks.insert(format!("bone:quill_{k}_L.rotation"), json!([[0, 0, 0, 0], [0.5, 0, 3 * k, 0], [1, 0, 0, 0]]));
+    }
     r["motion"] = json!({"include": ["fan"], "clips": {"fan": {"length": 1, "loop": true, "tracks": tracks}}});
     r
 }
@@ -93,6 +98,8 @@ fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
     let pin = |y: f64| {
         let mut r = recipe(0.4);
         let bind = r["parts"][0]["mount"]["bind"].clone();
+        r["rig"].as_object_mut().unwrap().remove("constraints");
+        r["rig"]["constraints"]["pin"]=json!({"translation":[[0,0],[0,0.5],[0,0]]});
         r["parts"] = json!([{"uid": "pin", "part": "prims", "orient": "native", "inset": 0.12, "mount": {"bind": bind, "theta": 90},
             "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.03, "width": 0.02, "thickness": 0.005}]}}]);
         r["motion"] = json!({"include": ["out"], "clips": {"out": {"length": 1, "loop": true, "tracks": {"bone:pin.translation": [[0, 0, 0, 0], [0.5, 0, y, 0], [1, 0, 0, 0]]}}}});
@@ -135,6 +142,7 @@ fn a_row_is_one_entry_to_edit_and_many_parts_to_build() {
 fn a_kept_import_belongs_to_its_part_and_not_to_the_body() {
     let mut r = recipe(0.4);
     let m = gb_parts::plate::plate(&json!({"length": 0.1, "width": 0.05})).unwrap().to_json();
+    r["rig"].as_object_mut().unwrap().remove("constraints");
     r["parts"] = json!([{"uid": "badge", "part": "prims", "orient": "surface", "mount": {"bind": r["parts"][0]["mount"]["bind"], "theta": 90}, "params": {"shapes": [{"type": "mesh", "keep": true, "mesh": m}]}}]);
     let lay = gb_rig::layout(&Recipe::from_value(r).unwrap()).unwrap();
     assert_eq!(lay.mesh_region.iter().map(|&i| lay.regions[i as usize].as_str()).collect::<Vec<_>>(), ["badge"]);
@@ -174,6 +182,7 @@ fn a_piece_that_must_keep_clear_cannot_pass_through_between_corners() {
         let mut r = recipe(0.4);
         let mount = json!({"bind": r["parts"][0]["mount"]["bind"], "theta": 90});
         r["motion"] = json!({"include": []});
+        r["rig"].as_object_mut().unwrap().remove("constraints");
         r["parts"] = json!([
             {"uid": "slab", "part": "prims", "orient": "native", "mount": mount, "params": {"shapes": [{"type": "plate", "length": 0.8, "width": 0.8, "thickness": 0.01, "segments": [1, 2], "center": [0, 0.5, 0], "pitch": 90}]}},
             {"uid": "blade", "part": "prims", "orient": "native", "mount": mount, "connect": [{"mode": "clear", "to": "slab", "gap": 0.02}],
@@ -196,6 +205,10 @@ fn an_uneven_row_is_uneven_in_the_exported_file() {
     let bind = r["parts"][0]["mount"]["bind"].clone();
     let at = |t: f64| { let mut b = bind.clone(); b[2] = json!(t); b };
     r["limbs"] = json!([]);
+    r["rig"].as_object_mut().unwrap().remove("constraints");
+    r["rig"]["constraints"]["pelvis"]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":25});
+    // Whisker physics motion needs its own actual generated-chain intent;
+    // this fixture edit only declares the authored trunk turn.
     r["parts"] = json!([{"uid": "whisker", "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": at(0.2), "theta": 10}, "inset": 0.01,
         "params": {"pitch": 0, "chain": [[0, 0, 0], [0, 0.1, 0], [0, 0.2, 0]], "dynamics": {"freq": 1.5, "damping": 0.3},
             "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.2, 0], "r": [0.012, 0.008]}]},

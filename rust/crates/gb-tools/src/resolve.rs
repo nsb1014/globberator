@@ -462,7 +462,12 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &Value, &str)>) -> Result<Va
         return resolve_ops(recipe, &[operation], expected);
     }
     let asset = gb_rig::assemble(recipe, &Default::default())?;
-    graph(recipe, &asset)
+    let table=gb_rig::joint_limits::JointTable::new(&asset,recipe)?;
+    let mut out=graph(recipe,&asset)?;
+    out["jointIntents"]=json!({"scope":"Declared motion contract resolved on actual assembled joints; undeclared rotation and translation have zero range, scale defaults to one","frame":"actual translation-only bind axes, local parent-relative rotations; radians for resolved rotation bounds, recipe units for translation, factor for scale",
+        "rows":table.rows.iter().map(|row|json!({"bone":row.name,"intent":row.intent,
+            "effectiveRotation":row.intent.effective_rotation(),"linearSlide":row.linear_slide,"surfaceGlide":row.surface_glide,"partActuators":row.part_hinges})).collect::<Vec<_>>()});
+    Ok(out)
 }
 
 #[cfg(test)]

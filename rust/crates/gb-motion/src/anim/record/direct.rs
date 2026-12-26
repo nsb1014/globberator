@@ -90,7 +90,7 @@ impl Direct {
         out
     }
 
-    pub(crate) fn bake(self, asset: &Asset, name: String, fps: f64, default_grounded: bool) -> Result<Clip> {
+    pub(crate) fn bake(self,asset:&Asset,recipe:&gb_core::Recipe,name:String,fps:f64,default_grounded:bool) -> Result<Clip> {
         let mut report = self.report(&name, fps, default_grounded);
         let n = self.frames + 1;
         let duration = self.duration;
@@ -98,7 +98,8 @@ impl Direct {
         let mut quats = vec![vec![QID; poser.len()]; n];
         let mut trans = vec![poser.rest_local.clone(); n];
         let scales = vec![vec![[1.; 3]; poser.len()]; n];
-        for track in &self.bones { track.apply(duration, self.looped, &mut quats, &mut trans)?; }
+        let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
+        for track in &self.bones{track.apply(duration,self.looped,&mut quats,&mut trans,&table,&name)?;}
         let gains: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect();
         let pulls: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect();
         let shapes = blend_shapes(&name, &self.names, &self.shape_names, &gains, &pulls, &self.bones, duration, self.looped, &mut trans)?;

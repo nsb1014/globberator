@@ -138,22 +138,7 @@ fn rotate_vector(v: V3) -> Quat {
     let a = len(v);
     if a <= 1e-12 { QID } else { quat_axis_angle(scale(v, 1. / a), a) }
 }
-/// A half-turn has two equivalent signed representations. Projecting
-/// a wrapped -π onto [0,π] would erase a valid +π hinge (and vice versa).
-/// Prefer the representative nearest the allowed interval, then the
-/// neighboring parameter on an ambiguous seam. This also handles q and -q.
-fn hinge(q: Quat, axis: V3, min: f64, max: f64, near: Option<f64>) -> f64 {
-    use std::f64::consts::{PI,TAU};
-    let raw = 2. * dot([q[0], q[1], q[2]], axis).atan2(q[3]);
-    let t = (raw + PI).rem_euclid(TAU) - PI;
-    let near = near.unwrap_or(if raw.abs() <= PI + 1e-9 { raw } else { t });
-    let distance = |x: f64| (x-x.clamp(min,max)).abs();
-    [t,t+TAU,t-TAU].into_iter().min_by(|&a,&b| {
-        let (da,db)=(distance(a),distance(b));
-        if (da-db).abs() > 1e-9 { da.total_cmp(&db) }
-        else { (a-near).abs().total_cmp(&(b-near).abs()) }
-    }).unwrap()
-}
+use gb_rig::joint_limits::hinge_angle as hinge;
 fn angle(a: Quat, b: Quat) -> f64 {
     2. * a.iter().zip(b).map(|(x, y)| x*y).sum::<f64>().abs().min(1.).acos()
 }
@@ -179,7 +164,11 @@ impl Fit<'_> {
         for c in &self.controls {
             match *c {
                 Control::Hinge(i) => if let Limit::Hinge { axis,min,max,.. } = self.body.limits[i] { out.push(hinge(pose.q[i], axis,min,max,near.map(|x|x[out.len()]))); },
-                Control::Free(i) => out.extend(rotation_vector(pose.q[i])),
+                Control::Free(i)=>{
+                    let v=rotation_vector(pose.q[i]);
+                    let f=self.body.joint_table.rows[i].intent.reference_frame().expect("declared rotation reference");
+                    out.extend(f.map(|a|dot(a,v)));
+                },
                 Control::Root => out.extend(scale(sub(pose.t[0], pose.rest_local[0]), self.scale/self.reference_length_m)),
             }
         }
@@ -195,7 +184,11 @@ impl Fit<'_> {
             let i = c.bone();
             match c {
                 Control::Hinge(_) => p.q[i] = reach::project(&self.body.limits[i], QID, x[k]).0,
-                Control::Free(_) => p.q[i] = reach::project(&self.body.limits[i], rotate_vector([x[k],x[k+1],x[k+2]]), 0.).0,
+                Control::Free(_)=>{
+                    let f=self.body.joint_table.rows[i].intent.reference_frame().expect("declared rotation reference");
+                    let v=add(add(scale(f[0],x[k]),scale(f[1],x[k+1])),scale(f[2],x[k+2]));
+                    p.q[i]=reach::project(&self.body.limits[i],rotate_vector(v),0.).0;
+                },
                 Control::Root if !lock_root => p.t[0] = add(p.rest_local[0], scale([x[k], x[k+1], x[k+2]], self.reference_length_m/self.scale)),
                 Control::Root => {},
             }
@@ -489,8 +482,13 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         let &i = asset.bone_index.get(n).with_context(||format!("motion fit: unknown rotation bone {n}"))?;
         ensure!(i!=0 && names.insert(n.as_str()),"motion fit: select distinct non-root rotation bones; use rootTranslation for travel");
         controls.push(match body.limits[i] {
+            Limit::Zero=>match &body.joint_table.rows[i].intent.rotation {
+                gb_rig::joint_limits::RotationIntent::Unresolved{source,reason}=>anyhow::bail!("motion fit: {n} has unresolved rotation intent at {source}: {reason}; declare a hinge/bend axis or appropriate explicit reference frame"),
+                _=>anyhow::bail!("motion fit: {n} has no declared rotation range; declare its intent"),
+            },
             Limit::Fixed => anyhow::bail!("motion fit: {n} is fixed; omit its rotation"),
-            Limit::Hinge { min,max,.. } => { ensure!(min>=-std::f64::consts::PI && max<=std::f64::consts::PI, "motion fit: hinge {n} outside the first route’s ±180 degree rest-relative range"); Control::Hinge(i) },
+            Limit::Hinge { min,max,.. } => { ensure!(max-min>1e-12,"motion fit: {n} has zero angular range; omit it or declare the intended range"); ensure!(min>=-std::f64::consts::PI && max<=std::f64::consts::PI, "motion fit: hinge {n} outside the first route’s ±180 degree rest-relative range"); Control::Hinge(i) },
+            Limit::Swing{cone,twist,..} if cone<=1e-12&&twist[1]-twist[0]<=1e-12=>anyhow::bail!("motion fit: {n} has zero angular range; omit it or declare intent"),
             _ => Control::Free(i),
         });
     }
@@ -1187,6 +1185,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         row["limit"]=json!(match &body.limits[i] {
             Limit::Free=>"free",
             Limit::Fixed=>"fixed",
+            Limit::Zero=>"undeclared",
             Limit::Hinge{axis,min,max,reference}=>{
                 row["axisRestWorld"]=json!(axis);
                 row["restRelativeRangeDegrees"]=json!([min.to_degrees(),max.to_degrees()]);
@@ -1226,7 +1225,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "zeroConfidence":prepared.samples.iter().map(|s|s.zero_confidence).sum::<usize>()},
         "summary":if fit.cameras.is_empty() {summary(&measured)}else{pixel_summary(&fit,&measured,false)},
         "midpointSummary":if fit.cameras.is_empty(){summary(&mids)}else{pixel_summary(&fit,&mids,true)},"observations":measured,"midpoints":mids,"solves":solves,
-        "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":max_limit_off,"byBone":limits,"withinTolerance":safe,"toleranceDegrees":0.05,
+        "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":(checked_count>0).then_some(max_limit_off),"byBone":limits,"withinTolerance":(checked_count>0).then_some(safe),"toleranceDegrees":0.05,
             "constrainedCheckedCount":checked_count,"unconstrainedRotationCount":unconstrained.len(),"unconstrainedRotations":unconstrained,
             "scope":"withinTolerance applies only to actual resolved constraints on active selected rotations. Free rotations have no anatomical limit to verify; unobserved selected tracks are retained, not newly checked. This is not an anatomical or motion-quality assessment."},
         "angularMotionAdvisory":{"sampleCount":times_checked,"space":"local rotation, successive baked keys and midpoints",
@@ -1325,7 +1324,13 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
         && (report.get("contactConstraints").is_none()
             || report["contactConstraints"]["existingTypedContactsVerified"]==true);
     report["candidateWritten"]=json!(safe);
-    if safe && report["contactConstraints"]["anchorsMet"]==false {
+    if !safe {
+        if report["contactConstraints"]["candidateTypedContactError"].is_string() {
+            report["next"]=json!("No candidate written: review contactConstraints.candidateTypedContactError and measured marker/time residuals. Revise feasible anchors or authored controls without relaxing existing typed contacts.");
+        } else {
+            report["next"]=json!("No candidate written: inspect selectedLimitCheck.byBone and contactConstraints (if present). Revise the affected authored pose or feasible targets. No delivery is available to review.");
+        }
+    } else if report["contactConstraints"]["anchorsMet"]==false {
         report["next"]=json!("Best-effort editable draft: original typed plant checks and selected limits hold, but requested world anchor tolerances were not met. Preview the draft and inspect the unmet marker/time residuals; adjust feasible targets/DOFs or edit the pose. This is not an accepted or checked delivery.");
     }
     if safe {

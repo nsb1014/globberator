@@ -161,12 +161,16 @@ fn exported_walk_detects_seeded_contact_and_loop_faults() {
         broken["velocityGapMps"].as_f64().unwrap()
             > clean["velocityGapMps"].as_f64().unwrap() + 1.0
     );
-    assert!(finding(&measured, "motion.velocitySeam", "tail_tip").is_some());
-    assert!(measured["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|f| f["blocking"] == false));
+    assert_eq!(finding(&measured, "motion.velocitySeam", "tail_tip").unwrap()["blocking"],false);
+    // The seam remains advisory, but this intentionally injected translation
+    // now also violates the actual zero-range tail-tip joint contract.
+    let illegal=finding(&measured,"motion.jointLimit","tail_tip").expect("undeclared injected local translation");
+    assert_eq!(illegal["channel"],"translation");
+    assert_eq!(illegal["status"],"undeclared");
+    assert_eq!(illegal["blocking"],true);
+    assert!(illegal["maxExcess"].as_f64().unwrap()>0.09,"{illegal}");
+    assert!(measured["findings"].as_array().unwrap().iter().all(|f|
+        f["blocking"]==false||(f["code"]=="motion.jointLimit"&&f["bone"]=="tail_tip"&&f["channel"]=="translation")));
 
     let mut unclosed = original.clone();
     let mut final_twist = vec![QID.map(|x| x as f32); original.times.len()];
@@ -297,30 +301,135 @@ fn exported_frozen_trunk_keeps_contacts_and_rigid_control_is_clean() {
     assert_eq!(check["gates"][2]["pass"], true, "{}", check["gates"][2]);
 }
 
+/// A frozen export is tested against actual post-bake mutations, never
+/// against a newly loosened recipe. Actual channels use irregular clocks.
 #[test]
 fn explicit_joint_limits_are_checked_on_the_reimported_pose() {
-    let (mut recipe, build) = walk();
-    // The fixture deliberately bakes only the walk from the five clips it lists.
-    recipe.0["expectations"]["clips"] = json!(["walk"]);
-    let index = recipe
-        .limbs()
-        .iter()
-        .position(|l| l["uid"] == "fore")
-        .unwrap();
-    recipe.0["limbs"][index]["bendLimits"] = json!([[-180., 180.]]);
-    let run = |r: &Recipe| gates::check(&build.glb, r, &json!({"errors":0}), None).unwrap();
-    let control = run(&recipe);
-    assert_eq!(control["gates"][1]["pass"], true);
-    let limits = &control["behavior"]["clips"]["walk"]["jointLimits"];
-    assert_eq!(limits.as_array().unwrap().len(), 2);
-    recipe.0["limbs"][index]["bendLimits"] = json!([[0., 0.]]);
-    let bad = run(&recipe);
-    assert_eq!(bad["gates"][1]["pass"], false);
-    let fault = &bad["gates"][1]["detail"]["jointLimits"][0];
-    assert_eq!(fault["code"], "motion.jointLimit");
-    assert_eq!(fault["severity"], "error");
-    assert_eq!(fault["path"], format!("/limbs/{index}/bendLimits/0"));
-    assert!(fault["maxExcess"].as_f64().unwrap() > 1.);
+    let mut r=gb_tools::ops::new_recipe("contract_probe","blank").unwrap();
+    r["clay"]["voxel"]=json!(0.02);
+    r["scale"]=json!({"metersPerUnit":0.7});
+    r["skeleton"]=json!({"joints":[
+        {"id":"probe","parent":"chest","at":[0.04,0.09,0.05],"radius":0.03,
+            "constraint":{"type":"hinge","axis":[1,0,0],"min":10,"max":50,"reference":20}},
+        {"id":"fixed","parent":"probe","at":[0.06,0.02,0.03],"radius":0.02,"constraint":{"type":"fixed"}},
+        {"id":"zero","parent":"chest","at":[-0.04,0.06,0.04],"radius":0.02}
+    ]});
+    r["rig"]["constraints"]=json!({"chest":{"translation":[[-0.04,0.04],[0,0],[0,0]],"scale":[[1,1],[0.8,1.2],[1,1]]}});
+    r["parts"]=json!([{"uid":"slider","part":"prims","mount":{"bind":["r0","r1",0.3],"theta":25},
+        "params":{"slide":{"axis":[0,1,1],"range":[-0.02,0.06]},"shapes":[{"type":"plate","length":0.08,"width":0.03,"thickness":0.012}]}}]);
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","ground":false,"loop":false,"length":1,
+        "rootMotion":[[0,0,0,0,0],[0.4,0.02,0,0.04,8],[1,0.06,0,0.12,15]],
+        "tracks":{"bone:probe.rotation":[[0,20,0,0],[1,25,0,0]]}}}});
+    let recipe=Recipe::from_value(r).unwrap();
+    let opts=BuildOptions{dense:true,texture:64,ao_rays:4,..Default::default()};
+    let build=pipeline::build_asset(&recipe,&opts).unwrap();
+    let read=|bytes:&[u8],recipe:&Recipe|{
+        gates::check_some(bytes,recipe,&json!({"errors":0}),None,&["clips"]).unwrap()
+    };
+    let good=read(&build.glb,&recipe);
+    assert_eq!(good["gates"][1]["pass"],true,"{}",good["gates"][1]);
+    let contract=&good["jointLimitContract"];
+    assert_eq!(contract["status"],"measured");
+    assert_eq!(contract["sourceMatch"],true);
+    let rows=|report:&Value|report["jointLimitContract"]["clips"]["act"]["rows"].as_array().unwrap().clone();
+    assert_eq!(rows(&good).iter().filter(|r|r["status"]=="sceneJourney").count(),2);
+    let s=build.sidecar["jointMotionContract"]["metersPerUnit"].as_f64().unwrap();
+    let baseline=gb_game::meta::with_authored_root_motion(&build.clips[0],s).unwrap();
+    let doc=||export_document(&build,baseline.clone());
+    let ids=&build.asset.bone_index;
+    let local=|i:usize|build.asset.bones[i].parent.map_or(build.asset.bones[i].rest,|p|sub(build.asset.bones[i].rest,build.asset.bones[p].rest));
+    let track=|node:usize,channel:gb_gltf::Channel|gb_gltf::Track{joint:node,times:vec![0.,0.137,1.],channel};
+    let rot=|a:V3,d:f64|quat_axis_angle(a,d.to_radians()).map(|x|x as f32);
+    let alter=|node:usize,ch:gb_gltf::Channel|{
+        let mut d=doc();
+        let kind=std::mem::discriminant(&ch);
+        d.animations[0].tracks.retain(|t|t.joint!=node||std::mem::discriminant(&t.channel)!=kind);
+        d.animations[0].tracks.push(track(node,ch));
+        d.to_glb().unwrap()
+    };
+    let v3=|node:usize,delta:V3| [local(node),add(local(node),scale(delta,s)),local(node)].map(|p|p.map(|v|v as f32)).to_vec();
+    let probe=ids["probe"];let fixed=ids["fixed"];let zero=ids["zero"];let chest=ids["chest"];let slider=ids["slider"];
+    let q=rot([1.,0.,0.],20.);
+    let valid=alter(probe,gb_gltf::Channel::Rotation(vec![q,q.map(|v|-v),q]));
+    assert_eq!(read(&valid,&recipe)["jointLimitContract"]["blocking"],false);
+    let tests=[
+        (probe,"rotation","declared",gb_gltf::Channel::Rotation(vec![q,rot([1.,0.,0.],-30.),q])),
+        (probe,"rotation","declared",gb_gltf::Channel::Rotation(vec![q,rot([0.,0.,1.],20.),q])),
+        (fixed,"rotation","fixed",gb_gltf::Channel::Rotation(vec![QID.map(|v|v as f32),q,QID.map(|v|v as f32)])),
+        (zero,"rotation","undeclared",gb_gltf::Channel::Rotation(vec![QID.map(|v|v as f32),q,QID.map(|v|v as f32)])),
+        (chest,"translation","declared",gb_gltf::Channel::Translation(v3(chest,[0.,0.03,0.]))),
+        (slider,"translation","nativeSlide",gb_gltf::Channel::Translation(v3(slider,[0.01,0.,0.]))),
+        (chest,"scale","declared",gb_gltf::Channel::Scale(vec![[1.;3],[1.,1.3,1.],[1.;3]])),
+        (0,"scale","undeclared",gb_gltf::Channel::Scale(vec![[1.;3],[1.1,1.,1.],[1.;3]])),
+    ];
+    for (node,path,status,ch) in tests{
+        let bad=alter(node,ch);
+        let measured=read(&bad,&recipe);
+        let found=rows(&measured);
+        let fault=found.iter().find(|r|r["node"]==node&&r["channel"]==path).unwrap();
+        assert_eq!(fault["code"],"motion.jointLimit","{fault}");
+        assert_eq!(fault["status"],status);
+        assert_eq!(fault["severity"],"error");
+        if path=="rotation" {
+            assert_eq!(fault["valueUnits"],"unit quaternion xyzw");
+            assert_eq!(fault["limitUnits"],"radians");
+            assert_eq!(fault["excessUnits"],"deg");
+        }
+        assert!((fault["time"].as_f64().unwrap()-0.137).abs()<1e-5,"{fault}");
+        assert_eq!(measured["gates"][1]["pass"],false);
+        let file=gates::check_file(&bad,GlbAsset::load(&bad).unwrap(),&[],&json!({"errors":0})).unwrap();
+        assert_eq!(rows(&file),found,"same actual local contract in standalone and recipe checks");
+        assert_eq!(file["gates"][1]["pass"],false);
+    }
+    let allowed=alter(chest,gb_gltf::Channel::Translation(v3(chest,[0.03,0.,0.])));
+    assert_eq!(read(&allowed,&recipe)["jointLimitContract"]["blocking"],false);
+    let allowed=alter(slider,gb_gltf::Channel::Translation(v3(slider,scale(norm([0.,1.,1.]),0.04))));
+    assert_eq!(read(&allowed,&recipe)["jointLimitContract"]["blocking"],false);
+    let allowed=alter(chest,gb_gltf::Channel::Scale(vec![[1.;3],[1.,1.1,1.],[1.;3]]));
+    assert_eq!(read(&allowed,&recipe)["jointLimitContract"]["blocking"],false);
+    let changed=alter(0,gb_gltf::Channel::Translation(v3(0,[0.03,0.,0.])));
+    assert_eq!(read(&changed,&recipe)["jointLimitContract"]["blocking"],true,"root travel provenance must not waive altered channel");
+    let mut mismatch=recipe.clone();
+    mismatch.0["skeleton"]["joints"][0]["constraint"]["max"]=json!(90);
+    let report=read(&build.glb,&mismatch);
+    assert_eq!(report["jointLimitContract"]["sourceMatch"],false);
+    assert_eq!(report["gates"][1]["pass"],false);
+    assert_eq!(rows(&report),rows(&good),"measure the frozen actual contract despite mismatch");
+    let mut scale_changed=recipe.clone();
+    scale_changed.0["scale"]["metersPerUnit"]=json!(0.8);
+    assert_eq!(read(&build.glb,&scale_changed)["jointLimitContract"]["sourceMatch"],false);
+    let mut expectations_only=recipe.clone();
+    expectations_only.0["expectations"]["clips"]=json!(["act"]);
+    assert_eq!(read(&build.glb,&expectations_only)["jointLimitContract"]["sourceMatch"],true);
+    let mut conflicting=doc();
+    conflicting.scene_extras.as_mut().unwrap()["jointMotionContract"]["rows"][slider]["intent"]["translation"]["source"]=json!("/rig/constraints/slider");
+    let report=read(&conflicting.to_glb().unwrap(),&recipe);
+    assert_eq!(report["jointLimitContract"]["status"],"malformed");
+    // A partially declared file participates in both physical views, but
+    // its frozen actual joint contract is scored only once.
+    let mut partial=doc();
+    let extras=partial.animations[0].extras.as_mut().unwrap().as_object_mut().unwrap();
+    extras.remove("type");extras.remove("grounded");
+    partial.animations[0].tracks.push(track(fixed,gb_gltf::Channel::Rotation(vec![QID.map(|v|v as f32),q,QID.map(|v|v as f32)])));
+    let dir=std::env::temp_dir().join(format!("gb-partly-declared-contract-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file=dir.join("partial.glb");
+    std::fs::write(&file,partial.to_glb().unwrap()).unwrap();
+    let report=gb_tools::check_file::check(&file,&[]).unwrap();
+    assert_eq!(report["partlyDeclaredClips"].as_array().unwrap().len(),1);
+    assert_eq!(report["jointLimitContract"]["status"],"measured");
+    assert_eq!(report["gates"][1]["pass"],false);
+    assert_eq!(report["gates"][1]["detail"]["jointLimits"].as_array().unwrap().iter().filter(|r|r["bone"]=="fixed").count(),1);
+    let _=std::fs::remove_dir_all(dir);
+    let mut missing=doc();
+    missing.scene_extras.as_mut().unwrap().as_object_mut().unwrap().remove("jointMotionContract");
+    let report=read(&missing.to_glb().unwrap(),&recipe);
+    assert_eq!(report["jointLimitContract"]["status"],"unmeasured");
+    let mut malformed=doc();
+    malformed.scene_extras.as_mut().unwrap()["jointMotionContract"]["rows"][probe]["name"]=json!("wrong");
+    let report=read(&malformed.to_glb().unwrap(),&recipe);
+    assert_eq!(report["jointLimitContract"]["status"],"malformed");
+    assert_eq!(report["gates"][1]["pass"],false);
 }
 
 fn inject_foot_fault(build: &BuildResult) -> Clip {

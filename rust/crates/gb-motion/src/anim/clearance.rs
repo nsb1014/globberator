@@ -292,6 +292,7 @@ impl Animator {
         }
         let original_error = objective(self);
         let original_pose = self.g.clone();
+        let original_warm = self.joint_warm.clone();
         self.correction.passes += 1;
         self.translate_body(delta);
         for &si in &self.legs.clone() {
@@ -308,6 +309,7 @@ impl Animator {
             corrected[1]
         } else {
             self.g = original_pose;
+            self.joint_warm = original_warm;
             shift[1]
         }
     }
@@ -455,15 +457,31 @@ impl Animator {
             })
     }
 
-    fn swivel_limb(&mut self, si: usize, base: &[X], angle: f64) {
+    fn swivel_limb(&mut self, si: usize, base: &[X], angle: f64) -> bool {
         let bones = &self.st[si].bones;
-        let origin = base[bones[0]].o;
-        let axis = sub(base[*bones.last().unwrap()].o, origin);
+        let root = bones[0];
+        let end = *bones.last().unwrap();
+        let origin = base[root].o;
+        let axis = sub(base[end].o, origin);
         let rotation = rot(axis, angle);
+        // Rotating the whole interior preserves the inner relative turns
+        // and endpoint, but changes the root and terminal local rotations.
+        // A clearance trial has no authority to invent extra joint DOFs.
+        let parent = self.parents[root];
+        let up = if parent >= 0 { base[parent as usize].b } else { I3 };
+        let before_end = rotation.mul(&base[bones[bones.len()-2]].b);
+        let allowed = |i:usize,q:Quat| {
+            let limit=self.rig.joint_intents.rows[i].intent.effective_rotation();
+            let tol=if matches!(limit,gb_rig::joint_limits::Limit::Zero|gb_rig::joint_limits::Limit::Fixed){0.0001}else{0.05};
+            limit.past(q)<=tol
+        };
+        if angle != 0. && (!allowed(root,up.inv().mul(&rotation.mul(&base[root].b)).normalized().to_quat())
+            || !allowed(end,before_end.inv().mul(&base[end].b).normalized().to_quat())) { return false; }
         for &bone in &bones[..bones.len() - 1] {
             self.g[bone].o = add(origin, rotation.mv(sub(base[bone].o, origin)));
             self.g[bone].b = rotation.mul(&base[bone].b);
         }
+        true
     }
 
     /// Rotate the bend plane about the fixed hip-to-ankle chord. Start every
@@ -478,7 +496,7 @@ impl Animator {
         previous: Option<&[Vec<Capsule>]>,
     ) {
         let base = self.g.clone();
-        let prior = self.correction.swivels.clone();
+        let mut prior = self.correction.swivels.clone();
         let eligible: Vec<_> = order
             .iter()
             .copied()
@@ -494,8 +512,9 @@ impl Animator {
             .collect();
         for &si in &eligible {
             if prior[si] != 0. {
-                self.swivel_limb(si, &base, prior[si]);
-                current[si] = self.limb_capsules(si, &self.g);
+                if self.swivel_limb(si, &base, prior[si]) {
+                    current[si] = self.limb_capsules(si, &self.g);
+                } else { prior[si]=0.; self.correction.swivels[si]=0.; }
             }
         }
         let limit = 55_f64.to_radians();
@@ -533,7 +552,7 @@ impl Animator {
                     if angle == current_angle {
                         continue;
                     }
-                    self.swivel_limb(si, &base, angle);
+                    if !self.swivel_limb(si, &base, angle) { continue; }
                     let proxy = self.limb_capsules(si, &self.g);
                     let trial = self.clearance_at_limb(
                         si,
@@ -548,6 +567,7 @@ impl Animator {
                         best = (score, angle);
                     }
                 }
+                // best is the baseline or a previously measured valid trial.
                 self.swivel_limb(si, &base, best.1);
                 self.correction.swivels[si] = best.1;
                 current[si] = self.limb_capsules(si, &self.g);
@@ -643,6 +663,7 @@ impl Animator {
                 let end = *self.st[si].bones.last().unwrap();
                 let initial_error = len(sub(self.ankle_target(si, goal).0, self.g[end].o));
                 last_pose.clone_from(&self.g);
+                let saved_warm=self.joint_warm.get(&si).cloned();
                 for direction in directions {
                     if len2(direction) < 1e-12 {
                         continue;
@@ -663,6 +684,7 @@ impl Animator {
                         best = trial;
                     }
                     self.g.clone_from(&last_pose);
+                    if let Some(w)=&saved_warm { self.joint_warm.insert(si,w.clone()); } else { self.joint_warm.remove(&si); }
                 }
                 if best != goal {
                     self.solve(si, best, true, false);

@@ -10,6 +10,8 @@ use serde_json::Value;
 enum Channel {
     Rotation,
     Translation,
+    /// A typed native linear slide, converted to actual local XYZ deltas.
+    Slide,
     /// Turns the bone to `turn`, more and more over the span of the two keys.
     /// `turn` is in the axes the bones in `under` leave, wherever they are.
     Pose,
@@ -72,7 +74,9 @@ impl BoneTrack {
                 ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} at {t} is past the slide's limits, {least} to {most}");
             }
             let keys: Vec<[f64; 4]> = keys.iter().map(|[t, d]| [*t, axis[0] * d, axis[1] * d, axis[2] * d]).collect();
-            return Self::parse(&format!("{bone}.translation"), &serde_json::json!(keys), names, parents, phase, ways);
+            let mut track=Self::parse(&format!("{bone}.translation"),&serde_json::json!(keys),names,parents,phase,ways)?;
+            track.channel=Channel::Slide;
+            return Ok(track);
         }
         let channel = match channel {
             "rotation" => Channel::Rotation,
@@ -270,31 +274,62 @@ impl BoneTrack {
         looped: bool,
         q: &mut [Vec<Quat>],
         t: &mut [Vec<V3>],
+        table:&gb_rig::joint_limits::JointTable,
+        clip:&str,
     ) -> Result<()> {
         if self.idle() { return Ok(()); }
         let frames = q.len() - 1;
         let period=if self.phase {1.} else {duration};
         let seam=looped && self.keys[0][0]==0. && self.keys.last().unwrap()[0]==period;
         let curve=self.rotation.as_ref().map(|r|r.curve(seam));
+        // An eased Euler path between physically equal rotations may still
+        // traverse a full turn. Identity cannot follow a nonconstant XYZ
+        // representation in the nonsingular neighborhood of bind. Preserve
+        // genuine equal-quaternion continuous holds.
+        if self.channel==Channel::Rotation&&self.by.is_none(){
+            for &b in &self.bones{
+                let row=&table.rows[b];
+                if !crate::intent::zero_rotation(row){continue;}
+                for k in &self.keys{
+                    let [x,y,z]=[k[1],k[2],k[3]].map(f64::to_radians);
+                    crate::intent::requested_rotation(row,euler(x,y,z).to_quat(),clip,k[0])?;
+                }
+                if curve.is_none()&&self.keys.windows(2).any(|v|(1..4).any(|k|(v[0][k]-v[1][k]).abs()>1e-6)){
+                    anyhow::bail!("motion.jointIntent {}: clip {clip} requests an eased Euler sweep on {} whose allowed rotation is zero, even when endpoint orientations match",
+                        crate::intent::rotation_path(row),row.name);
+                }
+            }
+        }
+
         if let Some(c)=&curve { c.check_sampling(period/frames as f64).with_context(||self.continuous.clone().unwrap_or_else(||"rotation".into()))?; }
 
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
             for (k, &b) in self.bones.iter().enumerate() {
                 if let Some(c)=&curve {
                     let at=period*i as f64/frames as f64-k as f64*self.delay;
-                    rot[b]=quat_mul(rot[b],c.sample(if looped { at.rem_euclid(period) } else { at }));
+                    let turn=c.sample(if looped{at.rem_euclid(period)}else{at});
+                    crate::intent::requested_rotation(&table.rows[b],turn,clip,duration*i as f64/frames as f64)?;
+                    rot[b]=quat_mul(rot[b],turn);
                     continue;
                 }
                 let value = self.value(i, frames, duration, looped, k);
                 match self.channel {
                     Channel::Rotation => {
                         let [x, y, z] = value.map(f64::to_radians);
-                        rot[b] = quat_mul(rot[b], euler(x, y, z).to_quat());
+                        let turn=euler(x,y,z).to_quat();
+                        crate::intent::requested_rotation(&table.rows[b],turn,clip,duration*i as f64/frames as f64)?;
+                        rot[b]=quat_mul(rot[b],turn);
                     }
-                    Channel::Translation => pos[b] = add(pos[b], value),
+                    Channel::Translation|Channel::Slide => {
+                        crate::intent::requested_translation(&table.rows[b],value,self.channel==Channel::Slide,clip,duration*i as f64/frames as f64)?;
+                        pos[b]=add(pos[b],value);
+                    }
                     Channel::Pose => {
-                        let above = self.under.iter().fold(QID, |q, &u| quat_mul(q, rot[u]));
-                        rot[b] = quat_slerp(rot[b], quat_mul(quat_conj(above), self.turn), value[0]);
+                        let above=self.under.iter().fold(QID,|q,&u|quat_mul(q,rot[u]));
+                        let target=quat_slerp(rot[b],quat_mul(quat_conj(above),self.turn),value[0]);
+                        let delta=quat_mul(quat_conj(rot[b]),target);
+                        crate::intent::requested_rotation(&table.rows[b],delta,clip,duration*i as f64/frames as f64)?;
+                        rot[b]=target;
                     }
                     Channel::Shape | Channel::Glide => {}
                 }
@@ -304,7 +339,7 @@ impl BoneTrack {
     }
 
     pub(super) fn translates(&self, bone: usize) -> bool {
-        !self.idle() && self.channel == Channel::Translation && self.bones.contains(&bone)
+        !self.idle() && matches!(self.channel,Channel::Translation|Channel::Slide) && self.bones.contains(&bone)
     }
 
     pub(super) fn rotates(&self, bone: usize) -> bool {

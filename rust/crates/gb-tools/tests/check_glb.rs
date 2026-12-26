@@ -85,8 +85,8 @@ fn an_exported_file_and_its_recipe_agree_on_every_shared_check() {
         shared += 1;
         assert_eq!(a["pass"], b["pass"], "{}", a["gate"]);
         for (k, want) in a["detail"].as_object().unwrap() {
-            // What only the recipe can say: declared limits, part names, leg lengths.
-            if matches!(k.as_str(), "missingParts" | "declaredDeformations" | "jointLimits") { continue; }
+            // Only recipe-specific provenance comparison, part names and leg lengths.
+            if matches!(k.as_str(), "missingParts" | "declaredDeformations" | "jointLimitSourceMatch") { continue; }
             let mut want = want.clone();
             for foot in want.as_object_mut().into_iter().flatten().flat_map(|(_, c)| c.as_object_mut().into_iter().flatten()) {
                 if let Some(f) = foot.1.as_object_mut() { for k in ["legLengthM", "slideOfLeg", "sinkOfLeg"] { f.remove(k); } }

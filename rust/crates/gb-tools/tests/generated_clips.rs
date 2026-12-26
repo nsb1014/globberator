@@ -11,6 +11,20 @@ fn walker(pairs: usize, scale: Value, motion: Value) -> Value {
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
     r["limbs"] = json!((0..pairs).map(|i| json!({"uid": format!("leg{i}"), "role": "leg", "mount": {"bind": ["r0", "r3", i as f64 / (pairs - 1).max(1) as f64], "theta": -20},
         "segments": [[0.08, -0.16, 0.03], [0, -0.2, -0.03]], "radii": [0.04, 0.03, 0.03]})).collect::<Vec<_>>());
+    // This fixture deliberately tests both speed-dependent pitch and lateral
+    // load transfer with a moving articulated support chain and rolling feet.
+    // Only the body carrier can translate; none of the leg spans can stretch.
+    for bone in ["pelvis", "waist", "ribs", "chest"] {
+        common::intent(&mut r, bone, common::swing([0.,0.,1.],[0.,1.,0.],25.,[-20.,20.]));
+    }
+    common::intent(&mut r, "pelvis", json!({"translation":[[-0.08,0.08],[-0.16,0.12],[-0.08,0.08]]}));
+    for leg in r["limbs"].as_array_mut().unwrap() {
+        leg["articulation"] = json!({
+            "first":common::swing([0.,-1.,0.],[0.,0.,1.],80.,[-60.,60.]),
+            "each":common::swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.]),
+            "last":common::swing([0.,0.,1.],[0.,1.,0.],90.,[-60.,60.])
+        });
+    }
     if !scale.is_null() { r["scale"] = scale; }
     r["motion"] = motion;
     r
@@ -106,6 +120,9 @@ fn style_stride_can_still_move_a_hinge_in_an_explicit_gait() {
                     "hinges":{"flap":{"pivot":[0,0,0.04],"axis":[1,0,0],"angle":45,"role":"spine"}},
                     "shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.03,0.02,0.05]},
                         {"type":"ellipsoid","hinge":"flap","center":[0,0.025,0],"radii":[0.035,0.01,0.045]}]}}));
+            // A dorsal surface seat on the straight +Z trunk has its X
+            // hinge along world X. The stated flap amplitude is 45 degrees.
+            common::intent(&mut r,"hinged_panel_flap",json!({"type":"hinge","axis":[1,0,0],"min":0,"max":45}));
         }
         let r = Recipe::from_value(r).unwrap();
         let b = gb_tools::build_asset(&r,&gb_tools::BuildOptions {root_motion:true,texture:64,ao_rays:4,
@@ -141,7 +158,12 @@ fn upright(motion: Value) -> Value {
     let mut r = walker(1, Value::Null, motion);
     r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.62 + 0.12 * i as f64, "z": 0, "w": 0.11, "h": 0.09})).collect::<Vec<_>>());
     r["limbs"] = json!([{"uid": "leg", "role": "leg", "mount": {"bind": ["r0", "r3", 0.02], "theta": -10},
-        "segments": [[0.05, -0.02, -0.27], [0, 0.02, -0.27], [0, -0.12, -0.03]], "radii": [0.05, 0.04, 0.03, 0.03]}]);
+        "segments": [[0.05, -0.02, -0.27], [0, 0.02, -0.27], [0, -0.12, -0.03]], "radii": [0.05, 0.04, 0.03, 0.03],
+        "articulation": {
+            "first":common::swing([0.,0.,-1.],[0.,1.,0.],80.,[-60.,60.]),
+            "each":common::swing([0.,0.,-1.],[0.,1.,0.],110.,[-80.,80.]),
+            "last":common::swing([0.,-1.,0.],[0.,0.,1.],90.,[-60.,60.])
+        }}]);
     r
 }
 
@@ -161,6 +183,10 @@ fn on_soles(motion: Value) -> Value {
 /// The same on long feet held flat, whose ankles run out of reach first.
 fn on_long_feet(motion: Value) -> Value {
     let mut r = on_soles(motion);
+    // This purposely extreme flat-foot reach control can lower the body
+    // by approximately half the two 0.25-unit leg spans. That is body
+    // crouch, not stretching the articulated legs.
+    r["rig"]["constraints"]["pelvis"]["translation"][1][0] = json!(-0.26);
     r["motion"]["style"]["footRoll"] = json!(0);
     let tip = &mut r["limbs"][0]["tip"]["params"];
     tip["contacts"] = json!({"heel": [0, -0.09, 0.1], "sole": [0, -0.09, 0.3], "toe": [0, -0.09, 0.45]});
@@ -214,6 +240,9 @@ fn a_dip_one_key_long_is_seen() {
         let at = 0.5 + 1.0 / 240.0;
         let mut r = walker(2, Value::Null, json!({"include": ["act"], "fps": 240, "clips": {"act": {"length": 1, "loop": false, "ground": true, "tracks": {
             "bone:leg0_1_L.translation": [[0, 0, 0, 0], [at - 1.0 / 240.0, 0, 0, 0], [at, 0, -by, 0], [at + 1.0 / 240.0, 0, 0, 0], [1, 0, 0, 0]]}}}}));
+        // The deliberate negative floor-contact test moves exactly this
+        // joint along Y for one key, not an unintended rigid-span error.
+        common::intent(&mut r,"leg0_1_L",json!({"translation":[[0,0],[-0.1,0],[0,0]]}));
         r["expectations"] = json!({"clips": ["act"]});
         stance(r).1
     };
@@ -223,11 +252,12 @@ fn a_dip_one_key_long_is_seen() {
     assert!((at.1 - 0.5 - 1.0 / 240.0).abs() < 1e-3 && at.0 > 0.05, "{at:?}");
 }
 
-/// Everything that `motion list` offers can be baked, and nothing that it says is blocked, on a
+/// Routes offered by `motion list` are structurally valid, but not promised to meet every
+/// joint's declared authority before baking. Blocked routes do not bake, on a
 /// walker, a rig without legs and a body without a spine. A clip of the recipe's own counts as it
 /// is written there, and one that is wrong leaves the others alone.
 #[test]
-fn the_list_offers_what_can_be_baked() {
+fn the_list_offers_structural_routes_not_verified_motion() {
     let clips = json!({"idle": {"copy": "nowhere"}, "stroll": {"base": "walk", "style": {"stride": 0.8}}, "lost": {"base": "nowhere"}, "again": {"copy": "stroll"}});
     let mut walker = common::sitter();
     walker["motion"] = json!({"clips": clips});
@@ -243,13 +273,19 @@ fn the_list_offers_what_can_be_baked() {
         let r = Recipe::from_value(r).unwrap();
         let v = gb_tools::playable::list(&r).unwrap();
         let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-        let bakes = |n: &str| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()])).is_ok();
+        assert_eq!(v["verification"]["state"],"notBaked");
+        let bakes = |n: &str| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()]));
         let names = |k: &str| -> Vec<String> { match &v[k] { Value::Array(a) => a.iter().map(|n| n.as_str().unwrap().into()).collect(), o => o.as_object().unwrap().keys().cloned().collect() } };
         let (good, bad) = ([names("available"), names("provisional")].concat(), names("blocked"));
-        for n in &good { assert!(bakes(n), "{what}: {n} is offered and doesn't bake"); }
-        for n in &bad { assert!(!bakes(n), "{what}: {n} bakes, and is blocked: {}", v["blocked"][n]); }
+        for n in &good {
+            if let Err(error)=bakes(n) {
+                assert!(format!("{error:#}").contains("motion.jointIntent"),
+                    "{what}: {n} structural route unexpectedly fails: {error:#}");
+            }
+        }
+        for n in &bad { assert!(bakes(n).is_err(), "{what}: {n} bakes, and is blocked: {}", v["blocked"][n]); }
         for n in has { assert!(good.iter().any(|g| g == n), "{what} {n}: {v}"); }
-        for n in not { assert!(!good.iter().any(|g| g == n) && !bakes(n), "{what} {n}: {v}"); }
+        for n in not { assert!(!good.iter().any(|g| g == n) && bakes(n).is_err(), "{what} {n}: {v}"); }
         for n in ["idle", "lost", "none"] { if let Some(why) = v["blocked"][n].as_str() { assert!(why.contains(if n == "none" { "gone" } else { "nowhere" }), "{what} {n}: {why}"); } }
     }
 }

@@ -1,0 +1,189 @@
+//! Flat, typed joint intent declarations. The declaration's coordinate frame
+//! is supplied by the owning skeleton joint, generated mount or exact-name
+//! recipe-world row. The rig resolves that frame against the actual bind.
+use crate::{diagnostic::{Diagnostic,pointer},json as j,math::*};
+use anyhow::Result;
+use serde::Serialize;
+use serde_json::Value;
+
+pub type BoxRange=[[f64;2];3];
+#[derive(Clone,Debug,Serialize,PartialEq)]
+#[serde(tag="type",rename_all="camelCase")]
+pub enum Rotation {
+    Fixed,
+    Hinge{axis:V3,min:f64,max:f64,reference:f64},
+    Swing{axis:V3,cone:f64,twist:[f64;2],#[serde(skip_serializing_if="Option::is_none")] up:Option<V3>},
+    Free{forward:V3,up:V3},
+    /// Inner generated bend angles are measured against the real two spans,
+    /// not a nominal Euler axis. This is a distinct authoring reference.
+    Bend{axis:Option<V3>,range:[f64;2]},
+}
+#[derive(Clone,Debug,Default,Serialize,PartialEq)]
+pub struct Declaration {
+    #[serde(flatten,skip_serializing_if="Option::is_none")]
+    pub rotation:Option<Rotation>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub translation:Option<BoxRange>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub scale:Option<BoxRange>,
+    /// Existing incomplete declarations are not an intentional unlock.
+    /// Retain exact missing fields during migration so agents receive a
+    /// specific correction rather than guessed motion or an inferred axis.
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    pub unresolved:Vec<&'static str>,
+}
+fn err(code:&'static str,id:&str,path:String,message:String,fix:&str)->anyhow::Error{
+    Diagnostic::error(code,id,path,message,fix).into()
+}
+fn number(v:&Value,id:&str,path:&str)->Result<f64>{
+    v.as_f64().filter(|x|x.is_finite()).ok_or_else(||err("recipe.invalidField",id,path.into(),"expected a finite number".into(),"Supply a finite number"))
+}
+pub fn range(v:&Value,id:&str,path:&str)->Result<[f64;2]>{
+    let a=v.as_array().filter(|a|a.len()==2).ok_or_else(||err("rig.invalidLimit",id,path.into(),"range must be [min,max]".into(),"Supply ordered finite min and max"))?;
+    let lo=number(&a[0],id,&format!("{path}/0"))?;
+    let hi=number(&a[1],id,&format!("{path}/1"))?;
+    if lo>hi{return Err(err("rig.invalidLimit",id,path.into(),format!("min {lo} exceeds max {hi}"),"Supply an ordered interval"));}
+    Ok([lo,hi])
+}
+fn vector(v:&Value,id:&str,path:&str)->Result<V3>{
+    let a=v.as_array().filter(|a|a.len()==3).and_then(|_|j::v3(v))
+        .filter(|a|a.iter().all(|x|x.is_finite()))
+        .ok_or_else(||err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),"Supply a nonzero [x,y,z]"))?;
+    // Normalize after dividing by the largest component so finite very
+    // large coordinates cannot overflow the squared norm into a zero axis.
+    let max=a.iter().map(|x|x.abs()).fold(0.,f64::max);
+    if max<1e-9{return Err(err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),"Supply a nonzero [x,y,z]"));}
+    Ok(norm(a.map(|x|x/max)))
+}
+pub fn frame(forward:V3,up:V3,id:&str,path:&str)->Result<[V3;3]>{
+    let r=cross(up,forward);
+    if len(r)<=1e-6{return Err(err("rig.invalidFrame",id,path.into(),"forward and up are collinear".into(),"Give non-collinear reference directions"));}
+    let r=norm(r);let f=norm(forward);Ok([r,norm(cross(f,r)),f])
+}
+fn box_range(v:&Value,id:&str,path:&str,scale:bool)->Result<BoxRange>{
+    let a=v.as_array().filter(|a|a.len()==3).ok_or_else(||err("rig.invalidLimit",id,path.into(),"expected three [min,max] intervals for x,y,z".into(),"Supply an explicit range for each axis"))?;
+    let mut out=[[0.;2];3];
+    for k in 0..3{
+        out[k]=range(&a[k],id,&format!("{path}/{k}"))?;
+        if scale&&out[k][0]<=0.{return Err(err("rig.invalidLimit",id,format!("{path}/{k}"),"scale factors must be positive".into(),"Supply a positive interval; 1 is the bind scale"));}
+    }
+    Ok(out)
+}
+/// Parse a declaration exactly once. Only an indexed inner limb joint can
+/// use `bend`; first/last/each and exact bones use explicit local rotations.
+/// Incomplete authored legacy rows are represented as unresolved rather
+/// than treated as free. Callers validate applicability in the actual rig.
+pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
+    let o=v.as_object().ok_or_else(||err("recipe.invalidField",id,path.into(),"joint declaration must be an object".into(),"Use a flat joint constraint object"))?;
+    let mut d=Declaration::default();
+    let kind=v["type"].as_str();
+    if v.get("type").is_some()&&kind.is_none(){return Err(err("recipe.invalidField",id,format!("{path}/type"),"type must be a string".into(),"Use fixed, hinge, swing or free"));}
+    let is_bend=inner&&v.get("bend").is_some();
+    if kind==Some("ball")&&v.get("axis").is_some(){
+        return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),"Use a free rotation with explicit forward/up, or a signed hinge"));
+    }
+    let allowed:&[&str]=match(kind,is_bend){
+        (Some("fixed"),false)=>&["type","translation","scale"],
+        (Some("hinge")|None,true)=>&["type","bend","axis","translation","scale"],
+        (Some("hinge"),false)=>&["type","axis","min","max","reference","translation","scale"],
+        (Some("swing"),false)=>&["type","axis","up","cone","twist","reference","translation","scale"],
+        (Some("free"),false)=>&["type","forward","up","translation","scale"],
+        // An old ball row with only a bend magnitude lacks an explicit
+        // orientation plane. Preserve its provenance but not an unlock.
+        (Some("ball"),_) if inner=>&["type","bend","forward","up","translation","scale"],
+        (None,false) if inner=>&["axis","translation","scale"],
+        (None,false)=>&["translation","scale"],
+        _=>return Err(err("recipe.invalidField",id,format!("{path}/type"),"unknown or inapplicable rotation type".into(),"Use fixed, hinge, swing or free; indexed inner joints may use bend")),
+    };
+    for k in o.keys(){if !allowed.contains(&k.as_str()){return Err(err("recipe.unknownField",id,format!("{path}/{}",pointer(k)),format!("{k:?} is not a field here"),&format!("Use {}",allowed.join(", "))));}}
+    let mut get_num=|k:&'static str,default:f64,required:bool|->Result<f64>{
+        if let Some(x)=v.get(k){number(x,id,&format!("{path}/{k}"))}
+        else{if required{d.unresolved.push(k);}Ok(default)}
+    };
+    let rot=match(kind,is_bend){
+        (Some("fixed"),false)=>Some(Rotation::Fixed),
+        (Some("hinge")|None,true)=>{
+            let range=range(&v["bend"],id,&format!("{path}/bend"))?;
+            let axis=v.get("axis").map(|x|vector(x,id,&format!("{path}/axis"))).transpose()?;
+            if axis.is_none(){d.unresolved.push("axis");}
+            Some(Rotation::Bend{axis,range})
+        }
+        (Some("hinge"),false)=>{
+            let min=get_num("min",-180.,true)?;let max=get_num("max",180.,true)?;let reference=get_num("reference",0.,false)?;
+            if min>max{return Err(err("rig.invalidLimit",id,format!("{path}/min"),format!("min {min} exceeds max {max}"),"Supply ordered bounds"));}
+            if min-reference< -180.-1e-9||max-reference>180.+1e-9{return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"rest-relative hinge interval must be within ±180 degrees".into(),"Choose an equivalent signed reference and range"));}
+            let axis=if let Some(x)=v.get("axis"){vector(x,id,&format!("{path}/axis"))?}else{d.unresolved.push("axis");[1.,0.,0.]};
+            Some(Rotation::Hinge{axis,min,max,reference})
+        }
+        (Some("swing"),false)=>{
+            if v.get("reference").is_some(){return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"a swing is measured from rest".into(),"Remove reference"));}
+            let cone=get_num("cone",45.,true)?;
+            if !(0. ..=180.).contains(&cone){return Err(err("rig.invalidLimit",id,format!("{path}/cone"),"cone is outside 0 to 180 degrees".into(),"Supply 0 to 180 degrees"));}
+            let twist=if let Some(x)=v.get("twist"){range(x,id,&format!("{path}/twist"))?}else{d.unresolved.push("twist");[0.,0.]};
+            if twist[0]< -180.||twist[1]>180.{return Err(err("rig.invalidLimit",id,format!("{path}/twist"),"twist range must be within ±180 degrees".into(),"Supply signed twist bounds"));}
+            let axis=if let Some(x)=v.get("axis"){vector(x,id,&format!("{path}/axis"))?}else{d.unresolved.push("axis");[0.,0.,1.]};
+            let up=v.get("up").map(|x|vector(x,id,&format!("{path}/up"))).transpose()?;
+            if let Some(u)=up{frame(axis,u,id,path)?;}else{d.unresolved.push("up");}
+            Some(Rotation::Swing{axis,cone,twist,up})
+        }
+        (Some("free"),false)|(Some("ball"),_)=>{
+            // A legacy ball's unsigned bend is not an intentional free
+            // rotation range and cannot silently become one.
+            if kind==Some("ball")&&is_bend{let _=range(&v["bend"],id,&format!("{path}/bend"))?;d.unresolved.push("explicit rotation range");}
+            let forward=v.get("forward").map(|x|vector(x,id,&format!("{path}/forward"))).transpose()?;
+            let up=v.get("up").map(|x|vector(x,id,&format!("{path}/up"))).transpose()?;
+            if forward.is_none(){d.unresolved.push("forward");}
+            if up.is_none(){d.unresolved.push("up");}
+            match(forward,up){(Some(f),Some(u))=>{frame(f,u,id,path)?;Some(Rotation::Free{forward:f,up:u})},_=>None}
+        }
+        (None,false)=>{
+            if v.get("axis").is_some(){let _=vector(&v["axis"],id,&format!("{path}/axis"))?;d.unresolved.push("bend");}
+            None
+        }
+        _=>unreachable!(),
+    };
+    d.rotation=rot;
+    d.translation=v.get("translation").map(|x|box_range(x,id,&format!("{path}/translation"),false)).transpose()?;
+    d.scale=v.get("scale").map(|x|box_range(x,id,&format!("{path}/scale"),true)).transpose()?;
+    Ok(d)
+}
+/// Mirror polar directions through local x; angular axes are pseudovectors.
+pub fn mirrored(d:&Declaration)->Declaration{
+    let mut out=d.clone();
+    let polar=|v:V3|[-v[0],v[1],v[2]];
+    let axial=|v:V3|[v[0],-v[1],-v[2]];
+    out.rotation=d.rotation.as_ref().map(|r|match r{
+        Rotation::Fixed=>Rotation::Fixed,
+        Rotation::Hinge{axis,min,max,reference}=>Rotation::Hinge{axis:axial(*axis),min:*min,max:*max,reference:*reference},
+        Rotation::Bend{axis,range}=>Rotation::Bend{axis:axis.map(axial),range:*range},
+        Rotation::Swing{axis,cone,twist,up}=>Rotation::Swing{axis:polar(*axis),cone:*cone,twist:[-twist[1],-twist[0]],up:up.map(polar)},
+        Rotation::Free{forward,up}=>Rotation::Free{forward:polar(*forward),up:polar(*up)},
+    });
+    if let Some(r)=&mut out.translation{r[0]=[-r[0][1],-r[0][0]];}
+    out
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn typed_declarations_retain_missing_fields_and_mirror_polar_ranges(){
+        let d=read(&json!({"type":"hinge","axis":[0,1,0],"min":20,"max":40,
+            "translation":[[-0.02,0.03],[0,0],[0,0]],"scale":[[1,1],[0.7,1.2],[1,1]]}),"j","/j",false).unwrap();
+        assert!(d.unresolved.is_empty());
+        let r=mirrored(&d);assert_eq!(r.translation.unwrap()[0],[-0.03,0.02]);assert_eq!(d.scale,r.scale);
+        assert!(matches!(r.rotation,Some(Rotation::Hinge{axis:[0.,-1.,0.],..})));
+        let d=read(&json!({"type":"swing","axis":[0,0,1],"cone":45,"twist":[-30,40]}),"j","/j",false).unwrap();
+        assert_eq!(d.unresolved,["up"]);
+        let d=read(&json!({"translation":[[0,0],[0,1],[0,0]]}),"j","/j",false).unwrap();
+        assert!(d.rotation.is_none());
+        assert!(read(&json!({"type":"free","forward":[0,0,1],"up":[0,0,1]}),"j","/j",false).is_err());
+        assert!(read(&json!({"type":"hinge","axis":[0,0,0],"min":0,"max":20}),"j","/j",false).is_err());
+        assert!(read(&json!({"scale":[[0.,1.],[1,1],[1,1]]}),"j","/j",false).is_err());
+        assert!(read(&json!({"type":"fixed","axis":[1,0,0]}),"j","/j",false).is_err());
+        let huge=read(&json!({"type":"hinge","axis":[1e308,1e308,0],"min":0,"max":20}),"j","/j",false).unwrap();
+        match huge.rotation{Some(Rotation::Hinge{axis,..})=>assert!((len(axis)-1.).abs()<1e-12),_=>panic!("missing normalized axis")}
+
+    }
+}

@@ -5,8 +5,8 @@ optional numerical draft aid. It does not see images or infer anatomy. Fit one
 existing direct-rest clip with explicit length and `ground:false`; use
 `tracks:{ }` for a neutral prior. One-shots can fit selected rotations and
 root translation; `loop:true` fits periodic local rotations only, retaining
-the authored scene journey. A metric grounded one-shot can also fit explicit
-plant anchors (below). No inferred contacts, procedural/copy underlay,
+the authored scene journey. Metric grounded one-shots and periodic clips can
+also fit explicit plant anchors (below). No inferred contacts, procedural/copy underlay,
 driven or chained overlapping rotations, or partial-clip edit yet. It never changes the rig or exports animation automatically.
 
 3D observations use **metres**, in `recipeWorld` (+X lateral, +Y up, +Z forward,
@@ -170,9 +170,9 @@ An ordinary tail's default follow-through is inactive in these neutral
 direct-rest clips (including loops). Explicit dynamics that would run
 during the selected clip are named and refused rather than ignored.
 
-## Explicit planted contacts (metric grounded one-shots)
+## Explicit planted contacts (metric grounded clips)
 
-Use `ground:true` on a direct-rest, nonlooping clip, with existing named
+Use `ground:true` on a direct-rest clip, with existing named
 `plant` and `release` ops on actual resolved ground supports. A plant/release
 specifies when a support must stay planted; it does not name a place or
 solve the pose. Supply the desired place in the observation file, keyed by
@@ -198,8 +198,10 @@ assembled build (not necessarily zero). `heelM` and `toeM`, if both supplied,
 add explicit flat-patch anchors at that same floor. A sole-only anchor does
 not guarantee the whole patch stays flat or eliminate other contact/slip
 issues. Give an anchor for each actual plant event, ending at its release or
-the clip end. Choose physically reachable points and joint controls;
-`rootTranslation:true` may also be used, with root still locked at time zero.
+the clip end. Choose physically reachable points and joint controls.
+For a one-shot, `rootTranslation:true` may also be used, with root still
+locked at time zero. For a periodic clip, omit it (or set false); the authored
+`rootMotion` journey is retained exactly.
 An anchor's weight (default 100, range 1–1000000) scales its squared metric
 residual relative to measured landmarks, but never uses Huber outlier
 discount. Camera-mode observations and metric contact anchors are not mixed
@@ -212,7 +214,7 @@ support descriptors; mismatched user socket overrides or unresolved contact
 points are refused, not guessed. The initial scope is axial rigs with
 genuine heel/toe support patches and only plant/release ops in the selected
 clip; other ops, active dynamics, mesh-dependent stretch pulls, spineless
-core plant ops, partial ground intervals and grounded loops remain separate.
+core plant ops and partial ground intervals remain separate.
 Keep a build's geometry/scale options consistent when using these coordinates.
 
 The solver includes joint and root controls affecting explicitly anchored
@@ -237,6 +239,31 @@ motion or rolling-foot dynamics. Review the actual final GLB using
 Existing [scene holds](holds.md) and [motion clear](clear.md) remain useful
 for editable fixed grips and later collision corrections; they are not
 mandatory steps in this fit.
+
+### A planted support across a periodic seam
+
+A loop's plant and release events must alternate around the lap, or declare
+one whole-lap plant. For example, a release at 0.2s followed by a plant at
+0.7s in a 1s loop holds the foot from 0.7 through 1.2s. Supply the anchor in
+recipeWorld at its **plant in the authored first lap** (0.7s here), not a
+phase-zero or root-relative point. At the beginning of that first lap, the
+wrapped stance is the previous lap's anchor: subtract the actual baked
+root lap translation. At the end, use the supplied anchor. Both actual
+world endpoints enter one shared local rotation solve. Intermediate root
+yaw is retained; the existing root journey rules require matching final
+height and physical orientation (unwrapped yaw may make whole turns).
+A traveling loop requires explicit authored `rootMotion`; in-place loops
+have zero world lap. A whole-lap stationary contact cannot remain fixed
+through a nonzero lap displacement: give it a genuine release interval.
+
+The existing plant check still verifies the original operations. The
+contact report's wrapped interval and worst times are unwrapped seconds
+(e.g. 0.7–1.2), and actual marker measurements in the second lap add the
+measured world lap, not a second root application. The periodic boundary
+report separates observed landmarks and contact constraints, measures
+local quaternion closure and finite adjacent-key velocity, and records
+the separate retained scene journey. No inferred gait or stationary foot
+is added. The tool does not solve periodic root travel; author that path.
 
 ## Import BVH observations
 

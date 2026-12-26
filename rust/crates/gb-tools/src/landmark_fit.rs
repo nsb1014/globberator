@@ -430,8 +430,8 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     let periodic=clip.get("loop")==Some(&json!(true));
     let grounded=spec.contact_anchors.is_some();
     ensure!(clip.get("ground")==Some(&json!(grounded)) && clip.get("loop").is_none_or(Value::is_boolean)
-        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit: use direct-rest clips; ground:false, or ground:true with explicit contactAnchors for a one-shot");
-    ensure!(!grounded || (!periodic&&!image),"motion fit: contactAnchors currently fit metric 3D grounded one-shots only, not loops or mixed camera/metric objectives");
+        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit: use direct-rest clips; ground:false, or ground:true with explicit contactAnchors");
+    ensure!(!grounded || !image,"motion fit: contactAnchors fit metric 3D grounded clips only, not mixed camera/metric objectives");
     ensure!(!periodic || !spec.root_translation,
         "motion fit: loop:true fits periodic local rotation only; omit rootTranslation or set it false to retain authored rootMotion");
     ensure!(clip.keys().all(|k|matches!(k.as_str(),"from"|"length"|"loop"|"ground"|"tracks"|"rootMotion") || (grounded&&k=="ops")),
@@ -458,6 +458,11 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     ensure!((grounded||!spec.samples.is_empty()) && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
         "motion fit: 1..128 ordered, distinct sample times within the interval");
+    if grounded {
+        ensure!(spec.samples.windows(2).all(|w|(w[0].time as f32)<(w[1].time as f32))
+            &&spec.samples.iter().all(|s|s.time==0.||s.time==length||((s.time as f32)>0.&&(s.time as f32)<length as f32)),
+            "motion fit: authored observation times must be distinguishable from each other and clip endpoints in the actual glTF clock");
+    }
     ensure!((grounded||!spec.landmarks.is_empty())&&spec.landmarks.len()<=32,"motion fit: map 1..32 landmarks (contact-only fitting may map none)");
     let mut controls = vec![];
     let mut names = BTreeSet::new();
@@ -702,8 +707,9 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let grounded=spec.contact_anchors.is_some();
     if grounded {
         let c=&recipe.get("motion")["clips"][&spec.clip];
-        ensure!(spec.units=="meters"&&c["ground"]==true&&c["loop"]!=true
-            &&c["from"].as_str().is_none_or(|v|v=="rest"),"motion fit: contactAnchors need a metric 3D direct-rest grounded one-shot");
+        ensure!(spec.units=="meters"&&c["ground"]==true
+            &&c["from"].as_str().is_none_or(|v|v=="rest"),"motion fit: contactAnchors need a metric 3D direct-rest grounded clip");
+        ensure!(c["loop"]!=true||!spec.root_translation,"motion fit: grounded periodic fitting retains authored rootMotion; omit rootTranslation or set it false");
         ensure!(c["ops"].as_array().is_some_and(|ops|!ops.is_empty()&&ops.iter().all(|o|matches!(o["op"].as_str(),Some("plant"|"release")))),
             "motion fit: contactAnchors require explicit plant/release ops only");
     }
@@ -749,13 +755,21 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
     let periodic=before.report["loop"]==true;
     let period=spec.interval[1];
+    let contact_cycle=if grounded {contact::cycle(&asset,&before,meters,&anchors)?}else{None};
     let seam_end=periodic.then(||sample(&asset,&before,period));
-    let seam_targets=if periodic {row_time(&prepared.samples,period)}else{&[]};
+    let seam_end_observations=if periodic {row_time(&prepared.samples,period)}else{&[]};
     let seam_start_targets=if periodic {row_time(&prepared.samples,0.)}else{&[]};
+    let seam_end_contacts=if grounded&&periodic {contact::at(&anchors,period,contact_cycle)}else{vec![]};
+    let seam_start_contacts=if grounded&&periodic {contact::at(&anchors,0.,contact_cycle)}else{vec![]};
+    let combined_seam;
+    let seam_targets=if grounded&&periodic {
+        combined_seam=seam_end_observations.iter().copied().chain(seam_end_contacts.iter().copied()).collect::<Vec<_>>();
+        combined_seam.as_slice()
+    }else{seam_end_observations};
     let mut seam_controls=vec![];
     let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
     times.extend(spec.interval);
-    if grounded {contact::add_times(&anchors,&before,&mut times)?;}
+    if grounded {contact::add_times(&anchors,&before,&mut times,contact_cycle)?;}
     times.sort_by(f64::total_cmp); times.dedup();
     if grounded {
         let dofs:usize=fit.controls.iter().map(|c|c.len()).sum();
@@ -777,7 +791,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let real_seen = row_time(&prepared.samples,t);
         let combined;
         let seen=if grounded {
-            combined=real_seen.iter().copied().chain(contact::at(&anchors,t)).collect::<Vec<_>>();
+            combined=real_seen.iter().copied().chain(contact::at(&anchors,t,contact_cycle)).collect::<Vec<_>>();
             combined.as_slice()
         }else{real_seen};
         if !fit.cameras.is_empty() && !seen.is_empty() {
@@ -793,15 +807,24 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                 let [_,x,y,z]=rows[0];
                 rows.push([t,x,y,z]);
             }
-            solves.push(json!({"time":t,"visible":seen.len(),"sharedSolveTime":0.,"iterations":0}));
+            let mut solve=json!({"time":t,"visible":real_seen.len(),"sharedSolveTime":0.,"iterations":0});
+            if grounded {solve["contactTargets"]=json!(seen.len()-real_seen.len());}
+            solves.push(solve);
             continue;
         }
         let active: Vec<_>=fit.controls.iter().enumerate().filter_map(|(i,c)|
             (observed(*c,&fit.marks,seen,t) || (periodic && t==0. && observed(*c,&fit.marks,seam_targets,period))).then_some(i)).collect();
         if periodic && t==0. {
-            seam_controls=fit.controls.iter().map(|c|json!({"control":body.names[c.bone()],
-                "startObserved":observed(*c,&fit.marks,seam_start_targets,0.),
-                "endObserved":observed(*c,&fit.marks,seam_targets,period)})).collect::<Vec<_>>();
+            seam_controls=fit.controls.iter().map(|c|{
+                let mut row=json!({"control":body.names[c.bone()],
+                    "startObserved":observed(*c,&fit.marks,seam_start_targets,0.),
+                    "endObserved":observed(*c,&fit.marks,seam_end_observations,period)});
+                if grounded {
+                    row["startContactConstrained"]=json!(observed(*c,&fit.marks,&seam_start_contacts,0.));
+                    row["endContactConstrained"]=json!(observed(*c,&fit.marks,&seam_end_contacts,period));
+                }
+                row
+            }).collect::<Vec<_>>();
         }
         let local=Fit{controls:active.iter().map(|&i|fit.controls[i]).collect(),marks:fit.marks.clone(),..fit};
         let mut warm_x=vec![];
@@ -854,7 +877,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let mut solve=json!({"time":t,"visible":seen.len(),"iterations":iterations,"rankEstimate":rank,
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
             "activeLimits":limits});
-        if periodic && t==0. {solve["sharedEndpointTime"]=json!(period);solve["endpointVisible"]=json!(seam_targets.len());}
+        if periodic && t==0. {solve["sharedEndpointTime"]=json!(period);solve["endpointVisible"]=json!(seam_end_observations.len());if grounded {solve["endpointContactTargets"]=json!(seam_end_contacts.len());}}
         if grounded {solve["visible"]=json!(real_seen.len());solve["contactTargets"]=json!(seen.len()-real_seen.len());}
         solves.push(solve);
     }
@@ -966,7 +989,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         report["periodicBoundary"]=json!({
             "strategy":"One local parameter vector fitted jointly to actual start/end world observations; emitted identical local endpoint keys. Missing endpoints use the opposite observation where available; neither retains authored boundary.",
             "startTime":0.,"endTime":period,
-            "startVisible":seam_start_targets.len(),"endVisible":seam_targets.len(),"byControl":seam_controls,
+            "startVisible":seam_start_targets.len(),"endVisible":seam_end_observations.len(),"byControl":seam_controls,
             "before":loop_seam(&asset,&before,&fit),"after":loop_seam(&asset,&after,&fit),
             "rootMotionRetained":root_retained,
             "note":"Local rotation closure and adjacent baked-key angular velocity are advisory, not proof of natural periodic motion. Scene journey/lap remains independent."
@@ -974,8 +997,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         report["unobservedControlAdvisory"]["strategy"]=json!("No interior keys without affected positive-confidence landmarks; interpolate neighboring keys. Periodic endpoints share one pose fitted to both endpoints, or retain the authored boundary when neither is observed.");
     }
     if grounded {
-        let (prior,_) = contact::report(&fit,&before,&anchors);
-        let (candidate,anchors_safe) = contact::report(&fit,&after,&anchors);
+        let after_cycle=contact::cycle(&asset,&after,meters,&anchors)?;
+        if let (Some(a),Some(b))=(contact_cycle,after_cycle) {
+            ensure!(len(sub(a.lap_m,b.lap_m))<=1e-8,"motion fit: retained root journey changed in the serialized periodic clip");
+        }
+        let (prior,_) = contact::report(&fit,&before,&anchors,contact_cycle);
+        let (candidate,anchors_safe) = contact::report(&fit,&after,&anchors,after_cycle);
         let verified=candidate_contact_error.is_none()&&contact::verified(&after,&anchors);
         report["contactConstraints"]=json!({
             "before":prior,"after":candidate,"priorTypedContactError":prior_contact_error,
@@ -988,7 +1015,15 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         report["assembledGroundShiftM"]=json!(asset.ground*meters);
         report["coordinateMapping"]=json!("subtract the actual assembled floor lift before metres; future build option overrides can change the rig/floor");
         report["uncertainty"]=json!("Local Jacobian rank is approximate; contact anchors enforce only the named point constraints, not natural movement, whole-mesh floor or collision. Warm correction is not a global temporal solve.");
-        report["unobservedControlAdvisory"]["strategy"]=json!("Interior keys are emitted only with affected positive-confidence landmarks or explicit contact targets; interpolate other gaps. Missing endpoints retain authored pose; root at zero stays locked.");
+        let gap_strategy=if periodic {
+            report["periodicBoundary"]["startContactTargets"]=json!(seam_start_contacts.len());
+            report["periodicBoundary"]["endContactTargets"]=json!(seam_end_contacts.len());
+            report["periodicBoundary"]["strategy"]=json!("One shared local pose fitted to observed and explicitly anchored world endpoints. Wrapped plant targets use the retained baked lap. If neither endpoint observes or constrains a control, retain its authored boundary.");
+            json!("Interior keys are emitted only with affected positive-confidence landmarks or contact targets; interpolate other gaps. Periodic endpoints jointly use both sets of targets; retain authored boundary for controls with neither.")
+        }else{
+            json!("Interior keys are emitted only with affected positive-confidence landmarks or explicit contact targets; interpolate other gaps. Missing endpoints retain authored pose; root at zero stays locked.")
+        };
+        report["unobservedControlAdvisory"]["strategy"]=gap_strategy;
         report["next"]=json!("Review the actual kept export with motion audit, normal-speed playback and full checks. If the explicit contact intent cannot be met, inspect marker/time residuals and the original typed-contact error; choose feasible anchors/DOFs or edit the direct pose. Do not change the rig to hide residuals.");
     }
     Ok((candidate,report))

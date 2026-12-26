@@ -28,6 +28,8 @@ pub(super) struct Anchor {
     support:String,
     start:f64,
     pub(super) end:f64,
+    end_local:f64,
+    end_second_lap:bool,
     pub(super) targets:Vec<Target>,
     marker_names:Vec<String>,
     height_tolerance_m:f64,
@@ -41,32 +43,64 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
     let rig=AnimRig::from_asset(asset,recipe)?;
     let clip=&recipe.get("motion")["clips"][&spec.clip];
     let parents:Vec<_>=asset.bones.iter().map(|b|b.parent).collect();
-    let compiled=ops::compile_checked(&rig,&parents,&spec.clip,clip,false,spec.interval[1],false)?
+    let periodic=clip["loop"]==true;
+    let compiled=ops::compile_checked(&rig,&parents,&spec.clip,clip,false,spec.interval[1],periodic)?
         .context("motion fit: contactAnchors require existing plant/release operations")?;
     ensure!(!compiled.events.is_empty()&&compiled.ops.iter().all(|o|matches!(o.kind.as_str(),"plant"|"release")),
         "motion fit: grounded fit permits only explicit plant/release ops");
     let (placements,supports)=gb_game::meta::socket_layout(asset,recipe,1.,asset.ground);
-    let mut open=BTreeMap::<String,(String,f64)>::new();
-    let mut windows=vec![];
-    for event in &compiled.events {
-        let key=event["foot"].as_str().context("motion fit: contact event missing support identity")?;
-        let id=event["source"].as_str().context("motion fit: contact event missing op id")?;
-        let t=event["time"].as_f64().context("motion fit: contact event missing time")?;
-        if event["type"]=="footdown" {
-            ensure!(open.insert(key.to_owned(),(id.to_owned(),t)).is_none(),"motion fit: support {key} already planted");
-        }else{
-            let (plant,start)=open.remove(key).with_context(||format!("motion fit: release {id} needs a preceding plant in this one-shot"))?;
-            windows.push((plant,key.to_owned(),start,t));
+    let mut windows=if periodic {
+        // Same forward plant -> next release search as the recorder's
+        // check_typed_contacts. A release before the plant is on the next lap.
+        // An event list that is not circularly alternating (except a single
+        // whole-lap plant) cannot identify a unique held interval.
+        let mut by_support=BTreeMap::<String,Vec<(String,f64,bool)>>::new();
+        for e in &compiled.events {
+            let key=e["foot"].as_str().context("motion fit: contact event missing support identity")?;
+            let id=e["source"].as_str().context("motion fit: contact event missing op id")?;
+            let time=e["time"].as_f64().context("motion fit: contact event missing time")?;
+            by_support.entry(key.to_owned()).or_default().push((id.to_owned(),time,e["type"]=="footdown"));
         }
-    }
-    windows.extend(open.into_iter().map(|(key,(id,start))|(id,key,start,spec.interval[1])));
+        let mut windows=vec![];
+        for (key,mut events) in by_support {
+            events.sort_by(|a,b|a.1.total_cmp(&b.1));
+            ensure!(events.len()==1&&events[0].2 || events.len()>1&&events[0].2!=events.last().unwrap().2,
+                "motion fit: periodic support {key} must alternate plant/release across the seam, or declare one whole-lap plant");
+            for (i,(id,start,_)) in events.iter().enumerate().filter(|(_,e)|e.2) {
+                let end_local=events.iter().skip(i+1).chain(events.iter().take(i)).find(|e|!e.2)
+                    .map(|e|e.1).unwrap_or(*start);
+                let second_lap=end_local<=*start;
+                let end=if second_lap {end_local+spec.interval[1]}else{end_local};
+                // Keep original compiled release time, not (release+T)-T:
+                // that arithmetic can create a distinct, unencodable key.
+                windows.push((id.clone(),key.clone(),*start,end,end_local,second_lap));
+            }
+        }
+        windows
+    } else {
+        let mut open=BTreeMap::<String,(String,f64)>::new();
+        let mut windows=vec![];
+        for event in &compiled.events {
+            let key=event["foot"].as_str().context("motion fit: contact event missing support identity")?;
+            let id=event["source"].as_str().context("motion fit: contact event missing op id")?;
+            let t=event["time"].as_f64().context("motion fit: contact event missing time")?;
+            if event["type"]=="footdown" {
+                ensure!(open.insert(key.to_owned(),(id.to_owned(),t)).is_none(),"motion fit: support {key} already planted");
+            }else{
+                let (plant,start)=open.remove(key).with_context(||format!("motion fit: release {id} needs a preceding plant in this one-shot"))?;
+                windows.push((plant,key.to_owned(),start,t,t,false));
+            }
+        }
+        windows.extend(open.into_iter().map(|(key,(id,start))|(id,key,start,spec.interval[1],spec.interval[1],false)));
+        windows
+    };
     windows.sort_by(|a,b|a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
     let ids:BTreeSet<_>=windows.iter().map(|w|w.0.as_str()).collect();
     ensure!(ids.len()==raw.len()&&raw.keys().all(|k|ids.contains(k.as_str())),
         "motion fit: contactAnchors must name every plant op exactly once (expected {ids:?}); release ops do not have anchors");
     let mut out=vec![];
     let floor=-asset.ground*meters;
-    for (id,key,start,end) in windows {
+    for (id,key,start,end,end_local,end_second_lap) in windows {
         ensure!(start<end,"motion fit: plant {id} has an empty hold interval");
         let def=&raw[&id];
         ensure!(def.weight.is_finite()&&(1. ..=1e6).contains(&def.weight),"motion fit: anchor {id}.weight must be 1..1000000");
@@ -98,25 +132,62 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
             targets.push(Target{mark,view:None,position,sigma:1.,confidence:def.weight,contact:true});
             marker_names.push(name.to_owned());
         }
-        out.push(Anchor{id,support:key,start,end,targets,marker_names,height_tolerance_m:ht,lateral_tolerance_m:lt});
+        out.push(Anchor{id,support:key,start,end,end_local,end_second_lap,targets,marker_names,height_tolerance_m:ht,lateral_tolerance_m:lt});
     }
     Ok(out)
 }
 
+#[derive(Clone,Copy)]
+pub(super) struct Cycle {
+    period:f64,
+    pub(super) lap_m:V3,
+}
+
+pub(super) fn cycle(asset:&Asset,clip:&Clip,meters:f64,anchors:&[Anchor])->Result<Option<Cycle>>{
+    if clip.report["loop"]!=true {return Ok(None);}
+    let start=sample(asset,clip,0.);
+    let end=sample(asset,clip,clip.duration);
+    let lap_m=scale(sub(end.t[0],start.t[0]),meters);
+    let seam=super::angle(quat_normalize(start.q[0]),quat_normalize(end.q[0])).to_degrees();
+    ensure!(lap_m[1].abs()<=1e-6&&seam<=1e-4,
+        "motion fit: periodic planted contact needs matching root height and orientation at the lap seam");
+    ensure!(clip.report["authoredRootMotion"]==true||len(lap_m)<=1e-6,
+        "motion fit: traveling grounded loops require an explicit authored rootMotion journey; in-place loops have zero world lap");
+    for a in anchors {
+        ensure!((a.end-a.start)<clip.duration-1e-9||len(lap_m)<=1e-6,
+            "motion fit: whole-lap stationary anchor {} on {} conflicts with nonzero authored lap {:?} m; add a genuine release interval or retain a stationary root journey",a.id,a.support,lap_m);
+    }
+    Ok(Some(Cycle{period:clip.duration,lap_m}))
+}
+
 impl Anchor {
     fn active(&self,t:f64)->bool{t>=self.start&&t<=self.end}
+    // Each held physical instant is in the first or second lap. The first
+    // clip's t=0 pose represents the previous lap's wrapped stance.
+    fn laps(&self,t:f64,cycle:Option<Cycle>)->impl Iterator<Item=(f64,V3)>+'_ {
+        let held=|u:f64| if cycle.is_some() {u>=self.start-1e-9&&u<=self.end+1e-9}else{self.active(u)};
+        let first=held(t).then_some((t,[0.;3]));
+        let second=cycle.and_then(|c|held(t+c.period).then_some((t+c.period,c.lap_m)));
+        first.into_iter().chain(second)
+    }
 }
 
 /// Include actual baked keys within contact intervals and the exact plant and
 /// release boundaries, not a hidden global resampling of free motion.
-pub(super) fn add_times(anchors:&[Anchor],clip:&Clip,times:&mut Vec<f64>)->Result<()> {
-    for a in anchors {times.extend([a.start,a.end]);}
+pub(super) fn add_times(anchors:&[Anchor],clip:&Clip,times:&mut Vec<f64>,cycle:Option<Cycle>)->Result<()> {
+    for a in anchors {
+        for t in [a.start,a.end_local] {
+            // Preserve actual authored observations as the key when a
+            // synthetic boundary encodes to the same clock tick.
+            if !times.iter().any(|u|*u as f32==t as f32) {times.push(t);}
+        }
+    }
     times.sort_by(f64::total_cmp);times.dedup();
     ensure!(times.len()<=128,"motion fit: planted boundaries plus observations exceed the 128 sample bound");
     // Avoid nearly duplicate keys when a declared time differs from its
     // f32 encoded clock by a few ns. Preserve authored observation/event times.
     for t in clip.times.iter().map(|&t|(t as f64).min(clip.duration)){
-        if anchors.iter().any(|a|a.active(t)) && !times.iter().any(|u|(*u-t).abs()<1e-7) {
+        if anchors.iter().any(|a|a.laps(t,cycle).next().is_some()) && !times.iter().any(|u|*u as f32==t as f32||(*u-t).abs()<1e-7) {
             times.push(t);
             ensure!(times.len()<=128,"motion fit: planted baked keys plus observations exceed the 128 sample bound; shorten the direct clip");
         }
@@ -124,8 +195,19 @@ pub(super) fn add_times(anchors:&[Anchor],clip:&Clip,times:&mut Vec<f64>)->Resul
     Ok(())
 }
 
-pub(super) fn at(anchors:&[Anchor],t:f64)->Vec<Target>{
-    anchors.iter().filter(|a|a.active(t)).flat_map(|a|a.targets.iter().copied()).collect()
+pub(super) fn at(anchors:&[Anchor],t:f64,cycle:Option<Cycle>)->Vec<Target>{
+    // In a stationary whole-lap window, t and t+period can both be its
+    // endpoints. Do not double its weight for the same target.
+    let mut out=vec![];
+    for a in anchors {
+        for (_,lap) in a.laps(t,cycle) {
+            for target in &a.targets {
+                let p=Target{position:sub(target.position,lap),..*target};
+                if !out.iter().any(|old:&Target|old.mark==p.mark&&old.position==p.position) {out.push(p);}
+            }
+        }
+    }
+    out
 }
 
 /// Strip only check-only plant/release ops from an internal clone. The input
@@ -136,27 +218,38 @@ pub(super) fn without_checks(recipe:&Recipe,clip:&str)->Result<Recipe>{
     Recipe::from_value(r)
 }
 
-pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor])->(Value,bool){
+pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor],cycle:Option<Cycle>)->(Value,bool){
     let keys:Vec<_>=clip.times.iter().map(|&t|(t as f64).min(clip.duration)).collect();
     let mut safe=true;
     let mut rows=vec![];
     let mut count=0usize;
     for a in anchors {
-        let mut clock:Vec<_>=keys.iter().copied().chain(keys.windows(2).map(|w|(w[0]+w[1])*0.5))
-            .chain([a.start,a.end]).filter(|&t|a.active(t)).collect();
-        clock.sort_by(f64::total_cmp);clock.dedup_by(|x,y|(*x-*y).abs()<1e-7);
+        // Unwrapped physical instants: evaluate actual root/pose at local
+        // clip time and translate by the measured lap only for the second lap.
+        // Keep the two seam endpoints separately: they are distinct baked
+        // poses even if they refer to the same physical time.
+        let mut clock:Vec<(f64,f64,V3)>=keys.iter().copied()
+            .chain(keys.windows(2).map(|w|(w[0]+w[1])*0.5))
+            .flat_map(|t|a.laps(t,cycle).map(move |(u,lap)|(u,t,lap))).collect();
+        clock.push((a.start,a.start,[0.;3]));
+        let end_lap=if a.end_second_lap {cycle.map_or([0.;3],|c|c.lap_m)}else{[0.;3]};
+        clock.push((a.end,a.end_local,end_lap));
+        clock.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // Evaluate the exact authored boundary even when its baked f32
+        // neighbor shares an encoded key. Only exact duplicate poses omit.
+        clock.dedup_by(|a,b|a.0==b.0&&a.1==b.1&&a.2==b.2);
         let mut metrics=vec![(0f64,0f64,0f64,0f64,0f64);a.targets.len()];
         let mut first=vec![];
-        for (i,t) in clock.iter().enumerate(){
+        for (i,(u,t,lap)) in clock.iter().enumerate(){
             let points=fit.points(&sample(fit.asset,clip,*t));
             for (j,target) in a.targets.iter().enumerate() {
-                let p=points[target.mark];let delta=sub(p,target.position);
+                let p=add(points[target.mark],*lap);let delta=sub(p,target.position);
                 if i==0 {first.push(p);}
                 let h=delta[1].abs();let lateral=delta[0].hypot(delta[2]);
                 let drift=sub(p,first[j]);let drift=drift[0].hypot(drift[2]);
                 let m=&mut metrics[j];
-                if h>m.0 {m.0=h;m.3=*t;}
-                if lateral>m.1 {m.1=lateral;m.4=*t;}
+                if h>m.0 {m.0=h;m.3=*u;}
+                if lateral>m.1 {m.1=lateral;m.4=*u;}
                 m.2=m.2.max(drift);
             }
         }
@@ -168,13 +261,21 @@ pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor])->(Value,bool){
                 "maxHeightErrorM":m.0,"maxLateralAnchorErrorM":m.1,"maxLateralDriftM":m.2,
                 "worstHeightTime":m.3,"worstLateralTime":m.4,"withinTolerance":ok})
         }).collect();
-        rows.push(json!({"plant":a.id,"support":a.support,"interval":[a.start,a.end],"samples":clock.len(),
-            "heightToleranceM":a.height_tolerance_m,"lateralToleranceM":a.lateral_tolerance_m,"markers":points}));
+        let mut row=json!({"plant":a.id,"support":a.support,"interval":[a.start,a.end],"samples":clock.len(),
+            "heightToleranceM":a.height_tolerance_m,"lateralToleranceM":a.lateral_tolerance_m,"markers":points});
+        if let Some(c)=cycle {row["wrapped"]=json!(a.end>c.period);}
+        rows.push(row);
     }
-    (json!({"frame":"recipeWorld","floorYM":-fit.asset.ground*fit.scale,
+    let mut report=json!({"frame":"recipeWorld","floorYM":-fit.asset.ground*fit.scale,
         "sampling":"actual baked keys, key midpoints and exact plant/release boundaries",
         "tolerance":"existing neutral plant height (1% limb length) and lateral drift (5% limb length); requested world anchor also compared at those bounds",
-        "sampleCount":count,"plants":rows,"withinTolerance":safe}),safe)
+        "sampleCount":count,"plants":rows,"withinTolerance":safe});
+    if let Some(c)=cycle {
+        report["periodic"]=json!({"period":c.period,"worldLapTranslationM":c.lap_m,
+            "anchorConvention":"world position at plant in authored first lap; wrapped interval times unwrapped into second lap",
+            "sampling":"actual baked keys, midpoints and event boundaries in unwrapped world space"});
+    }
+    (report,safe)
 }
 
 pub(super) fn verified(clip:&Clip,anchors:&[Anchor])->bool {

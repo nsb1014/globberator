@@ -1316,3 +1316,239 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     let e=invoke(&wrong,&grounded_observations(&target,&anchors,json!(["a"]),false),"landmark-grounded-overridden-sole").unwrap_err().to_string();
     assert!(e.contains("does not match recorder"),"{e}");
 }
+
+/// Two unlike authored support chains. A known target is constructed from
+/// independently baked root transforms and planar two-link geometry; all
+/// limb segments remain rigid, and the terminal patch counter-turns.
+fn grounded_periodic_fixture()->(Value,Value,gb_tools::BuildResult,V3) {
+    let mut r=rig();
+    r["motion"]["fps"]=json!(30);
+    r["motion"]["clips"]["act"]=json!({"from":"rest","ground":true,"loop":true,"length":1,
+        "rootMotion":[[0,0,0,0,0],[0.3,0.01,0,0.032,7],[0.7,0.028,0,0.073,-5],[1,0.045,0,0.1,0]],
+        "tracks":{"bone:tag.rotation":[[0,0,0,0],[1,0,0,0]]}});
+    let joints=r["skeleton"]["joints"].as_array_mut().unwrap();
+    for (names,offsets,radii) in [
+        (["wrap_root","wrap_mid","wrap_sole"],[[0.13,-0.09,0.],[0.17,-0.18,0.08],[-0.14,-0.18,0.12]],[0.04,0.03,0.025]),
+        (["inner_root","inner_mid","inner_sole"],[[-0.17,-0.08,0.07],[-0.15,-0.17,0.1],[0.10,-0.20,0.14]],[0.042,0.031,0.026])
+    ] {
+        for j in 0..3 {
+            let parent=if j==0{"pelvis"}else{names[j-1]};
+            let mut row=json!({"id":names[j],"parent":parent,"at":offsets[j],"radius":radii[j],
+                "constraint":{"type":"hinge","axis":[0,1,0],"min":-170,"max":170}});
+            if j==2 {row["contacts"]=json!({"heel":[0,-radii[j],-0.02],"sole":[0,-radii[j],0.],"toe":[0,-radii[j],0.02]});}
+            joints.push(row);
+        }
+    }
+    let asset=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    for name in ["wrap_sole","inner_sole"] {
+        let sole=asset.contacts.iter().find(|(k,_)|k==&format!("{name}.sole")).unwrap().1;
+        let joint=asset.layout.skeleton.joints.iter().find(|j|j.name==name).unwrap();
+        let local=joint.axes.map(|axis|dot(axis,[0.,-sole[1],0.]));
+        let row=r["skeleton"]["joints"].as_array_mut().unwrap().iter_mut().find(|j|j["id"]==name).unwrap();
+        for p in row["contacts"].as_object_mut().unwrap().values_mut(){
+            let v:V3=serde_json::from_value(p.clone()).unwrap();*p=json!(add(v,local));
+        }
+    }
+    let assembled=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    let root_export=built(&r);
+    let gl=gb_render::scene::GlbAsset::load(&root_export.glb).unwrap();
+    let pos=|t|gl.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="root").unwrap();
+    let lap=sub(pos(1.).position,pos(0.).position);
+    assert!(len(lap)>0.05);
+    let floor=root_export.report["groundShift"].as_f64().unwrap()*0.8;
+    assert!(floor.abs()>0.001);
+    let rest=gl.joint_transforms(Some("act"),0.).unwrap();
+    let world=|n:&str|rest.iter().find(|j|j.name==n).unwrap().position;
+    let mut anchors=json!({});
+    let mut known=r.clone();
+    for (label,names,plant,release,wrapped) in [
+        ("cross_seam",["wrap_root","wrap_mid","wrap_sole"],0.7,0.2,true),
+        ("interior",["inner_root","inner_mid","inner_sole"],0.3,0.6,false)
+    ] {
+        let initial=world(&format!("socket_{}",names[2]));
+        assert!(initial[1].abs()<1e-6,"{initial:?}");
+        let offset=if wrapped{lap}else{scale(lap,0.5)};
+        let anchor=add(initial,offset);
+        let in_world=|name:&str|sub(add(world(name),offset),[0.,floor,0.]);
+        anchors[label]=json!({"positionM":sub(anchor,[0.,floor,0.]),
+            "heelM":in_world(&format!("contact_{}_heel",names[2])),
+            "toeM":in_world(&format!("contact_{}_toe",names[2])),"weight":1000.});
+        let bones=names.map(|n|assembled.bones[assembled.bone_index[n]].rest);
+        let sole=assembled.contacts.iter().find(|(k,_)|k==&format!("{}.sole",names[2])).unwrap().1;
+        let local=sub(sole,bones[2]);
+        let vecs=[sub(bones[1],bones[0]),sub(bones[2],bones[1])];
+        let lengths=vecs.map(|v|v[0].hypot(v[2]));
+        let thetas=vecs.map(|v|v[0].atan2(v[2]));
+        let wrap=|x:f64|(x+std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)-std::f64::consts::PI;
+        let sign=wrap(thetas[1]-thetas[0]).signum();
+        let ease=|v:f64|smoothstep(0.,1.,v);
+        let mut keys=[vec![],vec![],vec![]];
+        for i in 0..=30 {
+            let t=i as f64/30.;
+            // Target patch fixed in its physical planted interval; smooth
+            // swing from/rest to next-lap rest otherwise.
+            let want=if wrapped {
+                if t<=release {initial} else if t>=plant {anchor}
+                else {lerp3(initial,anchor,ease((t-release)/(plant-release)))}
+            } else if t<plant {lerp3(initial,anchor,ease(t/plant))}
+            else if t<=release {anchor}
+            else {lerp3(anchor,add(initial,lap),ease((t-release)/(1.-release)))};
+            let root=pos(t);
+            let yaw=root.basis[2][0].atan2(root.basis[2][2]);
+            let target=sub(sub(scale(want,1./0.8),local),scale(root.position,1./0.8));
+            let p=quat_rotate(quat_axis_angle([0.,1.,0.],-yaw),target);
+            let d=sub(p,bones[0]);
+            let d2=d[0]*d[0]+d[2]*d[2];
+            let cos=(d2-lengths[0]*lengths[0]-lengths[1]*lengths[1])/(2.*lengths[0]*lengths[1]);
+            assert!((-1.-1e-6..=1.+1e-6).contains(&cos),"fixture reach {label} {t} cos {cos}");
+            let beta=sign*cos.clamp(-1.,1.).acos();
+            let direction=d[0].atan2(d[2])-(lengths[1]*beta.sin()).atan2(lengths[0]+lengths[1]*beta.cos());
+            let h=wrap(direction-thetas[0]);
+            let k=wrap(direction+beta-thetas[1]-h);
+            let f=wrap(-yaw-h-k);
+            let angles=if i==0||i==30{[0.;3]}else{[h.to_degrees(),k.to_degrees(),f.to_degrees()]};
+            for j in 0..3 {keys[j].push([t,0.,angles[j],0.]);}
+        }
+        for j in 0..3 {
+            known["motion"]["clips"]["act"]["tracks"][format!("bone:{}.rotation",names[j])]=json!({"keys":keys[j],"interpolation":"continuous"});
+        }
+    }
+    let ops=json!([
+        {"id":"wrap_release","op":"release","limb":"wrap_sole","at":0.2},
+        {"id":"cross_seam","op":"plant","limb":"wrap_sole","at":0.7},
+        {"id":"interior","op":"plant","limb":"inner_sole","at":0.3},
+        {"id":"inner_release","op":"release","limb":"inner_sole","at":0.6}
+    ]);
+    r["motion"]["clips"]["act"]["ops"]=ops.clone();
+    known["motion"]["clips"]["act"]["ops"]=ops;
+    let target=built(&known);
+    assert_eq!(target.report["validation"]["errors"],0);
+    (r,anchors,target,lap)
+}
+
+#[test]
+fn grounded_periodic_wrapped_stance_uses_actual_root_lap_and_shared_local_boundary() {
+    let (r,anchors,target,lap)=grounded_periodic_fixture();
+    let gl=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let sample:Vec<_>=[0.,0.2,0.3,0.5,0.6,0.7,1.].into_iter().map(|t|{
+        let joints=gl.joint_transforms(Some("act"),t).unwrap();
+        let mut points=serde_json::Map::new();
+        for name in ["wrap_mid","inner_mid"] {
+            // No landmark evidence for the wrapped control at either seam
+            // endpoint: the explicit plant must keep it constrained.
+            if name=="wrap_mid"&&(t==0.||t==1.) {points.insert(name.into(),Value::Null);continue;}
+            points.insert(name.into(),json!({"position":sub(joints.iter().find(|j|j.name==name).unwrap().position,[0.,floor,0.])}));
+        }
+        json!({"time":t,"points":points})
+    }).collect();
+    let o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1],
+        "rotations":["wrap_root","wrap_mid","wrap_sole","inner_root","inner_mid","inner_sole"],
+        "landmarks":{"wrap_mid":{"bone":"wrap_mid"},"inner_mid":{"bone":"inner_mid"}},"samples":sample,"contactAnchors":anchors});
+    let (v,dir)=invoke(&r,&o,"landmark-grounded-periodic-wrap").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],true);
+    assert_eq!(v["contactConstraints"]["candidateSatisfiesContactIntent"],true);
+    assert_eq!(v["periodicBoundary"]["startContactTargets"],3);
+    assert_eq!(v["periodicBoundary"]["endContactTargets"],3);
+    let seam=v["periodicBoundary"]["byControl"].as_array().unwrap().iter().find(|c|c["control"]=="wrap_root").unwrap();
+    assert_eq!(seam["startObserved"],false);assert_eq!(seam["endObserved"],false);
+    assert_eq!(seam["startContactConstrained"],true);assert_eq!(seam["endContactConstrained"],true);
+    let controls=v["contactConstraints"]["after"]["plants"].as_array().unwrap();
+    let cross=controls.iter().find(|p|p["plant"]=="cross_seam").unwrap();
+    let interior=controls.iter().find(|p|p["plant"]=="interior").unwrap();
+    assert_eq!(cross["interval"],json!([0.7,1.2]));assert_eq!(cross["wrapped"],true);
+    assert_eq!(interior["interval"],json!([0.3,0.6]));assert_eq!(interior["wrapped"],false);
+    let actual_lap:V3=serde_json::from_value(v["contactConstraints"]["after"]["periodic"]["worldLapTranslationM"].clone()).unwrap();
+    assert!(len(sub(actual_lap,lap))<1e-7);
+    let candidate=common::read_json(&dir.join("recipe.json"));
+    let original=common::read_json(&dir.parent().unwrap().join("r.json"));
+    assert_eq!(candidate["motion"]["clips"]["act"]["rootMotion"],original["motion"]["clips"]["act"]["rootMotion"]);
+    assert_eq!(candidate["motion"]["clips"]["act"]["ops"],original["motion"]["clips"]["act"]["ops"]);
+    assert_eq!(candidate["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"],original["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"]);
+    let b=built(&candidate);
+    assert_eq!(b.report["validation"]["errors"],0);
+    let actual=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    assert_eq!(actual.glb.json["meshes"].as_array().unwrap().len(),3);
+    assert_eq!(local_channel(&actual,"root","translation"),local_channel(&gl,"root","translation"));
+    assert_eq!(local_channel(&actual,"root","rotation"),local_channel(&gl,"root","rotation"));
+    let mut worst=0f64;
+    let floor=b.report["groundShift"].as_f64().unwrap()*0.8;
+    for (label,foot,a,z) in [("cross_seam","wrap_sole",42usize,72usize),("interior","inner_sole",18,36)] {
+        let report=controls.iter().find(|p|p["plant"]==label).unwrap();
+        let mut per_marker=[[0f64;2];3];
+        for i in a..=z {
+            let u=i as f64/60.;let (t,shift)=if u>1.{(u-1.,lap)}else{(u,[0.;3])};
+            let joints=actual.joint_transforms(Some("act"),t).unwrap();
+            for (j,(marker,k)) in [(format!("socket_{foot}"),"positionM"),(format!("contact_{foot}_heel"),"heelM"),(format!("contact_{foot}_toe"),"toeM")].iter().enumerate(){
+                let p=add(sub(joints.iter().find(|j|j.name==*marker).unwrap().position,[0.,floor,0.]),shift);
+                let want:V3=serde_json::from_value(anchors[label][*k].clone()).unwrap();
+                let e=sub(p,want);worst=worst.max(len(e));
+                per_marker[j][0]=per_marker[j][0].max(e[1].abs());per_marker[j][1]=per_marker[j][1].max(e[0].hypot(e[2]));
+            }
+        }
+        for (j,row) in report["markers"].as_array().unwrap().iter().enumerate(){
+            assert!((row["maxHeightErrorM"].as_f64().unwrap()-per_marker[j][0]).abs()<1e-6);
+            assert!((row["maxLateralAnchorErrorM"].as_f64().unwrap()-per_marker[j][1]).abs()<1e-6);
+        }
+    }
+    for n in ["wrap_root","wrap_mid","wrap_sole","inner_root","inner_mid","inner_sole"] {assert!(actual_seam(&actual,n).0<0.0001);}
+    let gates=gb_tools::gates::export_clip_gates(&actual,&["act".to_owned()]).unwrap();
+    assert!(!gates["clips"]["act"]["failures"].as_array().unwrap().iter().any(|r|r["gate"]=="skin stays above the floor"),"{gates}");
+    assert!(worst<0.01,"{v:#}");
+    println!("grounded periodic: actual 3LOD unwrapped key/midpoint anchor error {worst:.6}m, retained lap {lap:?}, local seams closed");
+    std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+    std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+    // Cannot meet a displaced wrap anchor with only an unrelated joint.
+    let mut impossible=o.clone();
+    impossible["rotations"]=json!(["a"]);
+    for key in ["positionM","heelM","toeM"] {
+        let old=impossible["contactAnchors"]["cross_seam"][key][0].as_f64().unwrap();
+        impossible["contactAnchors"]["cross_seam"][key][0]=json!(old+0.5);
+    }
+    let (bad,out)=invoke(&r,&impossible,"landmark-grounded-periodic-impossible").unwrap();
+    assert_eq!(bad["candidateWritten"],false);assert!(!out.join("recipe.json").exists());
+    assert_eq!(bad["contactConstraints"]["candidateSatisfiesContactIntent"],false);
+    let mut full=r.clone();
+    full["motion"]["clips"]["act"]["ops"]=json!([{"id":"cross_seam","op":"plant","limb":"wrap_sole","at":0.7}]);
+    let mut full_o=o.clone();full_o["contactAnchors"]=json!({"cross_seam":anchors["cross_seam"]});
+    let e=invoke(&full,&full_o,"landmark-grounded-periodic-full-lap").unwrap_err().to_string();
+    assert!(e.contains("whole-lap stationary anchor")&&e.contains("nonzero authored lap"),"{e}");
+    let mut root_o=o.clone();root_o["rootTranslation"]=json!(true);
+    let e=invoke(&r,&root_o,"landmark-grounded-periodic-root-refused").unwrap_err().to_string();
+    assert!(e.contains("rootTranslation")&&e.contains("rootMotion"),"{e}");
+}
+
+#[test]
+fn late_ground_contact_keeps_authored_sample_on_same_encoded_baked_tick() {
+    let (mut r,_,anchors,target)=grounded_fixture();
+    r["motion"]["clips"]["act"]["length"]=json!(21.);
+    r["motion"]["clips"]["act"]["ops"]=json!([
+        {"id":"plant","op":"plant","limb":"probe","at":20.0},
+        {"id":"let_go","op":"release","limb":"probe","at":20.2}
+    ]);
+    let t=20.1f64;
+    let encoded=t as f32 as f64;
+    assert!((encoded-t).abs()>1e-7);
+    let g=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let p=sub(g.joint_transforms(Some("act"),0.).unwrap().into_iter().find(|j|j.name=="pelvis").unwrap().position,[0.,floor,0.]);
+    let mut o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,21],
+        "rotations":["stand","probe"],"landmarks":{"pelvis":{"bone":"pelvis"}},"samples":[{"time":t,"points":{"pelvis":{"position":p}}}],
+        "contactAnchors":anchors});
+    let (v,dir)=invoke(&r,&o,"landmark-grounded-late-clock").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["summary"]["observations"],1);
+    let c=common::read_json(&dir.join("recipe.json"));
+    let keys=c["motion"]["clips"]["act"]["tracks"]["bone:stand.rotation"]["keys"].as_array().unwrap();
+    let times:Vec<_>=keys.iter().map(|k|k[0].as_f64().unwrap()).collect();
+    assert!(times.contains(&t),"authored time lost: {times:?}");
+    assert!(!times.contains(&encoded),"synthetic baked key duplicated authored clock: {times:?}");
+    assert!(times.windows(2).all(|w|(w[0] as f32)<(w[1] as f32)));
+    let mut duplicate=o["samples"][0].clone();
+    duplicate["time"]=json!(t+1e-10);
+    o["samples"].as_array_mut().unwrap().push(duplicate);
+    let e=invoke(&r,&o,"landmark-grounded-late-clock-duplicate").unwrap_err().to_string();
+    assert!(e.contains("authored observation times must be distinguishable"),"{e}");
+    println!("late contact: authored {t}s retained; baked {encoded:.12}s shares tick; duplicate authored observation refused");
+}

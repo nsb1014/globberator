@@ -438,3 +438,482 @@ fn interior_occlusion_bridges_observed_keys_per_branch() {
         std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
     }
 }
+
+// Independent test calibration/projection of the actual GLB observations,
+// not the fitter's camera or draft FK implementation.
+fn image_cameras() -> Value {
+    let camera=|origin:V3,ortho:bool|{
+        let unit=|v:V3|scale(v,1./len(v));
+        let f=unit(sub([0.,0.3,0.05],origin));
+        let r=unit(cross(f,[0.,1.,0.]));
+        let d=cross(f,r);
+        let mut c=json!({"projection":if ortho {"orthographic"}else{"perspective"},
+            "imageSize":if ortho {[1000,600]}else{[1040,620]},
+            "originM":origin,"right":r,"down":d,"forward":f,
+            "cx":if ortho {470.}else{520.},"cy":if ortho {280.}else{310.}});
+        if ortho {c["pxPerM"]=json!([430.,370.]);}else{c["fx"]=json!(900.);c["fy"]=json!(780.);}
+        c
+    };
+    json!({"ortho":camera([1.7,1.3,2.2],true),"perspective":camera([-1.1,0.7,1.8],false)})
+}
+fn camera_pixels(c:&Value,p:V3)->[f64;2] {
+    let vector=|key:&str|serde_json::from_value::<V3>(c[key].clone()).unwrap();
+    let v=sub(p,vector("originM"));
+    let x=dot(v,vector("right"));let y=dot(v,vector("down"));let z=dot(v,vector("forward"));
+    assert!(z>0.0001);
+    let n=|key:&str|c[key].as_f64().unwrap();
+    let gain=if c["projection"]=="perspective" {[n("fx")/z,n("fy")/z]}
+        else {serde_json::from_value::<[f64;2]>(c["pxPerM"].clone()).unwrap()};
+    [n("cx")+gain[0]*x,n("cy")+gain[1]*y]
+}
+fn image_observations(r:&Value)->Value {
+    let mut o=observations(r);
+    let cameras=image_cameras();
+    o["units"]=json!("normalized");
+    o["cameras"]=cameras.clone();
+    for (i,row) in o["samples"].as_array_mut().unwrap().iter_mut().enumerate(){
+        let points=row.as_object_mut().unwrap().shift_remove("points").unwrap();
+        let views=cameras.as_object().unwrap().iter().map(|(view,c)|{
+            let size:[f64;2]=serde_json::from_value(c["imageSize"].clone()).unwrap();
+            let points=points.as_object().unwrap().iter().filter(|(k,_)| !(i==0&&view=="perspective"&&*k=="up")).map(|(k,v)|{
+                let val=if v.is_null(){Value::Null}else if v["confidence"]==0.{
+                    json!({"position":[3.,-2.],"sigmaPx":2.,"confidence":0.})
+                }else{
+                    let p:V3=serde_json::from_value(v["position"].clone()).unwrap();
+                    let xy=camera_pixels(c,p);
+                    json!({"position":[xy[0]/size[0],xy[1]/size[1]],"sigmaPx":2.})
+                };
+                (k.clone(),val)
+            }).collect::<serde_json::Map<_,_>>();
+            (view.clone(),json!(points))
+        }).collect::<serde_json::Map<_,_>>();
+        row["views"]=json!(views);
+    }
+    o
+}
+
+#[test]
+fn calibrated_off_axis_views_fit_actual_motion_in_non_square_images() {
+    let r=rig();
+    let obs=image_observations(&r);
+    let (v,out)=invoke(&r,&obs,"landmark-fit-calibrated").unwrap();
+    println!("calibrated {}",v["summary"]);
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["inputUnits"],"normalized");
+    assert_eq!(v["units"],"pixels");
+    assert_eq!(v["robustHuberSigma"],3.);
+    assert_eq!(v["cameras"]["ortho"]["nearM"],0.0001);
+    assert_eq!(v["coverage"]["mappedViews"],2);
+    assert_eq!(v["coverage"]["missing"],3);
+    assert_eq!(v["coverage"]["zeroConfidence"],2);
+    assert_eq!(v["summary"]["observations"],75);
+    assert_eq!(v["summary"]["byView"]["ortho"]["observations"],38);
+    assert_eq!(v["summary"]["byView"]["perspective"]["observations"],37);
+    assert!(v["summary"]["beforeRmsPx"].as_f64().unwrap()>10.);
+    assert!(v["summary"]["afterRmsPx"].as_f64().unwrap()<1.0,"{}",v["summary"]);
+    assert_eq!(v["unobservedControlsKept"],json!(["tag"]));
+    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    let candidate=common::read_json(&out.join("recipe.json"));
+    assert_eq!(candidate["skeleton"],r["skeleton"]);
+    assert_eq!(candidate["motion"]["clips"]["other"],r["motion"]["clips"]["other"]);
+    assert_eq!(candidate["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"],r["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"]);
+    let built=gb_tools::build_asset(&Recipe::from_value(candidate).unwrap(),&gb_tools::BuildOptions{
+        texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+    }).unwrap();
+    assert_eq!(built.report["validation"]["errors"],0);
+    let glb=gb_render::scene::GlbAsset::load(&built.glb).unwrap();
+    assert_eq!(glb.glb.json["meshes"].as_array().unwrap().len(),3);
+    let floor=built.report["groundShift"].as_f64().unwrap()*0.8;
+    let mut worst=0f64;
+    let mut target_worst=0f64;
+    for sample in v["observations"].as_array().unwrap().iter().chain(v["midpoints"].as_array().unwrap()){
+        let frames=glb.joint_transforms(Some("act"),sample["time"].as_f64().unwrap()).unwrap();
+        for l in sample["landmarks"].as_array().unwrap().iter().filter(|l|l["confidence"].is_number()){
+            let m=&obs["landmarks"][l["landmark"].as_str().unwrap()];
+            let camera=&obs["cameras"][l["view"].as_str().unwrap()];
+            let j=frames.iter().find(|j|j.name==m["bone"].as_str().unwrap()).unwrap();
+            let offset:V3=serde_json::from_value(m["offsetM"].clone()).unwrap();
+            let p=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+            let actual=camera_pixels(camera,p);
+            let error=|key:&str|{let q:[f64;2]=serde_json::from_value(l[key].clone()).unwrap();
+                (actual[0]-q[0]).hypot(actual[1]-q[1])};
+            worst=worst.max(error("afterPx"));
+            if sample["kind"]=="observed"{target_worst=target_worst.max(error("targetPx"));}
+        }
+    }
+    println!("actual GLB projection parity {worst}px; max observed target {target_worst}px");
+    assert!(worst<1.0,"actual GLB differs from draft report by {worst}px");
+    assert!(target_worst<2.0,"actual GLB differs from measured targets by {target_worst}px");
+}
+
+#[test]
+fn calibrated_views_report_rank_and_leave_missing_views_unmeasured() {
+    let r=rig();
+    let mut o=image_observations(&r);
+    o["units"]=json!("pixels");
+    o["rotations"]=json!([]);
+    o["landmarks"]=json!({"pelvis":o["landmarks"]["pelvis"]});
+    let mut views=o["samples"][2]["views"].clone();
+    for (name,row) in views.as_object_mut().unwrap(){
+        let size:[f64;2]=serde_json::from_value(o["cameras"][name]["imageSize"].clone()).unwrap();
+        let mut p=row["pelvis"].clone();
+        let xy:[f64;2]=serde_json::from_value(p["position"].clone()).unwrap();
+        p["position"]=json!([xy[0]*size[0],xy[1]*size[1]]);
+        *row=json!({"pelvis":p});
+    }
+    o["samples"]=json!([{"time":0.,"views":{}},{"time":0.55,"views":views}]);
+    let mut one=o.clone();
+    one["cameras"].as_object_mut().unwrap().shift_remove("perspective");
+    one["samples"][1]["views"].as_object_mut().unwrap().shift_remove("perspective");
+    let (a,_)=invoke(&r,&one,"landmark-fit-one-view").unwrap();
+    let (b,_)=invoke(&r,&o,"landmark-fit-two-views").unwrap();
+    assert_eq!(a["solves"][1]["rankEstimate"],2,"{}",a["solves"]);
+    assert_eq!(a["solves"][1]["selectedDofs"],3);
+    assert_eq!(a["solves"][1]["underconstrained"],true);
+    assert_eq!(b["solves"][1]["rankEstimate"],3,"{}",b["solves"]);
+    assert_eq!(b["solves"][1]["underconstrained"],false);
+    assert_eq!(a["coverage"]["missing"],1);
+    assert_eq!(b["coverage"]["missing"],2);
+    assert!(a["summary"]["afterRmsPx"].as_f64().unwrap()<0.01);
+    assert!(b["summary"]["afterRmsPx"].as_f64().unwrap()<0.01);
+    assert_eq!(b["midpointSummary"]["observations"],0);
+    assert!(b["midpointSummary"]["byView"]["ortho"]["afterRmsPx"].is_null());
+    // A second declared but fully occluded view is not counted as extra rank.
+    let mut occluded=o.clone();
+    occluded["samples"][1]["views"].as_object_mut().unwrap().shift_remove("perspective");
+    let (c,_)=invoke(&r,&occluded,"landmark-fit-occluded-camera").unwrap();
+    assert_eq!(c["solves"][1]["rankEstimate"],2);
+    assert_eq!(c["summary"]["byView"]["perspective"]["observations"],0);
+    assert!(c["summary"]["byView"]["perspective"]["afterMaxPx"].is_null());
+}
+
+#[test]
+fn calibrated_infeasible_targets_keep_limits_and_bad_calibration_is_refused() {
+    let r=rig();
+    let mut o=image_observations(&r);
+    o["units"]=json!("pixels");
+    o["rotations"]=json!(["a"]);
+    o["rootTranslation"]=json!(false);
+    o["landmarks"]=json!({"tip":{"bone":"a_tip"}});
+    o["cameras"].as_object_mut().unwrap().shift_remove("perspective");
+    o["samples"]=json!([{"time":0.55,"views":{"ortho":{"tip":{"position":[980.,40.],"sigmaPx":2.}}}}]);
+    let (v,_)=invoke(&r,&o,"landmark-fit-image-infeasible").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert!(v["summary"]["afterRmsPx"].as_f64().unwrap()>100.);
+    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    for problem in ["handedness","nonorthogonal","intrinsics","near","behind","sigma","mixed","unknown","bounds","huber"] {
+        let mut wrong=o.clone();
+        match problem {
+            "handedness"=>wrong["cameras"]["ortho"]["right"]=json!(scale(serde_json::from_value(wrong["cameras"]["ortho"]["right"].clone()).unwrap(),-1.)),
+            "nonorthogonal"=>wrong["cameras"]["ortho"]["right"]=wrong["cameras"]["ortho"]["down"].clone(),
+            "intrinsics"=>wrong["cameras"]["ortho"]["fx"]=json!(900.),
+            "near"=>wrong["cameras"]["ortho"]["nearM"]=json!(100.),
+            "behind"=>{let c=&mut wrong["cameras"]["ortho"];
+                c["originM"]=json!([0.,0.,-3.]);c["right"]=json!([1.,0.,0.]);c["down"]=json!([0.,-1.,0.]);c["forward"]=json!([0.,0.,-1.]);},
+            "sigma"=>wrong["samples"][0]["views"]["ortho"]["tip"]["sigmaPx"]=json!(0.),
+            "mixed"=>wrong["samples"][0]["points"]=json!({}),
+            "unknown"=>wrong["samples"][0]["views"]["unknown"]=json!({}),
+            "bounds"=>wrong["samples"][0]["views"]["ortho"]["tip"]["position"]=json!([1001.,20.]),
+            "huber"=>wrong["huberM"]=json!(0.04),
+            _=>unreachable!(),
+        }
+        let e=invoke(&r,&wrong,&format!("landmark-fit-image-invalid-{problem}")).unwrap_err();
+        assert!(format!("{e:#}").contains("motion fit"),"{problem}: {e:#}");
+    }
+    // A bad projection in one positive-confidence view is an error even
+    // with a separate valid view. It cannot vanish from the objective.
+    let mut two=o.clone();
+    two["cameras"]["perspective"]=image_cameras()["perspective"].clone();
+    two["cameras"]["perspective"]["nearM"]=json!(100.);
+    two["samples"][0]["views"]["perspective"]=json!({"tip":{"position":[520.,310.],"sigmaPx":2.}});
+    let e=invoke(&r,&two,"landmark-fit-image-invalid-second-view").unwrap_err();
+    assert!(format!("{e:#}").contains("perspective projection"),"{e:#}");
+}
+
+#[test]
+fn image_sigma_and_confidence_weight_the_same_pixel_residual() {
+    let r=rig();
+    let o=observations(&r);
+    let p:V3=serde_json::from_value(o["samples"][2]["points"]["pelvis"]["position"].clone()).unwrap();
+    let cameras=image_cameras();
+    let c=&cameras["ortho"];
+    let [u,v]=camera_pixels(c,p);
+    // Identical fixed views intentionally disagree. In the quadratic loss
+    // range the pixel-space optimum uses confidence/sigmaPx² weights.
+    let obs=json!({"units":"pixels","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":[],"rootTranslation":true,"huberSigma":100.,"poseWeight":0.,"warmWeight":0.,
+        "landmarks":{"pelvis":{"bone":"pelvis"}},"cameras":{"a":c,"b":c},
+        "samples":[{"time":0.55,"views":{
+            "a":{"pelvis":{"position":[u+10.,v],"sigmaPx":1.}},
+            "b":{"pelvis":{"position":[u-10.,v],"sigmaPx":2.,"confidence":0.5}}
+        }}]});
+    let (fit,_)=invoke(&r,&obs,"landmark-fit-image-weights").unwrap();
+    let rows=fit["observations"][0]["landmarks"].as_array().unwrap();
+    let want=u+(10.-10.*0.125)/(1.+0.125);
+    for row in rows {
+        let actual=row["afterPx"][0].as_f64().unwrap();
+        assert!((actual-want).abs()<0.01,"weighted optimum {want}, got {actual}");
+    }
+    assert_eq!(fit["summary"]["weight"],1.5);
+    assert_eq!(fit["solves"][1]["rankEstimate"],2);
+}
+
+#[test]
+fn unavailable_image_midpoints_are_advisory_but_observed_depth_is_strict() {
+    let mut source=rig();
+    // Both observed end poses are in front of the camera; the unmeasured
+    // authored journey crosses behind it at .6s.
+    source["motion"]["clips"]["act"]["rootMotion"]=json!([[0,0,0,0,0],[0.6,0,0,-4,0],[1.2,0,0,0,0]]);
+    let world=observations(&rig());
+    let camera=json!({"projection":"perspective","imageSize":[1000,800],"originM":[0,0,-1.5],
+        "right":[-1,0,0],"down":[0,-1,0],"forward":[0,0,1],"fx":500,"fy":500,"cx":500,"cy":400});
+    let samples:Vec<_>=[0usize,4].into_iter().map(|i|{
+        let row=&world["samples"][i];
+        let p:V3=serde_json::from_value(row["points"]["pelvis"]["position"].clone()).unwrap();
+        json!({"time":row["time"],"views":{"front":{"pelvis":{"position":camera_pixels(&camera,p),"sigmaPx":2.}}}})
+    }).collect();
+    let spec=json!({"units":"pixels","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":[],"rootTranslation":true,"landmarks":{"pelvis":{"bone":"pelvis"}},
+        "cameras":{"front":camera},"samples":samples});
+    let (v,out)=invoke(&source,&spec,"landmark-fit-invalid-advisory-midpoint").unwrap();
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(v["summary"]["observations"],2);
+    let m=&v["midpoints"][0]["landmarks"][0];
+    assert_eq!(v["midpoints"][0]["time"],0.6);
+    assert_eq!(m["view"],"front");
+    assert_eq!(m["landmark"],"pelvis");
+    assert!(m["beforeProjectionUnavailable"].as_str().unwrap().contains("near plane"),"{m}");
+    assert!(m["beforePx"].is_null() && m["beforeResidualPx"].is_null() && m["beforeResidualSigma"].is_null());
+    assert!(m["afterResidualPx"].is_number() && m["afterProjectionUnavailable"].is_null(),"{m}");
+    let mid=&v["midpointSummary"];
+    assert_eq!(mid["beforeUnavailable"],1);
+    assert_eq!(mid["afterUnavailable"],0);
+    assert_eq!(mid["beforeMeasured"],0);
+    assert_eq!(mid["afterMeasured"],1);
+    assert_eq!(mid["beforeMeasuredWeight"],0.);
+    assert_eq!(mid["afterMeasuredWeight"],1.);
+    assert!(mid["beforeRmsPx"].is_null() && mid["beforeMaxPx"].is_null());
+    assert!(mid["afterRmsPx"].is_number());
+    assert_eq!(mid["byView"]["front"]["beforeUnavailable"],1);
+    assert_eq!(mid["byLandmark"]["pelvis"]["afterMeasured"],1);
+    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    assert!(v["selectedLimitCheck"]["sampleCount"].as_u64().unwrap()>2);
+    assert!(out.join("recipe.json").exists());
+
+    // A deliberately unselected root journey is retained, so both midpoint
+    // projections are now unavailable. Still no new global projection gate.
+    let mut unchanged=spec.clone();
+    unchanged["rootTranslation"]=json!(false);
+    unchanged["rotations"]=json!(["tag"]);
+    let (v,out)=invoke(&source,&unchanged,"landmark-fit-retained-invalid-midpoint").unwrap();
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(v["rootMotionRetained"],true);
+    let m=&v["midpoints"][0]["landmarks"][0];
+    assert!(m["beforeProjectionUnavailable"].is_string()&&m["afterProjectionUnavailable"].is_string());
+    assert!(m["beforeResidualPx"].is_null()&&m["afterResidualPx"].is_null());
+    assert_eq!(v["midpointSummary"]["beforeUnavailable"],1);
+    assert_eq!(v["midpointSummary"]["afterUnavailable"],1);
+    assert!(v["midpointSummary"]["beforeRmsPx"].is_null()&&v["midpointSummary"]["afterRmsPx"].is_null());
+    assert_eq!(common::read_json(&out.join("recipe.json"))["motion"]["clips"]["act"]["rootMotion"],
+        source["motion"]["clips"]["act"]["rootMotion"]);
+
+    // Same authored depth, but actually observed this time: fail closed.
+    let mut observed=spec;
+    let middle=json!({"time":0.6,"views":observed["samples"][0]["views"]});
+    observed["samples"].as_array_mut().unwrap().insert(1,middle);
+    let e=invoke(&source,&observed,"landmark-fit-observed-invalid-midpoint").unwrap_err();
+    let msg=format!("{e:#}");
+    assert!(msg.contains("0.6")&&msg.contains("front projection")&&msg.contains("near plane"),"{msg}");
+}
+
+#[test]
+fn candidate_only_unavailable_midpoint_is_also_advisory() {
+    let source=rig();
+    let world=observations(&source);
+    let p:V3=serde_json::from_value(world["samples"][0]["points"]["pelvis"]["position"].clone()).unwrap();
+    let f=std::f64::consts::FRAC_1_SQRT_2;
+    let oblique=json!({"projection":"orthographic","imageSize":[1000,800],
+        "originM":sub(p,scale([f,0.,f],0.05)),"right":[-f,0.,f],"down":[0,-1,0],"forward":[f,0.,f],
+        "pxPerM":[100.,100.],"cx":500,"cy":400});
+    let side=json!({"projection":"orthographic","imageSize":[1000,800],
+        "originM":add(p,[0.,0.,3.]),"right":[1,0,0],"down":[0,-1,0],"forward":[0,0,-1],
+        "pxPerM":[100.,100.],"cx":500,"cy":400});
+    // Two off-axis views constrain the three translations. All sampled
+    // targets have positive depth, but the continuous component-wise root
+    // curve can cross the oblique plane between the first two points.
+    let samples:Vec<_>=[(0.,[0.,0.,0.]),(0.6,[0.8,0.,-0.8]),(1.2,[1.6,0.,-0.8])].into_iter().map(|(t,s)|{
+        json!({"time":t,"views":{
+            "oblique":{"pelvis":{"position":camera_pixels(&oblique,add(p,s)),"sigmaPx":1.}},
+            "side":{"pelvis":{"position":camera_pixels(&side,add(p,s)),"sigmaPx":1.}}
+        }})
+    }).collect();
+    let spec=json!({"units":"pixels","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":[],"rootTranslation":true,"landmarks":{"pelvis":{"bone":"pelvis"}},
+        "cameras":{"oblique":oblique,"side":side},"samples":samples});
+    let (v,_)=invoke(&source,&spec,"landmark-fit-candidate-invalid-midpoint").unwrap();
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    let row=v["midpoints"][0]["landmarks"].as_array().unwrap().iter().find(|r|r["view"]=="oblique").unwrap();
+    assert_eq!(v["midpoints"][0]["time"],0.3);
+    assert!(row["beforeResidualPx"].is_number()&&row["beforeProjectionUnavailable"].is_null());
+    assert!(row["afterProjectionUnavailable"].as_str().unwrap().contains("near plane"),"{row}");
+    assert!(row["afterResidualPx"].is_null()&&row["afterPx"].is_null());
+    assert_eq!(v["midpointSummary"]["byView"]["oblique"]["beforeUnavailable"],0);
+    assert_eq!(v["midpointSummary"]["byView"]["oblique"]["afterUnavailable"],1);
+    assert_eq!(v["midpointSummary"]["byView"]["side"]["afterUnavailable"],0);
+}
+
+/// A weak twist cue is only a few pixels wide. Fit the same independently
+/// exported swing through two supplied calibrated views, with and without
+/// seeded image jitter; point residual alone must not hide a spinning joint.
+#[test]
+fn calibrated_noisy_nearly_straight_chain_preserves_rotation_quality() {
+    let mut r=rig();
+    r["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    r["skeleton"]["joints"][1]["at"]=json!([0.27,0.,0.]);
+    r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id":"a_end","parent":"a_tip","at":[0.22,0.004,0.]}));
+    let mut known=r.clone();
+    known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0.,0.,0.],[0.6,0.,10.,-20.],[1.2,0.,-8.,4.]],"interpolation":"continuous"});
+    let target=built(&known);
+    assert_eq!(target.report["validation"]["errors"],0);
+    let glb=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let cameras=image_cameras();
+    let map=[("tip","a_tip",[0.;3]),("end","a_end",[0.;3]),("outer","a_tip",[0.,0.005,0.])];
+    let marks=map.iter().map(|(name,bone,offset)|(name.to_string(),json!({"bone":bone,"offsetM":offset}))).collect::<serde_json::Map<_,_>>();
+    for (label,noise,sigma,limit,speed_limit) in [
+        ("clean",0.,2.,10.,150.),
+        ("moderate",2.,2.,25.,250.),
+        ("noisy",5.,5.,35.,350.)
+    ] {
+        let mut state=47u64;
+        let samples:Vec<_>=(0..=12).map(|i|{
+            let t=(i as f64*0.1).min(1.2);
+            let joints=glb.joint_transforms(Some("act"),t).unwrap();
+            let views=cameras.as_object().unwrap().iter().map(|(name,c)|{
+                let pixels=map.iter().map(|(mark,bone,offset)|{
+                    let j=joints.iter().find(|j|j.name==*bone).unwrap();
+                    let p=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+                    let xy=camera_pixels(c,p).map(|x|{state=state.wrapping_mul(6364136223846793005).wrapping_add(1);x+noise*(2.*((state>>32) as f64/u32::MAX as f64)-1.)});
+                    (mark.to_string(),json!({"position":xy,"sigmaPx":sigma}))
+                }).collect::<serde_json::Map<_,_>>();
+                (name.clone(),json!(pixels))
+            }).collect::<serde_json::Map<_,_>>();
+            json!({"time":t,"views":views})
+        }).collect();
+        let obs=json!({"units":"pixels","frame":"recipeWorld","clip":"act","interval":[0,1.2],"rotations":["a"],
+            "landmarks":marks,"cameras":cameras,"samples":samples,"iterations":32});
+        let (v,dir)=invoke(&r,&obs,&format!("landmark-image-noise-{label}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["regularization"]["poseWeight"],4.);
+        assert_eq!(v["regularization"]["warmWeight"],4.);
+        assert_eq!(v["regularization"]["poseCoefficientSigma2"],4.);
+        assert!(v["regularization"]["poseCoefficientM2"].is_null());
+        let candidate=common::read_json(&dir.join("recipe.json"));
+        let c=built(&candidate);
+        assert_eq!(c.report["validation"]["errors"],0);
+        let actual=gb_render::scene::GlbAsset::load(&c.glb).unwrap();
+        let at=|g:&gb_render::scene::GlbAsset,t|g.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="a").unwrap().basis;
+        let mut worst=0f64;
+        let mut speeds=[0f64;2];let mut previous=None;
+        for i in 0..=144 {
+            let t=i as f64/120.;
+            let a=at(&glb,t);let b=at(&actual,t);
+            worst=worst.max(angle_basis(a,b));
+            if let Some((p,q))=previous {
+                speeds[0]=speeds[0].max(angle_basis(p,a)*120.);
+                speeds[1]=speeds[1].max(angle_basis(q,b)*120.);
+            }
+            previous=Some((a,b));
+        }
+        println!("image noise {label}: rms {:?}, max angle {worst:.2}°, peak known/fitted {:.1}/{:.1}°/s",v["summary"]["afterRmsPx"],speeds[0],speeds[1]);
+        assert!(worst<limit&&speeds[1]<speed_limit,"{label}: angle {worst}°, speeds {speeds:?}");
+        assert!(v["summary"]["afterRmsPx"].as_f64().unwrap()<0.75+noise*1.5,"{}",&v["summary"]);
+        let advised=v["angularMotionAdvisory"]["byBone"].as_array().unwrap().iter().find(|row|row["bone"]=="a").unwrap()["afterPeakDegPerSec"].as_f64().unwrap();
+        assert!((advised-speeds[1]).abs()<1.,"advisory {advised} vs sampled GLB {}",speeds[1]);
+        std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+        std::fs::write(dir.join("candidate.glb"),&c.glb).unwrap();
+    }
+}
+
+/// One view missing does not hide a joint that another view still observes.
+/// Both views missing do not pin that branch back to the authored pose.
+#[test]
+fn calibrated_cross_view_occlusion_bridges_only_hidden_controls() {
+    let mut r=rig();
+    r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id":"chest_probe","parent":"chest","at":[0.,0.14,0.23]}));
+    let mut known=r.clone();
+    known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,0],[0.4,0,0,-32],[0.8,0,0,-32],[1.2,0,0,0]],"interpolation":"continuous"});
+    known["motion"]["clips"]["act"]["tracks"]["bone:b.rotation"]=json!({"keys":[[0,0,0,0],[0.6,18,0,0],[1.2,0,0,0]],"interpolation":"continuous"});
+    let target=built(&known);
+    let g=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let cameras=image_cameras();
+    let times=[0.,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.,1.1,1.2];
+    let samples:Vec<_>=times.into_iter().map(|t|{
+        let joints=g.joint_transforms(Some("act"),t).unwrap();
+        let views=cameras.as_object().unwrap().iter().map(|(view,c)|{
+            let points=["a_tip","b_tip","chest_probe"].into_iter().map(|n|{
+                let p=sub(joints.iter().find(|j|j.name==n).unwrap().position,[0.,floor,0.]);
+                (n.to_owned(),json!({"position":camera_pixels(c,p),"sigmaPx":1.}))
+            }).collect::<serde_json::Map<_,_>>();
+            (view.clone(),json!(points))
+        }).collect::<serde_json::Map<_,_>>();
+        json!({"time":t,"views":views})
+    }).collect();
+    let mut obs=json!({"units":"pixels","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":["a","b","chest","tag"],"landmarks":{"a_tip":{"bone":"a_tip"},"b_tip":{"bone":"b_tip"},"chest_probe":{"bone":"chest_probe"}},
+        "cameras":cameras,"samples":samples});
+    obs["samples"][5]["views"]["ortho"]["a_tip"]=Value::Null;
+    for i in [6,7] {
+        obs["samples"][i]["views"]["ortho"]["a_tip"]=Value::Null;
+        obs["samples"][i]["views"]["perspective"]["a_tip"]=json!({"position":[0.,0.],"sigmaPx":1.,"confidence":0.});
+    }
+    let (v,dir)=invoke(&r,&obs,"landmark-calibrated-gap").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["summary"]["observations"],73);
+    assert_eq!(v["unobservedControlsKept"],json!(["tag"]));
+    let advisory=v["unobservedControlAdvisory"]["byControl"].as_array().unwrap();
+    assert_eq!(advisory.iter().find(|a|a["control"]=="a").unwrap()["unobservedTimes"],json!([0.6,0.7]));
+    for n in ["b","chest"] {assert_eq!(advisory.iter().find(|a|a["control"]==n).unwrap()["unobservedTimes"],json!([]));}
+    let fitted=common::read_json(&dir.join("recipe.json"));
+    let tracks=&fitted["motion"]["clips"]["act"]["tracks"];
+    for n in ["a","b","chest"] {
+        let keys=tracks[format!("bone:{n}.rotation")]["keys"].as_array().unwrap();
+        assert_eq!(keys.len(),if n=="a"{11}else{13});
+        assert!(keys.iter().any(|k|k[0]==0.5));
+        for t in [0.6,0.7] {assert_eq!(keys.iter().any(|k|k[0]==t),n!="a");}
+    }
+    for i in [5,6,7] {
+        let rows=v["observations"][i]["landmarks"].as_array().unwrap();
+        for view in ["ortho","perspective"] {
+            let row=rows.iter().find(|r|r["view"]==view&&r["landmark"]=="a_tip").unwrap();
+            let visible=i==5&&view=="perspective";
+            assert_eq!(row["confidence"].is_number(),visible);
+            if !visible {assert_eq!(row["observed"],false);}
+            assert_eq!(row["afterResidualPx"].is_number(),visible);
+        }
+    }
+    // Null, missing and zero-confidence view observations are equivalent.
+    let mut nulls=obs.clone();
+    nulls["samples"][5]["views"]["ortho"].as_object_mut().unwrap().shift_remove("a_tip");
+    for i in [6,7] {nulls["samples"][i]["views"]["perspective"]["a_tip"]=Value::Null;}
+    let (_,equivalent)=invoke(&r,&nulls,"landmark-calibrated-gap-equivalent").unwrap();
+    assert_eq!(common::read_json(&equivalent.join("recipe.json")),fitted);
+    let b=built(&fitted);
+    assert_eq!(b.report["validation"]["errors"],0);
+    assert_eq!(gb_render::scene::GlbAsset::load(&b.glb).unwrap().glb.json["meshes"].as_array().unwrap().len(),3);
+    let a=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let at=|gl:&gb_render::scene::GlbAsset,t|{let joints=gl.joint_transforms(Some("act"),t).unwrap();(joints.iter().find(|j|j.name=="a").unwrap().basis,joints.iter().find(|j|j.name=="a_tip").unwrap().position)};
+    let mut worst_angle=0f64;let mut worst_tip=0f64;let mut peak=[0f64;2];let mut previous=None;
+    for i in 0..=144 {
+        let (q,p)=at(&g,i as f64/120.);let (v,w)=at(&a,i as f64/120.);
+        worst_angle=worst_angle.max(angle_basis(q,v));worst_tip=worst_tip.max(len(sub(p,w)));
+        if let Some((x,y))=previous {peak[0]=peak[0].max(angle_basis(x,q)*120.);peak[1]=peak[1].max(angle_basis(y,v)*120.);}
+        previous=Some((q,v));
+    }
+    println!("calibrated gap: actual known angle error {worst_angle:.3}°, tip {worst_tip:.6}m, peak known/fitted {peak:?}");
+    assert!(worst_angle<5.&&worst_tip<0.02&&peak[1]<peak[0]*1.5,"{worst_angle}°, {worst_tip}m, {peak:?}");
+    std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+    std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+}

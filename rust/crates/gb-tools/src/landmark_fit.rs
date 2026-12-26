@@ -1,6 +1,8 @@
-//! Optional 3D landmark fitting over a draft skeleton. This first route
+//! Optional 3D or fixed-calibrated-camera landmark fitting over a draft skeleton. This route
 //! deliberately handles direct, free one-shots only; no inferred contacts,
 //! procedural underlay, scale fitting, or change to the rig.
+mod camera;
+use camera::{Camera, CameraSpec};
 use crate::reach::{self, Body, Limit};
 use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
@@ -24,16 +26,22 @@ struct Spec {
     samples: Vec<Sample>,
     #[serde(default = "iterations")]
     iterations: usize,
-    #[serde(default = "huber")]
-    huber_m: f64,
-    #[serde(default = "regularization")]
-    pose_weight: f64,
-    #[serde(default = "regularization")]
-    warm_weight: f64,
+    #[serde(default, deserialize_with = "present")]
+    huber_m: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    huber_sigma: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    pose_weight: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    warm_weight: Option<f64>,
+    #[serde(default, deserialize_with = "present")]
+    cameras: Option<BTreeMap<String,CameraSpec>>,
 }
 fn iterations() -> usize { 24 }
 fn huber() -> f64 { 0.04 }
-fn regularization() -> f64 { 1e-4 }
+fn present<'de,D:serde::Deserializer<'de>,T:Deserialize<'de>>(d:D) -> std::result::Result<Option<T>,D::Error> {
+    T::deserialize(d).map(Some)
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -47,7 +55,10 @@ struct Mapping {
 #[serde(deny_unknown_fields)]
 struct Sample {
     time: f64,
-    points: BTreeMap<String, Option<Observation>>,
+    #[serde(default, deserialize_with = "present")]
+    points: Option<BTreeMap<String, Option<Observation>>>,
+    #[serde(default, deserialize_with = "present")]
+    views: Option<BTreeMap<String,BTreeMap<String,Option<ImageObservation>>>>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +69,40 @@ struct Observation {
     confidence: f64,
 }
 fn one() -> f64 { 1.0 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ImageObservation {
+    position: [f64;2],
+    sigma_px: f64,
+    #[serde(default = "one")]
+    confidence: f64,
+}
+
+// A visible target in world metres or raw pixels. Pixel residuals and
+// Jacobians are divided by the declared uncertainty; world targets keep 1.
+#[derive(Clone, Copy)]
+struct Target {
+    mark: usize,
+    view: Option<usize>,
+    position: V3,
+    sigma: f64,
+    confidence: f64,
+}
+
+struct ObservedSample {
+    time: f64,
+    targets: Vec<Target>,
+    missing: usize,
+    zero_confidence: usize,
+}
+struct Prepared {
+    cameras: Vec<Camera>,
+    samples: Vec<ObservedSample>,
+    huber: f64,
+    pose_weight: f64,
+    warm_weight: f64,
+}
 
 #[derive(Clone)]
 struct Landmark { name: String, bone: usize, local: V3 }
@@ -108,6 +153,7 @@ struct Fit<'a> {
     marks: Vec<Landmark>,
     scale: f64,
     huber: f64,
+    cameras: &'a [Camera],
     reference_length_m: f64,
     pose_weight: f64,
     warm_weight: f64,
@@ -152,40 +198,67 @@ impl Fit<'_> {
         self.marks.iter().map(|m| scale(sub(add(w[m.bone],quat_rotate(q[m.bone],m.local)), [0.,self.asset.ground,0.]),self.scale)).collect()
     }
 
-    fn objective(&self, p: &[V3], obs: &[Option<&Observation>], x: &[f64], prior: &[f64], warm: &[f64]) -> f64 {
-        let data: f64 = p.iter().zip(obs).filter_map(|(p,o)| o.map(|o| (len(sub(*p,o.position)),o.confidence))).map(|(r,w)| {
+    fn predictions(&self, p: &[V3], obs: &[Target]) -> Result<Vec<V3>> {
+        obs.iter().map(|o| {
+            if let Some(v)=o.view {
+                let xy=self.cameras[v].project(p[o.mark]).with_context(||format!("landmark {}",self.marks[o.mark].name))?;
+                Ok(scale(xy,1./o.sigma))
+            } else { Ok(p[o.mark]) }
+        }).collect()
+    }
+
+    // World residuals are m². Divide the entire world objective/system by
+    // L² exactly as in the metre fitter; image residuals already have
+    // dimensionless sigma units and need no further data normalization.
+    fn data_scale(&self) -> f64 { if self.cameras.is_empty() {self.reference_length_m.powi(2)} else {1.} }
+    fn damping(&self) -> f64 { if self.cameras.is_empty() {2e-5} else {0.8} }
+
+    fn objective(&self, p: &[V3], obs: &[Target], x: &[f64], prior: &[f64], warm: &[f64]) -> f64 {
+        let data: f64 = p.iter().zip(obs).map(|(p,o)| (len(sub(*p,scale(o.position,1./o.sigma))),o.confidence)).map(|(r,w)| {
             w * if r <= self.huber { r*r } else { self.huber*(2.*r-self.huber) }
         }).sum();
         // All x are dimensionless: radians or root displacement / L.
-        // Data terms have units m²; multiply regularization by L². This
-        // prefers the authored pose and neighboring correction without
-        // rewarding large twists when noisy points barely constrain them.
-        data + self.reference_length_m.powi(2) * x.iter().zip(prior).zip(warm).map(|((x,p),w)| self.pose_weight*(x-p).powi(2) + self.warm_weight*(x-w).powi(2)).sum::<f64>()
+        // Multiply the priors by the data scale before normalization. For
+        // images the cost is already in sigma², not m².
+        data + self.data_scale() * x.iter().zip(prior).zip(warm).map(|((x,p),w)| self.pose_weight*(x-p).powi(2) + self.warm_weight*(x-w).powi(2)).sum::<f64>()
     }
 
-    fn solve(&self, before: &Poser, obs: &[Option<&Observation>], previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> (Poser, usize, usize, Vec<f64>) {
+    fn solve(&self, before: &Poser, obs: &[Target], previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> Result<(Poser, usize, usize, Vec<f64>)> {
         let prior = self.parameters(before,previous.map(|(_,p)|p));
         let n = prior.len();
         let warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
         let mut x = self.parameters(&self.pose(before, &warm, lock_root),Some(&warm));
         let start = self.parameters(&self.pose(before, &prior, lock_root),Some(&prior));
-        let cost = |x: &[f64]| self.objective(&self.points(&self.pose(before,x,lock_root)),obs,x,&prior,&warm)/self.reference_length_m.powi(2);
-        if cost(&start) < cost(&x) { x = start; }
+        let predicted=|x:&[f64]|self.predictions(&self.points(&self.pose(before,x,lock_root)),obs);
+        // The authored starting pose must project every observed target. A
+        // warm start/line-search trial behind the camera is simply rejected.
+        if !self.cameras.is_empty() { predicted(&start).context("motion fit: invalid projected starting pose")?; }
+        let cost = |x: &[f64]| predicted(x).map_or(f64::INFINITY, |p|self.objective(&p,obs,x,&prior,&warm)/self.data_scale());
+        let (start_cost,warm_cost)=(cost(&start),cost(&x));
+        if start_cost<warm_cost || !warm_cost.is_finite() { x = start; }
         let mut iter = 0;
         let mut rank = 0;
         for _ in 0..max {
             iter += 1;
-            let p = self.points(&self.pose(before,&x,lock_root));
+            let p = predicted(&x)?;
             let mut gram = vec![vec![0.; n]; n];
             let mut rhs = vec![0.; n];
             let eps = 1e-5;
             let cols: Vec<Vec<V3>> = (0..n).map(|d| {
                 let mut a = x.clone(); let mut b = x.clone();
                 a[d] += eps; b[d] -= eps;
-                self.points(&self.pose(before,&a,lock_root)).into_iter().zip(self.points(&self.pose(before,&b,lock_root))).map(|(u,v)| scale(sub(u,v), 0.5/eps)).collect()
-            }).collect();
-            for (m, o) in obs.iter().enumerate().filter_map(|(m,o)|o.map(|o|(m,o))) {
-                let residual = sub(o.position,p[m]);
+                // Near the plane, use the valid one-sided derivative if
+                // possible. Never delete a target or pretend its residual is 0.
+                let (a,b,k)=match (predicted(&a),predicted(&b)) {
+                    (Ok(a),Ok(b))=>(a,b,0.5/eps),
+                    (Ok(a),Err(_))=>(a,p.clone(),1./eps),
+                    (Err(_),Ok(b))=>(p.clone(),b,1./eps),
+                    (Err(a),Err(b))=>anyhow::bail!("motion fit: invalid projections on both finite-difference sides: {a:#}; {b:#}"),
+                };
+                Ok(a.into_iter().zip(b).map(|(u,v)|scale(sub(u,v),k)).collect())
+            }).collect::<Result<_>>()?;
+            for (m, o) in obs.iter().enumerate() {
+                let residual = sub(scale(o.position,1./o.sigma),p[m]);
                 let w = o.confidence * (self.huber / len(residual).max(self.huber)).min(1.);
                 for i in 0..n {
                     rhs[i] += w*dot(cols[i][m],residual);
@@ -194,15 +267,14 @@ impl Fit<'_> {
             }
             for i in 0..n { for j in 0..i { gram[j][i] = gram[i][j]; } }
             rank = matrix_rank(gram.clone());
-            let length2 = self.reference_length_m.powi(2);
+            let data_scale=self.data_scale();
             for i in 0..n {
-                // Divide the entire system and line-search cost by L² for
-                // numerical scale invariance. This is the half-gradient of
-                // Huber data + quadratic priors and matching IRLS normal
-                // matrix. Damping stabilizes the step only, not the pose.
-                for j in 0..n {gram[i][j]/=length2;}
-                rhs[i]/=length2;
-                gram[i][i] += self.pose_weight + self.warm_weight + 2e-5;
+                // Matching half-gradient and IRLS normal matrix of the
+                // normalized Huber data cost and quadratic priors. Damping
+                // stabilizes the step only, not the pose objective.
+                for j in 0..n {gram[i][j]/=data_scale;}
+                rhs[i]/=data_scale;
+                gram[i][i] += self.pose_weight + self.warm_weight + self.damping();
                 rhs[i] += self.pose_weight*(prior[i]-x[i]) + self.warm_weight*(warm[i]-x[i]);
             }
             let Some(delta) = linear(gram, rhs) else { break; };
@@ -219,7 +291,7 @@ impl Fit<'_> {
             }
             if !accepted { break; }
         }
-        (self.pose(before,&x,lock_root),iter,rank,x)
+        Ok((self.pose(before,&x,lock_root),iter,rank,x))
     }
 }
 
@@ -277,8 +349,32 @@ fn bake(asset: &Asset, recipe: &Recipe, clip: &str) -> Result<Clip> {
 
 fn finite(v: V3) -> bool { v.iter().all(|x|x.is_finite() && x.abs() <= 1e4) }
 
-fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<(Vec<Control>, Vec<Landmark>, f64)> {
-    ensure!(spec.units=="meters" && spec.frame=="recipeWorld", "motion fit: use units: meters and frame: recipeWorld (+Y up, +Z forward, without the floor shift)");
+fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<(Vec<Control>, Vec<Landmark>, f64, Prepared)> {
+    ensure!(spec.frame=="recipeWorld", "motion fit: use frame: recipeWorld (+Y up, +Z forward, without the floor shift)");
+    let image=matches!(spec.units.as_str(),"pixels"|"normalized");
+    let (cameras,huber)=if image {
+        ensure!(spec.huber_m.is_none(),"motion fit: image observations use huberSigma, not huberM");
+        let defs=spec.cameras.as_ref().context("motion fit: image units require named calibrated fixed cameras")?;
+        ensure!((1..=4).contains(&defs.len()),"motion fit: give 1..4 calibrated fixed cameras");
+        let views=defs.iter().map(|(name,c)|Camera::read(name,c)).collect::<Result<Vec<_>>>()?;
+        let h=spec.huber_sigma.unwrap_or(3.);
+        ensure!(h.is_finite()&&(0.1..=100.).contains(&h),"motion fit: huberSigma must be in 0.1..100");
+        (views,h)
+    } else {
+        ensure!(spec.units=="meters" && spec.cameras.is_none() && spec.huber_sigma.is_none(),
+            "motion fit: use metre observations without cameras or calibrated image observations with units: pixels or normalized");
+        let h=spec.huber_m.unwrap_or_else(huber);
+        ensure!(h.is_finite()&&(0.001..=10.).contains(&h),"motion fit: huberM 0.001..10");
+        (vec![],h)
+    };
+    // Equivalent nominal reference uncertainty 0.005 L makes the image
+    // default 1e-4 / 0.005² = 4 in sigma-cost units. This never depends on
+    // the supplied per-observation sigmaPx, which weights data only.
+    let (default_weight,max_weight)=if image {(4.,100.)}else{(1e-4,1.)};
+    let pose_weight=spec.pose_weight.unwrap_or(default_weight);
+    let warm_weight=spec.warm_weight.unwrap_or(default_weight);
+    ensure!((0.0..=max_weight).contains(&pose_weight) && (0.0..=max_weight).contains(&warm_weight),
+        "motion fit: poseWeight and warmWeight must be in 0..{max_weight} for these observation units");
     let meters = recipe.get("scale")["metersPerUnit"].as_f64().filter(|x|x.is_finite() && *x>0.)
         .context("motion fit requires explicit scale.metersPerUnit, not a measured or implicit scale")?;
     let motion = recipe.get("motion");
@@ -305,10 +401,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
             .filter(|c|!c.contacts.is_empty()).map(|c|c.name).collect()
     } else { vec![] };
     ensure!(active.is_empty(),"motion fit: secondary dynamics run in this one-shot for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",active.join(", "));
-    ensure!(spec.iterations>0 && spec.iterations<=40 && spec.huber_m.is_finite() && (0.001..=10.).contains(&spec.huber_m),
-        "motion fit: iterations 1..40 and huberM 0.001..10");
-    ensure!((0.0..=1.0).contains(&spec.pose_weight) && (0.0..=1.0).contains(&spec.warm_weight),
-        "motion fit: poseWeight and warmWeight must be in 0..1");
+    ensure!(spec.iterations>0 && spec.iterations<=40,"motion fit: iterations 1..40");
     ensure!(!spec.samples.is_empty() && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
         "motion fit: 1..128 ordered, distinct sample times within the interval");
@@ -332,8 +425,10 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         controls.push(Control::Root);
     }
     let dofs: usize = controls.iter().map(|c|c.len()).sum();
+    let slots=spec.landmarks.len()*cameras.len().max(1);
+    ensure!(!image || slots*spec.samples.len()<=8192,"motion fit: at most 8192 camera-landmark-time slots");
     ensure!((1..=48).contains(&dofs) && (spec.samples.len()+2)*spec.iterations*dofs*asset.bones.len()*2 <= 40_000_000
-        && (spec.samples.len()+2)*spec.iterations*dofs*dofs*spec.landmarks.len() <= 120_000_000,
+        && (spec.samples.len()+2)*spec.iterations*dofs*dofs*slots <= 120_000_000,
         "motion fit: pick fewer than 49 DOFs or fewer samples/iterations; bounded FK work exceeded");
     for (k, track) in tracks {
         let (name, channel) = k.strip_prefix("bone:").and_then(|s|s.rsplit_once('.')).context("motion fit: only direct bone rotation/translation tracks in selected clip")?;
@@ -347,36 +442,101 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         ensure!(bone!=0,"motion fit: {name} maps to the scene root, not a recipe-space joint; map an anatomical bone instead");
         Ok(Landmark { name:name.clone(),bone,local:scale(m.offset_m,1./meters) })
     }).collect::<Result<_>>()?;
-    let mut visible = 0;
+    let mut samples=vec![];
     for s in &spec.samples {
-        for (n,o) in &s.points {
-            ensure!(spec.landmarks.contains_key(n),"motion fit: unmapped observation {n}");
-            if let Some(o)=o {
-                ensure!(finite(o.position) && (0.0..=1.).contains(&o.confidence),"motion fit: invalid position/confidence for {n}");
-                visible += usize::from(o.confidence>0.);
+        let mut targets=vec![];
+        let mut missing=0;
+        let mut zero_confidence=0;
+        if image {
+            ensure!(s.points.is_none(),"motion fit: sample {} mixes 3D points and calibrated views",s.time);
+            let views=s.views.as_ref().context("motion fit: image samples require views (an empty object is allowed)")?;
+            for (name,points) in views {
+                ensure!(cameras.iter().any(|c|c.name==*name),"motion fit: unknown camera {name} at sample {}",s.time);
+                for n in points.keys() {ensure!(spec.landmarks.contains_key(n),"motion fit: unmapped observation {n} in camera {name}");}
+            }
+            for (view,c) in cameras.iter().enumerate() {
+                for (mark,m) in marks.iter().enumerate() {
+                    let o=views.get(&c.name).and_then(|v|v.get(&m.name)).and_then(Option::as_ref);
+                    if let Some(o)=o {
+                        ensure!(o.position.iter().all(|x|x.is_finite()) && (0.0..=1.).contains(&o.confidence)
+                            && o.sigma_px.is_finite() && (0.001..=1e5).contains(&o.sigma_px),
+                            "motion fit: invalid position/confidence/sigmaPx (0.001..100000) for {} in camera {}",m.name,c.name);
+                        if o.confidence==0. {zero_confidence+=1;continue;}
+                        let position=c.pixels(o.position,spec.units=="normalized")
+                            .with_context(||format!("landmark {} at time {}",m.name,s.time))?;
+                        targets.push(Target {mark,view:Some(view),position,sigma:o.sigma_px,confidence:o.confidence});
+                    } else {missing+=1;}
+                }
+            }
+        } else {
+            ensure!(s.views.is_none(),"motion fit: metre samples use points, not camera views");
+            let points=s.points.as_ref().context("motion fit: metre samples require points (an empty object is allowed)")?;
+            for n in points.keys() {ensure!(spec.landmarks.contains_key(n),"motion fit: unmapped observation {n}");}
+            for (mark,m) in marks.iter().enumerate() {
+                if let Some(o)=points.get(&m.name).and_then(Option::as_ref) {
+                    ensure!(finite(o.position) && (0.0..=1.).contains(&o.confidence),"motion fit: invalid position/confidence for {}",m.name);
+                    if o.confidence==0. {zero_confidence+=1;continue;}
+                    targets.push(Target {mark,view:None,position:o.position,sigma:1.,confidence:o.confidence});
+                } else {missing+=1;}
+            }
+        }
+        samples.push(ObservedSample {time:s.time,targets,missing,zero_confidence});
+    }
+    ensure!(samples.iter().any(|s|!s.targets.is_empty()),"motion fit: no visible landmarks with positive confidence");
+    Ok((controls,marks,meters,Prepared {cameras,samples,huber,pose_weight,warm_weight}))
+}
+
+fn row_time(rows: &[ObservedSample], time: f64) -> &[Target] {
+    rows.iter().find(|s|s.time==time).map_or(&[],|s|s.targets.as_slice())
+}
+
+fn evaluate(fit: &Fit, before: &Clip, after: &Clip, t: f64, targets: &[Target], kind: &str) -> Result<Value> {
+    let b = fit.points(&sample(fit.asset,before,t));
+    let a = fit.points(&sample(fit.asset,after,t));
+    let mut rows=vec![];
+    if fit.cameras.is_empty() {
+        for (i,m) in fit.marks.iter().enumerate() {
+            rows.push(match targets.iter().find(|o|o.mark==i) {
+                Some(o) => json!({"landmark":m.name,"confidence":o.confidence,"targetM":o.position,"beforeM":b[i],"afterM":a[i],
+                    "beforeResidualM":len(sub(b[i],o.position)),"afterResidualM":len(sub(a[i],o.position))}),
+                None => json!({"landmark":m.name,"observed":false,"beforeM":b[i],"afterM":a[i]}),
+            });
+        }
+    } else {
+        for (view,c) in fit.cameras.iter().enumerate() {
+            for (i,m) in fit.marks.iter().enumerate() {
+                rows.push(match targets.iter().find(|o|o.mark==i && o.view==Some(view)) {
+                    Some(o) => {
+                        let advisory=kind=="interpolated midpoint";
+                        // Midpoint targets are synthetic, not observations. A
+                        // prior or candidate can leave the camera frustum here;
+                        // report the unavailable side without blocking a fit
+                        // whose actual observed projections are all valid.
+                        let projected=|p,side:&str| -> Result<(Option<V3>,Option<String>)> {
+                            match c.project(p) {
+                                Ok(x)=>Ok((Some(x),None)),
+                                Err(e) if advisory=>Ok((None,Some(format!("{e:#}")))),
+                                Err(e)=>Err(e).with_context(||format!("{side} projection of {} at {t}s",m.name)),
+                            }
+                        };
+                        let (pb,unavailable_b)=projected(b[i],"before")?;
+                        let (pa,unavailable_a)=projected(a[i],"serialized candidate")?;
+                        let residual=|p:V3|len(sub(p,o.position));
+                        let (rb,ra)=(pb.map(residual),pa.map(residual));
+                        let xy=|p:V3|[p[0],p[1]];
+                        let mut row=json!({"view":c.name,"landmark":m.name,"confidence":o.confidence,"sigmaPx":o.sigma,
+                            "targetPx":xy(o.position),"beforePx":pb.map(xy),"afterPx":pa.map(xy),"beforeM":b[i],"afterM":a[i],
+                            "beforeResidualPx":rb,"afterResidualPx":ra,"beforeResidualSigma":rb.map(|r|r/o.sigma),"afterResidualSigma":ra.map(|r|r/o.sigma)});
+                        if let Some(why)=unavailable_b {row["beforeProjectionUnavailable"]=json!(why);}
+                        if let Some(why)=unavailable_a {row["afterProjectionUnavailable"]=json!(why);}
+                        row
+                    },
+                    None => json!({"view":c.name,"landmark":m.name,"observed":false,"beforeM":b[i],"afterM":a[i]}),
+                });
             }
         }
     }
-    ensure!(visible>0,"motion fit: no visible landmarks with positive confidence");
-    Ok((controls,marks,meters))
-}
-
-fn row_time(rows: &[Sample], time: f64) -> Option<&Sample> { rows.iter().find(|s|s.time==time) }
-fn observations<'a>(marks: &[Landmark], row: Option<&'a Sample>) -> Vec<Option<&'a Observation>> {
-    marks.iter().map(|m|row.and_then(|s|s.points.get(&m.name)).and_then(Option::as_ref).filter(|o|o.confidence>0.)).collect()
-}
-
-fn evaluate(fit: &Fit, before: &Clip, after: &Clip, t: f64, targets: &[Option<&Observation>], kind: &str) -> Value {
-    let b = fit.points(&sample(fit.asset,before,t));
-    let a = fit.points(&sample(fit.asset,after,t));
-    let rows: Vec<Value> = fit.marks.iter().zip(b).zip(a).zip(targets).map(|(((m,b),a),o)| {
-        match o {
-            Some(o) => json!({"landmark":m.name,"confidence":o.confidence,"targetM":o.position,"beforeM":b,"afterM":a,
-                "beforeResidualM":len(sub(b,o.position)),"afterResidualM":len(sub(a,o.position))}),
-            None => json!({"landmark":m.name,"observed":false,"beforeM":b,"afterM":a}),
-        }
-    }).collect();
-    json!({"time":t,"kind":kind,"landmarks":rows})
+    Ok(json!({"time":t,"kind":kind,"landmarks":rows}))
 }
 
 fn summary(rows: &[Value]) -> Value {
@@ -399,6 +559,55 @@ fn summary(rows: &[Value]) -> Value {
         "beforeMaxM":(weight>0.).then_some(max[0]),"afterMaxM":(weight>0.).then_some(max[1])})
 }
 
+fn pixel_stats(rows: &[&Value], advisory: bool) -> Value {
+    let mut squares=[0.;4];
+    let mut max=[0f64;2];
+    let mut measured=[0usize;2];
+    let mut measured_weight=[0.;2];
+    let mut weight=0.;
+    for r in rows {
+        let w=r["confidence"].as_f64().unwrap();
+        weight+=w;
+        for (i,(px,sigma)) in [("beforeResidualPx","beforeResidualSigma"),("afterResidualPx","afterResidualSigma")].iter().enumerate() {
+            if let Some(d)=r[px].as_f64() {
+                measured[i]+=1;
+                measured_weight[i]+=w;
+                squares[i]+=w*d*d;
+                let normalized=r[sigma].as_f64().unwrap();
+                squares[i+2]+=w*normalized*normalized;
+                max[i]=max[i].max(d);
+            }
+        }
+    }
+    let rms=|i:usize| {let w=measured_weight[i%2];(w>0.).then(||(squares[i]/w).sqrt())};
+    let mut out=json!({"observations":rows.len(),"weight":weight,
+        "beforeRmsPx":rms(0),"afterRmsPx":rms(1),"beforeRmsSigma":rms(2),"afterRmsSigma":rms(3),
+        "beforeMaxPx":(measured_weight[0]>0.).then_some(max[0]),"afterMaxPx":(measured_weight[1]>0.).then_some(max[1])});
+    // Midpoint comparisons may have different denominators. Always expose
+    // those counts/weights (zero measured -> null), even in grouped stats.
+    if advisory {
+        out["beforeMeasured"]=json!(measured[0]);out["afterMeasured"]=json!(measured[1]);
+        out["beforeMeasuredWeight"]=json!(measured_weight[0]);out["afterMeasuredWeight"]=json!(measured_weight[1]);
+        out["beforeUnavailable"]=json!(rows.len()-measured[0]);out["afterUnavailable"]=json!(rows.len()-measured[1]);
+    }
+    out
+}
+
+fn pixel_summary(fit: &Fit, rows: &[Value], advisory: bool) -> Value {
+    let visible:Vec<_>=rows.iter().flat_map(|r|r["landmarks"].as_array().unwrap()).filter(|r|r["confidence"].is_number()).collect();
+    let mut out=pixel_stats(&visible,advisory);
+    // Even a completely occluded named camera/landmark remains in the
+    // summary with count 0 and null metrics, not a perfectly fitted zero.
+    for (field,names) in [
+        ("view",fit.cameras.iter().map(|c|c.name.as_str()).collect::<Vec<_>>()),
+        ("landmark",fit.marks.iter().map(|m|m.name.as_str()).collect::<Vec<_>>())
+    ] {
+        let rows=names.into_iter().map(|name|(name.to_owned(),pixel_stats(&visible.iter().copied().filter(|r|r[field]==name).collect::<Vec<_>>(),advisory))).collect::<serde_json::Map<_,_>>();
+        out[if field=="view" {"byView"}else{"byLandmark"}]=json!(rows);
+    }
+    out
+}
+
 fn control_observed(body: &Body, c: Control, marks: &[Landmark], visible: impl Iterator<Item=usize>, t: f64) -> bool {
     if matches!(c,Control::Root) && t==0. {return false;}
     visible.into_iter().any(|i| {
@@ -417,14 +626,17 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let expanded = recipe.expanded()?;
     let asset = gb_rig::asset::draft(&expanded)?;
     let body = Body::new(&expanded,&asset)?;
-    let (controls,marks,meters) = validate(recipe,spec,&asset,&body)?;
+    let (controls,marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
     // A joint with no visible descendant (or off-pivot point on itself)
     // cannot affect any observation. Keep that whole authored track verbatim.
-    let observed = |c: Control, marks: &[Landmark], seen: &[Option<&Observation>], t: f64| {
-        control_observed(&body,c,marks,seen.iter().enumerate().filter_map(|(i,o)|o.is_some().then_some(i)),t)
+    let observed=|c:Control,marks:&[Landmark],seen:&[Target],t:f64| {
+        // A landmark is observed if ANY same-time calibrated view has a
+        // positive-confidence target. Duplicate view indices do not change
+        // the structural eligibility of a control.
+        control_observed(&body,c,marks,seen.iter().map(|o|o.mark),t)
     };
     let (controls,skipped): (Vec<_>,Vec<_>)=controls.into_iter().partition(|c|
-        spec.samples.iter().any(|s|observed(*c,&marks,&observations(&marks,Some(s)),s.time)));
+        prepared.samples.iter().any(|s|observed(*c,&marks,&s.targets,s.time)));
     let skipped: Vec<_> = skipped.iter().map(|c|if matches!(c,Control::Root) {"rootTranslation".to_owned()}else{body.names[c.bone()].clone()}).collect();
     let fit_root=controls.iter().any(|c|matches!(c,Control::Root));
     // A physical characteristic length from the rest skeleton and mapped
@@ -440,12 +652,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let reference_length_m=if span.is_finite() && span.max(offset)>0. {span.max(offset)} else if offset>0. {offset} else {meters};
     ensure!(reference_length_m.is_finite() && reference_length_m.powi(2)>0. && reference_length_m.powi(2).is_finite(),
         "motion fit: rig scale cannot supply a finite positive squared reference length");
-    let fit = Fit { body:&body, asset:&asset, controls, marks, scale:meters, huber:spec.huber_m,
-        reference_length_m, pose_weight:spec.pose_weight, warm_weight:spec.warm_weight };
+    let fit = Fit { body:&body, asset:&asset, controls, marks, scale:meters, huber:prepared.huber, cameras:&prepared.cameras,
+        reference_length_m, pose_weight:prepared.pose_weight, warm_weight:prepared.warm_weight };
     let before = bake(&asset,&expanded,&spec.clip)?;
     let setup_ms = started.elapsed().as_secs_f64()*1000.;
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
-    let mut times: Vec<f64> = spec.samples.iter().map(|s|s.time).collect();
+    let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
     times.extend(spec.interval);
     times.sort_by(f64::total_cmp); times.dedup();
     let mut tracks = BTreeMap::<String,Vec<[f64;4]>>::new();
@@ -458,9 +670,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let mut gaps=vec![Vec::<f64>::new();fit.controls.len()];
     for &t in &times {
         let old = sample(&asset,&before,t);
-        let seen = observations(&fit.marks,row_time(&spec.samples,t));
+        let seen = row_time(&prepared.samples,t);
+        if !fit.cameras.is_empty() && !seen.is_empty() {
+            fit.predictions(&fit.points(&old),seen).with_context(||format!("motion fit: authored projection at {t}s"))?;
+        }
         let active: Vec<_>=fit.controls.iter().enumerate().filter_map(|(i,c)|
-            observed(*c,&fit.marks,&seen,t).then_some(i)).collect();
+            observed(*c,&fit.marks,seen,t).then_some(i)).collect();
         let local=Fit{controls:active.iter().map(|&i|fit.controls[i]).collect(),marks:fit.marks.clone(),..fit};
         let mut warm_x=vec![];
         let mut warm_prior=vec![];
@@ -475,7 +690,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let (pose,iterations,rank,parameters) = if active.is_empty() {
             (old.clone(),0,0,vec![])
         } else {
-            local.solve(&old,&seen,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
+            local.solve(&old,seen,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
+                .with_context(||format!("motion fit: sample {t}s"))?
         };
         let mut k=0;
         for &i in &active {
@@ -507,7 +723,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             }
         }
         let active_dofs:usize=local.controls.iter().map(|c|c.len()).sum();
-        solves.push(json!({"time":t,"visible":seen.iter().flatten().count(),"iterations":iterations,"rankEstimate":rank,
+        solves.push(json!({"time":t,"visible":seen.len(),"iterations":iterations,"rankEstimate":rank,
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
             "activeLimits":limits}));
     }
@@ -525,17 +741,18 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     // Reparse serialized ordinary recipe data, not the optimizer's pose buffer.
     let saved = Recipe::from_value(serde_json::from_slice(&serde_json::to_vec(&candidate)?)?)?;
     let after = bake(&asset,&*saved.expanded()?,&spec.clip)?;
-    let measured: Vec<_> = spec.samples.iter().map(|s|evaluate(&fit,&before,&after,s.time,&observations(&fit.marks,Some(s)),"observed")).collect();
+    let measured: Vec<_> = prepared.samples.iter().map(|s|evaluate(&fit,&before,&after,s.time,&s.targets,"observed")).collect::<Result<_>>()?;
     let mut mids = vec![];
-    // Midpoints only have a target when both bounding observations are present.
-    // They are interpolation checks, not new measured evidence.
-    for w in spec.samples.windows(2) {
-        let a=observations(&fit.marks,Some(&w[0])); let b=observations(&fit.marks,Some(&w[1]));
-        let interpolated: Vec<_> = a.into_iter().zip(b).map(|(a,b)|match (a,b) {
-            (Some(a),Some(b)) => Some(Observation { position:lerp3(a.position,b.position,0.5),confidence:a.confidence.min(b.confidence) }),
-            _ => None,
+    // Midpoints only have a target when both bounding observations are present
+    // for the same landmark and view. They are interpolation checks, not new
+    // measured evidence; pixel uncertainty uses the larger endpoint sigma.
+    for w in prepared.samples.windows(2) {
+        let interpolated: Vec<_> = w[0].targets.iter().filter_map(|a| {
+            let b=w[1].targets.iter().find(|b|a.mark==b.mark&&a.view==b.view)?;
+            Some(Target {position:lerp3(a.position,b.position,0.5),confidence:a.confidence.min(b.confidence),
+                sigma:a.sigma.max(b.sigma),..*a})
         }).collect();
-        mids.push(evaluate(&fit,&before,&after,(w[0].time+w[1].time)*0.5,&interpolated.iter().map(Option::as_ref).collect::<Vec<_>>(),"interpolated midpoint"));
+        mids.push(evaluate(&fit,&before,&after,(w[0].time+w[1].time)*0.5,&interpolated,"interpolated midpoint")?);
     }
     // Check every exported draft key and midpoint, not just solved poses:
     // quaternion spline interpolation can escape a cone or twist bound.
@@ -575,20 +792,21 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     }
     let max_limit_off = limit_off.values().map(|x|x.0).fold(0.,f64::max);
     let safe = max_limit_off<=0.05;
-    let report = json!({"clip":spec.clip,"interval":spec.interval,"frame":"recipeWorld","units":"meters","metersPerUnit":meters,
+    let mut report = json!({"clip":spec.clip,"interval":spec.interval,"frame":"recipeWorld","units":"meters","metersPerUnit":meters,
         "draftGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract draft floor shift before metres; actual export ground/auto pivots may differ",
         "landmarkMappings":fit.marks.iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
         "changedTracks":changed,"untouchedTracks":untouched,"rootTranslationSelected":fit_root,"unobservedControlsKept":skipped,
         "unobservedControlAdvisory":{"strategy":"No interior keys at times without an affected positive-confidence landmark; interpolate neighboring keys. Missing endpoints retain authored pose/path. Root at zero is locked.",
             "byControl":fit.controls.iter().zip(&gaps).map(|(c,t)|json!({"control":if matches!(c,Control::Root) {"rootTranslation"}else{&body.names[c.bone()]},"unobservedTimes":t})).collect::<Vec<_>>()},
-        "rootInitialLocked":fit_root,"robustHuberM":spec.huber_m,"maxIterationsPerSample":spec.iterations,
-        "regularization":{"referenceLengthM":fit.reference_length_m,"poseWeight":spec.pose_weight,"warmWeight":spec.warm_weight,
-            "poseCoefficientM2":spec.pose_weight*fit.reference_length_m.powi(2),"warmCoefficientM2":spec.warm_weight*fit.reference_length_m.powi(2),
+        "rootInitialLocked":fit_root,"robustHuberM":fit.huber,"maxIterationsPerSample":spec.iterations,
+        "regularization":{"referenceLengthM":fit.reference_length_m,"poseWeight":fit.pose_weight,"warmWeight":fit.warm_weight,
+            "poseCoefficientM2":fit.pose_weight*fit.reference_length_m.powi(2),"warmCoefficientM2":fit.warm_weight*fit.reference_length_m.powi(2),
             "parameters":"rotation radians; root translation divided by reference length","warmStart":"previous observed correction per control; sample-local, not a speed or temporal optimization"},"rootMotionRetained":root_retained,
         "coverage":{"mappedLandmarks":fit.marks.len(),"samples":spec.samples.len(),
-            "missing":spec.samples.iter().map(|s|fit.marks.iter().filter(|m|s.points.get(&m.name).is_none_or(Option::is_none)).count()).sum::<usize>(),
-            "zeroConfidence":spec.samples.iter().flat_map(|s|s.points.values().flatten()).filter(|o|o.confidence==0.).count()},
-        "summary":summary(&measured),"midpointSummary":summary(&mids),"observations":measured,"midpoints":mids,"solves":solves,
+            "missing":prepared.samples.iter().map(|s|s.missing).sum::<usize>(),
+            "zeroConfidence":prepared.samples.iter().map(|s|s.zero_confidence).sum::<usize>()},
+        "summary":if fit.cameras.is_empty() {summary(&measured)}else{pixel_summary(&fit,&measured,false)},
+        "midpointSummary":if fit.cameras.is_empty(){summary(&mids)}else{pixel_summary(&fit,&mids,true)},"observations":measured,"midpoints":mids,"solves":solves,
         "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":max_limit_off,"byBone":limit_off.iter().map(|(n,(d,t))|json!({"bone":n,"offDegrees":d,"time":t})).collect::<Vec<_>>(),"withinTolerance":safe,"toleranceDegrees":0.05},
         "angularMotionAdvisory":{"sampleCount":times_checked,"space":"local rotation, successive baked keys and midpoints",
             "byBone":motion.iter().map(|(bone,(v,t,d,at))|json!({"bone":bone,
@@ -597,6 +815,21 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         "candidateSafeForSelectedLimits":safe,"uncertainty":"local Jacobian rank is approximate; missing or ambiguous motion is not recovered. Pose prior and temporal warm start only, no collision/contact or global temporal solve.",
         "timingMs":{"draftAndRead":setup_ms,"solve":solve_ms,"serializedCandidateEvaluation":started.elapsed().as_secs_f64()*1000.-setup_ms-solve_ms},
         "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare a draft skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});
+    if !fit.cameras.is_empty() {
+        report.as_object_mut().unwrap().shift_remove("robustHuberM");
+        report["robustHuberSigma"]=json!(fit.huber);
+        let weights=report["regularization"].as_object_mut().unwrap();
+        weights.shift_remove("poseCoefficientM2");weights.shift_remove("warmCoefficientM2");
+        weights.insert("poseCoefficientSigma2".into(),json!(fit.pose_weight));
+        weights.insert("warmCoefficientSigma2".into(),json!(fit.warm_weight));
+        weights.insert("objectiveUnits".into(),json!("confidence-weighted squared normalized image residuals (sigma²)"));
+        report["units"]=json!("pixels");
+        report["inputUnits"]=json!(spec.units);
+        report["objective"]=json!("confidence-weighted image residual divided by sigmaPx; Huber loss in sigma units");
+        report["cameras"]=json!(fit.cameras.iter().map(|c|(c.name.clone(),c.report())).collect::<serde_json::Map<_,_>>());
+        report["coverage"]["mappedViews"]=json!(fit.cameras.len());
+        report["uncertainty"]=json!("local image-space Jacobian rank is approximate; one view can leave depth or twist ambiguous, and even multiple views may be degenerate. Pose prior and warm start select a plausible solution, not evidence of unobserved motion. Fixed supplied cameras only; no camera estimation, collision/contact or global temporal solve.");
+    }
     Ok((candidate,report))
 }
 

@@ -101,9 +101,10 @@ pub fn socket_layout(asset: &Asset, recipe: &Recipe, s: f64, ground_units: f64) 
             let at = match (heel, toe) { (Some(h), Some(t)) => lerp3(h, t, 0.5), _ => rest_of(asset, &last).unwrap() };
             // The sole where the foot actually is (feet need not be the lowest point at rest).
             let sole_y = match (heel, toe) { (Some(h), Some(t)) => h[1].min(t[1]), _ => at[1] };
-            let sole = if limb.tip_contacts != gb_rig::TipContacts::TerminalMesh {
-                asset.contacts.iter().find(|(k, _)| *k == format!("{key}.sole")).map(|c| c.1)
-            } else { None };
+            // The recorder reads the fitted sole from asset.contacts for every
+            // contact mode. A rounded terminal mesh need not have its lowest
+            // point at the heel/toe midpoint; do not replace measured data.
+            let sole = asset.contacts.iter().find(|(k, _)| *k == format!("{key}.sole")).map(|c| c.1);
             put(&mut wanted, format!("socket_{key}"), last.clone(), sole.unwrap_or([at[0], sole_y, at[2]]));
             // Heel and toe markers: a rolling foot stays planted on one of them.
             if let (Some(h), Some(t)) = (heel, toe) {

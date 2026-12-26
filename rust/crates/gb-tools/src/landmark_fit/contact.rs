@@ -106,6 +106,17 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
         ensure!(def.weight.is_finite()&&(1. ..=1e6).contains(&def.weight),"motion fit: anchor {id}.weight must be 1..1000000");
         ensure!(def.heel_m.is_some()==def.toe_m.is_some(),"motion fit: anchor {id} must specify both heelM and toeM, or neither");
         let support=rig.limbs.iter().find(|l|l.key==key&&l.role=="leg").with_context(||format!("motion fit: {key} is not a resolved support"))?;
+        // A generated terminal/tip mesh must actually carry measured skin
+        // contacts. The ordinary exporter can retain a legacy socket even
+        // where no contact patch was measurable; that socket is not evidence
+        // for this explicit anchor solve. Authored anatomical patches keep
+        // their explicit declaration contract.
+        if let Some((_,limb))=asset.layout.limbs.iter().find(|(k,_)|k==&key) {
+            if limb.tip_contacts!=gb_rig::TipContacts::Anatomical {
+                ensure!(asset.report["fittedContacts"][&key]["state"]=="measured",
+                    "motion fit: support {key} needs a measured mesh contact patch; no guessed terminal positions");
+            }
+        }
         let patch=support.contacts.as_ref().with_context(||format!("motion fit: support {key} needs resolved heel/toe contacts; no guessed terminal positions"))?;
         ensure!(support.knuckle_local.is_none(),"motion fit: {key} has a different active contact point; ordinary sole anchors are unsupported there");
         let bone=*support.bones.last().context("motion fit: support has no terminal bone")?;
@@ -120,8 +131,16 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
         let mut wanted=vec![("sole",def.position_m,patch.sole)];
         if let (Some(h),Some(t))=(def.heel_m,def.toe_m){wanted.extend([("heel",h,patch.heel),("toe",t,patch.toe)]);}
         for (kind,position,local) in wanted {
-            ensure!(finite(position)&& (position[1]-floor).abs()<=1e-6,
-                "motion fit: anchor {id}.{kind} must be finite and on recipeWorld floor Y={floor:.9} m (subtract actual floor lift, not zero unless floor is zero)");
+            if kind=="sole" {
+                ensure!(finite(position)&& (position[1]-floor).abs()<=1e-6,
+                    "motion fit: anchor {id}.{kind} must be finite and on recipeWorld floor Y={floor:.9} m (subtract actual floor lift, not zero unless floor is zero)");
+            } else {
+                // Rounded feet may have heel/toe markers above the lowest
+                // sole even while genuinely planted. Preserve explicit
+                // measured heights; only the sole is required on the floor.
+                ensure!(finite(position)&&position[1]>=floor-1e-6,
+                    "motion fit: anchor {id}.{kind} must be finite and at or above recipeWorld floor Y={floor:.9} m");
+            }
             let name=metadata[kind].as_str().with_context(||format!("motion fit: support {key} has no exported {kind} marker"))?;
             let (_,parent,at)=placements.iter().find(|(n,_,_)|n==name).with_context(||format!("motion fit: support {key} marker {name} missing"))?;
             let actual=sub(*at,asset.bones[bone].rest);

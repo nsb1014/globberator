@@ -197,8 +197,10 @@ The coordinates shown are illustrative. Supply `positionM` for the actual
 sole in **recipeWorld metres**, as with other observations. Its Y must equal
 the exact floor in that frame, `-groundShift * metersPerUnit` from the normal
 assembled build (not necessarily zero). `heelM` and `toeM`, if both supplied,
-add explicit flat-patch anchors at that same floor. A sole-only anchor does
-not guarantee the whole patch stays flat or eliminate other contact/slip
+add explicit heel and toe anchors at their intended measured heights (on
+or above the floor). Rounded feet may have raised heel/toe markers while
+their actual sole is on the floor; do not flatten these points by assumption.
+A sole-only anchor does not guarantee the whole patch stays flat or eliminate other contact/slip
 issues. Give an anchor for each actual plant event, ending at its release or
 the clip end. Choose physically reachable points and joint controls.
 For a one-shot, `rootTranslation:true` may also be used, with root still

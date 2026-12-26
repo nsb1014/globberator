@@ -4,7 +4,7 @@ use anyhow::{ensure,Context,Result};
 use gb_core::{math::*,Recipe};
 use gb_motion::{intent::{self,Excess},Channel,Clip};
 use gb_render::scene::GlbAsset;
-use gb_rig::{Asset,joint_limits::{JointTable,JointIntent,RotationIntent,Limit,LinearSlide,SurfaceGlide}};
+use gb_rig::{Asset,joint_limits::{JointTable,JointIntent,RotationIntent,Limit,LinearSlide,SurfaceGlide,NativeLoose}};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
@@ -33,6 +33,8 @@ struct Row {
     linear_slide:Option<LinearSlide>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     surface_glide:Option<SurfaceGlide>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    native_loose:Option<NativeLoose>,
 }
 
 /// Canonical source of actual frame/range resolution. Exclude clip authoring,
@@ -41,7 +43,7 @@ struct Row {
 fn fingerprint(recipe:&Recipe)->Result<String>{
     let recipe=recipe.expanded()?;
     let mut v=serde_json::Map::new();
-    for k in ["body","spine","skeleton","rig","limbs","parts","cages","sculpt","clay","skin","scale"] {
+    for k in ["body","spine","skeleton","rig","limbs","parts","cages","sculpt","clay","skin","scale","loose"] {
         if let Some(x)=recipe.0.get(k){v.insert(k.into(),x.clone());}
     }
     if let Some(r)=v.get_mut("rig").and_then(Value::as_object_mut){r.shift_remove("exportMetadata");}
@@ -62,7 +64,7 @@ pub(crate) fn export_contract(asset:&Asset,table:&JointTable,recipe:&Recipe,s:f6
     let rows=asset.bones.iter().zip(&table.rows).enumerate().map(|(node,(b,r))|Row{
         node,name:b.name.clone(),parent:b.parent,
         bind_translation_m:b.parent.map_or(scale(b.rest,s),|p|sub(scale(b.rest,s),scale(asset.bones[p].rest,s))),
-        intent:r.intent.clone(),linear_slide:r.linear_slide.clone(),surface_glide:r.surface_glide.clone(),
+        intent:r.intent.clone(),linear_slide:r.linear_slide.clone(),surface_glide:r.surface_glide.clone(),native_loose:r.native_loose.clone(),
     }).collect();
     Ok(serde_json::to_value(Contract{version:1,source_fingerprint:fingerprint(recipe)?,meters_per_unit:s,rows})?)
 }
@@ -101,6 +103,10 @@ pub(crate) fn clip_provenance(asset:&Asset,clip:&Clip,authored:bool,generated:bo
                 "keys":clip.times.iter().zip(keys).map(|(&t,k)|[t,k.at[0],k.at[1]]).collect::<Vec<_>>()})
         }).collect::<Vec<_>>());
     }
+    if let Some(loose)=clip.report.get("loose").and_then(Value::as_object){
+        v["nativeLoose"]=json!(asset.layout.loose.iter().filter(|a|loose.contains_key(&a.name)).map(|a|
+            json!({"node":asset.bone_index[&a.bone],"name":a.name,"simulated":loose[&a.name]["status"]!="unsimulatedInsufficientKeys"})).collect::<Vec<_>>());
+    }
     v
 }
 fn valid_box<const N:usize>(r:[[f64;2];N])->bool{
@@ -135,6 +141,10 @@ fn valid_row(r:&Row)->bool{
             &&frame(s.frame)&&unit(s.axis_rest_world)&&valid_box([s.range])&&!s.source.is_empty())
         &&r.surface_glide.as_ref().is_none_or(|g|i.translation.source.is_none()&&matches!(i.rotation,RotationIntent::Undeclared)&&r.linear_slide.is_none()&&r.parent.is_some()
             &&g.carrier==r.name&&valid_box(g.range)&&!g.name.is_empty()&&!g.host.is_empty())
+        &&r.native_loose.as_ref().is_none_or(|l|i.translation.source.is_none()&&matches!(i.rotation,RotationIntent::Undeclared)
+            &&i.scale.source.is_none()&&r.linear_slide.is_none()&&r.surface_glide.is_none()&&r.parent.is_some()
+            &&l.carrier==r.name&&l.max_skin.is_finite()&&l.max_skin>0.&&l.share==gb_rig::loose::SHARE
+            &&!l.name.is_empty()&&!l.source.is_empty()&&!l.host.is_empty())
 }
 fn bind<const N:usize>(node:&Value,name:&str,default:[f64;N])->Result<[f64;N]>
 where [f64;N]:serde::de::DeserializeOwned{
@@ -170,6 +180,12 @@ fn read_contract(glb:&GlbAsset,value:Value)->Result<Contract>{
         ensure!(valid_row(r),"malformed joint ranges/frame on {}",r.name);
     }
     ensure!(c.rows.iter().all(|r|r.parent.is_none_or(|p|ids.contains(&p))),"joint contract is missing a parent row");
+    for r in &c.rows{
+        if let Some(l)=&r.native_loose{
+            ensure!(r.parent.is_some_and(|p|nodes[p]["name"]==l.host)
+                &&!c.rows.iter().any(|other|other.parent==Some(r.node)),"native loose host/leaf identity mismatch on {}",r.name);
+        }
+    }
     ensure!(c.rows.iter().filter(|r|r.parent.is_none()).count()==1,"joint contract must have one root");
     for r in &c.rows{
         let mut p=Some(r.node);for _ in 0..256{p=p.and_then(|i|parents[i]);if p.is_none(){break;}}
@@ -194,6 +210,16 @@ struct Samples{times:Vec<f64>,values:Vec<f64>,comps:usize,step:bool}
 impl Samples{
     fn hash(&self)->String{digest(self.times.iter().map(|x|*x as f32),self.values.iter().map(|x|*x as f32),self.times.len(),self.comps)}
     fn value(&self,k:usize)->&[f64]{&self.values[k*self.comps..(k+1)*self.comps]}
+    fn at(&self,t:f64,rotation:bool)->Vec<f64>{
+        let hi=self.times.partition_point(|x|*x<=t);
+        if hi==0{return self.value(0).to_vec();}
+        let a=self.value(hi-1);
+        if hi==self.times.len()||self.step{return a.to_vec();}
+        let b=self.value(hi);
+        let u=(t-self.times[hi-1])/(self.times[hi]-self.times[hi-1]);
+        if rotation{return quat_slerp(a.try_into().unwrap(),b.try_into().unwrap(),u).to_vec();}
+        a.iter().zip(b).map(|(a,b)|a+(b-a)*u).collect()
+    }
 }
 fn read_accessor(glb:&GlbAsset,i:usize,comps:usize,budget:&mut usize)->Result<Vec<f64>>{
     let a=glb.glb.json["accessors"].get(i).context("missing animation accessor")?;
@@ -243,7 +269,8 @@ fn diagnostic(clip:&str,row:&Row,path:&str,t:f64,value:Value,ex:Excess)->Value{
             (source,status,json!(i.effective_rotation()),"deg")
         }
         "translation"=>{
-            if let Some(s)=&row.linear_slide{(Some(s.source.as_str()),"nativeSlide",json!(s),"recipe units")}
+            if let Some(l)=&row.native_loose{(Some(l.source.as_str()),"nativeLoose",json!(l),"skin-equivalent recipe units")}
+            else if let Some(s)=&row.linear_slide{(Some(s.source.as_str()),"nativeSlide",json!(s),"recipe units")}
             else{(i.translation.source.as_deref(),if i.translation.source.is_some(){"declared"}else{"undeclared"},json!(i.translation),"recipe units")}
         }
         _=>(i.scale.source.as_deref(),if i.scale.source.is_some(){"declared"}else{"undeclared"},json!(i.scale),"factor"),
@@ -320,8 +347,20 @@ fn measure_clip(glb:&GlbAsset,c:&Contract,anim:&Value)->Result<Value>{
         }
         check_hashes(node,&g["channels"],&["rotation","translation"],false,&mut exemptions)?;
     }
+    ensure!(prov.get("nativeLoose").is_none_or(Value::is_array),"malformed native loose provenance");
+    let mut loose_nodes=HashSet::new();
+    let mut unsimulated=HashSet::new();
+    for l in gb_core::json::arr(prov,"nativeLoose"){
+        let node=l["node"].as_u64().and_then(|v|usize::try_from(v).ok()).context("invalid native loose carrier index")?;
+        let row=rows.get(&node).context("unknown native loose carrier")?;
+        let spec=row.native_loose.as_ref().context("no declared native loose carrier")?;
+        let p=row.parent.and_then(|p|rows.get(&p)).context("missing native loose host")?;
+        ensure!(l["name"]==spec.name&&l["simulated"].is_boolean()&&p.name==spec.host&&loose_nodes.insert(node),"duplicate/mismatched native loose carrier");
+        if l["simulated"]==false {unsimulated.insert(node);}
+    }
     let duration=channels.values().map(|s|*s.times.last().unwrap()).fold(0.,f64::max);
     let mut out=vec![];
+    let mut loose_work=MAX_VALUES;
     for r in &c.rows{
         for path in ["rotation","translation","scale"]{
             if exemptions.contains(&(r.node,path.to_owned())){
@@ -329,6 +368,52 @@ fn measure_clip(glb:&GlbAsset,c:&Contract,anim:&Value)->Result<Value>{
                     "status":if surface.contains(&r.node){"unmeasuredNativeSurface"}else{"sceneJourney"},
                     "blocking":false,"measured":!surface.contains(&r.node),
                     "reason":if surface.contains(&r.node){"native UV range and actual carrier-channel provenance checked; surface reconstruction unmeasured"}else{"actual scene journey channel matches frozen export provenance"}}));
+                continue;
+            }
+            // Native loose translation is bounded in the actual composed
+            // parent linear frame, not exempted by its declaration. Use
+            // union of relevant sampler clocks (and adjacent midpoints).
+            if path=="translation" && r.native_loose.is_some(){
+                let spec=r.native_loose.as_ref().unwrap();
+                let tr=channels.get(&(r.node,path));
+                ensure!(tr.is_none()||loose_nodes.contains(&r.node),"native loose translation without actual per-clip provenance");
+                let mut chain=vec![];
+                let mut p=r.parent;
+                while let Some(i)=p {
+                    let row=rows.get(&i).context("missing native loose ancestor")?;
+                    chain.push(i);p=row.parent;
+                    ensure!(chain.len()<=c.rows.len(),"native loose parent cycle");
+                }
+                let mut times=vec![0.,duration];
+                if let Some(tr)=tr{times.extend(&tr.times);times.extend(tr.times.windows(2).map(|w|(w[0]+w[1])*0.5));}
+                let scaled=chain.iter().any(|i|channels.contains_key(&(*i,"scale")));
+                if scaled{
+                    for i in &chain{for name in ["rotation","scale"]{if let Some(ch)=channels.get(&(*i,name)){times.extend(&ch.times);times.extend(ch.times.windows(2).map(|w|(w[0]+w[1])*0.5));}}}
+                }
+                times.sort_by(f64::total_cmp);times.dedup();
+                let count=times.len().saturating_mul(2).saturating_mul(if scaled{chain.len().max(1)}else{1});
+                ensure!(count<=loose_work,"native loose measurement exceeds bounded work");loose_work-=count;
+                let mut best=None;
+                for t in times.iter().copied().chain(times.windows(2).map(|w|(w[0]+w[1])*0.5)){
+                    let p:V3=tr.map(|s|s.at(t,false).try_into().unwrap()).unwrap_or(r.bind_translation_m);
+                    let d=scale(sub(p,r.bind_translation_m),1./c.meters_per_unit);
+                    let mut world=d;
+                    if scaled{for i in &chain{
+                        let q:Quat=channels.get(&(*i,"rotation")).map(|s|s.at(t,true).try_into().unwrap()).unwrap_or(QID);
+                        let sc:V3=channels.get(&(*i,"scale")).map(|s|s.at(t,false).try_into().unwrap()).unwrap_or([1.;3]);
+                        world=quat_rotate(q,[0,1,2].map(|j|world[j]*sc[j]));
+                    }}
+                    let distance=spec.share*len(world);
+                    let excess=intent::loose_excess(spec,world).context("invalid native loose displacement")?;
+                    if best.as_ref().is_none_or(|(_,v,_):&(f64,f64,Excess)|distance>*v){best=Some((t,distance,excess));}
+                }
+                let (t,v,e)=best.context("no native loose samples")?;
+                let mut report=diagnostic(clip,r,path,t,json!(v),e);
+                if unsimulated.contains(&r.node){
+                    ensure!(v<=1e-6,"unsimulated short native loose carrier {} contains nonzero displacement",r.name);
+                    report["status"]=json!("nativeLooseUnsimulated");report["reason"]=json!("fewer than four baked keys; no spring simulation");
+                }
+                out.push(report);
                 continue;
             }
             let evaluate=|v:&[f64]|->Result<(Value,Excess)>{

@@ -215,6 +215,12 @@ impl Glides {
                 let (f, far) = clip.glides[k].iter().map(Went::missed).enumerate().fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
                 if far > crate::anim::hold::OFF * crate::anim::glide::length(rig, *li) { row["endOff"] = json!({"distance": round_dp(far, 5), "time": round_dp(clip.times[f] as f64, 4)}); }
                 else if let Some(row) = row.as_object_mut() { row.shift_remove("endOff"); }
+                let (f,turn)=clip.glides[k].iter().map(|w|{
+                    let q=quat_normalize(w.turn.map(f64::from));
+                    2.*len([q[0],q[1],q[2]]).atan2(q[3].abs()).to_degrees()
+                }).enumerate().fold((0,0.),|a,b|if b.1>a.1{b}else{a});
+                row["endTurnError"]=json!({"degrees":round_dp(turn,5),"time":round_dp(clip.times[f] as f64,4),
+                    "measurement":"native stay solve at baked keys, before later skin effects"});
             }
             // Two side by side that part or meet have only the skin between them to give.
             let mut close: Option<(f64, usize, usize, f64)> = None;

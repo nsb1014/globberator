@@ -7,13 +7,13 @@ use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 
 const LEVELS: [usize; 4] = [400000, 14000, 6000, 2500];
-struct File { up: std::collections::BTreeMap<String, Option<String>>, glb: GlbAsset, skin: Skinned, bytes: Vec<u8>, report: Value }
+struct File { up: std::collections::BTreeMap<String, Option<String>>, glb: GlbAsset, skin: Skinned, path: std::path::PathBuf, report: Value }
 fn build(name: &str, r: &Value, triangles: &[usize]) -> File {
     let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 256, ao_rays: 1, triangles: triangles.to_vec(), ..Default::default() }).unwrap_or_else(|e| panic!("{name}: {e}"));
     assert_eq!(b.report["validation"]["errors"], 0, "{name}: {}", b.report["validation"]);
     let path = scratch(&format!("rings-{name}")).join("a.glb");
     std::fs::write(&path, &b.glb).unwrap();
-    File { up: common::glb_parents(&path), glb: GlbAsset::load(&b.glb).unwrap(), skin: common::glb_skinned(&path), bytes: b.glb, report: b.report }
+    File { up: common::glb_parents(&path), glb: GlbAsset::load(&b.glb).unwrap(), skin: common::glb_skinned(&path), path, report: b.report }
 }
 struct Skin { p: Vec<V3>, tri: Vec<[usize; 3]>, near: Bvh }
 impl File {
@@ -37,7 +37,8 @@ fn off(whole: &Skin, few: &Skin, counts: &[bool]) -> [f64; 2] {
 }
 
 fn elbow() -> Value { let mut r = seal(); for (side,lo,hi) in [("L",0,100),("R",-100,0)] { common::intent(&mut r,&format!("fin_1_{side}"),json!({"type":"hinge","axis":[0,0,1],"min":lo,"max":hi})); } clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r["motion"]["clips"]["press"]["from"]=json!("rest"); r }
-fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r["motion"]["clips"]["press"]["from"]=json!("rest"); r }
+// The original comparison bends the knee above its existing standing flex.
+fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r }
 
 // These paired pose/skin comparisons were fitted to the explicit rounded-end shape.
 fn upright(deg: f64, by: f64) -> Value {
@@ -49,6 +50,12 @@ fn upright(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
             "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
+    // The upright ring benchmark retains its historical idle-underlay
+    // comparison; declare the trunk that is asked to sway.
+    for n in ["pelvis","belly","chest","head"] {
+        common::intent(&mut r,n,common::swing([0.,0.,1.],[0.,1.,0.],35.,[-25.,25.]));
+    }
+    common::intent(&mut r,"pelvis",json!({"translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]}));
     for (side,lo,hi) in [("L",-by,0.),("R",0.,by)] {
         common::intent(&mut r,&format!("arm_0_{side}"),json!({"type":"hinge","axis":[0,0,1],"min":lo,"max":hi}));
     }
@@ -188,7 +195,8 @@ fn a_creatures_size_changes_none_of_it() {
 }
 
 /// The cuts themselves move nothing, bent or not, whatever else the skin does: slide, dent, stretch, or
-/// go with a sculpt and a cage. And without the field, or with an empty list, the file is the same to the byte.
+/// go with a sculpt and a cage. An omitted or empty list produces identical geometry and playback;
+/// the exact frozen source fingerprint intentionally distinguishes the two authored forms.
 #[test]
 fn a_cut_moves_no_skin() {
     let mut busy = seal();
@@ -220,7 +228,7 @@ fn a_cut_moves_no_skin() {
             let most = if t.is_none() { [0.01; 2] } else { [z[0], cell / 3.0] };
             assert!((0..2).all(|k| x[k].max(y[k]) < most[k]), "{name} {t:?}: {x:?} {y:?} {z:?}");
         }
-        assert!(none.bytes == a.bytes, "{name}: an empty list changes the file");
+        common::same_export_except_source(&a.path,&none.path);
     }
 }
 

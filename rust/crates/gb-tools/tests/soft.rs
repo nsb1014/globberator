@@ -34,6 +34,16 @@ fn continuing_idle(r:&mut Value){
     r["rig"]["constraints"]["head"]["cone"]=json!(35);
     r["rig"]["constraints"]["head"]["twist"]=json!([-30,30]);
 }
+/// This matched deep thigh press is intentionally composed above the
+/// standing posture. Its authored -75° X / 20° Y turn has geodesic size
+/// below 78°, and the actual retained standing pose is within a 30° idle
+/// envelope (27.14° in the nominal exported control). Allow their
+/// composition up to 110° on the pressing hind root alone.
+fn deep_sitter()->Value{
+    let mut r=sitter();
+    r["limbs"][0]["articulation"]["first"]["cone"]=json!(110);
+    r
+}
 fn soft(mut r: Value, v: Value) -> Value { r["soft"] = json!({"side": v}); r }
 
 /// The skin of one detail level at a time: where it is without what gives way, which way
@@ -56,6 +66,13 @@ impl File {
         Skin { was, now, out, tri, part }
     }
     /// How many shapes of soft skin the file has.
+    /// Masks are authored in recipe space. The exported bind vertices
+    /// (grounded, in metres) carry the same vertex indices as the posed
+    /// skin; a stock clip's time zero need not be the bind pose.
+    fn bind_positions(&self,lod:usize)->Vec<V3>{
+        let m=self.glb.scene(lod,None,0.,false).unwrap().meshes.remove(0);
+        m.positions.chunks_exact(3).map(|p|scale([p[0] as f64,p[1] as f64,p[2] as f64],1.0/self.scale)).collect()
+    }
     fn targets(&self) -> usize { self.glb.glb.json["meshes"][0]["extras"]["targetNames"].as_array().map_or(0, |n| n.iter().filter(|n| n.as_str().unwrap().starts_with("soft_")).count()) }
     fn row(&self) -> &Value { &self.report["soft"]["side"] }
     /// How deep the two go into each other at a time, as `motion touch` measures the file.
@@ -94,7 +111,7 @@ fn it_gives_way_across_the_edge_of_finer_clay() { gives_way(true); }
 
 fn gives_way(finer: bool) {
     // The walker's thigh also folds into the crease of its own hip, where the skin doesn't give.
-    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", sitter(), "hind", 0.09, 0.6)] {
+    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", deep_sitter(), "hind", 0.09, 0.6)] {
         let mut r = r;
         let mut fine = None;
         if finer {
@@ -183,7 +200,7 @@ fn a_dent_is_a_soft_hollow_and_no_trench_with_a_rim() {
 /// there, it goes over into the limb smoothly, on coarse clay and on fine, and leaves no groove.
 #[test]
 fn swelling_leaves_no_groove_round_the_root_of_the_limb() {
-    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", sitter(), "hind_L")] {
+    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", deep_sitter(), "hind_L")] {
         for finer in [1.0, 0.5] {
             let mut r = r.clone();
             r["clay"]["voxel"] = json!(finer * r["clay"]["voxel"].as_f64().unwrap());
@@ -296,11 +313,11 @@ fn what_it_cannot_give_is_left_to_the_motion_and_bone_is_firm() {
     assert!(gb_tools::gates::soft_flags(&json!([f.report])).is_empty(), "{}", f.row());
     let s = f.at(0, 1.0);
     let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
-    // Its place as built, which is how the clip starts.
-    let p = f.at(0, 0.0).was[low];
+    // Its place as built, not the stock idle clip's recentered time zero.
+    let p = f.bind_positions(0)[low];
     let firm = build(&soft(seal(), json!({"by": ["fin"], "depth": 0.06, "protect": [{"mask": {"sphere": [p[0], p[1] + shift(&f), p[2]]}, "radius": 0.06, "band": 0.04}]}))).unwrap();
     let held = firm.at(0, 1.0);
-    let built = firm.at(0, 0.0).was;
+    let built = firm.bind_positions(0);
     let near = built.iter().zip(&held.out).filter(|(q, _)| len(sub(**q, p)) < 0.05).map(|x| x.1.abs()).fold(0.0, f64::max);
     println!("over bone {near} instead of {}", s.deepest());
     assert!(near < 1e-4 && !firm.row()["stillIn"].is_null(), "{near} {}", firm.row());
@@ -350,10 +367,10 @@ fn areas_that_overlap_share_one_depth_and_what_is_bone_to_one_is_bone_to_all() {
     // Bone in one of them.
     let s = single.at(0, 1.0);
     let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
-    let p = single.at(0, 0.0).was[low];
+    let p = single.bind_positions(0)[low];
     r["soft"]["again"]["protect"] = json!([{"mask": {"sphere": [p[0], p[1] + shift(&single), p[2]]}, "radius": 0.06, "band": 0.04}]);
     let firm = build(&r).unwrap();
-    let (built, held) = (firm.at(0, 0.0).was, firm.at(0, 1.0));
+    let (built, held) = (firm.bind_positions(0), firm.at(0, 1.0));
     let near = built.iter().zip(&held.out).filter(|(q, _)| len(sub(**q, p)) < 0.04).map(|x| x.1.abs()).fold(0.0, f64::max);
     assert!(near < 1e-4, "{near}");
 }
@@ -424,12 +441,16 @@ fn a_shank_that_folds_up_under_the_skin_is_found() {
     let mut leg = common::limb("hind", "leg", json!(["r0", "r1", 0.45]), -35.0, 0.67, json!([[0.065, -0.18, 0.11], [0.01, -0.18, -0.09], [0, -0.07, 0.055]]), json!([0.108, 0.09, 0.055, 0.045]));
     leg["skinSpread"] = json!(0.7);
     r["limbs"] = json!([leg]);
-    // Isolated prescribed sagittal fold, rather than unrelated stock
-    // leg motion on this specifically replaced one-pair geometry.
-    r["rig"]["constraints"]["hind_0_L"]=json!({"type":"hinge","axis":[1,0,0],"min":-40,"max":0});
-    r["rig"]["constraints"]["hind_1_L"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":110});
+    // The original fixture folds the shank from a standing idle pose.
+    // Preserve its existing supported posture; only the deliberately
+    // extreme 110° fold is a larger-than-ordinary inner joint excursion.
+    r["limbs"][0]["articulation"]=json!({
+        "first":common::swing([0.,-1.,0.],[0.,0.,1.],100.,[-80.,80.]),
+        "joints":[common::swing([0.,-1.,0.],[0.,0.,1.],160.,[-80.,80.]),
+                  common::swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.])],
+        "last":common::swing([0.,0.,1.],[0.,1.,0.],80.,[-65.,65.])
+    });
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(-40.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(110.0, 0.0, 0.0)}));
-    r["motion"]["clips"]["press"]["from"]=json!("rest");
     let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.05}))).unwrap();
     let still = f.row()["stillIn"].clone();
     let seen = f.overlap("body", "hind_L", 0, still["time"].as_f64().expect("it is told"));

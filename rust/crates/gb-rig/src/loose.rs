@@ -36,6 +36,8 @@ pub const KEYS: [&str; 16] = ["frame", "mask", "protect", "radius", "falloff", "
 pub struct Area {
     /// Its name in the recipe, with the side of a pair.
     pub name: String,
+    /// Exact authored area name (not a generated side/patch suffix).
+    pub source_name: String,
     pub bone: String,
     pub mask: Mask,
     pub falloff: f64,
@@ -145,7 +147,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
                     let bone = format!("loose_{name}_{}{suffix}", index + 1);
                     if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
                     added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&on[host].name), add(at, off)) });
-                    out.push(Area { name: format!("{name}_{}{suffix}", index + 1), bone, mask: mask.clone(), falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: Some(link) });
+                    out.push(Area { name: format!("{name}_{}{suffix}", index + 1), source_name:name.into(), bone, mask: mask.clone(), falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: Some(link) });
                 }
                 continue;
             }
@@ -158,7 +160,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
             let bone = format!("loose_{name}{suffix}");
             if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
             added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&host), middle) });
-            out.push(Area { name: format!("{name}{suffix}"), bone, mask, falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: None });
+            out.push(Area { name: format!("{name}{suffix}"), source_name:name.into(), bone, mask, falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: None });
         }
     }
     Ok((out, added))

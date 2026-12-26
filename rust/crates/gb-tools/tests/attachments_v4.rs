@@ -251,6 +251,12 @@ fn a_torn_weld_fails_on_seam_stretch_in_motion() {
     torn["skin"] = json!({"paint": [
         {"op": "transfer", "bone": "barbel_b_0", "to": "chest"},
         {"op": "transfer", "bone": "barbel_b_1", "to": "chest"}]});
+    // Seed a decisive local seam error on the wrong weight owner. The
+    // ordinary stock swim now moves its trunk differently; a prescribed
+    // chest yaw isolates the wrong ownership, well within its existing
+    // 50° swing authority. Geometry and the seam threshold stay unchanged.
+    torn["motion"]["clips"]=json!({"swim":{"from":"rest","length":1,"loop":true,"ground":false,
+        "tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,0,35,0],[1,0,0,0]]}}});
     let (check, report) = checked(&tmp, "torn", &torn);
     assert_eq!(check["pass"], false);
     assert_eq!(gate(&check, "connections").unwrap()["failed"], json!(["barbel_b"]));

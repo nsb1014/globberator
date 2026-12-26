@@ -61,7 +61,7 @@ fn strict_planning_detects_nested_typos_orphans_and_infeasible_walks() {
         (
             "trot",
             json!({"legs":{"hindleg":{"girdleCycl":3}}}),
-            "/legs/hindleg/girdleCycl",
+            "motion.clips.trot.legs belongs to the retired role-driven clip engine",
         ),
         (
             "action",

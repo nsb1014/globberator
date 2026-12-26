@@ -36,6 +36,34 @@ fn lifted(name: &str) -> Value {
     r["motion"] = json!({"include": ["lift"], "clips": {"lift": {"length": 3, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 1.6, 0], [0.6, 0, 1.6, 0], [1, 0, 1.9, 0.3], [3, 0, 1.9, 0.3]]}}}});
     r
 }
+/// A static held anchor permits the root carrier to move around it. Use
+/// the authored skeleton path length (before any physics solve) as the
+/// reach radius. Both the source and refined root must be within this
+/// sphere about the same anchor, so their separation is at most twice
+/// that reach. With multiple anchors use the shortest bound. Expand only
+/// the physically relevant carrier axes, keeping every local joint range
+/// and every held-contact assertion unchanged.
+fn carried(r: &mut Value, anchors: &[&str], axes: &[usize]) {
+    let draft=gb_rig::asset::draft(&gb_core::Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let root=draft.bone_index["pelvis"];
+    let radius=anchors.iter().map(|&name| {
+        let mut bone=draft.bone_index[name];
+        let mut reach=0.;
+        while bone!=root {
+            let parent=draft.bones[bone].parent.expect("anchor descends from pelvis");
+            reach+=len(sub(draft.bones[bone].rest,draft.bones[parent].rest));
+            bone=parent;
+        }
+        reach
+    }).fold(f64::INFINITY,f64::min);
+    assert!(radius.is_finite() && radius>0.);
+    let d=2.*radius;
+    let t=&mut r["rig"]["constraints"]["pelvis"]["translation"];
+    for &k in axes {
+        t[k]=json!([n(&t[k][0])-d,n(&t[k][1])+d]);
+    }
+}
+
 fn works(path: &Path, clip: &str, held: &str) -> Value {
     let out = path.parent().unwrap().join("balance");
     cli(&["motion", "balance", path.to_str().unwrap(), "--clip", clip, "--held", held, "--out", out.to_str().unwrap()]).unwrap();
@@ -47,7 +75,9 @@ fn works_at(v: &Value, bone: &str) -> f64 { n(&v["joints"].as_array().unwrap().i
 #[test]
 fn a_limp_body_hangs_from_its_paw_in_the_file() {
     let dir = scratch("hang-paw");
-    let v = run(&dir, &lifted("hang-paw"), &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
+    let mut r=lifted("hang-paw");
+    carried(&mut r,&["fore_paw_L"],&[0,1,2]);
+    let v = run(&dir, &r, &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
     assert_eq!(v["held"][0]["bone"], "fore_paw_L", "{v}");
     let glb = both(&dir);
     let (far, turned) = strays(&glb, "lift", "fore_paw_L");
@@ -109,6 +139,7 @@ fn hands_that_stray_are_refused_with_what_would_help() {
     // the held-wing refinement may shift the body around those anchors.
     r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.7]);
     r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
+    carried(&mut r,&["hindwing_1_L","hindwing_1_R"],&[0,1,2]);
     let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
     assert!(e.contains("hindwing_1_") && e.contains("motion.fps"), "{e}");
     r["motion"]["fps"] = json!(60);
@@ -137,6 +168,9 @@ fn a_body_on_its_feet_gives_way() {
     // carrier can follow and give way behind that movement.
     r["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.35);
     r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 2, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0], [0.7, 0, 0, 0.35], [2, 0, 0, 0.35]]}}}});
+    // This comparison intentionally measures fore/aft overshoot around
+    // four fixed paws; keep the other carrier axes at their source bounds.
+    carried(&mut r,&["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"],&[2]);
     let dir = scratch("hang-feet");
     run(&dir, &r, &["--clip", "jerk", "--held", "fore,hind", "--freq", "1.2"]).unwrap();
     let glb = both(&dir);
@@ -172,7 +206,7 @@ fn a_row_moves_a_bone_and_says_what_is_wrong_with_it() {
 #[test]
 fn it_says_what_it_cannot_hold() {
     let dir = scratch("hang-refuse");
-    let r = lifted("hang-refuse");
+    let mut r = lifted("hang-refuse");
     for (args, says) in [
         (vec!["--held", "fore_L", "--part", "tail"], "one of the two"),
         (vec![], "one of the two"),
@@ -187,6 +221,8 @@ fn it_says_what_it_cannot_hold() {
         assert!(e.contains(says), "{all:?}: {e}");
     }
     // The same question again takes the place of its own row.
+    // Only this positive fixed-head carry needs the full root envelope.
+    carried(&mut r,&["head"],&[0,1,2]);
     run(&dir, &r, &["--clip", "lift", "--held", "head"]).unwrap();
     let once = common::read_json(&dir.join("recipe.json"));
     run(&dir, &once, &["--clip", "lift", "--held", "head"]).unwrap();

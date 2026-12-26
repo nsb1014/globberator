@@ -40,14 +40,21 @@ fn clips(r: &Recipe) -> anyhow::Result<(gb_rig::Asset, Vec<Clip>)> {
     let clips = gb_motion::build_clips(&asset, r, None)?;
     Ok((asset, clips))
 }
-/// The angle between the wing's first two bones in a clip's first frame.
+/// Actual signed angle in the authored hinge plane, rather than the
+/// unsigned angle in 3D (fitted mount pivots can shift the bind spans
+/// slightly out of the written plane).
 fn elbow(asset: &gb_rig::Asset, clip: &Clip) -> f64 {
-    let scene = gb_render::from_asset(asset, Some(clip), 0.0, None).unwrap();
-    let at = |n: &str| scene.joint(n).unwrap();
-    let names = &asset.layout.limbs.iter().find(|(k, _)| k == "wing_L").unwrap().1.bones;
-    let (a, b, c) = (at(&names[0]), at(&names[1]), at(&names[2]));
-    let (u, v) = (gb_core::norm(gb_core::sub(b, a)), gb_core::norm(gb_core::sub(c, b)));
-    gb_core::dot(u, v).clamp(-1.0, 1.0).acos().to_degrees()
+    use gb_core::math::*;
+    let (m, p)=gb_motion::pose_at(asset,Some(clip),0.);
+    let names=&asset.layout.limbs.iter().find(|(k,_)| k=="wing_L").unwrap().1.bones;
+    let [a,b,c]=[0,1,2].map(|k|asset.bone_index[&names[k]]);
+    let axis:V3=serde_json::from_value(wing_bends()[0]["axis"].clone()).unwrap();
+    // Straight fixture mount: the declared axis is in the rest-world
+    // frame. Carry it through the posed incoming wing bone.
+    let w=[0,1,2].map(|k|m[a][k]*axis[0]+m[a][3+k]*axis[1]+m[a][6+k]*axis[2]);
+    let u=sub(p[b],p[a]);let v=sub(p[c],p[b]);let w=norm(w);
+    let (u,v)=(sub(u,scale(w,dot(u,w))),sub(v,scale(w,dot(v,w))));
+    dot(w,cross(u,v)).atan2(dot(u,v)).to_degrees()
 }
 /// Signed positive bend axes of the deliberately angled wing spans.
 fn wing_bends() -> Value {
@@ -120,7 +127,8 @@ fn an_authored_axis_decides_how_a_bent_chain_turns_on_both_sides() {
     // The intentionally reversed axis has a negative signed bind bend.
     // Keep both that bind and the positive 70-degree authored pose.
     joints[0] = json!({"axis":axis,"bend":[-100,85]});
-    let r = bird(json!({"articulation": {"joints": joints, "poses": {"stand": [70, 20]}}}));
+    let mut r = bird(json!({"articulation": {"joints": joints, "poses": {"stand": [70, 20]}}}));
+    r.0["motion"]["include"]=json!(["idle"]);
     let (asset, c) = clips(&r).unwrap();
     let idle = c.iter().find(|c| c.name == "idle").unwrap();
     // Measured at the joints as built, on the left.
@@ -143,6 +151,9 @@ fn an_authored_axis_decides_how_a_bent_chain_turns_on_both_sides() {
     let axis = gb_core::norm([-0.95, 0.1, 0.25]);
     r.0["limbs"][0]["articulation"]["joints"] = json!([{"axis":axis,"bend":[-75,75]}]);
     r.0["limbs"][0]["articulation"]["poses"] = json!({"air":[50]});
+    // The signed-leg control measures glide only, not the unrelated
+    // automatic wing idle fold that has no authored geometric bends.
+    r.0["motion"]["include"]=json!(["glide"]);
     let (asset, c) = clips(&r).unwrap();
     let glide = c.iter().find(|c| c.name == "glide").unwrap();
     let want = 50.0 - rest(&asset, "leg", axis);

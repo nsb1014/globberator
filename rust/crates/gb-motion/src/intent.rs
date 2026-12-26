@@ -3,7 +3,7 @@
 //! clamp. The scene root's separate authored journey is exported afterwards.
 use anyhow::{ensure,Result};
 use gb_core::{math::*,Recipe};
-use gb_rig::{Asset,joint_limits::{JointTable,JointRow,JointIntent,LinearSlide,Limit,RotationIntent}};
+use gb_rig::{Asset,joint_limits::{JointTable,JointRow,JointIntent,LinearSlide,NativeLoose,Limit,RotationIntent}};
 use crate::{Clip,Channel};
 
 const TURN_TOL_DEG:f64=0.05;
@@ -31,6 +31,12 @@ pub fn translation_excess(intent:&JointIntent,slide:Option<&LinearSlide>,d:V3)->
         len(sub(d,scale(slide.axis_rest_world,along))).max(box_excess([along],[slide.range]))
     }else{box_excess(intent.translation.frame_rest_world.map(|a|dot(a,d)),intent.translation.range)};
     Some(Excess{amount,tolerance:DELTA_TOL})
+}
+/// The parent linear transform has already been applied to the local
+/// delta (rotation alone preserves radius, anisotropic scale does not).
+pub fn loose_excess(spec:&NativeLoose,world_delta:V3)->Option<Excess>{
+    if !world_delta.iter().all(|v|v.is_finite()){return None;}
+    Some(Excess{amount:(spec.share*len(world_delta)-spec.max_skin).max(0.),tolerance:DELTA_TOL})
 }
 pub fn scale_excess(intent:&JointIntent,s:V3)->Option<Excess>{
     if !s.iter().all(|v|v.is_finite()&&*v>0.){return None;}
@@ -63,6 +69,11 @@ pub(crate) fn requested_rotation(row:&JointRow,q:Quat,clip:&str,t:f64)->Result<(
     Ok(())
 }
 pub(crate) fn requested_translation(row:&JointRow,delta:V3,native_slide:bool,clip:&str,t:f64)->Result<()>{
+    if row.native_loose.is_some(){
+        ensure!(!native_slide&&delta.iter().all(|v|v.is_finite()),"motion.jointIntent: invalid native loose spring target for {}",row.name);
+        // Measured on the composed actual host frame before simulation.
+        return Ok(());
+    }
     if native_slide{return Ok(());} // native scalar range was validated at parse; final axis/range below
     let frame=row.intent.translation.frame_rest_world;
     let d=frame.map(|axis|dot(axis,delta));
@@ -85,7 +96,7 @@ fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>
 }
 fn final_translation(row:&JointRow,d:V3,clip:&str,t:f64,surface:bool)->Result<()>{
     ensure!(d.iter().all(|v|v.is_finite()),"motion.jointIntent: clip {clip} has invalid translation on {} at {t:.6}s",row.name);
-    if surface{return Ok(());}
+    if surface||row.native_loose.is_some(){return Ok(());}
     let check=translation_excess(&row.intent,row.linear_slide.as_ref(),d).unwrap();
     if let Some(slide)=&row.linear_slide{
         let along=dot(slide.axis_rest_world,d);
@@ -117,6 +128,47 @@ pub fn require_baked(asset:&Asset,recipe:&Recipe,clips:&[Clip])->Result<()>{
     if clips.is_empty(){return Ok(());}
     let table=JointTable::new(asset,recipe)?;
     require_baked_table(asset,&table,clips)
+}
+/// Evaluate actual skin-equivalent displacement, including moving/scaled
+/// hosts, with no posed mesh or independent solver. This also checks the
+/// artist's spring target before the native simulator can replace it.
+pub(crate) fn require_loose(asset:&Asset,table:&JointTable,clip:&Clip)->Result<()>{
+    let native:Vec<_>=table.rows.iter().enumerate().filter_map(|(i,r)|r.native_loose.as_ref().map(|l|(i,r.parent.unwrap(),l))).collect();
+    if native.is_empty(){return Ok(());}
+    let rest:Vec<_>=asset.bones.iter().map(|b|b.parent.map_or(b.rest,|p|sub(b.rest,asset.bones[p].rest)).map(|v|v as f32 as f64)).collect();
+    let check=|spec:&NativeLoose,world:V3,t:f64|->Result<()>{
+        ensure!(loose_excess(spec,world).is_some_and(Excess::passes),
+            "motion.jointIntent {}: clip {} native loose carrier {} at {t:.6}s has skin-equivalent displacement {:.6} > {:.6} recipe units",
+            spec.source,clip.name,spec.carrier,spec.share*len(world),spec.max_skin);
+        Ok(())
+    };
+    // With unit scales, rotations preserve radius and linear translation
+    // stays in the convex sphere between keys. No FK or clock lookup.
+    let scaled=clip.tracks.iter().any(|t|matches!(&t.channel,Channel::Scale(v) if v.iter().any(|v|*v!=[1.;3])));
+    if !scaled{
+        for &(i,_,spec) in &native{
+            for tr in clip.tracks.iter().filter(|t|t.bone==i){
+                if let Channel::Translation(v)=&tr.channel{
+                    for (&t,v) in clip.times.iter().zip(v){check(spec,sub(v.map(f64::from),rest[i]),t as f64)?;}
+                }
+            }
+        }
+        return Ok(());
+    }
+    // Actual scale composition needs one FK per key/midpoint; no meshes,
+    // no duplicate clock scan. Bound work for unusually large inputs.
+    ensure!(clip.times.len().saturating_mul(2).saturating_mul(asset.bones.len()+clip.tracks.len())<=8_000_000,
+        "motion.jointIntent: native loose scaled-host sampling exceeds bounded work");
+    let times=clip.times.iter().map(|t|*t as f64).chain(clip.times.windows(2).map(|w|(w[0] as f64+w[1] as f64)*0.5));
+    for t in times{
+        let (wm,wp)=crate::skinning::pose_at(asset,Some(clip),t);
+        for &(i,host,spec) in &native{
+            let d=rest[i];let m=wm[host];
+            let bind=[0,1,2].map(|r|m[r]*d[0]+m[r+3]*d[1]+m[r+6]*d[2]);
+            check(spec,sub(sub(wp[i],wp[host]),bind),t)?;
+        }
+    }
+    Ok(())
 }
 pub fn require_baked_table(asset:&Asset,table:&JointTable,clips:&[Clip])->Result<()>{
     let n=asset.bones.len();
@@ -169,6 +221,7 @@ pub fn require_baked_table(asset:&Asset,table:&JointTable,clips:&[Clip])->Result
             if !seen[i][1]{final_translation(row,[0.;3],&clip.name,0.,surfaces[i])?;}
             if !seen[i][2]{final_scale(row,[1.;3],&clip.name,0.)?;}
         }
+        require_loose(asset,table,clip)?;
     }
     Ok(())
 }

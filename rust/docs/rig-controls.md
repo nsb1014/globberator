@@ -229,7 +229,10 @@ to put directly into `rig.pivots`; see [cages](cages.md).
 Use `articulation` to declare a generated limb's joint motion in the same
 frame as its authored segments. The declaration follows the mount and
 mirrors appropriately. Every undeclared joint has a zero allowed range;
-this is not a permanent lock. The same [joint types and ranges](skeleton.md#constraints)
+this is not a permanent lock. A declared loose-skin area has its own native
+radial movement bound (`loose.NAME.max`); its actual generated carrier may
+move the skin within that bound in the posed host frame, not rotate or scale
+independently. The same [joint types and ranges](skeleton.md#constraints)
 work on generated and authored joints.
 
 ```json

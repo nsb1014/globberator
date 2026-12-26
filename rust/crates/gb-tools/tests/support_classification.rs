@@ -27,8 +27,11 @@ fn probe() -> Value {
     // support identity, rather than generic joint limits, must tell them apart.
     r["rig"]["constraints"]["head"]["translation"] = json!([[0,0.14],[0,0],[0,0]]);
     r["rig"]["constraints"]["probe"] = json!({"translation":[[0,0.13],[0,0],[0,0]]});
-    let track = |bone:&str, dx:f64| json!({"base":"idle","ground":true,
-        "overlay":{(format!("bone:{bone}.translation")):[[0,0,0,0],[0.5,dx,0,0],[1,0,0,0]]}});
+    // This support-classification control tests a fixed planted patch, not
+    // the stock body's idle oscillation. The inherited idle moves the
+    // pelvis while the separate central chain isn't part of its leg IK.
+    let track = |bone:&str, dx:f64| json!({"from":"rest","length":1,"loop":true,"ground":true,
+        "tracks":{(format!("bone:{bone}.translation")):[[0,0,0,0],[0.5,dx,0,0],[1,0,0,0]]}});
     r["motion"] = json!({"include":["control","gesture","slip"],"clips":{
         "control":track("probe",0.0), "gesture":track("head",0.14), "slip":track("probe",0.13)}});
     r

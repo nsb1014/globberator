@@ -329,6 +329,10 @@ pub struct LinearSlide{
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct SurfaceGlide{pub name:String,pub host:String,pub carrier:String,pub range:[[f64;2];2]}
+/// A loose-skin carrier has a radial displacement allowance measured in
+/// posed recipe-world skin-equivalent units, not a generic XYZ joint range.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct NativeLoose { pub name:String,pub host:String,pub carrier:String,pub source:String,pub max_skin:f64,pub share:f64 }
 /// One rotation-constraint row per actual bone. Raw root steering, part
 /// actuator and surface-slide declarations are retained separately: they
 /// describe different DOFs, and cannot safely be treated as hinge bounds.
@@ -344,6 +348,7 @@ pub struct JointRow {
     pub part_hinges:Vec<PartActuator>,
     pub linear_slide:Option<LinearSlide>,
     pub surface_glide:Option<SurfaceGlide>,
+    pub native_loose:Option<NativeLoose>,
     pub intent:JointIntent,
 }
 #[derive(Clone,Debug)]
@@ -357,7 +362,7 @@ impl JointTable {
     pub fn new(asset:&Asset,recipe:&Recipe)->Result<Self>{
         let mut rows:Vec<_>=asset.bones.iter().map(|b|JointRow{
             name:b.name.clone(),parent:b.parent,explicit:None,generated_bend:None,
-            declared_bend:None,bend_neighbors:None,root_range:None,part_hinges:vec![],linear_slide:None,surface_glide:None,intent:JointIntent::default(),
+            declared_bend:None,bend_neighbors:None,root_range:None,part_hinges:vec![],linear_slide:None,surface_glide:None,native_loose:None,intent:JointIntent::default(),
         }).collect();
         for jt in &asset.layout.skeleton.joints {
             let Some(&i)=asset.bone_index.get(&jt.name) else{continue};
@@ -440,6 +445,13 @@ impl JointTable {
         for glide in &asset.layout.glides{
             if let Some(&i)=asset.bone_index.get(&glide.carrier){rows[i].surface_glide=Some(SurfaceGlide{name:glide.name.clone(),host:glide.on.clone(),carrier:glide.carrier.clone(),range:glide.range});}
         }
+        for area in &asset.layout.loose {
+            let i=asset.bone_index[&area.bone];
+            let p=rows[i].parent.context("loose carrier has no host")?;
+            let host=rows[p].name.clone();
+            rows[i].native_loose=Some(NativeLoose{name:area.name.clone(),host,carrier:area.bone.clone(),
+                source:format!("/loose/{}/max",gb_core::diagnostic::pointer(&area.source_name)),max_skin:area.max,share:crate::loose::SHARE});
+        }
         if let Some(raw)=recipe.get("rig").get("constraints"){
             let defs=raw.as_object().context("rig.constraints: expected a map of exact resolved bone names")?;
             for (name,value) in defs{
@@ -452,6 +464,11 @@ impl JointTable {
             }
         }
         for row in &rows{
+            if let Some(loose)=&row.native_loose{
+                ensure!(row.intent.translation.source.is_none()&&matches!(row.intent.rotation,RotationIntent::Undeclared)
+                    &&row.intent.scale.source.is_none()&&row.linear_slide.is_none()&&row.surface_glide.is_none(),
+                    "{}: native loose area {} determines radial skin displacement; no competing joint TRS declarations",row.name,loose.name);
+            }
             if let Some(slide)=&row.linear_slide{
                 ensure!(row.intent.translation.source.is_none(),
                     "{}: conflicting direct translation intent {:?} and native linear slide {}; use one displacement declaration",

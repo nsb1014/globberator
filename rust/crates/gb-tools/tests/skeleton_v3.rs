@@ -705,7 +705,11 @@ fn baked_clip(poses: &[(std::collections::BTreeMap<String, V3>, Value)], dt: f64
             let e = t.get(&key).cloned().unwrap_or(json!([0, 0, 0]));
             json!([k as f64 * dt, e[0], e[1], e[2]])
         }).collect();
-        tracks.insert(key, json!(rows));
+        // The resolved poses lie on oblique signed hinge charts. Interpolate
+        // their rotations as quaternions, not separate Euler components,
+        // to preserve that plane between the exact authored keys.
+        let rotation=key.ends_with(".rotation");
+        tracks.insert(key, if rotation {json!({"interpolation":"continuous","keys":rows})} else {json!(rows)});
     }
     json!({"tracks": tracks, "length": dt * (poses.len() - 1) as f64})
 }

@@ -683,3 +683,89 @@ fn angular_seam_calibration_across_exported_body_plans() {
         std::fs::write(path, serde_json::to_vec_pretty(&rows).unwrap()).unwrap();
     }
 }
+
+/// Native loose tissue has a radial skin-displacement authority, not a
+/// general joint translation/rotation permission. Reimport with a scaled
+/// parent and a deliberately edited native channel.
+#[test]
+fn native_loose_contract_measures_actual_parent_scale_and_radial_bound(){
+    let mut r=gb_tools::ops::new_recipe("loose_contract","blank").unwrap();
+    r["clay"]["voxel"]=json!(0.02);
+    r["scale"]=json!({"metersPerUnit":0.7});
+    r["loose"]=json!({"belly":{"frame":{"station":"r0"},"host":"pelvis","mask":{"sphere":[0,-0.12,0.5]},"radius":0.06,
+        "falloff":0.16,"max":0.08,"freq":2.0,"damping":0.2,"gravity":0,"inertia":0}});
+    r["rig"]["constraints"]["pelvis"]=json!({"scale":[[0.5,2.0],[1,1],[1,1]]});
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","ground":false,"length":1,"tracks":{
+        "bone:loose_belly.translation":[[0,0.04,0,0],[1,0.04,0,0]]}}}});
+    let recipe=Recipe::from_value(r.clone()).unwrap();
+    let opts=BuildOptions{dense:true,texture:64,ao_rays:1,..Default::default()};
+    let build=pipeline::build_asset(&recipe,&opts).unwrap();
+    let read=|bytes:&[u8],recipe:&Recipe|gates::check_some(bytes,recipe,&json!({"errors":0}),None,&["clips"]).unwrap();
+    let row=|report:&Value|report["jointLimitContract"]["clips"]["act"]["rows"].as_array().unwrap().iter()
+        .find(|r|r["bone"]=="loose_belly"&&r["channel"]=="translation").unwrap().clone();
+    let clean=read(&build.glb,&recipe);
+    assert_eq!(clean["jointLimitContract"]["blocking"],false,"{clean}");
+    assert_eq!(row(&clean)["status"],"nativeLoose");
+    assert_eq!(row(&clean)["path"],"/loose/belly/max");
+    let s=build.sidecar["jointMotionContract"]["metersPerUnit"].as_f64().unwrap();
+    let i=build.asset.bone_index["loose_belly"];
+    let p=build.asset.bones[i].parent.unwrap();
+    assert_eq!(p,build.asset.bone_index["pelvis"]);
+    let bind=sub(build.asset.bones[i].rest,build.asset.bones[p].rest);
+    let mut doc=export_document(&build,build.clips[0].clone());
+    // The exporter can carry explicit low-level scale tracks even though
+    // ordinary authored bone tracks do not expose a scale command.
+    let set_parent_scale=|d:&mut Document,x:f32|{
+        d.animations[0].tracks.retain(|t|t.joint!=p||!matches!(t.channel,gb_gltf::Channel::Scale(_)));
+        d.animations[0].tracks.push(gb_gltf::Track{joint:p,times:vec![0.,1.],channel:gb_gltf::Channel::Scale(vec![[x,1.,1.];2])});
+    };
+    set_parent_scale(&mut doc,2.);
+    let add_translation=|d:&mut Document,x:f64|{
+        d.animations[0].tracks.retain(|t|t.joint!=i||!matches!(t.channel,gb_gltf::Channel::Translation(_)));
+        // build.asset is already scaled to metres.
+        let v=add(bind,[x*s,0.,0.]).map(|x|x as f32);
+        d.animations[0].tracks.push(gb_gltf::Track{joint:i,times:vec![0.,1.],channel:gb_gltf::Channel::Translation(vec![v,v])});
+    };
+    add_translation(&mut doc,0.075);
+    let legal=row(&read(&doc.to_glb().unwrap(),&recipe));
+    assert_eq!(legal["blocking"],false,"{legal}");
+    assert!((legal["value"].as_f64().unwrap()-0.075).abs()<1e-6,"{legal}");
+    add_translation(&mut doc,0.11);
+    let fault=row(&read(&doc.to_glb().unwrap(),&recipe));
+    assert_eq!(fault["blocking"],true,"{fault}");
+    assert!((fault["maxExcess"].as_f64().unwrap()-0.03).abs()<1e-6,"{fault}");
+    set_parent_scale(&mut doc,0.5);
+    let half=row(&read(&doc.to_glb().unwrap(),&recipe));
+    assert_eq!(half["blocking"],false,"{half}");
+    assert!((half["value"].as_f64().unwrap()-0.0275).abs()<1e-6,"{half}");
+    let mut changed=r.clone();changed["loose"]["belly"]["max"]=json!(0.07);
+    assert_eq!(read(&build.glb,&Recipe::from_value(changed).unwrap())["jointLimitContract"]["sourceMatch"],false);
+    let mut no_provenance=export_document(&build,build.clips[0].clone());
+    add_translation(&mut no_provenance,0.04);
+    no_provenance.animations[0].extras.as_mut().unwrap()["jointMotionProvenance"].as_object_mut().unwrap().remove("nativeLoose");
+    assert_eq!(read(&no_provenance.to_glb().unwrap(),&recipe)["jointLimitContract"]["blocking"],true);
+    let mut wrong=export_document(&build,build.clips[0].clone());
+    let q=quat_axis_angle([1.,0.,0.],0.2).map(|v|v as f32);
+    wrong.animations[0].tracks.push(gb_gltf::Track{joint:i,times:vec![0.,1.],channel:gb_gltf::Channel::Rotation(vec![q,q])});
+    wrong.animations[0].tracks.push(gb_gltf::Track{joint:i,times:vec![0.,1.],channel:gb_gltf::Channel::Scale(vec![[1.2,1.,1.];2])});
+    let faults=read(&wrong.to_glb().unwrap(),&recipe);
+    let rows=faults["jointLimitContract"]["clips"]["act"]["rows"].as_array().unwrap();
+    for path in ["rotation","scale"]{
+        assert!(rows.iter().any(|r|r["bone"]=="loose_belly"&&r["channel"]==path&&r["blocking"]==true),"{faults}");
+    }
+    let mut short=r.clone();short["motion"]["fps"]=json!(1);
+    let err=pipeline::build_asset(&Recipe::from_value(short.clone()).unwrap(),&opts).err().unwrap().to_string();
+    assert!(err.contains("at least four baked keys"),"{err}");
+    short["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0,0,0],[1,0,0,0]]);
+    let short_recipe=Recipe::from_value(short).unwrap();
+    let short_build=pipeline::build_asset(&short_recipe,&opts).unwrap();
+    let short_check=read(&short_build.glb,&short_recipe);
+    assert_eq!(row(&short_check)["status"],"nativeLooseUnsimulated","{short_check}");
+    assert_eq!(short_check["jointLimitContract"]["blocking"],false);
+    r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0.18,0,0],[1,0.18,0,0]]);
+    let err=pipeline::build_asset(&Recipe::from_value(r.clone()).unwrap(),&opts).err().unwrap().to_string();
+    assert!(err.contains("native loose")&&err.contains("/loose/belly/max"),"{err}");
+    r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0,0,0],[1,0,0,0]]);
+    r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.rotation"]=json!([[0,10,0,0],[1,10,0,0]]);
+    assert!(pipeline::build_asset(&Recipe::from_value(r).unwrap(),&opts).is_err());
+}

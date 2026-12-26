@@ -108,10 +108,25 @@ fn it_replaces_the_spring_and_leaves_the_rest_alone() {
 #[test]
 fn a_limp_leg_keeps_to_its_limits() {
     let mut r = bodies::walker("swing-leg");
-    // This isolated hanging-leg control tips the torso through 70° and
-    // deliberately specifies the sagittal hinge plane of both inner joints.
-    // The world-frame mounted spans bend forward at the lower joint and
-    // backward at the pastern; use their corresponding signed ranges.
+    // This scientific control isolates flexion about the actual assembled
+    // geometric bend plane. The mount is explicitly world-frame. Resolve
+    // the known test spans once (same voxel as swing/build) and author the
+    // signed axis, rather than assume rest geometry lies in the world X plane.
+    let asset=gb_rig::assemble(&gb_core::Recipe::from_value(r.clone()).unwrap(),
+        &gb_rig::AssembleOptions{voxel:Some(0.016),..Default::default()}).unwrap();
+    assert_eq!(r["limbs"][1]["mount"]["frame"],"world");
+    let at=|n:&str|asset.bones[asset.bone_index[n]].rest;
+    let spans=[sub(at("hind_lower_L"),at("hind_upper_L")),
+        sub(at("hind_pastern_L"),at("hind_lower_L")),
+        sub(at("hind_paw_L"),at("hind_pastern_L"))];
+    let axis=|k:usize|{
+        let a=norm(cross(spans[k],spans[k+1]));
+        assert!(len(a)>0.99&&a[0].abs()>0.1);
+        if a[0]<0.{scale(a,-1.)}else{a}
+    };
+    let (lower_axis,pastern_axis)=(axis(0),axis(1));
+    // Positive flexion at the lower link and negative at the pastern use
+    // the same sign convention as the original scientific bound control.
     r["rig"]["constraints"]["pelvis"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":70});
     r["limbs"][1]["articulation"].as_object_mut().unwrap().remove("each");
     // This scientific control isolates the two inner angular limits; hip
@@ -119,7 +134,7 @@ fn a_limp_leg_keeps_to_its_limits() {
     r["limbs"][1]["articulation"]["first"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
     r["limbs"][1]["articulation"]["last"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
     r["limbs"][1]["articulation"]["joints"]=json!([
-        {"bend":[0,160],"axis":[1,0,0]},{"bend":[-150,0],"axis":[1,0,0]}]);
+        {"bend":[0,160],"axis":lower_axis},{"bend":[-150,0],"axis":pastern_axis}]);
     r["motion"] = json!({"include": ["idle"], "clips": {"tip": {"length": 3, "ground": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [1, 70, 0, 0], [3, 70, 0, 0]]}}}});
     r["motion"]["include"] = json!(["tip"]);
     let bend = |r: &Value, name: &str| {
@@ -143,7 +158,7 @@ fn a_limp_leg_keeps_to_its_limits() {
     assert!(lo < 20.0, "{lo} {hi}");
     // Told to keep some bend, it does, in the explicitly declared signed plane.
     r["limbs"][1]["articulation"]["joints"]=json!([
-        {"bend":[40,80],"axis":[1,0,0]},{"bend":[-80,-20],"axis":[1,0,0]}]);
+        {"bend":[40,80],"axis":lower_axis},{"bend":[-80,-20],"axis":pastern_axis}]);
     let (lo, hi) = span(&bend(&r, "swing-leg-held"));
     assert!((39.5..45.0).contains(&lo) && hi < 80.5, "{lo} {hi}");
 }
@@ -508,9 +523,14 @@ fn it_rests_on_the_ground_in_the_file() {
         // This ground-contact pendulum is intentionally unrestricted; the
         // separate coned controls still exercise finite swing/twist.
         r["rig"]["constraints"]["rod"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
-        // Prescribed lowering and forward drift are the only driver here.
-        r["rig"]["constraints"]["pelvis"]["translation"]=json!([[0,0],[-0.18,0],[0,0.05]]);
-        r["motion"]["clips"]["jerk"] = json!({"from": "rest", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
+        // Match the original idle-driven contact control. The one-unit
+        // two-station trunk's axial wave has a sub-.2 rad heading
+        // excursion; its centered carrier can travel up to .1u laterally
+        // (half span), plus the deliberately keyed lowering and drift.
+        r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":30,"twist":[-20,20],
+            "translation":[[-0.12,0.12],[-0.20,0.02],[-0.02,0.07]]});
+        r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-25,25]});
+        r["motion"]["clips"]["jerk"] = json!({"from": "idle", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
 // The lowest skin at each detail level, whenever that is.
         let low = |glb: &Path| -> Vec<f64> {
             let g = gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();

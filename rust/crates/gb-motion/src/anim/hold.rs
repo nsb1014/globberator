@@ -549,18 +549,84 @@ fn projected(intent: &JointIntent, q: Quat, prior: Quat) -> Quat {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn solve_local(q: &mut Vec<Quat>, t: &mut Vec<V3>, s: &[V3],
     parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent],
-    aim: V3, grip: V3, wrist: Option<Quat>, length: f64) -> f64 {
+    aim: V3, grip: V3, wrist: Option<Quat>, length: f64, prefer_seed:bool, orient_goal:bool) -> (f64,bool) {
     let mut pose = PoseMut { q, t, s };
-    solve(&mut pose,parents,bones,start,intents,aim,grip,wrist,length);
-    len(sub(point(&pose.world(parents,*bones.last().unwrap()),grip),aim))
+    let fallback=solve_goals(&mut pose,parents,bones,start,intents,aim,grip,wrist,length,prefer_seed,orient_goal);
+    (len(sub(point(&pose.world(parents,*bones.last().unwrap()),grip),aim)),fallback)
 }
 
+/// A requested wrist/stay orientation is a real objective, not a terminal
+/// quaternion overwrite after a point-only solve. Keep the point-only
+/// answer if the second bounded solve cannot retain the point accuracy.
+#[allow(clippy::too_many_arguments)]
+fn solve(pose:&mut PoseMut,parents:&[Option<usize>],bones:&[usize],start:&[Quat],intents:&[&JointIntent],
+    aim:V3,grip:V3,wrist:Option<Quat>,length:f64){
+    let _=solve_goals(pose,parents,bones,start,intents,aim,grip,wrist,length,false,wrist.is_some());
+}
+#[allow(clippy::too_many_arguments)]
+fn solve_goals(pose:&mut PoseMut,parents:&[Option<usize>],bones:&[usize],start:&[Quat],intents:&[&JointIntent],
+    aim:V3,grip:V3,wrist:Option<Quat>,length:f64,prefer_seed:bool,orient_goal:bool)->bool{
+    let original=prefer_seed.then(||bones.iter().map(|&b|pose.q[b]).collect::<Vec<_>>());
+    solve_inner(pose,parents,bones,start,intents,aim,grip,wrist,length,prefer_seed,false);
+    let end=*bones.last().unwrap();
+    let point_gap=|pose:&PoseMut|len(sub(point(&pose.world(parents,end),grip),aim));
+    let mut fallback=false;
+    if let Some(original)=original{
+        let preferred=point_gap(pose);
+        if preferred>1e-4*length{
+            let saved:Vec<_>=bones.iter().map(|&b|pose.q[b]).collect();
+            for (&b,&q) in bones.iter().zip(&original){pose.q[b]=q;}
+            solve_inner(pose,parents,bones,&vec![QID;bones.len()],intents,aim,grip,wrist,length,false,false);
+            if point_gap(pose)+1e-12*length<preferred {fallback=true;}
+            else{for (&b,&q) in bones.iter().zip(&saved){pose.q[b]=q;}}
+        }
+    }
+    if !orient_goal{return fallback;}
+    let Some(want)=wrist else{return fallback;};
+    let error=|pose:&PoseMut|{
+        let w=pose.world(parents,end);
+        (len(sub(point(&w,grip),aim)),len(orientation_error(w.1,want)))
+    };
+    let (gap,angle)=error(pose);
+    if angle<=1e-5{return fallback;} // ordinary unconstrained exact wrist path is unchanged
+    let saved:Vec<_>=bones.iter().map(|&b|pose.q[b]).collect();
+    solve_inner(pose,parents,bones,&vec![QID;bones.len()],intents,aim,grip,wrist,length,false,true);
+    let (new_gap,new_angle)=error(pose);
+    // Position retains its existing stay accuracy; orientation feasibility
+    // is a separate measured residual when a constrained wrist cannot turn.
+    if new_gap>gap.max(1e-4*length)||new_angle>=angle {
+        for (&b,&q) in bones.iter().zip(&saved){pose.q[b]=q;}
+    }
+    fallback
+}
+/// Shortest world angular error as a rotation vector (radians).
+fn orientation_error(actual:Quat,wanted:Quat)->V3{
+    let q=quat_normalize(quat_mul(actual,quat_conj(wanted)));
+    let q=if q[3]<0.{q.map(|v|-v)}else{q};
+    let v=[q[0],q[1],q[2]];let n=len(v);
+    if n<1e-12{scale(v,2.)}else{scale(v,2.*n.atan2(q[3])/n)}
+}
+/// Small positive-damped task-space system, only for the requested
+/// orientation goal. The original 3D point-only solve stays unchanged.
+fn solve_six(mut a:[[f64;6];6],mut b:[f64;6])->[f64;6]{
+    for k in 0..6{
+        let p=(k..6).max_by(|&i,&j|a[i][k].abs().total_cmp(&a[j][k].abs())).unwrap();
+        a.swap(k,p);b.swap(k,p);
+        let d=a[k][k];if !d.is_finite()||d.abs()<1e-30{return [0.;6];}
+        for j in k..6{a[k][j]/=d;}b[k]/=d;
+        for i in 0..6{
+            if i==k{continue;}let m=a[i][k];
+            for j in k..6{a[i][j]-=m*a[k][j];}b[i]-=m*b[k];
+        }
+    }
+    b
+}
 /// Damped least squares on the actual parent-local rotations and actual
 /// scaled FK. Finite differences include the projected limit and the grip
 /// offset (including the wrist's constrained response), not an assumed
 /// spherical joint or a world-axis derivative under nonuniform scale.
 #[allow(clippy::too_many_arguments)]
-fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent], aim: V3, grip: V3, wrist: Option<Quat>, length: f64) {
+fn solve_inner(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent], aim: V3, grip: V3, wrist: Option<Quat>, length: f64, prefer_seed:bool, orient:bool) {
     let end = *bones.last().unwrap();
     let n = bones.len();
     let free = if wrist.is_some() || len(grip) < 1e-9 { n - 1 } else { n };
@@ -572,8 +638,15 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
             let q = quat_mul(quat_conj(up), want);
             pose.q[end] = projected(intents[n - 1], q, prior[n - 1]);
         }
-        point(&pose.world(parents, end), grip)
+        let w=pose.world(parents,end);
+        let p=point(&w,grip);
+        let r=if orient{scale(orientation_error(w.1,wrist.unwrap()),0.25*length)}else{[0.;3]};
+        [p[0],p[1],p[2],r[0],r[1],r[2]]
     };
+    let target=[aim[0],aim[1],aim[2],0.,0.,0.];
+    let diff=|a:[f64;6],b:[f64;6]|std::array::from_fn::<_,6,_>(|k|a[k]-b[k]);
+    let norm6=|v:[f64;6]|v.iter().map(|v|v*v).sum::<f64>().sqrt();
+    let gap=|v:[f64;6]|if orient{norm6(diff(target,v))}else{len(sub(aim,[v[0],v[1],v[2]]))};
     let mut qs: Vec<_> = prior.iter().zip(start).zip(intents)
         .map(|((&q, &d), intent)| projected(intent, quat_mul(q, d), q)).collect();
     let mut at = set(pose, &qs);
@@ -581,17 +654,17 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
     // bend is inappropriate for a later pose.
     let unseeded: Vec<_> = prior.iter().zip(intents).map(|(&q,i)| projected(i,q,q)).collect();
     let before = set(pose, &unseeded);
-    if len(sub(aim, before)) < len(sub(aim, at)) {
+    if !prefer_seed && gap(before)<gap(at) {
         qs = unseeded;
         at = before;
     }
     let mut nudged = false;
     const H: f64 = 1e-4;
     for _ in 0..100 {
-        let mut e = sub(aim, at);
-        let miss = len(e);
+        let mut e = diff(target,at);
+        let miss = gap(at);
         if miss < 1e-7 * length { break; }
-        if miss > 0.2 * length { e = scale(e, 0.2 * length / miss); }
+        if miss > 0.2 * length { e=e.map(|v|v*(0.2*length/miss)); }
         let ways: Vec<_> = (0..free).flat_map(|k| axes(intents[k], qs[k]).into_iter().map(move |a| (k,a))).collect();
         if ways.is_empty() { break; }
         let mut derivatives = Vec::with_capacity(ways.len());
@@ -602,14 +675,36 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
             let a = set(pose, &trial);
             trial[k] = turn(-H);
             let b = set(pose, &trial);
-            derivatives.push(scale(sub(a,b), 0.5/H));
+            // At a half-turn the shortest log switches sign. For the
+            // derivative only, lift nearby samples into the baseline chart;
+            // the accepted trial still uses the shortest-angle objective.
+            let chart=|mut v:[f64;6]|{
+                if orient{
+                    let r=[v[3],v[4],v[5]];let base=[at[3],at[4],at[5]];let n=len(r);
+                    if n>1e-12 {
+                        let other=scale(r,1.-std::f64::consts::TAU*0.25*length/n);
+                        if len(sub(other,base))<len(sub(r,base)){v[3..].copy_from_slice(&other);}
+                    }
+                }
+                v
+            };
+            derivatives.push(diff(chart(a),chart(b)).map(|v|v*(0.5/H)));
         }
         let damp = (miss / length).powi(2) * 0.1 * length * length + 1e-10 * length * length;
-        let mut m = [[damp, 0., 0.], [0., damp, 0.], [0., 0., damp]];
-        for v in &derivatives { for a in 0..3 { for b in 0..3 { m[a][b] += v[a] * v[b]; } } }
-        let det = dot(m[0], cross(m[1], m[2]));
-        let y = [dot(e, cross(m[1], m[2])) / det, dot(e, cross(m[2], m[0])) / det, dot(e, cross(m[0], m[1])) / det];
-        let by: Vec<_> = derivatives.iter().map(|v| dot(*v,y)).collect();
+        let by:Vec<f64>=if orient{
+            let mut m=[[0.;6];6];for (i,row) in m.iter_mut().enumerate(){row[i]=damp;}
+            for v in &derivatives{for i in 0..6{for j in 0..6{m[i][j]+=v[i]*v[j];}}}
+            let y=solve_six(m,e);
+            derivatives.iter().map(|v|v.iter().zip(y).map(|(a,b)|a*b).sum()).collect()
+        }else{
+            let ds:Vec<V3>=derivatives.iter().map(|v|[v[0],v[1],v[2]]).collect();
+            let e=[e[0],e[1],e[2]];
+            let mut m = [[damp, 0., 0.], [0., damp, 0.], [0., 0., damp]];
+            for v in &ds { for a in 0..3 { for b in 0..3 { m[a][b] += v[a] * v[b]; } } }
+            let det = dot(m[0], cross(m[1], m[2]));
+            let y = [dot(e, cross(m[1], m[2])) / det, dot(e, cross(m[2], m[0])) / det, dot(e, cross(m[0], m[1])) / det];
+            ds.iter().map(|v|dot(*v,y)).collect()
+        };
         let largest = by.iter().fold(0f64, |a,b| a.max(b.abs()));
         let ease = (0.5 / largest.max(1e-12)).min(1.);
         let mut accepted = false;
@@ -622,7 +717,7 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
                 trial[k] = projected(intents[k], quat_mul(quat_axis_angle(axis,step*fraction),trial[k]),trial[k]);
             }
             let p = set(pose, &trial);
-            if len(sub(aim,p)) < miss - 1e-12*length {
+            if gap(p)<miss - 1e-12*length {
                 qs = trial; at = p; accepted = true; break;
             }
         }
@@ -639,8 +734,8 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
                     let mut trial = qs.clone();
                     trial[k] = projected(intents[k],quat_mul(quat_axis_angle(axis,d),qs[k]),qs[k]);
                     let p = set(pose,&trial);
-                    let gap = len(sub(aim,p));
-                    if gap < best - 1e-12*length { best=gap; seed=trial; at=p; }
+                    let miss = gap(p);
+                    if miss < best - 1e-12*length { best=miss; seed=trial; at=p; }
                 }
             }
             if best < miss { qs=seed; continue; }
@@ -653,6 +748,32 @@ fn solve(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requested_wrist_orientation_uses_upstream_declared_axis_without_moving_point(){
+        let parents=[None,Some(0),Some(1),Some(2)];
+        let mut q=vec![QID;4];let mut t=vec![[0.;3],[0.;3],[0.3,0.,0.],[0.3,0.,0.]];
+        let s=vec![[1.;3];4];
+        let mut a=JointIntent::default();
+        a.rotation=gb_rig::joint_limits::RotationIntent::Declared{source:"test signed hinge".into(),
+            limit:Limit::Hinge{axis:[1.,0.,0.],min:-std::f64::consts::PI,max:std::f64::consts::PI,reference:0.},reference_frame:None};
+        let zero=JointIntent::default();
+        let mut pose=PoseMut{q:&mut q,t:&mut t,s:&s};
+        let aim=pose.world(&parents,3).2;
+        let want=quat_axis_angle([1.,0.,0.],0.4);
+        solve(&mut pose,&parents,&[1,2,3],&[QID;3],&[&a,&zero,&zero],aim,[0.;3],Some(want),0.6);
+        let w=pose.world(&parents,3);
+        assert!(len(sub(w.2,aim))<1e-7);
+        assert!(len(orientation_error(w.1,want))<1e-5);
+        assert_eq!(pose.q[2],QID);assert_eq!(pose.q[3],QID);
+        assert!(a.effective_rotation().past(pose.q[1])<1e-7);
+        pose.q[1]=QID;
+        let half=quat_axis_angle([1.,0.,0.],std::f64::consts::PI);
+        solve(&mut pose,&parents,&[1,2,3],&[QID;3],&[&a,&zero,&zero],aim,[0.;3],Some(half),0.6);
+        let w=pose.world(&parents,3);
+        assert!(len(sub(w.2,aim))<1e-7);
+        assert!(len(orientation_error(w.1,half))<1e-5);
+    }
 
     /// A body scaled unevenly, with a limb of three bones, and a carried bone.
     fn scaled() -> (Vec<Option<usize>>, Vec<Quat>, Vec<V3>, Vec<V3>) {

@@ -164,6 +164,12 @@ fn bent(clay: Value) -> Value {
     let mut arm = limb("arm", "arm", json!(["r0", "r1", 0.5]), 0.0, 0.8, json!([[0.24, 0, 0], [0.24, 0, 0]]), json!([0.07, 0.055, 0.045]));
     arm["skinSpread"] = json!([0.3, 0.5]);
     r["limbs"] = json!([arm]);
+    // Preserve the matched legless idle torso underlay of the old
+    // fine-clay/soft comparison while the elbows turn independently.
+    common::intent(&mut r,"pelvis",json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
+        "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]}));
+    common::intent(&mut r,"chest",json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-10,10],
+        "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]}));
     // Only the two actual elbow hinges carry the explicit opposite turns.
     common::intent(&mut r,"arm_1_L",json!({"type":"hinge","axis":[0,1,0],"min":-70,"max":0}));
     common::intent(&mut r,"arm_1_R",json!({"type":"hinge","axis":[0,1,0],"min":0,"max":70}));

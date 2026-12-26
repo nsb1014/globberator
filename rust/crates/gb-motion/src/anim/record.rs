@@ -513,6 +513,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         dt = length / frames as f64;
     }
     an.joint_misses.clear();
+    an.swivel_fallbacks.clear();
     let initial = an.world.inv();
     let n = an.rest.len();
     let mut quats: Vec<Vec<Quat>> = vec![];
@@ -811,7 +812,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
-    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses}); }
+    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses,"attemptsWithUnresolvedSwivelPreference":an.swivel_fallbacks}); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();

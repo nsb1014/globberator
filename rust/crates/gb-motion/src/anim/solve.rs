@@ -541,10 +541,13 @@ impl Animator {
             world[i] = up.then(&local);
         }
         let intents: Vec<_> = bones.iter().map(|&b| &self.rig.joint_intents.rows[b].intent).collect();
-        let miss = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
-            contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8));
+        let (miss,swivel_fallback) = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
+            contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8),
+            self.limb_track(si,"swivel").is_some(),
+            !is_leg&&["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some()));
         self.joint_warm.insert(si,bones.iter().map(|&b| q[b]).collect());
         let label = self.limb(si).key.clone();
+        if swivel_fallback{*self.swivel_fallbacks.entry(label.clone()).or_insert(0)+=1;}
         self.joint_misses.entry(label).and_modify(|m| *m=m.max(miss)).or_insert(miss);
         for &i in &order {
             let up = parents[i].map_or(X::default(), |p| world[p]);

@@ -239,7 +239,10 @@ fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
         // The authored comparison intentionally keeps the actual vertical
         // axial swim underlay (and optionally settles it). Its local
         // pitched axial turns and root sway stay in the sagittal plane.
-        let mut r = moving(belly(),c,pitch(-50.,50.,[-0.35,0.35],[-0.35,0.35]));
+        // The same trunk must be permitted to settle all the way to
+        // the ground: its authored root station is 0.5 units high.
+        // This Y range is actual body-carrier clearance, not span stretch.
+        let mut r = moving(belly(),c,pitch(-50.,50.,[-0.5,0.35],[-0.35,0.35]));
         common::intent(&mut r,"chest",json!({"type":"hinge","axis":[1,0,0],"min":-50,"max":50}));
         r["motion"]["locomotion"] = json!("axial_vertical");
         build(r)

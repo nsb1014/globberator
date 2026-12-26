@@ -273,6 +273,7 @@ fn limit_rows(body: &crate::reach::Body) -> Value {
         row["scale"]=json!(joint.intent.scale);
         if let Some(native)=&joint.linear_slide{row["linearSlide"]=json!(native);}
         if let Some(native)=&joint.surface_glide{row["surfaceGlide"]=json!(native);}
+        if let Some(native)=&joint.native_loose{row["nativeLoose"]=json!(native);}
         row
     }).collect();
     json!(rows)

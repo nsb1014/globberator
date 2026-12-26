@@ -4,6 +4,7 @@ use crate::dynamics::{Chain, DynParams};
 use crate::pose::Poser;
 use anyhow::{anyhow, Result};
 use gb_core::json as j;
+use gb_core::math::{len,sub};
 use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
@@ -135,7 +136,19 @@ fn answer(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip],table:&gb_
     clips.par_iter_mut().for_each(|c| crate::follow::apply(asset, c));
     // Loose skin last, thrown by the motion everything else has settled on.
     if !asset.layout.loose.is_empty() {
-        for c in clips.iter() { crate::loose::affordable(asset, c)?; }
+        for c in clips.iter() {
+            crate::loose::affordable(asset, c)?; crate::intent::require_loose(asset,table,c)?;
+            if c.times.len()<4 {
+                for tr in &c.tracks {
+                    let Some(native)=table.rows[tr.bone].native_loose.as_ref() else{continue;};
+                    if let crate::Channel::Translation(v)=&tr.channel{
+                        let b=&asset.bones[tr.bone];let rest=sub(b.rest,asset.bones[b.parent.unwrap()].rest).map(|x|x as f32 as f64);
+                        anyhow::ensure!(v.iter().all(|p|len(sub(p.map(f64::from),rest))<=1e-6),
+                            "motion.loose {}: clip {} needs at least four baked keys to simulate a nonzero loose spring target; extend the duration or increase fps",native.source,c.name);
+                    }
+                }
+            }
+        }
         let loose = crate::loose::Loose::new(asset, gb_rig::scale::resolve_scale(asset, recipe, None)?.meters_per_unit);
         clips.par_iter_mut().for_each(|c| loose.apply(c));
     }

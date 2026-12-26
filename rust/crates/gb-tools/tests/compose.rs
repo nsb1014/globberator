@@ -116,6 +116,10 @@ fn swimmer() -> Value {
     r["loose"] = json!({"rump": {"host": "tail", "mask": {"sphere": [0, 0.62, -0.35]}, "radius": 0.02, "falloff": 0.12}});
     r["shapes"] = json!({"nape": {"follow": {"bones": ["neck"], "by": [0, 25, 0]}, "ops": [{"op": "inflate", "mask": {"sphere": [0.19, 0.45, 0.42]}, "radius": 0.01, "falloff": 0.08, "strength": 0.02}]}});
     let clips = &mut r["motion"]["clips"];
+    // The composed shoulder glide, authored trunk yaw, pad settle and
+    // contact are the prescribed motion. A stock slither would add a
+    // second unrelated root yaw on top of the deliberate press.
+    clips["press"]["from"] = json!("rest");
     clips["press"]["ground"] = json!(true);
     clips["press"]["tracks"]["bone:fin_0_L.glide"] = json!([[0, 0], [0.4, 0], [0.8, -0.04], [1.2, -0.04], [1.6, 0], [2, 0]]);
     clips["press"]["tracks"]["bone:neck.rotation"] = common::press(0.0, 25.0, 0.0);

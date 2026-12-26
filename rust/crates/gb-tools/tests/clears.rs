@@ -275,14 +275,22 @@ fn what_is_clear_or_meant_is_left_as_it_is() {
     r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2}]);
     let missing = clear(&save(&dir, "missing.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
     assert!(missing["cleared"] == false && missing["changed"] == false && missing["apart"]["pairs"].as_array().unwrap().len() == 2, "{missing}");
-    // The stock torso underlay shifts the actual right-arm touchdown
-    // slightly later than the left; at .33s it is still .46mm apart.
-    // Preserve a genuinely contacting interval on each actual side,
-    // without widening the touch tolerance.
-    r["motion"]["touches"]=json!([
-        {"between":["arm_L","ball"],"as":"press","depth":0.2,"start":0.33,"end":0.67},
-        {"between":["arm_R","ball"],"as":"press","depth":0.2,"start":0.34,"end":0.67}
-    ]);
+    // Derive the deliberate press windows from the uncorrected actual
+    // source, not from an approximate symmetric hardcoded phase. The
+    // contact command measures the same assembled clay at its keys and
+    // checks the transitions; do not change its or clear's tolerance.
+    r["motion"].as_object_mut().unwrap().remove("touches");
+    let src=save(&dir,"source-contact.json",&r);
+    let seen=cli(&["motion","touch",src.to_str().unwrap(),"--between","arm,ball","--clips","fold"]).unwrap();
+    let windows:Vec<Value>=["arm_L","arm_R"].into_iter().map(|side|{
+        let row=seen["pairs"].as_array().unwrap().iter().find(|p|p["between"].as_array().is_some_and(|a|a.iter().any(|n|n==side)&&a.iter().any(|n|n=="ball"))).unwrap_or_else(||panic!("{side}: {seen}"));
+        let spans=row["spans"].as_array().unwrap();
+        assert_eq!(spans.len(),1,"a single press window: {row}");
+        let (start,end)=(num(&spans[0]["from"]),num(&spans[0]["to"]));
+        assert!(start>0.0&&start<0.5&&end>0.5&&end<1.0&&num(&spans[0]["depthM"])>0.01,"{row}");
+        json!({"between":[side,"ball"],"as":"press","depth":0.2,"start":start,"end":end})
+    }).collect();
+    r["motion"]["touches"]=json!(windows);
     let meant = clear(&save(&dir, "meant.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
     assert!(meant["cleared"] == true && meant["changed"] == false, "{meant}");
     // Pressed too deep it comes out only so far, and goes on touching.
@@ -560,10 +568,24 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
         bar["uid"] = json!("bar");
         bar["params"]["shapes"][0] = json!({"type": "ellipsoid", "center": [0.0, 0.33, 0.2], "radii": [0.3, 0.03, 0.03]});
         r["parts"].as_array_mut().unwrap().push(bar);
-        for o in r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap() { o["to"] = json!("skin:bar"); }
+        for o in r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap() {
+            o["to"]=json!("skin:bar");
+            // The terminal has .025u radius. A pivot on the skin (the
+            // old nearest-point default) embeds that thick grip; the
+            // outward .030u center gap leaves its actual surface clear.
+            o["gap"]=json!(0.030);
+        }
         if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["arm_0_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
         let out = dir.join(format!("out{swells}"));
-        let v = clear(&save(&dir, "r.json", &r), "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
+        let src=save(&dir,"r.json",&r);
+        // Check the source first: the grip on the thick bar is physically
+        // outside the skin before asking clearance to move its other joint.
+        let touched=cli(&["motion","touch",src.to_str().unwrap(),"--between","arm_L,bar","--clips","grip"]).unwrap();
+        let tolerance=num(&touched["toleranceM"]);
+        let row=&touched["pairs"][0];
+        assert!(row["spans"].as_array().is_none_or(|spans|spans.iter().all(|s|s["depthM"].as_f64().unwrap_or(0.)<=tolerance+1e-5)),
+            "invalid starting grip: {touched}");
+        let v = clear(&src, "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
         let a=File::export(&r,"grip");
         if !out.join("recipe.json").is_file(){
             let t=0.;
@@ -701,7 +723,18 @@ fn a_shoulder_that_glides_can_bring_an_arm_clear() {
 #[test]
 fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let mut r = gliding();
+    // Unlike the paired negative near-straight fixture below, this arm
+    // has deliberately bent, coplanar Y-hinge spans. The old first two
+    // spans total .30267u, yet staying through the actual glide demanded
+    // a .31694u chord. Keep the nominal wrist in place and give the two
+    // links actual slack: .16/.14u along X, opposite .075u offsets in Z.
+    r["limbs"][0]["segments"]=json!([[0.16,0,0.075],[0.14,0,-0.075],[0.1,0,0]]);
+    r["limbs"][0]["articulation"]["first"]["forward"]=json!([0.16,0,0.075]);
     r["rig"]["glides"]["shoulder"]["end"] = json!("stay");
+    let asset=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    let [a,b,c]=["arm_0_L","arm_1_L","arm_2_L"].map(|n|asset.bone(n).unwrap().rest);
+    let (span,chord)=(len(sub(b,a))+len(sub(c,b)),len(sub(c,a)));
+    assert!(span>0.33&&span-chord>0.02,"actual assembled wrist span {span}, chord {chord}");
     let dir = scratch("gliding-stay");
     let file = save(&dir, "arm.json", &r);
     let glides = "arm_0_L.glide,arm_0_R.glide";
@@ -739,7 +772,7 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     assert_eq!(room["cleared"], true, "{room:#}");
     // So is a limit that the recipe declares for it: hardly any room from where it is at rest.
     // One degree of travel relative to the actual bind (the distal
-    // spans are already about 8° apart), not an impossible absolute
+    // spans need not be straight at bind), not an impossible absolute
     // geometric interval around a straight pose.
     r["limbs"][0]["articulation"]["joints"][0]=json!({"type":"hinge","axis":[0,1,0],"min":-60,"max":60});
     r["limbs"][0]["articulation"]["joints"][1]=json!({"type":"hinge","axis":[0,0,1],"min":-1,"max":1});

@@ -78,8 +78,7 @@ impl Clip {
     pub fn sample(&self, t: f64, q: &mut [Quat], p: &mut [V3], sc: &mut [V3]) {
         let n = self.times.len();
         let t = clamp(t, 0.0, self.times[n - 1] as f64);
-        let mut i = 0;
-        while i + 1 < n - 1 && self.times[i + 1] as f64 <= t { i += 1; }
+        let i=self.times.partition_point(|x|*x as f64<=t).saturating_sub(1).min(n.saturating_sub(2));
         let (a, b) = (self.times[i] as f64, self.times[(i + 1).min(n - 1)] as f64);
         let s = if b > a { (t - a) / (b - a) } else { 0.0 };
         let j = (i + 1).min(n - 1);

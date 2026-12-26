@@ -323,7 +323,7 @@ fn it_says_when_a_shape_is_not_the_answer() {
     assert!(made.is_none() && v["fits"] == false && v["next"].as_str().unwrap().contains("motion clear"), "{v}");
     // Past the limit of the joint the clip is wrong, and it says that first.
     let mut r = elbow();
-    r["limbs"][0]["bendLimits"] = json!([[-60, 60], [-20, 20]]);
+    // One explicit signed authority source per joint: the narrow local hinge below.
     // The actual local authority now refuses this illegal signed fold
     // before a corrective shape can be fitted to hide it.
     r["rig"]["constraints"]["fin_1_L"]["max"]=json!(20);

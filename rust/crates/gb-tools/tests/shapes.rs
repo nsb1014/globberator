@@ -80,7 +80,7 @@ fn a_pouch_fills_the_same_at_every_detail_level() {
 
 #[test]
 fn two_expressions_come_from_drivers_and_each_side_is_its_own() {
-    let b = build(recipe(shapes(), json!({"from": "rest", "length":1, "loop":true, "overlay": {"driver:smile_R": [[0, 0], [0.5, 1], [1, 0]], "shape:pouch": [[0, 0.5]]}}))).unwrap();
+    let b = build(recipe(shapes(), json!({"from": "rest", "length":1, "loop":true, "tracks": {"driver:smile_R": [[0, 0], [0.5, 1], [1, 0]], "shape:pouch": [[0, 0.5]]}}))).unwrap();
     assert_eq!((&b.report["shapes"]["cheek_R"], &b.report["shapes"]["pouch"]), (&json!([0.0, 1.0]), &json!([0.5, 0.5])));
     assert!(b.report["shapes"].get("cheek_L").is_none());
     let both = build(recipe(shapes(), json!({"length": 1, "tracks": {"driver:smile": [[0, 1]]}}))).unwrap();

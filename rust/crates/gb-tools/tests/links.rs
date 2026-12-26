@@ -15,7 +15,7 @@ fn jaw(most: f64) -> Value {
         {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02]},
         {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2]}]});
     r["rig"]["links"] = json!({"jaw": {"axis": [1, 0, 0], "follow": ["rod", "beak"], "pins": [{"at": PIN, "joins": ["rod", "beak"]}]}});
-    r["motion"] = json!({"include": ["bite"], "clips": {"bite": {"length": 1, "loop": true, "tracks": {"bone:crank.rotation": [[0, 0, 0, 0], [0.5, most, 0, 0], [1, 0, 0, 0]]}}}});
+    r["motion"] = json!({"include": ["bite"], "clips": {"bite": {"from": "idle", "length": 1, "loop": true, "tracks": {"bone:crank.rotation": [[0, 0, 0, 0], [0.5, most, 0, 0], [1, 0, 0, 0]]}}}});
     r
 }
 const PIN: V3 = [0.0, 0.33, 0.78];

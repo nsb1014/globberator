@@ -101,7 +101,7 @@ fn it_hangs_the_other_way_when_the_body_is_upside_down() {
 
 /// A flap under the trunk beside a post, and an ear on a chain.
 fn beside() -> Value {
-    let shake = json!({"length": 4, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.12, 0.12, 0, 0], [0.24, -0.12, 0, 0], [0.36, 0.12, 0, 0], [0.48, 0, 0, 0], [4, 0, 0, 0]]}});
+    let shake = json!({"from": "idle", "length": 4, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.12, 0.12, 0, 0], [0.24, -0.12, 0, 0], [0.36, 0.12, 0, 0], [0.48, 0, 0, 0], [4, 0, 0, 0]]}});
     let mut r = recipe(json!({}), shake);
     r["parts"] = json!([
         {"uid": "flap", "part": "prims", "orient": "native", "mount": {"bind": ["r0", "r1", 0.5], "theta": -90}, "params": {"shapes": [

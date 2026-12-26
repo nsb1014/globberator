@@ -160,7 +160,7 @@ fn they_all_work_in_one_clip() {
     for (name, mut r, limb, bulges, holds, feet) in [
         ("swimmer", swimmer(), "fin", [0.19, 0.45, 0.42], &[("tag", "t"), ("hand_end", "h")][..], &[][..]),
         ("walker", walker(), "hind", [0.17, 0.62, -0.5], &[("tag", "t")], &["fore_end_L", "fore_end_R", "hind_end_R"])] {
-        r["motion"]["clips"]["free"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:head.rotation": common::press(0.0, 20.0, 0.0)}});
+        r["motion"]["clips"]["free"] = json!({"from": "idle", "length": 2, "loop": true, "ground": false, "tracks": {"bone:head.rotation": common::press(0.0, 20.0, 0.0)}});
         r["motion"]["include"] = json!(["press", "free"]);
         let f = build(&r);
         let mut plain = r.clone();

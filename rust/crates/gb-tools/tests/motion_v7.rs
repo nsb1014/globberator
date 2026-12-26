@@ -430,7 +430,7 @@ fn seeded_faults_name_the_chain_and_interval() {
     // Between-key crossing: keys four times a second, the extended leg passing
     // under the ground between them.
     let mut cross = hexapod();
-    cross["motion"] = json!({"fps": 4, "include": ["kick"], "clips": {"kick": {"length": 1.0, "ops": [
+    cross["motion"] = json!({"fps": 4, "include": ["kick"], "clips": {"kick": {"from": "idle", "length": 1.0, "ops": [
         {"id": "straight", "op": "extend", "limb": "middle_L", "amount": 1},
         {"id": "swing", "op": "oscillate", "chain": "bone:middle_upper_L", "axis": "pitch", "amp": 70, "cycles": 2, "phase": 0.25}]}}});
     let rx = tmp.join("cross.json");

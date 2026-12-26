@@ -490,7 +490,7 @@ pub fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
 pub fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
     serde_json::json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
 }
-pub fn clip(r: &mut Value, tracks: Value) { r["motion"] = serde_json::json!({"include": ["press"], "clips": {"press": {"length": 2, "loop": true, "ground": false, "tracks": tracks}}}); }
+pub fn clip(r: &mut Value, tracks: Value) { r["motion"] = serde_json::json!({"include": ["press"], "clips": {"press": {"from": "idle", "length": 2, "loop": true, "ground": false, "tracks": tracks}}}); }
 /// Away, on from 0.8 s to 1.2 s, and away again.
 pub fn press(x: f64, y: f64, z: f64) -> Value { serde_json::json!([[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, x, y, z], [1.2, x, y, z], [1.6, 0, 0, 0], [2, 0, 0, 0]]) }
 

@@ -80,7 +80,7 @@ fn pressing_deeper_than_the_pad_still_fails_and_a_clip_off_the_ground_is_left_al
 #[test]
 fn a_body_settles_from_any_height_and_tilts_until_both_ends_rest() {
     // High up, with its nose raised.
-    let clip = |tilt: bool| json!({"length": 2, "ground": [[0.1, 2]], "tracks": {"bone:pelvis.translation": [[0, 0, 0.3, 0]], "bone:pelvis.rotation": [[0, -12, 0, 0]]},
+    let clip = |tilt: bool| json!({"from": "idle", "length": 2, "ground": [[0.1, 2]], "tracks": {"bone:pelvis.translation": [[0, 0, 0.3, 0]], "bone:pelvis.rotation": [[0, -12, 0, 0]]},
         "ops": [{"op": "settle", "id": "down", "start": 0.1, "end": 2, "ramp": 0.5, "tilt": tilt}]});
     let low = |b: &Built, front: bool| b.skin(0, Some("act"), 1.2).iter().zip(b.skin(0, None, 0.0)).filter(|(_, r)| (r[2] > 0.0) == front).map(|(p, _)| p[1]).fold(f64::INFINITY, f64::min);
     let b = build(recipe(belly(), clip(true))).unwrap();

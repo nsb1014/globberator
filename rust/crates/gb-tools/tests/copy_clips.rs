@@ -240,7 +240,7 @@ fn other_events_are_told_whenever_they_are_reached() {
 #[test]
 fn a_body_with_no_spine_takes_copies_too() {
     let r = json!({"format": "globberator.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
-        "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
+        "motion": {"locomotion": "crawl", "include": ["crawl", "slow", "back"], "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
     let b = build(r).unwrap();
     assert!((b.lasts("slow") - 4.0).abs() < 1e-6 && (b.lasts("back") - 2.0).abs() < 1e-6, "{}", b.report["clips"]);
     // The arms turn where they stand, so follow a point out along each; `x` is the side it leans to.

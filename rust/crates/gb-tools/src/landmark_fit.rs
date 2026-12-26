@@ -195,7 +195,7 @@ impl Fit<'_> {
         p
     }
 
-    // Frame is recipeWorld: the draft floor shift is removed from the
+    // Frame is recipeWorld: the actual assembled floor shift is removed from the
     // world position, before converting to metres. Local offsets are in
     // recipe units, in the actual translation-only export bind axes.
     fn points(&self, p: &Poser) -> Vec<V3> {
@@ -231,10 +231,15 @@ impl Fit<'_> {
         data + self.data_scale() * x.iter().zip(prior).zip(warm).map(|((x,p),w)| self.pose_weight*(x-p).powi(2) + self.warm_weight*(x-w).powi(2)).sum::<f64>()
     }
 
-    fn solve(&self, before: &Poser, obs: &[Target], opposite: Option<(&Poser,&[Target])>, previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> Result<(Poser, usize, usize, Vec<f64>)> {
-        let prior = self.parameters(before,previous.map(|(_,p)|p));
+    fn solve(&self, before: &Poser, obs: &[Target], opposite: Option<(&Poser,&[Target])>, previous: Option<(&[f64], &[f64])>, center:Option<&[Option<f64>]>, lock_root: bool, max: usize) -> Result<(Poser, usize, usize, Vec<f64>)> {
+        let mut prior = self.parameters(before,previous.map(|(_,p)|p));
         let n = prior.len();
-        let warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
+        let mut warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
+        if let Some(center)=center {
+            for (i,v) in center.iter().enumerate() {
+                if let Some(v)=v {prior[i]=*v;warm[i]=*v;}
+            }
+        }
         let mut x = self.parameters(&self.pose(before, &warm, lock_root),Some(&warm));
         let start = self.parameters(&self.pose(before, &prior, lock_root),Some(&prior));
         // A periodic boundary uses the same local parameters in both real
@@ -365,7 +370,7 @@ fn sample(asset: &Asset, c: &Clip, t: f64) -> Poser {
 }
 
 fn bake(asset: &Asset, recipe: &Recipe, clip: &str) -> Result<Clip> {
-    bake_impl(asset,recipe,clip,false)
+    bake_impl(asset,recipe,clip,true)
 }
 fn bake_impl(asset: &Asset, recipe: &Recipe, clip: &str, assembled:bool) -> Result<Clip> {
     let mut clips = if assembled {gb_motion::build_clips(asset,recipe,Some(&[clip.to_owned()]))?}
@@ -701,6 +706,52 @@ fn loop_seam(asset:&Asset,clip:&Clip,fit:&Fit) -> Value {
         "authoredUnwrappedYawLapDeg":yaw})
 }
 
+#[derive(Clone,Copy)]
+enum Correction { Hinge(f64), Rotation(Quat), Root(V3) }
+impl Correction {
+    fn between(c:Control,old:&Poser,fitted:&Poser,body:&Body)->Self {
+        match c {
+            Control::Hinge(i)=>{
+                let Limit::Hinge{axis,min,max,..}=body.limits[i] else{unreachable!()};
+                let p=hinge(old.q[i],axis,min,max,None);
+                Self::Hinge(hinge(fitted.q[i],axis,min,max,Some(p))-p)
+            }
+            Control::Free(i)=>Self::Rotation(quat_normalize(quat_mul(fitted.q[i],quat_conj(old.q[i])))),
+            Control::Root=>Self::Root(sub(fitted.t[0],old.t[0])),
+        }
+    }
+    fn mix(self,b:Self,t:f64)->Self {
+        match (self,b){
+            (Self::Hinge(a),Self::Hinge(b))=>Self::Hinge(a+(b-a)*t),
+            (Self::Rotation(a),Self::Rotation(b))=>Self::Rotation(quat_slerp(a,b,t)),
+            (Self::Root(a),Self::Root(b))=>Self::Root(lerp3(a,b,t)),
+            _=>unreachable!(),
+        }
+    }
+    fn apply(self,c:Control,p:&mut Poser,body:&Body) {
+        match (self,c){
+            (Self::Hinge(d),Control::Hinge(i))=>{let Limit::Hinge{axis,..}=body.limits[i] else{unreachable!()};p.q[i]=quat_mul(quat_axis_angle(axis,d),p.q[i]);}
+            (Self::Rotation(q),Control::Free(i))=>p.q[i]=quat_mul(q,p.q[i]),
+            (Self::Root(d),Control::Root)=>p.t[0]=add(p.t[0],d),
+            _=>unreachable!(),
+        }
+    }
+}
+/// A synthetic-time pose/warm center, never an invented landmark target.
+fn interpolate_correction(rows:&[(f64,Correction)],t:f64,period:Option<f64>)->Option<Correction>{
+    let first=*rows.first()?;let last=*rows.last()?;
+    if let Some((_,c))=rows.iter().find(|(u,_)|*u==t){return Some(*c);}
+    let before=rows.iter().rev().copied().find(|(u,_)|*u<t)
+        .or_else(||period.map(|p|(last.0-p,last.1)));
+    let after=rows.iter().copied().find(|(u,_)|*u>t)
+        .or_else(||period.map(|p|(first.0+p,first.1)));
+    match (before,after){
+        (Some(a),Some(b)) if b.0>a.0=>Some(a.1.mix(b.1,((t-a.0)/(b.0-a.0)).clamp(0.,1.))),
+        (Some(a),_)=>Some(a.1),
+        (_,Some(b))=>Some(b.1),
+        _=>None,
+    }
+}
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let started = Instant::now();
     let expanded = recipe.expanded()?;
@@ -713,10 +764,9 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         ensure!(c["ops"].as_array().is_some_and(|ops|!ops.is_empty()&&ops.iter().all(|o|matches!(o["op"].as_str(),Some("plant"|"release")))),
             "motion fit: contactAnchors require explicit plant/release ops only");
     }
-    // Ground anchors depend on the actual assembled floor, marker offsets
-    // and pivots. Do this once only on the optional grounded route.
-    let asset = if grounded {gb_rig::asset::assemble(&expanded,&Default::default())?}
-        else {gb_rig::asset::draft(&expanded)?};
+    // Both grounded and free fits require the actual mesh-centred pivots.
+    // Assemble once; reuse the same asset for solving and candidate replay.
+    let asset=gb_rig::asset::assemble(&expanded,&Default::default())?;
     let body = Body::new(&expanded,&asset)?;
     let (controls,mut marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
     let observed_marks=marks.len();
@@ -759,24 +809,75 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let seam_end=periodic.then(||sample(&asset,&before,period));
     let seam_end_observations=if periodic {row_time(&prepared.samples,period)}else{&[]};
     let seam_start_targets=if periodic {row_time(&prepared.samples,0.)}else{&[]};
-    let seam_end_contacts=if grounded&&periodic {contact::at(&anchors,period,contact_cycle)}else{vec![]};
-    let seam_start_contacts=if grounded&&periodic {contact::at(&anchors,0.,contact_cycle)}else{vec![]};
+    let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
+    times.extend(spec.interval);
+    let contact_clock=if grounded {contact::add_times(&anchors,&before,&mut times,contact_cycle)?}else{Default::default()};
+    times.sort_by(f64::total_cmp); times.dedup();
+    let seam_end_contacts=if grounded&&periodic {contact::at(&anchors,period,contact_cycle,&contact_clock)}else{vec![]};
+    let seam_start_contacts=if grounded&&periodic {contact::at(&anchors,0.,contact_cycle,&contact_clock)}else{vec![]};
     let combined_seam;
     let seam_targets=if grounded&&periodic {
         combined_seam=seam_end_observations.iter().copied().chain(seam_end_contacts.iter().copied()).collect::<Vec<_>>();
         combined_seam.as_slice()
     }else{seam_end_observations};
     let mut seam_controls=vec![];
-    let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
-    times.extend(spec.interval);
-    if grounded {contact::add_times(&anchors,&before,&mut times,contact_cycle)?;}
-    times.sort_by(f64::total_cmp); times.dedup();
+    let real_observed=|c:Control,t:f64|observed(c,&fit.marks,row_time(&prepared.samples,t),t)
+        ||(periodic&&t==0.&&observed(c,&fit.marks,seam_end_observations,period));
+    let contact_observed=|c:Control,t:f64,targets:&[Target]|observed(c,&fit.marks,targets,t)
+        ||(periodic&&t==0.&&observed(c,&fit.marks,&seam_end_contacts,period));
+    let ever_real:Vec<_>=fit.controls.iter().map(|&c|times.iter().any(|&t|real_observed(c,t))).collect();
+    let contact_rows:Vec<_>=times.iter().map(|&t|contact::at(&anchors,t,contact_cycle,&contact_clock)).collect();
+    let needs_center=|i:usize,k:usize|grounded&&ever_real[i]&&!real_observed(fit.controls[i],times[k])
+        &&contact_observed(fit.controls[i],times[k],&contact_rows[k]);
+    let needs_prepass=grounded&&times.iter().enumerate().any(|(k,&t)|
+        !(periodic&&t==period)&&(0..fit.controls.len()).any(|i|needs_center(i,k)));
+    let evidence_indices:Vec<_>=if needs_prepass {times.iter().enumerate().filter_map(|(k,&t)|
+        (!(periodic&&t==period)&&(!row_time(&prepared.samples,t).is_empty()||(periodic&&t==0.&&!seam_end_observations.is_empty()))).then_some(k)).collect()}else{vec![]};
+    // Reuse the seed at every fully observed key. Only a mixed evidence/
+    // anchor-only key requires another solve after interpolation is known.
+    let mixed_seeds=evidence_indices.iter().filter(|&&k|(0..fit.controls.len()).any(|i|needs_center(i,k))).count();
     if grounded {
         let dofs:usize=fit.controls.iter().map(|c|c.len()).sum();
-        let work=times.len()*spec.iterations;
+        let work=(times.len()+mixed_seeds)*spec.iterations;
         ensure!(times.len()<=128 && work*dofs*asset.bones.len()*2<=40_000_000
             && work*dofs*dofs*fit.marks.len()<=120_000_000,
             "motion fit: planted-key plus observation work exceeds the 128 sample/FK/normal-matrix bound; shorten the direct clip or select fewer joints");
+    }
+    let mut corrections=vec![Vec::<(f64,Correction)>::new();fit.controls.len()];
+    let mut history:Vec<Option<(Vec<f64>,Vec<f64>)>>=vec![None;fit.controls.len()];
+    // The cached tuple carries the actual pose and solver diagnostics, and
+    // its original prior chart for the subsequent genuine warm history.
+    let mut seeds=BTreeMap::<usize,(Poser,usize,usize,Vec<f64>,Vec<f64>)>::new();
+    for &j in &evidence_indices {
+        let t=times[j];
+        let old=sample(&asset,&before,t);
+        let seen=row_time(&prepared.samples,t).iter().copied()
+            .chain(contact_rows[j].iter().copied()).collect::<Vec<_>>();
+        let active:Vec<_>=fit.controls.iter().enumerate().filter_map(|(i,c)|
+            (observed(*c,&fit.marks,&seen,t)||(periodic&&t==0.&&observed(*c,&fit.marks,seam_targets,period))).then_some(i)).collect();
+        if active.is_empty(){continue;}
+        let local=Fit{controls:active.iter().map(|&i|fit.controls[i]).collect(),marks:fit.marks.clone(),..fit};
+        let raw=local.parameters(&old,None);
+        let mut wx=vec![];let mut wp=vec![];let mut k=0;
+        for &i in &active {
+            let n=fit.controls[i].len();
+            let (x,p)=history[i].clone().unwrap_or_else(||(raw[k..k+n].to_vec(),raw[k..k+n].to_vec()));
+            wx.extend(x);wp.extend(p);k+=n;
+        }
+        let prior=local.parameters(&old,Some(&wp));
+        let opposite=if t==0. {seam_end.as_ref().map(|p|(p,seam_targets))}else{None};
+        let (pose,it,rank,parameters)=local.solve(&old,&seen,opposite,Some((&wx,&wp)),None,t==0.,spec.iterations)
+            .with_context(||format!("motion fit: observed correction seed at {t}s"))?;
+        let mut k=0;
+        for &i in &active {
+            let c=fit.controls[i];let n=c.len();
+            if real_observed(c,t){
+                corrections[i].push((t,Correction::between(c,&old,&pose,&body)));
+                history[i]=Some((parameters[k..k+n].to_vec(),prior[k..k+n].to_vec()));
+            }
+            k+=n;
+        }
+        seeds.insert(j,(pose,it,rank,parameters,prior));
     }
     let mut tracks = BTreeMap::<String,Vec<[f64;4]>>::new();
     let mut travel = vec![];
@@ -786,12 +887,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     // keys. The serialized continuous track bridges the neighboring keys.
     let mut previous: Vec<Option<(Vec<f64>,Vec<f64>)>> = vec![None;fit.controls.len()];
     let mut gaps=vec![Vec::<f64>::new();fit.controls.len()];
-    for &t in &times {
+    for (j,&t) in times.iter().enumerate() {
         let old = sample(&asset,&before,t);
         let real_seen = row_time(&prepared.samples,t);
         let combined;
         let seen=if grounded {
-            combined=real_seen.iter().copied().chain(contact::at(&anchors,t,contact_cycle)).collect::<Vec<_>>();
+            combined=real_seen.iter().copied().chain(contact_rows[j].iter().copied()).collect::<Vec<_>>();
             combined.as_slice()
         }else{real_seen};
         if !fit.cameras.is_empty() && !seen.is_empty() {
@@ -836,18 +937,37 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             let (x,p)=previous[i].clone().unwrap_or_else(||(raw[k..k+n].to_vec(),raw[k..k+n].to_vec()));
             warm_x.extend(x);warm_prior.extend(p);k+=n;
         }
-        let prior=local.parameters(&old,Some(&warm_prior));
+        let mut prior=local.parameters(&old,Some(&warm_prior));
+        let mut centered=old.clone();
+        let mut shifted=Vec::new();
+        let mut center_controls=vec![];
+        for &i in &active {
+            let c=fit.controls[i];
+            let correction=if !real_observed(c,t) {
+                interpolate_correction(&corrections[i],t,periodic.then_some(period))
+            }else{None};
+            if let Some(correction)=correction {correction.apply(c,&mut centered,&body);center_controls.push(i);}
+            shifted.extend(std::iter::repeat_n(correction.is_some(),c.len()));
+        }
+        let center=local.parameters(&centered,Some(&prior)).into_iter().zip(shifted).map(|(v,on)|on.then_some(v)).collect::<Vec<_>>();
         let (pose,iterations,rank,parameters) = if active.is_empty() {
             (old.clone(),0,0,vec![])
+        } else if let Some((pose,it,rank,parameters,p))=seeds.remove(&j).filter(|_|center_controls.is_empty()) {
+            prior=p;(pose,it,rank,parameters)
         } else {
             let opposite=if t==0. {seam_end.as_ref().map(|p|(p,seam_targets))}else{None};
-            local.solve(&old,seen,opposite,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
+            local.solve(&old,seen,opposite,Some((&warm_x,&warm_prior)),Some(&center),t==0.,spec.iterations)
                 .with_context(||format!("motion fit: sample {t}s"))?
         };
         let mut k=0;
         for &i in &active {
             let n=fit.controls[i].len();
-            previous[i]=Some((parameters[k..k+n].to_vec(),prior[k..k+n].to_vec()));
+            // Synthetic anchor-only keys cannot overwrite genuine
+            // per-control warm history. Never-observed anchor controls
+            // retain their original contact-only warm rule.
+            if real_observed(fit.controls[i],t)||corrections[i].is_empty() {
+                previous[i]=Some((parameters[k..k+n].to_vec(),prior[k..k+n].to_vec()));
+            }
             k+=n;
         }
         let mut limits = vec![];
@@ -878,7 +998,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
             "activeLimits":limits});
         if periodic && t==0. {solve["sharedEndpointTime"]=json!(period);solve["endpointVisible"]=json!(seam_end_observations.len());if grounded {solve["endpointContactTargets"]=json!(seam_end_contacts.len());}}
-        if grounded {solve["visible"]=json!(real_seen.len());solve["contactTargets"]=json!(seen.len()-real_seen.len());}
+        if grounded {solve["visible"]=json!(real_seen.len());solve["contactTargets"]=json!(seen.len()-real_seen.len());
+            if !center_controls.is_empty() {solve["interpolatedCorrectionControls"]=json!(center_controls.iter().map(|&i|if matches!(fit.controls[i],Control::Root){"rootTranslation"}else{&body.names[fit.controls[i].bone()]}).collect::<Vec<_>>());}}
         solves.push(solve);
     }
     let solve_ms = started.elapsed().as_secs_f64()*1000.-setup_ms;
@@ -948,7 +1069,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let max_limit_off = limit_off.values().map(|x|x.0).fold(0.,f64::max);
     let safe = max_limit_off<=0.05;
     let mut report = json!({"clip":spec.clip,"interval":spec.interval,"frame":"recipeWorld","units":"meters","metersPerUnit":meters,
-        "draftGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract draft floor shift before metres; actual export ground/auto pivots may differ",
+        "assembledGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract actual assembled floor lift before metres; future build geometry options can change rig/floor",
         "landmarkMappings":fit.marks[..fit.observed_marks].iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
         "changedTracks":changed,"untouchedTracks":untouched,"rootTranslationSelected":fit_root,"unobservedControlsKept":skipped,
         "unobservedControlAdvisory":{"strategy":"No interior keys at times without an affected positive-confidence landmark; interpolate neighboring keys. Missing endpoints retain authored pose/path. Root at zero is locked.",
@@ -969,7 +1090,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                 "maxChangeFromPriorDeg":d,"maxChangeTime":at})).collect::<Vec<_>>()},
         "candidateSafeForSelectedLimits":safe,"uncertainty":"local Jacobian rank is approximate; missing or ambiguous motion is not recovered. Pose prior and temporal warm start only, no collision/contact or global temporal solve.",
         "timingMs":{"draftAndRead":setup_ms,"solve":solve_ms,"serializedCandidateEvaluation":started.elapsed().as_secs_f64()*1000.-setup_ms-solve_ms},
-        "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare a draft skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});
+        "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare an assembled skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});
     if !fit.cameras.is_empty() {
         report.as_object_mut().unwrap().shift_remove("robustHuberM");
         report["robustHuberSigma"]=json!(fit.huber);
@@ -1004,6 +1125,9 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let (prior,_) = contact::report(&fit,&before,&anchors,contact_cycle);
         let (candidate,anchors_safe) = contact::report(&fit,&after,&anchors,after_cycle);
         let verified=candidate_contact_error.is_none()&&contact::verified(&after,&anchors);
+        report["contactFitClock"]=contact_clock.report();
+        report["contactCorrectionPrior"]=json!({"observationSeedTimes":evidence_indices.len(),"mixedObservationResolves":mixed_seeds,
+            "strategy":"At anchor-only control keys, center pose and warm priors on interpolated real-observation correction; controls without any observed correction retain authored prior. No synthetic landmark residuals."});
         report["contactConstraints"]=json!({
             "before":prior,"after":candidate,"priorTypedContactError":prior_contact_error,
             "candidateTypedContactError":candidate_contact_error,

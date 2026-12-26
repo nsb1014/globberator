@@ -1321,6 +1321,9 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
 /// independently baked root transforms and planar two-link geometry; all
 /// limb segments remain rigid, and the terminal patch counter-turns.
 fn grounded_periodic_fixture()->(Value,Value,gb_tools::BuildResult,V3) {
+    grounded_periodic_fixture_with_offset([0.;3])
+}
+fn grounded_periodic_fixture_with_offset(offset:V3)->(Value,Value,gb_tools::BuildResult,V3) {
     let mut r=rig();
     r["motion"]["fps"]=json!(30);
     r["motion"]["clips"]["act"]=json!({"from":"rest","ground":true,"loop":true,"length":1,
@@ -1335,7 +1338,7 @@ fn grounded_periodic_fixture()->(Value,Value,gb_tools::BuildResult,V3) {
             let parent=if j==0{"pelvis"}else{names[j-1]};
             let mut row=json!({"id":names[j],"parent":parent,"at":offsets[j],"radius":radii[j],
                 "constraint":{"type":"hinge","axis":[0,1,0],"min":-170,"max":170}});
-            if j==2 {row["contacts"]=json!({"heel":[0,-radii[j],-0.02],"sole":[0,-radii[j],0.],"toe":[0,-radii[j],0.02]});}
+            if j==2 {row["contacts"]=json!({"heel":add([0.,-radii[j],-0.02],offset),"sole":add([0.,-radii[j],0.],offset),"toe":add([0.,-radii[j],0.02],offset)});}
             joints.push(row);
         }
     }
@@ -1551,4 +1554,191 @@ fn late_ground_contact_keeps_authored_sample_on_same_encoded_baked_tick() {
     let e=invoke(&r,&o,"landmark-grounded-late-clock-duplicate").unwrap_err().to_string();
     assert!(e.contains("authored observation times must be distinguishable"),"{e}");
     println!("late contact: authored {t}s retained; baked {encoded:.12}s shares tick; duplicate authored observation refused");
+}
+
+/// Actual target exports give all three joints' trajectories. A sole-only
+/// anchor is underdetermined (the terminal contact is off-pivot), so the
+/// synthetic half-rate keys must preserve the observed motion's correction
+/// instead of pulling the chain back to the authored neutral pose.
+fn sparse_grounded_observations(target:&gb_tools::BuildResult,anchors:&Value,times:&[f64])->Value {
+    let g=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let mut anchors=anchors.clone();
+    for a in anchors.as_object_mut().unwrap().values_mut() {
+        a.as_object_mut().unwrap().shift_remove("heelM");
+        a.as_object_mut().unwrap().shift_remove("toeM");
+    }
+    let names=["wrap_root","wrap_mid","wrap_sole","inner_root","inner_mid","inner_sole"];
+    let mut marks=serde_json::Map::new();
+    for &n in &names {
+        marks.insert(n.into(),json!({"bone":n}));
+        // An actual bone-local observation identifies terminal orientation
+        // even when the contact alone has unconstrained rotations.
+        marks.insert(format!("{n}_off"),json!({"bone":n,"offsetM":[0.025,0.01,0.017]}));
+    }
+    let samples:Vec<_>=times.iter().map(|&t|{
+        let j=g.joint_transforms(Some("act"),t).unwrap();
+        let points=marks.iter().map(|(n,m)|{
+            let b=j.iter().find(|b|b.name==m["bone"].as_str().unwrap()).unwrap();
+            let offset:V3=m.get("offsetM").map_or([0.;3],|v|serde_json::from_value(v.clone()).unwrap());
+            let p=(0..3).fold(sub(b.position,[0.,floor,0.]),|p,k|add(p,scale(b.basis[k],offset[k])));
+            (n.clone(),json!({"position":p}))
+        }).collect::<serde_json::Map<_,_>>();
+        json!({"time":t,"points":points})
+    }).collect();
+    json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1],
+        "rotations":names,"landmarks":marks,"samples":samples,"contactAnchors":anchors})
+}
+
+#[test]
+fn sparse_grounded_motion_preserves_all_joint_pose_and_speed_at_half_rate(){
+    let (r,anchors,target,lap)=grounded_periodic_fixture_with_offset([0.012,0.,0.016]);
+    let times:Vec<_>=(0..=15).map(|i|i as f64/15.).collect();
+    let o=sparse_grounded_observations(&target,&anchors,&times);
+    let (v,dir)=invoke(&r,&o,"landmark-sparse-grounded-all-joints").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],true);
+    assert_eq!(v["summary"]["observations"],16*12);
+    assert!(v["solves"].as_array().unwrap().iter().any(|s|s["visible"]==0&&s["contactTargets"].as_u64().unwrap_or(0)>0
+        &&s["interpolatedCorrectionControls"].as_array().is_some_and(|x|!x.is_empty())));
+    let candidate=common::read_json(&dir.join("recipe.json"));
+    let out=built(&candidate);assert_eq!(out.report["validation"]["errors"],0);
+    let known=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let actual=gb_render::scene::GlbAsset::load(&out.glb).unwrap();
+    let names=["wrap_root","wrap_mid","wrap_sole","inner_root","inner_mid","inner_sole"];
+    let mut max_position=0f64;let mut max_angle=0f64;
+    for i in 0..=60{
+        let t=i as f64/60.;
+        let a=actual.joint_transforms(Some("act"),t).unwrap();
+        let b=known.joint_transforms(Some("act"),t).unwrap();
+        for n in names {
+            let a=a.iter().find(|j|j.name==n).unwrap();let b=b.iter().find(|j|j.name==n).unwrap();
+            max_position=max_position.max(len(sub(a.position,b.position)));
+            max_angle=max_angle.max(angle_basis(a.basis,b.basis));
+        }
+    }
+    let mut worst_speed_delta=0f64;let mut highest_known=0f64;let mut highest_fitted=0f64;
+    for n in names {
+        let (ta,qa,na)=local_channel(&actual,n,"rotation");
+        let (tb,qb,nb)=local_channel(&known,n,"rotation");
+        assert_eq!(ta,tb);assert_eq!((na,nb),(4,4));
+        let speeds=|q:&[f64]|q.chunks_exact(4).collect::<Vec<_>>().windows(2).enumerate().map(|(i,w)|{
+            let a:Quat=w[0].try_into().unwrap();let b:Quat=w[1].try_into().unwrap();
+            2.*quat_normalize(a).iter().zip(quat_normalize(b)).map(|(x,y)|x*y).sum::<f64>().abs().min(1.).acos().to_degrees()/(ta[i+1]-ta[i])
+        }).collect::<Vec<_>>();
+        let a=speeds(&qa);let b=speeds(&qb);
+        for (x,y) in a.iter().zip(b.iter()){
+            worst_speed_delta=worst_speed_delta.max((x-y).abs());highest_known=highest_known.max(*y);highest_fitted=highest_fitted.max(*x);
+        }
+    }
+    let floor=out.report["groundShift"].as_f64().unwrap()*0.8;
+    let mut worst_anchor=0f64;
+    for (label,foot,a,z) in [("cross_seam","wrap_sole",42,72),("interior","inner_sole",18,36)] {
+        let want:V3=serde_json::from_value(anchors[label]["positionM"].clone()).unwrap();
+        for i in a..=z {
+            let u=i as f64/60.;let (t,shift)=if u>1.{(u-1.,lap)}else{(u,[0.;3])};
+            let j=actual.joint_transforms(Some("act"),t).unwrap();
+            let p=add(sub(j.iter().find(|j|j.name==format!("socket_{foot}")).unwrap().position,[0.,floor,0.]),shift);
+            worst_anchor=worst_anchor.max(len(sub(p,want)));
+        }
+    }
+    println!("sparse planted actual: all joints position max {max_position:.6}m; angle {max_angle:.4}°; known/fitted peak {highest_known:.2}/{highest_fitted:.2}°/s, speed error {worst_speed_delta:.2}°/s; sole max {worst_anchor:.6}m");
+    assert!(max_position<0.005&&max_angle<3.,"{max_position}m {max_angle}°");
+    assert!(worst_speed_delta<40.&&highest_fitted<highest_known+40.);
+    assert!(worst_anchor<0.003);
+    std::fs::write(dir.join("candidate.glb"),&out.glb).unwrap();
+    std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+}
+
+#[test]
+fn near_plant_events_coalesce_only_synthetic_keys_and_measure_exact_boundary(){
+    let (r,anchors,target,_)=grounded_periodic_fixture_with_offset([0.012,0.,0.016]);
+    let mut times:Vec<_>=(0..=15).map(|i|i as f64/15.).collect();
+    times.push(0.7);times.sort_by(f64::total_cmp);
+    let o=sparse_grounded_observations(&target,&anchors,&times);
+    for delta in [0.000001,0.0001,0.001,0.003] {
+        let mut r=r.clone();
+        let t=0.7+delta;
+        r["motion"]["clips"]["act"]["ops"].as_array_mut().unwrap().iter_mut()
+            .find(|op|op["id"]=="cross_seam").unwrap()["at"]=json!(t);
+        let (v,dir)=invoke(&r,&o,&format!("landmark-near-plant-{delta}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],true);
+        let merged=v["contactFitClock"]["mergedEvents"].as_array().unwrap();
+        assert!(merged.iter().any(|m|m["eventTime"].as_f64()==Some(t)),"{merged:?}");
+        let p=v["contactConstraints"]["after"]["plants"].as_array().unwrap().iter().find(|p|p["plant"]=="cross_seam").unwrap();
+        assert_eq!(p["interval"][0],json!(t));
+        let candidate=common::read_json(&dir.join("recipe.json"));
+        let keys=candidate["motion"]["clips"]["act"]["tracks"]["bone:wrap_root.rotation"]["keys"].as_array().unwrap();
+        assert!(keys.iter().any(|k|k[0]==0.7));
+        assert!(!keys.iter().any(|k|k[0]==t));
+        let b=built(&candidate);assert_eq!(b.report["validation"]["errors"],0);
+        let actual=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        let floor=b.report["groundShift"].as_f64().unwrap()*0.8;
+        let j=actual.joint_transforms(Some("act"),t).unwrap();
+        let p=sub(j.iter().find(|j|j.name=="socket_wrap_sole").unwrap().position,[0.,floor,0.]);
+        let want:V3=serde_json::from_value(anchors["cross_seam"]["positionM"].clone()).unwrap();
+        assert!(len(sub(p,want))<0.003);
+    }
+}
+
+#[test]
+fn free_fit_uses_actual_mesh_centered_pivots_not_nominal_layout(){
+    let mut r=rig();
+    r["scale"]["metersPerUnit"]=json!(0.37);
+    r["spine"]=json!([
+        {"id":"r0","y":0.6,"z":-0.43,"w":0.17,"h":0.18},
+        {"id":"r1","y":0.6,"z":0.3,"w":0.17,"h":0.18}
+    ]);
+    r["limbs"]=json!([{"uid":"lever","role":"arm","mirror":false,"dynamics":false,
+        "mount":{"bind":["r0","r1",0.25],"theta":-22,"frame":"world","depth":0.8},
+        "segments":[[0.,-0.2,0.07],[0.,-0.18,-0.08],[0.,-0.09,0.08]],
+        "radii":[0.095,0.075,0.045,0.035],"rootBlend":0.05,
+        "joints":["upper","middle","lower"],"terminal":"tip"}]);
+    let draft=gb_rig::asset::draft(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let names=draft.layout.limbs.iter().find(|(_,l)|l.uid=="lever").unwrap().1.bones.clone();
+    let rest=built(&r);
+    let assembled=gb_render::scene::GlbAsset::load(&rest.glb).unwrap();
+    let floor=rest.report["groundShift"].as_f64().unwrap()*0.37;
+    let nominal=scale(sub(draft.bone(&names[0]).unwrap().rest,[0.,draft.ground,0.]),0.37);
+    let actual=sub(assembled.joint_transforms(None,0.).unwrap().iter().find(|j|j.name==names[0]).unwrap().position,[0.,floor,0.]);
+    let shift=len(sub(nominal,actual));
+    assert!(shift>0.01,"fixture must have a meaningful fitted pivot shift: {shift}");
+    let mut target=r.clone();
+    target["motion"]["clips"]["act"]["tracks"][format!("bone:{}.rotation",names[0])]=
+        json!({"keys":[[0,4,5,-3],[0.6,-25,8,7],[1.2,8,-3,10]],"interpolation":"continuous"});
+    let known=built(&target);
+    let target=gb_render::scene::GlbAsset::load(&known.glb).unwrap();
+    let mut landmarks=serde_json::Map::new();
+    for (name,offset) in [("head",[0.,0.,0.]),("side",[0.03,0.02,0.]),("forward",[0.,0.02,0.04])] {
+        landmarks.insert(name.into(),json!({"bone":names[0],"offsetM":offset}));
+    }
+    let samples:Vec<_>=[0.,0.2,0.4,0.6,0.8,1.,1.2].into_iter().map(|t|{
+        let j=target.joint_transforms(Some("act"),t).unwrap();
+        let j=j.iter().find(|j|j.name==names[0]).unwrap();
+        let points=landmarks.iter().map(|(n,m)|{
+            let offset:V3=serde_json::from_value(m["offsetM"].clone()).unwrap();
+            let p=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+            (n.clone(),json!({"position":p}))
+        }).collect::<serde_json::Map<_,_>>();
+        json!({"time":t,"points":points})
+    }).collect();
+    let o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":[names[0]],"landmarks":landmarks,"samples":samples});
+    let (v,dir)=invoke(&r,&o,"landmark-free-actual-centered").unwrap();
+    assert_eq!(v["candidateWritten"],true);
+    assert!((v["assembledGroundShiftM"].as_f64().unwrap()-floor).abs()<1e-7);
+    assert!(v["summary"]["afterRmsM"].as_f64().unwrap()<0.001);
+    let b=built(&common::read_json(&dir.join("recipe.json")));
+    let g=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let mut error=0f64;
+    for i in 0..=72 {
+        let a=g.joint_transforms(Some("act"),i as f64/60.).unwrap();
+        let b=target.joint_transforms(Some("act"),i as f64/60.).unwrap();
+        error=error.max(len(sub(a.iter().find(|j|j.name==names[1]).unwrap().position,b.iter().find(|j|j.name==names[1]).unwrap().position)));
+    }
+    println!("free actual pivot shift {shift:.6}m, exported child error {error:.6}m; setup {}ms",v["timingMs"]["draftAndRead"]);
+    assert!(error<0.003);
+    assert_eq!(b.report["validation"]["errors"],0);
+    std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
 }

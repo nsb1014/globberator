@@ -172,44 +172,67 @@ impl Anchor {
     }
 }
 
-/// Include actual baked keys within contact intervals and the exact plant and
-/// release boundaries, not a hidden global resampling of free motion.
-pub(super) fn add_times(anchors:&[Anchor],clip:&Clip,times:&mut Vec<f64>,cycle:Option<Cycle>)->Result<()> {
-    for a in anchors {
+/// Synthetic boundaries may share an original authored observation key;
+/// retain the anchor's exact physical boundary for measurement.
+#[derive(Default)]
+pub(super) struct FitClock {
+    merged:Vec<(f64,usize,f64)>,
+    pub(super) coalesced_baked:usize,
+    pub(super) window:f64,
+}
+impl FitClock {
+    pub(super) fn report(&self)->Value {
+        json!({"windowSeconds":self.window,"mergedEvents":self.merged.iter().map(|(key,i,event)|
+            json!({"keyTime":key,"anchorIndex":i,"eventTime":event})).collect::<Vec<_>>(),
+            "coalescedBakedKeys":self.coalesced_baked,
+            "strategy":"Synthetic event/baked keys within one quarter of the actual baked frame may share an original authored key; exact physical boundaries remain independently measured."})
+    }
+}
+/// Include actual baked keys within contact windows and distinct event
+/// boundaries. Never merge two authored observations with each other.
+pub(super) fn add_times(anchors:&[Anchor],clip:&Clip,times:&mut Vec<f64>,cycle:Option<Cycle>)->Result<FitClock> {
+    let authored=times.clone();
+    let window=clip.times.windows(2).map(|w|w[1] as f64-w[0] as f64)
+        .filter(|d|*d>0.).reduce(f64::min).unwrap_or(0.)*0.25;
+    let near=|t:f64|authored.iter().copied().filter(|u|(*u-t).abs()<=window||*u as f32==t as f32)
+        .min_by(|a,b|(a-t).abs().total_cmp(&(b-t).abs()).then(a.total_cmp(b)));
+    let mut clock=FitClock{window,..Default::default()};
+    for (i,a) in anchors.iter().enumerate() {
         for t in [a.start,a.end_local] {
-            // Preserve actual authored observations as the key when a
-            // synthetic boundary encodes to the same clock tick.
-            if !times.iter().any(|u|*u as f32==t as f32) {times.push(t);}
+            if let Some(key)=near(t).or_else(||times.iter().copied().find(|u|*u as f32==t as f32)) {
+                if key!=t {clock.merged.push((key,i,t));}
+            }else{times.push(t);}
         }
     }
     times.sort_by(f64::total_cmp);times.dedup();
     ensure!(times.len()<=128,"motion fit: planted boundaries plus observations exceed the 128 sample bound");
-    // Avoid nearly duplicate keys when a declared time differs from its
-    // f32 encoded clock by a few ns. Preserve authored observation/event times.
     for t in clip.times.iter().map(|&t|(t as f64).min(clip.duration)){
-        if anchors.iter().any(|a|a.laps(t,cycle).next().is_some()) && !times.iter().any(|u|*u as f32==t as f32||(*u-t).abs()<1e-7) {
+        if !anchors.iter().any(|a|a.laps(t,cycle).next().is_some()) {continue;}
+        if near(t).is_some() {
+            if !times.contains(&t) {clock.coalesced_baked+=1;}
+        }else if !times.iter().any(|u|*u as f32==t as f32||(*u-t).abs()<1e-7) {
             times.push(t);
             ensure!(times.len()<=128,"motion fit: planted baked keys plus observations exceed the 128 sample bound; shorten the direct clip");
         }
     }
-    Ok(())
+    Ok(clock)
 }
-
-pub(super) fn at(anchors:&[Anchor],t:f64,cycle:Option<Cycle>)->Vec<Target>{
-    // In a stationary whole-lap window, t and t+period can both be its
-    // endpoints. Do not double its weight for the same target.
-    let mut out=vec![];
-    for a in anchors {
-        for (_,lap) in a.laps(t,cycle) {
-            for target in &a.targets {
-                let p=Target{position:sub(target.position,lap),..*target};
-                if !out.iter().any(|old:&Target|old.mark==p.mark&&old.position==p.position) {out.push(p);}
-            }
+fn append_targets(out:&mut Vec<Target>,a:&Anchor,t:f64,cycle:Option<Cycle>) {
+    for (_,lap) in a.laps(t,cycle) {
+        for target in &a.targets {
+            let p=Target{position:sub(target.position,lap),..*target};
+            if !out.iter().any(|old:&Target|old.mark==p.mark&&old.position==p.position) {out.push(p);}
         }
+    }
+}
+pub(super) fn at(anchors:&[Anchor],t:f64,cycle:Option<Cycle>,clock:&FitClock)->Vec<Target>{
+    let mut out=vec![];
+    for a in anchors {append_targets(&mut out,a,t,cycle);}
+    for &(key,i,event) in &clock.merged {
+        if key==t {append_targets(&mut out,&anchors[i],event,cycle);}
     }
     out
 }
-
 /// Strip only check-only plant/release ops from an internal clone. The input
 /// and eventual written candidate always retain their original ops.
 pub(super) fn without_checks(recipe:&Recipe,clip:&str)->Result<Recipe>{
@@ -281,4 +304,23 @@ pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor],cycle:Option<Cycle>)-
 pub(super) fn verified(clip:&Clip,anchors:&[Anchor])->bool {
     let Some(rows)=clip.report["typedContacts"].as_array() else{return false};
     anchors.iter().all(|a|rows.iter().any(|r|r["op"]==a.id&&r["limb"]==a.support&&r["type"]=="plant"&&r["verified"]==true))
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    #[test]
+    fn synthetic_event_merges_but_nearby_authored_keys_remain_distinct() {
+        let clip=Clip{name:"clock".into(),duration:1.,times:(0..=30).map(|i|i as f32/30.).collect(),
+            tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
+        let anchor=Anchor{id:"plant".into(),support:"probe".into(),start:0.701,end:0.9,end_local:0.9,end_second_lap:false,
+            targets:vec![Target{mark:0,view:None,position:[0.;3],sigma:1.,confidence:100.,contact:true}],
+            marker_names:vec!["sole".into()],height_tolerance_m:0.002,lateral_tolerance_m:0.01};
+        let mut times=vec![0.,0.7,0.7002,1.];
+        let clock=add_times(&[anchor],&clip,&mut times,None).unwrap();
+        assert!(times.contains(&0.7)&&times.contains(&0.7002));
+        assert!(!times.contains(&0.701));
+        assert_eq!(clock.merged,vec![(0.7002,0,0.701)]);
+        assert_eq!(clock.window,clip.times.windows(2).map(|w|w[1] as f64-w[0] as f64).reduce(f64::min).unwrap()*0.25);
+    }
 }

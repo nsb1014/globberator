@@ -12,8 +12,9 @@ driven or chained overlapping rotations, or partial-clip edit yet. It never chan
 3D observations use **metres**, in `recipeWorld` (+X lateral, +Y up, +Z forward,
 before the automatic floor lift). Set explicit positive
 `scale.metersPerUnit` in the recipe. To use points from a game GLB, subtract
-the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting uses a draft rig; exported
-auto pivots and floor alignment may differ. An offset is in metres in the
+the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting assembles the actual rig once under recipe/default build options,
+including automatic pivots and floor alignment, then reuses it for the
+fit and recorded candidate. Keep later build geometry options consistent. An offset is in metres in the
 bone's translation-only bind axes, not a surface pixel or an anatomical joint
 frame. Zero offset observes the joint pivot.
 
@@ -101,11 +102,12 @@ The deterministic damped fit uses all visible mapped points at each time,
 joint constraints, a small authored-pose prior, robust residual weighting
 (`huberM` for 3D, default 0.04 m; `huberSigma` for calibrated views), and a warm start from the previous correction.
 It is not a global temporal optimizer. It accepts 1–128 samples, 1–32
-landmarks, at most 48 selected DOFs, up to 40 iterations per sample
+landmarks, at most 48 selected DOFs (for a larger rig, fit the spine first
+and then legs from that editable candidate if useful), up to 40 iterations per sample
 (`iterations`, default 24), and limits total skeleton and normal-equation work.
 
 The output directory contains `landmark_fit.json` and, if selected joint
-limit checks hold on the recorded draft keys and midpoints, ordinary
+limit checks hold on the recorded keys and midpoints, ordinary
 `recipe.json`. The residuals are evaluated by reparsing and recording that
 candidate; midpoint targets are interpolated, not independently measured.
 Rank estimates and active limits show ambiguity, not proof of a unique
@@ -207,9 +209,8 @@ residual relative to measured landmarks, but never uses Huber outlier
 discount. Camera-mode observations and metric contact anchors are not mixed
 in this route. Contacts-only fitting can set `landmarks:{},samples:[]`.
 
-This optional grounded route assembles the asset once under recipe/default
-build options, since the draft floor and automatic pivots may differ from
-the real mesh. It uses the existing recorder's sole and actual export
+The fitter assembles the asset once under recipe/default build options,
+since nominal floor and automatic pivots may differ from the real mesh. It uses the existing recorder's sole and actual export
 support descriptors; mismatched user socket overrides or unresolved contact
 points are refused, not guessed. The initial scope is axial rigs with
 genuine heel/toe support patches and only plant/release ops in the selected
@@ -221,7 +222,14 @@ The solver includes joint and root controls affecting explicitly anchored
 points at plant/release boundaries and baked keys, even where no separate
 landmarks were observed. The existing bounded 128-sample/work limits apply
 to the combined sample times; shorten the clip or select fewer joints if
-refused. `contactConstraints` reports actual marker height, lateral anchor
+refused. At an anchor-only synthetic key, the solver centers pose/warm
+priors on the neighboring actual observation's fitted correction (wrapped
+across the shared seam for loops), not a new landmark residual or a reset
+to the original pose. Fully observed solves are reused. A synthetic event
+or baked key within a quarter of the actual frame can share a nearby
+authored observation key; distinct observations remain distinct and exact
+physical plant/release boundaries remain independently measured.
+`contactConstraints` reports actual marker height, lateral anchor
 error and lateral drift at baked keys, midpoints and interval boundaries
 before and after. The tolerances use the recorder's existing neutral-plant
 height (1% of limb length) and lateral drift (5% of limb length); the explicit

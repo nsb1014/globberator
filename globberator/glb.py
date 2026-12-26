@@ -4,6 +4,7 @@ Used by `pf glb compare` and the `pf glb import` checks, which must run where
 `bpy` is not installed. Only what those checks need is supported: one
 binary chunk, accessors, node hierarchy, skins and linear/step animation.
 """
+import hashlib
 import json
 import struct
 
@@ -16,9 +17,11 @@ _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "M
 class Glb:
     """A loaded GLB: `json` (the glTF document) and `bin` (the binary chunk)."""
 
-    def __init__(self, path):
+    def __init__(self, path, expected_sha256=None):
         with open(path, "rb") as stream:
             data = stream.read()
+        if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+            raise ValueError(f"{path} SHA256 changed; use the exact kept GLB")
         if len(data) < 12 or data[:4] != b"glTF":
             raise ValueError(f"{path} is not a binary glTF file")
         self.path = str(path)

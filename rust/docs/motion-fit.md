@@ -302,8 +302,12 @@ error and lateral drift at baked keys, midpoints and interval boundaries
 before and after. The tolerances use the recorder's existing neutral-plant
 height (1% of limb length) and lateral drift (5% of limb length); the explicit
 world anchor is checked against the same bounds. A candidate is written only
-if those requested contact constraints, selected joint limits and the
-original typed plant checks actually hold on the serialized candidate.
+if selected joint limits and the original typed plant checks hold on the
+serialized candidate. The optional fit anchors can still be unmet:
+`contactConstraints.anchorsMet:false` and
+`candidateSatisfiesContactIntent:false` explicitly identify that best-effort
+editable draft, with unchanged tolerances and every residual retained. It
+can be previewed and adjusted, but is not an accepted or checked delivery.
 An invalid initial plant can be diagnosed on an internal copy without the
 check-only ops; the input and written candidate retain all original ops.
 The report names any existing typed-contact error and the unmet marker

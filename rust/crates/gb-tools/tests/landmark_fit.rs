@@ -1290,6 +1290,55 @@ fn grounded_fit_preserves_actual_support_while_root_or_joints_move() {
 }
 
 #[test]
+fn grounded_fit_writes_editable_draft_for_unmet_anchor_when_typed_plant_is_valid() {
+    let (rest,_,anchors,target)=grounded_fixture();
+    let mut o=grounded_observations(&target,&anchors,json!(["a"]),false);
+    // A valid stationary patch cannot reach a different world anchor with
+    // only an unrelated joint selected. The existing typed plant must pass
+    // but the requested fit objective must remain visibly unmet.
+    for key in ["positionM","heelM","toeM"] {
+        let x=o["contactAnchors"]["plant"][key][0].as_f64().unwrap();
+        o["contactAnchors"]["plant"][key][0]=json!(x+0.5);
+    }
+    let (v,dir)=invoke(&rest,&o,"landmark-grounded-unmet-anchor-draft").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["candidateSafeForSelectedLimits"],true);
+    assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],true);
+    assert_eq!(v["contactConstraints"]["anchorsMet"],false);
+    assert_eq!(v["contactConstraints"]["candidateSatisfiesContactIntent"],false);
+    assert!(v["contactConstraints"]["candidateTypedContactError"].is_null());
+    assert!(v["next"].as_str().unwrap().contains("not an accepted or checked delivery"));
+    let c=common::read_json(&dir.join("recipe.json"));
+    let original=common::read_json(&dir.parent().unwrap().join("r.json"));
+    assert_eq!(c["motion"]["clips"]["act"]["ops"],original["motion"]["clips"]["act"]["ops"]);
+    assert_eq!(c["motion"]["clips"]["act"]["ground"],true);
+    assert_eq!(c["skeleton"],original["skeleton"]);
+    let b=built(&c);
+    assert_eq!(b.report["validation"]["errors"],0);
+    let actual=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    assert_eq!(actual.glb.json["meshes"].as_array().unwrap().len(),3);
+    let floor=b.report["groundShift"].as_f64().unwrap()*0.8;
+    let plant=&v["contactConstraints"]["after"]["plants"][0];
+    let tolerance=plant["lateralToleranceM"].as_f64().unwrap();
+    let mut max=0f64;
+    for (name,key) in [("socket_probe","positionM"),("contact_probe_heel","heelM"),("contact_probe_toe","toeM")] {
+        let wanted:V3=serde_json::from_value(o["contactAnchors"]["plant"][key].clone()).unwrap();
+        let worst=(12..=48).map(|i|{
+            let joints=actual.joint_transforms(Some("act"),i as f64/60.).unwrap();
+            let p=sub(joints.iter().find(|j|j.name==name).unwrap().position,[0.,floor,0.]);
+            let delta=sub(p,wanted);
+            delta[0].hypot(delta[2])
+        }).fold(0.,f64::max);
+        let row=plant["markers"].as_array().unwrap().iter().find(|r|r["marker"]==name).unwrap();
+        assert_eq!(row["withinTolerance"],false);
+        assert!(worst>tolerance&&(worst-row["maxLateralAnchorErrorM"].as_f64().unwrap()).abs()<1e-6);
+        max=max.max(worst);
+    }
+    println!("unmet anchor: actual GLB peak lateral error {max:.6}m, original typed plant verified; editable draft saved");
+    std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+}
+
+#[test]
 fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     let (_rest,swept,anchors,target)=grounded_fixture();
     let mut o=grounded_observations(&target,&anchors,json!(["a"]),false);
@@ -1300,6 +1349,7 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     assert!(!dir.join("recipe.json").exists());
     assert_eq!(v["contactConstraints"]["candidateSatisfiesContactIntent"],false);
     assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],false);
+    assert_eq!(v["contactConstraints"]["anchorsMet"],false);
     assert!(v["contactConstraints"]["candidateTypedContactError"].is_string());
     assert!(v["contactConstraints"]["after"]["plants"][0]["markers"][0]["maxLateralAnchorErrorM"].as_f64().unwrap()>0.03);
     // Wrong floor, unknown or missing anchor ids and non-support socket

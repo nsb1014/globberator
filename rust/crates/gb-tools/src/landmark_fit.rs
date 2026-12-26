@@ -1186,7 +1186,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "candidateTypedContactError":candidate_contact_error,
             "candidateTypedContacts":after.report["typedContacts"],"existingTypedContactsVerified":verified,
             "strategy":"Explicit world anchor targets use quadratic physical residuals jointly with observed metre targets; no robust outlier discount.",
-            "candidateSatisfiesContactIntent":anchors_safe&&verified
+            "anchorsMet":anchors_safe,"candidateSatisfiesContactIntent":anchors_safe&&verified
         });
         report.as_object_mut().unwrap().shift_remove("draftGroundShiftM");
         report["assembledGroundShiftM"]=json!(asset.ground*meters);
@@ -1232,8 +1232,12 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
     let report_out=out.join("landmark_fit.json");
     ensure!(!recipe_out.exists() && !report_out.exists(),"motion fit: choose an output folder without recipe.json or landmark_fit.json");
     let safe=report["candidateSafeForSelectedLimits"]==true
-        && report["contactConstraints"]["candidateSatisfiesContactIntent"]!=false;
+        && (report.get("contactConstraints").is_none()
+            || report["contactConstraints"]["existingTypedContactsVerified"]==true);
     report["candidateWritten"]=json!(safe);
+    if safe && report["contactConstraints"]["anchorsMet"]==false {
+        report["next"]=json!("Best-effort editable draft: original typed plant checks and selected limits hold, but requested world anchor tolerances were not met. Preview the draft and inspect the unmet marker/time residuals; adjust feasible targets/DOFs or edit the pose. This is not an accepted or checked delivery.");
+    }
     if safe {
         fs::write(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;
         report["candidate"]=json!(recipe_out);

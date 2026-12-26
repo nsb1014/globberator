@@ -258,6 +258,7 @@ fn gaps(offsets: &[f64], duty: f64, min: usize) -> Vec<[f64; 2]> {
 /// Compile a support-group gait into the walk solver's style controls.
 ///
 /// `gait`: groups (pattern or explicit), duty (stance fraction per support),
+/// optional touchdownPhases (one normalized touchdown per group),
 /// frequencyHz or period (s), stride (grounded recipe units travelled per
 /// cycle), footRoll (scale) and aerial (allow deliberate flight intervals).
 pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, Value, Vec<Value>)> {
@@ -265,8 +266,8 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     ensure!(gait.is_object(), "motion.clips.{name}.gait: expected an object");
     for key in gait.as_object().unwrap().keys() {
         ensure!(
-            matches!(key.as_str(), "groups" | "duty" | "frequencyHz" | "period" | "stride" | "footRoll" | "aerial"),
-            "motion.clips.{name}.gait.{key}: unknown field; fields: groups, duty, frequencyHz, period, stride, footRoll, aerial"
+            matches!(key.as_str(), "groups" | "touchdownPhases" | "duty" | "frequencyHz" | "period" | "stride" | "footRoll" | "aerial"),
+            "motion.clips.{name}.gait.{key}: unknown field; fields: groups, touchdownPhases, duty, frequencyHz, period, stride, footRoll, aerial"
         );
     }
     let base = j::s(spec, "base").unwrap_or("walk");
@@ -299,10 +300,23 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
         ensure!(s.is_finite() && s > 0., "motion.clips.{name}.gait.stride: expected a positive distance");
     }
     let aerial = gait["aerial"].as_bool().unwrap_or(false);
+    // The walk engine uses an offset added to the cycle clock, so its
+    // touchdown is (-offset) mod 1. Preserve historical group offsets
+    // when the new, explicitly touchdown-based field is absent.
+    let group_offsets: Vec<f64> = if let Some(v) = gait.get("touchdownPhases") {
+        let phases = v.as_array().with_context(|| format!("motion.clips.{name}.gait.touchdownPhases: expected an array of {n} phases"))?;
+        ensure!(phases.len() == n, "motion.clips.{name}.gait.touchdownPhases: expected {n} phases, one per group");
+        phases.iter().enumerate().map(|(k, v)| {
+            let p = v.as_f64().filter(|p| p.is_finite() && (0. .. 1.).contains(p))
+                .with_context(|| format!("motion.clips.{name}.gait.touchdownPhases[{k}]: expected a finite phase in [0, 1)"))?;
+            Ok(if p == 0. { 0. } else { 1. - p })
+        }).collect::<Result<_>>()?
+    } else {
+        (0..n).map(|k| k as f64 / n as f64).collect()
+    };
     let mut offsets = Map::new();
     let mut phases = vec![];
-    for (k, group) in groups.iter().enumerate() {
-        let phase = k as f64 / n as f64;
+    for (group, &phase) in groups.iter().zip(&group_offsets) {
         for key in group {
             offsets.insert(key.clone(), json!({"walk": phase}));
             phases.push(phase);
@@ -354,7 +368,16 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     if let Some(o) = out.as_object_mut() {
         o.remove("gait");
     }
-    let report = json!({"pattern":pattern,"groups":groups,"phases":(0..n).map(|k| k as f64/n as f64).collect::<Vec<_>>(),
+    let touchdown_phases: Vec<f64> = group_offsets.iter().map(|&o| (-o).rem_euclid(1.)).collect();
+    // The walk planner still models support transfer on the ground.
+    // Deliberate gaps are allowed by the schedule, not evidence of a
+    // feasible airborne center-of-mass trajectory or landing.
+    if !unsupported.is_empty() {
+        diagnostics.push(json!({"code":"motion.aerialScheduleOnly","severity":"info",
+            "path":format!("/motion/clips/{name}/gait/aerial"),
+            "next":"Deliberate unsupported intervals are scheduled, but the walk planner does not solve flight or landing dynamics; inspect actual motion and infeasibility warnings."}));
+    }
+    let report = json!({"pattern":pattern,"groups":groups,"phases":group_offsets,"touchdownPhases":touchdown_phases,
         "duty":duty,"dutyDefaulted":gait.get("duty").is_none(),
         "frequencyHz":hz,"naturalFrequencyHz":natural,"stride":stride,"strideUnits":"grounded recipe units per cycle",
         "smallestGroup":largest,"aerial":aerial,"aerialIntervals":unsupported,

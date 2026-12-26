@@ -46,7 +46,7 @@ fn upright(deg: f64, by: f64) -> Value {
     let mut r = json!({"format": "globberator.recipe", "version": 1, "name": "upright", "clay": {"voxel": 0.014, "smoothing": 3, "weightFalloff": 0.02},
         "spine": [{"id": "s0", "y": 0.9, "z": 0, "w": 0.15, "h": 0.12}, {"id": "s1", "y": 1.1, "z": 0, "w": 0.14, "h": 0.11}, {"id": "s2", "y": 1.32, "z": 0, "w": 0.17, "h": 0.12}, {"id": "s3", "y": 1.45, "z": 0, "w": 0.13, "h": 0.1}, {"id": "s4", "y": 1.6, "z": 0, "w": 0.07, "h": 0.07}],
         "rig": {"spine": [{"name": "pelvis", "station": "s0"}, {"name": "belly", "station": "s1"}, {"name": "chest", "station": "s2"}, {"name": "head", "station": "s4"}]},
-        "body": {"part": "spine_body", "params": {"caps": true, "samples": 48, "blend": 0.05}}, "parts": [],
+        "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
             "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
     clip(&mut r, json!({"bone:arm_0_L.rotation": press(0.0, 0.0, -by), "bone:arm_0_R.rotation": press(0.0, 0.0, by)}));
@@ -59,7 +59,7 @@ fn striding(deg: f64, by: f64) -> Value {
     let mut r = json!({"format": "globberator.recipe", "version": 1, "name": "striding", "clay": {"voxel": 0.014, "smoothing": 3, "weightFalloff": 0.02},
         "spine": [{"id": "s1", "y": 0.74, "z": -0.42, "w": 0.15, "h": 0.17}, {"id": "s2", "y": 0.74, "z": -0.1, "w": 0.16, "h": 0.17}, {"id": "s3", "y": 0.76, "z": 0.25, "w": 0.15, "h": 0.19}, {"id": "s5", "y": 1.0, "z": 0.6, "w": 0.07, "h": 0.08}],
         "rig": {"spine": [{"name": "pelvis", "station": "s1"}, {"name": "belly", "station": "s2"}, {"name": "chest", "station": "s3"}, {"name": "head", "station": "s5"}]},
-        "body": {"part": "spine_body", "params": {"caps": true, "samples": 48, "blend": 0.05}}, "parts": [],
+        "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "hind", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s1", "s2", 0.1], "theta": -20, "depth": 0.55, "frame": "world"},
             "segments": [seg(0.03, -0.3, 0.08), seg(0.0, -0.28, -0.12)], "radii": [0.1, 0.07, 0.045], "rootBlend": 0.06}]});
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(by, 0.0, 0.0), "bone:hind_0_R.rotation": press(by, 0.0, 0.0)}));

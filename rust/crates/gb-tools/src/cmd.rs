@@ -328,6 +328,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             crate::mount_review::review(&asset, &uids, plane, Path::new(a.get("out").unwrap()))
         }
         "motion" => {
+            if a.pos.first().map(String::as_str) == Some("fit") {
+                need(a.pos.len()==2 && a.get("observations").is_some() && a.get("out").is_some(),
+                    "motion fit RECIPE --observations FILE.json --out DIR")?;
+                return crate::landmark_fit::command(&Recipe::load(Path::new(&a.pos[1]))?,Path::new(a.get("observations").unwrap()),Path::new(a.get("out").unwrap()));
+            }
             if a.pos.first().map(String::as_str) == Some("list") {
                 need(a.pos.len() == 2, "motion list RECIPE")?;
                 return crate::playable::list(&Recipe::load(Path::new(&a.pos[1]))?);

@@ -160,7 +160,7 @@ fn quat_angle(q: Quat) -> f64 { 2.0 * q[3].abs().min(1.0).acos() }
 
 /// Project a parent-relative rotation onto a limit. Returns the rotation,
 /// the hinge angle where one applies, and the bounds it now sits on.
-fn project(limit: &Limit, q: Quat, hinge: f64) -> (Quat, f64, Vec<&'static str>) {
+pub(crate) fn project(limit: &Limit, q: Quat, hinge: f64) -> (Quat, f64, Vec<&'static str>) {
     let mut active = vec![];
     match limit {
         Limit::Free => (q, hinge, active),

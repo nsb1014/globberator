@@ -1,0 +1,242 @@
+mod common;
+use gb_core::{math::*, Recipe};
+use serde_json::{json, Value};
+
+fn rig() -> Value {
+    let mut r=gb_tools::ops::new_recipe("branched_fit","blank").unwrap();
+    r["scale"]=json!({"metersPerUnit":0.8});
+    r["clay"]["voxel"]=json!(0.018);
+    r["skeleton"]=json!({"joints":[
+        {"id":"a","parent":"chest","at":[0.18,0.02,0.03],"constraint":{"type":"hinge","axis":[0,0,1],"min":-35,"max":35}},
+        {"id":"a_tip","parent":"a","at":[0.17,-0.08,0.04]},
+        {"id":"b","parent":"chest","at":[-0.14,0.03,0.07],"constraint":{"type":"hinge","axis":[1,0,0],"min":-25,"max":40}},
+        {"id":"b_tip","parent":"b","at":[-0.07,-0.2,0.1]},
+        {"id":"tag","parent":"pelvis","at":[0.07,0.04,-0.08]}
+    ]});
+    r["motion"]=json!({"fps":60,"include":["act","other"],"clips":{
+        "act":{"from":"rest","length":1.2,"loop":false,"ground":false,"tracks":{
+            "bone:tag.rotation":{"keys":[[0,0,0,0],[0.7,10,4,2],[1.2,0,0,0]],"interpolation":"continuous"}
+        }},
+        "other":{"from":"rest","length":1,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[1,0,8,0]]}}
+    }});
+    r
+}
+fn target(r: &Value) -> Value {
+    let mut t=r.clone();
+    let rows=|a:V3,b:V3|json!({"keys":[[0,0,0,0],[0.55,a[0],a[1],a[2]],[1.2,b[0],b[1],b[2]]],"interpolation":"continuous"});
+    t["motion"]["clips"]["act"]["tracks"]["bone:chest.rotation"]=rows([8.,12.,-6.],[3.,-5.,10.]);
+    t["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=rows([0.,0.,24.],[0.,0.,-16.]);
+    t["motion"]["clips"]["act"]["tracks"]["bone:b.rotation"]=rows([20.,0.,0.],[-12.,0.,0.]);
+    t["motion"]["clips"]["act"]["rootMotion"]=json!([[0,0,0,0,0],[0.55,0.05,0.03,0.1,0],[1.2,0.08,-0.02,0.2,0]]);
+    t
+}
+
+fn observations(r: &Value) -> Value {
+    let target=Recipe::from_value(target(r)).unwrap();
+    // Observations come from a separately built actual GLB, not the fitter's
+    // draft FK or its travel helper. The build report's unscaled floor shift
+    // is converted explicitly into metres.
+    let built=gb_tools::build_asset(&target,&gb_tools::BuildOptions {
+        texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+    }).unwrap();
+    assert_eq!(built.report["validation"]["errors"],0);
+    let glb=gb_render::scene::GlbAsset::load(&built.glb).unwrap();
+    let floor=built.report["groundShift"].as_f64().unwrap()*0.8;
+    let root=glb.joint_transforms(Some("act"),1.2).unwrap().into_iter().find(|j|j.name=="root").unwrap();
+    assert!(len(sub(root.position,[0.064,-0.016,0.16]))<1e-6);
+    let map=[
+        ("pelvis","pelvis",[0.,0.,0.]),("center","chest",[0.,0.,0.]),
+        ("side","chest",[0.07,0.01,0.]),("up","chest",[0.,0.08,0.04]),
+        ("a","a_tip",[0.,0.,0.]),("a_outer","a_tip",[0.03,0.04,0.]),
+        ("b","b_tip",[0.,0.,0.]),("b_outer","b_tip",[0.,0.04,0.03])
+    ];
+    let mapping=map.iter().map(|(k,b,p)|(k.to_string(),json!({"bone":b,"offsetM":p}))).collect::<serde_json::Map<_,_>>();
+    let samples:Vec<_>=[0.,0.23,0.55,0.91,1.2].into_iter().enumerate().map(|(i,t)| {
+        let joints=glb.joint_transforms(Some("act"),t).unwrap();
+        let points=map.iter().map(|(name,b,offset)|{
+            let j=joints.iter().find(|j|j.name==*b).unwrap();
+            let v=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+            let obs=if i==1 && *name=="a_outer" {Value::Null} else if i==3 && *name=="b_outer" {json!({"position":[5.,5.,5.],"confidence":0.})} else {json!({"position":v})};
+            (name.to_string(),obs)
+        }).collect::<serde_json::Map<_,_>>();
+        json!({"time":t,"points":points})
+    }).collect();
+    json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],"rotations":["chest","a","b","tag"],"rootTranslation":true,"landmarks":mapping,"samples":samples,"iterations":32})
+}
+fn invoke(r: &Value, o: &Value, tag: &str) -> anyhow::Result<(Value, std::path::PathBuf)> {
+    let dir=common::scratch(tag);
+    let rp=dir.join("r.json");let op=dir.join("observations.json");
+    common::write_json(&rp,r);common::write_json(&op,o);
+    let out=dir.join("out");
+    let digest=common::digest(&rp);
+    let result=common::cli(&["motion","fit",rp.to_str().unwrap(),"--observations",op.to_str().unwrap(),"--out",out.to_str().unwrap()]);
+    assert_eq!(digest,common::digest(&rp),"source recipe unchanged");
+    result.map(|v|(v,out))
+}
+
+#[test]
+fn fits_shared_branch_and_root_to_observed_motion() {
+    let r=rig();let obs=observations(&r);
+    let (v,out)=invoke(&r,&obs,"landmark-fit-known").unwrap();
+    println!("{}",v["summary"]);
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert!(v["summary"]["beforeRmsM"].as_f64().unwrap()>0.04);
+    assert!(v["summary"]["afterRmsM"].as_f64().unwrap()<0.003,"{}",v["summary"]);
+    assert_eq!(v["summary"]["observations"],38);
+    assert_eq!(v["coverage"]["missing"],1);
+    assert_eq!(v["coverage"]["zeroConfidence"],1);
+    assert_eq!(v["untouchedTracks"],json!(["bone:tag.rotation"]));
+    assert_eq!(v["unobservedControlsKept"],json!(["tag"]));
+    assert_eq!(v["midpoints"].as_array().unwrap().len(),4);
+    let candidate=common::read_json(&out.join("recipe.json"));
+    assert_eq!(candidate["motion"]["clips"]["other"],r["motion"]["clips"]["other"]);
+    assert_eq!(candidate["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"],r["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"]);
+    assert_eq!(candidate["skeleton"],r["skeleton"]);
+    assert_eq!(candidate["motion"]["include"],r["motion"]["include"]);
+    assert_eq!(candidate["motion"]["clips"]["act"]["rootMotion"][0],json!([0.,0.,0.,0.,0.]));
+    let end=candidate["motion"]["clips"]["act"]["rootMotion"].as_array().unwrap().last().unwrap();
+    assert!((end[3].as_f64().unwrap()-0.2).abs()<0.005,"the scene actually travels: {end}");
+    // Read actual final exported joints in the same explicit recipeWorld frame.
+    let build=gb_tools::build_asset(&Recipe::from_value(candidate).unwrap(), &gb_tools::BuildOptions{
+        texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+    }).unwrap();
+    assert_eq!(build.report["validation"]["errors"],0,"{}",build.report["validation"]);
+    let glb=gb_render::scene::GlbAsset::load(&build.glb).unwrap();
+    assert_eq!(glb.animation_names(),vec!["act","other"]);
+    let ground=glb.joint_transforms(None,0.).unwrap();
+    let draft=gb_rig::asset::draft(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    // Actual exported floor shift follows the posed rig's translation-only
+    // pelvis, whose recipe-world position is invariant under grounded export.
+    let pelvis=ground.iter().find(|j|j.name=="pelvis").unwrap().position;
+    let floor=pelvis[1]-(draft.bone("pelvis").unwrap().rest[1]-draft.ground)*0.8;
+    assert!((floor-build.report["groundShift"].as_f64().unwrap()*0.8).abs()<1e-6);
+    let mut worst:f64=0.;
+    let mut target_worst:f64=0.;
+    for s in v["observations"].as_array().unwrap() {
+        let frames=glb.joint_transforms(Some("act"),s["time"].as_f64().unwrap()).unwrap();
+        for l in s["landmarks"].as_array().unwrap().iter().filter(|l|l["confidence"].is_number()) {
+            let m=&obs["landmarks"][l["landmark"].as_str().unwrap()];
+            let j=frames.iter().find(|j| j.name==m["bone"].as_str().unwrap()).unwrap();
+            let offset:V3=serde_json::from_value(m["offsetM"].clone()).unwrap();
+            let p=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+            let q:V3=serde_json::from_value(l["afterM"].clone()).unwrap();
+            worst=worst.max(len(sub(p,q)));
+            let original_target:V3=serde_json::from_value(l["targetM"].clone()).unwrap();
+            target_worst=target_worst.max(len(sub(p,original_target)));
+        }
+    }
+    println!("actual GLB worst draft agreement {worst:.8}m, target {target_worst:.8}m");
+    assert!(worst<0.002,"export differs from evaluated candidate by {worst}m");
+    assert!(target_worst<0.003,"export differs from observations by {target_worst}m");
+    let root=glb.joint_transforms(Some("act"),1.2).unwrap().into_iter().find(|j|j.name=="root").unwrap();
+    assert!(len(sub(root.position,[0.064,-0.016,0.16]))<0.001, "scene root travel lost: {:?}",root.position);
+    // Compare source and candidate local sampler contents without relying on
+    // accessor indices (the fitted action legitimately has more channels).
+    let source=gb_tools::build_asset(&Recipe::from_value(r).unwrap(),&gb_tools::BuildOptions{
+        texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+    }).unwrap();
+    let tracks=|bytes:&[u8], clip:&str, only:Option<&str>| {
+        let g=gb_gltf::Glb::parse(bytes).unwrap();
+        let a=g.json["animations"].as_array().unwrap().iter().find(|a|a["name"]==clip).unwrap();
+        a["channels"].as_array().unwrap().iter().filter_map(|c|{
+            let node=&g.json["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"];
+            if only.is_some_and(|n|node!=n) {return None;}
+            let sampler=&a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            Some((format!("{}:{}",node,c["target"]["path"]),g.read(sampler["input"].as_u64().unwrap() as usize).unwrap(),g.read(sampler["output"].as_u64().unwrap() as usize).unwrap()))
+        }).collect::<Vec<_>>()
+    };
+    assert_eq!(tracks(&source.glb,"other",None),tracks(&build.glb,"other",None));
+    assert_eq!(tracks(&source.glb,"act",Some("tag")),tracks(&build.glb,"act",Some("tag")));
+    let file=out.join("actual.glb");std::fs::write(file,&build.glb).unwrap();
+}
+
+#[test]
+fn impossible_partial_observation_keeps_hinge_limit_and_names_ambiguity() {
+    let r=rig();let mut o=observations(&r);
+    o["rotations"]=json!(["a"]);o["rootTranslation"]=json!(false);
+    o["landmarks"]=json!({"a":{"bone":"a_tip"}});
+    o["samples"]=json!([{"time":0.0,"points":{"a":null}},{"time":0.4,"points":{"a":{"position":[3.,3.,3.]}}},{"time":1.2,"points":{}}]);
+    let (v,out)=invoke(&r,&o,"landmark-fit-impossible").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert!(v["summary"]["afterRmsM"].as_f64().unwrap()>1.);
+    assert_eq!(v["solves"][0]["rankEstimate"],0);
+    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    assert_eq!(common::read_json(&out.join("recipe.json"))["skeleton"],r["skeleton"]);
+    assert!(v["observations"][0]["landmarks"][0]["observed"]==false);
+}
+
+#[test]
+fn refuses_unsupported_intent_and_units_without_candidate() {
+    let r=rig();let o=observations(&r);
+    for (tag, mut r, mut o) in [("ground",r.clone(),o.clone()),("units",r.clone(),o.clone()),("interval",r.clone(),o.clone()),("copy",r.clone(),o.clone()),("fixed",r.clone(),o.clone())] {
+        match tag {
+            "ground"=>r["motion"]["clips"]["act"]["ground"]=json!(true),
+            "units"=>o["units"]=json!("pixels"),
+            "interval"=>o["interval"]=json!([0.1,1.2]),
+            "copy"=>r["motion"]["clips"]["other"]=json!({"copy":"act"}),
+            _=>{r["skeleton"]["joints"][0]["constraint"]=json!({"type":"fixed"});}
+        }
+        let e=invoke(&r,&o,&format!("landmark-fit-reject-{tag}")).unwrap_err();
+        assert!(e.to_string().contains("motion fit"),"{tag}: {e:#}");
+    }
+}
+
+#[test]
+fn ambiguous_point_reports_rank_without_inventing_hidden_pose() {
+    let r=rig();let mut o=observations(&r);
+    let point=o["samples"][2]["points"]["a"].clone();
+    o["rotations"]=json!(["chest","a"]);
+    o["landmarks"]=json!({"a":{"bone":"a_tip"}});
+    o["samples"]=json!([{"time":0.55,"points":{"a":point}}]);
+    let (v,_)=invoke(&r,&o,"landmark-fit-ambiguous").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    let solved=&v["solves"][1];
+    assert_eq!(solved["underconstrained"],true,"{solved}");
+    assert!(solved["rankEstimate"].as_u64().unwrap()<solved["selectedDofs"].as_u64().unwrap(),"{solved}");
+    assert!(v["summary"]["afterRmsM"].as_f64().unwrap()<0.002,"{}",v["summary"]);
+}
+
+#[test]
+fn one_sided_hinges_keep_half_turns_at_either_signed_limit() {
+    for sign in [1.,-1.] {
+        let mut r=rig();
+        let (min,max)=if sign>0. {(0.,180.)} else {(-180.,0.)};
+        r["skeleton"]["joints"][0]["constraint"]=json!({"type":"hinge","axis":[0,0,1],"min":min,"max":max});
+        r["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,sign*180.],[0.6,0,0,sign*165.],[1.2,0,0,sign*180.]],"interpolation":"continuous"});
+        let mut target=r.clone();
+        target["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,sign*180.],[1.2,0,0,sign*180.]],"interpolation":"continuous"});
+        let b=gb_tools::build_asset(&Recipe::from_value(target).unwrap(),&gb_tools::BuildOptions{
+            texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+        }).unwrap();
+        assert_eq!(b.report["validation"]["errors"],0);
+        let glb=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        let floor=b.report["groundShift"].as_f64().unwrap()*0.8;
+        let points:Vec<_>=[0.,0.6,1.2].into_iter().map(|t|{
+            let j=glb.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="a_tip").unwrap();
+            json!({"time":t,"points":{"tip":{"position":sub(j.position,[0.,floor,0.])}}})
+        }).collect();
+        let observation=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+            "rotations":["a"],"landmarks":{"tip":{"bone":"a_tip"}},"samples":points});
+        let (v,out)=invoke(&r,&observation,&format!("landmark-half-turn-{sign}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+        // Prior is already the correct half-turn at the ends. The middle
+        // alone needs to fit the last 15 degrees toward that boundary.
+        for index in [0,2] {
+            let row=&v["observations"][index]["landmarks"][0];
+            assert!(row["beforeResidualM"].as_f64().unwrap()<1e-5,"{row}");
+            assert!(row["afterResidualM"].as_f64().unwrap()<1e-5,"{row}");
+        }
+        assert!(v["summary"]["afterMaxM"].as_f64().unwrap()<0.002,"{}",v["summary"]);
+        let candidate=common::read_json(&out.join("recipe.json"));
+        let b=gb_tools::build_asset(&Recipe::from_value(candidate).unwrap(),&gb_tools::BuildOptions{
+            texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+        }).unwrap();
+        assert_eq!(b.report["validation"]["errors"],0);
+        let actual=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        for t in [0.,0.6,1.2] {
+            let point=|f:&gb_render::scene::GlbAsset|f.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="a_tip").unwrap().position;
+            assert!(len(sub(point(&actual),point(&glb)))<0.002,"sign {sign} time {t}");
+        }
+    }
+}

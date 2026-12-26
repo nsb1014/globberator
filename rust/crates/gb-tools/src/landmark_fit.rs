@@ -1,5 +1,5 @@
 //! Optional 3D or fixed-calibrated-camera landmark fitting over a draft skeleton. This route
-//! deliberately handles direct, free one-shots only; no inferred contacts,
+//! deliberately handles direct, free one-shots and periodic local motion; no inferred contacts,
 //! procedural underlay, scale fitting, or change to the rig.
 mod camera;
 use camera::{Camera, CameraSpec};
@@ -223,13 +223,27 @@ impl Fit<'_> {
         data + self.data_scale() * x.iter().zip(prior).zip(warm).map(|((x,p),w)| self.pose_weight*(x-p).powi(2) + self.warm_weight*(x-w).powi(2)).sum::<f64>()
     }
 
-    fn solve(&self, before: &Poser, obs: &[Target], previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> Result<(Poser, usize, usize, Vec<f64>)> {
+    fn solve(&self, before: &Poser, obs: &[Target], opposite: Option<(&Poser,&[Target])>, previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> Result<(Poser, usize, usize, Vec<f64>)> {
         let prior = self.parameters(before,previous.map(|(_,p)|p));
         let n = prior.len();
         let warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
         let mut x = self.parameters(&self.pose(before, &warm, lock_root),Some(&warm));
         let start = self.parameters(&self.pose(before, &prior, lock_root),Some(&prior));
-        let predicted=|x:&[f64]|self.predictions(&self.points(&self.pose(before,x,lock_root)),obs);
+        // A periodic boundary uses the same local parameters in both real
+        // endpoint poses. Their root journey (and camera projection) can
+        // differ. Keep both measured targets in the same objective.
+        let predicted=|x:&[f64]| -> Result<Vec<V3>> {
+            let mut p=self.predictions(&self.points(&self.pose(before,x,lock_root)),obs)?;
+            if let Some((end,targets))=opposite {
+                p.extend(self.predictions(&self.points(&self.pose(end,x,true)),targets)?);
+            }
+            Ok(p)
+        };
+        let combined;
+        let obs=if let Some((_,targets))=opposite {
+            combined=obs.iter().chain(targets).copied().collect::<Vec<_>>();
+            combined.as_slice()
+        } else {obs};
         // The authored starting pose must project every observed target. A
         // warm start/line-search trial behind the camera is simply rejected.
         if !self.cameras.is_empty() { predicted(&start).context("motion fit: invalid projected starting pose")?; }
@@ -334,6 +348,10 @@ fn matrix_rank(mut a: Vec<Vec<f64>>) -> usize {
 fn sample(asset: &Asset, c: &Clip, t: f64) -> Poser {
     let mut p = Poser::new(asset);
     let mut sc = vec![[1.;3];p.len()];
+    // An authored duration is f64 but the actual GLB clock is f32.
+    // For a periodic endpoint read its exact baked last key, not a
+    // slightly earlier sub-frame of the outgoing lap.
+    let t=if c.report["loop"]==true && t==c.duration {*c.times.last().unwrap() as f64}else{t};
     c.sample(t,&mut p.q,&mut p.t,&mut sc);
     p
 }
@@ -381,10 +399,13 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     let clip = motion["clips"][&spec.clip].as_object().context("motion fit: name an existing direct-rest clip")?;
     let length = clip.get("length").and_then(Value::as_f64).filter(|x|*x>0. && *x<=60.).context("motion fit: selected clip needs explicit length in (0,60] seconds")?;
     ensure!(spec.interval==[0.,length],"motion fit: this route supports only interval [0,clip.length]; missing observations are allowed");
-    ensure!(clip.get("ground")==Some(&json!(false)) && clip.get("loop").is_none_or(|v|v==false)
-        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit supports only ungrounded direct-rest one-shots: use ground:false and from:rest");
+    let periodic=clip.get("loop")==Some(&json!(true));
+    ensure!(clip.get("ground")==Some(&json!(false)) && clip.get("loop").is_none_or(Value::is_boolean)
+        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit supports only ungrounded direct-rest clips: use ground:false and from:rest");
+    ensure!(!periodic || !spec.root_translation,
+        "motion fit: loop:true fits periodic local rotation only; omit rootTranslation or set it false to retain authored rootMotion");
     ensure!(clip.keys().all(|k|matches!(k.as_str(),"from"|"length"|"loop"|"ground"|"tracks"|"rootMotion")),
-        "motion fit: selected clip uses procedural, copied, driven, or contact operations; use a direct-rest one-shot without them");
+        "motion fit: selected clip uses procedural, copied, driven, or contact operations; use a direct-rest clip without them");
     let tracks = clip.get("tracks").and_then(Value::as_object).context("motion fit: selected clip needs tracks (an empty object is allowed)")?;
     ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["copy"]==spec.clip), "motion fit: another clip copies this one; fit an independent named clip so other motion is not changed");
     ensure!(!gb_motion::correct::read(recipe)?.iter().any(|c|c.clip==spec.clip),"motion fit: selected clip has correction rows; fit an independent direct clip");
@@ -392,15 +413,15 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     ensure!(asset.layout.glides.is_empty() && asset.layout.links.is_empty() && asset.layout.pads.is_empty() && asset.layout.loose.is_empty()
         && asset.layout.soft.is_empty() && asset.layout.cages.is_empty(),
         "motion fit: this initial draft solver does not handle glide, link, pad, loose/soft skin or cage interactions");
-    // Direct-rest one-shots use only chains with explicit one-shot
-    // contacts in record.rs. Ordinary implicit tails are inactive here.
+    // Neutral direct-rest clips use only chains with explicit contacts
+    // in record.rs, including loops. Ordinary implicit tails are inactive.
     // Use the expanded recipe just as the recorder does for repeated parts.
     let expanded=recipe.expanded()?;
     let active: Vec<_> = if asset.layout.spine.is_some() {
         gb_motion::dynamic_chains(asset,&expanded,&Poser::new(asset))?.into_iter()
             .filter(|c|!c.contacts.is_empty()).map(|c|c.name).collect()
     } else { vec![] };
-    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this one-shot for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",active.join(", "));
+    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this {} for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",if periodic {"loop"}else{"one-shot"},active.join(", "));
     ensure!(spec.iterations>0 && spec.iterations<=40,"motion fit: iterations 1..40");
     ensure!(!spec.samples.is_empty() && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
@@ -621,6 +642,28 @@ fn control_observed(body: &Body, c: Control, marks: &[Landmark], visible: impl I
     })
 }
 
+// Measure the actual serialized draft's baked adjacent key angular velocity
+// in the parent's local axes. A finite-frame secant is not an exact spline
+// derivative, and root translation/yaw is deliberately measured separately.
+fn loop_seam(asset:&Asset,clip:&Clip,fit:&Fit) -> Value {
+    let n=clip.times.len();
+    let ts=[clip.times[0],clip.times[1],clip.times[n-2],clip.times[n-1]].map(|t|t as f64);
+    let [a,b,c,d]=ts.map(|t|sample(asset,clip,t));
+    let secant=|p:Quat,q:Quat,dt:f64|scale(rotation_vector(quat_mul(quat_normalize(q),quat_conj(quat_normalize(p)))),(180./std::f64::consts::PI)/dt);
+    let rows:Vec<_>=fit.controls.iter().map(|control|{
+        let i=control.bone();
+        let outgoing=secant(a.q[i],b.q[i],ts[1]-ts[0]);
+        let incoming=secant(c.q[i],d.q[i],ts[3]-ts[2]);
+        json!({"bone":fit.body.names[i],"endpointErrorDeg":angle(quat_normalize(a.q[i]),quat_normalize(d.q[i])).to_degrees(),
+            "incomingDegPerSec":incoming,"outgoingDegPerSec":outgoing,"velocityDifferenceDegPerSec":len(sub(outgoing,incoming))})
+    }).collect();
+    let yaw=clip.report["travel"].as_array().and_then(|v|Some(v.last()?.get(3)?.as_f64()?-v.first()?.get(3)?.as_f64()?));
+    json!({"space":"parent-local angular velocity, actual adjacent baked key secants","incomingDeltaSeconds":ts[3]-ts[2],
+        "outgoingDeltaSeconds":ts[1]-ts[0],"byBone":rows,
+        "rootLapTranslationM":scale(sub(d.t[0],a.t[0]),fit.scale),"rootEndpointAngleDeg":angle(quat_normalize(a.q[0]),quat_normalize(d.q[0])).to_degrees(),
+        "authoredUnwrappedYawLapDeg":yaw})
+}
+
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let started = Instant::now();
     let expanded = recipe.expanded()?;
@@ -657,6 +700,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let before = bake(&asset,&expanded,&spec.clip)?;
     let setup_ms = started.elapsed().as_secs_f64()*1000.;
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
+    let periodic=before.report["loop"]==true;
+    let period=spec.interval[1];
+    let seam_end=periodic.then(||sample(&asset,&before,period));
+    let seam_targets=if periodic {row_time(&prepared.samples,period)}else{&[]};
+    let seam_start_targets=if periodic {row_time(&prepared.samples,0.)}else{&[]};
+    let mut seam_controls=vec![];
     let mut times: Vec<f64> = prepared.samples.iter().map(|s|s.time).collect();
     times.extend(spec.interval);
     times.sort_by(f64::total_cmp); times.dedup();
@@ -674,8 +723,26 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         if !fit.cameras.is_empty() && !seen.is_empty() {
             fit.predictions(&fit.points(&old),seen).with_context(||format!("motion fit: authored projection at {t}s"))?;
         }
+        // The end is the same local pose as time zero; the start solve
+        // considered BOTH endpoints, using distinct actual scene roots.
+        // Do not fit a second solution whose key would be discarded.
+        if periodic && t==period {
+            for (i,c) in fit.controls.iter().enumerate() {
+                if !observed(*c,&fit.marks,seen,t) {gaps[i].push(t);}
+                let rows=tracks.get_mut(&format!("bone:{}.rotation",body.names[c.bone()])).unwrap();
+                let [_,x,y,z]=rows[0];
+                rows.push([t,x,y,z]);
+            }
+            solves.push(json!({"time":t,"visible":seen.len(),"sharedSolveTime":0.,"iterations":0}));
+            continue;
+        }
         let active: Vec<_>=fit.controls.iter().enumerate().filter_map(|(i,c)|
-            observed(*c,&fit.marks,seen,t).then_some(i)).collect();
+            (observed(*c,&fit.marks,seen,t) || (periodic && t==0. && observed(*c,&fit.marks,seam_targets,period))).then_some(i)).collect();
+        if periodic && t==0. {
+            seam_controls=fit.controls.iter().map(|c|json!({"control":body.names[c.bone()],
+                "startObserved":observed(*c,&fit.marks,seam_start_targets,0.),
+                "endObserved":observed(*c,&fit.marks,seam_targets,period)})).collect::<Vec<_>>();
+        }
         let local=Fit{controls:active.iter().map(|&i|fit.controls[i]).collect(),marks:fit.marks.clone(),..fit};
         let mut warm_x=vec![];
         let mut warm_prior=vec![];
@@ -690,7 +757,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let (pose,iterations,rank,parameters) = if active.is_empty() {
             (old.clone(),0,0,vec![])
         } else {
-            local.solve(&old,seen,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
+            let opposite=if t==0. {seam_end.as_ref().map(|p|(p,seam_targets))}else{None};
+            local.solve(&old,seen,opposite,Some((&warm_x,&warm_prior)),t==0.,spec.iterations)
                 .with_context(||format!("motion fit: sample {t}s"))?
         };
         let mut k=0;
@@ -701,8 +769,8 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         }
         let mut limits = vec![];
         for (i,c) in fit.controls.iter().enumerate() {
+            if !observed(*c,&fit.marks,seen,t) {gaps[i].push(t);}
             if !active.contains(&i) {
-                gaps[i].push(t);
                 // Missing endpoints retain the authored boundary pose/path.
                 // At time zero scene travel remains locked by convention.
                 if !spec.interval.contains(&t) {continue;}
@@ -723,9 +791,11 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             }
         }
         let active_dofs:usize=local.controls.iter().map(|c|c.len()).sum();
-        solves.push(json!({"time":t,"visible":seen.len(),"iterations":iterations,"rankEstimate":rank,
+        let mut solve=json!({"time":t,"visible":seen.len(),"iterations":iterations,"rankEstimate":rank,
             "selectedDofs":active_dofs,"underconstrained":rank<active_dofs,
-            "activeLimits":limits}));
+            "activeLimits":limits});
+        if periodic && t==0. {solve["sharedEndpointTime"]=json!(period);solve["endpointVisible"]=json!(seam_targets.len());}
+        solves.push(solve);
     }
     let solve_ms = started.elapsed().as_secs_f64()*1000.-setup_ms;
     let mut candidate = recipe.0.clone();
@@ -829,6 +899,17 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         report["cameras"]=json!(fit.cameras.iter().map(|c|(c.name.clone(),c.report())).collect::<serde_json::Map<_,_>>());
         report["coverage"]["mappedViews"]=json!(fit.cameras.len());
         report["uncertainty"]=json!("local image-space Jacobian rank is approximate; one view can leave depth or twist ambiguous, and even multiple views may be degenerate. Pose prior and warm start select a plausible solution, not evidence of unobserved motion. Fixed supplied cameras only; no camera estimation, collision/contact or global temporal solve.");
+    }
+    if periodic {
+        report["periodicBoundary"]=json!({
+            "strategy":"One local parameter vector fitted jointly to actual start/end world observations; emitted identical local endpoint keys. Missing endpoints use the opposite observation where available; neither retains authored boundary.",
+            "startTime":0.,"endTime":period,
+            "startVisible":seam_start_targets.len(),"endVisible":seam_targets.len(),"byControl":seam_controls,
+            "before":loop_seam(&asset,&before,&fit),"after":loop_seam(&asset,&after,&fit),
+            "rootMotionRetained":root_retained,
+            "note":"Local rotation closure and adjacent baked-key angular velocity are advisory, not proof of natural periodic motion. Scene journey/lap remains independent."
+        });
+        report["unobservedControlAdvisory"]["strategy"]=json!("No interior keys without affected positive-confidence landmarks; interpolate neighboring keys. Periodic endpoints share one pose fitted to both endpoints, or retain the authored boundary when neither is observed.");
     }
     Ok((candidate,report))
 }

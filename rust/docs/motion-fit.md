@@ -2,10 +2,11 @@
 
 `globberator motion fit RECIPE --observations landmarks.json --out fitted` is an
 optional numerical draft aid. It does not see images or infer anatomy. Fit one
-existing direct-rest one-shot with explicit length and `ground:false`; use
-`tracks:{ }` for a neutral prior. No contact-aware solve, procedural/copy
-underlay, driven or chained overlapping rotations, loops, or partial-clip edit
-yet. It never changes the rig or exports animation automatically.
+existing direct-rest clip with explicit length and `ground:false`; use
+`tracks:{ }` for a neutral prior. One-shots can fit selected rotations and
+root translation; `loop:true` fits periodic local rotations only, retaining
+the authored scene journey. No contact-aware solve, procedural/copy underlay,
+driven or chained overlapping rotations, or partial-clip edit yet. It never changes the rig or exports animation automatically.
 
 3D observations use **metres**, in `recipeWorld` (+X lateral, +Y up, +Z forward,
 before the automatic floor lift). Set explicit positive
@@ -89,7 +90,7 @@ projections are still errors. There is no video decoder, tracking, camera fittin
 Missing, null and zero-confidence landmarks carry no target. Confidence is
 0–1, default 1. Times are seconds, increasing and inside the clip;
 `interval` must currently equal its full duration. Select only rotations
-to change; root translation is optional, starts at zero, and uses ordinary
+to change; root translation is optional in one-shots, starts at zero, and uses ordinary
 `rootMotion` rows (existing yaw travel is not editable by this route).
 Unselected direct tracks and other independent clips remain as authored.
 A source clip shared by another copy, contact intent, correction rows or
@@ -120,8 +121,23 @@ key: continuous interpolation spans the gap, with warm history from its last
 observation. Unobserved endpoints retain the authored boundary pose or root
 path value (root travel at zero stays locked). The report lists unobserved
 times per control; these interpolated gaps are not measured residuals. Null
-and zero confidence have the same effect. The route does not infer hidden
-joint rotation, long turns,
+and zero confidence have the same effect.
+
+For `loop:true`, omit `rootTranslation` or set it false. Supply time 0 and/or
+the actual end of the clip in recipeWorld, including any authored horizontal
+lap displacement and yaw; do not wrap endpoint world positions to the start.
+The fitter solves a shared local endpoint pose against both sets of targets
+using their independent baked world transforms and camera projections. One
+missing endpoint uses the other; a control unobserved at both retains its
+authored boundary. Conflicting observations retain their residuals. The
+ordinary continuous quaternion track has identical endpoint rotations.
+`periodicBoundary` records endpoint coverage, actual baked local quaternion
+closure, incoming/outgoing parent-local adjacent-key angular velocity
+vectors, and the separate root lap. These finite-frame secants are advisory,
+not exact derivatives or a guarantee of natural movement. The root journey
+is unchanged, not fitted.
+
+The route does not infer hidden joint rotation, long turns,
 or camera motion from sparse positional evidence.
 
 For noisy target points, use the optional `poseWeight` and `warmWeight`.
@@ -149,9 +165,9 @@ solve. The advisory report measures each fitted bone's maximum change from
 the prior and peak angular speeds on the actual recorded local channels
 (keys and midpoints); these are measurements, not quality gates.
 
-An ordinary tail's default follow-through is inactive in this direct
-one-shot route and does not block fitting. Explicit dynamics that would
-run during this one-shot are named and refused rather than ignored.
+An ordinary tail's default follow-through is inactive in these neutral
+direct-rest clips (including loops). Explicit dynamics that would run
+during the selected clip are named and refused rather than ignored.
 
 ## Import BVH observations
 

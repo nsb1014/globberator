@@ -917,3 +917,227 @@ fn calibrated_cross_view_occlusion_bridges_only_hidden_controls() {
     std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
     std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
 }
+
+/// Read the independent actual GLB's local channel values, not the fitted
+/// recipe or solver's pose buffer.
+fn local_channel(g:&gb_render::scene::GlbAsset,bone:&str,path:&str)->(Vec<f64>,Vec<f64>,usize) {
+    let a=g.glb.json["animations"].as_array().unwrap().iter().find(|a|a["name"]=="act").unwrap();
+    let node=g.glb.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]==bone).unwrap();
+    let ch=a["channels"].as_array().unwrap().iter().find(|c|c["target"]["node"]==node&&c["target"]["path"]==path).unwrap();
+    let s=&a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+    let (t,_)=g.glb.read(s["input"].as_u64().unwrap() as usize).unwrap();
+    let (values,n)=g.glb.read(s["output"].as_u64().unwrap() as usize).unwrap();
+    (t,values,n)
+}
+fn actual_seam(g:&gb_render::scene::GlbAsset,bone:&str)->(f64,V3,V3) {
+    let (t,v,n)=local_channel(g,bone,"rotation");
+    assert_eq!(n,4);
+    let q=|i:usize|quat_normalize(v[4*i..4*i+4].try_into().unwrap());
+    let angle=|a:Quat,b:Quat|2.*a.iter().zip(b).map(|(x,y)|x*y).sum::<f64>().abs().min(1.).acos().to_degrees();
+    let velocity=|a:Quat,b:Quat,dt:f64|{
+        let mut d=quat_normalize(quat_mul(b,quat_conj(a)));
+        if d[3]<0. {d=d.map(|x|-x);}
+        let xyz=[d[0],d[1],d[2]];let l=len(xyz);
+        if l<1e-12 {[0.;3]}else{scale(xyz,2.*l.atan2(d[3]).to_degrees()/(l*dt))}
+    };
+    let end=t.len()-1;
+    (angle(q(0),q(end)),velocity(q(end-1),q(end),t[end]-t[end-1]),velocity(q(0),q(1),t[1]-t[0]))
+}
+fn periodic_rig(travel:bool)->Value {
+    let mut r=rig();
+    r["motion"]["clips"]["act"]["loop"]=json!(true);
+    if travel {r["motion"]["clips"]["act"]["rootMotion"]=json!([[0,0,0,0,0],[0.4,0.1,0.04,0.12,25],[0.8,0.2,-0.04,0.24,-12],[1.2,0.3,0,0.36,0]]);}
+    r
+}
+fn periodic_samples(target:&gb_tools::BuildResult,marks:&Value,image:bool)->Value {
+    let glb=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let cameras=image_cameras();
+    let times=[0.,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.,1.1,1.2];
+    let samples:Vec<_>=times.into_iter().map(|t|{
+        let joints=glb.joint_transforms(Some("act"),t).unwrap();
+        let points=marks.as_object().unwrap().iter().map(|(name,m)|{
+            let j=joints.iter().find(|j|j.name==m["bone"].as_str().unwrap()).unwrap();
+            let offset:V3=m.get("offsetM").map(|v|serde_json::from_value(v.clone()).unwrap()).unwrap_or([0.;3]);
+            let p=(0..3).fold(sub(j.position,[0.,floor,0.]),|p,k|add(p,scale(j.basis[k],offset[k])));
+            (name.clone(),p)
+        }).collect::<Vec<_>>();
+        if image {
+            let views=cameras.as_object().unwrap().iter().map(|(name,c)|{
+                let points=points.iter().map(|(mark,p)|(mark.clone(),json!({"position":camera_pixels(c,*p),"sigmaPx":1.}))).collect::<serde_json::Map<_,_>>();
+                (name.clone(),json!(points))
+            }).collect::<serde_json::Map<_,_>>();
+            json!({"time":t,"views":views})
+        } else {
+            let points=points.into_iter().map(|(name,p)|(name,json!({"position":p}))).collect::<serde_json::Map<_,_>>();
+            json!({"time":t,"points":points})
+        }
+    }).collect();
+    let mut o=json!({"units":if image{"pixels"}else{"meters"},"frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":["a"],"landmarks":marks,"samples":samples});
+    if image {o["cameras"]=cameras;}
+    o
+}
+
+#[test]
+fn periodic_free_rotation_fits_shared_boundary_in_actual_scene_and_images() {
+    for (label,travel,image) in [("local",false,false),("travel",true,false),("calibrated",true,true)] {
+        let mut r=periodic_rig(travel);
+        r["skeleton"]["joints"][0].as_object_mut().unwrap().shift_remove("constraint");
+        let mut known=r.clone();
+        // Noncommuting axes, unequal key spacing and nonzero boundary motion.
+        known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,4,8,-12],[0.25,12,14,-25],[0.6,-12,6,14],[0.95,-7,1,8],[1.2,4,8,-12]],"interpolation":"continuous"});
+        let target=built(&known);
+        let g=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+        let marks=json!({"tip":{"bone":"a_tip"},"up":{"bone":"a_tip","offsetM":[0.,0.07,0.]},"side":{"bone":"a_tip","offsetM":[0.03,0.,0.065]}});
+        let o=periodic_samples(&target,&marks,image);
+        let (v,dir)=invoke(&r,&o,&format!("landmark-periodic-{label}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        let c=common::read_json(&dir.join("recipe.json"));
+        assert_eq!(c["motion"]["clips"]["act"]["rootMotion"],r["motion"]["clips"]["act"]["rootMotion"]);
+        assert_eq!(c["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"],r["motion"]["clips"]["act"]["tracks"]["bone:tag.rotation"]);
+        assert_eq!(c["motion"]["clips"]["other"],r["motion"]["clips"]["other"]);
+        let keys=c["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]["keys"].as_array().unwrap();
+        assert_eq!(keys.first().unwrap().as_array().unwrap()[1..],keys.last().unwrap().as_array().unwrap()[1..]);
+        assert_eq!(v["solves"][0]["sharedEndpointTime"],1.2);
+        assert_eq!(v["solves"][12]["sharedSolveTime"],0.);
+        assert_eq!(v["periodicBoundary"]["startVisible"],if image{6}else{3});
+        assert_eq!(v["periodicBoundary"]["endVisible"],if image{6}else{3});
+        assert_eq!(v["periodicBoundary"]["byControl"][0]["startObserved"],true);
+        assert_eq!(v["periodicBoundary"]["byControl"][0]["endObserved"],true);
+        if image {
+            assert!(v["summary"]["afterMaxPx"].as_f64().unwrap()<1.0,"{}",v["summary"]);
+        }else{assert!(v["summary"]["afterMaxM"].as_f64().unwrap()<0.003,"{}",v["summary"]);}
+        let b=built(&c);
+        assert_eq!(b.report["validation"]["errors"],0);
+        let a=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        assert_eq!(a.glb.json["meshes"].as_array().unwrap().len(),3);
+        if travel {
+            assert_eq!(local_channel(&a,"root","translation"),local_channel(&g,"root","translation"));
+            assert_eq!(local_channel(&a,"root","rotation"),local_channel(&g,"root","rotation"));
+            let lap:V3=serde_json::from_value(v["periodicBoundary"]["after"]["rootLapTranslationM"].clone()).unwrap();
+            assert!(len(sub(lap,[0.24,0.,0.288]))<1e-6);
+            assert_eq!(v["periodicBoundary"]["rootMotionRetained"],true);
+        }
+        let (closure,incoming,outgoing)=actual_seam(&a,"a");
+        let (known_closure,known_in,known_out)=actual_seam(&g,"a");
+        let diagnostic=&v["periodicBoundary"]["after"]["byBone"][0];
+        assert!(closure<0.0001&&known_closure<0.0001);
+        assert!((diagnostic["endpointErrorDeg"].as_f64().unwrap()-closure).abs()<0.0001);
+        let vec=|k:&str|serde_json::from_value::<V3>(diagnostic[k].clone()).unwrap();
+        assert!(len(sub(incoming,vec("incomingDegPerSec")))<0.002);
+        assert!(len(sub(outgoing,vec("outgoingDegPerSec")))<0.002);
+        let known_delta=len(sub(known_out,known_in));
+        let fitted_delta=len(sub(outgoing,incoming));
+        let mut error=0f64;
+        for i in 0..=144 {
+            let t=i as f64/120.;
+            let basis=|g:&gb_render::scene::GlbAsset|g.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="a").unwrap().basis;
+            error=error.max(angle_basis(basis(&a),basis(&g)));
+        }
+        println!("periodic {label}: actual closure {closure:.8}°, max known angle error {error:.3}°, incoming/outgoing velocity difference known/fitted {known_delta:.3}/{fitted_delta:.3}°/s, speeds in/out {:.2}/{:.2}°/s",len(incoming),len(outgoing));
+        assert!(error<5.&&fitted_delta<35.&&len(incoming)>5.&&len(outgoing)>5.,"{error}°, {incoming:?}, {outgoing:?}");
+        std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+        std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+    }
+}
+
+#[test]
+fn periodic_missing_boundaries_use_other_observation_or_authored_pose() {
+    let mut r=periodic_rig(true);
+    r["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,6],[1.2,0,0,6]],"interpolation":"continuous"});
+    let mut known=r.clone();
+    known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,12],[0.3,0,0,26],[0.8,0,0,-12],[1.2,0,0,12]],"interpolation":"continuous"});
+    known["motion"]["clips"]["act"]["tracks"]["bone:b.rotation"]=json!({"keys":[[0,10,0,0],[0.6,-15,0,0],[1.2,10,0,0]],"interpolation":"continuous"});
+    let target=built(&known);
+    let marks=json!({"a":{"bone":"a_tip"},"b":{"bone":"b_tip"}});
+    for (label,missing,image) in [("start",vec![0],false),("end",vec![12],false),("both",vec![0,12],false),("camera-start",vec![0],true)] {
+        let mut o=periodic_samples(&target,&marks,image);
+        o["rotations"]=json!(["a","b"]);
+        for &i in &missing {
+            if image {for view in ["ortho","perspective"] {o["samples"][i]["views"][view]["a"]=Value::Null;}}
+            else{o["samples"][i]["points"]["a"]=Value::Null;}
+        }
+        let (v,dir)=invoke(&r,&o,&format!("landmark-periodic-missing-{label}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        let controls=v["periodicBoundary"]["byControl"].as_array().unwrap();
+        let a=controls.iter().find(|c|c["control"]=="a").unwrap();
+        assert_eq!(a["startObserved"],!missing.contains(&0));
+        assert_eq!(a["endObserved"],!missing.contains(&12));
+        let b=controls.iter().find(|c|c["control"]=="b").unwrap();
+        assert_eq!(b["startObserved"],true);assert_eq!(b["endObserved"],true);
+        let candidate=common::read_json(&dir.join("recipe.json"));
+        let keys=candidate["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]["keys"].as_array().unwrap();
+        assert_eq!(keys[0].as_array().unwrap()[1..],keys[12].as_array().unwrap()[1..]);
+        let angle=keys[0][3].as_f64().unwrap();
+        let expected=if missing.len()==2 {6.}else{12.};
+        assert!((angle-expected).abs()<0.2,"{label}: {angle}");
+        assert_eq!(candidate["motion"]["clips"]["act"]["rootMotion"],r["motion"]["clips"]["act"]["rootMotion"]);
+        for &i in &missing {
+            let rows=v["observations"][i]["landmarks"].as_array().unwrap();
+            assert!(rows.iter().filter(|row|row["landmark"]=="a").all(|row|row["observed"]==false&&!row["afterResidualM"].is_number()&&!row["afterResidualPx"].is_number()));
+        }
+        let b=built(&candidate);
+        assert_eq!(b.report["validation"]["errors"],0);
+        let a=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        assert!(actual_seam(&a,"a").0<0.0001);
+        println!("periodic missing {label}: actual emitted boundary angle {angle:.3}° (expected {expected}°)");
+    }
+}
+
+#[test]
+fn periodic_contradictory_endpoint_observations_share_one_solution() {
+    let r=periodic_rig(false);
+    // Produce contradictory world points from two distinct endpoint
+    // poses, not by moving the rig or fabricating a second periodic pose.
+    let mut target=r.clone();
+    target["motion"]["clips"]["act"]["loop"]=json!(false);
+    target["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,18],[1.2,0,0,-18]],"interpolation":"continuous"});
+    let g=built(&target);
+    let mut o=periodic_samples(&g,&json!({"tip":{"bone":"a_tip"}}),false);
+    o["samples"]=json!([o["samples"][0].clone(),o["samples"][12].clone()]);
+    o["huberM"]=json!(1.);
+    let (v,dir)=invoke(&r,&o,"landmark-periodic-contradictory").unwrap();
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(v["summary"]["observations"],2);
+    let left=v["observations"][0]["landmarks"][0]["afterResidualM"].as_f64().unwrap();
+    let right=v["observations"][1]["landmarks"][0]["afterResidualM"].as_f64().unwrap();
+    assert!(left>0.02&&right>0.02&&(left-right).abs()<0.0001,"{left}, {right}");
+    let c=common::read_json(&dir.join("recipe.json"));
+    let keys=c["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]["keys"].as_array().unwrap();
+    assert_eq!(keys.len(),2);assert!(keys[0][3].as_f64().unwrap().abs()<0.1);
+    assert_eq!(keys[0].as_array().unwrap()[1..],keys[1].as_array().unwrap()[1..]);
+    let b=built(&c);
+    let a=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    assert_eq!(b.report["validation"]["errors"],0);
+    assert!(actual_seam(&a,"a").0<0.0001);
+    println!("periodic contradictory: both endpoint residuals {left:.6}/{right:.6}m, shared local pose");
+    let mut unsupported=o.clone();unsupported["rootTranslation"]=json!(true);
+    let e=invoke(&r,&unsupported,"landmark-periodic-root-refused").unwrap_err().to_string();
+    assert!(e.contains("rootTranslation")&&e.contains("rootMotion"),"{e}");
+}
+
+#[test]
+fn periodic_signed_half_turns_retain_one_sided_limits() {
+    for sign in [1.,-1.] {
+        let mut r=periodic_rig(false);
+        let (min,max)=if sign>0. {(0.,180.)}else{(-180.,0.)};
+        r["skeleton"]["joints"][0]["constraint"]=json!({"type":"hinge","axis":[0,0,1],"min":min,"max":max});
+        let mut known=r.clone();
+        r["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,sign*180.],[0.6,0,0,sign*165.],[1.2,0,0,sign*180.]],"interpolation":"continuous"});
+        known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0,0,sign*180.],[0.6,0,0,sign*170.],[1.2,0,0,sign*180.]],"interpolation":"continuous"});
+        let target=built(&known);
+        let o=periodic_samples(&target,&json!({"tip":{"bone":"a_tip"}}),false);
+        let (v,dir)=invoke(&r,&o,&format!("landmark-periodic-half-{sign}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+        assert!(v["summary"]["afterMaxM"].as_f64().unwrap()<0.002);
+        let c=common::read_json(&dir.join("recipe.json"));
+        let b=built(&c);
+        let g=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        assert_eq!(b.report["validation"]["errors"],0);
+        assert!(actual_seam(&g,"a").0<0.0001);
+        let rows=v["observations"].as_array().unwrap();
+        for i in [0,12]{assert!(rows[i]["landmarks"][0]["afterResidualM"].as_f64().unwrap()<1e-5);}
+    }
+}

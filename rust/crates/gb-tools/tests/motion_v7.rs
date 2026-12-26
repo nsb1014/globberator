@@ -1570,12 +1570,15 @@ fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
     }
     assert!(c["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.aerialScheduleOnly"));
     assert_eq!(c["schedule"]["feasible"], false, "{c}");
+    let rejection = || match cli(&["motion", "plan", input.to_str().unwrap()]) {
+        Ok(p) => clip(&p, "irregular")["error"].as_str().unwrap_or("").to_owned(),
+        Err(e) => format!("{e:#}"),
+    };
     recipe(gait(phases, false, 0.26));
-    let p = plan(&input);
-    assert!(clip(&p, "irregular")["error"].as_str().unwrap().contains("leaves 3 interval(s)"));
+    assert!(rejection().contains("leaves 3 interval(s)"));
     for bad in [json!([0.1,0.2]),json!([0.1,0.2,1]),json!([-0.1,0.2,0.3]),json!([0.1,"0.2",0.3]),json!(null)] {
         recipe(gait(bad,true,0.5));
-        let p = plan(&input);
-        assert!(clip(&p, "irregular")["error"].as_str().unwrap().contains("touchdownPhases"), "{p}");
+        let err = rejection();
+        assert!(err.contains("touchdownPhases"), "{err}");
     }
 }

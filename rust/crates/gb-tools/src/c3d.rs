@@ -172,7 +172,8 @@ impl C3d {
         let frames=frame_parameter.frame_count()?;
         ensure!(frames>0 && frames<=MAX_FRAMES,"C3D POINT:FRAMES outside supported frame count");
         let vendor_frame_fields=p.get("POINT","LONG_FRAMES").is_some()||p.get("TRIAL","ACTUAL_START_FIELD").is_some()||p.get("TRIAL","ACTUAL_END_FIELD").is_some();
-        ensure!(frame_parameter.kind!=2 || frames!=65535 || !vendor_frame_fields,"C3D POINT:FRAMES=65535 with vendor long-frame fields is unsupported; convert to standard frame count");
+        // The sentinel is a frame-count value, not a parameter storage type.
+        ensure!(frames!=65535 || !vendor_frame_fields,"C3D POINT:FRAMES=65535 with vendor long-frame fields is unsupported; convert to standard frame count");
         let labels=p.require("POINT","LABELS")?.labels(used)?;
         let types=point_types(&p,&labels)?;
         let units=p.require("POINT","UNITS")?.string("POINT:UNITS")?;

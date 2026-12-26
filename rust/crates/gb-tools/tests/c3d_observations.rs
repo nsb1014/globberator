@@ -37,7 +37,10 @@ fn fixture(scale:f32,rate:f32,labels:&[&str],units:&str,frames:&[Vec<Pt>],analog
     // Parameters preceding group records, nonsequential group IDs, locked SCALE.
     integer(&mut p,7,"USED",labels.len() as u16);real(&mut p,7,"SCALE",scale);real(&mut p,7,"RATE",rate);
     integer(&mut p,7,"DATA_START",5);
-    if extra_long{integer(&mut p,7,"FRAMES",65535);real(&mut p,7,"LONG_FRAMES",70000.);}
+    if extra_long{
+        if float_count{real(&mut p,7,"FRAMES",65535.);}else{integer(&mut p,7,"FRAMES",65535);}
+        real(&mut p,7,"LONG_FRAMES",65536.);
+    }
     else if float_count{real(&mut p,7,"FRAMES",frames.len() as f32);}
     else{integer(&mut p,7,"FRAMES",frames.len() as u16);}
     let width=labels.iter().map(|s|s.len()).max().unwrap().max(1);
@@ -288,4 +291,39 @@ fn mixed_computed_channels_are_not_positional_markers(){
     }
     let e=inspect(&d,&mixed_fixture(true)).unwrap_err();
     assert!(format!("{e:#}").contains("without its label parameter"),"{e:#}");
+}
+
+#[test]
+fn long_frame_sentinel_is_a_value_not_storage_type(){
+    let d=common::scratch("c3d-long-sentinel");
+    let point=vec![Pt{xyz:[10.,20.,30.],packed:0}];
+    let mut frames=vec![point.clone();65535];
+    // Exactly 65535 ordinary frames remain valid with either standard
+    // POINT:FRAMES scalar type, if there are no vendor long-frame fields.
+    for float_count in [false,true] {
+        let ordinary=fixture(-0.5,RATE,&["point"],"mm",&frames,[0,0],float_count,false);
+        let report=inspect(&d,&ordinary).unwrap();
+        assert_eq!(report["frames"],65535);
+        assert_eq!(report["markers"][0]["validSamples"],65535);
+    }
+    let ordinary=fixture(-0.5,RATE,&["point"],"mm",&frames[..3],[0,0],true,false);
+    let mut m=mapping();m["landmarks"].as_object_mut().unwrap().remove("two");
+    m["frames"]=json!([0,2]);
+    call(&d,&ordinary,&m,"kept").unwrap();
+    let prior=common::digest(&d.join("kept.json"));
+    // The physical data contains 65536 one-point floating frames. Treating
+    // float FRAMES=65535 as ordinary would quietly classify the last 16
+    // bytes as final-block padding. Reject by sentinel + vendor metadata,
+    // independent of both the parameter's scalar type and data length.
+    frames.push(point);
+    for float_count in [false,true]{
+        let extended=fixture(-0.5,RATE,&["point"],"mm",&frames,[0,0],float_count,true);
+        assert_eq!(extended.len()-D,65536*16);
+        let e=inspect(&d,&extended).unwrap_err();
+        assert!(format!("{e:#}").contains("65535 with vendor long-frame fields"),"{e:#}");
+        let e=call(&d,&extended,&m,"new").unwrap_err();
+        assert!(format!("{e:#}").contains("65535 with vendor long-frame fields"),"{e:#}");
+        assert!(call(&d,&extended,&m,"kept").is_err());
+        assert_eq!(common::digest(&d.join("kept.json")),prior);
+    }
 }

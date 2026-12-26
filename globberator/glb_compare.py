@@ -92,6 +92,46 @@ def compare_rig(a, b, report, samples=SAMPLES, prefix=""):
     return shared
 
 
+def compare_regions(a, b, ma, mb, source_of, report):
+    """Compare named source regions through the same vertex map as skin weights.
+
+    Only Globberator's region contract is checked; arbitrary GLBs may have
+    unrelated custom attributes. The numeric IDs are local to the region table.
+    """
+    source_meta = a.scene_extras().get("globberator")
+    if "_REGION" not in ma or not isinstance(source_meta, dict) or "regions" not in source_meta:
+        return
+
+    def labels(g, mesh):
+        meta = g.scene_extras().get("globberator")
+        names = meta.get("regions") if isinstance(meta, dict) else None
+        if (not isinstance(names, list) or not names
+                or not all(isinstance(n, str) and n for n in names)
+                or len(set(names)) != len(names)):
+            raise ValueError("missing or invalid scene region names")
+        rows = mesh.get("_REGION")
+        if rows is None:
+            raise ValueError("missing _REGION vertex attribute")
+        if rows.shape != (len(mesh["POSITION"]), 1):
+            raise ValueError("_REGION must be one scalar per vertex")
+        ids = rows[:, 0]
+        if (not np.isfinite(ids).all() or (ids < 0).any()
+                or (ids >= len(names)).any() or (ids != np.floor(ids)).any()):
+            raise ValueError("_REGION contains invalid region indices")
+        return np.asarray(names, dtype=object)[ids.astype(np.int64)]
+
+    try:
+        expected = labels(a, ma)
+        actual = labels(b, mb)
+    except ValueError as exc:
+        _check(report, "regions", False, reason=str(exc))
+        return
+    mismatch = np.flatnonzero(expected[source_of] != actual)
+    _check(report, "regions", not len(mismatch), vertices_changed=int(len(mismatch)),
+           examples=[dict(vertex=int(i), expected=expected[source_of[i]], actual=actual[i])
+                     for i in mismatch[:20]])
+
+
 def compare_mesh(a, b, report, allow_splits=True):
     """The one skinned mesh of each file: vertices, triangles, normals, colours and weights."""
     ma_list, mb_list = a.skinned_meshes(), b.skinned_meshes()
@@ -141,6 +181,8 @@ def compare_mesh(a, b, report, allow_splits=True):
         width = min(ma[key].shape[1], mb[key].shape[1], 3)
         diff = float(np.abs(ma[key][source_of, :width] - mb[key][:, :width]).max())
         _check(report, key.lower(), diff <= _tol(report, tol), max_difference=diff)
+
+    compare_regions(a, b, ma, mb, source_of, report)
 
     sa, sb = a.shapes(ma_list[0][1]), b.shapes(mb_list[0][1])
     if sa or sb:

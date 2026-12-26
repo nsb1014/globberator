@@ -84,6 +84,58 @@ fn a_copy_runs_at_another_pace_or_backwards() {
     assert_eq!((b.row("wave")["loop"].clone(), b.row("snap")["loop"].clone()), (json!(true), json!(false)));
 }
 
+/// The exact logical duration of a timed copy can differ from its f32 final
+/// key in either direction. Reversing and retiming it must not write negative
+/// keys or shift the first/last pose in the serialized clip.
+#[test]
+fn nested_copies_keep_exact_clock_endpoints() {
+    let short = 0.6_f64 - 0.4;
+    let long = 0.7_f64;
+    assert!((short as f32 as f64) > short && (long as f32 as f64) < long);
+    let b = build(recipe(json!({
+        "short": {"copy":"strike", "timing":[[0,0.4],[short,0.6]]},
+        "long": {"copy":"strike", "timing":[[0,0.1],[long,0.8]]},
+        "backShort": {"copy":"short", "speed":-1},
+        "backLong": {"copy":"long", "speed":-1.7},
+        "forward": {"copy":"short", "length":0.19},
+        "curve": {"copy":"short", "timing":[[0,short],[0.3,0]]}
+    }))).unwrap();
+    assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+    for (clip, source, duration, source_duration, backwards) in [
+        ("backShort", "short", short, short, true),
+        ("backLong", "long", long/1.7, long, true),
+        ("forward", "short", 0.19, short, false),
+        ("curve", "short", 0.3, short, true)
+    ] {
+        let glb = &b.glb.glb;
+        let anim = glb.json["animations"].as_array().unwrap().iter()
+            .find(|a| a["name"] == clip).unwrap();
+        for sampler in anim["samplers"].as_array().unwrap() {
+            let (keys, n) = glb.read(sampler["input"].as_u64().unwrap() as usize).unwrap();
+            assert_eq!(n, 1);
+            assert_eq!(keys.first(), Some(&0.), "{clip}");
+            assert_eq!(keys.last(), Some(&(duration as f32 as f64)), "{clip}");
+            assert!(keys.windows(2).all(|w| w[0] >= 0. && w[1] > w[0]), "{clip}: {keys:?}");
+        }
+        assert!((b.row(clip)["duration"].as_f64().unwrap() - duration).abs() < 1e-12);
+        // Even copies retain all source keys, so their interpolated poses
+        // agree too. Drawn timing is resampled; compare its actual baked keys
+        // (including both endpoints), rather than asserting an exact match
+        // between differing sample grids for a sharply moving limb.
+        let times = if clip == "curve" {
+            glb.read(anim["samplers"][0]["input"].as_u64().unwrap() as usize).unwrap().0
+        } else {
+            (0..=20).map(|i| i as f64/20.*duration).collect()
+        };
+        for t in times {
+            let phase = (t/duration).min(1.);
+            let source_phase = if backwards { 1.-phase } else { phase };
+            let d = b.apart((clip,t), (source, source_phase*source_duration), false);
+            assert!(d < 1e-6, "{clip} {phase}: {d}");
+        }
+    }
+}
+
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
     let mut r = bodies::walker("walker");

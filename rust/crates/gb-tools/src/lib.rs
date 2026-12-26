@@ -50,6 +50,8 @@ pub mod topology;
 pub mod reach;
 pub mod landmark_fit;
 pub mod bvh;
+mod capture_observations;
+pub mod c3d;
 pub mod membranes;
 pub mod connections;
 pub mod objects;

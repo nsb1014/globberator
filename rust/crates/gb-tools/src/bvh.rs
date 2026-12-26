@@ -3,7 +3,8 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, BTreeSet}, fs, io::{Read, Write}, path::Path};
+use std::{collections::BTreeMap, path::Path};
+use crate::capture_observations::{self as capture, Frame, Source};
 
 const MAX_FILE: u64 = 32 * 1024 * 1024;
 const MAX_VALUES: usize = 8_000_000;
@@ -124,13 +125,7 @@ fn parse(text: &str) -> Result<Bvh> {
     Ok(Bvh{nodes:p.nodes,frames,dt,width:p.width,values})
 }
 
-fn read_bounded(path: &Path, max: u64) -> Result<String> {
-    let f=fs::File::open(path).with_context(||format!("reading {}",path.display()))?;
-    ensure!(f.metadata()?.len()<=max,"{} exceeds file size limit",path.display());
-    let mut text=String::new(); f.take(max+1).read_to_string(&mut text)?;
-    ensure!(text.len() as u64<=max,"{} exceeds file size limit",path.display()); Ok(text)
-}
-fn read(path: &Path) -> Result<Bvh> { parse(&read_bounded(path,MAX_FILE)?) }
+fn read(path:&Path)->Result<Bvh> {let data=capture::read_bounded(path,MAX_FILE)?;parse(std::str::from_utf8(&data).context("BVH must be UTF-8 text")?)}
 
 impl Bvh {
     fn inspect(&self) -> Value {
@@ -169,18 +164,6 @@ impl Bvh {
     }
 }
 
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all="camelCase")]
-enum Frame { World, RootRelative }
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all="lowercase")]
-enum Handedness { Right, Left }
-#[derive(Deserialize)]
-#[serde(rename_all="camelCase",deny_unknown_fields)]
-struct Source {
-    meters_per_unit:f64, up:String, forward:String, handedness:Handedness, frame:Frame,
-    #[serde(default)] target_origin_m:V3,
-}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Mapping { joint:usize, bone:String, #[serde(default)] offset_m:V3 }
@@ -197,41 +180,18 @@ struct Map {
 }
 fn one()->usize{1}
 
-fn axis(s:&str)->Result<V3>{
-    let mut a=[0.;3];
-    let (sign,name)=match s.as_bytes().first(){Some(b'+')=>(1.,&s[1..]),Some(b'-')=>(-1.,&s[1..]),_=>bail!("BVH axes need explicit sign (+X,-X,+Y,-Y,+Z,-Z)")};
-    let i=match name{"X"=>0,"Y"=>1,"Z"=>2,_=>bail!("unknown BVH axis {s}")};
-    a[i]=sign;Ok(a)
-}
 fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
-    let s=&m.source; let up=axis(&s.up)?;let forward=axis(&s.forward)?;
-    ensure!(dot(up,forward)==0.,"BVH source up and forward axes must be distinct");
-    ensure!(s.meters_per_unit.is_finite() && s.meters_per_unit>0. && s.target_origin_m.into_iter().all(f64::is_finite),"BVH source requires positive metres per unit and finite target origin");
-    let left=s.handedness==Handedness::Left;
-    let right=scale(cross(up,forward),if left {-1.} else {1.});
-    let convert_vector=|v:V3|scale([dot(v,right),dot(v,up),dot(v,forward)],s.meters_per_unit);
+    let s=&m.source;let convert_vector=s.vector_converter("BVH")?;let left=s.left();
     ensure!(s.frame==Frame::World || !m.root_translation,"rootRelative subtracts source root translation; do not enable rootTranslation");
-    ensure!(!m.clip.trim().is_empty() && m.length>0. && m.length<=60.,"target clip and length in (0,60] seconds required");
-    ensure!(!m.rotations.is_empty() || m.root_translation,"select target rotations or rootTranslation");
-    ensure!(m.rotations.iter().all(|n|!n.trim().is_empty()) && m.rotations.iter().collect::<BTreeSet<_>>().len()==m.rotations.len() && m.rotations.len()<=48,"target rotations must be distinct nonempty names, at most 48");
-    ensure!(m.iterations.is_none_or(|n|(1..=40).contains(&n)) && m.huber_m.is_none_or(|n|(0.001..=10.).contains(&n)),"motion fit controls iterations 1..40, huberM 0.001..10");
-    ensure!((1..=32).contains(&m.landmarks.len()),"motion fit needs 1..32 mapped landmarks");
+    capture::validate_controls(&m.clip,m.length,&m.rotations,m.root_translation,m.landmarks.len(),m.iterations,m.huber_m)?;
     for (name,v) in &m.landmarks {
         ensure!(!name.trim().is_empty() && v.joint<b.nodes.len() && !v.bone.trim().is_empty(),"invalid BVH mapping for {name}: inspect source ID and declare target bone/offsetM");
         ensure!(crate::landmark_fit::finite(v.offset_m),"BVH landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
-    let [start,end]=m.frames.unwrap_or([0,b.frames-1]);
-    ensure!(start<end && end<b.frames && m.every>0,"BVH frames must select at least two source frames in range, every must be positive");
-    let span=(end-start) as f64*b.dt;
-    ensure!(span>0. && span.is_finite(),"invalid BVH sample span");
-    ensure!(m.retime || (span-m.length).abs()<=1e-10*span.max(m.length).max(1.),"target length differs from selected BVH sample span {span}; set retime:true to explicitly scale observation times");
-    let count=(end-start)/m.every+1+usize::from((end-start)%m.every!=0);
-    ensure!(count<=128,"motion fit accepts at most 128 samples; choose an explicit frames range or increase every");
-    let mut frames:Vec<_>=(start..=end).step_by(m.every).collect();
-    if frames.last()!=Some(&end) {frames.push(end);}
+    let plan=capture::select("BVH",b.frames,b.dt,m.frames,m.every,m.length,m.retime)?;
     let landmarks:BTreeMap<_,_>=m.landmarks.iter().map(|(k,v)|(k,json!({"bone":v.bone,"offsetM":v.offset_m}))).collect();
     let mut samples=vec![];let mut roots=vec![];
-    for f in frames.iter().copied() {
+    for (&f,&time) in plan.frames.iter().zip(&plan.times) {
         let src=b.positions(f,left)?;
         let root=convert_vector(src[0]);ensure!(root.into_iter().all(f64::is_finite),"BVH source root coordinate conversion overflow at frame {f}");
         roots.push(root);
@@ -242,8 +202,6 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
             ensure!(crate::landmark_fit::finite(p),"BVH landmark {name} position at source frame {f} after unit/axis/origin conversion must contain finite components within ±10000 metres (motion fit limit)");
             points.insert(name,json!({"position":p}));
         }
-        let time=if f==end {m.length} else if m.retime {(f-start) as f64/(end-start) as f64*m.length} else {(f-start) as f64*b.dt};
-        ensure!(samples.last().is_none_or(|v:&Value|v["time"].as_f64().unwrap()<time) && time<=m.length,"BVH observation times are not distinct inside target interval");
         samples.push(json!({"time":time,"points":points}));
     }
     let travel=sub(*roots.last().unwrap(),roots[0]);
@@ -252,10 +210,9 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
         "rotations":m.rotations,"rootTranslation":m.root_translation,"landmarks":landmarks,"samples":samples});
     if let Some(n)=m.iterations {obs["iterations"]=json!(n);}
     if let Some(n)=m.huber_m {obs["huberM"]=json!(n);}
-    let report=json!({"sourceFrames":[start,end],"sourceFrameTimeSeconds":b.dt,"sourceSampleSpanSeconds":span,"targetLengthSeconds":m.length,
-        "retimed":m.retime,"selectedFrames":frames,"sampleCount":frames.len(),
-        "sourceConvention":{"metersPerUnit":s.meters_per_unit,"up":s.up,"forward":s.forward,"handedness":if left {"left"} else {"right"},
-            "frame":if s.frame==Frame::World {"world"} else {"rootRelative"},"targetOriginM":s.target_origin_m},
+    let report=json!({"sourceFrames":[plan.start,plan.end],"sourceFrameTimeSeconds":b.dt,"sourceSampleSpanSeconds":plan.span,"targetLengthSeconds":m.length,
+        "retimed":m.retime,"selectedFrames":plan.frames,"sampleCount":plan.frames.len(),
+        "sourceConvention":s.report(),
         "sourceRootStartM":roots[0],"sourceRootEndM":roots.last(),"sourceRootTravelM":travel,
         "observationsRetainRootTranslation":s.frame==Frame::World,
         "mapping":m.landmarks.iter().map(|(name,v)|json!({"landmark":name,"joint":v.joint,"sourceName":b.nodes[v.joint].name,"bone":v.bone,"offsetM":v.offset_m})).collect::<Vec<_>>()});
@@ -265,15 +222,7 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
 pub fn inspect(path:&Path)->Result<Value>{let mut report=read(path)?.inspect();report["sourceFile"]=json!(path);Ok(report)}
 pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     let b=read(path)?;
-    let m:Map=serde_json::from_str(&read_bounded(map,128*1024)?).context("reading BVH mapping")?;
-    let (obs,mut report)=convert(&b,&m)?;
-    let data=serde_json::to_vec_pretty(&obs)?;
-    ensure!(data.len()<=1_000_000,"mapped observation file exceeds motion fit's 1 MB limit");
-    // Never overwrite a capture, map, prior observations or symlink.
-    let mut f=fs::OpenOptions::new().write(true).create_new(true).open(out).with_context(||format!("choose a new output file: {}",out.display()))?;
-    f.write_all(&data)?;
-    report["sourceFile"]=json!(path);
-    report["mappingFile"]=json!(map);
-    report["observations"]=json!(out);
-    Ok(report)
+    let m:Map=capture::read_map("BVH",map)?;
+    let (obs,report)=convert(&b,&m)?;
+    capture::write_observations(path,map,out,obs,report)
 }

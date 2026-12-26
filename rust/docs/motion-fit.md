@@ -156,3 +156,80 @@ then run the fitter and preview the resulting editable candidate separately.
 The fitter still has the direct-rest one-shot, joint-limit, and selected
 root-translation (not root yaw) scope above; residuals may reflect different
 proportions or impossible targets. No inferred contacts or loop repair.
+
+## Import C3D markers
+
+```sh
+globberator motion c3d-inspect markers.c3d
+globberator motion c3d-observations markers.c3d --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+This optional native reader supports Intel/IEEE little-endian C3D marker
+records (positive scale: signed 16-bit coordinates; negative scale: already
+scaled 32-bit floats). It verifies the header, typed point parameters and
+interleaved analog stride. It does not decode the analog signals, force
+plates, events or vendor long-frame extensions. DEC/VAX, SGI/MIPS and
+segmented label layouts that would require guessing marker identity are
+unsupported. Declared nonposition data (angles, forces, moments, powers,
+scalars or unknown type-group labels) is reported as unsupported and cannot
+be mapped as marker coordinates; other positional markers in a mixed file
+remain available. A declared type group without its label parameter is
+refused rather than guessing which points are positions. No extra runtime dependency; source files are limited to 64 MiB.
+
+Inspection reports the actual `POINT:LABELS`, `POINT:UNITS`, sample rate,
+sample span, storage and per-marker valid/missing counts and residual ranges.
+The raw header's original frame range is provenance only. Stored frame count
+comes from `POINT:FRAMES` (integer or integral float), and the clock from
+`POINT:RATE` including fractional rates. Stored sample numbers are 1..N;
+the mapping uses zero-based stored indices, **not raw video frame numbers**.
+
+Example (replace marker IDs and bone names from inspection, set actual source
+convention and length from the selected sample span):
+
+```json
+{
+  "source":{
+    "metersPerUnit":0.001,"up":"+Z","forward":"+Y","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "wrist":{"marker":7,"bone":"wrist"},
+    "outer":{"marker":8,"bone":"wrist","offsetM":[0.03,0,0]}
+  },
+  "frames":[0,60],"every":2
+}
+```
+
+Use actual marker IDs even if labels repeat. Signed axes and handedness must
+be declared, never inferred. A recognized file unit (mm, cm, m, etc.) must
+agree with the explicitly supplied metres-per-unit conversion; unknown unit
+text is still reported and needs an explicit conversion. `targetOriginM`
+is an additive world alignment before the recipe's automatic floor lift.
+C3D markers do not define a source root or its orientation, so only
+`frame:"world"` is supported; `rootTranslation` chooses a **target fitter**
+control, not an inferred source-root track. No inferred correspondence.
+
+Like BVH, selected frames are explicit and inclusive, with optional stride
+and explicit `retime:true` if the clip length differs from the recorded span.
+The report carries selected indices, original stored sample times and raw
+header range; it does not invent a per-sample raw-video frame mapping. No
+interpolation or gap filling. Up to 128 samples and 32 landmarks.
+
+An invalid packed residual word leaves the observation `null`; even zero
+residual is a valid (possibly processed) point. Valid markers receive
+confidence 1, not an inferred probability from residual or camera mask.
+Residual magnitudes in file units use the low unsigned byte times
+`abs(POINT:SCALE)`; the full signed packed word determines missingness.
+The selected marker report includes coverage and residual ranges in source
+units and metres. Missing or uncertain motion remains a fitter limitation.
+The adapter writes only a new canonical observation file and preserves the
+capture and map. Preview/verify the resulting direct-rest fitted clip as
+usual.
+
+Format details: [C3D parameter section](https://www.c3d.org/HTML/Documents/theparametersection.htm),
+[header](https://www.c3d.org/HTML/Documents/theheadersection.htm),
+[integer point records](https://www.c3d.org/HTML/Documents/notesforprogrammersinteger3ddata.htm),
+[floating point records](https://www.c3d.org/HTML/Documents/notesforprogrammersfloatingpoint3ddata1.htm),
+and [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).

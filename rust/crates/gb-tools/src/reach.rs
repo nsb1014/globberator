@@ -24,19 +24,13 @@
 use anyhow::{Context, Result};
 use gb_core::diagnostic::Diagnostic;
 use gb_core::{json as j, math::*, Recipe};
-use gb_rig::skeleton::Constraint;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
-/// A joint limit in rest-world coordinates, radians from rest.
-#[derive(Clone, Debug)]
-pub enum Limit {
-    Free,
-    Fixed,
-    Hinge { axis: V3, min: f64, max: f64, reference: f64 },
-    Swing { axis: V3, cone: f64, twist: [f64; 2] },
-}
+pub use gb_rig::joint_limits::Limit;
+pub(crate) use gb_rig::joint_limits::project;
+use gb_rig::joint_limits::{angle_wrap,quat_angle};
 
 /// The bones of an assembled asset with their limits.
 pub struct Body {
@@ -46,6 +40,7 @@ pub struct Body {
     pub limits: Vec<Limit>,
     /// Where each limit came from.
     pub sources: Vec<&'static str>,
+    pub joint_table:gb_rig::joint_limits::JointTable,
 }
 
 fn invalid(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
@@ -53,41 +48,13 @@ fn invalid(code: &'static str, id: &str, path: String, message: String, fix: &st
 }
 
 impl Body {
-    pub fn new(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Body> {
+    pub fn new(_recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Body> {
         let names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
         let parent = asset.bones.iter().map(|b| b.parent).collect();
         let rest = asset.bones.iter().map(|b| b.rest).collect();
-        let mut limits = vec![Limit::Free; names.len()];
-        let mut sources = vec!["none"; names.len()];
-        for jt in &asset.layout.skeleton.joints {
-            let Some(c) = &jt.constraint else { continue };
-            let Some(&i) = asset.bone_index.get(&jt.name) else { continue };
-            let world = |a: V3| norm(add(add(scale(jt.axes[0], a[0]), scale(jt.axes[1], a[1])), scale(jt.axes[2], a[2])));
-            limits[i] = match c {
-                Constraint::Fixed => Limit::Fixed,
-                Constraint::Hinge { axis, min, max, reference } => Limit::Hinge {
-                    axis: world(*axis), min: (min - reference).to_radians(), max: (max - reference).to_radians(), reference: reference.to_radians() },
-                Constraint::Swing { axis, cone, twist } => Limit::Swing {
-                    axis: world(*axis), cone: cone.to_radians(), twist: [twist[0].to_radians(), twist[1].to_radians()] },
-            };
-            sources[i] = "constraint";
-        }
-        if asset.layout.spine.is_some() && !asset.layout.limbs.is_empty() {
-            let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-            for l in &rig.limbs {
-                let refs = gb_motion::anim::Animator::bend_references(&l.joints, l);
-                for k in 1..l.joints.len().saturating_sub(1) {
-                    let Some(Some((low, high))) = l.joint_limits.get(k - 1).copied() else { continue };
-                    let Some(Some(axis)) = refs.get(k - 1).copied() else { continue };
-                    let (a, b) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
-                    let rest_bend = gb_motion::anim::bend_about(axis, a, b);
-                    let Some(&bone) = l.bones.get(k) else { continue };
-                    limits[bone] = Limit::Hinge { axis, min: low.to_radians() - rest_bend, max: high.to_radians() - rest_bend, reference: rest_bend };
-                    sources[bone] = "bendLimits";
-                }
-            }
-        }
-        Ok(Body { names, parent, rest, limits, sources })
+        let table=gb_rig::joint_limits::JointTable::new(asset)?;
+        let (limits,sources)=table.rows.iter().map(|r|r.reach_limit(asset.layout.spine.is_some()&&!asset.layout.limbs.is_empty())).unzip();
+        Ok(Body { names, parent, rest, limits, sources, joint_table:table })
     }
 
     fn index(&self, name: &str, path: &str) -> Result<usize> {
@@ -140,51 +107,6 @@ impl Pose {
         }
         for i in 0..n { place(i, body, self, &mut p, &mut w, &mut done); }
         (p, w)
-    }
-}
-
-fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; } if a <= -PI { a += 2.0 * PI; } a }
-
-/// Split `q` into a swing and a twist about unit `d` (q = swing * twist).
-fn swing_twist(q: Quat, d: V3) -> (Quat, f64) {
-    let v = [q[0], q[1], q[2]];
-    let p = scale(d, dot(v, d));
-    let tw = [p[0], p[1], p[2], q[3]];
-    let n = (tw.iter().map(|x| x * x).sum::<f64>()).sqrt();
-    let twist = if n < 1e-12 { ID } else { tw.map(|x| x / n) };
-    let angle = angle_wrap(2.0 * dot([twist[0], twist[1], twist[2]], d).atan2(twist[3]));
-    (quat_normalize(quat_mul(q, quat_conj(twist))), angle)
-}
-
-fn quat_angle(q: Quat) -> f64 { 2.0 * q[3].abs().min(1.0).acos() }
-
-/// Project a parent-relative rotation onto a limit. Returns the rotation,
-/// the hinge angle where one applies, and the bounds it now sits on.
-pub(crate) fn project(limit: &Limit, q: Quat, hinge: f64) -> (Quat, f64, Vec<&'static str>) {
-    let mut active = vec![];
-    match limit {
-        Limit::Free => (q, hinge, active),
-        Limit::Fixed => (ID, 0.0, vec!["fixed"]),
-        Limit::Hinge { axis, min, max, .. } => {
-            let t = hinge.clamp(*min, *max);
-            if t <= *min + 1e-9 { active.push("min"); }
-            if t >= *max - 1e-9 { active.push("max"); }
-            (quat_axis_angle(*axis, t), t, active)
-        }
-        Limit::Swing { axis, cone, twist } => {
-            let (swing, tw) = swing_twist(q, *axis);
-            let t = tw.clamp(twist[0], twist[1]);
-            // A bound counts once the twist reaches it; a range of one value
-            // (no twist allowed) is always on it and is not reported.
-            if twist[0] < twist[1] && tw <= twist[0] + 1e-9 { active.push("twistMin"); }
-            if twist[0] < twist[1] && tw >= twist[1] - 1e-9 { active.push("twistMax"); }
-            let swing = if swing[3] < 0.0 { swing.map(|x| -x) } else { swing };
-            let v = [swing[0], swing[1], swing[2]];
-            let s = quat_angle(swing);
-            if s >= *cone - 1e-9 && len(v) > 1e-12 { active.push("cone"); }
-            let swing = if s > *cone && len(v) > 1e-12 { quat_axis_angle(norm(v), *cone) } else { swing };
-            (quat_normalize(quat_mul(swing, quat_axis_angle(*axis, t))), hinge, active)
-        }
     }
 }
 

@@ -9,9 +9,7 @@ const TOLERANCE_DEG: f64 = 0.1;
 
 // When the bend plane is ambiguous, reject only if neither sign is legal.
 // This covers straight rest chains and keeps axial twists out of flexion.
-fn violation(angle: f64, low: f64, high: f64) -> f64 {
-    (low - angle).max(angle - high).max(0.)
-}
+use gb_rig::joint_limits::{bend_excess as violation,explicit_bends};
 
 pub(super) fn measure(
     recipe: &Recipe,
@@ -23,15 +21,10 @@ pub(super) fn measure(
 ) -> Vec<Value> {
     let mut rows = vec![];
     for (index, limb) in recipe.limbs().iter().enumerate() {
-        let (Some(uid), Some(bounds)) = (limb["uid"].as_str(), limb["bendLimits"].as_array())
-        else {
-            continue;
-        };
+        let Some(uid) = limb["uid"].as_str() else {continue;};
         for chain in chains.iter().filter(|c| c.uid == uid) {
-            for (i, (triple, bound)) in chain.indices.windows(3).zip(bounds).enumerate() {
-                let (Some(low), Some(high)) = (bound[0].as_f64(), bound[1].as_f64()) else {
-                    continue;
-                };
+            for (i,(low,high)) in explicit_bends(limb) {
+                let Some(triple)=chain.indices.get(i..i+3) else{continue;};
                 let (a, b, c) = (triple[0], triple[1], triple[2]);
                 let spans = |p: &[JointTransform]| {
                     (

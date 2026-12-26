@@ -31,6 +31,8 @@ pub(super) struct BoneTrack {
     under: Vec<usize>,
     /// Read the keys at this driver value instead of at the time.
     by: Option<Vec<[f64; 2]>>,
+    /// Opt-in numeric continuity; stores the authored channel name for diagnostics.
+    continuous: Option<String>,
 }
 
 impl BoneTrack {
@@ -57,7 +59,7 @@ impl BoneTrack {
             for r in &rows { for (d, ([least, most], way)) in r[1..].iter().zip(range.iter().zip(["along", "across"])) {
                 ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} {way} at {} is past the glide's range, {least} to {most}", r[0]);
             } }
-            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None });
+            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None });
         }
         if channel == "slide" {
             let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
@@ -85,12 +87,17 @@ impl BoneTrack {
         };
         let mut bones = vec![index(bone)?];
         let mut delay = 0.;
+        let mut continuous = None;
         let rows = if let Some(obj) = value.as_object() {
             for field in obj.keys() {
                 ensure!(
-                    matches!(field.as_str(), "keys" | "chain" | "delay"),
+                    matches!(field.as_str(), "keys" | "chain" | "delay" | "interpolation"),
                     "unknown bone track option {field:?}"
                 );
+            }
+            if continuous_mode(value)? {
+                ensure!(channel==Channel::Translation,"continuous rotation is not supported yet; use eased rotation (short orientation steps), or continuous numeric translation/shape tracks");
+                continuous=Some(format!("bone:{name}"));
             }
             if let Some(chain) = obj.get("chain") {
                 for child in chain
@@ -131,6 +138,7 @@ impl BoneTrack {
             keys.iter().flatten().all(|v| (*v as f32).is_finite()) && (delay as f32).is_finite(),
             "bone track values and delay must fit glTF numbers"
         );
+        if continuous.is_some() { numeric_times(&keys)?; }
         Ok(Self {
             bones,
             channel,
@@ -140,6 +148,7 @@ impl BoneTrack {
             turn: QID,
             under: vec![],
             by: None,
+            continuous,
         })
     }
 
@@ -148,7 +157,7 @@ impl BoneTrack {
     /// `under` are the bones just above it that the pose leaves alone, from the top.
     pub(super) fn pose(bone: usize, turn: Quat, under: Vec<usize>, range: [f64; 2]) -> Self {
         let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
-        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None }
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None, continuous: None }
     }
 
     /// `shape:NAME`, or both sides of a paired shape written without its side.
@@ -156,10 +165,18 @@ impl BoneTrack {
         let named = |n: String| shapes.iter().position(|s| *s == n);
         let bones: Vec<usize> = match named(name.into()) { Some(i) => vec![i], None => ["_L", "_R"].iter().filter_map(|s| named(format!("{name}{s}"))).collect() };
         ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes)".into() } else { shapes.join(", ") });
-        let rows: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, how far on], ...]")?;
+        let mut continuous=None;
+        let values=if let Some(obj)=value.as_object() {
+            for k in obj.keys() { ensure!(matches!(k.as_str(),"keys"|"interpolation"), "unknown shape track option {k:?}"); }
+            if continuous_mode(value)? { continuous=Some(format!("shape:{name}")); }
+            obj.get("keys").context("missing shape keys")?
+        } else { value };
+        let rows: Vec<[f64; 2]> = serde_json::from_value(values.clone()).context("expected [[t, how far on], ...]")?;
         ensure!(!rows.is_empty() && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.), "expected keys in strictly increasing order, starting at or after zero{}", if phase { " and ending by 1" } else { "" });
         ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");
-        Ok(Self { bones, channel: Channel::Shape, keys: rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None })
+        let keys:Vec<_> = rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect();
+        if continuous.is_some() { numeric_times(&keys)?; }
+        Ok(Self { bones, channel: Channel::Shape, keys, delay: 0., phase, turn: QID, under: vec![], by: None, continuous })
     }
 
     pub(super) fn shapes(&self) -> bool { self.channel == Channel::Shape }
@@ -198,7 +215,24 @@ impl BoneTrack {
         self.keys.last().unwrap()[0] + self.delay * (self.bones.len() - 1) as f64
     }
 
-    fn sample(&self, t: f64) -> V3 {
+    pub(super) fn continuous_name(&self) -> Option<&str> { self.continuous.as_deref() }
+
+    /// Continuous local cycles cannot hide a jump by overwriting their last
+    /// pose. A missing time interval is an ordinary constant hold.
+    pub(super) fn validate_timing(&self, duration: f64, looped: bool) -> Result<()> {
+        if let Some(name)=&self.continuous {
+            if looped {
+                let period=if self.phase {1.} else {duration};
+                ensure!(self.keys.last().unwrap()[0] <= period, "{name}: continuous loop keys must fit its period {period}");
+                ensure!(self.keys[0][1..] == self.keys.last().unwrap()[1..],
+                    "{name}: continuous local loop first and last values must match; close the track or use a one-shot");
+            }
+        }
+        Ok(())
+    }
+
+    fn sample(&self, t: f64, seam: bool) -> V3 {
+        if self.continuous.is_some() { return super::continuous::sample(&self.keys,t,seam); }
         let xyz = |[_, x, y, z]: [f64; 4]| [x, y, z];
         let i = self.keys.partition_point(|key| key[0] < t);
         if i == 0 {
@@ -218,10 +252,11 @@ impl BoneTrack {
         let period = if self.phase { 1. } else { duration };
         let time = period * i as f64 / frames as f64;
         match &self.by {
-            Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay),
+            Some(curve) => self.sample(eased(curve, time) - k as f64 * self.delay,false),
             None => {
                 let at = time - k as f64 * self.delay;
-                self.sample(if looped { at.rem_euclid(period) } else { at })
+                let seam=looped && self.keys[0][0]==0. && self.keys.last().unwrap()[0]==period;
+                self.sample(if looped { at.rem_euclid(period) } else { at },seam)
             }
         }
     }
@@ -261,6 +296,24 @@ impl BoneTrack {
     pub(super) fn rotates(&self, bone: usize) -> bool {
         !self.idle() && matches!(self.channel, Channel::Rotation | Channel::Pose) && self.bones.contains(&bone)
     }
+}
+
+/// No ambiguity at the authoring boundary: implicit/explicit eased tracks
+/// retain the old pose-blocking sampler; only continuous numeric tracks opt in.
+fn continuous_mode(value: &Value) -> Result<bool> {
+    match value.get("interpolation") {
+        None => Ok(false),
+        Some(v) if v=="eased" => Ok(false),
+        Some(v) if v=="continuous" => Ok(true),
+        _ => anyhow::bail!("interpolation must be eased or continuous"),
+    }
+}
+
+fn numeric_times(keys:&[[f64;4]]) -> Result<()> {
+    ensure!(keys.iter().flatten().all(|v|(*v as f32).is_finite())
+        && keys.windows(2).all(|w|w[1][0] as f32>w[0][0] as f32),
+        "continuous track keys must be finite and distinguishable in glTF time units");
+    Ok(())
 }
 
 /// A driver's value at `t`, eased between its keys.

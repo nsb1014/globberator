@@ -46,6 +46,41 @@ bend to a dog's spine.
 - These offsets go on top of the clip's own pose, and springs run after them. They can lift a
   planted foot or pass a joint's limit, so look at the clip and run `check`.
 
+### Carry motion through intermediate keys
+
+Array tracks ease to each key (the pose-blocking default). For a moving
+translation or morph that should not pause at every key, opt into a
+continuous numeric curve:
+
+```json
+"tracks": {
+  "bone:head.translation": {"interpolation":"continuous",
+    "keys":[[0,0,0,0],[0.5,0,0.02,0],[1,0,0.04,0]]},
+  "shape:pouch": {"interpolation":"continuous",
+    "keys":[[0,0],[0.5,0.4],[1,0.8]]}
+}
+```
+
+Continuous translation and shape values use the same shape-preserving
+component curves as an authored root journey. Moving middle keys carry
+speed; a held value or reversal still brakes, and the ends of a one-shot
+ease in/out. Each component stays between adjacent keyed values. Use
+`"interpolation":"eased"` (or ordinary arrays) for pose-blocking keys; the
+default is unchanged. `tracks` remain seconds, `overlay` remains phase
+0–1, and translation chains/delay still follow those time units. A
+continuous local loop must start and end at the same value; if its keys
+cover the full cycle, the tangent carries through the seam, otherwise the
+unkeyed time holds. These are local authoring curves, sampled at the clip
+rate; exported interpolation still uses the baked keys, and other motion
+constraints can alter the final motion.
+
+Continuous rotation is not yet supported: rotations retain their existing
+eased local Euler controls and need short, intentional turns. A continuous
+three-axis rotation curve requires quaternion/hemisphere-aware tangents,
+not component smoothing across a 360-degree wrap. Drivers, slide/glide
+and procedural body tracks do not take this option. Continuous clips work
+on the same axial and spineless direct bone and shape routes.
+
 ## Start at the rig's rest pose
 
 An authored clip can choose its underlay with `from`: `idle` (the default),
@@ -91,7 +126,9 @@ Path keys carry velocity through intermediate samples and brake at holds
 or reversals. One-shots ease in/out at the endpoints; cyclic paths carry
 velocity through the displaced seam, keeping constant-speed keys at
 constant speed. Equal moving middle keys on a local bone track and path
-need not cancel; use a scene hold for a fixed foot on a rig that supports
+need not cancel. Matching continuous translation keys and root travel without
+yaw can share the same numerical curve, but use a scene hold for a fixed
+foot on a rig that supports
 hold ops. Both are baked at the
 clip's sample rate; yaw is authored unwrapped.
 The scene-root track is exported even without `--root-motion`, which

@@ -49,7 +49,7 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
         // One clip that is wrong leaves the others as they are.
         let plan = match &an {
             Some(_) => dispatch::plan(&asset, recipe, one, false).map(|p| p["clips"][0].clone()),
-            None => core_body::plan(recipe, one, false).map(|mut p| p.remove(0)),
+            None => core_body::plan(&asset,recipe, one, false).map(|mut p| p.remove(0)),
         };
         match plan {
             Err(e) => blocked[&name] = if written(&name) { json!(format!("{e:#}")) } else { json!(needs(&name)) },

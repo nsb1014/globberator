@@ -16,7 +16,7 @@ fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
 fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
     json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
 }
-fn clip(r: &mut Value, name: &str, tracks: Value) { r["motion"]["include"] = json!([name]); r["motion"]["clips"] = json!({name: {"length": 2, "loop": true, "tracks": tracks}}); }
+fn clip(r: &mut Value, name: &str, tracks: Value) { r["motion"]["include"] = json!([name]); r["motion"]["clips"] = json!({name: {"from": "idle", "length": 2, "loop": true, "tracks": tracks}}); }
 /// Out one way, back through the middle, and out the other.
 fn sway(a: f64, b: f64) -> Value { json!([[0, 0, 0], [0.5, a, b], [1.5, -a, -b], [2, 0, 0]]) }
 

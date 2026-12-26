@@ -179,6 +179,20 @@ fn animator_schedule(probe: &Animator, base: &str) -> Value {
     schedule
 }
 
+/// An explicit command selection overrides the recipe. Otherwise export the
+/// include list, or just the clip names the recipe actually declares. A rig
+/// with no selected or declared clips exports without animations.
+pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<String>> {
+    let motion = recipe.get("motion");
+    if let Some(names) = only {
+        Ok(names.to_vec())
+    } else if let Some(names) = motion.get("include") {
+        serde_json::from_value(names.clone()).context("motion.include: expected an array of clip names")
+    } else {
+        Ok(motion["clips"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect())
+    }
+}
+
 pub fn select(
     asset: &Asset,
     recipe: &Recipe,
@@ -189,31 +203,7 @@ pub fn select(
     let probe = Animator::new(rig.clone());
     let motion = recipe.get("motion");
     let specs = &motion["clips"];
-    let authored = crate::capability::authored;
-    let names: Vec<String> = if let Some(names) = only {
-        names.to_vec()
-    } else if let Some(names) = motion["include"].as_array() {
-        names
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    } else {
-        probe
-            .clips
-            .iter()
-            .filter(|c| !matches!(c.as_str(), "regrip" | "hand_feed"))
-            .cloned()
-            .chain(
-                specs
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .filter(|(k, v)| authored(v) && !probe.clips.contains(k))
-                    .map(|(k, _)| k.clone()),
-            )
-            .collect()
-    };
+    let names = selected_names(recipe, only)?;
     let mut selections = vec![];
     let fps = j::f_or(motion, "fps", 30.);
     ensure!(

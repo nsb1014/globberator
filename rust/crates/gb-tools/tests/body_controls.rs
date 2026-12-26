@@ -28,7 +28,7 @@ fn posed(rows: &[(&str, Value)]) -> (GlbAsset, f64) {
     let mut clips = serde_json::Map::new();
     for (i, (track, value)) in rows.iter().enumerate() {
         let key = |t: f64| { let mut k = vec![json!(t)]; k.extend(value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])); json!(k) };
-        clips.insert(format!("c{i}"), json!({"length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
+        clips.insert(format!("c{i}"), json!({"from":"idle","length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
     }
     r["motion"] = json!({"include": clips.keys().collect::<Vec<_>>(), "clips": clips});
     export(r)
@@ -114,9 +114,9 @@ fn a_clip_starts_on_its_own_first_key() {
     let mut r = body();
     let hand = |t: f64| json!([t, lowered[0], lowered[1], lowered[2]]);
     r["motion"] = json!({"include": ["stand", "once", "still", "over"], "clips": {
-        "stand": {"length": 4, "loop": true, "tracks": {"arm.hand": [hand(0.0), hand(4.0)], "crouch": [[0, 0.1], [4, 0.1]]}},
-        "once": {"length": 1, "tracks": {"arm.hand": [hand(0.0), hand(1.0)], "crouch": [[0, 0.1], [1, 0.1]]}},
-        "still": {"length": 4, "loop": true, "tracks": {}},
+        "stand": {"from":"idle","length": 4, "loop": true, "tracks": {"arm.hand": [hand(0.0), hand(4.0)], "crouch": [[0, 0.1], [4, 0.1]]}},
+        "once": {"from":"idle","length": 1, "tracks": {"arm.hand": [hand(0.0), hand(1.0)], "crouch": [[0, 0.1], [1, 0.1]]}},
+        "still": {"from":"idle","length": 4, "loop": true, "tracks": {}},
         "over": {"base": "idle", "overlay": {"arm.hand": [hand(0.0), hand(1.0)]}}}});
     let (g, s) = export(r);
     let at = |clip: &str, t: f64, joint: &str| scale(g.joint_transforms(Some(clip), t).unwrap().into_iter().find(|j| j.name == joint).unwrap().position, 1.0 / s);

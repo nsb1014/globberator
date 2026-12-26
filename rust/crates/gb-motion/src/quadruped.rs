@@ -849,13 +849,7 @@ fn build_quadruped_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&
     let motion = recipe.get("motion");
     let fps = j::f_or(motion, "fps", 30.0);
     let specs = clip_specs(recipe);
-    let names: Vec<String> = match only {
-        Some(o) => o.to_vec(),
-        None => match motion.get("include").and_then(Value::as_array) {
-            Some(a) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
-            None => specs.keys().cloned().collect(),
-        },
-    };
+    let names = crate::dispatch::selected_names(recipe, only)?;
     let bones: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let mut clips = vec![];
     for name in &names {

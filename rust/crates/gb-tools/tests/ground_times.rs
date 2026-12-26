@@ -14,7 +14,7 @@ fn recipe(clips: Value) -> Recipe {
 }
 
 fn clip(ground: Value) -> Value {
-    let mut c = json!({"length": 2, "tracks": {"bone:pelvis.translation": [[0, 0, -0.4, 0], [1, 0, 0, 0], [2, 0, 0, 0]]}});
+    let mut c = json!({"from":"idle","length": 2, "tracks": {"bone:pelvis.translation": [[0, 0, -0.4, 0], [1, 0, 0, 0], [2, 0, 0, 0]]}});
     if !ground.is_null() { c["ground"] = ground; }
     c
 }
@@ -78,7 +78,7 @@ fn only_a_plant_says_it_stands_on_the_ground() {
     let said = |ops: Value, ground: Value| {
         let mut r = bodies::six_legs("Six");
         r["clay"]["voxel"] = json!(0.03);
-        let mut c = json!({"length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
+        let mut c = json!({"from":"idle","length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
         if !ground.is_null() { c["ground"] = ground; }
         r["motion"]["include"] = json!(["act"]);
         r["motion"]["clips"] = json!({"act": c});
@@ -109,7 +109,7 @@ fn a_short_time_on_the_ground_keeps_its_contact_report() {
     let mut r = bodies::six_legs("Six");
     r["clay"]["voxel"] = json!(0.03);
     r["motion"]["include"] = json!(["act"]);
-    r["motion"]["clips"] = json!({"act": {"length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});
+    r["motion"]["clips"] = json!({"act": {"from":"idle","length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});
     let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &opts()).unwrap();
     let rows: Vec<&Value> = b.report["game"]["deformedContacts"].as_array().unwrap().iter().filter(|c| c["clip"] == "act").collect();
     assert!(!rows.is_empty());

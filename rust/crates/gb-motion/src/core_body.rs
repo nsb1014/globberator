@@ -19,23 +19,21 @@ fn stroke(r: &Recipe) -> Option<&'static str> {
         _ => None,
     }
 }
+fn direct_spec(v: &Value) -> bool {
+    crate::capability::authored(v) || v.get("overlay").is_some()
+}
+
 pub fn actions(r: &Recipe) -> Vec<String> {
     let mut names = vec!["idle".into()];
     names.extend(stroke(r).map(str::to_string));
     let clips = r.get("motion")["clips"].as_object();
-    names.extend(clips.into_iter().flatten().filter(|(k, v)| (v.get("copy").is_some() || v["from"] == "rest") && !names.contains(k)).map(|(k, _)| k.clone()).collect::<Vec<_>>());
+    names.extend(clips.into_iter().flatten().filter(|(k, v)| direct_spec(v) && !names.contains(k)).map(|(k, _)| k.clone()).collect::<Vec<_>>());
     names
 }
 pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
     let m = r.get("motion");
     let available = actions(r);
-    let names = if let Some(a) = only {
-        a.to_vec()
-    } else if let Some(a) = m.get("include") {
-        serde_json::from_value(a.clone())?
-    } else {
-        available.clone()
-    };
+    let names = crate::dispatch::selected_names(r, only)?;
     // An aquatic core floats for both its active stroke and its idle pose.
     // Other core families retain the normal ground check.
     let grounded = !matches!(stroke(r), Some("pulse" | "swim"));
@@ -43,7 +41,7 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
  let raw=&m["clips"][name];
- ensure!(available.contains(name) || raw.get("from").is_some(),"unsupported core action {name}; author direct tracks with from: rest");
+ ensure!(available.contains(name) || direct_spec(raw),"unsupported core action {name}; author direct tracks with from: rest");
  if raw.get("copy").is_some() {
   crate::reuse::check_chain(r,name)?;
   let copy=crate::reuse::Copy::read(name,raw)?;
@@ -52,7 +50,7 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
   row["duration"]=json!(row["duration"].as_f64().map(|t|copy.duration(t)));
   return Ok(row);
  }
- if raw.get("from").is_some() { return Ok(Direct::read(asset,name,raw,fps)?.report(name,fps,grounded)); }
+ if direct_spec(raw) { return Ok(Direct::read(asset,name,raw,fps)?.report(name,fps,grounded)); }
  let unused:Vec<_>=m["clips"][name].as_object().into_iter().flat_map(|o|o.keys()).map(|k|format!("/motion/clips/{name}/{k}")).collect();
  ensure!(!strict||unused.is_empty(),"motion.unused {unused:?}");
  Ok(json!({"engine":"core","name":name,"grounded":grounded,"fps":fps,"unused":unused,"duration":if name=="idle"{3.}else{1.6}}))
@@ -72,7 +70,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
                 if !notes.is_empty() { clip.report["dispatch"]["diagnostics"] = json!(notes); }
                 return Ok(clip);
             }
-            if raw.get("from").is_some() {
+            if direct_spec(raw) {
                 let fps = dispatch["fps"].as_f64().unwrap();
                 let default_grounded = !matches!(stroke(r), Some("pulse" | "swim"));
                 let mut clip = Direct::read(asset, &name, raw, fps)?.bake(asset, name, fps, default_grounded)?;

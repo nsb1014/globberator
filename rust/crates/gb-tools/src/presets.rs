@@ -160,12 +160,6 @@ fn apply_clip(
     // Exercise the actual binding against the destination, including its
     // bone names and channels, before returning a new recipe.
     gb_motion::build_clips(&asset, &next, Some(&[name.to_string()]))?;
-    if next.0["motion"]["include"].is_null()
-        && matches!(name, "regrip" | "hand_feed")
-    {
-        let defaults = gb_motion::build_clips(&asset, &next, None)?;
-        next.0["motion"]["include"] = json!(defaults.iter().map(|c| &c.name).collect::<Vec<_>>());
-    }
     if let Some(include) = next.0["motion"].get_mut("include") {
         let list = include
             .as_array_mut()
@@ -317,7 +311,7 @@ mod tests {
         let next = apply(&r, &clip(json!({"base": "walk"})), Some("amble"))?;
         assert_eq!(next["motion"]["include"].as_array().unwrap().last().unwrap(), "amble");
         assert!(apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {}})), None).is_err());
-        let next = apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {"body_roll": [[0, 0], [0.3, 8]]}})), None)?;
+        let next = apply(&r, &clip(json!({"from":"idle","length": 1, "loop": true, "tracks": {"body_roll": [[0, 0], [0.3, 8]]}})), None)?;
         assert!(next["motion"]["clips"]["prowl"]["tracks"].is_object());
         Ok(())
     }

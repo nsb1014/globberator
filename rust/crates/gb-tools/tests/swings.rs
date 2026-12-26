@@ -459,7 +459,7 @@ fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
 fn it_rests_on_the_ground_in_the_file() {
     for units in [0.5, 2.0] {
         let mut r = rod(units);
-        r["motion"]["clips"]["jerk"] = json!({"length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
+        r["motion"]["clips"]["jerk"] = json!({"from": "idle", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
 // The lowest skin at each detail level, whenever that is.
         let low = |glb: &Path| -> Vec<f64> {
             let g = gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();

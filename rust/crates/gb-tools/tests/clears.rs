@@ -49,7 +49,7 @@ fn flier() -> Value {
     r["limbs"] = json!([limb("arm", "arm", 0.6, json!([[0.16, 0.02, 0.0], [0.14, -0.02, 0.0], [0.1, 0.0, 0.0]]), json!([[0, 120], null]))]);
     r["parts"] = ball(0.6, [0.0, 0.08, 0.0], [0.09, 0.09, 0.09]);
     let key = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
-    r["motion"] = json!({"include": ["fold"], "clips": {"fold": {"length": 1.0, "loop": false, "ground": false, "tracks": {"bone:arm_0_L.rotation": key(-62.0), "bone:arm_0_R.rotation": key(62.0)}}}});
+    r["motion"] = json!({"include": ["fold"], "clips": {"fold": {"from": "idle", "length": 1.0, "loop": false, "ground": false, "tracks": {"bone:arm_0_L.rotation": key(-62.0), "bone:arm_0_R.rotation": key(62.0)}}}});
     r
 }
 

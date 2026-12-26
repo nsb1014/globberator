@@ -13,8 +13,11 @@ pub enum Source { Asset { asset: Asset, clips: Vec<Clip> }, Glb { glb: GlbAsset,
 
 impl Source {
     pub fn from_recipe(recipe: &Recipe, voxel: Option<f64>, with_clips: bool) -> Result<Self> {
+        Self::from_recipe_selected(recipe, voxel, with_clips, None)
+    }
+    pub fn from_recipe_selected(recipe: &Recipe, voxel: Option<f64>, with_clips: bool, only: Option<&[String]>) -> Result<Self> {
         let asset = gb_rig::assemble(recipe, &gb_rig::AssembleOptions { voxel, ..Default::default() })?;
-        let clips = if with_clips { gb_motion::build_clips(&asset, recipe, None)? } else { vec![] };
+        let clips = if with_clips { gb_motion::build_clips(&asset, recipe, only)? } else { vec![] };
         Ok(Source::Asset { asset, clips })
     }
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {

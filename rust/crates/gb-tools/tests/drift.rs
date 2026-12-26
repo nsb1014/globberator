@@ -108,13 +108,13 @@ fn differ(a: &gb_motion::clip::Clip, b: &gb_motion::clip::Clip) -> f64 {
 fn drift_keeps_the_keys_a_clip_already_has() {
     // One frame long, and between two steps of the drift.
     let pulse = |at: f64, w: f64, end: f64| json!({"bone:chest.rotation": [[0, 0, 0, 0], [at - w, 0, 0, 0], [at, 20, 0, 0], [at + w, 0, 0, 0], [end, 0, 0, 0]]});
-    let action = json!({"length": 2, "loop": false, "tracks": pulse(1.0 + 1.0 / 240.0, 1.0 / 240.0, 2.0)});
+    let action = json!({"from":"idle","length": 2, "loop": false, "tracks": pulse(1.0 + 1.0 / 240.0, 1.0 / 240.0, 2.0)});
     let frames = (clip(json!({"base": "idle", "overlay": {}})).unwrap().times.len() - 1) as f64;
     let at = ((0.5 * frames) as usize..).map(|i| i as f64 / frames).find(|p| { let x = (p * 480.0).fract(); x > 0.3 && x < 0.7 }).unwrap();
     let restyled = json!({"base": "idle", "overlay": pulse(at, 1.0 / frames, 1.0)});
     let bare = |c: &Value| { let mut c = c.clone(); for f in ["tracks", "overlay"] { if c[f].is_object() { c[f] = json!({}); } } c };
     // A key past the end still shapes what comes before it.
-    let past = json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [2, 40, 0, 0]]}});
+    let past = json!({"from":"idle","length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [2, 40, 0, 0]]}});
     for c in [action, restyled, past] {
         let plain = clip(c.clone()).unwrap();
         assert!(differ(&plain, &clip(bare(&c)).unwrap()) > 0.1, "the keys do something");

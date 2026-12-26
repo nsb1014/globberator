@@ -107,10 +107,10 @@ fn a_far_bend_keeps_more_of_its_skin_and_volume_on_both_sides() {
         // that keeps it straight has none. The walker stands with its knee bent half as far.
         made["motion"]["include"] = json!(["press", "quick", "calm"]);
         let track = |k: f64| -> Value { made["motion"]["clips"]["press"]["tracks"][format!("bone:{bone}_L.rotation")].as_array().unwrap().iter().map(|k0| json!([k0[0].as_f64().unwrap() * k, k0[1], k0[2], k0[3]])).collect() };
-        let quick = json!({"length": 0.8, "loop": true, "ground": false, "tracks": {format!("bone:{bone}_L.rotation"): track(0.4)}});
+        let quick = json!({"from": "idle", "length": 0.8, "loop": true, "ground": false, "tracks": {format!("bone:{bone}_L.rotation"): track(0.4)}});
         made["motion"]["clips"]["quick"] = quick;
         let straight = json!([[0, if name == "knee" { -50 } else { 0 }, 0, 0]]);
-        made["motion"]["clips"]["calm"] = json!({"length": 1, "loop": true, "ground": false, "tracks": {format!("bone:{bone}_L.rotation"): straight, format!("bone:{bone}_R.rotation"): straight}});
+        made["motion"]["clips"]["calm"] = json!({"from": "idle", "length": 1, "loop": true, "ground": false, "tracks": {format!("bone:{bone}_L.rotation"): straight, format!("bone:{bone}_R.rotation"): straight}});
         let f = build(&made);
         for lod in 0..3 {
             for side in ["L", "R"] {
@@ -152,7 +152,7 @@ fn where_two_parts_press_they_go_in_less_in_that_clip_only() {
         let mut made = made.unwrap();
         assert!(v["shapes"].as_array().unwrap().iter().all(|s| s.get("follow").is_none() && s["keys"].as_u64().unwrap() < 40), "{v}");
         made["motion"]["include"] = json!(["press", "other"]);
-        made["motion"]["clips"]["other"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {format!("bone:{limb}_0_L.rotation"): press(bend[0], bend[1], bend[2])}});
+        made["motion"]["clips"]["other"] = json!({"from": "idle", "length": 2, "loop": true, "ground": false, "tracks": {format!("bone:{limb}_0_L.rotation"): press(bend[0], bend[1], bend[2])}});
         let (f, hard) = (build(&made), build(&r));
         assert!(f.plays("press") && !f.plays("other"));
         assert!(f.at("other", 0, 1.0).moved(|_| true) < 1e-9);
@@ -444,7 +444,7 @@ fn it_replaces_only_its_own() {
     let last = one["shapes"].as_object().unwrap().keys().last().unwrap().clone();
     let mut two = one.clone();
     two["motion"]["include"] = json!(["press", "other"]);
-    two["motion"]["clips"]["other"] = json!({"length": 2, "loop": true, "ground": false, "tracks": {"bone:head.rotation": press(0.0, 5.0, 0.0), format!("shape:{last}"): [[0, 0], [1, 0.5], [2, 0]]}});
+    two["motion"]["clips"]["other"] = json!({"from": "idle", "length": 2, "loop": true, "ground": false, "tracks": {"bone:head.rotation": press(0.0, 5.0, 0.0), format!("shape:{last}"): [[0, 0], [1, 0.5], [2, 0]]}});
     let mut fewer = args.to_vec();
     fewer.extend(["--shapes", "1"]);
     let made = mend("fewer", &two, &fewer).1.unwrap();

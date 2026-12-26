@@ -10,7 +10,7 @@ fn an_authored_loop_of_any_length_runs_on_through_its_seam() {
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [r["spine"][0]["id"], r["spine"][1]["id"], 0.5], "theta": 20},
         "segments": [[0.3, 0, 0], [0.3, 0, 0]], "radii": [0.045, 0.035, 0.03]}]);
     let lengths = [1.0, 2.0, 4.0, 7.0];
-    let clips: serde_json::Map<_, _> = lengths.iter().map(|l| (format!("loop{l}"), json!({"length": l, "loop": true, "tracks": {}}))).collect();
+    let clips: serde_json::Map<_, _> = lengths.iter().map(|l| (format!("loop{l}"), json!({"from":"idle","length": l, "loop": true, "tracks": {}}))).collect();
     r["motion"] = json!({"include": clips.keys().collect::<Vec<_>>(), "clips": clips});
     let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() };
     let glb = GlbAsset::load(&gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &opts).unwrap().glb).unwrap();

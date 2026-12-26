@@ -1,6 +1,6 @@
 //! Record animator clips into baked tracks (the Python baker's _record):
 //! loops run three cycles to reach their steady state, then one cycle is
-//! captured and closed; actions start from a settled idle.
+//! captured and closed; authored actions start at rest unless an underlay is chosen.
 use super::animator::*;
 use super::bone_tracks::BoneTrack;
 use super::m3::*;
@@ -54,7 +54,7 @@ pub const LIMB_CHANNELS: &[&str] = &["hand", "weight", "swivel", "hand_pitch", "
 /// underlay into an idle.
 pub(crate) fn underlay<'a>(spec: &'a Value, clip: &str) -> Result<&'a str> {
     match spec.get("from") {
-        None => Ok("idle"),
+        None => Ok(j::s(spec, "base").unwrap_or("rest")),
         Some(v) => {
             ensure!(spec.get("base").is_none(), "motion.clips.{clip}.from: use from with authored tracks or ops, not base");
             let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest, idle, walk, run or crawl"))?;
@@ -333,6 +333,8 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let spec = &*drifted(rig, parents, clip, spec)?;
     let bones = check_tracks(rig, parents, clip, spec)?;
     let path = root_path(clip, spec)?;
+    ensure!(spec.get("base").is_some() || spec.get("tracks").is_some() || spec.get("ops").is_some() || path.is_some(),
+        "motion.clips.{clip}: give base (a clip to restyle), tracks (an empty object for stillness), ops or rootMotion");
     let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
     let phase = spec.get("base").is_some();
     let length = if phase { 1. } else { j::f(spec, "length", last.max(0.1)) };

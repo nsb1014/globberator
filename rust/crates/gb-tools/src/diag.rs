@@ -190,58 +190,143 @@ pub fn lod_silhouettes(lods: &[Lod]) -> Value {
     json!({"resolution": N, "lods": out, "note": "Share of LOD0's silhouette area that differs, per view."})
 }
 
-/// Proportion ratios on the asset, each over body length (the trunk's
-/// front-to-back extent). Measure the same spans on the reference to compare.
+/// An observed extent from actual finite rest vertices. An empty region has no
+/// measured bounds, not a made-up box at the origin.
+struct RestBounds { lo: V3, hi: V3, count: usize }
+impl Default for RestBounds {
+    fn default() -> Self { Self { lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3], count: 0 } }
+}
+impl RestBounds {
+    fn add(&mut self, p: V3) {
+        if !p.iter().all(|x| x.is_finite()) { return; }
+        self.count += 1;
+        for k in 0..3 { self.lo[k] = self.lo[k].min(p[k]); self.hi[k] = self.hi[k].max(p[k]); }
+    }
+    fn row(&self) -> Value {
+        if self.count == 0 { json!({"count":0,"bounds":null,"span":null}) }
+        else { json!({"count":self.count,"bounds":{"min":self.lo,"max":self.hi},"span":sub(self.hi,self.lo)}) }
+    }
+}
+
+/// Target-free measurements in grounded, *unscaled* recipe rest coordinates.
+/// The region labels are exactly those assigned to the exported source skin,
+/// not names guessed from bone dominance, sector, or locomotion role.
+fn rest_observations(asset: &Asset) -> Value {
+    let mut whole = RestBounds::default();
+    let mut regions: Vec<_> = asset.regions.iter().map(|_| RestBounds::default()).collect();
+    let mut unassigned = 0usize;
+    for (i, p) in asset.positions.chunks_exact(3).enumerate() {
+        let p = [p[0] as f64, p[1] as f64, p[2] as f64];
+        whole.add(p);
+        if let Some(region) = asset.region.get(i).and_then(|&v| regions.get_mut(v as usize)) { region.add(p); }
+        else { unassigned += 1; }
+    }
+    let by_region: BTreeMap<_, _> = asset.regions.iter().zip(regions).map(|(id, b)| (id, b.row())).collect();
+    let mut limbs = BTreeMap::new();
+    for (id, l) in &asset.layout.limbs {
+        // Actual rest heads include auto-centering, sculpt/cage and explicit
+        // pivot changes; constructor-space joints may precede those edits.
+        let mut missing = vec![];
+        let joints: Vec<_> = l.bones.iter().filter_map(|name| {
+            match asset.bone(name) {
+                Some(b) => Some(b.rest),
+                None => { missing.push(name); None }
+            }
+        }).collect();
+        let mut row = json!({"uid": l.uid, "role": l.role, "side": if l.suffix.is_empty() {"C"} else {l.suffix.trim_start_matches('_')},
+            "parentBone":l.parent_bone,"jointNames":l.bones,"tipBone":l.tip_bone,
+            "region":asset.regions.iter().find(|r| *r == id)});
+        if !missing.is_empty() || joints.is_empty() {
+            row["missingBones"] = json!(missing);
+            row["jointPoints"] = Value::Null;
+            row["jointBounds"] = Value::Null;
+            row["segmentLengths"] = Value::Null;
+            row["chainLength"] = Value::Null;
+            row["endToEnd"] = Value::Null;
+        } else {
+            let mut bounds = RestBounds::default();
+            for &p in &joints { bounds.add(p); }
+            let segments: Vec<_> = joints.windows(2).map(|w| len(sub(w[1],w[0]))).collect();
+            row["jointPoints"] = json!(joints);
+            row["jointBounds"] = bounds.row();
+            row["segmentLengths"] = json!(segments);
+            row["chainLength"] = json!(segments.iter().sum::<f64>());
+            row["endToEnd"] = json!(len(sub(*joints.last().unwrap(),joints[0])));
+        }
+        limbs.insert(id, row);
+    }
+    json!({"frame":"grounded dense rest, XYZ recipe axes (Y up)","units":"recipe units before export scale",
+        "whole":whole.row(),"regions":by_region,"unassignedVertices":unassigned,"limbs":limbs,
+        "note":"Bounds enclose assigned dense rest vertices, not theoretical primitives or local anatomical axes. Limb points/lengths use actual rest bone heads, excluding the girdle and separate tip bones; no targets or checks are inferred."})
+}
+
+/// Report universal rest measurements and the historical Z-span ratios.
+/// Existing named ratio locks retain their original definition: no new
+/// normalization inferred from anatomy or from the longest axis.
 pub fn proportions(asset: &Asset) -> Value {
+    let observations = rest_observations(asset);
     let owner = dominant_bone(asset);
     let lay = &asset.layout;
     let trunk_names = &lay.trunk.names;
     let is_neck = |n: &str| n.contains("neck");
     let head_name = trunk_names.iter().rev().find(|n| n.contains("head")).cloned();
     let body: Vec<usize> = trunk_names.iter().filter(|n| !is_neck(n) && Some(*n) != head_name.as_ref()).filter_map(|n| asset.bone_index.get(n).map(|&i| i as usize)).collect();
-    let extent = |bones: &dyn Fn(usize) -> bool| -> Option<([f64; 3], [f64; 3])> {
-        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        let mut any = false;
-        for v in 0..owner.len() {
-            if !bones(owner[v]) { continue; }
-            any = true;
-            for k in 0..3 { let p = asset.positions[3 * v + k] as f64; lo[k] = lo[k].min(p); hi[k] = hi[k].max(p); }
+    let extent = |bones: &dyn Fn(usize) -> bool| -> Option<(V3, V3)> {
+        let mut bounds = RestBounds::default();
+        for (v, &b) in owner.iter().enumerate() {
+            if bones(b) { bounds.add(vtx(&asset.positions,v)); }
         }
-        any.then_some((lo, hi))
+        (bounds.count > 0).then_some((bounds.lo,bounds.hi))
     };
-    let Some((blo, bhi)) = extent(&|b| body.contains(&b)) else { return json!({"note": "no trunk vertices"}) };
-    let length = (bhi[2] - blo[2]).max(1e-9);
-    let ground = gb_rig::asset::bounds_of(&asset.positions).0[1];
+    let trunk = extent(&|b| body.contains(&b));
+    let length = trunk.map(|(lo,hi)| hi[2]-lo[2]).filter(|v| *v > 1e-9);
+    let ground = observations["whole"]["bounds"]["min"][1].as_f64();
     let mut out = serde_json::Map::new();
-    let mut put = |k: &str, v: f64, how: &str| { out.insert(k.into(), json!({"ratio": r(v / length), "span": r(v), "measure": how})); };
-    put("withers_height", bhi[1] - ground, "ground to top of trunk");
-    put("body_depth", bhi[1] - blo[1], "top to bottom of trunk");
-    if let Some(h) = head_name.as_ref().and_then(|n| asset.bone_index.get(n)) {
-        let h = *h as usize;
-        if let Some((lo, hi)) = extent(&|b| b == h) { put("head_length", hi[2] - lo[2], "back of skull to nose tip"); }
-    }
-    let neck: Vec<usize> = trunk_names.iter().filter(|n| is_neck(n)).filter_map(|n| asset.bone_index.get(n).map(|&i| i as usize)).collect();
-    if neck.len() > 0 {
-        let first = &asset.bones[neck[0]].rest;
-        if let Some(h) = head_name.as_ref().and_then(|n| asset.bone_index.get(n)) { put("neck_length", len(sub(asset.bones[*h as usize].rest, *first)), "neck base to skull joint"); }
-    }
-    for (key, l) in &lay.limbs {
-        let joints = &l.joints;
-        match l.role.as_str() {
-            "foreleg" | "hindleg" if l.side >= 0.0 => {
-                put(&format!("{}_height", l.role), joints[0][1] - ground, "ground to shoulder/hip joint");
-                let reach: f64 = joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
-                put(&format!("{}_length", l.role), reach, "sum of leg segments");
+    let mut unavailable = serde_json::Map::new();
+    let baseline_reason = if trunk.is_none() { "no trunk vertices" } else { "zero trunk Z extent" };
+    let mut put = |k: &str, v: f64, how: &str| {
+        out.insert(k.into(), json!({"ratio":length.map(|d|r(v/d)), "span":r(v),"measure":how}));
+    };
+    if let (Some((blo,bhi)),Some(ground)) = (trunk,ground) {
+        put("withers_height",bhi[1]-ground,"ground to top of trunk");
+        put("body_depth",bhi[1]-blo[1],"top to bottom of trunk");
+        if let Some(h) = head_name.as_ref().and_then(|n| asset.bone_index.get(n)) {
+            if let Some((lo,hi)) = extent(&|b|b == *h) { put("head_length",hi[2]-lo[2],"back of skull to nose tip"); }
+        }
+        let neck: Vec<usize> = trunk_names.iter().filter(|n| is_neck(n)).filter_map(|n| asset.bone_index.get(n).copied()).collect();
+        if let (Some(first),Some(h)) = (neck.first(),head_name.as_ref().and_then(|n|asset.bone_index.get(n))) {
+            put("neck_length",len(sub(asset.bones[*h].rest,asset.bones[*first].rest)),"neck base to skull joint");
+        }
+        // Keep the historical nonnegative-side representative for ordinary
+        // single mirrored pairs. A repeated role had no unique measurement.
+        // Never silently choose the last instance or reinterpret a locked key.
+        for role in ["foreleg","hindleg","tail"] {
+            let instances: Vec<_> = lay.limbs.iter().filter(|(_,l)|l.role==role && (role=="tail" || l.side>=0.)).collect();
+            if instances.len() > 1 {
+                let ids: Vec<_> = instances.iter().map(|(id,_)|id).collect();
+                for suffix in if role=="tail" { &["length"][..] } else { &["height","length"][..] } {
+                    unavailable.insert(format!("{role}_{suffix}"),json!({"reason":"ambiguous legacy role alias; use an explicit bone pair or observations.limbs","instances":ids}));
+                }
+            } else if let Some((_,l))=instances.first() {
+                // Preserve the old locked recipe-space constructor joint
+                // spans, including its original height convention. The
+                // generic measurements above use actual grounded pivots.
+                let joints=&l.joints;
+                if role!="tail" { if let Some(j)=joints.first() { put(&format!("{role}_height"),j[1]-ground,"ground to shoulder/hip joint"); } }
+                put(&format!("{role}_length"),joints.windows(2).map(|w|len(sub(w[1],w[0]))).sum(),if role=="tail" {"sum of tail segments"} else {"sum of leg segments"});
             }
-            "tail" => { put("tail_length", joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum(), "sum of tail segments"); }
-            _ => { let _ = key; }
+        }
+        let ear: Vec<usize> = asset.bones.iter().enumerate().filter(|(_,b)|b.name.starts_with("ear")&&!b.name.ends_with("_R")).map(|(i,_)|i).collect();
+        if let Some((lo,hi))=extent(&|b|ear.contains(&b)) {
+            put("ear_length",(0..3).map(|k|hi[k]-lo[k]).fold(0.,f64::max),"longest extent of one ear");
         }
     }
-    let ear: Vec<usize> = asset.bones.iter().enumerate().filter(|(_, b)| b.name.starts_with("ear") && !b.name.ends_with("_R")).map(|(i, _)| i).collect();
-    if !ear.is_empty() {
-        if let Some((lo, hi)) = extent(&|b| ear.contains(&b)) { put("ear_length", (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max), "longest extent of one ear"); }
+    if length.is_none() {
+        for k in out.keys() { unavailable.entry(k.clone()).or_insert_with(||json!({"reason":baseline_reason})); }
     }
-    json!({"bodyLength": r(length), "ratios": out, "note": "Each ratio is span / body length. Measure the same spans on the reference (same endpoints, same view) and compare by eye; no thresholds."})
+    json!({"observations":observations,"bodyLength":length.map(r),"ratios":out,"unavailableRatios":unavailable,
+        "legacyBaseline":{"axis":"z","measure":"Z extent of skin dominated by trunk bones excluding neck and head","span":length,"unavailable":length.is_none().then_some(baseline_reason)},
+        "note":"Observations are target-free. Legacy ratios are span / measured trunk Z extent (not longest-axis length). Use the same legacy spans for existing locks; compare arbitrary forms with actual bounds, joints or explicit bone-pair landmarks. No thresholds."})
 }
 
 /// Motion against anatomy: clips that a body plan can't plausibly carry

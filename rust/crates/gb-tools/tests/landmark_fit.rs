@@ -2114,7 +2114,6 @@ fn generated_hinge_fixture(mount:bool,straight:bool)->Value {
         "radii":[0.095,0.075,0.045,0.035],"rootBlend":0.05,
         "joints":["upper","middle","lower"],"terminal":"tip"});
     if mount {
-        limb["pivot"]=json!("mount");
         limb["bendLimits"]=json!([[18,68]]);
     }else{
         limb["articulation"]=json!({"joints":[{"type":"hinge","axis":[1,0,0],"bend":[18,68]},{}]});
@@ -2122,6 +2121,14 @@ fn generated_hinge_fixture(mount:bool,straight:bool)->Value {
     r["limbs"]=json!([limb]);
     r["motion"]["clips"]["act"]["tracks"]=json!({});
     r["motion"]["clips"]["act"]["loop"]=json!(mount&&!straight);
+    if mount {
+        // Pin the actual mount head through the current supported exact
+        // override, in recipe-world units (before the automatic floor lift).
+        let draft=gb_rig::asset::draft(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+        let name=&draft.layout.limbs.iter().find(|(_,l)|l.uid=="lever").unwrap().1.bones[0];
+        let rest=draft.bone(name).unwrap().rest;
+        r["rig"]["pivots"]=json!({name:sub(rest,[0.,draft.ground,0.])});
+    }
     r
 }
 
@@ -2143,8 +2150,8 @@ fn generated_hinge_fit_uses_actual_auto_pivot_reference_and_calibrated_mount_loo
         let r=generated_hinge_fixture(mount,false);
         let recipe=Recipe::from_value(r.clone()).unwrap();
         let draft=gb_rig::asset::draft(&recipe).unwrap();
-        let names=draft.layout.limbs.values().find(|l|l.uid=="lever").unwrap().bones.clone();
-        let at=|i|draft.bone(&names[i]).unwrap().rest;
+        let names=draft.layout.limbs.iter().find(|(_,l)|l.uid=="lever").unwrap().1.bones.clone();
+        let at=|i:usize|draft.bone(names[i].as_str()).unwrap().rest;
         let nominal=gb_motion::anim::bend_about([1.,0.,0.],sub(at(1),at(0)),sub(at(2),at(1))).to_degrees();
         let base=built(&r);
         let g=gb_render::scene::GlbAsset::load(&base.glb).unwrap();
@@ -2214,7 +2221,7 @@ fn declared_bend_without_resolved_axis_uses_actual_rig_but_remains_unverified() 
     let r=generated_hinge_fixture(true,true);
     let b=built(&r);
     let a=gb_rig::asset::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
-    let names=a.layout.limbs.values().find(|l|l.uid=="lever").unwrap().bones.clone();
+    let names=a.layout.limbs.iter().find(|(_,l)|l.uid=="lever").unwrap().1.bones.clone();
     let g=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
     let j=g.joint_transforms(None,0.).unwrap();
     let p=sub(j.iter().find(|j|j.name==names[2]).unwrap().position,[0.,a.ground*0.37,0.]);

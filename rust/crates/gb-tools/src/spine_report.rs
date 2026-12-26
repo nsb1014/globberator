@@ -75,12 +75,18 @@ pub fn frames(recipe: &Recipe, spine: &Spine) -> Result<Value> {
     for part in recipe.parts().iter().filter(|p| p.get("on").is_none() && p.get("onLimb").is_none()) { push("part", part)?; }
     let curve_length: f64 = centres.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
     let span = |k: usize| centres.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max) - centres.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min);
+    let caps = if recipe.get("body")["part"] == "spine_body" {
+        let params = &recipe.get("body")["params"];
+        let samples = gb_parts::body::samples(params.get("samples"))?;
+        let caps = gb_parts::body::caps(params.get("caps"), "body", "/body/params/caps")?;
+        gb_parts::body::spine_cap_report(spine, samples, caps)
+    } else { Value::Null };
     Ok(json!({
         "evaluator": "PCHIP curve, transported lateral, roll about the tangent",
         "axialLength": round_dp(spine.length(), 6),
         "sampledLength": round_dp(curve_length, 6),
         "forwardSpan": round_dp(span(2), 6), "lateralSpan": round_dp(span(0), 6), "verticalSpan": round_dp(span(1), 6),
         "lengths": "axialLength is the chord length through the stations that u and bind fractions use; sampledLength follows the evaluated centreline; forwardSpan is its projected extent along Z",
-        "stations": stations, "samples": samples, "mounts": mounts,
+        "stations": stations, "samples": samples, "mounts": mounts, "caps": caps,
     }))
 }

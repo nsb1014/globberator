@@ -63,7 +63,7 @@ last:
 | `region` | Export region name, with the side suffix added | the UID |
 | `tone` | Clay tone | the clay default |
 | `subtract` | Carve the volume out instead of adding it | `false` |
-| `caps` | `"round"` intentionally rounds the ends, and `"flat"` leaves them flat. `"taper"` continues the slope of narrowing radii (widening radii use the rounded profile). `{"start":"round","end":"taper"}` sets the modes independently in anchor order; either omitted end defaults to taper; use named modes, not booleans | `"taper"` |
+| `caps` | `"round"` intentionally rounds the ends, and `"flat"` leaves them flat. `"taper"` continues the slope of narrowing radii (widening radii use the rounded profile). `{"start":"round","end":"taper"}` sets the modes independently in anchor order; either omitted end defaults to taper. Use `{"start":{"mode":"taper","extent":0.02},"end":"flat"}` for an explicit axial extension in recipe units (0 leaves the anchor end flat); same `{mode,extent}` for both ends. Omit extent for automatic mode; positive extent with flat is invalid. Use named modes, not booleans | `"taper"` |
 | `samples` | Sections along the path (4–256) | `24` |
 
 Use a joint-anchored swept volume for a **branch profile**: a sampled width

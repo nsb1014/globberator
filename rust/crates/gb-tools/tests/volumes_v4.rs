@@ -664,7 +664,13 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
     let mut case = r.clone();
     for (mode, pointer) in [(json!("ball"), ""), (json!(null), ""), (json!(["round","flat"]), ""),
         (json!({"start":"ball"}), "/start"), (json!({"end":null}), "/end"), (json!({"rear":"round"}), "/rear"),
-        (json!(true), ""), (json!(false), ""), (json!({"start":true}), "/start"), (json!({"end":false}), "/end")] {
+        (json!(true), ""), (json!(false), ""), (json!({"start":true}), "/start"), (json!({"end":false}), "/end"),
+        (json!({"start":{"mode":"flat","extent":0.01}}), "/start/extent"),
+        (json!({"end":{"extent":-0.01}}), "/end/extent"),
+        (json!({"mode":"round","extent":"long"}), "/extent"),
+        (json!({"mode":"round","extent":null}), "/extent"),
+        (json!({"mode":"round","start":"flat"}), "/start"),
+        (json!({"start":{"mode":"taper","length":0.02}}), "/start/length")] {
         case["body"]["params"]["caps"] = mode.clone();
         let body_error = error(&case, &format!("/body/params/caps{pointer}"));
         let obsolete = mode.is_boolean() || mode.get("start").is_some_and(Value::is_boolean) || mode.get("end").is_some_and(Value::is_boolean);
@@ -681,5 +687,94 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         let card = gb_tools::ops::describe_part(part).unwrap();
         let caps = card["params"]["caps"].as_str().unwrap();
         assert!(caps.contains("\"round\"") && caps.contains("\"flat\"") && caps.contains("taper") && caps.contains("default") && caps.contains("start, end"), "{card}");
+    }
+}
+
+/// An end extent is a cap-plane distance, not a station motion or a new
+/// anatomical preset. All three trunk loft paths and a swept volume use it.
+#[test]
+fn explicit_cap_extent_changes_surface_but_not_authored_binds() {
+    let dir = scratch("v4-cap-extent");
+    let mut r = blank(&[[0.5,-0.5,0.14,0.12],[0.5,-0.25,0.14,0.12],[0.5,0.25,0.14,0.12],[0.5,0.5,0.14,0.12]], &["base","mid_a","mid_b","end"]);
+    r["scale"] = json!({"metersPerUnit":1.0});
+    r["limbs"] = json!([limb("seat", "arm", json!(["r0","r1",0.1]), 0.0, 0.8,
+        json!([[0.08,-0.12,0.0],[0.04,-0.08,0.0]]), json!([0.045,0.035,0.025]))]);
+    r["parts"] = json!([{"uid":"sweep","part":"volume","mirror":false,
+        "params":{"anchors":[{"station":"r0","at":[0,0.35,0]},{"station":"r3","at":[0,0.35,0]}],
+            "width":0.08,"depth":0.06,"caps":"round"}}]);
+    let layout = |v: &Value| gb_rig::layout(&gb_core::Recipe(v.clone())).unwrap();
+    let binds = |l: &gb_rig::Layout| l.bones.iter().map(|b| (b.name.clone(), b.position)).collect::<Vec<_>>();
+    let extent = 0.025;
+    let build = |v: &Value, key: &str| {
+        let src = save(&dir, &format!("{key}.json"), v);
+        let out = dir.join(key);
+        let b = cli(&["build",src.to_str().unwrap(),"--out",out.to_str().unwrap(),"--voxel","0.012","--lods","6000,2400,1200","--texture","64"]).unwrap();
+        assert_eq!(b["validation"]["errors"],0,"{b}");
+        PathBuf::from(b["glb"].as_str().unwrap())
+    };
+    let rears = |p: &Path, region: &str| glb_skinned(p).meshes.iter().map(|m| m.positions.iter().zip(&m.regions)
+        .filter(|(_,id)|id.as_str()==region).map(|(p,_)|p[2]).fold(f64::INFINITY,f64::min)).collect::<Vec<_>>();
+    for shape in ["ellipse","asymmetric","contour"] {
+        let mut auto = r.clone();
+        for st in auto["spine"].as_array_mut().unwrap() {
+            if shape=="asymmetric" { st["ventral"]=json!(0.09); }
+            if shape=="contour" {
+                st["contour"]=json!([[0.14,0.0],[0.06,0.12],[-0.06,0.12],[-0.14,0.0],[-0.06,-0.12],[0.06,-0.12]]);
+            }
+        }
+        auto["body"]["params"]["caps"]=json!("taper");
+        let mut short=auto.clone();
+        short["body"]["params"]["caps"]=json!({"start":{"mode":"taper","extent":extent},"end":"taper"});
+        short["parts"][0]["params"]["caps"]=json!({"start":{"mode":"round","extent":extent},"end":"round"});
+        let (a,b)=(layout(&auto),layout(&short));
+        assert_eq!(binds(&a),binds(&b));
+        assert_eq!(a.volumes[0].anchors.iter().map(|a|a.point).collect::<Vec<_>>(),
+                   b.volumes[0].anchors.iter().map(|a|a.point).collect::<Vec<_>>());
+        for tag in ["body","sweep"] {
+            let (p,q)=(prim(&a,tag),prim(&b,tag));
+            assert!(p.bounds.min[2]<q.bounds.min[2]-0.02,"{shape} {tag}: {:?} {:?}",p.bounds,q.bounds);
+            assert!((q.bounds.min[2]-(-0.5-extent)).abs()<1e-7,"{shape} {tag}: {:?}",q.bounds);
+            assert_eq!(p.bounds.max,q.bounds.max);
+            assert!(q.sdf([0.,if tag=="body" {0.5} else {0.85},-0.5-extent-0.01])>0.0);
+            assert_eq!(p.sdf([0.,if tag=="body" {0.5} else {0.85},0.49]),q.sdf([0.,if tag=="body" {0.5} else {0.85},0.49]));
+        }
+        let (da,db)=(gb_tools::ops::describe_recipe(&gb_core::Recipe(auto.clone())).unwrap(),gb_tools::ops::describe_recipe(&gb_core::Recipe(short.clone())).unwrap());
+        let (ca,cb)=(&da["frames"]["caps"],&db["frames"]["caps"]);
+        assert_eq!(ca["start"]["taperIsRounded"],true,"{ca}");
+        assert_eq!(cb["start"]["requestedExtent"],extent);
+        assert_eq!(cb["start"]["emittedExtent"],extent);
+        assert_eq!(cb["start"]["autoExtent"],ca["start"]["emittedExtent"]);
+        assert_eq!(cb["start"]["endpointRadii"],ca["start"]["endpointRadii"]);
+        assert_eq!(cb["start"]["adjacentRadii"],ca["start"]["adjacentRadii"]);
+        assert_eq!(cb["end"],ca["end"]);
+        assert_eq!(db["frames"]["stations"],da["frames"]["stations"]);
+        assert_eq!(db["frames"]["mounts"],da["frames"]["mounts"]);
+        assert!((cb["start"]["finalRingCenter"][2].as_f64().unwrap()-(-0.5-extent)).abs()<1e-7);
+        let (ga,gb)=(build(&auto,&format!("{shape}-auto")),build(&short,&format!("{shape}-short")));
+        for tag in ["body","sweep"] {
+            let (za,zb)=(rears(&ga,tag),rears(&gb,tag));
+            assert_eq!(za.len(),3);assert_eq!(zb.len(),3);
+            assert!(za.iter().zip(&zb).all(|(a,b)|a.is_finite()&&b.is_finite()&&b-a>0.02),"{shape} {tag}: {za:?} {zb:?}");
+            eprintln!("{shape} {tag} three LOD rear positions auto {za:?}, short {zb:?}");
+        }
+        // The unambiguous common-object form controls both ends.
+        let mut common=short.clone();common["body"]["params"]["caps"]=json!({"mode":"round","extent":extent});
+        common["parts"][0]["params"]["caps"]=json!({"extent":extent});
+        let c=layout(&common);
+        for tag in ["body","sweep"] {
+            let p=prim(&c,tag);
+            assert!((p.bounds.min[2]+0.5+extent).abs()<1e-7);
+            assert!((p.bounds.max[2]-0.5-extent).abs()<1e-7);
+        }
+        assert_eq!(binds(&b),binds(&c));
+        // zero extent is exactly flat even when the authored mode is taper.
+        let mut flat=short.clone();flat["body"]["params"]["caps"]=json!({"start":"flat","end":"taper"});flat["parts"][0]["params"]["caps"]=json!({"start":"flat","end":"round"});
+        let mut zero=flat.clone();zero["body"]["params"]["caps"]["start"]=json!({"mode":"taper","extent":0});zero["parts"][0]["params"]["caps"]["start"]=json!({"mode":"round","extent":0});
+        let (f,z)=(layout(&flat),layout(&zero));
+        for tag in ["body","sweep"] {
+            let (p,q)=(prim(&f,tag),prim(&z,tag));
+            assert_eq!(p.bounds.min,q.bounds.min);assert_eq!(p.bounds.max,q.bounds.max);
+            for k in 0..=12 { let pos=[0.,if tag=="body" {0.5} else {0.85},-0.6+0.1*k as f64];assert_eq!(p.sdf(pos),q.sdf(pos)); }
+        }
     }
 }

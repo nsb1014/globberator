@@ -791,21 +791,14 @@ fn interpolate_correction(rows:&[(f64,Correction)],t:f64,period:Option<f64>)->Op
 /// has no resolved hinge axis. Use the animator's own resolved declarations
 /// to report the authored range alongside the actual resolved hinge.
 struct DeclaredBend { above:usize, below:usize, range:[f64;2] }
-fn selected_bends(asset:&Asset,recipe:&Recipe,spec:&Spec)->Result<BTreeMap<usize,DeclaredBend>> {
+fn selected_bends(asset:&Asset,body:&Body,spec:&Spec)->BTreeMap<usize,DeclaredBend> {
+    if asset.layout.spine.is_none()||asset.layout.limbs.is_empty(){return BTreeMap::new();}
     let selected:BTreeSet<_>=spec.rotations.iter().map(String::as_str).collect();
-    let mut out=BTreeMap::new();
-    if asset.layout.spine.is_none()||asset.layout.limbs.is_empty(){return Ok(out);}
-    let rig=gb_motion::anim::AnimRig::from_asset(asset,recipe)?;
-    for l in &rig.limbs {
-        for k in 1..l.bones.len().saturating_sub(1) {
-            let i=l.bones[k];
-            if !selected.contains(rig.names[i].as_str()){continue;}
-            if let Some(Some((lo,hi)))=l.joint_limits.get(k-1) {
-                out.insert(i,DeclaredBend{above:l.bones[k-1],below:l.bones[k+1],range:[*lo,*hi]});
-            }
-        }
-    }
-    Ok(out)
+    body.joint_table.rows.iter().enumerate().filter_map(|(i,row)|{
+        if !selected.contains(row.name.as_str()){return None;}
+        let [above,below]=row.bend_neighbors?;
+        Some((i,DeclaredBend{above,below,range:row.declared_bend?}))
+    }).collect()
 }
 
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
@@ -824,7 +817,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     // Assemble once; reuse the same asset for solving and candidate replay.
     let asset=gb_rig::asset::assemble(&expanded,&Default::default())?;
     let body = Body::new(&expanded,&asset)?;
-    let bends=selected_bends(&asset,&expanded,spec)?;
+    let bends=selected_bends(&asset,&body,spec);
     let (controls,mut marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
     let observed_marks=marks.len();
     let anchors=contact::prepare(&expanded,spec,&asset,meters,&mut marks)?;

@@ -9,6 +9,7 @@ mod surface;
 mod diffusion;
 pub mod layout;
 pub mod skeleton;
+pub mod joint_limits;
 pub mod params;
 pub mod anchor;
 pub mod features;

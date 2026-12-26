@@ -286,13 +286,7 @@ fn bend_correction(incoming: V3, outgoing: V3, minimum: f64, maximum: f64) -> Op
     Some(rot(axis, target - ang))
 }
 
-/// How far a joint is bent about `axis`, in radians: the turn about it that
-/// carries the incoming bone's direction onto the outgoing one's.
-pub fn bend_about(axis: V3, incoming: V3, outgoing: V3) -> f64 {
-    let axis = unit(axis);
-    let (a, b) = (reject(incoming, axis), reject(outgoing, axis));
-    dot(axis, cross(a, b)).atan2(dot(a, b))
-}
+pub use gb_rig::joint_limits::bend_about;
 
 /// True for a leg that sprawls like an arthropod's (leg_pose.sprawls).
 pub fn sprawls(rest_joints: &[V3], side: f64, length: f64, limit: f64) -> bool {
@@ -422,33 +416,7 @@ impl Animator {
 
     // ---------------------------------------------------------- gait setup
     pub fn bend_references(jj: &[V3], l: &LimbInfo) -> Vec<Option<V3>> {
-        let mut axes = vec![];
-        for k in 1..jj.len().saturating_sub(1) {
-            let a = sub(jj[k], jj[k - 1]);
-            let b = sub(jj[k + 1], jj[k]);
-            let axis = cross(a, b);
-            axes.push(if len(axis) > 1e-6 * len(a) * len(b) { Some(unit(axis)) } else { None });
-        }
-        let mut out = vec![];
-        for (k, axis) in axes.iter().enumerate() {
-            if let Some(Some(authored)) = l.hinges.get(k) { out.push(Some(*authored)); continue; }
-            let limited = k < l.joint_limits.len() && l.joint_limits[k].is_some();
-            if !limited || (k < l.joint_any.len() && l.joint_any[k]) { out.push(None); continue; }
-            let mut axis = *axis;
-            if axis.is_none() {
-                if let Some(Some(authored)) = l.joint_axes.get(k) {
-                    let span = unit(sub(jj[k + 1], jj[k]));
-                    let normal = reject(*authored, span);
-                    if len2(normal) > 1e-12 { axis = Some(unit(normal)); }
-                }
-            }
-            if axis.is_none() {
-                let bent: Vec<usize> = axes.iter().enumerate().filter(|x| x.1.is_some()).map(|x| x.0).collect();
-                axis = bent.iter().min_by_key(|&&i| (i as isize - k as isize).abs()).and_then(|&i| axes[i]);
-            }
-            out.push(axis);
-        }
-        out
+        gb_rig::joint_limits::bend_references(jj,&l.joint_limits,&l.joint_any,&l.joint_axes,&l.hinges)
     }
 
     fn straightest_reach(jj: &[V3], l: &LimbInfo, references: &[Option<V3>]) -> f64 {

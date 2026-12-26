@@ -238,38 +238,7 @@ pub struct AnimRig {
     pub bell_rim: Option<usize>,
 }
 
-/// A joint's authored `constraint`, about axes in rest space, in degrees from rest.
-#[derive(Clone, Debug)]
-pub enum JointLimit { Fixed, Hinge(V3, [f64; 2]), Swing(V3, f64, [f64; 2]) }
-
-impl JointLimit {
-    fn all(asset: &Asset) -> HashMap<usize, JointLimit> {
-        use gb_rig::skeleton::Constraint;
-        asset.layout.skeleton.joints.iter().filter_map(|j| {
-            let world = |a: V3| norm(add(add(scale(j.axes[0], a[0]), scale(j.axes[1], a[1])), scale(j.axes[2], a[2])));
-            Some((*asset.bone_index.get(&j.name)?, match j.constraint.as_ref()? {
-                Constraint::Fixed => JointLimit::Fixed,
-                Constraint::Hinge { axis, min, max, reference } => JointLimit::Hinge(world(*axis), [min - reference, max - reference]),
-                Constraint::Swing { axis, cone, twist } => JointLimit::Swing(world(*axis), *cone, *twist),
-            }))
-        }).collect()
-    }
-
-    /// How many degrees a turn from rest is past this limit; 0 or less is within it.
-    pub fn past(&self, q: Quat) -> f64 {
-        let size = |q: Quat| (2.0 * q[3].abs().min(1.0).acos()).to_degrees();
-        // A turn about the axis, and what is left over it.
-        let split = |a: V3| {
-            let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
-            (about, size(quat_mul(q, quat_axis_angle(a, -about.to_radians()))))
-        };
-        match self {
-            JointLimit::Fixed => size(q),
-            JointLimit::Hinge(a, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off) }
-            JointLimit::Swing(a, cone, [lo, hi]) => { let (t, off) = split(*a); (lo - t).max(t - hi).max(off - cone) }
-        }
-    }
-}
+pub use gb_rig::joint_limits::Limit as JointLimit;
 
 /// Map a recipe limb role onto the animator's roles.
 pub fn anim_role(role: &str) -> &'static str {
@@ -302,11 +271,6 @@ fn tip_stance(tip: &str) -> Option<&'static str> {
     }
 }
 
-fn limit_pair(v: &Value) -> Option<(f64, f64)> {
-    let a = v.as_array()?;
-    Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
-}
-
 /// Resample a per-joint list to `count` joints (the Python _per_joint).
 fn per_joint<T: Clone>(values: &[T], count: usize) -> Vec<T> {
     if values.len() == count || values.is_empty() { return values.to_vec(); }
@@ -332,6 +296,7 @@ impl AnimRig {
         let body_len = sp.length();
         let body_w = sp.stations.iter().map(|s| s.w).fold(0.0, f64::max);
 
+        let resolved_limits=gb_rig::joint_limits::JointTable::new(asset)?;
         let motion = recipe.get("motion");
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
@@ -362,30 +327,9 @@ impl AnimRig {
             let sole_local = contacts.as_ref().map(|c| c.sole).unwrap_or([0.0, -rlast, 0.0]);
             let inner = joints.len().saturating_sub(2);
             // Joint limits and poses: the recipe's articulation, then bendLimits.
-            let fm = gb_parts::articulation::read(&limb, bones.len().saturating_sub(1))?.unwrap_or(Value::Null);
             let swept_flight = gb_parts::articulation::swept_flight(&limb);
-            let fam_joints = j::arr(&fm, "joints");
-            let mut joint_limits: Vec<Option<(f64, f64)>> = per_joint(&fam_joints.iter().map(|jt| limit_pair(&jt["bend_deg"])).collect::<Vec<_>>(), inner);
-            let mut joint_any: Vec<bool> = per_joint(&fam_joints.iter().map(|jt| matches!(j::s(jt, "type"), Some("ball" | "hydrostatic"))).collect::<Vec<_>>(), inner);
-            if let Some(given) = limb.get("bendLimits").and_then(Value::as_array) {
-                for (k, g) in given.iter().enumerate() {
-                    if let Some(p) = limit_pair(g) {
-                        while joint_limits.len() <= k { joint_limits.push(None); }
-                        joint_limits[k] = Some(p);
-                        while joint_any.len() <= k { joint_any.push(false); }
-                        joint_any[k] = false;
-                    }
-                }
-            }
-            joint_any.resize(joint_limits.len(), false);
-            let joint_axes: Vec<Option<V3>> = per_joint(&fam_joints.iter().map(|jt| j::v3k(jt, "axis")).collect::<Vec<_>>(), inner)
-                .into_iter().map(|a| a.map(|v| if side < 0.0 { [v[0], -v[1], -v[2]] } else { v })).collect();
-            // Written like the segments: on the left side, in the mount's frame.
+            let gb_rig::joint_limits::LimbLimits{joint_limits,joint_any,joint_axes,hinges,root_range,normalized:fm}=resolved_limits.limbs[key].clone();
             let turn = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
-            let hinges: Vec<Option<V3>> = j::arr(&limb["articulation"], "joints").iter().map(|jt| j::v3k(jt, "axis").map(|v| {
-                let v = if e.side < 0.0 { [v[0], -v[1], -v[2]] } else { v };
-                unit(turn.map_or(v, |a| add(add(scale(a[0], v[0]), scale(a[1], v[1])), scale(a[2], v[2]))))
-            })).collect();
             let mut states = HashMap::new();
             let mut flank = vec![];
             let authored_poses = limb["articulation"]["poses"].is_object();
@@ -407,7 +351,6 @@ impl AnimRig {
                     states.insert(name.clone(), bends);
                 }
             }
-            let root_range = fm.get("root").and_then(|r| limit_pair(&r["range_deg"]));
             let stance = j::s(&limb, "stance").map(str::to_string)
                 .or_else(|| tip_stance(tip).map(str::to_string));
             let mirror = side < 0.0;
@@ -535,7 +478,7 @@ impl AnimRig {
             pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
             gains: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect(),
             layers: super::layer::pieces(asset),
-            joint_limits: JointLimit::all(asset),
+            joint_limits: resolved_limits.rows.iter().enumerate().filter_map(|(i,r)|r.explicit.clone().map(|l|(i,l))).collect(),
             links: crate::links::Links::new(asset),
             glides: crate::glides::Glides::new(asset),
             skin: super::skin::Skin::of(asset, motion),
@@ -573,25 +516,7 @@ fn authored_support(asset: &Asset, chain: &[&gb_rig::skeleton::Joint], spine: &[
     let side = match tip.side { gb_core::identity::Side::Left => 1.0, gb_core::identity::Side::Right => -1.0, _ => 0.0 };
     let radii: Vec<f64> = chain.iter().map(|j| j.radius.unwrap_or(0.03)).collect();
     let inner = joints.len().saturating_sub(2);
-    let mut joint_limits: Vec<Option<(f64, f64)>> = vec![None; inner];
-    let mut joint_axes: Vec<Option<V3>> = vec![None; inner];
-    for k in 1..=inner {
-        let Some(gb_rig::skeleton::Constraint::Hinge { axis, min, max, reference }) = &chain[k].constraint else { continue };
-        let a = chain[k].axes;
-        let world = unit([0, 1, 2].map(|i| a[0][i] * axis[0] + a[1][i] * axis[1] + a[2][i] * axis[2]));
-        let (incoming, outgoing) = (sub(joints[k], joints[k - 1]), sub(joints[k + 1], joints[k]));
-        let r = cross(incoming, outgoing);
-        // Signed bend about the rest bend axis (the hinge axis when straight).
-        let (rest_bend, flip) = if len(r) > 1e-6 * len(incoming) * len(outgoing) {
-            (angle(incoming, outgoing), dot(r, world) < 0.0)
-        } else { (0.0, false) };
-        let s = if flip { -1.0 } else { 1.0 };
-        // `rest_bend` is in radians; limits are in degrees.
-        let rb = rest_bend.to_degrees();
-        let (a0, a1) = (rb + s * (min - reference), rb + s * (max - reference));
-        joint_limits[k - 1] = Some((a0.min(a1), a0.max(a1)));
-        joint_axes[k - 1] = Some(world);
-    }
+    let gb_rig::joint_limits::LimbLimits{joint_limits,joint_axes,..}=gb_rig::joint_limits::support_limits(chain,&joints);
     let parent_bone = bi(&chain[0].parent)?;
     let mut spine_bone = parent_bone;
     while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }

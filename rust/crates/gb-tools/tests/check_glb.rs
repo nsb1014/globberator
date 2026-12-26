@@ -123,11 +123,41 @@ fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
     morph["channels"][0]["target"]["path"] = json!("weights");
     let twin = doc["animations"][0].clone();
     doc["animations"].as_array_mut().unwrap().extend([morph, twin]);
-    let v = run("morph", &doc, &bin, &[]).unwrap();
-    assert_eq!(v["pass"], true);
-    assert_eq!(v["unplayedClips"], json!([{"clip": "smile", "why": "it moves morph targets its mesh does not have"}]));
-    assert!(kinds(&v).contains(&"clipName"), "the repeated name goes unmentioned");
-    assert_eq!(run("morph", &doc, &bin, &["smile"]).unwrap()["pass"], false);
+    for required in [false, true] {
+        let expected = if required { &["smile"][..] } else { &[][..] };
+        let v = run("morph", &doc, &bin, expected).unwrap();
+        assert_eq!(v["unplayedClips"], json!([{"clip": "smile", "why": "it moves morph targets its mesh does not have"}]));
+        assert!(kinds(&v).contains(&"clipName"), "the repeated name goes unmentioned");
+        let validation = &v["validation"];
+        let validator = validation["validator"].as_str().unwrap();
+        if validator.starts_with("Khronos glTF Validator ") {
+            // This deliberately malformed morph channel has two glTF errors,
+            // so strict validation blocks even an optional, unplayed clip.
+            assert_eq!(validation["errors"], 2, "{validation}");
+            let messages = validation["messages"].as_array().unwrap();
+            for code in ["ANIMATION_CHANNEL_TARGET_NODE_WEIGHTS_NO_MORPHS",
+                         "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT"] {
+                assert!(messages.iter().any(|m| m.as_str().is_some_and(|m| m.starts_with(&format!("error {code} ")))), "{validation}");
+            }
+            assert_eq!(v["pass"], false);
+            let gates = v["gates"].as_array().unwrap();
+            assert_eq!(gates.len(), 1, "{v}");
+            assert_eq!((&gates[0]["gate"], &gates[0]["pass"]), (&json!("valid GLB"), &json!(false)));
+            assert!(v["skipped"][0]["why"].as_str().unwrap().contains("not valid"), "{v}");
+        } else {
+            // The Rust-only fallback can read the file but cannot play the
+            // malformed channel. Optional unplayed clips are findings alone.
+            assert!(validator.starts_with("structural only "), "{validation}");
+            assert_eq!(validation["errors"], 0, "{validation}");
+            assert_eq!(v["pass"], !required, "{v}");
+            let gates = v["gates"].as_array().unwrap();
+            assert_eq!((&gates[0]["gate"], &gates[0]["pass"]), (&json!("valid GLB"), &json!(true)));
+            let clips = gates.iter().find(|g| g["gate"] == "clips exist and loop").unwrap();
+            assert_eq!(clips["pass"], !required, "{v}");
+            if required { assert_eq!(clips["detail"]["unplayable"], json!(["smile"])); }
+            else { assert!(clips["detail"]["unplayable"].is_null(), "{v}"); }
+        }
+    }
 }
 
 #[test]

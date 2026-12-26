@@ -18,7 +18,7 @@ def fixture():
     import bpy
     from mathutils import Matrix
     sys.path.insert(0, str(ROOT))
-    from globberator import toolkit as tk
+    from globberator import baker, file_format, toolkit as tk
 
     source = Path(sys.argv[-1])
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -49,6 +49,24 @@ def fixture():
             arm.pose.bones["pivot"].rotation_euler.x = amp * wave
             arm.pose.bones["tip"].rotation_axis_angle = (2 * amp * wave, 1, 0, 0)
         tk.clip(arm, name, duration, pose)
+        action = arm.animation_data.nla_tracks[name].strips[0].action
+        assert bool(action["globberator_loop"])
+        assert action["globberator_length"] == duration
+    # The current authoring producer and the audit consumer use matching
+    # Globberator custom properties, without any legacy aliases.
+    assert file_format.RECIPE_FORMAT == "globberator.recipe"
+    rig_metadata = {"names": ["control", "pivot", "tip"], "limbs": []}
+    arm["globberator_rig"] = json.dumps(rig_metadata)
+    assert baker.rig_of(arm) == rig_metadata
+    del arm["globberator_rig"]
+    # Exercise the optional root-travel property on an existing baked action.
+    # Keep the actual toolkit fixture's original clip intent afterward.
+    action = arm.animation_data.nla_tracks["lift"].strips[0].action
+    travel = [[0., 0., 0., 0.], [0.1, 0., 0., 0.]]
+    baker.save_clip(arm, "lift", action=action, loop=True, seconds=2.,
+                    root_travel=travel, interpolation="KEEP")
+    assert json.loads(action["globberator_root_travel"])["samples"] == travel
+    del action["globberator_root_travel"]
     try:
         tk.clip(arm, "wrong_rate", 1, pose, fps=24)
     except ValueError as exc:
@@ -129,16 +147,16 @@ def main():
         assert r.returncode == code, r.stdout
         return r.stdout
 
-    def pf(*args, code=0):
-        return run("-P", ROOT / "pf.py", "--", *args, code=code)
+    def run_blender_tools(*args, code=0):
+        return run("-P", ROOT / "blender_tools.py", "--", *args, code=code)
 
     with tempfile.TemporaryDirectory() as tmp:
         scene = Path(tmp) / "source.blend"
         out = Path(tmp) / "export"
         run("-P", __file__, "--", "fixture", scene)
         original = hashlib.sha256(scene.read_bytes()).hexdigest()
-        assert "must not overwrite" in pf("ship", scene, "--out", scene.parent, code=1)
-        assert "unbound_prop" in pf("ship", scene, "--out", out)
+        assert "must not overwrite" in run_blender_tools("ship", scene, "--out", scene.parent, code=1)
+        assert "unbound_prop" in run_blender_tools("ship", scene, "--out", out)
         assert hashlib.sha256(scene.read_bytes()).hexdigest() == original
         run("-P", __file__, "--", "check", out / "source.blend")
         glb = out / "source.glb"
@@ -153,9 +171,18 @@ def main():
             assert abs(min(t["min"][0] for t in times)) < 1e-5
             assert abs(max(t["max"][0] for t in times) - length) < 1e-5
 
+        # The saved authored .blend still carries the action metadata, and
+        # the independent deformation audit must read the renamed loop key.
+        authored_report = out / "authored-audit.json"
+        run_blender_tools("audit", out / "source.blend", "--out", authored_report,
+                          "--expect-clip", "sway", "--expect-clip", "lift")
+        authored_clips = json.loads(authored_report.read_text())["clips"]
+        assert set(authored_clips) == {"sway", "lift"}
+        assert all(c["loop"] for c in authored_clips.values())
+
         report = out / "audit.json"
         audit = ["audit", glb, "--out", report, "--expect-clip", "sway", "--expect-clip", "lift"]
-        pf(*audit, "--surface-strain", "--expect-moving", "sway", "--expect-moving", "lift", "--strict")
+        run_blender_tools(*audit, "--surface-strain", "--expect-moving", "sway", "--expect-moving", "lift", "--strict")
         checked = json.loads(report.read_text())
         assert all(c["playback"] == "moving" for c in checked["clips"].values())
         for clip in checked["clips"].values():
@@ -163,22 +190,22 @@ def main():
             assert all(m["measured_triangles"] > 0 for m in clip["surface_strain"].values())
         first, second = checked["clips"]["sway"]["sample_frames"][:2]
         assert second - first == 2
-        pf(*audit, "--expect-moving", "missing", "--strict", code=4)
+        run_blender_tools(*audit, "--expect-moving", "missing", "--strict", code=4)
         assert json.loads(report.read_text())["missing_motion"] == ["missing"]
-        pf(*audit, "--expect-clip", "missing", "--strict", code=4)
+        run_blender_tools(*audit, "--expect-clip", "missing", "--strict", code=4)
         assert json.loads(report.read_text())["missing_clips"] == ["missing"]
 
-        pf("audit", glb, "--out", report, "--clip", "absent", "--strict", code=4)
+        run_blender_tools("audit", glb, "--out", report, "--clip", "absent", "--strict", code=4)
         missing = json.loads(report.read_text())
         assert missing["missing_clips"] == ["absent"] and missing["sha256"] == hashlib.sha256(glb.read_bytes()).hexdigest()
         mesh_only = out / "mesh.glb"
         run("--python-expr", "import bpy; bpy.ops.export_scene.gltf(filepath=" + repr(str(mesh_only)) + ")")
-        pf("audit", mesh_only, "--out", report, "--strict", code=4)
+        run_blender_tools("audit", mesh_only, "--out", report, "--strict", code=4)
         assert "armature" in json.loads(report.read_text())["error"]
 
         looks = out / "look"
-        pf("look", glb, "--views", "front", "--size", 96, "--out", looks)
-        pf("look", glb, "--clip", "sway", "--frames", 3, "--size", 96, "--ref", looks / "front.png", "--out", looks)
+        run_blender_tools("look", glb, "--views", "front", "--size", 96, "--out", looks)
+        run_blender_tools("look", glb, "--clip", "sway", "--frames", 3, "--size", 96, "--ref", looks / "front.png", "--out", looks)
         assert all((looks / f"sway_{i:02}.png").is_file() for i in range(3))
         sheet = (looks / "sway_sheet.png").read_bytes()
         assert struct.unpack_from(">II", sheet, 16) == (4 * 480, 360)

@@ -3,15 +3,16 @@
 These tools work on any GLB or Blender scene, with or without a Globberator
 recipe.
 
-In the examples below, `pf` means `python3 pf.py` or
-`blender -b --python-exit-code 1 -P pf.py --`.
+Run these commands from the checkout with Python that has `bpy`. If
+using a regular Blender install instead, replace `python3 blender_tools.py`
+with `blender -b --python-exit-code 1 -P blender_tools.py --`.
 
 ## Inspect a delivered GLB
 
 ```sh
-pf look creature.glb --ref reference.png --out scratch/look
-pf look creature.glb --clip walk --frames 8 --views side --out scratch/walk
-pf audit creature.glb --expect-clip idle --expect-clip walk \
+python3 blender_tools.py look creature.glb --ref reference.png --out scratch/look
+python3 blender_tools.py look creature.glb --clip walk --frames 8 --views side --out scratch/walk
+python3 blender_tools.py audit creature.glb --expect-clip idle --expect-clip walk \
   --expect-moving walk --strict --frame-step 1 --out scratch/audit.json
 ```
 
@@ -28,7 +29,7 @@ viewing distance.
 ### Locate pinched and stretched surfaces
 
 ```sh
-pf audit creature.glb --clip walk --frame-step 1 --surface-strain --out scratch/surface.json
+python3 blender_tools.py audit creature.glb --clip walk --frame-step 1 --surface-strain --out scratch/surface.json
 ```
 
 Use `--surface-strain` on a GLB or saved Blender rig with stable vertex
@@ -64,7 +65,7 @@ scene. When an object already has an action or NLA track, pass the scene's
 rate as `fps` to `tk.clip` (the default is 30).
 
 ```sh
-pf ship scratch/authored.blend --out scratch/export
+python3 blender_tools.py ship scratch/authored.blend --out scratch/export
 ```
 
 Ship expects one armature and named NLA tracks for clips. It writes only
@@ -73,7 +74,7 @@ untracked active actions, and animated control bones. The editable `.blend`
 copy keeps the scene and opens at neutral, with the baked tracks and pose
 constraints muted. Output names must not overwrite the source scene.
 
-Add `--exact` for scenes imported from a GLB, for example with [`pf glb import`](glb-import.md). Ship then writes each clip's keys at their own times instead of resampling them on whole frames. It also writes custom properties as glTF extras, so an action's properties become its clip's metadata. It needs one strip per clip track, with the action named after the track, and no drivers on the armature. Actions that aren't on a clip track are left out.
+Add `--exact` for scenes imported from a GLB, for example with [`python3 blender_tools.py glb import`](glb-import.md). Ship then writes each clip's keys at their own times instead of resampling them on whole frames. It also writes custom properties as glTF extras, so an action's properties become its clip's metadata. It needs one strip per clip track, with the action named after the track, and no drivers on the armature. Actions that aren't on a clip track are left out.
 
 ## Regression test
 

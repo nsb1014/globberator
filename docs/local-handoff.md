@@ -10,7 +10,7 @@ baked animations as GLB. To bring a model the other way, into a recipe, use
 Use the [compiled CLI](../rust/README.md#run-the-cli) for ordinary modeling,
 animation, previews and standalone exports/checks. The Blender handoff calls
 that same executable directly: put `globberator` on PATH, or give
-`--engine /path/to/globberator` to `pf.py handoff`. It never invokes Cargo or
+`--engine /path/to/globberator` to `python3 blender_tools.py handoff`. It never invokes Cargo or
 builds engine source. A failed dense export stops the handoff. Baking additive
 controls only needs Blender, not the Rust executable.
 
@@ -27,8 +27,8 @@ the command with a Python installation containing bpy. The import opens a
 fresh scene. Run this in a separate process with a new output directory.
 
 ```sh
-python3 pf.py handoff RECIPE.json --out out/creature
-python3 pf.py glb verify out/creature/edit
+python3 blender_tools.py handoff RECIPE.json --out out/creature
+python3 blender_tools.py glb verify out/creature/edit
 blender out/creature/edit/creature.blend
 ```
 
@@ -50,7 +50,7 @@ If the asset was kept with particular build settings, use its actual delivery
 manifest rather than guessing the settings again:
 
     globberator kept RECIPE.json --deliver out/kept
-    python3 pf.py handoff --delivery out/kept/delivery.json --out out/edit-kept
+    python3 blender_tools.py handoff --delivery out/kept/delivery.json --out out/edit-kept
 
 The delivery's recipe and game GLB must still match their SHA256 hashes.
 The dense rebuild uses the kept clip selection, animation/root-motion flags,
@@ -68,7 +68,7 @@ handoff is still useful when no delivery exists.
 
 ```sh
 globberator build RECIPE.json --name creature --out out/game
-python3 pf.py handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
+python3 blender_tools.py handoff RECIPE.json --check-rig out/game/creature.glb --out out/rig-check
 ```
 
 Game exports can contain multiple skinned detail levels and baked maps.
@@ -82,7 +82,7 @@ For an optional UV-mapped, single-tier mesh rather than the dense clay handoff,
 export one set of game triangles and import that GLB directly:
 
     globberator build RECIPE.json --lods 39000 --texture 2048 --out out/uv
-    blender -b --python-exit-code 1 -P pf.py -- glb import out/uv/NAME.glb --out out/edit-uv
+    blender -b --python-exit-code 1 -P blender_tools.py -- glb import out/uv/NAME.glb --out out/edit-uv
 
 Use the desired clip/root-motion settings as needed. This path imports one
 skinned mesh with UVs and maps from the game exporter, not a new remesher.
@@ -91,7 +91,7 @@ separately for detail work. Keep the exported game GLB and edit a separate copy.
 
 ## Optional additive limb controls
 
-Use `python3 pf.py handoff RECIPE --out NEW_DIR --controls` for a
+Use `python3 blender_tools.py handoff RECIPE --out NEW_DIR --controls` for a
 separate `controls.blend`. This requires articulated limb chains. Import
 and verification save the baseline in `edit/` before controls are created.
 The controls use local additive FK rotations on non-deforming bones.
@@ -122,9 +122,9 @@ export refuses keyed FK handles because it mutes constraints. Bake a new
 copy first.
 
 ```sh
-python3 pf.py bake-controls edited.blend --out baked.blend
-python3 pf.py ship baked.blend --exact --out export
-python3 pf.py glb compare handoff/dense/creature.glb export/baked.glb
+python3 blender_tools.py bake-controls edited.blend --out baked.blend
+python3 blender_tools.py ship baked.blend --exact --out export
+python3 blender_tools.py glb compare handoff/dense/creature.glb export/baked.glb
 globberator check --glb export/baked.glb
 ```
 

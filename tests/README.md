@@ -7,7 +7,7 @@ Pillow, or through a regular Blender with
 | Command | Checks |
 | --- | --- |
 | `cargo test --locked --release --manifest-path rust/Cargo.toml` | The Rust engine |
-| `python3 tests/glb_import_cli.py` | `pf glb import` refuses bad inputs before it needs Blender, and `verify` catches changed files. NumPy only |
+| `python3 tests/glb_import_cli.py` | `python3 blender_tools.py glb import` refuses bad inputs before it needs Blender, and `verify` catches changed files. NumPy only |
 | `python3 tests/glb_animation.py` | GLB comparison, and with Blender the exact round trip |
 | `python3 tests/blender/toolkit_glb.py` | `ship`, `look` and `audit` on a small authored rig. Needs `blender` on PATH |
 | `python3 tests/clip_switch.py` | A clip preview shows that clip and nothing else, also in a reopened scene |
@@ -24,7 +24,7 @@ measuring. Keep the frame with the worst result so a reviewer can reproduce it.
 | Output question | Starting point | What to adapt or inspect |
 | --- | --- | --- |
 | Does the creature keep its proportions and joint thickness? | `globberator/asset_validation.py` | Use target landmarks and cross-sections. Compare rest, loaded and recovery poses in a consistent local frame. |
-| Does the skin hold together? | `pf audit GLB --surface-strain`, `globberator motion deform GLB` | Look at the worst frames. At joins on separate pieces, inspect both sides through the bend. |
+| Does the skin hold together? | `python3 blender_tools.py audit GLB --surface-strain`, `globberator motion deform GLB` | Look at the worst frames. At joins on separate pieces, inspect both sides through the bend. |
 | Are supports planted and joints bending plausibly? | `globberator motion audit GLB` | Read slip, ground contact and joint limits per clip. |
 | Do other actions accomplish their purpose? | `globberator motion samples GLB` | Choose a measurable outcome, such as a tip reaching its target or a wing unfolding. Then watch the clip boundary in playback. |
 

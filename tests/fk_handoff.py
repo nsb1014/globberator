@@ -7,7 +7,7 @@ import tempfile
 
 import numpy as np
 
-from local_handoff import ROOT, pf
+from local_handoff import ROOT, run_blender_tools
 
 sys.path.insert(0, str(ROOT))
 from globberator.glb import Glb
@@ -39,7 +39,7 @@ def check_walk(original, result):
 
 def ship(scene, output, *, success=True):
     result = subprocess.run(
-        ["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "pf.py",
+        ["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "blender_tools.py",
          "--", "ship", scene, "--exact", "--out", output],
         cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert (result.returncode == 0) == success, result.stdout
@@ -56,7 +56,7 @@ def main():
         recipe["expectations"] = {"clips": ["idle", "walk"]}
         source.write_text(json.dumps(recipe))
         handoff = root / "handoff"
-        pf("handoff", source, "--out", handoff, "--controls")
+        run_blender_tools("handoff", source, "--out", handoff, "--controls")
         subprocess.run(["blender", "-b", "--python-exit-code", "1", "-P", ROOT / "tests/clip_switch.py",
                         "--", handoff / "edit/creature.blend"], check=True)
         edited, baked = root / "edited.blend", root / "baked.blend"
@@ -79,12 +79,12 @@ bpy.ops.wm.save_as_mainfile(filepath=%r)
         subprocess.run(["blender", "-b", handoff / "controls.blend", "--python-exit-code", "1",
                         "-P", script], cwd=ROOT, check=True)
         assert "bake-controls" in ship(edited, root / "bad", success=False)
-        pf("bake-controls", edited, "--out", baked)
+        run_blender_tools("bake-controls", edited, "--out", baked)
         ship(baked, root / "game")
         original = handoff / "dense/creature.glb"
         result = root / "game/baked.glb"
         check_walk(original, result)
-        report = json.loads(pf("glb", "compare", original, result, success=False))
+        report = json.loads(run_blender_tools("glb", "compare", original, result, success=False))
         assert set(report["differences"]) == {"joint_motion", "joint_basis"}, report
         for check in report["differences"]:
             assert report["checks"][check]["mismatched"] == ["walk"], report

@@ -11,7 +11,7 @@ Look:    look (clay renders of the scene, optionally posed, beside a reference)
 Ship:    ship (GLB + .blend with every clip on its own NLA track)
 
 Every function works on ordinary Blender objects, so you can mix it with any
-bpy code of your own. ``pf look``, ``pf ship`` and ``pf audit`` run the same
+bpy code of your own. ``python3 blender_tools.py look``, ``python3 blender_tools.py ship`` and ``python3 blender_tools.py audit`` run the same
 code on a saved .blend or .glb from the shell.
 """
 from contextlib import contextmanager, nullcontext
@@ -571,7 +571,7 @@ def look(out_dir, *, views=DEFAULT_VIEWS, clip_name=None, seconds=0.0, reference
     sc = bpy.context.scene
     arm = next((o for o in sc.objects if o.type == "ARMATURE"), None)
     shapes = {pb.custom_shape for o in sc.objects if o.type == "ARMATURE" for pb in o.pose.bones if pb.custom_shape}
-    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith(("TK_", "PF_"))
+    meshes = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith("TK_")
               and o not in shapes and not o.hide_render and o.visible_get()]
     _setup_render(size)
     floor = _floor()
@@ -621,7 +621,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     exact=True writes each clip's keys at their own times instead of resampling
     on whole frames, and writes custom properties as glTF extras (an action's
     become its clip's extras). Use it for scenes imported from a GLB (for example
-    with `pf glb import`), whose clips may be keyed between frames. Each clip track must hold
+    with `python3 blender_tools.py glb import`), whose clips may be keyed between frames. Each clip track must hold
     one unretimed strip whose action has the track's name. Drivers are refused
     because unsampled export does not evaluate them.
     """
@@ -641,7 +641,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
     warnings = []
     shapes = {pb.custom_shape for pb in arm.pose.bones if pb.custom_shape}
     meshes = [o for o in bpy.context.view_layer.objects if o.type == "MESH" and o not in shapes
-              and not o.name.startswith(("TK_", "PF_")) and not o.hide_render]
+              and not o.name.startswith("TK_") and not o.hide_render]
     bound = [o for o in meshes if any(m.type == "ARMATURE" and m.object == arm for m in o.modifiers)]
     for o in meshes:
         if o not in bound:
@@ -670,7 +670,7 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                 if c.data_path.startswith('pose.bones["'):
                     bone = c.data_path.split('"')[1]
                     if exact and bone in nondeform and bone.startswith("FK_"):
-                        raise ValueError(f"Clip {t.name} keys {bone}. Run pf bake-controls before exact export.")
+                        raise ValueError(f"Clip {t.name} keys {bone}. Run python3 blender_tools.py bake-controls SCENE.blend --out BAKED.blend before exact export.")
                     if bone in nondeform:
                         values = [k.co[1] for k in c.keyframe_points]
                         if values and max(values) - min(values) > 1e-5:

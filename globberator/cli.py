@@ -98,12 +98,12 @@ def _open_scene(path):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="pf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="python3 blender_tools.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    # pf.py dispatches these itself; keep the top-level help discoverable.
+    # blender_tools.py dispatches these itself; keep the top-level help discoverable.
     sub.add_parser("handoff", help="export a recipe with the compiled CLI and open it in Blender")
     sub.add_parser("bake-controls", help="bake additive FK controls into a deform-only scene")
-    sub.add_parser("glb", help="open a skinned GLB as an editable scene, compare GLBs (pf glb --help)")
+    sub.add_parser("glb", help="open a skinned GLB as an editable scene, compare GLBs (python3 blender_tools.py glb --help)")
     s = sub.add_parser("look", help="render reference views or a clip contact sheet from an existing asset")
     s.add_argument("file", help=".blend, .glb or .gltf")
     s.add_argument("--out", required=True)
@@ -119,7 +119,7 @@ def build_parser():
     s.add_argument("--name", help="output stem; defaults to the source file's stem")
     s.add_argument("--formats", default="glb,blend", help="comma-separated: glb, blend")
     s.add_argument("--exact", action="store_true",
-                   help="write clip keys at their own times and custom properties as extras (scenes from pf glb import)")
+                   help="write clip keys at their own times and custom properties as extras (scenes from python3 blender_tools.py glb import)")
 
     s = sub.add_parser("audit", help="sample a saved rig or reimport an exact GLB")
     s.add_argument("artifact")

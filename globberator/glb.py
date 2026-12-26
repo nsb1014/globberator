@@ -1,6 +1,6 @@
 """Read binary glTF (GLB) files with NumPy, without Blender.
 
-Used by `pf glb compare` and the `pf glb import` checks, which must run where
+Used by `python3 blender_tools.py glb compare` and the `python3 blender_tools.py glb import` checks, which must run where
 `bpy` is not installed. Only what those checks need is supported: one
 binary chunk, accessors, node hierarchy, skins and linear/step animation.
 """

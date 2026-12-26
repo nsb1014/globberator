@@ -18,7 +18,7 @@
     {"name": "pelvis", "station": "r1"}, {"name": "spine1", "station": "r2"}, {"name": "spine2", "station": "r3"},
     {"name": "chest", "station": "r4"}, {"name": "neck1", "station": "r6"}, {"name": "head", "station": "r7"}
   ]},
-  "body": {"part": "spine_body", "params": {"caps": true, "samples": 64, "blend": 0.06}},
+  "body": {"part": "spine_body", "params": {"caps": "round", "samples": 64, "blend": 0.06}},
   "limbs": [
     {"uid": "fore", "role": "foreleg", "mount": {"bind": ["r4", "r5", 0.6], "theta": -27, "depth": 0.8, "frame": "world"},
       "joints": ["upper", "lower", "pastern"], "terminal": "paw",

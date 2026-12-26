@@ -383,7 +383,7 @@ pub fn slice_swimmer() -> Value {
     use serde_json::json;
     let mut r = gb_tools::ops::new_recipe("Swimmer", "blank").unwrap();
     // Its sculpting was fitted to a trunk that ends in half a ball.
-    r["body"]["params"] = serde_json::json!({"caps": true});
+    r["body"]["params"] = serde_json::json!({"caps": "round"});
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
@@ -481,7 +481,7 @@ pub fn star(arms: usize, rigid: bool) -> Value {
 pub fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
     let mut r = gb_tools::ops::new_recipe("soft", "blank").unwrap();
     // What is held and pressed here was fitted to a trunk that ends in half a ball.
-    r["body"]["params"] = serde_json::json!({"caps": true});
+    r["body"]["params"] = serde_json::json!({"caps": "round"});
     r["clay"] = serde_json::json!({"voxel": 0.018, "smoothing": 3, "weightFalloff": 0.03});
     r["spine"] = stations.iter().enumerate().map(|(i, s)| serde_json::json!({"id": format!("r{i}"), "y": s[0], "z": s[1], "w": s[2], "h": s[3]})).collect();
     r["rig"] = serde_json::json!({"spine": bones.iter().enumerate().map(|(i, n)| serde_json::json!({"name": n, "station": format!("r{i}")})).collect::<Vec<_>>()});

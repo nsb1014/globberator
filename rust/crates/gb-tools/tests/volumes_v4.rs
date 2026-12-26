@@ -535,14 +535,14 @@ fn a_trunk_that_narrows_ends_without_a_crease() {
             let v = cli(&["build", recipe.to_str().unwrap(), "--out", out.to_str().unwrap(), "--voxel", "0.012", "--lods", "6000,2400,1200"]).unwrap();
             [0, 1].map(|up| dents(Path::new(v["glb"].as_str().unwrap()), region, up)).to_vec()
         };
-        let (smooth, ball) = (dented(json!("taper"), &mut r), dented(json!(true), &mut r));
+        let (smooth, ball) = (dented(json!("taper"), &mut r), dented(json!("round"), &mut r));
         for (up, (s, b)) in smooth.iter().zip(&ball).enumerate() {
             assert!(s.len() == 3 && s.iter().all(|x| *x < 0.0007) && b[0] > 0.0013, "{name}, along {up}: {s:?}, and with half a ball {b:?}");
         }
     }
     // Any other word is an error with its place.
     let mut r = blank(&[[0.5, -0.3, 0.1, 0.07], [0.5, 0.3, 0.2, 0.13]], &["pelvis", "chest"]);
-    r["body"]["params"]["caps"] = json!("round");
+    r["body"]["params"]["caps"] = json!("ball");
     let e = cli(&["build", save(&dir, "wrong.json", &r).to_str().unwrap(), "--out", dir.join("wrong").to_str().unwrap()]).unwrap_err().to_string();
     assert!(e.contains("/body/params/caps") && e.contains("taper"), "{e}");
 }
@@ -577,8 +577,8 @@ fn cap_defaults_and_independent_ends() {
     assert_eq!(digest(&omitted), digest(&explicit));
     let both = layout(&r);
     // Round the start only, leaving the other end implicit.
-    r["body"]["params"]["caps"] = json!({"start": true});
-    r["parts"][0]["params"]["caps"] = json!({"start": true});
+    r["body"]["params"]["caps"] = json!({"start": "round"});
+    r["parts"][0]["params"]["caps"] = json!({"start": "round"});
     let mixed = layout(&r);
     for tag in ["body", "roll"] {
         let p = |lay: &gb_rig::Layout| lay.primitives.iter().find(|p| p.tag == tag).unwrap().clone();
@@ -613,8 +613,8 @@ fn cap_defaults_and_independent_ends() {
         assert!(a.iter().zip(&b).all(|(a, b)| a.is_finite() && b.is_finite() && (a - b).abs() < 0.018), "{region}: {a:?} vs {b:?}");
     }
     // Both ends are individually addressable, including a flat far end.
-    r["body"]["params"]["caps"] = json!({"start": true, "end": false});
-    r["parts"][0]["params"]["caps"] = json!({"start": true, "end": false});
+    r["body"]["params"]["caps"] = json!({"start": "round", "end": "flat"});
+    r["parts"][0]["params"]["caps"] = json!({"start": "round", "end": "flat"});
     let flat_end = layout(&r);
     for tag in ["body", "roll"] {
         let p = |lay: &gb_rig::Layout| lay.primitives.iter().find(|p| p.tag == tag).unwrap().bounds;
@@ -642,6 +642,7 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         let src = save(&dir, "bad.json", r);
         let e = cli(&["build", src.to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err().to_string();
         assert!(e.contains(path), "{e}");
+        e
     };
     for shape in 0..3 {
         let mut case = r.clone();
@@ -649,7 +650,7 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         if shape == 2 {
             case["spine"][0]["contour"] = json!([[0.1,0],[0,0.1],[-0.1,0],[0,-0.1]]);
         }
-        for caps in [json!(true), json!(false), json!("taper"), json!({"start":false,"end":true})] {
+        for caps in [json!("round"), json!("flat"), json!("taper"), json!({"start":"flat","end":"round"})] {
             case["body"]["params"]["caps"] = caps;
             for samples in [json!(0), json!(1), json!(1.9), json!(-1), json!("two"), json!(4097)] {
                 case["body"]["params"]["samples"] = samples;
@@ -661,20 +662,24 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         gb_rig::layout(&gb_core::Recipe(case.clone())).unwrap();
     }
     let mut case = r.clone();
-    for (mode, pointer) in [(json!("round"), ""), (json!(null), ""), (json!([true,false]), ""),
-        (json!({"start":"round"}), "/start"), (json!({"end":null}), "/end"), (json!({"rear":true}), "/rear")] {
+    for (mode, pointer) in [(json!("ball"), ""), (json!(null), ""), (json!(["round","flat"]), ""),
+        (json!({"start":"ball"}), "/start"), (json!({"end":null}), "/end"), (json!({"rear":"round"}), "/rear"),
+        (json!(true), ""), (json!(false), ""), (json!({"start":true}), "/start"), (json!({"end":false}), "/end")] {
         case["body"]["params"]["caps"] = mode.clone();
-        error(&case, &format!("/body/params/caps{pointer}"));
+        let body_error = error(&case, &format!("/body/params/caps{pointer}"));
+        let obsolete = mode.is_boolean() || mode.get("start").is_some_and(Value::is_boolean) || mode.get("end").is_some_and(Value::is_boolean);
+        if obsolete { assert!(body_error.contains("Replace true with \"round\" or false with \"flat\""), "{body_error}"); }
         case["body"]["params"]["caps"] = json!("taper");
         case["parts"] = json!([{"uid":"roll","part":"volume","mirror":false,"params":{
             "anchors":[{"station":"r0","at":[0,0.3,0]},{"station":"r1","at":[0,0.3,0]}],
             "width":0.05,"caps":mode}}]);
-        error(&case, &format!("/parts/0/params/caps{pointer}"));
+        let volume_error = error(&case, &format!("/parts/0/params/caps{pointer}"));
+        if obsolete { assert!(volume_error.contains("Replace true with \"round\" or false with \"flat\""), "{volume_error}"); }
         case["parts"] = json!([]);
     }
     for part in ["spine_body","volume"] {
         let card = gb_tools::ops::describe_part(part).unwrap();
         let caps = card["params"]["caps"].as_str().unwrap();
-        assert!(caps.contains("taper") && caps.contains("default") && caps.contains("start, end"), "{card}");
+        assert!(caps.contains("\"round\"") && caps.contains("\"flat\"") && caps.contains("taper") && caps.contains("default") && caps.contains("start, end"), "{card}");
     }
 }

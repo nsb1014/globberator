@@ -18,7 +18,7 @@ edit, look, edit loop for modeling and animation, on any creature.
 | `rust/crates/gb-physics` | Solid pieces that swing from a body, on the Rapier solver |
 | `rust/crates/gb-render`, `gb-tools`, `gb-cli` | Drawing, commands and checks, the program and MCP server |
 | `rust/docs` | The guides `globberator guide` prints |
-| `globberator/`, `pf.py` | The Blender round trip, in Python |
+| `globberator/`, `blender_tools.py` | The Blender round trip, in Python |
 | `docs/architecture.md` | How it fits together, why, and what it can't do |
 
 See also the [Rust README](rust/README.md).

@@ -148,7 +148,7 @@ def handoff(args):
         blender = shutil.which("blender")
         if not blender:
             raise glb_import.Failure("Handoff requires Blender on PATH or Python with bpy")
-        child = [blender, "-b", "--python-exit-code", "1", "-P", ROOT / "pf.py",
+        child = [blender, "-b", "--python-exit-code", "1", "-P", ROOT / "blender_tools.py",
                  "--", "handoff", *(["--delivery", args.delivery.resolve()] if delivery else [args.recipe.resolve()]),
                  "--out", args.out.resolve(),
                  "--engine", engine, "--fps", str(args.fps)]
@@ -195,7 +195,7 @@ def handoff(args):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="pf", description=__doc__)
+    parser = argparse.ArgumentParser(prog="python3 blender_tools.py", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     bake = sub.add_parser("bake-controls", help="bake edited FK keys into a new deform-only .blend")
     bake.add_argument("scene", type=Path)
@@ -217,7 +217,7 @@ def main(argv):
                 blender = shutil.which("blender")
                 if not blender:
                     raise glb_import.Failure("Baking controls requires Blender on PATH or Python with bpy")
-                return subprocess.run([blender, "-b", "--python-exit-code", "1", "-P", ROOT / "pf.py",
+                return subprocess.run([blender, "-b", "--python-exit-code", "1", "-P", ROOT / "blender_tools.py",
                                        "--", "bake-controls", args.scene.resolve(), "--out", args.out.resolve()]).returncode
             from . import handoff_controls
             print(json.dumps(handoff_controls.bake(args.scene, args.out), indent=2))

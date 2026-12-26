@@ -553,7 +553,7 @@ mod tests {
         }
         let blender = find("sculpt fur in blender", 5, None, None).unwrap();
         let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["page"] == "blender").unwrap();
-        assert_eq!(handoff["alsoRun"], "python3 pf.py handoff RECIPE --out DIR");
+        assert_eq!(handoff["alsoRun"], "python3 blender_tools.py handoff RECIPE --out DIR");
         assert_eq!(handoff["call"]["tool"], "guide");
         assert!(handoff["cliOnly"].as_str().unwrap().contains("Python/Blender"));
         assert!(handoff["needs"].as_str().unwrap().contains("compiled globberator"));

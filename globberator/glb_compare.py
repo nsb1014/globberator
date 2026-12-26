@@ -1,6 +1,6 @@
 """Compare two skinned, animated GLBs by content, without Blender.
 
-`compare` backs `pf glb import`: an imported GLB against a Blender re-export
+`compare` backs `python3 blender_tools.py glb import`: an imported GLB against a Blender re-export
 (same mesh, weights, rig, clips and metadata), and `rig_check` the file against
 another GLB of the same rig (same joints, binds and clips). Every check names what it
 compared and the worst difference found, so a failure says where to look.

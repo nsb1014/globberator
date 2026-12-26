@@ -14,8 +14,19 @@ from globberator import handoff_cli
 
 
 class HandoffCliTests(unittest.TestCase):
+    def test_descriptive_blender_entrypoint_help_and_no_old_alias(self):
+        self.assertFalse((handoff_cli.ROOT / "pf.py").exists())
+        for args in (["--help"], ["handoff", "--help"], ["bake-controls", "--help"],
+                     ["glb", "--help"], ["look", "--help"], ["ship", "--help"], ["audit", "--help"]):
+            with self.subTest(args=args):
+                run = subprocess.run([sys.executable, handoff_cli.ROOT / "blender_tools.py", *args],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertIn("python3 blender_tools.py", run.stdout)
+                self.assertNotIn("usage: pf", run.stdout)
+
     def test_removed_launcher_gives_direct_cli_guidance(self):
-        run = subprocess.run([sys.executable, handoff_cli.ROOT / "pf.py", "rust", "build", "recipe.json"],
+        run = subprocess.run([sys.executable, handoff_cli.ROOT / "blender_tools.py", "rust", "build", "recipe.json"],
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 2)
         self.assertIn("compiled globberator CLI directly", run.stderr)
@@ -76,7 +87,7 @@ class HandoffCliTests(unittest.TestCase):
                 run.return_value.returncode = 7
                 self.assertEqual(handoff_cli.main(["handoff", str(recipe), "--out", str(out), "--controls",
                                                     "--fps", "24", "--check-rig", str(game)]), 7)
-                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "pf.py",
+                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "blender_tools.py",
                                              "--", "handoff", recipe.resolve(), "--out", out.resolve(),
                                              "--engine", binpath, "--fps", "24", "--controls", "--check-rig", game.resolve()])
                 self.assertFalse(out.exists())
@@ -177,7 +188,7 @@ class HandoffCliTests(unittest.TestCase):
                     patch.object(handoff_cli.subprocess, "run") as run:
                 run.return_value.returncode = 7
                 self.assertEqual(handoff_cli.main(args + ["--controls"]), 7)
-                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "pf.py",
+                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "blender_tools.py",
                                              "--", "handoff", "--delivery", delivery.resolve(), "--out", out.resolve(),
                                              "--engine", binary, "--fps", "30", "--controls"])
 
@@ -193,7 +204,7 @@ class HandoffCliTests(unittest.TestCase):
                 run.return_value.returncode = 9
                 self.assertEqual(handoff_cli.main(["bake-controls", str(scene), "--out", str(out)]), 9)
                 engine.assert_not_called()
-                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "pf.py",
+                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "blender_tools.py",
                                              "--", "bake-controls", scene.resolve(), "--out", out.resolve()])
 
 

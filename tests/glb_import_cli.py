@@ -1,15 +1,14 @@
-"""`pf glb` command-line checks that need no Blender.
+"""`python3 blender_tools.py glb` command-line checks that need no Blender.
 
 python3 tests/glb_import_cli.py   (NumPy only)
 
 `import` refuses bad inputs before it needs Blender, and `verify` catches
 changed files.
 """
-import contextlib
 import importlib.util
-import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -23,10 +22,9 @@ from glb_animation import write_glb  # noqa: E402
 
 
 def run(*argv):
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = glb_import.main([str(a) for a in argv])
-    return code, json.loads(out.getvalue())
+    proc = subprocess.run([sys.executable, ROOT / "blender_tools.py", "glb", *map(str, argv)],
+                          capture_output=True, text=True)
+    return proc.returncode, json.loads(proc.stdout)
 
 
 class GlbCli(unittest.TestCase):

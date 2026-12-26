@@ -1,10 +1,10 @@
-"""`pf glb`: open a skinned GLB as an editable Blender scene, and compare GLBs.
+"""`python3 blender_tools.py glb`: open a skinned GLB as an editable Blender scene, and compare GLBs.
 
-    pf glb import SKINNED.glb --out DIR [--check-rig OTHER.glb] [--fps N]   editable Blender scene (needs Blender)
-    pf glb compare SOURCE.glb RESULT.glb [--exact-mesh]                     content comparison of two GLBs
-    pf glb verify  DIR                                                      re-hash an import folder
+    python3 blender_tools.py glb import SKINNED.glb --out DIR [--check-rig OTHER.glb] [--fps N]   editable Blender scene (needs Blender)
+    python3 blender_tools.py glb compare SOURCE.glb RESULT.glb [--exact-mesh]                     content comparison of two GLBs
+    python3 blender_tools.py glb verify  DIR                                                      re-hash an import folder
 
-The Rust engine builds creatures (`globberator guide`); `pf handoff` uses this
+The Rust engine builds creatures (`globberator guide`); `python3 blender_tools.py handoff` uses this
 import to open its output in Blender. Only `import` needs Blender. See
 docs/glb-import.md.
 """
@@ -83,7 +83,7 @@ def import_glb(src, out, rig=None, fps=None, *, rig_sha256=None):
         raise Failure(f"{out} already exists; choose a new folder for the import")
     name = _asset_name(src)
     if importlib.util.find_spec("bpy") is None:
-        raise Failure("import needs Blender: run `blender -b --python-exit-code 1 -P pf.py -- glb import ...` "
+        raise Failure("import needs Blender: run `blender -b --python-exit-code 1 -P blender_tools.py -- glb import ...` "
                       "or install the bpy module")
     from . import glb_import_blender
     source_info = {"source_glb": str(src), "source_glb_sha256": sha256(src)}
@@ -121,7 +121,7 @@ def import_glb(src, out, rig=None, fps=None, *, rig_sha256=None):
 # ---------------------------------------------------------------- command line
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="pf glb", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="python3 blender_tools.py glb", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="glb_command", required=True)
     s = sub.add_parser("import", help="open a skinned GLB as an editable Blender scene (needs Blender)")
     s.add_argument("glb", help="GLB with one skinned mesh")

@@ -88,7 +88,7 @@ class AnimationRegressions(unittest.TestCase):
             from globberator.glb_compare import compare
             result = compare(self.source, other)
             return (0 if result["ok"] else 1), result
-        p = subprocess.run([sys.executable, str(ROOT / "pf.py"), "glb", "compare",
+        p = subprocess.run([sys.executable, str(ROOT / "blender_tools.py"), "glb", "compare",
                             str(self.source), str(other)], capture_output=True, text=True, check=False)
         return p.returncode, json.loads(p.stdout)
 

@@ -8,7 +8,7 @@ Globberator is a fast 3D generation suite for rigged, animated creatures. The Ru
 
 **Rust engine.** Use an installed `globberator` executable, or [build the release CLI once from this checkout](rust/README.md#run-the-cli). Call the compiled binary directly for asset edits, previews and exports. Rebuild with Cargo when changing engine source. Core modeling needs no Python, Cargo or Blender at runtime. The review video needs ffmpeg. For Khronos GLB validation, also install Node and run `npm ci --prefix rust/tools`.
 
-**Blender, for the handoff.** Requires Blender 4.2 or later, with SciPy available to Blender's Python. For headless use, install Blender as a Python module with `pip install bpy numpy scipy pillow`. Every Blender command also runs through a regular Blender: `blender -b --python-exit-code 1 -P pf.py -- <command>`.
+**Blender, for the handoff.** Requires Blender 4.2 or later, with SciPy available to Blender's Python. For headless use, install Blender as a Python module with `pip install bpy numpy scipy pillow`. From the checkout, run `python3 blender_tools.py --help` to list the optional tools. Every Blender command also runs through a regular Blender: `blender -b --python-exit-code 1 -P blender_tools.py -- <command>`.
 
 ## Bring models in and out
 
@@ -16,9 +16,11 @@ Globberator is a fast 3D generation suite for rigged, animated creatures. The Ru
 | --- | --- |
 | See an edit under the version before it in seconds | [`globberator try`](rust/docs/try.md) |
 | Use a GLB or OBJ inside a creature | [`globberator import`](rust/docs/import.md) |
-| Continue a creature in Blender | [`pf handoff`](docs/local-handoff.md) |
-| Open any single skinned GLB in Blender and verify the round trip | [`pf glb import`](docs/glb-import.md) |
-| View, audit or export a Blender scene | [`pf look`, `audit`, `ship`](docs/glb-toolkit.md) |
+| Continue a creature in Blender | [`python3 blender_tools.py handoff RECIPE.json --out DIR`](docs/local-handoff.md) |
+| Open any single skinned GLB in Blender and verify the round trip | [`python3 blender_tools.py glb import FILE.glb --out DIR`](docs/glb-import.md) |
+| View a GLB or Blender scene | [`python3 blender_tools.py look FILE.glb --out DIR`](docs/glb-toolkit.md) |
+| Audit a GLB or Blender scene | [`python3 blender_tools.py audit FILE.glb --out REPORT.json`](docs/glb-toolkit.md) |
+| Export a Blender scene | [`python3 blender_tools.py ship SCENE.blend --out DIR`](docs/glb-toolkit.md) |
 
 ## Try it: edit, look, edit
 

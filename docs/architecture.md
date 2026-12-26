@@ -7,11 +7,10 @@ and exports a creature from a recipe. Blender takes over after a
 ```
 reference ─► globberator (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
                                    │
-                                   └─► pf handoff ─► dense GLB ─► Blender scene
-                                                                        │
-                                       detail work, animation cleanup ◄─┘
-                                                                        │
-                                                    pf ship --exact ─► edited GLB
+                                   └─► python3 blender_tools.py handoff
+                                       └─► dense GLB ─► Blender scene
+                                           └─► detail work, animation cleanup
+                                               └─► python3 blender_tools.py ship --exact ─► edited GLB
 ```
 
 A model made elsewhere can join a recipe through
@@ -80,7 +79,7 @@ that clip.
 
 ## Blender side
 
-The Python package `globberator/` runs behind `pf.py`:
+The Python package `globberator/` runs behind `blender_tools.py`:
 
 | Area | Modules |
 | --- | --- |

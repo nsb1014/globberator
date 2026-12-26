@@ -9,8 +9,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def pf(*args, success=True):
-    run = subprocess.run([sys.executable, ROOT / "pf.py", *args], text=True,
+def run_blender_tools(*args, success=True):
+    run = subprocess.run([sys.executable, ROOT / "blender_tools.py", *args], text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert (run.returncode == 0) == success, run.stdout + run.stderr
     return run.stdout if success else run.stdout + run.stderr
@@ -50,12 +50,12 @@ def kept_delivery(parent):
 
     # The old recipe-only rebuild cannot infer the kept clip subset or root travel.
     plain = parent / "plain"
-    assert "does not match the rig" in pf("handoff", source, "--check-rig", game, "--out", plain, success=False)
+    assert "does not match the rig" in run_blender_tools("handoff", source, "--check-rig", game, "--out", plain, success=False)
     assert not (plain / "edit/creature.blend").exists()
 
     # Explicit delivery is both the exact input and the required reference.
     out = parent / "delivered-edit"
-    pf("handoff", "--delivery", manifest, "--out", out)
+    run_blender_tools("handoff", "--delivery", manifest, "--out", out)
     report = json.loads((out / "edit/import.json").read_text())
     assert report["ok"] and report["rig_check"]["ok"] and report["round_trip"]["ok"], report
     assert set(report["rig_check"]["checks"]["clip_durations"]["durations"]) == {"walk"}
@@ -83,7 +83,7 @@ def kept_delivery(parent):
         assert "SHA256 changed" in str(exc)
     else:
         raise AssertionError("incorrect kept rig digest accepted")
-    pf("glb", "verify", out / "edit")
+    run_blender_tools("glb", "verify", out / "edit")
     print("Kept delivery settings, root travel and Blender verification passed")
 
 
@@ -97,15 +97,15 @@ def main():
         validator = summary["validation"]["validator"]
         assert validator and validator == json.loads((game / "flyer.report.json").read_text())["validation"]["validator"]
         args = ["handoff", recipe, "--out", out, "--check-rig", game / "flyer.glb"]
-        output = pf(*args)
+        output = run_blender_tools(*args)
         assert validator in output, output
         assert (out / "recipe.json").read_bytes() == recipe.read_bytes()
         report = json.loads((out / "edit/import.json").read_text())
         assert report["ok"] and report["rig_check"]["ok"] and report["round_trip"]["ok"]
         assert "flap" in report["round_trip"]["checks"]["clip_durations"]["durations"]
         assert (out / "edit/creature.blend").is_file()
-        assert "already exists" in pf(*args, success=False)
-        pf("glb", "verify", out / "edit")
+        assert "already exists" in run_blender_tools(*args, success=False)
+        run_blender_tools("glb", "verify", out / "edit")
 
         # A shape of the skin and its motion come back from Blender too.
         shaped = json.loads(recipe.read_text())
@@ -115,7 +115,7 @@ def main():
         source = parent / "shaped.recipe.json"
         source.write_text(json.dumps(shaped))
         out = parent / "shaped"
-        pf("handoff", source, "--out", out)
+        run_blender_tools("handoff", source, "--out", out)
         checks = json.loads((out / "edit/import.json").read_text())["round_trip"]["checks"]
         assert checks["shapes"]["ok"] and set(checks["shapes"]["max_difference"]) == {"belly"}
         assert checks["shape_motion"]["ok"] and "flap" in checks["shape_motion"]["max_difference"]

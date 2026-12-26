@@ -719,6 +719,8 @@ def ship(out_dir, name="creature", *, formats=("glb", "blend"), exact=False):
                         export_animation_mode="ACTIONS" if exact else "NLA_TRACKS",
                         export_force_sampling=not exact, export_anim_slide_to_zero=not exact,
                         export_materials="EXPORT", export_extras=exact,
+                        # Preserve named-region point data for the editable handoff.
+                        export_attributes=exact,
                         # With it, Blender also replaces the resting normals of a mesh with shape keys.
                         export_morph_normal=False, **filter_options)
             else:

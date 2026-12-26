@@ -148,6 +148,27 @@ fn fits_shared_branch_and_root_to_observed_motion() {
     assert_eq!(tracks(&source.glb,"other",None),tracks(&build.glb,"other",None));
     assert_eq!(tracks(&source.glb,"act",Some("tag")),tracks(&build.glb,"act",Some("tag")));
     let file=out.join("actual.glb");std::fs::write(file,&build.glb).unwrap();
+    // Identical recipe shape at twice the physical scale: scale all metre
+    // observations, offsets and Huber cutoff, but not prior weights.
+    let mut bigger=common::read_json(&out.parent().unwrap().join("r.json"));
+    bigger["scale"]["metersPerUnit"]=json!(1.6);
+    let mut doubled=obs.clone();
+    doubled["huberM"]=json!(0.08);
+    for m in doubled["landmarks"].as_object_mut().unwrap().values_mut() {
+        let v:V3=serde_json::from_value(m["offsetM"].clone()).unwrap();m["offsetM"]=json!(scale(v,2.));
+    }
+    for row in doubled["samples"].as_array_mut().unwrap() {
+        for o in row["points"].as_object_mut().unwrap().values_mut().filter(|o|!o.is_null()) {
+            let p:V3=serde_json::from_value(o["position"].clone()).unwrap();o["position"]=json!(scale(p,2.));
+        }
+    }
+    let (scaled,scaled_out)=invoke(&bigger,&doubled,"landmark-fit-scale").unwrap();
+    assert_eq!(scaled["candidateWritten"],true);
+    assert!((scaled["regularization"]["referenceLengthM"].as_f64().unwrap()/v["regularization"]["referenceLengthM"].as_f64().unwrap()-2.).abs()<1e-10);
+    assert!((scaled["summary"]["afterRmsM"].as_f64().unwrap()*0.5-v["summary"]["afterRmsM"].as_f64().unwrap()).abs()<1e-7);
+    let scaled_candidate=common::read_json(&scaled_out.join("recipe.json"));
+    let end=scaled_candidate["motion"]["clips"]["act"]["rootMotion"].as_array().unwrap().last().unwrap();
+    assert!((end[3].as_f64().unwrap()-0.2).abs()<0.005,"scale-invariant path {end}");
 }
 
 #[test]
@@ -239,4 +260,117 @@ fn one_sided_hinges_keep_half_turns_at_either_signed_limit() {
             assert!(len(sub(point(&actual),point(&glb)))<0.002,"sign {sign} time {t}");
         }
     }
+}
+
+fn built(r: &Value) -> gb_tools::BuildResult {
+    gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(),&gb_tools::BuildOptions{
+        texture:64,ao_rays:2,triangles:vec![6000,3000,1200],..Default::default()
+    }).unwrap()
+}
+fn angle_basis(a: [V3;3], b: [V3;3]) -> f64 {
+    ((a.iter().zip(b).map(|(a,b)|dot(*a,b)).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees()
+}
+
+/// Joint centers almost along one line barely observe twist. Seeded
+/// independent measurement noise must not buy a violent axial spin just
+/// to lower point RMS. Read the actual known and fitted GLB rotations.
+#[test]
+fn noisy_nearly_straight_chain_preserves_rotation_quality() {
+    let mut r=rig();
+    r["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    r["skeleton"]["joints"][1]["at"]=json!([0.27,0.,0.]);
+    r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id":"a_end","parent":"a_tip","at":[0.22,0.004,0.]}));
+    let mut known=r.clone();
+    known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,0.,0.,0.],[0.6,0.,10.,-20.],[1.2,0.,-8.,4.]],"interpolation":"continuous"});
+    let target=built(&known);
+    let glb=gb_render::scene::GlbAsset::load(&target.glb).unwrap();
+    let floor=target.report["groundShift"].as_f64().unwrap()*0.8;
+    let marks=json!({"tip":{"bone":"a_tip"},"end":{"bone":"a_end"}});
+    for (label,noise,pose,warm,limit,speed_limit) in [
+        ("clean",0.,1e-4,1e-4,8.,150.),
+        ("moderate",0.005,1e-4,1e-4,20.,300.),
+        ("noisy-default",0.015,1e-4,1e-4,35.,500.),
+        ("noisy",0.015,4e-4,1e-3,25.,400.),
+    ] {
+        let mut state=47u64;
+        let samples:Vec<_>=(0..=12).map(|i|{
+            let t=i as f64*0.1;
+            let all=glb.joint_transforms(Some("act"),t).unwrap();
+            let mut points=serde_json::Map::new();
+            for (k,b) in [("tip","a_tip"),("end","a_end")] {
+                let p=sub(all.iter().find(|j|j.name==b).unwrap().position,[0.,floor,0.]);
+                let z=p.map(|x|{state=state.wrapping_mul(6364136223846793005).wrapping_add(1);x+noise*(2.*((state>>32) as f64/u32::MAX as f64)-1.)});
+                points.insert(k.into(),json!({"position":z}));
+            }
+            json!({"time":t.min(1.2),"points":points})
+        }).collect();
+        let mut o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],"rotations":["a"],
+            "landmarks":marks,"samples":samples});
+        if label=="noisy" {o["poseWeight"]=json!(pose);o["warmWeight"]=json!(warm);}
+        let (v,dir)=invoke(&r,&o,&format!("landmark-noise-{label}")).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["regularization"]["poseWeight"],json!(pose));
+        assert_eq!(v["regularization"]["warmWeight"],json!(warm));
+        let candidate=common::read_json(&dir.join("recipe.json"));
+        let c=built(&candidate);
+        assert_eq!(c.report["validation"]["errors"],0);
+        let actual=gb_render::scene::GlbAsset::load(&c.glb).unwrap();
+        let at=|g:&gb_render::scene::GlbAsset,t|g.joint_transforms(Some("act"),t).unwrap().into_iter().find(|j|j.name=="a").unwrap().basis;
+        let mut worst=0f64;let mut speeds=[0f64;2];let mut previous=None;
+        for i in 0..=144 {
+            let t=i as f64/120.;
+            let a=at(&glb,t);let b=at(&actual,t);
+            worst=worst.max(angle_basis(a,b));
+            if let Some((p,q))=previous {
+                speeds[0]=speeds[0].max(angle_basis(p,a)*120.);
+                speeds[1]=speeds[1].max(angle_basis(q,b)*120.);
+            }
+            previous=Some((a,b));
+        }
+        println!("noise {label}: rms {:?}, worst angle {worst:.2}°, peak known/fitted {:.1}/{:.1}°/s",v["summary"]["afterRmsM"],speeds[0],speeds[1]);
+        assert!(worst<limit && speeds[1]<speed_limit,"{label} worst {worst}°, speeds {speeds:?}");
+        assert!(v["summary"]["afterRmsM"].as_f64().unwrap()<0.002+noise*2.,"{}",v["summary"]);
+        let advised=v["angularMotionAdvisory"]["byBone"].as_array().unwrap().iter().find(|b|b["bone"]=="a").unwrap()["afterPeakDegPerSec"].as_f64().unwrap();
+        assert!((advised-speeds[1]).abs()<1.0,"advisory {advised} vs sampled GLB {}",speeds[1]);
+        std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
+        std::fs::write(dir.join("candidate.glb"),&c.glb).unwrap();
+    }
+}
+
+#[test]
+fn inactive_default_tail_is_allowed_but_active_one_shot_dynamics_are_named() {
+    let mut r=rig();
+    r["limbs"]=json!([{"uid":"tail","generator":"chain","role":"tail","mirror":false,
+        "mount":{"bind":["r0","r1",0.05],"theta":90},
+        "segments":[[0.0,0.0,-0.15],[0.0,0.0,-0.15],[0.0,0.0,-0.15]],"radii":[0.05,0.05,0.04,0.03]}]);
+    r["motion"]["clips"]["act"]["tracks"]["bone:tail_0.rotation"]=json!([[0,0,0,0],[0.6,0,30,0],[1.2,0,0,0]]);
+    let mut disabled=r.clone();disabled["limbs"][0]["dynamics"]=json!(false);
+    // Same actual one-shot local channels and geometry with an ordinary
+    // implicit tail and with dynamics explicitly disabled.
+    let plain=built(&r);let off=built(&disabled);
+    assert_eq!(plain.report["validation"]["errors"],0);
+    let anim=|bytes:&[u8]|{
+        let g=gb_gltf::Glb::parse(bytes).unwrap();
+        let a=g.json["animations"].as_array().unwrap().iter().find(|a|a["name"]=="act").unwrap();
+        a["samplers"].as_array().unwrap().iter().map(|s|(
+            g.read(s["input"].as_u64().unwrap() as usize).unwrap(),
+            g.read(s["output"].as_u64().unwrap() as usize).unwrap()
+        )).collect::<Vec<_>>()
+    };
+    assert_eq!(anim(&plain.glb),anim(&off.glb));
+    let o=observations(&r);
+    let (report,dir)=invoke(&r,&o,"landmark-inactive-tail").unwrap();
+    assert_eq!(report["candidateWritten"],true,"{report}");
+    assert_eq!(common::read_json(&dir.join("recipe.json"))["limbs"],common::read_json(&dir.parent().unwrap().join("r.json"))["limbs"]);
+    let mut on=r.clone();
+    on["limbs"][0]["dynamics"]=json!({"freq":2.5,"damping":0.3});
+    let e=invoke(&on,&o,"landmark-active-tail").unwrap_err().to_string();
+    assert!(e.contains("one-shot") && e.contains("tail") && e.contains("dynamics:false"),"{e}");
+    // Explicitly requested dynamics actually run in a direct-rest one-shot.
+    let active=built(&on);
+    assert!(active.report["clips"][0]["secondary"].as_array().is_some_and(|a|!a.is_empty()),"{}",active.report["clips"][0]);
+    assert_ne!(anim(&active.glb),anim(&plain.glb));
+    std::fs::write(dir.join("default.glb"),&plain.glb).unwrap();
+    std::fs::write(dir.join("disabled.glb"),&off.glb).unwrap();
+    std::fs::write(dir.join("active.glb"),&active.glb).unwrap();
 }

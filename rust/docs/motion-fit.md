@@ -61,3 +61,24 @@ bone are explicitly listed as unobserved and their original tracks are kept
 as written. Root translation with observations only at time zero is likewise
 left unchanged. The route does not infer hidden joint rotation, long turns,
 or camera motion from sparse positional evidence.
+
+For noisy target points, use the optional `poseWeight` and `warmWeight`
+(default 0.0001 each, range 0–1). They weight the authored pose and the
+previous sample's correction, respectively. Rotation differences are in
+radians, root translation differences in multiples of the rig reference
+length. The fit reports that length in metres (the rest skeleton's
+bounding-box diagonal, excluding the scene root, or twice the largest mapped
+offset if larger). The weights multiply its squared length, so they scale
+with the physical rig; the robust data residual is the confidence-weighted
+sum of squared metre residuals with Huber falloff. More or more reliable
+observations can exert more influence. Increase these weights for noisy or
+weakly observed points, or supply a better authored prior; do not mistake a
+low point residual for a reliable twist or natural motion. Warm-start
+regularization is sample-local, not a velocity penalty or a global temporal
+solve. The advisory report measures each fitted bone's maximum change from
+the prior and peak angular speeds on the actual recorded local channels
+(keys and midpoints); these are measurements, not quality gates.
+
+An ordinary tail's default follow-through is inactive in this direct
+one-shot route and does not block fitting. Explicit dynamics that would
+run during this one-shot are named and refused rather than ignored.

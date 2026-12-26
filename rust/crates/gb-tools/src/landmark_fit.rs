@@ -26,9 +26,14 @@ struct Spec {
     iterations: usize,
     #[serde(default = "huber")]
     huber_m: f64,
+    #[serde(default = "regularization")]
+    pose_weight: f64,
+    #[serde(default = "regularization")]
+    warm_weight: f64,
 }
 fn iterations() -> usize { 24 }
 fn huber() -> f64 { 0.04 }
+fn regularization() -> f64 { 1e-4 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -103,6 +108,9 @@ struct Fit<'a> {
     marks: Vec<Landmark>,
     scale: f64,
     huber: f64,
+    reference_length_m: f64,
+    pose_weight: f64,
+    warm_weight: f64,
 }
 
 impl Fit<'_> {
@@ -112,7 +120,7 @@ impl Fit<'_> {
             match *c {
                 Control::Hinge(i) => if let Limit::Hinge { axis,min,max,.. } = self.body.limits[i] { out.push(hinge(pose.q[i], axis,min,max,near.map(|x|x[out.len()]))); },
                 Control::Free(i) => out.extend(rotation_vector(pose.q[i])),
-                Control::Root => out.extend(scale(sub(pose.t[0], pose.rest_local[0]), self.scale)),
+                Control::Root => out.extend(scale(sub(pose.t[0], pose.rest_local[0]), self.scale/self.reference_length_m)),
             }
         }
         out
@@ -128,7 +136,7 @@ impl Fit<'_> {
             match c {
                 Control::Hinge(_) => p.q[i] = reach::project(&self.body.limits[i], QID, x[k]).0,
                 Control::Free(_) => p.q[i] = reach::project(&self.body.limits[i], rotate_vector([x[k],x[k+1],x[k+2]]), 0.).0,
-                Control::Root if !lock_root => p.t[0] = add(p.rest_local[0], scale([x[k], x[k+1], x[k+2]], 1./self.scale)),
+                Control::Root if !lock_root => p.t[0] = add(p.rest_local[0], scale([x[k], x[k+1], x[k+2]], self.reference_length_m/self.scale)),
                 Control::Root => {},
             }
             k += c.len();
@@ -148,9 +156,11 @@ impl Fit<'_> {
         let data: f64 = p.iter().zip(obs).filter_map(|(p,o)| o.map(|o| (len(sub(*p,o.position)),o.confidence))).map(|(r,w)| {
             w * if r <= self.huber { r*r } else { self.huber*(2.*r-self.huber) }
         }).sum();
-        // Small physical-scale regularizers prefer the authored pose and
-        // neighboring correction; they do not make an unobserved motion true.
-        data + x.iter().zip(prior).zip(warm).map(|((x,p),w)| 4e-6*(x-p).powi(2) + 1e-6*(x-w).powi(2)).sum::<f64>()
+        // All x are dimensionless: radians or root displacement / L.
+        // Data terms have units m²; multiply regularization by L². This
+        // prefers the authored pose and neighboring correction without
+        // rewarding large twists when noisy points barely constrain them.
+        data + self.reference_length_m.powi(2) * x.iter().zip(prior).zip(warm).map(|((x,p),w)| self.pose_weight*(x-p).powi(2) + self.warm_weight*(x-w).powi(2)).sum::<f64>()
     }
 
     fn solve(&self, before: &Poser, obs: &[Option<&Observation>], previous: Option<(&[f64], &[f64])>, lock_root: bool, max: usize) -> (Poser, usize, usize, Vec<f64>) {
@@ -159,7 +169,7 @@ impl Fit<'_> {
         let warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
         let mut x = self.parameters(&self.pose(before, &warm, lock_root),Some(&warm));
         let start = self.parameters(&self.pose(before, &prior, lock_root),Some(&prior));
-        let cost = |x: &[f64]| self.objective(&self.points(&self.pose(before,x,lock_root)),obs,x,&prior,&warm);
+        let cost = |x: &[f64]| self.objective(&self.points(&self.pose(before,x,lock_root)),obs,x,&prior,&warm)/self.reference_length_m.powi(2);
         if cost(&start) < cost(&x) { x = start; }
         let mut iter = 0;
         let mut rank = 0;
@@ -184,10 +194,16 @@ impl Fit<'_> {
             }
             for i in 0..n { for j in 0..i { gram[j][i] = gram[i][j]; } }
             rank = matrix_rank(gram.clone());
+            let length2 = self.reference_length_m.powi(2);
             for i in 0..n {
-                // Positive damping also bounds poorly observed directions.
-                gram[i][i] += 2e-5;
-                rhs[i] += 4e-6*(prior[i]-x[i]) + 1e-6*(warm[i]-x[i]);
+                // Divide the entire system and line-search cost by L² for
+                // numerical scale invariance. This is the half-gradient of
+                // Huber data + quadratic priors and matching IRLS normal
+                // matrix. Damping stabilizes the step only, not the pose.
+                for j in 0..n {gram[i][j]/=length2;}
+                rhs[i]/=length2;
+                gram[i][i] += self.pose_weight + self.warm_weight + 2e-5;
+                rhs[i] += self.pose_weight*(prior[i]-x[i]) + self.warm_weight*(warm[i]-x[i]);
             }
             let Some(delta) = linear(gram, rhs) else { break; };
             let biggest = delta.iter().map(|v|v.abs()).fold(0.,f64::max);
@@ -280,10 +296,19 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     ensure!(asset.layout.glides.is_empty() && asset.layout.links.is_empty() && asset.layout.pads.is_empty() && asset.layout.loose.is_empty()
         && asset.layout.soft.is_empty() && asset.layout.cages.is_empty(),
         "motion fit: this initial draft solver does not handle glide, link, pad, loose/soft skin or cage interactions");
-    // Secondary motion alters baked bone transforms; don't optimize through an unmodeled spring.
-    ensure!(gb_motion::dynamic_chains(asset,recipe,&Poser::new(asset))?.is_empty(),"motion fit: secondary dynamics are not modeled by this initial route");
+    // Direct-rest one-shots use only chains with explicit one-shot
+    // contacts in record.rs. Ordinary implicit tails are inactive here.
+    // Use the expanded recipe just as the recorder does for repeated parts.
+    let expanded=recipe.expanded()?;
+    let active: Vec<_> = if asset.layout.spine.is_some() {
+        gb_motion::dynamic_chains(asset,&expanded,&Poser::new(asset))?.into_iter()
+            .filter(|c|!c.contacts.is_empty()).map(|c|c.name).collect()
+    } else { vec![] };
+    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this one-shot for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",active.join(", "));
     ensure!(spec.iterations>0 && spec.iterations<=40 && spec.huber_m.is_finite() && (0.001..=10.).contains(&spec.huber_m),
         "motion fit: iterations 1..40 and huberM 0.001..10");
+    ensure!((0.0..=1.0).contains(&spec.pose_weight) && (0.0..=1.0).contains(&spec.warm_weight),
+        "motion fit: poseWeight and warmWeight must be in 0..1");
     ensure!(!spec.samples.is_empty() && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
         "motion fit: 1..128 ordered, distinct sample times within the interval");
@@ -398,7 +423,21 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let (controls,skipped): (Vec<_>,Vec<_>)=controls.into_iter().partition(|c|affects(*c));
     let skipped: Vec<_> = skipped.iter().map(|c|if matches!(c,Control::Root) {"rootTranslation".to_owned()}else{body.names[c.bone()].clone()}).collect();
     let fit_root=controls.iter().any(|c|matches!(c,Control::Root));
-    let fit = Fit { body:&body, asset:&asset, controls, marks, scale:meters, huber:spec.huber_m };
+    // A physical characteristic length from the rest skeleton and mapped
+    // offsets, not the noisy observation cloud. Exclude the scene root
+    // because its grounded origin is not a physical joint.
+    let mut low=[f64::INFINITY;3];
+    let mut high=[f64::NEG_INFINITY;3];
+    for b in asset.bones.iter().filter(|b|b.parent.is_some()) {
+        for k in 0..3 {low[k]=low[k].min(b.rest[k]);high[k]=high[k].max(b.rest[k]);}
+    }
+    let span=len(sub(high,low))*meters;
+    let offset=marks.iter().map(|m|2.*len(m.local)*meters).fold(0.,f64::max);
+    let reference_length_m=if span.is_finite() && span.max(offset)>0. {span.max(offset)} else if offset>0. {offset} else {meters};
+    ensure!(reference_length_m.is_finite() && reference_length_m.powi(2)>0. && reference_length_m.powi(2).is_finite(),
+        "motion fit: rig scale cannot supply a finite positive squared reference length");
+    let fit = Fit { body:&body, asset:&asset, controls, marks, scale:meters, huber:spec.huber_m,
+        reference_length_m, pose_weight:spec.pose_weight, warm_weight:spec.warm_weight };
     let before = bake(&asset,&expanded,&spec.clip)?;
     let setup_ms = started.elapsed().as_secs_f64()*1000.;
     ensure!((before.duration-spec.interval[1]).abs()<1e-7, "motion fit: selected clip's baked duration differs from requested interval");
@@ -475,17 +514,36 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let key_times: Vec<f64> = after.times.iter().map(|&t|t as f64).collect();
     let times_checked = key_times.len()*2-1;
     let mut limit_off = BTreeMap::<String,(f64,f64)>::new();
-    for t in key_times.iter().copied().chain(key_times.windows(2).map(|w|(w[0]+w[1])*0.5)) {
+    // Sample actual prior and candidate tracks, not the per-observation
+    // optimizer buffer. Report local angular speeds, without imposing a gate.
+    let mut clock:Vec<_>=key_times.iter().copied().chain(key_times.windows(2).map(|w|(w[0]+w[1])*0.5)).collect();
+    clock.sort_by(f64::total_cmp);
+    let mut motion = BTreeMap::<String,([f64;2],[f64;2],f64,f64)>::new();
+    let mut previous_pose:Option<(f64,Poser,Poser)>=None;
+    for t in clock {
         let p = sample(&asset,&after,t);
+        let old=sample(&asset,&before,t);
         for c in &fit.controls {
             if matches!(c,Control::Root) {continue;}
             let i=c.bone();
+            let row=motion.entry(body.names[i].clone()).or_insert(([0.;2],[0.;2],0.,0.));
+            let off_prior=angle(quat_normalize(p.q[i]),quat_normalize(old.q[i])).to_degrees();
+            if off_prior>row.2 {row.2=off_prior;row.3=t;}
+            if let Some((last,a,b))=&previous_pose {
+                let dt=t-last;
+                if dt>0. {
+                    let speeds=[angle(quat_normalize(a.q[i]),quat_normalize(old.q[i])).to_degrees()/dt,
+                        angle(quat_normalize(b.q[i]),quat_normalize(p.q[i])).to_degrees()/dt];
+                    for k in 0..2 { if speeds[k]>row.0[k] {row.0[k]=speeds[k];row.1[k]=t;} }
+                }
+            }
             let h=match body.limits[i] {Limit::Hinge {axis,min,max,..}=>hinge(p.q[i],axis,min,max,None),_=>0.};
             let (bounded,_,_) = reach::project(&body.limits[i],p.q[i],h);
             let off=angle(quat_normalize(p.q[i]),quat_normalize(bounded)).to_degrees();
             let e=limit_off.entry(body.names[i].clone()).or_insert((0.,t));
             if off>e.0 { *e=(off,t); }
         }
+        previous_pose=Some((t,old,p));
     }
     let max_limit_off = limit_off.values().map(|x|x.0).fold(0.,f64::max);
     let safe = max_limit_off<=0.05;
@@ -493,12 +551,19 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         "draftGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract draft floor shift before metres; actual export ground/auto pivots may differ",
         "landmarkMappings":fit.marks.iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
         "changedTracks":changed,"untouchedTracks":untouched,"rootTranslationSelected":fit_root,"unobservedControlsKept":skipped,
-        "rootInitialLocked":fit_root,"robustHuberM":spec.huber_m,"maxIterationsPerSample":spec.iterations,"rootMotionRetained":root_retained,
+        "rootInitialLocked":fit_root,"robustHuberM":spec.huber_m,"maxIterationsPerSample":spec.iterations,
+        "regularization":{"referenceLengthM":fit.reference_length_m,"poseWeight":spec.pose_weight,"warmWeight":spec.warm_weight,
+            "poseCoefficientM2":spec.pose_weight*fit.reference_length_m.powi(2),"warmCoefficientM2":spec.warm_weight*fit.reference_length_m.powi(2),
+            "parameters":"rotation radians; root translation divided by reference length","warmStart":"previous pose correction; sample-local, not a speed or temporal optimization"},"rootMotionRetained":root_retained,
         "coverage":{"mappedLandmarks":fit.marks.len(),"samples":spec.samples.len(),
             "missing":spec.samples.iter().map(|s|fit.marks.iter().filter(|m|s.points.get(&m.name).is_none_or(Option::is_none)).count()).sum::<usize>(),
             "zeroConfidence":spec.samples.iter().flat_map(|s|s.points.values().flatten()).filter(|o|o.confidence==0.).count()},
         "summary":summary(&measured),"midpointSummary":summary(&mids),"observations":measured,"midpoints":mids,"solves":solves,
         "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":max_limit_off,"byBone":limit_off.iter().map(|(n,(d,t))|json!({"bone":n,"offDegrees":d,"time":t})).collect::<Vec<_>>(),"withinTolerance":safe,"toleranceDegrees":0.05},
+        "angularMotionAdvisory":{"sampleCount":times_checked,"space":"local rotation, successive baked keys and midpoints",
+            "byBone":motion.iter().map(|(bone,(v,t,d,at))|json!({"bone":bone,
+                "beforePeakDegPerSec":v[0],"beforePeakTime":t[0],"afterPeakDegPerSec":v[1],"afterPeakTime":t[1],
+                "maxChangeFromPriorDeg":d,"maxChangeTime":at})).collect::<Vec<_>>()},
         "candidateSafeForSelectedLimits":safe,"uncertainty":"local Jacobian rank is approximate; missing or ambiguous motion is not recovered. Pose prior and temporal warm start only, no collision/contact or global temporal solve.",
         "timingMs":{"draftAndRead":setup_ms,"solve":solve_ms,"serializedCandidateEvaluation":started.elapsed().as_secs_f64()*1000.-setup_ms-solve_ms},
         "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare a draft skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});

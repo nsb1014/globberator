@@ -235,7 +235,10 @@ generated from the skeleton. They are starting points. Use `motion.include` to s
 `motion.clips` are exported; a recipe with neither exports its rig and mesh without animation.
 `motion list` still lists the available generated clips. They know the legs' lengths, not the animal's
 character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
-[write the gait](gaits.md) yourself.
+[write the gait](gaits.md) yourself. For a supported stock animator clip, `motion.clips.walk.style`
+is shorthand for the same style on `motion.clips.walk` with `base: "walk"`. Generated fallback,
+legacy quadruped and spineless core clips do not use this shorthand; use their explicit gait
+controls or direct tracks instead.
 
 - **Give the creature its real size** with `scale`, for example `{"measure": "height", "meters": 0.12}`. Then
   small animals step, flap and swim faster than large ones. Without it, one recipe unit counts as a metre.

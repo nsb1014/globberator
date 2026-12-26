@@ -420,6 +420,17 @@ fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result
         let reason = if raw.get("base").is_some() { "authored base" } else { "authored tracks" };
         return Ok(Route { engine: "animator", reason, spec: Some(raw.clone()), gait: None, diagnostics: vec![] });
     }
+    // A local style on a stock animator clip is shorthand for restyling
+    // that same base. Send it through the existing authored-base route so
+    // planning, control validation and the recorder all consume it.
+    if let Some(style) = raw.get("style") {
+        ensure!(style.is_object(), "motion.clips.{name}.style: expected a style object");
+        ensure!(!generated_curl && an.can_play(name),
+            "motion.clips.{name}.style: this clip has no restyleable stock animator base; use base with an available stock animator clip, explicit gait controls or direct tracks");
+        let mut spec = raw.clone();
+        spec["base"] = json!(name);
+        return Ok(Route { engine: "animator", reason: "styled stock animator", spec: Some(spec), gait: None, diagnostics: vec![] });
+    }
     if generated_curl {
         return Ok(Route { engine: "animator", reason: "native curl", spec: None, gait: None, diagnostics: vec![] });
     }

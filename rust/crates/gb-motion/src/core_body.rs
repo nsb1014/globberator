@@ -41,6 +41,8 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
  let raw=&m["clips"][name];
+ ensure!(direct_spec(raw) || raw.get("style").is_none(),
+    "motion.clips.{name}.style: spineless core clips do not support procedural style controls; author direct tracks with from: rest");
  ensure!(available.contains(name) || direct_spec(raw),"unsupported core action {name}; author direct tracks with from: rest");
  if raw.get("copy").is_some() {
   crate::reuse::check_chain(r,name)?;

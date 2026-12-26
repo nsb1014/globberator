@@ -352,6 +352,7 @@ pub fn select(
         );
         let mut schedule = Value::Null;
         let mut defaults = vec![];
+        if reason == "styled stock animator" { defaults.push("base".to_owned()); }
         let duration = if fallback {
             let v = &fallback_specs[&name];
             defaults.extend(

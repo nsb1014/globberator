@@ -169,3 +169,85 @@ fn the_list_offers_what_can_be_baked() {
         for n in ["idle", "lost", "none"] { if let Some(why) = v["blocked"][n].as_str() { assert!(why.contains(if n == "none" { "gone" } else { "nowhere" }), "{what} {n}: {why}"); } }
     }
 }
+
+/// A same-name stock style is the ordinary explicit-base recording path,
+/// not merely a report control or a different gait solver.
+#[test]
+fn a_named_stock_clip_consumes_its_local_style() {
+    let build = |motion: Value| {
+        let r = Recipe::from_value(walker(2, Value::Null, motion)).unwrap();
+        let b = gb_tools::build_asset(&r, &gb_tools::BuildOptions {
+            root_motion: true, texture: 64, ao_rays: 4, triangles: vec![12000, 5000, 2000],
+            ..Default::default()
+        }).unwrap();
+        assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
+        let glb = gb_gltf::Glb::parse(&b.glb).unwrap();
+        let a = &glb.json["animations"][0];
+        assert_eq!(a["name"], "walk");
+        assert_eq!(glb.json["meshes"].as_array().unwrap().len(), 3);
+        let keys = a["samplers"].as_array().unwrap().iter().map(|s| {
+            let read = |k: &str| glb.read(s[k].as_u64().unwrap() as usize).unwrap();
+            (read("input"), read("output"))
+        }).collect::<Vec<_>>();
+        (b.report["clips"][0].clone(), a["channels"].clone(), keys)
+    };
+    let ordinary = build(json!({"include":["walk"]}));
+    let local = build(json!({"clips":{"walk":{"style":{"stride":0.7}}}}));
+    let explicit = build(json!({"clips":{"walk":{"base":"walk","style":{"stride":0.7}}}}));
+    let inherited = build(json!({"include":["walk"],"style":{"stride":0.7}}));
+    let speed = |clip: &Value| clip["speed"].as_f64().unwrap();
+    assert!(speed(&local.0) < speed(&ordinary.0) - 0.01, "local {} vs ordinary {}", local.0, ordinary.0);
+    assert_eq!(local.0["dispatch"]["reason"], "styled stock animator");
+    assert_eq!(local.0["dispatch"]["base"], "walk");
+    assert!(local.0["dispatch"]["defaults"].as_array().unwrap().contains(&json!("base")));
+    assert_eq!(local.0["dispatch"]["unused"], json!([]));
+    assert_eq!(ordinary.0["dispatch"]["reason"], "stock animator");
+    assert_eq!(explicit.0["dispatch"]["reason"], "authored base");
+    for other in [&explicit, &inherited] {
+        assert_eq!(speed(&local.0), speed(&other.0));
+        assert_eq!(local.0["dispatch"]["schedule"], other.0["dispatch"]["schedule"]);
+        assert_eq!(local.1, other.1);
+        assert_eq!(local.2, other.2, "the actual exported motion must agree, including travel");
+    }
+    assert_ne!(local.2, ordinary.2);
+
+    // Planning and copy use the same selection, without changing explicit
+    // authored clips or requiring an include list for a named style.
+    let r = Recipe::from_value(walker(2, Value::Null, json!({"clips":{
+        "walk":{"style":{"stride":0.7}}, "again":{"copy":"walk"}
+    }}))).unwrap();
+    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+    let plan = gb_motion::dispatch::plan(&asset, &r, None, true).unwrap();
+    assert_eq!(plan["clips"][0]["reason"], "styled stock animator");
+    assert_eq!(plan["clips"][1]["reason"], "copy of walk");
+    let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
+    assert_eq!(clips.len(), 2);
+    assert_eq!(speed(&clips[0].report), speed(&local.0));
+    assert!((speed(&clips[1].report) - speed(&local.0)).abs() < 1e-6);
+}
+
+#[test]
+fn unsupported_named_styles_are_not_silently_ignored() {
+    let styled = |name: &str| json!({"clips":{(name):{"style":{"stride":0.7}}}});
+    let mut legacy = walker(2, Value::Null, styled("gallop"));
+    legacy["limbs"][0]["role"] = json!("hindleg");
+    legacy["limbs"][1]["role"] = json!("foreleg");
+    let cases = [
+        (legacy, "gallop", false),
+        (walker(3, Value::Null, styled("trot")), "trot", false),
+        (walker(2, Value::Null, styled("unknown")), "unknown", false),
+        (json!({"format":"globberator.recipe","body":common::star(5,false),"clay":{"voxel":0.02},
+            "motion":{"locomotion":"crawl","clips":{"idle":{"style":{"stride":0.7}}}}}), "idle", true)
+    ];
+    for (r,name,core) in cases {
+        let r = Recipe::from_value(r).unwrap();
+        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
+        let error = if core { gb_motion::core_body::plan(&asset,&r,None,false).unwrap_err() }
+            else { gb_motion::dispatch::plan(&asset,&r,None,false).unwrap_err() };
+        assert!(error.to_string().contains(&format!("motion.clips.{name}.style")), "{error:#}");
+        let error = gb_motion::build_clips(&asset, &r, None).unwrap_err();
+        assert!(format!("{error:#}").contains(&format!("motion.clips.{name}.style")), "{error:#}");
+        let list = gb_tools::playable::list(&r).unwrap();
+        assert!(list["blocked"][name].as_str().is_some_and(|why|why.contains(".style")), "{list}");
+    }
+}

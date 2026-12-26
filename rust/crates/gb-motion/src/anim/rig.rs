@@ -282,6 +282,16 @@ pub fn anim_role(role: &str) -> &'static str {
     else { "appendage" }
 }
 
+/// A generated limb's actual motion role, including its optional motion override.
+pub fn limb_motion_role(limb: &gb_rig::layout::LimbEntry) -> &'static str {
+    match j::s(&limb.resolved, "motion") {
+        Some("tail") => "tail",
+        Some("fin") => "fin",
+        Some("wing") => "wing",
+        _ => anim_role(&limb.role),
+    }
+}
+
 fn tip_stance(tip: &str) -> Option<&'static str> {
     match tip {
         "paw_digitigrade" | "bird_foot" | "pad" => Some("digitigrade"),
@@ -326,7 +336,7 @@ impl AnimRig {
         let mut limbs = vec![];
         for (key, e) in &lay.limbs {
             let limb = e.resolved.as_ref().clone();
-            let role = match j::s(&limb, "motion") { Some(m @ ("tail" | "fin" | "wing")) => m.to_string(), _ => anim_role(&e.role).to_string() };
+            let role = limb_motion_role(e).to_string();
             let bones: Vec<usize> = e.bones.iter().map(|n| bi(n)).collect::<Result<_>>()?;
             let joints: Vec<V3> = bones.iter().map(|&b| rest[b]).collect();
             let lengths: Vec<f64> = joints.windows(2).map(|w| len(sub(w[1], w[0]))).collect();

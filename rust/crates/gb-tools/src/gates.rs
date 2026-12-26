@@ -107,13 +107,25 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
     let mut ok = true;
     let mut per = serde_json::Map::new();
     let joint_names: Vec<String> = glb.joint_positions(None, 0.0)?.into_iter().map(|(n, _)| n).collect();
-    let feet: Vec<String> = joint_names.iter().filter(|n| n.starts_with("socket_") && (n.contains("fore") || n.contains("hind") || n.ends_with("_L") || n.ends_with("_R"))).cloned().collect();
-    if feet.is_empty() { return Ok(gate("planted feet neither slide nor sink", true, json!({"note": "no foot sockets: nothing to check"}))); }
+    let mut support_classification = serde_json::Map::new();
     for a in anims.iter().filter(|a| only.is_none_or(|name| a["name"].as_str() == Some(name))) {
         let name = a["name"].as_str().unwrap_or("").to_string();
         let meta = &a["extras"]["globberator"];
         let d = glb.animation_duration(&name).unwrap_or(0.0);
         let events = meta["events"].as_array().cloned().unwrap_or_default();
+        let resolved = crate::support_markers::resolve(glb, &joint_names, &events)?;
+        support_classification.insert(name.clone(), json!({"source":resolved.source,
+            "supports":resolved.feet.iter().map(|f| &f.key).collect::<Vec<_>>(),
+            "unresolvedEvents":resolved.unresolved_events,
+            "note":if resolved.feet.is_empty() { Some("no identified support markers; foot slide and sink unmeasured") } else { None }}));
+        if meta["grounded"].as_bool() == Some(false) {
+            per.insert(name, json!({"grounded": false}));
+            continue;
+        }
+        if resolved.feet.is_empty() {
+            per.insert(name, json!({}));
+            continue;
+        }
         let travel = GroundFrame::new(meta);
         let n = ((d * 60.0).round() as usize).max(8);
         let mut times: Vec<f64> = (0..=n).map(|i| d * i as f64 / n as f64).collect();
@@ -125,13 +137,13 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         let samples: Vec<HashMap<String, V3>> = times.iter().map(|&t| glb.joint_positions(Some(&name), t).map(|v| v.into_iter().collect())).collect::<Result<_>>()?;
         let ground = |p: V3, t: f64| travel.point(p, t, d);
         let mut clip = serde_json::Map::new();
-        if meta["grounded"].as_bool() == Some(false) { per.insert(name, json!({"grounded": false})); continue; }
-        for foot in &feet {
-            let key = foot.trim_start_matches("socket_");
+        for foot in &resolved.feet {
+            let key = foot.key.as_str();
             let explicit = meta["supportIntent"] == "explicit";
             let has_events = explicit || events.iter().any(|e| e["type"] == "footdown" || e["type"] == "footup");
-            let mut marks: Vec<(f64, bool)> = events.iter().filter(|e| e["foot"] == key).filter_map(|e| Some((e["phase"].as_f64()?, e["type"] == "footdown"))).collect();
-            marks.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            let mut marks: Vec<(f64, bool)> = events.iter().filter(|e| e["foot"] == key && matches!(e["type"].as_str(), Some("footdown" | "footup")))
+                .filter_map(|e| Some((e["phase"].as_f64().filter(|p| (0. ..=1.).contains(p))?, e["type"] == "footdown"))).collect();
+            marks.sort_by(|a, b| a.0.total_cmp(&b.0));
             let looping = meta["loop"].as_bool() != Some(false);
             // Stance windows from footdown to the next footup, shrunk a little at each
             // end. Loops wrap; one-shot clips run from the start or to the end.
@@ -149,9 +161,8 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
                 if !has_events { return Some(0); }
                 windows.iter().position(|&(a, b)| (ph >= a && ph <= b) || (looping && ph + 1.0 >= a && ph + 1.0 <= b))
             };
-            let markers = [format!("contact_{key}_heel"), format!("contact_{key}_toe")];
-            let rolling = markers.iter().all(|m| samples[0].contains_key(m));
-            let points: Vec<String> = if rolling { markers.to_vec() } else { vec![foot.clone()] };
+            let rolling = foot.rolling();
+            let points = foot.anchors();
             let (mut slide, mut sink) = (0f64, 0f64);
             let (mut slide_frame,mut sink_frame)=(0,0);
             // Group samples by window, anchor each point at the window's middle sample.
@@ -160,8 +171,7 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             for (i, &t) in times.iter().enumerate() {
                 let ph = t / d.max(1e-9);
                 let Some(span) = j::ground_span(meta, t) else { continue };
-                if let Some(p) = samples[i].get(foot) { if p[1]<sink { sink=p[1]; sink_frame=i; } }
-                for m in &points { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
+                for m in foot.sole.iter().chain(&points) { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
                 let Some(w) = window_of(ph).map(|w| (w, span)) else { continue };
                 match groups.last_mut() { Some(g) if g.0 == w && *g.1.last().unwrap() + 1 == i => g.1.push(i), _ => groups.push((w, vec![i])) }
             }
@@ -179,6 +189,7 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             let assumed = meta["groundAssumed"] == true;
             ok &= pass || assumed;
             clip.insert(key.to_string(), json!({"slide": round_dp(slide, 5), "sink": round_dp(-sink, 5), "pass": pass, "rolling": rolling,
+                "markers":points,"sole":foot.sole,
                 "units":"m","slideFrame":slide_frame,"sinkFrame":sink_frame,"slideTime":times[slide_frame],
                 "sinkTime":times[sink_frame],"intervalSeconds":d/n as f64,"class":"physical","blocking":!assumed}));
             if groups.is_empty() && (explicit || meta["groundTimes"].is_array()) {
@@ -188,7 +199,7 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
         }
         per.insert(name, Value::Object(clip));
     }
-    Ok(gate("planted feet neither slide nor sink", ok, json!({"clips": per, "tolerance": {"slide": tol_slide, "sink": tol_sink}})))
+    Ok(gate("planted feet neither slide nor sink", ok, json!({"clips": per, "supportClassification":support_classification, "tolerance": {"slide": tol_slide, "sink": tol_sink}})))
 }
 
 /// What the ground gate found in clips that never said they stand on it.
@@ -403,6 +414,7 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
     let mut out = serde_json::Map::new();
     for name in clips {
         let mut failures: Vec<Value> = vec![];
+        let mut support_classification = Value::Null;
         let sampling_failure = |gate: &str, class: &str, error: anyhow::Error| {
             json!({"gate": gate, "class": class, "detail": {"error": format!("{error:#}")}})
         };
@@ -420,6 +432,7 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
             }
             match feet_gate_for(glb, h * 0.01, h * 0.01, Some(name)) {
                 Ok(feet) => {
+                    support_classification = feet["detail"]["supportClassification"][name].clone();
                     for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
                         if row["pass"] == false { failures.push(json!({"gate": "planted feet neither slide nor sink", "class": "physical", "foot": foot, "detail": row})); }
                     }
@@ -435,7 +448,7 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
                 Err(e) => failures.push(sampling_failure("skin stays above the floor", "physical", e)),
             }
         }
-        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures}));
+        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures, "supportClassification":support_classification}));
     }
     Ok(json!({"structure": structure, "toleranceM": {"slide": h * 0.01, "sink": h * 0.01, "floor": 0.003}, "clips": out}))
 }
@@ -833,7 +846,7 @@ mod export_gate_tests {
             animations: vec![Animation { name: "haul".into(), weights: None, extras: Some(json!({"loop": false, "grounded": true, "groundTimes": spans})),
                 tracks: vec![Track { joint: 1, times: vec![0., 0.801, 0.806, 0.811, 1.0, 1.201, 2.0], channel: Channel::Translation(vec![[0.; 3], [0.; 3], [if bad { 0.1 } else { 0. }, y, 0.], [0.; 3], [0.; 3], [0.5, 0., 0.], [0.5, 0., 0.]]) }] }],
             material: Material::Clay { name: "test".into(), roughness: 0.5 },
-            scene_extras: None,
+            scene_extras: Some(json!({"groundSupports":[{"key":"fore_L","sole":"socket_fore_L"}]})),
         };
         let glb = GlbAsset::load(&doc.to_glb().unwrap()).unwrap();
         feet_gate_for(&glb, 0.01, 0.01, None).unwrap()
@@ -905,7 +918,7 @@ mod export_gate_tests {
             }],
             animations: vec![animation("walk"), animation("unrecognized")],
             material: Material::Clay { name: "test".into(), roughness: 0.5 },
-            scene_extras: None,
+            scene_extras: Some(json!({"groundSupports":[{"key":"fore_L","sole":"socket_fore_L"}]})),
         };
         let mut glb = GlbAsset::load(&doc.to_glb().unwrap()).unwrap();
         let walk = "walk".to_owned();

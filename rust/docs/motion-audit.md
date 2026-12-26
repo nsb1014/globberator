@@ -8,6 +8,8 @@ These read the exported GLB. To find where a clip clips or tears, start with [in
 globberator motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
 ```
 
+Both `check` and `motion audit` identify feet from the exported `groundSupports` metadata: generated leg roles and authored chains ending in a heel-to-toe patch, including central supports. A user socket on a hand or prop is not a foot. Older or external files can identify supports only from footfall events with usable timing or paired heel/toe markers; an unknown socket is not evidence of a planted foot. The report says when support motion is unmeasured, separately from the independent whole-mesh floor check.
+
 The audit samples each clip at every key and at every key midpoint, plus the plant and release events. It reports findings with the clip, the chain and the interval in seconds:
 
 | Kind | Meaning |

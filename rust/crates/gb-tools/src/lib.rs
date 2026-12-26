@@ -54,6 +54,7 @@ pub mod objects;
 pub mod sculpt;
 pub mod reference;
 pub mod motion_audit;
+mod support_markers;
 pub mod mount_review;
 pub mod motion_diagnose;
 pub mod touches;

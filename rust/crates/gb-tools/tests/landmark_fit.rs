@@ -87,6 +87,23 @@ fn fits_shared_branch_and_root_to_observed_motion() {
     assert_eq!(v["coverage"]["zeroConfidence"],1);
     assert_eq!(v["untouchedTracks"],json!(["bone:tag.rotation"]));
     assert_eq!(v["unobservedControlsKept"],json!(["tag"]));
+    let limits=&v["selectedLimitCheck"];
+    assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(limits["constrainedCheckedCount"],2);
+    assert_eq!(limits["unconstrainedRotationCount"],2);
+    assert_eq!(limits["unconstrainedRotations"],json!(["chest","tag"]));
+    let row=|n|limits["byBone"].as_array().unwrap().iter().find(|r|r["bone"]==n).unwrap();
+    assert_eq!(row("chest")["limit"],"free");
+    assert_eq!(row("chest")["source"],"none");
+    assert_eq!(row("chest")["fitControlActive"],true);
+    assert_eq!(row("chest")["constraintChecked"],false);
+    assert!(row("chest")["offDegrees"].is_null());
+    assert_eq!(row("tag")["fitControlActive"],false);
+    assert_eq!(row("tag")["constraintChecked"],false);
+    assert_eq!(row("a")["limit"],"hinge");
+    assert_eq!(row("a")["source"],"constraint");
+    assert_eq!(row("a")["constraintChecked"],true);
+    assert!(row("a")["offDegrees"].is_number());
     assert_eq!(v["midpoints"].as_array().unwrap().len(),4);
     let candidate=common::read_json(&out.join("recipe.json"));
     assert_eq!(candidate["motion"]["clips"]["other"],r["motion"]["clips"]["other"]);
@@ -181,9 +198,54 @@ fn impossible_partial_observation_keeps_hinge_limit_and_names_ambiguity() {
     assert_eq!(v["candidateWritten"],true,"{v:#}");
     assert!(v["summary"]["afterRmsM"].as_f64().unwrap()>1.);
     assert_eq!(v["solves"][0]["rankEstimate"],0);
-    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    let limits=&v["selectedLimitCheck"];
+    assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(limits["constrainedCheckedCount"],1);
+    assert_eq!(limits["unconstrainedRotationCount"],0);
+    let row=&limits["byBone"][0];
+    assert_eq!(row["limit"],"hinge");
+    assert_eq!(row["constraintChecked"],true);
+    let bounds:V3=serde_json::from_value(json!([row["restRelativeRangeDegrees"][0],row["restRelativeRangeDegrees"][1],row["referenceDegrees"]])).unwrap();
+    assert!(len(sub(bounds,[-35.,35.,0.]))<1e-8);
+    assert!(row["offDegrees"].as_f64().unwrap()<=0.05);
     assert_eq!(common::read_json(&out.join("recipe.json"))["skeleton"],r["skeleton"]);
     assert!(v["observations"][0]["landmarks"][0]["observed"]==false);
+}
+
+#[test]
+fn selected_limit_check_distinguishes_free_and_resolved_swing_without_new_gate() {
+    let mut r=rig();
+    let o=observations(&r);
+    let mut free=o.clone();
+    free["rotations"]=json!(["chest"]);
+    free["rootTranslation"]=json!(false);
+    let (v,_)=invoke(&r,&free,"landmark-fit-free-unverified").unwrap();
+    let limits=&v["selectedLimitCheck"];
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(limits["constrainedCheckedCount"],0);
+    assert_eq!(limits["unconstrainedRotations"],json!(["chest"]));
+    assert_eq!(limits["byBone"][0]["constraintChecked"],false);
+    assert!(limits["byBone"][0]["offDegrees"].is_null());
+    // A genuine resolved swing advertises its numerical bounds; the
+    // generated candidate is still checked under the same existing rule.
+    r["skeleton"]["joints"][0]["constraint"]=json!({"type":"swing","axis":[0,0,1],"cone":80,"twist":[-90,90]});
+    free["rotations"]=json!(["a"]);
+    free["landmarks"]=json!({"a":{"bone":"a_tip"}});
+    free["samples"]=json!([{"time":0.0,"points":{"a":o["samples"][0]["points"]["a"]}}]);
+    let (v,_)=invoke(&r,&free,"landmark-fit-swing-resolved").unwrap();
+    let limits=&v["selectedLimitCheck"];
+    assert_eq!(v["candidateWritten"],true);
+    assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(limits["constrainedCheckedCount"],1);
+    assert_eq!(limits["unconstrainedRotationCount"],0);
+    let row=&limits["byBone"][0];
+    assert_eq!(row["limit"],"swing");
+    assert_eq!(row["source"],"constraint");
+    assert_eq!(row["constraintChecked"],true);
+    assert!((row["coneDegrees"].as_f64().unwrap()-80.).abs()<1e-8);
+    assert_eq!(row["twistRangeDegrees"],json!([-90.,90.]));
+    assert!(row["axisRestWorld"].is_array());
 }
 
 #[test]

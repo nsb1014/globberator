@@ -1121,6 +1121,42 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     }
     let max_limit_off = limit_off.values().map(|x|x.0).fold(0.,f64::max);
     let safe = max_limit_off<=0.05;
+    // A free rotation projects to itself. That identity is not an
+    // anatomical limit check. Describe the actual resolved constraints
+    // without inventing a limit, even for selected but unobserved controls.
+    let selected: BTreeSet<_>=spec.rotations.iter().map(String::as_str).collect();
+    let mut unconstrained=vec![];
+    let mut checked_count=0;
+    let limits:Vec<_>=selected.into_iter().map(|name|{
+        let i=asset.bone_index[name];
+        let measured=limit_off.get(name);
+        let constrained=!matches!(body.limits[i],Limit::Free);
+        let checked=constrained&&measured.is_some();
+        if !constrained {unconstrained.push(name);}
+        if checked {checked_count+=1;}
+        let mut row=json!({"bone":name,"source":body.sources[i],"fitControlActive":measured.is_some(),
+            "constraintChecked":checked,
+            "offDegrees":if checked {measured.map(|m|m.0)}else{None},
+            "time":if checked {measured.map(|m|m.1)}else{None}});
+        row["limit"]=json!(match &body.limits[i] {
+            Limit::Free=>"free",
+            Limit::Fixed=>"fixed",
+            Limit::Hinge{axis,min,max,reference}=>{
+                row["axisRestWorld"]=json!(axis);
+                row["restRelativeRangeDegrees"]=json!([min.to_degrees(),max.to_degrees()]);
+                row["referenceDegrees"]=json!(reference.to_degrees());
+                row["rangeDegrees"]=json!([(min+reference).to_degrees(),(max+reference).to_degrees()]);
+                "hinge"
+            }
+            Limit::Swing{axis,cone,twist}=>{
+                row["axisRestWorld"]=json!(axis);
+                row["coneDegrees"]=json!(cone.to_degrees());
+                row["twistRangeDegrees"]=json!(twist.map(f64::to_degrees));
+                "swing"
+            }
+        });
+        row
+    }).collect();
     let mut report = json!({"clip":spec.clip,"interval":spec.interval,"frame":"recipeWorld","units":"meters","metersPerUnit":meters,
         "assembledGroundShiftM":asset.ground*meters,"coordinateMapping":"subtract actual assembled floor lift before metres; future build geometry options can change rig/floor",
         "landmarkMappings":fit.marks[..fit.observed_marks].iter().map(|m|json!({"landmark":m.name,"bone":body.names[m.bone],"offsetM":scale(m.local,meters)})).collect::<Vec<_>>(),
@@ -1136,7 +1172,9 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "zeroConfidence":prepared.samples.iter().map(|s|s.zero_confidence).sum::<usize>()},
         "summary":if fit.cameras.is_empty() {summary(&measured)}else{pixel_summary(&fit,&measured,false)},
         "midpointSummary":if fit.cameras.is_empty(){summary(&mids)}else{pixel_summary(&fit,&mids,true)},"observations":measured,"midpoints":mids,"solves":solves,
-        "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":max_limit_off,"byBone":limit_off.iter().map(|(n,(d,t))|json!({"bone":n,"offDegrees":d,"time":t})).collect::<Vec<_>>(),"withinTolerance":safe,"toleranceDegrees":0.05},
+        "selectedLimitCheck":{"sampleCount":times_checked,"worstDegrees":max_limit_off,"byBone":limits,"withinTolerance":safe,"toleranceDegrees":0.05,
+            "constrainedCheckedCount":checked_count,"unconstrainedRotationCount":unconstrained.len(),"unconstrainedRotations":unconstrained,
+            "scope":"withinTolerance applies only to actual resolved constraints on active selected rotations. Free rotations have no anatomical limit to verify; unobserved selected tracks are retained, not newly checked. This is not an anatomical or motion-quality assessment."},
         "angularMotionAdvisory":{"sampleCount":times_checked,"space":"local rotation, successive baked keys and midpoints",
             "byBone":motion.iter().map(|(bone,(v,t,d,at))|json!({"bone":bone,
                 "beforePeakDegPerSec":v[0],"beforePeakTime":t[0],"afterPeakDegPerSec":v[1],"afterPeakTime":t[1],

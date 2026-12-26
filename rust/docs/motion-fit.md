@@ -112,6 +112,11 @@ limit checks hold on the recorded keys and midpoints, ordinary
 candidate; midpoint targets are interpolated, not independently measured.
 Rank estimates and active limits show ambiguity, not proof of a unique
 solution. An infeasible landmark remains a residual, not a stretched bone.
+`selectedLimitCheck` names free (unconstrained) rotations and resolved
+limits; `withinTolerance` is not an anatomical assessment. Where anatomy
+calls for it, define signed [bend limits and planes](rig-controls.md#articulation)
+or [joint constraints](skeleton.md#constraints), and inspect the fitted
+bend direction in actual playback rather than relying on a pass.
 Inspect error per landmark and time. Confirm actual exported motion and skin,
 using ordinary preview, normal-speed playback and full checks before delivery.
 

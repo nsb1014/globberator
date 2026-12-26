@@ -44,6 +44,26 @@ See [GLB import and comparison](glb-import.md) for the properties checked,
 tolerances, and exact export requirements. The editable scene has baked
 tracks. Blender edits stay in the scene and do not rewrite the Rust recipe.
 
+## Edit the exact kept delivery
+
+If the asset was kept with particular build settings, use its actual delivery
+manifest rather than guessing the settings again:
+
+    globberator kept RECIPE.json --deliver out/kept
+    python3 pf.py handoff --delivery out/kept/delivery.json --out out/edit-kept
+
+The delivery's recipe and game GLB must still match their SHA256 hashes.
+The dense rebuild uses the kept clip selection, animation/root-motion flags,
+voxel, smoothing and sculpt settings. It deliberately leaves out the original
+game LOD counts, texture size and ambient-occlusion samples. The dense GLB must
+match the delivered rig, clip timing and sampled joint motion before Blender
+opens it; a mismatch stops the handoff. Do not pass a separate rig reference
+with this route. The report records the delivered engine source digest and the
+local executable hash separately (they do not prove the same engine version),
+and records which options were forwarded in handoff.json. The dense geometry
+is newly built, not the exact kept game mesh. The ordinary recipe-only
+handoff is still useful when no delivery exists.
+
 ## Game export
 
 ```sh
@@ -57,6 +77,17 @@ importing the single dense mesh. It does not regenerate detail levels from
 Blender edits. Use `globberator check` separately for the engine's delivery
 gates and inspect the JSON `pass` field. Passing the round trip alone says
 nothing about how lifelike the movement looks.
+
+For an optional UV-mapped, single-tier mesh rather than the dense clay handoff,
+export one set of game triangles and import that GLB directly:
+
+    globberator build RECIPE.json --lods 39000 --texture 2048 --out out/uv
+    blender -b --python-exit-code 1 -P pf.py -- glb import out/uv/NAME.glb --out out/edit-uv
+
+Use the desired clip/root-motion settings as needed. This path imports one
+skinned mesh with UVs and maps from the game exporter, not a new remesher.
+The round-trip checks do not certify UV or texture fidelity; verify those
+separately for detail work. Keep the exported game GLB and edit a separate copy.
 
 ## Optional additive limb controls
 

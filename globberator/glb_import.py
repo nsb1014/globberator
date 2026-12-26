@@ -72,7 +72,7 @@ def _asset_name(path):
     return path.name[:-len(".glb")] if path.name.endswith(".glb") else path.name
 
 
-def import_glb(src, out, rig=None, fps=None):
+def import_glb(src, out, rig=None, fps=None, *, rig_sha256=None):
     """Import a skinned GLB into Blender, save the scene, and prove an untouched round trip."""
     src, out = Path(src).resolve(), Path(out).resolve()
     if not src.is_file():
@@ -88,10 +88,10 @@ def import_glb(src, out, rig=None, fps=None):
     from . import glb_import_blender
     source_info = {"source_glb": str(src), "source_glb_sha256": sha256(src)}
     if rig is not None:
-        source_info.update(rig_glb=str(Path(rig).resolve()), rig_glb_sha256=sha256(rig))
+        source_info.update(rig_glb=str(Path(rig).resolve()), rig_glb_sha256=rig_sha256 or sha256(rig))
     out.mkdir(parents=True, exist_ok=False)
     try:
-        report = glb_import_blender.import_and_verify(src, rig, out, name, fps or 30)
+        report = glb_import_blender.import_and_verify(src, rig, out, name, fps or 30, rig_sha256=rig_sha256)
     except Exception as error:
         # Blender and the GLB reader can raise different exception types for
         # malformed input. Preserve evidence for every failed import stage.

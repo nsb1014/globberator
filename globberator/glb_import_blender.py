@@ -120,13 +120,16 @@ def _restore_normals(me, prim):
     return "float_point"
 
 
-def import_and_verify(src_path, rig_path, out_dir, name, fps=30):
+def import_and_verify(src_path, rig_path, out_dir, name, fps=30, *, rig_sha256=None):
     """Rig check, import, save `name.blend`, then the untouched round trip. Returns the report."""
     from . import toolkit
     out = Path(out_dir)
     report = {"format": "globberator.glb-import", "version": 1, "blender": bpy.app.version_string,
               "import_settings": IMPORT_SETTINGS, "fps": int(fps)}
-    report["rig_check"] = glb_compare.rig_check(rig_path, src_path) if rig_path else None
+    # Hash the exact bytes of the loaded reference when a delivery was selected,
+    # not a second read that may differ from what the rig comparison consumes.
+    reference = Glb(rig_path, expected_sha256=rig_sha256) if rig_sha256 is not None else rig_path
+    report["rig_check"] = glb_compare.rig_check(reference, src_path) if rig_path else None
     if report["rig_check"] is not None and not report["rig_check"]["ok"]:
         report["ok"] = False
         report["stopped"] = "the GLB does not match the rig it was checked against: " + ", ".join(report["rig_check"]["differences"])

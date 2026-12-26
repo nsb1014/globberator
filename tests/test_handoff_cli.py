@@ -1,5 +1,7 @@
 """Handoff routing and failure checks without the engine or Blender."""
 import contextlib
+import hashlib
+import json
 import io
 from pathlib import Path
 import subprocess
@@ -78,6 +80,106 @@ class HandoffCliTests(unittest.TestCase):
                                              "--", "handoff", recipe.resolve(), "--out", out.resolve(),
                                              "--engine", binpath, "--fps", "24", "--controls", "--check-rig", game.resolve()])
                 self.assertFalse(out.exists())
+
+    def delivery(self, root, options=()):
+        root.mkdir()
+        recipe, game = root / "recipe.json", root / "asset.glb"
+        recipe.write_text("{}")
+        game.write_bytes(b"kept GLB")
+        manifest = {"format": "globberator.delivery", "version": 1, "id": "0001-example",
+                    "engine": "a" * 64, "options": list(options), "files": {
+                        role: {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                        for role, path in (("recipe", recipe), ("glb", game))}}
+        delivery = root / "delivery.json"
+        delivery.write_text(json.dumps(manifest))
+        return delivery, manifest
+
+    def test_delivery_forwards_only_dense_pose_and_geometry_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            options = ["--no-anim", "--dense", "--root-motion", "--voxel", "0.012",
+                       "--smoothing", "3", "--clips", "walk", "--lods", "4000,2000",
+                       "--texture", "512", "--ao-rays", "8", "--sculpt", "off"]
+            delivery, manifest = self.delivery(root / "kept", options)
+            out = root / "out"
+            binary = root / "engine"
+            binary.write_bytes(b"compiled test executable")
+            summary = {"glb": "dense.glb", "report": "dense.report.json",
+                       "validation": {"errors": 0, "validator": "test"}, "missingClips": []}
+            with patch.object(handoff_cli, "engine_path", return_value=binary), \
+                    patch.object(handoff_cli.importlib.util, "find_spec", return_value=True), \
+                    patch.object(handoff_cli.subprocess, "run") as run, \
+                    patch.object(handoff_cli.glb_import, "import_glb", return_value={"blend": "test.blend"}) as importing:
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(summary))
+                self.assertEqual(handoff_cli.main(["handoff", "--delivery", str(delivery), "--out", str(out)]), 0)
+                kept = ["--no-anim", "--root-motion", "--voxel", "0.012", "--smoothing", "3",
+                        "--clips", "walk", "--sculpt", "off"]
+                run.assert_called_once_with([binary, "build", out / "recipe.json", "--dense", "--name",
+                                             "creature", "--out", out / "dense", *kept],
+                                            stdout=subprocess.PIPE, text=True)
+                importing.assert_called_once_with("dense.glb", out / "edit", delivery.parent / "asset.glb", 30,
+                                                   rig_sha256=manifest["files"]["glb"]["sha256"])
+                self.assertEqual((out / "recipe.json").read_bytes(), (delivery.parent / "recipe.json").read_bytes())
+                provenance = json.loads((out / "handoff.json").read_text())["delivery"]
+                self.assertEqual(provenance["forwardedOptions"], kept)
+                self.assertEqual(provenance["denseOrGameOptionsOmitted"],
+                                 ["--dense", "--lods", "4000,2000", "--texture", "512", "--ao-rays", "8"])
+                self.assertEqual(provenance["engineSourceDigest"], "a" * 64)
+                self.assertEqual(provenance["handoffExecutableSha256"], hashlib.sha256(binary.read_bytes()).hexdigest())
+
+    def test_delivery_corruption_or_unknown_options_never_launches_engine(self):
+        failures = [
+            ("recipe", lambda m, d: (d.parent / "recipe.json").write_text("changed"), "recipe SHA256"),
+            ("glb", lambda m, d: (d.parent / "asset.glb").write_bytes(b"changed"), "GLB SHA256"),
+            ("unknown", lambda m, d: m.update(options=["--surprise"]), "Unknown delivery option"),
+            ("output override", lambda m, d: m.update(options=["--out", "other"]), "Unknown delivery option"),
+            ("name override", lambda m, d: m.update(options=["--name", "other"]), "Unknown delivery option"),
+            ("extra flag", lambda m, d: m.update(options=["--root-motion", "true"]), "Unknown delivery option"),
+            ("missing value", lambda m, d: m.update(options=["--clips", "--root-motion"]), "Missing delivery option"),
+            ("invalid ignored value", lambda m, d: m.update(options=["--lods", "wrong"]), "Invalid delivery option value"),
+            ("invalid forwarded value", lambda m, d: m.update(options=["--voxel", "NaN"]), "Invalid delivery option value"),
+            ("duplicate", lambda m, d: m.update(options=["--voxel", "0.1", "--voxel", "0.2"]), "Repeated delivery option"),
+            ("path", lambda m, d: m["files"]["recipe"].update(file="../recipe.json"), "manifest folder"),
+            ("absolute", lambda m, d: m["files"]["recipe"].update(file="/tmp/recipe.json"), "manifest folder"),
+            ("windows", lambda m, d: m["files"]["recipe"].update(file="C:\\recipe.json"), "manifest folder"),
+            ("symlink", lambda m, d: ((d.parent.parent / "outside.glb").write_bytes(b"kept GLB"),
+                                       (d.parent / "asset.glb").unlink(),
+                                       (d.parent / "asset.glb").symlink_to(d.parent.parent / "outside.glb")), "outside-folder"),
+            ("version", lambda m, d: m.update(version=2), "version 1"),
+        ]
+        for label, corrupt, message in failures:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+                root = Path(tmp)
+                delivery, manifest = self.delivery(root / "kept")
+                corrupt(manifest, delivery)
+                delivery.write_text(json.dumps(manifest))
+                with patch.object(handoff_cli, "engine_path") as engine, patch.object(handoff_cli.subprocess, "run") as run:
+                    self.assertEqual(handoff_cli.main(["handoff", "--delivery", str(delivery), "--out", str(root / "out")]), 1)
+                    self.assertIn(message, err.getvalue())
+                    engine.assert_not_called()
+                    run.assert_not_called()
+                    self.assertFalse((root / "out").exists())
+
+    def test_delivery_cannot_override_reference_or_recipe_and_passes_to_blender(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            delivery, _ = self.delivery(root / "kept")
+            out = root / "out"
+            binary = root / "engine"
+            args = ["handoff", "--delivery", str(delivery), "--out", str(out)]
+            for extra in [["--check-rig", "other.glb"], [str(delivery.parent / "recipe.json")]]:
+                with contextlib.redirect_stderr(io.StringIO()), patch.object(handoff_cli, "engine_path") as engine:
+                    self.assertEqual(handoff_cli.main(args + extra), 1)
+                    engine.assert_not_called()
+            with patch.object(handoff_cli, "engine_path", return_value=binary), \
+                    patch.object(handoff_cli.importlib.util, "find_spec", return_value=None), \
+                    patch.object(handoff_cli.shutil, "which", return_value="blender"), \
+                    patch.object(handoff_cli.subprocess, "run") as run:
+                run.return_value.returncode = 7
+                self.assertEqual(handoff_cli.main(args + ["--controls"]), 7)
+                run.assert_called_once_with(["blender", "-b", "--python-exit-code", "1", "-P", handoff_cli.ROOT / "pf.py",
+                                             "--", "handoff", "--delivery", delivery.resolve(), "--out", out.resolve(),
+                                             "--engine", binary, "--fps", "30", "--controls"])
 
     def test_bake_controls_never_resolves_engine(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -267,3 +267,49 @@ fn actual_animated_source_fit_and_export(){
     assert!(worst<0.002);assert!(len(sub(root.position,[0.06,-0.02,0.10]))<0.002);
     std::fs::write(d.join("actual.glb"),built.glb).unwrap();
 }
+
+fn cubic_rotation_fixture(antipodal:bool)->Fixture{
+    let mut f=Fixture::new();
+    f.j["nodes"]=json!([{"name":"turn","children":[1]},{"name":"child","translation":[1,0,0]}]);
+    f.j["scenes"]=json!([{"nodes":[0]}]);f.j["scene"]=json!(0);
+    let t=f.acc("SCALAR",&[2.,4.],true);
+    // Actual key values are unit quaternions. With opposite signs and zero
+    // tangents, the cubic midpoint is exactly zero, not an identity pose.
+    let q0=if antipodal{[0.,0.,1.,0.]}else{[0.,0.,0.,1.]};
+    let q1=if antipodal{[0.,0.,-1.,0.]}else{[0.,0.,1.,0.]};
+    let values:Vec<f32>=[[0.;4],q0,[0.;4],[0.;4],q1,[0.;4]].into_iter().flatten().collect();
+    let q=f.acc("VEC4",&values,false);
+    f.j["animations"]=json!([{"name":"cubic-turn","samplers":[sampler(t,q,"CUBICSPLINE")],"channels":[channel(0,0,"rotation")]}]);
+    f
+}
+#[test]
+fn cubic_rotation_zero_interpolant_refused_only_for_capture(){
+    let d=common::scratch("glb-capture-zero-quaternion");
+    let b=cubic_rotation_fixture(true).glb();
+    let i=inspect(&d,&b).unwrap();
+    assert_eq!(i["clips"][0]["supported"],true); // valid keys, degeneracy only at an evaluated time
+    let mut m=json!({"source":{"metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
+        "animation":0,"clip":"act","length":2,"rotations":["joint"],"rootTranslation":false,
+        "landmarks":{"child":{"node":1,"bone":"tip"}},"sourceTimes":[2.,4.]});
+    let(_,o)=call(&d,&b,&m,"endpoints").unwrap();
+    near(&o["samples"][0]["points"]["child"]["position"],[-1.,0.,0.]);
+    near(&o["samples"][1]["points"]["child"]["position"],[-1.,0.,0.]);
+    let saved=common::digest(&d.join("endpoints.json"));
+    m["sourceTimes"]=json!([2.,3.,4.]);
+    let err=call(&d,&b,&m,"midpoint").unwrap_err();let msg=format!("{err:#}");
+    assert!(msg.contains("source animation 0 (cubic-turn)") && msg.contains("node 0") &&
+        msg.contains("zero or non-finite evaluated CUBICSPLINE quaternion at time 3"),"{msg}");
+    assert!(call(&d,&b,&m,"endpoints").is_err());
+    assert_eq!(saved,common::digest(&d.join("endpoints.json")));
+    // The non-node-only loader keeps its prior behavior (no change to normal
+    // render/build path). It normalized the singular interpolant to QID.
+    let regular=gb_render::scene::GlbAsset::load(&b).unwrap();
+    let old=regular.joint_transforms(Some("cubic-turn"),3.).unwrap();
+    assert!(len(sub(old[1].position,[1.,0.,0.]))<1e-8);
+    // A genuine nonzero cubic rotation still uses the same shared sampler.
+    let good=cubic_rotation_fixture(false).glb();
+    let(_,o)=call(&d,&good,&m,"good-cubic").unwrap();
+    near(&o["samples"][0]["points"]["child"]["position"],[1.,0.,0.]);
+    near(&o["samples"][1]["points"]["child"]["position"],[0.,1.,0.]);
+    near(&o["samples"][2]["points"]["child"]["position"],[-1.,0.,0.]);
+}

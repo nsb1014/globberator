@@ -302,7 +302,7 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     src.pivot_sampler(m.animation);
     let mut samples=vec![];
     for (&t,&time) in times.iter().zip(&target){
-        let nodes=src.asset.joint_transforms(Some("__capture_pivots"),t)?;
+        let nodes=src.asset.joint_transforms(Some("__capture_pivots"),t).with_context(||format!("sampling GLB source animation {} ({}) at source time {t}",m.animation,source_name.as_ref().and_then(Value::as_str).unwrap_or("<unnamed>")))?;
         ensure!(nodes.iter().all(|n|n.position.iter().chain(n.basis.iter().flatten()).all(|x|x.is_finite())),"GLB world transform overflow at source time {t}");
         let mut points=BTreeMap::new();
         for (name,v) in &m.landmarks{

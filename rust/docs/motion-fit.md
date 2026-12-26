@@ -302,7 +302,10 @@ transform/animation extensions are refused. File size (64 MiB), JSON size,
 node depth/count, key/value counts and selected sampling work are bounded.
 Geometry and textures are not decoded. Morph weight channels have their
 counts/values checked but are ignored when computing node pivots; this does
-not capture surface or morph motion. The ordinary direct-rest landmark
+not capture surface or morph motion. A zero or non-finite evaluated cubic
+rotation at a requested sample is refused, not silently replaced by an
+identity rotation; this is sampled validation, not proof of the entire
+continuous clip. The ordinary direct-rest landmark
 fitter and its limits remain unchanged. Inspect the actual candidate motion
 separately.
 

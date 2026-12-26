@@ -786,6 +786,28 @@ fn interpolate_correction(rows:&[(f64,Correction)],t:f64,period:Option<f64>)->Op
         _=>None,
     }
 }
+
+/// A generated bend declaration can exist even when its nominal geometry
+/// has no resolved hinge axis. Use the animator's own resolved declarations
+/// to report the authored range alongside the actual resolved hinge.
+struct DeclaredBend { above:usize, below:usize, range:[f64;2] }
+fn selected_bends(asset:&Asset,recipe:&Recipe,spec:&Spec)->Result<BTreeMap<usize,DeclaredBend>> {
+    let selected:BTreeSet<_>=spec.rotations.iter().map(String::as_str).collect();
+    let mut out=BTreeMap::new();
+    if asset.layout.spine.is_none()||asset.layout.limbs.is_empty(){return Ok(out);}
+    let rig=gb_motion::anim::AnimRig::from_asset(asset,recipe)?;
+    for l in &rig.limbs {
+        for k in 1..l.bones.len().saturating_sub(1) {
+            let i=l.bones[k];
+            if !selected.contains(rig.names[i].as_str()){continue;}
+            if let Some(Some((lo,hi)))=l.joint_limits.get(k-1) {
+                out.insert(i,DeclaredBend{above:l.bones[k-1],below:l.bones[k+1],range:[*lo,*hi]});
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     let started = Instant::now();
     let expanded = recipe.expanded()?;
@@ -802,6 +824,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     // Assemble once; reuse the same asset for solving and candidate replay.
     let asset=gb_rig::asset::assemble(&expanded,&Default::default())?;
     let body = Body::new(&expanded,&asset)?;
+    let bends=selected_bends(&asset,&expanded,spec)?;
     let (controls,mut marks,meters,prepared) = validate(recipe,spec,&asset,&body)?;
     let observed_marks=marks.len();
     let anchors=contact::prepare(&expanded,spec,&asset,meters,&mut marks)?;
@@ -1083,11 +1106,16 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         }).collect();
         mids.push(evaluate(&fit,&before,&after,(w[0].time+w[1].time)*0.5,&interpolated,"interpolated midpoint",None)?);
     }
-    // Check every exported draft key and midpoint, not just solved poses:
+    // Check every recorded key and midpoint, not just solved poses:
     // quaternion spline interpolation can escape a cone or twist bound.
     let key_times: Vec<f64> = after.times.iter().map(|&t|t as f64).collect();
     let times_checked = key_times.len()*2-1;
     let mut limit_off = BTreeMap::<String,(f64,f64)>::new();
+    // The rotation constraint is checked in its actual rest reference.
+    // Also observe geometric signed bend for a generated hinge, so an
+    // independent translation cannot masquerade as a measured bone angle.
+    let mut hinge_ranges=BTreeMap::<usize,[f64;2]>::new();
+    let mut bend_ranges=BTreeMap::<usize,([f64;2],usize,usize)>::new();
     // Sample actual prior and candidate tracks, not the per-observation
     // optimizer buffer. Report local angular speeds, without imposing a gate.
     let mut clock:Vec<_>=key_times.iter().copied().chain(key_times.windows(2).map(|w|(w[0]+w[1])*0.5)).collect();
@@ -1097,6 +1125,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
     for t in clock {
         let p = sample(&asset,&after,t);
         let old=sample(&asset,&before,t);
+        let world=(!bends.is_empty()).then(||p.world_all());
         for c in &fit.controls {
             if matches!(c,Control::Root) {continue;}
             let i=c.bone();
@@ -1111,7 +1140,25 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                     for k in 0..2 { if speeds[k]>row.0[k] {row.0[k]=speeds[k];row.1[k]=t;} }
                 }
             }
-            let h=match body.limits[i] {Limit::Hinge {axis,min,max,..}=>hinge(p.q[i],axis,min,max,None),_=>0.};
+            let h=match body.limits[i] {Limit::Hinge {axis,min,max,reference}=>{
+                let h=hinge(p.q[i],axis,min,max,None);
+                let angle=(h+reference).to_degrees();
+                let range=hinge_ranges.entry(i).or_insert([angle,angle]);
+                range[0]=range[0].min(angle);range[1]=range[1].max(angle);
+                if body.sources[i]=="bendLimits" {
+                    if let (Some(b),Some((q,at)))=(bends.get(&i),&world) {
+                        let ax=quat_rotate(q[b.above],axis);
+                        let a=sub(at[i],at[b.above]);let c=sub(at[b.below],at[i]);
+                        let project=|v:V3|sub(v,scale(ax,dot(v,ax)));
+                        let row=bend_ranges.entry(i).or_insert(([f64::INFINITY,f64::NEG_INFINITY],0,0));
+                        if len(project(a))>1e-9*len(a)&&len(project(c))>1e-9*len(c) {
+                            let d=gb_motion::anim::bend_about(ax,a,c).to_degrees();
+                            row.0[0]=row.0[0].min(d);row.0[1]=row.0[1].max(d);row.1+=1;
+                        }else{row.2+=1;}
+                    }
+                }
+                h
+            },_=>0.};
             let (bounded,_,_) = reach::project(&body.limits[i],p.q[i],h);
             let off=angle(quat_normalize(p.q[i]),quat_normalize(bounded)).to_degrees();
             let e=limit_off.entry(body.names[i].clone()).or_insert((0.,t));
@@ -1138,6 +1185,12 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "constraintChecked":checked,
             "offDegrees":if checked {measured.map(|m|m.0)}else{None},
             "time":if checked {measured.map(|m|m.1)}else{None}});
+        if let Some(b)=bends.get(&i) {
+            row["declaredBendRangeDegrees"]=json!(b.range);
+            if !constrained {
+                row["constraintNote"]=json!("Declared generated bend has no resolved hinge axis; cannot verify it as a signed hinge.");
+            }
+        }
         row["limit"]=json!(match &body.limits[i] {
             Limit::Free=>"free",
             Limit::Fixed=>"fixed",
@@ -1146,6 +1199,14 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                 row["restRelativeRangeDegrees"]=json!([min.to_degrees(),max.to_degrees()]);
                 row["referenceDegrees"]=json!(reference.to_degrees());
                 row["rangeDegrees"]=json!([(min+reference).to_degrees(),(max+reference).to_degrees()]);
+                row["sampledHingeRangeDegrees"]=json!(hinge_ranges.get(&i));
+                if let Some((angles,count,undefined))=bend_ranges.get(&i) {
+                    let range=(*count>0).then_some(*angles);
+                    let bounds=[(min+reference).to_degrees(),(max+reference).to_degrees()];
+                    row["geometricBend"]=json!({"sampledRangeDegrees":range,"sampleCount":count,"undefinedCount":undefined,
+                        "withinTolerance":(*undefined==0&&*count>0).then(||angles[0]>=bounds[0]-0.05&&angles[1]<=bounds[1]+0.05),
+                        "scope":"Actual sampled joint heads around the carried rest axis; advisory geometry, distinct from the local rotation constraint."});
+                }
                 "hinge"
             }
             Limit::Swing{axis,cone,twist}=>{
@@ -1182,6 +1243,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         "candidateSafeForSelectedLimits":safe,"uncertainty":"local Jacobian rank is approximate; missing or ambiguous motion is not recovered. Pose prior and temporal warm start only, no collision/contact or global temporal solve.",
         "timingMs":{"draftAndRead":setup_ms,"solve":solve_ms,"serializedCandidateEvaluation":started.elapsed().as_secs_f64()*1000.-setup_ms-solve_ms},
         "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare an assembled skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});
+    report["rigEvaluation"]=json!("assembled");
     if !fit.cameras.is_empty() {
         report.as_object_mut().unwrap().shift_remove("robustHuberM");
         report["robustHuberSigma"]=json!(fit.huber);
@@ -1226,9 +1288,6 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             "strategy":"Explicit world anchor targets use quadratic physical residuals jointly with observed metre targets; no robust outlier discount.",
             "anchorsMet":anchors_safe,"candidateSatisfiesContactIntent":anchors_safe&&verified
         });
-        report.as_object_mut().unwrap().shift_remove("draftGroundShiftM");
-        report["assembledGroundShiftM"]=json!(asset.ground*meters);
-        report["coordinateMapping"]=json!("subtract the actual assembled floor lift before metres; future build option overrides can change the rig/floor");
         report["uncertainty"]=json!("Local Jacobian rank is approximate; contact anchors enforce only the named point constraints, not natural movement, whole-mesh floor or collision. Warm correction is not a global temporal solve.");
         let gap_strategy=if periodic {
             report["periodicBoundary"]["startContactTargets"]=json!(seam_start_contacts.len());

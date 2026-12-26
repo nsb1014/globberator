@@ -89,6 +89,7 @@ fn fits_shared_branch_and_root_to_observed_motion() {
     assert_eq!(v["unobservedControlsKept"],json!(["tag"]));
     let limits=&v["selectedLimitCheck"];
     assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(v["rigEvaluation"],"assembled");
     assert_eq!(limits["constrainedCheckedCount"],2);
     assert_eq!(limits["unconstrainedRotationCount"],2);
     assert_eq!(limits["unconstrainedRotations"],json!(["chest","tag"]));
@@ -222,6 +223,7 @@ fn selected_limit_check_distinguishes_free_and_resolved_swing_without_new_gate()
     let (v,_)=invoke(&r,&free,"landmark-fit-free-unverified").unwrap();
     let limits=&v["selectedLimitCheck"];
     assert_eq!(v["candidateWritten"],true);
+    assert_eq!(v["rigEvaluation"],"assembled");
     assert_eq!(limits["withinTolerance"],true);
     assert_eq!(limits["constrainedCheckedCount"],0);
     assert_eq!(limits["unconstrainedRotations"],json!(["chest"]));
@@ -2094,4 +2096,139 @@ fn directional_periodic_contacts_share_actual_world_endpoints_and_keep_lap() {
     assert!(peak<0.01&&actual_seam(&a,"wrap_root").0<0.0001);
     let gates=gb_tools::gates::export_clip_gates(&a,&["act".to_owned()]).unwrap();
     assert!(!gates["clips"]["act"]["failures"].as_array().unwrap().iter().any(|r|r["gate"]=="skin stays above the floor"));
+}
+
+/// A single generated appendage on a generic spindle. Mesh-centering the
+/// blended proximal seat changes the rest bend of the next joint.
+fn generated_hinge_fixture(mount:bool,straight:bool)->Value {
+    let mut r=rig();
+    r["scale"]["metersPerUnit"]=json!(0.37);
+    r["spine"]=json!([
+        {"id":"r0","y":0.6,"z":-0.43,"w":0.17,"h":0.18},
+        {"id":"r1","y":0.6,"z":0.3,"w":0.17,"h":0.18}
+    ]);
+    let mut limb=json!({"uid":"lever","role":"arm","mirror":false,"dynamics":false,
+        "mount":{"bind":["r0","r1",0.25],"theta":-22,"frame":"world","depth":0.8},
+        "segments":if straight {json!([[0.,-0.2,0.],[0.,-0.18,0.],[0.,-0.09,0.]])}
+            else{json!([[0.,-0.2,0.07],[0.,-0.18,-0.08],[0.,-0.09,0.08]])},
+        "radii":[0.095,0.075,0.045,0.035],"rootBlend":0.05,
+        "joints":["upper","middle","lower"],"terminal":"tip"});
+    if mount {
+        limb["pivot"]=json!("mount");
+        limb["bendLimits"]=json!([[18,68]]);
+    }else{
+        limb["articulation"]=json!({"joints":[{"type":"hinge","axis":[1,0,0],"bend":[18,68]},{}]});
+    }
+    r["limbs"]=json!([limb]);
+    r["motion"]["clips"]["act"]["tracks"]=json!({});
+    r["motion"]["clips"]["act"]["loop"]=json!(mount&&!straight);
+    r
+}
+
+// Independently measure a physical projected angle from actual exported
+// joint heads and parent basis, rather than the fitter's resolved reference.
+fn glb_bend(g:&gb_render::scene::GlbAsset,names:&[String],clip:Option<&str>,time:f64)->f64 {
+    let j=g.joint_transforms(clip,time).unwrap();
+    let get=|i|j.iter().find(|x|x.name==names[i]).unwrap();
+    let (a,b,c)=(get(0),get(1),get(2));
+    let ax=a.basis[0];
+    let project=|v:V3|sub(v,scale(ax,dot(v,ax)));
+    let u=project(sub(b.position,a.position));let v=project(sub(c.position,b.position));
+    dot(ax,cross(u,v)).atan2(dot(u,v)).to_degrees()
+}
+
+#[test]
+fn generated_hinge_fit_uses_actual_auto_pivot_reference_and_calibrated_mount_loop() {
+    for mount in [false,true] {
+        let r=generated_hinge_fixture(mount,false);
+        let recipe=Recipe::from_value(r.clone()).unwrap();
+        let draft=gb_rig::asset::draft(&recipe).unwrap();
+        let names=draft.layout.limbs.values().find(|l|l.uid=="lever").unwrap().bones.clone();
+        let at=|i|draft.bone(&names[i]).unwrap().rest;
+        let nominal=gb_motion::anim::bend_about([1.,0.,0.],sub(at(1),at(0)),sub(at(2),at(1))).to_degrees();
+        let base=built(&r);
+        let g=gb_render::scene::GlbAsset::load(&base.glb).unwrap();
+        let actual=glb_bend(&g,&names,None,0.);
+        let shift=(actual-nominal).abs();
+        if mount {assert!(shift<0.001,"mount pivot reference must stay fixed: {nominal} vs {actual}");}
+        else {assert!(shift>2.,"automatic pivot fixture must change the rest reference: {nominal} vs {actual}");}
+        let mut target=r.clone();
+        let keys=json!([[0,5.-actual,0,0],[0.6,82.-actual,0,0],[1.2,5.-actual,0,0]]);
+        target["motion"]["clips"]["act"]["tracks"][format!("bone:{}.rotation",names[1])]=
+            json!({"keys":keys,"interpolation":"continuous"});
+        // This known capture deliberately requests bends outside the target
+        // anatomical range; constrained fitting must stop at the actual bound.
+        let b=built(&target);
+        let known=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        let floor=b.report["groundShift"].as_f64().unwrap()*0.37;
+        let cameras=image_cameras();
+        let samples:Vec<_>=[0.,0.3,0.6,0.9,1.2].into_iter().map(|t|{
+            let j=known.joint_transforms(Some("act"),t).unwrap();
+            let p=sub(j.iter().find(|j|j.name==names[2]).unwrap().position,[0.,floor,0.]);
+            if mount {
+                let views=cameras.as_object().unwrap().iter().map(|(n,c)|
+                    (n.clone(),json!({"tip":{"position":camera_pixels(c,p),"sigmaPx":1.}}))).collect::<serde_json::Map<_,_>>();
+                json!({"time":t,"views":views})
+            }else{json!({"time":t,"points":{"tip":{"position":p}}})}
+        }).collect();
+        let mut o=json!({"units":if mount{"pixels"}else{"meters"},"frame":"recipeWorld","clip":"act","interval":[0,1.2],
+            "rotations":[names[1]],"landmarks":{"tip":{"bone":names[2]}},"samples":samples,
+            "poseWeight":0.,"warmWeight":0.});
+        if mount {o["cameras"]=cameras;}
+        let (v,dir)=invoke(&r,&o,if mount{"landmark-generated-mount-loop"}else{"landmark-generated-auto-reference"}).unwrap();
+        assert_eq!(v["candidateWritten"],true,"{v:#}");
+        assert_eq!(v["rigEvaluation"],"assembled");
+        assert!(v["draftGroundShiftM"].is_null());
+        assert!((v["assembledGroundShiftM"].as_f64().unwrap()-floor).abs()<1e-7);
+        let limits=&v["selectedLimitCheck"];
+        assert_eq!(limits["withinTolerance"],true);
+        assert_eq!(limits["constrainedCheckedCount"],1);
+        let row=&limits["byBone"][0];
+        assert_eq!(row["source"],"bendLimits");
+        assert_eq!(row["declaredBendRangeDegrees"],json!([18.,68.]));
+        assert!((row["referenceDegrees"].as_f64().unwrap()-actual).abs()<1e-4);
+        let c=common::read_json(&dir.join("recipe.json"));
+        let result=built(&c);
+        assert_eq!(result.report["validation"]["errors"],0);
+        let exported=gb_render::scene::GlbAsset::load(&result.glb).unwrap();
+        assert_eq!(exported.glb.json["meshes"].as_array().unwrap().len(),3);
+        let mut range=[f64::INFINITY,f64::NEG_INFINITY];
+        for i in 0..=144 {
+            let t=i as f64/120.;
+            let a=glb_bend(&exported,&names,Some("act"),t);
+            range[0]=range[0].min(a);range[1]=range[1].max(a);
+        }
+        assert!(range[0]>=18.-0.05&&range[1]<=68.+0.05,"{range:?}");
+        assert!((range[0]-18.).abs()<0.05&&(range[1]-68.).abs()<0.05,"target should press both actual limits: {range:?}");
+        let measured:[f64;2]=serde_json::from_value(row["geometricBend"]["sampledRangeDegrees"].clone()).unwrap();
+        assert!((measured[0]-range[0]).abs()<1e-4&&(measured[1]-range[1]).abs()<1e-4);
+        assert_eq!(row["geometricBend"]["withinTolerance"],true);
+        if mount {assert!(actual_seam(&exported,&names[1]).0<0.0001);}
+        println!("generated mount={mount}: nominal rest {nominal:.4}°, actual rest {actual:.4}°, exported signed bend [{:.4},{:.4}]°; setup {}ms",range[0],range[1],v["timingMs"]["draftAndRead"]);
+        std::fs::write(dir.join("candidate.glb"),&result.glb).unwrap();
+    }
+}
+
+#[test]
+fn declared_bend_without_resolved_axis_uses_actual_rig_but_remains_unverified() {
+    let r=generated_hinge_fixture(true,true);
+    let b=built(&r);
+    let a=gb_rig::asset::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    let names=a.layout.limbs.values().find(|l|l.uid=="lever").unwrap().bones.clone();
+    let g=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let j=g.joint_transforms(None,0.).unwrap();
+    let p=sub(j.iter().find(|j|j.name==names[2]).unwrap().position,[0.,a.ground*0.37,0.]);
+    let o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],
+        "rotations":[names[1]],"landmarks":{"tip":{"bone":names[2]}},"samples":[{"time":0.,"points":{"tip":{"position":p}}}]});
+    let (v,_)=invoke(&r,&o,"landmark-generated-unresolved-axis").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["rigEvaluation"],"assembled");
+    let limits=&v["selectedLimitCheck"];
+    assert_eq!(limits["withinTolerance"],true);
+    assert_eq!(limits["constrainedCheckedCount"],0);
+    let row=&limits["byBone"][0];
+    assert_eq!(row["limit"],"free");
+    assert_eq!(row["declaredBendRangeDegrees"],json!([18.,68.]));
+    assert_eq!(row["constraintChecked"],false);
+    assert!(row["constraintNote"].as_str().unwrap().contains("no resolved hinge axis"));
 }

@@ -14,7 +14,8 @@ before the automatic floor lift). Set explicit positive
 `scale.metersPerUnit` in the recipe. To use points from a game GLB, subtract
 the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting assembles the actual rig once under recipe/default build options,
 including automatic pivots and floor alignment, then reuses it for the
-fit and recorded candidate. Keep later build geometry options consistent. An offset is in metres in the
+fit and recorded candidate. This costs mesh assembly, not another GLB export.
+The report identifies this as assembled evaluation. Keep later build geometry options consistent. An offset is in metres in the
 bone's translation-only bind axes, not a surface pixel or an anatomical joint
 frame. Zero offset observes the joint pivot.
 
@@ -113,7 +114,11 @@ candidate; midpoint targets are interpolated, not independently measured.
 Rank estimates and active limits show ambiguity, not proof of a unique
 solution. An infeasible landmark remains a residual, not a stretched bone.
 `selectedLimitCheck` names free (unconstrained) rotations and resolved
-limits; `withinTolerance` is not an anatomical assessment. Where anatomy
+limits, actual resolved axes and reference angles. For a generated hinge,
+its sampled geometric bend is reported separately from the local rotation
+check: retained translations can affect the physical span. A declared bend
+without a resolved axis is unverified, not a passed hinge. `withinTolerance`
+is not an anatomical assessment. Where anatomy
 calls for it, define signed [bend limits and planes](rig-controls.md#articulation)
 or [joint constraints](skeleton.md#constraints), and inspect the fitted
 bend direction in actual playback rather than relying on a pass.

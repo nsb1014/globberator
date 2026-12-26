@@ -78,7 +78,7 @@ The report gives raw confidence-weighted pixel RMS/max and normalized sigma
 RMS overall, by view and by landmark, plus the supplied/effective camera
 calibration. A local rank estimate is not a 3D reconstruction: a single
 view can leave depth and twist unobservable, and even two views can be
-degenerate. Zero-weight observations do not count toward rank or error.
+degenerate. A low pixel residual in one view does not establish depth; when depth matters, use two independent calibrated views. Zero-weight observations do not count toward rank or error.
 Interpolated midpoint pixels are not independently measured targets; an
 unavailable before/after projection there is reported separately with null
 residual and measured counts/weights for each side. Observed-time invalid
@@ -152,3 +152,247 @@ the prior and peak angular speeds on the actual recorded local channels
 An ordinary tail's default follow-through is inactive in this direct
 one-shot route and does not block fitting. Explicit dynamics that would
 run during this one-shot are named and refused rather than ignored.
+
+## Import BVH observations
+
+A BVH capture supplies a source hierarchy and moving joint positions, not a
+semantic match to another rig. Inspect it first, then write a small editable
+map to your recipe skeleton (see `rig inspect` for target names).
+
+```sh
+globberator motion bvh-inspect performance.bvh
+globberator motion bvh-observations performance.bvh --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+Inspection lists numbered nodes (including End Sites), names, parents, rest
+offsets in **unknown source units**, actual ordered channels, frame count and
+frame time. Sample span is (frames−1) × frame time, not frames × frame time.
+BVH does not declare units or axis conventions; find these out from the
+capture source, rather than assuming centimetres or a particular up axis.
+Joint and explicit End Site labels are bounded to 1024 bytes.
+
+Example mapping (adapt source IDs, axes, units and target names):
+
+```json
+{
+  "source":{
+    "metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "positionChannels":"relative",
+  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "wrist":{"joint":7,"bone":"wrist"},
+    "tip":{"joint":8,"bone":"wrist","offsetM":[0.03,0,0]}
+  },
+  "frames":[0,60],"every":2
+}
+```
+
+Use signed axes (+X, -X, +Y, -Y, +Z, -Z), orthogonal up and forward;
+handedness is `right` or `left` (including the corresponding rotation
+sign convention). The adapter performs the source's ordered intrinsic Euler
+and translation transforms, including non-root translations, then converts
+positions to the fitter's right-handed +Y up, +Z forward metre frame.
+Declare `positionChannels:"relative"` if the declared position values
+are offsets from rest, or `"absolute"` if they already include the joint
+OFFSET (as in the [Blender 4.5 BVH exporter](https://github.com/blender/blender/blob/v4.5.0/scripts/addons_core/io_anim_bvh/export_bvh.py)).
+For absolute values the corresponding OFFSET component is subtracted before
+applying each position channel in its declared order, preserving any
+untranslated axes. If any translated joint has a nonzero OFFSET, a
+convention is required; zero-offset translated joints make the two
+conventions equivalent. Inspection lists the first-frame channel values
+and channel-minus-offset evidence; a moving first frame is not proof of a
+convention. No automatic interpretation.
+A node ID from inspection identifies a joint or End Site, even with duplicate
+names. `offsetM` is a target bone bind offset, not a source offset.
+There is no automatic mapping or copying of Euler angles to the target.
+
+`world` retains the source's absolute translation and root travel;
+`targetOriginM` is an optional additive metre offset (default zero) for
+explicit alignment to the target's recipeWorld coordinates before the
+automatic floor lift. `rootRelative` removes the source root's translation
+each frame, **not its rotation**, before that same additive offset. Select
+`rootTranslation:false` with rootRelative; align target origin explicitly.
+It does not silently infer target rest height, scale, or initial pose.
+
+`frames` is an optional inclusive zero-based start/end (default all), at
+least two frames. `every` defaults to 1 and selects every Nth frame,
+always including the end, without estimating intervening source motion.
+The fitter accepts at most 128 samples and 32 landmarks; mapped position and
+target offset components must be finite, within ±10000 metres. Start is time zero;
+target `length` must match the selected sample span, allowing only a small
+clock-precision tolerance (1% of the raw frame step or justified accumulated
+printed-clock rounding, at most 10% of a raw step). Within tolerance only
+the final target time is snapped to length; the original source times and
+snap adjustment are reported. Otherwise require explicit `retime:true`,
+which scales all selected times to that length. Optional
+`iterations` and `huberM` pass through to the fitter. Capture and map are
+read-only and the adapter writes a new ordinary 3D observation JSON.
+Inspect the returned source root displacement and selected source frames,
+then run the fitter and preview the resulting editable candidate separately.
+The fitter still has the direct-rest one-shot, joint-limit, and selected
+root-translation (not root yaw) scope above; residuals may reflect different
+proportions or impossible targets. No inferred contacts or loop repair.
+
+## Import C3D markers
+
+```sh
+globberator motion c3d-inspect markers.c3d
+globberator motion c3d-observations markers.c3d --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+This optional native reader supports Intel/IEEE little-endian C3D marker
+records (positive scale: signed 16-bit coordinates; negative scale: already
+scaled 32-bit floats). It verifies the header, typed point parameters and
+interleaved analog stride. It does not decode the analog signals, force
+plates, events or vendor long-frame extensions. DEC/VAX, SGI/MIPS and
+segmented label layouts that would require guessing marker identity are
+unsupported. Declared nonposition data (angles, forces, moments, powers,
+scalars or unknown type-group labels) is reported as unsupported and cannot
+be mapped as marker coordinates; other positional markers in a mixed file
+remain available. A declared type group without its label parameter is
+refused rather than guessing which points are positions. No extra runtime dependency; source files are limited to 64 MiB.
+
+Inspection reports the actual `POINT:LABELS`, `POINT:UNITS`, sample rate,
+sample span, storage and per-marker valid/missing counts and residual ranges.
+The raw header's original frame range is provenance only. Stored frame count
+comes from `POINT:FRAMES` (integer or integral float), and the clock from
+`POINT:RATE` including fractional rates. Stored sample numbers are 1..N;
+the mapping uses zero-based stored indices, **not raw video frame numbers**.
+
+Example (replace marker IDs and bone names from inspection, set actual source
+convention and length from the selected sample span):
+
+```json
+{
+  "source":{
+    "metersPerUnit":0.001,"up":"+Z","forward":"+Y","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "wrist":{"marker":7,"bone":"wrist"},
+    "outer":{"marker":8,"bone":"wrist","offsetM":[0.03,0,0]}
+  },
+  "frames":[0,60],"every":2
+}
+```
+
+Use actual marker IDs even if labels repeat. Signed axes and handedness must
+be declared, never inferred. A recognized file unit (mm, cm, m, etc.) must
+agree with the explicitly supplied metres-per-unit conversion; unknown unit
+text is still reported and needs an explicit conversion. `targetOriginM`
+is an additive world alignment before the recipe's automatic floor lift.
+C3D markers do not define a source root or its orientation, so only
+`frame:"world"` is supported; `rootTranslation` chooses a **target fitter**
+control, not an inferred source-root track. No inferred correspondence.
+
+Like BVH, selected frames are explicit and inclusive, with optional stride
+and explicit `retime:true` if the clip length differs from the recorded span.
+The report carries selected indices, original stored sample times and raw
+header range; it does not invent a per-sample raw-video frame mapping. No
+interpolation or gap filling. Up to 128 samples and 32 landmarks.
+
+An invalid packed residual word leaves the observation `null`. A valid
+packed word with IEEE NaN coordinates is also missing; inspection and
+mapping count packed-word and NaN missingness separately. Infinity with a
+valid packed word is malformed and refused. Zero residual with finite
+coordinates is a valid (possibly processed) point. Valid markers receive
+confidence 1, not an inferred probability from residual or camera mask.
+Residual magnitudes in file units use the low unsigned byte times
+`abs(POINT:SCALE)`; the full signed packed word determines missingness.
+The selected marker report includes coverage and residual ranges in source
+units and metres. Missing or uncertain motion remains a fitter limitation.
+The adapter writes only a new canonical observation file and preserves the
+capture and map. Preview/verify the resulting direct-rest fitted clip as
+usual.
+
+Format details: [C3D parameter section](https://www.c3d.org/HTML/Documents/theparametersection.htm),
+[header](https://www.c3d.org/HTML/Documents/theheadersection.htm),
+[integer point records](https://www.c3d.org/HTML/Documents/notesforprogrammersinteger3ddata.htm),
+[floating point records](https://www.c3d.org/HTML/Documents/notesforprogrammersfloatingpoint3ddata1.htm),
+and [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).
+
+## Import animated GLB pivots
+
+```sh
+globberator motion glb-capture-inspect source.glb
+globberator motion glb-observations source.glb --map map.json --out observations.json
+globberator motion fit RECIPE --observations observations.json --out fitted
+```
+
+This optional adapter samples the existing GLB animation/world-transform
+evaluator without loading a renderable scene. Inspection lists **original
+zero-based node IDs**, optional names (not unique), parent IDs, skin
+membership and indexed source clips. Key spans come from actual sampler
+input values, not guessed frame rates or accessor min/max metadata.
+Inspection marks unsupported clips with their reason; conversion validates
+the explicitly selected one independently.
+
+Example mapping (replace IDs, clip names and source times from inspection):
+
+```json
+{
+  "source":{
+    "metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right",
+    "frame":"world","targetOriginM":[0,0,0]
+  },
+  "animation":0,"clip":"gesture","length":1,
+  "rotations":["shoulder","elbow"],"rootTranslation":true,
+  "landmarks":{
+    "tip":{"node":7,"bone":"wrist"},
+    "center":{"node":8,"bone":"chest"}
+  },
+  "sourceInterval":[2,3],"sourceTimes":[2,2.25,2.5,3]
+}
+```
+
+Use index identity for both source animations and nodes, including duplicate
+or absent names. Source GLB world positions are already **metres**; declare
+`metersPerUnit:1` and do not multiply a Globberator export's world positions
+by its design scale again. Signed source axes and optional additive
+`targetOriginM` are explicit alignment, before the target recipe's automatic
+floor lift. Only `frame:"world"` is supported: source root and ancestor
+translations remain in the world observations. The adapter does not infer a
+source root, anatomy or target correspondence. A source point is a node's
+world **pivot**, not a skinned vertex; optional `offsetM` is the existing
+target bone bind offset.
+
+By default select the union of the actual channel key times, including the
+earliest key and latest key (even if the first time is not zero). Optional
+`sourceInterval` trims within those bounds; its endpoints are included.
+`every` selects every Nth union key, always including the final endpoint.
+Alternatively give explicit increasing absolute `sourceTimes` including
+both selected endpoints, without stride. Use those to observe between keys.
+At most 128 samples and 32 landmarks; excessive key unions require
+explicit times, trim, or stride rather than silently downsampling. The
+target interval begins at zero and preserves the selected source span
+unless `retime:true` explicitly rescales times to target `length`.
+As with the frame-based formats, a small source-clock precision mismatch
+may snap only the final target time (bounded by 10% of the smallest relevant
+raw/sample interval); actual source times and the adjustment are reported.
+There is no hidden loop or inserted zero-time prefix. The report preserves
+source interval, actual source times, and chosen animation/node IDs.
+
+Supported source subset: embedded glTF 2.0 GLB, finite static TRS/affine
+matrix, single-parent acyclic node hierarchy, and ordinary FLOAT dense
+contiguous LINEAR, STEP and CUBICSPLINE animation samplers with valid finite
+strictly increasing nonnegative input times and output shapes. Static matrix
+parents and animated scales are supported; animated matrix nodes, sparse or
+strided animation accessors, external buffers, compression and unsupported
+transform/animation extensions are refused. File size (64 MiB), JSON size,
+node depth/count, key/value counts and selected sampling work are bounded.
+Geometry and textures are not decoded. Morph weight channels have their
+counts/values checked but are ignored when computing node pivots; this does
+not capture surface or morph motion. A zero or non-finite evaluated cubic
+rotation at a requested sample is refused, not silently replaced by an
+identity rotation; this is sampled validation, not proof of the entire
+continuous clip. The ordinary direct-rest landmark
+fitter and its limits remain unchanged. Inspect the actual candidate motion
+separately.
+
+See [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+for standard node transforms and sampler conventions.

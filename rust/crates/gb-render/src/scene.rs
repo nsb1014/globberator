@@ -67,7 +67,7 @@ fn m_point(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1
 fn m_dir(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2]) }
 
 /// A loaded GLB: node hierarchy, skin, meshes and animations.
-pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, names: Vec<String>, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
+pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, names: Vec<String>, strict_capture: bool, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
 
 /// A named node's world-space transform. The basis columns include scale.
 pub struct JointTransform {
@@ -138,8 +138,34 @@ impl GlbAsset {
             for c in n["children"].as_array().into_iter().flatten() { parents[c.as_u64().unwrap() as usize] = Some(i); }
         }
         let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
-        Ok(GlbAsset { glb, parents, names, tex_cache: Default::default() })
+        Ok(GlbAsset { glb, parents, names, strict_capture: false, tex_cache: Default::default() })
     }
+    /// Node-only source capture: do not gather Globberator objects, read
+    /// geometry, skin, or textures. The caller must preflight the animation
+    /// accessors and TRS/matrix values before invoking the existing sampler.
+    /// Check the hierarchy here so its recursive world evaluator is bounded.
+    pub fn from_node_glb(glb: Glb) -> Result<Self> {
+        let nodes = glb.json["nodes"].as_array().ok_or_else(|| anyhow!("GLB nodes must be an array"))?;
+        let mut parents = vec![None; nodes.len()];
+        for (i, n) in nodes.iter().enumerate() {
+            if let Some(children) = n.get("children") {
+                for c in children.as_array().ok_or_else(|| anyhow!("GLB node {i} children must be an array"))? {
+                    let child = c.as_u64().and_then(|x| usize::try_from(x).ok()).filter(|&x| x < nodes.len())
+                        .ok_or_else(|| anyhow!("GLB node {i} child index outside nodes"))?;
+                    if parents[child].replace(i).is_some() { bail!("GLB node {child} has multiple parent references"); }
+                }
+            }
+        }
+        for i in 0..nodes.len() {
+            let mut cursor = Some(i);
+            for _ in 0..64 { cursor = cursor.and_then(|n| parents[n]); }
+            if cursor.is_some() { bail!("GLB node {i} hierarchy is cyclic or exceeds 64 levels"); }
+        }
+        let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
+        Ok(Self { glb, parents, names, strict_capture: true, tex_cache: Default::default() })
+    }
+    pub fn node_parents(&self) -> &[Option<usize>] { &self.parents }
+
     pub fn animation_names(&self) -> Vec<String> {
         self.glb.json["animations"].as_array().into_iter().flatten().map(|a| a["name"].as_str().unwrap_or("").to_string()).collect()
     }
@@ -195,7 +221,19 @@ impl GlbAsset {
                     let (dt, f2, f3) = (times[j] - times[i], f * f, f * f * f);
                     let v: Vec<f64> = (0..comps).map(|c| (2.0 * f3 - 3.0 * f2 + 1.0) * at(i, 1, c) + dt * (f3 - 2.0 * f2 + f) * at(i, 2, c)
                         + (3.0 * f2 - 2.0 * f3) * at(j, 1, c) + dt * (f3 - f2) * at(j, 0, c)).collect();
-                    if path == "rotation" { quat_normalize([v[0], v[1], v[2], v[3]]).to_vec() } else { v }
+                    if path == "rotation" {
+                        // Unit keys do not ensure a nonzero cubic interpolant
+                        // (opposite quaternion signs with zero tangents can
+                        // cancel). A capture must not invent an identity pose
+                        // at that observed time; retain ordinary load behavior.
+                        if self.strict_capture {
+                            let norm2 = v.iter().map(|x| x*x).sum::<f64>();
+                            if !norm2.is_finite() || norm2 == 0.0 {
+                                bail!("GLB animation {name} node {node}: zero or non-finite evaluated CUBICSPLINE quaternion at time {t}");
+                            }
+                        }
+                        quat_normalize([v[0], v[1], v[2], v[3]]).to_vec()
+                    } else { v }
                 }
                 _ => mix(f),
             };

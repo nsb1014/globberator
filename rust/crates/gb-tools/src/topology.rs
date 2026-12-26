@@ -101,7 +101,7 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
         format!("{parent} is {id} or one of its descendants"), "Choose a parent outside the joint's subtree").into()
 }
 
-/// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, skin
+/// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, joint intent, skin
 /// paint and diffusion, deformation declarations, and the joints a prims
 /// part follows. Returns the
 /// rewritten pointers.
@@ -192,8 +192,10 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         let b = n.strip_prefix("bone:")?;
         rename(b).or_else(|| rename(&format!("{b}_L")).and_then(|to| to.strip_suffix("_L").map(String::from))).map(|to| format!("bone:{to}"))
     }));
-    if let Some(pivots) = next.pointer_mut("/rig/pivots").and_then(Value::as_object_mut) {
-        rekey(pivots, "/rig/pivots", &|k: &str| rename(k), &mut changed)?;
+    for at in ["/rig/pivots", "/rig/constraints"] {
+        if let Some(named) = next.pointer_mut(at).and_then(Value::as_object_mut) {
+            rekey(named, at, &|k: &str| rename(k), &mut changed)?;
+        }
     }
     for (i, stroke) in next.pointer_mut("/skin/paint").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (path, ptr) in [("bone", "/bone"), ("to", "/to"), ("region/bone", "/region/bone"), ("region/dominant", "/region/dominant")] {
@@ -581,6 +583,7 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
     }
     let constraints: Vec<&String> = names.iter().filter(|n| {
         after.skeleton.get(n).or_else(|| before.skeleton.get(n)).is_some_and(|x| x.constraint.is_some())
+        || candidate["rig"]["constraints"].as_object().is_some_and(|c|c.contains_key(n.as_str()))
     }).collect();
     let mut weights = vec![];
     for (i, stroke) in candidate["skin"]["paint"].as_array().into_iter().flatten().enumerate() {

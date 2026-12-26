@@ -10,6 +10,20 @@ fn recipe(clip: Value) -> Value {
     r["clay"]["voxel"] = json!(0.03);
     r["spine"] = json!((0..5).map(|i| json!({"id": format!("r{i}"), "y": 0.4, "z": -0.8 + 0.4 * i as f64, "w": 0.12, "h": 0.12})).collect::<Vec<_>>());
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "waist", "station": "r1"}, {"name": "ribs", "station": "r2"}, {"name": "chest", "station": "r3"}]});
+    // Authored chest rotations include a 40° key past the clip end
+    // and small independent drift about the three axes.
+    r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":60,"twist":[-25,25]});
+    if clip["base"]=="idle" || clip["from"]=="idle" {
+        // Only the explicit legless idle-underlay cases need the trunk's
+        // small lateral curvature and breathing displacement.
+        r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":25,"twist":[-15,15],
+            "translation":[[-0.15,0.15],[-0.05,0.05],[-0.05,0.05]]});
+        for name in ["waist","ribs"] {
+            r["rig"]["constraints"][name]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-15,15],
+                "translation":[[-0.08,0.08],[-0.02,0.02],[-0.03,0.03]]});
+        }
+        r["rig"]["constraints"]["chest"]["translation"]=json!([[-0.08,0.08],[-0.02,0.02],[-0.03,0.03]]);
+    }
     r["shapes"] = json!({"breath": {"ops": [{"op": "inflate", "mask": {"sphere": [0, 0.52, 0]}, "radius": 0.05, "falloff": 0.15, "strength": 0.05}]}});
     r["motion"] = json!({"include": ["act"], "clips": {"act": clip}});
     r

@@ -143,6 +143,11 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     assert!(tip_travel > 0.001, "{tip_travel}");
 
     let tip = *tail.bones.last().unwrap();
+    // This comparison deliberately authors the terminal displacement in
+    // both controls. No dynamic solver movement of other spans is allowed.
+    for r in [&mut recipe, &mut no_tail_springs] {
+        r.0["rig"]["constraints"][&rig.names[tip]] = json!({"translation":[[0,0.02],[0,0.01],[0,0]]});
+    }
     let overlay = json!({"base":"walk", "overlay":{
         (format!("bone:{}.translation", rig.names[tip])):[[0,0,0,0],[0.5,0.02,0.01,0],[1,0,0,0]]
     }});

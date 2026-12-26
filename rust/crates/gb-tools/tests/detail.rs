@@ -164,6 +164,9 @@ fn bent(clay: Value) -> Value {
     let mut arm = limb("arm", "arm", json!(["r0", "r1", 0.5]), 0.0, 0.8, json!([[0.24, 0, 0], [0.24, 0, 0]]), json!([0.07, 0.055, 0.045]));
     arm["skinSpread"] = json!([0.3, 0.5]);
     r["limbs"] = json!([arm]);
+    // Only the two actual elbow hinges carry the explicit opposite turns.
+    common::intent(&mut r,"arm_1_L",json!({"type":"hinge","axis":[0,1,0],"min":-70,"max":0}));
+    common::intent(&mut r,"arm_1_R",json!({"type":"hinge","axis":[0,1,0],"min":0,"max":70}));
     r["soft"] = json!({"flank": {"depth": 0.03, "by": ["arm"]}});
     r["clay"]["voxel"] = json!(0.014);
     common::clip(&mut r, json!({"bone:arm_1_L.rotation": common::press(0.0, -70.0, 0.0), "bone:arm_1_R.rotation": common::press(0.0, 70.0, 0.0)}));

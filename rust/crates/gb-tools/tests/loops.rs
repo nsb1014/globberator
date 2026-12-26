@@ -9,6 +9,12 @@ fn an_authored_loop_of_any_length_runs_on_through_its_seam() {
     let mut r = gb_tools::ops::new_recipe("looper", "blank").unwrap();
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [r["spine"][0]["id"], r["spine"][1]["id"], 0.5], "theta": 20},
         "segments": [[0.3, 0, 0], [0.3, 0, 0]], "radii": [0.045, 0.035, 0.03]}]);
+    // This is explicitly an idle-underlay seam test: allow the stock
+    // legless torso's breathing and lateral motion, not unrelated limbs.
+    r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-15,15],
+        "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]});
+    r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-20,20],
+        "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]});
     let lengths = [1.0, 2.0, 4.0, 7.0];
     let clips: serde_json::Map<_, _> = lengths.iter().map(|l| (format!("loop{l}"), json!({"from":"idle","length": l, "loop": true, "tracks": {}}))).collect();
     r["motion"] = json!({"include": clips.keys().collect::<Vec<_>>(), "clips": clips});

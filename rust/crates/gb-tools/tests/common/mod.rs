@@ -77,6 +77,24 @@ pub fn digest(path: &Path) -> String {
     Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Distinct written sources may produce semantically identical exports.
+/// Check all binary bytes and all JSON except the exact frozen source hash;
+/// each source hash must still be present, valid and distinct.
+pub fn same_export_except_source(a: &Path, b: &Path) {
+    let parse = |path: &Path| {
+        let mut g = gb_gltf::Glb::parse(&std::fs::read(path).unwrap()).unwrap();
+        let f = g.json["scenes"][0]["extras"]["globberator"]["jointMotionContract"]
+            .as_object_mut().unwrap().remove("sourceFingerprint").unwrap();
+        let s = f.as_str().unwrap();
+        assert!(s.len()==64 && s.bytes().all(|c| c.is_ascii_hexdigit()), "{s}");
+        (g,s.to_owned())
+    };
+    let ((a,af),(b,bf))=(parse(a),parse(b));
+    assert_ne!(af,bf,"different source recipes must retain their provenance");
+    assert!(a.bin==b.bin,"nonzero binary difference");
+    assert!(a.json==b.json,"non-provenance JSON difference");
+}
+
 /// World bind position of every skinned joint, by node name, from the GLB's
 /// inverse bind matrices (float32, column-major) without the engine's loader.
 pub fn glb_bind_positions(path: &Path) -> std::collections::BTreeMap<String, [f64; 3]> {
@@ -390,7 +408,10 @@ pub fn slice_swimmer() -> Value {
     for n in ["pelvis","bend","chest"] {
         intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
     }
-    intent(&mut r,"pelvis",json!({"translation":[[-0.10,0.10],[-0.12,0.12],[-0.10,0.10]]}));
+    // The curved swimmer's deliberate axial wave moves the root carrier
+    // around the interior hub in the X/Z plane. This same stock swim is
+    // used throughout the attachment, transfer and sculpt controls.
+    intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]}));
     let hinge = json!({"type": "hinge", "axis": [0, 1, 0], "min": -30, "max": 30});
     r["skeleton"] = json!({"joints": [
         {"id": "fin", "parent": "bend", "station": "mid", "at": [0.14, -0.04, 0], "rotate": [0, 0, -20], "mirror": true, "radius": 0.03, "constraint": swing([1.,0.,0.],[0.,1.,0.],80.,[-65.,65.])},

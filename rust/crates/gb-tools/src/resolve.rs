@@ -422,11 +422,11 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
         .collect();
     edit["lostActions"] = json!(old_actions.difference(&new_actions).collect::<Vec<_>>());
     edit["addedActions"] = json!(new_actions.difference(&old_actions).collect::<Vec<_>>());
-    // Even a rig-only recipe gets a purposeful playback check after an edit.
-    // Do not mutate its export selection or implicitly bake the stock catalogue.
+    // Validate only actual selected animation. A geometry-only candidate
+    // need not declare idle motion, and a hidden stock bake would both
+    // impose unintended joint authority and slow the rest-edit loop.
     let selected = gb_motion::dispatch::selected_names(&candidate, None)?;
-    let validation_clips = if selected.is_empty() { vec!["idle".to_owned()] } else { selected };
-    match gb_motion::build_clips(&asset, &candidate, Some(&validation_clips)) {
+    match gb_motion::build_clips(&asset, &candidate, Some(&selected)) {
         Ok(clips) => {
             edit["validatedClips"] = json!(clips.iter().map(|c| &c.name).collect::<Vec<_>>())
         }
@@ -597,7 +597,7 @@ mod tests {
             ])
         );
         assert_eq!(preview["lostActions"], json!(["pulse"]));
-        assert_eq!(preview["validatedClips"], json!(["idle"]));
+        assert_eq!(preview["validatedClips"], json!([]));
         assert!(preview["candidate"]["motion"]["include"].is_null(), "validation is not export selection");
         let pair: Vec<_> = preview["anatomy"]["instances"]
             .as_array()

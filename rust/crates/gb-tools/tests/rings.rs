@@ -36,8 +36,8 @@ fn off(whole: &Skin, few: &Skin, counts: &[bool]) -> [f64; 2] {
     [d.iter().sum::<f64>() / d.len() as f64, d[d.len() * 99 / 100]]
 }
 
-fn elbow() -> Value { let mut r = seal(); clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r }
-fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r }
+fn elbow() -> Value { let mut r = seal(); for (side,lo,hi) in [("L",0,100),("R",-100,0)] { common::intent(&mut r,&format!("fin_1_{side}"),json!({"type":"hinge","axis":[0,0,1],"min":lo,"max":hi})); } clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r["motion"]["clips"]["press"]["from"]=json!("rest"); r }
+fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r["motion"]["clips"]["press"]["from"]=json!("rest"); r }
 
 // These paired pose/skin comparisons were fitted to the explicit rounded-end shape.
 fn upright(deg: f64, by: f64) -> Value {
@@ -49,6 +49,9 @@ fn upright(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
             "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
+    for (side,lo,hi) in [("L",-by,0.),("R",0.,by)] {
+        common::intent(&mut r,&format!("arm_0_{side}"),json!({"type":"hinge","axis":[0,0,1],"min":lo,"max":hi}));
+    }
     clip(&mut r, json!({"bone:arm_0_L.rotation": press(0.0, 0.0, -by), "bone:arm_0_R.rotation": press(0.0, 0.0, by)}));
     r
 }
@@ -62,7 +65,11 @@ fn striding(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "hind", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s1", "s2", 0.1], "theta": -20, "depth": 0.55, "frame": "world"},
             "segments": [seg(0.03, -0.3, 0.08), seg(0.0, -0.28, -0.12)], "radii": [0.1, 0.07, 0.045], "rootBlend": 0.06}]});
+    for side in ["L","R"] {
+        common::intent(&mut r,&format!("hind_0_{side}"),json!({"type":"hinge","axis":[1,0,0],"min":0,"max":by}));
+    }
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(by, 0.0, 0.0), "bone:hind_0_R.rotation": press(by, 0.0, 0.0)}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r
 }
 
@@ -185,6 +192,7 @@ fn a_creatures_size_changes_none_of_it() {
 #[test]
 fn a_cut_moves_no_skin() {
     let mut busy = seal();
+    busy["motion"]["clips"]["press"]["from"]=json!("rest");
     busy["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.04, 0.04]}}});
     busy["soft"] = json!({"side": {"by": ["fin"], "depth": 0.06}});
     busy["loose"] = json!({"rump": {"host": "tail", "mask": {"sphere": [0, 0.62, -0.35]}, "radius": 0.02, "falloff": 0.12}});

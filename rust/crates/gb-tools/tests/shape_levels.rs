@@ -61,7 +61,9 @@ impl Skin {
 /// a bend, and dents that the build makes.
 fn swimmer() -> Value {
     let mut r = seal();
+    common::intent(&mut r,"fin_1_L",json!({"type":"hinge","axis":[0,0,1],"min":0,"max":60}));
     clip(&mut r, json!({"bone:fin_0_L.rotation": press(0.0, 46.0, 0.0), "bone:fin_1_L.rotation": press(0.0, 0.0, 60.0), "bone:fin_0_R.rotation": press(0.0, -40.0, 20.0), "shape:gulp": [[0, 1]], "shape:ribs": [[0, 0.4], [1, 1], [2, 0.4]]}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r["soft"] = json!({"side": {"by": ["fin"], "depth": 0.03}});
     r["shapes"] = json!({
         "gulp": {"ops": [{"op": "inflate", "mask": {"sphere": [0.1, 0.42, 0.15]}, "radius": 0.12, "falloff": 0.1, "strength": 0.03}]},
@@ -72,6 +74,7 @@ fn swimmer() -> Value {
 fn walker() -> Value {
     let mut r = sitter();
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(-60.0, 15.0, 0.0), "bone:hind_1_L.rotation": press(50.0, 0.0, 0.0), "shape:full": [[0, 1]]}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r["soft"] = json!({"side": {"by": ["hind"], "depth": 0.04}});
     r["shapes"] = json!({
         "full": {"ops": [{"op": "inflate", "mask": {"sphere": [0.1, 0.5, -0.05]}, "radius": 0.14, "falloff": 0.1, "strength": 0.03}]},

@@ -251,10 +251,10 @@ fn the_bounded_stack_matches_the_dense_rebuild_and_disabled_edits_restore_the_ba
     let changed = cli(&["apply", src.to_str().unwrap(), edits.to_str().unwrap(), "--out", off.to_str().unwrap()]).unwrap();
     assert_eq!(changed["changes"].as_array().map(|c| c.len()), Some(5), "{changed}");
     let (disabled, disabled_report, _) = built(&tmp, "disabled", &read_json(&off), &[], false);
-    assert_eq!(digest(&disabled), digest(&base_glb), "disabled edits leave a difference");
+    same_export_except_source(&disabled,&base_glb);
     assert!(disabled_report["sculpt"]["applied"].as_array().unwrap().is_empty());
     let (stack_off, _, _) = built(&tmp, "stack_off", &recipe, &["--sculpt", "off"], false);
-    assert_eq!(digest(&stack_off), digest(&base_glb));
+    same_export_except_source(&stack_off,&base_glb);
     eprintln!("evidence: all five ops disabled, and --sculpt off, rebuild the baseline GLB {}", &digest(&base_glb)[..12]);
 }
 

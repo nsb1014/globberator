@@ -26,6 +26,8 @@ fn panel() -> Value {
             "rails":[[{"joint":"hinge","at":[0.025,0,0.055]},{"joint":"rib","at":[0,0,0.095]},{"joint":"tip","at":[-0.005,0,0.035]}],
                      [{"joint":"hinge","at":[0.025,0,-0.055]},{"joint":"rib","at":[0,0,-0.095]},{"joint":"tip","at":[-0.005,0,-0.035]}]]}}
     ]);
+    // The panel's prescribed carrier pulse moves exactly ±2 cm along Y.
+    r["rig"]["constraints"]["pelvis"]=json!({"translation":[[0,0],[-0.02,0.02],[0,0]]});
     r["motion"]=json!({"fps":24,"include":["pulse","still"],"clips":{
         "pulse":{"length":2,"loop":true,"ground":false,"tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.5,0,0.02,0],[1,0,0,0],[1.5,0,-0.02,0],[2,0,0,0]]}},
         "still":{"length":1,"ground":false,"tracks":{"bone:pelvis.translation":[[0,0,0,0],[1,0,0,0]]}}
@@ -194,7 +196,10 @@ fn a_one_shot_uses_its_initial_wrench_and_rebuilds_the_saved_clip() {
 #[test]
 fn descendant_has_one_owner_between_nested_dynamic_links() {
     let dir=scratch("fluid-swing-partition");
-    let r=panel();
+    let mut r=panel();
+    // Unlike the rigid rib in the single-link controls, this separate
+    // nested-link partition test explicitly selects a second dynamic hinge.
+    r["skeleton"]["joints"][1]["constraint"]=json!({"type":"hinge","axis":[0,0,1],"min":-30,"max":30});
     let source=dir.join("r.json");write_json(&source,&r);
     let call=|parts:&str|cli(&["motion","swing",source.to_str().unwrap(),"--clip","pulse","--part",parts,"--medium","water","--in-place","--flow","0,0.7,0","--freq","5","--damping","0.7","--most","30","--columns","120","--voxel","0.014"]).unwrap();
     let (one,two)=(call("hinge"),call("hinge,rib"));

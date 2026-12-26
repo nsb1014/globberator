@@ -8,8 +8,7 @@
 //! row of `motion.corrections` in a copy of the recipe: the clip itself, and the
 //! recipe it was given, stay as they were.
 use super::*;
-use crate::reach::{Body, Limit};
-use gb_motion::anim::bend_about;
+use crate::reach::Limit;
 use gb_motion::correct::{self, Curve};
 use gb_motion::refine::{refine, Ask, Kind as Of, Plan, Want};
 use gb_motion::{pose_at, posed_skin, Clip, Poser};
@@ -48,21 +47,14 @@ const PLACES: usize = 6;
 const LIMIT: f64 = 0.05;
 
 /// How a joint's limit reads a turn from rest.
-pub(super) enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
-    Bend { axis: V3, above: V3, below: V3, low: f64, high: f64 } }
+pub(super) enum Range { None, Turn(Limit) }
 
 impl Range {
     /// How far past each side of it a turn is, in degrees. Less than 0 is within.
     pub(super) fn past(&self, q: Quat) -> Vec<f64> {
         match self {
-            Range::Turn(l@Limit::Hinge{..})=>l.excess_components(q)[..2].to_vec(),
-            Range::Turn(l@Limit::Swing{..})=>l.excess_components(q),
-            Range::Bend { axis, above, below, low, high }=>{
-                let raw=bend_about(*axis,*above,quat_rotate(q,*below));
-                let b=gb_rig::joint_limits::nearest_equivalent(raw,low.to_radians(),high.to_radians(),None).to_degrees();
-                vec![low-b,b-high]
-            }
-            _ => vec![],
+            Range::Turn(l)=>l.excess_components(q),
+            Range::None => vec![],
         }
     }
 }
@@ -87,6 +79,8 @@ struct Case<'a> {
     down: Vec<Vec<bool>>,
     joints: Vec<Joint>,
     glides: gb_motion::glides::Glides,
+    /// Endpoints that the actual native glide solver is meant to keep.
+    glide_ends:Vec<Option<usize>>,
     /// How much each bone of a limb goes along with its root, where a glide keeps the foot.
     takes: Vec<Option<f64>>,
 }
@@ -244,25 +238,15 @@ fn asked(text: &str, asset: &Asset) -> Result<(usize, Option<String>, Option<f64
     Ok((bone, axes, most, dear))
 }
 
-/// What each limb says of its inner joints: the bend it allows, or only the way it bends.
-pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
-    let body = Body::new(recipe, asset)?;
-    let (mut out, mut hinge): (Vec<Range>, Vec<Option<V3>>) = (body.limits.iter().map(|l| match l { Limit::Free => Range::None, l => Range::Turn(l.clone()) }).collect(), vec![None; asset.bones.len()]);
-    if asset.layout.spine.is_none() || asset.layout.limbs.is_empty() { return Ok((out, hinge)); }
-    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-    for l in &rig.limbs {
-        for k in 1..l.joints.len().saturating_sub(1) {
-            let Some(&bone) = l.bones.get(k) else { continue };
-            let (above, below) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
-            if let (Range::Turn(Limit::Hinge { axis, min, max, reference }), "bendLimits") = (&out[bone], body.sources[bone]) {
-                out[bone] = Range::Bend { axis: *axis, above, below, low: (min + reference).to_degrees(), high: (max + reference).to_degrees() };
-            } else if matches!(out[bone], Range::None) && !l.joint_any.get(k - 1).copied().unwrap_or(false) {
-                let a = cross(above, below);
-                if len(a) > 0.05 * len(above) * len(below) { hinge[bone] = Some(norm(a)); }
-            }
-        }
-    }
-    Ok((out, hinge))
+/// The same resolved actual local intent used by other motion tools.
+pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<Vec<Range>> {
+    Ok(ranges_from_table(&gb_rig::joint_limits::JointTable::new(asset,recipe)?))
+}
+pub(super) fn ranges_from_table(table:&gb_rig::joint_limits::JointTable)->Vec<Range>{
+    table.rows.iter().map(|r|match r.intent.effective_rotation(){
+        Limit::Free=>Range::None,
+        l=>Range::Turn(l),
+    }).collect()
 }
 
 pub(super) fn whole_name(s: &Side) -> &str { &s.name }
@@ -321,9 +305,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let n = asset.bones.len();
     let up = |b: usize| std::iter::successors(Some(b), |&b| asset.bones[b].parent);
     let down: Vec<Vec<bool>> = { let mut d = vec![vec![false; n]; n]; for b in 0..n { for j in up(b) { d[j][b] = true; } } d };
-    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset), takes: vec![None; n] };
+    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset), glide_ends:vec![], takes: vec![None; n] };
     if !case.glides.is_empty() {
-        if let Ok(rig) = gb_motion::anim::AnimRig::from_asset(&asset, &recipe) { case.takes = gb_motion::anim::glide::takes(&rig, &asset.bones.iter().map(|b| b.parent).collect::<Vec<_>>(), &asset.bones.iter().map(|b| b.rest).collect::<Vec<_>>()); }
+        if let Ok(rig)=gb_motion::anim::AnimRig::from_asset(&asset,&recipe){
+            case.takes=gb_motion::anim::glide::takes(&rig,&asset.bones.iter().map(|b|b.parent).collect::<Vec<_>>(),&asset.bones.iter().map(|b|b.rest).collect::<Vec<_>>());
+            case.glide_ends=gb_motion::anim::glide::endpoints(&rig,&[]);
+        }
     }
     let before = case.clip(&[])?;
     let shown = |clip: Clip| Shown { from: From::Clay(Box::new(asset.clone()), vec![clip]), built: Built { carriers: Default::default(), rows: super::rows(&base), onto: Some(super::onto(&asset.layout, &recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
@@ -434,8 +421,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
 
     // Which joints may turn.
-    let (mut range, hinge) = ranges(&recipe, &asset)?;
-    let links = gb_motion::links::Links::new(&asset);
+    let link_table=gb_rig::joint_limits::JointTable::new(&asset,&recipe)?;
+    let mut range=ranges_from_table(&link_table);
+    let links = gb_motion::links::Links::with_table(&asset,&link_table);
     let trunk: HashSet<usize> = asset.layout.trunk.names.iter().filter_map(|b| asset.bone_index.get(b).copied()).collect();
     let lead_of = |s: Spot| { let v = l.mesh.indices[3 * s.face + (0..3).max_by(|&x, &y| s.share[x].total_cmp(&s.share[y])).unwrap()] as usize; asset.bone_index[&l.names[lead(&l.joints[v], &l.weights[v])]] };
     let mut left_out: BTreeMap<String, &str> = BTreeMap::new();
@@ -470,7 +458,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let name = asset.bones[b].name.clone();
         let own = say.get(&b);
         let why = if keep.contains(&b) { Some("--keep") } else if b == 0 { Some("it is the root, which only the clip moves") } else if own.is_none() && trunk.contains(&b) { Some("it is in the trunk. Name it in --joints to let it turn") }
-            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if matches!(range[b],Range::Turn(Limit::Zero)) { Some("its joint has zero allowed motion; declare intent") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
+            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if case.glides.ways.iter().any(|w| w.carrier == b) { None } else if matches!(range[b],Range::Turn(Limit::Zero)) { Some("its joint has zero allowed motion; declare intent") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
         if let Some(why) = why { left_out.insert(name, why); continue; }
         let (axes, most, dear) = own.cloned().unwrap_or((None, None, 1.0));
         if let Some(k) = case.glides.ways.iter().position(|w| w.carrier == b) {
@@ -482,11 +470,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             continue;
         }
         let lim = std::mem::replace(&mut range[b], Range::None);
-        let (natural, said) = match (&lim, hinge[b]) {
-            (Range::Turn(Limit::Hinge { axis, .. }) | Range::Bend { axis, .. }, _) => (vec![*axis], "its limit"),
-            (Range::Turn(_), _) => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "its limit"),
-            (Range::None, Some(axis)) => (vec![axis], "none is declared: it only bends the way it is bent at rest"),
-            _ => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "none is declared"),
+        let (natural, said) = match &lim {
+            Range::Turn(Limit::Hinge { axis, .. }) => (vec![*axis], "its limit"),
+            Range::Turn(_) => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "its limit"),
+            Range::None => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "explicit free rotation"),
         };
         let told = (most.or(a.most).is_some(), axes.is_some());
         let axes = match axes { Some(a) if natural.len() == 3 => a.chars().map(|c| natural["xyz".find(c).unwrap()]).collect(), Some(_) => bail!("--joints: {name} only bends about its own axis, so it takes no .xyz"), None => natural };
@@ -771,6 +758,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         (others, folds) = kept.compare(&clip, &all, &|i, t| is_own(i) && asked_for(t));
         stayed = kept.ground(&clip, &all, &floor, &standing);
         stayed.extend(kept.grips(&clip, &all, &grips));
+        stayed.extend(kept.native_ends(&clip,&all));
         stayed.extend(kept.limits(&clip, &all));
     }
     let tell = |all: &[Vec<Reading>], i: usize| {

@@ -62,10 +62,14 @@ fn exported_blank_has_no_animations_and_authored_swim_exports_alone() {
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
     // The production blank stays undeclared. This separate authored axial
     // swimmer declares the three trunk joints that take the stock stroke.
+    // Axial lateral swim is a signed Y wave, including the relative
+    // differences between neighboring stations (rather than free turns).
+    // The wave's largest source angular amplitude is about 34 degrees.
     for n in ["pelvis","bend","chest"] {
-        intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],25.,[-20.,20.]));
+        intent(&mut r,n,json!({"type":"hinge","axis":[0,1,0],"min":-50,"max":50}));
     }
-    intent(&mut r,"pelvis",json!({"translation":[[-0.08,0.08],[-0.10,0.10],[-0.08,0.08]]}));
+    // The original root carries the wave about its interior body hub.
+    intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[0,0],[-0.35,0.35]]}));
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     let swim = tmp.join("swim.json");
     write_json(&swim, &r);

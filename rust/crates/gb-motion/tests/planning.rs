@@ -13,12 +13,12 @@ fn walker() -> (Recipe, gb_rig::Asset) {
 }
 
 #[test]
-fn restyled_and_fallback_schedules_match_recording() {
+fn restyled_and_explicit_schedules_match_recording() {
     let (mut r, a) = walker();
     r.0["motion"] = json!({"wholeBody":true, "clips":{
         "amble":{"base":"walk","style":{"frequency":1.2}},
         "walk":{"base":"idle"},
-        "trot":{"period":0.41,"duty":0.48},
+        "trot":{"gait":{"groups":"alternating","period":0.41,"duty":0.48,"stride":0.14,"aerial":true}},
         "custom":{"tracks":{"bone:head.rotation":[[0,0,0,0],[1.7,2,0,0]]}}
     }});
     let requested = ["amble", "walk", "trot", "custom"].map(String::from);
@@ -52,6 +52,11 @@ fn strict_planning_detects_nested_typos_orphans_and_infeasible_walks() {
             "amble",
             json!({"base":"walk","style":{"offsets":{"fore_L":{"wlk":0.5}}}}),
             "/style/offsets/fore_L/wlk",
+        ),
+        (
+            "trot",
+            json!({"gait":{"groups":"alternating","touchdownPhases":[0,"late"],"duty":0.6}}),
+            "motion.clips.trot.gait.touchdownPhases[1]",
         ),
         (
             "trot",

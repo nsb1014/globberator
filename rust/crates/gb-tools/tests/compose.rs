@@ -87,6 +87,12 @@ impl Skin {
 fn tag(r: &mut Value) {
     let bind = r["limbs"][0]["mount"]["bind"].clone();
     r["parts"] = json!([{"uid": "tag", "part": "prims", "mount": {"bind": bind, "theta": 90}, "params": {"joint": true, "offset": [0, 0.1, 0], "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.03, 0.01, 0.02]}]}}]);
+    // The tag is explicitly picked up from its dorsal mount, placed on the
+    // side/belly and oriented against moving skin. Only this carried part
+    // has free framed rotation and a finite translation box spanning the
+    // two fixtures' local torso cross-section and adjacent station.
+    common::intent(r,"tag",common::free());
+    common::intent(r,"tag",json!({"translation":[[-0.4,0.4],[-0.65,0.35],[-0.5,0.5]]}));
 }
 
 /// It rests on its belly, slides a shoulder back as the flipper presses its side, and holds the
@@ -95,6 +101,13 @@ fn swimmer() -> Value {
     let mut r = seal();
     let mut arm = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.12, 0.05, -0.2], [0.02, -0.05, -0.25], [0, 0, -0.04]]), json!([0.03, 0.025, 0.02, 0.015]));
     arm["mirror"] = json!(false);
+    // A second articulated hand deliberately reaches across to the
+    // named skin patch and keeps its grip as the trunk moves.
+    arm["articulation"] = json!({
+        "first":common::swing([0.,0.,-1.],[0.,1.,0.],110.,[-80.,80.]),
+        "each":common::swing([0.,0.,-1.],[0.,1.,0.],120.,[-90.,90.]),
+        "last":common::swing([0.,0.,-1.],[0.,1.,0.],90.,[-70.,70.])
+    });
     r["limbs"].as_array_mut().unwrap().push(arm);
     tag(&mut r);
     r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.05, 0.05]}}});

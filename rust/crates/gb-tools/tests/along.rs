@@ -14,11 +14,17 @@ fn recipe(ops: Value, more: Value) -> Value {
     r["clay"]["voxel"] = json!(0.025);
     let feeler: Vec<Value> = (0..4).map(|_| json!([0.05, 0.05, 0.08])).collect();
     let tail: Vec<Value> = (0..BONES).map(|_| json!([0, 0, -STEP])).collect();
+    // These two pliable chains intentionally conform to arbitrary 3D
+    // curves, including a tight curl, rather than an anatomical hinge.
+    // Declare the actual authored span frames; the separate reed control
+    // below retains its explicit narrow signed hinge limits.
     r["limbs"] = json!([
         {"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind(0.05), "theta": 90},
-         "segments": tail, "radii": (0..=BONES).map(|i| 0.05 - 0.003 * i as f64).collect::<Vec<_>>()},
+         "segments": tail, "radii": (0..=BONES).map(|i| 0.05 - 0.003 * i as f64).collect::<Vec<_>>(),
+         "articulation":{"each":{"type":"free","forward":[0,0,-1],"up":[0,1,0]}}},
         {"uid": "feeler", "generator": "chain", "role": "tail", "mirror": true, "mount": {"bind": bind(0.95), "theta": 60},
-         "segments": feeler, "radii": [0.03, 0.03, 0.025, 0.025, 0.02]}]);
+         "segments": feeler, "radii": [0.03, 0.03, 0.025, 0.025, 0.02],
+         "articulation":{"each":{"type":"free","forward":[0.05,0.05,0.08],"up":[0,1,0]}}}]);
     let mut clip = json!({"length": 2, "loop": true, "ops": ops});
     for (k, v) in more.as_object().unwrap() { clip[k] = v.clone(); }
     r["motion"] = json!({"include": ["go"], "clips": {"go": clip}});
@@ -158,17 +164,36 @@ fn authored_joint_limits_are_checked_too() {
     b["constraint"] = json!({"type": "hinge", "axis": [1, 0, 0], "min": -5, "max": 5});
     let mut c = at("reed_c", "reed_b");
     c["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -90, "max": 90});
-    r["skeleton"] = json!({"joints": [at("reed_a", "chest"), b, c, at("reed_d", "reed_c")]});
-    // The quick look says so as well.
-    let look = gb_tools::try_edit::TryArgs { views: vec!["side".into()], clip: Some("go".into()), frames: 1, width: 160, height: 120, ..Default::default() };
-    let seen = gb_tools::try_edit::Bench::default().draw(None, &r, &look, false).unwrap().report;
-    assert!(seen["curves"][0]["chainLength"].is_number() && seen["clamps"][0]["bone"].is_string(), "{seen}");
-    let c = build(r).unwrap();
-    let clamps = c.ops["clamps"].as_array().unwrap();
+    let mut a = at("reed_a", "chest");
+    let mut d = at("reed_d", "reed_c");
+    // Preserve the formerly unconstrained end orientations in this
+    // deliberate two-hinge fault. Neither constrained inner joint is widened.
+    a["constraint"] = json!({"type":"free","forward":[0,1,0],"up":[0,0,1]});
+    d["constraint"] = a["constraint"].clone();
+    r["skeleton"] = json!({"joints": [a, b, c, d]});
+    // The shared pre-bake path diagnostic still measures both errors,
+    // including the off-axis hinge. An invalid declared turn can no longer
+    // be rendered/exported as an ordinary accepted clip.
+    let recipe = Recipe::from_value(r.clone()).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let rig = gb_motion::anim::AnimRig::from_asset(&asset, &recipe).unwrap();
+    let parents:Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
+    let spec = &r["motion"]["clips"]["go"];
+    let compiled = gb_motion::anim::ops::compile_checked(&rig, &parents, "go", spec, false, 2., true).unwrap().unwrap();
+    let report = &compiled.report;
+    let clamps = report["clamps"].as_array().unwrap();
     let past = |b: &str| clamps.iter().find(|x| x["bone"] == b).and_then(|x| x["pastLimitDeg"].as_f64());
-    // One bends too far; the other bends about the wrong axis.
-    assert!(past("reed_b").unwrap() > 20.0 && past("reed_c").unwrap() > 10.0, "{}", c.ops);
-    assert_eq!(c.ops["paths"][0]["limitsChecked"], json!(["reed_b", "reed_c"]));
+    assert!(past("reed_b").unwrap() > 20.0 && past("reed_c").unwrap() > 10.0, "{report}");
+    assert!(report["paths"][0]["chainLength"].is_number(), "{report}");
+    assert_eq!(report["paths"][0]["limitsChecked"], json!(["reed_b", "reed_c"]));
+    let look = gb_tools::try_edit::TryArgs { views: vec!["side".into()], clip: Some("go".into()), frames: 1, width: 160, height: 120, ..Default::default() };
+    for e in [
+        gb_tools::try_edit::Bench::default().draw(None, &r, &look, false).err().expect("invalid path cannot preview an accepted clip"),
+        build(r).err().expect("invalid path cannot export an accepted GLB"),
+    ] {
+        let message = format!("{e:#}");
+        assert!(message.contains("motion.jointIntent") && (message.contains("reed_b") || message.contains("reed_c")), "{message}");
+    }
 }
 
 #[test]

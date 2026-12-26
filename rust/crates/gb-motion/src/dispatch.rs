@@ -206,8 +206,11 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         let custom = route.spec.is_some() || generated;
         let source = &name;
         let generated_spec;
+        let mut native_curl=None;
         let spec = if generated {
-            generated_spec = crate::native::curl_spec(asset, recipe)?;
+            let(value,report)=crate::native::curl_spec(asset,recipe,&rig.joint_intents)?;
+            generated_spec=value;
+            native_curl=Some(report);
             &generated_spec
         } else if let Some(compiled) = &route.spec {
             compiled
@@ -407,6 +410,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,"gait":route.gait,"ops":ops_report,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
             "diagnostics":diagnostics});
+        if let Some(curl)=native_curl{report["nativeCurl"]=curl;}
         if let Some(from) = underlay {
             report["underlay"] = json!(from);
             if from == "rest" {

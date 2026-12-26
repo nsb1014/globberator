@@ -9,8 +9,12 @@ fn body(depth: f64, radii: Value) -> Value {
     let mut r = common::blank(&[[0.6, -0.45, 0.16, 0.18], [0.6, -0.1, 0.18, 0.21], [0.61, 0.25, 0.17, 0.2], [0.66, 0.55, 0.1, 0.12]], &["pelvis", "belly", "ribs", "head"]);
     r["clay"] = json!({"voxel": 0.012, "smoothing": 3, "weightFalloff": 0.03});
     r["limbs"] = json!([common::limb("fore", "leg", json!(["r2", "r3", 0.1]), -10.0, depth, json!([[0.05, -0.2, -0.06], [0, -0.2, 0.07], [0, -0.15, 0.03]]), radii)]);
+    for side in ["L","R"]{
+        r["rig"]["constraints"][format!("fore_0_{side}")]=json!({"type":"hinge","axis":[1,0,0],"min":-30,"max":0});
+    }
     let swing = |a: f64| json!([[0, 0, 0, 0], [1, a, 0, 0], [2, 0, 0, 0]]);
     common::clip(&mut r, json!({"bone:fore_0_L.rotation": swing(-30.0), "bone:fore_0_R.rotation": swing(-30.0)}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r
 }
 fn seated() -> Value { body(0.5, json!([0.1, 0.07, 0.045, 0.035])) }
@@ -42,7 +46,7 @@ fn a_seated_shoulder_swells_from_the_ribs_and_swings_whole() {
     let start = common::glb_world_at(&file, Some("press"), 0.0);
     assert_eq!(skin.meshes.len(), 3);
     for (lod, (m, out)) in skin.meshes.iter().zip(&stuck.meshes).enumerate() {
-        // The clip plays on the standing pose, which is a little lower. Take that off.
+        // Remove any whole-body vertical shift; measure the shoulder itself.
         let down = sub(pose["pelvis"].0, skin.binds[skin.joints.iter().position(|j| j == "pelvis").unwrap()]);
         let posed: Vec<V3> = (0..m.positions.len()).map(|v| sub(skin.posed(m, v, &pose), down)).collect();
         let kept = volume(&posed, m) / volume(&m.positions, m);

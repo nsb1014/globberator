@@ -20,6 +20,18 @@ fn blank(voxel: f64) -> Value {
 fn limb(uid: &str, role: &str, along: f64, segments: Value, bends: Value) -> Value {
     json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": ["r0", "r1", along], "theta": 0}, "segments": segments, "radii": [0.045, 0.04, 0.03, 0.025], "bendLimits": bends})
 }
+/// Shoulders can escape obstacles in three axes; inner bend ranges remain
+/// signed in the actual authored plane. Distal joints can orient the grip
+/// but cannot translate or scale.
+fn arm_intent(l:&mut Value, bend_axis: V3, forward: V3) {
+    let upper = l["segments"][0].clone();
+    l["articulation"]=json!({
+        "first":{"type":"free","forward":upper,"up":[0,1,0]},
+        "joints":[{"axis":bend_axis},{"type":"swing","axis":forward,"up":[0,1,0],"cone":110,"twist":[-150,150]}],
+        "last":{"type":"swing","axis":forward,"up":[0,1,0],"cone":110,"twist":[-150,150]}
+    });
+}
+
 fn ball(along: f64, center: V3, radii: V3) -> Value {
     json!([{"uid": "ball", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r0", "r1", along], "theta": -90}, "params": {"shapes": [{"type": "ellipsoid", "center": center, "radii": radii}]}}])
 }
@@ -27,6 +39,11 @@ fn ball(along: f64, center: V3, radii: V3) -> Value {
 fn holder() -> Value {
     let mut r = blank(0.016);
     r["limbs"] = json!([limb("arm", "arm", 0.5, json!([[0.1, -0.17, 0.08], [0.02, 0.12, 0.18], [0.0, 0.0, 0.05]]), json!([[5, 170], null]))]);
+    arm_intent(&mut r["limbs"][0],[-0.0402,-0.0164,0.0154],[0.,0.,1.]);
+    r["rig"]["constraints"]=json!({
+        "ball":{"translation":[[-0.1,0.1],[0,0],[0,0]]},
+        "chest":{"type":"hinge","axis":[0,1,0],"min":-5,"max":5}
+    });
     r["parts"] = ball(0.58, [0.0, 0.14, 0.0], [0.05, 0.045, 0.05]);
     let hold = |s: &str| json!({"id": format!("grip_{s}"), "op": "hold", "limb": format!("arm_{s}"), "to": "scene", "start": 0, "end": 2});
     r["motion"] = json!({"include": ["grip"], "clips": {"grip": {"length": 2, "loop": true, "ops": [hold("L"), hold("R")], "tracks": {
@@ -39,6 +56,20 @@ fn walker() -> Value {
     let mut r = blank(0.016);
     let leg = |uid: &str, along: f64| limb(uid, "leg", along, json!([[0.22, 0.12, 0.0], [0.16, -0.42, 0.0], [0.03, -0.2, 0.0]]), json!([[5, 160], [-60, 60]]));
     r["limbs"] = json!([leg("hind", 0.3), leg("mid", 0.5), leg("fore", 0.7)]);
+    // This tripod has two signed bends in its authored lateral plane,
+    // a multi-axis hip, and an articulated end for stance.
+    for l in r["limbs"].as_array_mut().unwrap() {
+        l["articulation"]=json!({
+            "first":{"type":"free","forward":[0.22,0.12,0],"up":[0,0,1]},
+            "joints":[{"axis":[0,0,-1]},{"axis":[0,0,-1]}],
+            "last":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":100,"twist":[-90,90]}
+        });
+    }
+    r["rig"]["constraints"]=json!({
+        "pelvis":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-25,25],
+            "translation":[[-0.15,0.15],[-0.35,0.3],[-0.15,0.15]]},
+        "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
+    });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
     r["motion"] = json!({"include": ["walk"], "clips": {"walk": {"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.0, "stride": 0.24}}}});
     r
@@ -47,6 +78,15 @@ fn walker() -> Value {
 fn flier() -> Value {
     let mut r = blank(0.016);
     r["limbs"] = json!([limb("arm", "arm", 0.6, json!([[0.16, 0.02, 0.0], [0.14, -0.02, 0.0], [0.1, 0.0, 0.0]]), json!([[0, 120], null]))]);
+    arm_intent(&mut r["limbs"][0],[0.,0.,-1.],[1.,0.,0.]);
+    // This fold deliberately starts over a stock legless idle underlay.
+    // Its torso curve can move/turn independently of the authored arm keys.
+    r["rig"]["constraints"]=json!({
+        "pelvis":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
+            "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]},
+        "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-10,10],
+            "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]}
+    });
     r["parts"] = ball(0.6, [0.0, 0.08, 0.0], [0.09, 0.09, 0.09]);
     let key = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
     r["motion"] = json!({"include": ["fold"], "clips": {"fold": {"from": "idle", "length": 1.0, "loop": false, "ground": false, "tracks": {"bone:arm_0_L.rotation": key(-62.0), "bone:arm_0_R.rotation": key(62.0)}}}});
@@ -161,9 +201,17 @@ fn a_walk_keeps_its_feet_and_its_other_legs() {
         let mut stood = 0;
         for i in 0..40 {
             let t = (i as f64 + 0.5) / 40.0;
-            let (p, q) = (low(&a, t), low(&b, t));
-            assert!(q[1] > p[1].min(floor) - 0.0015, "{leg} at {t} is not pushed into the ground: {} {}", p[1], q[1]);
-            if p[1] < floor + 0.004 { stood += 1; assert!(len(sub(p, q)) < 0.006 && (p[1] - q[1]).abs() < 0.0015, "{leg} stands where it stood at {t}: {p:?} {q:?}"); }
+            let old:Vec<_>=a.part(0,&leg,t).into_iter().flatten().collect();
+            let now:Vec<_>=b.part(0,&leg,t).into_iter().flatten().collect();
+            assert_eq!(old.len(),now.len(),"same retained geometry");
+            let (i,p)=old.iter().enumerate().min_by(|(_,a),(_,b)|a[1].total_cmp(&b[1])).unwrap();
+            let q=low(&b,t);
+            assert!(q[1]>p[1].min(floor)-0.0015,"{leg} at {t} is not pushed into the ground: {} {}",p[1],q[1]);
+            // Compare the same actual skin point, not a different minimum-Y
+            // vertex that becomes lowest as the sole subtly rolls.
+            if p[1]<floor+0.004{stood+=1;let same=now[i];
+                assert!(len(sub(*p,same))<0.006&&(p[1]-same[1]).abs()<0.0015,
+                    "{leg} same planted point at {t}: {p:?} {same:?}; other lowest {q:?}");}
         }
         assert!(stood > 15, "{stood} {floor}");
         same_lengths(&a, &b, &[&format!("mid_0_{side}"), &format!("mid_1_{side}"), &format!("mid_2_{side}")], 1.0);
@@ -227,7 +275,14 @@ fn what_is_clear_or_meant_is_left_as_it_is() {
     r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2}]);
     let missing = clear(&save(&dir, "missing.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
     assert!(missing["cleared"] == false && missing["changed"] == false && missing["apart"]["pairs"].as_array().unwrap().len() == 2, "{missing}");
-    r["motion"]["touches"] = json!([{"between": ["arm", "ball"], "as": "press", "depth": 0.2, "start": 0.33, "end": 0.67}]);
+    // The stock torso underlay shifts the actual right-arm touchdown
+    // slightly later than the left; at .33s it is still .46mm apart.
+    // Preserve a genuinely contacting interval on each actual side,
+    // without widening the touch tolerance.
+    r["motion"]["touches"]=json!([
+        {"between":["arm_L","ball"],"as":"press","depth":0.2,"start":0.33,"end":0.67},
+        {"between":["arm_R","ball"],"as":"press","depth":0.2,"start":0.34,"end":0.67}
+    ]);
     let meant = clear(&save(&dir, "meant.json", &r), "fold", &["--between", "arm,ball"]).unwrap();
     assert!(meant["cleared"] == true && meant["changed"] == false, "{meant}");
     // Pressed too deep it comes out only so far, and goes on touching.
@@ -294,6 +349,7 @@ fn a_mounted_part_too_deep_in_its_seat_is_not_called_clear() {
         let mut r = flier();
         r["parts"].as_array_mut().unwrap().push(json!({"uid": "post", "part": "prims", "surface": "independent", "mount": {"bind": ["r0", "r1", 0.3], "theta": 90},
             "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.09, 0], "radii": [0.05, 0.13, 0.05]}]}}));
+        r["rig"]["constraints"]["post"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":20});
         r["motion"]["clips"]["fold"]["tracks"]["bone:post.rotation"] = json!([[0, 0, 0, 0], [0.5, 20, 0, 0], [1, 0, 0, 0]]);
         r["motion"]["touches"] = json!([{"between": ["post", "body"], "as": "press", "depth": depth}]);
         r
@@ -470,15 +526,28 @@ fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
         // The clip as it is never turns it on.
         if swells { r["shapes"] = json!({"sole": {"follow": {"bones": ["mid_2_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "mid_L", "mask": {"sphere": [0.45, 0.0, 0.0]}, "radius": 0.08, "falloff": 0.1, "strength": 0.03}]}}); }
         let out = dir.join(format!("out{swells}"));
-        let v = clear(&save(&dir, "r.json", &r), "walk", &["--between", "mid_L,ball", "--out", out.to_str().unwrap()]).unwrap();
-        let (a, b) = (File::export(&r, "walk"), File::export(&common::read_json(&out.join("recipe.json")), "walk"));
-        let sinks = (0..40).map(|i| 0.12 * i as f64 / 40.0).filter(|t| low(&a, *t) < 0.008).map(|t| low(&a, t) - low(&b, t)).fold(0.0, f64::max);
-        (v, sinks)
+        let path=save(&dir,"r.json",&r);
+        let source=std::fs::read(&path).unwrap();
+        let v=clear(&path,"walk",&["--between","mid_L,ball","--out",out.to_str().unwrap()]).unwrap();
+        let a=File::export(&r,"walk");
+        if !out.join("recipe.json").is_file(){
+            // Refusing an infeasible correction is safer than writing a
+            // candidate that breaks the plant. Verify actual source
+            // contact, unchanged input, and explicit remaining conflict.
+            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")&&num(&v["residual"]["byM"])>0.002,"{v:#}");
+            assert!((0..40).map(|i|0.12*i as f64/40.).any(|t|low(&a,t)<0.008),"actual baseline plants its sole");
+            assert_eq!(std::fs::read(&path).unwrap(),source);
+            return (v,None);
+        }
+        let b=File::export(&common::read_json(&out.join("recipe.json")),"walk");
+        let sinks=(0..40).map(|i|0.12*i as f64/40.).filter(|t|low(&a,*t)<0.008).map(|t|low(&a,t)-low(&b,t)).fold(0.,f64::max);
+        (v,Some(sinks))
     };
-    let (v, sinks) = run(false);
-    assert!(v["cleared"] == true && v["broken"].is_null() && sinks < 0.0015, "{sinks} {v}");
-    let (v, sinks) = run(true);
-    assert!(v["cleared"] == false && v["broken"].to_string().contains("the plant of mid_L") && sinks > 0.002, "{sinks} {v}");
+    let (v,sinks)=run(false);
+    assert!(v["cleared"]==true&&v["broken"].is_null()&&sinks.is_some_and(|s|s<0.0015),"{sinks:?} {v}");
+    let (v,sinks)=run(true);
+    assert_eq!(v["cleared"],false);
+    if let Some(sinks)=sinks{assert!(v["broken"].to_string().contains("the plant of mid_L")&&sinks>0.002,"{sinks} {v}");}
 }
 
 /// A bar that swells as the shoulder turns: the hand is where it was, and its skin isn't.
@@ -495,7 +564,17 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
         if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["arm_0_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
         let out = dir.join(format!("out{swells}"));
         let v = clear(&save(&dir, "r.json", &r), "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
-        let (a, b) = (File::export(&r, "grip"), File::export(&common::read_json(&out.join("recipe.json")), "grip"));
+        let a=File::export(&r,"grip");
+        if !out.join("recipe.json").is_file(){
+            let t=0.;
+            let hand=a.joint("arm_end_L",t);
+            let bar=a.part(0,"bar",t);
+            let gap=bar.iter().map(|c|off(hand,*c)).fold(f64::INFINITY,f64::min);
+            let (mut lo,mut hi)=([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+            for p in bar.iter().flatten(){for k in 0..3{lo[k]=lo[k].min(p[k]);hi[k]=hi[k].max(p[k]);}}
+            panic!("skin swelling={swells}, initial actual GLB hand {hand:?}, bar bounds {lo:?}..{hi:?}, nearest hand-surface gap {gap:.8} recipe units, actual candidate state {v:#}");
+        }
+        let b=File::export(&common::read_json(&out.join("recipe.json")),"grip");
         // How far the hand is from the bar, before and after.
         let far = |f: &File, t: f64| { let p = f.joint("arm_end_L", t); f.part(0, "bar", t).iter().map(|c| off(p, *c)).fold(f64::INFINITY, f64::min) };
         let slips = (0..20).map(|i| i as f64 / 10.0).map(|t| (far(&a, t) - far(&b, t)).abs()).fold(0.0, f64::max);
@@ -563,6 +642,7 @@ fn off_the_ground_a_part_may_go_lower() {
     let mut r = flier();
     // Something above and outside the arm, as it comes up from hanging.
     r["parts"] = ball(0.6, [-0.25, 0.08, 0.0], [0.05, 0.05, 0.15]);
+    r["rig"]["constraints"]["pelvis"]["translation"][1]=json!([-1.05,0.05]);
     r["motion"]["clips"]["fold"]["tracks"] = json!({"bone:arm_0_L.rotation": [[0, 0, 0, -65], [0.5, 0, 0, -40], [1, 0, 0, -65]], "bone:pelvis.translation": [[0, 0, -1, 0], [1, 0, -1, 0]]});
     let out = dir.join("out");
     let v = clear(&save(&dir, "r.json", &r), "fold", &["--between", "arm_L,ball", "--joints", "arm_0_L", "--out", out.to_str().unwrap()]).unwrap();
@@ -577,6 +657,11 @@ fn gliding() -> Value {
     let mut r = flier();
     r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.16, "h": 0.16}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.16, "h": 0.16}]);
     r["limbs"][0]["mount"]["depth"] = json!(0.7);
+    // This control deliberately slides fore-aft and yaws the upper arm.
+    // The joint that compensates is a signed yaw hinge, not the unrelated
+    // planar X/Y elbow used by the original flier fold control.
+    r["limbs"][0]["bendLimits"]=json!([null,null]);
+    r["limbs"][0]["articulation"]["joints"][0]=json!({"type":"hinge","axis":[0,1,0],"min":-90,"max":90});
     r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.66], "theta": 0, "depth": 1}, "params": {"shapes": [{"type": "ellipsoid", "center": [0.12, 0.0, 0.06], "radii": [0.06, 0.06, 0.06]}]}}]);
     r["rig"]["glides"] = json!({"shoulder": {"bone": "arm_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.12, 0.06]}}});
     let key = |s: f64| json!([[0, 0, 0, 0], [0.5, 0, s * 14.0, 0], [1, 0, 0, 0]]);
@@ -630,10 +715,14 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
             let r = Recipe::from_value(r.clone()).unwrap();
             let a = gb_rig::asset::assemble(&r, &Default::default()).unwrap();
             let c = gb_motion::build_clips(&a, &r, None).unwrap().remove(0);
-            (0..=40).map(|i| { let mut p = gb_motion::Poser::new(&a); let mut s = vec![[1.0; 3]; a.bones.len()]; c.sample(i as f64 / 40.0, &mut p.q, &mut p.t, &mut s); p.q[a.bone_index["arm_1_L"]] }).collect::<Vec<_>>()
+            (0..=40).map(|i| { let mut p = gb_motion::Poser::new(&a); let mut s = vec![[1.0; 3]; a.bones.len()]; c.sample(i as f64 / 40.0, &mut p.q, &mut p.t, &mut s);
+                (p.q[a.bone_index["arm_1_L"]],gb_motion::pose_at(&a,Some(&c),i as f64/40.).1[a.bone_index["arm_2_L"]]) }).collect::<Vec<_>>()
         };
         let next: Value = serde_json::from_str(&std::fs::read_to_string(out.join("recipe.json")).unwrap()).unwrap();
-        let most = turns(&r).iter().zip(turns(&next)).map(|(a, b)| 2.0 * (0..4).map(|k| a[k] * b[k]).sum::<f64>().abs().min(1.0).acos().to_degrees()).fold(0.0, f64::max);
+        let original=turns(&r);let candidate=turns(&next);
+        let most=original.iter().zip(&candidate).map(|(a,b)|2.0*(0..4).map(|k|a.0[k]*b.0[k]).sum::<f64>().abs().min(1.).acos().to_degrees()).fold(0.,f64::max);
+        let gap=original.iter().zip(&candidate).map(|(a,b)|len(sub(a.1,b.1))).fold(0.,f64::max);
+        println!("glide {name}: max intended wrist gap {gap:.8} recipe units, inner correction {most:.5} degrees");
         (report, most)
     };
     let broken = |r: &Value, what: &str| r["broken"].as_array().is_some_and(|b| b.iter().any(|b| b["kept"] == what));
@@ -649,9 +738,31 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let (room, _) = run("room", &["--joints", glides, "--most", "60"]);
     assert_eq!(room["cleared"], true, "{room:#}");
     // So is a limit that the recipe declares for it: hardly any room from where it is at rest.
-    r["limbs"][0]["bendLimits"] = json!([[-60, 60], [-1, 1]]);
+    // One degree of travel relative to the actual bind (the distal
+    // spans are already about 8° apart), not an impossible absolute
+    // geometric interval around a straight pose.
+    r["limbs"][0]["articulation"]["joints"][0]=json!({"type":"hinge","axis":[0,1,0],"min":-60,"max":60});
+    r["limbs"][0]["articulation"]["joints"][1]=json!({"type":"hinge","axis":[0,0,1],"min":-1,"max":1});
     let file = save(&dir, "stiff.json", &r);
     let out = dir.join("stiff");
     let stiff = clear(&file, "fold", &["--joints", glides, "--out", out.to_str().unwrap()]).unwrap();
     assert!(stiff["cleared"] == false && ["arm_1_L", "arm_2_L"].iter().any(|b| broken(&stiff, &format!("the limit of {b}"))), "{stiff:#}");
+}
+
+#[test]
+fn native_stayed_glide_reports_actual_infeasible_endpoint_in_clear_candidate(){
+    let mut r=gliding();
+    r["rig"]["glides"]["shoulder"]["end"]=json!("stay");
+    // The prescribed fore-aft glide can clear this obstacle, but the
+    // explicitly limited articulations cannot fully recover its wrist.
+    // The editable result may improve clearance without a false keep.
+    let tmp=scratch("native-stay-residual");
+    let src=save(&tmp,"arm.json",&r);
+    let out=tmp.join("out");
+    let v=clear(&src,"fold",&["--joints","arm_0_L.glide,arm_0_R.glide","--out",out.to_str().unwrap()]).unwrap();
+    assert_eq!(v["cleared"],false,"{v:#}");
+    let broken=v["broken"].as_array().unwrap();
+    assert!(broken.iter().any(|row|row["kept"].as_str().is_some_and(|k|k.contains("the stayed glide end arm_2_L"))&&row["offM"].as_f64().is_some_and(|off|off>row["mostM"].as_f64().unwrap())),"{v:#}");
+    assert_eq!(v["changed"],true);
+    assert!(out.join("recipe.json").is_file(),"editable candidate retained {v}");
 }

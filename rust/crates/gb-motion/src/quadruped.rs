@@ -62,7 +62,7 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
     let recipe=&*recipe.expanded()?;
     let mut posed = posed_unchecked(asset, recipe, only,table)?;
     let mut clips = posed.clone();
-    let off = answer(asset, recipe, &mut clips)?;
+    let off = answer(asset, recipe, &mut clips,table)?;
     let again: Vec<usize> = (0..clips.len()).filter(|&i| off[i].iter().any(|o| o.shows())).collect();
     if again.is_empty() { for (c, o) in clips.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); } crate::intent::require_baked_table(asset,table,&clips)?; return Ok(clips); }
     // Dents, pads and shapes that follow a bend have moved skin that something holds. Pose those
@@ -78,7 +78,7 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
         let (from, before) = match clips.iter().position(|c| c.name == name) { Some(k) => (&clips[k], &posed[k].shapes), None => {
             own = posed_unchecked(asset, recipe, Some(std::slice::from_ref(&name)),table)?;
             let before = own[0].shapes.clone();
-            answer(asset, recipe, &mut own)?;
+            answer(asset, recipe, &mut own,table)?;
             own.push(Clip { shapes: before, ..own[0].clone() });
             (&own[0], &own[1].shapes)
         } };
@@ -91,7 +91,7 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
     }
     let names: Vec<String> = again.iter().map(|&i| clips[i].name.clone()).collect();
     for c in posed_unchecked(&known, recipe, Some(&names),table)? { if let Some(k) = posed.iter().position(|p| p.name == c.name) { posed[k] = Clip { pressed: clips[k].pressed.clone(), ..c }; } }
-    let off = answer(asset, recipe, &mut posed)?;
+    let off = answer(asset, recipe, &mut posed,table)?;
     for (c, o) in posed.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); }
     crate::intent::require_baked_table(asset,table,&posed)?;
     Ok(posed)
@@ -99,21 +99,22 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
 
 /// What answers to a posed clip.
 pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
-    let off = answer(asset, recipe, clips)?;
+    let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
+    let off = answer(asset, recipe, clips,&table)?;
     for (c, o) in clips.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); }
-    crate::intent::require_baked(asset,recipe,clips)?;
+    crate::intent::require_baked_table(asset,&table,clips)?;
     Ok(())
 }
 
 /// Everything that answers to a posed clip, in this order, and how far that leaves each
 /// clip's grips from what they hold.
-fn answer(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<Vec<Vec<crate::anim::grip::Miss>>> {
+fn answer(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip],table:&gb_rig::joint_limits::JointTable) -> Result<Vec<Vec<crate::anim::grip::Miss>>> {
     let before: Vec<_> = clips.iter().map(|c| c.shapes.clone()).collect();
     // Roots that glide go back to their places, for whatever has moved the body since.
     let glides = crate::glides::Glides::new(asset);
-    let links = crate::links::Links::new(asset);
+    let links = crate::links::Links::with_table(asset,table);
     if !glides.is_empty() {
-        let rig = crate::anim::rig::AnimRig::from_asset(asset, recipe).ok();
+        let rig = crate::anim::rig::AnimRig::from_asset_with_table(asset, recipe,table.clone()).ok();
         // Skin that comes on with a bend carries a root too, so that has to be known first.
         let follows = asset.layout.shapes.iter().any(|s| s.follow.is_some());
         clips.par_iter_mut().for_each(|c| {

@@ -627,7 +627,7 @@ impl Case<'_> {
         let (t, by) = (self.times[far], turns[far]);
         report["bends"] = json!({"deg": round_dp(len(by).to_degrees(), 2), "time": r(t)});
         ensure!(len(by) >= 5f64.to_radians(), "{name} turns {:.1} degrees at most in {}, which spoils no skin. Name the joint that bends, or the time with --from and --to", len(by).to_degrees(), a.clip);
-        let past = ranges(self.recipe, asset)?.0[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
+        let past = ranges(self.recipe, asset)?[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
         if past > 0.5 { report["first"] = json!(format!("{name} is bent {past:.1} degrees past its limit at {t:.3}s. Put the clip right first: a shape would only hide it.")); }
         let (mut free, two) = around_joint(asset, b);
         hold(asset, &mut free, self.enough);

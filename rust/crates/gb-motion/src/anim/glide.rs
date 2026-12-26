@@ -39,6 +39,12 @@ pub fn limbs(rig: &AnimRig, grips: &[usize]) -> Vec<Option<(usize, Vec<usize>)>>
     }).collect()
 }
 
+/// Actual held endpoint chosen by the same native stay solver. A missing
+/// row means this glide deliberately carries its end freely.
+pub fn endpoints(rig:&AnimRig,grips:&[usize])->Vec<Option<usize>>{
+    limbs(rig,grips).into_iter().map(|v|v.map(|(_,bones)|bones[super::hold::end(bones.len())])).collect()
+}
+
 /// How long the limb is that hangs from each glide.
 pub fn length(rig: &AnimRig, li: usize) -> f64 { rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }
 

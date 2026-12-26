@@ -19,6 +19,10 @@ fn worm() -> Value {
             {"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.3, 0.29, 0.3]}, {"type": "ellipsoid", "subtract": true, "center": [0, 0, 0.02], "radii": [0.24, 0.23, 0.24]},
             {"type": "cone", "subtract": true, "a": [0, 0, 0.1], "b": [0, 0, 0.5], "r": [0.17, 0.17]}]}},
         {"uid": "stalk", "part": "prims", "on": "shell", "params": {"shapes": [{"type": "cone", "a": [0, 0.25, 0], "b": [0, 0.5, 0], "r": [0.04, 0.03]}]}}]);
+    // Only the body travels forward and the shell counters that motion
+    // to stay in the scene. Their orientations and other axes remain fixed.
+    common::intent(&mut r,"pelvis",json!({"translation":[[0,0],[0,0],[0,1.5]]}));
+    common::intent(&mut r,"shell",json!({"translation":[[0,0],[0,0],[-1.5,0]]}));
     r["motion"] = json!({"include": ["leave"], "clips": {"leave": {"length": 1,
         "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 1.5]]}, "ops": [{"id": "stay", "op": "hold", "bone": "shell", "to": "scene"}]}}});
     r
@@ -87,6 +91,8 @@ fn an_object_may_stand_apart_but_must_hold_together() {
 fn an_object_needs_a_bone() {
     let mut r = worm();
     r["parts"] = json!([{"uid": "ball", "part": "blob", "surface": "separate", "mount": {"bind": ["tail", "mid", 0], "theta": 90}, "params": {"radii": [0.1, 0.1, 0.1]}}]);
+    // This intentionally missing-bone fixture no longer has a shell.
+    r["rig"]["constraints"].as_object_mut().unwrap().remove("shell");
     let e = build(&r).err().unwrap().to_string();
     assert!(e.contains("ball") && e.contains("bone of its own"), "{e}");
 }

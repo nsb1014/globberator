@@ -31,20 +31,20 @@ fn an_empty_selection_is_a_no_op_in_both_modes() {
     r["sculpt"] = json!({"ops": [{"id": "nothing", "op": "inflate", "frame": {"station": "mid"},
         "mask": {"intersect": [{"sphere": [-0.1, 0, 0], "radius": 0.02}, {"sphere": [0.1, 0, 0], "radius": 0.02}]}, "falloff": 0.01, "strength": 0.01}]});
     let path = write(&tmp, "empty", &r);
-    let build = |p: &Path, out: &str, mode: &str| -> (String, Value) {
+    let build = |p: &Path, out: &str, mode: &str| -> (PathBuf, Value) {
         let o = tmp.join(out);
         let v = cli(&["check", &s(p), "--out", &s(&o), "--no-anim", "--voxel", "0.01", "--lods", "4000,1600,700", "--sculpt", mode]).unwrap();
-        (digest(&o.join("swimmer.glb")), v)
+        (o.join("swimmer.glb"), v)
     };
     let (want, _) = build(&base, "base", "bounded");
     for mode in ["bounded", "dense"] {
         let (got, check) = build(&path, mode, mode);
-        assert_eq!(got, want, "{mode} build differs from the baseline");
+        same_export_except_source(&want,&got);
         let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
         assert_eq!(gate["pass"], true, "{gate}");
         assert_eq!(gate["detail"]["warnings"][0]["code"], "sculpt.noEffect", "{gate}");
     }
-    eprintln!("evidence: disjoint intersected spheres (x -0.1 and +0.1, r 0.02, falloff 0.01, voxel 0.01) build the baseline GLB {} in bounded and dense mode, with sculpt.noEffect", &want[..12]);
+    eprintln!("evidence: disjoint intersected spheres (x -0.1 and +0.1, r 0.02, falloff 0.01, voxel 0.01) build the baseline GLB {} in bounded and dense mode, with sculpt.noEffect", &digest(&want)[..12]);
 }
 
 /// A paired noise op samples in each side's op-local frame, so equal seeds

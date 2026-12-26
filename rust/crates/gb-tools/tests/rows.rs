@@ -207,8 +207,12 @@ fn an_uneven_row_is_uneven_in_the_exported_file() {
     r["limbs"] = json!([]);
     r["rig"].as_object_mut().unwrap().remove("constraints");
     r["rig"]["constraints"]["pelvis"]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":25});
-    // Whisker physics motion needs its own actual generated-chain intent;
-    // this fixture edit only declares the authored trunk turn.
+    // Native appendage dynamics have a deliberate 15-degree default
+    // angular excursion. Both moving spans, not their terminal sockets,
+    // receive that bounded stable frame.
+    for k in 1..=6 { for side in ["L","R"] { for bone in [format!("whisker_{k}_{side}"),format!("whisker_{k}_1_{side}")] {
+        r["rig"]["constraints"][bone]=json!({"type":"swing","axis":[0,1,0],"up":[0,0,1],"cone":15,"twist":[-15,15]});
+    } } }
     r["parts"] = json!([{"uid": "whisker", "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": at(0.2), "theta": 10}, "inset": 0.01,
         "params": {"pitch": 0, "chain": [[0, 0, 0], [0, 0.1, 0], [0, 0.2, 0]], "dynamics": {"freq": 1.5, "damping": 0.3},
             "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.2, 0], "r": [0.012, 0.008]}]},

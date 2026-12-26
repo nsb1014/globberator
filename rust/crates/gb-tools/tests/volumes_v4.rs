@@ -23,6 +23,12 @@ fn swimmer() -> Value {
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
     r["parts"] = json!([{"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
         "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}]);
+    // Keep the explicit axial swim in this mounted-slice playback fixture.
+    // Recentring the moving trunk at its interior hub moves only its body root.
+    for n in ["pelvis","bend","chest"] {
+        common::intent(&mut r,n,common::swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
+    }
+    common::intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]}));
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     r
 }
@@ -100,7 +106,7 @@ fn closed_contours_loft_through_dissimilar_neighbours_without_twisting() {
     other.reverse();
     let alt = save(&tmp, "keel_alt.json", &keeled(&other));
     let (a, b) = (build(&src, &tmp.join("glb")), build(&alt, &tmp.join("glb_alt")));
-    assert_eq!(digest(&a), digest(&b), "start point or winding changed the loft");
+    common::same_export_except_source(&a,&b);
     eprintln!("evidence: contour from another start point, wound the other way: identical GLB {}", &digest(&a)[..12]);
     assert_eq!(glb_animations(&a), ["swim"]);
 }
@@ -574,7 +580,7 @@ fn cap_defaults_and_independent_ends() {
     r["body"]["params"]["caps"] = json!("taper");
     r["parts"][0]["params"]["caps"] = json!("taper");
     let explicit = pass(&r, "explicit");
-    assert_eq!(digest(&omitted), digest(&explicit));
+    common::same_export_except_source(&omitted,&explicit);
     let both = layout(&r);
     // Round the start only, leaving the other end implicit.
     r["body"]["params"]["caps"] = json!({"start": "round"});

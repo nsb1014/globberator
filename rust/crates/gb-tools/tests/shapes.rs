@@ -80,7 +80,7 @@ fn a_pouch_fills_the_same_at_every_detail_level() {
 
 #[test]
 fn two_expressions_come_from_drivers_and_each_side_is_its_own() {
-    let b = build(recipe(shapes(), json!({"base": "idle", "overlay": {"driver:smile_R": [[0, 0], [0.5, 1], [1, 0]], "shape:pouch": [[0, 0.5]]}}))).unwrap();
+    let b = build(recipe(shapes(), json!({"from": "rest", "length":1, "loop":true, "overlay": {"driver:smile_R": [[0, 0], [0.5, 1], [1, 0]], "shape:pouch": [[0, 0.5]]}}))).unwrap();
     assert_eq!((&b.report["shapes"]["cheek_R"], &b.report["shapes"]["pouch"]), (&json!([0.0, 1.0]), &json!([0.5, 0.5])));
     assert!(b.report["shapes"].get("cheek_L").is_none());
     let both = build(recipe(shapes(), json!({"length": 1, "tracks": {"driver:smile": [[0, 1]]}}))).unwrap();
@@ -236,7 +236,7 @@ fn a_shape_follows_the_turn_that_is_exported() {
     let mut jaw = gb_tools::ops::new_recipe("jaw", "blank").unwrap();
     jaw["clay"]["voxel"] = json!(0.02);
     jaw["skeleton"] = json!({"joints": [
-        {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1], "constraint":{"type":"hinge","axis":[1,0,0],"min":0,"max":30}}, {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02]}, {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2]}]});
+        {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1], "constraint":{"type":"hinge","axis":[1,0,0],"min":0,"max":30}}, {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02],"constraint":{"type":"hinge","axis":[1,0,0],"min":-180,"max":180}}, {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2],"constraint":{"type":"hinge","axis":[1,0,0],"min":-180,"max":180}}]});
     jaw["rig"]["links"] = json!({"jaw": {"axis": [1, 0, 0], "follow": ["rod", "beak"], "pins": [{"at": [0, 0.33, 0.78], "joins": ["rod", "beak"]}]}});
     jaw["motion"] = json!({"include": ["act"], "clips": {"act": {"length": 1, "loop": true, "tracks": {"bone:crank.rotation": [[0, 0, 0, 0], [0.5, 30, 0, 0], [1, 0, 0, 0]]}}}});
     for (mut r, bone, tries) in [(turned, "chest", [[0, 0, 40], [0, 0, -40], [40, 0, 0], [-40, 0, 0]]), (jaw, "beak", [[40, 0, 0], [-40, 0, 0], [20, 0, 0], [-20, 0, 0]])] {
@@ -263,7 +263,8 @@ fn a_hold_goes_with_skin_that_follows_a_bend() {
         common::intent(&mut r,"chest",json!({"type":"hinge","axis":[0,0,1],"min":0,"max":20}));
         let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
         r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [ids[0], ids[ids.len() - 1], 0.8], "theta": 0},
-            "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02]}]);
+            "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02],
+            "articulation":{"each":common::swing([0.,-1.,0.],[0.,0.,1.],100.,[-65.,65.]),"last":{"type":"fixed"}}}]);
         let b = build(r).unwrap();
         // How far the skin under the hand really goes, in the file.
         let hand = b.plain.joint_transforms(Some("act"), 0.9).unwrap().into_iter().find(|j| j.name == "arm_end_L").unwrap().position;

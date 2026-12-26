@@ -5,7 +5,8 @@
 //! itself. The weights are those of `rig mass`, the joints keep the recipe's limits, and Rapier solves them (see
 //! `gb_physics`). Or hands and feet are held where the clip has them, and the body hangs from those and goes where that
 //! takes it. Where the clip already has a spring on the part, the answer takes its place.
-use super::clear::{ranges, Range};
+use super::clear::{ranges_from_table, Range};
+use gb_rig::joint_limits::{JointTable,Limit,hinge_angle,project};
 use super::*;
 use gb_motion::correct::{self, Curve};
 use gb_motion::dynamics::{still_inside, Chain, DynParams};
@@ -180,11 +181,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     ensure!(n > 2 && d > 0.0, "{} has no motion to swing with", a.clip);
     let times: Vec<f64> = (0..n).map(|f| d * f as f64 / (n - 1) as f64).collect();
     let fps = (n - 1) as f64 / d;
-    let (range, mut hinge) = ranges(&recipe, &asset)?;
-    // A knee or elbow bends one way without being told. A tail, a neck or an ear bends every way unless its limits say otherwise.
-    if asset.layout.spine.is_some() && !asset.layout.limbs.is_empty() {
-        for l in gb_motion::anim::AnimRig::from_asset(&asset, &recipe)?.limbs { if !matches!(l.role.as_str(), "leg" | "arm") { for b in l.bones { hinge[b] = None; } } }
-    }
+    let joint_table=JointTable::new(&asset,&recipe)?;
+    let range=ranges_from_table(&joint_table);
     // A whole limp body without limits would fold up in ways that none does.
     let most = a.most.or((!a.limp || hangs).then_some(MOST)).unwrap_or(180.0);
     let (freq, damping) = (if a.limp { 0.0 } else { a.freq.unwrap_or(2.0) }, a.damping.unwrap_or(0.3));
@@ -206,7 +204,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         }
         let m = together(&own);
         let on = asset.bones[*b].parent.and_then(at);
-        let (axis, one) = match &range[*b] { Range::Turn(crate::reach::Limit::Hinge { axis, .. }) | Range::Bend { axis, .. } => (Some(*axis), true), Range::Turn(crate::reach::Limit::Swing { axis, .. }) => (Some(*axis), false), _ => (hinge[*b], hinge[*b].is_some()) };
+        let (axis, one) = match &range[*b] { Range::Turn(crate::reach::Limit::Hinge { axis, .. }) => (Some(*axis), true), Range::Turn(crate::reach::Limit::Swing { axis, .. }) => (Some(*axis), false), _ => (None, false) };
         links.push(Link { on, joint: on.map_or([0.0; 3], |_| scale(joint(*b), s)), mass: m.mass, centre: m.at, inertia: m.turn, freq, damping, axis, hinge: one });
     }
     // The optional fluid path uses the finished reference skin with the
@@ -294,15 +292,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
     let aims: Vec<Vec<Quat>> = heavy.iter().map(|b| times.iter().map(|t| pose(&asset, &clean, *t).0.q[*b]).collect()).collect();
     let room: Vec<Vec<Room>> = heavy.iter().zip(&aims).map(|(b, aims)| aims.iter().map(|aim| {
-        // Nothing keeps a body that hangs from turning.
-        if hangs && *b == heavy[0] { return Room::default(); }
-        // A clip that is past a limit already may stay so, but not go further.
-        let past = range[*b].past(*aim);
-        let wide = |k: usize| past[k].max(0.0).to_radians();
+        // A clean prior is held to the actual declared bounds. Neither
+        // hanging the body nor a pre-existing numerical excess adds room.
         match &range[*b] {
-            Range::Turn(crate::reach::Limit::Swing { cone, twist, .. }) => Room { most: most.to_radians(), cone: Some((cone + wide(2), [twist[0] - wide(0), twist[1] + wide(1)])), ..Default::default() },
-            _ if past.len() > 1 => Room { most: most.to_radians(), hinge: [past[0].min(0.0).to_radians(), (-past[1]).max(0.0).to_radians()], cone: None },
-            _ => Room { most: most.to_radians(), ..Default::default() },
+            Range::Turn(Limit::Zero|Limit::Fixed) => Room{most:0.,hinge:[0.,0.],cone:None},
+            Range::Turn(Limit::Swing{cone,twist,..})=>Room{most:most.to_radians(),cone:Some((*cone,*twist)),..Default::default()},
+            Range::Turn(Limit::Hinge{axis,min,max,..})=>{
+                let angle=hinge_angle(*aim,*axis,*min,*max,None);
+                Room{most:most.to_radians(),hinge:[*min-angle,*max-angle],cone:None}
+            }
+            _=>Room{most:most.to_radians(),..Default::default()},
         }
     }).collect()).collect();
     // The body's way comes from a finished clip, with all that moves what carries them: springs on the bones above, roots that
@@ -331,12 +330,24 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         (i, times.iter().zip(&way).map(|(t, (turn, to))| { let (q, p) = pose(&asset, &before, *t).0.world_all(); (quat_mul(*turn, q[b]), add(quat_rotate(*turn, scale(p[b], s)), *to)) }).collect())
     }).collect();
     let mut passes = 0;
-    let (swung, curves, went, next_recipe, clip, off_way) = loop {
+    let (swung, curves, went, next_recipe, clip, off_way, limit_projection) = loop {
         passes += 1;
         let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
         let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, held: hands.clone(), touch,
             fluid: fluid_before.as_ref().map_or_else(Vec::new,|a|a.wrenches.clone()), buoyancy: buoyancy.clone() };
-        let swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
+        let mut swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
+        // Reconstruct the physical solve in the same signed quaternion chart
+        // used by the final bake. Report any numerical projection explicitly.
+        let mut projection: f64=0.;
+        for (i,b) in heavy.iter().enumerate(){
+            let limit=joint_table.rows[*b].intent.effective_rotation();
+            for q in &mut swung.turns[i]{
+                let hint=if let Limit::Hinge{axis,min,max,..}=&limit{hinge_angle(*q,*axis,*min,*max,None)}else{0.};
+                let (next,_,_)=project(&limit,*q,hint);
+                projection=projection.max(off(*q,next));
+                *q=next;
+            }
+        }
         // As turns on top of the clip as it is now, with any spring it has.
         let mut curves: Vec<(usize, Curve)> = heavy.iter().enumerate().map(|(i, b)| {
             let mut turns: Vec<V3> = vec![];
@@ -346,7 +357,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 let long = if len(v) > 1e-9 { scale(v, 1.0 - std::f64::consts::TAU / len(v)) } else { v };
                 turns.push(match turns.last() { Some(l) if len(sub(long, *l)) < len(sub(v, *l)) => long, _ => v });
             }
-            (*b, keyed(&times, &turns, looped, if hangs { NEAR_HELD } else { NEAR }))
+            let near=if matches!(range[*b],Range::Turn(_)){0.01}else if hangs{NEAR_HELD}else{NEAR};
+            (*b,keyed(&times,&turns,looped,near))
         }).collect();
         curves.retain(|(_, c)| c.keys.iter().any(|k| len(*k) > 1e-9));
         // Where the body has to be for what is held to stay in its place, now that the joints are turned.
@@ -374,13 +386,14 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let to = carried(&clip);
         // Where a body hangs is what was worked out, and what it is turned from is all that it takes from the clip.
         let far = body.iter().flatten().zip(to.iter().flatten()).fold((0f64, 0f64), |m, (a, b)| (m.0.max(off(a.0, b.0)), if hangs { 0.0 } else { m.1.max(len(sub(a.1, b.1))) }));
-        if far.0 < 0.2 && far.1 < 0.002 * size(&asset) * s { break (swung, curves, went, next, clip, far); }
+        if far.0 < 0.2 && far.1 < 0.002 * size(&asset) * s { break (swung, curves, went, next, clip, far,projection); }
         ensure!(passes < PASSES, "what carries {parts} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. Name what carries it as well, or swing less with a lower --most", round_sig(far.1, 3), r(far.0, 2));
         body = to;
     };
     given = next_recipe;
 
     let mut report = json!({"recipe": path.display().to_string(), "clip": a.clip, "id": id, "units": {"mass": "kg", "time": "s", "turn": "deg", "force": "N"}});
+    report["actualJointProjectionDegrees"]=json!(limit_projection);
     report["set"] = if a.limp { { let mut v = json!({"limp": true, "damping": damping}); if hangs { v["most"] = json!(r(most, 2)); } v } } else { json!({"freq": freq, "damping": damping, "most": r(most, 2)}) };
     // The saved clip against the limits that the recipe gives and the most it was let go, at each frame and between every two.
     let after: Vec<Poser> = times.iter().map(|t| pose(&asset, &clip, *t).0).collect();
@@ -392,14 +405,22 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         looks += 1;
         let (now, aim) = (pose(&asset, &clip, t).0, pose(&asset, &clean, t).0);
         for (i, b) in heavy.iter().enumerate() {
-            if hangs && links[i].on.is_none() { continue; }
-            let was = range[*b].past(aim.q[*b]);
-            let past = range[*b].past(now.q[*b]).iter().zip(&was).map(|(x, w)| x - w.max(0.0)).chain([off(aim.q[*b], now.q[*b]) - most]).fold(f64::NEG_INFINITY, f64::max);
-            if past > over.0 { over = (past, *b, t); }
-            if past > -0.3 { limit_at[i] += 1; }
+            let actual=gb_motion::intent::rotation_excess(&joint_table.rows[*b].intent,now.q[*b])
+                .context("saved swing has invalid local rotation")?;
+            ensure!(actual.passes(),"{} would go {:.6} degrees past its declared joint limit at {:.3}s; revise the range or swing",name(*b),actual.amount,t);
+            let components=range[*b].past(now.q[*b]);
+            let correction=off(aim.q[*b],now.q[*b])-most;
+            let past=components.iter().copied().chain([correction]).fold(f64::NEG_INFINITY,f64::max);
+            if past>over.0{over=(past,*b,t);}
+            // Off-axis hinge error is a residual, not proximity to either
+            // signed flexion boundary. Zero off-axis error is healthy.
+            let boundary=if matches!(range[*b],Range::Turn(Limit::Hinge{..})){
+                &components[..2]
+            }else{&components[..]};
+            if boundary.iter().copied().chain([correction]).any(|x|x> -0.3){limit_at[i]+=1;}
         }
     }
-    ensure!(over.0 < 0.5, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
+    ensure!(over.0 <= 0.05, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
     let whole: Vec<(Vec<Quat>, Vec<V3>)> = after.iter().map(|p| p.world_all()).collect();
     let mut fixed: Vec<&str> = vec![];
     report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {

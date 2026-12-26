@@ -1,4 +1,5 @@
 //! A limb's joint limits, axes, named poses and flight come from the recipe.
+mod common;
 use gb_core::Recipe;
 use gb_motion::Clip;
 use serde_json::{json, Value};
@@ -10,10 +11,27 @@ fn bird(wing: Value) -> Recipe {
     let mut w = json!({"uid": "wing", "role": "wing", "mirror": true, "mount": {"bind": ["r1", "r1", 0], "theta": 60, "depth": 0.8},
         "segments": [[0.16, 0.025, -0.095], [0.18, 0.024, 0.09], [0.12, 0.003, -0.05]], "radii": [0.045, 0.035, 0.028, 0.02]});
     for (k, v) in wing.as_object().unwrap() { w[k] = v.clone(); }
+    // This fixture deliberately changes wing stance, flight and water
+    // posture. The shoulder is multiaxial and the caller's explicit
+    // inner bend axes replace the general angular intent for those joints.
+    w["articulation"]["first"] = common::swing([1.,0.,0.],[0.,1.,0.],150.,[-125.,125.]);
+    w["articulation"]["each"] = common::swing([1.,0.,0.],[0.,1.,0.],140.,[-100.,100.]);
+    w["articulation"]["last"] = common::swing([1.,0.,0.],[0.,1.,0.],60.,[-45.,45.]);
     r["limbs"] = json!([
         {"uid": "leg", "role": "leg", "mirror": true, "mount": {"bind": ["r0", "r1", 0.5], "theta": 150, "depth": 0.7},
-         "segments": [[0.0, -0.17, 0.05], [0.0, -0.17, -0.05]], "radii": [0.05, 0.04, 0.035]},
+         "segments": [[0.0, -0.17, 0.05], [0.0, -0.17, -0.05]], "radii": [0.05, 0.04, 0.035],
+         "articulation":{
+            "first":common::swing([0.,-1.,0.],[0.,0.,1.],95.,[-65.,65.]),
+            "each":common::swing([0.,-1.,0.],[0.,0.,1.],120.,[-85.,85.]),
+            "last":common::swing([0.,0.,1.],[0.,1.,0.],90.,[-65.,65.])
+         }},
         w]);
+    // Stock idle looking, flight clearance and the axial swim in these
+    // controls deliberately move the two trunk joints, not limb lengths.
+    for n in ["pelvis","chest"] {
+        common::intent(&mut r,n,common::swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
+    }
+    common::intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.25,0.60],[-0.35,0.35]]}));
     r["motion"] = json!({"locomotion": "flight", "include": ["idle", "fly", "glide"]});
     Recipe::from_value(r).unwrap()
 }
@@ -31,8 +49,15 @@ fn elbow(asset: &gb_rig::Asset, clip: &Clip) -> f64 {
     let (u, v) = (gb_core::norm(gb_core::sub(b, a)), gb_core::norm(gb_core::sub(c, b)));
     gb_core::dot(u, v).clamp(-1.0, 1.0).acos().to_degrees()
 }
+/// Signed positive bend axes of the deliberately angled wing spans.
+fn wing_bends() -> Value {
+    let spans = [[0.16,0.025,-0.095],[0.18,0.024,0.09],[0.12,0.003,-0.05]];
+    let a = gb_core::norm(gb_core::math::cross(spans[0],spans[1]));
+    let b = gb_core::norm(gb_core::math::cross(spans[1],spans[2]));
+    json!([{"axis":a,"bend":[10,115]},{"axis":b,"bend":[0,115]}])
+}
 fn folding() -> Value {
-    json!({"articulation": {"root": [0, 150], "joints": [{"bend": [10, 115]}, {"bend": [0, 115]}],
+    json!({"articulation": {"joints": wing_bends(),
         "poses": {"stand": "stowed", "move": "stowed", "stowed": [100, 90], "air": "rest"}, "sweptFlight": true}})
 }
 
@@ -57,7 +82,7 @@ fn a_standing_pose_folds_the_wing_by_the_authored_bends_and_flight_opens_it() {
 /// Each pose keeps its own bends: standing, walking and swimming differ on one wing.
 #[test]
 fn standing_moving_and_swimming_each_use_their_own_bends() {
-    let mut r = bird(json!({"articulation": {"joints": [{"bend": [10, 115]}, {"bend": [0, 115]}],
+    let mut r = bird(json!({"articulation": {"joints": wing_bends(),
         "poses": {"stand": [45, 30], "move": [80, 50], "water": "stowed", "stowed": [100, 90]}}}));
     r.0["motion"]["include"] = json!(["idle", "walk"]);
     let (asset, c) = clips(&r).unwrap();
@@ -91,7 +116,11 @@ fn an_authored_axis_decides_how_a_bent_chain_turns_on_both_sides() {
     let axis = gb_core::norm([0.25, 0.9, 0.2]);
     let same = |got: [f64; 3], want: [f64; 3], what: &str| assert!(gb_core::len(gb_core::sub(got, want)) < 1e-3, "{what}: {got:?}, not {want:?}");
     // The wing's elbow is already bent at rest, about nearly -Y: the other way.
-    let r = bird(json!({"articulation": {"joints": [{"axis": axis}, {}], "poses": {"stand": [70, 20]}}}));
+    let mut joints = wing_bends();
+    // The intentionally reversed axis has a negative signed bind bend.
+    // Keep both that bind and the positive 70-degree authored pose.
+    joints[0] = json!({"axis":axis,"bend":[-100,85]});
+    let r = bird(json!({"articulation": {"joints": joints, "poses": {"stand": [70, 20]}}}));
     let (asset, c) = clips(&r).unwrap();
     let idle = c.iter().find(|c| c.name == "idle").unwrap();
     // Measured at the joints as built, on the left.
@@ -112,7 +141,8 @@ fn an_authored_axis_decides_how_a_bent_chain_turns_on_both_sides() {
     // A leg trailing in flight takes its axis the same way.
     let mut r = bird(json!({}));
     let axis = gb_core::norm([-0.95, 0.1, 0.25]);
-    r.0["limbs"][0]["articulation"] = json!({"joints": [{"axis": axis}], "poses": {"air": [50]}});
+    r.0["limbs"][0]["articulation"]["joints"] = json!([{"axis":axis,"bend":[-75,75]}]);
+    r.0["limbs"][0]["articulation"]["poses"] = json!({"air":[50]});
     let (asset, c) = clips(&r).unwrap();
     let glide = c.iter().find(|c| c.name == "glide").unwrap();
     let want = 50.0 - rest(&asset, "leg", axis);

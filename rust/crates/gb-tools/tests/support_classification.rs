@@ -22,6 +22,11 @@ fn probe() -> Value {
     // actual central sole. Neither name alone establishes the support role.
     r["sockets"] = json!([{"name":"hand_L","bone":"head","at":[0.1,1.1,0.55]},
         {"name":"socket_probe","bone":"probe","at":[0.01,0.01,-0.75]}]);
+    // The named hand can move independently, and the distinct central
+    // support deliberately slips. Both are valid declared local X motions;
+    // support identity, rather than generic joint limits, must tell them apart.
+    r["rig"]["constraints"]["head"]["translation"] = json!([[0,0.14],[0,0],[0,0]]);
+    r["rig"]["constraints"]["probe"] = json!({"translation":[[0,0.13],[0,0],[0,0]]});
     let track = |bone:&str, dx:f64| json!({"base":"idle","ground":true,
         "overlay":{(format!("bone:{bone}.translation")):[[0,0,0,0],[0.5,dx,0,0],[1,0,0,0]]}});
     r["motion"] = json!({"include":["control","gesture","slip"],"clips":{

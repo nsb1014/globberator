@@ -492,8 +492,8 @@ impl AnimRig {
                 let l=r.intent.effective_rotation();
                 if matches!(l,JointLimit::Free){None}else{Some((i,l))}
             }).collect(),
+            links: crate::links::Links::with_table(asset,&resolved_limits),
             joint_intents:resolved_limits,
-            links: crate::links::Links::new(asset),
             glides: crate::glides::Glides::new(asset),
             skin: super::skin::Skin::of(asset, motion),
             felt: asset.felt.clone(),

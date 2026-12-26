@@ -27,6 +27,13 @@ fn finned() -> Value {
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
+    // The stock swim is a lateral axial wave around the interior hub,
+    // not independent motion of the membrane's branch anchors. Declare
+    // the actual body carrier and signed lateral trunk hinges only.
+    for name in ["pelvis","bend","chest"] {
+        intent(&mut r,name,json!({"type":"hinge","axis":[0,1,0],"min":-50,"max":50}));
+    }
+    intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[0,0],[-0.35,0.35]]}));
     r["parts"] = json!([{"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
         "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}]);
     let hinge = json!({"type": "hinge", "axis": [0, 1, 0], "min": -30, "max": 30});
@@ -78,7 +85,10 @@ fn spread_clip(recipe: &Path, fold: f64) -> Value {
     let mut tracks = serde_json::Map::new();
     for (key, f) in folded.as_object().unwrap() {
         let e = &extended[key];
-        tracks.insert(key.clone(), json!([[0.0, 0, 0, 0], [0.5, f[0], f[1], f[2]], [1.0, e[0], e[1], e[2]], [1.5, 0, 0, 0]]));
+        // Reach gives the exact hinge poses in XYZ coordinates. Interpolate
+        // those turns as quaternions, rather than a componentwise Euler
+        // sweep that departs from the oblique mounted hinge between keys.
+        tracks.insert(key.clone(), json!({"interpolation":"continuous","keys":[[0.0, 0, 0, 0], [0.5, f[0], f[1], f[2]], [1.0, e[0], e[1], e[2]], [1.5, 0, 0, 0]]}));
     }
     json!({"loop": false, "tracks": tracks})
 }
@@ -241,8 +251,9 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     // One held shut throughout says so, and a rail with more anchors than columns gets one for each.
     let mut shut = read_json(&recipe);
     for t in shut["motion"]["clips"]["spread"]["tracks"].as_object_mut().unwrap().values_mut() {
-        let worst = t.as_array().unwrap().iter().max_by(|a, b| size(a).total_cmp(&size(b))).unwrap().clone();
-        for k in t.as_array_mut().unwrap() { let at = k[0].clone(); *k = worst.clone(); k[0] = at; }
+        let keys = t["keys"].as_array_mut().unwrap();
+        let worst = keys.iter().max_by(|a, b| size(a).total_cmp(&size(b))).unwrap().clone();
+        for k in keys { let at = k[0].clone(); *k = worst.clone(); k[0] = at; }
     }
     shut["parts"][k]["params"]["columns"] = json!(1);
     let file = tmp.join("shut.json");

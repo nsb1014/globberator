@@ -1,5 +1,6 @@
 //! `shapes.NAME.stretch`: longer and thinner, or shorter and fatter, without
 //! scaling a bone. Read back from the exported file.
+mod common;
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -22,9 +23,33 @@ fn recipe(shapes: Value, tracks: Value) -> Value {
 
 struct Built { glb: GlbAsset, scale: f64, regions: Vec<(String, Vec<usize>)> }
 
+/// These fixtures explicitly authorize each written stretch's full intended
+/// local joint pull, resolved on the actual bind spans. A shape is not
+/// general permission to translate a joint. Do not derive the box from
+/// baked poses or add the full strengths of mutually exclusive shapes:
+/// the overlap control deliberately attempts an invalid combined stretch.
+fn declare_stretches(r: &mut Recipe, asset: &gb_rig::Asset) -> anyhow::Result<()> {
+    let mut bounds = std::collections::BTreeMap::<String,[[f64;2];3]>::new();
+    for shape in &asset.layout.shapes {
+        let Some(stretch) = &shape.stretch else { continue };
+        for (b, by) in gb_rig::stretch::pulls(&asset.bones,stretch)? {
+            let row = bounds.entry(asset.bones[b].name.clone()).or_insert([[0.;2];3]);
+            for k in 0..3 {
+                row[k][0] = row[k][0].min(by[k]);
+                row[k][1] = row[k][1].max(by[k]);
+            }
+        }
+    }
+    for (name,range) in bounds {
+        common::intent(&mut r.0,&name,json!({"translation":range}));
+    }
+    Ok(())
+}
+
 fn build(r: Value) -> anyhow::Result<Built> {
-    let r = Recipe::from_value(r)?;
+    let mut r = Recipe::from_value(r)?;
     let asset = gb_rig::assemble(&r, &Default::default())?;
+    declare_stretches(&mut r,&asset)?;
     let b = gb_tools::build_asset(&r, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() })?;
     assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
     let mut glb = GlbAsset::load(&b.glb)?;
@@ -153,9 +178,23 @@ fn a_renamed_limb_keeps_its_stretch() {
     let mut r = recipe(json!({"out": {"pair": true, "stretch": {"bones": ["arm_0", "arm_1"], "by": 1.4}}}), turn_on("out"));
     let ids: Vec<Value> = r["spine"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": [ids[0], ids[ids.len() - 1], 0.4], "theta": 20}, "segments": [[0.3, 0, 0], [0.3, 0, 0]], "radii": [0.06, 0.05, 0.04]}]);
+    let mut r = Recipe::from_value(r).unwrap();
+    let asset = gb_rig::assemble(&r,&Default::default()).unwrap();
+    declare_stretches(&mut r,&asset).unwrap();
+    let r = r.0;
     build(r.clone()).unwrap();
     let next = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "leg"})]).unwrap().0;
     assert_eq!(next["shapes"]["out"]["stretch"]["bones"], json!(["leg_0", "leg_1"]));
+    for side in ["L","R"] {
+        for joint in [format!("1_{side}"),format!("end_{side}")] {
+            let old = format!("arm_{joint}");
+            let new = format!("leg_{joint}");
+            if let Some(range) = r["rig"]["constraints"].get(&old) {
+                assert_eq!(&next["rig"]["constraints"][&new],range);
+                assert!(next["rig"]["constraints"].get(&old).is_none());
+            }
+        }
+    }
     build(next).unwrap();
 }
 
@@ -191,7 +230,12 @@ fn it_holds_together_when_it_bends_as_it_stretches() {
         let at = json!([[0, 0.8, 0], [0, 0.8, 0.15], [0.03, 0.85, 0.29], [0.03, 0.92, 0.42], [0, 0.95, 0.56]]);
         r["parts"][0]["params"]["chain"] = at.clone();
         r["parts"][0]["params"]["shapes"] = json!((0..4).map(|i| json!({"type": "cone", "a": at[i], "b": at[i + 1], "r": [0.06, 0.06], "blend": 0.01})).collect::<Vec<_>>());
-        let r = Recipe::from_value(r).unwrap();
+        // The two explicit bends are independent of the written stretch.
+        common::intent(&mut r,"nose_1",json!({"type":"hinge","axis":[1,0,0],"min":0,"max":40}));
+        common::intent(&mut r,"nose_3",json!({"type":"hinge","axis":[0,1,0],"min":0,"max":40}));
+        let mut r = Recipe::from_value(r).unwrap();
+        let asset = gb_rig::assemble(&r,&Default::default()).unwrap();
+        declare_stretches(&mut r,&asset).unwrap();
         GlbAsset::load(&gb_tools::build_asset(&r, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap().glb).unwrap()
     };
     // The most any edge of the chain's skin grows or shrinks from rest.

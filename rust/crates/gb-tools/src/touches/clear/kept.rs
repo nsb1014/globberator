@@ -194,6 +194,34 @@ impl Kept<'_, '_> {
         out
     }
 
+    /// A native surface glide whose end is meant to stay is a keep just
+    /// like an explicit grip. Measure the same actual end used by the
+    /// solver; an existing miss may improve but must not grow. No extra
+    /// delivery gate: the editable clear candidate reports its true break.
+    pub fn native_ends(&self,clip:&Clip,times:&[f64])->Vec<Stayed>{
+        let ends:Vec<_>=self.case.glide_ends.iter().enumerate().filter_map(|(k,b)|b.map(|b|(k,b))).collect();
+        if ends.is_empty(){return vec![];}
+        let asset=self.case.asset;
+        let mut out=vec![];
+        for &t in times{
+            let sample=|c:&Clip|{
+                let mut p=Poser::new(asset);let mut s=vec![[1.;3];p.len()];
+                c.sample(t,&mut p.q,&mut p.t,&mut s);(p,s)
+            };
+            let (a,sa)=sample(self.before);let (b,sb)=sample(clip);
+            let prior=self.before.glided(t);
+            for &(k,end) in &ends{
+                let before=self.case.glides.end(end,&a.q,&a.t,&sa);
+                let now=self.case.glides.end(end,&b.q,&b.t,&sb);
+                let want=prior.get(k).map_or(before,|w|w.meant(before));
+                let name=format!("the stayed glide end {}",asset.bones[end].name);
+                worst(&mut out,Stayed{name:name.clone(),t,off:(len(sub(now.1,want.1))-len(sub(before.1,want.1))).max(0.),most:STAYS*self.enough,unit:"m"});
+                worst(&mut out,Stayed{name,t,off:(len(turned(want.0,now.0))-len(turned(want.0,before.0))).max(0.),most:TURNS,unit:"deg"});
+            }
+        }
+        out
+    }
+
     /// How far each joint of the finished clip is past its limit, beyond what the clip already was, and past the most it may turn.
     pub fn limits(&self, clip: &Clip, times: &[f64]) -> Vec<Stayed> {
         let turns = |c: &Clip, t: f64| { let mut p = Poser::new(self.case.asset); let mut s = vec![[1.0; 3]; p.len()]; c.sample(t, &mut p.q, &mut p.t, &mut s); p.q };

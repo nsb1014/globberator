@@ -96,7 +96,18 @@ impl File {
 /// At rest they are clear of it, so the place held is the nearest skin in the file.
 fn handed(at: V3) -> Value {
     let mut r = seal();
-    r["limbs"].as_array_mut().unwrap().push(common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.17, 0.05, -0.16], [0.13, -0.05, -0.22], [0.02, 0, -0.035]]), json!([0.03, 0.025, 0.02, 0.015])));
+    // The grip/dent controls are explicitly posed from rest. Their
+    // tracked fin presses the still trunk; no idle slither is intended.
+    r["motion"]["clips"]["press"]["from"] = json!("rest");
+    let mut hand = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.17, 0.05, -0.16], [0.13, -0.05, -0.22], [0.02, 0, -0.035]]), json!([0.03, 0.025, 0.02, 0.015]));
+    // Either hand can deliberately reach for the side patch, including
+    // in mirrored copies. Only the hand's articulated spans move.
+    hand["articulation"] = json!({
+        "first":common::swing([0.,0.,-1.],[0.,1.,0.],115.,[-80.,80.]),
+        "each":common::swing([0.,0.,-1.],[0.,1.,0.],130.,[-90.,90.]),
+        "last":{"type":"fixed"}
+    });
+    r["limbs"].as_array_mut().unwrap().push(hand);
     r["soft"] = json!({"side": {"by": ["fin"], "depth": 0.06}});
     r["motion"]["clips"]["press"]["ops"] = json!([{"id": "h", "op": "hold", "limb": "hand_L", "to": "skin:body", "at": at, "end": 2}]);
     r
@@ -201,6 +212,15 @@ fn one_of_a_pair_follows_the_dent_of_the_other() {
     let mut r = seal();
     let arm = json!([[0.14, 0.16, -0.05], [-0.02, 0.14, -0.1], [-0.24, 0.0, -0.05], [-0.2, 0.0, 0.0]]);
     r["limbs"] = json!([common::limb("fin", "arm", json!(["r2", "r3", 0.6]), 20.0, 0.8, arm, json!([0.05, 0.04, 0.035, 0.03, 0.025]))]);
+    r["motion"]["clips"]["press"]["from"] = json!("rest");
+    // The left side explicitly presses with its two opposite Z hinges.
+    // The right side is the separate held chain, reaching over the back
+    // to a deforming skin patch. No other movement is inherited.
+    common::intent(&mut r,"fin_2_L",json!({"type":"hinge","axis":[0,0,1],"min":0,"max":30}));
+    common::intent(&mut r,"fin_3_L",json!({"type":"hinge","axis":[0,0,1],"min":-30,"max":0}));
+    for name in ["fin_0_R","fin_1_R","fin_2_R","fin_3_R"] {
+        common::intent(&mut r,name,common::swing([-1.,0.,0.],[0.,1.,0.],120.,[-90.,90.]));
+    }
     r["motion"]["clips"]["press"]["tracks"] = json!({"bone:fin_2_L.rotation": common::press(0.0, 0.0, 30.0), "bone:fin_3_L.rotation": common::press(0.0, 0.0, -30.0)});
     // On the slope of the dent, beside the left one, so that they don't meet. A hold leaves out skin
     // that moves with its own limb, so the place is the one under its tip before anything presses.

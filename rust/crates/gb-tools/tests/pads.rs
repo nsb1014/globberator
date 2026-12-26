@@ -1,5 +1,6 @@
 //! `pads` and the `settle` op: skin that flattens where a clip presses it into
 //! the ground, and a body that comes down to rest. Read from the exported file.
+mod common;
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -16,6 +17,17 @@ fn recipe(pads: Value, clip: Value) -> Value {
     r
 }
 fn belly() -> Value { json!({"belly": {"depth": DEPTH}}) }
+
+/// A particular pad experiment declares only its intended body carrier
+/// motion. Native pad morphs remain independent of joint authority.
+fn moving(pads: Value, clip: Value, carrier: Value) -> Value {
+    let mut r = recipe(pads,clip);
+    common::intent(&mut r,"pelvis",carrier);
+    r
+}
+fn pitch(min: f64,max: f64,y: [f64;2],z: [f64;2]) -> Value {
+    json!({"type":"hinge","axis":[1,0,0],"min":min,"max":max,"translation":[[0,0],y,z]})
+}
 
 struct Built { glb: GlbAsset, bytes: Vec<u8>, recipe: Recipe, report: Value, validation: Value, scale: f64 }
 
@@ -41,16 +53,17 @@ impl Built {
 fn clearance() -> f64 { build(recipe(json!({}), json!({"length": 1, "tracks": {}}))).unwrap().lowest(0, 0.0) }
 
 /// Down by `by` below touching, from half a second on.
-fn drop(by: f64) -> Value {
+fn drop(pads: Value, by: f64, ground: bool) -> Value {
     let y = -clearance() - by;
-    json!({"length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, y, 0], [1, 0, y, 0]]}})
+    moving(pads,json!({"from":"rest","length": 1, "ground": ground, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, y, 0], [1, 0, y, 0]]}}),
+        json!({"translation":[[0,0],[y.min(0.),y.max(0.)],[0,0]]}))
 }
 
 #[test]
 fn skin_pressed_into_the_ground_goes_flat_and_bulges_at_every_detail_level() {
-    let b = build(recipe(belly(), drop(0.5 * DEPTH))).unwrap();
+    let b = build(drop(belly(), 0.5 * DEPTH, true)).unwrap();
     assert_eq!(b.ground()["pass"], true, "{}", b.ground());
-    let bare = build(recipe(json!({}), drop(0.5 * DEPTH))).unwrap();
+    let bare = build(drop(json!({}), 0.5 * DEPTH, true)).unwrap();
     assert!(bare.ground()["pass"] == false, "without the pad it sinks in");
     let up = clearance();
     for lod in 0..3 {
@@ -67,12 +80,10 @@ fn skin_pressed_into_the_ground_goes_flat_and_bulges_at_every_detail_level() {
 
 #[test]
 fn pressing_deeper_than_the_pad_still_fails_and_a_clip_off_the_ground_is_left_alone() {
-    let b = build(recipe(belly(), drop(2.0 * DEPTH))).unwrap();
+    let b = build(drop(belly(), 2.0 * DEPTH, true)).unwrap();
     assert!((b.report["pads"]["belly"]["stillUnder"]["by"].as_f64().unwrap() - DEPTH).abs() < 0.1 * DEPTH, "{}", b.report["pads"]);
     assert_eq!(b.ground()["pass"], false);
-    let mut swim = drop(0.5 * DEPTH);
-    swim["ground"] = json!(false);
-    let b = build(recipe(belly(), swim)).unwrap();
+    let b = build(drop(belly(),0.5 * DEPTH,false)).unwrap();
     assert_eq!(b.report["pads"]["belly"]["pressed"], 0.0);
     assert!((b.lowest(0, 1.0) + 0.5 * DEPTH).abs() < 0.002);
 }
@@ -80,15 +91,17 @@ fn pressing_deeper_than_the_pad_still_fails_and_a_clip_off_the_ground_is_left_al
 #[test]
 fn a_body_settles_from_any_height_and_tilts_until_both_ends_rest() {
     // High up, with its nose raised.
-    let clip = |tilt: bool| json!({"from": "idle", "length": 2, "ground": [[0.1, 2]], "tracks": {"bone:pelvis.translation": [[0, 0, 0.3, 0]], "bone:pelvis.rotation": [[0, -12, 0, 0]]},
+    let clip = |tilt: bool| json!({"from": "rest", "length": 2, "ground": [[0.1, 2]], "tracks": {"bone:pelvis.translation": [[0, 0, 0.3, 0]], "bone:pelvis.rotation": [[0, -12, 0, 0]]},
         "ops": [{"op": "settle", "id": "down", "start": 0.1, "end": 2, "ramp": 0.5, "tilt": tilt}]});
     let low = |b: &Built, front: bool| b.skin(0, Some("act"), 1.2).iter().zip(b.skin(0, None, 0.0)).filter(|(_, r)| (r[2] > 0.0) == front).map(|(p, _)| p[1]).fold(f64::INFINITY, f64::min);
-    let b = build(recipe(belly(), clip(true))).unwrap();
+    // The explicit high pose descends and may pitch about the middle
+    // of the pad (hence the bounded longitudinal carrier shift).
+    let b = build(moving(belly(),clip(true),pitch(-30.,30.,[-0.25,0.3],[-0.15,0.15]))).unwrap();
     assert_eq!(b.ground()["pass"], true, "{}", b.ground());
     assert!(low(&b, true) < 0.002 && low(&b, false) < 0.002, "{} {}", low(&b, true), low(&b, false));
     assert!(b.report["settled"][0]["tiltDeg"].as_f64().unwrap().abs() > 5.0, "{}", b.report["settled"]);
     // Only down: one end stays up, as posed.
-    let b = build(recipe(belly(), clip(false))).unwrap();
+    let b = build(moving(belly(),clip(false),pitch(-12.,0.,[-0.25,0.3],[0.,0.]))).unwrap();
     assert!(low(&b, true).min(low(&b, false)) < 0.002 && low(&b, true).max(low(&b, false)) > 0.02, "{} {}", low(&b, true), low(&b, false));
     // Before the op's ramp it is where the clip has it.
     assert!(b.lowest(0, 0.0) > 0.2);
@@ -99,7 +112,8 @@ fn a_body_settles_from_any_height_and_tilts_until_both_ends_rest() {
 #[test]
 fn a_flank_pad_carries_a_body_lying_on_its_side() {
     let pads = json!({"flank": {"depth": DEPTH, "down": [1, 0, 0]}});
-    let b = build(recipe(pads, json!({"length": 1, "ground": true, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, -90]]}, "ops": [{"op": "settle", "id": "lie", "on": "flank", "press": 1}]}))).unwrap();
+    let b = build(moving(pads,json!({"from":"rest","length": 1, "ground": true, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, -90]]}, "ops": [{"op": "settle", "id": "lie", "on": "flank", "press": 1}]}),
+        json!({"type":"hinge","axis":[0,0,1],"min":-90,"max":0,"translation":[[0,0],[-0.3,0.3],[0,0]]}))).unwrap();
     assert_eq!(b.ground()["pass"], true, "{}", b.ground());
     assert!(b.lowest(0, 0.5).abs() < 0.002, "{}", b.lowest(0, 0.5));
     let flat = b.skin(0, Some("act"), 0.5).iter().filter(|p| p[1] < 0.003).count();
@@ -124,7 +138,8 @@ fn mistakes_are_named() {
 
 #[test]
 fn the_root_of_a_limb_does_not_hold_the_body_up() {
-    let mut r = recipe(belly(), json!({"length": 1, "ground": true, "tracks": {}, "ops": [{"op": "settle", "id": "rest", "press": 0.5}]}));
+    let mut r = moving(belly(),json!({"from":"rest","length": 1, "ground": true, "tracks": {}, "ops": [{"op": "settle", "id": "rest", "press": 0.5}]}),
+        json!({"translation":[[0,0],[-0.3,0.05],[0,0]]}));
     let bare = build(r.clone()).unwrap().report["settled"][0]["moves"].as_f64().unwrap();
     r["limbs"] = json!([{"uid": "fin", "role": "arm", "mount": {"bind": ["r0", "r1", 0.5], "theta": -45, "depth": 0.8}, "terminal": "tip", "segments": [[0.1, -0.09, 0], [0.13, -0.07, 0]], "radii": [0.05, 0.045, 0.025]}]);
     let b = build(r).unwrap();
@@ -145,7 +160,11 @@ fn a_rolled_bent_body_with_another_shape_on_stays_out_of_the_ground() {
     let made = |pads: Value, ground: bool| {
         let mut clip = act(ground);
         if !ground || pads.as_object().unwrap().is_empty() { clip["ops"] = json!([]); }
-        let mut r = recipe(pads, clip);
+        let mut r = moving(pads,clip,common::swing([0.,0.,1.],[0.,1.,0.],40.,[-35.,35.]));
+        // This control deliberately combines noncommuting root and chest
+        // turns; only the root lowers until the pad bears the weight.
+        common::intent(&mut r,"chest",common::swing([0.,0.,1.],[0.,1.,0.],40.,[-25.,25.]));
+        common::intent(&mut r,"pelvis",json!({"translation":[[0,0],[-0.35,0.35],[0,0]]}));
         r["shapes"] = json!({"breath": {"ops": [{"op": "inflate", "strength": 0.03, "mask": {"region": "body"}, "falloff": 0.1}]}});
         build(r).unwrap()
     };
@@ -161,11 +180,12 @@ fn a_rolled_bent_body_with_another_shape_on_stays_out_of_the_ground() {
 fn a_body_settles_only_in_its_times_on_the_ground() {
     let clip = |ground: Value, ops: Value, looped: bool| json!({"length": 2, "loop": looped, "ground": ground, "ops": ops, "tracks": {"bone:pelvis.translation": [[0, 0, 0.1, 0]], "bone:pelvis.rotation": [[0, -6, 0, 0]]}});
     let settle = |ramp: f64| json!([{"op": "settle", "id": "down", "ramp": ramp, "tilt": true}]);
+    let make = |c: Value| moving(belly(),c,pitch(-25.,25.,[-0.25,0.1],[-0.12,0.12]));
     let apart = |a: &Built, b: &Built, t: f64| a.skin(0, Some("act"), t).iter().zip(b.skin(0, Some("act"), t)).map(|(p, q)| len(sub(*p, q))).fold(0.0, f64::max);
     for looped in [false, true] {
         let spans = json!([[0.5, 1.5]]);
-        let bare = build(recipe(belly(), clip(spans.clone(), json!([]), looped))).unwrap();
-        let b = build(recipe(belly(), clip(spans, settle(0.25), looped))).unwrap();
+        let bare = build(make(clip(spans.clone(), json!([]), looped))).unwrap();
+        let b = build(make(clip(spans, settle(0.25), looped))).unwrap();
         for i in 0..=40 {
             let t = i as f64 / 20.0;
             let d = apart(&b, &bare, t);
@@ -175,18 +195,18 @@ fn a_body_settles_only_in_its_times_on_the_ground() {
         // It comes down over the op's own ramp, and without a jump.
         assert!((0..80).all(|i| (b.lowest(0, i as f64 / 40.0) - b.lowest(0, (i + 1) as f64 / 40.0)).abs() < 0.05));
         // A clip that begins or ends on the ground does so at rest.
-        let ends = build(recipe(belly(), clip(json!([[0, 0.5], [1.5, 2]]), settle(0.25), looped))).unwrap();
+        let ends = build(make(clip(json!([[0, 0.5], [1.5, 2]]), settle(0.25), looped))).unwrap();
         assert!(ends.lowest(0, 0.0).abs() < 0.003 && ends.lowest(0, 2.0).abs() < 0.003 && ends.lowest(0, 1.0) > 0.05);
     }
-    let e = format!("{:#}", build(recipe(belly(), clip(json!(false), settle(0.25), false))).err().expect("it built"));
+    let e = format!("{:#}", build(make(clip(json!(false), settle(0.25), false))).err().expect("it built"));
     assert!(e.contains("never on the ground") && e.contains("down"), "{e}");
 }
 
 /// Skin that two pads share is lifted once, and the weight can pass between them.
 #[test]
 fn pads_that_overlap_lift_shared_skin_only_as_far_as_the_ground() {
-    let one = build(recipe(belly(), drop(0.5 * DEPTH))).unwrap();
-    let two = build(recipe(json!({"belly": {"depth": DEPTH}, "again": {"depth": DEPTH}}), drop(0.5 * DEPTH))).unwrap();
+    let one = build(drop(belly(), 0.5 * DEPTH, true)).unwrap();
+    let two = build(drop(json!({"belly": {"depth": DEPTH}, "again": {"depth": DEPTH}}),0.5 * DEPTH,true)).unwrap();
     for lod in 0..3 {
         let (a, b) = (one.skin(lod, Some("act"), 1.0), two.skin(lod, Some("act"), 1.0));
         let off = a.iter().zip(&b).map(|(p, q)| len(sub(*p, *q))).fold(0.0, f64::max);
@@ -196,7 +216,8 @@ fn pads_that_overlap_lift_shared_skin_only_as_far_as_the_ground() {
     let half = |z: f64| json!({"depth": DEPTH, "mask": {"plane": [0, 0, -z], "normal": [0, 0, -z]}, "falloff": 0.1});
     let y = -clearance() - 0.3 * DEPTH;
     let rock = json!({"length": 2, "ground": true, "loop": false, "tracks": {"bone:pelvis.rotation": [[0, 4, 0, 0], [1, -4, 0, 0], [2, 4, 0, 0]], "bone:pelvis.translation": [[0, 0, y, 0]]}, "ops": [{"op": "settle", "id": "rest", "press": 0.5}]});
-    let b = build(recipe(json!({"fore": half(0.05), "aft": half(-0.05)}), rock)).unwrap();
+    let b = build(moving(json!({"fore": half(0.05), "aft": half(-0.05)}),rock,
+        pitch(-4.,4.,[(y-0.15).min(0.),(y+0.15).max(0.)],[0.,0.]))).unwrap();
     assert_eq!(b.ground()["pass"], true, "{}\n{}", b.ground(), b.report["pads"]);
     let mut last = b.lowest(0, 0.0);
     for i in 0..=40 {
@@ -215,7 +236,11 @@ fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
     let swim = |ground: Value, ops: Value| {
         let mut c = json!({"base": "swim", "ops": ops});
         if !ground.is_null() { c["ground"] = ground; }
-        let mut r = recipe(belly(), c);
+        // The authored comparison intentionally keeps the actual vertical
+        // axial swim underlay (and optionally settles it). Its local
+        // pitched axial turns and root sway stay in the sagittal plane.
+        let mut r = moving(belly(),c,pitch(-50.,50.,[-0.35,0.35],[-0.35,0.35]));
+        common::intent(&mut r,"chest",json!({"type":"hinge","axis":[1,0,0],"min":-50,"max":50}));
         r["motion"]["locomotion"] = json!("axial_vertical");
         build(r)
     };
@@ -228,7 +253,8 @@ fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
     assert!(b.report["pads"]["belly"]["pressed"].as_f64().unwrap() > 0.1, "{}", b.report["pads"]);
     assert!(b.lowest(0, 0.3).abs() < 0.004, "{}", b.lowest(0, 0.3));
     // A hand-made action says it by settling, as one that plants a foot does.
-    let act = |ops: Value| build(recipe(belly(), json!({"length": 1, "tracks": {}, "ops": ops}))).unwrap().report;
+    let act = |ops: Value| build(moving(belly(),json!({"from":"rest","length": 1, "tracks": {}, "ops": ops}),
+        json!({"translation":[[0,0],[-0.2,0.1],[0,0]]}))).unwrap().report;
     let (with, without) = (act(settle), act(json!([])));
     assert!(with["grounded"] == true && with["groundAssumed"].is_null(), "{with}");
     assert_eq!(without["groundAssumed"], true);

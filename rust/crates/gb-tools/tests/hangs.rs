@@ -29,6 +29,10 @@ fn strays(glb: &[PathBuf; 2], clip: &str, bone: &str) -> (f64, f64) {
 /// Held up high, and then lifted aside.
 fn lifted(name: &str) -> Value {
     let mut r = bodies::walker(name);
+    // The authored lift raises the body almost two recipe units and
+    // carries it 0.3 forward. No other bone can translate.
+    r["rig"]["constraints"]["pelvis"]["translation"][1][1] = json!(1.9);
+    r["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.3);
     r["motion"] = json!({"include": ["lift"], "clips": {"lift": {"length": 3, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 1.6, 0], [0.6, 0, 1.6, 0], [1, 0, 1.9, 0.3], [3, 0, 1.9, 0.3]]}}}});
     r
 }
@@ -61,6 +65,10 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
 #[test]
 fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
     let mut r = bodies::flyer("hang-wings");
+    // Two held wing tips allow the whole body to give way around them;
+    // the declared root-carrier envelope covers that supported bob.
+    r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.4]);
+    r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
     r["motion"] = json!({"include": ["bob"], "clips": {"bob": {"length": 1.2, "loop": true, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.3, 0, 0.12, 0], [0.9, 0, -0.12, 0], [1.2, 0, 0, 0]]}}}});
     let dir = scratch("hang-wings");
     let v = run(&dir, &r, &["--clip", "bob", "--held", "forewing", "--freq", "1.5"]).unwrap();
@@ -97,6 +105,10 @@ fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
 fn hands_that_stray_are_refused_with_what_would_help() {
     let dir = scratch("hang-strays");
     let mut r = bodies::flyer("hang-strays");
+    // The flight stroke intentionally raises the body for wing clearance;
+    // the held-wing refinement may shift the body around those anchors.
+    r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.7]);
+    r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
     let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
     assert!(e.contains("hindwing_1_") && e.contains("motion.fps"), "{e}");
     r["motion"]["fps"] = json!(60);
@@ -121,6 +133,9 @@ fn skin_that_cannot_be_weighed_is_not_left_out() {
 #[test]
 fn a_body_on_its_feet_gives_way() {
     let mut r = bodies::walker("hang-feet");
+    // The input's deliberate forward jerk is 0.35. Only the root
+    // carrier can follow and give way behind that movement.
+    r["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.35);
     r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 2, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0], [0.7, 0, 0, 0.35], [2, 0, 0, 0.35]]}}}});
     let dir = scratch("hang-feet");
     run(&dir, &r, &["--clip", "jerk", "--held", "fore,hind", "--freq", "1.2"]).unwrap();

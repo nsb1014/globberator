@@ -75,6 +75,9 @@ fn explicit_travel_and_opposite_current_have_the_same_relative_panel_load() {
 fn a_moving_fin_pushes_in_place_and_a_second_free_clip_uses_its_recorded_journey() {
     let mut moving=common::seal();
     moving["motion"]["fps"]=12.into();
+    // Compare the authored paddle against truly still water/body geometry,
+    // not an unrelated stock idle curve that moves the trunk in both.
+    moving["motion"]["clips"]["press"]["from"]=json!("rest");
     let mut still=moving.clone();
     still["motion"]["clips"]["press"]["tracks"]=json!({});
     let get=|r:&Value|run(&scratch("fluid-paddle"),r,"press",&["--in-place","--from","0.4","--to","0.8"]).unwrap();

@@ -9,7 +9,7 @@ use serde_json::json;
 
 #[test]
 fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
-    let recipe = Recipe::from_value(json!({
+    let mut v = json!({
         "format":"globberator.recipe",
         "body":star(8, false),
         "clay":{"voxel":0.012},
@@ -22,7 +22,17 @@ fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
                 "surface":"independent","params":bead(true)},
             {"uid":"detail","part":"blob","on":"shield","surface":"independent","params":{"bone":true,"radii":[0.025,0.025,0.025],"blend":0.004}}
         ]
-    })).unwrap();
+    });
+    // The radial body deliberately pulses its eight sockets: each turns
+    // around the tangent perpendicular to that designed radial direction
+    // and vertical, by 0.25 rad. Its attached limb/shield/detail are
+    // carried rigidly, with no independent local permission.
+    for i in 0..8 {
+        let angle = std::f64::consts::TAU * i as f64 / 8.;
+        let axis = [-angle.cos(),0.,angle.sin()];
+        common::intent(&mut v,&format!("arm_{i}"),json!({"type":"hinge","axis":axis,"min":-15,"max":15}));
+    }
+    let recipe = Recipe::from_value(v).unwrap();
     let options = gb_tools::BuildOptions {
         dense: true,
         ..Default::default()

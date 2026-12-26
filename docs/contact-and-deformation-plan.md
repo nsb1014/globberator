@@ -767,6 +767,60 @@ iteration if needed. Land focused optimization fixes separately from phase 9's
 integration so any remaining physics review does not block design work, and start
 phase 10 from the integrated optimized tree.
 
+### Repository alignment: three core objectives (Dec 25 audit)
+
+Globberator exists to accelerate AI-first construction of animation-ready organic
+assets. An excellent neutral-clay asset is the intended result: convincing anatomy,
+a continuous and deformation-friendly surface, intentional editable rig and natural
+motion, with a portable handoff for optional detailing. A valid GLB or passing gate
+alone is not sufficient; a cinematic fur/material/effects render is not required of
+the clay workflow. Agents may choose other tools for finishing. Preserve useful
+specialist capabilities without adding forced workflow steps or requiring every
+feature to justify itself through a separate benchmark.
+
+The source audit of main `ded7c9e` and pending changes found a strong underlying
+construction, motion and export architecture. Address concrete gaps rather than
+undertaking a general engine rewrite:
+
+- **Anatomy and deformation.** Generalize optional proportion measurements beyond
+  Z-aligned trunks and named fore/hind roles, including arbitrary named regions,
+  axes and bone-pair baselines. Make rest geometry, attachment placement and
+  weighting easier to distinguish visually; expose resolved trunk endpoint/cap
+  information rather than assume a rounded protrusion always comes from caps.
+  Evaluate close-limb skin ownership before changing proximity/connected defaults.
+  Improve expressive eyes, eyelids, lips and jaw with existing hinges, drivers,
+  local shapes and morph tools; use fresh reference controls before adding new
+  primitives. Keep anatomy and reference checks optional unless explicitly required
+  by the brief. Fine hair, pores and production textures are detail-pass work.
+- **Motion authoring.** Complete a neutral direct path on actual spineless/core
+  skeletons without fake spines; share bone/shape/root/constraint machinery instead
+  of creating another animator. Use explicit base and clip selection so authored
+  actions do not silently inherit idle or generate unrelated stock clips. Offer
+  continuous track interpolation where appropriate as well as deliberate eased
+  posing. Improve actual named support-chain constraints and path reporting
+  (distance/speed/vertical/yaw, not just endpoint chord). Complete the bounded
+  gait comparison below; preserve useful general IK and motion-editing tools.
+- **Portable detail-pass handoff.** Keep the standard GLB plus editable recipe/rig/
+  animation as the portable foundation. Dense clay currently has no UV atlas,
+  and region identity, editable material data, tangents, UVs and some shape-normal
+  information are not verified through Blender. Offer a single UV-ready detail
+  mesh when desired; preserve named region/mask identity for selecting and grooming
+  skin, verify the supported round-trip fields and actual animation, and let
+  handoff consume exact kept build settings rather than silently rebuilding with
+  defaults. Distinguish baked maps/vertex colors from editable material slots;
+  investigate the observed existing Blender morph-weight round-trip failure
+  separately. Retain the exact checked source/export and describe the Blender
+  source of truth honestly; no reverse recipe regeneration or engine-specific
+  detail renderer is required.
+
+Use these priorities to evaluate docs, discovery, architecture and focused changes.
+Keep read-only diagnosis and optional refinement accessible. Ensure quick visual
+iteration and independent final export verification, not compulsory intermediate
+checks. The earlier physics phase is complete; do not expand fluid or simulation
+scope merely because it exists. Fix genuinely reproduced defects in focused PRs.
+Do not close the realignment based on prose alone: check actual source and a small
+number of illustrative real exports, with costs and limitations as appropriate.
+
 ### 9.6 Gait and gate audit (part of workflow optimization)
 
 The existing walking tools already include configurable foot phases, duty/stride,
@@ -838,6 +892,44 @@ final export correctness checks, but remove redundant process enforcement, unnec
 preview blocking and misleading proxies for naturalness. An agent may choose how to
 review and iterate; passing checks alone does not make an asset good. No mandatory
 per-asset gait comparison, audit checklist or additional workflow stage.
+
+### 9.7 Fidelity and LOD optimization (after realignment and physics)
+
+Keep fidelity controls optional: quick unchecked clay preview, normal clay
+preview, dense editable source or a UV-ready detail mesh, and actual game LODs
+are distinct representations. The existing game reducer allows custom triangle
+targets and protects weights, morphs, topology, UV seams, rigid joint boundaries,
+membrane/weld attachments and optional joint rings. A budget is a target, not
+permission to destroy the asset. Current rest silhouette comparisons cover lower
+LODs against LOD0, not the dense-to-LOD0 loss or visual quality in motion.
+
+- Verify any protected-vertex collapse defect with a minimal procedural control,
+  and fix it only if reproduced. Preserve achieved-budget and refusal diagnostics.
+- Make an optional efficient matched-view comparison of dense and actual exported
+  tiers, including rest and representative demanding poses, facial/feature
+  closeups, silhouette, attachment and skin/morph/contact retention. Use actual
+  screen-size or region error where useful; do not pretend numeric geometry
+  measures determine aesthetic quality. Reuse existing exports, never force a
+  full LOD bake for each edit.
+- Evaluate optional region/mask importance or quality-based stopping where the
+  present reduction demonstrably loses features. Prioritize silhouette, eyes/
+  eyelids, lips, fingers and load-bearing joints while preserving the requested
+  cost tradeoff. No universal triangle-count rules, new default gate, full
+  animated simplification pass or species-specific optimization without evidence.
+- Detailed fur illustrates why lower fidelity needs a different representation,
+  not just destructive decimation. Preserve a coherent base and let the optional
+  external detail pass use fewer intentional clumps/cards or baked surface
+  detail at distance, keeping rig, actions and region/material identities aligned.
+  Generic core mesh reduction is not a groom simplifier. Document independent
+  per-tier portable assets or consumer-selected named LOD nodes; the current
+  multi-node GLB does not itself implement automatic distance-based switching.
+  Do not force Blender or Unreal, add proprietary runtime formats, or attempt
+  cinematic detail in the clay engine.
+
+Measure quality and edit-to-result cost on a few matched examples, avoiding
+fixed creature fixtures. Land only focused, useful changes after the alignment
+work and integrated physics; preserve the fast ordinary authoring path and
+the standard GLB output. Phase 10 follows this optimization work.
 
 ## Phase 10: Generic landmark-to-animation fitting and motion-capture retargeting (after physics and workflow optimization)
 

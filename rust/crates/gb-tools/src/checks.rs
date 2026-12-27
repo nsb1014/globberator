@@ -184,7 +184,8 @@ pub fn shape_key(asset: &Asset, recipe: &Recipe) -> String {
     digest(&[ENGINE.as_bytes(), still(recipe).0.to_string().as_bytes(), bones.as_bytes(),
         &floats(&asset.positions), &floats(&asset.normals), &floats(&asset.skin_weight),
         &asset.skin_index.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), &asset.indices.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
-        format!("{:?}{:?}{:?}", asset.shapes, asset.ground, asset.report["voxel"]).as_bytes()])
+        &asset.region.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
+        format!("{:?}{:?}{:?}{:?}", asset.shapes, asset.ground, asset.report["voxel"], asset.regions).as_bytes()])
 }
 
 /// One clip on that shape.
@@ -198,6 +199,16 @@ pub fn file_key(glb: &[u8], recipe: &Recipe) -> String { digest(&[ENGINE.as_byte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn region_assignment_is_part_of_shape_cache_identity() {
+        let recipe = Recipe::from_value(crate::bodies::walker("walker")).unwrap();
+        let mut asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+        let before = shape_key(&asset, &recipe);
+        assert!(asset.regions.len() > 1);
+        asset.region[0] = (asset.region[0] + 1) % asset.regions.len() as u32;
+        assert_ne!(before, shape_key(&asset, &recipe));
+    }
 
     #[test]
     fn a_check_without_an_outcome_is_not_complete() {

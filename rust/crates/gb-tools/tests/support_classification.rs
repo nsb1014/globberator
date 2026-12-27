@@ -16,12 +16,33 @@ fn probe() -> Value {
     r["skeleton"] = json!({"joints":[
         {"id":"central","parent":"pelvis","station":"r1","at":[0,-0.1,-0.05],"radius":0.03},
         {"id":"central_knee","parent":"central","at":[0,-0.31,0.06],"radius":0.028},
-        {"id":"probe","parent":"central_knee","at":[0,-0.31,-0.06],"radius":0.025,
+        {"id":"probe","parent":"central_knee","at":[0,-0.345,-0.06],"radius":0.025,
          "contacts":{"heel":[0,-0.02,-0.02],"toe":[0,-0.02,0.02],"inner":[-0.03,-0.02,0],"outer":[0.03,-0.02,0]}}]});
+    // This synthetic authored chain must genuinely reach the floor. Read
+    // the actual central clay at rest before placing its contact markers,
+    // rather than declaring a planted interval on an airborne marker.
+    let asset=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    let j=asset.layout.skeleton.get("probe").unwrap();
+    let points:Vec<gb_core::math::V3>=asset.positions.chunks_exact(3).enumerate()
+        .filter(|(i,_)|asset.regions[asset.region[*i] as usize]=="central")
+        .map(|(_,p)|[p[0] as f64,p[1] as f64,p[2] as f64]).collect();
+    let sole=*points.iter().min_by(|a,b|a[1].total_cmp(&b[1])).expect("actual central support surface");
+    assert!(sole[1].abs()<1e-3,"actual central skin must reach the floor: {sole:?}");
+    // Use the actual near-floor material band, not fictitious markers
+    // outside the mesh; the single sole marker is the lowest point.
+    let low:Vec<_>=points.iter().copied().filter(|p|p[1]<sole[1]+0.004).collect();
+    let edge=|axis:usize,sign:f64|*low.iter().max_by(|a,b|(sign*a[axis]).total_cmp(&(sign*b[axis]))).unwrap();
+    let (heel,toe,inner,outer)=(edge(2,-1.),edge(2,1.),edge(0,-1.),edge(0,1.));
+    assert!(toe[2]-heel[2]>1e-4&&outer[0]-inner[0]>1e-4,"actual patch must have width and length");
+    let local=|p:gb_core::math::V3| {
+        let d=[p[0]-j.position[0],p[1]-asset.ground-j.position[1],p[2]-j.position[2]];
+        j.axes.map(|axis|gb_core::math::dot(axis,d))
+    };
+    r["skeleton"]["joints"][2]["contacts"]=json!({"sole":local(sole),"heel":local(heel),"toe":local(toe),"inner":local(inner),"outer":local(outer)});
     // A freely moving socket on the head, and a coordinate override of the
     // actual central sole. Neither name alone establishes the support role.
     r["sockets"] = json!([{"name":"hand_L","bone":"head","at":[0.1,1.1,0.55]},
-        {"name":"socket_probe","bone":"probe","at":[0.01,0.01,-0.75]}]);
+        {"name":"socket_probe","bone":"probe","at":[0.01,sole[1]-asset.ground,sole[2]]}]);
     // The named hand can move independently, and the distinct central
     // support deliberately slips. Both are valid declared local X motions;
     // support identity, rather than generic joint limits, must tell them apart.

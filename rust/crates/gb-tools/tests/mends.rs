@@ -256,8 +256,10 @@ fn it_takes_on_what_soft_skin_leaves() {
 fn it_looks_on_while_a_dent_fills_again() {
     let mut r = seal();
     // Unlike the short matched press, a four-second one-shot includes
-    // a full continuing idle head swing.
+    // a full continuing idle head swing; the inner fin joints remain
+    // at bind, as in the matched press control.
     r["rig"]["constraints"]["head"]["cone"]=json!(35);
+    r["limbs"][0]["articulation"]["joints"]=json!([{"type":"fixed"},{"type":"fixed"}]);
     r["motion"]["clips"]["press"]["length"] = json!(4);
     r["motion"]["clips"]["press"]["loop"] = json!(false);
     r["motion"]["clips"]["spare"] = r["motion"]["clips"]["press"].clone();

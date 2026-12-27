@@ -104,8 +104,9 @@ fn num(v: &Value) -> f64 { v.as_f64().unwrap_or_else(|| panic!("not a number: {v
 /// An exported file, and what is read from it.
 struct File { glb: GlbAsset, clip: String, unit: f64 }
 impl File {
-    fn export(r: &Value, clip: &str) -> File {
-        let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![8000, 4000, 2000], ..Default::default() }).unwrap();
+    fn export(r: &Value, clip: &str) -> File { Self::export_kind(r,clip,false) }
+    fn export_kind(r: &Value, clip: &str, dense:bool) -> File {
+        let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, triangles: vec![8000, 4000, 2000], dense, ..Default::default() }).unwrap();
         let glb = GlbAsset::load(&b.glb).unwrap();
         let unit = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
         File { glb, clip: clip.into(), unit }
@@ -584,6 +585,7 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
         if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["arm_0_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
         let out = dir.join(format!("out{swells}"));
         let src=save(&dir,"r.json",&r);
+        let source_bytes=std::fs::read(&src).unwrap();
         // Check the source first: the grip on the thick bar is physically
         // outside the skin before asking clearance to move its other joint.
         let touched=cli(&["motion","touch",src.to_str().unwrap(),"--between","arm_L,bar","--clips","grip"]).unwrap();
@@ -592,17 +594,74 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
         assert!(row["spans"].as_array().is_none_or(|spans|spans.iter().all(|s|s["depthM"].as_f64().unwrap_or(0.)<=tolerance+1e-5)),
             "invalid starting grip: {touched}");
         let v = clear(&src, "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
-        let a=File::export(&r,"grip");
+        let a=File::export_kind(&r,"grip",swells);
         if !out.join("recipe.json").is_file(){
+            // A safe refusal is also a valid result for this negative: no
+            // candidate may be passed off as cleared by breaking its grip.
+            assert!(swells&&v["changed"]==false&&v["cleared"]==false,"{v:#}");
+            assert!(v["residual"]["heldBackBy"].to_string().contains("the hold grip_L"),"{v:#}");
+            assert_eq!(v["pairs"][0]["before"],v["pairs"][0]["after"],"no saved correction must leave source measurements unchanged");
+            assert_eq!(std::fs::read(&src).unwrap(),source_bytes);
+            let actual=a.depth(0,"arm_L",0.2)*a.unit;
+            assert!(actual>0.004,"real original clearance conflict {actual}m");
             let t=0.;
             let hand=a.joint("arm_end_L",t);
             let bar=a.part(0,"bar",t);
             let gap=bar.iter().map(|c|off(hand,*c)).fold(f64::INFINITY,f64::min);
             let (mut lo,mut hi)=([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
             for p in bar.iter().flatten(){for k in 0..3{lo[k]=lo[k].min(p[k]);hi[k]=hi[k].max(p[k]);}}
-            panic!("skin swelling={swells}, initial actual GLB hand {hand:?}, bar bounds {lo:?}..{hi:?}, nearest hand-surface gap {gap:.8} recipe units, actual candidate state {v:#}");
+            assert!(gap>0.025,"initial actual GLB hand {hand:?}, bar bounds {lo:?}..{hi:?}, nearest hand-surface gap {gap:.8} recipe units, actual candidate state {v:#}");
+            return (v,None);
         }
-        let b=File::export(&common::read_json(&out.join("recipe.json")),"grip");
+        let b=File::export_kind(&common::read_json(&out.join("recipe.json")),"grip",swells);
+        // The negative is evaluated on the same dense material anchor used
+        // by the original hold. A simplified LOD's different nearest triangle
+        // and face-normal basis do not identify that same patch. The positive
+        // retains its game-LOD check below.
+        if swells {
+            let recipe=Recipe::from_value(r.clone()).unwrap();
+            let recipe=recipe.expanded().unwrap().into_owned();
+            let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+            let raw=gb_motion::posed_clips(&asset,&recipe,Some(&["grip".to_owned()])).unwrap();
+            let (grips,unknown)=gb_motion::grips(&raw[0]);
+            assert!(unknown.is_empty(),"{unknown:?}");
+            let grip=grips.iter().find(|g|g.id=="grip_L").unwrap();
+            assert_eq!(grip.grip,[0.;3]);
+            for f in [&a,&b] {
+                let rest=f.glb.scene(0,None,0.,false).unwrap().meshes.remove(0);
+                assert_eq!(rest.indices,asset.indices,"dense assembly identity");
+                assert_eq!(rest.positions.len(),asset.positions.len());
+                assert!(rest.positions.iter().zip(&asset.positions).all(|(v,w)|(*v as f64/f.unit-*w as f64).abs()<2e-6));
+                let j=&f.glb.glb.json;
+                let mesh=j["nodes"][f.glb.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize;
+                let own=f.glb.glb.read(j["meshes"][mesh]["primitives"][0]["attributes"]["_REGION"].as_u64().unwrap() as usize).unwrap().0;
+                assert_eq!(own.len(),asset.region.len());
+                assert!(own.iter().zip(&asset.region).all(|(x,y)|*x as u32==*y));
+            }
+            let offset=|f:&File,t:f64| {
+                let s=grip.spot(t).unwrap();
+                assert!(s.iter().all(|(v,w)|*v<asset.vertex_count()&&asset.regions[asset.region[*v] as usize]=="bar"&&*w>=0.));
+                assert!((s.iter().map(|(_,w)|w).sum::<f64>()-1.).abs()<1e-8);
+                let m=f.glb.scene(0,Some("grip"),t,false).unwrap().meshes.remove(0);
+                let get=|p:&[f32],v:usize|[0,1,2].map(|k|p[3*v+k] as f64);
+                let mix=|p:&[f32]|s.iter().fold([0.;3],|a,(v,w)|add(a,scale(get(p,*v),*w)));
+                let p=scale(mix(&m.positions),1./f.unit);
+                let n=norm(mix(&m.normals));
+                let side=sub(get(&m.positions,s[1].0),get(&m.positions,s[0].0));
+                let x=norm(sub(side,scale(n,dot(side,n))));
+                assert!(len(n)>0.99&&len(x)>0.99);
+                let d=sub(f.joint(&grip.by,t),p);
+                [dot(d,x),dot(d,n),dot(d,cross(x,n))]
+            };
+            let slips=(0..=120).map(|i|i as f64/60.).filter(|t|grip.firm.iter().any(|f|*t>=f[0]-1e-6&&*t<=f[1]+1e-6))
+                .map(|t|len(sub(offset(&a,t),offset(&b,t)))).fold(0.,f64::max);
+            let told=v["held"].as_array().unwrap().iter().find(|row|row["kept"]=="the hold grip_L"&&row.get("offM").is_some()).unwrap();
+            let at=num(&told["time"]);
+            let actual_at=len(sub(offset(&a,at),offset(&b,at)))*a.unit;
+            println!("actual dense grip slip {slips:.8}u, at reported {at:.5}s {actual_at:.8}m; reported {:?}",told["offM"]);
+            assert!((actual_at-num(&told["offM"])).abs()<1e-4,"source/candidate report must agree with actual exported material grip: {actual_at} {told}");
+            return (v,Some(slips));
+        }
         // Identify one material patch on the actual shared exported bind
         // surface, not a new nearest point for each changing pose. Sliding
         // along the bar can be a broken grip even at an unchanged normal gap.
@@ -631,12 +690,15 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             [dot(d,tangent),dot(d,bitangent),dot(d,normal)]
         };
         let slips=(0..=60).map(|i| i as f64/30.).map(|t|len(sub(offset(&a,t),offset(&b,t)))).fold(0.,f64::max);
-        (v, slips)
+        (v, Some(slips))
     };
     let (v, slips) = run(false);
-    assert!(v["changed"] == true && v["broken"].is_null() && slips < 0.0015, "{slips} {v}");
+    assert!(v["changed"] == true && v["broken"].is_null() && slips.is_some_and(|s|s<0.0015), "{slips:?} {v}");
     let (v, slips) = run(true);
-    assert!(v["cleared"] == false && v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
+    assert!(v["cleared"] == false);
+    if let Some(slips)=slips {
+        assert!(v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
+    }
 }
 
 /// What is asked for between two keys, for less than a hundredth of a second.

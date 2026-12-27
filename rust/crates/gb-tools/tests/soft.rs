@@ -33,6 +33,9 @@ fn seal() -> Value {
 fn continuing_idle(r:&mut Value){
     r["rig"]["constraints"]["head"]["cone"]=json!(35);
     r["rig"]["constraints"]["head"]["twist"]=json!([-30,30]);
+    // The press intentionally moves the shoulder; the inner fin joints
+    // stay at bind even during a longer stock idle.
+    r["limbs"][0]["articulation"]["joints"]=json!([{"type":"fixed"},{"type":"fixed"}]);
 }
 /// This matched deep thigh press is intentionally composed above the
 /// standing posture. Its authored -75° X / 20° Y turn has geodesic size

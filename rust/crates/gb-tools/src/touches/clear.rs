@@ -317,7 +317,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             case.glide_ends=gb_motion::anim::glide::endpoints(&rig,&[]);
         }
     }
-    let before = case.clip(&[])?;
+    // A held skin patch can be moved by a later shape, pad or dent. The
+    // saved candidate is refitted by build_clips; measure the source with
+    // that same finished pipeline, not a single-pass trial baseline.
+    // Ordinary bone-only holds and clips with no skin anchors need no
+    // additional source bake. Trial poses remain the existing fast search.
+    let (grips, no_grip) = gb_motion::grips(&raw);
+    let before = if grips.iter().any(|g| g.firm.iter().any(|f|g.spot(f[0]).is_some())) {
+        gb_motion::build_clips(&asset,&recipe,Some(std::slice::from_ref(&a.clip)))?
+            .into_iter().next().context("clip")?
+    } else { case.clip(&[])? };
     let shown = |clip: Clip| Shown { from: From::Clay(Box::new(asset.clone()), vec![clip]), built: Built { carriers: Default::default(), rows: super::rows(&base), onto: Some(super::onto(&asset.layout, &recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
     let was = shown(before.clone());
     let l = was.level(0)?;
@@ -331,7 +340,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let here = |m: &Meant| m.clips.is_empty() || m.clips.contains(&a.clip);
     // What is meant for less than the time between two keys is looked at too: where it
     // starts and ends, and half way.
-    let (grips, no_grip) = gb_motion::grips(&raw);
     let mut marks: Vec<f64> = meant.iter().filter(|m| here(m)).map(|m| [m.span.0, m.span.1]).chain(grips.iter().flat_map(|g| g.firm.iter().copied()))
         .map(|[x, y]| [x.max(0.0), y.min(d)]).filter(|s| s[0] <= s[1]).flat_map(|[x, y]| [x, 0.5 * (x + y), y]).collect();
     marks.sort_by(f64::total_cmp);
@@ -766,7 +774,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (mut curves, mut clip, mut blocks, rounds) = answer.unwrap();
     // Turning joints for next to nothing isn't an answer.
     let worst_of = |clip: &Clip| survey(clip, &times).iter().zip(&times).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
-    if !curves.is_empty() && worst_of(&clip) > 0.9 * most_short { curves.clear(); clip = before.clone(); }
+    if !curves.is_empty() && worst_of(&clip) > 0.9 * most_short { curves.clear(); }
+    // A rejected/no-op search leaves the exact source as it was. The trial
+    // may have used a cheaper one-pass skin pose; never report it as an
+    // edited or retained candidate when no correction is saved.
+    if curves.is_empty() { clip = before.clone(); }
     // The row as it is written, last of all, as it was worked out. Two turns of one joint give
     // another pose in another order.
     let deg = |v: V3| v.map(|x| round_dp(x.to_degrees(), 3));

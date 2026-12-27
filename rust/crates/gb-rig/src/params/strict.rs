@@ -105,7 +105,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             clip,
             &p,
             &["drift","tracks","from","rootMotion","loop","length","style","ground","ops","copy","mirror","speed","timing",
-                "supportSchedule","overlay"],
+                "supportSchedule","overlay","blend","weight","phasePairs"],
         );
         collect_style(out, &clip["style"], &format!("{p}/style"));
         collect_fields(out, &clip["supportSchedule"], &format!("{p}/supportSchedule"),

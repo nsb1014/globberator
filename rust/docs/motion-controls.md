@@ -337,3 +337,39 @@ slides are measured on their declared axis and range. Native surface glides
 retain keyed UV provenance and exact carrier-channel identity, but the original
 surface patch is not reconstructed from a GLB; the surface constraint remains
 partially unmeasured. None of these checks establishes lifelike motion.
+
+## Grade between two authored actions
+
+A blend is an ordinary named clip, not another gait solver. Author the
+two endpoints on this rig, then reuse them at any weight and pace:
+
+```json
+"medium": {"blend":["slow_step","fast_step"], "weight":0.5},
+"medium_quick": {"blend":["slow_step","fast_step"], "weight":0.5, "speed":1.2}
+```
+
+- Both sources must be directly authored rest clips, either both cyclic or
+  both one-shot, without source clip corrections. Bone rotations, translations, scales and authored shape
+  weights are sampled on the same resolved hierarchy. No automatic joint
+  authority is granted. Both sources must use explicit rootMotion or neither.
+- `weight` is 0–1. `speed` is an optional positive multiplier (default 1).
+  For translating clips with same net direction, interpolate the net travel
+  distance and the endpoint mean speeds, then divide distance by speed to
+  choose the period. In-place actions interpolate duration. The resulting
+  root trajectory is interpolated at the same phase as the local pose.
+- Matching authored footdown/footup names, ordering and ground interval
+  boundaries are aligned automatically. Add `phasePairs` of normalized interior
+  phases, e.g. `[[0.3,0.4]]`, to align an additional landmark. Pairs must
+  preserve ordering on both sources; opposite/simultaneous vs successive
+  support events cannot be mapped by a single increasing clock.
+- Inspect the actual animation and run ordinary checks on the destination:
+  aligning stance timing does not solve nonlinear IK or guarantee that a
+  blended joint moves the support to the intended world position. Author
+  a different transition clip for incompatible support topologies (e.g.
+  double support vs flight), or when a source requires solved holds,
+  glides, layers, settle pressure or procedural secondary motion.
+  The initial blend tool refuses ambiguous half-turn or winding changes,
+  rather than guessing how a joint should spin.
+- The source recipe is still editable; changing either source affects its
+  blends. Export the named variants with the normal GLB build; this is
+  not a game-engine runtime blend tree.

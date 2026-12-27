@@ -160,7 +160,7 @@ pub const ACTIONS: &[Action] = &[
         args: &[&[RECIPE]], ways: &[way("motion list RECIPE", "See which declared clips a creature can play", "animations available walk run idle fly swim attack names clip missing")], ..NONE },
     Action { name: "motion plan", does: "How each clip will be made, before it is", kind: Look, reads: "a recipe", gives: "for each declared clip the route, authored support schedule, ops and unused inputs", time: "seconds", guide: "gaits#routes",
         args: &[&[RECIPE, opt("clips", "a,b", "only these clips"), flag("strict", "fail when a clip has input that nothing uses")]],
-        ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands schedule footfall which feet down support ignored setting has no effect route engine ops order")], ..NONE },
+        ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands schedule footfall which feet down support ignored setting has no effect route engine ops order graded animation blend walk run speed gradient transition phase alignment")], ..NONE },
     Action { name: "motion bvh-inspect", does: "Inspect BVH capture joints, channels and sample clock", kind: Look, reads: "a BVH capture", gives: "indexed hierarchy, end sites, offsets, ordered channels and frame timing", time: "seconds", guide: "motion-fit#import-bvh-observations",
         limits: "BVH does not declare physical units, up/forward axes or handedness; inspect reports these unknown.",
         args: &[&[pos("bvh", "FILE.bvh", "source motion capture").need()]],

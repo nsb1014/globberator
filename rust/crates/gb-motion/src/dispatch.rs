@@ -10,6 +10,7 @@ pub struct Selection {
     pub custom: Option<Value>,
     /// Another clip played over again instead of one of its own.
     pub copy: Option<crate::reuse::Copy>,
+    pub blend: Option<crate::graded::Blend>,
     pub report: Value,
 }
 
@@ -135,7 +136,7 @@ fn animator_schedule(probe: &Animator, base: &str) -> Value {
 /// declarations not selected this time. No route may turn a name into motion.
 pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     let at = format!("motion.clips.{name}");
-    let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} must be an authored clip object (tracks, ops, rootMotion, supportSchedule or copy)"))?;
+    let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} must be an authored clip object (tracks, ops, rootMotion, supportSchedule, copy or blend)"))?;
     for key in ["base","gait","finWave","type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
         "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
         ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired. Author tracks, ops, or an explicit supportSchedule");
@@ -143,6 +144,8 @@ pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     if let Some(from) = fields.get("from") {
         ensure!(from == "rest", "{at}.from: only rest is supported; author the complete motion");
     }
+    if raw.get("blend").is_some() { return Ok(()); }
+    ensure!(raw.get("weight").is_none() && raw.get("phasePairs").is_none(),"{at}: weight and phasePairs belong to a blend declaration");
     if raw.get("copy").is_some() {
         crate::reuse::Copy::read(name, raw)?;
         return Ok(());
@@ -178,6 +181,7 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
     }
     for (name, raw) in motion["clips"].as_object().into_iter().flatten() {
         validate_spec(name, raw)?;
+        if raw.get("blend").is_some() { crate::graded::Blend::read(recipe,name,raw)?; }
         crate::reuse::check_chain(recipe, name)?;
     }
     let names:Vec<String>=if let Some(names)=only {names.to_vec()}
@@ -219,6 +223,14 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
     let mut heading_cache: Option<Result<Option<f64>>> = None;
     for name in names {
         let raw = &specs[&name];
+        if raw.get("blend").is_some() {
+            let blend=crate::graded::Blend::read(recipe,&name,raw)?;
+            let a=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),strict,&rig.joint_intents)?.1.remove(0).report;
+            let b=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),strict,&rig.joint_intents)?.1.remove(0).report;
+            let report=blend.plan(&name,recipe,[a,b],fps)?;
+            selections.push(Selection { name, custom:None, copy:None, blend:Some(blend), report });
+            continue;
+        }
         if raw.get("copy").is_some() {
             crate::reuse::check_chain(recipe, &name)?;
             let source = crate::reuse::source(raw).map(str::to_owned);
@@ -233,7 +245,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             report["reason"] = json!(format!("copy of {}", copy.of));
             report["duration"] = json!(lasts.map(|t| copy.duration(t)));
             report["source"] = json!(format!("/motion/clips/{}", pointer(&name)));
-            selections.push(Selection { name, custom: None, copy: Some(copy), report });
+            selections.push(Selection { name, custom: None, copy: Some(copy), blend:None, report });
             continue;
         }
         let route = crate::capability::route(&probe, recipe, &name, raw)?;
@@ -399,6 +411,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             name,
             custom: Some(Value::Object(inputs.read)),
             copy: None,
+            blend: None,
             report,
         });
     }

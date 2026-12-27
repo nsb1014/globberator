@@ -12,12 +12,13 @@ fn diagnostic_view(recipe: &Recipe, name: &str) -> Recipe {
     let mut seen = std::collections::BTreeSet::new();
     let declared = &recipe.get("motion")["clips"];
     let mut clips = serde_json::Map::new();
-    let mut next = Some(name);
-    while let Some(current) = next {
-        if !seen.insert(current) { break; }
-        let Some(spec) = declared.get(current) else { break; };
+    let mut next = vec![name];
+    while let Some(current) = next.pop() {
+        if !seen.insert(current) { continue; }
+        let Some(spec) = declared.get(current) else { continue; };
         clips.insert(current.to_owned(), spec.clone());
-        next = spec["copy"].as_str();
+        next.extend(spec["copy"].as_str());
+        next.extend(spec["blend"].as_array().into_iter().flatten().filter_map(Value::as_str));
     }
     let mut view = recipe.clone();
     view.0["motion"]["clips"] = Value::Object(clips);
@@ -51,7 +52,7 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
     Ok(json!({
         "available": available, "provisional": provisional, "blocked": blocked,
         "verification": {"state":"notBaked","scope":"Declared clips and structural planner routes, not verified joint ranges or playback. An available/provisional clip may need explicit joint intent or target adjustments."},
-        "next": "Author a named motion.clips entry using tracks, ops, explicit supportSchedule or a declared copy. Select declared names with motion.include or --clips. rig resolve shows joint intent; motion plan explains the route. See motion-controls."
+        "next": "Author a named motion.clips entry using tracks, ops, explicit supportSchedule or a declared copy or blend. Select declared names with motion.include or --clips. rig resolve shows joint intent; motion plan explains the route. See motion-controls."
     }))
 }
 

@@ -323,10 +323,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // Ordinary bone-only holds and clips with no skin anchors need no
     // additional source bake. Trial poses remain the existing fast search.
     let (grips, no_grip) = gb_motion::grips(&raw);
-    let before = if grips.iter().any(|g| g.firm.iter().any(|f|g.spot(f[0]).is_some())) {
+    let trial_before = case.clip(&[])?;
+    let refitted_source = grips.iter().any(|g| g.firm.iter().any(|f|g.spot(f[0]).is_some()));
+    let before = if refitted_source {
         gb_motion::build_clips(&asset,&recipe,Some(std::slice::from_ref(&a.clip)))?
             .into_iter().next().context("clip")?
-    } else { case.clip(&[])? };
+    } else { trial_before.clone() };
     let shown = |clip: Clip| Shown { from: From::Clay(Box::new(asset.clone()), vec![clip]), built: Built { carriers: Default::default(), rows: super::rows(&base), onto: Some(super::onto(&asset.layout, &recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
     let was = shown(before.clone());
     let l = was.level(0)?;
@@ -461,7 +463,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if say.is_empty() {
         // A foot that stays put while the leg moves needs the joints below, too.
         let below: Vec<usize> = (0..n).filter(|b| !free.contains(b) && !trunk.contains(b) && free.iter().any(|&j| !trunk.contains(&j) && case.down[j][*b])).collect();
-        let feet: HashSet<usize> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).flat_map(|t| { let p = pose(&asset, &before, times[t]).skin.p; (0..asset.vertex_count()).filter(|&v| stands(&p, v)).map(|v| leads[v]).collect::<HashSet<_>>() }).collect();
+        let feet: HashSet<usize> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).flat_map(|t| { let p = pose(&asset, &trial_before, times[t]).skin.p; (0..asset.vertex_count()).filter(|&v| stands(&p, v)).map(|v| leads[v]).collect::<HashSet<_>>() }).collect();
         let grips: Vec<usize> = j::arr(&before.report, "holds").iter().filter_map(|h| asset.bone_index.get(h["by"].as_str()?).copied()).collect();
         for b in below { if feet.iter().chain(&grips).any(|&f| case.down[b][f]) { free.insert(b); } }
     } else { free = say.keys().copied().collect(); left_out.clear(); }
@@ -542,6 +544,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut spacing = 0.1f64;
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
     let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, most: a.most, range: &range };
+    // Fast trial poses go through one pass. Do not ask a one-pass pose to
+    // compensate for a later skin refit that its final bake will apply again.
+    let trial_kept = Kept { case: &case, l: &l, every: &every, before: &trial_before, enough, locked: &keep, most: a.most, range: &range };
+    let mut last_trial_probe: Option<(Vec<f64>,f64)> = None;
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
     // Retain one measured sample per affected region, only for reporting if
     // no correction is eventually retained; never alter the objective.
@@ -549,7 +555,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let mut tries = 0;
     for _ in 0..6 {
         // Where the feet and hands are to begin with.
-        let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &before, t)).collect();
+        let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &trial_before, t)).collect();
         let mut stills: Vec<Still> = vec![];
         let mut plant_points=vec![Vec::<(u32,Vec<usize>)>::new();looks.len()];
         let mut low = vec![f64::NEG_INFINITY; looks.len()];
@@ -582,6 +588,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         }
         // How each stood to begin with. What a pose works out for it is dropped with it.
         let stood: Vec<Vec<Reading>> = start.par_iter().map(|p| { let skin = p.skin.bare(); own.iter().map(|o| &o.1).chain(guards.iter().map(|&i| &every[i].pair)).map(|x| x.measure(&l.mesh, &skin, enough)).collect() }).collect();
+        let trial_short=if refitted_source {
+            let peak=stood.iter().zip(&looks).filter(|(_,t)|asked_for(**t))
+                .flat_map(|(m,t)|m.iter().take(own.len()).enumerate().map(move |(i,r)|short(i,*t,r))).fold(0.0,f64::max);
+            last_trial_probe=Some((looks.clone(),peak));
+            peak
+        } else { most_short };
         // Where two parts rest or press they must go on touching.
         let mut watched: Vec<Watched> = own.iter().enumerate().map(|(i, (_, pair, j))| Watched { pair, kind: Of::Contact, label: i,
             // Outside the time asked about it need only be no worse than it was.
@@ -751,9 +763,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let clip = &answer.as_ref().unwrap().1;
         // Did it push something else into the way?
         // Only what the change reaches is looked at, against the same moment before it.
-        let mut worse: Vec<usize> = kept.compare(clip, &all, &|i, t| is_own(i) && asked_for(t)).0.into_iter().map(|w| w.pair).filter(|i| !guards.contains(i) && !is_own(*i)).collect();
+        let mut worse: Vec<usize> = trial_kept.compare(clip, &all, &|i, t| is_own(i) && asked_for(t)).0.into_iter().map(|w| w.pair).filter(|i| !guards.contains(i) && !is_own(*i)).collect();
         // Room that isn't there won't be found by asking for more of it.
-        let hopeless = left > 0.5 * most_short;
+        let hopeless = left > 0.5 * trial_short;
         if !worse.is_empty() { guards.append(&mut worse); tries += 1; if !hopeless || tries < 2 { continue; } }
         // Between the looks, too.
         let more: Vec<f64> = if clear {
@@ -768,13 +780,14 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let fresh: Vec<f64> = more.into_iter().filter(|t| *t > window.0 && *t < window.1 && looks.iter().all(|x| (x - t).abs() > 1e-6)).collect();
         if !fresh.is_empty() { looks.extend(&fresh); looks.sort_by(f64::total_cmp); times.extend(fresh); times.sort_by(f64::total_cmp); all.extend(times.iter().copied()); all.sort_by(f64::total_cmp); all.dedup(); continue; }
         // Closer keys follow a foot or a hand more exactly.
-        if !clear && !stills.is_empty() && spacing > finest * 1.01 && left < 0.3 * most_short { spacing = (0.5 * spacing).max(finest); continue; }
+        if !clear && !stills.is_empty() && spacing > finest * 1.01 && left < 0.3 * trial_short { spacing = (0.5 * spacing).max(finest); continue; }
         break;
     }
     let (mut curves, mut clip, mut blocks, rounds) = answer.unwrap();
     // Turning joints for next to nothing isn't an answer.
-    let worst_of = |clip: &Clip| survey(clip, &times).iter().zip(&times).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
-    if !curves.is_empty() && worst_of(&clip) > 0.9 * most_short { curves.clear(); }
+    let (sample_times, peak)=last_trial_probe.as_ref().map_or((times.as_slice(),most_short),|(t,p)|(t.as_slice(),*p));
+    let worst_of = |clip: &Clip| survey(clip, sample_times).iter().zip(sample_times).filter(|(_,t)|asked_for(**t)).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
+    if !curves.is_empty() && (peak <= enough || worst_of(&clip) > 0.9 * peak) { curves.clear(); }
     // A rejected/no-op search leaves the exact source as it was. The trial
     // may have used a cheaper one-pass skin pose; never report it as an
     // edited or retained candidate when no correction is saved.

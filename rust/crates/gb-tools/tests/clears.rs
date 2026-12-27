@@ -582,7 +582,8 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             // outward .030u center gap leaves its actual surface clear.
             o["gap"]=json!(0.030);
         }
-        if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["arm_0_L"], "by": [0, 0, -12]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
+        // Chest-driven swelling is independent of the arm's correction.
+        if swells { r["shapes"] = json!({"swell": {"follow": {"bones": ["chest"], "by": [0, 5, 0]}, "ops": [{"op": "inflate", "target": "bar", "mask": {"sphere": [0, 0.9, 0.2]}, "radius": 1.0, "falloff": 0.1, "strength": 0.015}]}}); }
         let out = dir.join(format!("out{swells}"));
         let src=save(&dir,"r.json",&r);
         let source_bytes=std::fs::read(&src).unwrap();
@@ -595,24 +596,8 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             "invalid starting grip: {touched}");
         let v = clear(&src, "grip", &["--between", "arm_L,ball", "--out", out.to_str().unwrap()]).unwrap();
         let a=File::export_kind(&r,"grip",swells);
-        if !out.join("recipe.json").is_file(){
-            // A safe refusal is also a valid result for this negative: no
-            // candidate may be passed off as cleared by breaking its grip.
-            assert!(swells&&v["changed"]==false&&v["cleared"]==false,"{v:#}");
-            assert!(v["residual"]["heldBackBy"].to_string().contains("the hold grip_L"),"{v:#}");
-            assert_eq!(v["pairs"][0]["before"],v["pairs"][0]["after"],"no saved correction must leave source measurements unchanged");
-            assert_eq!(std::fs::read(&src).unwrap(),source_bytes);
-            let actual=a.depth(0,"arm_L",0.2)*a.unit;
-            assert!(actual>0.004,"real original clearance conflict {actual}m");
-            let t=0.;
-            let hand=a.joint("arm_end_L",t);
-            let bar=a.part(0,"bar",t);
-            let gap=bar.iter().map(|c|off(hand,*c)).fold(f64::INFINITY,f64::min);
-            let (mut lo,mut hi)=([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
-            for p in bar.iter().flatten(){for k in 0..3{lo[k]=lo[k].min(p[k]);hi[k]=hi[k].max(p[k]);}}
-            assert!(gap>0.025,"initial actual GLB hand {hand:?}, bar bounds {lo:?}..{hi:?}, nearest hand-surface gap {gap:.8} recipe units, actual candidate state {v:#}");
-            return (v,None);
-        }
+        assert!(v["changed"]==true&&out.join("recipe.json").is_file(),"the deliberately swelling negative must measure an actual candidate: {v:#}");
+        assert_eq!(std::fs::read(&src).unwrap(),source_bytes);
         let b=File::export_kind(&common::read_json(&out.join("recipe.json")),"grip",swells);
         // The negative is evaluated on the same dense material anchor used
         // by the original hold. A simplified LOD's different nearest triangle
@@ -660,7 +645,7 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             let actual_at=len(sub(offset(&a,at),offset(&b,at)))*a.unit;
             println!("actual dense grip slip {slips:.8}u, at reported {at:.5}s {actual_at:.8}m; reported {:?}",told["offM"]);
             assert!((actual_at-num(&told["offM"])).abs()<1e-4,"source/candidate report must agree with actual exported material grip: {actual_at} {told}");
-            return (v,Some(slips));
+            return (v,slips);
         }
         // Identify one material patch on the actual shared exported bind
         // surface, not a new nearest point for each changing pose. Sliding
@@ -690,15 +675,12 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             [dot(d,tangent),dot(d,bitangent),dot(d,normal)]
         };
         let slips=(0..=60).map(|i| i as f64/30.).map(|t|len(sub(offset(&a,t),offset(&b,t)))).fold(0.,f64::max);
-        (v, Some(slips))
+        (v, slips)
     };
     let (v, slips) = run(false);
-    assert!(v["changed"] == true && v["broken"].is_null() && slips.is_some_and(|s|s<0.0015), "{slips:?} {v}");
+    assert!(v["changed"] == true && v["broken"].is_null() && slips < 0.0015, "{slips} {v}");
     let (v, slips) = run(true);
-    assert!(v["cleared"] == false);
-    if let Some(slips)=slips {
-        assert!(v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
-    }
+    assert!(v["cleared"] == false && v["broken"].to_string().contains("the hold grip_L") && slips > 0.004, "{slips} {v}");
 }
 
 /// What is asked for between two keys, for less than a hundredth of a second.

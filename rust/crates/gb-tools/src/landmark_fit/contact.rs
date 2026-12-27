@@ -337,7 +337,7 @@ mod clock_tests {
     #[test]
     fn synthetic_event_merges_but_nearby_authored_keys_remain_distinct() {
         let clip=Clip{name:"clock".into(),duration:1.,times:(0..=30).map(|i|i as f32/30.).collect(),
-            tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
+            tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![],skin_anchor_triangles:vec![]};
         let anchor=Anchor{id:"plant".into(),support:"probe".into(),start:0.701,end:0.9,end_local:0.9,end_second_lap:false,
             targets:vec![Target{mark:0,view:None,position:[0.;3],sigma:1.,confidence:100.,contact:true,direction:None}],
             marker_names:vec!["sole".into()],height_tolerance_m:0.002,lateral_tolerance_m:0.01};

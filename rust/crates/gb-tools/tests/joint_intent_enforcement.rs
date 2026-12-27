@@ -88,7 +88,7 @@ fn translation_uses_placed_frame_and_scale_is_independently_declared(){
     let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let b=a.bone_index["tip"];
     let clip=Clip{name:"scale_probe".into(),duration:1.,times:vec![0.,1.],tracks:vec![Track{bone:b,channel:Channel::Scale(vec![[1.,1.,1.],[1.,1.1,1.]])}],
-        report:json!({}),shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
+        report:json!({}),shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![],skin_anchor_triangles:vec![]};
     assert!(gb_motion::intent::require_baked(&a,&rr,&[clip.clone()]).unwrap_err().to_string().contains("scale"));
     r["rig"]["constraints"]=json!({"tip":{"scale":[[1,1],[0.9,1.2],[1,1]]}});
     let rr=Recipe::from_value(r).unwrap();

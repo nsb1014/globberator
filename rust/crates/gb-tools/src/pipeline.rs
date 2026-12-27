@@ -175,6 +175,12 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let tl = std::time::Instant::now();
         // Normals of the scaled dense mesh (direction unchanged by uniform scale).
         let mut locked = locked_vertices(&asset);
+        // Preserve only the exact triangle used by each measured fixed skin grip.
+        // No extra geometry or global budget change; use the existing LOD locks.
+        for tri in clips.iter().flat_map(|c| &c.skin_anchor_triangles) {
+            let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
+            for &v in tri { if let Some(pin) = l.get_mut(v) { *pin = true; } }
+        }
         // Authored weld seams survive every LOD.
         let seams = crate::connections::seam_vertices(&asset, recipe);
         if !seams.is_empty() {

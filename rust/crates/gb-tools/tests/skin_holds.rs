@@ -282,6 +282,10 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     // Straight under the bar from one end to the other hand's side, well off the skin.
     let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "tail", "to": "skin", "at": [[0, 0.1, 0.47, 0.3], [2, 0.1, 0.47, 0.5]], "end": 2}]), json!({"loop": false}));
     r["parts"][0]["params"]["shapes"] = json!([{"type": "cone", "a": [0.3, 0.1, -0.05], "b": [-0.3, 0.1, -0.05], "r": [0.02, 0.02]}]);
+    let sliding=Recipe::from_value(r.clone()).unwrap();
+    let a=gb_rig::assemble(&sliding,&Default::default()).unwrap();
+    let clips=gb_motion::build_clips(&a,&sliding,None).unwrap();
+    assert!(clips[0].skin_anchor_triangles.is_empty(),"a changing material path is not a fixed LOD anchor");
     let c = build(r).unwrap();
     let j = &c.row[0]["jumps"];
     assert!(j["by"].as_f64().unwrap() > 0.03 && (0.0..2.0).contains(&j["at"].as_f64().unwrap()), "{:?}", c.row);
@@ -289,7 +293,17 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:arm_R", "end": 2}]), json!({"loop": false}));
     r["motion"]["clips"]["other"] = json!({"copy": "grip", "mirror": true});
     r["motion"]["include"] = json!(["grip", "other"]);
-    let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+    let rr=Recipe::from_value(r).unwrap();
+    let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let clips=gb_motion::build_clips(&a,&rr,None).unwrap();
+    for (name,region) in [("grip","arm_R"),("other","arm_L")] {
+        let clip=clips.iter().find(|c|c.name==name).unwrap();
+        assert_eq!(clip.skin_anchor_triangles.len(),1,"actual fixed hold {name}: {:?}",clip.report["holds"]);
+        let tri=clip.skin_anchor_triangles[0];
+        assert!(tri.iter().all(|&v|a.regions[a.region[v] as usize]==region),"actual material side {name}");
+        assert!(a.indices.chunks_exact(3).any(|f|tri.iter().all(|v|f.contains(&(*v as u32)))),"actual dense face identity");
+    }
+    let b = gb_tools::build_asset(&rr, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
     let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "other").unwrap()["holds"][0].clone();
     assert_eq!((&row["holds"], &row["by"]), (&json!("skin:arm_L"), &json!("arm_end_R")), "{row}");
     assert!(row["rides"].as_array().unwrap().iter().all(|n| n.as_str().unwrap().ends_with("_L")), "{row}");

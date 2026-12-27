@@ -449,8 +449,17 @@ fn a_correction_brings_a_foot_back_from_out_of_reach() {
     let with = |k: f64, back: f64, lift: f64| {
         let mut r = stalker();
         r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-0.16, 0.16]);
-        standing_clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16 * k, 0.05 * k)}));
-        let keys: Vec<Value> = sway(-0.16 * back, -0.05 * back).as_array().unwrap().clone();
+        // Direct authored UV motion, no stock idle underlay. The source
+        // uses smoothstep, correction curves use Hermite; cancel the actual
+        // source values at each baked clock rather than just four keys.
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16 * k, 0.05 * k)}));
+        r["motion"]["fps"]=json!(30);
+        let keys:Vec<Value>=(0..=60).map(|i|{
+            let t=2.*i as f64/60.;
+            let (a,b,x,y)=if t<=0.5{(0.,0.5,0.,1.)}else if t<=1.5{(0.5,1.5,1.,-1.)}else{(1.5,2.,-1.,0.)};
+            let u=(t-a)/(b-a);let w=x+(y-x)*u*u*(3.-2.*u);
+            json!([t as f32 as f64,-0.16*back*w,-0.05*back*w])
+        }).collect();
         let mut rows = vec![json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": keys}})];
         if lift != 0.0 { rows.push(json!({"id": "b", "clip": "slip", "bones": {"fore_1_L": [[0, 0, 0, 0], [0.5, lift, 0, 0], [2, 0, 0, 0]]}})); }
         r["motion"]["corrections"] = json!(rows);
@@ -464,6 +473,10 @@ fn a_correction_brings_a_foot_back_from_out_of_reach() {
     println!("away {:?} told {}", off(&away, &still), told(&away));
     assert!(off(&away, &still).0 > 0.02 && (told(&away) - off(&away, &still).0).abs() < 0.003);
     let back = with(1.0, 1.0, 0.0);
+    let carrier=&back.report["glides"]["fore_0_L"];
+    for k in ["along","across"] {
+        assert!(carrier[k].as_array().is_none_or(|a|a.iter().all(|x|x.as_f64().unwrap().abs()<1e-5)),"actual carrier should cancel: {carrier}");
+    }
     // Between the keys too, so the knee goes from one to the next without a jump.
     println!("back {:?} told {}", off(&back, &still), told(&back));
     assert!(off(&back, &still).0 < 1e-3 && off(&back, &still).1 < 0.5 && told(&back) == 0.0);
@@ -625,10 +638,67 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let far = with(json!([ball(0.6, 0.02, 0.02)]), 6.0);
     let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
     assert!(row(&far).get("skinMovedAfter").is_none() && row(&far).get("squeezedFlat").is_none(), "{}", row(&far));
-    // Out in front of the root and in behind it: it only tilts.
-    let tilted = row(&with(json!([ball(0.08, 0.03, 0.027), ball(-0.08, 0.03, -0.027)]), 4.0));
-    let (went, turned) = (tilted["skinMovedAfter"]["distance"].as_f64().unwrap(), tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
-    assert!(went < 0.004 && turned > 4.0, "{tilted}");
+    // Opposing deformations should tilt the material patch itself. The
+    // embedded carrier has a lever arm, so its origin can also translate.
+    let r=recipe(json!([ball(0.08,0.03,0.027),ball(-0.08,0.03,-0.027)]),4.0);
+    let f=build(&r).unwrap(); let tilted=row(&f);
+    let (went,turned)=(tilted["skinMovedAfter"]["distance"].as_f64().unwrap(),tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
+    let t=(tilted["skinMovedAfter"]["time"].as_f64().unwrap()*30.).round()/30.;
+    let a=gb_rig::assemble(&Recipe::from_value(r).unwrap(),&Default::default()).unwrap();
+    let g=a.layout.glides.iter().find(|g|g.bone=="fin_0_L").unwrap();
+    let places:Vec<_>=g.places.iter().map(|p|add(*p,[0.,a.ground,0.])).collect();
+    let rest=g.frame(&places,0.,0.).unwrap();
+    let lever=sub(a.bone(&g.carrier).unwrap().rest,rest.at);
+    let mul=|b:[V3;3],v:V3|(0..3).fold([0.;3],|p,k|add(p,scale(b[k],v[k])));
+    let world:std::collections::HashMap<_,_>=f.glb.joint_transforms(Some("row"),t).unwrap().into_iter().map(|j|(j.name,(scale(j.position,1./f.scale),j.basis))).collect();
+    let weights=f.glb.shapes_at(0,"row",t,[0,0,0]).unwrap();
+    let on:Vec<_>=a.shapes.iter().map(|s|weights.iter().find(|(n,_,_)|n==&s.name).map_or(0.,|(_,w,_)|*w)).collect();
+    let posed:Vec<V3>=g.holds.iter().enumerate().map(|(i,h)|{
+        let moved=g.shapes.iter().zip(&on).fold([0.;3],|s,(shape,w)|add(s,scale(shape[i],*w)));
+        h.iter().fold([0.;3],|s,(name,w)|{let (p,b)=world[name];let d=add(sub(places[i],a.bone(name).unwrap().rest),moved);add(s,scale(add(p,mul(b,d)),*w))})
+    }).collect();
+    let u=t.min(2.-t);let frame=g.frame(&posed,0.04*u*u*(3.-2.*u),0.).unwrap();
+    let (carrier,cb)=world[&g.carrier];
+    let world_axes=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+    let wanted=world_axes.map(|v|mul(frame.axes,rest.axes.map(|axis|dot(axis,v))));
+    for b in cb {assert!((len(b)-1.).abs()<1e-5,"fixture rigid carrier basis");}
+    let patch_shift=len(sub(frame.at,sub(carrier,mul(cb,lever))));
+    let carrier_shift=len(sub(add(frame.at,mul(wanted,lever)),carrier));
+    let angle=((cb.iter().zip(&wanted).map(|(a,b)|dot(*a,*b)).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
+    println!("patch {patch_shift:.8}u carrier {carrier_shift:.8}u lever {lever:?} turn {angle:.4}; reported {tilted}");
+    assert!((carrier_shift-went).abs()<0.0001&&(angle-turned).abs()<0.02,"actual carrier/report mismatch: {carrier_shift} {angle} {tilted}");
+    // The opposed masks in the authored clip really do translate the patch
+    // as well as turning it. Keep the independently measured actual result.
+    assert!(patch_shift > 0.004 && angle > 4.0,"actual patch moved {patch_shift} and turned {angle}: {tilted}");
+    // A mathematically pure patch tilt after carrier placement. Rotate the
+    // interaction patch around its own measured center, not the carrier.
+    // The pure tilt has no translation at that center but a nonzero lever.
+    let mut rr=recipe(json!([ball(0.08,0.03,0.027)]),4.0);
+    for name in ["late","too"] {rr["shapes"][name].as_object_mut().unwrap().remove("follow");}
+    rr["motion"]["clips"]["row"]["tracks"]=json!({"bone:fin_0_L.glide":[[0,0,0],[2,0,0]]});
+    let rr=Recipe::from_value(rr).unwrap();
+    let mut aa=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let mut cc=gb_motion::build_clips(&aa,&rr,None).unwrap();
+    let ix=aa.shapes.iter().position(|s|s.name=="late").unwrap();
+    let (carrier_name,center,rotation)= {
+        let g=aa.layout.glides.iter_mut().find(|g|g.bone=="fin_0_L").unwrap();
+        let base=g.frame(&g.places,0.,0.).unwrap();
+        let q=quat_axis_angle(base.axes[0],12f64.to_radians());
+        let tilted:Vec<_>=g.places.iter().map(|p|add(base.at,quat_rotate(q,sub(*p,base.at)))).collect();
+        g.shapes[ix]=tilted.iter().zip(&g.places).map(|(a,b)|sub(*a,*b)).collect();
+        let moved=g.frame(&tilted,0.,0.).unwrap();
+        assert!(len(sub(moved.at,base.at))<0.004,"pure material-patch tilt");
+        (g.carrier.clone(),base.at,q)
+    };
+    let lever=sub(aa.bone(&carrier_name).unwrap().rest,add(center,[0.,aa.ground,0.]));
+    let expected_far=len(sub(quat_rotate(rotation,lever),lever));
+    let n=cc[0].times.len();
+    cc[0].shapes=vec![(ix,vec![1.;n])];
+    gb_motion::glides::Glides::new(&aa).check(&aa,&mut cc[0]);
+    let reported=&cc[0].report["glides"]["fin_0_L"]["skinMovedAfter"];
+    let actual_deg=reported["degrees"].as_f64().unwrap();
+    let actual_shift=reported["distance"].as_f64().unwrap();
+    assert!((actual_shift-expected_far).abs()<0.0001&&(actual_deg-12.).abs()<0.02&&actual_deg>4.,"actual pure tilt and carrier lever: {reported}");
     // Drawn together into one place, it has no way to face at all. No op does that to skin
     // exactly, so it is put into the patch itself.
     let r = Recipe::from_value(recipe(json!([ball(0.08, 0.03, 0.03)]), 1.0)).unwrap();

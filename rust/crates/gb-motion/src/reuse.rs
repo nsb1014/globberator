@@ -200,6 +200,8 @@ impl Copy {
                 } else { t }
             })),
         };
+        // A copy can change material identity through mirror or trim. Resolve its final anchors afresh.
+        clip.skin_anchor_triangles.clear();
         clip.name = name.to_owned();
         clip.duration = duration;
         clip.times = keys.iter().map(|k| k.0 as f32).collect();

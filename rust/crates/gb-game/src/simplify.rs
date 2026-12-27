@@ -761,6 +761,8 @@ mod tests {
             "an unlocked source can still collapse onto a locked destination");
         assert_eq!(run(Some(&[true, false, true, true])), ix,
             "the budget cannot erase locked A using reverse fallback");
+        let kept=run(Some(&[true,true,false,true]));
+        assert!(kept.chunks_exact(3).any(|f|f==[0,1,3]),"the exact protected material triangle survives");
     }
 
 }

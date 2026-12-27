@@ -122,7 +122,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
                 tracks,
                 report: json!({"engine":"core","dispatch":dispatch,"loop":true,"grounded":grounded}),
                 shapes: vec![],
-                glides: vec![], before: None, dents: vec![], pressed: vec![],
+                glides: vec![], before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![],
             })
         })
         .collect()

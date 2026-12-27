@@ -45,7 +45,9 @@ pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub 
     /// the asset's own until `adopt` gives them to it.
     pub dents: Vec<std::sync::Arc<gb_rig::asset::Shape>>,
     /// For each area of soft skin, by its name, what pressed it: the region, the place at rest and how deep.
-    pub pressed: Vec<(String, Vec<(String, V3, f64)>)> }
+    pub pressed: Vec<(String, Vec<(String, V3, f64)>)>,
+    /// Exact dense triangles of resolved, measured fixed skin holds. Internal LOD preservation only.
+    pub skin_anchor_triangles: Vec<[usize; 3]> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.

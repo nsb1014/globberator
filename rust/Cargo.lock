@@ -198,7 +198,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "gb-clay"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-core",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "gb-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-core",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "gb-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "gb-game"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-clay",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "gb-gltf"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "gb-motion"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-clay",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "gb-parts"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-clay",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "gb-physics"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gb-core",
  "rapier3d-f64",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "gb-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-core",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "gb-rig"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-clay",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "gb-tools"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gb-clay",

@@ -272,6 +272,14 @@ fn refuses_unsupported_intent_and_units_without_candidate() {
 }
 
 #[test]
+fn blend_source_cannot_be_fitted_independently() {
+    let mut r=rig();let o=observations(&r);
+    r["motion"]["clips"]["graded"]=json!({"blend":["act","other"],"weight":0.5});
+    let e=invoke(&r,&o,"landmark-fit-blend-source").unwrap_err();
+    assert!(format!("{e:#}").contains("another clip blends this one"),"{e:#}");
+}
+
+#[test]
 fn ambiguous_point_reports_rank_without_inventing_hidden_pose() {
     let r=rig();let mut o=observations(&r);
     let point=o["samples"][2]["points"]["a"].clone();

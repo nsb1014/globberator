@@ -17,6 +17,7 @@ pub mod follow;
 pub mod links;
 pub mod glides;
 pub mod reuse;
+pub mod graded;
 pub mod anim;
 pub mod intent;
 

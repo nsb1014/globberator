@@ -344,6 +344,7 @@ impl Copy {
         // These were measured/solved for the source; the destination support
         // report is reconstructed independently from its clock.
         r.shift_remove("supportMetrics");
+        if let Some(blend)=r.shift_remove("graded"){r.insert("sourceGraded".into(),blend);}
         for k in ["ops", "secondary", "secondarySupportCheck", "secondaryLocked", "typedContacts", "layers", "slides", "glides", "heading"] { r.shift_remove(k); }
         let speed = j::f(&from.report, "speed", 0.);
         if speed != 0. {

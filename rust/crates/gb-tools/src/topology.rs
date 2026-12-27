@@ -102,7 +102,7 @@ fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
 }
 
 /// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, joint intent, skin
-/// paint and diffusion, deformation declarations, and the joints a prims
+/// paint and diffusion, clay join floors, deformation declarations, and the joints a prims
 /// part follows. Returns the
 /// rewritten pointers.
 pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replace: bool) -> Result<Vec<String>> {
@@ -192,7 +192,7 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
         let b = n.strip_prefix("bone:")?;
         rename(b).or_else(|| rename(&format!("{b}_L")).and_then(|to| to.strip_suffix("_L").map(String::from))).map(|to| format!("bone:{to}"))
     }));
-    for at in ["/rig/pivots", "/rig/constraints"] {
+    for at in ["/rig/pivots", "/rig/constraints", "/clay/joinFloor"] {
         if let Some(named) = next.pointer_mut(at).and_then(Value::as_object_mut) {
             rekey(named, at, &|k: &str| rename(k), &mut changed)?;
         }
@@ -360,7 +360,8 @@ pub fn rename_bones(next: &mut Value, uid: &str, to: &str, before: Result<gb_rig
         // not known. That matters only if something names one.
         Err(why) => {
             let text = next.to_string();
-            if !text.contains(&format!("\"{uid}_")) && !text.contains(&format!("bone:{uid}")) { return Ok(BTreeMap::new()); }
+            let floor_named = next.pointer("/clay/joinFloor").and_then(Value::as_object).is_some_and(|m| m.contains_key(uid));
+            if !floor_named && !text.contains(&format!("\"{uid}_")) && !text.contains(&format!("bone:{uid}")) { return Ok(BTreeMap::new()); }
             return Err(why.context(format!("renaming {uid} also renames bones that the recipe uses, and here it can't be laid out to find them; rename it before the other edits, or once it builds")));
         }
     };

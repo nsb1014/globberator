@@ -174,7 +174,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             "events": rp.get("events").cloned().unwrap_or(json!([])),
         });
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
-        for k in ["groundTimes", "groundAssumed", "groundIntent", "underlay", "supportIntent", "authoredRootMotion"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
+        for k in ["groundTimes", "groundAssumed", "groundIntent", "underlay", "supportIntent", "authoredRootMotion", "graded"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
         if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());

@@ -219,6 +219,117 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 /// A hold as solved, to be measured once every hold is.
 pub struct Solved { op: usize, facing: Quat, place: Place, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
+/// The actual authored target at a firm key before solving its chain.
+/// Part-strength ramps and rival holds retain the original solve.
+#[derive(Clone, Copy)]
+struct Goal { aim: V3, wrist: Option<Quat> }
+
+/// Position is relative to the actual chain length, direction is radians.
+/// The latter is a numerical retry trigger, not a new gate.
+fn goal_errors(pose: &PoseMut, parents: &[Option<usize>], end: usize, grip: V3, goal: Goal, length: f64) -> (f64, f64) {
+    let w = pose.world(parents, end);
+    (len(sub(point(&w, grip), goal.aim)) / length,
+     goal.wrist.map_or(0., |want| len(orientation_error(w.1, want))))
+}
+fn needs_retry(e: (f64, f64)) -> bool { e.0 > OFF || e.1 > 0.01 }
+
+fn better_goal(old: (f64, f64), new: (f64, f64)) -> bool {
+    // Do not trade a positional miss for a prettier wrist (or vice versa).
+    // The same point precision used by solve_goals permits numerical noise.
+    new.0 <= old.0.max(1e-4) && new.1 <= old.1.max(1e-4)
+        && ((old.0 > OFF && new.0 + 1e-7 < old.0) || (old.1 > 0.01 && new.1 + 1e-6 < old.1))
+}
+
+/// A missed firm frame can be in a different local minimum from its adjacent
+/// solved pose. Retry from an actual neighboring solution, rather than choose
+/// a fixed phase as the one bend for all limbs. Two directional sweeps bound
+/// the added work; good frames, partial holds, and all declared limits remain.
+#[allow(clippy::too_many_arguments)]
+fn retry_neighbors(parents: &[Option<usize>], bones: &[usize], intents: &[&JointIntent], goals: &[Option<Goal>],
+    grip: V3, length: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) {
+    let last = quats.len()-1;
+    let count = if looped { last } else { last+1 };
+    if count<2 { return; }
+    let end = *bones.last().unwrap();
+    let local = |q: &[Quat]| bones.iter().map(|&b|q[b]).collect::<Vec<_>>();
+    let mut errors = (0..count).map(|f| goals[f].map(|g| goal_errors(
+        &PoseMut { q: &mut quats[f], t: &mut trans[f], s: &scales[f] }, parents, end, grip, g, length))).collect::<Vec<_>>();
+    if !errors.iter().flatten().any(|&e| needs_retry(e)) { return; }
+    let original = quats[..count].iter().map(|q|local(q)).collect::<Vec<_>>();
+    let mut changed=vec![false;count];
+    let neighbor = |f: usize, reverse: bool| {
+        if reverse { if f+1<count {Some(f+1)} else {looped.then_some(0)} }
+        else if f>0 {Some(f-1)} else {looped.then_some(count-1)}
+    };
+    for reverse in [false,true] {
+        for k in 0..count {
+            let f=if reverse {count-1-k} else {k};
+            let Some(old)=errors[f].filter(|&e|needs_retry(e)) else {continue};
+            let Some(n)=neighbor(f,reverse) else {continue};
+            if !errors[n].is_some_and(|e|!needs_retry(e)) {continue;}
+            let goal=goals[f].unwrap();
+            let before=local(&quats[f]);
+            let seed=before.iter().zip(local(&quats[n])).map(|(&q,next)|quat_normalize(quat_mul(quat_conj(q),next))).collect::<Vec<_>>();
+            // Optimize the requested direction from the neighboring basin
+            // directly. Point-only minimization can select another bend.
+            let (candidate,new) = {
+                let mut pose=PoseMut {q:&mut quats[f],t:&mut trans[f],s:&scales[f]};
+                solve_inner(&mut pose,parents,bones,&seed,intents,goal.aim,grip,goal.wrist,length,true,goal.wrist.is_some());
+                let new=goal_errors(&pose,parents,end,grip,goal,length);
+                let candidate=local(pose.q);
+                for (&b,&q) in bones.iter().zip(&before){pose.q[b]=q;}
+                (candidate,new)
+            };
+            if !better_goal(old,new){continue;}
+            // The last local pose of a loop is the first. A successful repair
+            // on frame zero must not spoil the independently authored end goal.
+            if looped && f==0 {
+                let Some(g)=goals[last] else {continue};
+                // Evaluate the same full local closure used by close_local,
+                // preserving the independently authored scene root at the end.
+                let (mut q,mut t)=(quats[0].clone(),trans[0].clone());
+                q[0]=quats[last][0];t[0]=trans[last][0];
+                let pose=PoseMut {q:&mut q,t:&mut t,s:&scales[last]};
+                let was=goal_errors(&pose,parents,end,grip,g,length);
+                for (&b,&q) in bones.iter().zip(&candidate){pose.q[b]=q;}
+                let now=goal_errors(&pose,parents,end,grip,g,length);
+                if now.0>was.0.max(1e-4)||now.1>was.1.max(1e-4){continue;}
+            }
+            for (&b,&q) in bones.iter().zip(&candidate){quats[f][b]=q;}
+            errors[f]=Some(new);
+            changed[f]=true;
+        }
+    }
+    // Compare each repaired contiguous span and its two boundary neighbors
+    // against the original adjacent rotation steps. A repair cannot introduce
+    // a new larger swivel jump; retain the original span if it does.
+    let step = |p: Quat,q: Quat| gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(p),q)));
+    let mut seen=vec![false;count];
+    for f in 0..count {
+        if !changed[f]||seen[f]{continue;}
+        let mut span=vec![f];seen[f]=true;
+        let mut i=0;
+        while i<span.len(){
+            for n in [neighbor(span[i],false),neighbor(span[i],true)].into_iter().flatten(){
+                if changed[n]&&!seen[n]{seen[n]=true;span.push(n);}
+            }
+            i+=1;
+        }
+        let mut peaks=vec![[0f64;2];bones.len()];
+        for &f in &span {
+            for n in [neighbor(f,false),neighbor(f,true)].into_iter().flatten(){
+                for (k,&b) in bones.iter().enumerate(){
+                    peaks[k][0]=peaks[k][0].max(step(original[f][k],original[n][k]));
+                    peaks[k][1]=peaks[k][1].max(step(quats[f][b],quats[n][b]));
+                }
+            }
+        }
+        if peaks.iter().any(|&[old,new]|new>old+1e-6) {
+            for f in span {for (&b,&q) in bones.iter().zip(&original[f]){quats[f][b]=q;}}
+        }
+    }
+}
+
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
 fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>, f64) {
@@ -326,6 +437,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             strength(a).total_cmp(&strength(b)).then(std::cmp::Ordering::Greater)
         }).unwrap_or(first);
         let mut bend: Vec<Quat> = vec![QID; h.bones.len()];
+        let mut goals = vec![None; frames+1];
         for f in std::iter::once(firm).chain((0..=frames).filter(|&f| f != firm)) {
             let w = strength(f);
             if w <= 0. { continue; }
@@ -351,12 +463,14 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             } else {
                 let aim = lerp3(point(&hand, grip), goal, w);
                 let wrist = h.turn.then(|| quat_slerp(hand.1, turned, w));
+                if w >= 1. - 1e-9 { goals[f] = Some(Goal { aim, wrist }); }
                 let clip: Vec<Quat> = h.bones.iter().map(|&b| pose.q[b]).collect();
                 let start: Vec<Quat> = bend.iter().map(|b| quat_slerp(QID, *b, w)).collect();
                 solve(&mut pose, parents, &h.bones, &start, &intents, aim, grip, wrist, length);
                 if f == firm { bend = clip.iter().zip(&h.bones).map(|(c, &b)| quat_normalize(quat_mul(quat_conj(*c), pose.q[b]))).collect(); }
             }
         }
+        if h.limb.is_some() { retry_neighbors(parents, &h.bones, &intents, &goals, grip, length, looped, quats, trans, scales); }
         if looped { super::record::close_local(quats, trans); }
         // A loop it drives closes before the next hold looks for its grip.
         if !rig.links.led_by(&h.bones).is_empty() { rig.links.apply(quats, trans, scales); }

@@ -128,9 +128,11 @@ fn what_is_held_to_skin_goes_with_a_pad_that_the_ground_flattens() {
     r["rig"]["constraints"]["head"]["cone"]=json!(35);
     r["rig"]["constraints"]["head"]["twist"]=json!([-30,30]);
     let clip = &mut r["motion"]["clips"]["press"];
+    clip["from"] = json!("rest");
     clip["tracks"] = json!({});
     clip["loop"] = json!(false);
-    // Clear of the ground, and then down on it.
+    // Clear of the ground, and then down on it. The authored settle
+    // and grip are the only motion; the fin links remain at bind.
     let hard = build(&r);
     let clip = &mut r["motion"]["clips"]["press"];
     clip["ground"] = json!(true);

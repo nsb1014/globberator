@@ -65,13 +65,19 @@ fn paw_and_hoof_walk_round_trip() {
 /// its written positive 35-degree aperture is the allowed local range.
 fn declare_grip(r: &mut Recipe, asset: &gb_rig::Asset, uid: &str) {
     let table = gb_rig::joint_limits::JointTable::new(asset,r).unwrap();
+    let mut ops=vec![];
     for side in ["L","R"] {
         let name = format!("{uid}_tip_grip_{side}");
         let row = &table.rows[asset.bone_index[&name]];
         let hinge = row.part_hinges.iter().find(|h| h.role == "grip").expect("native tip hinge");
         assert_eq!(hinge.amplitude_degrees,35.);
         common::intent(&mut r.0,&name,json!({"type":"hinge","axis":hinge.axis_rest_world,"min":0,"max":35}));
+        // The authored positive cycle starts and ends at bind and moves
+        // only this actual actuator, not the arm's undeclared joints.
+        ops.push(json!({"id":format!("pinch_{side}"),"op":"wave","chain":format!("bone:{name}"),
+            "axis":hinge.axis_rest_world,"amp":17.5,"bias":17.5,"phase":-0.25,"cycles":1}));
     }
+    r.0["motion"]=json!({"include":["pinch"],"clips":{"pinch":{"from":"rest","length":1,"ground":false,"loop":true,"ops":ops}}});
 }
 
 #[test]
@@ -79,13 +85,12 @@ fn a_claw_uses_a_mirrored_grip_hinge() {
     let mut r = walker();
     r.0["limbs"] = json!([{"uid":"claw","role":"arm","mount":r.0["limbs"][0]["mount"],
         "segments":[[0.16,-0.05,0.04],[0.14,-0.03,0.08]],"radii":[0.06,0.05,0.04],"tip":pincer(0.16)}]);
-    r.0["motion"]["include"] = json!(["grasp"]);
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
     declare_grip(&mut r,&asset,"claw");
     let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
     for side in ["L", "R"] {
         let index = asset.bone_index[&format!("claw_tip_grip_{side}")];
-        assert!(clips[0].tracks.iter().any(|tr| tr.bone == index));
+        assert!(clips[0].tracks.iter().any(|tr| tr.bone == index && matches!(&tr.channel,gb_motion::Channel::Rotation(keys) if keys.windows(2).any(|q|q[0]!=q[1]))));
         assert!(asset
             .skin_index
             .iter()
@@ -95,20 +100,18 @@ fn a_claw_uses_a_mirrored_grip_hinge() {
 }
 
 #[test]
-fn exchanging_a_grasping_arm_tip_changes_available_actions() {
-    use gb_motion::anim::{available_clips, AnimRig};
+fn exchanging_a_grasping_arm_tip_changes_available_actuators() {
     let mut r = walker();
     r.0["limbs"] = json!([{"uid":"arm","role":"arm","mount":r.0["limbs"][0]["mount"],
         "segments":[[0.16,-0.05,0.04],[0.14,-0.03,0.08]],"radii":[0.05,0.04,0.03],"tip":pincer(0.14)}]);
-    r.0["motion"]["include"] = json!(["grasp"]);
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
     declare_grip(&mut r,&asset,"arm");
-    let rig = AnimRig::from_asset(&asset, &r).unwrap();
-    assert!(available_clips(&rig).iter().any(|clip| clip == "grasp"));
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
+    assert_eq!(table.rows.iter().flat_map(|row| &row.part_hinges).filter(|h| h.role=="grip").count(),2);
     let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
     for side in ["L", "R"] {
         let bone = asset.bone_index[&format!("arm_tip_grip_{side}")];
-        assert!(clips[0].tracks.iter().any(|track| track.bone == bone));
+        assert!(clips[0].tracks.iter().any(|track| track.bone == bone && matches!(&track.channel,gb_motion::Channel::Rotation(keys) if keys.windows(2).any(|q|q[0]!=q[1]))));
     }
     r.0["limbs"][0]["tip"] = mitten(0.1);
     // This geometry no longer has the two actual finger hinges.
@@ -116,10 +119,12 @@ fn exchanging_a_grasping_arm_tip_changes_available_actions() {
         r.0["rig"]["constraints"].as_object_mut().unwrap().remove(&format!("arm_tip_grip_{side}"));
     }
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-    let rig = AnimRig::from_asset(&asset, &r).unwrap();
-    let actions = available_clips(&rig);
-    assert!(actions.iter().any(|clip| clip == "reach"));
-    assert!(!actions.iter().any(|clip| clip == "grasp"));
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
+    assert!(!table.rows.iter().flat_map(|row| &row.part_hinges).any(|h| h.role=="grip"));
+    for side in ["L","R"] { assert!(!asset.bone_index.contains_key(&format!("arm_tip_grip_{side}"))); }
+    // The same authored operation is no longer possible on this tip.
+    let err=gb_motion::build_clips(&asset,&r,None).err().unwrap().to_string();
+    assert!(err.contains("arm_tip_grip"),"{err}");
 }
 
 #[test]

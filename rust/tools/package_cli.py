@@ -71,6 +71,12 @@ def main() -> None:
             f"Missing exact target binary {built}; build with `cargo build --locked --release --target {target}` first"
         )
 
+    if not (rust_root / "viewer.html").is_file():
+        raise SystemExit(
+            "Missing generated viewer.html. From the repository root, run "
+            "npm ci --prefix rust/tools && npm run viewer --prefix rust/tools, then rerun packaging from rust/."
+        )
+
     expected_members: set[str] = set()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / name

@@ -17,7 +17,7 @@ pub struct Blend {
 impl Blend {
     pub fn read(recipe: &Recipe, name: &str, spec: &Value) -> Result<Self> {
         let at = format!("motion.clips.{name}");
-        let sources: [String; 2] = serde_json::from_value(spec["blend"].clone()).context("blend: expected exactly two declared clip names")?;
+        let sources: [String; 2] = serde_json::from_value(spec["blend"].clone()).with_context(|| format!("{at}.blend: expected exactly two declared clip names"))?;
         ensure!(sources[0] != sources[1], "{at}.blend: choose two distinct clips");
         for k in spec.as_object().context("expected clip object")?.keys() {
             ensure!(matches!(k.as_str(), "blend" | "weight" | "speed" | "phasePairs"), "{at}.{k}: a blend takes only blend, weight, speed and phasePairs");
@@ -34,12 +34,12 @@ impl Blend {
                 "{at}.blend: {source:?} has procedural ops other than plant/release; blend direct authored tracks first");
             ensure!(raw.get("drift").is_none(), "{at}.blend: {source:?} has a drift correction; author the blend's motion directly");
         }
-        let weight = spec["weight"].as_f64().filter(|x| (0.0..=1.).contains(x)).context("blend.weight: expected a number in [0,1]")?;
+        let weight = spec["weight"].as_f64().filter(|x| (0.0..=1.).contains(x)).with_context(|| format!("{at}.weight: expected a number in [0,1]"))?;
         let speed = match spec.get("speed") {
             None => 1.,
-            Some(v) => v.as_f64().filter(|x| (0.01..=100.).contains(x)).context("blend.speed: expected 0.01 to 100 times the blended pace")?,
+            Some(v) => v.as_f64().filter(|x| (0.01..=100.).contains(x)).with_context(|| format!("{at}.speed: expected 0.01 to 100 times the blended pace"))?,
         };
-        let pairs: Vec<[f64;2]> = spec.get("phasePairs").map(|v| serde_json::from_value(v.clone())).transpose().context("blend.phasePairs: expected [[phase in first, phase in second], ...]")?.unwrap_or_default();
+        let pairs: Vec<[f64;2]> = spec.get("phasePairs").map(|v| serde_json::from_value(v.clone())).transpose().with_context(|| format!("{at}.phasePairs: expected [[phase in first, phase in second], ...]"))?.unwrap_or_default();
         ensure!(pairs.len() <= 256 && pairs.iter().flatten().all(|x| *x>0. && *x<1.) &&
             pairs.windows(2).all(|w| w[0][0]<w[1][0] && w[0][1]<w[1][1]),
             "{at}.phasePairs: give increasing interior phase pairs in (0,1)");

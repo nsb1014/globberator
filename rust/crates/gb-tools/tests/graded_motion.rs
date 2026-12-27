@@ -114,3 +114,49 @@ fn compatible_support_landmarks_preserve_world_contact() {
     };
     assert!(invalid(v).contains("incompatible support event order"));
 }
+
+#[test]
+fn malformed_blend_fields_name_exact_path_and_discovery_points_to_fields() {
+    let tmp=scratch("graded-errors");
+    let path=tmp.join("r.json");
+    for (field,bad) in [("blend",json!(true)),("weight",json!(-1)),("speed",json!(0)),("phasePairs",json!("bad"))] {
+        let mut v=controls();v["motion"]["clips"]["middle"][field]=bad;
+        write_json(&path,&v);
+        let e=cli(&["motion","plan",path.to_str().unwrap()]).unwrap_err();
+        assert!(format!("{e:#}").contains(&format!("motion.clips.middle.{field}")),"{e:#}");
+    }
+    let found=cli(&["find","blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight"]).unwrap();
+    assert!(found.to_string().contains("motion-controls#grade-between-two-authored-actions"),"{found}");
+}
+
+#[test]
+fn rejects_same_support_events_in_different_order() {
+    let mut v=bodies::six_legs("Reordered support control");
+    v["clay"]["voxel"]=json!(0.025);
+    v["scale"]=json!({"metersPerUnit":1.});
+    let initial=Recipe::from_value(v.clone()).unwrap();
+    let asset=gb_rig::assemble(&initial,&Default::default()).unwrap();
+    let rig=gb_motion::anim::AnimRig::from_asset(&asset,&initial).unwrap();
+    let mut tracks=serde_json::Map::new();
+    for key in ["fore_L","fore_R"] {
+        let limb=rig.limbs.iter().find(|l|l.key==key).unwrap();
+        let bone=&rig.names[limb.bones[0]];
+        let h=rig.rest[*limb.bones.last().unwrap()][1]+limb.sole_local[1];
+        v["rig"]["constraints"][bone]["translation"]=json!([[0,0],[(-h).min(0.),(-h).max(0.)],[0,0]]);
+        tracks.insert(format!("bone:{bone}.translation"),json!([[0,0,-h,0],[1,0,-h,0]]));
+    }
+    let source=|order:[&str;2]|{
+        let mut ops=vec![];
+        for (i,key) in order.into_iter().enumerate(){
+            ops.push(json!({"id":format!("{key}_down"),"op":"plant","limb":key,"at":0.1+0.4*i as f64}));
+            ops.push(json!({"id":format!("{key}_up"),"op":"release","limb":key,"at":0.3+0.4*i as f64}));
+        }
+        json!({"length":1,"loop":true,"ground":true,"tracks":tracks,"ops":ops})
+    };
+    v["motion"]=json!({"include":["mixed"],"clips":{"a":source(["fore_L","fore_R"]),"b":source(["fore_R","fore_L"]),"mixed":{"blend":["a","b"],"weight":0.5}}});
+    let r=Recipe::from_value(v).unwrap();
+    let clips=gb_motion::build_clips(&asset,&r,Some(&["a".into(),"b".into()])).unwrap();
+    for c in &clips {assert_eq!(c.report["events"].as_array().unwrap().len(),4);}
+    let e=gb_motion::build_clips(&asset,&r,Some(&["mixed".into()])).unwrap_err();
+    assert!(format!("{e:#}").contains("incompatible support event order"),"{e:#}");
+}

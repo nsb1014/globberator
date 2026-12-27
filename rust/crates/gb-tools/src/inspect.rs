@@ -15,10 +15,9 @@ fn review_rows(
     top: usize,
 ) -> Vec<strain::Finding> {
     clipping.sort_by(|a, b| {
-        b["depthOfHeight"]
-            .as_f64()
-            .unwrap()
-            .total_cmp(&a["depthOfHeight"].as_f64().unwrap())
+        (b["severity"] == "warning").cmp(&(a["severity"] == "warning"))
+            .then_with(|| b["depthOfHeight"].as_f64().unwrap()
+                .total_cmp(&a["depthOfHeight"].as_f64().unwrap()))
     });
     patches.sort_by(|a, b| {
         let rank = |f: &strain::Finding| {

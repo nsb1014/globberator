@@ -648,14 +648,34 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
     flags
 }
 
-/// Flags from `diag::clipping`: every collision or ground event (3+ vertices
-/// in one frame, at least a clay voxel deep), with the clip and time to render.
+/// Depth alone misses wide, persistent clipping in thin surfaces. A broad
+/// patch (10% of either region's rest area) at qualifying depth for at least
+/// a tenth of a second and a tenth of the clip also merits review.
+pub(crate) fn ordinary_clip_warning(e: &Value) -> bool {
+    e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH ||
+        (e["kind"] == "collision" &&
+         e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
+         e["broadSampleShare"].as_f64().unwrap_or(0.0) >= 0.1)
+}
+
+#[cfg(test)]
+#[test]
+fn shallow_but_broad_sustained_contact_is_advisory_warning() {
+    let event = |seconds, share| json!({"kind":"collision","bone":"a","into":"b","depthOfHeight":0.02,
+        "broadSampleSeconds":seconds,"broadSampleShare":share});
+    let flags = clipping_flags(&json!({"clips":{"clip":{"events":[event(0.3,0.3),event(0.07,0.05),event(0.3,0.05)]}}}));
+    assert_eq!(flags.iter().map(|f|f["severity"].as_str().unwrap()).collect::<Vec<_>>(),["warning","info","info"]);
+    assert!(flags.iter().all(|f|f["blocking"]==false));
+}
+
+/// Flags from `diag::clipping`: advisory collision or ground findings, with
+/// the clip and actual representative bone and time to render.
 pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
     let mut flags = vec![];
     for (name, c) in clipping["clips"].as_object().into_iter().flatten() {
         for e in c["events"].as_array().into_iter().flatten() {
             let mut f = e.clone();
-            let deep = e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH;
+            let deep = ordinary_clip_warning(e);
             if f.get("declaration").is_none() {
                 f["severity"] = json!(if deep { "warning" } else { "info" });
                 f["blocking"] = json!(false);

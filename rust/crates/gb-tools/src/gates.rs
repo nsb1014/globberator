@@ -654,8 +654,10 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
 pub(crate) fn ordinary_clip_warning(e: &Value) -> bool {
     e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH ||
         (e["kind"] == "collision" &&
-         e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
-         e["broadSampleShare"].as_f64().unwrap_or(0.0) >= 0.1)
+         ((e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
+         e["broadSampleShare"].as_f64().unwrap_or(0.0) >= 0.1) ||
+         (e["separatedSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
+         e["separatedSampleShare"].as_f64().unwrap_or(0.0) >= 0.1)))
 }
 
 #[cfg(test)]
@@ -664,6 +666,10 @@ fn shallow_but_broad_sustained_contact_is_advisory_warning() {
     let event = |seconds, share| json!({"kind":"collision","bone":"a","into":"b","depthOfHeight":0.02,
         "broadSampleSeconds":seconds,"broadSampleShare":share});
     let flags = clipping_flags(&json!({"clips":{"clip":{"events":[event(0.3,0.3),event(0.07,0.05),event(0.3,0.05)]}}}));
+    assert_eq!(flags.iter().map(|f|f["severity"].as_str().unwrap()).collect::<Vec<_>>(),["warning","info","info"]);
+    assert!(flags.iter().all(|f|f["blocking"]==false));
+    let event = |seconds,share| json!({"kind":"collision","depthOfHeight":0.02,"separatedSampleSeconds":seconds,"separatedSampleShare":share});
+    let flags = clipping_flags(&json!({"clips":{"clip":{"events":[event(0.3,0.3),event(0.07,0.3),event(0.3,0.05)]}}}));
     assert_eq!(flags.iter().map(|f|f["severity"].as_str().unwrap()).collect::<Vec<_>>(),["warning","info","info"]);
     assert!(flags.iter().all(|f|f["blocking"]==false));
 }

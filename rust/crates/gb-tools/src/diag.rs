@@ -537,6 +537,7 @@ struct ClipEvent {
     deepest: f64,
     affected_share: f64,
     broad_samples: usize,
+    separated_samples: usize,
     samples: usize,
 }
 
@@ -556,6 +557,21 @@ impl ClipEvent {
             self.deepest = sorted.last().unwrap().0;
         }
     }
+}
+
+// Keep the strongest qualifying directed bone group; a large shallow
+// patch must not mask a smaller deep patch in the same part pair. Pool only
+// where skin ownership splits all groups below the three-vertex minimum.
+fn representative<'a>(groups: &BTreeMap<(usize,usize),Vec<(f64,usize)>>, pooled: &'a [(f64,usize)], floor: f64) -> Vec<(f64,usize)> {
+    groups.values().filter(|d| d.len() >= 3 && d[d.len()/2].0 >= floor)
+        .max_by(|a,b| (a[a.len()/2].0,a.len()).partial_cmp(&(b[b.len()/2].0,b.len())).unwrap())
+        .map_or_else(|| pooled.to_vec(), |d| d.clone())
+}
+
+// Region identity groups different directions and bones; if a single source
+// region spans different limbs, preserve the actual unordered bone pair.
+fn pair_key(x:usize,y:usize,a:usize,b:usize) -> (usize,usize,Option<(usize,usize)>) {
+    (x.min(y),x.max(y),if x == y {Some((a.min(b),a.max(b)))} else {None})
 }
 
 /// Classified clipping per clip. Every vertex that moves inside the surface (or
@@ -603,9 +619,14 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
     let path_heads = |a: usize, b: usize| sk.path_heads(a, b);
     // Bone regions that share a mesh edge at rest are one skin.
     let mut joined = std::collections::HashSet::new();
+    let mut region_joined = std::collections::HashSet::new();
+    let mut bone_area = vec![0.0;nb];
+    for (v,a) in area.iter().enumerate() { bone_area[owner[v]] += a; }
     for (a, b) in edges(&asset.indices) {
         let (x, y) = (owner[a as usize], owner[b as usize]);
         if x != y { joined.insert((x.min(y), x.max(y))); }
+        let (x,y) = (region(a as usize),region(b as usize));
+        if x != y { region_joined.insert((x.min(y),x.max(y))); }
     }
     // A fold sits at the joint the two parts share: a buried vertex within
     // `reach` of a joint on a short path between its bone and the one it entered.
@@ -630,7 +651,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         let mut events: BTreeMap<(&str, usize, usize, Option<usize>), ClipEvent> = BTreeMap::new();
         // Each region pair has its own combined median, and stores the actual
         // bone direction at that median for inspect's isolated view.
-        let mut pairs: BTreeMap<(usize,usize), (ClipEvent,usize,usize)> = BTreeMap::new();
+        let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
         for i in 0..frames {
             let t = c.duration * i as f64 / frames as f64;
             let (pos, nrm) = posed_skin(asset, Some(c), t);
@@ -655,7 +676,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 if below > tol && !contact[owner[v]] { frame.entry(("ground", owner[v], owner[v])).or_default().push((below, v)); }
             }
             let mut per_kind: BTreeMap<&str, (usize, f64)> = BTreeMap::new();
-            let mut pair_frame: BTreeMap<(usize,usize), Vec<(f64,usize)>> = BTreeMap::new();
+            let mut pair_frame: BTreeMap<(usize,usize,Option<(usize,usize)>), BTreeMap<(usize,usize),Vec<(f64,usize)>>> = BTreeMap::new();
             for (&(k, a, b), ds) in frame.iter_mut() {
                 ds.sort_by(|x, y| x.0.total_cmp(&y.0));
                 let s = per_kind.entry(k).or_insert((0, 0.0));
@@ -674,19 +695,21 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                     if k == "collision" && rule.is_none() {
                         for &(d,v) in ds.iter() {
                             let (x,y) = (region(v),region(hits[&v]));
-                            pair_frame.entry((x.min(y),x.max(y))).or_default().push((d,v));
+                            pair_frame.entry(pair_key(x,y,a,b)).or_default().entry((a,b)).or_default().push((d,v));
                         }
                     } else {
                         events.entry((k, a, b, rule)).or_default().observe(t, ds, if rule.is_some() { 0. } else { voxel });
                     }
                 }
             }
-            for ((x,y), ds) in &mut pair_frame {
+            for ((x,y,bones), groups) in &pair_frame {
+                let mut ds: Vec<_> = groups.values().flatten().copied().collect();
                 ds.sort_by(|a,b| a.0.total_cmp(&b.0));
-                let row = pairs.entry((*x,*y)).or_default();
+                let rep = representative(groups,&ds,collision_floor);
+                let row = pairs.entry((*x,*y,*bones)).or_default();
                 let old = (row.0.median, row.0.count);
                 let samples = row.0.samples;
-                row.0.observe(t,ds,collision_floor);
+                row.0.observe(t,&rep,collision_floor);
                 if row.0.samples == samples { continue; }
                 if (row.0.median,row.0.count) > old {
                     row.1 = owner[row.0.vertex];
@@ -696,13 +719,18 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 // Only qualifying depths contribute; each source vertex occurs
                 // once in a frame, and the smaller affected part counts too.
                 let mut shares = [0.0_f64;2];
+                let (area_x,area_y) = if let Some((a,b)) = bones {(bone_area[*a],bone_area[*b])}
+                    else {(region_area[*x],region_area[*y])};
                 for &(_,v) in ds.iter().filter(|(d,_)| *d >= collision_floor) {
-                    let lane = usize::from(region(v) != *x);
+                    let lane = if let Some((a,_)) = bones {usize::from(owner[v] != *a)} else {usize::from(region(v) != *x)};
                     shares[lane] += area[v];
                 }
-                let share = (shares[0]/region_area[*x].max(1e-30)).max(shares[1]/region_area[*y].max(1e-30));
+                let share = (shares[0]/area_x.max(1e-30)).max(shares[1]/area_y.max(1e-30));
                 row.0.affected_share = row.0.affected_share.max(share);
                 if share >= 0.10 { row.0.broad_samples += 1; }
+                if bones.is_none() && !region_joined.contains(&(*x,*y)) && share >= 0.005 {
+                    row.0.separated_samples += 1;
+                }
             }
             for (k, (n, d)) in per_kind {
                 let s = summary.entry(k).or_insert((0, 0.0, 0.0));
@@ -732,17 +760,21 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
             }
             e
         }).collect();
-        for ((x,y),(p,a,b)) in pairs {
+        for ((x,y,bones),(p,a,b)) in pairs {
             if p.count == 0 { continue; }
             // Sampled time, not first-to-last span: separated bursts cannot
             // pretend to be a continuous collision.
             let seconds = p.broad_samples as f64 * c.duration / frames as f64;
-            ev.push(json!({"kind":"collision","bone":name(a),"into":name(b),
+            let mut e = json!({"kind":"collision","bone":name(a),"into":name(b),
                 "between":[asset.regions[x],asset.regions[y]],"from":p.from,"to":p.to,
                 "peakVertices":p.count,"peakTime":p.time,"medianVertex":p.vertex,
                 "depth":r(p.median),"depthOfHeight":r(p.median/height),"deepestVertex":r(p.deepest),
                 "restAt":vtx(&asset.positions,p.vertex),"affectedSurfaceShare":p.affected_share.min(1.0),
-                "broadSampleSeconds":seconds,"broadSampleShare":p.broad_samples as f64 / frames as f64}));
+                "broadSampleSeconds":seconds,"broadSampleShare":p.broad_samples as f64 / frames as f64,
+                "separatedSampleSeconds":p.separated_samples as f64 * c.duration / frames as f64,
+                "separatedSampleShare":p.separated_samples as f64 / frames as f64});
+            if let Some((x,y)) = bones { e["betweenBones"] = json!([name(x),name(y)]); }
+            ev.push(e);
         }
         ev.sort_by(|x,y| crate::gates::ordinary_clip_warning(y).cmp(&crate::gates::ordinary_clip_warning(x))
             .then_with(|| y["depthOfHeight"].as_f64().unwrap().total_cmp(&x["depthOfHeight"].as_f64().unwrap())));
@@ -750,7 +782,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         entry.insert("frames".into(), json!(frames));
         out.insert(c.name.clone(), Value::Object(entry));
     }
-    json!({"clips": out, "note": "joint: folding into a part near the joint they share (expected at a bend). fused: folding into a farther part it shares skin with at rest (the rest pose fuses them: give clearance, or, for an upper limb enclosed in the body, rig its skin: describe --part chain). collision: entering a part it did not touch at rest (fix the motion). ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area."})
+    json!({"clips": out, "note": "joint: folding into a part near the joint they share (expected at a bend). fused: folding into a farther part it shares skin with at rest (the rest pose fuses them: give clearance, or, for an upper limb enclosed in the body, rig its skin: describe --part chain). collision: entering a part it did not touch at rest (fix the motion). ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area; separatedSampleSeconds estimates time with at least 0.5% affected area on a distinct region pair with no mesh edge joining them at rest. Same-region collisions group by bone pair, and depth uses the deepest qualifying bone group when one exists."})
 }
 
 #[cfg(test)]
@@ -773,6 +805,26 @@ mod clipping_tests {
         assert!(!before.is_empty());
         gb_game::scale_asset(&mut asset, &mut [], 4.0);
         assert_eq!(before, seams(&asset, 4.0));
+    }
+
+    #[test]
+    fn deep_patch_survives_shallow_majority_and_same_region_pairs_stay_distinct() {
+        let mut groups = BTreeMap::new();
+        groups.insert((0,1),vec![(0.012_f64,0);100]);
+        groups.insert((2,3),vec![(0.060,1);3]);
+        let mut pooled: Vec<_> = groups.values().flatten().copied().collect();
+        pooled.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap());
+        let chosen = representative(&groups,&pooled,0.01);
+        let mut event = ClipEvent::default();
+        event.observe(0.25,&chosen,0.01);
+        assert_eq!((event.median,event.count,event.vertex),(0.060,3,1));
+        assert_eq!(pair_key(4,4,1,2),pair_key(4,4,2,1));
+        assert_ne!(pair_key(4,4,1,2),pair_key(4,4,3,4));
+        assert_eq!(pair_key(4,5,1,2),pair_key(5,4,3,4));
+        groups.clear();
+        groups.insert((0,1),vec![(0.02,0);2]);
+        groups.insert((2,3),vec![(0.03,1);2]);
+        assert_eq!(representative(&groups,&[(0.02,0),(0.02,0),(0.03,1),(0.03,1)],0.01).len(),4);
     }
 
     #[test]

@@ -83,7 +83,7 @@ its own skin, and the wall stays with the body. Root it on a mass that touches t
 of the cavity so that it is not a loose piece.
 
 Leave the walls at least two or three voxels thick and the piece about a voxel of
-room. `check` reports confirmed clipping with a median depth of at least the smaller of one voxel or 1% of creature height, grouped by part pair. Broad, sustained clipping can be an advisory warning even when shallow.
+room. `check` reports confirmed clipping with a median depth of at least the smaller of one voxel or 1% of creature height, grouped by part pair. Broad, sustained clipping can be an advisory warning even when shallow. Persistent penetration between distinct parts without a shared resting mesh edge warrants a warning at a smaller affected area (0.5% rather than 10% of either part’s rest surface). Deep bone-local patches remain visible even within a much wider shallow overlap.
 
 ## Membranes
 

@@ -98,7 +98,9 @@ fn sub_voxel_clipping_is_reported_once_per_pair() {
         assert_eq!(flag["blocking"],false);
         assert!(e["affectedSurfaceShare"].as_f64().unwrap()>0.);
         let broad=e["broadSampleSeconds"].as_f64().unwrap()>=0.1 && e["broadSampleShare"].as_f64().unwrap()>=0.1;
-        if broad {assert_eq!(flag["severity"],"warning");}
+        assert_eq!(flag["severity"],"warning","disconnected persistent intersections must warn even if small: {e}");
+        assert!(e["separatedSampleSeconds"].as_f64().unwrap()>=0.1);
+        assert!(e["separatedSampleShare"].as_f64().unwrap()>=0.1);
         if kept && travel==0.035 {assert!(broad,"broad exact mesh must warn: {e}");}
 
     }

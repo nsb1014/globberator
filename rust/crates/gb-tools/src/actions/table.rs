@@ -121,8 +121,8 @@ pub const ACTIONS: &[Action] = &[
 
     // The rig.
     Action { name: "rig inspect", writes: Files, does: "The skeleton, joint limits, clay and skin weights, drawn", kind: Look, reads: "a recipe", gives: "sheets of the skeleton, the clay, the weights and how each joint bends", time: "seconds", guide: "rig-inspect",
-        args: &[&[RECIPE, OUT, opt("joints", "a,b", "joints to look at"), num("top", "N", "how many joints to pick when none are named (4)")]],
-        ways: &[way("rig inspect RECIPE --out DIR", "See the skeleton inside the body", "bones joints skeleton rig pivot wrong place joint outside body inspect a joint limits weights")], ..NONE },
+        args: &[&[RECIPE, OUT, opt("joints", "a,b", "joints to look at"), num("top", "N", "how many joints to pick when none are named (4)"), flag("map-only", "quick numbered joint map and resolved range status without articulation sweeps")]],
+        ways: &[way("rig inspect RECIPE --out DIR", "See the skeleton inside the body", "bones joints skeleton rig pivot wrong place joint outside body inspect a joint limits weights"), way("rig inspect RECIPE --out DIR --map-only", "Find actual joint names for range declarations", "joint map numbered joint ids names declare range grouped constraints fixed undeclared stiff")], ..NONE },
     Action { name: "rig pose", writes: Files, does: "Pose joints at their extremes and measure the skin", kind: Measure, reads: "a recipe and poses", gives: "pictures, and how the skin stretched, thinned and folded", time: "seconds", guide: "rig-pose",
         args: &[&[RECIPE, SPEC, OUT]],
         ways: &[way("rig pose RECIPE --spec poses.json --out DIR", "See how a shoulder, hip or knee bends", "shoulder goes flat collapsed joint elbow knee hip bend pose extreme skin pinches candy wrapper volume loss test deformation before animating")], ..NONE },
@@ -345,7 +345,8 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("blender", "", "blender sculpt detail fur high poly clean up animation fk controls handoff external editor"),
     ("anatomy", "anatomy", "pin proportions lock ratio keep head size leg length from changing"),
     ("forms", "parts", "shape of a part horn beak shell ear sweep curve cone box sphere sharp rim hollow cup primitive"),
-    ("clay-detail", "clay.detail", "blurry face lumpy fingers melted together webbed toes more resolution finer clay small features lost voxel"),
+    ("clay-detail", "clay.detail", "blurry face lumpy fingers melted together webbed toes fused digits narrow gap more resolution finer clay small features lost voxel"),
+    ("clay-detail#keep-an-empty-gap-between-flexing-parts", "clay.joinFloor", "fused fingers digit gap close surfaces smooth union blend distal join fillet root web attached shapes fuse"),
     ("trunk-frames", "spine", "bend trunk curve body roll asymmetric flat belly cross section spine shape torso hump back caps taper"),
     ("creature-assembly", "limbs, parts", "add legs limbs body put together mount seat join parts how many legs"),
     ("limb-shape", "limbs", "muscular thigh haunch shoulder calf leg looks like a tube cylinder sausage paddle profile limb thickness tapers"),

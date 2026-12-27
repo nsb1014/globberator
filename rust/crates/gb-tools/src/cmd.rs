@@ -510,6 +510,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             let out = Path::new(a.get("out").context("rig needs --out PATH")?);
             match a.pos[0].as_str() {
+                "inspect" if a.flag("map-only") => {
+                    anyhow::ensure!(a.get("top").is_none(), "--top is for articulation sweeps; use --joints to filter the map");
+                    crate::rig_inspect::joint_map(&recipe, out, a.list("joints"))
+                },
                 "inspect" => crate::rig_inspect::inspect(
                     &recipe,
                     out,

@@ -250,6 +250,12 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             );
         }
     }
+    for (name, _) in recipe.get("clay")["joinFloor"].as_object().into_iter().flatten() {
+        if !layout.join_bones.contains(name) {
+            missing("rig.orphanBinding", name, format!("/clay/joinFloor/{}", pointer(name)),
+                "clay join root does not exist");
+        }
+    }
     for (i, rule) in recipe.get("expectations")["deformations"].as_array().into_iter().flatten().enumerate() {
         if let Some(name) = rule["bone"].as_str().filter(|n| !parents.contains_key(n)) {
             missing(

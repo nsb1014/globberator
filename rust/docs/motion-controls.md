@@ -362,6 +362,8 @@ two endpoints on this rig, then reuse them at any weight and pace:
   phases, e.g. `[[0.3,0.4]]`, to align an additional landmark. Pairs must
   preserve ordering on both sources; opposite/simultaneous vs successive
   support events cannot be mapped by a single increasing clock.
+  Unequal phase pairs can change instantaneous travel speed within a cycle
+  at the aligned landmarks even when mean pace is correct.
 - Inspect the actual animation and run ordinary checks on the destination:
   aligning stance timing does not solve nonlinear IK or guarantee that a
   blended joint moves the support to the intended world position. Author

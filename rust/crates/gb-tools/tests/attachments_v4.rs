@@ -252,7 +252,7 @@ fn a_torn_weld_fails_on_seam_stretch_in_motion() {
         {"op": "transfer", "bone": "barbel_b_0", "to": "chest"},
         {"op": "transfer", "bone": "barbel_b_1", "to": "chest"}]});
     // Seed a decisive local seam error on the wrong weight owner. The
-    // ordinary stock swim now moves its trunk differently; a prescribed
+    // ordinary authored swim moves its trunk differently; a prescribed
     // chest yaw isolates the wrong ownership, well within its existing
     // 50° swing authority. Geometry and the seam threshold stay unchanged.
     torn["motion"]["clips"]=json!({"swim":{"from":"rest","length":1,"loop":true,"ground":false,

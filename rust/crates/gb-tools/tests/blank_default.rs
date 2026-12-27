@@ -70,7 +70,10 @@ fn exported_blank_has_no_animations_and_authored_swim_exports_alone() {
     }
     // The original root carries the wave about its interior body hub.
     intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[0,0],[-0.35,0.35]]}));
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r["motion"] = json!({"include":["swim"],"clips":{"swim":{"from":"rest","ground":false,"length":1,"loop":true,"tracks":{
+        "bone:pelvis.rotation":[[0,0,0,0],[0.5,0,10,0],[1,0,0,0]],
+        "bone:bend.rotation":[[0,0,0,0],[0.5,0,-20,0],[1,0,0,0]],
+        "bone:chest.rotation":[[0,0,0,0],[0.5,0,10,0],[1,0,0,0]]}}}});
     let swim = tmp.join("swim.json");
     write_json(&swim, &r);
     let glb = build(&swim, &tmp.join("swim"));
@@ -225,7 +228,7 @@ fn a_misspelled_clay_or_scale_is_refused_before_anything_is_written() {
 
 /// No implicit catalogue, even on a rig that can generate gaits or a stroke.
 /// The actual skinned positions of a default still clip are the bind mesh,
-/// and explicit stock and copied clips remain available.
+/// and names are available only after explicitly authored; copied clips remain available.
 #[test]
 fn declared_clips_only_and_neutral_default_on_axial_and_core() {
     use gb_render::scene::GlbAsset;
@@ -247,7 +250,7 @@ fn declared_clips_only_and_neutral_default_on_axial_and_core() {
                 intent(&mut v,n,swing([0.,1.,0.],[0.,0.,1.],20.,[0.,0.]));
             }
             intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":0,"max":10}));
-            v["motion"]["locomotion"] = json!("crawl");
+
         }
         let recipe = dir.join("recipe.json");
         write_json(&recipe, &v);
@@ -255,14 +258,14 @@ fn declared_clips_only_and_neutral_default_on_axial_and_core() {
         assert!(glb_animations(&no_anim).is_empty());
         assert_eq!(glb_skins(&no_anim), 1);
         let list = cli(&["motion","list",recipe.to_str().unwrap()]).unwrap();
-        assert!(list["available"].as_array().unwrap().contains(&json!(stock)), "{list}");
+        assert!(list["available"].as_array().unwrap().is_empty(), "{list}");
         assert!(cli(&["motion","plan",recipe.to_str().unwrap()]).unwrap()["clips"].as_array().unwrap().is_empty());
         // Explicit preview requests must not require adding a generated clip to the recipe.
-        cli(&["render",recipe.to_str().unwrap(),"--clip",stock,"--out",dir.join("render").to_str().unwrap(),
-            "--views","side","--frames","3","--size","160x120","--voxel","0.025"]).unwrap();
+        assert!(cli(&["render",recipe.to_str().unwrap(),"--clip",stock,"--out",dir.join("render").to_str().unwrap(),
+            "--views","side","--frames","3","--size","160x120","--voxel","0.025"]).is_err());
         v["motion"]["clips"] = json!({"still":{"length":1,"tracks":{}},
             "gesture":{"length":1,"tracks":{(format!("bone:{bone}.rotation")):[[0,0,0,0],[1,0,10,0]]}},
-            "copied":{"copy":stock}, "path":{"rootMotion":[[0,0,0,0,0],[1,0,0,0.1,0]]}});
+            "copied":{"copy":"gesture"}, "path":{"rootMotion":[[0,0,0,0,0],[1,0,0,0.1,0]]}});
         write_json(&recipe, &v);
         let plan = cli(&["motion","plan",recipe.to_str().unwrap(),"--strict"]).unwrap();
         let selected:Vec<_> = plan["clips"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
@@ -285,6 +288,7 @@ fn declared_clips_only_and_neutral_default_on_axial_and_core() {
         write_json(&recipe, &v);
         let explicit = build(&recipe, &dir.join("explicit"));
         assert_eq!(digest(&authored),digest(&explicit),"{label} rest defaults differ");
+        v["motion"]["clips"][stock]=json!({"from":"rest","ground":false,"length":1,"tracks":{(format!("bone:{bone}.rotation")):[[0,0,0,0],[0.5,0,10,0],[1,0,0,0]]}});
         v["motion"]["include"] = json!([stock]);
         write_json(&recipe, &v);
         let generated = build(&recipe, &dir.join("stock"));

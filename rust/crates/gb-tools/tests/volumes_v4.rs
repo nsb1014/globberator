@@ -23,13 +23,12 @@ fn swimmer() -> Value {
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
     r["parts"] = json!([{"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
         "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}]);
-    // Keep the explicit axial swim in this mounted-slice playback fixture.
-    // Recentring the moving trunk at its interior hub moves only its body root.
+    // Keep the authored axial bend in this mounted-slice playback fixture.
     for n in ["pelvis","bend","chest"] {
         common::intent(&mut r,n,common::swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
     }
     common::intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]}));
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r["motion"] = common::axial_slice_motion("bend");
     r
 }
 

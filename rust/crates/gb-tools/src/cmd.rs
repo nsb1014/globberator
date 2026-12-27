@@ -2,7 +2,7 @@
 use crate::render::{render_video, render_views, RenderArgs, Source};
 use crate::{ops, BuildOptions};
 use anyhow::{anyhow, bail, Context, Result};
-use gb_core::{json, math::round_dp, Recipe};
+use gb_core::Recipe;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -208,7 +208,6 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["proportions"] = report["restProportions"].clone();
         diag["thinFeatures"] = res.asset.report["thinFeatures"].clone();
         diag["partFits"] = res.asset.report["partFits"].clone();
-        diag["motionFit"] = crate::diag::motion_fit(&res.asset, recipe, &res.clips);
         diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
         report["gates"] = gates.clone();
         report["diagnostics"] = diag;
@@ -779,27 +778,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.flag("examples") { return Ok(ops::describe_examples()); }
             if let Some(p) = a.get("part") { return ops::describe_part(p); }
             if let Some(r) = a.get("motion") {
-                // The animator's view: body plan, gait numbers and the clips this rig can play.
                 let recipe = Recipe::load(Path::new(r))?;
                 let asset = gb_rig::assemble(&recipe, &Default::default())?;
-                if asset.layout.spine.is_none() {return Ok(json!({"engine":"core","clips":gb_motion::core_body::actions(&recipe)}));}
-                let rig = gb_motion::anim::AnimRig::from_asset(&asset, &recipe)?;
-                if let Some(clip) = a.get("debug-clip") {
-                    let fps = json::f_or(recipe.get("motion"), "fps", 30.0);
-                    return Ok(json!({"rig": rig.to_python(), "frames": gb_motion::anim::record::debug_frames(&rig, clip, fps)}));
-                }
-                let an = gb_motion::anim::Animator::new(rig.clone());
-                let limbs: Vec<Value> = an.st.iter().map(|st| { let l = &rig.limbs[st.l]; json!({"limb": l.key, "role": l.role, "side": l.side, "u": round_dp(l.u, 3),
-                    "length": round_dp(st.length, 4), "stance": l.stance, "walkOffset": st.walk_offset, "runOffset": st.run_offset, "reach": round_dp(st.reach, 4),
-                    "sprawls": gb_motion::anim::animator::sprawls(&st.rest_j, st.side, st.length, gb_motion::anim::animator::SPRAWL_LIMIT)}) }).collect();
-                return Ok(json!({"engine": "animator",
-                    "clips": an.clips, "variants": ["walk_back", "walk_left", "walk_right", "walk_turn_left", "turn_left_90", "..."],
-                    "legs": an.legs.len(), "arms": an.arms.len(), "humanoid": an.humanoid, "locomotion": rig.locomotion,
-                    "hub": rig.names[rig.spine[rig.hub]], "legLength": round_dp(an.leg_len, 4), "bodyLength": round_dp(rig.body_len, 4),
-                    "walk": {"speed": round_dp(an.walk_speed, 4), "frequency": round_dp(an.freq("walk"), 4), "duty": an.duty_of("walk"), "settle": round_dp(an.walk_settle, 4)},
-                    "run": {"speed": round_dp(an.run_speed, 4), "frequency": round_dp(an.freq("run"), 4), "duty": an.duty_of("run"), "settle": round_dp(an.run_settle, 4)},
-                    "limbs": limbs, "dynamics": gb_motion::dynamic_chains(&asset, &recipe, &gb_motion::Poser::new(&asset))?.iter().map(|c| json!({"chain": c.name, "params": c.params.to_json()})).collect::<Vec<_>>(),
-                    "authoring": motion_authoring()}));
+                let graph = crate::resolve::graph(&recipe, &asset)?;
+                return Ok(json!({
+                    "clips": graph["actions"], "limbs": graph["limbs"], "joints": graph["joints"],
+                    "contacts": graph["contacts"], "restFrame": graph["restFrame"], "authoring": motion_authoring(),
+                    "jointIntent": "All anatomical joints default to zero allowed motion until a range and axis are declared. Use rig resolve to inspect the resolved ranges."
+                }));
+
             }
             need(a.pos.len() == 1, "describe needs --part ID, --generators or RECIPE.json")?;
             ops::describe_recipe(&Recipe::from_value(read_json(&a.pos[0])?)?)
@@ -1000,18 +987,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
     }
 }
 
-/// How to choose, restyle and author clips: shown with `describe --motion`, where it is used.
+/// Motion authoring help, shown alongside the actual rig.
 fn motion_authoring() -> Value {
     json!({
-        "rig": "Clips come from the rig: limbs whose role contains leg plan footprints and swing between them; arms counter-swing; motion.locomotion crawl slithers a legless body; axial_lateral, axial_vertical and paddling swim; flight flaps wing limbs or prims parts with cap flap; pulse pulses a bell. Parts animate by params.cap (look, flop, flap, sway, paddle). Actions (roar, wave, hop, reach, landing, startle, scan, walk_halt, takeoff, coil ...) appear in clips only when the anatomy supports them. trot, gallop and sniff come from the quadruped engine on fore+hind bodies.",
-        "include": "motion.include picks clips; if omitted only names declared in motion.clips are selected. A recipe with neither exports no animation. motion list shows available generated clips. Directional and turning variants are requested by name (walk_left, run_back_right, walk_turn_left, turn_left_90). Declare the clips the asset needs in expectations.clips; any the rig can't play are listed in diagnostics.motionFit.missing.",
-        "style": "motion.style, or per clip: stride, lift, frequency, bob (multipliers), settle (extra crouch, leg lengths), duty {walk, run}, offsets per limb uid or key ({fore: 0} puts both fore limbs in phase).",
-        "restyle": "motion.clips.NAME = {base: walk, style: {...}, overlay: {TRACK: [[phase, value], ...]}}: a restyled loop, overlay tracks over each stride (phase 0..1).",
-        "action": "motion.clips.NAME = {tracks: {TRACK: [[seconds, value], ...]}, length: 1.6, loop: false}: a new action from rest. Choose from: idle (required for procedural body or limb controls), or from a gait to play over it. ground: false for a clip that swims or flies, or [[from, to], ...] for the seconds it is on the ground.",
-        "tracks": "body_pitch, body_roll (degrees), body_lift (leg lengths), spine_arch (a hump), spine_bend (a C curve), spine_twist (about the spine; the head turns back), tail_lift (degrees), and crouch, jump, head_pitch, head_yaw, head_tilt, mouth, arms_up, flap, wave, reach, shake, coil. arms_up and reach move every arm. An unknown track is an error. Which way each goes and in what unit: globberator guide motion-controls.",
-        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See docs/motion-controls.md.",
-        "limb channels": "Ground legs accept swivel only. Use direct bone controls on wings, tails, flight, swimming and regrip. KEY.channel drives one side (arm_R), UID.channel both, mirrored. KEY.hand [t, x, y, z]: the hand from the limb root in limb lengths, body frame (x outward, y up, z forward), reached by IK. KEY.weight 0..1 blends it with the stock pose. KEY.swivel turns the elbow or knee about the root-to-hand line (degrees: above 0, one that points forward goes outward and one that points back goes inward). KEY.hand_pitch, hand_yaw, hand_roll turn the end bone. The IK turns the shortest way between keys: add a key where the hand must travel around the body or head.",
-        "check": "Authored clips are baked, gated and flagged like native ones. Planted feet that slide in an authored clip usually mean the overlay lifts or tilts the body further than the legs reach. diagnostics.motionFit flags stock gaits that don't suit the body (paddle-tipped legs, a long body on short legs, a biped gait on forelimbs) with the fix: author the clip rather than ship the stock one. Look at the strips of every clip you change.",
+        "rig": "Use the actual bones, their axes and allowed ranges, contacts and limb chains. Motion is authored per asset; clip names do not select any motion generator.",
+        "include": "Declare every clip in motion.clips. motion.include or --clips selects a subset; omitted means all declarations. No declarations means a rigged mesh without animation. Use expectations.clips to require deliverable clips, and motion list to inspect authored declarations.",
+        "action": "motion.clips.NAME = {length: 1.6, loop: false, tracks: {TRACK: [[seconds, value], ...]}} starts from rest. An empty tracks map deliberately produces a still clip. Use ops for typed moves. Declare ground: true, false or [[from,to],...] for actual contact intervals, and plant/release or holds for specific contacts.",
+        "coordination": "Optionally author an explicit supportSchedule with named groups of actual limbs, touchdownPhases, duty, frequencyHz or period, and stride. This uses shared support IK and feasibility diagnostics; it does not infer the animal's gait. See guide gaits.",
+        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See guide motion-controls.",
+        "body controls": "On an axial rig, explicitly key body_pitch, body_roll, body_lift, crouch, jump, spine_arch, spine_bend, spine_twist, head_pitch, head_yaw, head_tilt, tail_lift, mouth, arms_up, reach, grasp, finger_curl, hand_to_mouth. These are pose controls, not hidden motion. With ground:true the body helpers keep bind contacts; see guide motion-controls for units and limits.",
+        "limb channels": "LIMB.hand [t,x,y,z] is a target from the limb root in whole-chain lengths (X outward, Y up, Z forward); weight [t,0..1] blends that authored target; swivel [t,degrees] turns bend direction. hand_pitch, hand_yaw and hand_roll rotate its terminal. Exact keys move one side; UID moves mirrored partners. Legs take swivel only; use holds or explicit bone tracks for contact targets.",
+        "targets": "Use motion ops to reach, track, hold or place limbs, and rootMotion for explicit travel. Joint ranges and bend axes are declarations, not inferred from role names. Explicitly request secondary chains; there is no automatic idle or tail movement.",
+        "review": "Use motion plan, try, motion audit, and rig pose to inspect and improve the actual motion. A passing check verifies selected constraints, not naturalness. Look at the playback and compare with the brief before delivery."
     })
 }
 

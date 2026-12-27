@@ -260,7 +260,7 @@ work on generated and authored joints.
   how far the elbow and wrist close, and the engine keeps the fold along the
   flank. `"flank"` lets the engine choose the angles too. A wing's `air` pose can
   only be `"rest"`, because it flaps from its resting shape.
-- Only a wing takes `stand` and `move`. Other limbs follow their gait.
+- Author movement on the actual limb; no gait or named action is selected from the role.
 - `stowed` is used only where another pose names it.
 - `sweptFlight` keeps a wing's resting sweep in the flapping and gliding poses.
 

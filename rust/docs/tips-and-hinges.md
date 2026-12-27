@@ -32,15 +32,13 @@ mirrored.
     {"type": "cone", "hinge": "grip", "a": [0, 0.03, 0.02], "b": [0, 0.1, 0.03], "r": [0.015, 0.008]}]}}
 ```
 
-The `role` says what drives it: `jaw` (bite, roar), `grip` or `digit` (grasp),
-`fin`, `gill`, `spine`, `lure` or `eye`. An arm tip with a grip hinge can
-`grasp`. A pair of them can `regrip`, which is not in the default exports. A
-hand with no hinge gets neither.
-
-`params.cap` says how clips move the whole part: `look`, `flop`, `flap`,
-`sway`, `paddle`, `mouth`, `scan`, `hood` or `glide`.
-
-A limb asks for the curl action with `"motionCap": "curl"`.
+The `role` identifies the actuator's anatomical function (jaw, grip, digit,
+fin, gill, spine, lure or eye). Inspect the actual hinge in `rig resolve`;
+author its motion with a bone track or typed op within that joint's declared
+range. A hinge does not create a named animation. Mark a hinged jaw with
+`params.cap:"mouth"` only if an explicit `hand_to_mouth` control needs to
+identify that target. Use `params.joint:true`
+to give an unchained part a joint for direct motion.
 
 ## Choose where a foot touches
 

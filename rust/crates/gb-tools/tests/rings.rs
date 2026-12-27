@@ -37,8 +37,14 @@ fn off(whole: &Skin, few: &Skin, counts: &[bool]) -> [f64; 2] {
 }
 
 fn elbow() -> Value { let mut r = seal(); for (side,lo,hi) in [("L",0,100),("R",-100,0)] { common::intent(&mut r,&format!("fin_1_{side}"),json!({"type":"hinge","axis":[0,0,1],"min":lo,"max":hi})); } clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r["motion"]["clips"]["press"]["from"]=json!("rest"); r }
-// The original comparison bends the knee above its existing standing flex.
-fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r }
+// The old 35-degree increment was added above a standing flex; the
+// historical passing baked pose had about 83 degrees of axial knee flex.
+// Author that full far bend on both sides, without a canned standing pose.
+fn knee() -> Value {
+    let mut r = sitter();
+    clip(&mut r, json!({"bone:hind_1_L.rotation": press(83.35, 0.0, 0.0), "bone:hind_1_R.rotation": press(83.35, 0.0, 0.0)}));
+    r
+}
 
 // These paired pose/skin comparisons were fitted to the explicit rounded-end shape.
 fn upright(deg: f64, by: f64) -> Value {
@@ -50,8 +56,8 @@ fn upright(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
             "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
-    // The upright ring benchmark retains its historical idle-underlay
-    // comparison; declare the trunk that is asked to sway.
+    // The upright benchmark now authors a direct shoulder bend. Retain
+    // the fixture’s explicit trunk authority for the as-built comparison.
     for n in ["pelvis","belly","chest","head"] {
         common::intent(&mut r,n,common::swing([0.,0.,1.],[0.,1.,0.],35.,[-25.,25.]));
     }

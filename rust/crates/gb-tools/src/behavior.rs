@@ -444,9 +444,8 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
     let missing: Vec<_> = supports.feet.iter().filter(|f| !f.measured()).collect();
     feet.retain(|f| !missing.iter().any(|m| m.key == f.key));
     let animations = gb_core::json::arr(&glb.glb.json, "animations");
-    let is_walk =
-        |anim: &Value| anim["name"] == "walk" || anim["extras"]["globberator"]["base"] == "walk";
-    let mass_center = if missing.is_empty() && !feet.is_empty() && animations.iter().any(is_walk) {
+    let has_support_schedule = |anim: &Value| anim["extras"]["globberator"]["supportSchedule"].is_object();
+    let mass_center = if missing.is_empty() && !feet.is_empty() && animations.iter().any(has_support_schedule) {
         let carrier = names
             .iter()
             .position(|n| n == "pelvis")
@@ -486,7 +485,7 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
             })
             .collect();
         let flexible =
-            is_walk(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
+            has_support_schedule(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
         let meta = &anim["extras"]["globberator"];
         let looping = meta["loop"] != false;
         let mut report = measure(&names, &frames, d, &spine, looping, length);
@@ -514,7 +513,7 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
             d,
             &feet,
             mass_center,
-            is_walk(anim),
+            has_support_schedule(anim),
         );
         if meta["grounded"] != false && !missing.is_empty() {
             ground["unmeasuredSupports"] = json!(supports.unmeasured());

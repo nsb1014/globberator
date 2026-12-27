@@ -29,6 +29,7 @@ fn recipe(clips: Value) -> Value {
         "bone:feeler_1_L.translation": [[0, 0, 0, 0], [0.5, 0.03, 0.02, 0.01], [1, 0, 0, 0]],
         "bone:chest.rotation": [[0, 0, 0, 0], [0.5, 5, 25, 8], [1, 0, 0, 0]],
         "bone:tail_1.rotation": [[0, 0, 0, 0], [0.5, 0, 30, 0], [1, 0, 5, 0]]}}}});
+    if clips.as_object().unwrap().values().any(|c|c["copy"]=="idle"){r["motion"]["clips"]["idle"]=json!({"from":"rest","length":1,"loop":true,"ground":false,"tracks":{}});}
     for (k, v) in clips.as_object().unwrap() { r["motion"]["clips"][k] = v.clone(); }
     let names: Vec<&String> = r["motion"]["clips"].as_object().unwrap().keys().collect();
     r["motion"]["include"] = json!(names);
@@ -144,11 +145,18 @@ fn nested_copies_keep_exact_clock_endpoints() {
     }
 }
 
+fn add_turn(r:&mut Value){
+    r["motion"]["clips"]["turn_left_90"]=json!({"from":"rest","ground":false,"length":1,
+        "rootMotion":[[0,0,0,0,0],[0.5,0.06,0,0.15,45],[1,0.2,0,0.2,90]],"tracks":{}});
+}
+
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
     let mut r = bodies::walker("walker");
-    r["motion"]["clips"] = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
+    add_turn(&mut r);
+    let new_clips = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
         "turn_R": {"copy": "turn_left_90", "mirror": true}, "return": {"copy": "turn_left_90", "speed": -1}});
+    for (name,v) in new_clips.as_object().unwrap(){r["motion"]["clips"][name]=v.clone();}
     let walk = { let mut p = r.clone(); p["motion"]["include"] = json!(["walk"]); build(p).unwrap().lasts("walk") };
     r["motion"]["clips"]["later"]["timing"] = json!([[0, 0.25 * walk], [walk, 1.25 * walk]]);
     r["motion"]["include"] = json!(["walk", "stroll", "mirrored", "later", "turn_left_90", "turn_R", "return"]);
@@ -230,19 +238,22 @@ fn a_moment_between_two_frames_is_not_lost() {
 }
 
 #[test]
-fn a_turn_stays_on_its_feet_with_crowded_keys() {
+fn a_turn_retimes_with_crowded_keys() {
     let mut r = bodies::walker("turner");
+    add_turn(&mut r);
     r["motion"]["include"] = json!(["turn_left_90"]);
     let lasts = build(r.clone()).unwrap().lasts("turn_left_90");
     // A slow start, five rows within a few hundredths of a second, then the rest.
     let rows: Vec<[f64; 2]> = vec![[0.0, 0.0], [1.0, 0.2 * lasts], [1.011, 0.22 * lasts], [1.017, 0.22 * lasts], [1.023, 0.25 * lasts], [1.05, 0.27 * lasts], [1.0 + lasts, lasts]];
     let whole = 1.0 + lasts;
-    r["motion"]["clips"] = json!({"uneven": {"copy": "turn_left_90", "timing": rows}, "again": {"copy": "uneven", "timing": [[0, 0], [0.5, 1.017], [0.507, 1.023], [2, whole]]}});
+    let new_clips = json!({"uneven": {"copy": "turn_left_90", "timing": rows}, "again": {"copy": "uneven", "timing": [[0, 0], [0.5, 1.017], [0.507, 1.023], [2, whole]]}});
+    for (name,v) in new_clips.as_object().unwrap(){r["motion"]["clips"][name]=v.clone();}
     r["motion"]["include"] = json!(["turn_left_90", "uneven", "again"]);
     let b = build(r).unwrap();
     // A joint on the ground, as a reader of the file works it out: rows of travel are at `travelTimes`, or evenly spaced.
     let ground = |c: &str, t: f64| -> BTreeMap<String, V3> {
         let meta = b.glb.glb.json["animations"].as_array().unwrap().iter().find(|a| a["name"] == c).unwrap()["extras"]["globberator"].clone();
+        if meta["rootMotion"]==true {return b.pose(c,t);}
         let way: Vec<[f64; 4]> = serde_json::from_value(meta["travel"].clone()).unwrap();
         let n = way.len() - 1;
         let when: Vec<f64> = serde_json::from_value(meta["travelTimes"].clone()).unwrap_or_else(|_| (0..=n).map(|i| b.lasts(c) * i as f64 / n as f64).collect());
@@ -258,6 +269,60 @@ fn a_turn_stays_on_its_feet_with_crowded_keys() {
     let names = ["turn_left_90", "uneven"].map(String::from);
     let gates = gb_tools::gates::export_clip_gates(&b.glb, &names).unwrap();
     for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{n}: {}", gates["clips"][n]); }
+}
+
+
+#[test]
+fn nonlinear_in_place_retime_reports_its_actual_stance_slip() {
+    let mut r=bodies::walker("crowded support clock");
+    let mut one=r.clone();one["motion"]["include"]=json!(["walk"]);
+    let length=build(one).unwrap().lasts("walk");
+    r["motion"]["clips"]["uneven"]=json!({"copy":"walk","timing":[[0,0],[0.3,0.2*length],[0.311,0.22*length],[0.317,0.22*length],[0.323,0.25*length],[0.35,0.27*length],[1.0+length,length]]});
+    r["motion"]["include"]=json!(["walk","uneven"]);
+    let b=build(r).unwrap();
+    let names=["walk","uneven"].map(String::from);
+    let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
+    assert_eq!(gates["clips"]["walk"]["pass"],true);
+    assert_eq!(gates["clips"]["uneven"]["pass"],false);
+    assert!(gates["clips"]["uneven"]["failures"].as_array().unwrap().iter().any(|f|
+        f["gate"]=="planted feet neither slide nor sink"&&f["detail"]["slide"].as_f64().is_some_and(|v|v>0.005)));
+    assert!(b.row("uneven")["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d|d["code"]=="motion.unevenPace"));
+}
+
+/// A known-answer scene journey: the root translates, the body carries an
+/// equal opposite finite local displacement, and the planted supports stay
+/// at their actual world coordinates. The head gesture stays independent.
+/// Copying an explicit scene clock is not restricted to uniform speed.
+#[test]
+fn explicitly_authored_scene_travel_preserves_stance_through_a_crowded_retime() {
+    let mut r=bodies::walker("authored scene clock");
+    let ops:Vec<_>=["fore_L","fore_R","hind_L","hind_R"].iter().flat_map(|foot|[
+        json!({"id":format!("plant_{foot}"),"op":"plant","limb":foot,"at":0.}),
+        json!({"id":format!("release_{foot}"),"op":"release","limb":foot,"at":1.})
+    ]).collect();
+    let timing=json!([[0.,0.],[0.3,0.2],[0.311,0.22],[0.317,0.22],[0.323,0.25],[0.35,0.27],[2.,1.]]);
+    r["motion"]=json!({"include":["act","uneven"],"clips":{
+        "act":{"from":"rest","ground":true,"length":1,"loop":false,
+            "rootMotion":[[0,0,0,0,0],[1,0,0,0.04,0]],
+            "tracks":{"bone:pelvis.translation":{"interpolation":"continuous","keys":[[0,0,0,0],[1,0,0,-0.04]]},
+                "bone:head.rotation":[[0,0,0,0],[0.5,0,12,0],[1,0,0,0]]},"ops":ops},
+        "uneven":{"copy":"act","timing":timing}
+    }});
+    let b=build(r).unwrap();
+    let names=["act","uneven"].map(String::from);
+    let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
+    for n in names {
+        assert_eq!(gates["clips"][&n]["pass"],true,"{n}: {}",gates["clips"][&n]);
+        let first=b.pose(&n,0.);
+        let last=b.pose(&n,b.lasts(&n));
+        assert!(len(sub(last["root"],first["root"]))>0.01);
+        for i in 0..=40 {
+            let at=b.pose(&n,b.lasts(&n)*i as f64/40.);
+            for (name,p) in &first {if name.starts_with("contact_"){
+                assert!(len(sub(at[name],*p))<2e-4,"{n} {name} at {i}");
+            }}
+        }
+    }
 }
 
 #[test]
@@ -318,10 +383,12 @@ fn other_events_are_told_whenever_they_are_reached() {
 #[test]
 fn a_body_with_no_spine_takes_copies_too() {
     let mut r = json!({"format": "globberator.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
-        "motion": {"locomotion": "crawl", "include": ["crawl", "slow", "back"], "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
+        "motion": {"include": ["crawl", "slow", "back"], "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
     for n in ["arm_0","arm_1","arm_2","arm_3","arm_4","arm_5"] {
-        common::intent(&mut r,n,common::swing([0.,1.,0.],[0.,0.,1.],20.,[0.,0.]));
+        common::intent(&mut r,n,json!({"type":"hinge","axis":[0,1,0],"min":-20,"max":20}));
     }
+    let tracks: serde_json::Map<String, Value>=(0..6).map(|i|(format!("bone:arm_{i}.rotation"),json!([[0,0,0,0],[0.5,0,12,0],[1,0,0,0]]))).collect();
+    r["motion"]["clips"]["crawl"]=json!({"from":"rest","ground":false,"loop":true,"length":1,"tracks":tracks});
     let b = build(r).unwrap();
     assert!((b.lasts("slow") - 4.0).abs() < 1e-6 && (b.lasts("back") - 2.0).abs() < 1e-6, "{}", b.report["clips"]);
     // The arms turn where they stand, so follow a point out along each; `x` is the side it leans to.

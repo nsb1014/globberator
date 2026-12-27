@@ -71,7 +71,7 @@ fn walker() -> Value {
         "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
     });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
-    r["motion"] = json!({"include": ["walk"], "clips": {"walk": {"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.0, "stride": 0.24}}}});
+    r["motion"] = json!({"include": ["walk"], "clips": {"walk": {"supportSchedule": {"groups": [["hind_L","mid_R","fore_L"],["hind_R","mid_L","fore_R"]], "touchdownPhases":[0,0.5], "duty": 0.6, "frequencyHz": 1.0, "stride": 0.24}}}});
     r
 }
 /// Off the ground, two arms fold down onto a ball and come up again.
@@ -79,8 +79,7 @@ fn flier() -> Value {
     let mut r = blank(0.016);
     r["limbs"] = json!([limb("arm", "arm", 0.6, json!([[0.16, 0.02, 0.0], [0.14, -0.02, 0.0], [0.1, 0.0, 0.0]]), json!([[0, 120], null]))]);
     arm_intent(&mut r["limbs"][0],[0.,0.,-1.],[1.,0.,0.]);
-    // This fold deliberately starts over a stock legless idle underlay.
-    // Its torso curve can move/turn independently of the authored arm keys.
+    // This fold uses explicit arm keys; unrelated joints rest unless authored.
     r["rig"]["constraints"]=json!({
         "pelvis":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
             "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]},
@@ -89,7 +88,7 @@ fn flier() -> Value {
     });
     r["parts"] = ball(0.6, [0.0, 0.08, 0.0], [0.09, 0.09, 0.09]);
     let key = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
-    r["motion"] = json!({"include": ["fold"], "clips": {"fold": {"from": "idle", "length": 1.0, "loop": false, "ground": false, "tracks": {"bone:arm_0_L.rotation": key(-62.0), "bone:arm_0_R.rotation": key(62.0)}}}});
+    r["motion"] = json!({"include": ["fold"], "clips": {"fold": {"from": "rest", "length": 1.0, "loop": false, "ground": false, "tracks": {"bone:arm_0_L.rotation": key(-62.0), "bone:arm_0_R.rotation": key(62.0)}}}});
     r
 }
 

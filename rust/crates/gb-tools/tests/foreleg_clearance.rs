@@ -3,15 +3,13 @@
 //! at its boundary cannot artificially widen the measured gap.
 use gb_core::Recipe;
 use gb_motion::{build_clips, pose_at, skin_vertices};
-use serde_json::json;
 
 #[path = "common/bodies.rs"]
 mod bodies;
 
 #[test]
 fn opposite_foreleg_patches_stay_separate() {
-    let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
-    recipe.0["motion"]["wholeBody"] = json!(true);
+    let recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
     let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
     let clip = build_clips(&asset, &recipe, Some(&["walk".into()]))
         .unwrap()

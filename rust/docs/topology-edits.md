@@ -43,7 +43,7 @@ target recipe's stations, existing mounts and side clearance first.
 
 Use `swapCore` to replace the body and reassign direct mounts by UID.
 This example moves a mirrored appendage from one trunkless body to
-another with fewer arms, and changes the expected stock clip selection in the same edit.
+another with fewer arms, and changes the declared clip selection in the same edit.
 
 ```json
 [

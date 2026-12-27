@@ -36,11 +36,23 @@ impl File {
 
 fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
 
-// Preserve the historically matched stock press; tail names the first
-// spine body root, which recenters by approximately .055u laterally.
+// Tail names the first spine body root; allow its bounded recentering
+// during the authored grip.
 fn seal()->Value{
     let mut r=common::seal();
     r["rig"]["constraints"]["tail"]["translation"]=json!([[-0.08,0.08],[-0.12,0.12],[-0.03,0.03]]);
+    r
+}
+
+/// An explicitly folded thigh, as in the matched compose and mend
+/// controls: the old standing underlay no longer contributes flexion.
+fn folded_sitter()->Value {
+    let mut r=sitter();
+    common::clip(&mut r,json!({
+        "bone:hind_0_L.rotation":common::press(-60.,-14.,17.),
+        "bone:hind_1_L.rotation":common::press(75.,-30.,-47.),
+        "bone:hind_2_L.rotation":common::press(-26.,-2.,8.)
+    }));
     r
 }
 
@@ -59,7 +71,7 @@ fn tagged(mut r: Value, at: V3) -> Value {
 /// A limb dents the very skin that something is held to. What is held goes in with it.
 #[test]
 fn what_is_held_to_skin_goes_with_its_dent() {
-    for (name, r, limb, at) in [("seal", seal(), "fin", [0.255, 0.17, 0.06]), ("sitter", sitter(), "hind", [0.22, 0.42, -0.15])] {
+    for (name, r, limb, at) in [("seal", seal(), "fin", [0.255, 0.17, 0.06]), ("sitter", folded_sitter(), "hind", [0.22, 0.42, -0.15])] {
         let mut r = tagged(r, at);
         let hard = build(&r);
         r["soft"] = json!({"side": {"by": [limb], "depth": 0.06}});

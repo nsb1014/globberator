@@ -65,13 +65,12 @@ fn authored_numeric_curves_keep_moving_brake_and_close_on_every_lod() {
             "eased":{"from":"rest","ground":false,"tracks":{(tr.clone()):move_keys.clone(),"shape:puff":weight_keys.clone()}},
             "hold":{"from":"rest","ground":false,"tracks":{(tr.clone()):continuous(json!([[0,0,0,0],[0.3,0,0.04,0],[0.6,0,0.04,0],[1,0,0.12,0]])),
                 "shape:puff":continuous(json!([[0,0],[0.3,0.2],[0.6,0.2],[1,0.8]]))}},
-            "cycle":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{(tr.clone()):continuous(cycle.clone())},
-                "overlay":{"shape:puff":continuous(json!([[0,0.5],[0.25,0.8],[0.5,0.5],[0.75,0.2],[1,0.5]]))}},
+            "cycle":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{(tr.clone()):continuous(cycle.clone()),
+                "shape:puff":continuous(json!([[0,0.5],[0.25,0.8],[0.5,0.5],[0.75,0.2],[1,0.5]]))}},
             "match":{"from":"rest","ground":false,
                 "rootMotion":[[0,0,0,0,0],[0.5,0,0,0.14,0],[1,0,0,0.35,0]],
                 "tracks":{(tr.clone()):continuous(json!([[0,0,0,0],[0.5,0,0,-0.14],[1,0,0,-0.35]]))}},
-            "delay":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{},
-                "overlay":{"bone:twig.translation":{"keys":cycle.clone(),"chain":["tip"],"delay":0.1,"interpolation":"continuous"}}}
+            "delay":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{"bone:twig.translation":{"keys":cycle.clone(),"chain":["tip"],"delay":0.1,"interpolation":"continuous"}}}
         }});
         let p=build(&v,&here,"all");
         let glb=GlbAsset::load(&std::fs::read(&p).unwrap()).unwrap();
@@ -93,7 +92,7 @@ fn authored_numeric_curves_keep_moving_brake_and_close_on_every_lod() {
             let sampled=glb_world_at(&p,Some("match"),t);
             assert!(len(sub(sampled[&bone].0,rest[&bone].0))<2e-6,"cancel {label} at {t}");
             // Both cycle endpoints close locally with the same rest-to-start
-            // transform; child delay is in phase, not seconds or key index.
+            // transform; child delay is in authored seconds, with cyclic wrap.
             let tw=glb_world_at(&p,Some("delay"),t);
             let local=tw["tip"].0[1]-tw["twig"].0[1]-(rest["tip"].0[1]-rest["twig"].0[1]);
             let shifted=(t-0.1).rem_euclid(1.);
@@ -197,7 +196,7 @@ fn quaternion_curves_keep_physical_angular_velocity_on_actual_exports() {
             "mixed":{"from":"rest","ground":false,"tracks":{(rot.clone()):continuous(mixed.clone())}},
             "held":{"from":"rest","ground":false,"tracks":{(rot.clone()):continuous(held)}},
             "spin":{"from":"rest","ground":false,"loop":true,"tracks":{(rot.clone()):continuous(spin)}},
-            "loop3":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{},"overlay":{(rot.clone()):continuous(loop3)}},
+            "loop3":{"from":"rest","ground":false,"loop":true,"length":1,"tracks":{(rot.clone()):continuous(loop3)}},
             "no_spin":{"from":"rest","ground":false,"tracks":{(rot.clone()):continuous(json!([[0,0,0,0],[1,0,360,0]]))}},
             "old":{"from":"rest","ground":false,"tracks":{(rot.clone()):mixed.clone()}}
         }});

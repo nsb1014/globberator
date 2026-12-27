@@ -178,8 +178,7 @@ solve. The advisory report measures each fitted bone's maximum change from
 the prior and peak angular speeds on the actual recorded local channels
 (keys and midpoints); these are measurements, not quality gates.
 
-An ordinary tail's default follow-through is inactive in these neutral
-direct-rest clips (including loops). Explicit dynamics that would run
+No follow-through is supplied by default in direct-rest clips. Explicit dynamics that would run
 during the selected clip are named and refused rather than ignored.
 
 ## Fit segment directions without forcing source proportions

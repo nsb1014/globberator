@@ -17,15 +17,14 @@ fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Va
     json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
 }
 // Most controls isolate authored UV / torso movement on an otherwise still
-// asset. The planted-foot controls deliberately retain standing idle below.
+// asset. The planted-foot controls explicitly declare ground contact.
 fn clip(r: &mut Value, name: &str, tracks: Value) {
     r["motion"]["include"] = json!([name]);
     r["motion"]["clips"] = json!({name: {"from": "rest", "ground": false, "length": 2, "loop": true, "tracks": tracks}});
 }
 fn standing_clip(r: &mut Value, name: &str, tracks: Value) {
     clip(r,name,tracks);
-    r["motion"]["clips"][name]["from"]=json!("idle");
-    r["motion"]["clips"][name].as_object_mut().unwrap().remove("ground");
+    r["motion"]["clips"][name]["ground"]=json!(true);
 }
 /// Out one way, back through the middle, and out the other.
 fn sway(a: f64, b: f64) -> Value { json!([[0, 0, 0], [0.5, a, b], [1.5, -a, -b], [2, 0, 0]]) }

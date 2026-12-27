@@ -41,16 +41,17 @@ fn middles(glb: &Path, clip: &str) -> (Vec<f64>, Vec<(f64, V3)>) {
 fn stands(name: &str, length: f64, pelvis: Value) -> Value {
     let mut r = bodies::walker(name);
     let ops: Vec<Value> = ["fore_L", "fore_R", "hind_L", "hind_R"].iter().map(|k| json!({"id": k, "op": "hold", "limb": k, "to": "scene", "end": length})).collect();
-    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"idle","length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"rest","length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
     r
 }
 
-/// Over a loop the ground gives just the weight, both sides alike, and a slow walk stays over its feet.
+/// Over a grounded rest or an explicit support loop the ground gives just the weight, both sides alike.
 #[test]
 fn a_walk_is_carried_by_the_ground() {
     for clip in ["idle", "walk"] {
         let mut r = bodies::walker("bal");
         r["motion"]["include"] = json!([clip]);
+        if clip=="idle" { r["motion"]["clips"]["idle"]=json!({"from":"rest","length":1,"loop":true,"ground":true,"tracks":{}}); }
         let v = balance(&scratch(&format!("bal-{clip}")), &r, &["--clip", clip]).unwrap();
         near(n(&v["heldUpBy"]["ground"]), 1.0, 0.005, "ground");
         assert!(n(&v["footing"]["leastInsideM"]) > 0.0 && v["footing"]["pastItsFeet"] == json!([]) && v.get("missing").is_none(), "{v}");
@@ -96,24 +97,36 @@ fn the_push_is_what_the_exported_skin_asks_for() {
 /// It says which way it leans, as the creature faces, and by how much to move it back. Moved by that, it stands.
 #[test]
 fn it_tips_where_the_weight_is_past_the_feet() {
-    let still = |x: f64, z: f64| json!([[0, x, 0, z], [1, x, 0, z]]);
     let dir = scratch("bal-tip");
-    let run = |x: f64, z: f64| { let mut r = stands("bal-tip", 1.0, still(0.0, 0.0));
-        // Keep the stock body allowance, and declare the directed
-        // deliberate lean even when it exceeds the support polygon.
+    let run = |x: f64, z: f64, narrow: bool| {
+        // Explicit flexion provides support reach: a large translation
+        // from neutral extended legs would lift the feet instead of testing
+        // a body leaning over its fixed support polygon.
+        let y = if narrow { -0.16 } else { -0.08 };
+        let mut r = stands("bal-tip", 1.5, json!([[0, 0, y, 0], [0.5, x, y, z], [1.5, x, y, z]]));
+        // For a rearward lean, bring the rear support pair nearer the
+        // weight so the static body can cross that edge without overreaching
+        // the legs. The same geometry must stand under a smaller shift.
+        if narrow { r["limbs"][1]["mount"]["bind"] = json!(["r4", "r5", 0]); }
         r["rig"]["constraints"]["pelvis"]["translation"][0] = json!([x.min(-0.15), x.max(0.15)]);
         r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([z.min(-0.15), z.max(0.15)]);
-        r["motion"]["clips"]["act"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, x, 0, z], [1.5, x, 0, z]]); r["motion"]["clips"]["act"]["length"] = json!(1.5); for o in r["motion"]["clips"]["act"]["ops"].as_array_mut().unwrap() { o["end"] = json!(1.5); } balance(&dir, &r, &["--clip", "act"]).unwrap() };
-    let (left, right, back) = (run(0.26, 0.0), run(-0.26, 0.0), run(0.0, -0.3));
+        balance(&dir, &r, &["--clip", "act"]).unwrap()
+    };
+    let (left, right, back) = (run(0.26, 0.0, false), run(-0.26, 0.0, false), run(0.0, -0.3, true));
     for (v, side) in [(&left, "left"), (&right, "right"), (&back, "back")] {
         println!("{side} {}", v["footing"]);
         assert!(v["footing"]["toward"] == side && n(&v["footing"]["leastInsideM"]) < 0.0 && v["next"].as_str().unwrap().contains(&format!("tip to the {side}")), "{v}");
         assert!(v["footing"]["pastItsFeet"].as_array().unwrap().last().unwrap()[1] == 1.5 && v.get("missing").is_some(), "{v}");
+        // The warning is a moment about the support, not a false positive
+        // caused by the original feet losing reach.
+        assert_eq!(v["footing"]["feetChange"], false);
+        near(n(&v["heldUpBy"]["ground"]), 1.0, 0.005, "ground");
     }
     near(n(&left["footing"]["leastInsideM"]), n(&right["footing"]["leastInsideM"]), 0.01, "both sides");
-    // Far less stands without them.
-    let v = run(0.05, 0.0);
-    assert!(n(&v["footing"]["leastInsideM"]) > 0.0 && v.get("missing").is_none(), "{v}");
+    // Far less stands without them, on each of the two support layouts.
+    for v in [run(0.05, 0.0, false), run(0.0, -0.05, true)] {
+        assert!(n(&v["footing"]["leastInsideM"]) > 0.0 && v.get("missing").is_none(), "{v}");
+    }
 }
 
 /// In the air only a throw needs nothing. One that is too low for its time is told how high a ball would go, and so is right.
@@ -128,7 +141,7 @@ fn a_jump_falls_as_a_ball_does() {
         let up = |t: f64| high * 4.0 * t * (1.0 - t);
         for k in 0..=24 { let t = k as f64 / 24.0; rows.push(json!([0.4 + 0.4 * t, 0, up(t), 0])); }
         rows.push(json!([1.2, 0, 0, 0]));
-        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"from":"idle","length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
+        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"from":"rest","length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
         r
     };
     let dir = scratch("bal-hop");
@@ -158,7 +171,11 @@ fn a_jump_falls_as_a_ball_does() {
 #[test]
 fn a_joint_carries_what_hangs_on_it() {
     let dir = scratch("bal-joints");
-    let v = balance(&dir, &stands("bal-joints", 1.0, json!([[0, 0, 0, 0], [1, 0, 0, 0]])), &["--clip", "act", "--out", dir.join("out").to_str().unwrap()]).unwrap();
+    let mut r = stands("bal-joints", 1.0, json!([[0, 0, 0, 0], [1, 0, 0, 0]]));
+    // Compare the same discretized body: balance's voxel override was
+    // otherwise coarser than the rig-mass recipe's voxel.
+    r["clay"]["voxel"] = json!(0.016);
+    let v = balance(&dir, &r, &["--clip", "act", "--out", dir.join("out").to_str().unwrap()]).unwrap();
     assert_eq!(v["joints"].as_array().unwrap().len(), 12);
     // All of them are in the saved report.
     let v = common::read_json(&dir.join("out/report.json"));
@@ -187,16 +204,19 @@ fn what_is_held_carries_the_rest() {
     assert!(held["joints"].as_array().unwrap().iter().any(|j| j["bone"].as_str().unwrap().starts_with("fin")), "{held}");
     assert!(dir.join("out/balance.png").exists() && dir.join("out/report.json").exists());
     // Named twice, a fin still has one grip, and what each carries adds up.
-    let twice = balance(&dir, &r, &["--clip", "cruise", "--held", "fin,fin_L@0-2,fin_L@1-3"]).unwrap();
+    // Use the actual authored two-second cruise, not the retired stock duration.
+    let length = n(&r["motion"]["clips"]["cruise"]["length"]);
+    let duplicate = format!("fin,fin_L@0-{:.4},fin_L@{:.4}-{length}", length * 2.0 / 3.0, length / 3.0);
+    let twice = balance(&dir, &r, &["--clip", "cruise", "--held", &duplicate]).unwrap();
     assert_eq!(twice["carries"].as_array().unwrap().len(), 2, "{twice}");
     near(twice["carries"].as_array().unwrap().iter().map(|c| n(&c["shareOfWeight"])).sum(), n(&twice["heldUpBy"]["held"]), 0.003, "sum");
     // A grip between two frames counts as one frame, also at the seam of the loop.
-    for at in ["0.503-0.507", "2.996-2.999"] {
+    for at in ["0.503-0.507".to_owned(), format!("{:.3}-{:.3}", length - 0.004, length - 0.001)] {
         let v = balance(&dir, &r, &["--clip", "cruise", "--held", &format!("fin@{at}")]).unwrap();
         assert!(v["carries"].as_array().unwrap().len() == 2 && n(&v["heldUpBy"]["held"]) > 0.0 && n(&v["heldUpBy"]["held"]) < 0.1, "{v}");
         assert!(n(&v["support"]["shareOfClip"]) > 0.0 && n(&v["support"]["shareOfClip"]) < 0.02 && !v["air"].as_array().unwrap().is_empty(), "{v}");
     }
-    let part = balance(&dir, &r, &["--clip", "cruise", "--held", "fin@0-1.5"]).unwrap();
+    let part = balance(&dir, &r, &["--clip", "cruise", "--held", &format!("fin@0-{}", length / 2.0)]).unwrap();
     near(n(&part["heldUpBy"]["held"]), 0.5, 0.03, "half the time");
     for (held, says) in [("wing", "nothing is called"), ("fin@2-1", "Write NAME@"), ("fin@0-99", "seconds up to")] {
         let e = format!("{:#}", balance(&dir, &r, &["--clip", "cruise", "--held", held]).unwrap_err());
@@ -204,9 +224,9 @@ fn what_is_held_carries_the_rest() {
     }
 }
 
-/// A gait that doesn't say it is on the ground is, here and for a part that swings.
+/// An explicit support schedule declares ground both here and for a part that swings.
 #[test]
-fn a_trot_is_on_the_ground() {
+fn an_explicit_support_schedule_is_on_the_ground() {
     let mut r = bodies::walker("bal-trot");
     r["motion"]["include"] = json!(["trot"]);
     let dir = scratch("bal-trot");

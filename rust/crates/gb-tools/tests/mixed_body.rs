@@ -14,7 +14,7 @@ fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
         "body":star(8, false),
         "clay":{"voxel":0.012},
         "scale":{"metersPerUnit":0.5},
-        "motion":{"locomotion":"pulse","include":["pulse"]},
+        "motion":{"include":["pulse"],"clips":{"pulse":{"from":"rest","length":1,"loop":true,"ground":false,"tracks":{}}}},
         "limbs":[{"uid":"limb","role":"arm","mount":{"socket":"arm_1"},
             "segments":[[0.13,-0.06,0.04]],"radii":[0.04,0.036]}],
         "parts":[
@@ -30,7 +30,15 @@ fn seated_children_keep_their_physical_mounts_during_a_reimported_pulse() {
     for i in 0..8 {
         let angle = std::f64::consts::TAU * i as f64 / 8.;
         let axis = [-angle.cos(),0.,angle.sin()];
+        // A world-rest axis-angle is encoded as XYZ Euler keys. The
+        // central radial bone hinges around its own authored tangent.
         common::intent(&mut v,&format!("arm_{i}"),json!({"type":"hinge","axis":axis,"min":-15,"max":15}));
+        let q=quat_axis_angle(axis,0.25);
+        let j=quat_rotate(q,[0.,1.,0.]);
+        let basis_i=quat_rotate(q,[1.,0.,0.]);
+        let k=quat_rotate(q,[0.,0.,1.]);
+        let degrees=[(-k[1]).clamp(-1.,1.).asin().to_degrees(),k[0].atan2(k[2]).to_degrees(),basis_i[1].atan2(j[1]).to_degrees()];
+        v["motion"]["clips"]["pulse"]["tracks"][format!("bone:arm_{i}.rotation")]=json!({"interpolation":"continuous","keys":[[0,0,0,0],[0.5,degrees[0],degrees[1],degrees[2]],[1,0,0,0]]});
     }
     let recipe = Recipe::from_value(v).unwrap();
     let options = gb_tools::BuildOptions {

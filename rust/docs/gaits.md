@@ -1,12 +1,10 @@
-# Gaits, and what a rig can do
+# Author support timing, and see what a rig can do
 
-Look at what the engine finds on your rig, then write a gait for it. To move single bones, see
-[bone controls](motion-controls.md). For typed moves on top of a gait, see [motion ops](motion-ops.md).
+Inspect actual support geometry. Optionally author a periodic support schedule when ground coordination is useful. Choose footfall timing, travel and pose for the animal; no named gait is supplied. For other actions, use [bone controls](motion-controls.md) and [motion ops](motion-ops.md).
 
 ## See what a rig can do
 
-`motion list RECIPE` lists structurally available clip routes: generated walks, runs,
-turns and the clips you wrote. `blocked` names an unavailable route or malformed clip;
+`motion list RECIPE` lists your declared clips and whether each route can be planned. `blocked` names an unavailable route or malformed clip;
 `available` and `provisional` are not verified animation. The list does not bake every
 clip, and the chosen route may still need explicit joint ranges or a more reachable target.
 `motion plan` explains the route; `rig resolve` shows actual declared intent.
@@ -22,11 +20,10 @@ The plan has two parts:
   - `axial`: the spine and tail.
   - `supports`: the limbs that carry weight.
   - `pairs`: left/right pairs, ordered tail to head.
-  - `supportGroups`: `alternating` (a tripod on six legs, a diagonal pair on four) and `wave` (one leg at a time, tail to head).
-  - `symmetry`, the structurally available routes, and their support topology.
+  - `symmetry` and support topology.
 - `clips` holds one entry per clip:
   - `engine` and `reason`: the route, described below;
-  - `gait`;
+  - authored `supportSchedule` if requested;
   - the support `schedule` with feasibility;
   - the `ops` report;
   - `diagnostics`.
@@ -35,21 +32,15 @@ The bake, `motion list` and `motion plan` all read the same route. A clip's `rep
 
 ### Routes
 
-No role-based quadruped fallback is used. Author gallop, bound, sniff and
-other actions with a generic gait schedule or direct tracks. Old
-role-engine clip fields (such as top-level `legs`, `period` or `dips`)
-are rejected with an actionable path; equivalent timing belongs in
-`gait`, while exact joint motion belongs in `tracks` or `ops`.
+Every exported action must be declared in `motion.clips`. Names such as
+walk, gallop, idle, swim or grasp have no special routing effect.
 
-
-A clip's route is chosen in this order:
-
-| Reason | When |
+| Route | When |
 | --- | --- |
-| `support groups` | The clip has a `gait`, or the explicitly selected `trot` route on a rig with two or more support pairs. An explicitly selected generic trot uses the alternating groups, duty 0.54 and 1.45 times the walk's natural rate. It is reported as `motion.generatedGait`. |
-| `authored base` / `authored tracks` | The clip has `base`, `tracks` or `ops`. |
-| native curl, stock animator | The clips the animator bakes natively for the rig. |
-| error | `motion.unavailable` names what the clip needs. |
+| authored tracks | Explicit tracks, ops, drift or a root journey from rest; `tracks: {}` is a still clip. |
+| support groups | A declared `supportSchedule` with actual groups, phases, duration/rate and stride. |
+| copy | The named source is another declared clip. |
+| error | An undeclared name, retired generator field, or malformed clip is refused with its path. |
 
 ### Turned trunks
 
@@ -59,27 +50,56 @@ The turned copy is used only when the recipe's layout, turned back, matches the 
 
 ### Authored supports
 
-A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` contact, and which has at least two joints from its tree's top, is a ground support. It appears in the plan under `chains` and `supports` with the tip joint's name as its key (`prop_foot_L`), joins the `alternating` groups with the generated legs (the `wave` order is built from the same pairs), and can be named in `gait.groups`. The export gets `socket_KEY` and `contact_KEY_heel` and `_toe`, and a marker `contact_KEY_NAME` for each further point the tip declares (a one-word `NAME` of letters and digits, such as `outer` or `inner`), so the audit measures drift at every point of the patch and reports each in `markerDrift`. A patch with width, not only a heel-to-toe line, is how a roll about that line is seen. The support radius is the farthest declared point from the sole. The solver plants the foot on heel, sole and toe; the other points are checked, not solved, and no pressure or load is modelled. A hinge constraint on an inner joint becomes the support's signed bend limit; an inner joint without one bends freely. A hinge on the first joint is not enforced. A contact point without both a heel and a toe stays a reported point (`authoredContacts` with `support: false`). The game-LOD surface recheck of foot contacts covers generated legs only.
+A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` contact, and which has at least two joints from its tree's top, is a ground support. It appears in the plan under `chains` and `supports` with the tip joint's name as its key (`prop_foot_L`), can be named with other supports in `supportSchedule.groups`. The export gets `socket_KEY` and `contact_KEY_heel` and `_toe`, and a marker `contact_KEY_NAME` for each further point the tip declares (a one-word `NAME` of letters and digits, such as `outer` or `inner`), so the audit measures drift at every point of the patch and reports each in `markerDrift`. A patch with width, not only a heel-to-toe line, is how a roll about that line is seen. The support radius is the farthest declared point from the sole. The solver plants the foot on heel, sole and toe; the other points are checked, not solved, and no pressure or load is modelled. Declare the actual joint axes and signed limits. An undeclared joint has zero range; the planner and bake report infeasible requests. A contact point without both a heel and a toe stays a reported point (`authoredContacts` with `support: false`). The game-LOD surface recheck of foot contacts covers generated legs only.
 
-## Write a gait
+## Write a support schedule
 
 ```json
-"stride_long": {"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.2, "stride": 0.55}}
+"stride_long": {"supportSchedule": {"groups": [["fore_L","hind_R"],["fore_R","hind_L"]], "touchdownPhases": [0,0.5], "duty": 0.6, "frequencyHz": 1.2, "stride": 0.55}}
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `groups` | Accepted forms: `alternating` (or `tripod`), `wave`, or a list of groups of limb keys. Without explicit touchdown phases, group *k* of *n* uses the historical walk offset *k/n*, so its touchdown is *(-k/n) mod 1*. |
-| `touchdownPhases` | Optional array of one cycle fraction per group, in group order, each finite and in [0, 1). 0 is the start of the cycle; 0.25 lands a quarter cycle later. Groups may share a phase. Omit to keep historical offsets. |
+| `groups` | Required list of groups of actual support keys. Every support needs exactly one group. No predefined grouping. |
+| `touchdownPhases` | Required array of one cycle fraction per group, in group order, each finite and in [0, 1). 0 is the start of the cycle; 0.25 lands a quarter cycle later. Groups may share a phase. |
 | `duty` | The fraction of the cycle each foot is planted. Values outside 0.05–0.95, the range the walk solver bakes, are refused rather than clamped. |
 | `frequencyHz` or `period` | The cycle rate. |
 | `stride` | Ground travel per cycle, in grounded recipe units. The speed is `stride × frequencyHz`. |
 | `footRoll` | Scales heel strike and toe-off (default 1). |
 | `aerial` | Allows intervals with no foot down. Without it, such an interval is an error naming the interval. Intervals are found exactly, at each support's touchdown and liftoff phase, so two alternating groups at duty 0.4999 report both 0.0001-cycle gaps. This allows scheduling flight, not solving airborne dynamics or guaranteeing a feasible landing: the walk planner may still report infeasibility. |
 
-A gait compiles onto the coordinated walk:
+The schedule drives generic support coordination:
 
-- It sets per-limb phase offsets, duty, rate and speed. It turns on whole-body planning when there are three or more legs.
+- It sets per-limb phase offsets, duty, rate and speed. By default it turns on whole-body planning when there are three or more supports.
 - Root displacement is applied once. With `--root-motion` it is on the root; otherwise the clip runs in place.
-- A gait key that replaces an authored `style` value is reported as `motion.gaitOverridesStyle`. With an explicit `gait.stride`, an authored `style.stride` is reported as informational: it does not set the gait’s travel distance, but may still affect motion driven by the animator’s run speed.
-- The plan reports the smallest group, the low-support intervals and the schedule's minimum support count. `gait.touchdownPhases` is the exact requested touchdown timing; `gait.phases` remains the internal walk offset for compatibility. The exported events reflect sampled contact timing.
+- With a schedule, explicit `style` and phase `overlay` may refine the result. The schedule owns its timing and distance; a competing setting is reported by the plan.
+- The plan reports the smallest group, the low-support intervals and the schedule's minimum support count. `supportSchedule.touchdownPhases` records the requested timing. The exported events reflect sampled contact timing.
+
+### Choose the remaining motion, not just the contact timing
+
+The schedule is a generic motion generator, not merely a list of contact times.
+It still chooses a swing arc, settling, body bob, lateral transfer and leaning
+from the rig and support timing. Set its controls for the particular animal.
+Put these in the clip's `style` object, alongside (not inside) `supportSchedule`:
+
+| Style key | Default | What it changes |
+| --- | --- | --- |
+| `lift` | 1 | Multiplier on the generated swing height. The walking base is 11% of the reference leg length for the humanoid branch, 16% otherwise, capped before scaling by 35% of the shortest support height. Choose clearance from the actual leg and motion. |
+| `bob` | 1 | Multiplier on periodic body bob (the main vertical contribution scales with 5% of leg length and stance/swing phase); also scales the extra many-support rocking when uncoordinated. Set 0 to suppress those bob terms, not all vertical or lateral motion. |
+| `settle` | 0 | Extra body settling as a fraction of leg length; geometric standing clearance and solver adjustments can still lower the body when 0. |
+| `wholeBody` | true for three or more supports unless explicitly set | Enables coordinated support/body transfer; false does not remove all generated sway or leaning. |
+
+A clip-local style overrides the shared `motion.style` where applicable;
+`motion plan` reports the effective `lift`, `bob` and `settle` values and their
+sources under `defaults`.
+`supportSchedule.footRoll` (default 1 unless set in style) controls heel strike
+and toe-off. The two-support route also estimates sideways shift and roll from
+swing phase and stance width; changing `bob` does not control that independently.
+The schedule owns timing and travel, so setting a different style frequency or
+stride is not a way to change them.
+
+Review the resulting foot clearance, body displacement and rotation at normal
+speed, and change the controls based on the reference. For deliberate body
+transfer or precise foot paths that the generated motion cannot reproduce,
+author the tracks and scene holds directly; see [walks](walks.md). No extra
+stage or check is needed.

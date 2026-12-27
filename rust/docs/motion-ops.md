@@ -1,12 +1,12 @@
 # Typed motion ops
 
-Write a movement as a few named moves on limbs, chains and bones. For the gait underneath, see
+Write a movement as a few named moves on limbs, chains and bones. For optional explicit support coordination, see
 [gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
 
-`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `base`, `tracks` or `gait`. Choose `from: idle` (or a gait) when an authored action should start with a procedural pose.
+`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `tracks` or an explicitly authored `supportSchedule`.
 The time units depend on the clip:
 
-- On a clip with a `base` or `gait`, times are cycle phase from 0 to 1.
+- On a clip with a `supportSchedule`, times are cycle phase from 0 to 1.
 - On a clip authored from tracks or ops, times are in seconds.
 
 Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
@@ -25,8 +25,8 @@ Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x
 
 How the blends combine:
 
-- Exclusive and add ops compose on top of the base clip's rotation.
-- An override replaces the base clip's rotation of the bone over its envelope, so its angles count from the rest pose.
+- Exclusive and add ops compose on top of the underlying authored pose's rotation.
+- An override replaces the underlying authored pose's rotation of the bone over its envelope, so its angles count from the rest pose.
 - Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. Raw `bone:NAME.rotation` tracks count too.
 
 ## Axes and chains
@@ -88,7 +88,7 @@ A slither is one wave that repeats:
 
 - **Placement.** The curve is moved to start at the chain's first joint, so draw it anywhere.
   It keeps the direction you drew it in, and it moves and turns with the body.
-- **Use `"blend": "override"`** when the base clip also moves the chain. Otherwise the curve's bends are
+- **Use `"blend": "override"`** when the underlying authored pose also moves the chain. Otherwise the curve's bends are
   added to that motion.
 - **Both sides.** A uid with two sides mirrors the path on the right. A key such as `trunk_R`
   uses it as drawn.

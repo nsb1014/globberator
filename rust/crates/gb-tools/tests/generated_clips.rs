@@ -30,57 +30,55 @@ fn walker(pairs: usize, scale: Value, motion: Value) -> Value {
     r
 }
 
+fn schedule(pairs:usize,stride:f64,hz:f64)->Value {
+    let groups=(0..2).map(|k|(0..pairs).map(|i|format!("leg{i}_{}",if (i+k)%2==0 {"L"}else{"R"})).collect::<Vec<_>>()).collect::<Vec<_>>();
+    json!({"groups":groups,"touchdownPhases":[0,0.5],"duty":0.65,"frequencyHz":hz,"stride":stride})
+}
+
 fn clip(r: Value, name: &str) -> gb_motion::clip::Clip {
     let r = Recipe::from_value(r).unwrap();
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-    gb_motion::quadruped::build_clips(&asset, &r, None).unwrap().into_iter().find(|c| c.name == name).unwrap()
+    gb_motion::build_clips(&asset, &r, None).unwrap().into_iter().find(|c| c.name == name).unwrap()
 }
 
 #[test]
-fn a_stated_size_sets_how_fast_the_legs_step_and_a_stated_speed_slows_them() {
-    let walk = |scale: Value, speed: Value| {
-        let mut m = json!({"include": ["walk"]});
-        if !speed.is_null() { m["walkSpeed"] = speed; }
-        let c = clip(walker(2, scale, m), "walk");
-        (c.duration, c.report["speed"].as_f64().unwrap())
-    };
-    let plain = walk(Value::Null, Value::Null);
-    let small = walk(json!({"metersPerUnit": 0.04}), Value::Null);
-    let large = walk(json!({"metersPerUnit": 4}), Value::Null);
-    assert!((small.0 / plain.0 - 0.2).abs() < 0.02 && (large.0 / plain.0 - 2.0).abs() < 0.1, "{plain:?} {small:?} {large:?}");
-    // A quarter of the speed: half as often, half as far.
-    let slow = walk(Value::Null, json!(plain.1 / 4.0));
-    assert!((slow.0 / plain.0 - 2.0).abs() < 0.1 && (slow.1 / plain.1 - 0.25).abs() < 0.02, "{plain:?} {slow:?}");
+fn explicit_rate_and_distance_are_not_replaced_by_stock_size_heuristics() {
+    for meters in [0.04,0.4,4.] {
+        let c=clip(walker(3,json!({"metersPerUnit":meters}),json!({"clips":{"pace":{"supportSchedule":schedule(3,0.14,1.2)}}})),"pace");
+        assert!((c.duration-1./1.2).abs()<1e-6,"{}",c.report);
+        assert!((c.report["speed"].as_f64().unwrap()-0.168).abs()<1e-6,"{}",c.report);
+    }
 }
 
 #[test]
-fn a_body_on_many_legs_moves_and_bob_zero_stills_it() {
-    let ride = |bob: f64| {
-        let c = clip(walker(4, Value::Null, json!({"include": ["walk"], "style": {"bob": bob}})), "walk");
+fn a_body_on_many_legs_moves_by_explicit_track_and_rest_stays_still() {
+    let ride = |by: f64| {
+        let c = clip(walker(4, Value::Null, json!({"clips":{"act":{"from":"rest","length":1,"ground":false,"loop":true,
+             "tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.5,0,by,0],[1,0,0,0]]}}}})), "act");
         let mut y = vec![];
         for t in &c.tracks { if let gb_motion::clip::Channel::Translation(v) = &t.channel { let col: Vec<f32> = v.iter().map(|p| p[1]).collect(); y.push(col.iter().copied().fold(f32::MIN, f32::max) - col.iter().copied().fold(f32::MAX, f32::min)); } }
         y.into_iter().fold(0.0, f32::max)
     };
-    let (on, off) = (ride(1.0), ride(0.0));
+    let (on, off) = (ride(0.05), ride(0.0));
     assert!(on > 0.012 && off < 0.002, "{on} {off}");
 }
 
-/// Explicit gait stride specifies travel, while style stride can still
-/// affect a speed-responsive hinge through the animator's run speed.
+/// Explicit support travel supersedes redundant legacy style stride. The
+/// planner reports the ignored control rather than creating hidden motion.
 #[test]
-fn gait_stride_precedence_is_informational_not_unused() {
-    let gait = json!({"groups":"alternating","duty":0.6,"frequencyHz":1.2,"stride":0.14});
+fn support_schedule_stride_precedence_is_informational_not_unused() {
+    let gait = schedule(3,0.14,1.2);
     let plan = |gait: Value, style: Value, inherited: Value| {
         // Three support pairs keep the slow alternating gait feasible, so
         // strict planning tests the diagnostic independently of support gaps.
         let r = Recipe::from_value(walker(3, Value::Null, json!({"style":inherited,
-            "clips":{"walk":{"gait":gait,"style":style}}}))).unwrap();
+            "clips":{"walk":{"supportSchedule":gait,"style":style}}}))).unwrap();
         let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
         let p = gb_motion::dispatch::plan(&asset, &r, None, true).unwrap();
         let c = &p["clips"][0];
         assert_eq!(c["unused"], json!([]), "{c}");
         c["diagnostics"].as_array().unwrap().iter().filter(|d|
-            d["code"] == "motion.gaitOverridesStyle" && d["path"].as_str().is_some_and(|p| p.ends_with("/stride")))
+            d["code"] == "motion.supportScheduleOverridesStyle" && d["path"].as_str().is_some_and(|p| p.ends_with("/stride")))
             .cloned().collect::<Vec<_>>()
     };
     for (local, inherited, want) in [
@@ -96,60 +94,25 @@ fn gait_stride_precedence_is_informational_not_unused() {
                 assert_eq!(notes.len(), 1, "{notes:?}");
                 assert_eq!(notes[0]["path"], path);
                 assert_eq!(notes[0]["severity"], "info");
-                assert!(notes[0]["message"].as_str().unwrap().contains("may still affect"));
+                assert!(notes[0]["message"].as_str().unwrap().contains("style.stride is ignored for this support schedule"));
             }
             None => assert!(notes.is_empty(), "{notes:?}"),
         }
     }
-    let mut no_stride = gait.clone();
-    no_stride.as_object_mut().unwrap().remove("stride");
-    assert!(plan(no_stride, json!({"stride":0.4}), json!({})).is_empty());
-    let mut no_rate = gait;
-    no_rate.as_object_mut().unwrap().remove("frequencyHz");
-    assert_eq!(plan(no_rate, json!({"stride":0.4}), json!({})).len(), 1);
 }
 
 #[test]
-fn style_stride_can_still_move_a_hinge_in_an_explicit_gait() {
-    let build = |hinge: bool, style: Value| {
-        let mut r = walker(2, Value::Null, json!({"clips":{"walk":{
-            "gait":{"groups":"alternating","duty":0.6,"frequencyHz":1.2,"stride":0.14},"style":style}}}));
-        if hinge {
-            r["parts"].as_array_mut().unwrap().push(json!({"uid":"hinged_panel","part":"prims","orient":"surface",
-                "mount":{"bind":["r2","r3",0.4],"theta":90},"params":{
-                    "hinges":{"flap":{"pivot":[0,0,0.04],"axis":[1,0,0],"angle":45,"role":"spine"}},
-                    "shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.03,0.02,0.05]},
-                        {"type":"ellipsoid","hinge":"flap","center":[0,0.025,0],"radii":[0.035,0.01,0.045]}]}}));
-            // A dorsal surface seat on the straight +Z trunk has its X
-            // hinge along world X. The stated flap amplitude is 45 degrees.
-            common::intent(&mut r,"hinged_panel_flap",json!({"type":"hinge","axis":[1,0,0],"min":0,"max":45}));
-        }
-        let r = Recipe::from_value(r).unwrap();
-        let b = gb_tools::build_asset(&r,&gb_tools::BuildOptions {root_motion:true,texture:64,ao_rays:4,
-            triangles:vec![12000,5000,2000],..Default::default()}).unwrap();
-        assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
-        assert!((b.report["clips"][0]["speed"].as_f64().unwrap()-0.168).abs()<1e-9);
-        assert_eq!(b.report["clips"][0]["dispatch"]["unused"], json!([]));
-        b.glb
-    };
-    assert!(build(false,json!({})) == build(false,json!({"stride":0.4})));
-    let plain = gb_gltf::Glb::parse(&build(true,json!({}))).unwrap();
-    let styled = gb_gltf::Glb::parse(&build(true,json!({"stride":0.4}))).unwrap();
-    let rotations = |g: &gb_gltf::Glb| {
-        let a = &g.json["animations"][0];
-        let c = a["channels"].as_array().unwrap().iter().find(|c|
-            c["target"]["path"] == "rotation" &&
-            g.json["nodes"][c["target"]["node"].as_u64().unwrap() as usize]["name"] == "hinged_panel_flap").unwrap();
-        g.read(a["samplers"][c["sampler"].as_u64().unwrap() as usize]["output"].as_u64().unwrap() as usize).unwrap().0
-    };
-    let (a,b) = (rotations(&plain),rotations(&styled));
-    assert_eq!(a.len(),b.len());
-    let difference = a.chunks_exact(4).zip(b.chunks_exact(4)).map(|(a,b)| {
-        let dot = a.iter().zip(b).map(|(x,y)|x*y).sum::<f64>().abs();
-        let norms = (a.iter().map(|x|x*x).sum::<f64>()*b.iter().map(|x|x*x).sum::<f64>()).sqrt();
-        (2.*(dot/norms).min(1.).acos()).to_degrees()
-    }).fold(0.,f64::max);
-    assert!(difference>1., "speed-responsive hinge changed only {difference} degrees");
+fn an_explicit_hinge_track_can_move_a_mounted_panel() {
+    let mut r=walker(2,Value::Null,json!({"clips":{"act":{"from":"rest","ground":false,"length":1,
+        "tracks":{"bone:hinged_panel_flap.rotation":[[0,0,0,0],[0.5,40,0,0],[1,0,0,0]]}}}}));
+    r["parts"].as_array_mut().unwrap().push(json!({"uid":"hinged_panel","part":"prims","orient":"surface",
+        "mount":{"bind":["r2","r3",0.4],"theta":90},"params":{
+            "hinges":{"flap":{"pivot":[0,0,0.04],"axis":[1,0,0],"angle":45,"role":"spine"}},
+            "shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.03,0.02,0.05]},
+                {"type":"ellipsoid","hinge":"flap","center":[0,0.025,0],"radii":[0.035,0.01,0.045]}]}}));
+    common::intent(&mut r,"hinged_panel_flap",json!({"type":"hinge","axis":[1,0,0],"min":0,"max":45}));
+    let c=clip(r,"act");
+    assert!(c.tracks.iter().any(|t|matches!(&t.channel,gb_motion::Channel::Rotation(k) if k.windows(2).any(|q|q[0]!=q[1]))));
 }
 
 /// An upright trunk on two legs with feet that roll. Limb directions follow the
@@ -206,29 +169,16 @@ fn stance(r: Value) -> (Value, Value) {
 }
 
 #[test]
-fn feet_stay_planted_at_any_stated_speed_and_a_limit_is_told() {
-    for (name, make) in [("two", &(|m| upright(m)) as &dyn Fn(Value) -> Value), ("soles", &|m| on_soles(m)), ("long feet", &|m| on_long_feet(m)), ("four", &|m| walker(2, json!({"metersPerUnit": 0.3}), m)), ("eight", &|m| walker(4, json!({"metersPerUnit": 0.3}), m))] {
-        let walk = |speed: Value, style: Value| {
-            let mut m = json!({"include": ["walk"], "style": style});
-            if !speed.is_null() { m["walkSpeed"] = speed; }
-            let (clip, feet) = stance(make(m));
+fn feet_stay_planted_for_explicit_timing_on_unlike_support_rigs() {
+    for (name, pairs, make) in [("two",1,&(|m| upright(m)) as &dyn Fn(Value) -> Value), ("soles",1,&|m| on_soles(m)), ("long feet",1,&|m| on_long_feet(m)), ("four",2,&|m| walker(2,json!({"metersPerUnit":0.3}),m)), ("eight",4,&|m| walker(4,json!({"metersPerUnit":0.3}),m))] {
+        for hz in [0.8,1.2] {
+            let mut timing=schedule(pairs,0.08,hz);
+            if pairs==1 {timing["groups"]=json!([["leg_L"],["leg_R"]]);}
+            timing["footRoll"]=json!(0);
+            let (c,feet)=stance(make(json!({"clips":{"walk":{"supportSchedule":timing}}})));
             assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");
-            clip
-        };
-        let speed = |c: &Value| c["speed"].as_f64().unwrap();
-        let natural = walk(Value::Null, json!({}));
-        let slow = walk(json!(0.4 * speed(&natural)), json!({}));
-        assert!((speed(&slow) / speed(&natural) - 0.4).abs() < 0.01, "{name}: {slow}");
-        assert_eq!(slow["dispatch"]["controls"]["walkSpeed"]["clamped"], false, "{name}");
-        let fast = walk(json!(20.0 * speed(&natural)), json!({}));
-        let control = &fast["dispatch"]["controls"]["walkSpeed"];
-        assert!(control["clamped"] == true && control["limit"].is_string() && speed(&fast) < 3.0 * speed(&natural), "{name}: {control}");
-        assert!(fast["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.speedLimited"), "{name}: {}", fast["dispatch"]);
-        assert_eq!(control["limit"] == "the reach of leg_L", name == "long feet", "{name}: {control}");
-        // A stated rate of 1 is a stated rate.
-        let set = walk(json!(0.4 * speed(&natural)), json!({"frequency": 1}));
-        let same = |a: &Value, b: &Value| (a["duration"].as_f64().unwrap() / b["duration"].as_f64().unwrap() - 1.0).abs() < 0.03;
-        assert!(same(&set, &natural) && !same(&slow, &natural), "{name}: {} {} {}", set["duration"], slow["duration"], natural["duration"]);
+            assert!((c["duration"].as_f64().unwrap()-1./hz).abs()<1e-6,"{name}: {c}");
+        }
     }
 }
 
@@ -255,119 +205,68 @@ fn a_dip_one_key_long_is_seen() {
 /// Routes offered by `motion list` are structurally valid, but not promised to meet every
 /// joint's declared authority before baking. Blocked routes do not bake, on a
 /// walker, a rig without legs and a body without a spine. A clip of the recipe's own counts as it
-/// is written there, and one that is wrong leaves the others alone.
+/// is written there. Listing isolates each source closure, but the full malformed
+/// recipe remains invalid even when selecting only a good closure.
 #[test]
-fn the_list_offers_structural_routes_not_verified_motion() {
-    let clips = json!({"idle": {"copy": "nowhere"}, "stroll": {"base": "walk", "style": {"stride": 0.8}}, "lost": {"base": "nowhere"}, "again": {"copy": "stroll"}});
+fn the_list_offers_only_declared_structural_routes() {
+    let clips = json!({"idle": {"copy": "nowhere"}, "stroll": {"from":"rest","ground":false,"length":1,"tracks":{}}, "lost": {"copy": "nowhere"}, "again": {"copy": "stroll"}});
     let mut walker = common::sitter();
     walker["motion"] = json!({"clips": clips});
     let mut swimmer = common::seal();
-    swimmer["motion"] = json!({"clips": {"nod": {"from":"idle","length": 1, "loop": true, "tracks": {"body_pitch": [[0, 0], [0.5, 5], [1, 0]]}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
+    swimmer["motion"] = json!({"clips": {"nod": {"from":"rest","ground":false,"length": 1, "loop": true, "tracks": {}}, "nods": {"copy": "nod"}, "none": {"copy": "gone"}}});
     let core = json!({"format": "globberator.recipe", "body": common::star(5, false), "clay": {"voxel": 0.02},
-        "motion": {"locomotion": "crawl", "clips": {"slow": {"copy": "crawl", "speed": 0.5}, "none": {"copy": "gone"}}}});
+        "motion": {"clips": {"crawl":{"from":"rest","ground":false,"length":1,"tracks":{}},"slow": {"copy": "crawl", "speed": 0.5}, "none": {"copy": "gone"}}}});
     for (what, r, has, not) in [
-        ("walker", walker, vec!["walk", "stroll", "again", "walk_left", "run_back", "turn_left_90", "walk_turn_right"], vec!["idle", "lost", "fly"]),
-        ("swimmer", swimmer, vec!["idle", "nod", "nods"], vec!["none", "walk_left", "turn_left_90", "trot"]),
-        ("core", core, vec!["idle", "crawl", "slow"], vec!["none", "walk", "turn_left_90"]),
+        ("walker", walker, vec!["stroll", "again"], vec!["idle", "lost", "fly","walk","run"]),
+        ("swimmer", swimmer, vec!["nod", "nods"], vec!["none", "idle","walk_left", "turn_left_90", "trot"]),
+        ("core", core, vec!["crawl", "slow"], vec!["none", "idle", "walk", "turn_left_90"]),
     ] {
-        let r = Recipe::from_value(r).unwrap();
+        let source = r;
+        let r = Recipe::from_value(source.clone()).unwrap();
         let v = gb_tools::playable::list(&r).unwrap();
         let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
         assert_eq!(v["verification"]["state"],"notBaked");
         let bakes = |n: &str| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()]));
-        let names = |k: &str| -> Vec<String> { match &v[k] { Value::Array(a) => a.iter().map(|n| n.as_str().unwrap().into()).collect(), o => o.as_object().unwrap().keys().cloned().collect() } };
+        let names = |k: &str| -> Vec<String> { match &v[k] { Value::Array(a) => a.iter().map(|n| n.as_str().unwrap().into()).collect(), o => o.as_object().map(|m|m.keys().cloned().collect()).unwrap_or_default() } };
         let (good, bad) = ([names("available"), names("provisional")].concat(), names("blocked"));
         for n in &good {
-            if let Err(error)=bakes(n) {
-                assert!(format!("{error:#}").contains("motion.jointIntent"),
-                    "{what}: {n} structural route unexpectedly fails: {error:#}");
+            assert!(bakes(n).is_err(),"{what}: the whole malformed recipe must be rejected even when selecting {n}");
+            let mut closure = source.clone();
+            let declared = source["motion"]["clips"].as_object().unwrap();
+            let mut isolated = serde_json::Map::new();
+            let mut next = Some(n.as_str());
+            while let Some(name) = next {
+                let clip = declared.get(name).unwrap();
+                assert!(isolated.insert(name.into(), clip.clone()).is_none(),"unexpected source cycle");
+                next = clip.get("copy").and_then(Value::as_str);
             }
+            closure["motion"]["clips"] = Value::Object(isolated);
+            let isolated_recipe = Recipe::from_value(closure).unwrap();
+            let isolated_asset = gb_rig::assemble(&isolated_recipe,&Default::default()).unwrap();
+            assert!(gb_motion::build_clips(&isolated_asset,&isolated_recipe,Some(&[n.clone()])).is_ok(),"{what}: {n} closure {v}");
         }
         for n in &bad { assert!(bakes(n).is_err(), "{what}: {n} bakes, and is blocked: {}", v["blocked"][n]); }
         for n in has { assert!(good.iter().any(|g| g == n), "{what} {n}: {v}"); }
         for n in not { assert!(!good.iter().any(|g| g == n) && bakes(n).is_err(), "{what} {n}: {v}"); }
-        for n in ["idle", "lost", "none"] { if let Some(why) = v["blocked"][n].as_str() { assert!(why.contains(if n == "none" { "gone" } else { "nowhere" }), "{what} {n}: {why}"); } }
     }
 }
 
-/// A same-name stock style is the ordinary explicit-base recording path,
-/// not merely a report control or a different gait solver.
 #[test]
-fn a_named_stock_clip_consumes_its_local_style() {
-    let build = |motion: Value| {
-        let r = Recipe::from_value(walker(2, Value::Null, motion)).unwrap();
-        let b = gb_tools::build_asset(&r, &gb_tools::BuildOptions {
-            root_motion: true, texture: 64, ao_rays: 4, triangles: vec![12000, 5000, 2000],
-            ..Default::default()
-        }).unwrap();
-        assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
-        let glb = gb_gltf::Glb::parse(&b.glb).unwrap();
-        let a = &glb.json["animations"][0];
-        assert_eq!(a["name"], "walk");
-        assert_eq!(glb.json["meshes"].as_array().unwrap().len(), 3);
-        let keys = a["samplers"].as_array().unwrap().iter().map(|s| {
-            let read = |k: &str| glb.read(s[k].as_u64().unwrap() as usize).unwrap();
-            (read("input"), read("output"))
-        }).collect::<Vec<_>>();
-        (b.report["clips"][0].clone(), a["channels"].clone(), keys)
-    };
-    let ordinary = build(json!({"include":["walk"]}));
-    let local = build(json!({"clips":{"walk":{"style":{"stride":0.7}}}}));
-    let explicit = build(json!({"clips":{"walk":{"base":"walk","style":{"stride":0.7}}}}));
-    let inherited = build(json!({"include":["walk"],"style":{"stride":0.7}}));
-    let speed = |clip: &Value| clip["speed"].as_f64().unwrap();
-    assert!(speed(&local.0) < speed(&ordinary.0) - 0.01, "local {} vs ordinary {}", local.0, ordinary.0);
-    assert_eq!(local.0["dispatch"]["reason"], "styled stock animator");
-    assert_eq!(local.0["dispatch"]["base"], "walk");
-    assert!(local.0["dispatch"]["defaults"].as_array().unwrap().contains(&json!("base")));
-    assert_eq!(local.0["dispatch"]["unused"], json!([]));
-    assert_eq!(ordinary.0["dispatch"]["reason"], "stock animator");
-    assert_eq!(explicit.0["dispatch"]["reason"], "authored base");
-    for other in [&explicit, &inherited] {
-        assert_eq!(speed(&local.0), speed(&other.0));
-        assert_eq!(local.0["dispatch"]["schedule"], other.0["dispatch"]["schedule"]);
-        assert_eq!(local.1, other.1);
-        assert_eq!(local.2, other.2, "the actual exported motion must agree, including travel");
-    }
-    assert_ne!(local.2, ordinary.2);
-
-    // Planning and copy use the same selection, without changing explicit
-    // authored clips or requiring an include list for a named style.
-    let r = Recipe::from_value(walker(2, Value::Null, json!({"clips":{
-        "walk":{"style":{"stride":0.7}}, "again":{"copy":"walk"}
-    }}))).unwrap();
-    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-    let plan = gb_motion::dispatch::plan(&asset, &r, None, true).unwrap();
-    assert_eq!(plan["clips"][0]["reason"], "styled stock animator");
-    assert_eq!(plan["clips"][1]["reason"], "copy of walk");
-    let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
-    assert_eq!(clips.len(), 2);
-    assert_eq!(speed(&clips[0].report), speed(&local.0));
-    assert!((speed(&clips[1].report) - speed(&local.0)).abs() < 1e-6);
-}
-
-#[test]
-fn unsupported_named_styles_are_not_silently_ignored() {
-    let styled = |name: &str| json!({"clips":{(name):{"style":{"stride":0.7}}}});
-    let mut legacy = walker(2, Value::Null, styled("gallop"));
-    legacy["limbs"][0]["role"] = json!("hindleg");
-    legacy["limbs"][1]["role"] = json!("foreleg");
-    let cases = [
-        (legacy, "gallop", false),
-        (walker(3, Value::Null, styled("trot")), "trot", false),
-        (walker(2, Value::Null, styled("unknown")), "unknown", false),
-        (json!({"format":"globberator.recipe","body":common::star(5,false),"clay":{"voxel":0.02},
-            "motion":{"locomotion":"crawl","clips":{"idle":{"style":{"stride":0.7}}}}}), "idle", true)
-    ];
-    for (r,name,core) in cases {
-        let r = Recipe::from_value(r).unwrap();
-        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-        let error = if core { gb_motion::core_body::plan(&asset,&r,None,false).unwrap_err() }
-            else { gb_motion::dispatch::plan(&asset,&r,None,false).unwrap_err() };
-        assert!(error.to_string().contains(&format!("motion.clips.{name}.style")), "{error:#}");
-        let error = gb_motion::build_clips(&asset, &r, None).unwrap_err();
-        assert!(format!("{error:#}").contains(&format!("motion.clips.{name}.style")), "{error:#}");
-        let list = gb_tools::playable::list(&r).unwrap();
-        assert!(list["blocked"][name].as_str().is_some_and(|why|why.contains(".style")), "{list}");
+fn retired_recipe_fields_and_missing_copy_sources_fail_even_without_strict_planning() {
+    let invalid=[
+        json!({"base":"walk","tracks":{}}),
+        json!({"from":"idle","tracks":{}}),
+        json!({"style":{"stride":0.7}}),
+        json!({"gait":{"groups":"alternating"}}),
+        json!({"supportSchedule":{"groups":"alternating","touchdownPhases":[0,0.5],"duty":0.6,"frequencyHz":1.2,"stride":0.14}}),
+        json!({"supportSchedule":{"groups":[["leg0_L","leg1_R"],["leg1_L","leg0_R"]],"duty":0.6,"frequencyHz":1.2,"stride":0.14}}),
+        json!({"copy":"walk"})];
+    for bad in invalid {
+        // Test both direct selection and traversal through a named copy.
+        for selected in ["bad","alias"]{
+            let v=walker(2,Value::Null,json!({"include":[selected],"clips":{"bad":bad,"alias":{"copy":"bad"}}}));
+            let checked=Recipe::from_value(v).and_then(|r|gb_rig::assemble(&r,&Default::default()).and_then(|asset|gb_motion::build_clips(&asset,&r,None).map(|_|())));
+            assert!(checked.is_err(),"retired spec accepted through {selected}: {bad}");
+        }
     }
 }

@@ -3,7 +3,7 @@
 use super::animator::*;
 use super::m3::*;
 use gb_core::math::*;
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::PI;
 
 pub type Trunk = Vec<(V3, V3, f64, f64)>;
 
@@ -18,130 +18,34 @@ impl Animator {
         self.g[p].apply(sub(*self.st[si].rest_j.last().unwrap(), self.rest[p]))
     }
 
-    /// The hand target for an arm this frame (the arm block of Animator.pose).
-    pub fn arm_target(&mut self, si: usize, ai: usize, moving: f64, idle_w: f64, inv: &X) -> V3 {
-        let spine = self.rig.spine.clone();
-        let hub_bone = spine[self.rig.hub];
-        let base = self.rest_end(si);
+    /// Blend authored semantic pose controls from the carried rest endpoint.
+    /// No swing, idle drift, or nominal gait is present.
+    pub fn arm_target(&mut self, si: usize, ai: usize) -> V3 {
+        let mut t = self.rest_end(si);
         let l = self.st[si].length;
         let side = self.st[si].side;
-        let mut sweep = (TAU * (self.gait_clock + if side > 0.0 { 0.0 } else { 0.5 })).sin();
-        if let Some(leg) = self.st[si].gait_leg {
-            let phase = self.st[leg].phase;
-            let progress = if phase < self.duty { phase / self.duty } else { 1.0 + (phase - self.duty) / (1.0 - self.duty) };
-            let side_sign = if self.st[leg].side * side < 0.0 { -1.0 } else { 1.0 };
-            sweep = -(PI * progress).cos() * side_sign * 1f64.copysign(self.speed);
-        }
-        let w = self.run_weight();
-        let speed = (1.0 - w) * self.walk_speed + w * self.run_speed;
-        let half_stride = speed * self.duty / self.gait_freq.max(1e-6) * 0.5;
-        let swing = sweep * half_stride.atan2(self.leg_len) * moving.min(1.2);
-        let clearance = if !self.legs.is_empty() { side * self.hand_clearance(si, 0.20 * l) * moving.min(1.0) } else { 0.0 };
-        let shoulder = self.hip_now(si);
-        let idle_turn = rot(RIGHTV, 0.03 * self.osc(2.0, ai as f64) * idle_w);
-        let gp = self.g[self.limb(si).parent_bone];
-        let outward = gp.b.mv(self.arm_info(si).out);
-        let along_flank = sub(self.move_dir, scale(outward, dot(self.move_dir, outward)));
-        let mut offset = sub(base, shoulder);
-        let swing_axis = cross(unit(offset), along_flank);
-        if len2(swing_axis) > 1e-10 {
-            let mut a = swing * len(swing_axis);
-            if let Some((lo, hi)) = self.limb(si).root_range { a = clamp(a, lo.to_radians(), hi.to_radians()); }
-            offset = rot(swing_axis, a).mv(offset);
-        }
-        let mut t = add(add(shoulder, idle_turn.mv(offset)), [clearance, 0.0, 0.0]);
-        if self.humanoid && w > 0.0 && self.st[si].run_hinge.is_some() {
-            let forward = self.g[hub_bone].b.mv(self.move_dir);
-            let running = self.running_arm(si, &gp, forward, outward, swing, sweep, clearance);
-            let run_target = lerp3(t, add(shoulder, running), moving.min(1.0));
-            t = if w < 1.0 { self.swing_toward(si, t, run_target, w) } else { run_target };
-        }
-        let up_w = self.track("arms_up");
-        if up_w > 0.0 {
-            let head = self.g[*spine.last().unwrap()].o;
+        let up = self.track("arms_up");
+        if up > 0.0 {
+            let head = self.g[*self.rig.spine.last().unwrap()].o;
             let hip = self.hip_now(si);
             let mut raised = add(hip, [side * 0.35 * l, 0.85 * l, 0.15 * l]);
             raised[1] = raised[1].max(head[1] + 0.1 * l);
             let goal = self.away_from_trunk(si, raised);
-            t = self.swing_toward(si, t, goal, up_w);
+            t = self.swing_toward(si,t,goal,up);
         }
         let reach = self.track("reach");
-        if reach > 0.0 && self.reach_target.is_some() {
-            if self.reach_arm == Some(si) { let goal = inv.apply(self.reach_target.unwrap()); t = self.swing_toward(si, t, goal, reach); }
-        } else if reach > 0.0 && (self.action != "grasp" || grasps(self.limb(si))) {
-            let hip = self.hip_now(si);
-            let reaching = add(hip, scale([side * 0.43, 0.08, 0.76], l));
-            t = self.swing_toward(si, t, reaching, reach);
+        if reach > 0.0 {
+            let goal = add(self.hip_now(si), scale([side*0.43,0.08,0.76],l));
+            t = self.swing_toward(si,t,goal,reach);
         }
         let feed = self.track("hand_to_mouth");
         if feed != 0.0 && ai == 0 {
-            if let Some(m) = self.rig.parts.iter().find(|p| p.cap == "mouth" && !p.jaws.is_empty()).cloned() {
-                let target = self.g[m.parent].apply(self.rest_rel(m.bone));
-                t = self.swing_toward(si, t, target, feed);
+            if let Some(m) = self.rig.parts.iter().find(|p| p.cap=="mouth" && !p.jaws.is_empty()) {
+                let target = self.carry(m.bone,None).o;
+                t = self.swing_toward(si,t,target,feed);
             }
-        }
-        let wv = self.track("wave");
-        if wv > 0.0 && ai == 0 {
-            let hip = self.hip_now(si);
-            let wave = (self.time * 9.0).sin();
-            let raised_hand = if self.humanoid { [side * (0.69 + 0.10 * wave), 0.53, 0.20] } else { [side * (0.45 + 0.25 * wave), 0.75, 0.20] };
-            let goal = self.away_from_trunk(si, add(hip, scale(raised_hand, l)));
-            t = self.swing_toward(si, t, goal, wv);
         }
         t
-    }
-
-    fn running_arm(&self, si: usize, gp: &X, forward: V3, outward: V3, swing: f64, sweep: f64, clearance: f64) -> V3 {
-        let st = &self.st[si];
-        let (root, elbow, wrist) = (st.rest_j[0], st.rest_j[1], st.rest_j[2]);
-        let mut upper = gp.b.mv(sub(elbow, root));
-        let mut lower = gp.b.mv(sub(wrist, elbow));
-        let hinge = gp.b.mv(st.run_hinge.unwrap());
-        let l = self.limb(si);
-        let (low, high) = l.joint_limits.first().copied().flatten().map(|(a, b)| (a.to_radians(), b.to_radians())).unwrap_or((0.0, PI));
-        let excursion = 16f64.to_radians().min(0.4 * (high - low));
-        let middle = clamp(72f64.to_radians(), low + excursion, high - excursion);
-        let flex = middle + sweep * excursion;
-        lower = rot(hinge, flex - angle(upper, lower)).mv(lower);
-        let tangent = sub(forward, scale(outward, dot(forward, outward)));
-        if len2(tangent) > 1e-8 {
-            let direction = unit(tangent);
-            let neutral = reject(upper, direction);
-            if len2(neutral) > 1e-8 {
-                let axis = unit(cross(neutral, direction));
-                let rest_angle = dot(upper, direction).atan2(len(neutral));
-                let mut turn = 1.9 * swing * len(tangent) - rest_angle;
-                if let Some((lo, hi)) = l.root_range { turn = clamp(turn, lo.to_radians(), hi.to_radians()); }
-                let r = rot(axis, turn);
-                upper = r.mv(upper); lower = r.mv(lower);
-            }
-        }
-        let mut chord = add(upper, lower);
-        chord = scale(unit(add(chord, scale(RIGHTV, clearance))), len(chord));
-        let side = st.side;
-        if let Some(leg) = st.gait_leg {
-            if side * self.st[leg].side > 0.0 {
-                let lr = &self.limb(leg).radii;
-                let edge = self.st[leg].bones.iter().take(2).zip(lr).map(|(&b, r)| side * self.g[b].o[0] + r).fold(f64::NEG_INFINITY, f64::max);
-                let width = l.hand_width.unwrap_or(0.05 * st.length);
-                let lateral = (0.9 * len(chord)).min(edge + width - side * self.hip_now(si)[0]);
-                if lateral > side * chord[0] {
-                    let sagittal = unit([0.0, chord[1], chord[2]]);
-                    chord = add(scale(RIGHTV, side * lateral), scale(sagittal, (len2(chord) - lateral * lateral).max(0.0).sqrt()));
-                }
-            }
-        }
-        chord
-    }
-
-    fn hand_clearance(&self, si: usize, limit: f64) -> f64 {
-        let side = self.st[si].side;
-        let knees: Vec<usize> = self.legs.iter().copied().filter(|&l| self.st[l].side * side > 0.0).collect();
-        if side == 0.0 || knees.is_empty() { return 0.0; }
-        let edge = knees.iter().flat_map(|&leg| self.st[leg].rest_j.iter().take(2).zip(self.limb(leg).radii.iter()).map(|(jt, r)| jt[0].abs() + r).collect::<Vec<_>>()).fold(f64::NEG_INFINITY, f64::max);
-        let width = self.limb(si).hand_width.unwrap_or(0.05 * self.st[si].length);
-        let hand = self.st[si].rest_j.last().unwrap()[0].abs();
-        clamp(edge + width - hand, 0.0, limit)
     }
 
     // ------------------------------------------------------------ arm clearance

@@ -35,17 +35,27 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
     let tail = rig.limbs.iter().find(|limb| limb.uid == "tail").unwrap();
     let fore = rig.limbs.iter().find(|limb| limb.key == "fore_L").unwrap();
+    // SupportSchedule opts into body coordination by default for this
+    // four-support body; disabling it must still be explicit. No dynamic
+    // chain should be created just because a limb's role is tail.
+    recipe.0["motion"]["clips"]["walk"]["style"] = json!({"wholeBody":false});
     assert!(clip(&asset, &recipe, "walk")
         .report
         .get("secondarySupportCheck")
         .is_none());
 
-    recipe.0["motion"]["wholeBody"] = json!(true);
+    recipe.0["motion"]["clips"]["walk"]["style"]["wholeBody"] = json!(true);
+    let no_dynamics = clip(&asset, &recipe, "walk");
+    assert!(no_dynamics.report["secondarySupportCheck"].is_object());
+    assert!(no_dynamics.report["secondary"].as_array().unwrap().is_empty());
     recipe.0["limbs"]
         .as_array_mut()
         .unwrap()
         .iter_mut()
         .find(|limb| limb["uid"] == "fore")
+        .unwrap()["dynamics"] = json!({});
+    recipe.0["limbs"]
+        .as_array_mut().unwrap().iter_mut().find(|limb| limb["uid"] == "tail")
         .unwrap()["dynamics"] = json!({});
     let mut no_tail_springs = recipe.clone();
     no_tail_springs.0["limbs"]
@@ -57,18 +67,45 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     let base = clip(&asset, &no_tail_springs, "walk");
     let baked = clip(&asset, &recipe, "walk");
 
-    // Measure the procedural tail with springs disabled, in the baked local
-    // channel so body rotation and follow-through do not hide the stride.
-    // The procedural arc is distributed in proportion to the one-based
-    // segment index. Keep checking the root, whose assigned share is small,
-    // as well as the larger visible sweep at mid-chain.
+    // No hidden procedural tail arc remains. Check local bone channels
+    // across the cycle, including root and mid-chain, before authors opt
+    // into a deliberate arc. Body follow-through does not change the
+    // local rotations of unanimated joints.
+    for &bone in &tail.bones {
+        let rotations = base.tracks.iter().find_map(|track| match &track.channel {
+            Channel::Rotation(keys) if track.bone == bone => Some(keys),
+            _ => None,
+        });
+        // Unchanged local channels are omitted from the actual clip.
+        let Some(rotations) = rotations else { continue };
+        let q = rotations[0].map(f64::from);
+        for r in rotations {
+            let d = quat_mul(quat_conj(q), r.map(f64::from));
+            assert!(2.0 * len([d[0],d[1],d[2]]).atan2(d[3].abs()) < 1e-5,
+                "hidden tail rotation on bone {bone}: {d:?}");
+        }
+    }
+
+    // Independently author a periodic arc with explicit amplitudes and
+    // exercise the actual local rotation curve's seam and excursion.
+    let mut with_arc = no_tail_springs.clone();
+    let mut arc = with_arc.0["motion"]["clips"]["walk"].clone();
     let n = tail.bones.len() as f64;
     let root_share = (0.36 * 2. / (n * (n + 1.))).to_degrees();
+    let joints = [(tail.bones[0], root_share), (tail.bones[tail.bones.len()/2], 4.)];
+    for (bone, amplitude) in joints {
+        arc["overlay"][format!("bone:{}.rotation",rig.names[bone])] = json!({
+            "interpolation":"continuous",
+            "keys":[[0,0,0,0],[0.25,0,amplitude,0],[0.5,0,0,0],[0.75,0,-amplitude,0],[1,0,0,0]]
+        });
+    }
+    with_arc.0["motion"]["clips"]["tail_arc"] = arc;
+    let authored_arc = clip(&asset, &with_arc, "tail_arc");
     for (tail_joint, minimum) in [
         (tail.bones[0], 0.5 * root_share),
         (tail.bones[tail.bones.len() / 2], 2.),
     ] {
-        let rotations = base
+        let rotations = authored_arc
             .tracks
             .iter()
             .find_map(|track| match &track.channel {
@@ -87,7 +124,7 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
                 (2.0 * len(axis).atan2(d[3].abs())).copysign(d[3]),
             )
         };
-        let fps = last as f64 / base.duration;
+        let fps = last as f64 / authored_arc.duration;
         let seam = len(sub(angular_step(0, 1), angular_step(last - 1, last))) * fps;
         let interior = (1..last)
             .map(|i| len(sub(angular_step(i, i + 1), angular_step(i - 1, i))) * fps)
@@ -148,9 +185,10 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     for r in [&mut recipe, &mut no_tail_springs] {
         r.0["rig"]["constraints"][&rig.names[tip]] = json!({"translation":[[0,0.02],[0,0.01],[0,0]]});
     }
-    let overlay = json!({"base":"walk", "overlay":{
+    let mut overlay = recipe.0["motion"]["clips"]["walk"].clone();
+    overlay["overlay"] = json!({
         (format!("bone:{}.translation", rig.names[tip])):[[0,0,0,0],[0.5,0.02,0.01,0],[1,0,0,0]]
-    }});
+    });
     recipe.0["motion"]["clips"]["authored"] = overlay.clone();
     no_tail_springs.0["motion"]["clips"]["authored"] = overlay;
     let authored = clip(&asset, &recipe, "authored");

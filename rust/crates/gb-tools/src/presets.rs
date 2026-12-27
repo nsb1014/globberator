@@ -90,12 +90,10 @@ fn remap(target: &mut Value, names: &Value) {
 }
 
 fn remap_clip(clip: &mut Value, names: &Value) -> Result<()> {
-    for path in ["/finWave/limb", "/finWave/tail"] {
-        if let Some(uid) = clip.pointer_mut(path) {
-            remap(uid, names);
-        }
+    for group in clip.pointer_mut("/supportSchedule/groups").and_then(Value::as_array_mut).into_iter().flatten() {
+        for limb in group.as_array_mut().into_iter().flatten() { remap(limb, names); }
     }
-    for path in ["/tracks", "/overlay", "/style/offsets"] {
+    for path in ["/tracks", "/overlay", "/drift"] {
         let Some(map) = clip.pointer_mut(path) else {
             continue;
         };
@@ -103,9 +101,7 @@ fn remap_clip(clip: &mut Value, names: &Value) -> Result<()> {
             .as_object_mut()
             .context("expected a map of animation channels")?;
         for (key, mut v) in std::mem::take(map) {
-            let name = if path == "/style/offsets" {
-                j::s(names, &key).unwrap_or(&key).to_string()
-            } else if let Some((target, channel)) = key.rsplit_once('.') {
+            let name = if let Some((target, channel)) = key.rsplit_once('.') {
                 let (prefix, target) = target
                     .strip_prefix("bone:")
                     .map_or(("", target), |b| ("bone:", b));
@@ -147,14 +143,6 @@ fn apply_clip(
         "motion.clips must be an object"
     );
     remap_clip(&mut value, names)?;
-    let base = value.get("base");
-    let tracks = value.get("tracks");
-    ensure!(
-        matches!((base, tracks), (Some(Value::String(_)), None))
-            || matches!((base,tracks),(None, Some(Value::Object(t))) if !t.is_empty() &&
-            t.values().all(|v| v.get("keys").unwrap_or(v).as_array().is_some_and(|k|!k.is_empty()))),
-        "give a base, or tracks with keys"
-    );
     motion["clips"][name] = value;
     let asset = gb_rig::assemble(&next, &Default::default())?;
     // Exercise the actual binding against the destination, including its
@@ -305,23 +293,24 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_needs_a_base_or_keys() -> Result<()> {
-        let r = recipe("quadruped");
+    fn a_clip_uses_the_canonical_authored_route() -> Result<()> {
+        let mut r = recipe("quadruped");
+        r.0["motion"] = json!({"include":[]});
         let clip = |value: Value| json!({"format": FORMAT, "kind": "clip", "name": "prowl", "value": value});
-        let next = apply(&r, &clip(json!({"base": "walk"})), Some("amble"))?;
+        assert!(apply(&r, &clip(json!({"base": "walk"})), Some("amble")).is_err());
+        let next = apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {}})), Some("amble"))?;
         assert_eq!(next["motion"]["include"].as_array().unwrap().last().unwrap(), "amble");
-        assert!(apply(&r, &clip(json!({"length": 1, "loop": true, "tracks": {}})), None).is_err());
-        let next = apply(&r, &clip(json!({"from":"idle","length": 1, "loop": true, "tracks": {"body_roll": [[0, 0], [0.3, 8]]}})), None)?;
+        let next = apply(&r, &clip(json!({"from":"rest","length": 1, "loop": true, "tracks": {"bone:pelvis.rotation": [[0,0,0,0],[1,0,0,0]]}})), None)?;
         assert!(next["motion"]["clips"]["prowl"]["tracks"].is_object());
         Ok(())
     }
 
     #[test]
     fn clip_remapping_preserves_channels_and_detects_collisions() -> Result<()> {
-        let mut clip = json!({"style":{"offsets":{"leg":0.3}},
+        let mut clip = json!({"supportSchedule":{"groups":[["leg"]]},
             "overlay":{"leg.swivel":[],"bone:shoulder.rotation":{"chain":["elbow"]}}});
         remap_clip(&mut clip, &json!({"leg":"fore","shoulder":"a","elbow":"b"}))?;
-        assert_eq!(clip["style"]["offsets"]["fore"], 0.3);
+        assert_eq!(clip["supportSchedule"]["groups"], json!([["fore"]]));
         assert_eq!(clip["overlay"]["bone:a.rotation"]["chain"], json!(["b"]));
         clip["overlay"]["hind.swivel"] = json!([]);
         assert!(remap_clip(&mut clip, &json!({"hind":"fore"})).is_err());

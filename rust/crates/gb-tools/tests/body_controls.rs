@@ -36,7 +36,7 @@ fn posed(rows: &[(&str, Value)]) -> (GlbAsset, f64) {
     let mut clips = serde_json::Map::new();
     for (i, (track, value)) in rows.iter().enumerate() {
         let key = |t: f64| { let mut k = vec![json!(t)]; k.extend(value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])); json!(k) };
-        clips.insert(format!("c{i}"), json!({"from":"idle","length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
+        clips.insert(format!("c{i}"), json!({"from":"rest","ground":*track!="jump","length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
     }
     r["motion"] = json!({"include": clips.keys().collect::<Vec<_>>(), "clips": clips});
     export(r)
@@ -74,9 +74,31 @@ fn the_body_goes_the_way_the_guide_says() {
     let stands = go("crouch", "fore_upper_L").1[up];
     assert!((leg / stands - 1.0).abs() < 0.25, "{leg} against {stands}");
     assert!((d("body_lift", "pelvis")[up] - 0.1 * leg).abs() < 2e-3);
-    for t in ["crouch", "body_lift", "body_pitch", "spine_bend", "head_yaw"] { for foot in ["fore_paw_L", "hind_paw_R"] { assert!(len(d(t, foot)) < 2e-3, "{t} {foot}"); } }
-    let hips = go("jump", "pelvis").1[up];
-    assert!((d("jump", "pelvis")[up] / (0.5 * hips) - 0.8).abs() < 0.1 && d("jump", "fore_paw_L")[up] > 0.1, "{:?}", d("jump", "pelvis"));
+    // A neutral authored bind has no hidden stock standing crouch. The
+    // same positive body_lift from bind can exceed the available arc
+    // length; this negative controls the honest IK reach residual.
+    let names=["fore_upper_L","fore_lower_L","fore_pastern_L","fore_paw_L"];
+    let before=names.map(|n|go("body_lift",n).1);
+    let after=names.map(|n|add(go("body_lift",n).1,d("body_lift",n)));
+    let chain_length=before.windows(2).map(|w|len(sub(w[1],w[0]))).sum::<f64>();
+    let moved_length=after.windows(2).map(|w|len(sub(w[1],w[0]))).sum::<f64>();
+    let shortage=len(sub(after[0],before[3]))-chain_length;
+    assert!(shortage>0.03,"expected impossible bind lift, minimum shortage {shortage}");
+    assert!((moved_length-chain_length).abs()<2e-3,"limb must not stretch: {chain_length} vs {moved_length}");
+    assert!(len(sub(after[3],before[3]))>=shortage-2e-3,"endpoint miss must be at least the geometric shortage");
+    for t in ["crouch", "body_pitch", "spine_bend", "head_yaw"] { for foot in ["fore_paw_L", "hind_paw_R"] { assert!(len(d(t, foot)) < 2e-3, "{t} {foot}"); } }
+    // With no hidden crouch, jump is scaled from neutral geometry, not the
+    // formerly crouched hip height. Off-ground motion carries all supports.
+    let recipe=Recipe::from_value(body()).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let rig=gb_motion::anim::rig::AnimRig::from_asset(&asset,&recipe).unwrap();
+    assert!((leg-rig.leg_len).abs()<2e-3);
+    let rise=0.5*(0.6*rig.leg_len).max(0.8*rig.body_h);
+    assert!(rise>0.1);
+    assert!(len(sub(d("jump","pelvis"),[0.,rise,0.]))<2e-3,"{:?}, expected {rise}",d("jump","pelvis"));
+    for foot in ["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"]{
+        assert!(len(sub(d("jump",foot),[0.,rise,0.]))<2e-3,"{foot}: {:?}",d("jump",foot));
+    }
     // About the hips, so far ahead of them the front goes down by the sine.
     let (p, c) = (d("body_pitch", "pelvis"), d("body_pitch", "chest"));
     let apart = go("body_pitch", "chest").1[forward] - go("body_pitch", "pelvis").1[forward];
@@ -92,6 +114,32 @@ fn the_body_goes_the_way_the_guide_says() {
         let (hand, root) = (format!("arm_end_{side}"), go("reach", &format!("arm_0_{side}")).1);
         let at = |t: &str| { let (d, was) = go(t, &hand); sub(add(was, d), root) };
         assert!(at("arms_up")[up] > 0.2 && at("reach")[forward] > 0.15, "{:?} {:?}", at("arms_up"), at("reach"));
+    }
+}
+
+
+/// A deliberate crouch supplies room before asking the body to rise while
+/// the footprint stays parked. This replaces the stock idle's hidden
+/// stance drop without changing the explicit requested rise or tolerance.
+#[test]
+fn a_body_rises_from_an_authored_crouch_without_moving_its_feet() {
+    let mut r=body();
+    r["motion"]=json!({"clips":{
+        "bind":{"from":"rest","ground":true,"length":1,"tracks":{}},
+        "crouched":{"from":"rest","ground":true,"length":1,"tracks":{"crouch":[[0,0.15],[1,0.15]]}},
+        "rise":{"from":"rest","ground":true,"length":1,"tracks":{"crouch":[[0,0.15],[1,0.15]],"body_lift":[[0,0.1],[1,0.1]]}}
+    }});
+    let (g,s)=export(r);
+    let at=|clip:&str,joint:&str|scale(g.joint_transforms(Some(clip),0.5).unwrap().into_iter().find(|j|j.name==joint).unwrap().position,1./s);
+    let leg=(at("bind","pelvis")[1]-at("crouched","pelvis")[1])/0.15;
+    assert!(leg>0.5);
+    let rise=at("rise","pelvis")[1]-at("crouched","pelvis")[1];
+    assert!((rise-0.1*leg).abs()<2e-3,"requested rise {} actual {rise}",0.1*leg);
+    for foot in ["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"]{
+        for clip in ["crouched","rise"]{
+            let error=len(sub(at(clip,foot),at("bind",foot)));
+            assert!(error<2e-3,"{clip} {foot} moved {error}");
+        }
     }
 }
 
@@ -122,10 +170,10 @@ fn a_clip_starts_on_its_own_first_key() {
     let mut r = body();
     let hand = |t: f64| json!([t, lowered[0], lowered[1], lowered[2]]);
     r["motion"] = json!({"include": ["stand", "once", "still", "over"], "clips": {
-        "stand": {"from":"idle","length": 4, "loop": true, "tracks": {"arm.hand": [hand(0.0), hand(4.0)], "crouch": [[0, 0.1], [4, 0.1]]}},
-        "once": {"from":"idle","length": 1, "tracks": {"arm.hand": [hand(0.0), hand(1.0)], "crouch": [[0, 0.1], [1, 0.1]]}},
-        "still": {"from":"idle","length": 4, "loop": true, "tracks": {}},
-        "over": {"base": "idle", "overlay": {"arm.hand": [hand(0.0), hand(1.0)]}}}});
+        "stand": {"from":"rest","ground":true,"length": 4, "loop": true, "tracks": {"arm.hand": [hand(0.0), hand(4.0)], "crouch": [[0, 0.1], [4, 0.1]]}},
+        "once": {"from":"rest","ground":true,"length": 1, "tracks": {"arm.hand": [hand(0.0), hand(1.0)], "crouch": [[0, 0.1], [1, 0.1]]}},
+        "still": {"from":"rest","ground":true,"length": 4, "loop": true, "tracks": {}},
+        "over": {"from":"rest","ground":false,"length":4,"loop":true,"tracks": {"arm.hand": [hand(0.0), hand(4.0)]}}}});
     let (g, s) = export(r);
     let at = |clip: &str, t: f64, joint: &str| scale(g.joint_transforms(Some(clip), t).unwrap().into_iter().find(|j| j.name == joint).unwrap().position, 1.0 / s);
     for side in ["L", "R"] {

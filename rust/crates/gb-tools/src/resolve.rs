@@ -92,22 +92,10 @@ pub(crate) fn metadata(
     )
 }
 
-fn actions(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Vec<String>> {
-    if asset.layout.spine.is_none() {
-        return Ok(gb_motion::core_body::actions(recipe));
-    }
-    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-    let mut actions = gb_motion::anim::Animator::new(rig).clips;
-    actions.extend(gb_motion::native::actions(recipe));
-    if ["foreleg", "hindleg"]
-        .iter()
-        .all(|role| recipe.limbs().iter().any(|l| l["role"] == *role))
-    {
-        actions.extend(["trot", "gallop", "sniff"].into_iter().map(str::to_owned));
-    }
-    actions.sort();
-    actions.dedup();
-    Ok(actions)
+fn actions(recipe: &Recipe, _asset: &gb_rig::Asset) -> Result<Vec<String>> {
+    let mut names: Vec<_> = recipe.get("motion")["clips"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect();
+    names.sort();
+    Ok(names)
 }
 
 pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
@@ -136,13 +124,21 @@ pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         };
         limbs.push(
             json!({"id":id,"uid":l.uid,"role":l.role,"bones":l.bones,"owner":l.parent_bone,
-            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,}),
+            "tipBone":l.tip_bone,"restJoints":l.bones.iter().map(|b|asset.bones[asset.bone_index[b]].rest).collect::<Vec<_>>(),"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,}),
         );
     }
     let actions = actions(recipe, asset)?;
     let joints = joints(recipe, asset);
     Ok(
-        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"joints":joints,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
+        json!({"schema":1,"revision":revision(recipe)?,
+        "restFrame":{"coordinates":"assembledGround","units":"recipe units","up":"+Y","forward":"+Z",
+            "recipeToGroundOffset":[0.,asset.ground,0.],
+            "offsetScope":"Floor translation after assembly, not a complete transform for fitted or cage-edited geometry.",
+            "positions":["bones.rest","joints.rest","limbs.restJoints","limbs.contacts","limbs.fitted.{heel,sole,toe}.mesh","limbs.fitted.{heel,sole,toe}.declared","contacts"],
+            "recipeSpace":["sockets.point","fits","anatomy"],
+            "localOffsets":{"joints.local":"actual translation-only bind axes","joints.authored.at":"authored parent frame"},
+            "use":"Scene hold targets and explicit grip points use these assembled rest coordinates; multiply by the export metersPerUnit for metres."},
+        "bones":nodes,"joints":joints,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
         "fits":asset.layout.fits,"contacts":asset.contacts,"anatomy":asset.layout.anatomy}),
     )
 }
@@ -521,7 +517,7 @@ mod tests {
     fn added_pair_has_stable_features_and_rebaked_motion() {
         let mut recipe = crate::bodies::walker("topology");
         recipe["clay"]["voxel"] = json!(0.021);
-        recipe["motion"]["include"] = json!(["idle", "walk"]);
+        recipe["motion"] = json!({"include":["idle","walk"],"clips":{"idle":{"length":1,"tracks":{}},"walk":{"length":1,"tracks":{}}}});
         let recipe = Recipe::from_value(recipe).unwrap();
         let mut middle = recipe.limbs()[0].clone();
         middle["uid"] = json!("middle");
@@ -559,7 +555,7 @@ mod tests {
     #[test]
     fn topology_preview_reports_orphaned_track_and_chain() {
         let mut recipe = crate::bodies::walker("topology");
-        recipe["motion"]["clips"]["pose"] = json!({"base":"idle","overlay":{
+        recipe["motion"]["clips"]["pose"] = json!({"length":1,"tracks":{
             "bone:fore_lower_L.rotation":[[0,0,0,0],[1,0,0,0]],
             "bone:fore_upper_L.rotation":{"keys":[[0,0,0,0]],"chain":["fore_lower_L"]}}});
         let recipe = Recipe::from_value(recipe).unwrap();
@@ -573,16 +569,16 @@ mod tests {
             .all(|d| d["code"] == "rig.orphanTrack" && d["id"] == "fore_lower_L"));
         assert!(diagnostics
             .iter()
-            .any(|d| d["path"] == "/motion/clips/pose/overlay/bone:fore_upper_L.rotation/chain/0"));
+            .any(|d| d["path"] == "/motion/clips/pose/tracks/bone:fore_upper_L.rotation/chain/0"));
         assert!(diagnostics
             .iter()
-            .any(|d| d["path"] == "/motion/clips/pose/overlay/bone:fore_lower_L.rotation"));
+            .any(|d| d["path"] == "/motion/clips/pose/tracks/bone:fore_lower_L.rotation"));
     }
 
     #[test]
-    fn core_swap_moves_both_sockets_and_lists_changed_actions() {
+    fn core_swap_moves_both_sockets_without_inventing_actions() {
         let recipe = Recipe::from_value(json!({
-            "format":"globberator.recipe","name":"swap core","motion":{"locomotion":"pulse"},"body":star(8, false),
+            "format":"globberator.recipe","name":"swap core","motion":{},"body":star(8, false),
             "clay":{"voxel":0.018},"limbs":[{"uid":"limb","generator":"chain","role":"arm",
                 "mount":{"socket":"arm_1"},"segments":[[0.08,-0.03,0.01]],"radii":[0.03,0.023]}]
         }))
@@ -596,7 +592,7 @@ mod tests {
                 {"uid":"limb","side":"left"},{"uid":"limb","side":"right"}
             ])
         );
-        assert_eq!(preview["lostActions"], json!(["pulse"]));
+        assert_eq!(preview["lostActions"], json!([]));
         assert_eq!(preview["validatedClips"], json!([]));
         assert!(preview["candidate"]["motion"]["include"].is_null(), "validation is not export selection");
         let pair: Vec<_> = preview["anatomy"]["instances"]

@@ -38,7 +38,7 @@ small range or none.
 - **In a clip**, key `bone:NAME.glide` with `[t, along]` or `[t, along, across]`. A key past the range is refused.
 - **With a [driver](drivers.md)**, use the same name and the driver's value in place of the time. One
   value can then turn the arm and bring its shoulder along.
-- **Over a gait**, add the track with `overlay`. The planted feet stay planted.
+- **Over an explicit support schedule**, add the track with `overlay`. The planted feet stay planted.
 - **With [`motion clear`](clear.md)**, which can shift the root as well as turn joints to part two shapes.
 
 A foot that stays also stays when `motion.corrections` moves the root or turns the body under it. A

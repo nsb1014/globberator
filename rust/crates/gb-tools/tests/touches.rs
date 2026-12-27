@@ -374,8 +374,8 @@ fn a_hold_counts_as_a_touch_only_where_it_says_so_of_the_whole_limb() {
     let row = pair(&firm, "arm_L", "body").or(pair(&firm, "body", "arm_L")).unwrap_or_else(|| panic!("{firm}"));
     assert!(firm["asMeant"] == false && row["worst"]["wrong"] == "does not touch", "{row}");
     for s in row["spans"].as_array().unwrap() { assert!(num(&s["from"]) >= 0.3 - 1e-6 && num(&s["to"]) <= 0.7 + 1e-6, "only while it is firm: {row}"); }
-    for (more, clip, why) in [(json!({"gap": 0.02}), json!({}), "gap"), (json!({"ramp": 0.3}), json!({}), "firm"), (json!({"weight": 0.5}), json!({}), "firm"), (json!({}), json!({"base": "walk"}), "restyles")] {
-        let v = with(more, clip);
+    for (more, why) in [(json!({"gap": 0.02}), "gap"), (json!({"ramp": 0.3}), "firm"), (json!({"weight": 0.5}), "firm")] {
+        let v = with(more, json!({}));
         assert!(v["asMeant"].is_null() && v["unmeasured"][0]["path"] == "/motion/clips/press/ops/0" && v["unmeasured"][0]["why"].as_str().unwrap().contains(why), "{v}");
     }
 }

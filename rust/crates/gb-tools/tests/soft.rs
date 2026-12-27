@@ -37,11 +37,59 @@ fn continuing_idle(r:&mut Value){
     // stay at bind even during a longer stock idle.
     r["limbs"][0]["articulation"]["joints"]=json!([{"type":"fixed"},{"type":"fixed"}]);
 }
-/// This matched deep thigh press is intentionally composed above the
-/// standing posture. Its authored -75° X / 20° Y turn has geodesic size
-/// below 78°, and the actual retained standing pose is within a 30° idle
-/// envelope (27.14° in the nominal exported control). Allow their
-/// composition up to 110° on the pressing hind root alone.
+/// This deep thigh press used to inherit the standing pose before applying
+/// the two rotations. Author the same settled and pressed joint poses
+/// explicitly; the fixture compares actual soft and undeformed skins, not
+/// a particular animation generator. The two pressing joints retain the
+/// original finite ranges.
+fn settled_sitter(hip:V3,knee:V3)->Value{
+    let mut r=sitter();
+    r["limbs"][0]["articulation"]["first"]["cone"]=json!(110);
+    // A fixed flexed pose is explicit; the press is then composed
+    // on that pose, as in the original test. The same pose is used for all
+    // three mesh frequencies rather than feeding back LOD measurements.
+    let mut standing = json!({});
+    for (part, bends) in [
+        ("hind", [[-21.2038,-13.1471,13.6007], [48.4282,3.8604,-16.7002],
+                  [-25.782,-1.7287,7.7755], [0.3835,-1.2328,-3.1809]]),
+        ("fore", [[7.4043,4.8785,1.4781], [-18.2398,-5.0017,-1.72],
+                  [9.7689,0.8604,1.5604], [0.9488,-0.2788,-0.5311]])
+    ] {
+        for (segment,[x,y,z]) in ["0","1","2","end"].into_iter().zip(bends) {
+            for (side, sign) in [("L",1.),("R",-1.)] {
+                standing[format!("bone:{part}_{segment}_{side}.rotation")]=
+                    json!([[0.,x,sign*y,sign*z],[2.,x,sign*y,sign*z]]);
+            }
+        }
+    }
+    standing["bone:pelvis.translation"]=json!([[0.,0.,-0.133638,0.],[2.,0.,-0.133638,0.]]);
+    // Compose the authored press with the fixed local starting orientation
+    // at the fixture's sample rate, and write ordinary rotation keys.
+    // No procedural standing/walking or hidden underlay is involved.
+    let euler = |[x,y,z]:V3| {
+        let turn = |axis,deg:f64| quat_axis_angle(axis,deg.to_radians());
+        quat_mul(quat_mul(turn([0.,1.,0.],y),turn([1.,0.,0.],x)),turn([0.,0.,1.],z))
+    };
+    for (bone,base,press) in [
+        ("hind_0_L",[-21.2038,-13.1471,13.6007],hip),
+        ("hind_1_L",[48.4282,3.8604,-16.7002],knee)
+    ] {
+        let keys:Vec<_>=(0..=60).map(|frame| {
+            let t=frame as f64/30.;
+            let u=((t-0.4)/0.4).min((1.6-t)/0.4).clamp(0.,1.);
+            let p=u*u*(3.-2.*u);
+            let q=quat_mul(euler(base),euler(scale(press,p)));
+            let m=quat_to_mat3(q);
+            [t,(-m[7]).clamp(-1.,1.).asin().to_degrees(),
+                m[6].atan2(m[8]).to_degrees(),m[1].atan2(m[4]).to_degrees()]
+        }).collect();
+        standing[format!("bone:{bone}.rotation")]=json!(keys);
+    }
+    clip(&mut r, standing);
+    r["motion"]["fps"]=json!(30);
+    r
+}
+// The separate shallow root-swelling control is still authored from bind.
 fn deep_sitter()->Value{
     let mut r=sitter();
     r["limbs"][0]["articulation"]["first"]["cone"]=json!(110);
@@ -114,7 +162,7 @@ fn it_gives_way_across_the_edge_of_finer_clay() { gives_way(true); }
 
 fn gives_way(finer: bool) {
     // The walker's thigh also folds into the crease of its own hip, where the skin doesn't give.
-    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", deep_sitter(), "hind", 0.09, 0.6)] {
+    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", settled_sitter([-75.,20.,0.],[60.,0.,0.]), "hind", 0.09, 0.6)] {
         let mut r = r;
         let mut fine = None;
         if finer {
@@ -429,8 +477,7 @@ fn what_touches_and_makes_no_dent_is_told() {
     assert!(none(&both).is_null() && one.row()["pressed"].as_f64().unwrap() > 0.02);
     assert!(none(&one).as_array().unwrap().len() == 1 && none(&one)[0]["part"] == "fin_R" && none(&one)[0]["because"] == "firm", "{}", none(&one));
     // A thigh that swings away still meets the skin round its own root.
-    let mut r = sitter();
-    clip(&mut r, json!({"bone:hind_0_L.rotation": press(30.0, 0.0, 0.0)}));
+    let r = settled_sitter([30.,0.,0.],[0.,0.,0.]);
     let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.075}))).unwrap();
     println!("root {}", f.row());
     assert!(f.row()["pressed"] == 0.0 && f.row()["touches"].as_f64().unwrap() > 0.3 && none(&f)[0]["part"] == "hind_L" && none(&f)[0]["because"] == "small", "{}", f.row());
@@ -444,16 +491,16 @@ fn a_shank_that_folds_up_under_the_skin_is_found() {
     let mut leg = common::limb("hind", "leg", json!(["r0", "r1", 0.45]), -35.0, 0.67, json!([[0.065, -0.18, 0.11], [0.01, -0.18, -0.09], [0, -0.07, 0.055]]), json!([0.108, 0.09, 0.055, 0.045]));
     leg["skinSpread"] = json!(0.7);
     r["limbs"] = json!([leg]);
-    // The original fixture folds the shank from a standing idle pose.
-    // Preserve its existing supported posture; only the deliberately
-    // extreme 110° fold is a larger-than-ordinary inner joint excursion.
+    // The old standing underlay contributed roughly -10° at the hip and
+    // +23° at the knee. Explicitly fold a comparable amount from bind
+    // so the shank (not the crease at its own root) enters the body.
     r["limbs"][0]["articulation"]=json!({
         "first":common::swing([0.,-1.,0.],[0.,0.,1.],100.,[-80.,80.]),
         "joints":[common::swing([0.,-1.,0.],[0.,0.,1.],160.,[-80.,80.]),
                   common::swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.])],
         "last":common::swing([0.,0.,1.],[0.,1.,0.],80.,[-65.,65.])
     });
-    clip(&mut r, json!({"bone:hind_0_L.rotation": press(-40.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(110.0, 0.0, 0.0)}));
+    clip(&mut r, json!({"bone:hind_0_L.rotation": press(-50.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(130.0, 0.0, 0.0)}));
     let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.05}))).unwrap();
     let still = f.row()["stillIn"].clone();
     let seen = f.overlap("body", "hind_L", 0, still["time"].as_f64().expect("it is told"));

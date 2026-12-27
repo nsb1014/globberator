@@ -56,7 +56,6 @@ pub struct LimbInfo {
     pub hand_width: Option<f64>,
     pub hand_reach: f64,
     pub walk_sole_z: Option<f64>,
-    pub motion_cap: Option<String>,
     pub membrane_guides: bool,
     pub finger_guides: bool,
     pub joint_support: Vec<usize>,
@@ -206,7 +205,6 @@ pub struct AnimRig {
     pub body_h: f64,
     pub body_w: f64,
     pub spine_radii: Vec<(f64, f64)>,
-    pub locomotion: Option<String>,
     /// The names of the asset's shapes.
     pub shapes: Vec<String>,
     /// By clip, what its finished skin did when it was posed before.
@@ -233,10 +231,6 @@ pub struct AnimRig {
     pub glides: crate::glides::Glides,
     /// `motion.drivers`, as written.
     pub drivers: Value,
-    pub gait_humanoid: bool,
-    pub metaball: bool,
-    pub bell_center: Option<V3>,
-    pub bell_rim: Option<usize>,
 }
 
 pub use gb_rig::joint_limits::Limit as JointLimit;
@@ -410,7 +404,7 @@ impl AnimRig {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
                 tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, hinges, authored_poses, has_foot: role == "leg", socket: true,
-                hand_width, hand_reach, walk_sole_z, motion_cap: j::s(&limb, "motionCap").map(str::to_string),
+                hand_width, hand_reach, walk_sole_z,
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
         }
@@ -466,12 +460,14 @@ impl AnimRig {
                 jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let loco = j::s(motion, "locomotion").or_else(|| j::s(&recipe.0, "locomotion")).map(str::to_string);
-        let bell = loco.as_deref() == Some("pulse") || motion.get("bell").is_some();
         let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
         let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
             .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
-        let meters_per_unit = sized.filter(|_| motion["wholeBody"] == true).unwrap_or(1.);
+        // Physical scale is a property of this asset, not a property of the
+        // global motion switch. A per-clip support schedule can enable the
+        // whole-body planner later. It is the only consumer of this field;
+        // direct poses and independently authored dynamics keep their path.
+        let meters_per_unit = sized.unwrap_or(1.);
         Ok(AnimRig {
             style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
             whole_body: motion["wholeBody"] == true,
@@ -483,7 +479,6 @@ impl AnimRig {
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,
-            locomotion: if bell { None } else { loco },
             shapes: asset.layout.shapes.iter().map(|s| s.name.clone()).collect(),
             pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
             gains: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect(),
@@ -501,11 +496,7 @@ impl AnimRig {
             rests: super::settle::Rests::of(asset, motion),
             reshape: asset.reshape.clone(),
             drivers: motion["drivers"].clone(),
-            gait_humanoid: j::s(&recipe.0, "gait") == Some("humanoid") || j::s(motion, "gait") == Some("humanoid"),
-            metaball: false,
-            bell_center: if bell { Some([0.0, 0.0, 0.0]).map(|_: V3| rest_hub(asset, &lay.trunk.names, hub)) } else { None },
             limbs,
-            bell_rim: None,
         })
     }
 }
@@ -565,7 +556,7 @@ fn authored_support(asset:&Asset,table:&gb_rig::joint_limits::JointTable,chain: 
         states: HashMap::new(), has_states: false, root_range: None,
         tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
         knuckle_local: None, swept_flight: false, flank: vec![], hinges, authored_poses: false, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
-        motion_cap: None, membrane_guides: false, finger_guides: false, joint_support: vec![], length,
+        membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
 }
 
@@ -579,9 +570,7 @@ fn part_motion(asset: &Asset, a: &Value) -> (M3, Vec<Jaw>) {
     (frame, jaws)
 }
 
-fn rest_hub(asset: &Asset, names: &[String], hub: usize) -> V3 {
-    asset.bone_index.get(&names[hub]).map(|&b| asset.bones[b].rest).unwrap_or([0.0; 3])
-}
+
 
 impl AnimRig {
     /// The rig in the Python animator's dict schema (for parity checks).
@@ -606,18 +595,14 @@ impl AnimRig {
             if let Some(r) = l.root_range { v["root_range"] = json!([r.0, r.1]); }
             if let Some(w) = l.walk_sole_z { v["walk_sole_z"] = json!(w); }
             if l.has_states { v["states"] = json!(l.states); }
-            if let Some(mc) = &l.motion_cap { v["motion_cap"] = json!(mc); }
             v
         }).collect();
         let parts: Vec<Value> = self.parts.iter().map(|p| json!({"uid": p.uid, "part": p.part, "cap": p.cap, "bone": p.bone, "parent": p.parent,
             "frame": m(&p.frame), "mirrored": p.mirrored, "u": p.u,
             "jaws": p.jaws.iter().map(|jw| json!({"bone": jw.bone, "axis": jw.axis, "angle": jw.angle, "role": jw.role})).collect::<Vec<_>>()})).collect();
-        let mut v = json!({"rest": self.rest, "parents": self.parents, "names": self.names, "spine": self.spine, "hub": self.hub,
+        let v = json!({"rest": self.rest, "parents": self.parents, "names": self.names, "spine": self.spine, "hub": self.hub,
             "parts": parts, "limbs": limbs, "leg_len": self.leg_len, "body_len": self.body_len, "body_h": self.body_h, "body_w": self.body_w,
             "spine_radii": self.spine_radii.iter().map(|r| json!([r.0, r.1])).collect::<Vec<_>>()});
-        if let Some(l) = &self.locomotion { v["locomotion"] = json!(l); }
-        if self.gait_humanoid { v["gait"] = json!("humanoid"); }
-        if let Some(c) = self.bell_center { v["bell_center"] = json!(c); }
         v
     }
 }

@@ -36,23 +36,24 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     let base = dir.join("quad.json");
     write_json(&base, &bodies::walker("Creature"));
     let mut r = read_json(&base);
-    r["motion"]["include"] = json!(["idle", "walk", "canter"]);
+    r["motion"]["include"] = json!(["canter", "walk.fast"]);
     r["motion"]["clips"] = json!({
         "canter": {
-            "base": "run",
-            "overlay": {
+            "from": "rest", "length": 1, "loop": true, "ground": false,
+            "tracks": {
                 "bone:tail_1.rotation": [[0, 0, 0, 0], [0.5, 0, 10, 0], [1, 0, 0, 0]],
                 // Pre-existing stray nested key left by older buggy dot-splitting:
                 "bone:tail_1": {"rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]}
             }
         },
         "walk.fast": {
-            "base": "walk",
-            "overlay": {
+            "from": "rest", "length": 1, "loop": true, "ground": false,
+            "tracks": {
                 "bone:tail_1.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]
             }
         }
     });
+    r["motion"]["clips"]["walk"] = json!({"copy":"walk.fast"});
     let seeded = dir.join("seeded.json");
     write_json(&seeded, &r);
 
@@ -64,48 +65,48 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
 
     // 1. Unescaped legacy dot-path must be blocked EVEN when stray nested `bone:tail_1` already exists.
     let bad_ops = dir.join("bad_ops.json");
-    write_json(&bad_ops, &json!([{"op": "set", "path": "motion.clips.canter.overlay.bone:tail_1.rotation", "value": chain_val}]));
+    write_json(&bad_ops, &json!([{"op": "set", "path": "motion.clips.canter.tracks.bone:tail_1.rotation", "value": chain_val}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_ops.to_str().unwrap(), "--out", dir.join("bad_out.json").to_str().unwrap()]).unwrap_err());
     assert!(err.contains("bone:tail_1.rotation"), "{err}");
-    assert!(err.contains("/motion/clips/canter/overlay/bone:tail_1.rotation"), "{err}");
+    assert!(err.contains("/motion/clips/canter/tracks/bone:tail_1.rotation"), "{err}");
     assert!(!dir.join("bad_out.json").exists(), "rejected apply must not write output");
 
     // 1b. Mixed dot-path (earlier clip dot escaped, later track dot unescaped) MUST STILL be blocked.
     let mixed_bad = dir.join("mixed_bad.json");
-    write_json(&mixed_bad, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.overlay.bone:tail_1.rotation", "value": chain_val}]));
+    write_json(&mixed_bad, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.tracks.bone:tail_1.rotation", "value": chain_val}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), mixed_bad.to_str().unwrap(), "--out", dir.join("mixed_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("/motion/clips/walk.fast/overlay/bone:tail_1.rotation"), "{err}");
+    assert!(err.contains("/motion/clips/walk.fast/tracks/bone:tail_1.rotation"), "{err}");
     assert!(!dir.join("mixed_out.json").exists());
 
     // 1c. Mixed dot-path with BOTH dots escaped succeeds cleanly.
     let mixed_ok = dir.join("mixed_ok.json");
     let mixed_ok_out = dir.join("mixed_ok_out.json");
-    write_json(&mixed_ok, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.overlay.bone:tail_1\\.rotation", "value": chain_val}]));
+    write_json(&mixed_ok, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.tracks.bone:tail_1\\.rotation", "value": chain_val}]));
     let res = cli(&["apply", seeded.to_str().unwrap(), mixed_ok.to_str().unwrap(), "--out", mixed_ok_out.to_str().unwrap()]).unwrap();
-    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/walk.fast/overlay/bone:tail_1.rotation", "{res}");
-    assert_eq!(read_json(&mixed_ok_out)["motion"]["clips"]["walk.fast"]["overlay"]["bone:tail_1.rotation"], chain_val);
+    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/walk.fast/tracks/bone:tail_1.rotation", "{res}");
+    assert_eq!(read_json(&mixed_ok_out)["motion"]["clips"]["walk.fast"]["tracks"]["bone:tail_1.rotation"], chain_val);
 
-    // 1d. Also blocked when targeting a brand-new `overlay` that does not exist yet.
+    // 1d. Also blocked when targeting a brand-new `tracks` that does not exist yet.
     let new_ov_bad = dir.join("new_ov_bad.json");
-    write_json(&new_ov_bad, &json!([{"op": "set", "path": "motion.clips.walk.overlay.bone:neck1.rotation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}]));
+    write_json(&new_ov_bad, &json!([{"op": "set", "path": "motion.clips.walk.tracks.bone:neck1.rotation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), new_ov_bad.to_str().unwrap(), "--out", dir.join("bad_out2.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("/motion/clips/walk/overlay/bone:neck1.rotation"), "{err}");
+    assert!(err.contains("/motion/clips/walk/tracks/bone:neck1.rotation"), "{err}");
 
     // 2. JSON Pointer, escaped dot-path, and explicit segment array all mutate the exact literal key
     //    and report the canonical RFC 6901 pointer.
     for (tag, path) in [
-        ("pointer", json!("/motion/clips/canter/overlay/bone:tail_1.rotation")),
-        ("escaped", json!("motion.clips.canter.overlay.bone:tail_1\\.rotation")),
-        ("array", json!(["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"])),
+        ("pointer", json!("/motion/clips/canter/tracks/bone:tail_1.rotation")),
+        ("escaped", json!("motion.clips.canter.tracks.bone:tail_1\\.rotation")),
+        ("array", json!(["motion", "clips", "canter", "tracks", "bone:tail_1.rotation"])),
     ] {
         let ops = dir.join(format!("ops_{tag}.json"));
         let out = dir.join(format!("out_{tag}.json"));
         write_json(&ops, &json!([{"op": "set", "path": path, "value": chain_val}]));
         let res = cli(&["apply", seeded.to_str().unwrap(), ops.to_str().unwrap(), "--out", out.to_str().unwrap()]).unwrap();
-        assert_eq!(res["changes"][0]["pointer"], "/motion/clips/canter/overlay/bone:tail_1.rotation", "{tag}: {res}");
+        assert_eq!(res["changes"][0]["pointer"], "/motion/clips/canter/tracks/bone:tail_1.rotation", "{tag}: {res}");
         assert!(res["changes"][0]["before"].is_array(), "{tag}: must replace existing track, not insert null: {res}");
         let edited = read_json(&out);
-        let ov = edited["motion"]["clips"]["canter"]["overlay"].as_object().unwrap();
+        let ov = edited["motion"]["clips"]["canter"]["tracks"].as_object().unwrap();
         assert_eq!(ov["bone:tail_1.rotation"], chain_val, "{tag}");
     }
 
@@ -123,7 +124,7 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
     write_json(&base, &bodies::walker("Creature"));
     // Baseline intentionally has NO `motion.clips` key so creation + replay on the same baseline are both tested.
     let mut r = read_json(&base);
-    r["motion"].as_object_mut().unwrap().remove("clips");
+    r["motion"] = json!({"include":[]});
     let seeded = dir.join("seeded.json");
     write_json(&seeded, &r);
 
@@ -132,17 +133,17 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
     for key in ["01", "0"] {
         let create_ops = dir.join(format!("create_{key}.json"));
         let step1 = dir.join(format!("step1_{key}.json"));
-        write_json(&create_ops, &json!([{"op": "set", "path": ["motion", "clips", key, "base"], "value": "walk"}]));
+        write_json(&create_ops, &json!([{"op": "set", "path": ["motion", "clips", key, "tracks"], "value": {}}]));
         let res1 = cli(&["apply", seeded.to_str().unwrap(), create_ops.to_str().unwrap(), "--out", step1.to_str().unwrap()]).unwrap();
         let ptr = res1["changes"][0]["pointer"].as_str().unwrap();
-        assert_eq!(ptr, format!("/motion/clips/{key}/base"));
+        assert_eq!(ptr, format!("/motion/clips/{key}/tracks"));
         assert!(read_json(&step1)["motion"]["clips"].is_object(), "segment array must create clips object");
-        assert_eq!(read_json(&step1)["motion"]["clips"][key]["base"], "walk");
+        assert_eq!(read_json(&step1)["motion"]["clips"][key]["tracks"], json!({}));
 
         // Replay the emitted pointer on the SAME baseline (missing `motion.clips`): must create an Object, not an Array.
         let replay_same_ops = dir.join(format!("replay_same_{key}.json"));
         let step1_replay = dir.join(format!("step1_replay_{key}.json"));
-        write_json(&replay_same_ops, &json!([{"op": "set", "path": ptr, "value": "walk"}]));
+        write_json(&replay_same_ops, &json!([{"op": "set", "path": ptr, "value": {}}]));
         let res_same = cli(&["apply", seeded.to_str().unwrap(), replay_same_ops.to_str().unwrap(), "--out", step1_replay.to_str().unwrap()]).unwrap();
         assert_eq!(res_same["changes"][0]["pointer"], ptr);
         assert!(read_json(&step1_replay)["motion"]["clips"].is_object(), "replaying {ptr} on missing motion.clips must create an object");
@@ -151,11 +152,11 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
         // Replay the reported pointer on the already-created recipe to update the existing numeric key.
         let replay_ops = dir.join(format!("replay_{key}.json"));
         let step2 = dir.join(format!("step2_{key}.json"));
-        write_json(&replay_ops, &json!([{"op": "set", "path": ptr, "value": "trot"}]));
+        write_json(&replay_ops, &json!([{"op": "set", "path": ptr, "value": {"bone:head.rotation":[[0,0,0,0],[0.5,3,0,0],[1,0,0,0]]}}]));
         let res2 = cli(&["apply", step1.to_str().unwrap(), replay_ops.to_str().unwrap(), "--out", step2.to_str().unwrap()]).unwrap();
         assert_eq!(res2["changes"][0]["pointer"], ptr);
-        assert_eq!(res2["changes"][0]["before"], "walk");
-        assert_eq!(read_json(&step2)["motion"]["clips"][key]["base"], "trot");
+        assert_eq!(res2["changes"][0]["before"], json!({}));
+        assert_eq!(read_json(&step2)["motion"]["clips"][key]["tracks"], json!({"bone:head.rotation":[[0,0,0,0],[0.5,3,0,0],[1,0,0,0]]}));
     }
 
     // 1b. Ambiguous missing parent outside the known recipe schema must be rejected with guidance instead of guessing.
@@ -180,13 +181,13 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
     // 3. RFC 6901 single-pass escape: ~01 decodes to literal "~1" (not "/"), and ~2 is rejected.
     let esc_ops = dir.join("esc.json");
     let esc_out = dir.join("esc_out.json");
-    write_json(&esc_ops, &json!([{"op": "set", "path": "/motion/clips/clip~01~1a/base", "value": "walk"}]));
+    write_json(&esc_ops, &json!([{"op": "set", "path": "/motion/clips/clip~01~1a/tracks", "value": {}}]));
     let res = cli(&["apply", seeded.to_str().unwrap(), esc_ops.to_str().unwrap(), "--out", esc_out.to_str().unwrap()]).unwrap();
-    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/clip~01~1a/base");
-    assert_eq!(read_json(&esc_out)["motion"]["clips"]["clip~1/a"]["base"], "walk");
+    assert_eq!(res["changes"][0]["pointer"], "/motion/clips/clip~01~1a/tracks");
+    assert_eq!(read_json(&esc_out)["motion"]["clips"]["clip~1/a"]["tracks"], json!({}));
 
     let bad_esc = dir.join("bad_esc.json");
-    write_json(&bad_esc, &json!([{"op": "set", "path": "/motion/clips/bad~2key/base", "value": "walk"}]));
+    write_json(&bad_esc, &json!([{"op": "set", "path": "/motion/clips/bad~2key/tracks", "value": {}}]));
     let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_esc.to_str().unwrap(), "--out", dir.join("bad_esc_out.json").to_str().unwrap()]).unwrap_err());
     assert!(err.contains("invalid JSON Pointer escape"), "{err}");
 }

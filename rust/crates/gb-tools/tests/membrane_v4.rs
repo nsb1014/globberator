@@ -27,7 +27,7 @@ fn finned() -> Value {
     r["clay"]["voxel"] = json!(0.016);
     r["spine"].as_array_mut().unwrap().insert(1, json!({"id": "mid", "x": 0.35, "y": 0.63, "z": 0, "w": 0.16, "h": 0.18}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
-    // The stock swim is a lateral axial wave around the interior hub,
+    // The authored swim uses a bounded axial bend,
     // not independent motion of the membrane's branch anchors. Declare
     // the actual body carrier and signed lateral trunk hinges only.
     for name in ["pelvis","bend","chest"] {
@@ -45,7 +45,7 @@ fn finned() -> Value {
         {"id": "fin_a_tip", "parent": "fin_a", "at": [0.08, 0, 0.03], "radius": 0.008},
         {"id": "fin_b_tip", "parent": "fin_b", "at": [0.08, 0, -0.04], "radius": 0.008}
     ]});
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r["motion"] = common::axial_slice_motion("bend");
     r
 }
 
@@ -96,7 +96,7 @@ fn spread_clip(recipe: &Path, fold: f64) -> Value {
 fn with_spread(dir: &Path, name: &str, r: &mut Value, fold: f64) -> PathBuf {
     let path = save(dir, name, r);
     r["motion"]["include"] = json!(["swim", "spread"]);
-    r["motion"]["clips"] = json!({"spread": spread_clip(&path, fold)});
+    r["motion"]["clips"]["spread"] = spread_clip(&path, fold);
     save(dir, name, r)
 }
 

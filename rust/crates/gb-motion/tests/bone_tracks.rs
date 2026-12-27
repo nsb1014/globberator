@@ -66,23 +66,17 @@ fn translation(c: &Clip, b: usize) -> &[[f32; 3]] {
 }
 
 #[test]
-fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
-    for (name, base, uid) in [
-        ("walker", "walk", "fore"),
-        ("flyer", "fly", "forewing"),
-        ("swimmer", "swim", "fin"),
+fn bone_tracks_and_support_overlays_follow_the_exported_hierarchy() {
+    for (name, uid) in [
+        ("walker", "fore"),
+        ("flyer", "forewing"),
+        ("swimmer", "fin"),
     ] {
         let (mut recipe, asset) = built(match name {
             "walker" => bodies::walker(name),
             "flyer" => bodies::flyer(name),
             _ => bodies::swimmer(name),
         });
-        // The fly underlay intentionally rises to maintain wing clearance
-        // above the ground throughout its stroke. Only the root carrier
-        // may make that vertical movement, not an individual limb span.
-        if name == "flyer" {
-            recipe.0["rig"]["constraints"]["pelvis"]["translation"][1][1] = json!(0.65);
-        }
         let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
         let limb = rig.limbs.iter().find(|l| l.uid == uid).unwrap();
         let (parent, child) = (limb.bones[0], limb.bones[1]);
@@ -95,14 +89,20 @@ fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
                 "translation":[[0,0.1],[0,0],[0,0]]
             });
         }
-        recipe.0["motion"]["clips"]["edited"] = json!({
-            "base": base, "overlay": {
-                (channel): {
-                    "keys": [[0,0,0,0],[0.5,0.1,0,0],[1,0,0,0]],
-                    "chain": [rig.names[child]], "delay": 0.5
-                }
-            }
-        });
+        let tracks = json!({(channel): {
+            "keys": [[0,0,0,0],[0.5,0.1,0,0],[1,0,0,0]],
+            "chain": [rig.names[child]], "delay": 0.5
+        }});
+        // Use explicit support timing for the grounded overlay and seconds
+        // on the other two bodies. No named clip supplies an underlay.
+        let field = if name == "walker" {
+            let schedule = recipe.0["motion"]["clips"]["walk"]["supportSchedule"].clone();
+            recipe.0["motion"]["clips"]["edited"] = json!({"supportSchedule":schedule,"overlay":tracks});
+            "overlay"
+        } else {
+            recipe.0["motion"]["clips"]["edited"] = json!({"from":"rest","length":1,"loop":true,"ground":false,"tracks":tracks});
+            "tracks"
+        };
         let clips = build_clips(&asset, &recipe, Some(&["edited".into()])).unwrap();
         let t = translation(&clips[0], child);
         let x = (rig.rest[child][0] - rig.rest[parent][0]) as f32;
@@ -110,10 +110,13 @@ fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
         assert!((t[t.len() / 2][0] - x).abs() < 0.005, "{name}");
         assert_eq!(t.first(), t.last());
 
-        recipe.0["motion"]["clips"]["edited"]["overlay"] =
-            json!({(format!("{uid}.hand")):[[0,0,0,1]]});
+        // A support leg cannot use the hand target control. Free limbs
+        // may use it, but must supply complete finite XYZ keys.
+        recipe.0["motion"]["clips"]["edited"][field] =
+            json!({(format!("{uid}.hand")):[[0,0,1]]});
         let err = build_clips(&asset, &recipe, Some(&["edited".into()])).unwrap_err();
-        assert!(err.to_string().contains("does not support hand"), "{err:#}");
+        let expected = if name == "walker" { "does not support hand" } else { "[t, x, y, z]" };
+        assert!(err.to_string().contains(expected), "{err:#}");
     }
 }
 
@@ -170,6 +173,16 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
     let (mut recipe, asset) = built(bodies::swimmer("swimmer"));
     let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
     let fins: Vec<_> = rig.limbs.iter().filter(|l| l.uid == "fin").collect();
+    // Author two mirrored roll curves, each with a 0.2 s delay down
+    // the chain. This tests the generic propagation, not a fin preset.
+    let tracks = recipe.0["motion"]["clips"]["cruise"]["tracks"].as_object_mut().unwrap();
+    for (fin, sign) in fins.iter().zip([1., -1.]) {
+        for &b in &fin.bones[..3] { tracks.remove(&format!("bone:{}.rotation", rig.names[b])); }
+        tracks.insert(format!("bone:{}.rotation", rig.names[fin.bones[0]]), json!({
+            "keys":[[0,0,0,0],[0.5,3,0,20.*sign],[1.5,-3,0,-20.*sign],[2,0,0,0]],
+            "chain":[rig.names[fin.bones[1]],rig.names[fin.bones[2]]], "delay":0.2
+        }));
+    }
     let clips = build_clips(&asset, &recipe, None).unwrap();
     let c = &clips[0];
     assert_eq!(c.name, "cruise");
@@ -208,7 +221,7 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
     assert!(peaks.windows(2).all(|f| f[0] < f[1]), "{peaks:?}");
     recipe.0["motion"]["clips"]["cruise"]["finWave"]["bend"] = json!([20]);
     let err = build_clips(&asset, &recipe, None).unwrap_err();
-    assert!(err.to_string().contains("paired fin"));
+    assert!(err.to_string().contains("motion.legacyControls") && err.to_string().contains("motion.clips.cruise.finWave"), "{err:#}");
 }
 
 #[test]
@@ -343,10 +356,11 @@ fn declared_hock_direction_survives_shortened_legs() {
 }
 
 #[test]
-fn explicit_trot_head_carriage_does_not_change_the_foot_solve() {
+fn explicit_support_head_carriage_does_not_change_the_foot_solve() {
     let (mut recipe, asset) = walker();
-    let gait = json!({"groups":"alternating","duty":0.65,"frequencyHz":1.2,"stride":0.14});
-    recipe.0["motion"]["clips"] = json!({"trot":{"gait":gait,"overlay":{
+    let schedule = json!({"groups":[["fore_L","hind_R"],["fore_R","hind_L"]],
+        "touchdownPhases":[0,0.5],"duty":0.65,"frequencyHz":1.2,"stride":0.14});
+    recipe.0["motion"]["clips"] = json!({"trot":{"supportSchedule":schedule,"overlay":{
         "bone:neck1.rotation":[[0,11,0,0],[0.5,14,0,0],[1,11,0,0]]
     }}});
     let trot = ["trot".into()];
@@ -373,34 +387,49 @@ fn report_dispatch_before_baking_without_changing_the_walk() {
     let (mut recipe, asset) = walker();
     let walk = ["walk".to_string()];
     let before = build_clips(&asset, &recipe, Some(&walk)).unwrap();
+    let authored = recipe.0["motion"]["clips"]["walk"].clone();
     recipe.0["motion"]["clips"]["walk"] = json!({"period":9.0});
     let err = build_clips(&asset, &recipe, Some(&walk)).unwrap_err().to_string();
     assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
     let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap().to_string();
     assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
     recipe.0["motion"]["clips"].as_object_mut().unwrap().remove("walk");
+    let err = build_clips(&asset,&recipe,Some(&walk)).unwrap_err().to_string();
+    assert!(err.contains("motion.unavailable") && err.contains("no declared clip"), "{err}");
+    recipe.0["motion"]["clips"]["walk"] = authored;
     let after = build_clips(&asset,&recipe,Some(&walk)).unwrap();
     assert_eq!(before[0].times, after[0].times);
     assert_eq!(format!("{:?}",before[0].tracks),format!("{:?}",after[0].tracks));
-    recipe.0["motion"]["clips"]["walk"] = json!({"base":"walk","style":{"frequency":1.2}});
-    let (_,plans) = gb_motion::dispatch::select(&asset,&recipe,Some(&["walk".into(),"trot".into()]),true).unwrap();
-    assert_eq!(plans[0].report["reason"],"authored base");
+    let (_,plans) = gb_motion::dispatch::select(&asset,&recipe,Some(&walk),true).unwrap();
+    assert_eq!(plans[0].report["reason"],"support groups");
+    assert_eq!(plans[0].report["base"],"supportSchedule");
+    // The fixture's explicit second schedule is currently unreachable
+    // at its requested timing. The diagnostic planner still describes
+    // its actual route; strict selection must not pretend it is feasible.
+    let both = ["walk".into(),"trot".into()];
+    let (_,plans) = gb_motion::dispatch::select(&asset,&recipe,Some(&both),false).unwrap();
     assert_eq!(plans[1].report["engine"],"animator");
+    assert_eq!(plans[1].report["schedule"]["unsupportedWalk"],true);
+    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&both),true).err().unwrap().to_string();
+    assert!(err.contains("motion.infeasible: trot") && err.contains("fore_L"), "{err}");
+
 }
 
 #[test]
 fn authored_rest_is_independent_of_procedural_underlays() {
     let (mut recipe, asset) = walker();
     let tracks = json!({"bone:head.rotation": [[0,0,0,0],[1,0,15,0],[2,0,0,0]]});
-    for from in ["rest", "idle", "walk"] {
-        recipe.0["motion"]["clips"][from] = json!({"from":from,"length":2,"loop": true,"tracks":tracks});
+    for name in ["rest", "idle", "walk"] {
+        recipe.0["motion"]["clips"][name] = json!({"from":"rest","length":2,"loop": true,"tracks":tracks});
     }
     let names = ["rest".into(), "idle".into(), "walk".into()];
     let (.., plans) = gb_motion::dispatch::select(&asset, &recipe, Some(&names), false).unwrap();
     let clips = build_clips(&asset, &recipe, Some(&names)).unwrap();
-    for (i, from) in ["rest", "idle", "walk"].iter().enumerate() {
-        assert_eq!(plans[i].report["underlay"], *from);
-        assert_eq!(clips[i].report["underlay"], *from);
+    for (i, name) in ["rest", "idle", "walk"].iter().enumerate() {
+        assert_eq!(plans[i].report["underlay"], "rest", "{name}");
+        assert_eq!(clips[i].report["underlay"], "rest", "{name}");
+        assert_eq!(clips[i].times,clips[0].times);
+        assert_eq!(format!("{:?}",clips[i].tracks),format!("{:?}",clips[0].tracks));
     }
     let rest = &clips[0];
     assert_eq!(rest.report["supportIntent"], "explicit");
@@ -414,12 +443,19 @@ fn authored_rest_is_independent_of_procedural_underlays() {
     }
     let head = asset.bone_index["head"];
     assert!(rot[head][0] < 0.99);
-    assert!(clips[2].report["speed"].as_f64().unwrap() > 0.);
-    recipe.0["motion"]["clips"]["rest"]["from"] = json!("typo");
-    assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string().contains("unknown underlay"));
+    for retired in ["idle","walk","typo"] {
+        recipe.0["motion"]["clips"]["rest"]["from"] = json!(retired);
+        let err=gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string();
+        assert!(err.contains("motion.clips.rest.from") && err.contains("only rest is supported"), "{err}");
+    }
     recipe.0["motion"]["clips"]["rest"]["from"] = json!("rest");
-    recipe.0["motion"]["clips"]["rest"]["tracks"]["body_pitch"] = json!([[0,10],[2,0]]);
-    assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string().contains("rest has no procedural pose controls"));
+    recipe.0["motion"]["clips"]["rest"]["tracks"]["body_pitch"] = json!([[0,10],[1,10],[2,10]]);
+    // Generic authored pose controls remain valid on a neutral clip;
+    // their presence is explicit, never supplied by the clip name.
+    assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), true).is_ok());
+    recipe.0["motion"]["clips"]["rest"]["style"] = json!({"frequency":2});
+    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&names[..1]),false).err().unwrap().to_string();
+    assert!(err.contains("motion.clips.rest.style") && err.contains("not a direct rest track"), "{err}");
 }
 
 
@@ -519,7 +555,7 @@ fn explicit_root_path_requires_rest_and_valid_cycle() {
     let (mut recipe,asset)=walker();
     let names=["path".into()];
     for (spec, expected) in [
-        (json!({"from":"walk","rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"from: rest"),
+        (json!({"from":"walk","rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"only rest is supported"),
         (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[0,0,0,1,0]]}),"strictly increasing"),
         (json!({"from":"rest","length":2,"rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"last key"),
         (json!({"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,1,90]]}),"matching start/end"),

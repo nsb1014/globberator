@@ -13,18 +13,24 @@ for f in globberator viewer.html AGENTS.md LICENSE; do test -f "$PKG/$f"; done
 app() { env -i PATH=/usr/bin:/bin HOME="$WORK/home" "$PKG/globberator" "$@"; }
 cd "$WORK/a project"
 
-app guide start | grep -q "Build a creature"
-app new --template blank --name Swimmer --out base.json > /dev/null
+app guide start > guide.json
+grep -q "Build a creature" guide.json
+app new --template blank --name Control --out base.json > /dev/null
 cat > ops.json <<'J'
-[{"op": "set", "path": "motion", "value": {"locomotion": "axial_lateral", "include": ["swim"]}}]
+[
+ {"op":"set","path":"motion","value":{"clips":{"bend":{"length":1,"loop":true,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,0,8,0],[1,0,0,0]]}}}}},
+ {"op":"set","path":"rig.constraints","value":{"chest":{"type":"hinge","axis":[0,1,0],"min":-10,"max":10}}}
+]
 J
+app motion list base.json | python3 -c 'import json,sys; assert not json.load(sys.stdin)["available"]'
 app try base.json ops.json --views side > try.json
 RECIPE=$(python3 -c 'import json; print(json.load(open("try.json"))["recipe"])')
-app motion list "$RECIPE" | python3 -c 'import json, sys; assert "swim" in json.load(sys.stdin)["available"]'
+app motion list "$RECIPE" | python3 -c 'import json, sys; assert json.load(sys.stdin)["available"] == ["bend"]'
 app build "$RECIPE" --out game --lods 6000,3000 > /dev/null
-app motion audit game/swimmer.glb | grep -q '"clean": true'
-app preview game/swimmer.glb --out review.html > /dev/null
-python3 "$TOOLS/test_preview.py" "$PKG/viewer.html" game/swimmer.glb review.html
+app motion audit game/control.glb > audit.json
+python3 -c 'import json; assert json.load(open("audit.json"))["clean"] is True'
+app preview game/control.glb --out review.html > /dev/null
+python3 "$TOOLS/test_preview.py" "$PKG/viewer.html" game/control.glb review.html
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"motion","arguments":{"action":"list","recipe":"base.json"}}}' \
   | app mcp | python3 -c 'import json, sys; assert not json.loads(sys.stdin.readline())["result"]["isError"]'
 echo "package runs: $PKG"

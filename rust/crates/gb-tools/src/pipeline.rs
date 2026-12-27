@@ -45,6 +45,41 @@ pub struct BuildResult {
 
 fn r(v: f64, d: i32) -> f64 { round_dp(v, d) }
 
+/// The bake's dispatch report is the authority for a support schedule,
+/// including the clock of a copy. Export only an actual single-cycle
+/// schedule, with distance converted once to metres. Original source
+/// provenance keeps its own (recipe-space) units; a drawn clock must not
+/// masquerade as a periodic schedule or reuse the source's stability bound.
+fn support_metadata(report: &Value, meters_per_unit: f64, out: &mut Value) {
+    let dispatch = &report["dispatch"];
+    for k in ["sourceSupportSchedule", "supportTiming"] {
+        if let Some(value) = dispatch.get(k).filter(|v| !v.is_null()) {
+            out[k] = value.clone();
+        }
+    }
+    let Some(schedule) = dispatch.get("supportSchedule").filter(|g| g.is_object()) else { return; };
+    let Some(stride) = schedule["stride"].as_f64() else { return; };
+    let mut schedule = schedule.clone();
+    schedule["stride"] = json!(r(stride * meters_per_unit, 4));
+    schedule["strideUnits"] = json!("m per cycle");
+    out["supportSchedule"] = schedule;
+    // Copied periodic schedules carry recalculated advisory criterion inputs;
+    // directly authored schedules retain their own planner criterion.
+    for k in ["stabilityFroude", "stabilityDynamicThreshold"] {
+        if let Some(value) = dispatch.get(k).filter(|v| !v.is_null()) {
+            out[k] = value.clone();
+        }
+    }
+    let criterion = dispatch["stabilityCriterion"].as_str().or_else(|| {
+        (dispatch["schedule"]["wholeBody"] == true)
+            .then(|| dispatch["schedule"]["stability"]["criterion"].as_str())
+            .flatten()
+    });
+    if let Some(criterion) = criterion {
+        out["stabilityCriterion"] = json!(criterion);
+    }
+}
+
 pub fn gl_animations(asset: &Asset, clips: &[Clip], meta: &Map<String, Value>) -> Vec<gl::Animation> {
     clips.iter().map(|c| gl::Animation {
         name: c.name.clone(),
@@ -138,22 +173,14 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             "rootMotion": root_motion,
             "events": rp.get("events").cloned().unwrap_or(json!([])),
         });
-        if rp["dispatch"]["schedule"]["wholeBody"] == true {
-            m["base"] = rp["base"].clone();
-            m["stabilityCriterion"] = rp["dispatch"]["schedule"]["stability"]["criterion"].clone();
-        }
         if rp.get("grounded") == Some(&Value::Bool(false)) { m["grounded"] = json!(false); }
-        for k in ["groundTimes", "groundAssumed", "underlay", "supportIntent", "authoredRootMotion"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
+        for k in ["groundTimes", "groundAssumed", "groundIntent", "underlay", "supportIntent", "authoredRootMotion"] { if let Some(v) = rp.get(k) { m[k] = v.clone(); } }
         if rp["heading"].as_f64().is_some_and(|h| h != 0.0) { m["heading"] = rp["heading"].clone(); }
         if let Some(t) = rp.get("travel").and_then(Value::as_array) {
             m["travel"] = json!(t.iter().map(|row| { let v = j::nums(row); json!([r(v[0] * s, 6), r(v[1] * s, 6), r(v[2] * s, 6), v[3]]) }).collect::<Vec<_>>());
         }
         if let Some(t) = rp.get("travelTimes") { m["travelTimes"] = t.clone(); }
-        if let Some(g) = rp.get("gait").filter(|g| g.get("stride").is_some()) {
-            let mut g = g.clone();
-            g["stride"] = json!(r(j::f(&g, "stride", 0.0) * s, 4));
-            m["gait"] = g;
-        }
+        support_metadata(rp, s, &mut m);
         let out=if explicit { gb_game::meta::with_authored_root_motion(c, s)? } else if root_motion { gb_game::with_root_motion(c, speed, j::f(rp, "heading", 0.0)) } else { c.clone() };
         let provenance=crate::behavior::limits::clip_provenance(&asset,&out,explicit,root_motion&&!explicit);
         if provenance.as_object().is_some_and(|p|!p.is_empty()){m["jointMotionProvenance"]=provenance;}
@@ -400,4 +427,42 @@ fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
         for &k in &m.roots { for v in [start + k, start + n + k] { if v < out.len() { out[v] = true; } } }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod support_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn export_schedule_uses_actual_copy_clock_and_keeps_source_units() {
+        let source = json!({"stride":1.2,"strideUnits":"grounded recipe units per cycle","frequencyHz":2.0});
+        let dispatch = json!({"supportSchedule":{"stride":1.1,"frequencyHz":1.0},
+            "sourceSupportSchedule":{"clip":"source","schedule":source},
+            "supportTiming":"even full-cycle copy, not replanned",
+            "stabilityCriterion":"slowSupportRegion","stabilityFroude":0.03,"stabilityDynamicThreshold":0.2});
+        let mut m = json!({});
+        support_metadata(&json!({"dispatch":dispatch}), 0.5, &mut m);
+        assert_eq!(m["supportSchedule"]["stride"], 0.55);
+        assert_eq!(m["supportSchedule"]["strideUnits"], "m per cycle");
+        assert_eq!(m["supportSchedule"]["frequencyHz"], 1.0);
+        assert_eq!(m["sourceSupportSchedule"]["schedule"], source);
+        assert_eq!(m["stabilityCriterion"], "slowSupportRegion");
+        assert_eq!(m["stabilityFroude"], 0.03);
+
+        let mut drawn = json!({});
+        support_metadata(&json!({"supportSchedule":source,"dispatch":{
+            "sourceSupportSchedule":{"clip":"source","schedule":source},
+            "supportTiming":"drawn timing","schedule":{"wholeBody":true,
+                "stability":{"criterion":"predictedCaptureRegion"}}}}), 0.5, &mut drawn);
+        assert_eq!(drawn["sourceSupportSchedule"]["schedule"], source);
+        assert_eq!(drawn["supportTiming"], "drawn timing");
+        assert!(drawn.get("supportSchedule").is_none());
+        assert!(drawn.get("stabilityCriterion").is_none());
+
+        let mut ordinary = json!({});
+        support_metadata(&json!({"dispatch":{"supportSchedule":source,
+            "schedule":{"wholeBody":true,"stability":{"criterion":"predictedCaptureRegion"}}}}), 0.5, &mut ordinary);
+        assert_eq!(ordinary["supportSchedule"]["stride"], 0.6);
+        assert_eq!(ordinary["stabilityCriterion"], "predictedCaptureRegion");
+    }
 }

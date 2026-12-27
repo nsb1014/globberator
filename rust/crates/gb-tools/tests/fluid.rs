@@ -84,19 +84,21 @@ fn a_moving_fin_pushes_in_place_and_a_second_free_clip_uses_its_recorded_journey
     let (m,s)=(get(&moving),get(&still));
     let peak=|r:&Value|number(&r["pressure"]["mostN"]["magnitude"]);
     assert!(peak(&m)>2.0*peak(&s).max(0.01),"moving {}, still {}",peak(&m),peak(&s));
-    // A generated swimming loop has nominal speed but no recorded journey.
-    // Do not silently add that speed: ask the author for actual external travel.
+    // An authored in-place swimming loop has no recorded journey.
+    // External travel is supplied explicitly, not inferred from its name.
     let other=bodies::swimmer("fluid-free-loop");
-    let e=run(&scratch("fluid-nominal"),&other,"cruise",&["--from","0","--to","0.25"]).unwrap_err().to_string();
-    assert!(e.contains("nominal speed")&&e.contains("--in-place"),"{e}");
+    let local=run(&scratch("fluid-local-swim"),&other,"cruise",&["--from","0","--to","0.25"]).unwrap();
+    assert_eq!(local["travel"]["mode"],"no recorded journey; local pose only");
+    let e=run(&scratch("fluid-without-inplace"),&other,"cruise",&["--velocity","0,0,2","--from","0","--to","0.25"]).unwrap_err().to_string();
+    assert!(e.contains("--velocity")&&e.contains("--in-place"),"{e}");
     let swimming=run(&scratch("fluid-swim"),&other,"cruise",&["--in-place","--velocity","0,0,2","--from","0","--to","0.25"]).unwrap();
     assert!(peak(&swimming)>0.0);
-    // Use a generated one-shot turn solely as a path-math control, explicitly
+    // Use an authored one-shot turn solely as a path-math control, explicitly
     // marking its interval free. This is not realistic flight; it exercises
     // recorded world translation/yaw independently of local articulation.
     let mut flyer=bodies::walker("fluid-air-path");
     flyer["motion"]["include"]=json!(["transition"]);
-    flyer["motion"]["clips"]["transition"]=json!({"base":"turn_left_90","ground":false});
+    flyer["motion"]["clips"]["transition"]=json!({"from":"rest","length":1,"loop":false,"ground":false,"rootMotion":[[0,0,0,0,0],[0.5,0.15,0,0.25,45],[1,0.45,0,0.35,90]]});
     let record=run_medium(&scratch("fluid-journey"),&flyer,"transition","air",&["--from","0","--to","0.25"]).unwrap();
     let local=run_medium(&scratch("fluid-local"),&flyer,"transition","air",&["--in-place","--from","0","--to","0.25"]).unwrap();
     assert_eq!(record["travel"]["mode"],"recorded clip journey");

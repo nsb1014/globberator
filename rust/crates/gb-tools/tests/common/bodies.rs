@@ -33,5 +33,12 @@ pub fn six_legs(name: &str) -> Value {
     middle["uid"] = json!("middle");
     middle["mount"]["bind"] = json!(["r3", "r4", 0]);
     v["limbs"].as_array_mut().unwrap().push(middle);
+    // This fixture has its own authored timing and three pairs of supports.
+    // Do not infer gait groups from leg count or borrow the four-leg schedule.
+    for name in ["walk", "trot", "run"] {
+        let s = &mut v["motion"]["clips"][name]["supportSchedule"];
+        s["groups"] = json!([["hind_L", "middle_R", "fore_L"], ["hind_R", "middle_L", "fore_R"]]);
+        s["touchdownPhases"] = json!([0.0, 0.5]);
+    }
     v
 }

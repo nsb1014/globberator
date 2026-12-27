@@ -21,8 +21,6 @@ const LEAST_STRETCH: f64 = 0.15;
 
 /// Minimum keys per locomotion cycle, so linear playback between keys keeps planted feet still.
 pub const MIN_CYCLE_KEYS: usize = 64;
-/// Enough to show one wingbeat or swimming stroke.
-const MIN_BEAT_KEYS: usize = 12;
 
 pub struct Recorded { pub clip: Clip, pub travel: Vec<[f64; 4]> }
 
@@ -45,21 +43,20 @@ fn parse_tracks(v: &Value) -> std::collections::HashMap<String, Vec<(f64, f64)>>
 
 /// Track names an authored clip may use.
 pub const BODY_TRACKS: &[&str] = &["body_pitch", "body_roll", "body_lift", "spine_arch", "spine_bend", "spine_twist", "tail_lift",
-    "crouch", "jump", "head_pitch", "head_yaw", "head_tilt", "mouth", "arms_up", "flap", "wave", "reach", "shake", "coil",
-    "grasp", "finger_curl", "hand_to_mouth", "hold", "lift_hand", "release", "spread"];
+    "crouch", "jump", "head_pitch", "head_yaw", "head_tilt", "mouth", "arms_up", "reach",
+    "grasp", "finger_curl", "hand_to_mouth"];
 /// Per-limb channels, written `KEY.channel` (one limb: arm_R) or `UID.channel` (both sides).
 pub const LIMB_CHANNELS: &[&str] = &["hand", "weight", "swivel", "hand_pitch", "hand_yaw", "hand_roll"];
 
 /// The actual underlay for a tracks/ops clip. Never turn a misspelled
 /// underlay into an idle.
 pub(crate) fn underlay<'a>(spec: &'a Value, clip: &str) -> Result<&'a str> {
+    if spec["base"] == "walk" { return Ok("walk"); }
     match spec.get("from") {
-        None => Ok(j::s(spec, "base").unwrap_or("rest")),
+        None => Ok("rest"),
         Some(v) => {
-            ensure!(spec.get("base").is_none(), "motion.clips.{clip}.from: use from with authored tracks or ops, not base");
-            let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest, idle, walk, run or crawl"))?;
-            ensure!(matches!(from, "rest" | "idle" | "walk" | "run" | "crawl"),
-                "motion.clips.{clip}.from: unknown underlay {from:?}; use rest, idle, walk, run or crawl");
+            let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest"))?;
+            ensure!(from == "rest", "motion.clips.{clip}.from: only rest is supported; author the complete motion");
             Ok(from)
         }
     }
@@ -78,21 +75,21 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
         }
     }
     if base.is_some() && spec.get("tracks").is_some() {
-        anyhow::bail!("motion.clips.{clip}: use overlay with base, or omit base to author tracks in seconds");
+        anyhow::bail!("motion.clips.{clip}: use overlay with supportSchedule, or author tracks in seconds");
     }
-    let procedural = base.unwrap_or(clip);
-    let free_pose = (base.is_some() && is_free(procedural)) || procedural == "regrip";
     let (mut bones, mut driven) = (vec![], vec![]);
     let ways = super::bone_tracks::Ways { slides: rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect(), glides: &rig.glides };
     for field in ["tracks", "overlay"] {
         let Some(obj) = spec.get(field) else { continue };
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
         for (k, v) in tracks {
-            if neutral && !["bone:", "driver:", "shape:"].iter().any(|p| k.starts_with(p)) {
-                bail!("motion.clips.{clip}.{field}.{k}: rest has no procedural pose controls; use bone:NAME.rotation/translation, a driver or a hold op, or choose from: idle for body controls");
-            }
-            if BODY_TRACKS.contains(&k.as_str()) { continue; }
             let path = format!("motion.clips.{clip}.{field}.{k}");
+            if BODY_TRACKS.contains(&k.as_str()) {
+                let rows: Vec<Vec<f64>> = serde_json::from_value(v.clone()).with_context(|| format!("{path}: expected numeric [time, value] keys"))?;
+                ensure!(!rows.is_empty() && rows.iter().all(|r| r.len()==2 && r.iter().all(|x|x.is_finite()) && r[0]>=0.) && rows.windows(2).all(|w|w[0][0]<w[1][0]),
+                    "{path}: expected increasing nonnegative times and finite values");
+                continue;
+            }
             if let Some(name) = k.strip_prefix("bone:") {
                 bones.push(BoneTrack::parse(name, v, &rig.names, parents, field == "overlay", &ways).context(path)?);
                 continue;
@@ -113,8 +110,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                         anyhow::bail!("{path}: no limb {limb:?}; limbs: {}", ks.join(", "));
                     }
                     for l in matches {
-                        let unsupported = free_pose || matches!(l.role.as_str(), "tail" | "wing")
-                            || (l.role == "leg" && ch != "swivel") || (ch == "swivel" && l.joints.len() < 3);
+                        let unsupported = (l.role == "leg" && ch != "swivel") || (ch == "swivel" && l.joints.len() < 3);
                         if unsupported {
                             anyhow::bail!("{path}: {} does not support {ch} in this pose; use bone:NAME.rotation or bone:NAME.translation", l.key);
                         }
@@ -126,7 +122,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     }
                     let width = if ch == "hand" { 4 } else { 2 };
                     let rows: Vec<Vec<f64>> = serde_json::from_value(v.clone()).with_context(|| format!("{path}: expected numeric keys"))?;
-                    if rows.is_empty() || rows.iter().any(|r| r.len() != width) {
+                    if rows.is_empty() || rows.iter().any(|r| r.len() != width || !r.iter().all(|x|x.is_finite()) || r[0]<0.) || rows.windows(2).any(|w|w[0][0]>=w[1][0]) {
                         anyhow::bail!("{path}: expected nonempty keys of the form {}", if ch == "hand" { "[t, x, y, z]" } else { "[t, value]" });
                     }
                 }
@@ -177,13 +173,11 @@ impl Ground {
 fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
     let at = format!("motion.clips.{clip}.ground");
     let settle = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle");
+    let plant = spec["ops"].as_array().into_iter().flatten().any(|o| o["op"] == "plant");
     Ok(match spec.get("ground") {
         None => {
-            // A settle op says the body is on the ground, unless the base is a swim or a flight.
-            if let (Some(op), Some(base)) = (settle, spec["base"].as_str().filter(|b| is_free(b))) {
-                anyhow::bail!("{at}: the settle op {} rests the body on the ground, but {base} is off the ground. Add \"ground\": true, or the times it is on the ground as [[from, to], ...], or remove the op", op["id"]);
-            }
-            if settle.is_some() { Ground::Always } else { Ground::Unsaid }
+            // These are declarations of support, not name-based guesses.
+            if settle.is_some() || plant || spec["base"] == "walk" { Ground::Always } else { Ground::Unsaid }
         }
         Some(Value::Bool(true)) => Ground::Always,
         Some(Value::Bool(false)) => {
@@ -334,7 +328,7 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let bones = check_tracks(rig, parents, clip, spec)?;
     let path = root_path(clip, spec)?;
     ensure!(spec.get("base").is_some() || spec.get("tracks").is_some() || spec.get("ops").is_some() || path.is_some(),
-        "motion.clips.{clip}: give base (a clip to restyle), tracks (an empty object for stillness), ops or rootMotion");
+        "motion.clips.{clip}: give tracks (an empty object for stillness), ops or rootMotion");
     let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
     let phase = spec.get("base").is_some();
     let length = if phase { 1. } else { j::f(spec, "length", last.max(0.1)) };
@@ -343,6 +337,11 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     // Procedural base clips resolve one-shot vs loop during recording.
     // Direct clips already know their duration and loop intent here.
     if !phase { for track in &bones { track.validate_timing(length, looped).with_context(|| format!("motion.clips.{clip}"))?; } }
+    let scalar = parse_tracks(if phase { &spec["overlay"] } else { &spec["tracks"] });
+    for (key, rows) in &scalar {
+        ensure!(rows.last().is_none_or(|r| r.0 <= length + 1e-9), "motion.clips.{clip}.{key}: a scalar key exceeds clip duration {length}");
+    }
+
     read_ground(clip, spec, length)?;
     let ops = super::ops::compile_checked(rig, parents, clip, spec, phase, length, looped)?;
     Ok((last, ops.map_or(Value::Null, |o| o.report)))
@@ -356,162 +355,61 @@ fn ops_end(spec: &Value) -> f64 {
 
 /// Bake one clip. `parents` is the asset hierarchy the tracks are written against.
 /// `custom` is the clip's recipe spec when it is authored (motion.clips.NAME).
-pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], poser: &Poser, chains: &[Chain], custom: Option<&Value>) -> anyhow::Result<Recorded> {
+pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], poser: &Poser, chains: &[Chain], custom: Option<&Value>) -> anyhow::Result<Recorded> {
     anyhow::ensure!(fps.is_finite() && fps > 0., "motion.fps: expected a positive sampling rate");
     let drifts = custom.and_then(super::drift::report);
     let custom = custom.map(|spec| drifted(rig, parents, name, spec)).transpose()?;
     let custom = custom.as_deref();
+    let spec = custom.context("motion: recording requires an authored clip or compiled supportSchedule")?;
     let mut rig2 = rig.clone();
-    let mut base = name.to_string();
-    let mut authored: Option<(Action, bool, String)> = None;
-    let mut bone_tracks = Vec::new();
-    let path = custom.map(|spec| root_path(name, spec)).transpose()?.flatten();
-    if let Some(spec) = custom {
-        bone_tracks = check_tracks(rig, parents, name, spec)?;
-        rig2.style = rig2.style.clone().with(spec.get("style").unwrap_or(&Value::Null));
-        if underlay(spec, name)? == "rest" { rig2.style.whole_body = Some(false); }
-        if let Some(b) = j::s(spec, "base") { base = b.to_string(); }
-        else if spec.get("tracks").is_some() || spec.get("ops").is_some() || path.is_some() {
-            let tracks = parse_tracks(&spec["tracks"]);
-            let last = last_key(&tracks, &bone_tracks).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
-            let length = j::f(spec, "length", last.max(0.1));
-            anyhow::ensure!(length.is_finite() && length > 0., "motion.clips.{name}.length: expected positive duration");
-            if let Some(path) = &path { ensure!((path.last().unwrap()[0] - length).abs() < 1e-9, "motion.clips.{name}.rootMotion: last key must equal clip length {length}"); }
-            // Each frame retains full local TRS for every bone until baking.
-            // A mistyped time or chain delay must not request an unbounded recording.
-            anyhow::ensure!(length * fps * rig.names.len() as f64 <= 8_000_000.,
-                "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
-            authored = Some((Action { length, tracks }, spec["loop"].as_bool() == Some(true), underlay(spec, name)?.to_owned()));
-        } else { anyhow::bail!("motion.clips.{name}: give \"base\" (a clip to restyle) or \"tracks\" (a new action)"); }
-    }
-    let compiled_ops = match custom {
-        Some(spec) if spec.get("ops").is_some() => {
-            let phase = spec.get("base").is_some();
-            let (length, looped) = match &authored { Some((a, lp, _)) => (a.length, *lp), None => (1., true) };
-            super::ops::compile_checked(rig, parents, name, spec, phase, length, looped)?
-        }
-        _ => None,
-    };
+    let neutral = spec.get("base").is_none();
+    ensure!(neutral || spec["base"] == "walk", "motion.clips.{name}: unknown internal support planner");
+    let bone_tracks = check_tracks(rig, parents, name, spec)?;
+    let path = root_path(name, spec)?;
+    rig2.style = rig2.style.with(&spec["style"]);
+    if neutral { rig2.style.whole_body = Some(false); }
+    let authored_length = if neutral {
+        let tracks = parse_tracks(&spec["tracks"]);
+        let last = last_key(&tracks, &bone_tracks).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
+        let length = j::f(spec, "length", last.max(0.1));
+        anyhow::ensure!(length.is_finite() && length > 0., "motion.clips.{name}.length: expected positive duration");
+        if let Some(path) = &path { ensure!((path.last().unwrap()[0] - length).abs() < 1e-9, "motion.clips.{name}.rootMotion: last key must equal clip length {length}"); }
+        anyhow::ensure!(length * fps * rig.names.len() as f64 <= 8_000_000.,
+            "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
+        length
+    } else { 1. };
+    let looped = !neutral || spec["loop"] == true;
+    let compiled_ops = super::ops::compile_checked(rig, parents, name, spec, !neutral, authored_length, looped)?;
     let mut an = Animator::new(rig2);
-    if let Some(wave) = custom.and_then(|v| v.get("finWave")) {
-        let wave: super::fin_wave::FinWave = serde_json::from_value(wave.clone()).context("invalid finWave")?;
-        wave.validate(rig, &base)?;
-        anyhow::ensure!(authored.is_none() && an.rig.style.frequency > 0.0,
-            "finWave needs a supported swim cycle and positive frequency");
-        an.fin_wave = Some(wave);
+    let controls = parse_tracks(&spec["tracks"]);
+    let pose_controls = neutral && !controls.is_empty();
+    // Evaluate explicitly timed scalar pose controls under an internal key,
+    // never the clip name. No stock action or gait is played or warmed up.
+    if pose_controls {
+        an.authored_rest_pose = true;
+        an.custom.insert("__authored_pose".into(), Action { length: authored_length, tracks: controls });
+        an.action = "__authored_pose".into();
     }
-    if let Some(o) = custom.and_then(|c| c.get("overlay")) { an.overlay = Some(parse_tracks(o)); }
-    let bname: &str = &base;
-    let action_spec = authored.as_ref().map(|(_, lp, from)| (*lp, from.clone()));
-    if action_spec.is_none() && !an.can_play(bname) { anyhow::bail!("clip {bname:?} is unavailable for this rig; available: {}", an.clips.join(", ")); }
-    let variant = action_spec.is_none() && matches!(an.ground_variant(bname), Some(Variant::Direction(..) | Variant::Curve(..)));
-    let mut looped = true;
-    let mut frames = 0usize;
-    let mut dt = 1.0 / fps;
-    let length;
-    let ty;
-    let neutral = action_spec.as_ref().is_some_and(|(_, from)| from == "rest");
-    if let Some((lp, from)) = &action_spec {
-        // An authored action, from a settled idle or over a running gait.
-        if neutral {
-            // Direct recording below starts at the actual bind pose.
-        } else if matches!(from.as_str(), "walk" | "run" | "crawl") {
-            ensure!(an.can_play(from), "motion.clips.{name}.from: {from} is not available for this rig; use rest or idle");
-            an.play(from);
-            let c = an.cycle_length();
-            an.advance_to(3.0 * c, 1.0 / fps);
-        } else {
-            an.play("idle");
-            // A loop that ends partway through a breath would snap back. One
-            // too short for a whole breath holds still.
-            let length = authored.as_ref().unwrap().0.length;
-            let rate = if *lp { (length / IDLE_LOOP).round() * IDLE_LOOP / length } else { 1.0 };
-            if rate == 0.0 { an.idle_rate = rate; }
-            an.advance_to(IDLE_LOOP, 1.0 / fps);
-            an.idle_rate = rate;
-        }
-        let (act, _, _) = authored.take().unwrap();
-        length = act.length;
-        // Install the action only after settling its underlay. The authored
-        // name may itself be "walk" or "idle"; inserting it sooner shadows
-        // the stock underlay while it is being warmed up.
-        an.custom.insert(name.to_owned(), act);
-        an.clips.push(name.to_owned());
-        if !neutral { an.play(name); }
-        // The first sample is what the clip's own tracks say at 0, and not the last of what came
-        // before it, which a loop would also end on. Twice, so that nothing swings from the change.
-        if !neutral && an.action_def(name).tracks.iter().any(|(k, keys)| k.contains('.') || keys.first().is_some_and(|k| k.1 != 0.0)) {
-            an.pose();
-            an.pose();
-        }
-        looped = *lp;
-        ty = if *lp { "locomotion" } else { "action" };
-    } else if bname == "idle" {
-        an.play("idle");
-        an.advance_to(IDLE_LOOP, 1.0 / fps);
-        length = IDLE_LOOP;
-        ty = "idle";
-    } else if GROUND_CLIPS.contains(&bname) || variant {
-        an.play(bname);
-        // One whole stride at the rate the legs actually step: directional and
-        // turning variants step faster or slower than the natural cycle (the
-        // Python baker used the natural cycle, so those loops popped at the seam).
-        let cyc = if !an.legs.is_empty() { 1.0 / an.gait_freq.max(1e-6) }
-            else if bname == "crawl" { an.cycle_length() } else { 1.0 / an.slither_rate().max(0.05) };
-        frames = MIN_CYCLE_KEYS.max((cyc * fps).round() as usize);
-        dt = cyc / frames as f64;
-        for _ in 0..frames * 3 { an.step(dt); }
-        // A turn or sidestep eases the step rate in during warm-up: measure the
-        // stride once it is steady and settle one more cycle at that length.
-        let cyc = if !an.legs.is_empty() { 1.0 / an.gait_freq.max(1e-6) } else { cyc };
-        frames = MIN_CYCLE_KEYS.max((cyc * fps).round() as usize);
-        dt = cyc / frames as f64;
-        for _ in 0..frames { an.step(dt); }
-        length = cyc;
-        ty = "locomotion";
-    } else if is_free(bname) {
-        an.play(bname);
-        length = an.cycle_length();
-        if an.fin_wave.is_some() {
-            anyhow::ensure!(length * fps >= MIN_CYCLE_KEYS as f64 &&
-                length * fps * rig.names.len() as f64 <= 8_000_000.,
-                "finWave needs at least {MIN_CYCLE_KEYS} samples within the recording budget");
-        }
-        looped = FREE_LOOPS.contains(&bname);
-        // A small flier beats too fast for the clip's own rate to show it.
-        if an.rig.sized.is_some() && an.fin_wave.is_none() {
-            let beat = an.stroke_length(if super::animator::is_swim(bname) { "swim" } else { "fly" }) / an.rig.style.frequency.max(1e-6);
-            frames = ((length * fps).round() as usize).max((length / beat * MIN_BEAT_KEYS as f64).ceil() as usize).min(4000);
-            dt = length / frames as f64;
-        }
-        ty = if looped { "locomotion" } else { "action" };
-    } else if bname == "walk_halt" {
-        an.play("walk");
-        let c = an.cycle_length();
-        an.advance_to(2.0 * c, 1.0 / fps);
-        an.play(bname);
-        length = an.action_def(bname).length;
-        looped = false;
-        ty = "action";
-    } else if let Some(Variant::Turn(_)) = an.ground_variant(bname) {
-        an.play(bname);
-        length = 0.0;
-        looped = false;
-        ty = "action";
+    let pose_ground = read_ground(name, spec, authored_length)?;
+
+    if let Some(o) = spec.get("overlay") { an.overlay = Some(parse_tracks(o)); }
+    let (length, frames, dt) = if neutral {
+        let frames = ((authored_length * fps).round() as usize).max(2);
+        (authored_length, frames, authored_length / frames as f64)
     } else {
-        an.play("idle");
-        an.advance_to(IDLE_LOOP, 1.0 / fps);
-        an.play(bname);
-        length = an.action_def(bname).length;
-        looped = false;
-        ty = "action";
-    }
-    // A turn in place runs until it settles (capped), like the Python bake_turn.
-    let turning = action_spec.is_none() && matches!(an.ground_variant(bname), Some(Variant::Turn(_)));
-    if frames == 0 && !turning {
-        frames = ((length * fps).round() as usize).max(2);
-        dt = length / frames as f64;
-    }
+        // Only the explicitly compiled support planner can enter this route.
+        an.play("walk");
+        let cyc = 1.0 / an.gait_freq.max(1e-6);
+        let frames = MIN_CYCLE_KEYS.max((cyc * fps).round() as usize);
+        let dt = cyc / frames as f64;
+        for _ in 0..frames * 3 { an.step(dt); }
+        let cyc = 1.0 / an.gait_freq.max(1e-6);
+        let frames = MIN_CYCLE_KEYS.max((cyc * fps).round() as usize);
+        let dt = cyc / frames as f64;
+        for _ in 0..frames { an.step(dt); }
+        (cyc, frames, dt)
+    };
+    let ty = if looped { "locomotion" } else { "action" };
     an.joint_misses.clear();
     an.seed_fallbacks.clear();
     let initial = an.world.inv();
@@ -521,7 +419,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut scales: Vec<Vec<V3>> = vec![];
     let mut travel: Vec<[f64; 4]> = vec![];
     let mut stance: Vec<Vec<bool>> = vec![];
-    let coordinated_walk = looped && action_spec.is_none() && an.active_walk_plan().is_some();
+    let coordinated_walk = !neutral && an.active_walk_plan().is_some();
     let mut max_swivel = 0_f64;
     let mut worst_sweep = None;
     let mut correction = super::clearance::CorrectionFrame::default();
@@ -532,15 +430,24 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     let mut contacts: Vec<Vec<V3>> = vec![];
     let mut missing_ik = std::collections::BTreeMap::<usize,(f64,f64)>::new();
     let mut f = 0usize;
-    let mut done_at: Option<usize> = None;
     loop {
-        if !neutral {
+        if pose_controls {
+            an.action_t = f as f64 * dt;
+            an.time = an.action_t;
+            an.authored_ground_pose = match &pose_ground {
+                Ground::Always => true,
+                Ground::During(spans) => spans.iter().any(|[a,b]| an.action_t >= *a - 1e-9 && an.action_t <= *b + 1e-9),
+                _ => false,
+            };
+            an.pose();
+        }
+        if !neutral || pose_controls {
             for (&bone,&peak) in &an.missing_ik_rotation {
                 let row=missing_ik.entry(bone).or_insert((peak,f as f64*dt));
                 if peak>row.0{*row=(peak,f as f64*dt);}
             }
         }
-        let (q, t, sc) = if neutral {
+        let (q, t, sc) = if neutral && !pose_controls {
             (vec![QID; n], poser.rest_local.clone(), vec![[1.; 3]; n])
         } else { local_pose(&an.g, parents, n) };
         quats.push(q);
@@ -555,7 +462,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }).collect());
         worlds.push(if neutral { X::default() } else { an.world });
         contacts.push(an.legs.iter().map(|&si| {
-            if neutral {
+            if neutral && !pose_controls {
                 let st = &an.st[si];
                 add(*st.rest_j.last().unwrap(), st.knuckle_local.unwrap_or(st.sole_local))
             } else { an.contact(si) }
@@ -578,17 +485,14 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
             correction.max_body_shift = correction.max_body_shift.max(step.max_body_shift);
             correction.max_swing_shift = correction.max_swing_shift.max(step.max_swing_shift);
         }
-        if turning {
-            if done_at.is_none() && an.motion_done() { done_at = Some(f); }
-            if f >= (12.0 * fps) as usize || done_at.map_or(false, |d| f - d >= (0.25 * fps).round() as usize) { break; }
-        } else if f >= frames { break; }
+        if f >= frames { break; }
         if !neutral { an.step(dt); }
         f += 1;
     }
     let frames = quats.len() - 1;
-    let duration = if turning { frames as f64 / fps } else { length };
+    let duration = length;
     for track in &bone_tracks { track.validate_timing(duration, looped).with_context(|| format!("motion.clips.{name}"))?; }
-    let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
+    let edited = pose_controls || bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration,looped,&mut quats,&mut trans,&an.rig.joint_intents,name)?; }
     if let Some(ops) = &compiled_ops { ops.apply_checked(duration,&mut quats,&an.rig.joint_intents,name)?; }
@@ -602,7 +506,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if let Some(path) = &path {
         travel = sample_root_path(path, duration, frames, looped, name)?;
     }
-    let speed = if path.is_some() { 0.0 } else if ty == "locomotion" || is_free(bname) { an.speed } else { 0.0 };
+    let speed = if neutral { 0.0 } else { an.speed };
     // Secondary follow-through on looping clips (frames wrap).
     let mut secondary = vec![];
     let mut coordinated_secondary = Value::Null;
@@ -758,9 +662,9 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     events.sort_by(|a, b| a["time"].as_f64().partial_cmp(&b["time"].as_f64()).unwrap().then_with(|| a["foot"].as_str().cmp(&b["foot"].as_str())));
     let mut report = json!({
         "name": name, "duration": duration, "frames": frames + 1, "loop": looped, "speed": speed, "type": ty,
-        "engine": "animator", "events": events, "grounded": !is_free(bname), "base": bname, "authored": custom.is_some(), "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
-        "travel": if path.is_some() { json!(travel) } else if looped && ty == "locomotion" && !variant { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
-        "gait": {"walkSpeed": an.walk_speed, "runSpeed": an.run_speed, "duty": an.duty, "legs": an.legs.len(), "humanoid": an.humanoid},
+        "engine": "animator", "events": events, "grounded": !neutral, "base": if neutral {"rest"} else {"supportSchedule"}, "authored": true, "drop": an.walk_settle, "clamped": 0, "maxReach": Value::Null,
+        "travel": if path.is_some() { json!(travel) } else if looped && ty == "locomotion" { Value::Null } else { json!(travel.iter().map(|t| t.map(|x| round_dp(x, 6))).collect::<Vec<_>>()) },
+        "supportMetrics": {"walkSpeed": an.walk_speed, "duty": an.duty, "legs": an.legs.len()},
         "secondary": secondary.iter().map(|s| {
             let mut row = s.row(frames as f64 / duration);
             if let Some((_, left)) = cut_off.iter().find(|x| x.0 == s.chain) { row["stillMovingDeg"] = json!(round_dp(*left, 1)); }
@@ -768,7 +672,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         }).collect::<Vec<_>>(),
         "stance": if edited { "measured on the final pose" } else { "base clip" },
     });
-    if let Some((_, from)) = &action_spec { report["underlay"] = json!(from); }
+    if neutral { report["underlay"] = json!("rest"); }
+    if pose_controls { report["poseControls"] = json!("explicit timed scalar controls from bind"); }
     if path.is_some() { report["authoredRootMotion"] = json!(true); }
     let continuous: Vec<_> = bone_tracks.iter().filter_map(BoneTrack::continuous_name).collect();
     if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
@@ -777,7 +682,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["supportIntent"] = json!("explicit");
         report["drop"] = json!(0.0);
         report["base"] = json!("rest");
-        report.as_object_mut().unwrap().shift_remove("gait");
+        report.as_object_mut().unwrap().shift_remove("supportMetrics");
     }
     if let Some(spec) = custom {
         let phase = spec.get("base").is_some();
@@ -788,9 +693,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 report["grounded"] = json!(true);
                 report["groundTimes"] = json!(spans.iter().map(|s| s.map(|t| round_dp(if phase { t * duration } else { t }, 6))).collect::<Vec<_>>());
             }
-            // A generated clip knows. A hand-made one that plants nothing has not said.
-            Ground::Unsaid if !phase && !typed_contacts.iter().any(|c| c["type"] == "plant") => report["groundAssumed"] = json!(true),
-            Ground::Unsaid => {}
+            Ground::Unsaid => { report["grounded"] = json!(false); report["groundIntent"] = json!("unspecified"); }
         }
     }
     if !typed_contacts.is_empty() {
@@ -864,51 +767,6 @@ fn local_pose(g: &[X], parents: &[Option<usize>], n: usize) -> (Vec<Quat>, Vec<V
     (q, t, sc)
 }
 
-/// Posed world transforms per frame, stepped exactly as `record` steps
-/// (no dynamics, no export): for parity checks against the Python animator.
-pub fn debug_frames(rig: &AnimRig, name: &str, fps: f64) -> Vec<Vec<[f64; 12]>> {
-    let mut an = Animator::new(rig.clone());
-    let mut frames;
-    let dt;
-    if GROUND_CLIPS.contains(&name) {
-        an.play(name);
-        // One whole stride at the rate the legs actually step: directional and
-        // turning variants step faster or slower than the natural cycle (the
-        // Python baker used the natural cycle, so those loops popped at the seam).
-        let cyc = if !an.legs.is_empty() { 1.0 / an.gait_freq.max(1e-6) }
-            else if name == "crawl" { an.cycle_length() } else { 1.0 / an.slither_rate().max(0.05) };
-        frames = MIN_CYCLE_KEYS.max((cyc * fps).round() as usize);
-        dt = cyc / frames as f64;
-        for _ in 0..frames * 3 { an.step(dt); }
-    } else if name == "idle" {
-        an.play("idle");
-        an.advance_to(IDLE_LOOP, 1.0 / fps);
-        frames = (IDLE_LOOP * fps).round() as usize;
-        dt = IDLE_LOOP / frames as f64;
-    } else if is_free(name) {
-        an.play(name);
-        let l = an.cycle_length();
-        frames = (l * fps).round() as usize;
-        dt = l / frames as f64;
-    } else {
-        an.play("idle");
-        an.advance_to(IDLE_LOOP, 1.0 / fps);
-        an.play(name);
-        let l = actions()[name].length;
-        frames = (l * fps).round() as usize;
-        dt = l / frames as f64;
-    }
-    frames = frames.max(2);
-    let mut out = vec![];
-    for f in 0..=frames {
-        out.push(an.g.iter().map(|x| { let b = &x.b.0; [b[0][0], b[0][1], b[0][2], b[1][0], b[1][1], b[1][2], b[2][0], b[2][1], b[2][2], x.o[0], x.o[1], x.o[2]] }).collect());
-        if f < frames { an.step(dt); }
-    }
-    out
-}
-
-/// World rotation and position of `bone` in body space from local rotations
-/// and translations (bones carry no rest rotation; scale is ignored).
 fn chain_world(parents: &[Option<usize>], q: &[Quat], t: &[V3], bone: usize) -> (Quat, V3) {
     let mut path = vec![bone];
     while let Some(p) = parents[*path.last().unwrap()] {

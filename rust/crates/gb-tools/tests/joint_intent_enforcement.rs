@@ -48,8 +48,13 @@ fn priority_overwrites_and_eased_full_turns_cannot_hide_undeclared_motion(){
     clip(&mut r,json!({"bone:probe.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1,360,0,0]]}}));
     assert!(build(&r,"joint-intent-continuous-hold",&[]).is_ok());
     clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,20,0,0]]}));
-    r["motion"]["clips"]["act"]["overlay"]=json!({"bone:probe.rotation":[[0,0,0,0],[1,-20,0,0]]});
-    assert!(failure(&r,"joint-intent-cancel").contains("explicitly requests rotation"));
+    // Direct clips no longer allow a separate base/overlay. Instead an
+    // explicit typed op would counter the track; even then its underlying
+    // undeclared rotation request must be rejected before blending.
+    r["motion"]["clips"]["act"]["ops"]=json!([{"id":"counter","op":"wave","chain":"bone:probe","axis":[1,0,0],
+         "amp":0,"bias":0,"cycles":1,"blend":"override","priority":1}]);
+    let e=failure(&r,"joint-intent-cancel");
+    assert!(e.contains("explicitly requests rotation")&&e.contains("probe"),"{e}");
     clip(&mut r,json!({}));
     r["motion"]["clips"]["act"]["ops"]=json!([
         {"id":"sweep","op":"wave","chain":"bone:probe","axis":[1,0,0],"amp":20,"cycles":1,"start":0,"end":1}
@@ -119,7 +124,8 @@ fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths
     let mut r=bodies::walker("missing procedural authority");
     r["limbs"][0].as_object_mut().unwrap().remove("articulation");
     r["limbs"][1]["articulation"]["joints"]=json!([{"bend":[-30,80]},null]);
-    r["motion"]["clips"]=json!({"neutral":{"from":"rest","ground":false,"length":0.5,"tracks":{}},"reverse":{"copy":"walk","speed":-1,"mirror":true}});
+    r["motion"]["clips"]["neutral"]=json!({"from":"rest","ground":false,"length":0.5,"tracks":{}});
+    r["motion"]["clips"]["reverse"]=json!({"copy":"walk","speed":-1,"mirror":true});
     let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let e=format!("{:#}",gb_motion::posed_clips(&a,&rr,Some(&["walk".into(),"run".into()])).unwrap_err());
     assert!(e.contains("procedural IK")&&e.contains("undeclared")&&e.contains("unresolved")&&e.contains("missing explicit"),"{e}");
@@ -168,7 +174,7 @@ fn passive_arm_tip_needs_no_rotation_authority_for_a_position_only_request(){
     // Use an intentionally moving hand target on a short repeating idle
     // underlay. This suppresses unrelated stock breathing and gaze motion
     // (idle_rate=0), rather than widening the old seal head constraint.
-    r["motion"]=json!({"include":["point"],"clips":{"point":{"from":"idle","ground":false,
+    r["motion"]=json!({"include":["point"],"clips":{"point":{"from":"rest","ground":false,
         "length":1,"loop":true,"tracks":{"fin.hand":[[0,0.75,-0.2,-0.3],[0.5,0.55,0.15,-0.55],[1,0.75,-0.2,-0.3]]}}}});
     let rr=Recipe::from_value(r).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let table=gb_rig::joint_limits::JointTable::new(&a,&rr).unwrap();
@@ -190,13 +196,28 @@ fn passive_arm_tip_needs_no_rotation_authority_for_a_position_only_request(){
 #[test]
 fn reports_all_missing_baked_trunk_channels_in_one_selected_build(){
     let mut r=bodies::walker("missing trunk authority");
-    // The generated limbs have their actual full intentional declarations;
-    // omit the mobile trunk and tail only, so this measures the existing
-    // baked validation rather than preprojection leg refusal.
+    // Bake actual intentionally authored channels with their real ranges.
+    // Then check the same actual tracks against the geometry-only contract
+    // without those ranges, exercising post-bake aggregation independently
+    // of the earlier authored-request refusal and any stock behavior.
+    r["motion"]["include"]=json!(["walk","run"]);
+    for name in ["walk","run"] {r["motion"]["clips"][name]=json!({"from":"rest","ground":false,"length":1,"tracks":{
+        "bone:pelvis.translation":[[0,0,0,0],[1,0,0.1,0]],
+        "bone:chest.rotation":[[0,0,0,0],[1,10,0,0]],
+        "bone:head.rotation":[[0,0,0,0],[1,0,15,0]],
+        "bone:tail_0.rotation":[[0,0,0,0],[1,0,20,0]]}});}
+    let good=Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&good,&Default::default()).unwrap();
+    let clips=gb_motion::posed_clips(&asset,&good,None).unwrap();
     r["rig"].as_object_mut().unwrap().remove("constraints");
     r["limbs"][2].as_object_mut().unwrap().remove("articulation");
-    r["motion"]["include"]=json!(["walk","run"]);
-    let e=failure(&r,"missing-baked-trunk");
+    let absent=Recipe::from_value(r.clone()).unwrap();
+    let bare=gb_rig::assemble(&absent,&Default::default()).unwrap();
+    assert_eq!(asset.bones.len(),bare.bones.len());
+    for (a,b) in asset.bones.iter().zip(&bare.bones) {
+        assert_eq!((&a.name,a.parent,a.rest),(&b.name,b.parent,b.rest),"changed declaration must not alter bind geometry");
+    }
+    let e=gb_motion::intent::require_baked(&bare,&absent,&clips).unwrap_err().to_string();
     assert!(e.contains("peak actual violations")&&e.contains("clip walk")&&e.contains("clip run"),"{e}");
     for path in ["/rig/constraints/pelvis","/rig/constraints/chest","/rig/constraints/head","/rig/constraints/tail_0"]{
         assert!(e.contains(path),"{path}: {e}");

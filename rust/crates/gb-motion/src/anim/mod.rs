@@ -1,6 +1,4 @@
-//! The procedural animator: footprint
-//! planning for any number of legs, slither, swim, flight, wings, parts and
-//! role-based actions, recorded into looping clips.
+//! Mechanical support/pose solver and explicit animation authoring tools.
 pub mod animator;
 mod along;
 mod bone_tracks;
@@ -11,7 +9,6 @@ pub mod drift;
 pub(crate) mod clearance;
 pub mod gait;
 pub mod glide;
-mod fin_wave;
 pub(crate) mod hold;
 pub(crate) mod skin;
 pub(crate) mod grip;
@@ -24,5 +21,5 @@ pub mod record;
 pub mod rig;
 pub mod solve;
 
-pub use animator::{available_clips, bend_about, Animator};
+pub use animator::{bend_about, Animator};
 pub use rig::AnimRig;

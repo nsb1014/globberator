@@ -216,7 +216,7 @@ pub(super) fn report(
     duration: f64,
     feet: &[Foot],
     mass_center: Option<(usize, V3, &str)>,
-    slow_walk: bool,
+    scheduled_support: bool,
 ) -> Value {
     if meta["grounded"] == false || feet.is_empty() {
         return json!({"status":"inapplicable","reason": if feet.is_empty() {"no fitted foot markers"} else {"clip is airborne or aquatic"}});
@@ -339,14 +339,14 @@ pub(super) fn report(
     }
 
     let leg_length = feet.iter().map(|f| f.length).sum::<f64>() / feet.len() as f64;
-    let support = mass_center.filter(|_| slow_walk).map(|(carrier, offset, source)| {
+    let support = mass_center.filter(|_| scheduled_support).map(|(carrier, offset, source)| {
         let dynamic = meta["stabilityCriterion"] == "predictedCaptureRegion";
         let trajectory: Vec<_> = frames.iter().enumerate().map(|(i, frame)| {
             let joint = &frame[carrier];
             let carried = joint.basis.iter().zip(offset).fold(joint.position, |p, (&axis, weight)| add(p, scale(axis, weight)));
             ground.point(carried, i as f64 * dt, duration)
         }).collect();
-        // A straight, closed walk can borrow actual early landings from
+        // A straight, closed support cycle can borrow actual early landings from
         // the next cycle. Its travel-space displacement includes root motion
         // exactly once. Never extrapolate a turn or a one-shot action.
         let advance = sub(trajectory[steps], trajectory[0]);
@@ -411,7 +411,7 @@ pub(super) fn report(
     });
     json!({"status":"measured","space":"travel-compensated ground plane","travelSource":ground.source(),
         "feet":rows,"support":support.unwrap_or_else(||json!({"status":"unavailable","reason":
-            if slow_walk {"no mass center or carrier"} else {"no static support bound for this action"}})),
+            if scheduled_support {"no mass center or carrier"} else {"no explicit support schedule; use motion balance for this action"}})),
         "findings":findings})
 }
 

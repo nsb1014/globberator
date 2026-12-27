@@ -13,17 +13,6 @@ fn recipe(clip: Value) -> Value {
     // Authored chest rotations include a 40° key past the clip end
     // and small independent drift about the three axes.
     r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":60,"twist":[-25,25]});
-    if clip["base"]=="idle" || clip["from"]=="idle" {
-        // Only the explicit legless idle-underlay cases need the trunk's
-        // small lateral curvature and breathing displacement.
-        r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":25,"twist":[-15,15],
-            "translation":[[-0.15,0.15],[-0.05,0.05],[-0.05,0.05]]});
-        for name in ["waist","ribs"] {
-            r["rig"]["constraints"][name]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-15,15],
-                "translation":[[-0.08,0.08],[-0.02,0.02],[-0.03,0.03]]});
-        }
-        r["rig"]["constraints"]["chest"]["translation"]=json!([[-0.08,0.08],[-0.02,0.02],[-0.03,0.03]]);
-    }
     r["shapes"] = json!({"breath": {"ops": [{"op": "inflate", "mask": {"sphere": [0, 0.52, 0]}, "radius": 0.05, "falloff": 0.15, "strength": 0.05}]}});
     r["motion"] = json!({"include": ["act"], "clips": {"act": clip}});
     r
@@ -105,31 +94,50 @@ fn clip(clip: Value) -> anyhow::Result<gb_motion::clip::Clip> {
     Ok(gb_motion::build_clips(&asset, &r, None)?.into_iter().find(|c| c.name == "act").unwrap())
 }
 
-/// The largest difference between any two tracks of a pair of clips.
+/// Compare all local pose channels on the exact same baked clock. A still
+/// direct-rest clip may omit its identity rotations and carry only the
+/// mandatory constant GLB channel, so channel counts alone do not compare poses.
 fn differ(a: &gb_motion::clip::Clip, b: &gb_motion::clip::Clip) -> f64 {
-    use gb_motion::clip::Channel;
-    let flat = |c: &gb_motion::clip::Clip| -> Vec<f32> { c.tracks.iter().flat_map(|t| match &t.channel {
-        Channel::Rotation(v) => v.iter().flatten().copied().collect::<Vec<_>>(),
-        Channel::Translation(v) | Channel::Scale(v) => v.iter().flatten().copied().collect(),
-    }).collect() };
-    let (a, b) = (flat(a), flat(b));
-    assert_eq!(a.len(), b.len());
-    a.iter().zip(b).map(|(a, b)| (a - b).abs() as f64).fold(0.0, f64::max)
+    assert_eq!(a.duration, b.duration);
+    assert_eq!(a.times, b.times);
+    let asset = gb_rig::assemble(&Recipe::from_value(recipe(json!({"length": 1, "tracks": {}}))).unwrap(), &Default::default()).unwrap();
+    let rest = gb_motion::pose::Poser::new(&asset);
+    let sample = |c: &gb_motion::clip::Clip, t: f64| {
+        let mut q = rest.q.clone();
+        let mut p: Vec<V3> = rest.t.iter().map(|v| v.map(|x| x as f32 as f64)).collect();
+        let mut s = vec![[1.0; 3]; rest.len()];
+        c.sample(t, &mut q, &mut p, &mut s);
+        (q, p, s)
+    };
+    let mut largest: f64 = 0.0;
+    for &t in &a.times {
+        let (aq, ap, as_) = sample(a, t as f64);
+        let (bq, bp, bs) = sample(b, t as f64);
+        for (a, b) in aq.iter().zip(&bq) {
+            // The same quaternion and its negation describe one rotation.
+            // Retain the existing quaternion-component error tolerances.
+            let error = |sign: f64| a.iter().zip(b).map(|(x,y)| (x-sign*y).abs()).fold(0.0, f64::max);
+            largest = largest.max(error(1.0).min(error(-1.0)));
+        }
+        for (a, b) in ap.iter().chain(&as_).zip(bp.iter().chain(&bs)) {
+            largest = largest.max(a.iter().zip(b).map(|(x,y)| (x-y).abs()).fold(0.0, f64::max));
+        }
+    }
+    largest
 }
 
-/// Keys that fall between the drift's own are kept, in an action and over a base clip.
+/// Keys that fall between the drift's own are preserved on authored clips of different lengths.
 #[test]
 fn drift_keeps_the_keys_a_clip_already_has() {
     // One frame long, and between two steps of the drift.
     let pulse = |at: f64, w: f64, end: f64| json!({"bone:chest.rotation": [[0, 0, 0, 0], [at - w, 0, 0, 0], [at, 20, 0, 0], [at + w, 0, 0, 0], [end, 0, 0, 0]]});
-    let action = json!({"from":"idle","length": 2, "loop": false, "tracks": pulse(1.0 + 1.0 / 240.0, 1.0 / 240.0, 2.0)});
-    let frames = (clip(json!({"base": "idle", "overlay": {}})).unwrap().times.len() - 1) as f64;
-    let at = ((0.5 * frames) as usize..).map(|i| i as f64 / frames).find(|p| { let x = (p * 480.0).fract(); x > 0.3 && x < 0.7 }).unwrap();
-    let restyled = json!({"base": "idle", "overlay": pulse(at, 1.0 / frames, 1.0)});
-    let bare = |c: &Value| { let mut c = c.clone(); for f in ["tracks", "overlay"] { if c[f].is_object() { c[f] = json!({}); } } c };
+    let action = json!({"from":"rest","length": 2, "loop": false, "tracks": pulse(1.0 + 1.0 / 240.0, 1.0 / 240.0, 2.0)});
+    // A deliberately non-unit period and one-frame pulse on a looping clip.
+    let looped = json!({"from":"rest","length": 1.375,"loop":true,"tracks":pulse(165.0/240.0,1.0/240.0,1.375)});
+    let bare = |c: &Value| { let mut c = c.clone(); c["tracks"] = json!({}); c };
     // A key past the end still shapes what comes before it.
-    let past = json!({"from":"idle","length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [2, 40, 0, 0]]}});
-    for c in [action, restyled, past] {
+    let past = json!({"from":"rest","length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [2, 40, 0, 0]]}});
+    for c in [action, looped, past] {
         let plain = clip(c.clone()).unwrap();
         assert!(differ(&plain, &clip(bare(&c)).unwrap()) > 0.1, "the keys do something");
         let with = |by: Value| { let mut c = c.clone(); c["drift"] = json!({"bone:chest.rotation": {"by": by, "every": 0.25}}); clip(c).unwrap() };
@@ -144,9 +152,7 @@ fn drift_keeps_the_keys_a_clip_already_has() {
 fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
     for (mut c, says) in [
         (json!({"length": 1, "loop": false, "tracks": []}), "expected an object"),
-        (json!({"base": "idle", "overlay": 3}), "expected an object"),
         (json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[-0.5, 0, 0, 0], [1, 9, 0, 0]]}}), "at or after zero"),
-        (json!({"base": "idle", "overlay": {"bone:chest.rotation": [[0, 0, 0, 0], [1.5, 9, 0, 0]]}}), "0..1"),
     ] {
         let plain = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
         c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
@@ -156,4 +162,19 @@ fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
             assert!(e.contains(says) && e == plain, "{e}\n{plain}");
         }
     }
+}
+
+/// Continuous keys have their own period validation. Nonzero drift accepts
+/// only plain keys; combining the two malformed representations still fails.
+#[test]
+fn drift_cannot_override_an_invalid_continuous_loop() {
+    let mut c = json!({"length":1,"loop":true,"tracks":{"bone:chest.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1.5,9,0,0]]}}});
+    let error = |c: &Value| format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
+    let plain = error(&c);
+    assert!(plain.contains("continuous loop keys must fit its period 1"), "{plain}");
+    c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
+    assert_eq!(error(&c), plain);
+    c["drift"]["bone:chest.rotation"]["by"][0] = json!(1);
+    let active = error(&c);
+    assert!(active.contains("bone:chest.rotation already moves by something other than plain keys"), "{active}");
 }

@@ -19,13 +19,10 @@ an arm built against the chest or a thigh against its neighbor drags that skin a
   usually holds it close. A figure with arms is commonly built with them out and down, halfway between hanging and
   level. A folded wing or a tucked fin is built partly open.
 - **Bend elbows and knees a little** the way they fold, so that the joints know their direction.
-- **Make the usual stance in the clips.** For arms, a steady [`hand`](motion-controls.md#move-the-end-of-a-limb) in each
-  clip lowers them, over a generated clip too:
-
-  ```json
-  "stand": {"base": "idle", "overlay": {"arm.hand": [[0, 0.25, -0.9, 0.1], [1, 0.25, -0.9, 0.1]]}}
-  ```
-
+- **Make the usual stance in the clips.** Author the desired limb pose with
+  [joint tracks or timed hold/reach ops](motion-controls.md); this is distinct
+  from the construction pose. Declare the joint's limits and check skin at
+  the new angle.
 - **Move the limb before you slim it.** `check` warns with `restFusion` where a limb is grown to something past its
   root, and `joined` gives how far out along the limb, and how far is meant. If it goes too far, first turn the limb
   further out. Taper its inner side or move its mount only if that isn't enough. If the animal's upper limb really lies in the

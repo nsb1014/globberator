@@ -72,16 +72,16 @@ pub fn describe_examples() -> Value {
              "ops": [{"op": "add", "to": "parts", "item": {
                  "uid": "ear", "part": "prims", "mirror": true, "orient": "face",
                  "mount": {"bind": ["r0", "r1", 0.9], "theta": 35},
-                 "params": {"cap": "flop", "blend": 0.015, "chain": [[0, 0, 0], [0, 0.08, 0], [0, 0.17, 0]],
+                 "params": {"blend": 0.015, "chain": [[0, 0, 0], [0, 0.08, 0], [0, 0.17, 0]],
                      "shapes": [{"type": "loft", "rings": [[0, -0.01, 0, 0.03, 0.02], [0, 0.08, 0, 0.045, 0.016], [0, 0.17, 0, 0.012, 0.01]]}]}}}]},
             {"id": "jaw",
-             "summary": "A snout with a hinged lower jaw on the front of the trunk: cap mouth and a jaw hinge give the rig its bite and roar clips.",
+             "summary": "A snout with a hinged lower jaw on the front of the trunk: a jaw hinge provides an actuator for explicitly authored mouth movement.",
              "fields": "describe --part prims",
              "bones": ["snout", "snout_jaw"],
              "ops": [{"op": "add", "to": "parts", "item": {
                  "uid": "snout", "part": "prims",
                  "mount": {"bind": ["r0", "r1", 1.0], "theta": 90, "depth": 0.1},
-                 "params": {"cap": "mouth", "blend": 0.02,
+                 "params": {"blend": 0.02,
                      "hinges": {"jaw": {"pivot": [0, -0.02, 0.06], "axis": [1, 0, 0], "angle": 28, "role": "jaw"}},
                      "shapes": [{"type": "cone", "a": [0, 0.02, 0], "b": [0, 0.01, 0.26], "r": [0.07, 0.035]},
                                 {"type": "cone", "hinge": "jaw", "blend": 0.0, "a": [0, -0.055, 0.08], "b": [0, -0.06, 0.24], "r": [0.035, 0.018]}]}}}]}
@@ -125,10 +125,9 @@ fn generator_card(id: &str) -> Option<Value> {
                 "shapes": "the shape list (below); at least one",
                 "dynamics": "spring chain on the bones: freq, damping, inertia, drag, stiffen, maxDeg, gravity",
                 "contacts": "{name: [x, y, z]}: ground contact points",
-                "cap": "how built-in clips move the part: look (eye), flop, flap, sway, paddle, mouth (with a jaw hinge, for bite and roar), scan (an ear that turns with the look), hood (spreads for display), glide (a gliding skin). With no chain it gets a bone of its own",
                 "joint": "true gives a part without a chain one bone of its own at its root, so motion can turn it",
                 "slide": "{axis, range: [least, most]}: the part moves along a line between two distances from where it is built, by bone:NAME.slide tracks. Gives it a bone of its own",
-                "hinges": "{name: {pivot, axis, angle, role}}: moving pieces, each on its own bone uid_name. angle is the open angle in degrees about axis; role picks what opens it: jaw, grip, digit, fin, gill, spine, lure or eye. Bind shapes to one with hinge: name",
+                "hinges": "{name: {pivot, axis, angle, role}}: moving pieces, each on its own bone uid_name. angle is the open angle in degrees about axis; role identifies its anatomical function: jaw, grip, digit, fin, gill, spine, lure or eye. Author motion on the hinge explicitly. Bind shapes to one with hinge: name",
                 "orient (on the part, beside params)": "seats the part on the clay: its y axis grows out of the surface. surface (z along the body), face (z kept up), forward (z out of the surface), native (mount axes) or flush (as surface, but square to the real slope of the clay there, for pieces that lie along a body that swells or narrows). inset sinks it by a depth in recipe units. Also seats a part on an authored joint's socket (mount.socket)",
                 "row (on the part, beside params)": "{count, to}: many pieces from this one entry, named uid_1, uid_2, ... The part as written is the first; to holds the last one's numbers, or a list of stops with a t from 0 to 1",
                 "rootReach, pivot (on the part, beside params)": "as on a limb (describe --part chain): how far along its first bone the part blends into its host, and \"mount\" to keep its root joint where authored",
@@ -219,8 +218,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "shapes": "the prims shape list in the limb frame instead of round cones (describe --part prims). Shapes without bone are weighted along the chain; bone N binds one rigidly to the Nth bone, the last being the terminal that plants flat. A flipper is a short chain buried in the body wall with a broad blade on the terminal bone, not a leg with a paddle on the end",
                 "stance": "foot roll: plantigrade, digitigrade, unguligrade or point (the tip sets it by default)",
                 "bendLimits": "per inner joint limits; the rom sweep bends a limited joint between them. articulation also names joint axes and poses (docs/rig-controls.md)",
-                "motionCap": "extra built-in motion: paddle, or curl (adds the curl clip)",
-                "dynamics": "spring chain (freq, damping, inertia, drag, stiffen, maxDeg, gravity). Tails follow through by default; false turns it off. Clip reports list each chain's peak deflection under secondary",
+                "dynamics": "spring chain (freq, damping, inertia, drag, stiffen, maxDeg, gravity). Opt in on a chain explicitly; no implicit tail motion. Clip reports list each chain's peak deflection under secondary",
                 "motion": "motion role overrides"},
             "check": "rom RECIPE --joints BONE shows each joint bent, side-bent and twisted; render RECIPE --bone BONE shows the skin a bone owns",
             "source": "crates/gb-parts/src/limb.rs"}),
@@ -229,7 +227,7 @@ fn generator_card(id: &str) -> Option<Value> {
             "params": {"shapes": "the prims shape list, closed clay only", "arms": "2 to 64 directions (default 5). The first faces forward; two face left and right. Each end is a mount socket",
                 "armName": "socket and bone names, arm_0, arm_1, ... (default arm)", "rigid": "true keeps one bone; otherwise each arm bends on its own", "blend, tone, offset, pitch, yaw, roll": "as in prims"},
             "placement": {"mount": "{socket: arm_0} for limbs and parts on this body"},
-            "motion": "motion.locomotion pulse (a bell), crawl (a star) or paddling (a swimming disc) adds that clip to idle",
+            "motion": "Author motion.clips from the actual bone names. No implicit core motion.",
             "source": "crates/gb-rig/src/core_body.rs"}),
         _ => return None,
     })
@@ -402,7 +400,7 @@ fn unescape_pointer_token(raw: &str) -> Result<String> {
 
 /// Parse an `apply` path into segments. Accepts:
 /// - RFC 6901 JSON Pointer strings starting with `/` (dots stay literal, `~1` -> `/`, `~0` -> `~`)
-/// - Explicit segment arrays (`["motion", "clips", "canter", "overlay", "bone:tail_1.rotation"]`)
+/// - Explicit segment arrays (`["motion", "clips", "canter", "tracks", "bone:tail_1.rotation"]`)
 /// - Legacy dot-paths, where `\.` escapes a literal dot and `\\` escapes a backslash.
 /// Returns `(segs, is_dot_path)` where `is_dot_path` stays `true` for all dot-path strings
 /// (even when earlier segments contain escapes) so dotted-key splits are always checked.

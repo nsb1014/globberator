@@ -23,7 +23,7 @@ def engine(*args):
 
 
 def kept_delivery(parent):
-    """Generated locomotion on a plain trunk; no committed GLB or species fixture."""
+    """Explicit travel on a plain trunk; no committed GLB or species fixture."""
     control = {"format": "globberator.recipe", "version": 1, "name": "handoff-control",
                "clay": {"voxel": 0.04}, "scale": {"metersPerUnit": 0.4},
                "spine": [{"id": f"r{i}", "y": 0.4, "z": -0.6 + 0.3 * i, "w": 0.12, "h": 0.1}
@@ -35,7 +35,10 @@ def kept_delivery(parent):
                           "mount": {"bind": ["r0", "r3", i], "theta": -20, "depth": 0.9},
                           "segments": [[0.08, -0.16, 0.03], [0, -0.2, -0.03]],
                           "radii": [0.08, 0.055, 0.04], "rootBlend": 0.07} for i in range(2)],
-               "motion": {"fps": 30, "include": ["idle", "walk"], "walkSpeed": 0.35}}
+               "motion": {"fps": 30, "include": ["idle", "walk"], "clips": {
+                   "idle": {"length": 1, "tracks": {}, "ground": False},
+                   "walk": {"length": 1, "loop": True, "ground": False,
+                            "tracks": {}, "rootMotion": [[0,0,0,0,0], [1,0,0,0.35,0]]}}}}
     source = parent / "control.json"
     source.write_text(json.dumps(control))
     kept, delivery = parent / "kept", parent / "delivery"
@@ -111,7 +114,7 @@ def main():
         shaped = json.loads(recipe.read_text())
         x, y, z = 0, shaped["spine"][1]["y"] - shaped["spine"][1]["h"], shaped["spine"][1]["z"]
         shaped["shapes"] = {"belly": {"ops": [{"op": "inflate", "mask": {"sphere": [x, y, z]}, "radius": 0.02, "falloff": 0.1, "strength": 0.05}]}}
-        shaped["motion"]["clips"]["flap"]["overlay"] = {"shape:belly": [[0, 0], [0.5, 1], [1, 0]]}
+        shaped["motion"]["clips"]["flap"]["tracks"]["shape:belly"] = [[0, 0], [shaped["motion"]["clips"]["flap"]["length"] / 2, 1], [shaped["motion"]["clips"]["flap"]["length"], 0]]
         source = parent / "shaped.recipe.json"
         source.write_text(json.dumps(shaped))
         out = parent / "shaped"

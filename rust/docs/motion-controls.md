@@ -1,7 +1,7 @@
 # Move a creature
 
-To pose the whole body or place a hand, see [Pose the whole body](#pose-the-whole-body) and
-[Move the end of a limb](#move-the-end-of-a-limb).
+Author each action for the actual asset. Clip names have no mechanical meaning.
+Use joint tracks, [typed motion ops](motion-ops.md), [holds](holds.md), or optional [explicit support coordination](gaits.md).
 
 ## Move single bones
 
@@ -9,14 +9,15 @@ Use `globberator describe RECIPE.json` to find the exact bone names. A bone on
 a limb, an attached part or the spine can receive the same local offset on a
 ground, flight or swimming clip. Declare its [joint intent](skeleton.md#constraints) before requesting motion. Undeclared rotation/translation ranges are zero; use the scene root's separate root motion path for travel.
 
-For a named clip in `motion.clips`, supply `base` and `overlay` to layer
-offsets on a supported procedural clip. This fragment applies a traveling
-bend to explicitly declared spine joints.
+For a named clip in `motion.clips`, use `tracks` to author a motion
+from rest. This fragment applies a traveling bend to explicitly declared spine joints.
 
 ```json
 {
-  "base": "walk",
-  "overlay": {
+  "length": 1.24,
+  "loop": false,
+  "ground": false,
+  "tracks": {
     "bone:spine1.rotation": {
       "keys": [[0,0,0,0], [0.25,0,5,0], [0.5,0,0,0], [0.75,0,-5,0], [1,0,0,0]],
       "chain": ["spine2", "chest"],
@@ -28,10 +29,9 @@ bend to explicitly declared spine joints.
 ```
 
 - Direct bone keys use `[t,x,y,z]` in strictly increasing time order. In
-  `overlay`, time and delay are fractions of the recorded clip (0 to 1).
-  For a new action, omit `base` and put the keys in `tracks` in seconds.
-  `length` can trim or extend it. A looping action on an idle underlay breathes, unless it lasts under 3 seconds.
-  Then it stands still and looks straight ahead.
+  `tracks`, time and delay are in seconds. For an explicitly authored support
+  schedule, `overlay` uses fractions of the cycle (0 to 1).
+  `length` can trim or extend a direct clip. No unnamed or automatic motion is added.
 - Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
   recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
   keys under 180 degrees.
@@ -43,7 +43,7 @@ bend to explicitly declared spine joints.
 - `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
 - `chain` repeats the keys down the bones that follow, each `delay` later than the one before.
 - In a loop, make the last key match the first.
-- These offsets go on top of the clip's own pose, and springs run after them. They can lift a
+- These offsets start from rest or layer on an explicitly scheduled support cycle. Requested springs run after them. They can lift a
   planted foot; baked joint ranges are verified, not a proxy for natural motion.
   Inspect the clip and run `check` on the final export.
 
@@ -99,15 +99,12 @@ For a loop with a chain delay, set length to the time of the last key. Without i
 
 ## Start at the rig's rest pose
 
-An authored clip can choose its underlay with `from`: `rest` (the default),
-`idle`, `walk`, `run` or `crawl`. A walking underlay keeps stepping while
-the authored tracks play. `rest` starts directly from the resolved bind pose,
-without the stock stand, breathing, looking, gait, planted-foot IK or default
-tail spring. Direct bone, shape and driver tracks, typed ops and explicitly
-requested secondary chains still work; use `hold` to place a limb. Procedural
-body and hand tracks require a procedural underlay, not `rest`. The plan
-and exported clip report the actual underlay. The scene root is still
-reserved for the optional scene journey below; without one this route is in place.
+A direct authored clip starts from the resolved bind pose. Omit `from` or
+write `"from":"rest"`. No hidden stand, breathing, look, gait, planted-foot IK
+or tail spring is added. Direct bone, shape and driver tracks, typed ops and
+explicitly requested secondary chains work; use `hold` to place a limb, and
+declare the intended ground contact. The optional scene journey below is separate
+from local motion; without one this route is in place.
 
 ```json
 "roll_head": {"from":"rest", "length":2, "loop":true,
@@ -121,15 +118,14 @@ actual ground intervals if known.
 
 A body with no spine can also author rest motion on its actual hierarchy:
 core, radial arms, socket attachments and custom joint trees. Use rotation and
-translation bone tracks, direct shapes, timed keys or phase overlays, and
+translation bone tracks, direct shapes, timed keys, and
 optionally the root path below. Named/retimed copies work as before. No fake
 spine or procedural stroke is used; no footfall intent is inferred. This
 direct spineless route does not yet support drivers, procedural body/limb
 controls, slides, typed ops (including holds and plants), glides or layering.
 Joint limits and actual skin clearance can still be inspected; the tracks
 themselves are not IK or a contact solver. For a still rest clip give
-`"tracks": {}`, optionally with a length. Stock core idle and stroke clips are
-unchanged.
+`"tracks": {}`, optionally with a length. Core clips must also be declared and authored.
 
 ## Travel along an authored path
 
@@ -148,7 +144,7 @@ foot on a rig that supports
 hold ops. Both are baked at the
 clip's sample rate; yaw is authored unwrapped.
 The scene-root track is exported even without `--root-motion`, which
-still controls the old nominal-speed export for procedural clips.
+controls the travel export for an explicit scheduled support cycle.
 
 ```json
 "step": {"from":"rest","loop":true,
@@ -173,83 +169,76 @@ predefined gait is required.
 
 ## Pose the whole body
 
-Choose a procedural underlay such as `from: idle` for these tracks. They move the body and let the planted feet, knees and arms follow. Use them for a squat, a lean or a
-reach, and single bones for what they don't cover. Keys are `[t, value]`, in `tracks` or `overlay`:
+On axial rigs, these explicitly keyed generic controls can coordinate
+several joints in one edit. Use `[t, value]` rows in `tracks` (seconds)
+or a support schedule's `overlay` (cycle fractions). Nothing is triggered
+by the clip name. On a direct clip with `ground:true`, body controls keep
+the bind support contacts using IK, except explicit lifting actions. An
+off-ground pose carries the limbs with the body. Declare the joint ranges
+needed by every resulting motion, and check the actual pose and reach.
 
-```json
-"squat": {"from": "idle", "length": 2, "loop": true, "tracks": {
-  "crouch": [[0, 0], [0.8, 0.3], [1.3, 0.3], [2, 0]],
-  "body_pitch": [[0, 0], [0.8, 12], [1.3, 12], [2, 0]],
-  "arm.hand": [[0, 0.3, -0.8, 0.1], [0.8, 0.35, -0.3, 0.6], [1.3, 0.35, -0.3, 0.6], [2, 0.3, -0.8, 0.1]]}}
-```
-
-| Track | Unit | Above 0 |
+| Track | Unit | Positive value |
 | --- | --- | --- |
-| `crouch`, `body_lift` | leg lengths | `crouch` lowers the body and `body_lift` raises it. The feet stay. |
-| `jump` | 0 to 1 | Lifts the whole creature, feet too, by up to about 0.8 of its height at the hips. |
-| `body_pitch` | degrees | The front goes down and the rump up, about the hips. |
-| `body_roll` | degrees | Its left side goes up. |
-| `spine_arch` | degrees over the spine | Both ends go down, which makes a hump. Below 0 the back sags. |
-| `spine_bend` | degrees over the spine | Both ends go to its left. |
-| `spine_twist` | degrees | The front of the trunk rolls left side up, and the hips stay. The head turns part of the way back. |
-| `head_pitch` | degrees | The face goes down. The neck and chest share the turn. |
-| `head_yaw` | degrees | The face goes to its left. The body turns a quarter as far with it. |
-| `head_tilt` | degrees | The left of the head goes up. |
-| `tail_lift` | degrees over the tail | The tail goes up. |
-| `mouth` | 0 to 1 | Opens the jaws, as far as their own angle. |
-| `arms_up`, `reach` | 0 to 1 | Every arm goes up, or out in front. |
-| `wave`, `hand_to_mouth` | 0 to 1 | The first arm waves, or goes to the mouth. |
-| `shake`, `flap`, `coil` | 0 to 1 | The head shakes, parts with `cap` `flap` beat, or a legless body coils up. |
+| `crouch`, `body_lift` | leg lengths | Lowers or raises the body, respectively. |
+| `jump` | 0 to 1 | Lifts the body and feet by the value × max(0.6 × mean support-chain length, 0.8 × trunk hub vertical radius). Declare `ground:false` for airborne motion. |
+| `body_pitch` | degrees | Front goes down, rear up about the hips. |
+| `body_roll` | degrees | Left side goes up. |
+| `spine_arch` | degrees | Humps the spine, with both ends lower. |
+| `spine_bend` | degrees | Both ends turn toward the left. |
+| `spine_twist` | degrees | Front rolls left-side-up with hips steady. |
+| `head_pitch`, `head_yaw`, `head_tilt` | degrees | Face down, face left, or left side up; adjacent trunk motion may share the turn. |
+| `tail_lift` | degrees | Lifts the tail along its chain. |
+| `mouth` | 0 to 1 | Opens the declared jaw hinges by a fraction of their angle. |
+| `arms_up`, `reach` | 0 to 1 | Raises arms or reaches them forward. |
+| `grasp`, `finger_curl` | 0 to 1 | Drives the corresponding grip and digit hinges explicitly. |
+| `hand_to_mouth` | 0 to 1 | Moves the first arm toward a part marked `params.cap:"mouth"` with a jaw hinge, if present. |
 
-`grasp`, `finger_curl`, `hold`, `lift_hand`, `release` and `spread` work only in the generated clips `grasp`, `regrip`
-and `display`. To hold on to something, use a [hold](holds.md).
-
-A `crouch` deeper than the legs can fold is cut short, and one that is lifted too far leaves the feet behind. Look at
-the clip's planted feet.
+These are pose helpers, not prescribed choreography. Key only the controls
+you intend and use exact bone tracks or typed ops for motion not covered
+here. Use `rig pose` to check reach and deformation without baking motion,
+or [holds](holds.md) for a support that must stay at a specific point.
 
 ## Move the end of a limb
 
 | Track | Keys | What it does |
 | --- | --- | --- |
-| `LIMB.hand` | `[t, x, y, z]` | Puts the end of an arm, fin or other free limb at a point, and bends the joints to reach it. |
-| `LIMB.weight` | `[t, 0 to 1]` | How much of `hand` counts, against what the clip does with the limb. |
-| `LIMB.swivel` | `[t, degrees]` | Turns the elbow or knee about the line from the root to the end. Above 0, one that points forward goes outward and one that points back goes inward. |
-| `LIMB.hand_pitch`, `hand_yaw`, `hand_roll` | `[t, degrees]` | Turns the limb's last bone. |
+| `LIMB.hand` | `[t,x,y,z]` | Bends a free chain toward a target in its root's frame. |
+| `LIMB.weight` | `[t,0..1]` | How much the explicit hand target counts; requires a hand target. |
+| `LIMB.swivel` | `[t,degrees]` | Turns the elbow/knee about the root-to-end line, on a chain with at least three joints. |
+| `LIMB.hand_pitch`, `LIMB.hand_yaw`, `LIMB.hand_roll` | `[t,degrees]` | Rotates the terminal bone. |
 
-- **The point** is counted from the limb's own root, in lengths of the whole limb: `x` out to the limb's own side,
-  `y` up and `z` forward. It turns with the bone that carries the limb. `[0, -1, 0]` is an arm that hangs straight,
-  and `[0, 0, 0.7]` a hand held in front of its shoulder with the elbow bent.
-- **`arm_L.hand`** moves one side and `arm.hand` both, mirrored.
-- **The way there** is the shortest turn between two keys. Add a key where a hand must go around the body.
-- **To touch a place on the body,** use a [hold](holds.md#hold-onto-skin) on its skin. It needs no numbers for the hand.
-- **Legs that stand** take only `swivel`. Their feet are placed by the gait, or by [motion ops](motion-ops.md).
-- **Wings, tails, and any limb in flight or swimming** take none of these. Move their bones instead.
+The target is measured in lengths of the entire chain: X toward its own
+side, Y up, Z forward. A limb key such as `arm_L.hand` addresses one side;
+the UID `arm.hand` addresses both sides with mirroring. Legs accept swivel
+only as a limb channel; use explicit bone keys, IK holds or the support
+scheduler for foot placement. Positive swivel turns a forward-bending
+joint outward, a backward-bending joint inward.
 
-`globberator describe --motion RECIPE.json` gives this creature's limbs with their lengths, its leg length and the
-clips it can play.
+For exact target assistance, use `rig reach`, or author a
+[reach or hold op](motion-ops.md) on the actual limb. Check residuals and
+declare bend axes and signed limits rather than treating a requested point
+as evidence it is reachable. A scene-fixed foot with authored travel can
+be constrained by a scene [hold](holds.md); timed plant/release events verify
+actual contact.
 
-## Start from a generated clip
+`globberator describe --motion RECIPE.json` gives actual bones, limbs,
+contacts and declared clips. `rig resolve` reports resolved joint limits.
+Both commands report `limbs.restJoints` and contact points in the same
+assembled, ground-shifted recipe-unit frame as joint rest positions and
+scene hold coordinates. Their `restFrame.recipeToGroundOffset` identifies
+the post-assembly floor shift, not a full transform for fitted or
+cage-edited geometry; export metres additionally apply the resolved scale.
+Construction sockets, layout fits, anatomy and authored joint offsets
+retain their unlifted meaning.
 
-`idle`, `walk`, `run`, `hop`, `fly`, `glide`, `swim` and the others that `motion list` offers are
-generated from the skeleton. They are starting points. Use `motion.include` to select them for export
-(or `--clips` for a one-off command). With no include list, only names declared in
-`motion.clips` are exported; a recipe with neither exports its rig and mesh without animation.
-`motion list` still lists the available generated clips. They know the legs' lengths, not the animal's
-character, so watch each one at normal speed, then change its `style`, layer tracks on it with `base` and `overlay`, or
-[write the gait](gaits.md) yourself. For a supported stock animator clip, `motion.clips.walk.style`
-is shorthand for the same style on `motion.clips.walk` with `base: "walk"`. Generic scheduled clips and spineless core clips do not use this shorthand;
-use explicit gait controls or direct tracks instead.
+## Select authored clips
 
-- **Give the creature its real size** with `scale`, for example `{"measure": "height", "meters": 0.12}`. Then
-  small animals step, flap and swim faster than large ones. Without it, one recipe unit counts as a metre.
-- **`motion.walkSpeed`** is the walk's speed in recipe units per second. A slower walk takes fewer and shorter
-  steps. A tortoise needs it, because its short legs would otherwise scurry. If `style.frequency` is set, it decides
-  how often the legs step, and only the length of the step follows the speed. A speed the legs
-  cannot reach is lowered, and the clip's `dispatch.controls.walkSpeed` says to what and why.
-- **`style.bob`** scales how far the body rides up and down. With five legs or more it also rocks and sways. Use 0
-  for a body that glides level.
-- **In flight the legs fold up along the belly.** For another pose, such as a heron's trailing legs, give the limb
-  an `air` pose in `articulation`.
+`motion.include` selects declared clips for export (or use `--clips` for a
+one-off command). With no include list, all declarations in `motion.clips`
+are exported; if there are none, the output is a rigged mesh without animation.
+`motion list` lists the declared routes without baking them. Give each action
+a useful name, but do not expect that name to add any motion. Decide the
+timing and trajectory from the intended reference, not from a canned cycle.
 
 ## Small irregular motion
 
@@ -266,8 +255,8 @@ little, on top of whatever else the clip does with it:
 
 - **`by`** is the furthest it goes from its middle, in the track's own units: degrees, recipe units, or a 0 to 1 value
   for a `shape:`, a `driver:` or a weight.
-- **`every`** is about how long it goes one way before it turns: seconds, or a share of the clip when it has a
-  `base`. It is at most half the clip. A heavy animal needs a longer one.
+- **`every`** is about how long it goes one way before it turns: seconds, or a share of the clip when it has an
+  explicit `supportSchedule`. It is at most half the clip. A heavy animal needs a longer one.
 - **`chain`** lets the bones listed after it follow a little late, each with some movement of its own.
 - **`seed`** picks another wander. The same recipe always gives the same motion.
 - A loop closes. An action starts and ends on its own poses.
@@ -289,10 +278,9 @@ Say so with `ground`:
 | --- | --- |
 | `true` | Fails if the skin goes below the ground, or a planted foot slides or sinks. |
 | `false` | Has no ground to check, for swimming and flying. |
-| `[[from, to], ...]` | Checks only those times. They are seconds, or 0 to 1 in a clip with a `base`. |
-| left out | Checks the whole clip and only warns, unless an op in it plants a foot. |
+| `[[from, to], ...]` | Checks only those times. They are seconds, or cycle fractions in a clip with an explicit `supportSchedule`. |
+| left out | No ground intent inferred from the name; explicit contact operations and support schedules supply their intent. |
 
-- A clip with a `base` follows it: `walk` is on the ground and `swim` is not. Set `ground` to change that.
 - A copy follows its source, at the copy's own pace.
 - A belly or flank that should rest there needs a [pad](pads.md), which flattens it.
 - The ground is height 0. Water or a ledge at another height isn't checked.
@@ -310,7 +298,7 @@ every copy follows.
 
 | Key | Meaning |
 | --- | --- |
-| `copy` | The clip to play, built in or authored. It can be a copy itself, and it need not be exported. |
+| `copy` | The clip to play, declared in the same recipe. It can be a copy itself, and it need not be exported. |
 | `mirror` | `true` swaps left and right, footfalls and grips included. |
 | `speed` | Times as fast as the source. Below 0 plays it backwards. |
 | `length` | Seconds to fit the whole source into, instead of `speed`. |
@@ -328,7 +316,7 @@ every copy follows.
 - **Travel has its own times.** When the keys are uneven, `travelTimes` in the clip's metadata gives the second of each `travel` row.
   Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
-- A copy takes no `overlay` or `ops`.
+- A copy takes no `overlay`, `tracks` or `ops`; edit its declared source or author an independent action.
 
 ### Checking an exported joint contract
 

@@ -185,7 +185,8 @@ fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
     assert!(moved.iter().all(|m| *m > 2e-3), "{moved:?}");
 }
 
-/// A quick clip with few frames goes straight from one to the next, and two held wings can't follow that. More frames can.
+/// Two moving wing anchors can be held for an authored stroke, but not
+/// necessarily for a more demanding carrier turn with the same joint limits.
 #[test]
 fn hands_that_stray_are_refused_with_what_would_help() {
     let dir = scratch("hang-strays");
@@ -195,14 +196,31 @@ fn hands_that_stray_are_refused_with_what_would_help() {
     r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.7]);
     r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
     carried(&mut r,&["hindwing_1_L","hindwing_1_R"],&[0,1,2]);
-    let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
-    assert!(e.contains("hindwing_1_") && e.contains("motion.fps"), "{e}");
+    // The neutral authored wing stroke is now a feasible hold rather
+    // than inheriting extra turns from an implicit stock flight clip.
+    let feasible = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap();
+    for h in feasible["held"].as_array().unwrap() {
+        assert!(n(&h["straysM"]) <= n(&feasible["heldWithin"]["m"]) && n(&h["straysDeg"]) <= 1.0, "{feasible}");
+    }
     r["motion"]["fps"] = json!(60);
     let v = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap();
     for h in v["held"].as_array().unwrap() { assert!(n(&h["straysM"]) <= n(&v["heldWithin"]["m"]) && n(&h["straysDeg"]) <= 1.0, "{v}"); }
     assert_eq!((&v["loop"]["settled"], n(&v["loop"]["savedSeam"]["m"]) < 1e-5), (&json!(true), true), "{v}");
-    let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing", "--within", "0.00001"]).unwrap_err().to_string();
+    let strict = scratch("hang-strays-strict");
+    let e = run(&strict, &r, &["--clip", "flap", "--held", "hindwing", "--within", "0.00001"]).unwrap_err().to_string();
     assert!(e.contains("0.00001 m") && e.contains("--within"), "{e}");
+    assert!(!strict.join("recipe.json").exists(), "an unsafe correction must not be saved");
+    // A compound carrier turn (inside its authored rotation cone)
+    // requires preserving both moving wing frames, not just their points.
+    r["motion"]["clips"]["flap"]["tracks"]["bone:pelvis.rotation"] =
+        json!([[0,0,0,0],[0.5,25,0,20],[1.5,-25,0,-20],[2,0,0,0]]);
+    let blocked = scratch("hang-strays-carrier");
+    let e = run(&blocked, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
+    let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
+        .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
+    assert!(e.contains("hindwing_1_") && number_after("and turned ")>1.
+        && e.contains("raise --most, hold fewer, mend the clip"), "{e}");
+    assert!(!blocked.join("recipe.json").exists(), "an unsafe correction must not be saved");
 }
 
 /// Skin that isn't closed has no sure weight, wherever on the body it is.

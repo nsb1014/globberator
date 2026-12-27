@@ -93,6 +93,27 @@ limb's chain and mirror compactly. `globberator rig resolve RECIPE` reports
 the actual assembled `jointIntents` with their resolved frames and sources.
 A missing axis or reference frame does not imply a free joint.
 
+For several exact resolved joints that intentionally use the same range in
+recipe-world rest axes, write it once:
+
+```json
+{"rig":{"constraintGroups":[
+  {"joints":["neck_0","neck_1","neck_2"],
+   "constraint":{"type":"hinge","axis":[1,0,0],"min":-20,"max":30}}
+]}}
+```
+
+Use names from `rig resolve`; no wildcard, inferred descendants, shared
+anatomical axis, or default range is supplied. Each listed joint receives
+the same exact-name declaration, including any explicit translation/scale.
+An unlisted joint is unchanged. Duplicate names in one group, unknown
+joints, and competing declarations of the same rotation, translation or
+scale are errors (even if the values match). Separate channels may be
+declared independently; for a different range, leave that joint out of the
+group and declare it separately. Reports name each actual joint and the
+group constraint path.
+
+
 A tree can't hold a closed loop of bones, as a four-bar jaw needs. See
 [linked joints](links.md).
 

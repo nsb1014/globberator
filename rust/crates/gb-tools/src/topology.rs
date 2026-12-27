@@ -197,6 +197,11 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             rekey(named, at, &|k: &str| rename(k), &mut changed)?;
         }
     }
+    for (g, group) in next.pointer_mut("/rig/constraintGroups").and_then(Value::as_array_mut).into_iter().flatten().enumerate(){
+        for (i, joint) in group.get_mut("joints").and_then(Value::as_array_mut).into_iter().flatten().enumerate(){
+            if let Some(to)=joint.as_str().and_then(rename){*joint=json!(to);changed.push(format!("/rig/constraintGroups/{g}/joints/{i}"));}
+        }
+    }
     for (i, stroke) in next.pointer_mut("/skin/paint").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
         for (path, ptr) in [("bone", "/bone"), ("to", "/to"), ("region/bone", "/region/bone"), ("region/dominant", "/region/dominant")] {
             if let Some(v) = stroke.pointer_mut(ptr) {
@@ -584,6 +589,8 @@ pub fn reach(before: &gb_rig::Layout, after: &gb_rig::Layout, candidate: &Value,
     let constraints: Vec<&String> = names.iter().filter(|n| {
         after.skeleton.get(n).or_else(|| before.skeleton.get(n)).is_some_and(|x| x.constraint.is_some())
         || candidate["rig"]["constraints"].as_object().is_some_and(|c|c.contains_key(n.as_str()))
+        || candidate["rig"]["constraintGroups"].as_array().into_iter().flatten()
+            .any(|g|g["joints"].as_array().into_iter().flatten().any(|j|j.as_str()==Some(n.as_str())))
     }).collect();
     let mut weights = vec![];
     for (i, stroke) in candidate["skin"]["paint"].as_array().into_iter().flatten().enumerate() {

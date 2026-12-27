@@ -131,7 +131,7 @@ fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
         Some(_) => {}
         None => {}
     }
-    collect_fields(&mut out, &r["rig"], "/rig", &["spine", "pivots", "links", "glides", "constraints", "exportMetadata"]);
+    collect_fields(&mut out, &r["rig"], "/rig", &["spine", "pivots", "links", "glides", "constraints", "constraintGroups", "exportMetadata"]);
     for (i, row) in json::arr(&r["rig"], "spine").iter().enumerate() {
         collect_fields(&mut out, row, &format!("/rig/spine/{i}"), &["station", "name"]);
     }

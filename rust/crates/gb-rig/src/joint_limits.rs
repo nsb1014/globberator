@@ -463,6 +463,33 @@ impl JointTable {
                 rows[i].intent.apply(&d,IDENTITY_FRAME,&path,None)?;
             }
         }
+        // A group is only shorthand for exact-name declarations. Never
+        // infer a chain or choose its axes from anatomy or a joint name.
+        if let Some(raw)=recipe.get("rig").get("constraintGroups"){
+            let groups=raw.as_array().context("/rig/constraintGroups: expected an array of groups")?;
+            for (g,group) in groups.iter().enumerate(){
+                let path=format!("/rig/constraintGroups/{g}");
+                let object=group.as_object().with_context(||format!("{path}: expected an object"))?;
+                for key in object.keys(){
+                    ensure!(matches!(key.as_str(),"joints"|"constraint"),"{path}/{}: unknown field; use joints and constraint",gb_core::diagnostic::pointer(key));
+                }
+                let joints=group["joints"].as_array().with_context(||format!("{path}/joints: expected an array of exact resolved bone names"))?;
+                ensure!(!joints.is_empty(),"{path}/joints: name at least one actual joint");
+                let mut seen=std::collections::BTreeSet::new();
+                for (k,joint) in joints.iter().enumerate(){
+                    let member=format!("{path}/joints/{k}");
+                    let name=joint.as_str().with_context(||format!("{member}: expected an exact resolved bone name"))?;
+                    ensure!(seen.insert(name),"{member}: duplicate joint {name}");
+                    let &i=asset.bone_index.get(name).with_context(||format!("{member}: unknown resolved bone {name}; use rig resolve"))?;
+                    let source=format!("{path}/constraint");
+                    let d=joint_intent::read(&group["constraint"],name,&source,false)?;
+                    ensure!(d.rotation.is_some()||d.translation.is_some()||d.scale.is_some(),"{source}: empty declaration for {name}");
+                    ensure!(d.unresolved.is_empty(),"{source}: missing explicit {} for {name}",d.unresolved.join(", "));
+                    rows[i].intent.apply(&d,IDENTITY_FRAME,&source,None)
+                        .with_context(||format!("{member}: joint {name}, constraint at {source}"))?;
+                }
+            }
+        }
         for row in &rows{
             if let Some(loose)=&row.native_loose{
                 ensure!(row.intent.translation.source.is_none()&&matches!(row.intent.rotation,RotationIntent::Undeclared)

@@ -121,8 +121,8 @@ pub const ACTIONS: &[Action] = &[
 
     // The rig.
     Action { name: "rig inspect", writes: Files, does: "The skeleton, joint limits, clay and skin weights, drawn", kind: Look, reads: "a recipe", gives: "sheets of the skeleton, the clay, the weights and how each joint bends", time: "seconds", guide: "rig-inspect",
-        args: &[&[RECIPE, OUT, opt("joints", "a,b", "joints to look at"), num("top", "N", "how many joints to pick when none are named (4)")]],
-        ways: &[way("rig inspect RECIPE --out DIR", "See the skeleton inside the body", "bones joints skeleton rig pivot wrong place joint outside body inspect a joint limits weights")], ..NONE },
+        args: &[&[RECIPE, OUT, opt("joints", "a,b", "joints to look at"), num("top", "N", "how many joints to pick when none are named (4)"), flag("map-only", "quick numbered joint map and resolved range status without articulation sweeps")]],
+        ways: &[way("rig inspect RECIPE --out DIR", "See the skeleton inside the body", "bones joints skeleton rig pivot wrong place joint outside body inspect a joint limits weights"), way("rig inspect RECIPE --out DIR --map-only", "Find actual joint names for range declarations", "joint map numbered joint ids names declare range grouped constraints fixed undeclared stiff")], ..NONE },
     Action { name: "rig pose", writes: Files, does: "Pose joints at their extremes and measure the skin", kind: Measure, reads: "a recipe and poses", gives: "pictures, and how the skin stretched, thinned and folded", time: "seconds", guide: "rig-pose",
         args: &[&[RECIPE, SPEC, OUT]],
         ways: &[way("rig pose RECIPE --spec poses.json --out DIR", "See how a shoulder, hip or knee bends", "shoulder goes flat collapsed joint elbow knee hip bend pose extreme skin pinches candy wrapper volume loss test deformation before animating")], ..NONE },

@@ -94,16 +94,36 @@ fn clip(clip: Value) -> anyhow::Result<gb_motion::clip::Clip> {
     Ok(gb_motion::build_clips(&asset, &r, None)?.into_iter().find(|c| c.name == "act").unwrap())
 }
 
-/// The largest difference between any two tracks of a pair of clips.
+/// Compare all local pose channels on the exact same baked clock. A still
+/// direct-rest clip may omit its identity rotations and carry only the
+/// mandatory constant GLB channel, so channel counts alone do not compare poses.
 fn differ(a: &gb_motion::clip::Clip, b: &gb_motion::clip::Clip) -> f64 {
-    use gb_motion::clip::Channel;
-    let flat = |c: &gb_motion::clip::Clip| -> Vec<f32> { c.tracks.iter().flat_map(|t| match &t.channel {
-        Channel::Rotation(v) => v.iter().flatten().copied().collect::<Vec<_>>(),
-        Channel::Translation(v) | Channel::Scale(v) => v.iter().flatten().copied().collect(),
-    }).collect() };
-    let (a, b) = (flat(a), flat(b));
-    assert_eq!(a.len(), b.len());
-    a.iter().zip(b).map(|(a, b)| (a - b).abs() as f64).fold(0.0, f64::max)
+    assert_eq!(a.duration, b.duration);
+    assert_eq!(a.times, b.times);
+    let asset = gb_rig::assemble(&Recipe::from_value(recipe(json!({"length": 1, "tracks": {}}))).unwrap(), &Default::default()).unwrap();
+    let rest = gb_motion::pose::Poser::new(&asset);
+    let sample = |c: &gb_motion::clip::Clip, t: f64| {
+        let mut q = rest.q.clone();
+        let mut p: Vec<V3> = rest.t.iter().map(|v| v.map(|x| x as f32 as f64)).collect();
+        let mut s = vec![[1.0; 3]; rest.len()];
+        c.sample(t, &mut q, &mut p, &mut s);
+        (q, p, s)
+    };
+    let mut largest: f64 = 0.0;
+    for &t in &a.times {
+        let (aq, ap, as_) = sample(a, t as f64);
+        let (bq, bp, bs) = sample(b, t as f64);
+        for (a, b) in aq.iter().zip(&bq) {
+            // The same quaternion and its negation describe one rotation.
+            // Retain the existing quaternion-component error tolerances.
+            let error = |sign: f64| a.iter().zip(b).map(|(x,y)| (x-sign*y).abs()).fold(0.0, f64::max);
+            largest = largest.max(error(1.0).min(error(-1.0)));
+        }
+        for (a, b) in ap.iter().chain(&as_).zip(bp.iter().chain(&bs)) {
+            largest = largest.max(a.iter().zip(b).map(|(x,y)| (x-y).abs()).fold(0.0, f64::max));
+        }
+    }
+    largest
 }
 
 /// Keys that fall between the drift's own are preserved on authored clips of different lengths.
@@ -133,7 +153,6 @@ fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
     for (mut c, says) in [
         (json!({"length": 1, "loop": false, "tracks": []}), "expected an object"),
         (json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[-0.5, 0, 0, 0], [1, 9, 0, 0]]}}), "at or after zero"),
-        (json!({"length":1,"loop":true,"tracks":{"bone:chest.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1.5,9,0,0]]}}}), "loop"),
     ] {
         let plain = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
         c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
@@ -143,4 +162,19 @@ fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
             assert!(e.contains(says) && e == plain, "{e}\n{plain}");
         }
     }
+}
+
+/// Continuous keys have their own period validation. Nonzero drift accepts
+/// only plain keys; combining the two malformed representations still fails.
+#[test]
+fn drift_cannot_override_an_invalid_continuous_loop() {
+    let mut c = json!({"length":1,"loop":true,"tracks":{"bone:chest.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1.5,9,0,0]]}}});
+    let error = |c: &Value| format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
+    let plain = error(&c);
+    assert!(plain.contains("continuous loop keys must fit its period 1"), "{plain}");
+    c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
+    assert_eq!(error(&c), plain);
+    c["drift"]["bone:chest.rotation"]["by"][0] = json!(1);
+    let active = error(&c);
+    assert!(active.contains("bone:chest.rotation already moves by something other than plain keys"), "{active}");
 }

@@ -42,8 +42,8 @@ fn recipe(tracks: Value) -> Value {
     r
 }
 
-/// Only the explicit stock idle/slither overlay cases ask the whole trunk
-/// to move, and the walking curve has a larger lateral excursion.
+/// The authored trunk motion and spring control explicitly grant the
+/// channels their required ranges.
 fn base_authority(r:&mut Value,walking:bool) {
     let (hip_cone, chest_cone, x, y, z) = if walking {(40,65,0.25,0.10,0.08)} else {(20,50,0.15,0.05,0.04)};
     r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":hip_cone,"twist":[-15,15],
@@ -247,7 +247,7 @@ fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
     r["motion"]["drivers"]["wave"] = json!({"pair": true, "moves": {"bone:arm_0.rotation": {"keys": chain["keys"], "chain": ["arm_1_L", "arm_2_L"], "delay": 0.1}}});
     build(r.clone()).unwrap();
     r["motion"]["clips"]["held"] = json!({"length": 1, "ops": [{"id": "a", "op": "hold", "limb": "arm_L", "to": "scene"}, {"id": "b", "op": "hold", "limb": "arm_R", "to": "bone:arm_2_L"}, {"id": "c", "op": "lock", "chain": ["arm_0_L", "arm_1_L"]}]});
-    r["motion"]["clips"]["act"]["overlay"] = json!({"bone:arm_1_L.rotation": [[0, 0, 0, 0], [0.5, 5, 0, 0], [1, 0, 0, 0]]});
+    r["motion"]["clips"]["act"]["tracks"]["bone:arm_1_L.rotation"] = json!([[0, 0, 0, 0], [1, 5, 0, 0], [2, 0, 0, 0]]);
     let old = r.clone();
     let (next, changes) = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"})]).unwrap();
     assert_eq!(changes[0]["bones"]["arm_1_L"], "wing_1_L");
@@ -256,6 +256,7 @@ fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
     r = next;
     assert_eq!(r["motion"]["clips"]["held"]["ops"][1], json!({"id": "b", "op": "hold", "limb": "wing_R", "to": "bone:wing_2_L"}));
     assert_eq!(r["motion"]["drivers"]["tuck"]["moves"].as_object().unwrap().keys().collect::<Vec<_>>(), ["pose:wing_L"]);
+    assert_eq!(r["motion"]["clips"]["act"]["tracks"]["bone:wing_1_L.rotation"], json!([[0, 0, 0, 0], [1, 5, 0, 0], [2, 0, 0, 0]]));
     let mut crossed = old;
     r["motion"]["clips"].as_object_mut().unwrap().remove("held");
     assert_eq!(r["motion"]["drivers"]["wave"]["moves"]["bone:wing_0.rotation"]["chain"], json!(["wing_1_L", "wing_2_L"]));

@@ -77,23 +77,39 @@ fn a_copy_is_on_the_ground_when_its_source_is() {
 /// Letting go of a foot is not a promise to stand on it.
 #[test]
 fn only_a_plant_says_it_stands_on_the_ground() {
-    let said = |ops: Value, ground: Value| {
+    let said = |ops: Value, ground: Value, lift: f64| -> anyhow::Result<Value> {
         let mut r = bodies::six_legs("Six");
         r["clay"]["voxel"] = json!(0.03);
-        let mut c = json!({"from":"rest","length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
+        // Author the actual fore support at the measured floor. A rest
+        // clip does not inherit a crouch or silently settle its feet.
+        let initial = Recipe::from_value(r.clone())?;
+        let asset = gb_rig::assemble(&initial, &Default::default())?;
+        let rig = gb_motion::anim::AnimRig::from_asset(&asset, &initial)?;
+        let limb = rig.limbs.iter().find(|l| l.key == "fore_L").unwrap();
+        let root = &rig.names[limb.bones[0]];
+        let height = rig.rest[*limb.bones.last().unwrap()][1] + limb.sole_local[1];
+        let dy = lift - height;
+        r["rig"]["constraints"][root]["translation"] = json!([[0,0],[(-height).min(0.),(0.15-height).max(0.)],[0,0]]);
+        let mut c = json!({"from":"rest","length": 1, "tracks": {
+            "head_pitch": [[0, 0], [0.5, 5], [1, 0]],
+            (format!("bone:{root}.translation")): [[0,0,dy,0],[1,0,dy,0]]}, "ops": ops});
         if !ground.is_null() { c["ground"] = ground; }
         r["motion"]["include"] = json!(["act"]);
         r["motion"]["clips"] = json!({"act": c});
-        let r = Recipe::from_value(r).unwrap();
-        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-        let report = gb_motion::build_clips(&asset, &r, Some(&["act".to_string()])).unwrap()[0].report.clone();
+        let r = Recipe::from_value(r)?;
+        let report = gb_motion::build_clips(&asset, &r, Some(&["act".to_string()]))?[0].report.clone();
         assert!(!report["typedContacts"].as_array().unwrap().is_empty());
-        report["grounded"] == true
+        Ok(report)
     };
     let release = json!([{"id": "let", "op": "release", "limb": "fore_L", "at": 0.5}]);
-    assert!(!said(release.clone(), Value::Null));
-    assert!(said(release, json!(true)));
-    assert!(said(json!([{"id": "down", "op": "plant", "limb": "fore_L", "at": 0.1}]), Value::Null));
+    assert_eq!(said(release.clone(), Value::Null, 0.).unwrap()["grounded"], false);
+    assert_eq!(said(release, json!(true), 0.).unwrap()["grounded"], true);
+    let plant = json!([{"id": "down", "op": "plant", "limb": "fore_L", "at": 0.1}]);
+    let report = said(plant.clone(), Value::Null, 0.).unwrap();
+    assert_eq!(report["grounded"], true);
+    assert_eq!(report["typedContacts"][0]["verified"], true);
+    let err = said(plant, Value::Null, 0.15).unwrap_err().to_string();
+    assert!(err.contains("not planted") && err.contains("Plant and release check the baked contact; they do not hold the foot"), "{err}");
 }
 
 #[test]

@@ -99,11 +99,9 @@ fn tag(r: &mut Value) {
 /// skin there with a hand. Its rump swings and its neck bulges as it turns.
 fn swimmer() -> Value {
     let mut r = seal();
-    // The separate stock-idle head-turn comparison intentionally retains
-    // the ordinary centered axial carrier sway (same seal body as the
-    // calibrated soft-press controls). Its first skeletal root is named
-    // tail; this X displacement is global body positioning, not a moving
-    // anatomical tail attachment.
+    // Its first skeletal root is named tail; this X translation allowance
+    // is global body positioning, not a moving anatomical tail attachment.
+    // The explicitly authored head-only free clip must not use it.
     r["rig"]["constraints"]["tail"]["translation"][0]=json!([-0.08,0.08]);
     let mut arm = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.12, 0.05, -0.2], [0.02, -0.05, -0.25], [0, 0, -0.04]]), json!([0.03, 0.025, 0.02, 0.015]));
     arm["mirror"] = json!(false);
@@ -143,17 +141,24 @@ fn walker() -> Value {
     r["rig"]["glides"] = json!({"scapula": {"bone": "fore_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.05, 0.05]}}});
     r["soft"] = json!({"side": {"by": ["hind"], "depth": 0.09}});
     r["loose"] = json!({"jowl": {"host": "head", "mask": {"sphere": [0, 0.55, 0.6]}, "radius": 0.05, "falloff": 0.08}});
-    r["shapes"] = json!({"haunch": {"pair": true, "follow": {"bones": ["hind_0"], "by": [-75, 20, 0]}, "ops": [{"op": "inflate", "mask": {"sphere": [0.17, 0.62, -0.5]}, "radius": 0.01, "falloff": 0.08, "strength": 0.015}]}});
+    r["shapes"] = json!({"haunch": {"pair": true, "follow": {"bones": ["hind_0"], "by": [-60, -14, 17]}, "ops": [{"op": "inflate", "mask": {"sphere": [0.17, 0.62, -0.5]}, "radius": 0.01, "falloff": 0.08, "strength": 0.015}]}});
     let clip = &mut r["motion"]["clips"]["press"];
     clip["ground"] = json!(true);
+    // This is the explicit deep thigh fold also used for the corrective
+    // contact control: the old stock standing pose no longer adds flexion.
+    // Make the proximal and distal bends deliberate so the skin has a
+    // substantial overlap to resolve even with the following shape.
+    clip["tracks"]["bone:hind_0_L.rotation"] = common::press(-60.0, -14.0, 17.0);
+    clip["tracks"]["bone:hind_1_L.rotation"] = common::press(75.0, -30.0, -47.0);
+    clip["tracks"]["bone:hind_2_L.rotation"] = common::press(-26.0, -2.0, 8.0);
     clip["tracks"]["bone:fore_0_L.glide"] = json!([[0, 0], [0.4, 0], [0.8, 0.04], [1.2, 0.04], [1.6, 0], [2, 0]]);
     clip["tracks"]["bone:head.rotation"] = common::press(25.0, 25.0, 0.0);
     clip["ops"] = json!([{"id": "t", "op": "hold", "bone": "tag", "to": "skin:body", "at": [0.21, 0.6, -0.22], "turn": true, "end": 2}]);
     r
 }
 
-/// A short loop stands still in the middle of the idle, and not at a look aside, so what is keyed
-/// the same on both sides is the same on both sides.
+/// A short authored loop begins symmetrically and does not inherit a look aside,
+/// so what is keyed the same on both sides is the same on both sides.
 #[test]
 fn a_short_loop_starts_out_straight() {
     let mut r = sitter();
@@ -239,9 +244,13 @@ fn they_all_work_in_one_clip() {
         // skin are in both files.
         let worst = f.times("free").iter().map(|t| { let (a, b) = (f.skin("free", 0, *t), hard.skin("free", 0, *t)); assert_eq!(a.p.len(), b.p.len()); a.p.iter().zip(&b.p).map(|(a, b)| len(sub(*a, *b))).fold(0.0, f64::max) }).fold(0.0, f64::max);
         println!("{name} free: {worst:.5} from what it is without");
-        // It rests with its legs a little bent, or its neck if it has no legs. What follows them shows that much.
-        let share = f.clip("free")["shapes"].as_object().unwrap().values().map(|w| w[1].as_f64().unwrap()).fold(0.0, f64::max);
-        assert!(share < 0.3 && worst < 1e-3 + 0.02 * share, "{name}: {worst} with {share}");
+        // The authored head-only clip has neither hind-leg nor neck
+        // motion, so the following shape is exactly inactive. The report
+        // intentionally omits inactive shapes; a missing row on the
+        // active press, in contrast, would hide a failed correction.
+        assert!(f.clip("free").get("shapes").is_none() && worst < 1e-3, "{name}: {worst}, {}", f.clip("free"));
+        let shape = if name == "swimmer" { "nape" } else { "haunch" };
+        assert!(told["shapes"].as_object().unwrap().iter().any(|(k, w)| k.starts_with(shape) && w[1].as_f64().unwrap() > 0.001), "{name}: missing active {shape}: {}", told["shapes"]);
         println!("{name}: {} KB, {} without soft skin and shapes", f.bytes.len() / 1024, hard.bytes.len() / 1024);
     }
 }

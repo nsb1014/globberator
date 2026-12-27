@@ -15,8 +15,15 @@ fn body(depth: f64, radii: Value) -> Value {
     let standing=common::sitter();
     r["rig"]["constraints"]=standing["rig"]["constraints"].clone();
     r["limbs"][0]["articulation"]=standing["limbs"][1]["articulation"].clone();
-    let swing = |a: f64| json!([[0, 0, 0, 0], [1, a, 0, 0], [2, 0, 0, 0]]);
-    common::clip(&mut r, json!({"bone:fore_0_L.rotation": swing(-30.0), "bone:fore_0_R.rotation": swing(-30.0)}));
+    // Give the standing fixture its own flexed leg pose, with a 30°
+    // shoulder excursion about it and constant elbow flexion. No stock
+    // pose is inherited by this clip.
+    let swing = json!([[0,15,0,0],[1,-15,0,0],[2,15,0,0]]);
+    let elbow = json!([[0,-30,0,0],[2,-30,0,0]]);
+    common::clip(&mut r, json!({
+        "bone:fore_0_L.rotation": swing, "bone:fore_0_R.rotation": swing,
+        "bone:fore_1_L.rotation": elbow, "bone:fore_1_R.rotation": elbow
+    }));
     r
 }
 fn seated() -> Value { body(0.5, json!([0.1, 0.07, 0.045, 0.035])) }
@@ -48,7 +55,7 @@ fn a_seated_shoulder_swells_from_the_ribs_and_swings_whole() {
     let start = common::glb_world_at(&file, Some("press"), 0.0);
     assert_eq!(skin.meshes.len(), 3);
     for (lod, (m, out)) in skin.meshes.iter().zip(&stuck.meshes).enumerate() {
-        // The clip plays on the standing pose, which is a little lower. Take that off.
+        // Remove only the whole-body translation; measure the shoulder itself.
         let down = sub(pose["pelvis"].0, skin.binds[skin.joints.iter().position(|j| j == "pelvis").unwrap()]);
         let posed: Vec<V3> = (0..m.positions.len()).map(|v| sub(skin.posed(m, v, &pose), down)).collect();
         let kept = volume(&posed, m) / volume(&m.positions, m);
@@ -66,13 +73,19 @@ fn a_seated_shoulder_swells_from_the_ribs_and_swings_whole() {
             let swung = ((0..3).map(|k| dot(from[k], axes[k])).sum::<f64>() * 0.5 - 0.5).acos().to_degrees();
             assert!((swung - 30.0).abs() < 0.5, "{bone} swung {swung}");
             let turned = |p: V3| { let d = sub(p, h); sub((0..3).fold(*at, |q, k| add(q, scale(axes[k], d[k]))), down) };
-            let (mut seen, mut worst) = ([0; 2], 0.0f64);
-            for ((p, q), on) in m.positions.iter().zip(&posed).zip(&m.regions) {
-                if *on == format!("fore_{}", side.0) && side.1 * (p[0] - h[0]) > 0.03 && (0.12..0.18).contains(&(h[1] - p[1])) { seen[0] += 1; worst = worst.max(len(sub(*q, turned(*p)))); assert!(worst < 0.03, "lod {lod} {}: {p:?} went to {q:?}", side.0); }
+            let (mut seen, mut worst, mut moved) = ([0; 2], 0.0f64, 0.0f64);
+            let start_down = sub(start["pelvis"].0, skin.binds[skin.joints.iter().position(|j| j == "pelvis").unwrap()]);
+            for (i, ((p, q), on)) in m.positions.iter().zip(&posed).zip(&m.regions).enumerate() {
+                if *on == format!("fore_{}", side.0) && side.1 * (p[0] - h[0]) > 0.03 && (0.12..0.18).contains(&(h[1] - p[1])) {
+                    seen[0] += 1;
+                    worst = worst.max(len(sub(*q, turned(*p))));
+                    moved = moved.max(len(sub(*q, sub(skin.posed(m, i, &start), start_down))));
+                    assert!(worst < 0.03, "lod {lod} {}: {p:?} went to {q:?}", side.0);
+                }
                 if p[2] - h[2] < -0.3 { seen[1] += 1; assert!(len(sub(*q, *p)) < 0.002, "lod {lod} {}: {p:?} went to {q:?}", side.0); }
             }
-            println!("lod {lod} {}: {seen:?} worst {worst:.4}", side.0);
-            assert!(seen.iter().all(|n| *n > 5), "{seen:?}");
+            println!("lod {lod} {}: {seen:?} worst {worst:.4}, moved {moved:.4}", side.0);
+            assert!(seen.iter().all(|n| *n > 5) && moved > 0.06, "{seen:?}, moved {moved}");
         }
     }
     // Bent every way it can go, neither shoulder loses or folds enough to be warned about.

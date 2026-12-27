@@ -305,8 +305,8 @@ pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnost
         Err(e) => out.push(e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("recipe.invalidField", recipe.name(), "/motion/corrections", e.to_string(), "Correct the row"))),
         Ok(rows) => for c in rows {
             for (b, _) in c.bones.iter().filter(|b| !layout.bones.iter().any(|x| x.name == b.0)) { out.push(Diagnostic::error("rig.orphanBinding", b, format!("{}/bones/{}", c.path, gb_core::diagnostic::pointer(b)), "no bone has this name", "Name a bone of the creature, or run motion clear again")); }
-            if recipe.get("motion")["clips"].get(&c.clip).is_none() && !j::arr(recipe.get("motion"), "include").iter().any(|i| i == c.clip.as_str()) {
-                out.push(Diagnostic::error("motion.unknownClip", &c.clip, format!("{}/clip", c.path), "no clip has this name", "Use a clip in motion.clips or motion.include, or remove the correction"));
+            if recipe.get("motion")["clips"].get(&c.clip).is_none() {
+                out.push(Diagnostic::error("motion.unknownClip", &c.clip, format!("{}/clip", c.path), "no clip has this name", "Use a declared clip in motion.clips, or remove the correction"));
             }
         },
     }
@@ -316,8 +316,8 @@ pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnost
                 out.push(Diagnostic::error("rig.orphanBinding", n, format!("{}/between/{k}", m.path), "no part or bone has this name", format!("Use a part ({}), or bone:NAME for the skin a bone moves", layout.regions.join(", "))));
             }
         }
-        for (k, c) in m.clips.iter().enumerate().filter(|(_, c)| recipe.get("motion")["clips"].get(c.as_str()).is_none() && !j::arr(recipe.get("motion"), "include").iter().any(|i| i == c.as_str())) {
-            out.push(Diagnostic::error("motion.unknownClip", c, format!("{}/clips/{k}", m.path), "no clip has this name", "Use a clip in motion.clips or motion.include, or leave clips out for all of them"));
+        for (k, c) in m.clips.iter().enumerate().filter(|(_, c)| recipe.get("motion")["clips"].get(c.as_str()).is_none()) {
+            out.push(Diagnostic::error("motion.unknownClip", c, format!("{}/clips/{k}", m.path), "no clip has this name", "Use a declared clip in motion.clips, or leave clips out for all of them"));
         }
     }
     out
@@ -336,7 +336,7 @@ fn held(recipe: &Recipe, clips: &[String]) -> (Vec<Meant>, Vec<Value>) {
             let by = o["limb"].as_str().or(o["bone"].as_str()).unwrap_or("");
             let ramp = j::f(o, "ramp", 0.0);
             let span = (j::f(o, "start", 0.0) + ramp, j::f(o, "end", j::f(c, "length", f64::INFINITY)) - ramp);
-            let why = if c["base"].is_string() { Some("its times are shares of the clip it restyles") }
+            let why = if c["supportSchedule"].is_object() { Some("its times are fractions of the authored support cycle") }
                 else if o["gap"].as_f64().is_some_and(|g| g != 0.0) { Some("it keeps a gap at one place, which says nothing of the rest of the limb") }
                 else if o["limb"].is_null() || o.get("point").is_some() { Some("it holds one place and not a limb") }
                 else if j::f(o, "weight", 1.0) < 1.0 || span.0 >= span.1 { Some("it is never firm") } else { None };

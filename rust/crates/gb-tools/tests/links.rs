@@ -129,14 +129,16 @@ fn piston() -> Value {
     r["rig"]["constraints"].as_object_mut().unwrap().remove("beak");
     r["rig"]["constraints"]["crank"]=json!({"type":"hinge","axis":[1,0,0],"min":-180,"max":180});
     // This particular control deliberately checks the piston in the
-    // coordinates of an idling, swaying torso rather than world space.
-    r["motion"]["clips"]["bite"]["from"]=json!("idle");
+    // coordinates of an explicitly swaying torso rather than world space.
+    r["motion"]["clips"]["bite"]["from"]=json!("rest");
     r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
         "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]});
     r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-10,10],
         "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]});
     r["rig"]["links"] = json!({"engine": {"axis": [1, 0, 0], "follow": ["rod", "rider"], "pins": [{"at": "rider", "joins": ["rod", "rider"]}]}});
-    r["motion"]["clips"]["bite"]["tracks"] = json!({"bone:crank.rotation": [[0, 0, 0, 0], [0.25, 90, 0, 0], [0.5, 180, 0, 0], [0.75, 270, 0, 0], [1, 360, 0, 0]]});
+    r["motion"]["clips"]["bite"]["tracks"] = json!({"bone:crank.rotation": [[0, 0, 0, 0], [0.25, 90, 0, 0], [0.5, 180, 0, 0], [0.75, 270, 0, 0], [1, 360, 0, 0]],
+        "bone:pelvis.rotation": [[0,0,0,0],[0.5,5,8,0],[1,0,0,0]],
+        "bone:pelvis.translation": [[0,0,0,0],[0.5,0.06,0.015,0],[1,0,0,0]]});
     r
 }
 

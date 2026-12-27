@@ -159,7 +159,7 @@ the row another name.
 
 ## Optional water or air loads
 
-Start from an authored free-motion clip, not a gait to be generated. Use
+Start from an authored free-motion clip. Use
 [motion fluid](fluid.md) first to see estimated pressure, buoyancy and
 which parts carry the load. Then, only if it helps a selected flexible
 part, try:

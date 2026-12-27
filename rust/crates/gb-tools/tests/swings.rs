@@ -69,12 +69,27 @@ fn a_hanging_rod_swings_at_the_pace_of_its_length_in_the_file() {
     }
 }
 
-/// The spring that a tail has by default isn't in it twice: with it or without, the file is the same. Nothing else moves,
+/// A purely authored periodic carrier excitation: intentionally not a gait.
+fn tail_excitation(period:f64) -> Value {
+    let keys:Vec<_>=(0..=16).map(|i|{
+        let u=i as f64/16.;
+        let a=std::f64::consts::TAU*u;
+        json!([u*period,0.07*a.sin(),0.018*(1.-a.cos()),0.025*a.sin()])
+    }).collect();
+    json!({"from":"rest","length":period,"loop":true,"ground":false,
+        "tracks":{"bone:pelvis.translation":keys}})
+}
+fn opt_in_tail_spring(r:&mut Value) {
+    let tail=r["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="tail").unwrap();
+    tail["dynamics"]=json!({"freq":1.2,"damping":0.75,"inertia":0.6,"drag":1.0,"stiffen":1.0,"maxDeg":10.0,"gravity":0.0});
+}
+/// The spring explicitly chosen for a tail isn't applied twice: with or without it, the file is the same. Nothing else moves,
 /// a loop closes, and a second run takes the place of the first.
 #[test]
 fn it_replaces_the_spring_and_leaves_the_rest_alone() {
     let mut r = bodies::walker("swing");
-    r["motion"] = json!({"include": ["walk", "idle"]});
+    r["motion"] = json!({"include":["walk","idle"],"clips":{"walk":tail_excitation(0.8),"idle":{"from":"rest","length":1,"loop":true,"ground":false,"tracks":{}}}});
+    opt_in_tail_spring(&mut r);
     let with = scratch("swing-with");
     let v = swing(&with, &r, &["--clip", "walk", "--part", "tail"]).unwrap();
     assert_eq!(v["insteadOf"], json!(["tail"]), "{v}");
@@ -135,8 +150,7 @@ fn a_limp_leg_keeps_to_its_limits() {
     r["limbs"][1]["articulation"]["last"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
     r["limbs"][1]["articulation"]["joints"]=json!([
         {"bend":[0,160],"axis":lower_axis},{"bend":[-150,0],"axis":pastern_axis}]);
-    r["motion"] = json!({"include": ["idle"], "clips": {"tip": {"length": 3, "ground": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [1, 70, 0, 0], [3, 70, 0, 0]]}}}});
-    r["motion"]["include"] = json!(["tip"]);
+    r["motion"] = json!({"include": ["tip"], "clips": {"tip": {"length": 3, "ground": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [1, 70, 0, 0], [3, 70, 0, 0]]}}}});
     let bend = |r: &Value, name: &str| {
         let dir = scratch(name);
         swing(&dir, r, &["--clip", "tip", "--part", "hind", "--limp", "--damping", "0.6"]).unwrap();
@@ -166,7 +180,7 @@ fn a_limp_leg_keeps_to_its_limits() {
 #[test]
 fn it_says_what_it_cannot_swing() {
     let mut r = bodies::walker("swing-no");
-    r["motion"] = json!({"include": ["walk"]});
+    r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(0.8)}});
     let dir = scratch("swing-no");
     let no = |more: &[&str]| format!("{:#}", swing(&dir, &r, more).unwrap_err());
     for (more, says) in [
@@ -188,7 +202,7 @@ fn it_says_what_it_cannot_swing() {
 #[test]
 fn both_sides_swing_at_every_detail_level_and_the_ground_is_told() {
     let mut r = bodies::walker("swing-sides");
-    r["motion"] = json!({"include": ["hang"], "clips": {"hang": {"length": 2, "loop": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [0.6, -25, 0, 0], [2, -25, 0, 0]]}}}});
+    r["motion"] = json!({"include": ["hang"], "clips": {"hang": {"length": 2, "loop": false, "ground":true, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [0.6, -25, 0, 0], [2, -25, 0, 0]]}}}});
     let dir = scratch("swing-sides");
     let v = swing(&dir, &r, &["--clip", "hang", "--part", "fore", "--limp", "--damping", "0.4"]).unwrap();
     let read = |p: PathBuf| gb_core::Recipe::load(&p).unwrap();
@@ -272,7 +286,8 @@ fn a_ball_joint_stays_in_its_cone_in_the_file() {
 #[test]
 fn the_end_of_a_springy_tail_rides_on_what_is_left_of_it() {
     let mut r = bodies::walker("swing-end");
-    r["motion"] = json!({"include": ["walk"]});
+    r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(0.8)}});
+    opt_in_tail_spring(&mut r);
     let tail = ["pelvis", "tail_0", "tail_1", "tail_2"];
     let ask = ["--clip", "walk", "--part", "tail_2", "--freq", "4"];
     let dir = scratch("swing-end");
@@ -377,7 +392,7 @@ fn it_refuses_what_it_would_have_to_guess() {
     r["physics"] = json!({"parts": [{"on": "rod", "mass": 0.4}]});
     assert_eq!(swing(&scratch("swing-open-given"), &r, &ask).unwrap()["pieces"][0]["kg"], 0.4);
     let mut r = bodies::walker("swing-never");
-    r["motion"] = json!({"include": ["walk"]});
+    r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(1./1.76)}});
     let e = format!("{:#}", swing(&scratch("swing-never"), &r, &["--clip", "walk", "--part", "tail", "--freq", "1.76", "--damping", "0.02"]).unwrap_err());
     assert!(e.contains("still doesn't repeat") && e.contains("--damping"), "{e}");
 }
@@ -407,18 +422,28 @@ fn it_says_when_it_looked_at_the_ground() {
 fn a_turning_loop_throws_it_outwards() {
     let mut r = bodies::walker("swing-turn");
     declare_limp_tail(&mut r);
-    r["motion"] = json!({"include": ["run", "run_turn_left", "run_turn_right"]});
+    let path=|turn:f64| {
+        let keys:Vec<_>=(0..=30).map(|i|{
+            let t=i as f64/30.;
+            let a=t*turn*1.0_f64;
+            let (x,z)=if turn==0. {(0.,3.*t)}else{(3./turn*(1.-a.cos()),3./turn*a.sin())};
+            json!([t,x,0,z,a.to_degrees()])
+        }).collect();
+        json!({"from":"rest","length":1,"loop":true,"ground":false,"rootMotion":keys})
+    };
+    r["motion"]=json!({"include":["run","run_turn_left","run_turn_right"],"clips":{
+        "run":path(0.),"run_turn_left":path(1.),"run_turn_right":path(-1.)}});
     let weights = scratch("swing-turn-scale");
     write_json(&weights.join("r.json"), &r);
     let m = cli(&["rig", "mass", weights.join("r.json").to_str().unwrap()]).unwrap()["metersPerUnit"].as_f64().unwrap();
-    // How far sideways the tail hangs for each unit down, over the loop, and how far a still one would. The gallop shakes this one up
-    // and down too, which holds it a little nearer to straight down.
+    // How far sideways the tail hangs for each unit down in the carrier
+    // frame, versus the centripetal acceleration of the actual root path.
     let lean = |clip: &str| {
         let dir = scratch(&format!("swing-{clip}"));
         let v = swing(&dir, &r, &["--clip", clip, "--part", "tail", "--limp"]).unwrap();
-        assert_eq!(v["body"]["goes"], if clip == "run" { "straight on at one speed" } else { "along the clip's own path" });
+        assert_eq!(v["body"]["goes"], "along the clip's own path");
         let glb = made(&dir);
-        let hang = glb_clip_times(&glb, clip).iter().map(|t| { let w = world(&glb, clip, *t); sub(w["tail_3"].1, w["tail_0"].1) }).fold([0.0; 3], add);
+        let hang = glb_clip_times(&glb, clip).iter().map(|t| { let w = world(&glb, clip, *t); quat_rotate(quat_conj(w["pelvis"].0),sub(w["tail_3"].1,w["tail_0"].1)) }).fold([0.0; 3], add);
         let file = std::fs::read_dir(dir.join("glb")).unwrap().map(|f| f.unwrap().path()).find(|p| p.to_string_lossy().ends_with(".report.json")).unwrap();
         let said: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let c = said["clips"].as_array().unwrap().iter().find(|c| c["name"] == clip).unwrap();
@@ -426,7 +451,7 @@ fn a_turning_loop_throws_it_outwards() {
         let s = c["duration"].as_f64().unwrap();
         (hang[0] / -hang[1], -m * (end[0].hypot(end[2]) / s) * (end[3].to_radians() / s) / 9.81)
     };
-    // A gallop has a side of its own, so each turn is held against the run straight on.
+    // Compare both authored turns to the straight path at equal speed.
     let (on, left, right) = (lean("run").0, lean("run_turn_left"), lean("run_turn_right"));
     assert!((left.0 + right.0 - 2.0 * on).abs() < 0.1 * right.0 && right.1 > 0.08, "{on} {left:?} {right:?}");
     for (it, should) in [left, right] { assert!((0.7..1.1).contains(&((it - on) / should)), "{on} {left:?} {right:?}"); }
@@ -526,14 +551,11 @@ fn it_rests_on_the_ground_in_the_file() {
         // This ground-contact pendulum is intentionally unrestricted; the
         // separate coned controls still exercise finite swing/twist.
         r["rig"]["constraints"]["rod"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
-        // Match the original idle-driven contact control. The one-unit
-        // two-station trunk's axial wave has a sub-.2 rad heading
-        // excursion; its centered carrier can travel up to .1u laterally
-        // (half span), plus the deliberately keyed lowering and drift.
+        // The carrier has an explicit lowering and forward displacement.
         r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":30,"twist":[-20,20],
             "translation":[[-0.12,0.12],[-0.20,0.02],[-0.02,0.07]]});
         r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-25,25]});
-        r["motion"]["clips"]["jerk"] = json!({"from": "idle", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
+        r["motion"]["clips"]["jerk"] = json!({"from": "rest", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
 // The lowest skin at each detail level, whenever that is.
         let low = |glb: &Path| -> Vec<f64> {
             let g = gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
@@ -592,7 +614,7 @@ fn flat_skin_is_told_beside_a_solid() {
 fn it_says_what_nothing_can_hit() {
     let dir = scratch("hits-no");
     let mut r = bodies::walker("hits");
-    r["motion"] = json!({"include": ["walk"]});
+    r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(0.8)}});
     let no = |r: &Value, more: &[&str]| { let v = swing(&dir, r, more); format!("{:#}", v.unwrap_err()) };
     let tail = ["--clip", "walk", "--part", "tail"];
     assert!(no(&r, &[&tail[..], &["--hits", "wheel"]].concat()).contains("--hits: wheel"));

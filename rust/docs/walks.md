@@ -1,72 +1,49 @@
-# Tune a walk, a gallop or a fin stroke
+# Design and refine locomotion
 
-Settings for the clips the engine generates. To set which feet move together and how fast, see [gaits](gaits.md).
-To layer keys on top, see [bone controls](motion-controls.md).
+One action can be fast to author without accepting an unsuitable canned motion.
+Build the action for the rig's actual proportions, contacts and joint ranges.
+
+- Decide the target travel, support sequence and body transfer from the brief
+  and available reference. For an aquatic or aerial action, set `ground:false`.
+- Use direct [joint tracks and ops](motion-controls.md) when exact poses or
+  distinctive choreography matter. A traveling wave of local rotations can
+  drive a tail or fins without a default swim.
+- For a periodic ground action, a [support schedule](gaits.md) coordinates
+  actual supports. Declare groups, touchdown phases, duty, cycle period or rate,
+  and stride. No gait is selected from the clip name. The scheduler is optional,
+  and a numerical feasibility result does not establish an animal's natural gait.
 
 ## Coordinate a walk to the body
 
-On a creature with three or more walking legs, set `motion.wholeBody` to `true` and include
-`walk`. The engine then chooses the order of the feet, the stride and how the body leans, so
-that the weight stays over the feet. It applies to `walk` and to clips based on it.
+The explicit schedule invokes the shared contact solver. On three or more
+supports it coordinates body transfer. `motion.massCenter` may specify a
+recipe-space center of mass when appropriate. Review the plan's support
+intervals, requested/attainable travel and feasibility. If a joint cannot
+reach the next plant, inspect its declared axis, allowed range and actual
+reach rather than widening it arbitrarily.
 
-| Set in `motion` | To |
-| --- | --- |
-| `walkSpeed` | Ask for a speed, in recipe units a second. On a rig at 0.5 m per unit, 1.4 is 0.7 m/s |
-| `massCenter` | Say where the weight is, `[x, y, z]` from the ground, when the body isn't evenly heavy |
-| `style.offsets` | Pin when a leg steps, as in `{"fore_L": {"walk": 0.18}}`, a share of the cycle. The engine fits the other legs around it |
+```sh
+globberator motion plan RECIPE --clips ACTION
+globberator try RECIPE --clip ACTION --views side,front --paths leg,body
+globberator motion balance RECIPE --clip ACTION --out balance.json
+```
 
-Run `motion plan RECIPE --clips walk` after each change to scale, stance, weight or legs. It
-shows the order of the feet, the speed you asked for and got, the leg that holds it back
-and the `stability`. With `--strict` a walk that can't work is refused, not only warned of.
+The report can show `wholeBodyCorrection` and the measured
+`behavior.clips.ACTION.ground.support`. These are diagnostic observations,
+not required pose targets. The body should move deliberately as weight shifts;
+watch the actual result at normal speed.
 
-Then look at the clip. Its report has:
+## Secondary motion
 
-- **`wholeBodyCorrection`:** how far legs still pass through each other
-  (`maxSweptPenetration`) and how far knees turned out to avoid it (`maxKneeSwivelDeg`, up to
-  55). A large turn can twist the skin round the joint.
-- **`behavior.clips.walk.ground.support`,** from `check`: the balance measured in the exported
-  file. `motion plan` only predicts it, on level ground.
+Explicit `dynamics` on a chain can add bounded follow-through; no tail or
+other limb moves by default. Use [swing](swing.md) for optional physics-assisted
+motion refinement. Key the main arc first, then examine the actual skin during
+extreme bends and the transition between supports.
 
-## Secondary motion on a coordinated walk
+## Review a stride or stroke
 
-Tails swing by default. Other limbs, and `prims` parts with a chain, swing when they have
-[`dynamics`](loose.md). The engine turns the swing down when it would go too far (30° over the
-chain), move too fast (150° a second), or push a bone into the ground, the trunk or a
-leg. The report's `secondary` shows how much was kept.
-
-A bone that you key yourself doesn't swing, and nor do the bones above it.
-
-## Author other locomotion
-
-Start with the action's actual support timing. The generic [gait schedule](gaits.md)
-sets support groups, touchdown phases, duty, frequency, stride and optional
-aerial intervals. For distinctive motion, use direct joint
-[tracks and typed operations](motion-controls.md) with the actual declared
-joint axes and ranges. The former role-based quadruped gallop and its per-role
-girdle/pastern fields are retired. There is no automatic dog-specific fallback.
-
-## Paired fin stroke
-
-Both fins lift together. Each successive section trails its parent. In front
-view the tips should finish the previous stroke as the roots reverse. In top
-view the disc should narrow as the fins rise without sweeping back like oars.
-
-Fit the stroke to your own fin chain. A `swim`
-base on a paddling rig can opt into `finWave`. Its `limb` names a paired fin.
-Supply one angle per segment from root to tip, excluding the terminal bone.
-`bend` sets lift, `harmonic` shapes the stroke at twice the frequency and
-`feather` twists the local section. `lag` and `harmonicLag` delay each successive
-joint. Angles and phase lags are degrees. Body `pitch` uses degrees and
-`heave` uses recipe units. Optionally supply a `tail` UID with `tailPitch`
-and `tailYaw` per segment.
-Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
-
-## See which settings a clip uses
-
-Run `globberator motion plan RECIPE --clips walk`. It lists the settings that do nothing, and
-`--strict` refuses them. A build says the same in each clip's `dispatch`.
-
-For a restyled walk use a base and style; put explicit timing in `gait`.
-A top-level legacy period or role-specific motion field is refused with an
-actionable path, rather than silently selecting another animator.
-Gait fields work only where the plan names the `quadruped` engine.
+Use a fast preview to improve the silhouette, momentum and timing; check scene
+travel and local pose closure separately. Compare each intended action with
+its reference, not another animal's preset. Run the full checks on the final
+export and inspect any physical diagnostics. Correct the pose, anatomy or skin
+as needed before delivery.

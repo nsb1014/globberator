@@ -85,6 +85,7 @@ fn a_claw_uses_a_mirrored_grip_hinge() {
     let mut r = walker();
     r.0["limbs"] = json!([{"uid":"claw","role":"arm","mount":r.0["limbs"][0]["mount"],
         "segments":[[0.16,-0.05,0.04],[0.14,-0.03,0.08]],"radii":[0.06,0.05,0.04],"tip":pincer(0.16)}]);
+    r.0["motion"]=json!({"clips":{}});
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
     declare_grip(&mut r,&asset,"claw");
     let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
@@ -104,6 +105,7 @@ fn exchanging_a_grasping_arm_tip_changes_available_actuators() {
     let mut r = walker();
     r.0["limbs"] = json!([{"uid":"arm","role":"arm","mount":r.0["limbs"][0]["mount"],
         "segments":[[0.16,-0.05,0.04],[0.14,-0.03,0.08]],"radii":[0.05,0.04,0.03],"tip":pincer(0.14)}]);
+    r.0["motion"]=json!({"clips":{}});
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
     declare_grip(&mut r,&asset,"arm");
     let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
@@ -165,7 +167,7 @@ fn tip_contacts_follow_their_mode() {
 
 fn curl_recipe() -> Recipe {
     let mut r = walker();
-    r.0["limbs"] = json!([{"uid":"arm","role":"arm","motionCap":"curl","mount":r.0["limbs"][0]["mount"],
+    r.0["limbs"] = json!([{"uid":"arm","role":"arm","mount":r.0["limbs"][0]["mount"],
         "segments":[[0.12,-0.05,0.0],[0.11,-0.04,0.0],[0.1,-0.03,0.0],[0.09,-0.02,0.0]],"radii":[0.05,0.042,0.034,0.026,0.018],
         // The three deliberately planar spans curl around positive Z;
         // the reflected side gets the opposite axial direction. The
@@ -175,52 +177,52 @@ fn curl_recipe() -> Recipe {
             {"type":"hinge","axis":[0,0,1],"min":0,"max":25},
             {"type":"hinge","axis":[0,0,1],"min":0,"max":35}
         ]}}]);
-    r.0["motion"]["include"] = json!(["curl"]);
+    // Write each actual signed inner hinge explicitly, in its rest-world
+    // axis, rather than asking the preset curl action to infer the movement.
+    r.0["motion"]=json!({"clips":{}});
+    let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
+    let mut ops=vec![];
+    for (_,limb) in &asset.layout.limbs {
+        for (idx,name) in limb.bones.iter().skip(1).take(3).enumerate(){
+            let gb_rig::joint_limits::Limit::Hinge{axis,..}=table.rows[asset.bone_index[name]].intent.effective_rotation() else {panic!("{name}")};
+            let angle=[3.,12.,18.][idx];
+            ops.push(json!({"op":"wave","chain":format!("bone:{name}"),"axis":axis,"amp":angle/2.,"bias":angle/2.,"phase":-0.25,"cycles":1}));
+        }
+    }
+    r.0["motion"] = json!({"include":["curl"],"clips":{"curl":{"from":"rest","ground":false,"length":1,"loop":true,"ops":ops}}});
     r
 }
 
-/// A limb asks for the curl action itself.
 #[test]
-fn a_limb_curls_when_it_asks_to() {
-    let mut r=curl_recipe();
+fn authored_curl_moves_each_declared_inner_hinge() {
+    let r=curl_recipe();
     let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
     let clips = gb_motion::build_clips(&asset, &r, None).unwrap();
     for (_, limb) in &asset.layout.limbs {
-        assert!(clips[0].tracks.iter().any(|t| limb.bones.iter().skip(1).any(|b| asset.bone_index[b] == t.bone)
-            && matches!(&t.channel, gb_motion::Channel::Rotation(k) if k.windows(2).any(|w| w[0] != w[1]))), "{} is still", limb.suffix);
+        for bone in limb.bones.iter().skip(1).take(3){
+            assert!(clips[0].tracks.iter().any(|t| asset.bone_index[bone]==t.bone
+                && matches!(&t.channel, gb_motion::Channel::Rotation(k) if k.windows(2).any(|w| w[0] != w[1]))), "{bone} is still");
+        }
     }
-    r.0["limbs"][0].as_object_mut().unwrap().remove("motionCap");
-    let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-    assert!(gb_motion::build_clips(&asset, &r, None).is_err());
 }
 
-/// Native curl uses the explicitly signed hinge, not an anatomically
-/// guessed one. Missing and zero permission are distinct refusals.
+/// A named signed hinge preserves actual local rotation and refuses an
+/// undeclared or explicitly zero range; the terminal follows passively.
 #[test]
 fn curl_respects_declared_hinge_and_refuses_unknown_or_zero() {
     use gb_core::math::*;
     let mut r=curl_recipe();
-    // This replaced non-leg body no longer has a withers measurement.
-    // Use an explicit metre scale for the independent exported test.
     r.0["scale"]=json!({"metersPerUnit":0.4});
-    let narrow=json!({"type":"hinge","axis":[0,0,1],"min":0,"max":3});
-    r.0["limbs"][0]["articulation"]["joints"][0]=narrow;
-    let built=gb_tools::build_asset(&r,&gb_tools::BuildOptions {
-        dense:true, ..Default::default()
-    }).unwrap();
+    r.0["limbs"][0]["articulation"]["joints"][0]=json!({"type":"hinge","axis":[0,0,1],"min":0,"max":3});
+    let built=gb_tools::build_asset(&r,&gb_tools::BuildOptions {dense:true, ..Default::default()}).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&built.asset,&r).unwrap();
     let g=GlbAsset::load(&built.glb).unwrap();
-    let report=&built.report["clips"][0]["dispatch"]["nativeCurl"];
     let rest=g.joint_transforms(None,0.).unwrap();
-    let peak=g.joint_transforms(Some("curl"),0.9).unwrap();
+    let peak=g.joint_transforms(Some("curl"),0.5).unwrap();
     for (_,limb) in &built.asset.layout.limbs {
         let bone=&limb.bones[1];
-        let row=&report[bone];
-        assert_eq!(row["limited"],true,"{bone}: {row}");
-        assert!(row["requestedDegrees"].as_f64().unwrap()>3., "{row}");
-        assert!((row["authoredPeakDegrees"].as_f64().unwrap()-3.).abs()<1e-8, "{row}");
-        let axis:V3=serde_json::from_value(row["axisRestWorld"].clone()).unwrap();
-        // The first inner link's parent stays at bind. Read its actual
-        // signed turn from the exported world joint basis, not the report.
+        let gb_rig::joint_limits::Limit::Hinge{axis,..}=table.rows[built.asset.bone_index[bone]].intent.effective_rotation() else {panic!("{bone}")};
         let i=rest.iter().position(|j| &j.name==bone).unwrap();
         let k=(0..3).min_by(|a,b| dot(rest[i].basis[*a],axis).abs().total_cmp(&dot(rest[i].basis[*b],axis).abs())).unwrap();
         let a=norm(rest[i].basis[k]); let b=norm(peak[i].basis[k]);
@@ -229,19 +231,16 @@ fn curl_respects_declared_hinge_and_refuses_unknown_or_zero() {
         let root=rest.iter().position(|j| j.name==limb.bones[0]).unwrap();
         assert!(len(sub(rest[root].position,peak[root].position))<1e-6);
         assert!((0..3).all(|k|len(sub(rest[root].basis[k],peak[root].basis[k]))<1e-6));
-        // Terminal has no local curl; its parent's movement carries it.
-        let terminal=limb.bones.last().unwrap();
-        assert!(report.get(terminal).is_none());
     }
-    for (constraint,needle) in [
-        (serde_json::Value::Null,"explicit signed hinge axis/range"),
-        (json!({"type":"hinge","axis":[0,0,1],"min":0,"max":0}),"zero permitted curl")
+    for constraint in [
+        serde_json::Value::Null,
+        json!({"type":"hinge","axis":[0,0,1],"min":0,"max":0})
     ] {
         let mut bad=r.clone();
         bad.0["limbs"][0]["articulation"]["joints"][0]=constraint;
         let asset=gb_rig::assemble(&bad,&Default::default()).unwrap();
         let err=gb_motion::build_clips(&asset,&bad,None).err().expect("curl must refuse").to_string();
-        assert!(err.contains("motion.curl") && err.contains(needle),"{err}");
+        assert!(err.contains("motion.jointIntent") && err.contains("arm_1"),"{err}");
     }
 }
 

@@ -1,25 +1,14 @@
-//! Procedural animator (Spore-style:
-//! legs plan world-space footprints and swing between them, the torso rides
-//! at a planned clearance, legless bodies slither, swimmers and fliers use
-//! their own profiles, parts animate by capability, actions are written
-//! against roles). All maths in recipe space (+Y up, +Z forward); `g[i]` is
-//! bone i's posed transform with identity rest rotations.
+//! Mechanical ground support and explicit pose solver. Every selected
+//! support's phase/timing/travel is authored by the recipe. No named actions
+//! supply choreography. All math uses recipe space (+Y up, +Z forward).
 use super::m3::*;
 use super::rig::*;
 use super::gait::{WalkPlan, WalkSupport};
 use gb_core::math::*;
 use std::collections::HashMap;
-use std::f64::consts::{PI, TAU};
-use std::sync::OnceLock;
+use std::f64::consts::PI;
 
-pub const IDLE_LOOP: f64 = 6.0;
-pub const LEGACY_CLIPS: [&str; 6] = ["idle", "walk", "run", "roar", "wave", "hop"];
-pub const GROUND_CLIPS: [&str; 3] = ["walk", "run", "crawl"];
-pub const SWIM_CLIPS: [&str; 2] = ["swim", "swim_turn"];
-pub const FREE_LOOPS: [&str; 4] = ["bell_pulse", "swim", "fly", "glide"];
-pub const FREE_CLIPS: [&str; 8] = ["rim_retract", "bell_pulse", "swim", "swim_turn", "fly", "glide", "fly_to_glide", "glide_to_fly"];
 pub const CRAWL_SPEED_FACTOR: f64 = 0.48;
-pub const AIR_TRANSITION_LENGTH: f64 = 2.4;
 pub const SPRAWL_LIMIT: f64 = 0.35;
 const SIDESTEP: f64 = 3.0;
 const SIDESTEP_CAP: f64 = 3.2;
@@ -27,114 +16,10 @@ const MAX_PELVIS_DROP: f64 = 0.45;
 const KNUCKLE_WRIST_TRAVEL: f64 = 15.0 * PI / 180.0;
 const CONTACT_SLIP: f64 = 0.02;
 pub const STANCE_SHARE: f64 = 0.3;
-const TURN_RATE: f64 = 1.6;
-const PATH_TURN_RATE: f64 = 1.2;
 
 pub fn step_rate_ease() -> f64 { SIDESTEP_CAP.ln() }
 
-pub fn water_motion(profile: &str) -> Option<(f64, f64)> {
-    match profile { "axial_vertical" => Some((1.4, 0.84)), "axial_lateral" => Some((1.0, 0.72)), "paddling" => Some((1.2, 0.48)), _ => None }
-}
-pub fn air_motion(mode: &str) -> (f64, f64) { if mode == "glide" { (3.2, 1.25) } else { (0.8, 1.15) } }
-pub fn air_transition(clip: &str) -> Option<(&'static str, &'static str)> {
-    match clip { "fly_to_glide" => Some(("fly", "glide")), "glide_to_fly" => Some(("glide", "fly")), _ => None }
-}
-pub fn is_free(clip: &str) -> bool { FREE_CLIPS.contains(&clip) }
-pub fn is_swim(clip: &str) -> bool { SWIM_CLIPS.contains(&clip) }
-
 pub struct Action { pub length: f64, pub tracks: HashMap<String, Vec<(f64, f64)>> }
-
-pub fn actions() -> &'static HashMap<&'static str, Action> {
-    static A: OnceLock<HashMap<&'static str, Action>> = OnceLock::new();
-    A.get_or_init(|| {
-        let mut m = HashMap::new();
-        let mut add = |name: &'static str, length: f64, tracks: &[(&'static str, &[(f64, f64)])]| {
-            m.insert(name, Action { length, tracks: tracks.iter().map(|(k, v)| (k.to_string(), v.to_vec())).collect() });
-        };
-        add("roar", 2.4, &[("head_pitch", &[(0.0, 0.0), (0.5, -26.0), (1.8, -30.0), (2.4, 0.0)]), ("mouth", &[(0.0, 0.0), (0.45, 1.0), (1.9, 1.0), (2.3, 0.0)]),
-            ("crouch", &[(0.0, 0.0), (0.35, 0.07), (0.6, -0.03), (1.9, -0.03), (2.4, 0.0)]), ("arms_up", &[(0.0, 0.0), (0.5, 1.0), (1.8, 1.0), (2.4, 0.0)]),
-            ("shake", &[(0.0, 0.0), (0.6, 1.0), (1.7, 1.0), (2.0, 0.0)]), ("flap", &[(0.0, 0.0), (0.5, 1.0), (1.8, 1.0), (2.4, 0.0)])]);
-        add("wave", 2.6, &[("wave", &[(0.0, 0.0), (0.5, 1.0), (2.1, 1.0), (2.6, 0.0)]), ("head_tilt", &[(0.0, 0.0), (0.5, 12.0), (2.1, 12.0), (2.6, 0.0)]),
-            ("mouth", &[(0.0, 0.0), (0.5, 0.35), (2.1, 0.35), (2.6, 0.0)])]);
-        add("hop", 1.5, &[("crouch", &[(0.0, 0.0), (0.35, 0.14), (0.48, 0.14), (0.6, -0.02), (1.05, 0.1), (1.25, 0.0), (1.5, 0.0)]),
-            ("jump", &[(0.0, 0.0), (0.5, 0.0), (0.78, 1.0), (1.05, 0.0), (1.5, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.4, 10.0), (0.7, -12.0), (1.1, 6.0), (1.5, 0.0)]),
-            ("flap", &[(0.0, 0.0), (0.45, 0.0), (0.70, 1.0), (1.0, 1.0), (1.25, 0.0)])]);
-        add("reach", 1.8, &[("reach", &[(0.0, 0.0), (0.60, 1.0), (1.12, 0.92), (1.8, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.58, 7.0), (1.12, 5.0), (1.8, 0.0)])]);
-        add("grasp", 1.8, &[("reach", &[(0.0, 0.0), (0.66, 1.0), (1.13, 0.86), (1.8, 0.0)]), ("finger_curl", &[(0.0, 0.0), (0.64, 0.0), (0.94, 1.0), (1.48, 1.0), (1.8, 0.0)]),
-            ("grasp", &[(0.0, 0.09), (0.52, 0.92), (0.74, 0.95), (0.92, 0.0), (1.55, 0.0), (1.8, 0.09)])]);
-        add("takeoff", 1.0, &[("crouch", &[(0.0, 0.0), (0.20, 0.10), (0.37, 0.0), (1.0, 0.0)]), ("jump", &[(0.0, 0.0), (0.37, 0.0), (0.56, 0.72), (1.0, 0.72)]),
-            ("flap", &[(0.0, 0.0), (0.44, 0.0), (0.66, 1.0), (1.0, 1.0)])]);
-        add("walk_halt", 1.5, &[]);
-        add("peck", 0.75, &[("crouch", &[(0.0, 0.0), (0.22, 0.13), (0.40, 0.09), (0.75, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.24, 48.0), (0.40, 22.0), (0.75, 0.0)]),
-            ("mouth", &[(0.0, 0.0), (0.21, 0.52), (0.29, 0.0), (0.52, 0.15), (0.75, 0.0)])]);
-        add("suction_feed", 0.65, &[("mouth", &[(0.0, 0.0), (0.12, 1.0), (0.25, 0.87), (0.38, 0.0), (0.65, 0.0)])]);
-        add("display", 1.5, &[("spread", &[(0.0, 0.0), (0.43, 1.0), (1.04, 1.0), (1.5, 0.0)])]);
-        add("regrip", 1.5, &[("hold", &[(0.0, 0.0), (0.30, 1.0), (1.20, 1.0), (1.5, 0.0)]), ("release", &[(0.0, 0.0), (0.30, 0.0), (0.54, 1.0), (0.91, 1.0), (1.20, 0.0), (1.5, 0.0)]),
-            ("lift_hand", &[(0.0, 0.0), (0.54, 0.0), (0.72, 1.0), (0.91, 0.0), (1.5, 0.0)])]);
-        add("coil", 2.4, &[("coil", &[(0.0, 0.0), (1.1, 1.0), (1.45, 1.0), (2.4, 0.0)])]);
-        add("landing", 0.85, &[("crouch", &[(0.0, 0.0), (0.18, 0.14), (0.32, 0.12), (0.85, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.2, 8.0), (0.85, 0.0)])]);
-        add("startle", 0.9, &[("crouch", &[(0.0, 0.0), (0.12, 0.07), (0.32, 0.05), (0.9, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.12, -16.0), (0.32, -10.0), (0.9, 0.0)])]);
-        add("scan", 2.0, &[("head_yaw", &[(0.0, 0.0), (0.6, 24.0), (1.15, 24.0), (2.0, 0.0)]), ("head_tilt", &[(0.0, 0.0), (0.65, 9.0), (1.15, 9.0), (2.0, 0.0)])]);
-        add("hand_feed", 2.0, &[("hand_to_mouth", &[(0.0, 0.0), (0.65, 1.0), (1.22, 1.0), (2.0, 0.0)]), ("mouth", &[(0.0, 0.0), (0.56, 0.7), (0.85, 0.85), (1.1, 0.0), (2.0, 0.0)])]);
-        add("bite", 1.25, &[("mouth", &[(0.0, 0.0), (0.27, 0.95), (0.42, 1.0), (0.53, 0.0), (1.25, 0.0)]), ("head_pitch", &[(0.0, 0.0), (0.30, -12.0), (0.53, 15.0), (0.78, 4.0), (1.25, 0.0)])]);
-        m
-    })
-}
-
-pub const DIRECTIONS: [(&str, (f64, f64)); 7] = [("back", (0.0, -1.0)), ("left", (1.0, 0.0)), ("right", (-1.0, 0.0)),
-    ("fwd_left", (0.70710678, 0.70710678)), ("fwd_right", (-0.70710678, 0.70710678)), ("back_left", (0.70710678, -0.70710678)), ("back_right", (-0.70710678, -0.70710678))];
-pub const TURNS: [(&str, f64); 4] = [("turn_left_90", 90.0), ("turn_right_90", -90.0), ("turn_left_180", 180.0), ("turn_right_180", -180.0)];
-
-pub fn direction_scale(direction: V3, base: &str, upright: bool) -> f64 {
-    let (back, side) = match (base, upright) { ("run", false) => (0.6, 0.5), ("run", true) => (0.45, 0.4), _ => (0.7, 0.6) };
-    let along = direction[2] / if direction[2] >= 0.0 { 1.0 } else { back };
-    let across = direction[0] / side;
-    1.0 / (along * along + across * across).sqrt()
-}
-
-pub fn paddles(l: &LimbInfo) -> bool { l.role == "fin" || l.motion_cap.as_deref() == Some("paddle") }
-pub fn grasps(l: &LimbInfo) -> bool { l.jaws.iter().any(|j| j.role == "grip" || j.role == "digit") }
-
-pub fn membrane_glider(rig: &AnimRig) -> bool {
-    rig.limbs.iter().filter(|l| l.role == "leg").count() == 4 && rig.parts.iter().any(|p| p.cap == "glide")
-}
-
-/// Baked and previewable clips for the rig's motion profile and anatomy.
-pub fn available_clips(rig: &AnimRig) -> Vec<String> {
-    let profile = rig.locomotion.as_deref();
-    let legs = rig.limbs.iter().any(|l| l.role == "leg");
-    let arms = rig.limbs.iter().any(|l| l.role == "arm");
-    let mut clips: Vec<&str> = vec!["idle", "walk", "run", "roar"];
-    if arms { clips.push("wave"); }
-    if legs { clips.push("hop"); }
-    let mouth = rig.parts.iter().any(|p| p.cap == "mouth" && !p.jaws.is_empty());
-    if arms { clips.push("reach"); }
-    if rig.limbs.iter().any(grasps) { clips.push("grasp"); }
-    let grip_sides: Vec<f64> = rig.limbs.iter().filter(|l| l.role == "arm" && grasps(l)).map(|l| l.side).collect();
-    if grip_sides.contains(&-1.0) && grip_sides.contains(&1.0) { clips.push("regrip"); }
-    if mouth { clips.push("bite"); }
-    if arms && mouth && rig.gait_humanoid { clips.push("hand_feed"); }
-    if legs { clips.extend(["landing", "startle", "scan", "walk_halt"]); }
-    if legs && mouth { clips.push("peck"); }
-    if mouth && matches!(profile, Some("axial_vertical" | "axial_lateral")) { clips.push("suction_feed"); }
-    if rig.parts.iter().any(|p| p.cap == "hood") { clips.push("display"); }
-    if profile == Some("flight") && membrane_glider(rig) { clips.push("glide"); }
-    if rig.bell_center.is_some() { clips.push("bell_pulse"); }
-    if rig.bell_rim.is_some() { clips.push("rim_retract"); }
-    let mut out: Vec<String> = clips.iter().map(|s| s.to_string()).collect();
-    if profile == Some("crawl") {
-        if !legs && rig.spine.len() >= 6 && rig.body_len > 6.0 * rig.body_w.max(rig.body_h) { out.push("coil".into()); }
-        out.push("crawl".into());
-        return out;
-    }
-    if matches!(profile, Some("axial_vertical" | "axial_lateral")) && rig.spine.len() > 1 { out.push("swim".into()); return out; }
-    if profile == Some("paddling") && (rig.limbs.iter().any(paddles) || rig.parts.iter().any(|p| p.cap == "paddle")) { out.push("swim".into()); return out; }
-    if profile == Some("flight") && (rig.limbs.iter().any(|l| l.role == "wing") || rig.parts.iter().any(|p| p.cap == "flap")) {
-        for c in ["fly", "glide"] { if !out.iter().any(|x| x == c) { out.push(c.into()); } }
-        if legs { out.push("takeoff".into()); }
-    }
-    out
-}
 
 #[derive(Clone, Debug)]
 pub struct CurlTable { pub v: Vec<V3>, pub bends: Vec<(V3, f64)>, pub frames: Vec<M3>, pub samples: Vec<(f64, f64)>, pub rest: f64 }
@@ -169,8 +54,6 @@ pub struct St {
     pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
     pub knuckle_level: Option<M3>,
-    pub flight_sweep: Option<f64>,
-    pub flight_lift: f64,
     pub bend_ref: Vec<Option<V3>>,
     pub reach: f64,
     pub contacts: Option<Contacts>,
@@ -178,10 +61,7 @@ pub struct St {
     pub footprint_shift: f64,
     pub stance_t: f64,
     pub pivot: Option<V3>,
-    pub run_hinge: Option<V3>,
-    pub gait_leg: Option<usize>,
     /// Folded wing shapes by the pose they were asked for.
-    pub fold: HashMap<String, Vec<M3>>,
     pub clear: Option<ArmInfo>,
 }
 
@@ -194,20 +74,15 @@ pub struct Animator {
     pub(super) seed_fallbacks:HashMap<String,usize>,
     pub(super) joint_order:Vec<usize>,
     pub(super) part_order:Vec<usize>,
-    pub(super) fin_wave: Option<super::fin_wave::FinWave>,
+    /// Direct explicit pose controls, preserving bind for unrelated joints.
+    pub(super) authored_rest_pose: bool,
+    pub(super) authored_ground_pose: bool,
     pub rest: Vec<V3>,
     pub parents: Vec<isize>,
-    pub clips: Vec<String>,
-    pub locomotion: Option<String>,
-    pub spine_progress: HashMap<usize, f64>,
     pub g: Vec<X>,
     pub flag: Vec<bool>,
     pub world: X,
     pub time: f64,
-    pub otime: f64,
-    /// How fast the idle breathes, so that whole breaths fit an authored loop.
-    pub idle_rate: f64,
-    pub tail_clock: f64,
     pub speed: f64,
     pub turn: f64,
     pub target_speed: f64,
@@ -215,8 +90,6 @@ pub struct Animator {
     pub clip: String,
     pub action: String,
     pub action_t: f64,
-    pub look_point: Option<V3>,
-    pub hop_from_plant: bool,
     pub st: Vec<St>,
     pub legs: Vec<usize>,
     pub arms: Vec<usize>,
@@ -227,10 +100,8 @@ pub struct Animator {
     pub duty: f64,
     pub profile: String,
     pub run_progress: f64,
-    pub slither_phase: f64,
     pub bob_vel: f64,
     pub prev_bob: f64,
-    pub air_height: Option<f64>,
     pub humanoid: bool,
     pub walk_speed: f64,
     /// What kept the walk below the speed the recipe asks for: a limb that
@@ -245,20 +116,6 @@ pub struct Animator {
     pub walk_settle: f64,
     pub run_settle: f64,
     pub move_dir: V3,
-    pub turn_goal: Option<f64>,
-    pub turned: f64,
-    pub variant: String,
-    pub path: Option<Vec<V3>>,
-    pub path_index: usize,
-    pub path_speed: f64,
-    pub path_done: bool,
-    pub motion_time: f64,
-    pub motion_basis: M3,
-    pub reach_target: Option<V3>,
-    pub reach_arm: Option<usize>,
-    pub grip_pose: Vec<X>,
-    pub ground_pitch: f64,
-    pub ground_roll: f64,
     pub setup_done: bool,
     /// Recipe-authored actions (motion.clips with tracks).
     pub custom: HashMap<String, Action>,
@@ -308,7 +165,6 @@ impl Animator {
     pub fn new(rig: AnimRig) -> Animator {
         let rest = rig.rest.clone();
         let parents = rig.parents.clone();
-        let clips = available_clips(&rig);
         let n = rest.len();
         // The planner re-roots the spine at its hub; a parent's asset ID
         // can be greater than a child's. Its FK must follow that topology.
@@ -324,19 +180,18 @@ impl Animator {
         let mut part_order:Vec<_>=(0..rig.parts.len()).collect();
         part_order.sort_by_key(|&i|rank[rig.parts[i].bone]);
         let mut a = Animator {
-            locomotion: rig.locomotion.clone(), spine_progress: HashMap::new(), g: vec![X::default(); n], flag: vec![false; n],
-            world: X::default(), time: 0.0, otime: 0.0, idle_rate: 1.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
-            clip: "idle".into(), action: String::new(), action_t: 0.0, look_point: None, hop_from_plant: false,
+            authored_rest_pose: false, authored_ground_pose: false, g: vec![X::default(); n], flag: vec![false; n],
+            world: X::default(), time: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
+            clip: "idle".into(), action: String::new(), action_t: 0.0,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
-            gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0, slither_phase: 0.0,
-            bob_vel: 0.0, prev_bob: 0.0, air_height: None, humanoid: false, walk_speed: 0.0, walk_limit: None, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
+            gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0,
+            bob_vel: 0.0, prev_bob: 0.0, humanoid: false, walk_speed: 0.0, walk_limit: None, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
             walk_plan: None, correction: Default::default(),
-            walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
-            path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
-            grip_pose: vec![], ground_pitch: 0.0, ground_roll: 0.0, setup_done: false, custom: HashMap::new(), overlay: None, fin_wave: None,
-            rest, parents, clips, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
+            walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV,
+
+            setup_done: false, custom: HashMap::new(), overlay: None,
+            rest, parents, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
         };
-        a.spine_progress = a.compute_spine_progress();
         for li in 0..a.rig.limbs.len() {
             let l = a.rig.limbs[li].clone();
             let jj = l.joints.clone();
@@ -346,20 +201,13 @@ impl Animator {
                 l: li, bones: l.bones.clone(), rest_j: jj.clone(), lengths, length, side: l.side, u: l.u, sole_local: l.sole_local,
                 plant: ZERO, swinging: false, swing_t: 0.0, swing_dur: 0.3, lift: ZERO, phase: 0.0, prev_phase: 0.0, offset: 0.0,
                 walk_offset: 0.0, run_offset: 0.0, foot: ZERO, lift_h: 0.1, tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
-                knuckle_local: l.knuckle_local, knuckle_level: None, flight_sweep: None, flight_lift: 0.0, bend_ref: vec![], reach: 0.0,
-                contacts: l.contacts.clone(), stance_ankles: None, footprint_shift: 0.0, stance_t: 0.0, pivot: None, run_hinge: None,
-                gait_leg: None, fold: HashMap::new(), clear: None,
+                knuckle_local: l.knuckle_local, knuckle_level: None,  bend_ref: vec![], reach: 0.0,
+                contacts: l.contacts.clone(), stance_ankles: None, footprint_shift: 0.0, stance_t: 0.0, pivot: None,
+                clear: None,
             };
             if let Some(_k) = l.knuckle_local {
                 let down = neg(UPV);
                 st.knuckle_level = Some(M3::from_quat(rotation_difference(l.tip_frame.col(2), down)));
-            }
-            if l.swept_flight {
-                let upper = sub(jj[1], jj[0]);
-                st.flight_sweep = Some(clamp((-upper[2]).atan2(st.side * upper[0]), 0.0, 45f64.to_radians()));
-                let (_, normal) = Self::trunk_gap(&a.trunk(false), jj[0]);
-                let flank = normal.map(|n| clamp(n[1], -1.0, 1.0).asin()).unwrap_or(0.0);
-                st.flight_lift = clamp(flank, 0.0, l.radii.first().copied().unwrap_or(0.0).atan2(len(upper)));
             }
             st.bend_ref = Self::bend_references(&jj, &l);
             st.reach = Self::straightest_reach(&jj, &l, &st.bend_ref);
@@ -371,22 +219,6 @@ impl Animator {
         a.setup_gait();
         if a.rig.style.whole_body.unwrap_or(a.rig.whole_body) && a.legs.len() >= 3 {
             a.setup_adaptive_walk();
-        }
-        for ai in a.arms.clone() {
-            a.st[ai].run_hinge = None;
-            if a.st[ai].lengths.len() == 2 {
-                let (root, elbow, wrist) = (a.st[ai].rest_j[0], a.st[ai].rest_j[1], a.st[ai].rest_j[2]);
-                a.st[ai].run_hinge = a.st[ai].bend_ref.first().copied().flatten();
-                if a.st[ai].run_hinge.is_none() {
-                    let axis = cross(unit(sub(elbow, root)), unit(sub(wrist, elbow)));
-                    if len2(axis) > 1e-8 { a.st[ai].run_hinge = Some(unit(axis)); }
-                }
-            }
-            let (au, aside) = (a.st[ai].u, a.st[ai].side);
-            a.st[ai].gait_leg = a.legs.iter().copied().min_by(|&x, &y| {
-                let k = |i: usize| (a.st[i].u - au).abs() + if a.st[i].side * aside < 0.0 { 2.0 } else { 0.0 };
-                k(x).partial_cmp(&k(y)).unwrap()
-            });
         }
         let extra = a.rig.style.settle * a.leg_len;
         a.walk_settle = a.walk_plan.as_ref().map_or_else(
@@ -410,28 +242,6 @@ impl Animator {
 
     pub fn active_walk_plan(&self) -> Option<&WalkPlan> {
         self.walk_plan.as_ref().filter(|_| self.clip == "walk" && self.run_progress == 0.)
-    }
-
-    /// Follow the nearest support on the same side, or the nearest support
-    /// to a centered mount. Use the planned phase so the motion wraps exactly
-    /// and does not jump when a corrected foot lands earlier than expected.
-    pub(super) fn appendage_stride_phase(&self, si: usize) -> f64 {
-        let st = &self.st[si];
-        let mount = st.rest_j[0];
-        let support = self.legs.iter().copied().min_by(|&a, &b| {
-            let score = |leg: usize| {
-                let support = &self.st[leg];
-                (
-                    st.side * support.side < 0.0,
-                    len2(sub(mount, support.rest_j[0])),
-                )
-            };
-            let (opposite_a, distance_a) = score(a);
-            let (opposite_b, distance_b) = score(b);
-            opposite_a.cmp(&opposite_b).then(distance_a.total_cmp(&distance_b))
-        });
-        let offset = support.map_or(0.0, |leg| self.st[leg].offset);
-        TAU * (self.gait_clock + offset)
     }
 
     // ---------------------------------------------------------- gait setup
@@ -530,26 +340,8 @@ impl Animator {
             self.run_speed = self.walk_speed * 2.2;
             return;
         }
-        let mut groups: Vec<(String, Vec<usize>)> = vec![];
-        for &li in &self.legs {
-            let uid = self.limb(li).uid.clone();
-            match groups.iter_mut().find(|g| g.0 == uid) { Some(g) => g.1.push(li), None => groups.push((uid, vec![li])) }
-        }
-        groups.sort_by(|a, b| self.st[a.1[0]].u.partial_cmp(&self.st[b.1[0]].u).unwrap());
-        let p = groups.len();
-        for (gi, (_, members)) in groups.iter().enumerate() {
-            for &si in members {
-                let side = self.st[si].side;
-                let (left, center) = (side >= 0.0, side == 0.0);
-                let mut off = if n == 1 { 0.0 } else if p == 1 { if left { 0.0 } else { 0.5 } }
-                    else if p == 2 { (if left { 0.0 } else { 0.5 }) + if gi == 1 { 0.25 } else { 0.0 } }
-                    else { ((gi % 2) as f64 * 0.5 + gi as f64 * 0.06 + if left { 0.0 } else { 0.5 }) % 1.0 };
-                if center && n > 1 { off = (gi as f64 * 0.5 + 0.25) % 1.0; }
-                self.st[si].offset = off;
-                self.st[si].walk_offset = off;
-                self.st[si].run_offset = if p == 2 { ((if left { 0.0 } else { 0.5 }) + if gi == 1 { 0.5 } else { 0.0 }) % 1.0 } else { off };
-            }
-        }
+        // Default is not a choreography. Every support schedule supplies
+        // explicit offsets; ordinary rig inspection does not invent groups.
         // Authored phase offsets (style.offsets by limb key, then uid).
         for &si in &self.legs.clone() {
             let (key, uid) = (self.limb(si).key.clone(), self.limb(si).uid.clone());
@@ -792,43 +584,13 @@ impl Animator {
     }
 
     /// Seconds for one wingbeat, tail beat or paddle stroke.
-    pub fn stroke_length(&self, mode: &str) -> f64 {
-        let usual = match mode { "fly" | "glide" => air_motion(mode).0, _ => water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(1.0, |w| w.0) };
-        // A fin wave is a whole stroke the recipe wrote, so its rate is too.
-        let Some(meters) = self.rig.sized.filter(|_| self.fin_wave.is_none()) else { return usual };
-        // Small animals beat faster: a cruising thrush about 10 times a second and
-        // a 3 m albatross 2.5. A glide only rocks.
-        match mode {
-            "glide" => usual,
-            "fly" => {
-                let span = self.apps.iter().filter(|&&si| self.limb(si).role == "wing").map(|&si| 2.0 * self.st[si].rest_j.last().unwrap()[0].abs()).fold(0.0, f64::max);
-                if span > 0.0 { ((span * meters).powf(0.65) / 5.1).clamp(0.02, 2.0) } else { usual }
-            }
-            _ => usual * (self.rig.body_len * meters).powf(0.75).clamp(0.1, 10.0),
-        }
-    }
-
-    pub fn cycle_length(&self) -> f64 {
-        match self.clip.as_str() {
-            "rim_retract" => 0.73,
-            "bell_pulse" => 1.6,
-            // Authored style.frequency slows or quickens free strokes (1 = the runtime's period).
-            c if is_swim(c) => self.stroke_length("swim") * if c == "swim_turn" { 2.0 } else { 1.0 } / self.rig.style.frequency,
-            "fly" | "glide" => self.stroke_length(&self.clip) / self.rig.style.frequency,
-            c if air_transition(c).is_some() => AIR_TRANSITION_LENGTH,
-            c if GROUND_CLIPS.contains(&c) && self.legs.is_empty() => 1.0 / self.slither_rate().max(0.05),
-            _ => 1.0 / self.freq(&self.profile.clone()).max(0.01),
-        }
-    }
-
-    // ------------------------------------------------------------ control
     pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
 
     fn reset(&mut self) {
-        self.time = 0.0; self.otime = 0.0; self.gait_clock = 0.0; self.motion_time = 0.0; self.tail_clock = 0.0;
-        self.motion_basis = self.world.b;
+        self.time = 0.0; self.gait_clock = 0.0;
         self.plant_feet();
-        self.pose();
+        self.g = self.rest.iter().map(|&r| X::new(I3,r)).collect();
+        self.flag.fill(true);
     }
 
     pub fn plant_feet(&mut self) {
@@ -841,121 +603,15 @@ impl Animator {
         }
     }
 
-    pub fn ground_variant(&self, name: &str) -> Option<Variant> {
-        if self.legs.is_empty() { return None; }
-        if let Some((_, deg)) = TURNS.iter().find(|t| t.0 == name) {
-            if self.clips.iter().any(|c| c == "walk") { return Some(Variant::Turn(deg.to_radians())); }
-        }
-        let (base, rest) = name.split_once('_')?;
-        if !matches!(base, "walk" | "run") || !self.clips.iter().any(|c| c == base) { return None; }
-        if let Some((_, (x, z))) = DIRECTIONS.iter().find(|d| d.0 == rest) { return Some(Variant::Direction(base.to_string(), [*x, 0.0, *z])); }
-        let rate = if base == "walk" { 0.6 } else { 0.9 };
-        match rest { "turn_left" => Some(Variant::Curve(base.to_string(), rate)), "turn_right" => Some(Variant::Curve(base.to_string(), -rate)), _ => None }
-    }
-
-    /// Every way this rig can walk or run other than straight ahead, and turn where it stands.
-    pub fn variants(&self) -> Vec<String> {
-        let ways = DIRECTIONS.iter().map(|d| d.0).chain(["turn_left", "turn_right"]);
-        let all = ways.flat_map(|w| ["walk", "run"].map(|b| format!("{b}_{w}"))).chain(TURNS.iter().map(|t| t.0.to_string()));
-        all.filter(|n| self.ground_variant(n).is_some()).collect()
-    }
-
-    pub fn can_play(&self, name: &str) -> bool { self.clips.iter().any(|c| c == name) || self.ground_variant(name).is_some() }
-
-    fn play_variant(&mut self, name: &str, spec: Variant) -> bool {
-        match spec {
-            Variant::Turn(t) => { self.play("idle"); self.variant = name.into(); self.turn_goal = Some(t); self.turned = 0.0; true }
-            Variant::Direction(base, dir) | Variant::CurveDir(base, dir, _) => {
-                let same = self.moving() && self.variant.split_once('_').map(|x| x.1) == name.split_once('_').map(|x| x.1);
-                self.play(&base);
-                self.variant = name.into();
-                self.move_dir = dir;
-                let upright = self.humanoid || self.legs.len() <= 2;
-                let mut speed = self.target_speed * direction_scale(dir, &base, upright);
-                if let Some(limit) = self.sideways_speed_limit(Some(self.duty_of(&base))) {
-                    if dir[0].abs() > 1e-6 { speed = speed.min(limit / dir[0].abs()); }
-                }
-                self.target_speed = speed;
-                if !same { self.speed = speed; self.prime(); }
-                true
-            }
-            Variant::Curve(base, rate) => {
-                let same = self.moving() && self.variant.split_once('_').map(|x| x.1) == name.split_once('_').map(|x| x.1);
-                self.play(&base);
-                self.variant = name.into();
-                self.target_turn = rate;
-                if !same { self.turn = rate; }
-                true
-            }
-        }
-    }
-
-    pub fn play(&mut self, name: &str) -> bool {
-        if !self.clips.iter().any(|c| c == name) {
-            return match self.ground_variant(name) { Some(v) => self.play_variant(name, v), None => false };
-        }
+    pub(crate) fn play(&mut self, name: &str) -> bool {
+        if name != "walk" || self.legs.is_empty() { return false; }
         self.move_dir = BACKV;
-        self.turn_goal = None;
-        self.path = None;
-        self.variant.clear();
-        if name == "walk_halt" {
-            if !self.moving() || self.clip != "walk" { self.play("walk"); }
-            self.play("idle");
-            self.action = name.into();
-            self.action_t = 0.0;
-            return true;
-        }
-        if actions().contains_key(name) || self.custom.contains_key(name) {
-            if is_free(&self.clip) { self.play("idle"); }
-            self.hop_from_plant = name == "hop" && self.legs.len() == 1 && !self.moving() && !self.st[self.legs[0]].swinging;
-            if name == "regrip" {
-                self.grip_pose = self.g.clone();
-                self.clip = "idle".into();
-                self.speed = 0.0; self.target_speed = 0.0; self.turn = 0.0; self.target_turn = 0.0;
-            }
-            self.action = name.into();
-            self.action_t = 0.0;
-            return true;
-        }
-        let was_free = is_free(&self.clip);
-        let moving_change = !self.legs.is_empty() && matches!(self.clip.as_str(), "idle" | "walk" | "run")
-            && matches!(self.profile.as_str(), "walk" | "run") && matches!(name, "walk" | "run") && self.moving();
-        self.clip = name.into();
-        if moving_change {
-            self.profile = name.into();
-            self.target_speed = if name == "run" { self.run_speed } else { self.walk_speed };
-            return true;
-        }
-        if is_free(name) {
-            self.action.clear();
-            self.motion_time = 0.0;
-            self.motion_basis = self.world.b;
-            let s = self.free_speed(0.0);
-            self.target_speed = s; self.speed = s;
-            self.turn = 0.0; self.target_turn = 0.0;
-            self.pose();
-            return true;
-        }
-        match name {
-            "walk" => { self.target_speed = self.walk_speed; self.speed = self.walk_speed; self.profile = "walk".into(); }
-            "run" => { self.target_speed = self.run_speed; self.speed = self.run_speed; self.profile = "run".into(); }
-            "crawl" => {
-                let s = CRAWL_SPEED_FACTOR * self.walk_speed;
-                self.target_speed = s; self.speed = s;
-                self.gait_clock = 0.0; self.slither_phase = 0.0;
-                self.profile = "crawl".into();
-            }
-            _ => { self.target_speed = 0.0; if self.profile == "crawl" { self.profile = "walk".into(); } }
-        }
+        self.clip = "walk".into();
+        self.profile = "walk".into();
+        self.speed = self.walk_speed;
+        self.target_speed = self.walk_speed;
         self.apply_profile();
-        if GROUND_CLIPS.contains(&name) {
-            self.prime();
-            if name == "crawl" && self.legs.is_empty() { self.pose(); }
-        } else if was_free {
-            self.speed = 0.0; self.turn = 0.0; self.target_turn = 0.0;
-            self.plant_feet();
-            self.pose();
-        }
+        self.prime();
         true
     }
 
@@ -1041,12 +697,6 @@ impl Animator {
         if width > 0.02 * self.leg_len { Some(width) } else { None }
     }
 
-    fn sideways_speed_limit(&self, duty: Option<f64>) -> Option<f64> {
-        let width = self.stance_half_width()?;
-        let duty = duty.unwrap_or(self.duty);
-        Some(2.0 * STANCE_SHARE * width * SIDESTEP_CAP * self.freq(&self.profile) / duty.max(1e-6))
-    }
-
     pub fn prime(&mut self) {
         if self.legs.is_empty() { return; }
         self.gait_freq = self.step_freq();
@@ -1085,130 +735,18 @@ impl Animator {
 
     pub fn step(&mut self, dt: f64) {
         self.time += dt;
-        if is_free(&self.clip) { self.step_free(dt); self.pose(); return; }
-        if let Some(goal) = self.turn_goal {
-            let limit = self.turn_limit(TURN_RATE, 2.0);
-            self.target_turn = clamp(3.0 * (goal - self.turned), -limit, limit);
-        } else if self.path.is_some() {
-            self.steer_path();
-        }
         // Deceleration floor in leg lengths, not metres (the Python's 0.3 m/s stopped small bodies in a frame).
         self.speed = move_toward(self.speed, self.target_speed, dt * self.walk_speed.max(0.3 * self.leg_len.min(1.0)) * 3.0);
-        let mut accel = 4.0;
-        if self.turn_goal.is_some() && !self.legs.is_empty() { accel = f64::min(accel, self.turn_limit(TURN_RATE, 2.0) * self.gait_freq.max(0.5)); }
-        self.turn = move_toward(self.turn, self.target_turn, dt * accel);
+        self.turn = move_toward(self.turn, self.target_turn, dt * 4.0);
         if !self.legs.is_empty() {
             let most = self.turn_for_step_rate(self.gait_freq * (step_rate_ease() * self.freq(&self.profile.clone()) * dt).exp());
             self.turn = clamp(self.turn, -most, most);
         }
-        self.turned += self.turn * dt;
         let posed_world = self.world;
         self.world.b = self.world.b.mul(&rot(UPV, self.turn * dt));
         self.world.o = add(self.world.o, scale(self.world.b.mv(self.move_dir), self.speed * dt));
-        if !self.action.is_empty() {
-            self.action_t += dt;
-            if self.action_t > self.action_def(&self.action.clone()).length + 1e-8 {
-                if self.action == "takeoff" { self.play("fly"); return; }
-                self.action.clear();
-            }
-        }
-        if self.action == "regrip" { self.pose(); return; }
         self.gait(dt, Some(posed_world));
-        let paced = self.gait_freq.min(self.freq(&self.profile.clone()));
-        if self.clip == "crawl" {
-            self.otime = IDLE_LOOP * if !self.legs.is_empty() { self.gait_clock } else { self.slither_phase };
-            self.tail_clock += dt * 2.0 * if !self.legs.is_empty() { paced } else { self.slither_rate() };
-        } else {
-            let idle_w = clamp(1.0 - self.speed.abs() / self.walk_speed.max(0.01) * 1.5, 0.0, 1.0);
-            let rate = if !self.legs.is_empty() { paced * IDLE_LOOP } else { 1.0 };
-            let step = dt * self.idle_rate * (rate + (1.0 - rate) * idle_w);
-            self.otime += step;
-            self.tail_clock += 2.0 * step / IDLE_LOOP;
-        }
         self.pose();
-    }
-
-    fn turn_limit(&self, cap: f64, factor: f64) -> f64 {
-        let reach = (0.5 * self.rig.body_len).max(0.05);
-        let rate = clamp(factor * self.leg_len / reach, 0.3, cap);
-        match self.sideways_speed_limit(None) { Some(s) => rate.min(s / reach), None => rate }
-    }
-
-    fn steer_path(&mut self) {
-        let Some(path) = self.path.clone() else { return };
-        let here = [self.world.o[0], 0.0, self.world.o[2]];
-        let look = (0.5 * self.rig.body_len).max(0.4 * self.leg_len).max(0.1);
-        let last = path.len() - 1;
-        while self.path_index < last && len(sub(path[self.path_index], here)) < look { self.path_index += 1; }
-        let target = sub(path[self.path_index], here);
-        let remaining = len(sub(path[last], here));
-        let facing = self.world.b.mv(BACKV);
-        let mut error = target[0].atan2(target[2]) - facing[0].atan2(facing[2]);
-        error = (error + PI).rem_euclid(TAU) - PI;
-        let limit = self.turn_limit(PATH_TURN_RATE, 1.5);
-        self.target_turn = clamp(2.5 * error, -limit, limit);
-        let mut slow = clamp(1.0 - error.abs() / 0.8, 0.1, 1.0);
-        if self.path_index == last {
-            slow *= clamp(remaining / look.max(0.01), 0.0, 1.0);
-            if remaining < 0.05 * self.rig.body_len.max(0.2) { self.path_done = true; }
-        }
-        self.target_speed = if self.path_done { 0.0 } else { self.path_speed * slow };
-    }
-
-    /// Steer along recipe-space points (x, z) and stop at the end.
-    pub fn follow_path(&mut self, points: &[(f64, f64)], base: &str) -> bool {
-        if self.legs.is_empty() || !self.clips.iter().any(|c| c == base) || points.is_empty() { return false; }
-        self.play(base);
-        self.variant = format!("{base}_path");
-        self.path = Some(points.iter().map(|&(x, z)| [x, 0.0, z]).collect());
-        self.path_index = 0;
-        self.path_speed = self.target_speed;
-        self.path_done = false;
-        true
-    }
-
-    pub fn motion_done(&self) -> bool {
-        let settled = self.turn.abs() < 0.02 && self.speed.abs() < 0.02 && !self.legs.iter().any(|&si| self.st[si].swinging);
-        if let Some(goal) = self.turn_goal { return (goal - self.turned).abs() < 0.1f64.to_radians() && settled; }
-        if self.path.is_some() { return self.path_done && settled; }
-        false
-    }
-
-    pub fn free_speed(&self, at: f64) -> f64 {
-        if matches!(self.clip.as_str(), "bell_pulse" | "rim_retract") { return 0.0; }
-        // The same distance for each stroke, however long one takes.
-        let often = if self.rig.sized.is_some() && self.fin_wave.is_none() { self.rig.style.frequency } else { 1.0 };
-        let air_motion = |mode: &str| { let (length, rate) = air_motion(mode); (length, rate * often * length / self.stroke_length(mode)) };
-        let rate = if is_swim(&self.clip) { water_motion(self.locomotion.as_deref().unwrap_or("")).map_or(0.8, |w| w.1 * often * w.0 / self.stroke_length("swim")) }
-            else if let Some((s, e)) = air_transition(&self.clip) {
-                let m = smooth(clamp(at / AIR_TRANSITION_LENGTH, 0.0, 1.0));
-                (1.0 - m) * air_motion(s).1 + m * air_motion(e).1
-            } else { air_motion(&self.clip).1 };
-        rate * self.rig.body_len
-    }
-
-    fn free_heading(&self, at: f64) -> f64 {
-        if self.clip != "swim_turn" { return 0.0; }
-        30f64.to_radians() * smooth(clamp(at / self.cycle_length(), 0.0, 1.0))
-    }
-
-    fn step_free(&mut self, dt: f64) {
-        let a = self.motion_time;
-        let b = a + dt;
-        let mid = (a + b) * 0.5;
-        let middle = self.motion_basis.mul(&rot(UPV, self.free_heading(mid)));
-        let fin = self.motion_basis.mul(&rot(UPV, self.free_heading(b)));
-        let v0 = scale(self.world.b.mv(BACKV), self.free_speed(a));
-        let vm = scale(middle.mv(BACKV), self.free_speed(mid));
-        let v1 = scale(fin.mv(BACKV), self.free_speed(b));
-        self.world.o = add(self.world.o, scale(add(add(v0, scale(vm, 4.0)), v1), dt / 6.0));
-        self.world.b = fin;
-        self.speed = self.free_speed(b);
-        self.motion_time = b;
-    }
-
-    pub fn slither_rate(&self) -> f64 {
-        (1.25 * self.speed.abs() / self.slither_wave().0).max(if self.moving() { 0.25 } else { 0.0 })
     }
 
     fn out_of_reach(&self, si: usize, posed_world: Option<X>) -> bool {
@@ -1228,7 +766,7 @@ impl Animator {
     }
 
     fn gait(&mut self, dt: f64, posed_world: Option<X>) {
-        if self.legs.is_empty() { self.slither_phase += self.slither_rate() * dt; return; }
+        if self.legs.is_empty() { return; }
         let previous_duty = self.duty;
         self.transition_step(dt);
         self.ease_step_rate(dt);
@@ -1263,7 +801,6 @@ impl Animator {
                     let st = &mut self.st[si];
                     st.swinging = true;
                     st.swing_dur = if mv { (1.0 - duty) / self.gait_freq } else { 0.22 * self.leg_len.sqrt() };
-                    if !mv && self.action == "walk_halt" { st.swing_dur = st.swing_dur.max(0.24); }
                     st.swing_t = if mv && crossed && ph >= duty { (ph - duty) / (1.0 - duty) - dt / st.swing_dur } else { 0.0 };
                     st.lift = st.plant;
                     st.lift_h = lh;
@@ -1414,13 +951,11 @@ impl Animator {
         Some((add(self.hip_now(si), gp.b.mv(local)), weight))
     }
 
-    /// The action named (a recipe-authored action first, then the built-ins).
-    pub fn action_def(&self, name: &str) -> &Action { self.custom.get(name).unwrap_or_else(|| &actions()[name]) }
+    /// An explicit authored set of scalar keys.
+    fn action_def(&self, name: &str) -> &Action { &self.custom[name] }
 
     /// Phase 0..1 through the current loop (gait stride, slither wave or free cycle).
     pub fn cycle_phase(&self) -> f64 {
-        if is_free(&self.clip) { return (self.motion_time / self.cycle_length()).rem_euclid(1.0); }
-        if self.legs.is_empty() { return self.slither_phase.rem_euclid(1.0); }
         self.gait_clock.rem_euclid(1.0)
     }
 
@@ -1437,47 +972,5 @@ impl Animator {
         keys[keys.len() - 1].1
     }
 
-    pub fn single_leg_hop(&self, si: usize) -> (f64, f64) {
-        let st = &self.st[si];
-        let length = st.length;
-        let hip = sub(st.rest_j[0], scale(UPV, self.walk_settle));
-        let ankle = sub(self.world.inv().apply(st.foot), st.sole_local);
-        let offset = sub(hip, ankle);
-        let reach = 0.975 * st.reach;
-        let vertical = (reach * reach - offset[0] * offset[0] - offset[2] * offset[2]).max(0.0).sqrt();
-        let extension = (0.10 * length).min((vertical - offset[1]).max(0.0));
-        let (preload, absorption) = (0.14 * length, 0.12 * length);
-        let (release, contact) = (16.0 / 30.0, 32.0 / 30.0);
-        let apex = 0.30 * length;
-        let speed = 4.0 * apex / (contact - release);
-        let push = 2.0 * (preload + extension) / speed;
-        let catch = 2.0 * (absorption + extension) / speed;
-        let t = self.action_t;
-        if t < release - push { return (-preload * smooth((t / (0.35f64).min(release - push)).min(1.0)), 0.0); }
-        if t <= release { let phase = (t - release + push) / push; return (-preload + (preload + extension) * phase * phase, 0.0); }
-        if t < contact {
-            let phase = (t - release) / (contact - release);
-            let flight = 4.0 * apex * phase * (1.0 - phase);
-            let tuck = 0.18 * length * (PI * phase).sin().powi(2);
-            return (extension + flight, flight + tuck);
-        }
-        if t < contact + catch { let phase = (t - contact) / catch; return (-absorption + (absorption + extension) * (1.0 - phase).powi(2), 0.0); }
-        let recovery = clamp((t - contact - catch) / 0.23, 0.0, 1.0);
-        (-absorption * (1.0 - smooth(recovery)), 0.0)
-    }
 
-    /// Something of the idle that goes back and forth. One that holds still is half way, and not at
-    /// the look aside that the idle happens to start with.
-    pub fn osc(&self, n: f64, phase: f64) -> f64 { if self.idle_rate == 0.0 { return 0.0; } (TAU * n * self.otime / IDLE_LOOP + phase).sin() }
-
-    fn compute_spine_progress(&self) -> HashMap<usize, f64> {
-        let bones = &self.rig.spine;
-        let mut d = vec![0.0];
-        for w in bones.windows(2) { d.push(d.last().unwrap() + len(sub(self.rest[w[1]], self.rest[w[0]]))); }
-        let total = d.last().copied().unwrap_or(0.0).max(1e-4);
-        bones.iter().zip(&d).map(|(&b, &x)| (b, x / total)).collect()
-    }
 }
-
-#[derive(Clone, Debug)]
-pub enum Variant { Turn(f64), Direction(String, V3), Curve(String, f64), CurveDir(String, V3, f64) }

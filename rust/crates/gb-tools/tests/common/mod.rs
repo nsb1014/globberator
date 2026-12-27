@@ -393,6 +393,21 @@ pub fn point_triangle(p: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> f64
     len(sub(p, add(a, add(scale(ab, vb * denom), scale(ac, vc * denom)))))
 }
 
+/// A bounded, test-only axial motion. The mounted branches stay passive,
+/// so playback tests can measure attachment to the moving trunk instead of
+/// testing an animal motion preset. The named middle carrier is deliberate.
+pub fn axial_slice_motion(middle: &str) -> Value {
+    let mut tracks = serde_json::Map::new();
+    for (bone, angle) in [("pelvis", 7.0), (middle, -17.0), ("chest", 12.0)] {
+        tracks.insert(format!("bone:{bone}.rotation"), serde_json::json!([
+            [0,0,0,0], [0.25,0,angle,0], [0.75,0,-angle,0], [1,0,0,0]
+        ]));
+    }
+    serde_json::json!({"include":["swim"],"clips":{"swim":{
+        "from":"rest","length":1,"loop":true,"ground":false,"tracks":tracks
+    }}})
+}
+
 /// The phase 4 slice swimmer: the bent trunk, sail and mirrored fin tree
 /// with its web, a claw on each `fin_a_tip` socket, two free barbels under
 /// the belly (each welded to the body; the first kept clear of the second)
@@ -408,9 +423,8 @@ pub fn slice_swimmer() -> Value {
     for n in ["pelvis","bend","chest"] {
         intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
     }
-    // The curved swimmer's deliberate axial wave moves the root carrier
-    // around the interior hub in the X/Z plane. This same stock swim is
-    // used throughout the attachment, transfer and sculpt controls.
+    // The curved slice carries a deliberate axial bend through the
+    // attachment, transfer and sculpt controls.
     intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]}));
     let hinge = json!({"type": "hinge", "axis": [0, 1, 0], "min": -30, "max": 30});
     r["skeleton"] = json!({"joints": [
@@ -452,7 +466,7 @@ pub fn slice_swimmer() -> Value {
     let mut b = barbel("barbel_b", 0.7);
     b["connect"] = json!({"mode": "weld"});
     r["limbs"] = json!([a, b]);
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r["motion"] = axial_slice_motion("bend");
     r
 }
 
@@ -534,7 +548,7 @@ pub fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
 pub fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
     serde_json::json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
 }
-pub fn clip(r: &mut Value, tracks: Value) { r["motion"] = serde_json::json!({"include": ["press"], "clips": {"press": {"from": "idle", "length": 2, "loop": true, "ground": false, "tracks": tracks}}}); }
+pub fn clip(r: &mut Value, tracks: Value) { r["motion"] = serde_json::json!({"include": ["press"], "clips": {"press": {"from": "rest", "length": 2, "loop": true, "ground": false, "tracks": tracks}}}); }
 /// Away, on from 0.8 s to 1.2 s, and away again.
 pub fn press(x: f64, y: f64, z: f64) -> Value { serde_json::json!([[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, x, y, z], [1.2, x, y, z], [1.6, 0, 0, 0], [2, 0, 0, 0]]) }
 
@@ -543,7 +557,7 @@ pub fn seal() -> Value {
     let mut r = blank(&[[0.45, -0.7, 0.08, 0.08], [0.45, -0.35, 0.2, 0.18], [0.45, 0.05, 0.27, 0.25], [0.45, 0.4, 0.2, 0.19], [0.5, 0.75, 0.1, 0.1]], &["tail", "belly", "chest", "neck", "head"]);
     r["limbs"] = serde_json::json!([limb("fin", "arm", serde_json::json!(["r2", "r3", 0.6]), -15.0, 0.8, serde_json::json!([[0.13, -0.04, -0.05], [0.16, -0.03, -0.12], [0.1, -0.01, -0.1]]), serde_json::json!([0.07, 0.06, 0.05, 0.03]))]);
     // This matched flipper-press family deliberately holds a moving shoulder
-    // and uses idle as its base. Its tip and unrelated parts stay at bind.
+    // from the authored rest. Its tip and unrelated parts stay at bind.
     r["limbs"][0]["articulation"]["first"] = swing([1.,0.,0.],[0.,1.,0.],70.,[-60.,60.]);
     for n in ["tail", "belly", "chest", "neck", "head"] {
         intent(&mut r,n,swing([0.,0.,1.],[0.,1.,0.],25.,[-25.,25.]));
@@ -558,7 +572,7 @@ pub fn sitter() -> Value {
     let leg = |uid: &str, bind: Value, s: f64| limb(uid, "leg", bind, -5.0, 0.75, serde_json::json!([[0.07, -0.2, 0.1 * s], [0.0, -0.2, -0.12 * s], [0.0, -0.15, 0.05]]), serde_json::json!([0.1, 0.07, 0.045, 0.04]));
     r["limbs"] = serde_json::json!([limb("hind", "leg", serde_json::json!(["r0", "r1", 0.15]), -25.0, 0.75, serde_json::json!([[0.09, -0.2, 0.1], [0.0, -0.24, -0.1], [0.0, -0.13, 0.05]]), serde_json::json!([0.09, 0.075, 0.05, 0.04])), leg("fore", serde_json::json!(["r2", "r3", 0.1]), -0.6)]);
     // A deliberately mobile two-pair support fixture, including a deep
-    // authored thigh press above the ordinary idle bend.
+    // authored thigh press from rest.
     for l in r["limbs"].as_array_mut().unwrap() {
         l["articulation"] = serde_json::json!({
             "each":swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.]),

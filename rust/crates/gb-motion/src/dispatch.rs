@@ -1,5 +1,5 @@
 //! Plan the same clip selection used by the recorder, without sampling frames.
-use crate::anim::{animator, record, AnimRig, Animator};
+use crate::anim::{record, AnimRig, Animator};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_rig::Asset;
@@ -131,26 +131,62 @@ fn animator_schedule(probe: &Animator, base: &str) -> Value {
     schedule
 }
 
+/// The recipe grammar is checked even in non-strict previews, including
+/// declarations not selected this time. No route may turn a name into motion.
+pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
+    let at = format!("motion.clips.{name}");
+    let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} must be an authored clip object (tracks, ops, rootMotion, supportSchedule or copy)"))?;
+    for key in ["base","gait","finWave","type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
+        "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
+        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired. Author tracks, ops, or an explicit supportSchedule");
+    }
+    if let Some(from) = fields.get("from") {
+        ensure!(from == "rest", "{at}.from: only rest is supported; author the complete motion");
+    }
+    if raw.get("copy").is_some() {
+        crate::reuse::Copy::read(name, raw)?;
+        return Ok(());
+    }
+    ensure!(crate::capability::authored(raw), "motion.unavailable: {at} has no authored motion. Give tracks ({{}} for stillness), ops, rootMotion or supportSchedule");
+    if let Some(length)=raw.get("length") { ensure!(length.as_f64().is_some_and(|x|x.is_finite()&&x>0.), "{at}.length: expected positive seconds"); }
+    if let Some(looped)=raw.get("loop") { ensure!(looped.is_boolean(), "{at}.loop: expected true or false"); }
+    if let Some(tracks)=raw.get("tracks") { ensure!(tracks.is_object(), "{at}.tracks: expected an object"); }
+    if let Some(schedule) = raw.get("supportSchedule") {
+        let fields = schedule.as_object().with_context(|| format!("{at}.supportSchedule: expected an object"))?;
+        ensure!(schedule["groups"].is_array(), "{at}.supportSchedule.groups: explicitly list arrays of support keys");
+        for key in ["touchdownPhases", "duty", "stride"] { ensure!(fields.contains_key(key), "{at}.supportSchedule.{key}: explicitly declare this value"); }
+        ensure!(fields.contains_key("frequencyHz") != fields.contains_key("period"), "{at}.supportSchedule: give frequencyHz or period, not both");
+        for key in ["from","tracks","rootMotion","length","loop"] {
+            ensure!(raw.get(key).is_none(), "{at}.{key}: supportSchedule specifies the looping timing and travel; use phase overlay, or author direct tracks instead");
+        }
+    } else {
+        for key in ["style","overlay"] {
+            ensure!(!fields.contains_key(key), "{at}.{key}: not a direct rest track; use tracks in seconds or a supportSchedule");
+        }
+    }
+    Ok(())
+}
+
 /// An explicit command selection overrides the recipe. Otherwise export the
 /// include list, or just the clip names the recipe actually declares. A rig
 /// with no selected or declared clips exports without animations.
 pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<String>> {
     let motion = recipe.get("motion");
+    ensure!(motion["clips"].is_null() || motion["clips"].is_object(), "motion.clips: expected an object of declared clips");
+    for key in ["locomotion", "bell", "gait"] {
+        ensure!(motion.get(key).is_none(), "motion.legacyControls: motion.{key} is retired; author movement per clip");
+    }
+    for (name, raw) in motion["clips"].as_object().into_iter().flatten() {
+        validate_spec(name, raw)?;
+        crate::reuse::check_chain(recipe, name)?;
+    }
     let names:Vec<String>=if let Some(names)=only {names.to_vec()}
     else if let Some(names)=motion.get("include") {
         serde_json::from_value(names.clone()).context("motion.include: expected an array of clip names")?
     } else { motion["clips"].as_object().into_iter().flatten().map(|(name,_)|name.clone()).collect() };
-    // Validate selected declarations before dispatch, including copied and
-    // spineless clips. A retired field is never silently ignored by a
-    // different route or copied source.
     for name in &names {
-        let raw=&motion["clips"][name];
-        for key in ["type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
-            "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
-            if raw.get(key).is_some() {
-                bail!("motion.legacyControls: motion.clips.{name}.{key} belongs to the retired role-driven clip engine. Author an explicit gait schedule or direct motion tracks instead");
-            }
-        }
+        ensure!(motion["clips"].get(name).is_some(), "motion.unavailable: no declared clip {name:?}; author motion.clips.{name} first");
+        crate::reuse::check_chain(recipe, name)?;
     }
     Ok(names)
 }
@@ -192,8 +228,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             let copy = crate::reuse::Copy::read(&name, raw)?;
             let mut report = from.report;
             for k in ["ops", "controls", "defaults", "selectedFields", "unused"] { report.as_object_mut().unwrap().shift_remove(k); }
-            // Footing and balance over time hold only at the source's own pace.
-            if lasts.is_none_or(|t| (copy.duration(t) - t).abs() > 1e-9) { report.as_object_mut().unwrap().shift_remove("schedule"); }
+            copy.retime_support_schedule(asset,&mut report,lasts,None);
             report["name"] = json!(name);
             report["reason"] = json!(format!("copy of {}", copy.of));
             report["duration"] = json!(lasts.map(|t| copy.duration(t)));
@@ -202,75 +237,31 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             continue;
         }
         let route = crate::capability::route(&probe, recipe, &name, raw)?;
-        let generated = route.reason == "native curl";
-        let custom = route.spec.is_some() || generated;
-        let source = &name;
-        let generated_spec;
-        let mut native_curl=None;
-        let spec = if generated {
-            let(value,report)=crate::native::curl_spec(asset,recipe,&rig.joint_intents)?;
-            generated_spec=value;
-            native_curl=Some(report);
-            &generated_spec
-        } else if let Some(compiled) = &route.spec {
-            compiled
-        } else {
-            &specs[source]
-        };
+        let spec = route.spec.as_ref().context("authored route has no spec")?;
         let mut inputs = Inputs {
-            prefix: format!("/motion/clips/{}", pointer(source)),
+            prefix: format!("/motion/clips/{}", pointer(&name)),
             spec,
             read: Default::default(),
         };
-        if custom {
-            inputs.take(&["style", "overlay", "finWave", "ops", "ground", "drift"]);
-            if spec.get("base").is_some() {
-                inputs.take(&["base", "tracks"]); // keep conflicting tracks for the recorder's validation
-            } else {
-                inputs.take(&["tracks", "from", "length", "loop", "rootMotion"]);
-            }
-        }
+        let tracks = spec.get("base").is_none();
+        let base = if tracks { "rest" } else { "walk" };
+        inputs.take(&["ops", "ground", "drift"]);
+        if tracks { inputs.take(&["tracks", "from", "length", "loop", "rootMotion"]); }
+        else { inputs.take(&["style", "overlay", "base"]); }
         let reason = route.reason;
-        let base = j::s(spec, "base").unwrap_or(&name);
-        let tracks = custom && spec.get("base").is_none();
-        let styled;
-        let active = if custom {
-            let mut resolved = rig.clone();
-            resolved.style = resolved.style.with(&spec["style"]);
-            if tracks && record::underlay(spec, &name)? == "rest" { resolved.style.whole_body = Some(false); }
-            styled = Animator::new(resolved);
-            &styled
-        } else {
-            &probe
-        };
-        let underlay = if tracks {
-            let from = record::underlay(spec, &name)?;
-            ensure!(matches!(from, "rest" | "idle") || active.can_play(from),
-                "motion.clips.{name}.from: {from} is not available for this rig; use rest or idle");
-            Some(from)
-        } else { None };
-        let (last, ops_report) = if custom {
-            record::validate_tracks(&rig, &parents, &name, spec)?
-        } else {
-            (0., Value::Null)
-        };
-        ensure!(
-            tracks || active.can_play(base),
-            "motion.unavailable: {name} needs base clip {base:?}"
-        );
+        let mut resolved = rig.clone();
+        resolved.style = resolved.style.with(&spec["style"]);
+        if tracks { resolved.style.whole_body = Some(false); }
+        let styled = Animator::new(resolved);
+        let active = &styled;
+        let underlay = if tracks { Some(record::underlay(spec, &name)?) } else { None };
+        let (last, ops_report) = record::validate_tracks(&rig, &parents, &name, spec)?;
+        ensure!(tracks || !active.legs.is_empty(), "motion.unavailable: {name} needs resolved supports");
         let mut unused = inputs.unused(active);
         check_fields(active,"style",&motion["style"],"/motion/style",&mut unused);
         if base == "walk" && !tracks && motion.get("walkSpeed").is_some()
             && (active.legs.is_empty() || rig.requested_walk_speed.is_none()) {
             unused.push("/motion/walkSpeed".into());
-        }
-        if generated && !raw.is_null() {
-            unused.extend(
-                raw.as_object()
-                    .into_iter()
-                    .flatten()
-                    .map(|(k, _)| format!("{}/{}", inputs.prefix, pointer(k))),
-            );
         }
         unused.sort();
         unused.dedup();
@@ -281,29 +272,15 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         );
         let mut schedule = Value::Null;
         let mut defaults = vec![];
-        if reason == "styled stock animator" { defaults.push("base".to_owned()); }
         let duration = if tracks {
             if spec.get("length").is_none() {
                 defaults.push("length".to_owned());
             }
             Some(j::f(spec, "length", last.max(0.1)))
-        } else if base == "idle" {
-            Some(animator::IDLE_LOOP)
-        } else if animator::GROUND_CLIPS.contains(&base) || animator::is_free(base) {
-            ensure!(
-                active.rig.style.frequency > 0.,
-                "motion.frequency: {name} needs positive frequency"
-            );
-            schedule = animator_schedule(active, base);
-            if let Some(freq) = schedule["frequencyHz"].as_f64() {
-                Some(1. / freq)
-            } else {
-                let mut preview = Animator::new(active.rig.clone());
-                preview.play(base);
-                Some(preview.cycle_length())
-            }
         } else {
-            animator::actions().get(base).map(|action| action.length)
+            ensure!(active.rig.style.frequency > 0., "motion.frequency: {name} needs positive frequency");
+            schedule = animator_schedule(active, "walk");
+            Some(1. / schedule["frequencyHz"].as_f64().context("support planner has no frequency")?)
         };
         if let Some(seconds) = duration {
             ensure!(
@@ -313,19 +290,17 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
         }
         let mut diagnostics:Vec<_> = route.diagnostics.clone();
-        // An explicit gait stride is converted to requested walk speed with a
-        // fixed rate. Style stride no longer sets that travel, but still
-        // feeds runSpeed (e.g. speed-responsive hinges), so it is not unused.
-        if route.gait.as_ref().and_then(|g| j::fo(g, "stride")).is_some() {
+        // Explicit schedule stride and rate own the requested travel.
+        if route.support_schedule.as_ref().and_then(|g| j::fo(g, "stride")).is_some() {
             let path = if j::fo(&raw["style"], "stride").is_some() {
                 Some(format!("{}/style/stride", inputs.prefix))
             } else if j::fo(&motion["style"], "stride").is_some() {
                 Some("/motion/style/stride".to_owned())
             } else { None };
             if let Some(path) = path {
-                diagnostics.push(json!({"code":"motion.gaitOverridesStyle","severity":"info","id":name,"path":path,
-                    "message":"gait.stride sets the requested distance per cycle; style.stride does not set this gait's travel, but may still affect run-speed-dependent motion.",
-                    "next":"Change gait.stride to adjust travel. Keep style.stride if its dependent motion is intended."}));
+                diagnostics.push(json!({"code":"motion.supportScheduleOverridesStyle","severity":"info","id":name,"path":path,
+                    "message":"supportSchedule.stride sets the requested distance per cycle; style.stride is ignored for this support schedule.",
+                    "next":"Change supportSchedule.stride to adjust travel; remove the redundant style.stride."}));
             }
         }
         // A trunk that turns is planned facing +Z and turned back, when its
@@ -343,7 +318,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             }
         }
         diagnostics.extend(unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
-            "next":"Remove this field or use a supported base clip with style or overlay controls."})));
+            "next":"Remove this field or author a direct track or explicit supportSchedule."})));
         if schedule["unsupportedWalk"] == true {
             let limb = schedule
                 .get("limitingLimb")
@@ -362,7 +337,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
                 ("settle", style.settle),
                 ("bob", style.bob),
             ] {
-                let local = custom.then(|| j::fo(&spec["style"], key)).flatten();
+                let local = j::fo(&spec["style"], key);
                 let inherited = j::fo(&motion["style"], key);
                 let source = if local.is_some() {
                     format!("{}/style/{key}", inputs.prefix)
@@ -407,10 +382,9 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         }
         let mut report = json!({"schedule":schedule,"controls":controls,"engine":route.engine,"reason":reason,
             "name":name,"fps":fps,"fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),
-            "base":base,"duration":duration,"defaults":defaults,"source":inputs.prefix,"gait":route.gait,"ops":ops_report,
+            "base":if tracks {"rest"} else {"supportSchedule"},"duration":duration,"defaults":defaults,"source":inputs.prefix,"supportSchedule":route.support_schedule,"ops":ops_report,
             "selectedFields":inputs.read.keys().collect::<Vec<_>>(),"unused":unused,
             "diagnostics":diagnostics});
-        if let Some(curl)=native_curl{report["nativeCurl"]=curl;}
         if let Some(from) = underlay {
             report["underlay"] = json!(from);
             if from == "rest" {
@@ -419,13 +393,11 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
                 if spec.get("rootMotion").is_some() { report["authoredRootMotion"] = json!(true); }
             }
         }
-        if custom {
-            let continuous = record::continuous_tracks(spec);
-            if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
-        }
+        let continuous = record::continuous_tracks(spec);
+        if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
         selections.push(Selection {
             name,
-            custom: custom.then(|| Value::Object(inputs.read)),
+            custom: Some(Value::Object(inputs.read)),
             copy: None,
             report,
         });
@@ -444,6 +416,7 @@ pub fn plan(asset: &Asset, recipe: &Recipe, only: Option<&[String]>, strict: boo
 /// Ambiguous track writes in every authored clip, as findings with the
 /// chain, bone, ops and interval (in the clip's time unit).
 pub fn conflicts(asset: &Asset, recipe: &Recipe) -> Result<Vec<Value>> {
+    selected_names(recipe, None)?;
     let rig = AnimRig::from_asset(asset, recipe)?;
     let parents: Vec<_> = asset.bones.iter().map(|b| b.parent).collect();
     let mut out = vec![];
@@ -451,7 +424,7 @@ pub fn conflicts(asset: &Asset, recipe: &Recipe) -> Result<Vec<Value>> {
         if spec.get("ops").is_none() {
             continue;
         }
-        let phase = spec.get("base").is_some();
+        let phase = spec.get("supportSchedule").is_some();
         let length = if phase { 1. } else { j::f(spec, "length", 1.) };
         if let Some(c) = crate::anim::ops::compile(&rig, &parents, name, spec, phase, length, false)? {
             for mut f in c.conflicts {
@@ -462,4 +435,37 @@ pub fn conflicts(asset: &Asset, recipe: &Recipe) -> Result<Vec<Value>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod authored_selection_tests {
+    use super::*;
+    fn recipe(motion: Value) -> Recipe { Recipe(json!({"motion":motion})) }
+
+    #[test]
+    fn names_select_only_declared_motion() {
+        let bare = recipe(json!({}));
+        assert!(selected_names(&bare,None).unwrap().is_empty());
+        assert!(selected_names(&bare,Some(&["walk".into()])).is_err());
+        let made = recipe(json!({"clips":{"walk":{"tracks":{}},"custom":{"ops":[]}}}));
+        assert_eq!(selected_names(&made,Some(&["walk".into()])).unwrap(),["walk"]);
+        assert_eq!(selected_names(&made,Some(&["custom".into()])).unwrap(),["custom"]);
+        assert!(selected_names(&made,Some(&["swim".into()])).is_err());
+    }
+
+    #[test]
+    fn a_retired_or_incomplete_declaration_cannot_hide_behind_selection() {
+        for bad in [
+            json!({"base":"walk"}), json!({"style":{"frequency":2}}),
+            json!({"tracks":{},"from":"idle"}), json!({"gait":{"groups":"alternating"}}),
+            json!({"supportSchedule":{"groups":"tripod","duty":0.6,"stride":0.2,"period":1,"touchdownPhases":[0,0.5]}}),
+            json!({"supportSchedule":{"groups":[["left"],["right"]],"duty":0.6,"stride":0.2,"period":1}}),
+            json!({"copy":"undeclared"}), json!({"copy":"bad"})] {
+            let r = recipe(json!({"include":["good"],"clips":{"good":{"tracks":{}},"bad":bad}}));
+            assert!(selected_names(&r,None).is_err(), "{bad}");
+        }
+        let complete = recipe(json!({"clips":{"stride":{"supportSchedule":{"groups":[["support_a"],["support_b"]],
+            "duty":0.6,"stride":0.2,"period":1,"touchdownPhases":[0,0.5]}}}}));
+        assert_eq!(selected_names(&complete,None).unwrap(), ["stride"]);
+    }
 }

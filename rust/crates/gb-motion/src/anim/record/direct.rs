@@ -22,7 +22,7 @@ impl Direct {
         ensure!(underlay(spec, name)? == "rest", "{at}: spineless authored motion requires from: rest");
         let fields = spec.as_object().context("expected a clip object")?;
         for key in fields.keys() {
-            ensure!(matches!(key.as_str(), "from" | "length" | "loop" | "ground" | "rootMotion" | "tracks" | "overlay"),
+            ensure!(matches!(key.as_str(), "from" | "length" | "loop" | "ground" | "rootMotion" | "tracks"),
                 "{at}.{key}: spineless rest clips accept direct bone and shape tracks and explicit rootMotion; procedural controls and typed ops are not supported yet");
         }
         ensure!(asset.layout.glides.is_empty(), "{at}: spineless rest clips do not yet solve rig.glides; use direct rotation/translation on an ordinary hierarchy");
@@ -33,7 +33,7 @@ impl Direct {
         let glides = crate::glides::Glides::new(asset);
         let ways = Ways { slides: vec![], glides: &glides };
         let mut bones = vec![];
-        for field in ["tracks", "overlay"] {
+        for field in ["tracks"] {
             let Some(tracks) = spec.get(field) else { continue };
             for (key, v) in tracks.as_object().with_context(|| format!("{at}.{field}: expected an object"))? {
                 let path = format!("{at}.{field}.{key}");
@@ -47,8 +47,8 @@ impl Direct {
             }
         }
         let path = root_path(name, spec)?;
-        ensure!(spec.get("tracks").is_some() || spec.get("overlay").is_some() || path.is_some(),
-            "{at}: give tracks (an empty object for a still pose), overlay, or rootMotion");
+        ensure!(spec.get("tracks").is_some() || path.is_some(),
+            "{at}: give tracks (an empty object for a still pose) or rootMotion");
         let last = bones.iter().filter(|b| !b.phase).map(BoneTrack::end_time).fold(0., f64::max)
             .max(path.as_ref().map_or(0., |p| p.last().unwrap()[0]));
         let duration = match spec.get("length") {
@@ -82,7 +82,7 @@ impl Direct {
                 out["grounded"] = json!(true);
                 out["groundTimes"] = json!(spans.iter().map(|s| s.map(|t| round_dp(t, 6))).collect::<Vec<_>>());
             }
-            Ground::Unsaid => out["groundAssumed"] = json!(true),
+            Ground::Unsaid => out["groundIntent"] = json!("unspecified"),
         }
         if self.path.is_some() { out["authoredRootMotion"] = json!(true); }
         let continuous:Vec<_> = self.bones.iter().filter_map(BoneTrack::continuous_name).collect();

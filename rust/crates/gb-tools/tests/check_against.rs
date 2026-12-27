@@ -51,13 +51,13 @@ fn an_unchanged_recipe_reports_nothing_and_a_bad_edit_reports_only_itself() {
     let sunk_dir = d.join("sunk");
     let back = check(&d, "back", &base, &["--against", sunk_dir.to_str().unwrap()]).unwrap();
     assert_eq!(back["changes"]["gates"], json!({"newlyFailing": [], "stillFailing": [], "fixed": ["planted feet neither slide nor sink"]}));
-    // A clip that never said it stands on the ground gets a warning instead.
+    // A clip that never said it stands on the ground has no inferred support obligation.
     let unsaid = |sink| { let mut r = recipe(8.0, sink); r["motion"]["clips"]["nod"].as_object_mut().unwrap().remove("ground"); r };
     check(&d, "unsaid", &unsaid(false), &[]).unwrap();
     let warned = check(&d, "warned", &unsaid(true), &["--against", d.join("unsaid").to_str().unwrap()]).unwrap();
     let c = &warned["changes"];
     assert_eq!(c["gates"]["newlyFailing"], json!([]), "{c}");
-    assert!(c["flags"]["new"].as_array().unwrap().iter().any(|f| f["source"] == "ground" && f["clip"] == "nod"), "{c}");
+    assert!(!c["flags"]["new"].as_array().into_iter().flatten().any(|f| f["source"] == "ground" && f["clip"] == "nod"), "{c}");
 }
 
 #[test]

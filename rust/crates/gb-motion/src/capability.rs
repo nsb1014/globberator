@@ -14,17 +14,16 @@ pub struct Route {
     /// The animator route; errors report unavailable actions.
     pub engine: &'static str,
     pub reason: &'static str,
-    /// The spec the recorder bakes: the authored spec with any support-group
-    /// gait compiled into style controls, or a generated spec.
+    /// Authored spec or explicit support timing compiled into internal planner controls.
     pub spec: Option<Value>,
     /// Resolved support groups, phases, duty, timing and clamps.
-    pub gait: Option<Value>,
+    pub support_schedule: Option<Value>,
     pub diagnostics: Vec<Value>,
 }
 
-/// Fields that make a clip spec authored rather than stock.
+/// Explicit clip-authoring fields. An arbitrary name is not an action.
 pub fn authored(spec: &Value) -> bool {
-    ["base", "tracks", "gait", "ops", "copy", "drift", "rootMotion", "from"].iter().any(|k| spec.get(*k).is_some())
+    ["tracks", "supportSchedule", "ops", "copy", "drift", "rootMotion"].iter().any(|k| spec.get(*k).is_some())
 }
 
 fn side_name(side: f64) -> &'static str {
@@ -57,33 +56,6 @@ pub fn pairs(an: &Animator) -> Vec<Vec<usize>> {
         })
         .collect()
 }
-
-/// Two alternating support groups. Along the body, left and right swap groups
-/// from one pair to the next: a diagonal pattern for two pairs and the
-/// alternating tripod for three.
-pub fn alternating(an: &Animator) -> Vec<Vec<String>> {
-    let mut groups = vec![vec![], vec![]];
-    for (gi, members) in pairs(an).iter().enumerate() {
-        for &si in members {
-            let left = an.st[si].side >= 0.;
-            let g = (gi + usize::from(!left)) % 2;
-            groups[g].push(an.limb(si).key.clone());
-        }
-    }
-    groups.retain(|g| !g.is_empty());
-    groups
-}
-
-/// One support per group, stepping from tail to head on the left side and then
-/// on the right: a metachronal wave.
-pub fn wave(an: &Animator) -> Vec<Vec<String>> {
-    let pairs = pairs(an);
-    let side = |left: bool| {
-        pairs.iter().flat_map(move |m| m.iter().copied().filter(move |&si| (an.st[si].side >= 0.) == left))
-    };
-    side(true).chain(side(false)).map(|si| vec![an.limb(si).key.clone()]).collect()
-}
-
 
 /// The rig's capabilities as reported by `motion plan`.
 pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
@@ -122,13 +94,6 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
         .iter()
         .map(|m| m.iter().map(|&si| an.limb(si).key.clone()).collect())
         .collect();
-    let mut groups = Map::new();
-    if an.legs.len() >= 2 {
-        groups.insert("alternating".into(), json!(alternating(an)));
-    }
-    if pair_keys.len() >= 2 {
-        groups.insert("wave".into(), json!(wave(an)));
-    }
     let fins: Vec<&str> = rig
         .limbs
         .iter()
@@ -152,66 +117,54 @@ pub fn discover(an: &Animator, recipe: &Recipe) -> Value {
             let keys: Vec<&str> = rig.limbs.iter().filter(|l| l.uid == id && l.role == "leg").map(|l| l.key.as_str()).collect();
             Some(json!({"joint": id, "contacts": names, "support": !keys.is_empty(), "supports": keys,
                 "reason": if keys.is_empty() { "A contact point without both a heel and a toe is reported, not planted: give the tip joint both to make the branch a ground support." }
-                    else { "A branch ending in a heel-to-toe patch is a ground support: gaits and the walk solver plan its footprints with the generated legs." }}))
+                    else { "A branch ending in a heel-to-toe patch is a ground support: the explicit support schedule and plant/release tools can use its contact patch." }}))
         })
         .collect();
     json!({
         "authoredContacts": authored_contacts,
         "chains": chains,
-        "axial": {"spine": rig.spine.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>(), "tails": tails, "fins": fins,
-            "locomotion": rig.locomotion},
+        "axial": {"spine": rig.spine.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>(), "tails": tails, "fins": fins},
         "supports": support,
         "pairs": pair_keys,
-        "supportGroups": groups,
         "symmetry": rig.limbs.iter().filter(|l| l.side > 0.).filter_map(|l| rig.limbs.iter()
             .find(|o| o.uid == l.uid && o.side == -l.side).map(|o| json!([l.key, o.key]))).collect::<Vec<_>>(),
-        "clips": an.clips,
+        "clips": recipe.get("motion")["clips"].as_object().into_iter().flatten().map(|(k,_)|k).collect::<Vec<_>>(),
 
     })
 }
 
 fn resolve_groups(an: &Animator, value: &Value) -> Result<(String, Vec<Vec<String>>)> {
-    let groups = match value {
-        Value::Null => ("alternating".to_owned(), alternating(an)),
-        Value::String(s) if matches!(s.as_str(), "alternating" | "tripod" | "diagonal") => {
-            (s.clone(), alternating(an))
-        }
-        Value::String(s) if s == "wave" => (s.clone(), wave(an)),
-        Value::String(s) => bail!("motion.gait.groups: unknown pattern {s:?}; use alternating, tripod, diagonal, wave or [[limb, ...], ...]"),
-        Value::Array(rows) => {
-            let mut out = vec![];
-            for row in rows {
-                let keys: Vec<String> = row
-                    .as_array()
-                    .context("motion.gait.groups: expected arrays of limb keys")?
-                    .iter()
-                    .map(|k| k.as_str().map(str::to_owned).context("motion.gait.groups: expected limb keys"))
-                    .collect::<Result<_>>()?;
-                out.push(keys);
-            }
-            ("authored".to_owned(), out)
-        }
-        _ => bail!("motion.gait.groups: expected a pattern name or [[limb, ...], ...]"),
-    };
+    let rows = value.as_array().context("motion.supportSchedule.groups: explicitly list arrays of support limb keys")?;
+    let mut out = vec![];
+    for row in rows {
+        let keys: Vec<String> = row
+            .as_array()
+            .context("motion.supportSchedule.groups: expected arrays of limb keys")?
+            .iter()
+            .map(|k| k.as_str().map(str::to_owned).context("motion.supportSchedule.groups: expected limb keys"))
+            .collect::<Result<_>>()?;
+        out.push(keys);
+    }
+    let groups = ("authored".to_owned(), out);
     let support: Vec<String> = an.legs.iter().map(|&si| an.limb(si).key.clone()).collect();
-    ensure!(!support.is_empty(), "motion.gait: the rig has no ground supports");
+    ensure!(!support.is_empty(), "motion.supportSchedule: the rig has no ground supports");
     let mut seen = vec![];
     for key in groups.1.iter().flatten() {
         ensure!(
             support.contains(key),
-            "motion.gait.groups: {key:?} is not a support; supports: {}",
+            "motion.supportSchedule.groups: {key:?} is not a support; supports: {}",
             support.join(", ")
         );
-        ensure!(!seen.contains(key), "motion.gait.groups: {key:?} is in two groups");
+        ensure!(!seen.contains(key), "motion.supportSchedule.groups: {key:?} is in two groups");
         seen.push(key.clone());
     }
     let missing: Vec<&String> = support.iter().filter(|k| !seen.contains(k)).collect();
     ensure!(
         missing.is_empty(),
-        "motion.gait.groups: every support needs a group; missing {}",
+        "motion.supportSchedule.groups: every support needs a group; missing {}",
         missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
     );
-    ensure!(groups.1.iter().all(|g| !g.is_empty()), "motion.gait.groups: empty group");
+    ensure!(groups.1.iter().all(|g| !g.is_empty()), "motion.supportSchedule.groups: empty group");
     Ok(groups)
 }
 
@@ -241,64 +194,61 @@ fn gaps(offsets: &[f64], duty: f64, min: usize) -> Vec<[f64; 2]> {
     out
 }
 
-/// Compile a support-group gait into the walk solver's style controls.
+/// Compile explicit support timing into the internal mechanical planner.
 ///
-/// `gait`: groups (pattern or explicit), duty (stance fraction per support),
-/// optional touchdownPhases (one normalized touchdown per group),
+/// Explicit groups, duty (stance fraction per support),
+/// touchdownPhases (one normalized touchdown per group),
 /// frequencyHz or period (s), stride (grounded recipe units travelled per
 /// cycle), footRoll (scale) and aerial (allow deliberate flight intervals).
-pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, Value, Vec<Value>)> {
-    let gait = &spec["gait"];
-    ensure!(gait.is_object(), "motion.clips.{name}.gait: expected an object");
+pub fn compile_support_schedule(an: &Animator, name: &str, spec: &Value) -> Result<(Value, Value, Vec<Value>)> {
+    let gait = &spec["supportSchedule"];
+    ensure!(gait.is_object(), "motion.clips.{name}.supportSchedule: expected an object");
     for key in gait.as_object().unwrap().keys() {
         ensure!(
             matches!(key.as_str(), "groups" | "touchdownPhases" | "duty" | "frequencyHz" | "period" | "stride" | "footRoll" | "aerial"),
-            "motion.clips.{name}.gait.{key}: unknown field; fields: groups, touchdownPhases, duty, frequencyHz, period, stride, footRoll, aerial"
+            "motion.clips.{name}.supportSchedule.{key}: unknown field; fields: groups, touchdownPhases, duty, frequencyHz, period, stride, footRoll, aerial"
         );
     }
-    let base = j::s(spec, "base").unwrap_or("walk");
-    ensure!(base == "walk", "motion.clips.{name}.gait: support-group gaits use base walk, not {base:?}");
-    ensure!(!an.legs.is_empty(), "motion.clips.{name}.gait: the rig has no ground supports");
+    ensure!(!an.legs.is_empty(), "motion.clips.{name}.supportSchedule: the rig has no ground supports");
     let (pattern, groups) = resolve_groups(an, &gait["groups"])?;
     let n = groups.len();
-    let default_duty = if n == 1 { 0.6 } else { (1. / n as f64 + 0.05).min(0.9) };
-    let duty = j::fo(gait, "duty").unwrap_or(default_duty);
+    let duty = j::fo(gait, "duty").context("motion.supportSchedule.duty: declare the stance fraction")?;
     let (lo, hi) = crate::anim::gait::AUTHORED_DUTY;
     ensure!(
         (lo..=hi).contains(&duty),
-        "motion.clips.{name}.gait.duty: {duty} is outside the range the walk solver bakes ({lo}–{hi})"
+        "motion.clips.{name}.supportSchedule.duty: {duty} is outside the range the walk solver bakes ({lo}–{hi})"
     );
     let natural = an.natural_freq("walk");
+    ensure!(gait.get("frequencyHz").is_none() || gait.get("period").is_none(), "motion.clips.{name}.supportSchedule: give frequencyHz or period, not both");
     let hz = match (j::fo(gait, "frequencyHz"), j::fo(gait, "period")) {
-        (Some(_), Some(_)) => bail!("motion.clips.{name}.gait: give frequencyHz or period, not both"),
+        (Some(_), Some(_)) => bail!("motion.clips.{name}.supportSchedule: give frequencyHz or period, not both"),
         (Some(f), None) => Some(f),
         (None, Some(p)) => {
-            ensure!(p > 0., "motion.clips.{name}.gait.period: expected a positive period");
+            ensure!(p > 0., "motion.clips.{name}.supportSchedule.period: expected a positive period");
             Some(1. / p)
         }
-        _ => None,
+        _ => bail!("motion.clips.{name}.supportSchedule: give frequencyHz or period"),
     };
     if let Some(f) = hz {
-        ensure!(f.is_finite() && f > 0., "motion.clips.{name}.gait.frequencyHz: expected a positive rate");
+        ensure!(f.is_finite() && f > 0., "motion.clips.{name}.supportSchedule.frequencyHz: expected a positive rate");
     }
-    let stride = j::fo(gait, "stride");
+    let stride = Some(j::fo(gait, "stride").context("motion.supportSchedule.stride: explicitly declare travel per cycle")?);
     if let Some(s) = stride {
-        ensure!(s.is_finite() && s > 0., "motion.clips.{name}.gait.stride: expected a positive distance");
+        ensure!(s.is_finite() && s > 0., "motion.clips.{name}.supportSchedule.stride: expected a positive distance");
     }
-    let aerial = gait["aerial"].as_bool().unwrap_or(false);
-    // The walk engine uses an offset added to the cycle clock, so its
-    // touchdown is (-offset) mod 1. Preserve historical group offsets
-    // when the new, explicitly touchdown-based field is absent.
+    let aerial = match gait.get("aerial") { None => false, Some(v) => v.as_bool().context("motion.supportSchedule.aerial: expected true or false")? };
+    // The planner uses an offset added to the cycle clock, so its
+    // touchdown is (-offset) mod 1.
     let group_offsets: Vec<f64> = if let Some(v) = gait.get("touchdownPhases") {
-        let phases = v.as_array().with_context(|| format!("motion.clips.{name}.gait.touchdownPhases: expected an array of {n} phases"))?;
-        ensure!(phases.len() == n, "motion.clips.{name}.gait.touchdownPhases: expected {n} phases, one per group");
+        let phases = v.as_array().with_context(|| format!("motion.clips.{name}.supportSchedule.touchdownPhases: expected an array of {n} phases"))?;
+        ensure!(phases.len() == n, "motion.clips.{name}.supportSchedule.touchdownPhases: expected {n} phases, one per group");
         phases.iter().enumerate().map(|(k, v)| {
             let p = v.as_f64().filter(|p| p.is_finite() && (0. .. 1.).contains(p))
-                .with_context(|| format!("motion.clips.{name}.gait.touchdownPhases[{k}]: expected a finite phase in [0, 1)"))?;
+                .with_context(|| format!("motion.clips.{name}.supportSchedule.touchdownPhases[{k}]: expected a finite phase in [0, 1)"))?;
             Ok(if p == 0. { 0. } else { 1. - p })
         }).collect::<Result<_>>()?
     } else {
-        (0..n).map(|k| k as f64 / n as f64).collect()
+        bail!("motion.clips.{name}.supportSchedule.touchdownPhases: declare one normalized touchdown phase per group")
     };
     let mut offsets = Map::new();
     let mut phases = vec![];
@@ -313,9 +263,9 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     let mut diagnostics = vec![];
     let mut set = |style: &mut Value, key: &str, value: Value| {
         if style.get(key).is_some() {
-            diagnostics.push(json!({"code":"motion.gaitOverridesStyle","severity":"warning",
+            diagnostics.push(json!({"code":"motion.supportScheduleOverridesStyle","severity":"warning",
                 "path":format!("/motion/clips/{name}/style/{key}"),
-                "next":"The gait sets this control. Remove it from style or from gait."}));
+                "next":"The supportSchedule sets this control. Remove it from style."}));
         }
         style[key] = value;
     };
@@ -332,19 +282,20 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
         // The step is what was asked for, so the rate stays put.
         style["frequency"] = json!(scale);
     }
-    if an.legs.len() >= 3 {
+    if an.legs.len() >= 3 && style.get("wholeBody").is_none() {
         // Support groups plan body transfer and contacts with the coordinated walk.
         set(&mut style, "wholeBody", json!(true));
     }
-    if let Some(r) = j::fo(gait, "footRoll") {
-        ensure!(r.is_finite() && r >= 0., "motion.clips.{name}.gait.footRoll: expected a nonnegative scale");
+    if gait.get("footRoll").is_some() {
+        let r = j::fo(gait, "footRoll").context("motion.supportSchedule.footRoll: expected a number")?;
+        ensure!(r.is_finite() && r >= 0., "motion.clips.{name}.supportSchedule.footRoll: expected a nonnegative scale");
         set(&mut style, "footRoll", json!(r));
     }
     let largest = groups.iter().map(Vec::len).min().unwrap_or(0);
     let unsupported = gaps(&phases, duty, 1);
     ensure!(
         aerial || unsupported.is_empty(),
-        "motion.clips.{name}.gait: duty {duty} leaves {} interval(s) with no support (first {:?} of the cycle); raise duty or set aerial: true for deliberate flight",
+        "motion.clips.{name}.supportSchedule: duty {duty} leaves {} interval(s) with no support (first {:?} of the cycle); raise duty or set aerial: true for deliberate flight",
         unsupported.len(),
         unsupported[0]
     );
@@ -352,7 +303,7 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     out["base"] = json!("walk");
     out["style"] = style;
     if let Some(o) = out.as_object_mut() {
-        o.remove("gait");
+        o.remove("supportSchedule");
     }
     let touchdown_phases: Vec<f64> = group_offsets.iter().map(|&o| (-o).rem_euclid(1.)).collect();
     // The walk planner still models support transfer on the ground.
@@ -360,11 +311,11 @@ pub fn compile_gait(an: &Animator, name: &str, spec: &Value) -> Result<(Value, V
     // feasible airborne center-of-mass trajectory or landing.
     if !unsupported.is_empty() {
         diagnostics.push(json!({"code":"motion.aerialScheduleOnly","severity":"info",
-            "path":format!("/motion/clips/{name}/gait/aerial"),
+            "path":format!("/motion/clips/{name}/supportSchedule/aerial"),
             "next":"Deliberate unsupported intervals are scheduled, but the walk planner does not solve flight or landing dynamics; inspect actual motion and infeasibility warnings."}));
     }
     let report = json!({"pattern":pattern,"groups":groups,"phases":group_offsets,"touchdownPhases":touchdown_phases,
-        "duty":duty,"dutyDefaulted":gait.get("duty").is_none(),
+        "duty":duty,
         "frequencyHz":hz,"naturalFrequencyHz":natural,"stride":stride,"strideUnits":"grounded recipe units per cycle",
         "smallestGroup":largest,"aerial":aerial,"aerialIntervals":unsupported,
         "lowSupportIntervals":gaps(&phases, duty, largest.max(1))});
@@ -385,7 +336,7 @@ pub fn trunk_yaw(an: &Animator) -> Option<f64> {
 /// baked facing +Z and turned back (`info`) or cannot be (`warning`).
 pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
     let mut r = route_clip(an, recipe, name, raw)?;
-    let ground = r.gait.is_some() || matches!(name.split('_').next(), Some("walk" | "run" | "trot" | "gallop" | "hop"));
+    let ground = r.support_schedule.is_some();
     if let (true, Some(yaw)) = (ground && !an.legs.is_empty(), trunk_yaw(an)) {
         if yaw.abs() > 10. {
             r.diagnostics.push(json!({"code":"motion.trunkHeading","severity":"warning","id":name,"yawDeg":(yaw * 10.).round() / 10.,
@@ -395,55 +346,11 @@ pub fn route(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<
     Ok(r)
 }
 
-fn route_clip(an: &Animator, recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
-    let generated_curl = name == "curl" && !authored(raw) && crate::native::actions(recipe).iter().any(|a| a == name);
-    ensure!(raw.get("rootMotion").is_none() || (raw.get("base").is_none() && raw.get("gait").is_none() && raw.get("copy").is_none() && (raw.get("from").is_none() || raw["from"] == "rest")), "motion.clips.{name}.rootMotion: use from: rest (the default) without base, gait or copy");
-    if raw.get("gait").is_some() {
-        let (spec, gait, diagnostics) = compile_gait(an, name, raw)?;
-        return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), gait: Some(gait), diagnostics });
+fn route_clip(an: &Animator, _recipe: &Recipe, name: &str, raw: &Value) -> Result<Route> {
+    crate::dispatch::validate_spec(name, raw)?;
+    if raw.get("supportSchedule").is_some() {
+        let (spec, gait, diagnostics) = compile_support_schedule(an, name, raw)?;
+        return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), support_schedule: Some(gait), diagnostics });
     }
-    if authored(raw) {
-        let reason = if raw.get("base").is_some() { "authored base" } else { "authored tracks" };
-        return Ok(Route { engine: "animator", reason, spec: Some(raw.clone()), gait: None, diagnostics: vec![] });
-    }
-    // A local style on a stock animator clip is shorthand for restyling
-    // that same base. Send it through the existing authored-base route so
-    // planning, control validation and the recorder all consume it.
-    if let Some(style) = raw.get("style") {
-        ensure!(style.is_object(), "motion.clips.{name}.style: expected a style object");
-        ensure!(!generated_curl && an.can_play(name),
-            "motion.clips.{name}.style: this clip has no restyleable stock animator base; use base with an available stock animator clip, explicit gait controls or direct tracks");
-        let mut spec = raw.clone();
-        spec["base"] = json!(name);
-        return Ok(Route { engine: "animator", reason: "styled stock animator", spec: Some(spec), gait: None, diagnostics: vec![] });
-    }
-    if generated_curl {
-        return Ok(Route { engine: "animator", reason: "native curl", spec: None, gait: None, diagnostics: vec![] });
-    }
-    if an.can_play(name) {
-        return Ok(Route { engine: "animator", reason: "stock animator", spec: None, gait: None, diagnostics: vec![] });
-    }
-    let pair_count = pairs(an).len();
-    if name == "trot" && pair_count >= 2 {
-        // Optional generic trot when explicitly selected: two alternating groups at a
-        // quicker rate, with stance overlap so a group is always planted.
-        let spec = json!({"base":"walk","gait":{"groups":"alternating","duty":0.54,
-            "frequencyHz": 1.45 * an.natural_freq("walk")}});
-        let (spec, gait, mut diagnostics) = compile_gait(an, name, &spec)?;
-        diagnostics.push(json!({"code":"motion.generatedGait","severity":"info","id":name,
-            "next":"Author motion.clips.trot.gait to set groups, duty, rate and stride."}));
-        return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), gait: Some(gait), diagnostics });
-    }
-    let need = match name {
-        "trot" => "two or more support pairs, or an explicit gait schedule",
-        "gallop" => "an explicit generic gait with authored timing and aerial intent, or direct tracks",
-        "sniff" => "direct authored pose and motion tracks",
-        "walk" | "run" | "hop" => "ground supports",
-        "swim" => "an axial swimming profile or paddling supports",
-        "fly" | "glide" => "a flight profile and wings",
-        "grasp" => "an articulated grip or digits",
-        "bite" | "roar" => "an articulated mouth",
-        _ => "a stock clip or an authored spec",
-    };
-    bail!("motion.unavailable: no clip {name:?} for this rig: it needs {need}; available: {}", an.clips.join(", "))
+    Ok(Route { engine: "animator", reason: "authored tracks", spec: Some(raw.clone()), support_schedule: None, diagnostics: vec![] })
 }

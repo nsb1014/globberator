@@ -78,10 +78,7 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             "include",
             "clips",
             "style",
-            "locomotion",
             "drivers",
-            "bell",
-            "gait",
             "massCenter",
             "walkSpeed",
             "wholeBody",
@@ -103,95 +100,17 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
     }
     for (name, clip) in v["clips"].as_object().into_iter().flatten() {
         let p = format!("/motion/clips/{}", pointer(name));
-        // Union of the legacy quadruped and authored clip controls.
         collect_fields(
             out,
             clip,
             &p,
-            &[
-                "base",
-                "overlay",
-                "drift",
-                "tracks",
-                "from",
-                "rootMotion",
-                "loop",
-                "length",
-                "style",
-                "finWave",
-                "ground",
-                "ops",
-                "copy",
-                "mirror",
-                "speed",
-                "timing",
-                "gait",
-                "type",
-                "tail",
-                "period",
-                "stride",
-                "duty",
-                "lift",
-                "drop",
-                "legs",
-                "offsets",
-                "bob",
-                "roll",
-                "yaw",
-                "headNod",
-                "pitch",
-                "flex",
-                "duration",
-                "dips",
-                "lower",
-                "trunkPitch",
-                "chestPitch",
-                "headPitch",
-                "sniffAmp",
-                "sniffRate",
-                "noseHeight",
-                "maxNeck",
-                "breath",
-                "sway",
-                "look",
-            ],
+            &["drift","tracks","from","rootMotion","loop","length","style","ground","ops","copy","mirror","speed","timing",
+                "supportSchedule","overlay"],
         );
         collect_style(out, &clip["style"], &format!("{p}/style"));
-        for (k, keys) in [
-            ("legs", &["foreleg", "hindleg"][..]),
-            ("pitch", &["phase", "amp"]),
-            ("flex", &["phase", "amp"]),
-            ("bob", &["amp", "phase", "harmonic"]),
-            ("headNod", &["amp", "phase", "harmonic", "bias"]),
-            ("breath", &["period", "lift", "pitch"]),
-            ("look", &["yaw", "pitch"]),
-            ("tail", &["wag", "rate", "lift", "harmonic"]),
-        ] {
-            collect_fields(out, &clip[k], &format!("{p}/{k}"), keys);
-        }
-        for k in ["foreleg", "hindleg"] {
-            collect_fields(
-                out,
-                &clip["legs"][k],
-                &format!("{p}/legs/{k}"),
-                &[
-                    "girdleCycle",
-                    "bendLimits",
-                    "pasternEnd",
-                    "pasternCycle",
-                    "pasternFollow",
-                    "pasternBias",
-                    "lift",
-                    "foldEnd",
-                    "pastern",
-                    "curl",
-                    "reach",
-                    "reachStart",
-                    "reachPastern",
-                    "center",
-                ],
-            );
-        }
+        collect_fields(out, &clip["supportSchedule"], &format!("{p}/supportSchedule"),
+            &["groups","touchdownPhases","duty","frequencyHz","period","stride","footRoll","aerial"]);
+
     }
 }
 

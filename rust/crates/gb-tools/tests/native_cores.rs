@@ -47,11 +47,18 @@ fn cores_export_their_own_supports() {
         common::intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":-2,"max":2}));
         if action != "idle" {
             for i in 0..count {
-                common::intent(&mut v,&format!("arm_{i}"),common::swing([0.,1.,0.],[0.,0.,1.],25.,[0.,0.]));
+                common::intent(&mut v,&format!("arm_{i}"),json!({"type":"hinge","axis":[0,1,0],"min":-20,"max":20}));
             }
         }
-        v["motion"]["include"] = if action == "idle" { json!(["idle"]) } else { json!(["idle", action]) };
-        if action != "idle" { v["motion"]["locomotion"] = json!(if action == "swim" { "paddling" } else { action }); }
+        let floating=matches!(action,"swim"|"pulse");
+        v["motion"]=json!({"clips":{"idle":{"from":"rest","length":1,"ground":!floating,"loop":true,
+            "tracks":{"bone:core.rotation":[[0,0,0,0],[0.5,0,1,0],[1,0,0,0]]}}}});
+        if action!="idle" {
+            // Radial arms are authored individually around world Y; their
+            // declared swing cone permits this in-plane arc.
+            let tracks:serde_json::Map<String,serde_json::Value>=(0..count).map(|i|(format!("bone:arm_{i}.rotation"),json!([[0,0,0,0],[0.5,0,15,0],[1,0,0,0]]))).collect();
+            v["motion"]["clips"][action]=json!({"from":"rest","length":1,"ground":!floating,"loop":true,"tracks":tracks});
+        }
         let r = Recipe::from_value(v).unwrap();
         let b =
             gb_tools::build_asset(&r, &Default::default()).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -61,7 +68,7 @@ fn cores_export_their_own_supports() {
         assert!(body["center"].as_array().unwrap().iter().all(|x| x.is_number()));
         let discovery = gb_tools::playable::list(&r).unwrap();
         assert!(discovery["available"].as_array().unwrap().contains(&json!(action)), "{discovery}");
-        assert!(discovery["blocked"]["walk"].is_string(), "{discovery}");
+        assert!(!discovery["available"].as_array().unwrap().contains(&json!("walk")), "{discovery}");
         let glb = GlbAsset::load(&b.glb).unwrap();
         assert_eq!(b.asset.layout.sockets.len(), count);
         for s in &b.asset.layout.sockets {
@@ -171,7 +178,7 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
             {"id":"prong","parent":"fork","at":[0.06,0.07,0],"radius":0.022,"socket":"tip"},
             {"id":"side","parent":"fork","at":[-0.06,0.06,0],"radius":0.021}]},
         "shapes":{"bulge":{"ops":[{"op":"inflate","mask":{"sphere":[0,0.06,0]},"radius":0.09,"falloff":0.07,"strength":0.025}]}},
-        "motion":{"locomotion":"pulse","include":["idle","pulse","retimed"],"clips":{"retimed":{"copy":"pulse","speed":1.4}}}});
+        "motion":{"include":["idle","pulse","retimed"],"clips":{"idle":{"from":"rest","ground":false,"length":1,"tracks":{}},"pulse":{"from":"rest","ground":false,"length":1,"loop":true,"tracks":{"bone:core.rotation":[[0,0,0,0],[0.5,0,1,0],[1,0,0,0]]}},"retimed":{"copy":"pulse","speed":1.4}}}});
     // Declare stock pulse and direct branches before either build: the
     // stock-byte equality assertion must not compare different rig metadata.
     common::intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":-2,"max":2}));
@@ -201,7 +208,7 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
             "shape:bulge":[[0,0],[0.5,1],[1,0]]}});
     v["motion"]["clips"]["lap"]=json!({"from":"rest","loop":true,"ground":false,
         "rootMotion":[[0,0,0,0,0],[0.5,0,0,0.15,0],[1,0,0,0.3,0]],
-        "overlay":{"bone:fork.rotation":[[0,0,0,0],[0.5,0,15,0],[1,0,0,0]]}});
+        "tracks":{"bone:fork.rotation":[[0,0,0,0],[0.5,0,15,0],[1,0,0,0]]}});
     v["motion"]["clips"]["fast_lap"]=json!({"copy":"lap","speed":2});
     let r=Recipe::from_value(v.clone()).unwrap();
     // Adding authored clips does not alter explicitly selected stock output.
@@ -285,7 +292,7 @@ fn spineless_rest_refuses_unknown_or_unsupported_authoring() {
         (json!({"from":"rest","tracks":{"body_lift":[[0,1]]}}),"spineless rest clips use"),
         (json!({"from":"rest","ops":[]}),"typed ops are not supported"),
         (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.2,90]],"loop":true}),"matching start/end"),
-        (json!({"from":"idle","tracks":{}}),"requires from: rest"),
+        (json!({"from":"idle","tracks":{}}),"from"),
         (json!({"from":"rest","tracks":{"shape:no_such":[[0,0]]}}),"no shape"),
         (json!({"from":"rest","tracks":{},"length":1000000}),"8 million bone samples"),
     ] {

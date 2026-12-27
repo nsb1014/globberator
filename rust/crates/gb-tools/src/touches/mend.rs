@@ -334,9 +334,8 @@ fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[Strin
     let spec = &mut given["motion"]["clips"][a.clip.as_str()];
     if !spec.is_object() { *spec = json!({}); }
     // An overlay counts in shares of the clip, and tracks in seconds.
-    let (field, by) = if spec.get("tracks").is_some() { ("tracks", 1.0) } else { ("overlay", 1.0 / duration) };
+    let (field, by) = if spec.get("supportSchedule").is_some() { ("overlay", 1.0 / duration) } else { ("tracks", 1.0) };
     if spec.get(field).is_none() { spec[field] = json!({}); }
-    if field == "overlay" && spec.get("base").is_none() { spec["base"] = json!(a.clip); }
     for (n, m) in names.iter().zip(&f.made) { spec[field][format!("shape:{n}")] = json!(m.track.iter().map(|[t, w]| json!([round_dp(t * by, 5), round_dp(*w, 4)])).collect::<Vec<_>>()); }
 }
 
@@ -395,6 +394,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let names: Vec<String> = (0..f.made.len()).map(|k| if f.made.len() == 1 { id.clone() } else { format!("{id}_{}", k + 1) }).collect();
             let mut given = clean.clone();
             untrack(&mut given, None, &|n| gone.iter().any(|g| g == n) && !names.iter().any(|m| m == n));
+            ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("copy").is_none(),
+                "clip-specific correction cannot add tracks to a copy: mend its declared source or author an independent clip");
             write_in(&mut given, a, &f, scope, &names, &asked, &firm, clip.duration);
             let now = build(&Recipe::from_value(given.clone())?, a)?;
             let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();

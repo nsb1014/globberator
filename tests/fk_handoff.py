@@ -52,7 +52,10 @@ def main():
         source = root / "source.json"
         recipe = json.loads((ROOT / "rust/crates/gb-tools/tests/fixtures/bodies/walker.json").read_text())
         recipe["clay"]["voxel"] = 0.017
-        recipe["motion"] = {"include": ["idle", "walk"], "wholeBody": True}
+        recipe["motion"] = {"include": ["idle", "walk"], "clips": {
+            "idle": {"length": 1, "tracks": {}, "ground": False},
+            "walk": {"length": 1, "loop": True, "ground": False, "tracks": {
+                "bone:fore_paw_L.rotation": [[0,0,0,0], [0.5,8,0,0], [1,0,0,0]]}}}}
         recipe["expectations"] = {"clips": ["idle", "walk"]}
         source.write_text(json.dumps(recipe))
         handoff = root / "handoff"

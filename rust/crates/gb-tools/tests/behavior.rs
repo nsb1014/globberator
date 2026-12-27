@@ -14,6 +14,7 @@ fn walk() -> (Recipe, &'static BuildResult) {
     let (recipe, output) = FIXTURE.get_or_init(|| {
         let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
         recipe.0["motion"]["trunkFlexibility"] = json!("flexible");
+        recipe.0["motion"]["clips"]["walk"]["overlay"]=json!({"bone:tail_0.rotation":[[0,0,0,0],[0.5,0,12,0],[1,0,0,0]]});
         let opts = BuildOptions {
             dense: true,
             clips: Some(vec!["walk".to_owned()]),
@@ -542,16 +543,19 @@ fn compare_contact_screens_on_exported_controls() {
     for (case, pairs, brisk) in [("four", 2, false), ("six", 3, false), ("brisk", 2, true)] {
         let mut v = bodies::walker("control");
         v["clay"]["voxel"] = json!(0.019);
-        v["motion"] = json!({"wholeBody":true,"include":["walk"]});
+        v["motion"]["include"]=json!(["walk"]);
+        v["motion"]["clips"]["walk"]["style"]["wholeBody"]=json!(true);
         if pairs == 3 {
             let mut mid = v["limbs"][0].clone();
             mid["uid"] = json!("middle");
             mid["mount"]["bind"] = json!(["r3", "r4", 0.1]);
             v["limbs"].as_array_mut().unwrap().push(mid);
+            v["motion"]["clips"]["walk"]["supportSchedule"]=json!({"groups":[["fore_L"],["fore_R"],["hind_L"],["hind_R"],["middle_L"],["middle_R"]],
+                "touchdownPhases":[0.2389561,0.5620943,0.4053503,0.9062504,0.0690431,0.7336450],"duty":0.7610439,"frequencyHz":1.8013124,"stride":1.2144445/1.8013124});
         }
         if brisk {
-            v["motion"]["style"] = json!({"frequency":2.1});
-            v["motion"]["walkSpeed"] = json!(1.4);
+            v["motion"]["clips"]["walk"]["supportSchedule"]=json!({"groups":[["fore_L"],["fore_R"],["hind_L"],["hind_R"]],
+                "touchdownPhases":[0.3354220952594509,0.596785782570079,0.8419548806743777,0.1035981551367934],"duty":0.6645779047405491,"frequencyHz":3.6993613538371766,"stride":1.4/3.6993613538371766});
         }
         let recipe = Recipe::from_value(v).unwrap();
         let build = pipeline::build_asset(

@@ -119,14 +119,13 @@ fn swimmer(mid_x: Option<f64>) -> Value {
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
     r["parts"] = json!([{"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
         "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}]);
-    // The original slice deliberately plays the axial swimmer: the
-    // three trunk joints turn and the first spine root recenters about
-    // the interior hub. Fin branches remain passive unless edited below.
+    // The three authored trunk joints turn; fin branches remain passive
+    // unless explicitly edited below.
     for n in ["pelvis","bend","chest"] {
         r["rig"]["constraints"][n]=common::swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]);
     }
     r["rig"]["constraints"]["pelvis"]["translation"]=json!([[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]);
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
+    r["motion"] = common::axial_slice_motion("bend");
     r
 }
 
@@ -456,7 +455,7 @@ fn editable() -> Value {
         json!({"id": "crest_end", "parent": "crest_tip", "at": [0.01, 0.06, 0], "radius": 0.008}),
     ]);
     r["motion"]["include"] = json!(["swim", "flap"]);
-    r["motion"]["clips"] = json!({"flap": {"base": "swim", "overlay": {"bone:fin_a_L.rotation": [[0, 0, 0, 0], [0.5, 0, 0, 20], [1, 0, 0, 0]]}}});
+    r["motion"]["clips"]["flap"] = json!({"from":"rest", "length":1,"loop":true,"ground":false,"tracks": {"bone:fin_a_L.rotation": [[0, 0, 0, 0], [0.5, 0, 0, 20], [1, 0, 0, 0]]}});
     r
 }
 
@@ -588,7 +587,7 @@ fn insert_branch_split_mirror_and_detach_preview_their_effects() {
     let p = preview(&src, &detach, None).unwrap();
     assert_eq!(p["applicable"], false);
     let d = &p["diagnostics"][0];
-    assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("rig.orphanTrack"), Some("/motion/clips/flap/overlay/bone:fin_a_L.rotation")));
+    assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("rig.orphanTrack"), Some("/motion/clips/flap/tracks/bone:fin_a_L.rotation")));
     let err = preview(&src, &detach, Some(&out)).unwrap_err();
     assert!(format!("{err:#}").contains("rig.invalidEdit"), "{err:#}");
     assert!(!out.exists());
@@ -626,15 +625,15 @@ fn cyclic_edits_and_orphaned_clips_fail_atomically() {
     let p = preview(&src, &remove, None).unwrap();
     assert_eq!(p["applicable"], false);
     assert_eq!(p["removedBones"], json!(["fin_a_L", "fin_a_R"]));
-    assert_eq!(p["changes"][0]["reach"]["tracks"], json!(["/motion/clips/flap/overlay/bone:fin_a_L.rotation"]));
+    assert_eq!(p["changes"][0]["reach"]["tracks"], json!(["/motion/clips/flap/tracks/bone:fin_a_L.rotation"]));
     assert!(preview(&src, &remove, Some(&out)).is_err());
     assert!(!out.exists());
     // With an explicit remap the track moves to fin_mid and the clip bakes.
     let p = preview(&src, &json!([{"op": "removeJoint", "joint": "fin_a", "remap": {"fin_a_L": "fin_mid_L"}}]), Some(&out)).unwrap();
     assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
-    assert_eq!(p["changes"][0]["remapped"], json!(["/motion/clips/flap/overlay/bone:fin_a_L.rotation"]));
+    assert_eq!(p["changes"][0]["remapped"], json!(["/motion/clips/flap/tracks/bone:fin_a_L.rotation"]));
     assert!(p["validatedClips"].as_array().unwrap().iter().any(|c| c == "flap"));
-    assert!(read_json(&out)["motion"]["clips"]["flap"]["overlay"].get("bone:fin_mid_L.rotation").is_some());
+    assert!(read_json(&out)["motion"]["clips"]["flap"]["tracks"].get("bone:fin_mid_L.rotation").is_some());
     // Removing a joint lifts its children, keeping their world rest.
     let lifted = tmp.join("lifted.json");
     let p = preview(&src, &json!([{"op": "removeJoint", "joint": "crest_tip"}]), Some(&lifted)).unwrap();
@@ -649,22 +648,22 @@ fn cyclic_edits_and_orphaned_clips_fail_atomically() {
 fn remap_refuses_to_overwrite_an_occupied_destination() {
     let tmp = scratch("v3-remap");
     let mut r = editable();
-    r["motion"]["clips"]["flap"]["overlay"]["bone:fin_mid_L.rotation"] = json!([[0, 0, 5, 0], [1, 0, 0, 0]]);
+    r["motion"]["clips"]["flap"]["tracks"]["bone:fin_mid_L.rotation"] = json!([[0, 0, 5, 0], [1, 0, 0, 0]]);
     let src = save(&tmp, "two_tracks.json", &r);
     let out = tmp.join("next.json");
     let remove = json!([{"op": "removeJoint", "joint": "fin_a", "remap": {"fin_a_L": "fin_mid_L"}}]);
     let err = preview(&src, &remove, Some(&out)).unwrap_err();
     let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
-    assert_eq!((d.code, d.path.as_str()), ("rig.remapCollision", "/motion/clips/flap/overlay/bone:fin_a_L.rotation"));
+    assert_eq!((d.code, d.path.as_str()), ("rig.remapCollision", "/motion/clips/flap/tracks/bone:fin_a_L.rotation"));
     assert!(!out.exists());
     // An explicit replace lets the remapped track win, leaving one entry.
     let mut ops = remove.clone();
     ops[0]["replace"] = json!(true);
     let p = preview(&src, &ops, Some(&out)).unwrap();
     assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
-    let overlay = read_json(&out)["motion"]["clips"]["flap"]["overlay"].clone();
-    assert_eq!(overlay.as_object().unwrap().len(), 1, "{overlay}");
-    assert_eq!(overlay["bone:fin_mid_L.rotation"], json!([[0, 0, 0, 0], [0.5, 0, 0, 20], [1, 0, 0, 0]]));
+    let tracks = read_json(&out)["motion"]["clips"]["flap"]["tracks"].clone();
+    assert_eq!(tracks.as_object().unwrap().len(), 1, "{tracks}");
+    assert_eq!(tracks["bone:fin_mid_L.rotation"], json!([[0, 0, 0, 0], [0.5, 0, 0, 20], [1, 0, 0, 0]]));
 
     // Pivots use the same rule.
     let mut r = editable();
@@ -679,7 +678,7 @@ fn remap_refuses_to_overwrite_an_occupied_destination() {
     // Two sources landing on one free name collide too.
     let both = json!([{"op": "removeJoint", "joint": "fin_b", "remap": {"fin_b_L": "fin_L", "fin_b_R": "fin_L"}}]);
     let mut r = editable();
-    r["motion"]["clips"]["flap"]["overlay"] = json!({"bone:fin_b_L.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]], "bone:fin_b_R.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]});
+    r["motion"]["clips"]["flap"]["tracks"] = json!({"bone:fin_b_L.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]], "bone:fin_b_R.rotation": [[0, 0, 0, 0], [1, 0, 0, 0]]});
     let src = save(&tmp, "two_sources.json", &r);
     let err = preview(&src, &both, None).unwrap_err();
     assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code, "rig.remapCollision");
@@ -798,7 +797,7 @@ fn mirrored_asymmetric_hinge_poses_mirror_images_at_both_extremes() {
     // Baked and reimported.
     let mut r = read_json(&src);
     r["motion"]["include"] = json!(["swim", "extremes"]);
-    r["motion"]["clips"] = json!({"extremes": baked_clip(&poses, 0.5)});
+    r["motion"]["clips"]["extremes"] = baked_clip(&poses, 0.5);
     let baked = save(&tmp, "baked.json", &r);
     let glb = build(&baked, &tmp.join("glb"));
     for (k, (pos, _)) in poses.iter().enumerate() {

@@ -211,18 +211,16 @@ fn descendant_has_one_owner_between_nested_dynamic_links() {
     near(vec(&one["fluid"]["reference"]["grouped"]["prescribedCarrierAboutBodyCom"]["meanN"]),vec(&g["prescribedCarrierAboutBodyCom"]["meanN"]),1e-7);
 }
 #[test]
-fn a_real_turning_loop_and_nominal_only_travel_refuse_before_baking() {
+fn an_authored_rotating_world_lap_refuses_before_fluid_baking() {
     let dir=scratch("fluid-swing-journey");
     let path=dir.join("r.json");
     let mut r=bodies::walker("free rotating math control");
     r["motion"]["include"]=json!(["arc"]);
-    r["motion"]["clips"]=json!({"arc":{"base":"run_turn_left","ground":false}});
+    r["motion"]["clips"]=json!({"arc":{"from":"rest","length":1,"loop":true,"ground":false,"rootMotion":[[0,0,0,0,0],[0.5,0.07,0,0.3,30],[1,0.25,0,0.5,60]]}});
     write_json(&path,&r);
     let call=||cli(&["motion","swing",path.to_str().unwrap(),"--clip","arc","--part","tail","--medium","water","--freq","5","--damping","0.7","--most","30","--columns","120","--voxel","0.018"]).unwrap_err().to_string();
     let e=call();assert!(e.contains("rotating world lap"),"{e}");
-    r["motion"]["clips"]=json!({"arc":{"base":"run","ground":false}});
-    write_json(&path,&r);
-    let e=call();assert!(e.contains("nominal speed"),"{e}");
+
 }
 
 #[test]

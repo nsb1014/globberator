@@ -9,8 +9,8 @@ use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-/// Spring follow-through chains: tails by default, and any limb or chained
-/// prims part with a `dynamics` object (`dynamics: false` turns one off).
+/// Spring follow-through is explicitly opted into with a `dynamics` object.
+/// Global tail/appendage parameters tune an opted-in chain, but do not enable it.
 pub fn dynamic_chains(asset: &Asset, recipe: &gb_core::Recipe, poser: &Poser) -> Result<Vec<Chain>> {
     let bi = |n: &str| asset.bone_index.get(n).copied().ok_or_else(|| anyhow!("missing bone {n}"));
     let motion_dyn = recipe.get("motion").get("dynamics").cloned().unwrap_or(Value::Null);
@@ -24,15 +24,13 @@ pub fn dynamic_chains(asset: &Asset, recipe: &gb_core::Recipe, poser: &Poser) ->
         let limb = recipe.limbs().iter().find(|l| j::s(l, "uid") == Some(e.uid.as_str())).cloned().unwrap_or(Value::Null);
         let dynv = limb.get("dynamics").cloned().unwrap_or(Value::Null);
         if e.bones.len() < 2 { continue; }
-        if e.role == "tail" {
-            let base = DynParams::from(DynParams::tail(), motion_dyn.get("tail").unwrap_or(&Value::Null));
-            if dynv != Value::Bool(false) {
-                let c = chain_of(key, &e.bones, DynParams::from(base, &dynv))?;
-                chains.push(if dynv.is_object() { c.asked_for(asset) } else { c });
-            }
-        } else if dynv.is_object() {
-            chains.push(chain_of(key, &e.bones, DynParams::from(DynParams::appendage(), &dynv))?.asked_for(asset));
+        if dynv.is_object() {
+            let tail = e.role == "tail";
+            let defaults = if tail { DynParams::tail() } else { DynParams::appendage() };
+            let base = DynParams::from(defaults, motion_dyn.get(if tail {"tail"} else {"appendage"}).unwrap_or(&Value::Null));
+            chains.push(chain_of(key, &e.bones, DynParams::from(base, &dynv))?.asked_for(asset));
         }
+
     }
     for part in recipe.parts() {
         if j::s(part, "part") != Some("prims") { continue; }
@@ -222,7 +220,7 @@ fn raw_clips(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&
         for _ in 0..32{
             let raw=&recipe.get("motion")["clips"][at];
             if let Some(source)=crate::reuse::source(raw){at=source;continue;}
-            return raw["from"]=="rest"||["tracks","overlay","ops","rootMotion"].iter().any(|k|raw.get(*k).is_some());
+            return raw.get("supportSchedule").is_none();
         }
         true
     }
@@ -258,12 +256,21 @@ fn build_clips_facing_z(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[Strin
     for selection in selections {
         let name = &selection.name;
         let mut told = vec![];
+        let mut report = selection.report;
         let mut clip = if let Some(copy) = &selection.copy {
             let own;
             let from = match clips.iter().find(|c| c.name == copy.of) {
                 Some(c) => c,
                 None => { own = build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&copy.of)),table)?.remove(0); &own }
             };
+            // Plan uses nominal resolved duration. On actual baking, retime
+            // the exact exported source clock and speed instead.
+            let mut actual = from.report["dispatch"].clone();
+            copy.retime_support_schedule(asset,&mut actual,Some(from.duration),from.report["speed"].as_f64());
+            for k in ["supportSchedule","sourceSupportSchedule","supportTiming","stabilityCriterion","stabilityFroude","stabilityDynamicThreshold"] {
+                report.as_object_mut().unwrap().shift_remove(k);
+                if let Some(value)=actual.get(k).filter(|v|!v.is_null()) { report[k]=value.clone(); }
+            }
             let (c, notes) = copy.make(asset, name, from, fps)?;
             told = notes;
             c
@@ -271,10 +278,7 @@ fn build_clips_facing_z(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[Strin
             crate::anim::record::record(&rig, name, fps, &parents, &poser, &chains, selection.custom.as_ref())?.clip
         };
         clip.name = name.clone();
-        if selection.report["reason"] == "native curl" {
-            clip.report["type"] = json!("action");
-        }
-        clip.report["dispatch"] = selection.report;
+        clip.report["dispatch"] = report;
         if let (false, Some(d)) = (told.is_empty(), clip.report["dispatch"]["diagnostics"].as_array_mut()) { d.append(&mut told); }
         clips.push(clip);
     }

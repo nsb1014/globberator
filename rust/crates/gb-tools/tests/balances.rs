@@ -41,16 +41,17 @@ fn middles(glb: &Path, clip: &str) -> (Vec<f64>, Vec<(f64, V3)>) {
 fn stands(name: &str, length: f64, pelvis: Value) -> Value {
     let mut r = bodies::walker(name);
     let ops: Vec<Value> = ["fore_L", "fore_R", "hind_L", "hind_R"].iter().map(|k| json!({"id": k, "op": "hold", "limb": k, "to": "scene", "end": length})).collect();
-    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"idle","length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"rest","length": length, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": pelvis}, "ops": ops}}});
     r
 }
 
-/// Over a loop the ground gives just the weight, both sides alike, and a slow walk stays over its feet.
+/// Over a grounded rest or an explicit support loop the ground gives just the weight, both sides alike.
 #[test]
 fn a_walk_is_carried_by_the_ground() {
     for clip in ["idle", "walk"] {
         let mut r = bodies::walker("bal");
         r["motion"]["include"] = json!([clip]);
+        if clip=="idle" { r["motion"]["clips"]["idle"]=json!({"from":"rest","length":1,"loop":true,"ground":true,"tracks":{}}); }
         let v = balance(&scratch(&format!("bal-{clip}")), &r, &["--clip", clip]).unwrap();
         near(n(&v["heldUpBy"]["ground"]), 1.0, 0.005, "ground");
         assert!(n(&v["footing"]["leastInsideM"]) > 0.0 && v["footing"]["pastItsFeet"] == json!([]) && v.get("missing").is_none(), "{v}");
@@ -128,7 +129,7 @@ fn a_jump_falls_as_a_ball_does() {
         let up = |t: f64| high * 4.0 * t * (1.0 - t);
         for k in 0..=24 { let t = k as f64 / 24.0; rows.push(json!([0.4 + 0.4 * t, 0, up(t), 0])); }
         rows.push(json!([1.2, 0, 0, 0]));
-        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"from":"idle","length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
+        r["motion"] = json!({"fps": 60, "include": ["act"], "clips": {"act": {"from":"rest","length": 1.2, "loop": false, "ground": true, "tracks": {"bone:pelvis.translation": rows}}}});
         r
     };
     let dir = scratch("bal-hop");
@@ -204,9 +205,9 @@ fn what_is_held_carries_the_rest() {
     }
 }
 
-/// A gait that doesn't say it is on the ground is, here and for a part that swings.
+/// An explicit support schedule declares ground both here and for a part that swings.
 #[test]
-fn a_trot_is_on_the_ground() {
+fn an_explicit_support_schedule_is_on_the_ground() {
     let mut r = bodies::walker("bal-trot");
     r["motion"]["include"] = json!(["trot"]);
     let dir = scratch("bal-trot");

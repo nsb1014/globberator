@@ -93,7 +93,7 @@ joint turn further, move what the hand holds, give it more time, or change the s
 ]}
 ```
 
-- Each key is a time in seconds and a turn in degrees about the parent bone's x, y and z. It is added after gaits, tracks and ops.
+- Each key is a time in seconds and a turn in degrees about the parent bone's x, y and z. It is added after the authored motion, tracks and ops.
 - `glides` holds how much further a limb's root goes, `{"fore_0_L": [[0, 0, 0], [0.3, -0.02, 0.01], [0.6, 0, 0]]}`:
   a time, then along and across in recipe units. What would pass the glide's range is cut off.
 - `amount` goes from 0, which turns it off, to 1. Delete the row to undo it.

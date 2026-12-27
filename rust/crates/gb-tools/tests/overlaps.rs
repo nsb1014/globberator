@@ -8,7 +8,7 @@ fn recipe(part: Value, voxel: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("lens", "blank").unwrap();
     r["clay"]["voxel"] = json!(voxel);
     r["parts"] = json!([part]);
-    r["motion"] = json!({"include": ["idle"]});
+    r["motion"] = json!({"include": []});
     r
 }
 fn built(r: Value) -> anyhow::Result<Asset> { assemble(&Recipe::from_value(r)?, &Default::default()) }

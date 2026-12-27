@@ -37,12 +37,12 @@ fn named(ground: Value) -> Recipe { recipe(json!({"haul": clip(ground)})) }
 
 #[test]
 fn a_clip_is_held_to_what_it_says() {
-    // Said nothing: a warning that names the field, and no failure.
+    // No support intent: explicitly no name-derived grounding assumption.
     let (gate, flags, meta) = judged(&named(Value::Null)).unwrap();
     assert_eq!(gate["pass"], true, "{gate}");
-    assert_eq!(flags.len(), 1, "{flags:?}");
-    assert!(flags[0]["look"].as_str().unwrap().contains("motion.clips.haul.ground"));
-    assert_eq!(meta["haul"]["groundAssumed"], true);
+    assert!(flags.is_empty(), "{flags:?}");
+    assert_eq!(meta["haul"]["grounded"], false);
+    assert_ne!(meta["haul"]["groundAssumed"], true);
     // On the ground throughout: it fails, and says how to put it right.
     let (gate, flags, meta) = judged(&named(json!(true))).unwrap();
     assert_eq!(gate["pass"], false);
@@ -80,7 +80,7 @@ fn only_a_plant_says_it_stands_on_the_ground() {
     let said = |ops: Value, ground: Value| {
         let mut r = bodies::six_legs("Six");
         r["clay"]["voxel"] = json!(0.03);
-        let mut c = json!({"from":"idle","length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
+        let mut c = json!({"from":"rest","length": 1, "tracks": {"head_pitch": [[0, 0], [0.5, 5], [1, 0]]}, "ops": ops});
         if !ground.is_null() { c["ground"] = ground; }
         r["motion"]["include"] = json!(["act"]);
         r["motion"]["clips"] = json!({"act": c});
@@ -88,12 +88,12 @@ fn only_a_plant_says_it_stands_on_the_ground() {
         let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
         let report = gb_motion::build_clips(&asset, &r, Some(&["act".to_string()])).unwrap()[0].report.clone();
         assert!(!report["typedContacts"].as_array().unwrap().is_empty());
-        report["groundAssumed"] == true
+        report["grounded"] == true
     };
     let release = json!([{"id": "let", "op": "release", "limb": "fore_L", "at": 0.5}]);
-    assert!(said(release.clone(), Value::Null));
-    assert!(!said(release, json!(true)));
-    assert!(!said(json!([{"id": "down", "op": "plant", "limb": "fore_L", "at": 0.1}]), Value::Null));
+    assert!(!said(release.clone(), Value::Null));
+    assert!(said(release, json!(true)));
+    assert!(said(json!([{"id": "down", "op": "plant", "limb": "fore_L", "at": 0.1}]), Value::Null));
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn a_short_time_on_the_ground_keeps_its_contact_report() {
     let mut r = bodies::six_legs("Six");
     r["clay"]["voxel"] = json!(0.03);
     r["motion"]["include"] = json!(["act"]);
-    r["motion"]["clips"] = json!({"act": {"from":"idle","length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});
+    r["motion"]["clips"] = json!({"act": {"from":"rest","length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});
     let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &opts()).unwrap();
     let rows: Vec<&Value> = b.report["game"]["deformedContacts"].as_array().unwrap().iter().filter(|c| c["clip"] == "act").collect();
     assert!(!rows.is_empty());

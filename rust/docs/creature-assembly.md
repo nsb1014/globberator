@@ -18,7 +18,7 @@ feet touch and the rebuilt clips.
 
 `--tip` also takes a JSON file with [your own shapes](tips-and-hinges.md).
 See [topology edits](topology-edits.md) to add a pair, replace the body
-or repair stale tracks in one preview. Use [adaptive walking](walks.md#coordinate-a-walk-to-the-body)
+or repair stale tracks in one preview. Use [explicit support coordination](walks.md#coordinate-a-walk-to-the-body)
 to compare new support schedules after each edit.
 
 ## Choose a body and limbs
@@ -36,18 +36,17 @@ shapes, and it finds a socket at the end of each arm.
    {"type":"cone","a":[0,0,0],"b":[0.212,0,-0.291],"r":[0.08,0.035]},
    {"type":"cone","a":[0,0,0],"b":[-0.212,0,-0.291],"r":[0.08,0.035]},
    {"type":"cone","a":[0,0,0],"b":[-0.342,0,0.111],"r":[0.08,0.035]}]}},
- "motion":{"locomotion":"crawl","include":["idle","crawl"]}}
+ "motion":{"clips":{"still":{"length":1,"tracks":{}}}}}
 ```
 
 - `arms` is 2 to 64, evenly spaced. Arm 0 faces forward. With two arms they
   face left and right.
 - Sockets and bones are `arm_0`, `arm_1` and so on. `armName` renames them.
 - `rigid: true` keeps the body on one bone.
-- `motion.locomotion` picks the action: `pulse`, `crawl` or `paddling` (`swim`).
+- Declare motion on the actual core hierarchy. No action is inferred from its shape.
 
 Use `describe RECIPE` for positions and owners. Set `mount.socket` on an
-attached limb or part. Use `mirror:false` for a single site. Body actions
-carry attached chains with their supports. Axial gait tools require a spine.
+attached limb or part. Use `mirror:false` for a single site. Attached chains follow their declared hierarchy. Axial support coordination requires a spine.
 
 Limbs are joint chains: `segments`, `radii` and an optional
 [tip](tips-and-hinges.md). An explicit `tip:null` removes the tip.

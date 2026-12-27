@@ -17,7 +17,7 @@ fn recipe(cages: Value) -> Value {
     r["limbs"] = json!([{"uid": "leg", "generator": "chain", "role": "leg", "mirror": true, "mount": {"bind": bind(0.3), "theta": -40},
         "segments": [[0.03, -0.15, 0.03], [0, -0.15, -0.03]], "radii": [0.05, 0.04, 0.035]}]);
     if !cages.is_null() { r["cages"] = cages; }
-    r["motion"] = json!({"include": ["idle"]});
+    r["motion"] = json!({"include": []});
     r
 }
 
@@ -84,7 +84,7 @@ fn a_pair_is_mirrored_and_two_cages_add_up() {
 #[test]
 fn feet_stay_on_the_ground_when_a_cage_changes_the_legs() {
     let mut r = bodies::walker("tall");
-    r["motion"] = json!({"include": ["idle", "walk"]});
+    r["motion"]["include"] = json!(["idle", "walk"]);
     let before = built(r.clone()).unwrap();
     // Everything under the belly gets longer, and the feet broader.
     r["cages"] = json!({"tall": {"box": [[-0.5, 0, -1.1], [0.5, 0.45, 0.8]], "points": [{"y": 0, "by": [0, -0.12, 0], "scale": [1.1, 1, 1]}], "falloff": 0.3}});
@@ -148,7 +148,7 @@ fn a_loose_area_by_a_foot_leaves_its_contacts_alone() {
     let far = || json!({"c": {"box": [[-0.3, 0.2, 0.3], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, 0.02]}], "falloff": 0.1}});
     let with = |cages: Value, loose: bool| {
         let mut r = bodies::walker("foot");
-        r["motion"] = json!({"include": ["idle"]});
+        r["motion"]["include"] = json!(["idle"]);
         let a = built(r.clone()).unwrap();
         let sole = a.contacts.iter().find(|c| c.0 == "fore_L.toe").unwrap().1;
         if loose { r["loose"] = json!({"pad": {"host": a.layout.limbs.iter().find(|l| l.0 == "fore_L").unwrap().1.bones.last().unwrap(), "mask": {"sphere": [sole[0], sole[1] - a.ground, sole[2]]}, "radius": 0.03, "falloff": 0.05, "freq": 2.0, "damping": 0.2}}); }

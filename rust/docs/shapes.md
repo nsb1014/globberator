@@ -83,7 +83,7 @@ Between them it is off by under 2% of the radius for `by` 1.5, about 5% for 2 an
 ## Folds that come with a bend
 
 Skin bunches on the inside of a bend. Give the shape a `follow`, and it comes on as the joint
-turns, in every clip that turns it: tracks, drivers, gaits, springs and holds alike.
+turns, in every clip that turns it: tracks, drivers, explicit support schedules, springs and holds alike.
 
 ```json
 "shapes": {

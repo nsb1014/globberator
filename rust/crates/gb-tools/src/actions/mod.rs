@@ -259,7 +259,7 @@ fn apart(a: &str, b: &str) -> usize {
 }
 
 /// For the engine itself, and not in the help.
-const QUIET: [&str; 3] = ["ao-rays", "debug-clip", "check"];
+const QUIET: [&str; 2] = ["ao-rays", "check"];
 
 /// Refuse an action that isn't there, an option it doesn't take, and one that lacks what it needs. Left alone, a
 /// misspelled option would do nothing, and what comes back would look like the answer to it.

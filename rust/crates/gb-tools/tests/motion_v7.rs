@@ -23,7 +23,10 @@ fn hexapod() -> Value {
         }).collect::<Vec<_>>());
     }
     v["motion"] = json!({"fps": 30, "include": ["idle", "walk", "trot", "stride_short", "stride_long"],
-        "clips": {"stride_short": gait(0.3), "stride_long": gait(0.55)}});
+        "clips": {"idle":{"from":"rest","ground":false,"length":1,"loop":true,"tracks":{}},
+            "walk":{"supportSchedule":{"groups":[["fore_L"],["fore_R"],["hind_L"],["hind_R"],["middle_L"],["middle_R"]],"touchdownPhases":[0.88,0.38,0.,0.5,0.44,0.94],"duty":0.55,"frequencyHz":1.8045850605077502,"stride":1.4816235824390749/1.8045850605077502},"style":{"wholeBody":false}},
+            "trot":{"supportSchedule":{"groups":tripod(),"touchdownPhases":[0,0.5],"duty":0.54,"frequencyHz":2.6166483377362377,"stride":2.1881385314725224/2.6166483377362377}},
+            "stride_short": gait(0.3), "stride_long": gait(0.55)}});
     v
 }
 
@@ -54,8 +57,10 @@ fn findings<'a>(report: &'a Value, clip: &str) -> Vec<&'a Value> {
     report["findings"].as_array().unwrap().iter().filter(|f| f["clip"] == clip).collect()
 }
 
+fn tripod()->Value {json!([["hind_L","middle_R","fore_L"],["hind_R","middle_L","fore_R"]])}
+fn wave()->Value {json!([["hind_L"],["middle_L"],["fore_L"],["hind_R"],["middle_R"],["fore_R"]])}
 fn gait(stride: f64) -> Value {
-    json!({"gait": {"groups": "tripod", "duty": 0.6, "frequencyHz": 1.2, "stride": stride}})
+    json!({"supportSchedule": {"groups":tripod(), "touchdownPhases":[0,0.5], "duty": 0.6, "frequencyHz": 1.2, "stride": stride}})
 }
 
 #[test]
@@ -67,7 +72,7 @@ fn plan_discovery_and_bake_share_one_route() {
     // Discovery: pairs tail to head, an alternating tripod, legacy roles noted.
     let cap = &p["capability"];
     assert_eq!(cap["pairs"], json!([["hind_L", "hind_R"], ["middle_L", "middle_R"], ["fore_L", "fore_R"]]));
-    assert_eq!(cap["supportGroups"]["alternating"], json!([["hind_L", "middle_R", "fore_L"], ["hind_R", "middle_L", "fore_R"]]));
+    assert!(cap.get("supportGroups").is_none());
     assert!(cap.get("legacy").is_none());
     let fore = cap["chains"].as_array().unwrap().iter().find(|c| c["key"] == "fore_L").unwrap();
     assert_eq!(fore["effector"], "fore_paw_L");
@@ -76,8 +81,8 @@ fn plan_discovery_and_bake_share_one_route() {
     // Plan: trot on support groups, not the quadruped engine.
     let trot = clip(&p, "trot");
     assert_eq!((trot["engine"].as_str(), trot["reason"].as_str()), (Some("animator"), Some("support groups")));
-    assert_eq!(trot["gait"]["groups"], cap["supportGroups"]["alternating"]);
-    assert!(trot["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.generatedGait"));
+    assert_eq!(trot["supportSchedule"]["groups"], tripod());
+    assert!(!trot["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "motion.generatedGait"));
     assert!(trot["schedule"]["minimumSupportCount"].as_u64().unwrap() >= 3, "{}", trot["schedule"]);
     // The list of clips reads the same route.
     let list = cli(&["motion", "list", r.to_str().unwrap()]).unwrap();
@@ -89,7 +94,7 @@ fn plan_discovery_and_bake_share_one_route() {
     assert_eq!(baked["engine"], "animator");
     assert_eq!(baked["dispatch"]["reason"], "support groups");
     for k in ["pattern", "groups", "duty", "frequencyHz"] {
-        let (a, b) = (&baked["dispatch"]["gait"][k], &trot["gait"][k]);
+        let (a, b) = (&baked["dispatch"]["supportSchedule"][k], &trot["supportSchedule"][k]);
         assert!(a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9), "{k}: {a} vs {b}");
     }
     // Four and six legs use generic support groups, never a role fallback.
@@ -102,7 +107,7 @@ fn plan_discovery_and_bake_share_one_route() {
         assert!(p["capability"].get("legacy").is_none());
         let list=cli(&["motion","list",file.to_str().unwrap()]).unwrap();
         for old in ["gallop","sniff"]{
-            assert!(list["blocked"][old].is_string(),"{name} {old}: {list}");
+            assert!(!list["available"].as_array().unwrap().contains(&json!(old)),"{name} {old}: {list}");
             let err=cli(&["motion","plan",file.to_str().unwrap(),"--clips",old]).unwrap_err().to_string();
             assert!(err.contains("motion.unavailable"),"{err}");
         }
@@ -119,7 +124,7 @@ fn explicit_six_leg_gallop_has_distinct_authored_support_timing(){
     let file=tmp.join("six.json");
     let mut v=hexapod();
     v["motion"]["include"]=json!(["gallop"]);
-    v["motion"]["clips"]["gallop"]=json!({"gait":{
+    v["motion"]["clips"]["gallop"]=json!({"supportSchedule":{
         "groups":[["fore_L"],["fore_R"],["middle_L","middle_R"],["hind_L","hind_R"]],
         "touchdownPhases":[0.0,0.1,0.5,0.7],"aerial":true,"duty":0.28,"period":0.8,"stride":0.55
     }});
@@ -127,10 +132,10 @@ fn explicit_six_leg_gallop_has_distinct_authored_support_timing(){
     let p=plan(&file);
     let c=clip(&p,"gallop");
     assert_eq!(c["reason"],"support groups");
-    for (got,want) in c["gait"]["touchdownPhases"].as_array().unwrap().iter().zip([0.,0.1,0.5,0.7]){
+    for (got,want) in c["supportSchedule"]["touchdownPhases"].as_array().unwrap().iter().zip([0.,0.1,0.5,0.7]){
         assert!((got.as_f64().unwrap()-want).abs()<1e-12,"{c}");
     }
-    assert!(!c["gait"]["aerialIntervals"].as_array().unwrap().is_empty());
+    assert!(!c["supportSchedule"]["aerialIntervals"].as_array().unwrap().is_empty());
     let glb=game(&file,&tmp.join("b"),false);
     assert_eq!(glb_animations(&glb),["gallop"]);
     let whole=c["duration"].as_f64().unwrap();
@@ -199,7 +204,7 @@ fn six_legs_trot_in_tripods_and_walk_in_a_wave() {
     }
     let gap = (b[0] - a[0]).rem_euclid(1.);
     assert!((gap - 0.5).abs() < 0.04, "tripods half a cycle apart: {a:?} {b:?}");
-    // The stock walk on the same rig is a staggered wave, not a tripod.
+    // The second authored clock is a staggered wave, not a tripod.
     let walk = meta["animations"].as_array().unwrap().iter().find(|a| a["name"] == "walk").unwrap();
     let wd = |foot: &str| walk["extras"]["globberator"]["events"].as_array().unwrap().iter()
         .find(|e| e["foot"] == foot && e["type"] == "footdown").unwrap()["phase"].as_f64().unwrap();
@@ -219,7 +224,7 @@ fn two_measured_strides_on_one_rig() {
         let c = clip(&p, name);
         assert_eq!(c["controls"]["walkSpeed"]["clamped"], false, "{name}: {}", c["controls"]);
         assert!((c["schedule"]["speed"].as_f64().unwrap() - stride * 1.2).abs() < 1e-9);
-        assert_eq!(c["gait"]["stride"], stride);
+        assert_eq!(c["supportSchedule"]["stride"], stride);
     }
     let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
     let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
@@ -305,7 +310,7 @@ fn typed_ops_validate_units_order_contacts_and_conflicts() {
     }
     // On a base cycle, ops are timed in cycle phase.
     let mut v = base.clone();
-    v["motion"]["clips"]["sway"] = json!({"base": "walk", "ops": [{"op": "wave", "chain": "tail", "axis": "yaw", "amp": 8, "cycles": 2}]});
+    v["motion"]["clips"]["sway"] = json!({"supportSchedule": gait(0.3)["supportSchedule"], "ops": [{"op": "wave", "chain": "tail", "axis": "yaw", "amp": 8, "cycles": 2}]});
     write_json(&r, &v);
     let c = plan(&r);
     assert_eq!(clip(&c, "sway")["ops"]["units"]["time"], "phase");
@@ -314,7 +319,7 @@ fn typed_ops_validate_units_order_contacts_and_conflicts() {
 /// The curved swimmer from phase 4 with an axial wave and folding fin tips.
 fn swimmer() -> Value {
     let mut r = slice_swimmer();
-    r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim", "cruise"], "clips": {"cruise": {"base": "swim", "ops": [
+    r["motion"] = json!({"include": ["cruise"], "clips": {"cruise": {"from":"rest","ground":false,"length":1,"loop":true,"tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.25,0.04,0,0],[0.75,-0.04,0,0],[1,0,0,0]]},"ops": [
         {"id": "wave", "op": "wave", "chain": "spine", "axis": "yaw", "amp": 6, "cycles": 1, "wavelength": 1.2, "growth": 2, "blend": "add"},
         {"id": "fold_a_L", "op": "oscillate", "chain": "bone:fin_a_L", "axis": [0, -1, 0], "amp": 11, "bias": -11, "cycles": 1},
         {"id": "fold_b_L", "op": "oscillate", "chain": "bone:fin_b_L", "axis": [0, 1, 0], "amp": 11, "bias": -11, "cycles": 1},
@@ -348,8 +353,8 @@ fn curved_swimmer_axial_wave_and_folding_fin_tips() {
     write_json(&r, &swimmer());
     let p = plan(&r);
     let c = clip(&p, "cruise");
-    assert_eq!(c["reason"], "authored base");
-    assert_eq!(c["ops"]["units"]["time"], "phase");
+    assert_eq!(c["reason"], "authored tracks");
+    assert_eq!(c["ops"]["units"]["time"], "s");
     assert!(c["ops"]["conflicts"].as_array().unwrap().is_empty());
     let glb = game(&r, &tmp.join("b"), false);
     let d = glb_clip_times(&glb, "cruise");
@@ -554,7 +559,7 @@ fn seeded_faults_name_the_chain_and_interval() {
     // Between-key crossing: keys four times a second, the extended leg passing
     // under the ground between them.
     let mut cross = hexapod();
-    cross["motion"] = json!({"fps": 4, "include": ["kick"], "clips": {"kick": {"from": "idle", "length": 1.0, "ops": [
+    cross["motion"] = json!({"fps": 4, "include": ["kick"], "clips": {"kick": {"from": "rest", "ground":true, "length": 1.0, "ops": [
         {"id": "straight", "op": "extend", "limb": "middle_L", "amount": 1},
         {"id": "swing", "op": "oscillate", "chain": "bone:middle_upper_L", "axis": "pitch", "amp": 70, "cycles": 2, "phase": 0.25}]}}});
     let rx = tmp.join("cross.json");
@@ -646,9 +651,10 @@ fn weight_repair_is_rechecked_on_every_lod() {
 fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     let tmp = scratch("v7-secondary");
     let mut v = hexapod();
-    let g = gait(0.3)["gait"].clone();
-    v["motion"]["clips"]["locked"] = json!({"gait": g, "ops": [{"op": "lock", "chain": "tail"}]});
-    v["motion"]["clips"]["waved"] = json!({"gait": g, "ops": [{"op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}]});
+    let g = gait(0.3)["supportSchedule"].clone();
+    v["limbs"][2]["dynamics"]=json!({"freq":2.5,"damping":0.3});
+    v["motion"]["clips"]["locked"] = json!({"supportSchedule": g, "ops": [{"op": "lock", "chain": "tail"}]});
+    v["motion"]["clips"]["waved"] = json!({"supportSchedule": g, "ops": [{"op": "oscillate", "chain": "tail", "axis": "yaw", "amp": 12, "cycles": 1}]});
     v["motion"]["include"] = json!(["stride_short", "locked", "waved"]);
     let r = tmp.join("h.json");
     write_json(&r, &v);
@@ -891,7 +897,7 @@ fn gait_schedule_is_checked_at_contact_boundaries() {
     let tmp = scratch("v7-schedule");
     let with = |name: &str, gait: Value| {
         let mut v = hexapod();
-        v["motion"]["clips"]["g"] = json!({"gait": gait});
+        v["motion"]["clips"]["g"] = json!({"supportSchedule": gait});
         v["motion"]["include"] = json!(["idle", "g"]);
         let r = tmp.join(format!("{name}.json"));
         write_json(&r, &v);
@@ -903,21 +909,20 @@ fn gait_schedule_is_checked_at_contact_boundaries() {
     };
     // Two alternating groups just short of half: two gaps of 0.0001 cycles,
     // just before 0.5 and 1.0. A sampling grid misses them.
-    let e = err(with("short", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2})));
+    let e = err(with("short", json!({"groups":tripod(),"touchdownPhases":[0,0.5],"stride":0.3, "duty": 0.4999, "frequencyHz": 1.2})));
     assert!(e.contains("leaves 2 interval(s) with no support"), "{e}");
-    let p = with("aerial", json!({"groups": "alternating", "duty": 0.4999, "frequencyHz": 1.2, "aerial": true})).unwrap();
-    let iv: Vec<[f64; 2]> = serde_json::from_value(clip(&p, "g")["gait"]["aerialIntervals"].clone()).unwrap();
+    let p = with("aerial", json!({"groups":tripod(),"touchdownPhases":[0,0.5],"stride":0.3, "duty": 0.4999, "frequencyHz": 1.2, "aerial": true})).unwrap();
+    let iv: Vec<[f64; 2]> = serde_json::from_value(clip(&p, "g")["supportSchedule"]["aerialIntervals"].clone()).unwrap();
     assert_eq!(iv.len(), 2, "{iv:?}");
     for (got, want) in iv.iter().zip([[0.4999, 0.5], [0.9999, 1.0]]) {
         assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9, "{iv:?}");
     }
     // Exactly half: each group lifts as the other lands, no gap.
-    let p = with("half", json!({"groups": "alternating", "duty": 0.5, "frequencyHz": 1.2})).unwrap();
-    assert_eq!(clip(&p, "g")["gait"]["aerialIntervals"], json!([]), "{}", clip(&p, "g"));
-    // The omitted phase field keeps the historical evenly spaced offset,
-    // not a new, reversed touchdown convention for a three-or-more group wave.
-    let p = with("historical", json!({"groups": "wave", "duty": 0.85, "frequencyHz": 1.2})).unwrap();
-    let g = &clip(&p, "g")["gait"];
+    let p = with("half", json!({"groups":tripod(),"touchdownPhases":[0,0.5],"stride":0.3, "duty": 0.5, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["supportSchedule"]["aerialIntervals"], json!([]), "{}", clip(&p, "g"));
+    // Explicit ordered touchdown phases reproduce the requested staggered clock.
+    let p = with("historical", json!({"groups":wave(),"touchdownPhases":[0.,5./6.,4./6.,3./6.,2./6.,1./6.],"stride":0.3, "duty": 0.85, "frequencyHz": 1.2})).unwrap();
+    let g = &clip(&p, "g")["supportSchedule"];
     assert_eq!(g["phases"].as_array().unwrap().len(), 6);
     for k in 0..6 {
         let want = k as f64/6.;
@@ -925,18 +930,18 @@ fn gait_schedule_is_checked_at_contact_boundaries() {
         assert!((g["touchdownPhases"][k].as_f64().unwrap()-(-want).rem_euclid(1.)).abs()<1e-12, "{g}");
     }
     // Simultaneous touchdown of distinct groups is intentionally allowed.
-    let p = with("together", json!({"groups": "alternating", "touchdownPhases":[0.2,0.2], "duty": 0.6, "frequencyHz": 1.2, "aerial":true})).unwrap();
-    let g = &clip(&p, "g")["gait"];
+    let p = with("together", json!({"groups":tripod(),"stride":0.3, "touchdownPhases":[0.2,0.2], "duty": 0.6, "frequencyHz": 1.2, "aerial":true})).unwrap();
+    let g = &clip(&p, "g")["supportSchedule"];
     assert!((g["touchdownPhases"][0].as_f64().unwrap()-0.2).abs()<1e-12, "{g}");
     assert_eq!(g["touchdownPhases"][0], g["touchdownPhases"][1]);
     // Duty outside what the walk solver bakes is refused, not clamped.
     for d in [0.03, 0.97] {
-        let e = err(with("range", json!({"groups": "alternating", "duty": d, "frequencyHz": 1.2})));
+        let e = err(with("range", json!({"groups":tripod(),"touchdownPhases":[0,0.5],"stride":0.3, "duty": d, "frequencyHz": 1.2})));
         assert!(e.contains("outside the range the walk solver bakes (0.05–0.95)"), "{e}");
     }
     // In range, the plan's duty is the one the bake uses.
-    let p = with("ok", json!({"groups": "tripod", "duty": 0.9, "frequencyHz": 1.2})).unwrap();
-    assert_eq!(clip(&p, "g")["gait"]["duty"], 0.9);
+    let p = with("ok", json!({"groups":tripod(),"touchdownPhases":[0,0.5],"stride":0.3, "duty": 0.9, "frequencyHz": 1.2})).unwrap();
+    assert_eq!(clip(&p, "g")["supportSchedule"]["duty"], 0.9);
 }
 
 #[test]
@@ -1075,7 +1080,7 @@ fn pair_asymmetry(glb: &Path, clip: &str, yaw: f64) -> Vec<(String, f64)> {
 fn clearance_outward_follows_the_mount_frame() {
     let tmp = scratch("v7-turned");
     let mut sym = vec![];
-    for (name, yaw, clip) in [("straight", 0., "walk"), ("turned", 45., "walk_fwd_left")] {
+    for (name, yaw, clip) in [("straight", 0., "walk"), ("turned", 45., "walk")] {
         let mut v = turned_hexapod(yaw);
         v["motion"]["include"] = json!(["idle", clip]);
         let r = tmp.join(format!("{name}.json"));
@@ -1099,7 +1104,7 @@ fn clearance_outward_follows_the_mount_frame() {
     for (pair, a) in &sym[0] {
         assert!(*a < 0.01, "straight {pair}: {a}");
     }
-    eprintln!("turned trunk, a turning clip (asymmetric by design): pair asymmetry {:?}", sym[1]);
+    eprintln!("turned trunk, same explicit support timing: pair asymmetry {:?}", sym[1]);
 }
 
 /// The Phase 2 acceptance test, retained, with the heading separated from the
@@ -1310,7 +1315,7 @@ fn authored_support_plants_on_a_turned_trunk() {
         st["x"] = json!(x * c + z * s);
         st["z"] = json!(-x * s + z * c);
     }
-    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+    v["motion"]["clips"]["g"] = json!({"supportSchedule": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],"touchdownPhases":[0,0.5],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
     v["motion"]["include"] = json!(["idle", "g"]);
     let r = tmp.join("turned-patch.json");
@@ -1343,6 +1348,9 @@ fn authored_contact_patches_are_supports_and_lone_points_are_reported() {
     let mut v = patch_hexapod();
     v["skeleton"]["joints"].as_array_mut().unwrap().push(json!(
         {"id": "whisker", "parent": "head", "at": [0.02, 0.0, 0.1], "mirror": true, "radius": 0.01, "contacts": {"tip": [0, 0, 0.02]}}));
+    // Discover authored support capabilities independently of locomotion.
+    // The companion moving tests explicitly include these new supports.
+    v["motion"]=json!({"clips":{}});
     write_json(&r, &v);
     let p = plan(&r);
     let a = p["capability"]["authoredContacts"].as_array().unwrap();
@@ -1396,15 +1404,16 @@ fn patch_hexapod() -> Value {
 fn authored_contact_patch_plants_in_a_support_group() {
     let tmp = scratch("v7-patch-deferred");
     let mut v = patch_hexapod();
-    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+    v["motion"]["clips"]["g"] = json!({"supportSchedule": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],"touchdownPhases":[0,0.5],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
+    v["motion"]["clips"]["trot"]["supportSchedule"]["groups"]=v["motion"]["clips"]["g"]["supportSchedule"]["groups"].clone();
     v["motion"]["include"] = json!(["idle", "g", "trot"]);
     let r = tmp.join("patch.json");
     write_json(&r, &v);
     let glb = game(&r, &tmp.join("b"), false);
     let report = audit(&glb, &r);
     assert!(findings(&report, "g").is_empty(), "{}", report["findings"]);
-    // Without named groups the authored pair alternates with the generated ones.
+    // Both explicit timing tables include the authored support pair.
     assert!(findings(&report, "trot").is_empty(), "{}", report["findings"]);
     let t = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
     assert!(t["supports"]["prop_foot_L"]["stanceWindows"] != t["supports"]["prop_foot_R"]["stanceWindows"], "{}", t["supports"]["prop_foot_L"]);
@@ -1449,7 +1458,7 @@ fn authored_contact_patch_plants_in_a_support_group() {
 fn authored_contact_patch_has_width_and_every_marker_plants() {
     let tmp = scratch("v7-patch-width");
     let mut v = patch_hexapod();
-    v["motion"]["clips"]["g"] = json!({"gait": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],
+    v["motion"]["clips"]["g"] = json!({"supportSchedule": {"groups": [["hind_L", "middle_R", "fore_L", "prop_foot_R"], ["hind_R", "middle_L", "fore_R", "prop_foot_L"]],"touchdownPhases":[0,0.5],
         "duty": 0.6, "frequencyHz": 1.2, "stride": 0.3}});
     v["motion"]["include"] = json!(["idle", "g"]);
     let r = tmp.join("width.json");
@@ -1502,15 +1511,20 @@ fn authored_contact_patch_has_width_and_every_marker_plants() {
 }
 
 #[test]
-fn authored_rest_glb_has_no_gait_underlay_or_nominal_root_motion() {
+fn authored_motion_is_independent_of_name_and_has_no_hidden_underlay() {
     let temp = scratch("neutral-underlay");
     let r = temp.join("r.json");
     let mut v = bodies::walker("neutral");
     v["expectations"] = json!({});
     let tracks = json!({"bone:head.rotation": [[0,0,0,0],[1,0,15,0],[2,0,0,0]]});
-    v["motion"] = json!({"include":["direct","walking"],"clips":{
+    v["motion"] = json!({"include":["direct","walking","walk","idle","swim","fly","run"],"clips":{
         "direct":{"from":"rest","length":2,"loop":true,"tracks":tracks},
-        "walking":{"from":"walk","length":2,"loop":true,"tracks":tracks}}});
+        "walking":{"from":"rest","length":2,"loop":true,"ground":false,"tracks":tracks,"rootMotion":[[0,0,0,0,0],[2,0,0,0.2,0]]},
+        "walk":{"from":"rest","length":2,"loop":true,"tracks":tracks},
+        "idle":{"from":"rest","length":2,"loop":true,"tracks":tracks},
+        "swim":{"from":"rest","length":2,"loop":true,"tracks":tracks},
+        "fly":{"from":"rest","length":2,"loop":true,"tracks":tracks},
+        "run":{"from":"rest","length":2,"loop":true,"tracks":tracks}}});
     write_json(&r, &v);
     let glb = game(&r, &temp.join("out"), true);
     let j = glb_json(&glb);
@@ -1519,7 +1533,17 @@ fn authored_rest_glb_has_no_gait_underlay_or_nominal_root_motion() {
     assert_eq!(meta("direct")["supportIntent"], "explicit");
     assert_eq!(meta("direct")["events"], json!([]));
     assert_eq!(meta("direct")["rootMotion"], false);
-    assert_eq!(meta("walking")["underlay"], "walk");
+    assert_eq!(meta("walking")["underlay"], "rest");
+    for name in ["walk","idle","swim","fly","run"] {
+        assert_eq!(meta(name)["underlay"], "rest");
+        assert_eq!(meta(name)["events"],json!([]));
+        assert_eq!(meta(name)["rootMotion"],false);
+        assert_eq!(meta(name)["grounded"],false);
+        for t in [0.,0.5,1.,1.5,2.] {
+            let a=glb_world_at(&glb,Some("direct"),t); let b=glb_world_at(&glb,Some(name),t);
+            for (key,(pos,basis)) in a { assert_eq!((pos,basis),b[&key],"{name}: {key} at {t}"); }
+        }
+    }
     assert_eq!(meta("walking")["rootMotion"], true);
     let bind = glb_world_at(&glb, None, 0.);
     let end = glb_world_at(&glb, Some("direct"), 1.);
@@ -1652,7 +1676,7 @@ fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
         let mut v = hexapod();
         v["scale"] = json!({"metersPerUnit":0.5});
         v["motion"]["include"] = json!(["irregular"]);
-        v["motion"]["clips"]["irregular"] = json!({"gait":gait});
+        v["motion"]["clips"]["irregular"] = json!({"supportSchedule":gait});
         write_json(&input, &v);
     };
     // Deliberately unsorted, non-symmetric phases catch the offset sign
@@ -1661,7 +1685,7 @@ fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
     recipe(gait(phases.clone(), false, 0.75));
     let p = plan(&input);
     let c = clip(&p, "irregular");
-    let g = &c["gait"];
+    let g = &c["supportSchedule"];
     for (k, want) in [0.12, 0.85, 0.52].into_iter().enumerate() {
         assert!((g["touchdownPhases"][k].as_f64().unwrap() - want).abs() < 1e-12, "{g}");
     }
@@ -1705,7 +1729,7 @@ fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
     recipe(gait(phases.clone(), true, 0.26));
     let p = plan(&input);
     let c = clip(&p, "irregular");
-    let intervals: Vec<[f64;2]> = serde_json::from_value(c["gait"]["aerialIntervals"].clone()).unwrap();
+    let intervals: Vec<[f64;2]> = serde_json::from_value(c["supportSchedule"]["aerialIntervals"].clone()).unwrap();
     assert_eq!(intervals.len(), 3, "{intervals:?}");
     for (got, want) in intervals.iter().zip([[0.11,0.12],[0.38,0.52],[0.78,0.85]]) {
         assert!((got[0]-want[0]).abs()<1e-12 && (got[1]-want[1]).abs()<1e-12, "{intervals:?}");

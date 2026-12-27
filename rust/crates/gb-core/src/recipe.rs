@@ -32,9 +32,9 @@ pub const TOP_LEVEL_KEYS: [&str; 26] = ["format", "version", "name", "notes", "c
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"];
 
 /// Fields a limb may carry.
-pub const LIMB_KEYS: [&str; 32] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",
+pub const LIMB_KEYS: [&str; 31] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "motionCap", "bendLimits", "stance", "surface", "connect", "articulation"];
+    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "bendLimits", "stance", "surface", "connect", "articulation"];
 /// Fields a part may carry.
 pub const PART_KEYS: [&str; 18] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
     "mirror", "normal", "orient", "params", "surface", "connect", "row", "layer"];

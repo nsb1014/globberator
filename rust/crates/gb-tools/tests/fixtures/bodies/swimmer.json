@@ -18,7 +18,7 @@
     }},
   "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.06}},
   "limbs": [
-    {"uid": "fin", "role": "fin", "motionCap": "paddle", "mount": {"bind": ["r2", "r2", 0], "theta": 0, "depth": 0.85, "frame": "world"},
+    {"uid": "fin", "role": "fin", "mount": {"bind": ["r2", "r2", 0], "theta": 0, "depth": 0.85, "frame": "world"},
       "articulation": {"each": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":85,"twist":[-60,60]}, "first": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":95,"twist":[-65,65]}, "last": {"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":45,"twist":[-40,40]}},
       "terminal": "tip", "segments": [[0.35, 0, -0.05], [0.35, 0, -0.05], [0.35, 0, -0.05]],
       "radii": [0.1, 0.07, 0.045, 0.02], "rootBlend": 0.1, "rootReach": 1,
@@ -33,7 +33,16 @@
       "params": {"radii": [0.05, 0.05, 0.05], "blend": 0.01, "tone": 0.15, "tag": "eye"}, "mirror": true}
   ],
   "expectations": {"clips": ["cruise"]},
-  "motion": {"fps": 30, "locomotion": "paddling", "include": ["cruise"], "clips": {"cruise": {"base": "swim", "style": {"frequency": 0.4},
-    "finWave": {"limb": "fin", "bend": [20, 14, 9], "feather": [3, 2, 1], "harmonic": [0, 0, 0], "lag": 30, "harmonicLag": 0, "pitch": 1, "heave": 0.03,
-      "tail": "tail", "tailPitch": [1, 2], "tailYaw": [1, 2]}}}}
+  "motion": {"fps": 30, "include": ["cruise"], "clips": {
+    "cruise": {"from": "rest", "length": 2, "loop": true, "ground": false, "tracks": {
+      "bone:fin_0_L.rotation": [[0, 0, 0, 0], [0.5, 3, 0, 20], [1.5, -3, 0, -20], [2, 0, 0, 0]],
+      "bone:fin_0_R.rotation": [[0, 0, 0, 0], [0.5, 3, 0, -20], [1.5, -3, 0, 20], [2, 0, 0, 0]],
+      "bone:fin_1_L.rotation": [[0, 0, 0, 0], [0.5, 2, 0, 14], [1.5, -2, 0, -14], [2, 0, 0, 0]],
+      "bone:fin_1_R.rotation": [[0, 0, 0, 0], [0.5, 2, 0, -14], [1.5, -2, 0, 14], [2, 0, 0, 0]],
+      "bone:fin_2_L.rotation": [[0, 0, 0, 0], [0.5, 1, 0, 9], [1.5, -1, 0, -9], [2, 0, 0, 0]],
+      "bone:fin_2_R.rotation": [[0, 0, 0, 0], [0.5, 1, 0, -9], [1.5, -1, 0, 9], [2, 0, 0, 0]],
+      "bone:tail_0.rotation": [[0, 0, 0, 0], [0.5, 0, 5, 0], [1.5, 0, -5, 0], [2, 0, 0, 0]],
+      "bone:tail_1.rotation": [[0, 0, 0, 0], [0.5, 0, 9, 0], [1.5, 0, -9, 0], [2, 0, 0, 0]]
+    }}
+  }}
 }

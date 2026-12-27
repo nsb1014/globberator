@@ -38,16 +38,6 @@ fn recipe(ops: Value, more: Value) -> Value {
     r
 }
 
-/// The two stock-idle overlay controls intentionally use the legless body's
-/// lateral curve, torso heading and breathing lift. Declare only these
-/// additional coordinates for that underlay.
-fn idle_authority(r: &mut Value) {
-    r["rig"]["constraints"]["pelvis"] = json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
-        "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]});
-    r["rig"]["constraints"]["chest"] = json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-10,10],
-        "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]});
-}
-
 struct Clip { glb: GlbAsset, row: Vec<Value>, rest: Vec<(String, V3)>, scale: f64 }
 
 /// Build the clip and read it back from the exported bytes.
@@ -172,7 +162,7 @@ fn a_held_limb_moves_smoothly_and_stays_inside_its_limits() {
 }
 
 #[test]
-fn one_hand_can_lead_a_prop_that_the_other_follows_also_over_a_base_clip() {
+fn one_hand_can_lead_a_prop_that_the_other_follows_at_different_authored_lengths() {
     // Listed last first: the order comes from what depends on what.
     let ops = |end: f64| json!([
         {"id": "follow", "op": "hold", "limb": "arm_L", "to": "bone:ball", "end": end},
@@ -180,8 +170,7 @@ fn one_hand_can_lead_a_prop_that_the_other_follows_also_over_a_base_clip() {
     let mut r = recipe(ops(2.0), json!({}));
     r["motion"]["clips"]["grip"]["tracks"]["bone:arm_0_R.rotation"] = json!([[0, 0, 0, 0], [1, -12, 0, 0], [2, 0, 0, 0]]);
     let mut over = recipe(ops(1.0), json!({}));
-    idle_authority(&mut over);
-    over["motion"]["clips"]["grip"] = json!({"base": "idle", "ops": ops(1.0), "overlay": {"bone:arm_0_R.rotation": [[0, 0, 0, 0], [0.5, -12, 0, 0], [1, 0, 0, 0]]}});
+    over["motion"]["clips"]["grip"] = json!({"from":"rest","length":1,"loop":true,"ground":false,"ops": ops(1.0), "tracks": {"bone:arm_0_R.rotation": [[0, 0, 0, 0], [0.5, -12, 0, 0], [1, 0, 0, 0]]}});
     for r in [r, over] {
         let c = build(r).unwrap();
         assert!(c.row.iter().all(|r| r["reached"] == true), "{:?}", c.row);
@@ -237,18 +226,17 @@ fn a_hold_claims_only_the_grip_it_has() {
     assert!(c.row[0]["reason"].as_str().unwrap().contains("loops"));
 }
 
-/// Times in the report are seconds, though these ops are written in phases.
+/// Times in the report agree with an explicit non-unit clip clock.
 #[test]
-fn the_gap_over_a_base_clip_is_read_at_the_right_moment() {
+fn a_hold_gap_is_read_at_the_authored_second() {
     let mut r = recipe(json!([]), json!({}));
-    idle_authority(&mut r);
-    r["motion"]["clips"]["grip"] = json!({"base": "idle", "ops": [{"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:bar", "start": 0.4, "end": 0.7, "ramp": 0.1}],
-        "overlay": {"bone:bar.translation": [[0, 0, 0, 0], [0.2, 0, 0, 0], [0.5, 0, 0.1, 0.05], [1, 0, 0, 0]]}});
+    r["motion"]["clips"]["grip"] = json!({"from":"rest","length":2,"loop":true,"ground":false,"ops": [{"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:bar", "start": 0.8, "end": 1.4, "ramp": 0.2}],
+        "tracks": {"bone:bar.translation": [[0, 0, 0, 0], [0.4, 0, 0, 0], [1, 0, 0.1, 0.05], [2, 0, 0, 0]]}});
     let c = build(r).unwrap();
     let long = c.glb.animation_duration("grip").unwrap();
     assert!(long > 1.5, "{long}");
     let row = &c.row[0];
-    assert!((row["firmAt"].as_f64().unwrap() - 0.5 * long).abs() < 1e-4 && row["phase"] == true && row["reached"] == true, "{row}");
+    assert!((row["firmAt"].as_f64().unwrap() - 0.5 * long).abs() < 1e-4 && row["phase"] != true && row["reached"] == true, "{row}");
     assert!(spread(&c.on("arm_end_L", "bar", 0.5 * long, 0.6 * long)) < 0.01 * ARM * c.scale);
 }
 

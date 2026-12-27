@@ -850,9 +850,43 @@ mod tests {
     }
 
     #[test]
+    fn authored_supports_do_not_invent_motion_for_attached_tail() {
+        let mut recipe = gb_core::Recipe::from_value(super::bodies::walker("walker")).unwrap();
+        recipe.0["motion"]["wholeBody"] = serde_json::json!(false);
+        recipe.0["scale"] = serde_json::json!({"metersPerUnit":0.5});
+        recipe.0["motion"]["style"] = serde_json::json!({"footRoll":0,"wholeBody":true,
+            "offsets":{"hind_L":{"walk":0.0},"hind_R":{"walk":0.5},"fore_L":{"walk":0.25},"fore_R":{"walk":0.75}}
+        });
+        let asset = gb_rig::assemble(&recipe,&gb_rig::AssembleOptions{voxel:Some(0.025),..Default::default()}).unwrap();
+        let rig = crate::anim::AnimRig::from_asset(&asset,&recipe).unwrap();
+        let mut a = Animator::new(rig);
+        let tail: Vec<usize> = a.rig.limbs.iter().filter(|l|l.role=="tail").flat_map(|l|l.bones.iter().copied()).collect();
+        assert!(!tail.is_empty());
+        assert!(a.play("walk"));
+        assert_eq!(a.walk_plan.as_ref().unwrap().to_json()["metersPerUnit"],0.5);
+        let first_support = a.legs[0];
+        let p0 = a.contact(first_support);
+        let mut moved = 0.0_f64;
+        for _ in 0..64 {
+            a.step(1./64.);
+            moved = moved.max(len(sub(a.contact(first_support),p0)));
+            for &bone in &tail {
+                let parent=asset.bones[bone].parent.unwrap();
+                let local=a.g[parent].inv().then(&a.g[bone]);
+                assert!(len(sub(local.o,sub(a.rest[bone],a.rest[parent])))<1e-9);
+                for axis in [RIGHTV,UPV,BACKV] { assert!(len(sub(local.b.mv(axis),axis))<1e-9); }
+            }
+        }
+        assert!(moved>0.01, "actually moving supports, not a static control");
+    }
+
+    #[test]
     fn seeded_limb_interference_is_corrected_with_fixed_supports() {
         let mut recipe = gb_core::Recipe::from_value(super::bodies::walker("walker")).unwrap();
         recipe.0["motion"]["wholeBody"] = serde_json::json!(true);
+        recipe.0["motion"]["style"] = serde_json::json!({
+            "offsets":{"hind_L":{"walk":0.0},"hind_R":{"walk":0.5},"fore_L":{"walk":0.25},"fore_R":{"walk":0.75}}
+        });
         let asset = gb_rig::assemble(
             &recipe,
             &gb_rig::AssembleOptions {

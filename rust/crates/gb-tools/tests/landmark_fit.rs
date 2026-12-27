@@ -407,7 +407,7 @@ fn noisy_nearly_straight_chain_preserves_rotation_quality() {
 }
 
 #[test]
-fn inactive_default_tail_is_allowed_but_active_one_shot_dynamics_are_named() {
+fn unrequested_tail_dynamics_are_off_but_active_one_shot_dynamics_are_named() {
     let mut r=rig();
     r["limbs"]=json!([{"uid":"tail","generator":"chain","role":"tail","mirror":false,
         "mount":{"bind":["r0","r1",0.05],"theta":90},

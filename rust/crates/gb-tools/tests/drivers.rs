@@ -125,11 +125,13 @@ fn a_crest_uses_the_same_tool_and_one_side_can_move_alone() {
 }
 
 #[test]
-fn a_driver_blends_from_what_a_base_clip_is_doing() {
+fn a_driver_blends_from_an_independently_authored_track() {
     let with = |tracks: Value| {
         let mut r = recipe(json!({}));
         base_authority(&mut r,false);
-        r["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": tracks});
+        let mut tracks=tracks;
+        tracks["bone:chest.rotation"]=json!([[0,0,0,0],[0.5,8,0,0],[1,0,0,0]]);
+        r["motion"]["clips"]["act"] = json!({"from":"rest","ground":false,"length":1,"tracks": tracks});
         build(r).unwrap()
     };
     // At 0 it changes nothing. At 1 the pose wins.
@@ -148,10 +150,10 @@ fn a_segment_left_alone_may_move_and_the_next_still_finds_its_aim() {
     base_authority(&mut r,false);
     r["motion"]["drivers"]["fold"]["moves"]["pose:arm"] = json!([null, {"aim": [0.05, 0, 1], "face": [1, 0, 0]}, {"aim": [0.05, 0, -1], "face": [1, 0, 0]}]);
     let mut own = r.clone();
-    r["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": {"bone:arm_0_L.rotation": swing, "bone:arm_0_R.rotation": swing, "driver:fold": [[0, 1]]}});
+    r["motion"]["clips"]["act"] = json!({"from":"rest","ground":false,"length":1,"tracks": {"bone:arm_0_L.rotation": swing, "bone:arm_0_R.rotation": swing, "driver:fold": [[0, 1]]}});
     // And when the same driver is what moves it.
     own["motion"]["drivers"]["fold"]["moves"]["bone:arm_0.rotation"] = json!([[0, 0, 0, 0], [1, 50, 20, -30]]);
-    own["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": {"driver:fold": [[0, 1]]}});
+    own["motion"]["clips"]["act"] = json!({"from":"rest","ground":false,"length":1,"tracks": {"driver:fold": [[0, 1]]}});
     for r in [r, own] {
         let b = build(r).unwrap();
         for (s, x) in [("_L", 1.0), ("_R", -1.0)] {
@@ -175,11 +177,13 @@ fn a_driver_at_zero_leaves_a_clip_as_it_was_springs_and_all() {
         let mut r = recipe(json!({}));
         base_authority(&mut r,true);
         let bind = r["parts"][1]["mount"]["bind"].clone();
-        r["limbs"].as_array_mut().unwrap().push(json!({"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind, "theta": -90},
+        r["limbs"].as_array_mut().unwrap().push(json!({"uid": "tail", "generator": "chain", "role": "tail", "mirror": false,"dynamics":{"freq":2.5,"damping":0.3}, "mount": {"bind": bind, "theta": -90},
             "segments": [[0, 0, -0.2], [0, 0, -0.2], [0, 0, -0.2]], "radii": [0.04, 0.03, 0.02, 0.01],
             "articulation":{"each":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":90,"twist":[-60,60]}}}));
         r["motion"]["drivers"]["curl"] = json!({"moves": {"bone:tail_1.rotation": [[0, 0, 0, 0], [1, 40, 0, 0]]}});
-        r["motion"]["clips"]["act"] = json!({"base": "walk", "overlay": overlay});
+        let mut tracks=overlay;
+        tracks["bone:chest.rotation"]=json!([[0,0,0,0],[0.5,8,0,0],[1,0,0,0]]);
+        r["motion"]["clips"]["act"] = json!({"from":"rest","ground":false,"length":1,"loop":true,"tracks":tracks});
         let b = build(r).unwrap();
         (0..=8).flat_map(|i| b.glb.joint_transforms(Some("act"), b.report["duration"].as_f64().unwrap() * i as f64 / 8.0).unwrap()).map(|j| (j.position, j.basis)).collect::<Vec<_>>()
     };

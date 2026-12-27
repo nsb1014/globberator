@@ -11,8 +11,8 @@ globberator preset derive clip prowl --recipe finished.json
 globberator preset apply next.json .globberator/presets/clip-prowl.json --uid stalk --out animated.json
 ```
 
-To reuse a clip that the engine generates, no preset is needed: write `{"base": "walk"}`.
-[`motion list`](gaits.md) says which ones a rig can play.
+To retime or mirror a declared clip within a recipe, use [copy](motion-controls.md#reuse-a-clip).
+[`motion list`](gaits.md) lists the actual declared clips; there is no bundled motion catalog.
 
 ## What to derive
 
@@ -42,9 +42,9 @@ ordinary recipe. The recipe builds without the preset file. A project's own pres
 - The optional top-level `remap` maps exact source names to destination
   names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
   It applies to host IDs, mount stations, bone references, limb channels,
-  gait offsets, `bone:NAME` targets and each child in a bone track chain.
+  support group keys, `bone:NAME` targets and each child in a bone track chain.
   Remapping two channels to one destination is an error.
-- A clip needs a `base` or `tracks` with keys.
+- A clip follows the same authoring rules as any other declaration: tracks (including an intentional empty rest), ops, root motion, support schedule or a declared copy.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.

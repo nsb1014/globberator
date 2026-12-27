@@ -255,28 +255,21 @@ fn pads_that_overlap_lift_shared_skin_only_as_far_as_the_ground() {
     for pad in ["fore", "aft"] { assert!(b.report["pads"][pad]["pressed"].as_f64().unwrap() > 0.2, "{}", b.report["pads"]); }
 }
 
-/// A clip without `ground` takes it from what it is made of: a swim is off the
-/// ground, and an action that settles is on it.
+/// A clip with explicit airborne intent cannot settle against the floor.
 #[test]
-fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
+fn settle_requires_ground_and_never_infers_it_from_the_clip_name() {
     let settle = json!([{"op": "settle", "id": "rest", "press": 0.5}]);
     let swim = |ground: Value, ops: Value| {
-        let mut c = json!({"base": "swim", "ops": ops});
-        if !ground.is_null() { c["ground"] = ground; }
-        // The authored comparison intentionally keeps the actual vertical
-        // axial swim underlay (and optionally settles it). Its local
-        // pitched axial turns and root sway stay in the sagittal plane.
-        // The same trunk must be permitted to settle all the way to
-        // the ground: its authored root station is 0.5 units high.
-        // This Y range is actual body-carrier clearance, not span stretch.
+        // Same explicit authored movement for a grounded and airborne clip.
+        let c = json!({"from":"rest","length":1,"loop":true,"ground":ground,"ops":ops,
+            "tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,8,0,0],[1,0,0,0]]}});
         let mut r = moving(belly(),c,pitch(-50.,50.,[-0.5,0.5],[-0.35,0.35]));
         common::intent(&mut r,"chest",json!({"type":"hinge","axis":[1,0,0],"min":-50,"max":50}));
-        r["motion"]["locomotion"] = json!("axial_vertical");
         build(r)
     };
-    let e = format!("{:#}", swim(Value::Null, settle.clone()).err().expect("it built"));
-    assert!(e.contains("swim") && e.contains("rest") && e.contains("\"ground\": true"), "{e}");
-    assert_eq!(swim(Value::Null, json!([])).unwrap().report["grounded"], false);
+    let e = format!("{:#}", swim(json!(false), settle.clone()).err().expect("it built"));
+    assert!(e.contains("ground") && e.contains("rest"), "{e}");
+    assert_eq!(swim(json!(false), json!([])).unwrap().report["grounded"], false);
     // Said to be on the ground, it rests there and the pad goes flat.
     let b = swim(json!(true), settle.clone()).unwrap();
     assert_eq!(b.report["grounded"], true);
@@ -287,5 +280,6 @@ fn a_settle_without_ground_follows_what_the_clip_is_built_on() {
         json!({"translation":[[0,0],[-0.2,0.1],[0,0]]}))).unwrap().report;
     let (with, without) = (act(settle), act(json!([])));
     assert!(with["grounded"] == true && with["groundAssumed"].is_null(), "{with}");
-    assert_eq!(without["groundAssumed"], true);
+    assert_eq!(without["grounded"], false);
+    assert_eq!(without["groundIntent"], "unspecified");
 }

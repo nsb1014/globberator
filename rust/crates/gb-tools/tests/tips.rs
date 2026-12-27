@@ -68,12 +68,18 @@ fn grip_authority(r:&mut Recipe,forward:V3,up:V3){
         r.0["rig"]["constraints"][format!("claw_tip_grip_{side}")]=json!({
             "type":"hinge","axis":a,"min":0,"max":35});
     }
-    // The grasp/regrip clips also deliberately reach and lift an arm.
-    r.0["limbs"][0]["articulation"]=json!({
-        "first":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]},
-        "joints":[{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]}],
-        "last":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":100,"twist":[-90,90]}
-    });
+    // Exercise the actual mounted hinge, not a stock arm reach.
+    // Both authored positive cycles are within the declared aperture.
+    let clips = r.0["motion"]["include"].as_array().unwrap().clone();
+    for clip in clips {
+        let name = clip.as_str().unwrap();
+        let half = if name == "regrip" { 16.0 } else { 17.5 };
+        let ops = [("L",x),("R",[x[0],-x[1],-x[2]])].into_iter().map(|(side,axis)| json!({
+            "id":format!("close_{side}"),"op":"wave","chain":format!("bone:claw_tip_grip_{side}"),
+            "axis":axis,"amp":half,"bias":half,"phase":-0.25,"cycles":1
+        })).collect::<Vec<_>>();
+        r.0["motion"]["clips"][name] = json!({"from":"rest","length":1,"loop":true,"ground":false,"ops":ops});
+    }
 }
 
 /// A grip turns about its own hinge on each side, as mirror images, and never

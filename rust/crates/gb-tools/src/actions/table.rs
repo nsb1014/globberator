@@ -365,6 +365,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("rig-controls#override-a-joint-pivot", "rig.pivots", "joint pivot position override center of rotation"),
     ("skeleton", "skeleton", "extra bones branching joints fingers wing arm custom bone tree antenna jaw joint limits"),
     ("skeleton#constraints", "articulation", "limit joint angle stop bending backwards hinge ball range"),
+    ("skeleton#constraints", "rig.constraintGroups", "same shared joint ranges many exact names chain spine neck tail grouped hinge limits shorthand"),
     ("motion-controls", "motion.clips", "make an action attack jump look crouch squat stand sit lean nod keyframe pose bone rotation custom clip idle breathing"),
     ("motion-controls#start-at-the-rigs-rest-pose", "motion.clips.from", "author animation from rest pose bind no idle no gait underlay direct tracks independent start"),
     ("motion-controls#travel-along-an-authored-path", "motion.clips.rootMotion", "author explicit root trajectory timed world translation yaw travel path scene hold loop displacement"),

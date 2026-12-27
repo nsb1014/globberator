@@ -225,3 +225,87 @@ fn reports_all_missing_baked_trunk_channels_in_one_selected_build(){
     assert!(e.contains("rotates")&&e.contains("translates")&&!e.contains("clip trot"),"{e}");
     assert!(build(&r,"missing-baked-trunk-geometry-only",&["--no-anim"]).is_ok());
 }
+
+#[test]
+fn grouped_ranges_are_exact_declarations_on_two_unlike_chains() {
+    for (label, names, constraint, rotations) in [
+        ("axial", ["base","chest"], json!({"type":"hinge","axis":[1,0,0],"min":-20,"max":35}),
+         json!([[0,0,0,0],[0.5,20,0,0],[1,0,0,0]])),
+        ("branch", ["probe","tip"], json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-15,15]}),
+         json!([[0,0,0,0],[0.5,10,15,0],[1,0,0,0]])),
+    ] {
+        let mut explicit=recipe();
+        explicit["rig"]["constraints"]=json!({(names[0]):constraint.clone(),(names[1]):constraint.clone()});
+        let mut tracks=serde_json::Map::new();
+        for name in names{tracks.insert(format!("bone:{name}.rotation"),rotations.clone());}
+        clip(&mut explicit,Value::Object(tracks));
+        let mut grouped=explicit.clone();
+        grouped["rig"].as_object_mut().unwrap().remove("constraints");
+        grouped["rig"]["constraintGroups"]=json!([{"joints":names,"constraint":constraint}]);
+        let a=build(&explicit,&format!("group-exact-{label}"),&[]).unwrap();
+        let b=build(&grouped,&format!("group-shorthand-{label}"),&[]).unwrap();
+        let load=|out:&Value|gb_gltf::Glb::parse(&std::fs::read(out["glb"].as_str().unwrap()).unwrap()).unwrap();
+        let a=load(&a); let b=load(&b);
+        assert!(a.bin==b.bin,"{label}: different binary export");
+        for k in ["meshes","nodes","skins","animations","accessors","bufferViews"]{
+            assert_eq!(a.json[k],b.json[k],"{label}/{k}");
+        }
+        let dir=common::scratch(&format!("group-resolve-{label}"));
+        let path=dir.join("recipe.json");
+        common::write_json(&path,&grouped);
+        let p=path.to_str().unwrap();
+        let got=common::cli(&["rig","resolve",p]).unwrap();
+        let argv=gb_tools::actions::to_argv("rig",&json!({"action":"resolve","recipe":p})).unwrap();
+        assert_eq!(got,gb_tools::cmd::dispatch(&argv).unwrap());
+        let rows=got["jointIntents"]["rows"].as_array().unwrap();
+        for n in names{
+            let row=rows.iter().find(|r|r["bone"]==n).unwrap();
+            assert_eq!(row["intent"]["rotation"]["source"],"/rig/constraintGroups/0/constraint");
+        }
+        let row=rows.iter().find(|r|r["bone"]=="head").unwrap();
+        assert_eq!(row["effectiveRotation"]["kind"],"zero");
+    }
+}
+
+#[test]
+fn grouped_ranges_reject_ambiguous_or_invalid_members() {
+    let mut r=recipe();
+    let group=json!({"joints":["probe","tip"],"constraint":{"type":"hinge","axis":[1,0,0],"min":-20,"max":30}});
+    r["rig"]["constraintGroups"]=json!([group.clone()]);
+    clip(&mut r,json!({}));
+    let mut cases=vec![];
+    let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("unknown");
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","unknown"));
+    let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("probe");
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","duplicate joint probe"));
+    let mut bad=r.clone(); bad["rig"]["constraints"]=json!({"tip":{"type":"fixed"}});
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","conflicting rotation"));
+    let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["constraint"].as_object_mut().unwrap().remove("axis");
+    cases.push((bad,"/rig/constraintGroups/0/constraint","missing explicit axis for probe"));
+    for (i,(bad,path,what)) in cases.into_iter().enumerate(){
+        let err=failure(&bad,&format!("group-invalid-{i}"));
+        assert!(err.contains(path)&&err.contains(what),"{err}");
+    }
+    // Independent channels and explicit zero-width rotation remain valid.
+    r["rig"]["constraintGroups"][0]["constraint"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":0});
+    r["rig"]["constraints"]=json!({"tip":{"translation":[[-0.01,0.01],[0,0],[0,0]]}});
+    clip(&mut r,json!({"bone:tip.translation":[[0,0,0,0],[1,0.005,0,0]]}));
+    assert!(build(&r,"group-independent",&[]).is_ok());
+    clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,10,0,0]]}));
+    let err=failure(&r,"group-zero-motion");
+    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("probe"),"{err}");
+}
+
+#[test]
+fn group_members_follow_topology_remap_and_axes_follow_heading() {
+    let mut r=recipe();
+    r["rig"]["constraintGroups"]=json!([{"joints":["base","chest"],"constraint":{"type":"hinge","axis":[1,0,0],"min":-20,"max":30}}]);
+    let rr=Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let (_,turned)=gb_motion::heading::turn_asset(&asset,&rr,std::f64::consts::FRAC_PI_2).unwrap();
+    let axis: V3=serde_json::from_value(turned.0["rig"]["constraintGroups"][0]["constraint"]["axis"].clone()).unwrap();
+    assert!(len(sub(axis,[0.,0.,-1.]))<1e-9,"{axis:?}");
+    let changed=gb_tools::topology::remap_references(&mut r,&[("chest".into(),"new_chest".into())].into_iter().collect(),false).unwrap();
+    assert!(changed.contains(&"/rig/constraintGroups/0/joints/1".into()));
+    assert_eq!(r["rig"]["constraintGroups"][0]["joints"],json!(["base","new_chest"]));
+}

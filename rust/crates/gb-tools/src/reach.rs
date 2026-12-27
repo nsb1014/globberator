@@ -60,6 +60,7 @@ impl Body {
                 gb_rig::joint_limits::RotationIntent::Unresolved{..}=>"unresolved",
                 gb_rig::joint_limits::RotationIntent::Declared{source,..} if source.starts_with("/skeleton/")=>"constraint",
                 gb_rig::joint_limits::RotationIntent::Declared{source,..} if source.starts_with("/rig/constraints/")=>"rig.constraints",
+                gb_rig::joint_limits::RotationIntent::Declared{source,..} if source.starts_with("/rig/constraintGroups/")=>"rig.constraintGroups",
                 gb_rig::joint_limits::RotationIntent::Declared{..} if r.declared_bend.is_some()=>"bendLimits",
                 gb_rig::joint_limits::RotationIntent::Declared{..}=>"articulation",
             };

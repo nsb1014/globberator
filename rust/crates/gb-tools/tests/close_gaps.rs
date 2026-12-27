@@ -1,5 +1,6 @@
 //! Empty space is part of the form: verify a real gap, not a visual-only
 //! change or a disconnected pair of shells. All controls are made here.
+mod common;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
 use gb_tools::{build_asset, BuildOptions};
@@ -154,4 +155,41 @@ fn local_detail_cannot_remove_the_default_distal_fillet_but_explicit_floors_can(
         let result=gb_rig::assemble(&Recipe::from_value(fixed.clone()).unwrap(),&Default::default());
         assert!(result.err().unwrap().to_string().contains("/clay/joinFloor"));
     }
+}
+
+
+#[test]
+fn mirrored_join_floors_follow_renamed_bones() {
+    let mut recipe=branches();
+    recipe["parts"].as_array_mut().unwrap().remove(1);
+    recipe["parts"][0]["mirror"]=json!(true);
+    recipe["clay"]["detail"]["gap"]["on"]=json!("a");
+    recipe["clay"]["joinFloor"]=json!({"a_L":0.004,"a_R":0.003,"other":0.012});
+    let dir=common::scratch("join-floor-rename");
+    let source=dir.join("source.json"); let ops=dir.join("ops.json"); let target=dir.join("target.json");
+    common::write_json(&source,&recipe);
+    common::write_json(&ops,&json!([{"op":"rename","uid":"a","to":"toe"}]));
+    common::cli(&["apply",source.to_str().unwrap(),ops.to_str().unwrap(),"--out",target.to_str().unwrap()]).unwrap();
+    let renamed=common::read_json(&target);
+    assert_eq!(renamed["clay"]["joinFloor"],json!({"toe_L":0.004,"toe_R":0.003,"other":0.012}));
+    assert_eq!(renamed["clay"]["detail"]["gap"]["on"],"toe");
+    let before=build(&recipe,true); let after=build(&renamed,true);
+    // Names and recipe revision change, but mesh, skin and deformation data do not.
+    assert!(gb_gltf::Glb::parse(&before.glb).unwrap().bin==gb_gltf::Glb::parse(&after.glb).unwrap().bin);
+    let before=GlbAsset::load(&before.glb).unwrap(); let after=GlbAsset::load(&after.glb).unwrap();
+    assert!((0.008..0.015).contains(&gap(&before,0,0.84)));
+    assert_eq!(gap(&before,0,0.84),gap(&after,0,0.84));
+    assert_eq!(crossings(&before,0,0.62,0.002),crossings(&after,0,0.62,0.002));
+
+    // Removing an explicit join is not permission to silently discard its floor.
+    // Use the revision-checked topology preview to get all dangling keys before building.
+    let mut remove=recipe.clone(); remove["clay"]["detail"]=json!({});
+    common::write_json(&source,&remove);
+    let rev=common::cli(&["rig","resolve",source.to_str().unwrap()]).unwrap()["revision"].as_str().unwrap().to_string();
+    common::write_json(&ops,&json!([{"op":"remove","uid":"a"}]));
+    let preview=common::cli(&["rig","resolve",source.to_str().unwrap(),"--ops",ops.to_str().unwrap(),"--revision",&rev]).unwrap();
+    let edit=&preview;
+    assert_eq!(edit["applicable"],false,"{preview}");
+    let paths:Vec<_>=edit["diagnostics"].as_array().unwrap().iter().filter_map(|d|d["path"].as_str()).collect();
+    assert!(paths.contains(&"/clay/joinFloor/a_L") && paths.contains(&"/clay/joinFloor/a_R"),"{paths:?}");
 }

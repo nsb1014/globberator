@@ -35,3 +35,25 @@ To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the
 structural checks, run `npm ci --prefix tools`. For Blender editing, use the
 [local handoff](../docs/local-handoff.md). The recipe format is `globberator.recipe`, version 1.
+
+## Package a release (maintainers only)
+
+From the repository root, generate the offline viewer, then build and
+package the exact release target. For portable Linux x64 (with a musl
+target/toolchain available):
+
+```sh
+npm ci --prefix rust/tools
+npm run viewer --prefix rust/tools
+cd rust
+rustup target add x86_64-unknown-linux-musl
+cargo build --locked --release --target x86_64-unknown-linux-musl
+archive=$(python3 tools/package_cli.py x86_64-unknown-linux-musl)
+bash tools/package_smoke.sh "$archive" /tmp/globberator-release-smoke
+```
+
+For native GNU Linux, substitute `x86_64-unknown-linux-gnu` for the
+target. The viewer build is required for release packaging, not for
+ordinary native CLI use. The smoke test extracts
+the package to a new directory outside the checkout and runs CLI/MCP
+and preview commands with a clean environment.

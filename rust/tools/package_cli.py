@@ -50,6 +50,11 @@ def archive_file_members(archive: Path, fmt: str) -> set[str]:
 def main() -> None:
     rust_root = Path.cwd().resolve()
     target = sys.argv[1]
+    if not (rust_root / "viewer.html").is_file():
+        raise SystemExit(
+            "Missing generated viewer.html. From the repository root, run "
+            "npm ci --prefix rust/tools && npm run viewer --prefix rust/tools, then rerun packaging from rust/."
+        )
     platform, suffix, fmt = {
         "x86_64-unknown-linux-musl": ("linux-x64", "", "gztar"),
         "x86_64-unknown-linux-gnu": ("linux-gnu-x64", "", "gztar"),

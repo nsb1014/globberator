@@ -180,7 +180,7 @@ needed by every resulting motion, and check the actual pose and reach.
 | Track | Unit | Positive value |
 | --- | --- | --- |
 | `crouch`, `body_lift` | leg lengths | Lowers or raises the body, respectively. |
-| `jump` | 0 to 1 | Lifts the body and feet by up to about 0.8 of hip height. |
+| `jump` | 0 to 1 | Lifts the body and feet by the value × max(0.6 × mean support-chain length, 0.8 × trunk hub vertical radius). Declare `ground:false` for airborne motion. |
 | `body_pitch` | degrees | Front goes down, rear up about the hips. |
 | `body_roll` | degrees | Left side goes up. |
 | `spine_arch` | degrees | Humps the spine, with both ends lower. |

@@ -36,7 +36,7 @@ fn posed(rows: &[(&str, Value)]) -> (GlbAsset, f64) {
     let mut clips = serde_json::Map::new();
     for (i, (track, value)) in rows.iter().enumerate() {
         let key = |t: f64| { let mut k = vec![json!(t)]; k.extend(value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])); json!(k) };
-        clips.insert(format!("c{i}"), json!({"from":"rest","ground":true,"length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
+        clips.insert(format!("c{i}"), json!({"from":"rest","ground":*track!="jump","length": 1, "loop": true, "tracks": if track.is_empty() { json!({}) } else { json!({*track: [key(0.0), key(1.0)]}) }}));
     }
     r["motion"] = json!({"include": clips.keys().collect::<Vec<_>>(), "clips": clips});
     export(r)
@@ -87,8 +87,18 @@ fn the_body_goes_the_way_the_guide_says() {
     assert!((moved_length-chain_length).abs()<2e-3,"limb must not stretch: {chain_length} vs {moved_length}");
     assert!(len(sub(after[3],before[3]))>=shortage-2e-3,"endpoint miss must be at least the geometric shortage");
     for t in ["crouch", "body_pitch", "spine_bend", "head_yaw"] { for foot in ["fore_paw_L", "hind_paw_R"] { assert!(len(d(t, foot)) < 2e-3, "{t} {foot}"); } }
-    let hips = go("jump", "pelvis").1[up];
-    assert!((d("jump", "pelvis")[up] / (0.5 * hips) - 0.8).abs() < 0.1 && d("jump", "fore_paw_L")[up] > 0.1, "{:?}", d("jump", "pelvis"));
+    // With no hidden crouch, jump is scaled from neutral geometry, not the
+    // formerly crouched hip height. Off-ground motion carries all supports.
+    let recipe=Recipe::from_value(body()).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let rig=gb_motion::anim::rig::AnimRig::from_asset(&asset,&recipe).unwrap();
+    assert!((leg-rig.leg_len).abs()<2e-3);
+    let rise=0.5*(0.6*rig.leg_len).max(0.8*rig.body_h);
+    assert!(rise>0.1);
+    assert!(len(sub(d("jump","pelvis"),[0.,rise,0.]))<2e-3,"{:?}, expected {rise}",d("jump","pelvis"));
+    for foot in ["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"]{
+        assert!(len(sub(d("jump",foot),[0.,rise,0.]))<2e-3,"{foot}: {:?}",d("jump",foot));
+    }
     // About the hips, so far ahead of them the front goes down by the sine.
     let (p, c) = (d("body_pitch", "pelvis"), d("body_pitch", "chest"));
     let apart = go("body_pitch", "chest").1[forward] - go("body_pitch", "pelvis").1[forward];

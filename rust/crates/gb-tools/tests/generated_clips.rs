@@ -205,7 +205,8 @@ fn a_dip_one_key_long_is_seen() {
 /// Routes offered by `motion list` are structurally valid, but not promised to meet every
 /// joint's declared authority before baking. Blocked routes do not bake, on a
 /// walker, a rig without legs and a body without a spine. A clip of the recipe's own counts as it
-/// is written there, and one that is wrong leaves the others alone.
+/// is written there. Listing isolates each source closure, but the full malformed
+/// recipe remains invalid even when selecting only a good closure.
 #[test]
 fn the_list_offers_only_declared_structural_routes() {
     let clips = json!({"idle": {"copy": "nowhere"}, "stroll": {"from":"rest","ground":false,"length":1,"tracks":{}}, "lost": {"copy": "nowhere"}, "again": {"copy": "stroll"}});
@@ -220,14 +221,30 @@ fn the_list_offers_only_declared_structural_routes() {
         ("swimmer", swimmer, vec!["nod", "nods"], vec!["none", "idle","walk_left", "turn_left_90", "trot"]),
         ("core", core, vec!["crawl", "slow"], vec!["none", "idle", "walk", "turn_left_90"]),
     ] {
-        let r = Recipe::from_value(r).unwrap();
+        let source = r;
+        let r = Recipe::from_value(source.clone()).unwrap();
         let v = gb_tools::playable::list(&r).unwrap();
         let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
         assert_eq!(v["verification"]["state"],"notBaked");
         let bakes = |n: &str| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()]));
         let names = |k: &str| -> Vec<String> { match &v[k] { Value::Array(a) => a.iter().map(|n| n.as_str().unwrap().into()).collect(), o => o.as_object().map(|m|m.keys().cloned().collect()).unwrap_or_default() } };
         let (good, bad) = ([names("available"), names("provisional")].concat(), names("blocked"));
-        for n in &good { assert!(bakes(n).is_ok(),"{what}: {n} {v}"); }
+        for n in &good {
+            assert!(bakes(n).is_err(),"{what}: the whole malformed recipe must be rejected even when selecting {n}");
+            let mut closure = source.clone();
+            let declared = source["motion"]["clips"].as_object().unwrap();
+            let mut isolated = serde_json::Map::new();
+            let mut next = Some(n.as_str());
+            while let Some(name) = next {
+                let clip = declared.get(name).unwrap();
+                assert!(isolated.insert(name.into(), clip.clone()).is_none(),"unexpected source cycle");
+                next = clip.get("copy").and_then(Value::as_str);
+            }
+            closure["motion"]["clips"] = Value::Object(isolated);
+            let isolated_recipe = Recipe::from_value(closure).unwrap();
+            let isolated_asset = gb_rig::assemble(&isolated_recipe,&Default::default()).unwrap();
+            assert!(gb_motion::build_clips(&isolated_asset,&isolated_recipe,Some(&[n.clone()])).is_ok(),"{what}: {n} closure {v}");
+        }
         for n in &bad { assert!(bakes(n).is_err(), "{what}: {n} bakes, and is blocked: {}", v["blocked"][n]); }
         for n in has { assert!(good.iter().any(|g| g == n), "{what} {n}: {v}"); }
         for n in not { assert!(!good.iter().any(|g| g == n) && bakes(n).is_err(), "{what} {n}: {v}"); }

@@ -1,8 +1,6 @@
 //! An authored hinged panel, not a creature preset. The same brief and clip
 //! are used with fluid off, and with opposite uniform currents.
 mod common;
-#[path = "common/bodies.rs"]
-mod bodies;
 use common::*;
 use gb_core::math::*;
 use serde_json::{json,Value};
@@ -211,16 +209,31 @@ fn descendant_has_one_owner_between_nested_dynamic_links() {
     near(vec(&one["fluid"]["reference"]["grouped"]["prescribedCarrierAboutBodyCom"]["meanN"]),vec(&g["prescribedCarrierAboutBodyCom"]["meanN"]),1e-7);
 }
 #[test]
-fn an_authored_rotating_world_lap_refuses_before_fluid_baking() {
+fn fluid_swing_uses_a_closed_world_lap_and_refuses_an_unclosed_authored_loop() {
     let dir=scratch("fluid-swing-journey");
-    let path=dir.join("r.json");
-    let mut r=bodies::walker("free rotating math control");
+    let mut r=panel();
     r["motion"]["include"]=json!(["arc"]);
-    r["motion"]["clips"]=json!({"arc":{"from":"rest","length":1,"loop":true,"ground":false,"rootMotion":[[0,0,0,0,0],[0.5,0.07,0,0.3,30],[1,0.25,0,0.5,60]]}});
-    write_json(&path,&r);
-    let call=||cli(&["motion","swing",path.to_str().unwrap(),"--clip","arc","--part","tail","--medium","water","--freq","5","--damping","0.7","--most","30","--columns","120","--voxel","0.018"]).unwrap_err().to_string();
-    let e=call();assert!(e.contains("rotating world lap"),"{e}");
-
+    // A non-integer turn cannot close a traveling loop, so the authored
+    // path validator refuses it before any fluid work. This is no longer
+    // representable through an undeclared named rotation clip.
+    r["motion"]["clips"]=json!({"arc":{"from":"rest","length":1,"loop":true,"ground":false,
+        "rootMotion":[[0,0,0,0,0],[0.5,0.07,0,0.3,30],[1,0.25,0,0.5,60]]}});
+    let ask=["--medium","water","--density","1","--flow","0,0.2,0","--columns","48"];
+    let e=swing(&dir,&r,"arc",&ask).unwrap_err().to_string();
+    assert!(e.contains("rootMotion")&&e.contains("matching start/end height and yaw"),"{e}");
+    // The same turn is legal as a one-shot. A full, closing revolution
+    // is legal as a loop; fluid's invariant is the repeating orientation,
+    // not zero rotation over the entire period.
+    r["motion"]["clips"]["arc"]["loop"]=json!(false);
+    let once=swing(&dir,&r,"arc",&ask).unwrap();
+    assert_eq!(once["fluid"]["reference"]["travel"]["mode"],"recorded clip journey");
+    r["motion"]["clips"]=json!({"arc":{"from":"rest","length":3,"loop":true,"ground":false,
+        "rootMotion":[[0,0,0,0,0],[1,0,0,0,120],[2,0,0,0,240],[3,0,0,0,360]]}});
+    let closed=swing(&dir,&r,"arc",&ask).unwrap();
+    assert_eq!(closed["fluid"]["reference"]["travel"]["mode"],"recorded clip journey");
+    assert!(num(&closed["fluid"]["reference"]["pressure"]["mostN"]["magnitude"])>0.01,
+        "the closed lap must reach fluid load analysis: {closed}");
+    assert!(closed["roundsToRepeat"].as_u64().unwrap()>=2,"{closed}");
 }
 
 #[test]

@@ -422,14 +422,20 @@ fn it_says_when_it_looked_at_the_ground() {
 fn a_turning_loop_throws_it_outwards() {
     let mut r = bodies::walker("swing-turn");
     declare_limp_tail(&mut r);
+    // A traveling authored loop must close its orientation. Use a full
+    // circular lap (rather than a net turn), matched to the straight clip
+    // at the same speed, with a known 1 rad/s angular speed.
+    let period=std::f64::consts::TAU;
+    let speed=3.;
     let path=|turn:f64| {
-        let keys:Vec<_>=(0..=30).map(|i|{
-            let t=i as f64/30.;
-            let a=t*turn*1.0_f64;
-            let (x,z)=if turn==0. {(0.,3.*t)}else{(3./turn*(1.-a.cos()),3./turn*a.sin())};
-            json!([t,x,0,z,a.to_degrees()])
+        let keys:Vec<_>=(0..=180).map(|i|{
+            let t=period*i as f64/180.;
+            let a=t*turn;
+            let (x,z)=if turn==0. {(0.,speed*t)}else{(speed/turn*(1.-a.cos()),speed/turn*a.sin())};
+            let yaw=if i==180{360.*turn}else{a.to_degrees()};
+            json!([t,x,0,z,yaw])
         }).collect();
-        json!({"from":"rest","length":1,"loop":true,"ground":false,"rootMotion":keys})
+        json!({"from":"rest","length":period,"loop":true,"ground":false,"rootMotion":keys})
     };
     r["motion"]=json!({"include":["run","run_turn_left","run_turn_right"],"clips":{
         "run":path(0.),"run_turn_left":path(1.),"run_turn_right":path(-1.)}});
@@ -447,9 +453,16 @@ fn a_turning_loop_throws_it_outwards() {
         let file = std::fs::read_dir(dir.join("glb")).unwrap().map(|f| f.unwrap().path()).find(|p| p.to_string_lossy().ends_with(".report.json")).unwrap();
         let said: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let c = said["clips"].as_array().unwrap().iter().find(|c| c["name"] == clip).unwrap();
-        let end = c["travel"].as_array().map_or([0.0; 4], |t| [0, 1, 2, 3].map(|k| t.last().unwrap()[k].as_f64().unwrap()));
+        // Full lap displacement is zero: use its actual sampled arc length
+        // and its signed unwrapped yaw, not the chord between endpoints.
+        let travel=c["travel"].as_array().unwrap();
+        let distance=travel.windows(2).map(|w| {
+            let p=|r:&Value|[r[0].as_f64().unwrap(),r[1].as_f64().unwrap(),r[2].as_f64().unwrap()];
+            len(sub(p(&w[1]),p(&w[0])))
+        }).sum::<f64>();
+        let yaw=travel.last().unwrap()[3].as_f64().unwrap().to_radians();
         let s = c["duration"].as_f64().unwrap();
-        (hang[0] / -hang[1], -m * (end[0].hypot(end[2]) / s) * (end[3].to_radians() / s) / 9.81)
+        (hang[0] / -hang[1], -m * (distance/s) * (yaw/s) / 9.81)
     };
     // Compare both authored turns to the straight path at equal speed.
     let (on, left, right) = (lean("run").0, lean("run_turn_left"), lean("run_turn_right"));
@@ -543,32 +556,66 @@ fn declare_limp_tail(r:&mut Value){
     tail["articulation"]=json!({"each":{"type":"free","forward":[0,0,-1],"up":[0,1,0]},"last":last});
 }
 
+/// A controlled contact rod, with a noncollinear initial pose for the
+/// positive and a perfectly vertical contact-lever singularity for the
+/// diagnostic control. Both use the same explicitly lowered carrier.
+fn grounding_rod(units:f64, leaned:bool)->Value {
+    let mut r=rod(units);
+    r["rig"]["constraints"]["rod"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
+    r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":30,"twist":[-20,20],
+        "translation":[[-0.12,0.12],[-0.20,0.02],[-0.02,0.07]]});
+    r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-25,25]});
+    // In the positive control the rod already leans against its floor.
+    // Lower the carrier and move it forward: a force has a real lever
+    // arm without requiring the joint to flip from exact vertical.
+    let (initial,angle)=if leaned{(-0.07,45.)}else{(0.,0.)};
+    r["motion"]["clips"]["jerk"]=json!({"from":"rest","length":5,"ground":true,
+        "tracks":{"bone:pelvis.translation":[[0,0,initial,0],[2,0,-0.18,0.05],[5,0,-0.18,0.05]],
+        "bone:rod.rotation":[[0,angle,0,0],[5,angle,0,0]]}});
+    r
+}
+/// The lowest skin at each detail level, whenever that is.
+fn rod_low(glb:&Path)->Vec<f64>{
+    let g=gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
+    (0..3).map(|lod|glb_clip_times(glb,"jerk").iter().map(|t|
+        g.scene(lod,Some("jerk"),*t,false).unwrap().meshes[0].positions.chunks_exact(3).map(|p|p[1] as f64).fold(f64::INFINITY,f64::min)
+    ).fold(f64::INFINITY,f64::min)).collect()
+}
+
 /// A rod that is let down onto the ground lies on it at any size, and the ground carries what the joint doesn't.
 #[test]
 fn it_rests_on_the_ground_in_the_file() {
-    for units in [0.5, 2.0] {
-        let mut r = rod(units);
-        // This ground-contact pendulum is intentionally unrestricted; the
-        // separate coned controls still exercise finite swing/twist.
-        r["rig"]["constraints"]["rod"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
-        // The carrier has an explicit lowering and forward displacement.
-        r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":30,"twist":[-20,20],
-            "translation":[[-0.12,0.12],[-0.20,0.02],[-0.02,0.07]]});
-        r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-25,25]});
-        r["motion"]["clips"]["jerk"] = json!({"from": "rest", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
-// The lowest skin at each detail level, whenever that is.
-        let low = |glb: &Path| -> Vec<f64> {
-            let g = gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
-            (0..3).map(|lod| glb_clip_times(glb, "jerk").iter().map(|t| g.scene(lod, Some("jerk"), *t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| p[1] as f64).fold(f64::INFINITY, f64::min)).fold(f64::INFINITY, f64::min)).collect()
-        };
-        let (v, [off, on]) = with_and_without(&format!("rod-{units}"), &r, &["--clip", "jerk", "--part", "rod", "--limp"], &["--hits", "ground"]);
-        let (was, now) = (low(&off), low(&on));
-        assert!(was.iter().all(|y| *y < -0.05 * units) && now.iter().all(|y| *y > -0.004 * units), "{units}: {was:?} {now:?} {v}");
-        let kg = v["pieces"][0]["kg"].as_f64().unwrap();
-        let push = &v["hits"]["pushes"][0];
-        assert_eq!(push["on"], "ground");
-        assert!(push["mostFrameN"].as_f64().unwrap() > 0.3 * kg * 9.81, "{v}");
+    for units in [0.5,2.] {
+        let r=grounding_rod(units,true);
+        let (v,[off,on])=with_and_without(&format!("rod-{units}"),&r,&["--clip","jerk","--part","rod","--limp"],&["--hits","ground"]);
+        let (was,now)=(rod_low(&off),rod_low(&on));
+        assert!(was.iter().all(|y|*y < -0.05*units)&&now.iter().all(|y|*y > -0.004*units),"{units}: {was:?} {now:?} {v}");
+        let kg=v["pieces"][0]["kg"].as_f64().unwrap();
+        let push=&v["hits"]["pushes"][0];
+        assert_eq!(push["on"],"ground");
+        assert!(push["mostFrameN"].as_f64().unwrap()>0.3*kg*9.81,"{v}");
+        // The physical contact has a lever; it does not need a nearly
+        // 180° reversal to fix the rod that already points toward the floor.
+        assert!(v["pieces"][0]["mostDeg"].as_f64().unwrap()<45.,"{v}");
     }
+}
+
+/// The exact vertical lever can be singular. Whether the solver improves
+/// it or leaves residual overlap, the report must tell what the exported
+/// mesh actually does, not mark an unresolved correction as clear.
+#[test]
+fn a_vertical_contact_lever_reports_actual_floor_depth() {
+    let units=0.5;
+    let r=grounding_rod(units,false);
+    let (v,[off,on])=with_and_without("rod-vertical",&r,&["--clip","jerk","--part","rod","--limp"],&["--hits","ground"]);
+    let (was,now)=(rod_low(&off),rod_low(&on));
+    assert!(was.iter().all(|y|*y < -0.05*units),"{was:?}");
+    let row=v["hits"]["skin"].as_array().unwrap().iter().find(|s|s["between"][1]=="ground").unwrap();
+    let actual=now[0].min(0.).abs();
+    let reported=row["deepestM"].as_f64().unwrap();
+    let baseline=row["wasDeepestM"].as_f64().unwrap();
+    assert!((reported-actual).abs()<0.004*units&&(baseline-was[0].abs()).abs()<0.004*units,
+        "actual {now:?}, baseline {was:?}, reported {row}");
 }
 
 /// A part that is held where it is carries a load, though nothing changes. The body, which is well away, adds none.

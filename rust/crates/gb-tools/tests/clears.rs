@@ -817,6 +817,7 @@ fn stayed_slack() -> Value {
 #[test]
 fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let mut r=stayed_slack();
+    r["motion"]["clips"]["fold"]["from"]=json!("rest");
     // The unchanged obstacle actually penetrated the fixed first pose by
     // .04248m, making the former positive logically impossible. Deliberately
     // move only the obstacle down and away at both ends, and back into the
@@ -878,7 +879,30 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let file = save(&dir, "stiff.json", &r);
     let out = dir.join("stiff");
     let stiff = clear(&file, "fold", &["--joints", glides, "--out", out.to_str().unwrap()]).unwrap();
-    assert!(stiff["cleared"] == false && ["arm_1_L", "arm_2_L"].iter().any(|b| broken(&stiff, &format!("the limit of {b}"))), "{stiff:#}");
+    // A physically enforced limit must cause an unmet stay, not a limit
+    // violation. Prove that in the actual saved animation, rather than
+    // requiring the report to claim the solver exceeded its declaration.
+    assert!(stiff["cleared"] == false && broken(&stiff,"the stayed glide end arm_2_L"), "{stiff:#}");
+    let next:Value=serde_json::from_slice(&std::fs::read(out.join("recipe.json")).unwrap()).unwrap();
+    let source=File::export(&r,"fold");
+    let candidate=File::export(&next,"fold");
+    let recipe=Recipe::from_value(next).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&asset,&recipe).unwrap();
+    use gb_motion::anim::m3::M3;
+    let times:Vec<_>=(0..=60).map(|i|i as f64/60.).collect();
+    assert!(moved(&source,&candidate,&["arm_2_L"],&times)*source.unit>2.*num(&stiff["toleranceM"]));
+    for t in times {
+        let bones=candidate.glb.joint_transforms(Some("fold"),t).unwrap();
+        let world=|name:&str|{let b=bones.iter().find(|b|b.name==name).unwrap().basis.map(norm);M3::from_cols(b[0],b[1],b[2])};
+        for name in ["arm_1_L","arm_2_L"] {
+            let i=asset.bone_index[name];
+            let parent=&asset.bones[asset.bones[i].parent.unwrap()].name;
+            let q=world(parent).t().mul(&world(name)).to_quat();
+            let past=table.rows[i].intent.effective_rotation().past(q);
+            assert!(past<0.005,"{name} at {t}: {past} degrees past its actual declared limit");
+        }
+    }
 }
 
 #[test]

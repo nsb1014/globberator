@@ -836,6 +836,7 @@ fn review_overlap_probe() {
         let ordinary=json!({"by":["fin"],"depth":0.06});
         for reversed in [false,true] {
             let mut r=seal();
+            r["motion"]["clips"]["press"]["from"]=json!("rest");
             r["soft"]=if reversed {json!({"ordinary":ordinary,"side":material})} else {json!({"side":material,"ordinary":ordinary})};
             let f=build(&r).unwrap();
             let downs:Vec<f64>=(15..44).map(|k|f.at(0,k as f64/30.0).deepest()).collect();

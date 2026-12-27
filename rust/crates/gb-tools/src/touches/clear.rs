@@ -788,6 +788,43 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (sample_times, peak)=last_trial_probe.as_ref().map_or((times.as_slice(),most_short),|(t,p)|(t.as_slice(),*p));
     let worst_of = |clip: &Clip| survey(clip, sample_times).iter().zip(sample_times).filter(|(_,t)|asked_for(**t)).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
     if !curves.is_empty() && (peak <= enough || worst_of(&clip) > 0.9 * peak) { curves.clear(); }
+    // A surface slide may clear the obstacle well before its end runs out
+    // of anatomical reach. The approximate search derivative assumes the
+    // native stay solver can compensate every slide, which is not true at
+    // a straight/folded limit. If the candidate breaks a stay, try the
+    // smallest useful fraction of its already solved correction. This is
+    // a bounded search on actual posed skin, not a different joint limit,
+    // and it runs only for a broken native stay with a glide correction.
+    if !curves.is_empty()
+        && curves.iter().any(|(b,_)|case.glides.moves(*b))
+        && trial_kept.native_ends(&clip,&all).iter().any(|s|s.broken())
+        && worst_of(&clip)<=enough
+    {
+        let (mut lo,mut hi)=(0.,1.);
+        let mut found=None;
+        for _ in 0..8 {
+            let fraction=0.5*(lo+hi);
+            let mut trial=curves.clone();
+            for (b,c) in &mut trial {
+                // Evaluate exactly the key precision the candidate writes.
+                for v in &mut c.keys {
+                    *v=if case.glides.moves(*b){scale(*v,fraction).map(|x|round_dp(x,6))}
+                    else{scale(*v,fraction).map(|x|round_dp(x.to_degrees(),3).to_radians())};
+                }
+            }
+            let candidate=case.clip(&trial)?;
+            if worst_of(&candidate)>enough {lo=fraction;continue;}
+            hi=fraction;
+            if trial_kept.native_ends(&candidate,&all).iter().any(|s|s.broken()){continue;}
+            // The smaller move must still respect every existing guard.
+            if !trial_kept.compare(&candidate,&all,&|i,t|is_own(i)&&asked_for(t)).0.is_empty()
+                || trial_kept.ground(&candidate,&all,&floor,&standing).iter().any(|s|s.broken())
+                || trial_kept.grips(&candidate,&all,&grips).iter().any(|s|s.broken())
+                || trial_kept.limits(&candidate,&all).iter().any(|s|s.broken()) {continue;}
+            found=Some((trial,candidate));
+        }
+        if let Some((trial,candidate))=found {curves=trial;clip=candidate;}
+    }
     // A rejected/no-op search leaves the exact source as it was. The trial
     // may have used a cheaper one-pass skin pose; never report it as an
     // edited or retained candidate when no correction is saved.

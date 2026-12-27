@@ -494,12 +494,15 @@ fn what_hangs_on_both_sides_lies_against_the_body_in_the_file() {
 fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
     let mut r = bodies::walker("hits");
     declare_limp_tail(&mut r);
-    r["motion"] = json!({"include": ["trot"]});
-    let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "trot", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
-    let (was, now) = (depths(&off, "trot", "tail", "body"), depths(&on, "trot", "tail", "body"));
+    // Drive the carrier with an explicit continuous cycle, not locomotion.
+    // Gravity and the contact solve itself determine the limp tail.
+    r["motion"] = json!({"include":["sway"],"clips":{"sway":{"from":"rest","length":2,"loop":true,"ground":false,
+        "tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.5,0,0,0.02],[1,0,0,0],[1.5,0,0,-0.02],[2,0,0,0]]}}}});
+    let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "sway", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
+    let (was, now) = (depths(&off, "sway", "tail", "body"), depths(&on, "sway", "tail", "body"));
     assert!(was.iter().zip(&now).all(|(w, n)| *w > 0.03 && *n < 0.4 * w), "{was:?} {now:?} {v}");
     assert!(v["loop"]["lastRoundsApartDeg"].as_f64().unwrap() <= 0.5 && v["loop"]["settled"].as_bool() == Some(v["loop"].get("note").is_none()), "{v}");
-    let q = turns(&on, "trot", "tail_0", "pelvis");
+    let q = turns(&on, "sway", "tail_0", "pelvis");
     assert!(apart(&q[..1], &q[q.len() - 1..]) < 0.02);
     // It says how deep the skin still goes, as the file has it.
     let told = v["hits"]["skin"][0]["deepestM"].as_f64().unwrap();

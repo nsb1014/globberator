@@ -71,18 +71,24 @@ fn works(path: &Path, clip: &str, held: &str) -> Value {
 }
 fn works_at(v: &Value, bone: &str) -> f64 { n(&v["joints"].as_array().unwrap().iter().find(|j| j["bone"] == bone).unwrap()["mostNm"]) }
 
-/// The paw stays where it was and the body hangs below it. With nothing to hold them, no joint works that isn't at a limit.
-#[test]
-fn a_limp_body_hangs_from_its_paw_in_the_file() {
-    let dir = scratch("hang-paw");
+/// The same authored hold, with either a freely hanging chest or its
+/// original anatomical stop, to distinguish unloaded motion from load.
+fn hang_paw_recipe(free_chest:bool)->Value {
     let mut r=lifted("hang-paw");
     carried(&mut r,&["fore_paw_L"],&[0,1,2]);
-    // Hanging freely from one paw has no authored torso direction in
-    // world space. The top carrier must be able to orient about that
-    // anchor; its anatomical descendant joints keep their original bounds.
     let translation=r["rig"]["constraints"]["pelvis"]["translation"].clone();
     r["rig"]["constraints"]["pelvis"]=common::free();
     r["rig"]["constraints"]["pelvis"]["translation"]=translation;
+    if free_chest {r["rig"]["constraints"]["chest"]=common::free();}
+    r
+}
+
+/// The paw stays where it was and the body hangs below it. Unloaded
+/// joints should not need the reaction torque of a joint stop.
+#[test]
+fn a_limp_body_hangs_from_its_paw_in_the_file() {
+    let dir = scratch("hang-paw");
+    let r=hang_paw_recipe(true);
     let v = run(&dir, &r, &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
     assert_eq!(v["held"][0]["bone"], "fore_paw_L", "{v}");
     let glb = both(&dir);
@@ -95,6 +101,30 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
     // It pulls as hard as Newton says, which the other command works out from the saved clip.
     let (a, b) = (n(&v["pull"]["savedMost"]), n(&after["carries"][0]["mostN"]));
     assert!((a - b).abs() < 0.08 * a, "{a} {b}");
+}
+
+/// An anatomical stop can hold up a passive load while the paw stays
+/// exactly in its authored frame. This is not unwanted active motion.
+#[test]
+fn a_limp_body_at_a_chest_stop_has_a_measured_reaction() {
+    let dir=scratch("hang-paw-chest-stop");
+    let r=hang_paw_recipe(false);
+    let v=run(&dir,&r,&["--clip","lift","--held","fore_L","--limp","--most","170","--damping","0.05"]).unwrap();
+    let glb=both(&dir);
+    let (far,turned)=strays(&glb,"lift","fore_paw_L");
+    assert!(far<5e-4&&turned<0.004,"{far} {turned}");
+    let (paw,hip)=(at(&glb[0],"lift",0.,"fore_paw_L").1,at(&glb[0],"lift",0.,"pelvis").1);
+    assert!(paw[1]-hip[1]>0.3&&(paw[0]-hip[0]).hypot(paw[2]-hip[2])<0.1,"{paw:?} {hip:?}");
+    let after=works(&dir.join("recipe.json"),"lift","fore_L");
+    let row=after["joints"].as_array().unwrap().iter().find(|j|j["bone"]=="chest").unwrap();
+    let t=n(&row["time"]);
+    let forward=|name|norm(at(&glb[0],"lift",t,name).0[2]);
+    let cone=dot(forward("chest"),forward("spine2")).clamp(-1.,1.).acos().to_degrees();
+    assert!((cone-40.).abs()<0.05&&n(&row["mostNm"])>0.,"actual chest stop {cone}deg {row}");
+    let chest=v["pieces"].as_array().unwrap().iter().find(|p|p["bone"]=="chest").unwrap();
+    assert!(n(&chest["atLimit"])>0.99,"{chest}");
+    let (a,b)=(n(&v["pull"]["savedMost"]),n(&after["carries"][0]["mostN"]));
+    assert!((a-b).abs()<0.08*a,"{a} {b}");
 }
 
 /// A held position is not enough: the original narrow 35-degree torso

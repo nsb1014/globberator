@@ -219,7 +219,8 @@ fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
             "type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]
         });
         if !end.is_null() { r["rig"]["glides"]["scapula"]["end"] = end; }
-        standing_clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
+        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
+        r["motion"]["clips"]["slip"]["ground"]=json!(true);
         let f = build(&r).unwrap();
         let leg = ["fore_0_L", "fore_1_L", "fore_2_L", "fore_3_L", "fore_end_L"];
         let at = |n: &str, t| f.joint(n, t).0;

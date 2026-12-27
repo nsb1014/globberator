@@ -319,8 +319,69 @@ fn skin_left_inside_the_body_is_reported() {
     let ear = |r: &Value| build(r.clone()).unwrap().report["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "ear").unwrap().clone();
     let row = ear(&r);
     let (by, seen) = (row["stillInside"]["by"].as_f64().unwrap(), deepest(&r, "ear"));
-    // The report allows a voxel before it counts.
-    assert!(by > 0.1 && (seen - by) < 2.0 * VOXEL && seen > by, "{row} {seen}");
+    // The actual bounded authored shake now leaves a substantial
+    // collision, not the magnitude of the old unconstrained pose. Keep
+    // the independent agreement check here and prove the >.1 severity
+    // with a known-angle constructed obstruction in the next test.
+    assert!(by > 2.0*VOXEL && (seen - by) < 2.0 * VOXEL && seen > by, "{row} {seen}");
+}
+
+/// An independently known severe residual. Start with a shaft clear of
+/// a separate clay sphere; a 45-degree turn puts the free end inside.
+/// Run exactly the secondary residual measurement with these poses,
+/// and compare it to the exported surfaces rather than an inferred pose.
+#[test]
+fn a_known_angle_secondary_residual_reports_more_than_a_tenth() {
+    let mut r=gb_tools::ops::new_recipe("known-obstruction","blank").unwrap();
+    r["clay"]["voxel"]=json!(VOXEL);
+    let mount=json!({"bind":["r0","r1",0.5],"theta":0});
+    let endpoint=0.5f64.sqrt();
+    r["parts"]=json!([
+        {"uid":"ear","part":"prims","surface":"separate","orient":"native","mount":mount,
+            "params":{"chain":[[0,0,0],[1,0,0]],"shapes":[{"type":"cone","a":[0,0,0],"b":[1,0,0],"r":[0.03,0.03]}]}},
+        {"uid":"post","part":"prims","surface":"separate","orient":"native","mount":mount,
+            "params":{"shapes":[{"type":"ellipsoid","center":[endpoint,-endpoint,0],"radii":[0.25,0.25,0.25]}]}}
+    ]);
+    common::intent(&mut r,"ear",json!({"type":"hinge","axis":[0,0,1],"min":-45,"max":0}));
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":1,"ground":false,
+        "tracks":{"bone:ear.rotation":[[0,0,0,0],[1,0,0,-45]]}}}});
+    let recipe=Recipe::from_value(r).unwrap();
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let clip=gb_motion::build_clips(&asset,&recipe,None).unwrap().remove(0);
+    let poser=gb_motion::Poser::new(&asset);
+    let mut a=poser.clone();let mut b=poser.clone();let mut sizes=vec![[1.;3];poser.len()];
+    clip.sample(0.,&mut a.q,&mut a.t,&mut sizes);
+    clip.sample(1.,&mut b.q,&mut b.t,&mut sizes);
+    let ear=asset.bone_index["ear"];
+    let chain=gb_motion::dynamics::Chain{name:"ear".into(),bones:vec![ear],ends:vec![[1.,0.,0.]],
+        params:gb_motion::dynamics::DynParams::appendage(),contacts:vec![]}.asked_for(&asset);
+    let residual=gb_motion::dynamics::still_inside(&chain,&poser,&[a.t.clone(),b.t.clone()],&[a.q.clone(),a.q.clone()],&[a.q,b.q]);
+    let row=gb_motion::dynamics::Swing{chain:"ear".into(),peak:45.,inside:residual}.row(1.);
+    let by=row["stillInside"]["by"].as_f64().unwrap_or(0.);
+    let out=gb_tools::build_asset(&recipe,&gb_tools::BuildOptions{texture:64,ao_rays:4,dense:true,..Default::default()}).unwrap();
+    let g=GlbAsset::load(&out.glb).unwrap();
+    let doc=&g.glb.json;let unit=doc["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    let regions=doc["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap();
+    let mesh=doc["nodes"][g.mesh_nodes()[0].0]["mesh"].as_u64().unwrap() as usize;
+    let vertices=|name:&str,t:f64| {
+        let id=regions.iter().position(|v|v==name).unwrap() as f64;
+        let scene=g.scene(0,Some("act"),t,false).unwrap();
+        scene.meshes.iter().zip(doc["meshes"][mesh]["primitives"].as_array().unwrap()).flat_map(|(m,p)|{
+            let ids=g.glb.read(p["attributes"]["_REGION"].as_u64().unwrap() as usize).unwrap().0;
+            m.positions.chunks_exact(3).zip(ids).filter(|(_,r)|*r==id).map(|(p,_)|[0,1,2].map(|k|p[k] as f64/unit)).collect::<Vec<_>>()
+        }).collect::<Vec<_>>()
+    };
+    let sphere=vertices("post",1.);
+    assert!(!sphere.is_empty());
+    let lo=[0,1,2].map(|k|sphere.iter().map(|p|p[k]).fold(f64::INFINITY,f64::min));
+    let hi=[0,1,2].map(|k|sphere.iter().map(|p|p[k]).fold(f64::NEG_INFINITY,f64::max));
+    let center=scale(add(lo,hi),0.5);
+    let radius=(0..3).map(|k|0.5*(hi[k]-lo[k])).sum::<f64>()/3.;
+    assert!((radius-0.25).abs()<VOXEL,"{radius}");
+    let depth=|t|vertices("ear",t).iter().map(|p|radius-len(sub(*p,center))).fold(f64::NEG_INFINITY,f64::max);
+    let (before,seen)=(depth(0.),depth(1.));
+    println!("known secondary residual {row}, before {before}, actual {seen}");
+    assert!(before<0. && by>0.1 && seen>0.1 && (seen-by).abs()<2.*VOXEL,"{row}, actual {seen}");
 }
 
 #[test]

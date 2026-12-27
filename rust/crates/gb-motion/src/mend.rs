@@ -434,6 +434,17 @@ pub fn wear(patch: &Patch, pose: &Posed, p: &[V3], joint: Option<(V3, V3)>, with
         volume: joint.map_or(1.0, |(r, m)| patch.holds(p, m) / patch.holds(&rest, r)) }
 }
 
+/// Rest vertices of newly turned faces, evaluated with exactly the
+/// face/normal rule used by wear; keep only new folds, not old creases.
+pub fn new_fold_vertices(patch:&Patch,flat:&[f32],before:&[f32],after:&[f32],without:&Without)->Vec<usize>{
+    let rest=patch.take(flat);let a=patch.take(before);let b=patch.take(after);
+    let an=patch.normals(&a);let bn=patch.normals(&b);
+    let folded=|f:&[usize;3],p:&[V3],n:&[V3]|
+        dot(cross(sub(p[f[1]],p[f[0]]),sub(p[f[2]],p[f[0]])),f.iter().fold([0.;3],|s,v|add(s,n[*v])))<0.;
+    patch.faces.iter().zip(&without.faces).filter(|(f,d)|!**d&&strain(f,&rest,&b).is_some()&&!folded(f,&a,&an)&&folded(f,&b,&bn))
+        .flat_map(|(f,_)|f.iter().flat_map(|i|patch.points[*i].iter().copied())).collect()
+}
+
 /// A place in the patch that has no like on the other side of the middle: skin that lies `within`
 /// of its mirror image, and is as free to move. What is protected or carries a part on one side
 /// only is not alike. `matter` is how much a shape moves each point: the skin is never cut quite

@@ -190,7 +190,8 @@ fn a_shoulder_blade_keeps_its_place_on_ribs_that_bend() {
 #[test]
 fn a_parallel_hinge_ankle_reports_its_unmet_stay() {
     let mut r=stalker();
-    standing_clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    r["motion"]["clips"]["slip"]["ground"]=json!(true);
     let f=build(&r).unwrap();
     let mut off=0f64;
     let first=f.joint("fore_3_L",Some(0.0));
@@ -208,6 +209,28 @@ fn a_parallel_hinge_ankle_reports_its_unmet_stay() {
     assert!(row["endTurnError"]["degrees"].as_f64().unwrap()>0.5 && row["endTurnError"]["time"].is_number(),"{row}");
 }
 
+/// The original nearly extended four-link geometry cannot reach the
+/// same authored endpoint under the whole carrier slide. The missed
+/// point is a real physical constraint, not a solver defect.
+#[test]
+fn a_stayed_glide_reports_the_measured_reach_shortfall() {
+    let mut r=stalker();
+    r["limbs"][0]["articulation"]["joints"][2]=json!({"type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]});
+    clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    r["motion"]["clips"]["slip"]["ground"]=json!(true);
+    let f=build(&r).unwrap();
+    let at=|n,t|f.joint(n,t).0;
+    let chain=["fore_0_L","fore_1_L","fore_2_L","fore_3_L"];
+    let base=chain.windows(2).map(|w|sub(at(w[1],None),at(w[0],None))).collect::<Vec<_>>();
+    let maximum=(base.iter().map(|v|v[0]).sum::<f64>()).hypot(base.iter().map(|v|v[1].hypot(v[2])).sum::<f64>());
+    let target=at("fore_3_L",Some(0.));
+    let chord=len(sub(at("fore_0_L",Some(0.5)),target));
+    let off=len(sub(at("fore_3_L",Some(0.5)),target));
+    let row=&f.report["glides"]["fore_0_L"]["endPointError"];
+    assert!(chord-maximum>0.002&&(off-(chord-maximum)).abs()<0.0001,"bound {maximum}, chord {chord}, off {off}");
+    assert!((row["distance"].as_f64().unwrap()-off).abs()<0.00015,"{row}, actual {off}");
+}
+
 #[test]
 fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
     for (end, stays) in [(Value::Null, true), (json!("free"), false)] {
@@ -218,32 +241,47 @@ fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
         r["limbs"][0]["articulation"]["joints"][2]=json!({
             "type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]
         });
+        // Give this positive control actual sagittal slack. On the
+        // original links the .5s chord is .547983u, even greater than
+        // the total .546481u span; parallel X hinges cap it at .545228u.
+        // Shift only the intermediate joint in the allowed bend plane,
+        // preserving the nominal endpoint and span direction.
+        r["limbs"][0]["segments"][0][2]=json!(-0.105);
+        r["limbs"][0]["segments"][1][2]=json!(0.081);
+        r["limbs"][0]["articulation"]["first"]["forward"]=r["limbs"][0]["segments"][0].clone();
         if !end.is_null() { r["rig"]["glides"]["scapula"]["end"] = end; }
         clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
         r["motion"]["clips"]["slip"]["ground"]=json!(true);
         let f = build(&r).unwrap();
-        let leg = ["fore_0_L", "fore_1_L", "fore_2_L", "fore_3_L", "fore_end_L"];
-        let at = |n: &str, t| f.joint(n, t).0;
-        let mut off: f64 = 0.0;
-        for i in 0..=50 {
-            let t = Some(i as f64 / 25.0);
-            for toe in &leg[3..] { off = off.max(len(sub(at(toe, t), at(toe, Some(0.0))))); }
-            for w in leg.windows(2) { assert!((len(sub(at(w[1], t), at(w[0], t))) - len(sub(at(w[1], None), at(w[0], None)))).abs() < 1e-5, "{w:?} at {t:?}"); }
-            // Nothing else has any part in it.
-            assert!(len(sub(at("hind_2_L", t), at("hind_2_L", Some(0.0)))) < 1e-6);
-        }
-        assert!(len(sub(at("fore_0_L", Some(0.5)), at("fore_0_L", Some(0.0)))) > 0.06);
-        assert!(if stays { off < 2e-3 } else { off > 0.06 }, "{off}");
-        assert!(f.report["glides"]["fore_0_L"].get("endOff").is_none(), "{}", f.report["glides"]);
-        if stays {
-            // The same orientation criterion already used in the
-            // correction-return test, measured independently from GLB.
-            let first=f.joint("fore_3_L",Some(0.0)).1;
-            let turn=(0..=100).map(|i| {
-                let pose=f.joint("fore_3_L",Some(i as f64/50.)).1;
-                (0..3).map(|k|dot(norm(first[k]),norm(pose[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max)
-            }).fold(0.,f64::max);
-            assert!(turn<0.5,"stayed basis turned {turn} degrees");
+        for side in ["L","R"] {
+            let leg=["fore_0","fore_1","fore_2","fore_3","fore_end"].map(|n|format!("{n}_{side}"));
+            let at=|n:&str,t|f.joint(n,t).0;
+            let base=leg[..4].windows(2).map(|w|sub(at(&w[1],None),at(&w[0],None))).collect::<Vec<_>>();
+            let maximum=(base.iter().map(|v|v[0]).sum::<f64>()).hypot(base.iter().map(|v|v[1].hypot(v[2])).sum::<f64>());
+            let target=at(&leg[3],Some(0.));
+            if stays {
+                let chord=(0..=120).map(|i|len(sub(at(&leg[0],Some(i as f64/60.)),target))).fold(0.,f64::max);
+                assert!(maximum-chord>0.005,"{side} not a feasible positive: maximum {maximum}, chord {chord}");
+            }
+            let mut off=0f64;
+            for i in 0..=120 {
+                let t=Some(i as f64/60.);
+                for toe in &leg[3..] {off=off.max(len(sub(at(toe,t),at(toe,Some(0.)))));}
+                for w in leg.windows(2){assert!((len(sub(at(&w[1],t),at(&w[0],t)))-len(sub(at(&w[1],None),at(&w[0],None)))).abs()<1e-5,"{w:?} at {t:?}");}
+                let hind=format!("hind_2_{side}");
+                assert!(len(sub(at(&hind,t),at(&hind,Some(0.))))<1e-6);
+            }
+            assert!(len(sub(at(&leg[0],Some(0.5)),at(&leg[0],Some(0.))))>0.06);
+            assert!(if stays{off<2e-3}else{off>0.06},"{side} {off}");
+            assert!(f.report["glides"][&leg[0]].get("endOff").is_none(),"{}",f.report["glides"]);
+            if stays {
+                let first=f.joint(&leg[3],Some(0.)).1;
+                let turn=(0..=120).map(|i|{
+                    let pose=f.joint(&leg[3],Some(i as f64/60.)).1;
+                    (0..3).map(|k|dot(norm(first[k]),norm(pose[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max)
+                }).fold(0.,f64::max);
+                assert!(turn<0.5,"{side} stayed basis turned {turn} degrees");
+            }
         }
     }
 }

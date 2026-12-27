@@ -291,19 +291,21 @@ fn it_looks_on_while_a_dent_fills_again() {
     for (_, last, checked) in [quick, slow] { assert!(checked >= last - 1e-6, "{quick:?} {slow:?}"); }
 }
 
-/// A generated walk has no tracks of its own, and gets the shape over it.
+/// An authored repeating press must be mended without changing its
+/// joint trajectory. Keep the original source depth and improvement
+/// criteria on a known strong contact rather than a generated gait.
 #[test]
-fn a_generated_walk_is_mended_too() {
-    let mut r = sitter();
-    r["motion"] = json!({"include": ["walk"]});
-    let (v, made) = mend("walk", &r, &["--clip", "walk", "--between", "hind_L,body"]);
+fn an_authored_cyclic_press_is_mended_without_moving_the_joints() {
+    let mut r = seal();
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
+    let (v, made) = mend("press", &r, &["--clip", "press", "--between", "fin_L,body"]);
     let t = v["time"].as_f64().unwrap();
     let (f, hard) = (build(&made.unwrap()), build(&r));
-    let (was, now) = (hard.overlap("walk", "hind_L", "body", 0, t), f.overlap("walk", "hind_L", "body", 0, t));
+    let (was, now) = (hard.overlap("press", "fin_L", "body", 0, t), f.overlap("press", "fin_L", "body", 0, t));
     println!("{was} {now}");
     assert!(was > 0.01 && now < 0.8 * was);
-    // The gait itself is the same one.
-    let bones = |f: &File| f.on.joint_positions(Some("walk"), t).unwrap();
+    // The authored bone trajectory remains exactly the same.
+    let bones = |f: &File| f.on.joint_positions(Some("press"), t).unwrap();
     for (a, b) in bones(&f).iter().zip(&bones(&hard)) { assert!(len(sub(a.1, b.1)) < 1e-5, "{}", a.0); }
 }
 

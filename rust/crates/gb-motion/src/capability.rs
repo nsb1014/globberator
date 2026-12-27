@@ -23,7 +23,7 @@ pub struct Route {
 
 /// Explicit clip-authoring fields. An arbitrary name is not an action.
 pub fn authored(spec: &Value) -> bool {
-    ["tracks", "supportSchedule", "ops", "copy", "drift", "rootMotion"].iter().any(|k| spec.get(*k).is_some())
+    ["tracks", "supportSchedule", "ops", "copy", "blend", "drift", "rootMotion"].iter().any(|k| spec.get(*k).is_some())
 }
 
 fn side_name(side: f64) -> &'static str {

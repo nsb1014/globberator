@@ -12,7 +12,11 @@ Run `globberator find WORDS` for the tool for a problem, and `globberator guide 
 for how to do one thing. A link to `rows.md` in a guide is the topic `rows`.
 
 The work is the silhouette and form in plain clay, the rig, and natural motion.
-Leave fur and fine surface detail for the optional [Blender step](blender.md), unless
+When building with Globberator, author those in the recipe even if the finished brief also
+asks for textures or a Blender file. Hand off the rigged clay for the optional
+[Blender detail pass](blender.md); do not substitute a standalone Blender script for
+the recipe. If a capability is missing, report that limitation rather than silently
+switching authoring workflows. Leave fur and fine surface detail for that pass unless
 it shapes the outline. Keep recipes, tries and exports in a folder of your
 project made for this run, outside its versioned source.
 
@@ -61,7 +65,9 @@ you keep working. Keep improving while changes still matter to the brief. Once
 satisfied with the brief and the visible motion, run
 the full checks on the exact kept version and deliver those files, not a
 rebuild. Passing checks does not establish natural motion or a good design.
-See [keep](keep.md) and [review](review.md).
+See [keep](keep.md) and [review](review.md). For an editable clay deliverable,
+`globberator keep RECIPE --dense` keeps the full mesh; reduced game detail levels
+are useful for direct game export and do not need to precede a Blender detail pass.
 
 To continue an existing creature or make a variant, start from its recipe. Use an
 earlier render as a design reference only when the user picks it.

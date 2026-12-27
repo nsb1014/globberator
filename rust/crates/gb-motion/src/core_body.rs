@@ -16,6 +16,12 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{
         let raw=&m["clips"][name];
+        if raw.get("blend").is_some() {
+            let blend=crate::graded::Blend::read(r,name,raw)?;
+            let a=plan(asset,r,Some(std::slice::from_ref(&blend.sources[0])),strict)?.remove(0);
+            let b=plan(asset,r,Some(std::slice::from_ref(&blend.sources[1])),strict)?.remove(0);
+            return blend.plan(name,r,[a,b],fps);
+        }
         if raw.get("copy").is_some() {
             crate::reuse::check_chain(r,name)?;
             let copy=crate::reuse::Copy::read(name,raw)?;
@@ -33,6 +39,16 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
         .map(|dispatch| {
             let name = dispatch["name"].as_str().unwrap().to_string();
             let raw = &r.get("motion")["clips"][&name];
+            if raw.get("blend").is_some(){
+                let blend=crate::graded::Blend::read(r,&name,raw)?;
+                let a=record(asset,r,Some(std::slice::from_ref(&blend.sources[0])))?.remove(0);
+                let b=record(asset,r,Some(std::slice::from_ref(&blend.sources[1])))?.remove(0);
+                let table=gb_rig::joint_limits::JointTable::new(asset,r)?;
+                crate::intent::require_baked_table(asset,&table,&[a.clone(),b.clone()])?;
+                let mut clip=blend.make(asset,&name,[&a,&b],dispatch["fps"].as_f64().unwrap())?;
+                clip.report["dispatch"]=dispatch;
+                return Ok(clip);
+            }
             if raw.get("copy").is_some() {
                 let copy = crate::reuse::Copy::read(&name, raw)?;
                 let from = record(asset, r, Some(std::slice::from_ref(&copy.of)))?.remove(0);

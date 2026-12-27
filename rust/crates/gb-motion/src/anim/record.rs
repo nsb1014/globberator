@@ -674,7 +674,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     an.rig.links.apply(&mut quats, &mut trans, &scales);
     // The body comes to rest before anything takes hold of it.
     let ground = match custom { Some(spec) => read_ground(name, spec, if spec.get("base").is_some() { 1. } else { duration })?, None => Ground::Unsaid };
-    let rested = compiled_ops.as_ref().map(|ops| {
+    let (rested,settle_pressure) = compiled_ops.as_ref().map(|ops| {
         let up: Vec<f64> = travel.iter().map(|t| if looped || path.is_some() { 0.0 } else { t[1] }).collect();
         super::settle::apply(&an.rig, parents, ops, &ground, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
     }).unwrap_or_default();
@@ -845,7 +845,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![] }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![], settle_pressure }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

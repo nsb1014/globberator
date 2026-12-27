@@ -57,11 +57,14 @@ impl Placed {
 /// Settle every frame that an op covers, `dy` being how far the clip's own
 /// travel has raised it. Nothing moves while the clip is off the ground. One report row for each op.
 #[allow(clippy::too_many_arguments)]
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &Ground, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, dy: &[f64]) -> Vec<Value> {
-    let Some(rests) = &rig.rests else { return vec![] };
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &Ground, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, dy: &[f64]) -> (Vec<Value>,Vec<(String,Vec<f32>)>) {
+    let Some(rests) = &rig.rests else { return (vec![],vec![]) };
     let frames = quats.len() - 1;
     let period = if ops.phase { 1.0 } else { duration };
     let mut out = vec![];
+    // One pressure request per named pad, even when the pad is paired.
+    // The physical solver below retains the final contact inequalities.
+    let mut pressure=std::collections::BTreeMap::<String,Vec<f32>>::new();
     for op in &ops.ops {
         let Some(s) = &op.settle else { continue };
         let spots: Vec<&Spot> = s.rests.iter().flat_map(|&r| &rests.all[r].1).collect();
@@ -81,6 +84,11 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
             let w = op.resting(t, ops.phase, looped, period).min(op.weight * if op.linear { on } else { smooth(on) });
             if w <= 0.0 { continue; }
             rests_at_all = true;
+            for &idx in &s.rests {
+                let id=&rig.pads[idx];
+                let row=pressure.entry(id.clone()).or_insert_with(||vec![0.;frames+1]);
+                row[f]=row[f].max((w*s.press).clamp(0.,1.) as f32);
+            }
             let pose = Pose { q: &quats[f], t: &trans[f], s: &scales[f] };
             let bones: Vec<_> = (0..parents.len()).map(|b| pose.world(parents, b)).collect();
             let placed: Vec<Placed> = spots.iter().map(|x| {
@@ -131,7 +139,8 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
         if !rests_at_all { row["offTheGround"] = json!(true); }
         out.push(row);
     }
-    out
+    if looped {for row in pressure.values_mut(){row[frames]=row[0];}}
+    (out,pressure.into_iter().collect())
 }
 
 #[cfg(test)]

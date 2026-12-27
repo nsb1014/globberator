@@ -47,7 +47,10 @@ pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub 
     /// For each area of soft skin, by its name, what pressed it: the region, the place at rest and how deep.
     pub pressed: Vec<(String, Vec<(String, V3, f64)>)>,
     /// Exact dense triangles of resolved, measured fixed skin holds. Internal LOD preservation only.
-    pub skin_anchor_triangles: Vec<[usize; 3]> }
+    pub skin_anchor_triangles: Vec<[usize; 3]>,
+    /// Authored settle compression per pad id and baked key. Internal
+    /// preferred pressure; actual floor contact still determines final weights.
+    pub settle_pressure: Vec<(String, Vec<f32>)> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.
@@ -68,7 +71,7 @@ impl Clip {
     }
 
     /// The keys on either side of time t, and how far it is from one to the other.
-    fn between(&self, t: f64) -> (usize, usize, f64) {
+    pub(crate) fn between(&self, t: f64) -> (usize, usize, f64) {
         let last = self.times.len() - 1;
         let i = self.times.partition_point(|&k| k as f64 <= t).clamp(1, last.max(1)) - 1;
         let j = (i + 1).min(last);

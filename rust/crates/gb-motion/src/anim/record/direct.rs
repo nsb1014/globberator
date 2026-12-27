@@ -118,6 +118,6 @@ impl Direct {
         report["stance"] = json!("unknown (no inferred supports)");
         report["drop"] = json!(0.);
         Ok(Clip { name, duration, times, tracks, report, shapes,
-            glides: vec![], before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![] })
+            glides: vec![], before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![], settle_pressure: vec![] })
     }
 }

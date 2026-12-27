@@ -110,6 +110,33 @@ fn a_body_settles_from_any_height_and_tilts_until_both_ends_rest() {
 }
 
 #[test]
+fn settle_pressure_is_preserved_in_the_held_pose_and_its_reverse_copy() {
+    for press in [0.25,0.75] {
+        let clip=json!({"from":"rest","length":2,"ground":[[0.1,2]],"tracks":{"bone:pelvis.translation":[[0,0,0.3,0]],"bone:pelvis.rotation":[[0,-12,0,0]]},
+            "ops":[{"id":"down","op":"settle","start":0.1,"end":2,"ramp":0.5,"tilt":true,"press":press}]});
+        let mut r=moving(belly(),clip,pitch(-30.,30.,[-0.25,0.3],[-0.15,0.15]));
+        r["motion"]["include"]=json!(["act","back"]);
+        r["motion"]["clips"]["back"]=json!({"copy":"act","speed":-1});
+        let b=build(r).unwrap();
+        for (name,t) in [("act",1.2),("back",0.8)] {
+            let rest=b.skin(0,None,0.);
+            let pose=b.skin(0,Some(name),t);
+            for side in [false,true]{
+                let low=pose.iter().zip(&rest).filter(|(_,p)|(p[2]>0.)==side).map(|(p,_)|p[1]).fold(f64::INFINITY,f64::min);
+                assert!(low.abs()<0.002,"{name} press {press} side {side}: {low}");
+            }
+            for (shape,w,_) in b.glb.shapes_at(0,name,t,[0,0,0]).unwrap().iter().filter(|(s,_,_)|s.starts_with("pad_belly_")){
+                assert!((w-press).abs()<0.02,"{name} {shape}: {w} not {press}");
+            }
+        }
+        for (name,t) in [("act",0.),("back",2.)] {
+            assert!(b.skin(0,Some(name),t).iter().map(|p|p[1]).fold(f64::INFINITY,f64::min)>0.2);
+            assert!(b.glb.shapes_at(0,name,t,[0,0,0]).unwrap().iter().all(|(_,w,_)| w.abs()<1e-6));
+        }
+    }
+}
+
+#[test]
 fn a_flank_pad_carries_a_body_lying_on_its_side() {
     let pads = json!({"flank": {"depth": DEPTH, "down": [1, 0, 0]}});
     let b = build(moving(pads,json!({"from":"rest","length": 1, "ground": true, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, -90]]}, "ops": [{"op": "settle", "id": "lie", "on": "flank", "press": 1}]}),

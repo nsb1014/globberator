@@ -17,6 +17,7 @@ pub struct Pads<'a> {
     asset: &'a Asset,
     /// Each pad's name and its shapes.
     pads: Vec<(String, std::ops::Range<usize>)>,
+    pad_ids:Vec<String>,
     /// The first pad's first shape. Spots count from it.
     first: usize,
     spots: Vec<Spot>,
@@ -38,7 +39,8 @@ impl<'a> Pads<'a> {
             (!by.is_empty()).then(|| Spot { point: Point::of(asset, v, 0.0), vertex: v,
                 asks: (0..pads.len()).filter(|&k| pads[k].0.share(asset, v) > ASKS && by.iter().any(|(s, _)| pads[k].1.contains(&(s + first)))).collect(), by })
         }).collect();
-        Pads { asset, first, spots, pads: pads.into_iter().map(|(pad, shapes)| (pad.name.clone(), shapes)).collect() }
+        let pad_ids=pads.iter().map(|(pad,_)|pad.id.clone()).collect();
+        Pads { asset, first, spots, pad_ids, pads: pads.into_iter().map(|(pad, shapes)| (pad.name.clone(), shapes)).collect() }
     }
 
     pub fn apply(&self, clip: &mut Clip) {
@@ -66,6 +68,26 @@ impl<'a> Pads<'a> {
             if low.is_empty() { continue; }
             low.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut u = vec![0.0; shapes];
+            // Settle computed the carrier position using a uniform
+            // requested pad compression. Starting instead from zero can
+            // over-lift overlapping bases and leave one end floating.
+            // Start from that preference, bounded by the *actual* depth
+            // required under this final pose, never pressing an airborne pad.
+            // The same non-penetration iterations then correct residuals.
+            if !clip.settle_pressure.is_empty(){
+                for (pad,(_,range)) in self.pads.iter().enumerate(){
+                    let Some((_,w))=clip.settle_pressure.iter().find(|(id,_)| id==&self.pad_ids[pad]) else{continue;};
+                    let press=w.get(i).copied().unwrap_or(0.) as f64;
+                    if press<=0.{continue;}
+                    let mine=range.start-self.first..range.end-self.first;
+                    let needed=low.iter().filter(|p|p.2.asks.contains(&pad)).filter_map(|(y,by,_)|{
+                        let lift=by.iter().filter(|(k,_)|mine.contains(k)).map(|(_,v)|v).sum::<f64>();
+                        let short=-(y+by.iter().map(|(k,r)|u[*k]*r).sum::<f64>());
+                        (lift>1e-12&&short>0.).then_some(short/lift)
+                    }).fold(0.,f64::max);
+                    for k in mine{u[k]=press.min(needed).clamp(0.,1.);}
+                }
+            }
             for _ in 0..PASSES {
                 let mut moved = false;
                 for (y, by, _) in low.iter().filter(|p| !p.2.asks.is_empty()) {

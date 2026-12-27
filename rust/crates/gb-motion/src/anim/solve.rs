@@ -498,7 +498,23 @@ impl Animator {
         for k in 0..n - 1 {
             let d0 = unit(gp.b.mv(sub(rj[k + 1], rj[k])));
             let d1 = unit(sub(j[k + 1], j[k]));
-            seed_world.push(arc(d0, d1).mul(&gp.b));
+            let swing=arc(d0,d1);
+            let mut basis=swing.mul(&gp.b);
+            // Direction alone leaves roll ambiguous. Where this or the next
+            // joint has an actual declared hinge, align its axis with the
+            // planned bend plane rather than making an off-axis seed for
+            // the projected solver. No inferred hinge or fallback bend side.
+            let hinge=|at:usize|match self.rig.joint_intents.rows[bones[at]].intent.effective_rotation(){
+                gb_rig::joint_limits::Limit::Hinge{axis,..}=>Some(axis),
+                _=>None
+            };
+            let at=if k>0{hinge(k).map(|axis|(k,axis))}else if n>2{hinge(1).map(|axis|(1,axis))}else{None};
+            if let Some((at,axis))=at {
+                let incoming=unit(sub(j[at],j[at-1]));
+                let outgoing=unit(sub(j[at+1],j[at]));
+                basis=hinge_roll_seed(basis,d1,axis,cross(incoming,outgoing));
+            }
+            seed_world.push(basis);
         }
         let prev = *seed_world.last().unwrap_or(&gp.b);
         if !is_leg {
@@ -556,9 +572,9 @@ impl Animator {
             world[i] = up.then(&local);
         }
         let intents: Vec<_> = bones.iter().map(|&b| &self.rig.joint_intents.rows[b].intent).collect();
-        let (miss,swivel_fallback) = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
+        let (miss,seed_fallback) = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
             contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8),
-            self.limb_track(si,"swivel").is_some(),
+            is_leg || self.limb_track(si,"swivel").is_some(), // fresh gait/authored-swivel seed, existing actual-miss fallback
             !is_leg&&["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some()));
         // An accepted solve supersedes its earlier candidate for this limb.
         // Undeclared joints are missing authority only for an unmet real
@@ -600,7 +616,7 @@ impl Animator {
         }
         self.joint_warm.insert(si,bones.iter().map(|&b| q[b]).collect());
         let label = self.limb(si).key.clone();
-        if swivel_fallback{*self.swivel_fallbacks.entry(label.clone()).or_insert(0)+=1;}
+        if seed_fallback{*self.seed_fallbacks.entry(label.clone()).or_insert(0)+=1;}
         self.joint_misses.entry(label).and_modify(|m| *m=m.max(miss)).or_insert(miss);
         for &i in &order {
             let up = parents[i].map_or(X::default(), |p| world[p]);
@@ -796,5 +812,36 @@ mod authority_request_tests {
         assert!(!missing_task_request(false,true,true));
         assert!(missing_task_request(true,true,false));
         assert!(missing_task_request(true,false,true));
+    }
+}
+
+/// Change only roll around the posed span. A near-straight bend (or an
+/// axial hinge) supplies no stable projected plane, so retain the arc.
+fn hinge_roll_seed(basis:M3,direction:V3,axis:V3,normal:V3)->M3 {
+    let have=reject(basis.mv(axis),direction);
+    let want=reject(normal,direction);
+    if len2(have)<1e-10||len2(want)<1e-10{return basis;}
+    let have=unit(have);let mut want=unit(want);
+    // The plane is unoriented. Keep the nearest axis sign so this roll
+    // choice cannot install an arbitrary 180-degree twist. The declared
+    // signed hinge limits remain authoritative during local projection.
+    if dot(have,want)<0.{want=scale(want,-1.);}
+    let roll=dot(cross(have,want),direction).atan2(dot(have,want));
+    rot(direction,roll).mul(&basis)
+}
+
+#[cfg(test)]
+mod hinge_seed_tests {
+    use super::*;
+    #[test]
+    fn aligns_declared_plane_without_changing_span_or_flipping_axis(){
+        let direction=[1.,0.,0.];let axis=[0.,1.,0.];let plane=norm([0.,0.8,0.6]);
+        let b=hinge_roll_seed(I3,direction,axis,plane);
+        assert!(len(sub(b.mv(direction),direction))<1e-12);
+        assert!(len(sub(b.mv(axis),plane))<1e-12);
+        let mirrored=hinge_roll_seed(I3,direction,axis,scale(plane,-1.));
+        assert!(len(sub(mirrored.mv(axis),plane))<1e-12);
+        assert_eq!(hinge_roll_seed(I3,direction,axis,ZERO).to_quat(),I3.to_quat());
+        assert_eq!(hinge_roll_seed(I3,direction,direction,plane).to_quat(),I3.to_quat());
     }
 }

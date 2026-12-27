@@ -4,7 +4,7 @@
 use super::*;
 
 /// What is close enough for something that must stay put, as a share of the tolerance.
-const STAYS: f64 = 2.0;
+pub(super) const STAYS: f64 = 2.0;
 /// How far a hand that keeps its direction may turn, in degrees.
 const TURNS: f64 = 1.0;
 

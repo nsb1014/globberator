@@ -71,6 +71,11 @@ struct Joint { bone: usize, name: String, axes: Vec<V3>, most: f64, dear: f64, r
 struct Still { t: usize, label: usize, on: On, to: Option<usize>, at: V3 }
 enum On { Skin(usize), Bone(usize, V3) }
 
+/// Actual posed displacement of an identified source plant material point
+/// during an evaluated nonzero trial. Not a linear multiplier or a claim
+/// that this constraint alone makes the requested correction impossible.
+struct TrialPlant { region:u32, vertex:usize, time:f64, source:V3, candidate:V3, off:f64 }
+
 struct Case<'a> {
     asset: &'a Asset,
     recipe: &'a Recipe,
@@ -530,11 +535,15 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
     let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, most: a.most, range: &range };
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
+    // Retain one measured sample per affected region, only for reporting if
+    // no correction is eventually retained; never alter the objective.
+    let mut trial_plants:BTreeMap<u32,TrialPlant>=BTreeMap::new();
         let mut tries = 0;
     for _ in 0..6 {
         // Where the feet and hands are to begin with.
         let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &before, t)).collect();
         let mut stills: Vec<Still> = vec![];
+        let mut plant_points=vec![Vec::<(u32,Vec<usize>)>::new();looks.len()];
         let mut low = vec![f64::NEG_INFINITY; looks.len()];
         for (t, p) in start.iter().enumerate().filter(|(t, _)| floor(looks[*t])) {
             let least = (0..asset.vertex_count()).filter(|&v| moved(leads[v])).map(|v| p.skin.p[3 * v + 1] as f64).fold(0.0, f64::min);
@@ -549,6 +558,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 let a2 = *vs.iter().max_by(|x, y| len(cross(sub(at(**x), at(a0)), sub(at(a1), at(a0)))).total_cmp(&len(cross(sub(at(**y), at(a0)), sub(at(a1), at(a0)))))).unwrap();
                 let who = label(&mut labels, format!("the plant of {}", asset.regions[region as usize]));
                 for v in BTreeSet::from([a0, a1, a2]) { stills.push(Still { t, label: who, on: On::Skin(v), to: None, at: point(&asset, p, v) }); }
+                plant_points[t].push((region,vs));
             }
         }
         for &(by, to, from, until, ref name) in &holds {
@@ -635,7 +645,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let clip = case.clip(&curves)?;
             let skinned = ask == Ask::Skin;
             let when: Vec<(f64, Option<usize>)> = if skinned { looks.iter().enumerate().map(|(i, t)| (*t, Some(i))).collect() } else { often.clone() };
-            Ok(when.par_iter().enumerate().map(|(row, &(t, at))| {
+            let observe=skinned&&keys.iter().flatten().any(|x|x.abs()>1e-9);
+            let evaluated=when.par_iter().enumerate().map(|(row, &(t, at))| {
                 let i = at.unwrap_or(usize::MAX);
                 let p = if skinned { pose(&asset, &clip, t) } else { let (wm, wp) = pose_at(&asset, Some(&clip), t); Pose { wm, wp, skin: Posed::new(vec![], vec![]), on: shapes(&asset, &clip, t) } };
                 let turned: Vec<V3> = curves.iter().map(|c| c.1.at(t)).collect();
@@ -693,8 +704,31 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     }
                     wants.push(Want { t, kind: Of::Guard, equal: false, have: (joint.most - size) / unit, gain: own.iter().map(|&k| (k, if size > 1e-9 { -dot(turned[j], dofs[k].1) / size / unit } else { 0.0 })).collect(), label: limit_label + 2 * j + 1 });
                 }
-                wants
-            }).collect::<Vec<_>>().into_iter().flatten().collect())
+                let mut observed=Vec::new();
+                if observe {
+                    // Both actual posed skins already exist at this same
+                    // sampled time. Match the actual source material point;
+                    // the bone-only derivative is not a measurement of a
+                    // shape-driven sole. No extra pose, mesh or search pass.
+                    for (region,vs) in &plant_points[i] {
+                        let worst=vs.iter().map(|&vertex| {
+                            let source=corner(&start[i].skin.p,vertex);
+                            let candidate=corner(&p.skin.p,vertex);
+                            TrialPlant{region:*region,vertex,time:t,source,candidate,off:len(sub(candidate,source))}
+                        }).max_by(|a,b|a.off.total_cmp(&b.off));
+                        if let Some(v)=worst.filter(|v|v.off>kept::STAYS*enough){observed.push(v);}
+                    }
+                }
+                (wants,observed)
+            }).collect::<Vec<_>>();
+            let mut wants=Vec::new();
+            for (rows,observed) in evaluated {
+                wants.extend(rows);
+                for v in observed {
+                    if trial_plants.get(&v.region).is_none_or(|old|v.off>old.off){trial_plants.insert(v.region,v);}
+                }
+            }
+            Ok(wants)
         };
         let found = refine(&plan, 14, &mut look)?;
         // Rounded as it will be written, and without joints that hardly turn.
@@ -815,6 +849,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if case.joints.is_empty() { blocks.push("no joint between the two may turn".into()); }
         report["residual"] = json!({"between": [own[worst.1].0[0].name, own[worst.1].0[1].name], "time": r(t), "byM": mm(short(worst.1, t, &last[worst.0][worst.1])), "heldBackBy": blocks});
         report["next"] = json!("It isn't clear. What it would take is under residual.heldBackBy. Change the pose or the timing in the clip, let more joints turn or turn further (--joints, --most), give it longer (--ease), change the shape or its skin, or say in motion.touches that they may press.");
+        if curves.is_empty()&&!trial_plants.is_empty(){
+            // No nonzero change was retained. These are actual evaluated
+            // violations on discarded trials, not inferred causal blockers
+            // or violations in the unchanged source.
+            report["discardedTrialPlantViolations"]=json!(trial_plants.values().map(|v|json!({
+                "kept":format!("the plant of {}",asset.regions[v.region as usize]),"time":r(v.time),
+                "sourceVertex":v.vertex,"vertexSpace":"assembled clay","sourcePositionM":v.source.map(mm),"trialPositionM":v.candidate.map(mm),
+                "offM":mm(v.off),"mostM":mm(kept::STAYS*enough)
+            })).collect::<Vec<_>>());
+            report["next"]=json!("No correction was retained. The measured discardedTrialPlantViolations show actual material points moved in attempted changes, not the cause of every residual. Review the source stance and shape, or change the authored motion or permitted joints.");
+        }
     }
     if cleared && report["cleared"] == false && curves.len() > 0 && (!others.is_empty() || !broken.is_empty()) {
         report["next"] = json!("The two are clear, but something that had to stay as it was didn't: see madeWorse and broken. The candidate is there to look at and edit. Let other joints turn (--joints), give it longer (--ease), or change the clip.");

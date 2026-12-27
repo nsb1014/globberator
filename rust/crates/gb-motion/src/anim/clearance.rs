@@ -79,6 +79,11 @@ struct Clearance {
     swept: f64,
     score: f64,
     normal: V3,
+    // Swing candidates should not chase penetration inherited at the
+    // fixed previous pose. Keep ordinary swept scoring for other uses.
+    swing_score: f64,
+    swing_normal: V3,
+    swing_depth: f64,
     other: Option<usize>,
 }
 
@@ -145,12 +150,16 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         }
     }
     let mut clearance = Clearance::default();
+    let mut peak_normal=ZERO;
+    let mut current_normal=ZERO;
     let mut sample = |t: f64| {
         let (distance, normal) = distance_at(t);
         let overlap = (radius - distance).max(0.0);
         if t == 1.0 {
             clearance.penetration = overlap;
+            current_normal=normal;
         }
+        if overlap>clearance.swept{peak_normal=normal;}
         clearance.swept = clearance.swept.max(overlap);
         let weight = overlap * overlap * t;
         if weight > clearance.score {
@@ -167,6 +176,14 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         left = right;
     }
     clearance.score += clearance.penetration.powi(2);
+    // Only the part of a swept overlap deeper than either endpoint is a
+    // new crossing penalty. The real endpoint and swept depths are still
+    // measured and reported exactly as before (including inherited overlap).
+    let old_overlap=(radius-len(incoming)).max(0.);
+    let crossing=(clearance.swept-old_overlap.max(clearance.penetration)).max(0.);
+    clearance.swing_score=clearance.penetration.powi(2)+crossing.powi(2);
+    clearance.swing_normal=add(scale(current_normal,clearance.penetration),scale(peak_normal,crossing));
+    clearance.swing_depth=clearance.penetration.max(crossing);
     clearance
 }
 
@@ -434,6 +451,9 @@ impl Animator {
                     out.swept = out.swept.max(hit.swept);
                     out.score += hit.score;
                     out.normal = add(out.normal, hit.normal);
+                    out.swing_score += hit.swing_score;
+                    out.swing_normal=add(out.swing_normal,hit.swing_normal);
+                    out.swing_depth=out.swing_depth.max(hit.swing_depth);
                 }
             }
         }
@@ -631,7 +651,7 @@ impl Animator {
                 let clearance =
                     self.clearance_at_limb(si, &current[si], &current, previous, order, 0.);
                 let tolerance = 1e-5 * self.st[si].length;
-                if clearance.score < tolerance * tolerance {
+                if clearance.swing_score < tolerance * tolerance {
                     continue;
                 }
                 let cap = SWING_SHIFT_FRACTION
@@ -649,7 +669,7 @@ impl Animator {
                 // spine bone: on a turned or bent trunk, not world X.
                 let side = self.st[si].side;
                 let outward = scale(self.local_lateral(si), if side == 0.0 { 1.0 } else { side.signum() });
-                let mut away = clearance.normal;
+                let mut away = clearance.swing_normal;
                 away[1] = away[1].max(0.0);
                 let directions = [
                     unit(away),
@@ -659,8 +679,8 @@ impl Animator {
                     BACKV,
                     scale(BACKV, -1.0),
                 ];
-                let step = (clearance.swept * 1.25).clamp(cap * 0.2, cap);
-                let mut score = clearance.score;
+                let step = (clearance.swing_depth * 1.25).clamp(cap * 0.2, cap);
+                let mut score = clearance.swing_score;
                 let mut best = goal;
                 let end = *self.st[si].bones.last().unwrap();
                 let initial_error = len(sub(self.ankle_target(si, goal).0, self.g[end].o));
@@ -681,7 +701,7 @@ impl Animator {
                     let clearance =
                         self.clearance_at_limb(si, &candidate, &current, previous, order, 0.);
                     let trial_score =
-                        clearance.score + 4.0 * (error - initial_error).max(0.0).powi(2);
+                        clearance.swing_score + 4.0 * (error - initial_error).max(0.0).powi(2);
                     if trial_score + tolerance * tolerance < score {
                         score = trial_score;
                         best = trial;
@@ -785,6 +805,7 @@ mod tests {
         assert_eq!(report.penetration, 0.0);
         assert_eq!(report.swept, 0.27);
         assert!(report.score > 0.0);
+        assert!(report.swing_score > 0.0); // real between-key crossing remains penalized
         assert!(report.normal[0] < 0.0, "normal {:?}", report.normal);
     }
 
@@ -803,6 +824,7 @@ mod tests {
         let report = capsule_clearance(end, point, point, point);
         assert_eq!(report.penetration, 0.0);
         assert_eq!(report.swept, 0.2);
+        assert_eq!(report.swing_score,0.0); // leaving the inherited contact is not penalized
     }
 
     #[test]

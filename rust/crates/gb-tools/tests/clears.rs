@@ -545,7 +545,10 @@ fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
             // Refusing an infeasible correction is safer than writing a
             // candidate that breaks the plant. Verify actual source
             // contact, unchanged input, and explicit remaining conflict.
-            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")&&num(&v["residual"]["byM"])>0.002,"{v:#}");
+            let measured=v["discardedTrialPlantViolations"].as_array().is_some_and(|rows|rows.iter().any(|r|
+                r["kept"]=="the plant of mid_L" && num(&r["offM"])>num(&r["mostM"]) && r["sourceVertex"].is_number()
+                    && r["sourcePositionM"].as_array().is_some_and(|p|p.len()==3) && r["trialPositionM"].as_array().is_some_and(|p|p.len()==3)));
+            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&(v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")||measured)&&num(&v["residual"]["byM"])>0.002,"{v:#}");
             assert!((0..40).map(|i|0.12*i as f64/40.).any(|t|low(&a,t)<0.008),"actual baseline plants its sole");
             assert_eq!(std::fs::read(&path).unwrap(),source);
             return (v,None);

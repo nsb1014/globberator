@@ -514,14 +514,17 @@ pub(super) fn can_turn(intent: &JointIntent) -> bool {
     }
 }
 
-/// Axes in the actual local bind frame. At a swing, the instantaneous
-/// twist axis follows its current swung direction.
+/// Axes in the actual local bind frame. A fully mobile swing uses an
+/// orthonormal basis; only a constrained swing's instantaneous twist
+/// follows its current swung direction. The actual limits are projected
+/// independently after the differential solve.
 fn axes(intent: &JointIntent, q: Quat) -> Vec<V3> {
     match intent.effective_rotation() {
         Limit::Hinge { axis, .. } if can_turn(intent) => vec![axis],
         Limit::Free => intent.reference_frame().expect("resolved free frame").to_vec(),
         Limit::Swing { axis, cone, twist } => {
             let frame = intent.reference_frame().expect("resolved swing frame");
+            if cone > 1e-12 && twist[1] > twist[0] + 1e-12 { return frame.to_vec(); }
             let mut out = if cone > 1e-12 { frame[..2].to_vec() } else { vec![] };
             if twist[1] > twist[0] + 1e-12 { out.push(quat_rotate(q, axis)); }
             out
@@ -748,6 +751,40 @@ fn solve_inner(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_swing_and_free_use_the_same_orthogonal_solver_basis(){
+        let frame=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+        let intent=|limit| {
+            let mut a=JointIntent::default();
+            a.rotation=gb_rig::joint_limits::RotationIntent::Declared{
+                source:"test".into(),limit,reference_frame:Some(frame)};
+            a
+        };
+        let pi=std::f64::consts::PI;
+        let free=intent(Limit::Free);
+        let swing=intent(Limit::Swing{axis:frame[2],cone:pi,twist:[-pi,pi]});
+        let cone_only=intent(Limit::Swing{axis:frame[2],cone:pi,twist:[0.,0.]});
+        let twist_only=intent(Limit::Swing{axis:frame[2],cone:0.,twist:[-pi,pi]});
+        let q=quat_axis_angle(frame[0],0.7);
+        assert_eq!(axes(&free,q),axes(&swing,q));
+        assert_eq!(axes(&cone_only,q),frame[..2].to_vec());
+        assert_eq!(axes(&twist_only,q),vec![quat_rotate(q,frame[2])]);
+
+        // These two declarations span the same feasible rotational space.
+        // Compare actual solved point and local pose from a swung posture.
+        let parents=[None,Some(0),Some(1)];
+        let mut qa=vec![QID,q,QID];let mut qb=qa.clone();
+        let mut ta=vec![[0.;3],[0.;3],[0.3,0.,0.]];let mut tb=ta.clone();
+        let scales=vec![[1.;3];3];
+        let z=JointIntent::default();
+        let aim=scale(norm([0.24,0.10,0.14]),0.3);
+        let (a,_)=solve_local(&mut qa,&mut ta,&scales,&parents,&[1,2],&[QID;2],&[&free,&z],aim,[0.;3],None,0.3,true,false);
+        let (b,_)=solve_local(&mut qb,&mut tb,&scales,&parents,&[1,2],&[QID;2],&[&swing,&z],aim,[0.;3],None,0.3,true,false);
+        assert!(a<1e-5&&b<1e-5,"{a} {b}");
+        assert!(len(orientation_error(qa[1],qb[1]))<1e-5);
+        assert!(swing.effective_rotation().past(qb[1])<1e-6);
+    }
 
     #[test]
     fn requested_wrist_orientation_uses_upstream_declared_axis_without_moving_point(){

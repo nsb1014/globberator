@@ -513,7 +513,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         dt = length / frames as f64;
     }
     an.joint_misses.clear();
-    an.swivel_fallbacks.clear();
+    an.seed_fallbacks.clear();
     let initial = an.world.inv();
     let n = an.rest.len();
     let mut quats: Vec<Vec<Quat>> = vec![];
@@ -825,7 +825,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         report["missingIkRotationRequests"] = json!(missing_ik.into_iter().map(|(bone,(peak,time))|
             json!({"boneIndex":bone,"peakProposedDegrees":peak,"sourceSampleSeconds":time,"sourceClip":name})).collect::<Vec<_>>());
     }
-    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses,"attemptsWithUnresolvedSwivelPreference":an.swivel_fallbacks}); }
+    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses,"attemptsWithFreshSeedFallback":an.seed_fallbacks}); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();

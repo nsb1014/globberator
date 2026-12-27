@@ -2,7 +2,7 @@
 
 Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, checks it and exports a game GLB. Blender takes over for detail work and animation cleanup through a [verified handoff](docs/local-handoff.md). Globberator is not tied to a particular game engine.
 
-**To build or animate a creature,** run `globberator guide start`, or read [Build a creature](rust/docs/start.md). The compiled CLI is the normal authoring tool. `guide` alone lists a page for each task, and `globberator find "feet slide"` finds the tool for a problem. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
+**To build or animate a creature with Globberator,** run `globberator guide start`, or read [Build a creature](rust/docs/start.md). Author its base geometry, rig and motion in a Rust recipe with the compiled CLI. Blender is an optional downstream editor for detail and clip refinement, not a second creature-authoring workflow. `guide` alone lists a page for each task, and `globberator find "feet slide"` finds the tool for a problem. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
 
 ## Install
 

@@ -344,6 +344,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     ensure!(path.extension().is_none_or(|e| e != "glb"), "motion mend changes a recipe, and {} is an exported file. Give it the recipe that made this", path.display());
     ensure!(a.bone.is_some() != a.between.is_some(), "{USAGE}\nName the joint that bends, or the two parts that press together");
     let source = Recipe::load(path)?;
+    ensure!(a.between.is_none() || source.get("motion")["clips"][&a.clip].get("blend").is_none(),
+        "clip-specific correction cannot add tracks to a blend: mend its declared sources or author an independent clip");
     let what = a.bone.clone().unwrap_or_else(|| a.between.clone().unwrap());
     let asked = json!({"clip": a.clip, (if a.bone.is_some() { "bone" } else { "between" }): what});
     // A shape for both sides has the name of the joint without its side.
@@ -396,6 +398,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             untrack(&mut given, None, &|n| gone.iter().any(|g| g == n) && !names.iter().any(|m| m == n));
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("copy").is_none(),
                 "clip-specific correction cannot add tracks to a copy: mend its declared source or author an independent clip");
+            ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("blend").is_none(),
+                "clip-specific correction cannot add tracks to a blend: mend its declared sources or author an independent clip");
             write_in(&mut given, a, &f, scope, &names, &asked, &firm, clip.duration);
             let now = build(&Recipe::from_value(given.clone())?, a)?;
             let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();

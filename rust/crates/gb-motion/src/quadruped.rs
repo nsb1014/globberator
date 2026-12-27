@@ -257,7 +257,12 @@ fn build_clips_facing_z(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[Strin
         let name = &selection.name;
         let mut told = vec![];
         let mut report = selection.report;
-        let mut clip = if let Some(copy) = &selection.copy {
+        let mut clip = if let Some(blend) = &selection.blend {
+            let a=build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),table)?.remove(0);
+            let b=build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),table)?.remove(0);
+            crate::intent::require_baked_table(asset,table,&[a.clone(),b.clone()])?;
+            blend.make(asset,name,[&a,&b],fps)?
+        } else if let Some(copy) = &selection.copy {
             let own;
             let from = match clips.iter().find(|c| c.name == copy.of) {
                 Some(c) => c,

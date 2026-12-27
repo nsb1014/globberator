@@ -508,6 +508,18 @@ fn it_replaces_only_its_own() {
     assert!(e.contains("was made for fin_L,body in press") && e.contains("--id"), "{e}");
 }
 
+#[test]
+fn mend_between_refuses_blended_destination() {
+    let mut r=seal();
+    r["motion"]["clips"]["second"]=r["motion"]["clips"]["press"].clone();
+    r["motion"]["clips"]["mixed"]=json!({"blend":["press","second"],"weight":0.5});
+    let tmp=scratch("mend-blend"); let file=tmp.join("r.json"); common::write_json(&file,&r);
+    let out=tmp.join("out");
+    let e=cli(&["motion","mend",file.to_str().unwrap(),"--clip","mixed","--between","fin_L,body","--out",out.to_str().unwrap()]).unwrap_err();
+    assert!(format!("{e:#}").contains("clip-specific correction cannot add tracks to a blend"),"{e:#}");
+    assert!(!out.exists());
+}
+
 /// `moves` can be written by hand, and a mistake in one is named with where it is.
 #[test]
 fn places_are_a_shape_that_anyone_can_write() {

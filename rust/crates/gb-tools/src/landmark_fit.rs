@@ -450,6 +450,8 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         "motion fit: selected clip uses procedural, copied, driven, or contact operations; use a direct-rest clip without them");
     let tracks = clip.get("tracks").and_then(Value::as_object).context("motion fit: selected clip needs tracks (an empty object is allowed)")?;
     ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["copy"]==spec.clip), "motion fit: another clip copies this one; fit an independent named clip so other motion is not changed");
+    ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["blend"].as_array().is_some_and(|names|names.iter().any(|source|source==&spec.clip))),
+        "motion fit: another clip blends this one; fit an independent named clip so other motion is not changed");
     ensure!(!gb_motion::correct::read(recipe)?.iter().any(|c|c.clip==spec.clip),"motion fit: selected clip has correction rows; fit an independent direct clip");
     ensure!(!motion["touches"].as_array().into_iter().flatten().any(|v|v.get("clips").and_then(Value::as_array).is_none_or(|names| names.is_empty() || names.iter().any(|n|n==&spec.clip))),"motion fit: selected clip has declared touches; contact-aware fitting is not supported yet");
     ensure!(asset.layout.glides.is_empty() && asset.layout.links.is_empty() && asset.layout.pads.is_empty() && asset.layout.loose.is_empty()

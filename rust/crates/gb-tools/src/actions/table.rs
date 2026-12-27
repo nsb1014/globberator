@@ -373,6 +373,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("motion-controls#move-the-end-of-a-limb", "motion.clips", "hand foot target location position reach arm forward place hand without angles ik limb end position"),
     ("motion-controls#small-irregular-motion", "motion.clips", "stiff robotic lifeless idle twitch noise irregular natural variation"),
     ("motion-controls#say-when-a-clip-is-on-the-ground", "motion.clips.ground", "floating in the air hover sinks into floor jump leaves the ground swim fly clip ground contact"),
+    ("motion-controls#grade-between-two-authored-actions", "motion.clips.blend", "blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight graded animation speed gradient transition phase alignment"),
     ("motion-controls#reuse-a-clip", "motion.clips", "mirror a clip other side reverse copy animation left right"),
     ("gaits", "motion.clips.supportSchedule", "author support groups touchdown timing stance duty period stride which feet move together trot pace amble tripod six legs footfall order"),
     ("walks", "motion.clips.supportSchedule", "walk looks wrong gallop run stride lift bob stiff walk cycle timing fin stroke swim speed shoulder travel"),

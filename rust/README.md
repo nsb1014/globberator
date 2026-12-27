@@ -48,6 +48,7 @@ npm run viewer --prefix rust/tools
 cd rust
 rustup target add x86_64-unknown-linux-musl
 cargo build --locked --release --target x86_64-unknown-linux-musl
+strip "${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-musl/release/globberator"
 archive=$(python3 tools/package_cli.py x86_64-unknown-linux-musl)
 bash tools/package_smoke.sh "$archive" /tmp/globberator-release-smoke
 ```
@@ -57,3 +58,17 @@ target. The viewer build is required for release packaging, not for
 ordinary native CLI use. The smoke test extracts
 the package to a new directory outside the checkout and runs CLI/MCP
 and preview commands with a clean environment.
+
+For a Windows x64 cross-build on Linux, install the `mingw-w64` cross
+compiler and, from `rust/` after generating the viewer, run:
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+  cargo build --locked --release --target x86_64-pc-windows-gnu
+python3 tools/package_cli.py x86_64-pc-windows-gnu
+```
+
+Cross-building and packaging Windows on Linux does not verify runtime
+execution on Windows. Test the extracted Windows executable on Windows
+before claiming runtime support.

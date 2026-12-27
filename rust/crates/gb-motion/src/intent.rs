@@ -87,8 +87,9 @@ pub(crate) fn requested_translation(row:&JointRow,delta:V3,native_slide:bool,cli
     let d=frame.map(|axis|dot(axis,delta));
     let range=row.intent.translation.range;
     ensure!(d.iter().all(|v|v.is_finite())&&(0..3).all(|k|range[k]!=[0.,0.]||d[k].abs()<=DELTA_TOL),
-        "motion.jointIntent /rig/constraints/{}: clip {clip} explicitly requests translation {:?} of {} at {t:.6}s on a zero-range coordinate; declare its translation ranges or use its native slide/glide",
-        gb_core::diagnostic::pointer(&row.name),d,row.name);
+        "motion.jointIntent {}: clip {clip} explicitly requests translation {:?} of {} at {t:.6}s on a zero-range coordinate; {}",
+        row.intent.translation.source.as_deref().map(str::to_owned).unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name))),
+        d,row.name,if row.intent.translation.source.is_some(){"revise the declared translation ranges or the motion"}else{"declare its translation ranges or use its native slide/glide"});
     Ok(())
 }
 fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{

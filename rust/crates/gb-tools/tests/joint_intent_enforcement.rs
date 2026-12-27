@@ -294,6 +294,15 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,10,0,0]]}));
     let err=failure(&r,"group-zero-motion");
     assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("probe"),"{err}");
+    // A declared zero-range coordinate must point back to its existing
+    // shared declaration, not tell the author to add a conflicting row.
+    r["rig"].as_object_mut().unwrap().remove("constraints");
+    r["rig"]["constraintGroups"][0]["constraint"]=json!({"translation":[[-0.01,0.01],[0,0],[0,0]]});
+    clip(&mut r,json!({"bone:tip.translation":[[0,0,0,0],[1,0.005,0,0]]}));
+    assert!(build(&r,"group-translation-allowed",&[]).is_ok());
+    clip(&mut r,json!({"bone:tip.translation":[[0,0,0,0],[1,0,0.005,0]]}));
+    let err=failure(&r,"group-translation-zero-coordinate");
+    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("tip")&&err.contains("zero-range coordinate")&&err.contains("revise the declared translation ranges")&&!err.contains("/rig/constraints/tip"),"{err}");
 }
 
 #[test]

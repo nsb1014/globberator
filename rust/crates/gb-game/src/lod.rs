@@ -71,6 +71,48 @@ pub fn welded_normals(positions: &[f32], indices: &[u32], group: &[u32], fallbac
     }).collect()
 }
 
+/// Worst agreement between the reference normal and an incident face for each
+/// original vertex (shared across chart duplicates, but not disconnected or
+/// explicitly split normal fans). A small dot identifies corners on sharply
+/// curved, folded, or poorly reproduced surfaces; don't copy the high-detail
+/// shading field indiscriminately onto those coarse triangles.
+fn fan_agreement(positions: &[f32], indices: &[u32], group: &[u32], reference: &[f32], groups: usize) -> Vec<f64> {
+    use gb_core::{cross, dot, len, norm, sub};
+    let mut agreement = vec![1.0_f64; groups];
+    let p = |i: usize| [positions[3*i] as f64, positions[3*i+1] as f64, positions[3*i+2] as f64];
+    for t in indices.chunks_exact(3) {
+        let [a,b,c] = [t[0],t[1],t[2]].map(|i| p(i as usize));
+        let face = cross(sub(b,a),sub(c,a));
+        if len(face) <= 1e-30 { continue; }
+        let face = norm(face);
+        for &v in t {
+            let i = v as usize;
+            let n = norm([reference[3*i] as f64, reference[3*i+1] as f64, reference[3*i+2] as f64]);
+            let g = group[i] as usize;
+            agreement[g] = agreement[g].min(dot(face,n));
+        }
+    }
+    agreement
+}
+
+/// Transfer LOD0 shading only inside locally coherent smoothing fans. The
+/// same retained vertex and normal basis is used on each atlas wedge, so the
+/// shared normal map remains closer to the basis in which it was baked.
+/// Between 45 and 75 degrees of disagreement fade smoothly back to the
+/// actual coarse geometric fan. This deliberately prefers geometry at folds
+/// and thin edges over preserving a high-resolution shading illusion.
+fn lower_normals(positions: &[f32], indices: &[u32], group: &[u32], reference: &[f32], source_agreement: &[f64]) -> Vec<f32> {
+    let actual = welded_normals(positions, indices, group, reference);
+    let target_agreement = fan_agreement(positions, indices, group, reference, source_agreement.len());
+    actual.chunks_exact(3).zip(reference.chunks_exact(3)).zip(group).flat_map(|((a,r), &g)| {
+        let x = source_agreement[g as usize].min(target_agreement[g as usize]);
+        let u = ((x - 75.0_f64.to_radians().cos()) / (45.0_f64.to_radians().cos() - 75.0_f64.to_radians().cos())).clamp(0.0,1.0);
+        let w = u*u*(3.0-2.0*u);
+        let n = gb_core::norm([0,1,2].map(|k| a[k] as f64*(1.0-w)+r[k] as f64*w));
+        n.map(|v| v as f32)
+    }).collect()
+}
+
 /// The most of a level's corners that rings get. With half of this a bend gained less, and with rings
 /// round every joint of four legs the form at rest lost more than any bend gained.
 const SHARE: f64 = 0.2;
@@ -159,6 +201,7 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     let shapes: Vec<Vec<[f32; 3]>> = dense.shapes.iter().map(|s| full.source.iter().map(|&v| s[v as usize]).collect()).collect();
     let shapes: Vec<&[[f32; 3]]> = shapes.iter().map(|s| s.as_slice()).collect();
     let mut lods = vec![full.clone()];
+    let source_agreement = if lower_targets.is_empty() { vec![] } else { fan_agreement(&full.positions, &full.indices, &full.group, &full.normals, base_remap.len()) };
     for &t in lower_targets {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         // It is made from the largest level, so it can only have rings that level still has.
@@ -169,7 +212,7 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
         let (ci, remap) = compact(&idx);
         let positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);
-        let normals = welded_normals(&positions, &ci, &group, &gather(&full.normals, &remap, 3));
+        let normals = lower_normals(&positions, &ci, &group, &gather(&full.normals, &remap, 3), &source_agreement);
         lods.push(Lod {
             uvs: gather(&full.uvs, &remap, 2), skin_index: gather(&full.skin_index, &remap, 4),
             skin_weight: gather(&full.skin_weight, &remap, 4), source: gather(&full.source, &remap, 1),
@@ -177,4 +220,46 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
         });
     }
     Ok((lods, Atlas { info, unwrap_ms }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_source_normal_survives_chart_splits() {
+        // Two atlas wedges for one corner of a smooth fan. Different face
+        // areas would otherwise bias the lower-tier normal.
+        let p = vec![0.,0.,0., 2.,0.,0., 0.,1.,0.,
+                     0.,0.,0., 0.,0.1,0., -0.2,0.,0.1];
+        let ix = vec![0,1,2, 3,4,5];
+        let group = vec![0,1,2,0,3,4];
+        let n = [0.1_f32, 0., 0.9949874].repeat(6);
+        let out = lower_normals(&p,&ix,&group,&n,&[1.;5]);
+        assert_eq!(&out[0..3], &out[9..12]);
+        assert!((out[0]-0.1).abs()<1e-6, "{out:?}");
+        for v in out.chunks_exact(3) {
+            assert!((v.iter().map(|x| x*x).sum::<f32>()-1.).abs()<1e-6);
+        }
+    }
+
+    #[test]
+    fn hard_or_folded_fans_keep_geometric_shading() {
+        let p = vec![0.,0.,0., 1.,0.,0., 0.,1.,0.];
+        let ix = vec![0,1,2];
+        let g = vec![0,1,2];
+        let sideways = [1.,0.,0.].repeat(3);
+        let z = [0.,0.,1.].repeat(3);
+        // A fold in the coarse geometry.
+        assert_eq!(lower_normals(&p,&ix,&g,&sideways,&[1.;3]),z);
+        // A thin, sharply curved source fan cannot be reliably reproduced.
+        let tilted = [0.2,0.,0.9797959].repeat(3);
+        assert_eq!(lower_normals(&p,&ix,&g,&tilted,&[0.;3]),z);
+        // Coincident but explicitly split fans remain distinct.
+        let p = [p.clone(),p].concat();
+        let n = [z.clone(),[0.,0.,-1.].repeat(3)].concat();
+        let ix = vec![0,1,2,3,5,4];
+        let g = vec![0,1,2,3,4,5];
+        assert_eq!(lower_normals(&p,&ix,&g,&n,&[1.;6]),n);
+    }
 }

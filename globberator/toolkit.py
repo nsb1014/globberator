@@ -1,13 +1,15 @@
-"""Toolkit for sculpting, rigging and animating a creature directly in Blender.
+"""Blender-side helpers for refining and inspecting existing scenes.
 
-Import it in your own bpy script (``sys.path.insert(0, CHECKOUT)``, then
+For a new creature with Globberator, author base geometry, rig and motion in
+the Rust recipe first; use the verified handoff for optional detail work and
+clip cleanup. These helpers operate on ordinary Blender objects, including
+existing imported assets. Import in a refinement script
+(``sys.path.insert(0, CHECKOUT)``, then
 ``from globberator import toolkit as tk``). Coordinates are Blender's: metres,
 +Z up, the creature faces -Y, its left side is +X, the ground is z = 0.
 
-Shape:   loft, tube, ellipsoid, mirror_x, fuse, drop_to_ground, clay
-Rig:     armature, bind (heat or distance, rigid regions, confined limb bones), bind_rigid, smooth_weights
-Motion:  ik (with foot= to keep soles flat), step (in-place gait), pose, clip, clear_pose
-Look:    look (clay renders of the scene, optionally posed, beside a reference)
+Inspect: look (clay renders of the scene, optionally posed, beside a reference)
+Refine:  existing Blender meshes, weights and poses; bake edited clip tracks
 Ship:    ship (GLB + .blend with every clip on its own NLA track)
 
 Every function works on ordinary Blender objects, so you can mix it with any

@@ -86,7 +86,7 @@ The Python package `globberator/` runs behind `blender_tools.py`:
 | Recipe-to-Blender handoff | `handoff_cli.py` |
 | Open, compare and verify a GLB | `glb.py`, `glb_compare.py`, `glb_import.py`, `glb_import_blender.py` |
 | Additive animation controls | `handoff_controls.py` |
-| Export, view and author clips | `toolkit.py`, `baker.py` |
+| Inspect, refine and export existing Blender scenes | `toolkit.py`, `baker.py` |
 | Audit | `asset_audit.py`, `deformation.py`, `surface_strain.py`, `findings.py`, `pose_probes.py`, `asset_validation.py`, `terrain.py` |
 
 The engine's crates are described in the [Rust engine guide](../rust/README.md).

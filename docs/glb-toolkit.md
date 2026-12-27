@@ -1,7 +1,10 @@
 # Optional Blender toolkit and GLB review
 
-These tools work on any GLB or Blender scene, with or without a Globberator
-recipe.
+These tools inspect, refine and export existing GLB or Blender scenes,
+including imported assets without a Globberator recipe. For a new creature
+made with Globberator, use the [Rust authoring guide](../rust/docs/start.md)
+for base geometry, rig and motion, then [hand off](local-handoff.md) for
+optional Blender detail or animation refinement.
 
 Run these commands from the checkout with Python that has `bpy`. If
 using a regular Blender install instead, replace `python3 blender_tools.py`
@@ -52,20 +55,17 @@ its `frame` on the imported timeline. The `vertices` and `world_center`
 locate the worst triangle inside the patch. The CLI also lists peak frames
 in `surface_peaks`. These findings are diagnostic even with `--strict`.
 
-## Build and ship an editable scene
+## Export a refined scene
 
-From a Blender Python script, import `from globberator import toolkit as tk`
-with the checkout on `sys.path`. The module docstrings describe shape helpers
-(`loft`, `tube`, `fuse`), rig and weight helpers, and pose/IK helpers.
-`tk.clip(armature, "walk", seconds, frame_pose)` takes a callback
-`frame_pose(t, armature)` with time normalized to 0–1. For a loop, author the
-same endpoint pose at both ends. It bakes solved poses to a named NLA track;
-the GLB does not need Blender's live controls. Use one playback rate per
-scene. When an object already has an action or NLA track, pass the scene's
-rate as `fps` to `tk.clip` (the default is 30).
+Start a refinement pass from the handed-off scene or an explicitly supplied
+existing asset. Additional surface detail and local animation edits can use
+ordinary Blender tools. For scripted edits of an existing scene, the Python
+toolkit also offers clip baking and inspection helpers; see the module
+docstrings for their API. When baking an edited clip, keep the scene’s playback
+rate and pass it as `fps` so existing tracks retain their timing.
 
 ```sh
-python3 blender_tools.py ship scratch/authored.blend --out scratch/export
+python3 blender_tools.py ship scratch/refined.blend --exact --out scratch/export
 ```
 
 Ship expects one armature and named NLA tracks for clips. It writes only

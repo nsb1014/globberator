@@ -4,7 +4,7 @@
 use super::*;
 
 /// What is close enough for something that must stay put, as a share of the tolerance.
-const STAYS: f64 = 2.0;
+pub(super) const STAYS: f64 = 2.0;
 /// How far a hand that keeps its direction may turn, in degrees.
 const TURNS: f64 = 1.0;
 
@@ -25,7 +25,7 @@ pub(super) struct Kept<'a, 'b> {
 
 /// The worst a pair became, against what it was at the same time.
 #[derive(Clone)]
-pub(in super::super) struct Worse { pub pair: usize, pub t: f64, pub what: &'static str, pub was: f64, pub now: f64 }
+pub(in super::super) struct Worse { pub pair: usize, pub t: f64, pub what: &'static str, pub was: f64, pub now: f64, pub spots:Option<[Spot;2]> }
 
 /// Skin that folds deeper beside the join of a pair than it did at the same time.
 pub(in super::super) struct Folds { pub pair: usize, pub t: f64, pub was: f64, pub now: f64 }
@@ -98,7 +98,7 @@ pub(in super::super) fn compare(l: &Level, every: &[Two], enough: f64, clip: &st
             let j = &every[i].judge;
             let (was, now) = (over(j, &a), over(j, &b));
             if now - was > enough && !aside(i, t) && worse.get(&i).is_none_or(|w| now - was > w.now - w.was) {
-                worse.insert(i, Worse { pair: i, t, what: j.wrong(&b).map_or("overlap", |w| w.0), was, now });
+                worse.insert(i, Worse { pair: i, t, what: j.wrong(&b).map_or("overlap", |w| w.0), was, now, spots:b.r.spots });
             }
             if b.r.seat - a.r.seat > enough.max(MILD * j.reach) && folds.get(&i).is_none_or(|f| b.r.seat - a.r.seat > f.now - f.was) {
                 folds.insert(i, Folds { pair: i, t, was: a.r.seat, now: b.r.seat });
@@ -189,6 +189,34 @@ impl Kept<'_, '_> {
             for (t, off, turned) in seen {
                 worst(&mut out, Stayed { name: name.clone(), t, off, most: STAYS * self.enough, unit: "m" });
                 if g.turn { worst(&mut out, Stayed { name: name.clone(), t, off: turned, most: TURNS, unit: "deg" }); }
+            }
+        }
+        out
+    }
+
+    /// A native surface glide whose end is meant to stay is a keep just
+    /// like an explicit grip. Measure the same actual end used by the
+    /// solver; an existing miss may improve but must not grow. No extra
+    /// delivery gate: the editable clear candidate reports its true break.
+    pub fn native_ends(&self,clip:&Clip,times:&[f64])->Vec<Stayed>{
+        let ends:Vec<_>=self.case.glide_ends.iter().enumerate().filter_map(|(k,b)|b.map(|b|(k,b))).collect();
+        if ends.is_empty(){return vec![];}
+        let asset=self.case.asset;
+        let mut out=vec![];
+        for &t in times{
+            let sample=|c:&Clip|{
+                let mut p=Poser::new(asset);let mut s=vec![[1.;3];p.len()];
+                c.sample(t,&mut p.q,&mut p.t,&mut s);(p,s)
+            };
+            let (a,sa)=sample(self.before);let (b,sb)=sample(clip);
+            let prior=self.before.glided(t);
+            for &(k,end) in &ends{
+                let before=self.case.glides.end(end,&a.q,&a.t,&sa);
+                let now=self.case.glides.end(end,&b.q,&b.t,&sb);
+                let want=prior.get(k).map_or(before,|w|w.meant(before));
+                let name=format!("the stayed glide end {}",asset.bones[end].name);
+                worst(&mut out,Stayed{name:name.clone(),t,off:(len(sub(now.1,want.1))-len(sub(before.1,want.1))).max(0.),most:STAYS*self.enough,unit:"m"});
+                worst(&mut out,Stayed{name,t,off:(len(turned(want.0,now.0))-len(turned(want.0,before.0))).max(0.),most:TURNS,unit:"deg"});
             }
         }
         out

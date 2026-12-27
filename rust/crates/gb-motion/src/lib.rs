@@ -18,11 +18,12 @@ pub mod links;
 pub mod glides;
 pub mod reuse;
 pub mod anim;
+pub mod intent;
 
 pub use pose::{Poser, align_quat, two_bone, euler_xyz};
 pub use clip::{Clip, Track, Channel, Went};
 pub use follow::{grips, Grip};
-pub use quadruped::{build_clips, finish_clips, posed_clips, describe_rig, default_specs, dynamic_chains, gait_events, Rig};
+pub use quadruped::{build_clips, finish_clips, posed_clips, dynamic_chains};
 pub use skinning::{posed_skin, skin_vertices, pose_at};
 
 pub mod dispatch;

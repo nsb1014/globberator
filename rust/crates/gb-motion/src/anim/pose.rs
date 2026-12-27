@@ -2,6 +2,7 @@
 use super::animator::*;
 use super::m3::*;
 use gb_core::math::*;
+use gb_rig::joint_limits::{Limit,project,hinge_angle};
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
@@ -35,8 +36,18 @@ impl Animator {
     }
     pub fn carry(&self, i: usize, r: Option<M3>) -> X {
         let p = self.parents[i];
-        let gp = if p >= 0 { self.g[p as usize] } else { X::default() };
-        X::new(match r { Some(r) => gp.b.mul(&r), None => gp.b }, gp.apply(self.rest_rel(i)))
+        let gp = if p >= 0 {
+            let p=p as usize;
+            if self.flag[p] {self.g[p]} else {self.carry(p,self.pending_tip_rotation(p))}
+        } else { X::default() };
+        let basis = match r { Some(r) => gp.b.mul(&r), None => gp.b };
+        // The planner walks the rear spine backwards from the hub. In
+        // the exported skeleton this rib is the *parent* of its planner
+        // parent, and therefore owns the bind offset. Using gp.b here
+        // would make the actual forward joint translate as it turns.
+        let reverse = p >= 0 && self.rig.joint_intents.rows[p as usize].parent == Some(i);
+        let o = if reverse { add(gp.o,basis.mv(self.rest_rel(i))) } else { gp.apply(self.rest_rel(i)) };
+        X::new(basis,o)
     }
     pub fn set(&mut self, i: usize, x: X) { self.g[i] = x; self.flag[i] = true; }
 
@@ -51,8 +62,22 @@ impl Animator {
         let bones = self.st[si].bones.clone();
         for (k, &bone) in bones.iter().enumerate() {
             let mut posed = self.carry(bone, rotations.get(k).copied().flatten());
-            if k == 0 { if let Some(s) = root_shift { posed.o = add(posed.o, gp.b.mv(s)); } }
-            if k > 0 && k < bones.len() - 1 {
+            if k == 0 { if let Some(s) = root_shift {
+                // Optional procedural rim compensation is not an authored
+                // joint translation. Respect the actual declared local box.
+                let intent=&self.rig.joint_intents.rows[bone].intent.translation;
+                let mut allowed=ZERO;
+                for (axis,range) in intent.frame_rest_world.iter().zip(intent.range){
+                    allowed=add(allowed,scale(*axis,clamp(dot(*axis,s),range[0],range[1])));
+                }
+                posed.o=add(posed.o,gp.b.mv(allowed));
+            } }
+            if k > 0 && k < bones.len() - 1
+                && !matches!(self.rig.joint_intents.rows[bone].intent.effective_rotation(),Limit::Hinge{..}) {
+                // An actual signed hinge already turns about its own
+                // declared axis; geometric span correction must not add
+                // a second, off-axis turn.
+
                 let previous = self.g[bones[k - 1]].o;
                 let rj = &self.st[si].rest_j;
                 let outgoing = posed.b.mv(sub(rj[k + 1], rj[k]));
@@ -217,7 +242,9 @@ impl Animator {
                 }
                 // An authored axis turns the joint exactly about itself, by the same bend.
                 let mut bend = authored.as_ref().and_then(|b| b.get(k - 1).copied().flatten()).map_or_else(|| angle(inc, u_fold), f64::to_radians);
-                if let Some((low, high)) = l.joint_limits.get(k - 1).copied().flatten() { bend = clamp(bend, low.to_radians(), high.to_radians()); }
+                if authored.as_ref().and_then(|b|b.get(k-1).copied().flatten()).is_none() {
+                    if let Some((low, high)) = l.joint_limits.get(k - 1).copied().flatten() { bend = clamp(bend, low.to_radians(), high.to_radians()); }
+                }
                 if let Some(turn) = self.hinge_to(si, k, bend) {
                     let basis = previous.mul(&turn);
                     u_fold = basis.mv(u_rest);
@@ -244,6 +271,17 @@ impl Animator {
         if lateral > available && transverse > 1e-6 {
             let a = clamp(available / transverse, -1.0, 1.0).acos() - folded_tip[1].atan2(lateral);
             rotations[0] = rot(BACKV, side * clamp(a, 0.0, PI / 4.0)).mul(&rotations[0]);
+        }
+        // The inferred flank fold is an optional procedural proposal. Its
+        // generated local rotations may be projected into the declared
+        // joint contract; explicit authored bend targets are not clamped.
+        for (k,turn) in rotations.iter_mut().enumerate(){
+            if k>0&&authored.as_ref().and_then(|b|b.get(k-1).copied().flatten()).is_some(){continue;}
+            let bone=self.st[si].bones[k];
+            let limit=self.rig.joint_intents.rows[bone].intent.effective_rotation();
+            let q=turn.to_quat();
+            let a=match &limit{Limit::Hinge{axis,min,max,..}=>hinge_angle(q,*axis,*min,*max,None),_=>0.};
+            *turn=M3::from_quat(project(&limit,q,a).0);
         }
         self.st[si].fold.insert(state.to_string(), rotations.clone());
         rotations
@@ -528,7 +566,7 @@ impl Animator {
             }
             self.pose_chain(si, &rotations, root_shift);
         }
-        for pi in 0..self.rig.parts.len() {
+        for pi in self.part_order.clone() {
             let p = self.rig.parts[pi].clone();
             let side = if p.mirrored { -1.0 } else { 1.0 };
             let mut rotation = None;
@@ -559,6 +597,22 @@ impl Animator {
         self.carry_unposed();
     }
 
+    /// A moving part may hang from an authored socket or a tip hinge whose
+    /// frame has not yet been visited this frame. Resolve its actual parent
+    /// pose, never the stale transform left in g from the preceding frame.
+    fn pending_tip_rotation(&self,bone:usize)->Option<M3>{
+        for limb in &self.rig.limbs{
+            if let Some(h)=limb.jaws.iter().find(|h|h.bone==bone){
+                let moving=if self.moving(){1.}else{0.};
+                let grasping=self.action=="grasp"&&grasps(limb);
+                let amount=self.hinge_open(&h.role,moving,1.-moving,limb.side,grasping);
+                let f=limb.tip_hinge_frame;
+                return Some(f.mul(&rot(h.axis,h.angle.to_radians()*amount)).mul(&f.inv()));
+            }
+        }
+        None
+    }
+
     pub fn carry_unposed(&mut self) {
         // The tip root is an extra child of the terminal. Carry it before
         // posing its hinge, in skeleton order, after the limb has been solved.
@@ -572,7 +626,7 @@ impl Animator {
                 tip_rotations.insert(h.bone, f.mul(&rot(h.axis, h.angle.to_radians() * amount)).mul(&f.inv()));
             }
         }
-        for i in 0..self.rest.len() {
+        for i in self.joint_order.clone() {
             if !self.flag[i] { let x = self.carry(i, tip_rotations.get(&i).copied()); self.set(i, x); }
         }
     }
@@ -634,6 +688,7 @@ impl Animator {
     }
 
     pub fn pose(&mut self) {
+        self.missing_ik_rotation.clear();
         let coordinated = self.active_walk_plan().is_some() && self.legs.len() >= 3 && self.moving()
             && self.action.is_empty() && self.track("jump") <= 0.0;
         let previous = (coordinated && self.correction.active).then(|| self.g.clone());
@@ -871,7 +926,7 @@ impl Animator {
             self.solve(si, t, false, false);
         }
         if coordinated { self.avoid_limb_interference(&order, &targets, previous.as_deref()); }
-        for pi in 0..self.rig.parts.len() { self.pose_part(pi, moving, idle_w); }
+        for pi in self.part_order.clone() { self.pose_part(pi, moving, idle_w); }
         self.carry_unposed();
         if self.action == "takeoff" && self.action_t > 0.44 { self.release_to_flight(); }
     }
@@ -939,12 +994,12 @@ impl Animator {
 
     fn carry_curve(&self, i: usize, curve: &HashMap<usize, (f64, V3)>, q: Option<M3>) -> X {
         let p = self.parents[i] as usize;
-        let gp = self.g[p];
-        let (hp, pp) = curve[&p];
-        let (h, pos) = curve[&i];
-        let offset = rot(UPV, -hp).mv(sub(pos, pp));
+        let (hp, _) = curve[&p];
+        let (h, _) = curve[&i];
         let r = rot(UPV, h - hp);
-        X::new(gp.b.mul(&match q { Some(q) => r.mul(&q), None => r }), add(gp.o, gp.b.mv(offset)))
+        // Use the curve's headings as intended rotations, not separately
+        // forced centers that would stretch the actual parent-local spans.
+        self.carry(i,Some(match q { Some(q) => r.mul(&q), None => r }))
     }
 
     fn ground_lift(&self) -> f64 {

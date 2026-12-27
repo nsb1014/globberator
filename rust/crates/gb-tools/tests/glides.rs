@@ -16,7 +16,17 @@ fn blank(stations: &[[f64; 4]], bones: &[&str]) -> Value {
 fn limb(uid: &str, role: &str, bind: Value, theta: f64, depth: f64, segments: Value, radii: Value) -> Value {
     json!({"uid": uid, "generator": "chain", "role": role, "mirror": true, "mount": {"bind": bind, "theta": theta, "depth": depth}, "segments": segments, "radii": radii})
 }
-fn clip(r: &mut Value, name: &str, tracks: Value) { r["motion"]["include"] = json!([name]); r["motion"]["clips"] = json!({name: {"from": "idle", "length": 2, "loop": true, "tracks": tracks}}); }
+// Most controls isolate authored UV / torso movement on an otherwise still
+// asset. The planted-foot controls deliberately retain standing idle below.
+fn clip(r: &mut Value, name: &str, tracks: Value) {
+    r["motion"]["include"] = json!([name]);
+    r["motion"]["clips"] = json!({name: {"from": "rest", "ground": false, "length": 2, "loop": true, "tracks": tracks}});
+}
+fn standing_clip(r: &mut Value, name: &str, tracks: Value) {
+    clip(r,name,tracks);
+    r["motion"]["clips"][name]["from"]=json!("idle");
+    r["motion"]["clips"][name].as_object_mut().unwrap().remove("ground");
+}
 /// Out one way, back through the middle, and out the other.
 fn sway(a: f64, b: f64) -> Value { json!([[0, 0, 0], [0.5, a, b], [1.5, -a, -b], [2, 0, 0]]) }
 
@@ -25,6 +35,25 @@ fn stalker() -> Value {
     let mut r = blank(&[[0.62, -0.6, 0.13, 0.15], [0.62, -0.2, 0.14, 0.17], [0.62, 0.2, 0.16, 0.21], [0.64, 0.5, 0.12, 0.16], [0.72, 0.75, 0.07, 0.08]], &["pelvis", "loin", "ribs", "neck", "head"]);
     let leg = |uid: &str, bind: Value, knee: f64| limb(uid, "leg", bind, 10.0, 0.62, json!([[0.03, -0.2, -knee], [0.0, -0.22, knee * 0.7], [0.0, -0.1, 0.02], [0, -0.02, 0.06]]), json!([0.08, 0.06, 0.045, 0.035, 0.03]));
     r["limbs"] = json!([leg("fore", json!(["r2", "r3", 0.2]), 0.08), leg("hind", json!(["r0", "r1", 0.2]), -0.1)]);
+    // Sagittal leg bends are authored around X; the hip may swivel to
+    // follow the moving shoulder and the terminal orients on the ground.
+    // The native carrier remains independently UV-only, never free rotation.
+    for l in r["limbs"].as_array_mut().unwrap() {
+        let forward=l["segments"][0].clone();
+        l["articulation"]=json!({
+            "first":{"type":"free","forward":forward,"up":[0,0,1]},
+            "joints":[
+                {"type":"hinge","axis":[1,0,0],"min":-100,"max":100},
+                {"type":"hinge","axis":[1,0,0],"min":-100,"max":100},
+                {"type":"hinge","axis":[1,0,0],"min":-100,"max":100}
+            ],
+            "last":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":100,"twist":[-90,90]}
+        });
+    }
+    for (name,cone) in [("pelvis",30),("loin",30),("ribs",50),("neck",50),("head",60)] {
+        r["rig"]["constraints"][name]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":cone,"twist":[-30,30]});
+    }
+    r["rig"]["constraints"]["pelvis"]["translation"]=json!([[-0.08,0.08],[-0.15,0.15],[-0.08,0.08]]);
     r["rig"]["glides"] = json!({"scapula": {"bone": "fore_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.09, 0.09]}, "across": {"way": [0, 1, 0], "range": [-0.05, 0.05]}}});
     r
 }
@@ -119,13 +148,13 @@ fn a_shoulder_blade_keeps_its_place_on_ribs_that_bend() {
     // One goes forward and up while the other goes back and down.
     tracks["bone:fore_0_L.glide"] = sway(0.09, 0.04);
     tracks["bone:fore_0_R.glide"] = sway(-0.09, -0.04);
-    clip(&mut r, "prowl", tracks);
+    standing_clip(&mut r, "prowl", tracks);
     let f = build(&r).unwrap();
     // The same body without the limbs that glide.
     let mut bare = stalker();
     bare["limbs"].as_array_mut().unwrap().remove(0);
     bare["rig"].as_object_mut().unwrap().remove("glides");
-    clip(&mut bare, "prowl", bends);
+    standing_clip(&mut bare, "prowl", bends);
     let bare = build(&bare).unwrap();
     let (rest, faces) = bare.skin(0, None);
     for (side, sign) in [("_L", 1.0), ("_R", -1.0)] {
@@ -153,26 +182,107 @@ fn a_shoulder_blade_keeps_its_place_on_ribs_that_bend() {
     }
 }
 
+/// Same physical trajectory as the mobile ankle control, but with the
+/// original three parallel X hinges. The carrier travels on curved ribs;
+/// the held fore_3 is the third inner joint (not the unheld terminal).
+/// This scoped control demands an honest diagnostic when the limited
+/// hinge chain cannot recover the original point and basis.
+#[test]
+fn a_parallel_hinge_ankle_reports_its_unmet_stay() {
+    let mut r=stalker();
+    clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    r["motion"]["clips"]["slip"]["ground"]=json!(true);
+    let f=build(&r).unwrap();
+    let mut off=0f64;
+    let first=f.joint("fore_3_L",Some(0.0));
+    let mut turn=0f64;
+    for i in 0..=50 {
+        let t=Some(i as f64/25.);
+        let pose=f.joint("fore_3_L",t);
+        turn=turn.max((0..3).map(|k|dot(norm(first.1[k]),norm(pose.1[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max));
+        for toe in ["fore_3_L","fore_end_L"] {
+            off=off.max(len(sub(f.joint(toe,t).0,f.joint(toe,Some(0.)).0)));
+        }
+    }
+    let row=&f.report["glides"]["fore_0_L"];
+    assert!(off>2e-3 && turn>0.5,"actual constrained foot off {off}, turned {turn}, {row}");
+    assert!(row["endTurnError"]["degrees"].as_f64().unwrap()>0.5 && row["endTurnError"]["time"].is_number(),"{row}");
+}
+
+/// The original nearly extended four-link geometry cannot reach the
+/// same authored endpoint under the whole carrier slide. The missed
+/// point is a real physical constraint, not a solver defect.
+#[test]
+fn a_stayed_glide_reports_the_measured_reach_shortfall() {
+    let mut r=stalker();
+    r["limbs"][0]["articulation"]["joints"][2]=json!({"type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]});
+    clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    r["motion"]["clips"]["slip"]["ground"]=json!(true);
+    let f=build(&r).unwrap();
+    let at=|n,t|f.joint(n,t).0;
+    let chain=["fore_0_L","fore_1_L","fore_2_L","fore_3_L"];
+    let base=chain.windows(2).map(|w|sub(at(w[1],None),at(w[0],None))).collect::<Vec<_>>();
+    let maximum=(base.iter().map(|v|v[0]).sum::<f64>()).hypot(base.iter().map(|v|v[1].hypot(v[2])).sum::<f64>());
+    let target=at("fore_3_L",Some(0.));
+    let chord=len(sub(at("fore_0_L",Some(0.5)),target));
+    let off=len(sub(at("fore_3_L",Some(0.5)),target));
+    let row=&f.report["glides"]["fore_0_L"]["endPointError"];
+    assert!(chord-maximum>0.002&&(off-(chord-maximum)).abs()<0.0001,"bound {maximum}, chord {chord}, off {off}");
+    assert!((row["distance"].as_f64().unwrap()-off).abs()<0.00015,"{row}, actual {off}");
+}
+
 #[test]
 fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
     for (end, stays) in [(Value::Null, true), (json!("free"), false)] {
         let mut r = stalker();
+        // The foot's stayed basis needs a multiaxis ankle under a curved
+        // moving carrier. Only that actual inner joint gains a stable
+        // swing/twist frame; upstream sagittal hinges retain their ranges.
+        r["limbs"][0]["articulation"]["joints"][2]=json!({
+            "type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]
+        });
+        // Give this positive control actual sagittal slack. On the
+        // original links the .5s chord is .547983u, even greater than
+        // the total .546481u span; parallel X hinges cap it at .545228u.
+        // Shift only the intermediate joint in the allowed bend plane,
+        // preserving the nominal endpoint and span direction.
+        r["limbs"][0]["segments"][0][2]=json!(-0.105);
+        r["limbs"][0]["segments"][1][2]=json!(0.081);
+        r["limbs"][0]["articulation"]["first"]["forward"]=r["limbs"][0]["segments"][0].clone();
         if !end.is_null() { r["rig"]["glides"]["scapula"]["end"] = end; }
         clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
+        r["motion"]["clips"]["slip"]["ground"]=json!(true);
         let f = build(&r).unwrap();
-        let leg = ["fore_0_L", "fore_1_L", "fore_2_L", "fore_3_L", "fore_end_L"];
-        let at = |n: &str, t| f.joint(n, t).0;
-        let mut off: f64 = 0.0;
-        for i in 0..=50 {
-            let t = Some(i as f64 / 25.0);
-            for toe in &leg[3..] { off = off.max(len(sub(at(toe, t), at(toe, Some(0.0))))); }
-            for w in leg.windows(2) { assert!((len(sub(at(w[1], t), at(w[0], t))) - len(sub(at(w[1], None), at(w[0], None)))).abs() < 1e-5, "{w:?} at {t:?}"); }
-            // Nothing else has any part in it.
-            assert!(len(sub(at("hind_2_L", t), at("hind_2_L", Some(0.0)))) < 1e-6);
+        for side in ["L","R"] {
+            let leg=["fore_0","fore_1","fore_2","fore_3","fore_end"].map(|n|format!("{n}_{side}"));
+            let at=|n:&str,t|f.joint(n,t).0;
+            let base=leg[..4].windows(2).map(|w|sub(at(&w[1],None),at(&w[0],None))).collect::<Vec<_>>();
+            let maximum=(base.iter().map(|v|v[0]).sum::<f64>()).hypot(base.iter().map(|v|v[1].hypot(v[2])).sum::<f64>());
+            let target=at(&leg[3],Some(0.));
+            if stays {
+                let chord=(0..=120).map(|i|len(sub(at(&leg[0],Some(i as f64/60.)),target))).fold(0.,f64::max);
+                assert!(maximum-chord>0.005,"{side} not a feasible positive: maximum {maximum}, chord {chord}");
+            }
+            let mut off=0f64;
+            for i in 0..=120 {
+                let t=Some(i as f64/60.);
+                for toe in &leg[3..] {off=off.max(len(sub(at(toe,t),at(toe,Some(0.)))));}
+                for w in leg.windows(2){assert!((len(sub(at(&w[1],t),at(&w[0],t)))-len(sub(at(&w[1],None),at(&w[0],None)))).abs()<1e-5,"{w:?} at {t:?}");}
+                let hind=format!("hind_2_{side}");
+                assert!(len(sub(at(&hind,t),at(&hind,Some(0.))))<1e-6);
+            }
+            assert!(len(sub(at(&leg[0],Some(0.5)),at(&leg[0],Some(0.))))>0.06);
+            assert!(if stays{off<2e-3}else{off>0.06},"{side} {off}");
+            assert!(f.report["glides"][&leg[0]].get("endOff").is_none(),"{}",f.report["glides"]);
+            if stays {
+                let first=f.joint(&leg[3],Some(0.)).1;
+                let turn=(0..=120).map(|i|{
+                    let pose=f.joint(&leg[3],Some(i as f64/60.)).1;
+                    (0..3).map(|k|dot(norm(first[k]),norm(pose[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max)
+                }).fold(0.,f64::max);
+                assert!(turn<0.5,"{side} stayed basis turned {turn} degrees");
+            }
         }
-        assert!(len(sub(at("fore_0_L", Some(0.5)), at("fore_0_L", Some(0.0)))) > 0.06);
-        assert!(if stays { off < 2e-3 } else { off > 0.06 }, "{off}");
-        assert!(f.report["glides"]["fore_0_L"].get("endOff").is_none(), "{}", f.report["glides"]);
     }
 }
 
@@ -225,6 +335,7 @@ fn it_never_changes_to_the_other_side_of_a_thin_body() {
     let mut r = blank(&[[0.6, -0.6, 0.035, 0.2], [0.6, -0.2, 0.035, 0.24], [0.6, 0.2, 0.035, 0.24], [0.6, 0.6, 0.035, 0.2]], &["tail", "belly", "chest", "head"]);
     r["limbs"] = json!([limb("fin", "arm", json!(["r1", "r2", 0.5]), 0.0, 0.3, json!([[0.16, -0.02, -0.02], [0.14, -0.02, -0.04]]), json!([0.03, 0.03, 0.02]))]);
     r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.12, 0.12]}, "across": {"way": [0, 1, 0], "range": [-0.08, 0.08]}}});
+    r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":65,"twist":[-35,35]});
     clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.12, 0.08), "bone:fin_0_R.glide": sway(0.12, 0.08), "bone:chest.rotation": [[0, 0, 0, 0], [0.5, 0, 50, 20], [1.5, 0, -50, -20], [2, 0, 0, 0]]}));
     let f = build(&r).unwrap();
     for (l, sign) in [("fin_0_L", 1.0), ("fin_0_R", -1.0)] {
@@ -243,6 +354,7 @@ fn it_never_changes_to_the_other_side_of_a_thin_body() {
 #[test]
 fn a_body_that_faces_another_way_and_a_mirror_copy_glide_the_same() {
     let row = |r: &mut Value| {
+        r["rig"]["constraints"]["chest"]=json!({"type":"hinge","axis":[0,1,0],"min":-15,"max":15});
         clip(r, "row", json!({"bone:fin_0_L.glide": [[0, 0], [0.5, 0.1], [2, 0]], "bone:chest.rotation": [[0, 0, 0, 0], [0.5, 0, 15, 0], [2, 0, 0, 0]]}));
         r["motion"]["clips"]["over"] = json!({"copy": "row", "mirror": true});
         r["motion"]["include"] = json!(["row", "over"]);
@@ -275,6 +387,7 @@ fn drivers_and_corrections_work_with_it() {
     let mut r = swimmer();
     r["motion"]["drivers"] = json!({"reach": {"pair": true, "moves": {"bone:fin_0.glide": [[0, 0], [1, 0.1]]}}});
     clip(&mut r, "row", json!({"driver:reach": [[0, 0], [1, 1], [2, 0]]}));
+    r["rig"]["constraints"]["tail"]=json!({"type":"hinge","axis":[0,1,0],"min":-30,"max":30});
     let plain = build(&r).unwrap();
     assert!((plain.joint("fin_0_L", Some(1.0)).0[1] - plain.joint("fin_0_L", Some(0.0)).0[1]).abs() > 0.05);
     assert!((plain.joint("fin_0_L", Some(1.0)).0[1] - plain.joint("fin_0_R", Some(1.0)).0[1]).abs() < 1e-3);
@@ -360,7 +473,7 @@ fn a_new_name_is_followed() {
 fn a_foot_out_of_reach_is_told() {
     let mut r = stalker();
     r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-0.16, 0.16]);
-    clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16, 0.05)}));
+    standing_clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16, 0.05)}));
     let f = build(&r).unwrap();
     let off = (0..=100).map(|i| len(sub(f.joint("fore_end_L", Some(i as f64 / 50.0)).0, f.joint("fore_end_L", Some(0.0)).0))).fold(0.0, f64::max);
     let row = &f.report["glides"]["fore_0_L"]["endOff"];
@@ -375,8 +488,17 @@ fn a_correction_brings_a_foot_back_from_out_of_reach() {
     let with = |k: f64, back: f64, lift: f64| {
         let mut r = stalker();
         r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-0.16, 0.16]);
+        // Direct authored UV motion, no stock idle underlay. The source
+        // uses smoothstep, correction curves use Hermite; cancel the actual
+        // source values at each baked clock rather than just four keys.
         clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.16 * k, 0.05 * k)}));
-        let keys: Vec<Value> = sway(-0.16 * back, -0.05 * back).as_array().unwrap().clone();
+        r["motion"]["fps"]=json!(30);
+        let keys:Vec<Value>=(0..=60).map(|i|{
+            let t=2.*i as f64/60.;
+            let (a,b,x,y)=if t<=0.5{(0.,0.5,0.,1.)}else if t<=1.5{(0.5,1.5,1.,-1.)}else{(1.5,2.,-1.,0.)};
+            let u=(t-a)/(b-a);let w=x+(y-x)*u*u*(3.-2.*u);
+            json!([t as f32 as f64,-0.16*back*w,-0.05*back*w])
+        }).collect();
         let mut rows = vec![json!({"id": "a", "clip": "slip", "glides": {"fore_0_L": keys}})];
         if lift != 0.0 { rows.push(json!({"id": "b", "clip": "slip", "bones": {"fore_1_L": [[0, 0, 0, 0], [0.5, lift, 0, 0], [2, 0, 0, 0]]}})); }
         r["motion"]["corrections"] = json!(rows);
@@ -390,6 +512,10 @@ fn a_correction_brings_a_foot_back_from_out_of_reach() {
     println!("away {:?} told {}", off(&away, &still), told(&away));
     assert!(off(&away, &still).0 > 0.02 && (told(&away) - off(&away, &still).0).abs() < 0.003);
     let back = with(1.0, 1.0, 0.0);
+    let carrier=&back.report["glides"]["fore_0_L"];
+    for k in ["along","across"] {
+        assert!(carrier[k].as_array().is_none_or(|a|a.iter().all(|x|x.as_f64().unwrap().abs()<1e-5)),"actual carrier should cancel: {carrier}");
+    }
     // Between the keys too, so the knee goes from one to the next without a jump.
     println!("back {:?} told {}", off(&back, &still), told(&back));
     assert!(off(&back, &still).0 < 1e-3 && off(&back, &still).1 < 0.5 && told(&back) == 0.0);
@@ -445,7 +571,7 @@ fn a_foot_stays_through_corrections_to_the_glide_and_the_body() {
     let with = |reach: f64, row: Value| {
         let mut r = stalker();
         r["rig"]["glides"]["scapula"]["along"]["range"] = json!([-reach, reach]);
-        clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.05, 0.0)}));
+        standing_clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.05, 0.0)}));
         r["motion"]["corrections"] = json!([row]);
         build(&r).unwrap()
     };
@@ -488,6 +614,7 @@ fn it_goes_out_with_its_own_host_and_not_with_a_neighbour() {
         // Something else that swells, right over the place the root goes.
         r["parts"] = json!([{"uid": "shell", "part": "prims", "surface": "separate", "mount": {"bind": ["r1", "r2", 0.5], "theta": 32, "depth": 1.35}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.07, 0.05, 0.07]}]}}]);
         if let Some(s) = shape { r["shapes"] = json!({"swell": s}); }
+        r["rig"]["constraints"]["tail"]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":25});
         let mut all = json!({"bone:fin_0_L.glide": [[0, 0.03], [2, 0.03]], "bone:tail.rotation": turn});
         for (k, v) in tracks.as_object().unwrap() { all[k] = v.clone(); }
         clip(&mut r, "row", all);
@@ -524,6 +651,23 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let recipe = |ops: Value, on: f64| {
         let mut r = swimmer();
         r["rig"]["glides"]["girdle"]["end"] = json!("stay");
+        // The almost straight original fin has <1mm slack, so the
+        // .04 curved carrier stroke can put its held tip beyond reach.
+        // Author a bent two-span fin with the SAME overall chord, enough
+        // unbending reach even for .04 travel directly away from the tip.
+        // This is a geometric prerequisite, not a guarantee for the stay solver.
+        let spans=[[0.15,0.08,-0.03],[0.15,-0.12,-0.03]];
+        let original=[[0.16,-0.02,-0.02],[0.14,-0.02,-0.04]];
+        assert!(len(sub(add(spans[0],spans[1]),add(original[0],original[1])))<1e-12);
+        assert!(len(spans[0])+len(spans[1])-len(add(spans[0],spans[1]))>0.04);
+        r["limbs"][0]["segments"]=json!(spans);
+        // Staying at the hand requires actual fin joints that can turn;
+        // the surface carrier itself still has no direct rotation.
+        r["limbs"][0]["articulation"]=json!({
+            "first":{"type":"free","forward":spans[0],"up":[0,1,0]},
+            "joints":[{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]}],
+            "last":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":90,"twist":[-90,90]}
+        });
         r["shapes"] = json!({"late": {"follow": {"bones": ["fin_1_L"], "by": [0, 0, on]}, "ops": ops}, "too": {"follow": {"bones": ["fin_1_L"], "by": [0, 0, -on]}, "ops": ops}});
         clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0, 0], [1, 0.04, 0], [2, 0, 0]]}));
         r
@@ -533,10 +677,67 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let far = with(json!([ball(0.6, 0.02, 0.02)]), 6.0);
     let row = |f: &File| f.report["glides"]["fin_0_L"].clone();
     assert!(row(&far).get("skinMovedAfter").is_none() && row(&far).get("squeezedFlat").is_none(), "{}", row(&far));
-    // Out in front of the root and in behind it: it only tilts.
-    let tilted = row(&with(json!([ball(0.08, 0.03, 0.027), ball(-0.08, 0.03, -0.027)]), 4.0));
-    let (went, turned) = (tilted["skinMovedAfter"]["distance"].as_f64().unwrap(), tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
-    assert!(went < 0.004 && turned > 4.0, "{tilted}");
+    // Opposing deformations should tilt the material patch itself. The
+    // embedded carrier has a lever arm, so its origin can also translate.
+    let r=recipe(json!([ball(0.08,0.03,0.027),ball(-0.08,0.03,-0.027)]),4.0);
+    let f=build(&r).unwrap(); let tilted=row(&f);
+    let (went,turned)=(tilted["skinMovedAfter"]["distance"].as_f64().unwrap(),tilted["skinMovedAfter"]["degrees"].as_f64().unwrap());
+    let t=(tilted["skinMovedAfter"]["time"].as_f64().unwrap()*30.).round()/30.;
+    let a=gb_rig::assemble(&Recipe::from_value(r).unwrap(),&Default::default()).unwrap();
+    let g=a.layout.glides.iter().find(|g|g.bone=="fin_0_L").unwrap();
+    let places:Vec<_>=g.places.iter().map(|p|add(*p,[0.,a.ground,0.])).collect();
+    let rest=g.frame(&places,0.,0.).unwrap();
+    let lever=sub(a.bone(&g.carrier).unwrap().rest,rest.at);
+    let mul=|b:[V3;3],v:V3|(0..3).fold([0.;3],|p,k|add(p,scale(b[k],v[k])));
+    let world:std::collections::HashMap<_,_>=f.glb.joint_transforms(Some("row"),t).unwrap().into_iter().map(|j|(j.name,(scale(j.position,1./f.scale),j.basis))).collect();
+    let weights=f.glb.shapes_at(0,"row",t,[0,0,0]).unwrap();
+    let on:Vec<_>=a.shapes.iter().map(|s|weights.iter().find(|(n,_,_)|n==&s.name).map_or(0.,|(_,w,_)|*w)).collect();
+    let posed:Vec<V3>=g.holds.iter().enumerate().map(|(i,h)|{
+        let moved=g.shapes.iter().zip(&on).fold([0.;3],|s,(shape,w)|add(s,scale(shape[i],*w)));
+        h.iter().fold([0.;3],|s,(name,w)|{let (p,b)=world[name];let d=add(sub(places[i],a.bone(name).unwrap().rest),moved);add(s,scale(add(p,mul(b,d)),*w))})
+    }).collect();
+    let u=t.min(2.-t);let frame=g.frame(&posed,0.04*u*u*(3.-2.*u),0.).unwrap();
+    let (carrier,cb)=world[&g.carrier];
+    let world_axes=[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+    let wanted=world_axes.map(|v|mul(frame.axes,rest.axes.map(|axis|dot(axis,v))));
+    for b in cb {assert!((len(b)-1.).abs()<1e-5,"fixture rigid carrier basis");}
+    let patch_shift=len(sub(frame.at,sub(carrier,mul(cb,lever))));
+    let carrier_shift=len(sub(add(frame.at,mul(wanted,lever)),carrier));
+    let angle=((cb.iter().zip(&wanted).map(|(a,b)|dot(*a,*b)).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
+    println!("patch {patch_shift:.8}u carrier {carrier_shift:.8}u lever {lever:?} turn {angle:.4}; reported {tilted}");
+    assert!((carrier_shift-went).abs()<0.0001&&(angle-turned).abs()<0.02,"actual carrier/report mismatch: {carrier_shift} {angle} {tilted}");
+    // The opposed masks in the authored clip really do translate the patch
+    // as well as turning it. Keep the independently measured actual result.
+    assert!(patch_shift > 0.004 && angle > 4.0,"actual patch moved {patch_shift} and turned {angle}: {tilted}");
+    // A mathematically pure patch tilt after carrier placement. Rotate the
+    // interaction patch around its own measured center, not the carrier.
+    // The pure tilt has no translation at that center but a nonzero lever.
+    let mut rr=recipe(json!([ball(0.08,0.03,0.027)]),4.0);
+    for name in ["late","too"] {rr["shapes"][name].as_object_mut().unwrap().remove("follow");}
+    rr["motion"]["clips"]["row"]["tracks"]=json!({"bone:fin_0_L.glide":[[0,0,0],[2,0,0]]});
+    let rr=Recipe::from_value(rr).unwrap();
+    let mut aa=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let mut cc=gb_motion::build_clips(&aa,&rr,None).unwrap();
+    let ix=aa.shapes.iter().position(|s|s.name=="late").unwrap();
+    let (carrier_name,center,rotation)= {
+        let g=aa.layout.glides.iter_mut().find(|g|g.bone=="fin_0_L").unwrap();
+        let base=g.frame(&g.places,0.,0.).unwrap();
+        let q=quat_axis_angle(base.axes[0],12f64.to_radians());
+        let tilted:Vec<_>=g.places.iter().map(|p|add(base.at,quat_rotate(q,sub(*p,base.at)))).collect();
+        g.shapes[ix]=tilted.iter().zip(&g.places).map(|(a,b)|sub(*a,*b)).collect();
+        let moved=g.frame(&tilted,0.,0.).unwrap();
+        assert!(len(sub(moved.at,base.at))<0.004,"pure material-patch tilt");
+        (g.carrier.clone(),base.at,q)
+    };
+    let lever=sub(aa.bone(&carrier_name).unwrap().rest,add(center,[0.,aa.ground,0.]));
+    let expected_far=len(sub(quat_rotate(rotation,lever),lever));
+    let n=cc[0].times.len();
+    cc[0].shapes=vec![(ix,vec![1.;n])];
+    gb_motion::glides::Glides::new(&aa).check(&aa,&mut cc[0]);
+    let reported=&cc[0].report["glides"]["fin_0_L"]["skinMovedAfter"];
+    let actual_deg=reported["degrees"].as_f64().unwrap();
+    let actual_shift=reported["distance"].as_f64().unwrap();
+    assert!((actual_shift-expected_far).abs()<0.0001&&(actual_deg-12.).abs()<0.02&&actual_deg>4.,"actual pure tilt and carrier lever: {reported}");
     // Drawn together into one place, it has no way to face at all. No op does that to skin
     // exactly, so it is put into the patch itself.
     let r = Recipe::from_value(recipe(json!([ball(0.08, 0.03, 0.03)]), 1.0)).unwrap();
@@ -554,6 +755,7 @@ fn a_dent_in_soft_skin_under_a_root_is_told_of() {
         let mut r = swimmer();
         // A ball over the body that is pushed down onto it, by a hand's breadth.
         r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r1", "r2", 0.5], "theta": 40, "depth": 1.35}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0, z], "radii": [0.06, 0.06, 0.06]}]}}]);
+        r["rig"]["constraints"]["ball"]=json!({"translation":[[-0.06,0],[-0.05,0],[0,0]]});
         if soft { r["soft"] = json!({"side": {"by": ["ball"], "depth": 0.05, "edge": 0.075, "spread": 0.15}}); }
         clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0.03], [2, 0.03]], "bone:ball.translation": [[0, 0, 0, 0], [0.8, -0.06, -0.05, 0], [1.2, -0.06, -0.05, 0], [2, 0, 0, 0]]}));
         build(&r).unwrap()

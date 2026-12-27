@@ -1030,7 +1030,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let glides = crate::glide::glides(&recipe.0, &mut crate::glide::Scene { bones: &mut bones, prims: &primitives, prim_region: &prim_region, regions: &regions,
         voxel: json::f(recipe.get("clay"), "voxel", 0.008), falloff: json::f(recipe.get("clay"), "weightFalloff", 0.012) })?;
     if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Take the cages out, or make their change in the shapes themselves")); }
-    let links = crate::links::links(&recipe.0, &bones, &skeleton, |bone| {
+    let links = crate::links::links(&recipe.0, &bones, |bone| {
         let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
         let c: Vec<V3> = anim["frame"].as_array()?.iter().filter_map(json::v3).collect();
         let (axis, range) = (json::v3k(&anim["slide"], "axis")?, json::nums(&anim["slide"]["range"]));

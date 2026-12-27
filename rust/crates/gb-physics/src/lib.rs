@@ -220,7 +220,7 @@ fn keep(l: &Link, r: &Room, aim: Quat, q: Quat) -> Quat {
         let axis = norm(l.axis.unwrap());
         let a = dot(turn_of(quat_mul(quat_conj(aim), q)), axis);
         let to = a.clamp(r.hinge[0].max(-r.most), r.hinge[1].min(r.most));
-        return if to == a { q } else { quat_normalize(quat_mul(aim, quat_axis_angle(axis, to))) };
+        return quat_normalize(quat_mul(aim, quat_axis_angle(axis, to)));
     }
     // Each may undo a little of the other.
     for _ in 0..4 {

@@ -28,6 +28,12 @@ fn destination() -> Value {
     let spine = r["spine"].as_array_mut().unwrap();
     spine.insert(1, json!({"id": "waist", "x": -0.2, "y": 0.6, "z": 0.05, "w": 0.15, "h": 0.17}));
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "flex", "station": "waist"}));
+    // The destination intentionally retains stock axial playback through
+    // its renamed middle station; only the actual root carrier can recenter.
+    for bone in ["pelvis","flex","chest"] {
+        intent(&mut r,bone,swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]));
+    }
+    intent(&mut r,"pelvis",json!({"translation":[[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]}));
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     r
 }

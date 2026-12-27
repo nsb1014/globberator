@@ -17,9 +17,19 @@ fn recipe(ops: Value, more: Value) -> Value {
     r["clay"]["voxel"] = json!(0.02);
     r["limbs"] = json!([
         {"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": bind(0.8), "theta": 0},
-         "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]},
+         "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "articulation":{"first":{"type":"free","forward":[0,0,1],"up":[0,1,0]},
+         "joints":[{"bend":[5,150],"axis":[-0.0455,-0.0278,-0.002]},{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":110,"twist":[-150,150]}],
+         "last":{"type":"free","forward":[0,0,1],"up":[0,1,0]}}},
         {"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind(0.05), "theta": 90},
-         "segments": [[0, 0.05, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.04, 0.035, 0.03, 0.025, 0.02, 0.015]}]);
+         "segments": [[0, 0.05, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.04, 0.035, 0.03, 0.025, 0.02, 0.015],
+         "articulation":{"each":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":150,"twist":[-180,180]}}}]);
+    // Deliberate authored bar movement plus rigid carries along the skin.
+    // The cage and sliding path can carry the ball across the trunk.
+    r["rig"]["constraints"]=json!({
+        "bar":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-0.20,0.20],[-0.20,0.20],[-0.20,0.20]]},
+        "ball":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-0.65,0.65],[-0.65,0.65],[-0.65,0.65]]},
+        "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":35,"twist":[-45,45]}
+    });
     let solid = |uid: &str, shape: Value| json!({"uid": uid, "part": "prims", "orient": "surface", "mount": {"bind": bind(0.9), "theta": 90}, "params": {"joint": true, "shapes": [shape]}});
     r["parts"] = json!([solid("bar", json!({"type": "cone", "a": [0.3, 0.1, 0], "b": [-0.3, 0.1, 0], "r": [0.02, 0.02]})), solid("ball", json!({"type": "ellipsoid", "center": [0, 0.05, 0], "radii": [0.04, 0.04, 0.04]}))]);
     let mut clip = json!({"length": 2, "loop": true, "ops": ops, "tracks": {
@@ -239,6 +249,7 @@ fn a_foot_stands_on_another_back_and_two_limbs_can_share_a_skin() {
     r["parts"].as_array_mut().unwrap().push(json!({"uid": "log", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": [spine[0], spine[spine.len() - 1], 0.8], "theta": -90},
         "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.35, 0], "radii": [0.3, 0.05, 0.12]}]}}));
     let ops: Vec<Value> = ["L", "R"].iter().map(|s| json!({"id": s, "op": "hold", "limb": format!("{}_{s}", legs[0]), "to": "skin:log", "at": [if *s == "L" { 0.1 } else { -0.1 }, 0.57, 0.68], "turn": true, "end": 2})).collect();
+    r["rig"]["constraints"]["log"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":15,"twist":[-10,10]});
     r["motion"] = json!({"include": ["grip"], "clips": {"grip": {"length": 2, "ops": ops, "tracks": {"bone:log.rotation": [[0, 0, 0, 0], [1, 12, 0, 10], [2, 0, 0, 0]]}}}});
     let c = build(r).unwrap();
     for h in &c.row { assert_eq!((&h["reached"], &h["rides"]), (&json!(true), &json!(["log"])), "{h}"); }
@@ -271,6 +282,10 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     // Straight under the bar from one end to the other hand's side, well off the skin.
     let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "tail", "to": "skin", "at": [[0, 0.1, 0.47, 0.3], [2, 0.1, 0.47, 0.5]], "end": 2}]), json!({"loop": false}));
     r["parts"][0]["params"]["shapes"] = json!([{"type": "cone", "a": [0.3, 0.1, -0.05], "b": [-0.3, 0.1, -0.05], "r": [0.02, 0.02]}]);
+    let sliding=Recipe::from_value(r.clone()).unwrap();
+    let a=gb_rig::assemble(&sliding,&Default::default()).unwrap();
+    let clips=gb_motion::build_clips(&a,&sliding,None).unwrap();
+    assert!(clips[0].skin_anchor_triangles.is_empty(),"a changing material path is not a fixed LOD anchor");
     let c = build(r).unwrap();
     let j = &c.row[0]["jumps"];
     assert!(j["by"].as_f64().unwrap() > 0.03 && (0.0..2.0).contains(&j["at"].as_f64().unwrap()), "{:?}", c.row);
@@ -278,7 +293,17 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:arm_R", "end": 2}]), json!({"loop": false}));
     r["motion"]["clips"]["other"] = json!({"copy": "grip", "mirror": true});
     r["motion"]["include"] = json!(["grip", "other"]);
-    let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
+    let rr=Recipe::from_value(r).unwrap();
+    let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let clips=gb_motion::build_clips(&a,&rr,None).unwrap();
+    for (name,region) in [("grip","arm_R"),("other","arm_L")] {
+        let clip=clips.iter().find(|c|c.name==name).unwrap();
+        assert_eq!(clip.skin_anchor_triangles.len(),1,"actual fixed hold {name}: {:?}",clip.report["holds"]);
+        let tri=clip.skin_anchor_triangles[0];
+        assert!(tri.iter().all(|&v|a.regions[a.region[v] as usize]==region),"actual material side {name}");
+        assert!(a.indices.chunks_exact(3).any(|f|tri.iter().all(|v|f.contains(&(*v as u32)))),"actual dense face identity");
+    }
+    let b = gb_tools::build_asset(&rr, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
     let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "other").unwrap()["holds"][0].clone();
     assert_eq!((&row["holds"], &row["by"]), (&json!("skin:arm_L"), &json!("arm_end_R")), "{row}");
     assert!(row["rides"].as_array().unwrap().iter().all(|n| n.as_str().unwrap().ends_with("_L")), "{row}");

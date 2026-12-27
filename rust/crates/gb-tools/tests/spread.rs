@@ -18,6 +18,9 @@ fn flipper() -> Value {
     let mut r = seal();
     r["clay"] = json!({"voxel": 0.016, "smoothing": 3, "weightFalloff": 0.012});
     common::clip(&mut r, json!({"bone:fin_0_L.rotation": common::press(0.0, 0.0, 40.0), "bone:fin_0_R.rotation": common::press(0.0, 0.0, 40.0)}));
+    // The deformation comparison measures just the two prescribed flipper
+    // turns against a still trunk, not an unrelated stock idle slither.
+    r["motion"]["clips"]["press"]["from"] = json!("rest");
     r
 }
 
@@ -149,7 +152,7 @@ fn busy() -> Value {
     r
 }
 
-/// No spread, however it is written, is the same file. A spread on one pair leaves every joint
+/// No spread, however it is written, is the same serialized asset apart from source provenance. A spread on one pair leaves every joint
 /// and every foot where paint and glides had put them.
 #[test]
 fn it_moves_no_joint_and_no_foot() {
@@ -162,8 +165,25 @@ fn it_moves_no_joint_and_no_foot() {
         let path = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "glb")).unwrap();
         std::fs::read(path).unwrap()
     };
-    let none = bytes("none", None);
-    assert!(none == bytes("zero", Some(json!(0))) && none == bytes("empty", Some(json!([]))) && none == bytes("zeros", Some(json!([0, 0]))));
+    // The exact source fingerprint deliberately differs for different
+    // written recipes. Every other JSON field and every binary byte
+    // must still be identical for these semantically absent spreads.
+    let parse = |data: Vec<u8>| {
+        let mut g = gb_gltf::Glb::parse(&data).unwrap();
+        let fingerprint = g.json["scenes"][0]["extras"]["globberator"]["jointMotionContract"]
+            .as_object_mut().unwrap().remove("sourceFingerprint").unwrap();
+        let f = fingerprint.as_str().unwrap();
+        assert!(f.len() == 64 && f.bytes().all(|c| c.is_ascii_hexdigit()), "{f}");
+        (g,f.to_owned())
+    };
+    let (none,source) = parse(bytes("none",None));
+    let mut sources = std::collections::BTreeSet::from([source]);
+    for (name,spread) in [("zero",json!(0)),("empty",json!([])),("zeros",json!([0,0]))] {
+        let (g,source) = parse(bytes(name,Some(spread)));
+        assert!(sources.insert(source), "distinct written source: {name}");
+        assert!(g.bin == none.bin, "nonzero binary difference for {name}");
+        assert!(g.json == none.json, "non-provenance JSON difference for {name}");
+    }
     let mut plain = busy();
     plain["skin"] = Value::Null;
     let mut wide = busy();

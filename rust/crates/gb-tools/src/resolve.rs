@@ -422,11 +422,11 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
         .collect();
     edit["lostActions"] = json!(old_actions.difference(&new_actions).collect::<Vec<_>>());
     edit["addedActions"] = json!(new_actions.difference(&old_actions).collect::<Vec<_>>());
-    // Even a rig-only recipe gets a purposeful playback check after an edit.
-    // Do not mutate its export selection or implicitly bake the stock catalogue.
+    // Validate only actual selected animation. A geometry-only candidate
+    // need not declare idle motion, and a hidden stock bake would both
+    // impose unintended joint authority and slow the rest-edit loop.
     let selected = gb_motion::dispatch::selected_names(&candidate, None)?;
-    let validation_clips = if selected.is_empty() { vec!["idle".to_owned()] } else { selected };
-    match gb_motion::build_clips(&asset, &candidate, Some(&validation_clips)) {
+    match gb_motion::build_clips(&asset, &candidate, Some(&selected)) {
         Ok(clips) => {
             edit["validatedClips"] = json!(clips.iter().map(|c| &c.name).collect::<Vec<_>>())
         }
@@ -462,7 +462,12 @@ pub fn resolve(recipe: &Recipe, edit: Option<(&str, &Value, &str)>) -> Result<Va
         return resolve_ops(recipe, &[operation], expected);
     }
     let asset = gb_rig::assemble(recipe, &Default::default())?;
-    graph(recipe, &asset)
+    let table=gb_rig::joint_limits::JointTable::new(&asset,recipe)?;
+    let mut out=graph(recipe,&asset)?;
+    out["jointIntents"]=json!({"scope":"Declared motion contract resolved on actual assembled joints; undeclared rotation and translation have zero range, scale defaults to one","frame":"actual translation-only bind axes, local parent-relative rotations; radians for resolved rotation bounds, recipe units for translation, factor for scale",
+        "rows":table.rows.iter().map(|row|json!({"bone":row.name,"intent":row.intent,
+            "effectiveRotation":row.intent.effective_rotation(),"linearSlide":row.linear_slide,"surfaceGlide":row.surface_glide,"nativeLoose":row.native_loose,"partActuators":row.part_hinges})).collect::<Vec<_>>()});
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -592,7 +597,7 @@ mod tests {
             ])
         );
         assert_eq!(preview["lostActions"], json!(["pulse"]));
-        assert_eq!(preview["validatedClips"], json!(["idle"]));
+        assert_eq!(preview["validatedClips"], json!([]));
         assert!(preview["candidate"]["motion"]["include"].is_null(), "validation is not export selection");
         let pair: Vec<_> = preview["anatomy"]["instances"]
             .as_array()

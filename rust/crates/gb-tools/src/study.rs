@@ -237,11 +237,15 @@ pub fn run(recipe: &Recipe, spec: &Value, out: &Path, draft: bool) -> Result<Val
 mod tests {
     use super::*;
     fn example(name: &str) -> Result<(Recipe, Value)> {
-        let (body, clip, view, limb, joints) = match name {
-            "walker" => (crate::bodies::walker(name), "gallop", "side", "fore", ["upper", "lower", "paw"]),
+        let (mut body, clip, view, limb, joints) = match name {
+            "walker" => (crate::bodies::walker(name), "walk", "side", "fore", ["upper", "lower", "paw"]),
             "flyer" => (crate::bodies::flyer(name), "flap", "front", "forewing", ["0", "1", "tip"]),
             _ => (crate::bodies::swimmer(name), "cruise", "front", "fin", ["0", "1", "tip"]),
         };
+        // The scientific flap preview intentionally includes the body's
+        // air-height envelope; ordinary static starter authority is not
+        // changed. The existing fly control permits up to .65 recipe units.
+        if name=="flyer"{body["rig"]["constraints"]["pelvis"]["translation"][1]=json!([-0.25,0.65]);}
         let mut segments = vec![json!({"name": "trunk", "from": "pelvis", "to": "chest"})];
         for side in ["L", "R"] {
             for pair in joints.windows(2) {

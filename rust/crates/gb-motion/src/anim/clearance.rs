@@ -79,6 +79,11 @@ struct Clearance {
     swept: f64,
     score: f64,
     normal: V3,
+    // Swing candidates should not chase penetration inherited at the
+    // fixed previous pose. Keep ordinary swept scoring for other uses.
+    swing_score: f64,
+    swing_normal: V3,
+    swing_depth: f64,
     other: Option<usize>,
 }
 
@@ -145,12 +150,16 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         }
     }
     let mut clearance = Clearance::default();
+    let mut peak_normal=ZERO;
+    let mut current_normal=ZERO;
     let mut sample = |t: f64| {
         let (distance, normal) = distance_at(t);
         let overlap = (radius - distance).max(0.0);
         if t == 1.0 {
             clearance.penetration = overlap;
+            current_normal=normal;
         }
+        if overlap>clearance.swept{peak_normal=normal;}
         clearance.swept = clearance.swept.max(overlap);
         let weight = overlap * overlap * t;
         if weight > clearance.score {
@@ -167,6 +176,14 @@ fn capsule_clearance(a: Capsule, b: Capsule, old_a: Capsule, old_b: Capsule) -> 
         left = right;
     }
     clearance.score += clearance.penetration.powi(2);
+    // Only the part of a swept overlap deeper than either endpoint is a
+    // new crossing penalty. The real endpoint and swept depths are still
+    // measured and reported exactly as before (including inherited overlap).
+    let old_overlap=(radius-len(incoming)).max(0.);
+    let crossing=(clearance.swept-old_overlap.max(clearance.penetration)).max(0.);
+    clearance.swing_score=clearance.penetration.powi(2)+crossing.powi(2);
+    clearance.swing_normal=add(scale(current_normal,clearance.penetration),scale(peak_normal,crossing));
+    clearance.swing_depth=clearance.penetration.max(crossing);
     clearance
 }
 
@@ -292,6 +309,8 @@ impl Animator {
         }
         let original_error = objective(self);
         let original_pose = self.g.clone();
+        let original_warm = self.joint_warm.clone();
+        let original_missing = self.missing_ik_rotation.clone();
         self.correction.passes += 1;
         self.translate_body(delta);
         for &si in &self.legs.clone() {
@@ -308,6 +327,8 @@ impl Animator {
             corrected[1]
         } else {
             self.g = original_pose;
+            self.joint_warm = original_warm;
+            self.missing_ik_rotation = original_missing;
             shift[1]
         }
     }
@@ -430,6 +451,9 @@ impl Animator {
                     out.swept = out.swept.max(hit.swept);
                     out.score += hit.score;
                     out.normal = add(out.normal, hit.normal);
+                    out.swing_score += hit.swing_score;
+                    out.swing_normal=add(out.swing_normal,hit.swing_normal);
+                    out.swing_depth=out.swing_depth.max(hit.swing_depth);
                 }
             }
         }
@@ -455,15 +479,31 @@ impl Animator {
             })
     }
 
-    fn swivel_limb(&mut self, si: usize, base: &[X], angle: f64) {
+    fn swivel_limb(&mut self, si: usize, base: &[X], angle: f64) -> bool {
         let bones = &self.st[si].bones;
-        let origin = base[bones[0]].o;
-        let axis = sub(base[*bones.last().unwrap()].o, origin);
+        let root = bones[0];
+        let end = *bones.last().unwrap();
+        let origin = base[root].o;
+        let axis = sub(base[end].o, origin);
         let rotation = rot(axis, angle);
+        // Rotating the whole interior preserves the inner relative turns
+        // and endpoint, but changes the root and terminal local rotations.
+        // A clearance trial has no authority to invent extra joint DOFs.
+        let parent = self.parents[root];
+        let up = if parent >= 0 { base[parent as usize].b } else { I3 };
+        let before_end = rotation.mul(&base[bones[bones.len()-2]].b);
+        let allowed = |i:usize,q:Quat| {
+            let limit=self.rig.joint_intents.rows[i].intent.effective_rotation();
+            let tol=if matches!(limit,gb_rig::joint_limits::Limit::Zero|gb_rig::joint_limits::Limit::Fixed){0.0001}else{0.05};
+            limit.past(q)<=tol
+        };
+        if angle != 0. && (!allowed(root,up.inv().mul(&rotation.mul(&base[root].b)).normalized().to_quat())
+            || !allowed(end,before_end.inv().mul(&base[end].b).normalized().to_quat())) { return false; }
         for &bone in &bones[..bones.len() - 1] {
             self.g[bone].o = add(origin, rotation.mv(sub(base[bone].o, origin)));
             self.g[bone].b = rotation.mul(&base[bone].b);
         }
+        true
     }
 
     /// Rotate the bend plane about the fixed hip-to-ankle chord. Start every
@@ -478,7 +518,7 @@ impl Animator {
         previous: Option<&[Vec<Capsule>]>,
     ) {
         let base = self.g.clone();
-        let prior = self.correction.swivels.clone();
+        let mut prior = self.correction.swivels.clone();
         let eligible: Vec<_> = order
             .iter()
             .copied()
@@ -494,8 +534,9 @@ impl Animator {
             .collect();
         for &si in &eligible {
             if prior[si] != 0. {
-                self.swivel_limb(si, &base, prior[si]);
-                current[si] = self.limb_capsules(si, &self.g);
+                if self.swivel_limb(si, &base, prior[si]) {
+                    current[si] = self.limb_capsules(si, &self.g);
+                } else { prior[si]=0.; self.correction.swivels[si]=0.; }
             }
         }
         let limit = 55_f64.to_radians();
@@ -533,7 +574,7 @@ impl Animator {
                     if angle == current_angle {
                         continue;
                     }
-                    self.swivel_limb(si, &base, angle);
+                    if !self.swivel_limb(si, &base, angle) { continue; }
                     let proxy = self.limb_capsules(si, &self.g);
                     let trial = self.clearance_at_limb(
                         si,
@@ -548,6 +589,7 @@ impl Animator {
                         best = (score, angle);
                     }
                 }
+                // best is the baseline or a previously measured valid trial.
                 self.swivel_limb(si, &base, best.1);
                 self.correction.swivels[si] = best.1;
                 current[si] = self.limb_capsules(si, &self.g);
@@ -609,7 +651,7 @@ impl Animator {
                 let clearance =
                     self.clearance_at_limb(si, &current[si], &current, previous, order, 0.);
                 let tolerance = 1e-5 * self.st[si].length;
-                if clearance.score < tolerance * tolerance {
+                if clearance.swing_score < tolerance * tolerance {
                     continue;
                 }
                 let cap = SWING_SHIFT_FRACTION
@@ -627,7 +669,7 @@ impl Animator {
                 // spine bone: on a turned or bent trunk, not world X.
                 let side = self.st[si].side;
                 let outward = scale(self.local_lateral(si), if side == 0.0 { 1.0 } else { side.signum() });
-                let mut away = clearance.normal;
+                let mut away = clearance.swing_normal;
                 away[1] = away[1].max(0.0);
                 let directions = [
                     unit(away),
@@ -637,12 +679,14 @@ impl Animator {
                     BACKV,
                     scale(BACKV, -1.0),
                 ];
-                let step = (clearance.swept * 1.25).clamp(cap * 0.2, cap);
-                let mut score = clearance.score;
+                let step = (clearance.swing_depth * 1.25).clamp(cap * 0.2, cap);
+                let mut score = clearance.swing_score;
                 let mut best = goal;
                 let end = *self.st[si].bones.last().unwrap();
                 let initial_error = len(sub(self.ankle_target(si, goal).0, self.g[end].o));
                 last_pose.clone_from(&self.g);
+                let saved_warm=self.joint_warm.get(&si).cloned();
+                let saved_missing=self.missing_ik_rotation.clone();
                 for direction in directions {
                     if len2(direction) < 1e-12 {
                         continue;
@@ -657,12 +701,14 @@ impl Animator {
                     let clearance =
                         self.clearance_at_limb(si, &candidate, &current, previous, order, 0.);
                     let trial_score =
-                        clearance.score + 4.0 * (error - initial_error).max(0.0).powi(2);
+                        clearance.swing_score + 4.0 * (error - initial_error).max(0.0).powi(2);
                     if trial_score + tolerance * tolerance < score {
                         score = trial_score;
                         best = trial;
                     }
                     self.g.clone_from(&last_pose);
+                    self.missing_ik_rotation.clone_from(&saved_missing);
+                    if let Some(w)=&saved_warm { self.joint_warm.insert(si,w.clone()); } else { self.joint_warm.remove(&si); }
                 }
                 if best != goal {
                     self.solve(si, best, true, false);
@@ -759,6 +805,7 @@ mod tests {
         assert_eq!(report.penetration, 0.0);
         assert_eq!(report.swept, 0.27);
         assert!(report.score > 0.0);
+        assert!(report.swing_score > 0.0); // real between-key crossing remains penalized
         assert!(report.normal[0] < 0.0, "normal {:?}", report.normal);
     }
 
@@ -777,6 +824,7 @@ mod tests {
         let report = capsule_clearance(end, point, point, point);
         assert_eq!(report.penetration, 0.0);
         assert_eq!(report.swept, 0.2);
+        assert_eq!(report.swing_score,0.0); // leaving the inherited contact is not penalized
     }
 
     #[test]

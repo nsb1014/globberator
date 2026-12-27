@@ -2,7 +2,7 @@
 //! skin is measured in that file against the same file with its shapes off. What the command
 //! says of itself is only read where a test is about what it says.
 mod common;
-use common::{cli, clip, press, scratch, seal, sitter};
+use common::{cli, press, scratch, sitter};
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -90,8 +90,25 @@ fn mend(name: &str, r: &Value, args: &[&str]) -> (Value, Option<Value>) {
     (v, made)
 }
 
+/// Preserve the matched flipper-press idle underlay: its tail root has
+/// a small lateral translation as well as the breathing displacement.
+/// This is local to these skin-correction controls, not a new common default.
+fn seal() -> Value {
+    let mut r=common::seal();
+    r["rig"]["constraints"]["tail"]["translation"]=json!([[-0.08,0.08],[-0.12,0.12],[-0.03,0.03]]);
+    r
+}
+fn clip(r:&mut Value, tracks:Value) {
+    let rest=r["motion"]["clips"]["press"]["from"]=="rest";
+    common::clip(r,tracks);
+    if rest {r["motion"]["clips"]["press"]["from"]=json!("rest");}
+}
+
 /// A flipper that bends its elbow far, and a walker that bends its knee. Both sides, in turn.
-fn elbow() -> Value { let mut r = seal(); clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r }
+fn elbow() -> Value { let mut r = seal();
+    r["rig"]["constraints"]["fin_1_L"]=json!({"type":"hinge","axis":[0,0,1],"min":0,"max":100});
+    r["rig"]["constraints"]["fin_1_R"]=json!({"type":"hinge","axis":[0,0,1],"min":-100,"max":0});
+    clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 100.0), "bone:fin_1_R.rotation": press(0.0, 0.0, -100.0)})); r }
 fn knee() -> Value { let mut r = sitter(); clip(&mut r, json!({"bone:hind_1_L.rotation": press(35.0, 0.0, 0.0), "bone:hind_1_R.rotation": press(35.0, 0.0, 0.0)})); r }
 
 /// The same is asked of an elbow and a knee, on both sides, at every detail level, at the
@@ -238,6 +255,11 @@ fn it_takes_on_what_soft_skin_leaves() {
 #[test]
 fn it_looks_on_while_a_dent_fills_again() {
     let mut r = seal();
+    // Unlike the short matched press, a four-second one-shot includes
+    // a full continuing idle head swing; the inner fin joints remain
+    // at bind, as in the matched press control.
+    r["rig"]["constraints"]["head"]["cone"]=json!(35);
+    r["limbs"][0]["articulation"]["joints"]=json!([{"type":"fixed"},{"type":"fixed"}]);
     r["motion"]["clips"]["press"]["length"] = json!(4);
     r["motion"]["clips"]["press"]["loop"] = json!(false);
     r["motion"]["clips"]["spare"] = r["motion"]["clips"]["press"].clone();
@@ -269,19 +291,21 @@ fn it_looks_on_while_a_dent_fills_again() {
     for (_, last, checked) in [quick, slow] { assert!(checked >= last - 1e-6, "{quick:?} {slow:?}"); }
 }
 
-/// A generated walk has no tracks of its own, and gets the shape over it.
+/// An authored repeating press must be mended without changing its
+/// joint trajectory. Keep the original source depth and improvement
+/// criteria on a known strong contact rather than a generated gait.
 #[test]
-fn a_generated_walk_is_mended_too() {
-    let mut r = sitter();
-    r["motion"] = json!({"include": ["walk"]});
-    let (v, made) = mend("walk", &r, &["--clip", "walk", "--between", "hind_L,body"]);
+fn an_authored_cyclic_press_is_mended_without_moving_the_joints() {
+    let mut r = seal();
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
+    let (v, made) = mend("press", &r, &["--clip", "press", "--between", "fin_L,body"]);
     let t = v["time"].as_f64().unwrap();
     let (f, hard) = (build(&made.unwrap()), build(&r));
-    let (was, now) = (hard.overlap("walk", "hind_L", "body", 0, t), f.overlap("walk", "hind_L", "body", 0, t));
+    let (was, now) = (hard.overlap("press", "fin_L", "body", 0, t), f.overlap("press", "fin_L", "body", 0, t));
     println!("{was} {now}");
     assert!(was > 0.01 && now < 0.8 * was);
-    // The gait itself is the same one.
-    let bones = |f: &File| f.on.joint_positions(Some("walk"), t).unwrap();
+    // The authored bone trajectory remains exactly the same.
+    let bones = |f: &File| f.on.joint_positions(Some("press"), t).unwrap();
     for (a, b) in bones(&f).iter().zip(&bones(&hard)) { assert!(len(sub(a.1, b.1)) < 1e-5, "{}", a.0); }
 }
 
@@ -296,14 +320,24 @@ fn it_says_when_a_shape_is_not_the_answer() {
     let (v, made) = mend("apart", &r, &["--clip", "press", "--between", "fin_L,body"]);
     assert!(made.is_none() && v["next"].as_str().unwrap().contains("don't go into each other"), "{v}");
     // Folded back right through the body: a shape would have to move the body out of the way.
+    // The deliberately extreme Y turn is part of this negative geometry test.
+    r["limbs"][0]["articulation"]["first"]=common::swing([1.,0.,0.],[0.,1.,0.],110.,[-60.,60.]);
     clip(&mut r, json!({"bone:fin_0_L.rotation": press(0.0, 110.0, 0.0)}));
     let (v, made) = mend("through", &r, &["--clip", "press", "--between", "fin_L,body"]);
     assert!(made.is_none() && v["fits"] == false && v["next"].as_str().unwrap().contains("motion clear"), "{v}");
     // Past the limit of the joint the clip is wrong, and it says that first.
     let mut r = elbow();
-    r["limbs"][0]["bendLimits"] = json!([[-60, 60], [-20, 20]]);
-    let limited = mend("limit", &r, &["--clip", "press", "--bone", "fin_1_L"]).0;
-    assert!(limited["first"].as_str().is_some_and(|s| s.contains("past its limit")), "{limited}");
+    // One explicit signed authority source per joint: the narrow local hinge below.
+    // The actual local authority now refuses this illegal signed fold
+    // before a corrective shape can be fitted to hide it.
+    r["rig"]["constraints"]["fin_1_L"]["max"]=json!(20);
+    r["rig"]["constraints"]["fin_1_R"]["min"]=json!(-20);
+    let d=scratch("mend-limit");
+    let file=d.join("r.json");
+    let out=d.join("out");
+    std::fs::write(&file,r.to_string()).unwrap();
+    let e=format!("{:#}",cli(&["motion","mend",file.to_str().unwrap(),"--clip","press","--bone","fin_1_L","--out",out.to_str().unwrap()]).unwrap_err());
+    assert!(e.contains("motion.jointIntent") && e.contains("fin_1"),"{e}");
     let dir = scratch("mend-refused");
     let file = dir.join("r.json");
     std::fs::write(&file, elbow().to_string()).unwrap();
@@ -379,7 +413,9 @@ fn it_is_kept_from_a_clip_in_which_it_does_harm() {
 #[test]
 fn it_sees_between_the_keys_and_over_the_ends_of_a_loop() {
     let mut r = seal();
-    // The flipper goes past the side from one key to the next.
+    // The flipper goes past the side from one key to the next. This
+    // crossing deliberately combines large Y and Z turns, beyond ordinary press.
+    r["limbs"][0]["articulation"]["first"]=common::swing([1.,0.,0.],[0.,1.,0.],100.,[-60.,60.]);
     clip(&mut r, json!({"bone:fin_0_L.rotation": [[0, 0, 0, 0], [0.9, 0, 0, -70], [1.0, 0, 46, -70], [1.0 + 1.0 / 30.0, 0, 46, 70], [1.2, 0, 0, 70], [2, 0, 0, 0]]}));
     let hard = build(&r);
     let mid = 1.0 + 0.5 / 30.0;
@@ -408,6 +444,7 @@ fn what_is_built_in_is_a_start_and_no_excuse() {
     let stone = |by: f64| {
         let mut r = seal();
         r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.04, 0], "radii": [0.07, 0.07, 0.07]}]}}]);
+        r["rig"]["constraints"]["stone"]=json!({"translation":[[-by,0],[0,0],[0,0]]});
         clip(&mut r, json!({"bone:stone.translation": [[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, -by, 0, 0], [1.2, -by, 0, 0], [1.6, 0, 0, 0], [2, 0, 0, 0]]}));
         r
     };
@@ -497,7 +534,10 @@ fn upright(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s2", "s3", 0.7], "theta": 10, "depth": 0.75, "frame": "world"},
             "segments": [seg(0.28, 0.0), seg(0.25, 0.0)], "radii": [0.08, 0.06, 0.045], "rootBlend": 0.05}]});
+    r["rig"]["constraints"]["arm_0_L"]=json!({"type":"hinge","axis":[0,0,1],"min":-by,"max":0});
+    r["rig"]["constraints"]["arm_0_R"]=json!({"type":"hinge","axis":[0,0,1],"min":0,"max":by});
     clip(&mut r, json!({"bone:arm_0_L.rotation": press(0.0, 0.0, -by), "bone:arm_0_R.rotation": press(0.0, 0.0, by)}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r
 }
 fn striding(deg: f64, by: f64) -> Value {
@@ -510,7 +550,11 @@ fn striding(deg: f64, by: f64) -> Value {
         "body": {"part": "spine_body", "params": {"caps": "round", "samples": 48, "blend": 0.05}}, "parts": [],
         "limbs": [{"uid": "hind", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["s1", "s2", 0.1], "theta": -20, "depth": 0.55, "frame": "world"},
             "segments": [seg(0.03, -0.3, 0.08), seg(0.0, -0.28, -0.12)], "radii": [0.1, 0.07, 0.045], "rootBlend": 0.06}]});
+    for side in ["L","R"] {
+        r["rig"]["constraints"][format!("hind_0_{side}")]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":by});
+    }
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(by, 0.0, 0.0), "bone:hind_0_R.rotation": press(by, 0.0, 0.0)}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     r
 }
 

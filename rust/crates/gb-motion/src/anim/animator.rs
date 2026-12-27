@@ -187,6 +187,13 @@ pub struct St {
 
 pub struct Animator {
     pub rig: AnimRig,
+    pub(super) joint_warm:HashMap<usize,Vec<Quat>>,
+    pub(super) joint_misses:HashMap<String,f64>,
+    // Unprojected procedural rotation requests for this pose, not warm-up.
+    pub(super) missing_ik_rotation:std::collections::BTreeMap<usize,f64>,
+    pub(super) seed_fallbacks:HashMap<String,usize>,
+    pub(super) joint_order:Vec<usize>,
+    pub(super) part_order:Vec<usize>,
     pub(super) fin_wave: Option<super::fin_wave::FinWave>,
     pub rest: Vec<V3>,
     pub parents: Vec<isize>,
@@ -303,6 +310,19 @@ impl Animator {
         let parents = rig.parents.clone();
         let clips = available_clips(&rig);
         let n = rest.len();
+        // The planner re-roots the spine at its hub; a parent's asset ID
+        // can be greater than a child's. Its FK must follow that topology.
+        let mut joint_order: Vec<_> = (0..n).collect();
+        joint_order.sort_by_key(|&i| {
+            let mut depth = 0;
+            let mut at = parents[i];
+            while at >= 0 { depth += 1; at = parents[at as usize]; }
+            depth
+        });
+        let mut rank=vec![0;n];
+        for (k,&i) in joint_order.iter().enumerate(){rank[i]=k;}
+        let mut part_order:Vec<_>=(0..rig.parts.len()).collect();
+        part_order.sort_by_key(|&i|rank[rig.parts[i].bone]);
         let mut a = Animator {
             locomotion: rig.locomotion.clone(), spine_progress: HashMap::new(), g: vec![X::default(); n], flag: vec![false; n],
             world: X::default(), time: 0.0, otime: 0.0, idle_rate: 1.0, tail_clock: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
@@ -314,7 +334,7 @@ impl Animator {
             walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
             path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
             grip_pose: vec![], ground_pitch: 0.0, ground_roll: 0.0, setup_done: false, custom: HashMap::new(), overlay: None, fin_wave: None,
-            rest, parents, clips, rig,
+            rest, parents, clips, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
         };
         a.spine_progress = a.compute_spine_progress();
         for li in 0..a.rig.limbs.len() {

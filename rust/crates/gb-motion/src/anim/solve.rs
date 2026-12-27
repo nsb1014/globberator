@@ -389,7 +389,7 @@ impl Animator {
         (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
 
-    pub fn solve(&mut self, si: usize, target: V3, is_leg: bool, clear_flank: bool) {
+    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool,clear_flank:bool){
         self.follow_girdle(si, target);
         let pb = self.limb(si).parent_bone;
         let gp = self.g[pb];
@@ -400,8 +400,17 @@ impl Animator {
         let root = j[0];
         let mut target = target;
         let mut end_b = I3;
+        // The positional plan describes a sole (or roll pivot/knuckle),
+        // not the ankle origin. Use the exact point later measured by the
+        // recorder when the declared terminal orientation cannot follow
+        // the requested wrist/foot basis exactly.
+        let (mut contact_aim,mut grip) = (target,ZERO);
         if is_leg {
             let (ankle, basis, pivot) = self.ankle_target(si, target);
+            if let Some(k)=self.st[si].knuckle_local { grip=k; }
+            else if let Some(p)=pivot.filter(|p|len2(*p)>0.) {
+                grip=p; contact_aim=add(target,sub(p,self.st[si].sole_local));
+            } else { grip=self.st[si].sole_local; }
             target = ankle;
             end_b = basis;
             if pivot.is_some() { self.st[si].pivot = pivot; }
@@ -482,28 +491,138 @@ impl Animator {
             }
         }
         let bones = self.st[si].bones.clone();
-        let mut prev = gp.b;
+        // The scheduling heuristic above supplies a candidate posture only.
+        // Its independent world arcs are not valid parent-local joint turns.
+        // Solve the actual hierarchy using the shared constrained grip solver.
+        let mut seed_world = Vec::with_capacity(n);
         for k in 0..n - 1 {
             let d0 = unit(gp.b.mv(sub(rj[k + 1], rj[k])));
             let d1 = unit(sub(j[k + 1], j[k]));
-            let b = arc(d0, d1).mul(&gp.b);
-            self.set(bones[k], X::new(b, j[k]));
-            prev = b;
+            let swing=arc(d0,d1);
+            let mut basis=swing.mul(&gp.b);
+            // Direction alone leaves roll ambiguous. Where this or the next
+            // joint has an actual declared hinge, align its axis with the
+            // planned bend plane rather than making an off-axis seed for
+            // the projected solver. No inferred hinge or fallback bend side.
+            let hinge=|at:usize|match self.rig.joint_intents.rows[bones[at]].intent.effective_rotation(){
+                gb_rig::joint_limits::Limit::Hinge{axis,..}=>Some(axis),
+                _=>None
+            };
+            let at=if k>0{hinge(k).map(|axis|(k,axis))}else if n>2{hinge(1).map(|axis|(1,axis))}else{None};
+            if let Some((at,axis))=at {
+                let incoming=unit(sub(j[at],j[at-1]));
+                let outgoing=unit(sub(j[at+1],j[at]));
+                basis=hinge_roll_seed(basis,d1,axis,cross(incoming,outgoing));
+            }
+            seed_world.push(basis);
         }
+        let prev = *seed_world.last().unwrap_or(&gp.b);
         if !is_leg {
             end_b = prev;
-            // Authored wrist: pitch (tip up), yaw (tip outward), roll (outward), in degrees.
             let (wp, wy, wr) = (self.limb_track(si, "hand_pitch"), self.limb_track(si, "hand_yaw"), self.limb_track(si, "hand_roll"));
             if wp.is_some() || wy.is_some() || wr.is_some() {
                 let m = if side < 0.0 { -1.0 } else { 1.0 };
                 end_b = end_b.mul(&euler(-wp.unwrap_or(0.0).to_radians(), m * wy.unwrap_or(0.0).to_radians(), -m * wr.unwrap_or(0.0).to_radians()));
             }
-        }
-        else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
+        } else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
             let follow = (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin();
             end_b = mix(&end_b, &prev, follow);
         }
-        self.set(bones[n - 1], X::new(end_b, j[n - 1]));
+        seed_world.push(end_b);
+        // A geometric helper may choose a different bend for an already
+        // satisfied rest endpoint. That is not an actual motion request.
+        // Compare against inherited bind pose; explicit orientation/swivel
+        // and level-foot requests may independently need a local rotation.
+        let active_request = len(sub(target,self.rest_end(si))) > 1e-6
+            || ((is_leg || ["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some_and(|v|v.abs()>1e-4)))
+                && gb_rig::joint_limits::Limit::Zero.past(gp.b.inv().mul(&end_b).normalized().to_quat()) > 1e-4)
+            || self.limb_track(si,"swivel").is_some_and(|v|v.abs()>1e-4);
+        let parents: Vec<_> = self.parents.iter().map(|&p| (p >= 0).then_some(p as usize)).collect();
+        let count = parents.len();
+        let mut q = vec![QID; count];
+        let mut t = vec![ZERO; count];
+        let mut sc = vec![[1.; 3]; count];
+        let mut world = vec![X::default(); count];
+        let warm = self.joint_warm.get(&si);
+        let mut start = vec![QID; n];
+        let mut missing_candidates = Vec::new();
+        let order = self.joint_order.clone();
+        for &i in &order {
+            let up = parents[i].map_or(X::default(), |p| world[p]);
+            let local = if let Some(k) = bones.iter().position(|&b| b == i) {
+                let seed_parent = if k == 0 { gp.b } else { seed_world[k-1] };
+                let seed = seed_parent.inv().mul(&seed_world[k]).normalized().to_quat();
+                if active_request {
+                    let intent = &self.rig.joint_intents.rows[i].intent;
+                    if let Some(peak) = crate::intent::missing_rotation_request(intent,seed) {
+                        missing_candidates.push((i,peak));
+                    }
+                }
+                let prior = warm.and_then(|w| w.get(k)).copied().unwrap_or(QID);
+                start[k] = quat_mul(quat_conj(prior),seed);
+                X::new(M3::from_quat(prior), self.rest_rel(i))
+            } else if self.flag[i] {
+                up.inv().then(&self.g[i])
+            } else {
+                X::new(I3,self.rest_rel(i))
+            };
+            sc[i] = [len(local.b.col(0)),len(local.b.col(1)),len(local.b.col(2))];
+            q[i] = local.b.normalized().to_quat();
+            t[i] = local.o;
+            world[i] = up.then(&local);
+        }
+        let intents: Vec<_> = bones.iter().map(|&b| &self.rig.joint_intents.rows[b].intent).collect();
+        let (miss,seed_fallback) = super::hold::solve_local(&mut q,&mut t,&sc,&parents,&bones,&start,&intents,
+            contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8),
+            is_leg || self.limb_track(si,"swivel").is_some(), // fresh gait/authored-swivel seed, existing actual-miss fallback
+            !is_leg&&["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some()));
+        // An accepted solve supersedes its earlier candidate for this limb.
+        // Undeclared joints are missing authority only for an unmet real
+        // task; an explicit unresolved declaration additionally needs its
+        // own nonzero proposed motion resolved even when the other DOFs can
+        // compensate. Neither applies to a synthetic passive wrist basis.
+        for i in &bones { self.missing_ik_rotation.remove(i); }
+        let end=*bones.last().unwrap();
+        let wants_orientation=is_leg||["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some_and(|v|v.abs()>1e-4));
+        let point_unmet=miss>1e-4*length.max(1e-8);
+        let pose=super::hold::Pose{q:&q,t:&t,s:&sc};
+        let actual=pose.world(&parents,end);
+        let wanted=end_b.normalized().to_quat();
+        let orientation_unmet=wants_orientation&&gb_rig::joint_limits::Limit::Zero.past(quat_mul(actual.1,quat_conj(wanted))).to_radians()>1e-5;
+        if active_request {
+            for (i,peak) in missing_candidates {
+                let unresolved=matches!(self.rig.joint_intents.rows[i].intent.rotation,
+                    gb_rig::joint_limits::RotationIntent::Unresolved{..});
+                // An unresolved authored moving bend remains unresolved in
+                // its proposed posture even if the endpoint can be reached
+                // by the other joints. Do not impose either rule on a
+                // passive terminal with no point offset or orientation goal.
+                let relevant=i!=end || wants_orientation || len(grip)>1e-9;
+                let unmet=i!=end || orientation_unmet || (point_unmet&&len(grip)>1e-9);
+                if (unresolved&&relevant) || (missing_task_request(active_request,point_unmet,orientation_unmet)&&unmet) {
+                    self.missing_ik_rotation.insert(i,peak);
+                }
+            }
+            if orientation_unmet {
+                // The heuristic terminal seed can be identity even though the
+                // actual constrained parent leaves a genuine requested basis
+                // unmet. Evaluate the actual local turn needed here as well.
+                let up=parents[end].map_or(QID,|p|pose.world(&parents,p).1);
+                let needed=quat_mul(quat_conj(up),wanted);
+                if let Some(peak)=crate::intent::missing_rotation_request(&self.rig.joint_intents.rows[end].intent,needed) {
+                    self.missing_ik_rotation.entry(end).and_modify(|m|*m=m.max(peak)).or_insert(peak);
+                }
+            }
+        }
+        self.joint_warm.insert(si,bones.iter().map(|&b| q[b]).collect());
+        let label = self.limb(si).key.clone();
+        if seed_fallback{*self.seed_fallbacks.entry(label.clone()).or_insert(0)+=1;}
+        self.joint_misses.entry(label).and_modify(|m| *m=m.max(miss)).or_insert(miss);
+        for &i in &order {
+            let up = parents[i].map_or(X::default(), |p| world[p]);
+            world[i] = up.then(&X::new(M3::from_quat(q[i]).mul(&M3::diag(sc[i][0],sc[i][1],sc[i][2])),t[i]));
+            if bones.contains(&i) { self.set(i,world[i]); }
+        }
         self.pose_joint_support(si);
     }
 
@@ -676,5 +795,53 @@ impl Animator {
         let wrap = |t: f64| t.sin().atan2(t.cos()).abs();
         let ang = if wrap(base + spread) <= wrap(base - spread) { base + spread } else { base - spread };
         add(center, scale(add(scale(pole, ang.cos()), scale(other, ang.sin())), radius))
+    }
+}
+
+/// Keep speculative seed requests separate from actually unmet task results.
+fn missing_task_request(active:bool,point_unmet:bool,orientation_unmet:bool)->bool {
+    active&&(point_unmet||orientation_unmet)
+}
+
+#[cfg(test)]
+mod authority_request_tests {
+    use super::missing_task_request;
+    #[test]
+    fn a_passive_distal_seed_is_not_required_when_the_task_was_met(){
+        assert!(!missing_task_request(true,false,false));
+        assert!(!missing_task_request(false,true,true));
+        assert!(missing_task_request(true,true,false));
+        assert!(missing_task_request(true,false,true));
+    }
+}
+
+/// Change only roll around the posed span. A near-straight bend (or an
+/// axial hinge) supplies no stable projected plane, so retain the arc.
+fn hinge_roll_seed(basis:M3,direction:V3,axis:V3,normal:V3)->M3 {
+    let have=reject(basis.mv(axis),direction);
+    let want=reject(normal,direction);
+    if len2(have)<1e-10||len2(want)<1e-10{return basis;}
+    let have=unit(have);let mut want=unit(want);
+    // The plane is unoriented. Keep the nearest axis sign so this roll
+    // choice cannot install an arbitrary 180-degree twist. The declared
+    // signed hinge limits remain authoritative during local projection.
+    if dot(have,want)<0.{want=scale(want,-1.);}
+    let roll=dot(cross(have,want),direction).atan2(dot(have,want));
+    rot(direction,roll).mul(&basis)
+}
+
+#[cfg(test)]
+mod hinge_seed_tests {
+    use super::*;
+    #[test]
+    fn aligns_declared_plane_without_changing_span_or_flipping_axis(){
+        let direction=[1.,0.,0.];let axis=[0.,1.,0.];let plane=norm([0.,0.8,0.6]);
+        let b=hinge_roll_seed(I3,direction,axis,plane);
+        assert!(len(sub(b.mv(direction),direction))<1e-12);
+        assert!(len(sub(b.mv(axis),plane))<1e-12);
+        let mirrored=hinge_roll_seed(I3,direction,axis,scale(plane,-1.));
+        assert!(len(sub(mirrored.mv(axis),plane))<1e-12);
+        assert_eq!(hinge_roll_seed(I3,direction,axis,ZERO).to_quat(),I3.to_quat());
+        assert_eq!(hinge_roll_seed(I3,direction,direction,plane).to_quat(),I3.to_quat());
     }
 }

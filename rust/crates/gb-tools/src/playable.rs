@@ -1,4 +1,4 @@
-//! `motion list`: the clips a recipe can bake, its own and generated ones, and what
+//! `motion list`: structurally available routes, its own and generated ones, and what
 //! each of the rest would need. Each name is put to the planner that the bake asks.
 use anyhow::Result;
 use gb_core::Recipe;
@@ -12,7 +12,9 @@ const KNOWN: [&str; 12] = ["walk", "run", "trot", "gallop", "sniff", "grasp", "c
 /// What a generated clip that the rig can't do would need.
 fn needs(name: &str) -> &'static str {
     match name {
-        "trot" => "Requires foreleg and hindleg roles or three or more support pairs",
+        "trot" => "Requires two support pairs or an explicit gait schedule",
+        "gallop" => "Requires an explicit generic gait schedule with intended aerial intervals or direct tracks",
+        "sniff" => "Requires direct authored pose and motion tracks",
         "grasp" => "Requires an articulated grip or digits",
         "bite" => "Requires an articulated mouth",
         "curl" => "Requires a native flexible arm or tail",
@@ -20,7 +22,7 @@ fn needs(name: &str) -> &'static str {
         "swim" => "Requires an axial swimming profile or paddling supports",
         "pulse" => "Requires a radial bell core",
         "crawl" => "Requires a crawling profile or ray supports",
-        _ => "Requires foreleg and hindleg roles",
+        _ => "Requires a supported generic route or authored motion",
     }
 }
 
@@ -29,7 +31,7 @@ fn doubt(an: &Animator, name: &str, plan: &Value) -> Option<&'static str> {
     if plan["diagnostics"].as_array().into_iter().flatten().any(|d| d["code"] == "motion.infeasible") { return Some("Support schedule is infeasible. Inspect motion plan."); }
     if matches!(name, "walk" | "run") && an.legs.is_empty() { return Some("No ground supports. Review the legless fallback."); }
     if name == "roar" && !an.can_play("bite") { return Some("No articulated mouth. Review the body pose."); }
-    (plan["engine"] == "quadruped" && matches!(name, "trot" | "gallop" | "sniff")).then_some("Quadruped fallback. Check chain lengths and inspect the bake.")
+    None
 }
 
 pub fn list(recipe: &Recipe) -> Result<Value> {
@@ -57,5 +59,6 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
         }
     }
     Ok(json!({"available": available, "provisional": provisional, "blocked": blocked,
-        "next": "Put a name in motion.include, or build with --clips. To change one, see the guide page motion-controls. motion plan explains a clip in detail."}))
+        "verification": {"state":"notBaked","scope":"Structural planner routes, not verified joint ranges or playback. An available/provisional recipe may need explicit joint intent or target adjustments."},
+        "next": "Put a name in motion.include, or build with --clips to verify its actual movement. rig resolve shows joint intent; motion plan explains the route. See motion-controls."}))
 }

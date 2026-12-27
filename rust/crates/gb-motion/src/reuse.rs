@@ -188,6 +188,7 @@ impl Copy {
                     for t in &mut c.tracks { match &mut t.channel { Channel::Rotation(v) => v.reverse(), Channel::Translation(v) | Channel::Scale(v) => v.reverse() } }
                     for s in &mut c.shapes { s.1.reverse(); }
                     for g in &mut c.glides { g.reverse(); }
+                    for (_,w) in &mut c.settle_pressure {w.reverse();}
                 }
                 c
             }
@@ -200,6 +201,8 @@ impl Copy {
                 } else { t }
             })),
         };
+        // A copy can change material identity through mirror or trim. Resolve its final anchors afresh.
+        clip.skin_anchor_triangles.clear();
         clip.name = name.to_owned();
         clip.duration = duration;
         clip.times = keys.iter().map(|k| k.0 as f32).collect();
@@ -208,6 +211,11 @@ impl Copy {
         let mut notes = vec![];
         self.retell(&mut clip.report, from, &keys, looped, rate, &mut notes);
         if self.mirror { mirror(asset, &mut clip, &mut notes); }
+        // Unlike the destination pose labels, failed source-authoring requests
+        // identify the actual source bake's joint indices, clip and clock.
+        if let Some(requests)=from.report.get("missingIkRotationRequests") {
+            clip.report["missingIkRotationRequests"]=requests.clone();
+        }
         clip.report["name"] = json!(name);
         clip.report["copyOf"] = json!(self.of);
         for n in &mut notes { n["id"] = json!(name); n["path"] = json!(format!("/motion/clips/{name}")); }
@@ -467,6 +475,7 @@ pub(crate) fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f6
     for t in &mut out.tracks { match &mut t.channel { Channel::Rotation(v) => v.clear(), Channel::Translation(v) | Channel::Scale(v) => v.clear() } }
     for s in &mut out.shapes { s.1.clear(); }
     for g in &mut out.glides { g.clear(); }
+    for (_,w) in &mut out.settle_pressure {w.clear();}
     let count = from.shapes.iter().map(|s| s.0 + 1).max().unwrap_or(0);
     for t in times {
         from.sample(t, &mut q, &mut p, &mut sc);
@@ -478,6 +487,10 @@ pub(crate) fn sampled(asset: &Asset, from: &Clip, times: impl Iterator<Item = f6
             }
         }
         for (g, x) in out.glides.iter_mut().zip(from.glided(t)) { g.push(x); }
+        let (i,j,u)=from.between(t);
+        for ((_,dst),(_,src)) in out.settle_pressure.iter_mut().zip(&from.settle_pressure){
+            dst.push((src[i] as f64+(src[j]-src[i]) as f64*u) as f32);
+        }
         if count > 0 { let w = from.shape_weights(t, count); for s in &mut out.shapes { s.1.push(w[s.0] as f32); } }
     }
     out

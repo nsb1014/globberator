@@ -13,7 +13,12 @@ fn studded(count: usize, long: f64) -> Value {
     r["spine"] = json!([{"id": "r0", "y": 0.5, "z": -0.5, "w": 0.15, "h": 0.15}, {"id": "r1", "y": 0.5, "z": 0.5, "w": 0.15, "h": 0.15}]);
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]});
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
-        "segments": [[0.26, 0, 0], [0.02, 0, -0.22], [0, 0, -0.16]], "radii": [0.045, 0.035, 0.03, 0.03], "bendLimits": [[0, 150], null]}]);
+        "segments": [[0.26, 0, 0], [0.02, 0, -0.22], [0, 0, -0.16]], "radii": [0.045, 0.035, 0.03, 0.03], "bendLimits": [[0, 150], null],
+        "articulation":{
+            "first":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":70,"twist":[-45,45]},
+            "joints":[{"axis":[0,1,0]},{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":90,"twist":[-75,75]}],
+            "last":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":90,"twist":[-75,75]}
+        }}]);
     r["parts"] = (1..=count).map(|k| json!({"uid": format!("stud{k}"), "part": "prims", "surface": "separate", "orient": "surface",
         "mount": {"bind": ["r0", "r1", 0.05 + 0.9 * (k as f64) / count as f64], "theta": if k % 4 == 0 { 45 } else { 90 }}, "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.01, 0.03, 0.01]}]}})).collect();
     let fold = |d: f64| json!([[0, 0, 0, 0], [long / 2.0, 0, d, 0], [long, 0, 0, 0]]);

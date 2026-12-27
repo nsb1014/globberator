@@ -12,7 +12,15 @@ fn body() -> Value {
     let mut r = bodies::walker("controls");
     r["clay"]["voxel"] = json!(0.03);
     r["limbs"].as_array_mut().unwrap().push(json!({"uid": "arm", "role": "arm", "generator": "chain", "mirror": true, "mount": {"bind": ["r5", "r6", 0.2], "theta": 10, "depth": 0.8},
-        "segments": [[0.14, -0.08, 0.02], [0.04, -0.12, 0.06], [0, -0.03, 0.03]], "radii": [0.05, 0.04, 0.035, 0.03]}));
+        "segments": [[0.14, -0.08, 0.02], [0.04, -0.12, 0.06], [0, -0.03, 0.03]], "radii": [0.05, 0.04, 0.035, 0.03],
+        // This is the fixture for arbitrary hand targets, raised arms,
+        // elbow swivel and wrist orientation. Give those joints deliberate
+        // angular authority in a stable mount frame; spans cannot stretch.
+        "articulation":{
+            "first":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":130,"twist":[-100,100]},
+            "each":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":140,"twist":[-100,100]},
+            "last":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":100,"twist":[-90,90]}
+        }}));
     r["expectations"] = json!({});
     r
 }

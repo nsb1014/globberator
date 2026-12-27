@@ -18,7 +18,11 @@ fn crowded() -> Value {
 
 fn built(dir: &Path, name: &str, r: &Value) -> (Value, Skinned) {
     let path = dir.join(format!("{name}.json"));
-    write_json(&path, r);
+    // Skin transfer comparisons measure exported rest vertices and
+    // their weights only. No unrelated locomotion is needed.
+    let mut static_r=r.clone();
+    static_r["motion"]=json!({});
+    write_json(&path, &static_r);
     let out = dir.join(name);
     cli(&["build", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "4000,1600"]).unwrap();
     (read_json(&out.join("swimmer.report.json")), glb_skinned(&out.join("swimmer.glb")))

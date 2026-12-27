@@ -119,6 +119,13 @@ fn swimmer(mid_x: Option<f64>) -> Value {
     r["rig"]["spine"].as_array_mut().unwrap().insert(1, json!({"name": "bend", "station": "mid"}));
     r["parts"] = json!([{"uid": "sail", "part": "prims", "mount": {"bind": ["r0", "mid", 1], "theta": 90, "depth": 0.15},
         "params": {"chain": CHAIN, "shapes": [{"type": "cone", "a": [0, -0.05, 0], "b": [0, 0.22, 0], "r": [0.07, 0.015]}]}}]);
+    // The original slice deliberately plays the axial swimmer: the
+    // three trunk joints turn and the first spine root recenters about
+    // the interior hub. Fin branches remain passive unless edited below.
+    for n in ["pelvis","bend","chest"] {
+        r["rig"]["constraints"][n]=common::swing([0.,0.,1.],[0.,1.,0.],50.,[-35.,35.]);
+    }
+    r["rig"]["constraints"]["pelvis"]["translation"]=json!([[-0.35,0.35],[-0.12,0.12],[-0.35,0.35]]);
     r["motion"] = json!({"locomotion": "axial_lateral", "include": ["swim"]});
     r
 }
@@ -390,7 +397,7 @@ fn invalid_joint_trees_fail_at_their_pointer() {
         ("generated name", Box::new(|j| { j.push(json!({"id": "s", "name": "sail_1", "parent": "chest"})); }), "rig.contradiction", "/skeleton/joints/4/id"),
         ("zero axis", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 0]}); }), "rig.invalidFrame", "/skeleton/joints/3/constraint/axis"),
         ("inverted limit", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": 30, "max": -10}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/min"),
-        ("reference outside", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -15, "max": 40, "reference": 50}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
+        ("reference outside signed chart", Box::new(|j| { j[3]["constraint"] = json!({"type": "hinge", "axis": [0, 0, 1], "min": -15, "max": 40, "reference": 200}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
         ("swing reference", Box::new(|j| { j[3]["constraint"] = json!({"type": "swing", "cone": 30, "reference": 5}); }), "rig.invalidLimit", "/skeleton/joints/3/constraint/reference"),
         ("duplicate id", Box::new(|j| { j[1]["id"] = json!("fin_b"); }), "rig.ambiguous", "/skeleton/joints/1/id"),
         ("duplicate after mirror", Box::new(|j| { j.push(json!({"id": "other", "name": "fin_L", "parent": "chest"})); }), "rig.ambiguous", "/skeleton/joints/4"),
@@ -434,8 +441,16 @@ fn preview(recipe: &Path, ops: &Value, out: Option<&Path>) -> anyhow::Result<Val
 /// that turns its own frame, and a flap clip keyed on one fin tip.
 fn editable() -> Value {
     let mut r = finned(Some(DX));
+    // The flap and its deliberate remap destination have the small
+    // multi-axis range needed for authored 20° Z and 5° Y keys.
+    for j in r["skeleton"]["joints"].as_array_mut().unwrap(){
+        if j["id"]=="fin_a"||j["id"]=="fin_mid"{
+            j["constraint"]=common::swing([1.,0.,0.],[0.,1.,0.],25.,[-25.,25.]);
+        }
+    }
     r["skeleton"]["joints"].as_array_mut().unwrap().extend([
-        json!({"id": "crest", "parent": "chest", "at": [0.02, 0.1, -0.05], "rotate": [25, -10, 15], "radius": 0.02}),
+        json!({"id": "crest", "parent": "chest", "at": [0.02, 0.1, -0.05], "rotate": [25, -10, 15], "radius": 0.02,
+            "constraint":{"type":"free","forward":[0,1,0],"up":[0,0,1]}}),
         json!({"id": "crest_tip", "parent": "crest", "at": [0, 0.08, 0.03], "rotate": [0, 30, 0], "radius": 0.012,
             "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -15, "max": 40}}),
         json!({"id": "crest_end", "parent": "crest_tip", "at": [0.01, 0.06, 0], "radius": 0.008}),
@@ -690,7 +705,11 @@ fn baked_clip(poses: &[(std::collections::BTreeMap<String, V3>, Value)], dt: f64
             let e = t.get(&key).cloned().unwrap_or(json!([0, 0, 0]));
             json!([k as f64 * dt, e[0], e[1], e[2]])
         }).collect();
-        tracks.insert(key, json!(rows));
+        // The resolved poses lie on oblique signed hinge charts. Interpolate
+        // their rotations as quaternions, not separate Euler components,
+        // to preserve that plane between the exact authored keys.
+        let rotation=key.ends_with(".rotation");
+        tracks.insert(key, if rotation {json!({"interpolation":"continuous","keys":rows})} else {json!(rows)});
     }
     json!({"tracks": tracks, "length": dt * (poses.len() - 1) as f64})
 }
@@ -902,7 +921,7 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
     // Bounded iteration on a longer chain: a fixed joint, a swing and a hinge.
     let mut r = editable();
     r["skeleton"]["joints"].as_array_mut().unwrap().extend([
-        json!({"id": "tail0", "parent": "pelvis", "at": [0, 0.02, -0.12], "constraint": {"type": "swing", "axis": [0, 0, -1], "cone": 35, "twist": [-10, 10]}}),
+        json!({"id": "tail0", "parent": "pelvis", "at": [0, 0.02, -0.12], "constraint": {"type": "swing", "axis": [0, 0, -1], "up":[0,1,0], "cone": 35, "twist": [-10, 10]}}),
         json!({"id": "tail1", "parent": "tail0", "at": [0, 0, -0.1], "constraint": {"type": "fixed"}}),
         json!({"id": "tail2", "parent": "tail1", "at": [0, 0, -0.1], "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -30, "max": 30}}),
         json!({"id": "tail3", "parent": "tail2", "at": [0, 0, -0.08]}),
@@ -938,9 +957,11 @@ fn reach_solves_within_limits_and_bounds_unreachable_targets() {
         .unwrap()["solves"][0];
     assert!(s["activeLimits"].as_array().unwrap().iter().any(|a| a["joint"] == "tail0" && a["limit"] == "cone"), "{s}");
 
-    // Existing limb bend limits: a quadruped foreleg keeps bendLimits.
+    // Declared inner-bend ranges on the quadruped foreleg use its explicit sagittal axis.
     let mut q = bodies::walker("Reach");
-    q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
+    q["limbs"][0]["articulation"].as_object_mut().unwrap().remove("each");
+    q["limbs"][0]["articulation"]["joints"]=json!([
+        {"bend":[-10,30],"axis":[1,0,0]},{"bend":[-40,10],"axis":[1,0,0]}]);
     let quad = save(&tmp, "quad.json", &q);
     let qr = resolver_rest(&quad);
     let r = reach(&quad, &json!({"from": "fore_upper_L", "to": "fore_paw_L", "target": add(qr["fore_upper_L"], [0.05, 0.1, 0.0])})).unwrap();
@@ -996,6 +1017,10 @@ fn local_pairs() -> Value {
         json!({"uid": "flap", "part": "prims", "mount": {"bind": ["mid", "r1", 0.7], "theta": 30, "depth": 0.5}, "mirror": true,
             "params": {"cap": "flop", "chain": [[0, 0, 0], [0.08, 0, 0]], "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.08, 0, 0], "r": [0.02, 0.008]}]}}),
     ]);
+    // This frame/capability geometry control only needs the trunk to
+    // turn; leave the tip's named actuators untouched by stock behavior.
+    r["motion"]["clips"]=json!({"swim":{"from":"rest","length":1,"loop":true,"ground":false,
+        "tracks":{"bone:bend.rotation":[[0,0,0,0],[0.5,0,10,0],[1,0,0,0]]}}});
     r
 }
 
@@ -1076,7 +1101,7 @@ fn inspect_draws_limits_and_reports_the_runtime_boundary() {
         json!({"id": "arm_tip", "parent": "arm", "at": [0.1, 0, 0], "radius": 0.014,
             "constraint": {"type": "hinge", "axis": [0, 0.3, 1], "min": -15, "max": 40, "reference": 10}}),
         json!({"id": "arm_end", "parent": "arm_tip", "at": [0.08, 0.01, 0.02], "radius": 0.008,
-            "constraint": {"type": "swing", "axis": [1, 0, 0], "cone": 30, "twist": [-5, 25]}}),
+            "constraint": {"type": "swing", "axis": [1, 0, 0], "up":[0,1,0], "cone": 30, "twist": [-5, 25]}}),
     ]);
     let src = save(&tmp, "src.json", &r);
     let recipe = gb_core::Recipe::load(&src).unwrap();
@@ -1100,21 +1125,27 @@ fn inspect_draws_limits_and_reports_the_runtime_boundary() {
     let l = axis("arm_tip_L");
     // An axial vector reflects to minus its mirror image.
     assert_close("mirrored hinge axis", axis("arm_tip_R"), scale(sub(l, scale(n, 2.0 * dot(l, n))), -1.0), 1e-9);
-    // The runtime boundary: the GLB carries positions, parents, weights and
-    // clips; frames, limits and station bindings stay in the recipe.
+    // Standard playback carries positions, parents, weights and clips.
+    // The exact resolved joint-motion contract is exported as metadata;
+    // the authored editor declarations and frames remain in the recipe.
     let rt = &report["runtime"];
     assert!(rt["reproduces"].as_array().unwrap().iter().any(|v| v == "parent indices"));
-    assert!(rt["recipeOnly"].as_array().unwrap().iter().any(|v| v == "joint limits"));
+    assert!(rt["exportMetadata"].as_array().unwrap().iter().any(|v| v == "resolved joint motion intent"));
+    assert!(!rt["recipeOnly"].as_array().unwrap().iter().any(|v| v == "joint limits"));
     let kept = |joint: &str| rt["joints"].as_array().unwrap().iter().find(|j| j["joint"] == joint).map(|j| j["recipeOnly"].clone());
     assert_eq!(kept("fin_L"), Some(json!(["frame", "station"])));
     assert_eq!(kept("arm_tip_R"), Some(json!(["frame", "constraint"])));
     // A generated limb reports its bend limits, in degrees from rest.
     let mut q = bodies::walker("Quad");
-    q["limbs"][0]["bendLimits"] = json!([[-10, 30], [-40, 10]]);
+    q["limbs"][0]["articulation"].as_object_mut().unwrap().remove("each");
+    q["limbs"][0]["articulation"]["joints"]=json!([
+        {"bend":[-10,30],"axis":[1,0,0]},{"bend":[-40,10],"axis":[1,0,0]}]);
     let quad = save(&tmp, "quad.json", &q);
     let report = gb_tools::rig_inspect::inspect(&gb_core::Recipe::load(&quad).unwrap(), &tmp.join("quad"), None, 1).unwrap();
     let rows = report["limits"].as_array().unwrap();
-    assert!(!rows.is_empty() && rows.iter().all(|r| r["source"] == "bendLimits" && r["kind"] == "hinge"), "{rows:?}");
+    let inner:Vec<_>=rows.iter().filter(|r|r["joint"].as_str().is_some_and(|n| n.starts_with("fore_lower_")||n.starts_with("fore_pastern_"))).collect();
+    assert_eq!(inner.len(),4,"{rows:?}");
+    assert!(inner.iter().all(|r|r["source"]=="bendLimits"&&r["kind"]=="hinge"),"{inner:?}");
     for side in ["L", "R"] {
         let h = rows.iter().find(|r| r["joint"] == format!("fore_lower_{side}")).unwrap_or_else(|| panic!("{rows:?}"));
         let (lo, hi, rest) = (h["min"].as_f64().unwrap(), h["max"].as_f64().unwrap(), h["restBend"].as_f64().unwrap());

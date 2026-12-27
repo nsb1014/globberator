@@ -59,13 +59,39 @@ inspect` and `rig reach` show those.
 
 ## Constraints
 
+Every actual joint starts with zero allowed rotational and translational
+motion and a scale factor of 1. This is an editable default range, not
+a permanent fixed joint type. Geometry-only builds need no declarations.
+Declare the intended motion of joints that will move; static joints can
+remain undeclared. An animation outside its declared range names the joint
+and its source instead of silently freezing or widening it.
+
+Use the same flat constraint object under an authored
+`skeleton.joints[].constraint`, or `rig.constraints["exactBoneName"]`
+for a generated or exact named joint. Skeleton-joint directions are in its
+placed local frame; exact-name directions are in recipe-world rest axes.
+Do not also declare the same joint through a limb's articulation.
+
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `fixed` | none | No rotation |
-| `hinge` | `axis`, `min`, `max`, optional `reference` | Rotation about one local axis, right-handed, in degrees. The limits are measured from a reference pose `reference` degrees before rest, so rest sits at `reference`, which must lie within `[min, max]` |
-| `swing` | `axis`, `cone`, `twist: [min, max]` | Swing within a cone about the local bone axis and twist about it |
+| `fixed` | none | Deliberately no rotation, distinct from undeclared |
+| `hinge` | `axis`, `min`, `max`, optional `reference` | Signed right-handed degrees about a declared axis; bind sits at the reference angle (default 0) |
+| `swing` | `axis`, `up`, `cone`, `twist: [min, max]` | Swing cone and signed twist bounds, with a non-collinear reference up direction |
+| `free` | `forward`, `up` | Unrestricted rotation with a stable non-collinear reference frame |
 
-Generated limbs have `bendLimits` instead.
+Optional `translation: [[xmin,xmax],[ymin,ymax],[zmin,zmax]]` gives
+allowed displacement from bind in the declaration frame, in recipe units.
+Optional `scale` uses the same interval format for positive factors in the
+emitted local bind axes. Either may be declared without a rotation type.
+Separate scene journeys use `rootMotion`. Native part slides and surface
+glides authorize their own coordinates, not arbitrary joint motion. Explicit
+nonzero pose intervals need not contain the geometry bind pose, but omitted
+channels in an animation are still at bind and are checked.
+
+Use [articulation](rig-controls.md#articulation) to declare a generated
+limb's chain and mirror compactly. `globberator rig resolve RECIPE` reports
+the actual assembled `jointIntents` with their resolved frames and sources.
+A missing axis or reference frame does not imply a free joint.
 
 A tree can't hold a closed loop of bones, as a four-bar jaw needs. See
 [linked joints](links.md).

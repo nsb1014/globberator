@@ -13,6 +13,11 @@ fn recipe(bend: f64, sink: bool) -> Value {
     let mut r = gb_tools::ops::new_recipe("against", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.02);
     r["motion"]["include"] = json!(["nod", "still"]);
+    // The negative ground control is intentionally translated within its
+    // declared range; the whole-mesh floor check must still catch the sink.
+    // Keep both comparison recipes' rig declarations identical.
+    r["rig"]["constraints"]["chest"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":10});
+    r["rig"]["constraints"]["pelvis"] = json!({"translation":[[0,0],[-0.6,0],[0,0]]});
     r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "ground": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}},
         "still": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, 3, 0, 0], [1, 0, 0, 0]]}}});
     if sink { r["motion"]["clips"]["nod"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.6, 0], [1, 0, 0, 0]]); }

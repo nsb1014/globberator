@@ -45,7 +45,12 @@ pub struct Clip { pub name: String, pub duration: f64, pub times: Vec<f32>, pub 
     /// the asset's own until `adopt` gives them to it.
     pub dents: Vec<std::sync::Arc<gb_rig::asset::Shape>>,
     /// For each area of soft skin, by its name, what pressed it: the region, the place at rest and how deep.
-    pub pressed: Vec<(String, Vec<(String, V3, f64)>)> }
+    pub pressed: Vec<(String, Vec<(String, V3, f64)>)>,
+    /// Exact dense triangles of resolved, measured fixed skin holds. Internal LOD preservation only.
+    pub skin_anchor_triangles: Vec<[usize; 3]>,
+    /// Authored settle compression per pad id and baked key. Internal
+    /// preferred pressure; actual floor contact still determines final weights.
+    pub settle_pressure: Vec<(String, Vec<f32>)> }
 
 impl Clip {
     /// How far each of `count` shapes is on at time t.
@@ -66,7 +71,7 @@ impl Clip {
     }
 
     /// The keys on either side of time t, and how far it is from one to the other.
-    fn between(&self, t: f64) -> (usize, usize, f64) {
+    pub(crate) fn between(&self, t: f64) -> (usize, usize, f64) {
         let last = self.times.len() - 1;
         let i = self.times.partition_point(|&k| k as f64 <= t).clamp(1, last.max(1)) - 1;
         let j = (i + 1).min(last);
@@ -78,8 +83,7 @@ impl Clip {
     pub fn sample(&self, t: f64, q: &mut [Quat], p: &mut [V3], sc: &mut [V3]) {
         let n = self.times.len();
         let t = clamp(t, 0.0, self.times[n - 1] as f64);
-        let mut i = 0;
-        while i + 1 < n - 1 && self.times[i + 1] as f64 <= t { i += 1; }
+        let i=self.times.partition_point(|x|*x as f64<=t).saturating_sub(1).min(n.saturating_sub(2));
         let (a, b) = (self.times[i] as f64, self.times[(i + 1).min(n - 1)] as f64);
         let s = if b > a { (t - a) / (b - a) } else { 0.0 };
         let j = (i + 1).min(n - 1);

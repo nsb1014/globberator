@@ -163,7 +163,8 @@ fn source(
     ensure!(spec.lod.is_none(), "lod requires a glb path");
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let mut poser = Poser::new(&asset);
-    let links = gb_motion::links::Links::new(&asset);
+    let table=gb_rig::joint_limits::JointTable::new(&asset,recipe)?;
+    let links = gb_motion::links::Links::with_table(&asset,&table);
     let glides = gb_motion::glides::Glides::new(&asset);
     Ok(Box::new(move |angles| {
         poser.reset();

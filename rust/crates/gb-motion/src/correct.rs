@@ -177,14 +177,44 @@ fn turns<'a>(clip: &mut Clip, curves: impl Iterator<Item = &'a (usize, Curve)>) 
 
 /// Add every row of the recipe to the clip it names, and say so in the clip's report.
 pub fn apply(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> anyhow::Result<()> {
-    let rows = read(recipe)?;
+    let rows=read(recipe)?;
+    if rows.is_empty(){return Ok(());}
+    let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
     for clip in clips {
         for c in &rows {
             if c.clip != clip.name { continue; }
             let turns = curves(asset, c, clip.duration, clip.report["loop"] != json!(false))?;
-            turn(asset, clip, &turns);
-            let moved = moves(asset, c, clip.duration, clip.report["loop"] != json!(false))?;
-            shift(asset, clip, &moved);
+            let moved=moves(asset,c,clip.duration,clip.report["loop"]!=json!(false))?;
+            for (b,k) in &turns{
+                let row=&table.rows[*b];
+                if let Some(g)=&row.surface_glide{
+                    for t in &clip.times{
+                        let v=k.at(*t as f64);
+                        anyhow::ensure!((0..2).all(|i|g.range[i]!=[0.,0.]||v[i].abs()<=1e-6),
+                            "motion.jointIntent: clip {} correction {} requests a zero-range glide coordinate on {}",
+                            clip.name,c.id,row.name);
+                    }
+                }else if crate::intent::zero_rotation(row){
+                    for (t,v) in k.times.iter().zip(&k.keys){
+                        let angle=len(*v);
+                        anyhow::ensure!(angle.to_degrees()<=1e-4,
+                            "motion.jointIntent {}: clip {} correction {} requests nonzero rotation of {} at {}s with zero allowed rotation",
+                            crate::intent::rotation_path(row),clip.name,c.id,row.name,t);
+                    }
+                }
+            }
+            for (b,k) in &moved{
+                let row=&table.rows[*b];
+                for (t,v) in k.times.iter().zip(&k.keys){
+                    if let Some(slide)=&row.linear_slide{
+                        let off=len(sub(*v,scale(slide.axis_rest_world,dot(slide.axis_rest_world,*v))));
+                        anyhow::ensure!(off<=1e-6,"motion.jointIntent {}: correction {} moves {} off its declared linear slide",
+                            slide.source,c.id,row.name);
+                    }else{crate::intent::requested_translation(row,*v,false,&clip.name,*t)?;}
+                }
+            }
+            turn(asset,clip,&turns);
+            shift(asset,clip,&moved);
             let glide = |b: usize| asset.layout.glides.iter().find(|g| asset.bone_index[&g.carrier] == b);
             let far: serde_json::Map<String, Value> = turns.iter().filter_map(|(b, k)| Some((glide(*b)?.bone.clone(), json!(round_dp(clip.times.iter().map(|t| len(k.at(*t as f64))).fold(0.0, f64::max), 5))))).collect();
             let most: serde_json::Map<String, Value> = turns.iter().filter(|t| glide(t.0).is_none()).map(|(b, k)| (asset.bones[*b].name.clone(), json!(round_dp(clip.times.iter().map(|t| len(k.at(*t as f64))).fold(0.0, f64::max).to_degrees(), 2)))).collect();

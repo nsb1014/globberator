@@ -118,8 +118,8 @@ limits, actual resolved axes and reference angles. For a generated hinge,
 its sampled geometric bend is reported separately from the local rotation
 check: retained translations can affect the physical span. A declared bend
 without a resolved axis is unverified, not a passed hinge. `withinTolerance`
-is not an anatomical assessment. Where anatomy
-calls for it, define signed [bend limits and planes](rig-controls.md#articulation)
+is not an anatomical assessment. Every selected rotation needs an explicit nonzero range and stable reference.
+Define signed [bend limits and planes](rig-controls.md#articulation)
 or [joint constraints](skeleton.md#constraints), and inspect the fitted
 bend direction in actual playback rather than relying on a pass.
 Inspect error per landmark and time. Confirm actual exported motion and skin,
@@ -270,9 +270,14 @@ that **plant op id**, not a guessed part name or by release id:
 ```
 
 The coordinates shown are illustrative. Supply `positionM` for the actual
-sole in **recipeWorld metres**, as with other observations. Its Y must equal
-the exact floor in that frame, `-groundShift * metersPerUnit` from the normal
-assembled build (not necessarily zero). `heelM` and `toeM`, if both supplied,
+sole in **recipeWorld metres**, as with other observations. Its Y is normally
+the floor in that frame, `-groundShift * metersPerUnit` from the normal
+assembled build (not necessarily zero). If a capture needs a tiny positive
+contact clearance, supply that height explicitly in Y (for example
+10–100 micrometres above the floor), within the existing plant height bound.
+No default offset or independent floor tolerance is changed. The report
+shows requested and actual sampled heights and residuals; a requested offset
+does not guarantee that every skinned vertex clears the floor. `heelM` and `toeM`, if both supplied,
 add explicit heel and toe anchors at their intended measured heights (on
 or above the floor). Rounded feet may have raised heel/toe markers while
 their actual sole is on the floor; do not flatten these points by assumption.

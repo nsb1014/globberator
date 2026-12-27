@@ -343,7 +343,7 @@ impl<'a> Softs<'a> {
         self.areas.iter().map(|a| {
             let mut all: Vec<Pressed> = clips.iter().map(|c| self.press(a, c)).collect();
             let within = (0.04 * a.soft.depth).max(0.2 * self.enough);
-            let (picked, mut weights) = few(&all, a.points.len(), within, a.soft.shapes);
+            let (picked, mut weights) = few(self, a, clips, &all, a.points.len(), within, a.soft.shapes);
             let told = clips.iter().zip(&mut all).zip(&mut weights).map(|((c, p), w)| self.hold(a, c, p, &picked, w, within)).collect();
             let shapes: Vec<Arc<Shape>> = picked.par_iter().enumerate().map(|(k, m)| Arc::new(self.shape(a, k, m))).collect();
             for ((c, p), w) in clips.iter_mut().zip(&all).zip(weights) {
@@ -363,31 +363,12 @@ impl<'a> Softs<'a> {
     /// Keep what the shapes make together within what the skin may do, and say how near it
     /// is to what each key asked for.
     fn hold(&self, a: &Area, clip: &Clip, p: &mut Pressed, picked: &[Row], weights: &mut [Vec<f64>], within: f64) -> Told {
-        let has_material = a.soft.skin.iter().any(|p| p.material);
+        let picked:Vec<_>=picked.iter().collect();
         let keys: Vec<(f64, f64, f64)> = weights.par_iter_mut().enumerate().map(|(i, w)| {
             let want = full(&p.moves[i], a.points.len());
             if w.iter().all(|x| *x == 0.0) && p.moves[i].is_empty() { return (0.0, 0.0, 0.0); }
-            let mut x = vec![0.0; want.len()];
-            for (s, w) in picked.iter().zip(&*w).filter(|s| *s.1 != 0.0) { for (v, m) in s { x[*v as usize] += w * *m as f64; } }
-            // Two mixed can go further than either. All of it is on less, then.
-            let before = self.before(a, clip, i);
-            let over = if before.is_some() { within } else { 0.0 };
-            let [deep, out] = a.limits(before.as_deref());
-            let mut by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = (if a.soft.skin[v].material { 0.0 } else { over }) + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
-            if has_material && before.is_some() && by < 1.0 {
-                // Reduce contributing shapes first: one constrained vertex
-                // should not immediately suppress every other part of the dent.
-                // Re-fit inside the same hard limits, with global shrink as
-                // the fallback. This adds no material tolerance.
-                let bounds: Vec<[f64;2]> = deep.iter().zip(&out).zip(a.soft.skin.iter()).map(|((d,o),p)| {
-                    let slack=if p.material {0.0}else{over};
-                    [-d-slack,o+slack]
-                }).collect();
-                refit_bounded(picked, w, &mut x, &want, &bounds);
-                by=1.0;
-            } else {
-                for w in w.iter_mut() { *w *= by; }
-            }
+            let before=self.before(a,clip,i);
+            let (x,by)=bound_key(a,&picked,w,&want,before.as_deref());
             let (mut far, mut sum, mut all): (f64, f64, f64) = (0.0, 0.0, 0.0);
             for ((x, m), p) in x.iter().zip(&want).zip(a.soft.skin.iter()) { let d = (by * x - m).abs(); far = far.max(d); if *m != 0.0 || *x != 0.0 { sum += d * p.area; all += p.area; } }
             let unmet = x.iter().zip(&want).map(|(x, m)| by * x - m).fold(0.0, f64::max);
@@ -767,11 +748,47 @@ impl Look {
     }
 }
 
-/// A few of the keys, so that every other is near a mix of them, and each clip's mix at each
-/// of its keys. No place is off by more than `within`, unless that takes more than `most`.
-fn few(all: &[Pressed], count: usize, within: f64, most: usize) -> (Vec<Row>, Vec<Vec<Vec<f64>>>) {
+/// Project a key's actual shape mixture through the same overlap limits
+/// used by the saved clip. Also used to evaluate basis selection, without
+/// allocating all frames' bounds or rebuilding their contact requests.
+fn bound_key(a:&Area<'_>,picked:&[&Row],w:&mut[f64],want:&[f64],before:Option<&[f64]>)->(Vec<f64>,f64) {
+    let mut x = vec![0.0; want.len()];
+    for (s, w) in picked.iter().zip(&*w).filter(|s| *s.1 != 0.0) { for (v, m) in s.iter() { x[*v as usize] += w * *m as f64; } }
+    // Two mixed can go further than either. All of it is on less, then.
+    let [deep, out] = a.limits(before);
+    let mut by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
+    if before.is_some() && by < 1.0 {
+        // The shape approximation tolerance is not an additional
+        // physical allowance shared between overlapping areas.
+        // Reduce contributing shapes first so a constrained vertex
+        // need not suppress an unrelated dent. Re-fit inside the
+        // same hard limits for every area, material or ordinary.
+        let bounds: Vec<[f64;2]> = deep.iter().zip(&out).map(|(d,o)| [-*d,*o]).collect();
+        refit_bounded(picked, w, &mut x, want, &bounds);
+        by=1.0;
+    } else {
+        for w in w.iter_mut() { *w *= by; }
+    }
+    (x,by)
+}
+
+/// A few of the keys, retaining the existing shape budget. An earlier
+/// area may make an otherwise good unconstrained basis mixture infeasible.
+fn few(softs:&Softs<'_>,area:&Area<'_>,clips:&[Clip],all:&[Pressed], count: usize, within: f64, most: usize) -> (Vec<Row>, Vec<Vec<Vec<f64>>>) {
     let keys: Vec<&Row> = all.iter().flat_map(|p| &p.moves).collect();
-    let (picked, mix) = basis(&keys, count, within, most);
+    let rows:Vec<_>=clips.iter().zip(all).flat_map(|(clip,p)|(0..p.moves.len()).map(move |i|(clip,i))).collect();
+    let project=|i:usize,picked:&[&Row],w:&[f64],raw_error:f64| {
+        let (clip,frame)=rows[i];
+        if clip.dents.is_empty(){return raw_error;}
+        let Some(before)=softs.before(area,clip,frame) else{return raw_error;};
+        if before.iter().all(|v|*v==0.){return raw_error;}
+        let want=full(keys[i],count);
+        let mut w=w.to_vec();
+        let (x,by)=bound_key(area,picked,&mut w,&want,Some(&before));
+        x.iter().zip(&want).map(|(x,m)|(by*x-m).abs()).fold(0.,f64::max)
+    };
+    let refine=clips.iter().any(|c|!c.dents.is_empty());
+    let (picked, mix) = basis_projected(&keys,count,within,most,refine.then_some(&project as &ProjectRow<'_>));
     let picked: Vec<Row> = picked.into_iter().map(|k| keys[k].clone()).collect();
     let mut mix = mix.into_iter();
     (picked, all.iter().map(|p| mix.by_ref().take(p.moves.len()).collect()).collect())
@@ -781,9 +798,9 @@ fn few(all: &[Pressed], count: usize, within: f64, most: usize) -> (Vec<Row>, Ve
 /// coordinate's allowable step is the intersection of all of its vertices'
 /// inward/outward intervals. The objective is the same least-squares distance
 /// as the ordinary basis fit; unlike a second unconstrained fit, no step can
-/// spend another area's material allowance. Only used when an overlapping
-/// material actually forced a shrink.
-fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64], bounds: &[[f64;2]]) {
+/// spend another area's inward/outward allowance. Only used when an earlier
+/// area has already spent some of the budget and the new mix needs shrink.
+fn refit_bounded(shapes: &[&Row], weights: &mut [f64], x: &mut [f64], want: &[f64], bounds: &[[f64;2]]) {
     let safe_scale = |x: &[f64]| x.iter().zip(bounds).fold(1.0, |f:f64,(q,[lo,hi])| {
         // Numerical roundoff only (not the geometry's physical tolerance).
         let eps=1e-12*1.0f64.max(lo.abs()).max(hi.abs()).max(q.abs());
@@ -809,7 +826,7 @@ fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64
             if contributes(s) <= 0.0 { continue; }
             let dw = *w * fraction;
             *w -= dw;
-            for &(v,m) in s { x[v as usize] -= dw * m as f64; }
+            for &(v,m) in s.iter() { x[v as usize] -= dw * m as f64; }
         }
     }
     // Global shrink remains the fallback. Then fit only within the limits.
@@ -822,7 +839,7 @@ fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64
         for (k,shape) in shapes.iter().enumerate(){
             if norm[k]<=1e-30 {continue;}
             let (mut lo,mut hi,mut dot)=(-weights[k],f64::INFINITY,0.0);
-            for &(v,m) in shape{
+            for &(v,m) in shape.iter(){
                 let v=v as usize;let m=m as f64;
                 if m==0.0 {continue;}
                 dot+=m*(want[v]-x[v]);
@@ -834,7 +851,7 @@ fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64
             let step=(dot/norm[k]).clamp(lo,hi);
             if step==0.0 {continue;}
             weights[k]+=step;
-            for &(v,m) in shape{x[v as usize]+=step*m as f64;}
+            for &(v,m) in shape.iter(){x[v as usize]+=step*m as f64;}
             largest=largest.max(step.abs());
         }
         if largest<1e-6 {break;}
@@ -842,7 +859,7 @@ fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64
     // Reconstruct once from the actual saved weights to contain accumulated
     // arithmetic error, then enforce the same caps again.
     x.fill(0.0);
-    for (s,w) in shapes.iter().zip(weights.iter()){for &(v,m) in s{x[v as usize]+=w*m as f64;}}
+    for (s,w) in shapes.iter().zip(weights.iter()){for &(v,m) in s.iter(){x[v as usize]+=w*m as f64;}}
     let f=safe_scale(x);
     for w in weights.iter_mut(){*w*=f;}
     for q in x.iter_mut(){*q*=f;}
@@ -851,7 +868,12 @@ fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64
 /// A few of `keys`, by number, and how much of each makes every one of them. No key has a
 /// place past `count`.
 pub fn basis(keys: &[&Row], count: usize, within: f64, most: usize) -> (Vec<usize>, Vec<Vec<f64>>) {
+    basis_projected(keys,count,within,most,None)
+}
+type ProjectRow<'a> = dyn Fn(usize,&[&Row],&[f64],f64)->f64+Sync+'a;
+fn basis_projected(keys:&[&Row],count:usize,within:f64,most:usize,project:Option<&ProjectRow<'_>>)->(Vec<usize>,Vec<Vec<f64>>) {
     let mut chosen: Vec<usize> = vec![];
+    let mut unconstrained_error:Option<f64>=None;
     let mut picked: Vec<&Row> = vec![];
     // How each picked key goes with every key, and with each other.
     let mut with: Vec<Vec<f64>> = vec![];
@@ -865,8 +887,20 @@ pub fn basis(keys: &[&Row], count: usize, within: f64, most: usize) -> (Vec<usiz
             for (v, _) in k.iter().chain(on().flat_map(|s| s.0.iter())) { let x = &mut x[*v as usize]; far = far.max(x.abs()); *x = 0.0; }
             far as f64
         }).collect();
-        let Some(next) = (0..keys.len()).filter(|i| !chosen.contains(i)).max_by(|a, b| off[*a].total_cmp(&off[*b]).then(b.cmp(a))) else { break };
-        if off[next] <= within { break; }
+        let Some(mut next) = (0..keys.len()).filter(|i| !chosen.contains(i)).max_by(|a, b| off[*a].total_cmp(&off[*b]).then(b.cmp(a))) else { break };
+        if off[next] <= within {
+            let Some(project)=project else{break;};
+            // Only after the original basis is good enough, spend any
+            // remaining keys to recover the same approximation quality
+            // under the actual cap. Keep deterministic original selection
+            // when no prior deformation makes the fit worse.
+            let goal=*unconstrained_error.get_or_insert_with(||off.iter().copied().fold(0.,f64::max));
+            let safe:Vec<f64>=(0..keys.len()).into_par_iter().map(|i| {
+                if chosen.contains(&i){off[i]}else{project(i,&picked,&mix[i],off[i])}
+            }).collect();
+            next=(0..keys.len()).filter(|i|!chosen.contains(i)).max_by(|a,b|safe[*a].total_cmp(&safe[*b]).then(b.cmp(a))).unwrap();
+            if safe[next]<=goal+1e-7{break;}
+        }
         chosen.push(next);
         picked.push(keys[next]);
         let mut new = vec![0f32; count];
@@ -925,10 +959,38 @@ mod tests {
         let mut w=vec![1.0,1.0];let mut x=vec![-0.01f32 as f64,-0.04f32 as f64,-0.03f32 as f64];
         let want=vec![0.0,-0.04,-0.03];
         let bounds=vec![[0.0,0.0],[-0.04,0.0],[-0.03,0.0]];
-        refit_bounded(&shapes,&mut w,&mut x,&want,&bounds);
+        refit_bounded(&shapes.iter().collect::<Vec<_>>(),&mut w,&mut x,&want,&bounds);
         assert_eq!(x[0],0.0);assert_eq!(x[1],0.0);
         assert!((x[2]+0.03).abs()<1e-9,"{x:?}");
         assert_eq!(w[0],0.0);assert!(w[1]>0.99);
+    }
+
+    #[test]
+    fn bounded_basis_adds_the_affected_row_within_the_same_budget() {
+        // The third row is close to a mixture of the first two, but its
+        // first vertex has no remaining inward allowance. A component
+        // that helps the other vertex cannot be used on that frame.
+        let rows:Vec<Row>=vec![vec![(0,-0.01),(1,-0.04)],vec![(2,-0.05)],vec![(1,-0.038),(2,-0.025)]];
+        let keys:Vec<_>=rows.iter().collect();
+        let err=|i:usize,picked:&[&Row],w:&[f64],raw:f64|{
+            if i!=2{return raw;}
+            let mut w=w.to_vec();let mut x=vec![0.;3];
+            for (s,w) in picked.iter().zip(&w){for &(v,m) in s.iter(){x[v as usize]+=w*m as f64;}}
+            let want=full(keys[i],3);
+            refit_bounded(picked,&mut w,&mut x,&want,&[[0.,0.],[-0.05,0.],[-0.05,0.]]);
+            assert!(x[0].abs()<1e-10);
+            x.iter().zip(want).map(|(x,y)|(x-y).abs()).fold(0.,f64::max)
+        };
+        let (ordinary,_)=basis(&keys,3,0.012,3);
+        assert_eq!(ordinary.len(),2);
+        let (selected,mix)=basis_projected(&keys,3,0.012,3,Some(&err));
+        assert_eq!(selected.len(),3);
+        let picked:Vec<_>=selected.iter().map(|&i|keys[i]).collect();
+        assert!(err(2,&picked,&mix[2],0.)<1e-7);
+        let (limited,_)=basis_projected(&keys,3,0.012,2,Some(&err));
+        assert_eq!(limited,ordinary);
+        let (unchanged,_)=basis_projected(&keys,3,0.012,3,Some(&|_,_,_,raw|raw));
+        assert_eq!(unchanged,ordinary);
     }
 
     /// A place has as many nodes near it on a fine mesh as on a coarse one, and each place

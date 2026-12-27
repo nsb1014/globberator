@@ -125,13 +125,21 @@ fn a_model_can_give_its_better_copy_back() {
 fn a_clip_and_a_joint_assembly_follow_too() {
     let pr = Project::new("updates-more");
     let mut r = creature("source");
+    r["rig"]["constraints"]["chest"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":25});
     r["motion"] = json!({"clips": {"nod": {"length": 1, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, 10, 0, 0], [1, 0, 0, 0]]}}}});
     r["skeleton"] = json!({"joints": [{"id": "fin", "parent": "chest", "at": [0.1, 0, 0.1], "mirror": true, "socket": "tip"}, {"id": "fin_end", "parent": "fin", "at": [0.1, 0, 0]}]});
     let recipe = pr.save("source.json", &r);
     pr.run(&["preset", "derive", "clip", "nod", "--recipe", p(&recipe)]).unwrap();
     pr.run(&["preset", "derive", "component", "fin", "--recipe", p(&recipe)]).unwrap();
     let (clip, fin) = (pr.preset("clip-nod.json"), pr.preset("component-fin.json"));
-    let one = pr.with("one.json", "one", &clip, &["--uid", "bow"]);
+    // A clip preset supplies motion, not authority on its recipient.
+    // The target separately permits the nod and its intended later update.
+    let mut target=creature("one");
+    target["rig"]["constraints"]["chest"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":25});
+    let plain=pr.save("plain_one.json",&target);
+    let one=pr.dir.join("one.json");
+    let tracked=pr.run(&["preset","apply",p(&plain),p(&clip),"--uid","bow","--out",p(&one)]).unwrap();
+    assert_eq!(tracked["tracked"],true,"{tracked}");
     let two = pr.dir.join("two.json");
     pr.run(&["preset", "apply", p(&one), p(&fin), "--uid", "pec", "--out", p(&two)]).unwrap();
     // The model slows its clip and turns its fin.

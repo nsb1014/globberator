@@ -36,53 +36,14 @@ leg. The report's `secondary` shows how much was kept.
 
 A bone that you key yourself doesn't swing, and nor do the bones above it.
 
-## Canine gallop
+## Author other locomotion
 
-Select `gallop` for this gait and `run` for the general one.
-
-This gait has two moments in the air. The hind legs drive the body into a long stretch, the
-front paws land one after the other, and then the body flies again with its paws gathered. Watch
-that the chest stays whole at full reach, and that the paws turn level before they land.
-
-Set `motion.clips.gallop` to a gait specification without a base or tracks.
-The engine merges top-level fields over the quadruped defaults.
-`offsets` move each leg along the cycle, and `duty` is the share of it spent planted. Under `legs.foreleg` or `legs.hindleg`, `foldEnd` ends paw
-curl, and `reachStart` starts lower-leg extension (defaults to `foldEnd`).
-Both use fractions of swing. `reachPastern` is the peak angle in degrees
-subtracted from the pastern during reach, returning to zero at touchdown.
-
-## Shoulder travel and limb folding
-
-Pastern controls work only on legs with a pastern between the lower leg and the paw. `curl`
-folds the paw as it swings forward, and `reach` turns it back before landing.
-
-A gait can use a limb's existing `girdle` bone to carry its root. In
-`legs.foreleg` or `legs.hindleg`, set `girdleCycle` to at least three
-evenly spaced `[rise, advance, pitch]` samples starting at that leg's
-touchdown, without repeating the first. The first two are recipe units along the parent's
-Y and Z, and `pitch` is degrees. The paws stay where they were.
-
-`headNod.bias` lowers the muzzle by so many degrees, half in the neck and half in the
-head. The chest and paws don't move.
-
-`bendLimits` in a gait are the least and most the first inner joint bends, in degrees from
-straight. A paw may miss its place when a limit is met, so check the feet. `pasternEnd` is
-the share of the swing at which the pastern finishes folding, 0.85 by default.
-
-For legs with a separate pastern, the default trot follows the paw through
-stance and swing. It adds `pasternBias + pasternFollow * pitch` to the swing
-angle before solving for the knee or elbow. Pitch measures the line from the
-moving hip or shoulder to the paw target in the YZ plane, in degrees from
-down toward the rear. Both controls default to zero when omitted. Tune bias
-for the resting segment and follow for the amount of rotation over a stride.
-Move the character in game at the speed the clip reports.
-
-An authored `pasternCycle` replaces both the follow and swing
-controls with at least three evenly spaced angles in degrees, starting at
-touchdown. Positive angles rotate the resting segment about the lateral
-axis toward the rear for a vertical segment. The paw target stays fixed
-during this rotation. Use it to keep the hock behind the
-knee as the paw moves forward under the body.
+Start with the action's actual support timing. The generic [gait schedule](gaits.md)
+sets support groups, touchdown phases, duty, frequency, stride and optional
+aerial intervals. For distinctive motion, use direct joint
+[tracks and typed operations](motion-controls.md) with the actual declared
+joint axes and ranges. The former role-based quadruped gallop and its per-role
+girdle/pastern fields are retired. There is no automatic dog-specific fallback.
 
 ## Paired fin stroke
 
@@ -105,7 +66,7 @@ Keep at least 24 samples per stroke. Plain swim clips retain the paddle motion.
 Run `globberator motion plan RECIPE --clips walk`. It lists the settings that do nothing, and
 `--strict` refuses them. A build says the same in each clip's `dispatch`.
 
-For example, `{"walk":{"period":1}}` under `motion.clips` leaves the stock
-animator in charge and reports `/motion/clips/walk/period`. Use a base and
-style for a restyled walk. An authored track selects the animator too.
+For a restyled walk use a base and style; put explicit timing in `gait`.
+A top-level legacy period or role-specific motion field is refused with an
+actionable path, rather than silently selecting another animator.
 Gait fields work only where the plan names the `quadruped` engine.

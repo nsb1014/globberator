@@ -8,8 +8,7 @@
 //! row of `motion.corrections` in a copy of the recipe: the clip itself, and the
 //! recipe it was given, stay as they were.
 use super::*;
-use crate::reach::{Body, Limit};
-use gb_motion::anim::bend_about;
+use crate::reach::Limit;
 use gb_motion::correct::{self, Curve};
 use gb_motion::refine::{refine, Ask, Kind as Of, Plan, Want};
 use gb_motion::{pose_at, posed_skin, Clip, Poser};
@@ -48,22 +47,14 @@ const PLACES: usize = 6;
 const LIMIT: f64 = 0.05;
 
 /// How a joint's limit reads a turn from rest.
-pub(super) enum Range { None, Turn(Limit), /// The bend from the bone above to the one below, in degrees.
-    Bend { axis: V3, above: V3, below: V3, low: f64, high: f64 } }
+pub(super) enum Range { None, Turn(Limit) }
 
 impl Range {
     /// How far past each side of it a turn is, in degrees. Less than 0 is within.
     pub(super) fn past(&self, q: Quat) -> Vec<f64> {
-        let split = |a: V3| {
-            let about = (2.0 * dot([q[0], q[1], q[2]], a).atan2(q[3]).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
-            let rest = quat_mul(q, quat_axis_angle(a, -about.to_radians()));
-            (about, (2.0 * len([rest[0], rest[1], rest[2]]).atan2(rest[3].abs())).to_degrees())
-        };
         match self {
-            Range::Turn(Limit::Hinge { axis, min, max, .. }) => { let (t, _) = split(*axis); vec![min.to_degrees() - t, t - max.to_degrees()] }
-            Range::Turn(Limit::Swing { axis, cone, twist }) => { let (t, off) = split(*axis); vec![twist[0].to_degrees() - t, t - twist[1].to_degrees(), off - cone.to_degrees()] }
-            Range::Bend { axis, above, below, low, high } => { let b = bend_about(*axis, *above, quat_rotate(q, *below)).to_degrees(); vec![low - b, b - high] }
-            _ => vec![],
+            Range::Turn(l)=>l.excess_components(q),
+            Range::None => vec![],
         }
     }
 }
@@ -80,6 +71,11 @@ struct Joint { bone: usize, name: String, axes: Vec<V3>, most: f64, dear: f64, r
 struct Still { t: usize, label: usize, on: On, to: Option<usize>, at: V3 }
 enum On { Skin(usize), Bone(usize, V3) }
 
+/// Actual posed displacement of an identified source plant material point
+/// during an evaluated nonzero trial. Not a linear multiplier or a claim
+/// that this constraint alone makes the requested correction impossible.
+struct TrialPlant { region:u32, vertex:usize, time:f64, source:V3, candidate:V3, off:f64 }
+
 struct Case<'a> {
     asset: &'a Asset,
     recipe: &'a Recipe,
@@ -88,6 +84,8 @@ struct Case<'a> {
     down: Vec<Vec<bool>>,
     joints: Vec<Joint>,
     glides: gb_motion::glides::Glides,
+    /// Endpoints that the actual native glide solver is meant to keep.
+    glide_ends:Vec<Option<usize>>,
     /// How much each bone of a limb goes along with its root, where a glide keeps the foot.
     takes: Vec<Option<f64>>,
 }
@@ -245,25 +243,15 @@ fn asked(text: &str, asset: &Asset) -> Result<(usize, Option<String>, Option<f64
     Ok((bone, axes, most, dear))
 }
 
-/// What each limb says of its inner joints: the bend it allows, or only the way it bends.
-pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<(Vec<Range>, Vec<Option<V3>>)> {
-    let body = Body::new(recipe, asset)?;
-    let (mut out, mut hinge): (Vec<Range>, Vec<Option<V3>>) = (body.limits.iter().map(|l| match l { Limit::Free => Range::None, l => Range::Turn(l.clone()) }).collect(), vec![None; asset.bones.len()]);
-    if asset.layout.spine.is_none() || asset.layout.limbs.is_empty() { return Ok((out, hinge)); }
-    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
-    for l in &rig.limbs {
-        for k in 1..l.joints.len().saturating_sub(1) {
-            let Some(&bone) = l.bones.get(k) else { continue };
-            let (above, below) = (sub(l.joints[k], l.joints[k - 1]), sub(l.joints[k + 1], l.joints[k]));
-            if let (Range::Turn(Limit::Hinge { axis, min, max, reference }), "bendLimits") = (&out[bone], body.sources[bone]) {
-                out[bone] = Range::Bend { axis: *axis, above, below, low: (min + reference).to_degrees(), high: (max + reference).to_degrees() };
-            } else if matches!(out[bone], Range::None) && !l.joint_any.get(k - 1).copied().unwrap_or(false) {
-                let a = cross(above, below);
-                if len(a) > 0.05 * len(above) * len(below) { hinge[bone] = Some(norm(a)); }
-            }
-        }
-    }
-    Ok((out, hinge))
+/// The same resolved actual local intent used by other motion tools.
+pub(super) fn ranges(recipe: &Recipe, asset: &Asset) -> Result<Vec<Range>> {
+    Ok(ranges_from_table(&gb_rig::joint_limits::JointTable::new(asset,recipe)?))
+}
+pub(super) fn ranges_from_table(table:&gb_rig::joint_limits::JointTable)->Vec<Range>{
+    table.rows.iter().map(|r|match r.intent.effective_rotation(){
+        Limit::Free=>Range::None,
+        l=>Range::Turn(l),
+    }).collect()
 }
 
 pub(super) fn whole_name(s: &Side) -> &str { &s.name }
@@ -322,11 +310,25 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let n = asset.bones.len();
     let up = |b: usize| std::iter::successors(Some(b), |&b| asset.bones[b].parent);
     let down: Vec<Vec<bool>> = { let mut d = vec![vec![false; n]; n]; for b in 0..n { for j in up(b) { d[j][b] = true; } } d };
-    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset), takes: vec![None; n] };
+    let mut case = Case { asset: &asset, recipe: &recipe, raw: &raw, down, joints: vec![], glides: gb_motion::glides::Glides::new(&asset), glide_ends:vec![], takes: vec![None; n] };
     if !case.glides.is_empty() {
-        if let Ok(rig) = gb_motion::anim::AnimRig::from_asset(&asset, &recipe) { case.takes = gb_motion::anim::glide::takes(&rig, &asset.bones.iter().map(|b| b.parent).collect::<Vec<_>>(), &asset.bones.iter().map(|b| b.rest).collect::<Vec<_>>()); }
+        if let Ok(rig)=gb_motion::anim::AnimRig::from_asset(&asset,&recipe){
+            case.takes=gb_motion::anim::glide::takes(&rig,&asset.bones.iter().map(|b|b.parent).collect::<Vec<_>>(),&asset.bones.iter().map(|b|b.rest).collect::<Vec<_>>());
+            case.glide_ends=gb_motion::anim::glide::endpoints(&rig,&[]);
+        }
     }
-    let before = case.clip(&[])?;
+    // A held skin patch can be moved by a later shape, pad or dent. The
+    // saved candidate is refitted by build_clips; measure the source with
+    // that same finished pipeline, not a single-pass trial baseline.
+    // Ordinary bone-only holds and clips with no skin anchors need no
+    // additional source bake. Trial poses remain the existing fast search.
+    let (grips, no_grip) = gb_motion::grips(&raw);
+    let trial_before = case.clip(&[])?;
+    let refitted_source = grips.iter().any(|g| g.firm.iter().any(|f|g.spot(f[0]).is_some()));
+    let before = if refitted_source {
+        gb_motion::build_clips(&asset,&recipe,Some(std::slice::from_ref(&a.clip)))?
+            .into_iter().next().context("clip")?
+    } else { trial_before.clone() };
     let shown = |clip: Clip| Shown { from: From::Clay(Box::new(asset.clone()), vec![clip]), built: Built { carriers: Default::default(), rows: super::rows(&base), onto: Some(super::onto(&asset.layout, &recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
     let was = shown(before.clone());
     let l = was.level(0)?;
@@ -340,7 +342,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let here = |m: &Meant| m.clips.is_empty() || m.clips.contains(&a.clip);
     // What is meant for less than the time between two keys is looked at too: where it
     // starts and ends, and half way.
-    let (grips, no_grip) = gb_motion::grips(&raw);
     let mut marks: Vec<f64> = meant.iter().filter(|m| here(m)).map(|m| [m.span.0, m.span.1]).chain(grips.iter().flat_map(|g| g.firm.iter().copied()))
         .map(|[x, y]| [x.max(0.0), y.min(d)]).filter(|s| s[0] <= s[1]).flat_map(|[x, y]| [x, 0.5 * (x + y), y]).collect();
     marks.sort_by(f64::total_cmp);
@@ -435,8 +436,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
 
     // Which joints may turn.
-    let (mut range, hinge) = ranges(&recipe, &asset)?;
-    let links = gb_motion::links::Links::new(&asset);
+    let link_table=gb_rig::joint_limits::JointTable::new(&asset,&recipe)?;
+    let mut range=ranges_from_table(&link_table);
+    let links = gb_motion::links::Links::with_table(&asset,&link_table);
     let trunk: HashSet<usize> = asset.layout.trunk.names.iter().filter_map(|b| asset.bone_index.get(b).copied()).collect();
     let lead_of = |s: Spot| { let v = l.mesh.indices[3 * s.face + (0..3).max_by(|&x, &y| s.share[x].total_cmp(&s.share[y])).unwrap()] as usize; asset.bone_index[&l.names[lead(&l.joints[v], &l.weights[v])]] };
     let mut left_out: BTreeMap<String, &str> = BTreeMap::new();
@@ -461,7 +463,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if say.is_empty() {
         // A foot that stays put while the leg moves needs the joints below, too.
         let below: Vec<usize> = (0..n).filter(|b| !free.contains(b) && !trunk.contains(b) && free.iter().any(|&j| !trunk.contains(&j) && case.down[j][*b])).collect();
-        let feet: HashSet<usize> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).flat_map(|t| { let p = pose(&asset, &before, times[t]).skin.p; (0..asset.vertex_count()).filter(|&v| stands(&p, v)).map(|v| leads[v]).collect::<HashSet<_>>() }).collect();
+        let feet: HashSet<usize> = bad.iter().map(|b| b.0).collect::<BTreeSet<_>>().into_iter().filter(|&t| floor(times[t])).flat_map(|t| { let p = pose(&asset, &trial_before, times[t]).skin.p; (0..asset.vertex_count()).filter(|&v| stands(&p, v)).map(|v| leads[v]).collect::<HashSet<_>>() }).collect();
         let grips: Vec<usize> = j::arr(&before.report, "holds").iter().filter_map(|h| asset.bone_index.get(h["by"].as_str()?).copied()).collect();
         for b in below { if feet.iter().chain(&grips).any(|&f| case.down[b][f]) { free.insert(b); } }
     } else { free = say.keys().copied().collect(); left_out.clear(); }
@@ -471,7 +473,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let name = asset.bones[b].name.clone();
         let own = say.get(&b);
         let why = if keep.contains(&b) { Some("--keep") } else if b == 0 { Some("it is the root, which only the clip moves") } else if own.is_none() && trunk.contains(&b) { Some("it is in the trunk. Name it in --joints to let it turn") }
-            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
+            else if links.moves(b) { Some("a link places it") } else if case.glides.ways.iter().any(|w| w.carrier == b && w.fixed()) { Some("its glide has no range") } else if case.glides.ways.iter().any(|w| w.carrier == b) { None } else if matches!(range[b],Range::Turn(Limit::Zero)) { Some("its joint has zero allowed motion; declare intent") } else if matches!(range[b], Range::Turn(Limit::Fixed)) { Some("its joint is fixed") } else { None };
         if let Some(why) = why { left_out.insert(name, why); continue; }
         let (axes, most, dear) = own.cloned().unwrap_or((None, None, 1.0));
         if let Some(k) = case.glides.ways.iter().position(|w| w.carrier == b) {
@@ -483,11 +485,10 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             continue;
         }
         let lim = std::mem::replace(&mut range[b], Range::None);
-        let (natural, said) = match (&lim, hinge[b]) {
-            (Range::Turn(Limit::Hinge { axis, .. }) | Range::Bend { axis, .. }, _) => (vec![*axis], "its limit"),
-            (Range::Turn(_), _) => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "its limit"),
-            (Range::None, Some(axis)) => (vec![axis], "none is declared: it only bends the way it is bent at rest"),
-            _ => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "none is declared"),
+        let (natural, said) = match &lim {
+            Range::Turn(Limit::Hinge { axis, .. }) => (vec![*axis], "its limit"),
+            Range::Turn(_) => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "its limit"),
+            Range::None => (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], "explicit free rotation"),
         };
         let told = (most.or(a.most).is_some(), axes.is_some());
         let axes = match axes { Some(a) if natural.len() == 3 => a.chars().map(|c| natural["xyz".find(c).unwrap()]).collect(), Some(_) => bail!("--joints: {name} only bends about its own axis, so it takes no .xyz"), None => natural };
@@ -543,12 +544,20 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut spacing = 0.1f64;
     let finest = (d / (keys.len().max(2) - 1) as f64).max(1e-3);
     let kept = Kept { case: &case, l: &l, every: &every, before: &before, enough, locked: &keep, most: a.most, range: &range };
+    // Fast trial poses go through one pass. Do not ask a one-pass pose to
+    // compensate for a later skin refit that its final bake will apply again.
+    let trial_kept = Kept { case: &case, l: &l, every: &every, before: &trial_before, enough, locked: &keep, most: a.most, range: &range };
+    let mut last_trial_probe: Option<(Vec<f64>,f64)> = None;
     let mut answer: Option<(Vec<(usize, Curve)>, Clip, Vec<String>, usize)> = None;
+    // Retain one measured sample per affected region, only for reporting if
+    // no correction is eventually retained; never alter the objective.
+    let mut trial_plants:BTreeMap<u32,TrialPlant>=BTreeMap::new();
         let mut tries = 0;
     for _ in 0..6 {
         // Where the feet and hands are to begin with.
-        let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &before, t)).collect();
+        let start: Vec<Pose> = looks.par_iter().map(|&t| pose(&asset, &trial_before, t)).collect();
         let mut stills: Vec<Still> = vec![];
+        let mut plant_points=vec![Vec::<(u32,Vec<usize>)>::new();looks.len()];
         let mut low = vec![f64::NEG_INFINITY; looks.len()];
         for (t, p) in start.iter().enumerate().filter(|(t, _)| floor(looks[*t])) {
             let least = (0..asset.vertex_count()).filter(|&v| moved(leads[v])).map(|v| p.skin.p[3 * v + 1] as f64).fold(0.0, f64::min);
@@ -563,6 +572,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 let a2 = *vs.iter().max_by(|x, y| len(cross(sub(at(**x), at(a0)), sub(at(a1), at(a0)))).total_cmp(&len(cross(sub(at(**y), at(a0)), sub(at(a1), at(a0)))))).unwrap();
                 let who = label(&mut labels, format!("the plant of {}", asset.regions[region as usize]));
                 for v in BTreeSet::from([a0, a1, a2]) { stills.push(Still { t, label: who, on: On::Skin(v), to: None, at: point(&asset, p, v) }); }
+                plant_points[t].push((region,vs));
             }
         }
         for &(by, to, from, until, ref name) in &holds {
@@ -578,6 +588,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         }
         // How each stood to begin with. What a pose works out for it is dropped with it.
         let stood: Vec<Vec<Reading>> = start.par_iter().map(|p| { let skin = p.skin.bare(); own.iter().map(|o| &o.1).chain(guards.iter().map(|&i| &every[i].pair)).map(|x| x.measure(&l.mesh, &skin, enough)).collect() }).collect();
+        let trial_short=if refitted_source {
+            let peak=stood.iter().zip(&looks).filter(|(_,t)|asked_for(**t))
+                .flat_map(|(m,t)|m.iter().take(own.len()).enumerate().map(move |(i,r)|short(i,*t,r))).fold(0.0,f64::max);
+            last_trial_probe=Some((looks.clone(),peak));
+            peak
+        } else { most_short };
         // Where two parts rest or press they must go on touching.
         let mut watched: Vec<Watched> = own.iter().enumerate().map(|(i, (_, pair, j))| Watched { pair, kind: Of::Contact, label: i,
             // Outside the time asked about it need only be no worse than it was.
@@ -649,7 +665,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let clip = case.clip(&curves)?;
             let skinned = ask == Ask::Skin;
             let when: Vec<(f64, Option<usize>)> = if skinned { looks.iter().enumerate().map(|(i, t)| (*t, Some(i))).collect() } else { often.clone() };
-            Ok(when.par_iter().enumerate().map(|(row, &(t, at))| {
+            let observe=skinned&&keys.iter().flatten().any(|x|x.abs()>1e-9);
+            let evaluated=when.par_iter().enumerate().map(|(row, &(t, at))| {
                 let i = at.unwrap_or(usize::MAX);
                 let p = if skinned { pose(&asset, &clip, t) } else { let (wm, wp) = pose_at(&asset, Some(&clip), t); Pose { wm, wp, skin: Posed::new(vec![], vec![]), on: shapes(&asset, &clip, t) } };
                 let turned: Vec<V3> = curves.iter().map(|c| c.1.at(t)).collect();
@@ -707,8 +724,31 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     }
                     wants.push(Want { t, kind: Of::Guard, equal: false, have: (joint.most - size) / unit, gain: own.iter().map(|&k| (k, if size > 1e-9 { -dot(turned[j], dofs[k].1) / size / unit } else { 0.0 })).collect(), label: limit_label + 2 * j + 1 });
                 }
-                wants
-            }).collect::<Vec<_>>().into_iter().flatten().collect())
+                let mut observed=Vec::new();
+                if observe {
+                    // Both actual posed skins already exist at this same
+                    // sampled time. Match the actual source material point;
+                    // the bone-only derivative is not a measurement of a
+                    // shape-driven sole. No extra pose, mesh or search pass.
+                    for (region,vs) in &plant_points[i] {
+                        let worst=vs.iter().map(|&vertex| {
+                            let source=corner(&start[i].skin.p,vertex);
+                            let candidate=corner(&p.skin.p,vertex);
+                            TrialPlant{region:*region,vertex,time:t,source,candidate,off:len(sub(candidate,source))}
+                        }).max_by(|a,b|a.off.total_cmp(&b.off));
+                        if let Some(v)=worst.filter(|v|v.off>kept::STAYS*enough){observed.push(v);}
+                    }
+                }
+                (wants,observed)
+            }).collect::<Vec<_>>();
+            let mut wants=Vec::new();
+            for (rows,observed) in evaluated {
+                wants.extend(rows);
+                for v in observed {
+                    if trial_plants.get(&v.region).is_none_or(|old|v.off>old.off){trial_plants.insert(v.region,v);}
+                }
+            }
+            Ok(wants)
         };
         let found = refine(&plan, 14, &mut look)?;
         // Rounded as it will be written, and without joints that hardly turn.
@@ -723,9 +763,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let clip = &answer.as_ref().unwrap().1;
         // Did it push something else into the way?
         // Only what the change reaches is looked at, against the same moment before it.
-        let mut worse: Vec<usize> = kept.compare(clip, &all, &|i, t| is_own(i) && asked_for(t)).0.into_iter().map(|w| w.pair).filter(|i| !guards.contains(i) && !is_own(*i)).collect();
+        let mut worse: Vec<usize> = trial_kept.compare(clip, &all, &|i, t| is_own(i) && asked_for(t)).0.into_iter().map(|w| w.pair).filter(|i| !guards.contains(i) && !is_own(*i)).collect();
         // Room that isn't there won't be found by asking for more of it.
-        let hopeless = left > 0.5 * most_short;
+        let hopeless = left > 0.5 * trial_short;
         if !worse.is_empty() { guards.append(&mut worse); tries += 1; if !hopeless || tries < 2 { continue; } }
         // Between the looks, too.
         let more: Vec<f64> = if clear {
@@ -740,13 +780,55 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let fresh: Vec<f64> = more.into_iter().filter(|t| *t > window.0 && *t < window.1 && looks.iter().all(|x| (x - t).abs() > 1e-6)).collect();
         if !fresh.is_empty() { looks.extend(&fresh); looks.sort_by(f64::total_cmp); times.extend(fresh); times.sort_by(f64::total_cmp); all.extend(times.iter().copied()); all.sort_by(f64::total_cmp); all.dedup(); continue; }
         // Closer keys follow a foot or a hand more exactly.
-        if !clear && !stills.is_empty() && spacing > finest * 1.01 && left < 0.3 * most_short { spacing = (0.5 * spacing).max(finest); continue; }
+        if !clear && !stills.is_empty() && spacing > finest * 1.01 && left < 0.3 * trial_short { spacing = (0.5 * spacing).max(finest); continue; }
         break;
     }
     let (mut curves, mut clip, mut blocks, rounds) = answer.unwrap();
     // Turning joints for next to nothing isn't an answer.
-    let worst_of = |clip: &Clip| survey(clip, &times).iter().zip(&times).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
-    if !curves.is_empty() && worst_of(&clip) > 0.9 * most_short { curves.clear(); clip = before.clone(); }
+    let (sample_times, peak)=last_trial_probe.as_ref().map_or((times.as_slice(),most_short),|(t,p)|(t.as_slice(),*p));
+    let worst_of = |clip: &Clip| survey(clip, sample_times).iter().zip(sample_times).filter(|(_,t)|asked_for(**t)).flat_map(|(m, t)| m.iter().enumerate().map(|(i, m)| short(i, *t, m)).collect::<Vec<_>>()).fold(0.0, f64::max);
+    if !curves.is_empty() && (peak <= enough || worst_of(&clip) > 0.9 * peak) { curves.clear(); }
+    // A surface slide may clear the obstacle well before its end runs out
+    // of anatomical reach. The approximate search derivative assumes the
+    // native stay solver can compensate every slide, which is not true at
+    // a straight/folded limit. If the candidate breaks a stay, try the
+    // smallest useful fraction of its already solved correction. This is
+    // a bounded search on actual posed skin, not a different joint limit,
+    // and it runs only for a broken native stay with a glide correction.
+    if !curves.is_empty()
+        && curves.iter().any(|(b,_)|case.glides.moves(*b))
+        && trial_kept.native_ends(&clip,&all).iter().any(|s|s.broken())
+        && worst_of(&clip)<=enough
+    {
+        let (mut lo,mut hi)=(0.,1.);
+        let mut found=None;
+        for _ in 0..8 {
+            let fraction=0.5*(lo+hi);
+            let mut trial=curves.clone();
+            for (b,c) in &mut trial {
+                // Evaluate exactly the key precision the candidate writes.
+                for v in &mut c.keys {
+                    *v=if case.glides.moves(*b){scale(*v,fraction).map(|x|round_dp(x,6))}
+                    else{scale(*v,fraction).map(|x|round_dp(x.to_degrees(),3).to_radians())};
+                }
+            }
+            let candidate=case.clip(&trial)?;
+            if worst_of(&candidate)>enough {lo=fraction;continue;}
+            hi=fraction;
+            if trial_kept.native_ends(&candidate,&all).iter().any(|s|s.broken()){continue;}
+            // The smaller move must still respect every existing guard.
+            if !trial_kept.compare(&candidate,&all,&|i,t|is_own(i)&&asked_for(t)).0.is_empty()
+                || trial_kept.ground(&candidate,&all,&floor,&standing).iter().any(|s|s.broken())
+                || trial_kept.grips(&candidate,&all,&grips).iter().any(|s|s.broken())
+                || trial_kept.limits(&candidate,&all).iter().any(|s|s.broken()) {continue;}
+            found=Some((trial,candidate));
+        }
+        if let Some((trial,candidate))=found {curves=trial;clip=candidate;}
+    }
+    // A rejected/no-op search leaves the exact source as it was. The trial
+    // may have used a cheaper one-pass skin pose; never report it as an
+    // edited or retained candidate when no correction is saved.
+    if curves.is_empty() { clip = before.clone(); }
     // The row as it is written, last of all, as it was worked out. Two turns of one joint give
     // another pose in another order.
     let deg = |v: V3| v.map(|x| round_dp(x.to_degrees(), 3));
@@ -772,6 +854,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         (others, folds) = kept.compare(&clip, &all, &|i, t| is_own(i) && asked_for(t));
         stayed = kept.ground(&clip, &all, &floor, &standing);
         stayed.extend(kept.grips(&clip, &all, &grips));
+        stayed.extend(kept.native_ends(&clip,&all));
         stayed.extend(kept.limits(&clip, &all));
     }
     let tell = |all: &[Vec<Reading>], i: usize| {
@@ -828,6 +911,17 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if case.joints.is_empty() { blocks.push("no joint between the two may turn".into()); }
         report["residual"] = json!({"between": [own[worst.1].0[0].name, own[worst.1].0[1].name], "time": r(t), "byM": mm(short(worst.1, t, &last[worst.0][worst.1])), "heldBackBy": blocks});
         report["next"] = json!("It isn't clear. What it would take is under residual.heldBackBy. Change the pose or the timing in the clip, let more joints turn or turn further (--joints, --most), give it longer (--ease), change the shape or its skin, or say in motion.touches that they may press.");
+        if curves.is_empty()&&!trial_plants.is_empty(){
+            // No nonzero change was retained. These are actual evaluated
+            // violations on discarded trials, not inferred causal blockers
+            // or violations in the unchanged source.
+            report["discardedTrialPlantViolations"]=json!(trial_plants.values().map(|v|json!({
+                "kept":format!("the plant of {}",asset.regions[v.region as usize]),"time":r(v.time),
+                "sourceVertex":v.vertex,"vertexSpace":"assembled clay","sourcePositionM":v.source.map(mm),"trialPositionM":v.candidate.map(mm),
+                "offM":mm(v.off),"mostM":mm(kept::STAYS*enough)
+            })).collect::<Vec<_>>());
+            report["next"]=json!("No correction was retained. The measured discardedTrialPlantViolations show actual material points moved in attempted changes, not the cause of every residual. Review the source stance and shape, or change the authored motion or permitted joints.");
+        }
     }
     if cleared && report["cleared"] == false && curves.len() > 0 && (!others.is_empty() || !broken.is_empty()) {
         report["next"] = json!("The two are clear, but something that had to stay as it was didn't: see madeWorse and broken. The candidate is there to look at and edit. Let other joints turn (--joints), give it longer (--ease), or change the clip.");

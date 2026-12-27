@@ -63,7 +63,10 @@ fn a_walk_is_carried_by_the_ground() {
 /// The push it finds is the one that the middle of the exported skin asks for, and the place where that has to be too.
 #[test]
 fn the_push_is_what_the_exported_skin_asks_for() {
-    let r = stands("bal-shift", 2.0, json!([[0, 0, 0, 0], [0.5, 0, 0, 0], [1.0, 0.16, -0.03, 0], [1.5, 0, 0, 0], [2, 0, 0, 0]]));
+    let mut r = stands("bal-shift", 2.0, json!([[0, 0, 0, 0], [0.5, 0, 0, 0], [1.0, 0.16, -0.03, 0], [1.5, 0, 0, 0], [2, 0, 0, 0]]));
+    // The deliberately larger X shift tests measured momentum, not a
+    // translation beyond the control's own declared range.
+    r["rig"]["constraints"]["pelvis"]["translation"][0][1] = json!(0.16);
     let dir = scratch("bal-shift");
     let v = balance(&dir, &r, &["--clip", "act", "--over", "0.1"]).unwrap();
     let glb = build(&dir.join("r.json"), &dir.join("glb"));
@@ -95,7 +98,12 @@ fn the_push_is_what_the_exported_skin_asks_for() {
 fn it_tips_where_the_weight_is_past_the_feet() {
     let still = |x: f64, z: f64| json!([[0, x, 0, z], [1, x, 0, z]]);
     let dir = scratch("bal-tip");
-    let run = |x: f64, z: f64| { let mut r = stands("bal-tip", 1.0, still(0.0, 0.0)); r["motion"]["clips"]["act"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, x, 0, z], [1.5, x, 0, z]]); r["motion"]["clips"]["act"]["length"] = json!(1.5); for o in r["motion"]["clips"]["act"]["ops"].as_array_mut().unwrap() { o["end"] = json!(1.5); } balance(&dir, &r, &["--clip", "act"]).unwrap() };
+    let run = |x: f64, z: f64| { let mut r = stands("bal-tip", 1.0, still(0.0, 0.0));
+        // Keep the stock body allowance, and declare the directed
+        // deliberate lean even when it exceeds the support polygon.
+        r["rig"]["constraints"]["pelvis"]["translation"][0] = json!([x.min(-0.15), x.max(0.15)]);
+        r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([z.min(-0.15), z.max(0.15)]);
+        r["motion"]["clips"]["act"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.5, x, 0, z], [1.5, x, 0, z]]); r["motion"]["clips"]["act"]["length"] = json!(1.5); for o in r["motion"]["clips"]["act"]["ops"].as_array_mut().unwrap() { o["end"] = json!(1.5); } balance(&dir, &r, &["--clip", "act"]).unwrap() };
     let (left, right, back) = (run(0.26, 0.0), run(-0.26, 0.0), run(0.0, -0.3));
     for (v, side) in [(&left, "left"), (&right, "right"), (&back, "back")] {
         println!("{side} {}", v["footing"]);
@@ -113,6 +121,9 @@ fn it_tips_where_the_weight_is_past_the_feet() {
 fn a_jump_falls_as_a_ball_does() {
     let hop = |high: f64| {
         let mut r = bodies::walker("bal-hop");
+        // The comparison explicitly changes the ballistic rise; permit
+        // the control's requested height, keeping other axes unchanged.
+        r["rig"]["constraints"]["pelvis"]["translation"][1][1] = json!(high.max(0.3));
         let mut rows = vec![json!([0, 0, 0, 0])];
         let up = |t: f64| high * 4.0 * t * (1.0 - t);
         for k in 0..=24 { let t = k as f64 / 24.0; rows.push(json!([0.4 + 0.4 * t, 0, up(t), 0])); }
@@ -227,7 +238,9 @@ fn an_elbow_on_the_ground_spares_the_hand() {
     let leg = |uid: &str, bind: Value| json!({"uid": uid, "part": "prims", "orient": "native", "mirror": true, "mount": {"bind": bind, "theta": -20}, "params": {"chain": [[0, 0, 0], [0.02, -0.4, 0], [0.02, -0.25, 0.22]],
         "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0.02, -0.4, 0], "r": [0.05, 0.04], "bone": 0}, {"type": "cone", "a": [0.02, -0.4, 0], "b": [0.02, -0.25, 0.22], "r": [0.035, 0.035], "bone": 1}]}});
     r["parts"] = json!([leg("a", json!(["r0", "r1", 0.05])), leg("b", json!(["r0", "r1", 0.95]))]);
-    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"idle","length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}});
+    // The elbow support is a static load control; no idle slither or
+    // inferred trunk movement is part of its authored rigid pose.
+    r["motion"] = json!({"include": ["act"], "clips": {"act": {"from":"rest","length": 1, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 0, 0]]}}}});
     let dir = scratch("bal-elbow");
     let v = balance(&dir, &r, &["--clip", "act", "--out", dir.join("out").to_str().unwrap()]).unwrap();
     let w = cli(&["rig", "mass", dir.join("r.json").to_str().unwrap()]).unwrap();

@@ -108,6 +108,7 @@ fn a_haunch_reaches_as_far_as_it_says_on_both_sides_and_every_level_and_keeps_it
 fn a_paddle_is_whole_across_its_joints() {
     let mut r = paddle();
     common::clip(&mut r, json!({"bone:fin_0_L.rotation": common::press(0.0, 25.0, 20.0), "bone:fin_0_R.rotation": common::press(0.0, 20.0, -25.0)}));
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
     let m = made("paddle", &r);
     for (when, clip) in [("rest", None), ("swung", Some("press"))] {
         let pose = common::glb_world_at(&m.path, clip, 1.0);
@@ -145,6 +146,8 @@ fn a_ridge_and_a_point_reach_the_file() {
     fin["limbs"][0]["segments"] = json!([[0.13, -0.04, -0.05], [0.12, 0.08, -0.12], [0.08, -0.1, 0.06]]);
     fin["limbs"][0]["radii"][3] = json!(0.0);
     fin["limbs"][0]["sections"].as_array_mut().unwrap().pop();
+    leg["motion"]=json!({"include":[]});
+    fin["motion"]=json!({"include":[]});
     for (name, r, bone, end, ridge) in [("ridge", leg, "hind_2", "hind_end", true), ("point", fin, "fin_2", "fin_end", false)] {
         let m = made(name, &r);
         for (lod, mesh) in m.skin.meshes.iter().enumerate() { for (s, side) in [("L", 1.0), ("R", -1.0)] {

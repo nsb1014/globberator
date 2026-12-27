@@ -40,6 +40,10 @@ fn rod(units: f64) -> Value {
     r["scale"] = json!({"metersPerUnit": units});
     r["parts"] = json!([{"uid": "rod", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r0", "r1", 0.5], "theta": -90}, "params": {"chain": [[0, -0.1, 0], [0, -0.1 - LONG, 0]],
         "shapes": [{"type": "cone", "a": [0, -0.1, 0], "b": [0, -0.1 - LONG, 0], "r": [0.03, 0.03]}]}}]);
+    // The driver translates along Z; the hanging rod is an explicitly
+    // mobile pendulum with a down axis, not a guessed unrestricted joint.
+    r["rig"]["constraints"]["pelvis"]=json!({"translation":[[0,0],[0,0],[0,0.02]]});
+    r["rig"]["constraints"]["rod"]=json!({"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":150,"twist":[-30,30]});
     r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 6, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.2, 0, 0, 0.02], [6, 0, 0, 0.02]]}}}});
     r
 }
@@ -104,6 +108,33 @@ fn it_replaces_the_spring_and_leaves_the_rest_alone() {
 #[test]
 fn a_limp_leg_keeps_to_its_limits() {
     let mut r = bodies::walker("swing-leg");
+    // This scientific control isolates flexion about the actual assembled
+    // geometric bend plane. The mount is explicitly world-frame. Resolve
+    // the known test spans once (same voxel as swing/build) and author the
+    // signed axis, rather than assume rest geometry lies in the world X plane.
+    let asset=gb_rig::assemble(&gb_core::Recipe::from_value(r.clone()).unwrap(),
+        &gb_rig::AssembleOptions{voxel:Some(0.016),..Default::default()}).unwrap();
+    assert_eq!(r["limbs"][1]["mount"]["frame"],"world");
+    let at=|n:&str|asset.bones[asset.bone_index[n]].rest;
+    let spans=[sub(at("hind_lower_L"),at("hind_upper_L")),
+        sub(at("hind_pastern_L"),at("hind_lower_L")),
+        sub(at("hind_paw_L"),at("hind_pastern_L"))];
+    let axis=|k:usize|{
+        let a=norm(cross(spans[k],spans[k+1]));
+        assert!(len(a)>0.99&&a[0].abs()>0.1);
+        if a[0]<0.{scale(a,-1.)}else{a}
+    };
+    let (lower_axis,pastern_axis)=(axis(0),axis(1));
+    // Positive flexion at the lower link and negative at the pastern use
+    // the same sign convention as the original scientific bound control.
+    r["rig"]["constraints"]["pelvis"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":70});
+    r["limbs"][1]["articulation"].as_object_mut().unwrap().remove("each");
+    // This scientific control isolates the two inner angular limits; hip
+    // and paw are intentionally passive unrestricted ball joints.
+    r["limbs"][1]["articulation"]["first"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
+    r["limbs"][1]["articulation"]["last"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
+    r["limbs"][1]["articulation"]["joints"]=json!([
+        {"bend":[0,160],"axis":lower_axis},{"bend":[-150,0],"axis":pastern_axis}]);
     r["motion"] = json!({"include": ["idle"], "clips": {"tip": {"length": 3, "ground": false, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, 0], [1, 70, 0, 0], [3, 70, 0, 0]]}}}});
     r["motion"]["include"] = json!(["tip"]);
     let bend = |r: &Value, name: &str| {
@@ -124,10 +155,10 @@ fn a_limp_leg_keeps_to_its_limits() {
     // Its turns are all about one axis.
     let axes: Vec<V3> = free.iter().map(|x| [x.1[0], x.1[1], x.1[2]]).filter(|v| len(*v) > 0.05).map(norm).collect();
     assert!(axes.len() > 10 && axes.iter().all(|a| dot(*a, axes[0]).abs() > 0.999), "{axes:?}");
-    r["limbs"][1]["bendLimits"] = json!([[-20, 20], [-20, 20]]);
     assert!(lo < 20.0, "{lo} {hi}");
-    // Told to keep some bend, it does.
-    r["limbs"][1]["bendLimits"] = json!([[40, 80], [-80, -20]]);
+    // Told to keep some bend, it does, in the explicitly declared signed plane.
+    r["limbs"][1]["articulation"]["joints"]=json!([
+        {"bend":[40,80],"axis":lower_axis},{"bend":[-80,-20],"axis":pastern_axis}]);
     let (lo, hi) = span(&bend(&r, "swing-leg-held"));
     assert!((39.5..45.0).contains(&lo) && hi < 80.5, "{lo} {hi}");
 }
@@ -188,8 +219,10 @@ fn both_sides_swing_at_every_detail_level_and_the_ground_is_told() {
 fn coned() -> Value {
     let mut r = rod(1.0);
     r["parts"] = json!([]);
+    r["rig"]["constraints"].as_object_mut().unwrap().remove("rod");
+    r["rig"]["constraints"]["pelvis"]=json!({"translation":[[-0.35,0.35],[0,0],[-0.35,0.35]]});
     r["skeleton"] = json!({"joints": [
-        {"id": "ball", "parent": "pelvis", "at": [0, -0.35, 0.5], "radius": 0.035, "constraint": {"type": "swing", "axis": [0, -1, 0], "cone": 20, "twist": [-10, 10]}},
+        {"id": "ball", "parent": "pelvis", "at": [0, -0.35, 0.5], "radius": 0.035, "constraint": {"type": "swing", "axis": [0, -1, 0], "up":[0,0,1], "cone": 20, "twist": [-10, 10]}},
         {"id": "ball_end", "parent": "ball", "at": [0, -0.25, 0.03], "radius": 0.03}]});
     let round: Vec<Value> = (0..=24).map(|k| { let a = std::f64::consts::TAU * k as f64 / 24.0; json!([k as f64 / 24.0, 0.35 * a.sin(), 0, 0.35 * a.cos()]) }).collect();
     r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 1, "loop": true, "ground": false, "tracks": {"bone:pelvis.translation": round, "bone:ball.rotation": [[0, 12, 0, 0], [1, 12, 0, 0]]}}}});
@@ -215,7 +248,8 @@ fn a_ball_joint_stays_in_its_cone_in_the_file() {
     };
     let max = |a: &mut dyn Iterator<Item = f64>| a.fold(0.0, f64::max);
     let mut wide = r.clone();
-    wide["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    // The comparison is an explicitly free ball, not undeclared motion.
+    wide["skeleton"]["joints"][0]["constraint"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
     let dir = scratch("swing-cone-free");
     swing(&dir, &wide, &["--clip", "jerk", "--part", "ball", "--freq", "1.5", "--damping", "0.2", "--most", "90"]).unwrap();
     let free = look(&made(&dir));
@@ -287,6 +321,9 @@ fn a_joint_that_is_moved_carries_it_and_one_between_two_pieces_is_refused() {
     let tracks = own["motion"]["clips"]["jerk"]["tracks"].as_object_mut().unwrap();
     let t = tracks.remove("bone:pelvis.translation").unwrap();
     tracks.insert("bone:rod.translation".into(), t);
+    // The same .02u stroke is expressed in the part's mounted frame.
+    // Its rotated components each lie within that finite length.
+    own["rig"]["constraints"]["rod"]["translation"]=json!([[-0.02,0.02],[-0.02,0.02],[-0.02,0.02]]);
     let dir = scratch("swing-moved-own");
     swing(&dir, &own, &ask).unwrap();
     let b = turns(&made(&dir), "jerk", "rod", "pelvis");
@@ -296,6 +333,8 @@ fn a_joint_that_is_moved_carries_it_and_one_between_two_pieces_is_refused() {
     assert!(off < 0.15 && apart(&a, &vec![QID; a.len()]) > 1.0, "{off}");
     let mut r = coned();
     r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id": "ball_tip", "parent": "ball_end", "at": [0, -0.1, 0], "radius": 0.02}));
+    r["rig"]["constraints"]["ball_end"]=json!({"translation":[[0,0],[-0.05,0],[0,0]],
+        "type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":90,"twist":[-30,30]});
     r["motion"]["clips"]["jerk"]["tracks"]["bone:ball_end.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.05, 0], [1, 0, 0, 0]]);
     let e = format!("{:#}", swing(&scratch("swing-slid"), &r, &["--clip", "jerk", "--part", "ball,ball_end"]).unwrap_err());
     assert!(e.contains("ball_end slides along ball"), "{e}");
@@ -305,6 +344,13 @@ fn a_joint_that_is_moved_carries_it_and_one_between_two_pieces_is_refused() {
 #[test]
 fn a_root_that_glides_is_where_the_file_has_it() {
     let mut r = seal();
+    // This control is thrown solely by the authored carrier glide.
+    // Independent fin joints may swing; the native carrier itself is
+    // still exclusively driven by its validated surface coordinates.
+    r["motion"]["clips"]["press"]["from"]=json!("rest");
+    r["limbs"][0]["articulation"]["joints"]=json!([
+        {"type":"swing","axis":[1,0,-0.5],"up":[0,1,0],"cone":90,"twist":[-30,30]},
+        {"type":"swing","axis":[1,0,-1],"up":[0,1,0],"cone":90,"twist":[-30,30]}]);
     r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 1, 0], "range": [-0.1, 0.1]}}});
     r["motion"]["clips"]["press"]["tracks"] = json!({"bone:fin_0_L.glide": [[0, 0], [0.5, 0.08], [1.5, -0.08], [2, 0]], "bone:fin_0_R.glide": [[0, 0], [0.5, 0.08], [1.5, -0.08], [2, 0]]});
     let dir = scratch("swing-glide");
@@ -360,6 +406,7 @@ fn it_says_when_it_looked_at_the_ground() {
 #[test]
 fn a_turning_loop_throws_it_outwards() {
     let mut r = bodies::walker("swing-turn");
+    declare_limp_tail(&mut r);
     r["motion"] = json!({"include": ["run", "run_turn_left", "run_turn_right"]});
     let weights = scratch("swing-turn-scale");
     write_json(&weights.join("r.json"), &r);
@@ -394,6 +441,10 @@ fn it_says_what_moves_on_a_piece_it_took_as_fixed() {
     let still = ask(&r, "ball");
     assert!(still["pieces"][0].get("takenAsFixed").is_none(), "{still}");
     assert!((0.0..5.0).contains(&still["saved"]["solverPutBackDeg"].as_f64().unwrap()), "{still}");
+    // The moving descendant is itself a selected swinging link in the
+    // second solve; its explicit X key and multidirectional response
+    // both have a finite ball-joint range.
+    r["rig"]["constraints"]["ball_end"]=json!({"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":110,"twist":[-45,45]});
     r["motion"]["clips"]["jerk"]["tracks"]["bone:ball_end.rotation"] = json!([[0, 0, 0, 0], [0.5, 80, 0, 0], [1, 0, 0, 0]]);
     let v = ask(&r, "ball");
     let row = &v["pieces"][0]["takenAsFixed"];
@@ -442,16 +493,29 @@ fn what_hangs_on_both_sides_lies_against_the_body_in_the_file() {
 #[test]
 fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
     let mut r = bodies::walker("hits");
-    r["motion"] = json!({"include": ["trot"]});
-    let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "trot", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
-    let (was, now) = (depths(&off, "trot", "tail", "body"), depths(&on, "trot", "tail", "body"));
+    declare_limp_tail(&mut r);
+    // Drive the carrier with an explicit continuous cycle, not locomotion.
+    // Gravity and the contact solve itself determine the limp tail.
+    r["motion"] = json!({"include":["sway"],"clips":{"sway":{"from":"rest","length":2,"loop":true,"ground":false,
+        "tracks":{"bone:pelvis.translation":[[0,0,0,0],[0.5,0,0,0.02],[1,0,0,0],[1.5,0,0,-0.02],[2,0,0,0]]}}}});
+    let (v, [off, on]) = with_and_without("tail", &r, &["--clip", "sway", "--part", "tail", "--limp"], &["--hits", "body,hind"]);
+    let (was, now) = (depths(&off, "sway", "tail", "body"), depths(&on, "sway", "tail", "body"));
     assert!(was.iter().zip(&now).all(|(w, n)| *w > 0.03 && *n < 0.4 * w), "{was:?} {now:?} {v}");
     assert!(v["loop"]["lastRoundsApartDeg"].as_f64().unwrap() <= 0.5 && v["loop"]["settled"].as_bool() == Some(v["loop"].get("note").is_none()), "{v}");
-    let q = turns(&on, "trot", "tail_0", "pelvis");
+    let q = turns(&on, "sway", "tail_0", "pelvis");
     assert!(apart(&q[..1], &q[q.len() - 1..]) < 0.02);
     // It says how deep the skin still goes, as the file has it.
     let told = v["hits"]["skin"][0]["deepestM"].as_f64().unwrap();
     assert!((told - now[0]).abs() < 0.004, "{told} {now:?}");
+}
+
+// These comparisons isolate passive unrestricted tail dynamics; preserve
+// the fixture's existing finite stock terminal intent, rather than
+// introducing a new constraint on an intentionally animated tip.
+fn declare_limp_tail(r:&mut Value){
+    let tail=r["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["role"]=="tail").unwrap();
+    let last=tail["articulation"]["last"].clone();
+    tail["articulation"]=json!({"each":{"type":"free","forward":[0,0,-1],"up":[0,1,0]},"last":last});
 }
 
 /// A rod that is let down onto the ground lies on it at any size, and the ground carries what the joint doesn't.
@@ -459,6 +523,16 @@ fn a_limp_tail_comes_to_lie_on_the_body_in_the_file() {
 fn it_rests_on_the_ground_in_the_file() {
     for units in [0.5, 2.0] {
         let mut r = rod(units);
+        // This ground-contact pendulum is intentionally unrestricted; the
+        // separate coned controls still exercise finite swing/twist.
+        r["rig"]["constraints"]["rod"]=json!({"type":"free","forward":[0,-1,0],"up":[0,0,1]});
+        // Match the original idle-driven contact control. The one-unit
+        // two-station trunk's axial wave has a sub-.2 rad heading
+        // excursion; its centered carrier can travel up to .1u laterally
+        // (half span), plus the deliberately keyed lowering and drift.
+        r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":30,"twist":[-20,20],
+            "translation":[[-0.12,0.12],[-0.20,0.02],[-0.02,0.07]]});
+        r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-25,25]});
         r["motion"]["clips"]["jerk"] = json!({"from": "idle", "length": 5, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [2, 0, -0.18, 0.05], [5, 0, -0.18, 0.05]]}});
 // The lowest skin at each detail level, whenever that is.
         let low = |glb: &Path| -> Vec<f64> {
@@ -479,6 +553,7 @@ fn it_rests_on_the_ground_in_the_file() {
 #[test]
 fn a_load_is_told_though_nothing_moves() {
     let mut r = rod(1.0);
+    r["rig"]["constraints"]["pelvis"]["translation"]=json!([[0,0],[-0.18,0],[0,0]]);
     r["motion"]["clips"]["jerk"] = json!({"length": 2, "ground": true, "tracks": {"bone:pelvis.translation": [[0, 0, -0.18, 0], [2, 0, -0.18, 0]], "bone:rod.rotation": [[0, 61.5, 0, 0], [2, 61.5, 0, 0]]}});
     let go = |name: &str, hits: &str| swing(&scratch(name), &r, &["--clip", "jerk", "--part", "rod", "--most", "0.0001", "--hits", hits]).unwrap();
     let (alone, both) = (go("hits-load", "ground"), go("hits-load-both", "ground,body"));
@@ -491,6 +566,7 @@ fn a_load_is_told_though_nothing_moves() {
 #[test]
 fn ground_between_two_frames_is_measured_too() {
     let mut r = rod(1.0);
+    r["rig"]["constraints"]["pelvis"]["translation"]=json!([[0,0],[-0.18,0],[0,0]]);
     r["motion"]["clips"]["jerk"] = json!({"length": 2, "ground": [[1.003, 1.007]], "tracks": {"bone:pelvis.translation": [[0, 0, -0.18, 0], [2, 0, -0.18, 0]], "bone:rod.rotation": [[0, 61.5, 0, 0], [2, 61.5, 0, 0]]}});
     let v = swing(&scratch("hits-short"), &r, &["--clip", "jerk", "--part", "rod", "--most", "0.0001", "--hits", "ground"]).unwrap();
     let row = v["hits"]["skin"].as_array().unwrap().iter().find(|s| s["between"][1] == "ground").unwrap();

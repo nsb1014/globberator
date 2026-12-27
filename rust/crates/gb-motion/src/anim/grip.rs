@@ -32,6 +32,7 @@ pub struct Miss {
     copy: bool,
     /// Why it can't be measured.
     pub lost: Option<String>,
+    fixed_anchor: Option<[usize; 3]>,
 }
 
 impl Miss {
@@ -78,7 +79,7 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
         let own = &h[SKIN];
         if own.is_null() || j::arr(h, "firmKeys").is_empty() { continue; }
         let length = own["length"].as_f64().unwrap_or(1.0);
-        let mut miss = Miss { hold, by: 0.0, time: 0.0, length, solved: h["maxError"].as_f64().unwrap_or(0.0), shape: None, dent: (0.0, 0.0), copy: !own["clock"].is_null(), lost: None };
+        let mut miss = Miss { hold, by: 0.0, time: 0.0, length, solved: h["maxError"].as_f64().unwrap_or(0.0), shape: None, dent: (0.0, 0.0), copy: !own["clock"].is_null(), lost: None, fixed_anchor: None };
         let clock: Vec<(f64, f64)> = rows(&own["clock"]);
         let lasts = own["lasts"].as_f64().unwrap_or(0.0);
         let path: Vec<(f64, [(usize, f64); 3])> = rows(&own["path"]);
@@ -112,6 +113,18 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
             let within = |t: &f64| *t > s[0] + 1e-9 && *t < s[1] - 1e-9;
             times.extend(clip.times.iter().map(|t| *t as f64).filter(within));
             times.extend(clip.times.windows(2).map(|w| 0.5 * (w[0] as f64 + w[1] as f64)).filter(within));
+        }
+        // Only fixed material holds with a measured firm interval. The resolved way already
+        // handles copy/mirror correspondence; never pin a moving path or a lost source.
+        if !times.is_empty() {
+            if let Some((_, way, _)) = &on {
+                if way.len() == 1 {
+                    let ids = way[0].1.corners.map(|c| c.0);
+                    if ids.iter().all(|&v| v < asset.vertex_count()) && ids[0] != ids[1] && ids[0] != ids[2] && ids[1] != ids[2] {
+                        miss.fixed_anchor = Some(ids);
+                    }
+                }
+            }
         }
         for t in times {
             let world = posed.entry(t.to_bits()).or_insert_with(|| bones(asset, clip, t));
@@ -153,6 +166,10 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
 
 /// Put what was measured in the report.
 pub fn tell(clip: &mut Clip, all: &[Miss]) {
+    // This is the final solve (including any second skin-follow pass). Do not inherit stale pins.
+    clip.skin_anchor_triangles = all.iter().filter(|m| m.lost.is_none()).filter_map(|m| m.fixed_anchor).collect();
+    clip.skin_anchor_triangles.sort_unstable();
+    clip.skin_anchor_triangles.dedup();
     let Some(rows) = clip.report["holds"].as_array_mut() else { return };
     for m in all {
         let h = &mut rows[m.hold];

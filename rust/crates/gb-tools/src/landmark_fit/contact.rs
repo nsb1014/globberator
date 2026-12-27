@@ -132,12 +132,13 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
         if let (Some(h),Some(t))=(def.heel_m,def.toe_m){wanted.extend([("heel",h,patch.heel),("toe",t,patch.toe)]);}
         for (kind,position,local) in wanted {
             if kind=="sole" {
-                ensure!(finite(position)&& (position[1]-floor).abs()<=1e-6,
-                    "motion fit: anchor {id}.{kind} must be finite and on recipeWorld floor Y={floor:.9} m (subtract actual floor lift, not zero unless floor is zero)");
+                let height=position[1]-floor;
+                ensure!(finite(position)&&height>=-1e-6&&height<=ht,
+                    "motion fit: anchor {id}.{kind} must be finite and at recipeWorld floor Y={floor:.9} m or within the existing positive plant height bound {ht:.9} m (subtract actual floor lift, not zero unless floor is zero)");
             } else {
                 // Rounded feet may have heel/toe markers above the lowest
                 // sole even while genuinely planted. Preserve explicit
-                // measured heights; only the sole is required on the floor.
+                // measured heights; the sole remains within the near-floor plant bound.
                 ensure!(finite(position)&&position[1]>=floor-1e-6,
                     "motion fit: anchor {id}.{kind} must be finite and at or above recipeWorld floor Y={floor:.9} m");
             }
@@ -281,11 +282,15 @@ pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor],cycle:Option<Cycle>)-
         // neighbor shares an encoded key. Only exact duplicate poses omit.
         clock.dedup_by(|a,b|a.0==b.0&&a.1==b.1&&a.2==b.2);
         let mut metrics=vec![(0f64,0f64,0f64,0f64,0f64);a.targets.len()];
+        let floor=-fit.asset.ground*fit.scale;
+        let mut achieved_height=vec![[f64::INFINITY,f64::NEG_INFINITY];a.targets.len()];
         let mut first=vec![];
         for (i,(u,t,lap)) in clock.iter().enumerate(){
             let points=fit.points(&sample(fit.asset,clip,*t));
             for (j,target) in a.targets.iter().enumerate() {
                 let p=add(points[target.mark],*lap);let delta=sub(p,target.position);
+                achieved_height[j][0]=achieved_height[j][0].min(p[1]-floor);
+                achieved_height[j][1]=achieved_height[j][1].max(p[1]-floor);
                 if i==0 {first.push(p);}
                 let h=delta[1].abs();let lateral=delta[0].hypot(delta[2]);
                 let drift=sub(p,first[j]);let drift=drift[0].hypot(drift[2]);
@@ -296,10 +301,11 @@ pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor],cycle:Option<Cycle>)-
             }
         }
         count+=clock.len();
-        let points:Vec<_>=a.targets.iter().zip(&metrics).zip(&a.marker_names).map(|((target,m),name)|{
+        let points:Vec<_>=a.targets.iter().zip(&metrics).zip(&a.marker_names).zip(&achieved_height).map(|(((target,m),name),height)|{
             let ok=m.0<=a.height_tolerance_m&&m.1<=a.lateral_tolerance_m&&m.2<=a.lateral_tolerance_m;
             safe&=ok;
             json!({"marker":name,"positionM":target.position,"weight":target.confidence,
+                "targetHeightAboveFloorM":target.position[1]-floor,"actualHeightAboveFloorRangeM":height,
                 "maxHeightErrorM":m.0,"maxLateralAnchorErrorM":m.1,"maxLateralDriftM":m.2,
                 "worstHeightTime":m.3,"worstLateralTime":m.4,"withinTolerance":ok})
         }).collect();
@@ -331,7 +337,7 @@ mod clock_tests {
     #[test]
     fn synthetic_event_merges_but_nearby_authored_keys_remain_distinct() {
         let clip=Clip{name:"clock".into(),duration:1.,times:(0..=30).map(|i|i as f32/30.).collect(),
-            tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![]};
+            tracks:vec![],report:Value::Null,shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![],skin_anchor_triangles:vec![],settle_pressure:vec![]};
         let anchor=Anchor{id:"plant".into(),support:"probe".into(),start:0.701,end:0.9,end_local:0.9,end_second_lap:false,
             targets:vec![Target{mark:0,view:None,position:[0.;3],sigma:1.,confidence:100.,contact:true,direction:None}],
             marker_names:vec!["sole".into()],height_tolerance_m:0.002,lateral_tolerance_m:0.01};

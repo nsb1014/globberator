@@ -26,21 +26,7 @@ use std::collections::{HashMap, HashSet};
 pub const JOINT_KEYS: [&str; 15] = ["id", "parent", "at", "rotate", "station", "name", "mirror", "repeat",
     "constraint", "radius", "contacts", "socket", "facing", "role", "blend"];
 const REPEAT_KEYS: [&str; 3] = ["count", "at", "rotate"];
-const CONSTRAINT_KEYS: [&str; 7] = ["type", "axis", "min", "max", "cone", "twist", "reference"];
-
-/// A joint limit in the joint's local frame. Angles are degrees.
-#[derive(Clone, Debug, Serialize, PartialEq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Constraint {
-    /// No rotation.
-    Fixed,
-    /// Rotation about one local axis, signed by the right-hand rule. The
-    /// limits are measured from a reference pose `reference` degrees before
-    /// rest, so rest itself sits at `reference` within [min, max].
-    Hinge { axis: V3, min: f64, max: f64, reference: f64 },
-    /// Swing within a cone about the local bone axis, and a twist range about it.
-    Swing { axis: V3, cone: f64, twist: [f64; 2] },
-}
+pub use gb_core::joint_intent::{Declaration,Rotation as Constraint};
 
 /// A placed joint, in recipe space.
 #[derive(Clone, Debug, Serialize)]
@@ -60,7 +46,7 @@ pub struct Joint {
     /// The authored rest translation, in the parent's frame.
     pub at: V3,
     pub station: Option<String>,
-    pub constraint: Option<Constraint>,
+    pub constraint: Option<Declaration>,
     pub radius: Option<f64>,
     pub role: Option<String>,
     pub socket: Option<String>,
@@ -142,13 +128,7 @@ pub fn rotated(axes: [V3; 3], deg: V3) -> [V3; 3] {
 /// its motion mirrors the left copy's: a hinge keeps its limits about
 /// (x, -y, -z); a swing's cone points along (-x, y, z) and its twist range
 /// is negated.
-pub fn mirror_constraint(c: &Constraint) -> Constraint {
-    match c {
-        Constraint::Fixed => Constraint::Fixed,
-        Constraint::Hinge { axis, min, max, reference } => Constraint::Hinge { axis: [axis[0], -axis[1], -axis[2]], min: *min, max: *max, reference: *reference },
-        Constraint::Swing { axis, cone, twist } => Constraint::Swing { axis: [-axis[0], axis[1], axis[2]], cone: *cone, twist: [-twist[1], -twist[0]] },
-    }
-}
+pub fn mirror_constraint(c:&Declaration)->Declaration{gb_core::joint_intent::mirrored(c)}
 
 /// Reflect a point across the plane through `o` with unit normal `n`.
 pub fn reflect(p: V3, o: V3, n: V3) -> V3 { sub(p, scale(n, 2.0 * dot(sub(p, o), n))) }
@@ -165,7 +145,7 @@ struct Authored<'a> {
     name: String,
     mirror: bool,
     repeat: Option<(usize, V3, V3)>,
-    constraint: Option<Constraint>,
+    constraint: Option<Declaration>,
     radius: Option<f64>,
     facing: V3,
 }
@@ -194,55 +174,12 @@ fn unknown(v: &Value, allowed: &[&str], id: &str, path: &str) -> Result<()> {
 }
 
 /// Read and check a constraint, in the joint's local frame.
-pub fn constraint(v: &Value, id: &str, path: &str) -> Result<Constraint> {
-    unknown(v, &CONSTRAINT_KEYS, id, path)?;
-    let num = |k: &str, d: f64| -> Result<f64> {
-        match v.get(k) {
-            None => Ok(d),
-            Some(x) => x.as_f64().filter(|x| x.is_finite()).ok_or_else(|| err("recipe.invalidField", id, format!("{path}/{k}"),
-                format!("{k} must be a finite number of degrees"), "Supply degrees")),
-        }
-    };
-    let axis = |d: V3| -> Result<V3> {
-        let a = match v.get("axis") { Some(x) => vec3(x, id, &format!("{path}/axis"))?, None => d };
-        if len(a) < 1e-9 {
-            return Err(err("rig.invalidFrame", id, format!("{path}/axis"), "constraint axis has zero length".into(), "Supply a nonzero axis"));
-        }
-        Ok(norm(a))
-    };
-    match json::s(v, "type").unwrap_or("") {
-        "fixed" => Ok(Constraint::Fixed),
-        "hinge" => {
-            let (min, max) = (num("min", -180.0)?, num("max", 180.0)?);
-            if min > max {
-                return Err(err("rig.invalidLimit", id, format!("{path}/min"), format!("min {min} exceeds max {max}"), "Swap min and max"));
-            }
-            let reference = num("reference", 0.0)?;
-            if reference < min || reference > max {
-                return Err(err("rig.invalidLimit", id, format!("{path}/reference"), format!("rest at {reference} lies outside [{min}, {max}]"),
-                    "Choose a reference inside the limits"));
-            }
-            Ok(Constraint::Hinge { axis: axis([1.0, 0.0, 0.0])?, min, max, reference })
-        }
-        "swing" => {
-            if v.get("reference").is_some() {
-                return Err(err("rig.invalidLimit", id, format!("{path}/reference"), "a swing is measured from rest".into(), "Remove reference"));
-            }
-            let cone = num("cone", 45.0)?;
-            let tw = match v.get("twist") { Some(t) => {
-                let t = json::nums(t);
-                if t.len() != 2 || t[0] > t[1] {
-                    return Err(err("rig.invalidLimit", id, format!("{path}/twist"), "twist must be [min, max] degrees".into(), "Supply [min, max]"));
-                }
-                [t[0], t[1]]
-            } None => [0.0, 0.0] };
-            if !(0.0..=180.0).contains(&cone) {
-                return Err(err("rig.invalidLimit", id, format!("{path}/cone"), format!("cone {cone} is outside 0 to 180"), "Supply 0 to 180 degrees"));
-            }
-            Ok(Constraint::Swing { axis: axis([0.0, 0.0, 1.0])?, cone, twist: tw })
-        }
-        other => Err(err("recipe.invalidField", id, format!("{path}/type"), format!("constraint type {other:?}"), "Use fixed, hinge or swing")),
+pub fn constraint(v:&Value,id:&str,path:&str)->Result<Declaration>{
+    let d=gb_core::joint_intent::read(v,id,path,false)?;
+    if d.rotation.is_none()&&d.translation.is_none()&&d.scale.is_none(){
+        return Err(err("recipe.invalidField",id,format!("{path}/type"),"empty joint constraint".into(),"Supply a rotation type or translation/scale bounds"));
     }
+    Ok(d)
 }
 
 fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {

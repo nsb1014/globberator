@@ -18,6 +18,21 @@ fn recipe(tracks: Value) -> Value {
          "params": {"joint": true, "pitch": -90, "shapes": [{"type": "plate", "length": 0.25, "width": 0.05}]}, "row": {"count": 5, "to": {"at": 0.9}}},
         {"uid": "crest", "part": "prims", "orient": "surface", "mount": {"bind": bind(0.2), "theta": 90}, "inset": 0.02,
          "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.12, "width": 0.06}]}, "row": {"count": 4, "to": {"mount": {"bind": bind(0.8)}}}}]);
+    // This deliberately non-anatomical fold aims each of the three
+    // segments in opposing directions while carrying an arbitrary face.
+    // Each driven segment needs a free reference; the terminal stays rigid.
+    let free=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
+    r["limbs"][0]["articulation"]=json!({"first":free,"joints":[free,free]});
+    // The row drivers actually request signed relative turns: the paired
+    // blade mirrors its Y axis, whereas the unpaired crest turns about X.
+    for i in 1..=5 {
+        let angle=20+10*(i-1);
+        r["rig"]["constraints"][format!("blade_{i}_L")]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":angle});
+        r["rig"]["constraints"][format!("blade_{i}_R")]=json!({"type":"hinge","axis":[0,1,0],"min":-angle,"max":0});
+    }
+    for i in 1..=4 {
+        r["rig"]["constraints"][format!("crest_{i}")]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":80});
+    }
     r["motion"] = json!({"include": ["act"], "drivers": {
         "fold": {"pair": true, "moves": {
             "pose:arm": [{"aim": [0.1, 0, -1], "face": [1, 0, 0], "to": 0.6}, {"aim": [0.05, 0, 1], "face": [1, 0, 0], "from": 0.2, "to": 0.8}, {"aim": [0.05, 0, -1], "face": [1, 0, 0], "from": 0.4}],
@@ -25,6 +40,16 @@ fn recipe(tracks: Value) -> Value {
         "raise": {"moves": {"row:crest.rotation": {"first": [[0, 0, 0, 0], [0.5, 40, 0, 0]], "last": [[0, 0, 0, 0], [0.5, 0, 0, 0], [1, 80, 0, 0]]}}}},
         "clips": {"act": {"length": 2, "loop": true, "tracks": tracks}}});
     r
+}
+
+/// Only the explicit stock idle/slither overlay cases ask the whole trunk
+/// to move, and the walking curve has a larger lateral excursion.
+fn base_authority(r:&mut Value,walking:bool) {
+    let (hip_cone, chest_cone, x, y, z) = if walking {(40,65,0.25,0.10,0.08)} else {(20,50,0.15,0.05,0.04)};
+    r["rig"]["constraints"]["pelvis"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":hip_cone,"twist":[-15,15],
+        "translation":[[-x,x],[-y,y],[-z,z]]});
+    r["rig"]["constraints"]["chest"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":chest_cone,"twist":[-20,20],
+        "translation":[[-x,x],[-0.03,0.03],[-z,z]]});
 }
 
 struct Built { glb: GlbAsset, report: Value }
@@ -103,6 +128,7 @@ fn a_crest_uses_the_same_tool_and_one_side_can_move_alone() {
 fn a_driver_blends_from_what_a_base_clip_is_doing() {
     let with = |tracks: Value| {
         let mut r = recipe(json!({}));
+        base_authority(&mut r,false);
         r["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": tracks});
         build(r).unwrap()
     };
@@ -119,6 +145,7 @@ fn a_segment_left_alone_may_move_and_the_next_still_finds_its_aim() {
     // Over a clip that swings the first segment, under a driver that leaves it alone.
     let swing = json!([[0, 0, 0, 0], [0.5, 50, 20, -30], [1, 0, 0, 0]]);
     let mut r = recipe(json!({}));
+    base_authority(&mut r,false);
     r["motion"]["drivers"]["fold"]["moves"]["pose:arm"] = json!([null, {"aim": [0.05, 0, 1], "face": [1, 0, 0]}, {"aim": [0.05, 0, -1], "face": [1, 0, 0]}]);
     let mut own = r.clone();
     r["motion"]["clips"]["act"] = json!({"base": "idle", "overlay": {"bone:arm_0_L.rotation": swing, "bone:arm_0_R.rotation": swing, "driver:fold": [[0, 1]]}});
@@ -146,9 +173,11 @@ fn a_segment_left_alone_may_move_and_the_next_still_finds_its_aim() {
 fn a_driver_at_zero_leaves_a_clip_as_it_was_springs_and_all() {
     let bytes = |overlay: Value| {
         let mut r = recipe(json!({}));
+        base_authority(&mut r,true);
         let bind = r["parts"][1]["mount"]["bind"].clone();
         r["limbs"].as_array_mut().unwrap().push(json!({"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind, "theta": -90},
-            "segments": [[0, 0, -0.2], [0, 0, -0.2], [0, 0, -0.2]], "radii": [0.04, 0.03, 0.02, 0.01]}));
+            "segments": [[0, 0, -0.2], [0, 0, -0.2], [0, 0, -0.2]], "radii": [0.04, 0.03, 0.02, 0.01],
+            "articulation":{"each":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":90,"twist":[-60,60]}}}));
         r["motion"]["drivers"]["curl"] = json!({"moves": {"bone:tail_1.rotation": [[0, 0, 0, 0], [1, 40, 0, 0]]}});
         r["motion"]["clips"]["act"] = json!({"base": "walk", "overlay": overlay});
         let b = build(r).unwrap();
@@ -184,6 +213,8 @@ fn renaming_a_limb_or_a_row_keeps_its_driver() {
     r = gb_tools::ops::apply_ops(&r, &[json!({"op": "rename", "uid": "arm", "to": "wing"}), json!({"op": "rename", "uid": "blade", "to": "quill"})]).unwrap().0;
     let moves = r["motion"]["drivers"]["fold"]["moves"].as_object().unwrap();
     assert!(moves.contains_key("pose:wing") && moves.contains_key("row:quill.rotation") && moves.len() == 2, "{moves:?}");
+    assert!(r["rig"]["constraints"].get("blade_1_L").is_none());
+    assert!(r["rig"]["constraints"]["quill_1_L"].is_object());
     build(r).unwrap();
 }
 

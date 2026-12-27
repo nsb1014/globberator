@@ -58,6 +58,24 @@ fn authored_contacts_reach_the_animator_and_the_export() {
     }
 }
 
+/// The two grasp actions deliberately articulate the placed tip hinge.
+/// Derive the authored axis from the test's explicit forward/up reference,
+/// not from the engine's reported actuator amplitude, and permit the
+/// intentionally chosen 35° turn of this pincer.
+fn grip_authority(r:&mut Recipe,forward:V3,up:V3){
+    let x=norm(cross(up,norm(forward)));
+    for (side,a) in [("L",x),("R",[x[0],-x[1],-x[2]])]{
+        r.0["rig"]["constraints"][format!("claw_tip_grip_{side}")]=json!({
+            "type":"hinge","axis":a,"min":0,"max":35});
+    }
+    // The grasp/regrip clips also deliberately reach and lift an arm.
+    r.0["limbs"][0]["articulation"]=json!({
+        "first":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]},
+        "joints":[{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]}],
+        "last":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":100,"twist":[-90,90]}
+    });
+}
+
 /// A grip turns about its own hinge on each side, as mirror images, and never
 /// leaves its pivot.
 #[test]
@@ -69,6 +87,7 @@ fn an_exported_grip_turns_about_its_placed_hinge_on_both_sides() {
     tip["forward"] = json!([0.4, 0.2, 0.9]);
     r.0["limbs"] = json!([{"uid": "claw", "role": "arm", "mount": r.0["limbs"][0]["mount"],
         "segments": [[0.16, -0.05, 0.04], [0.14, -0.03, 0.08]], "radii": [0.06, 0.05, 0.04], "tip": tip}]);
+    grip_authority(&mut r,[0.4,0.2,0.9],[0.,1.,0.]);
     let clips = vec!["grasp".to_string(), "regrip".into()];
     let result = build_asset(&r, &BuildOptions { voxel: Some(0.016), dense: true, clips: Some(clips), ..Default::default() }).unwrap();
     let glb = gb_gltf::Glb::parse(&result.glb).unwrap();
@@ -124,6 +143,7 @@ fn a_tilted_or_rolled_tip_exports_every_piece_in_the_frame_asked_for() {
         (tip["forward"], tip["up"]) = (json!(forward), json!(up));
         r.0["limbs"] = json!([{"uid": "claw", "role": "arm", "mount": r.0["limbs"][0]["mount"],
             "segments": [[0.16, -0.05, 0.04], [0.14, -0.03, 0.08]], "radii": [0.06, 0.05, 0.04], "tip": tip}]);
+        grip_authority(&mut r,forward,up);
         let result = build_asset(&r, &BuildOptions { voxel: Some(0.016), dense: true, clips: Some(vec!["grasp".into()]), ..Default::default() }).unwrap();
         let read = gb_render::scene::GlbAsset::load(&result.glb).unwrap();
         let rest = read.joint_positions(None, 0.0).unwrap();

@@ -16,6 +16,14 @@ fn recipe(clips: Value) -> Value {
     r["limbs"] = json!([
         {"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind(0.05), "theta": 90}, "segments": [[0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.05, 0.05, 0.04, 0.03]},
         {"uid": "feeler", "generator": "chain", "role": "appendage", "mirror": true, "mount": {"bind": bind(0.95), "theta": 60}, "segments": [[0.08, 0.05, 0.08], [0.02, 0.05, 0.08], [0, 0, 0.1]], "radii": [0.03, 0.03, 0.025, 0.02]}]);
+    // The mirrored-copy control intentionally drives both opposing
+    // shoulders, though the source only animates the left. Translation
+    // boxes mirror in X and the two central rotations permit either sign.
+    r["limbs"][1]["articulation"]["first"]=common::swing([1.,0.,0.],[0.,1.,0.],80.,[-50.,50.]);
+    common::intent(&mut r,"feeler_1_L",json!({"translation":[[0,0.03],[0,0.02],[0,0.01]]}));
+    common::intent(&mut r,"feeler_1_R",json!({"translation":[[-0.03,0],[0,0.02],[0,0.01]]}));
+    common::intent(&mut r,"chest",common::swing([0.,0.,1.],[0.,1.,0.],40.,[-20.,20.]));
+    common::intent(&mut r,"tail_1",json!({"type":"hinge","axis":[0,1,0],"min":-30,"max":30}));
     r["motion"] = json!({"clips": {"strike": {"length": 1.0, "tracks": {
         "bone:feeler_0_L.rotation": [[0, 0, 0, 0], [0.4, -20, 60, 10], [0.6, 30, -40, 0], [1, 10, 0, 0]],
         "bone:feeler_1_L.translation": [[0, 0, 0, 0], [0.5, 0.03, 0.02, 0.01], [1, 0, 0, 0]],
@@ -185,6 +193,15 @@ fn a_grip_comes_along() {
 fn what_cannot_be_mirrored_is_told() {
     let mut r = recipe(json!({"other": {"copy": "strike", "mirror": true}}));
     r["limbs"][1]["mirror"] = json!(false);
+    // Preserve the single arm's declared local translation, while removing
+    // only the two actual names that no longer exist in this fixture.
+    let defs=r["rig"]["constraints"].as_object_mut().unwrap();
+    let mut left=defs.shift_remove("feeler_1_L").unwrap();
+    defs.shift_remove("feeler_1_R").unwrap();
+    // A mirrored copy on this intentionally unpaired bone reflects the
+    // authored X displacement on the same bone. Author that exact range.
+    left["translation"][0]=json!([-0.03,0.03]);
+    defs.insert("feeler_1".into(),left);
     // One arm alone, off to the side, has nothing to give its motion to.
     for t in ["bone:feeler_0", "bone:feeler_1"] {
         let kind = if t.ends_with('0') { "rotation" } else { "translation" };
@@ -249,6 +266,11 @@ fn two_joints_never_take_the_same_opposite() {
     // Reeds with no side in their names: a clear pair, and two that crowd one place opposite a third.
     let reed = |id: &str, x: f64, z: f64| json!({"id": id, "parent": "chest", "at": [x, 0.15, z], "radius": 0.02});
     r["skeleton"] = json!({"joints": [reed("near", 0.2, 0.0), reed("far", -0.2, 0.0), reed("one", 0.1, 0.1), reed("two", 0.1, 0.101), reed("three", -0.1, 0.1005)]});
+    // Both sides of each potential mirror pair deliberately accept signed
+    // Z turns. Ambiguous pairing remains a distinct negative test.
+    for n in ["near","far","one","two","three"] {
+        common::intent(&mut r,n,json!({"type":"hinge","axis":[0,0,1],"min":-40,"max":40}));
+    }
     let turn = |d: f64| json!([[0, 0, 0, 0], [0.5, 0, 0, d], [1, 0, 0, 0]]);
     for (n, d) in [("near", 40.0), ("one", 30.0), ("two", 20.0), ("three", 10.0)] { r["motion"]["clips"]["strike"]["tracks"][format!("bone:{n}.rotation")] = turn(d); }
     let b = build(r).unwrap();
@@ -266,33 +288,40 @@ fn two_joints_never_take_the_same_opposite() {
 
 #[test]
 fn other_events_are_told_whenever_they_are_reached() {
-    let mut r = bodies::walker("sniffer");
-    r["motion"]["include"] = json!(["sniff"]);
-    let first = build(r.clone()).unwrap();
-    let list = |b: &Built, c: &str| -> Vec<Value> { b.row(c)["events"].as_array().unwrap().iter().filter(|e| e["type"] == "sniff").cloned().collect() };
+    // Copy handles non-contact events generically. A plain authored clip
+    // with synthetic observations exercises that transform without stock
+    // species-specific event generation or a new public event API.
+    let recipe = Recipe::from_value(recipe(json!({}))).unwrap();
+    let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+    let mut first = gb_motion::build_clips(&asset, &recipe, Some(&["strike".into()])).unwrap().remove(0);
+    let lasts = first.duration;
+    let all = vec![0.25, 0.72];
+    first.report["events"] = json!(all.iter().map(|&t| json!({"type":"marker","time":t,"phase":t/lasts})).collect::<Vec<_>>());
+    let list = |c: &gb_motion::Clip| -> Vec<Value> { c.report["events"].as_array().unwrap().iter().filter(|e| e["type"] == "marker").cloned().collect() };
     let at = |v: &[Value]| v.iter().map(|e| e["time"].as_f64().unwrap()).collect::<Vec<_>>();
-    let (lasts, all) = (first.lasts("sniff"), at(&list(&first, "sniff")));
     let e = all[0];
-    r["motion"]["clips"] = json!({"quick": {"copy": "sniff", "speed": 2, "mirror": true}, "undo": {"copy": "sniff", "speed": -1},
-        "crop": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e + 0.1]]}, "miss": {"copy": "sniff", "timing": [[0, 0], [0.2, 0.5 * e]]},
-        "wait": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e], [0.6, e], [0.8, e - 0.1]]}, "again": {"copy": "sniff", "timing": [[0, e - 0.1], [0.2, e + 0.1], [0.4, e - 0.1]]}});
-    r["motion"]["include"] = json!(["sniff", "quick", "undo", "crop", "miss", "wait", "again"]);
-    let b = build(r).unwrap();
-    let near = |c: &str, want: Vec<f64>| { let got = at(&list(&b, c)); assert!(got.len() == want.len() && got.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-4), "{c}: {got:?} {want:?}"); };
+    let specs = json!({"quick": {"copy": "strike", "speed": 2, "mirror": true}, "undo": {"copy": "strike", "speed": -1},
+        "crop": {"copy": "strike", "timing": [[0, e - 0.1], [0.2, e + 0.1]]}, "miss": {"copy": "strike", "timing": [[0, 0], [0.2, 0.5 * e]]},
+        "wait": {"copy": "strike", "timing": [[0, e - 0.1], [0.2, e], [0.6, e], [0.8, e - 0.1]]}, "again": {"copy": "strike", "timing": [[0, e - 0.1], [0.2, e + 0.1], [0.4, e - 0.1]]}});
+    let make = |name: &str| gb_motion::reuse::Copy::read(name, &specs[name]).unwrap().make(&asset, name, &first, 30.).unwrap().0;
+    let near = |c: &str, want: Vec<f64>| { let got = at(&list(&make(c))); assert!(got.len() == want.len() && got.iter().zip(&want).all(|(x, y)| (x - y).abs() < 1e-4), "{c}: {got:?} {want:?}"); };
     near("quick", all.iter().map(|t| t / 2.0).collect());
     near("undo", all.iter().rev().map(|t| lasts - t).collect());
     near("crop", vec![0.1]);
     near("miss", vec![]);
     near("wait", vec![0.2]);
     // There and back: once each way, as far from the turn as each other.
-    let twice = at(&list(&b, "again"));
+    let twice = at(&list(&make("again")));
     assert!(twice.len() == 2 && twice[0] < 0.2 && (twice[0] + twice[1] - 0.4).abs() < 1e-4, "{twice:?}");
 }
 
 #[test]
 fn a_body_with_no_spine_takes_copies_too() {
-    let r = json!({"format": "globberator.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
+    let mut r = json!({"format": "globberator.recipe", "body": common::star(6, false), "clay": {"voxel": 0.02}, "scale": {"metersPerUnit": 0.5},
         "motion": {"locomotion": "crawl", "include": ["crawl", "slow", "back"], "clips": {"slow": {"copy": "crawl", "length": 4}, "back": {"copy": "slow", "speed": -2, "mirror": true}}}});
+    for n in ["arm_0","arm_1","arm_2","arm_3","arm_4","arm_5"] {
+        common::intent(&mut r,n,common::swing([0.,1.,0.],[0.,0.,1.],20.,[0.,0.]));
+    }
     let b = build(r).unwrap();
     assert!((b.lasts("slow") - 4.0).abs() < 1e-6 && (b.lasts("back") - 2.0).abs() < 1e-6, "{}", b.report["clips"]);
     // The arms turn where they stand, so follow a point out along each; `x` is the side it leans to.

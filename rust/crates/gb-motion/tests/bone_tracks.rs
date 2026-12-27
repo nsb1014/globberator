@@ -23,23 +23,35 @@ fn walker() -> (Recipe, Asset) {
     built(bodies::walker("walker"))
 }
 
-/// The walker with shoulder blades that slide, a paw straight on the forearm,
-/// and a gallop that uses both.
-fn galloper() -> (Recipe, Asset) {
-    let mut v = bodies::walker("galloper");
+/// A deliberately mobile carrier with a paw directly on its two-span limb.
+fn carrier_control() -> (Recipe, Asset) {
+    let mut v = bodies::walker("carrier");
     let fore = &mut v["limbs"][0];
     fore["girdle"] = json!([-0.04, 0.15, -0.15]);
     fore["joints"] = json!(["upper", "lower"]);
     fore["segments"] = json!([[0.01, -0.24, -0.12], [0, -0.42, 0.08]]);
     fore["radii"] = json!([0.085, 0.06, 0.036]);
-    v["motion"] = json!({"include": ["run", "gallop"], "clips": {"gallop": {
-        "period": 0.4, "stride": 0.55, "duty": 0.21, "flex": {"amp": 30, "phase": 0.8},
-        "legs": {
-            "foreleg": {"girdleCycle": [[0, 0.08, -10], [0, -0.1, 15], [0.08, -0.02, 0], [0, 0.06, -8]],
-                "bendLimits": [10, 130], "curl": 90, "lift": 0.18},
-            "hindleg": {"pasternCycle": [-60, -10, 30, 5, -45, -70], "curl": 40, "lift": 0.11, "center": 0.15}
-        }
-    }}});
+    // The authored carrier moves and turns independently of its rigid
+    // limb spans. Declare the intended signed bend plane and carrier TRS.
+    let axis = norm(cross([0.01,-0.24,-0.12],[0.,-0.42,0.08]));
+    v["limbs"][0]["articulation"]["joints"] = json!([{"axis":axis,"bend":[10,130]}]);
+    for side in ["L","R"] {
+        v["rig"]["constraints"][format!("fore_girdle_{side}")] = json!({
+            "type":"hinge","axis":[1.,0.,0.],"min":-10,"max":10,
+            "translation":[[0,0],[-0.02,0],[0,0.02]]
+        });
+    }
+    v["motion"] = json!({"fps":60,"include":["gather","extend"],"clips":{
+        "gather":{"from":"rest","length":0.4,"loop":true,"ground":false,"tracks":{
+            "bone:fore_girdle_L.translation":[[0,0,0,0],[0.2,0,-0.02,0.02],[0.4,0,0,0]],
+            "bone:fore_girdle_R.translation":[[0,0,0,0],[0.2,0,-0.02,0.02],[0.4,0,0,0]],
+            "bone:fore_girdle_L.rotation":[[0,0,0,0],[0.2,6,0,0],[0.4,0,0,0]],
+            "bone:fore_girdle_R.rotation":[[0,0,0,0],[0.2,6,0,0],[0.4,0,0,0]]
+        }},
+        "extend":{"from":"rest","length":0.6,"ground":false,"tracks":{
+            "bone:hind_pastern_L.rotation":[[0,0,0,0],[0.3,-20,0,0],[0.6,0,0,0]]
+        }}
+    }});
     built(v)
 }
 
@@ -65,10 +77,24 @@ fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
             "flyer" => bodies::flyer(name),
             _ => bodies::swimmer(name),
         });
+        // The fly underlay intentionally rises to maintain wing clearance
+        // above the ground throughout its stroke. Only the root carrier
+        // may make that vertical movement, not an individual limb span.
+        if name == "flyer" {
+            recipe.0["rig"]["constraints"]["pelvis"]["translation"][1][1] = json!(0.65);
+        }
         let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
         let limb = rig.limbs.iter().find(|l| l.uid == uid).unwrap();
         let (parent, child) = (limb.bones[0], limb.bones[1]);
         let channel = format!("bone:{}.translation", rig.names[parent]);
+        // This test alone translates the root and delayed child. Declare
+        // precisely those two local X channels, independently of their
+        // existing articulated angular intent.
+        for i in [parent,child] {
+            recipe.0["rig"]["constraints"][&rig.names[i]] = json!({
+                "translation":[[0,0.1],[0,0],[0,0]]
+            });
+        }
         recipe.0["motion"]["clips"]["edited"] = json!({
             "base": base, "overlay": {
                 (channel): {
@@ -94,6 +120,13 @@ fn bone_overlays_follow_the_exported_hierarchy_in_all_modes() {
 #[test]
 fn actions_infer_duration_with_chain_delay_and_rotate_locally() {
     let (mut recipe, asset) = walker();
+    // The chain-delay control deliberately turns two trunk joints 60°
+    // about Z, independently of the stock gait's smaller trunk budget.
+    for n in ["spine1","spine2"] {
+        recipe.0["rig"]["constraints"][n] = json!({
+            "type":"hinge","axis":[0,0,1],"min":0,"max":60
+        });
+    }
     recipe.0["motion"]["clips"] = json!({
         "edited": {"tracks":{
             "bone:spine1.rotation": {"keys":[[0,0,0,0],[0.75,0,0,60]],"chain":["spine2"],"delay":0.25}
@@ -179,111 +212,98 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
 }
 
 #[test]
-fn named_gallop_gathers_and_extends_independently_of_run() {
-    let (mut recipe, asset) = galloper();
-    let clips = build_clips(&asset, &recipe, None).unwrap();
-    assert!(clips.iter().any(|c| c.name == "run"));
-    let c = clips.iter().find(|c| c.name == "gallop").unwrap();
-    assert_eq!(c.report["engine"], "quadruped");
-    assert_eq!(c.times.len(), 25);
-    let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
-    let paw = |uid| {
-        rig.limbs
-            .iter()
-            .find(|l| l.uid == uid)
-            .unwrap()
-            .bones
-            .last()
-            .copied()
-            .unwrap()
-    };
-    let (fore, hind) = (paw("fore"), paw("hind"));
-    let mut spans = vec![];
-    for &t in &c.times {
-        let (_, pos) = gb_motion::pose_at(&asset, Some(c), t.into());
-        spans.push(pos[fore][2] - pos[hind][2]);
-    }
-    assert!(spans.iter().any(|&s| s > 1.65), "{spans:?}");
-    assert!(spans.iter().any(|&s| s.abs() < 0.25), "{spans:?}");
-    let specs = &mut recipe.0["motion"]["clips"];
-    specs["run"] = json!({"period": 0.6});
-    let named = gb_motion::quadruped::clip_specs(&recipe);
-    assert_eq!(named["gallop"]["period"], json!(0.4));
-    recipe.0["motion"]["clips"]
-        .as_object_mut()
-        .unwrap()
-        .remove("gallop");
-    let legacy = gb_motion::quadruped::clip_specs(&recipe);
-    assert_eq!(legacy["gallop"]["period"], json!(0.6));
+fn named_direct_clips_keep_their_own_clock_and_motion() {
+    let (mut recipe, asset) = carrier_control();
+    let bake = |r: &Recipe| build_clips(&asset, r, None).unwrap();
+    let clips = bake(&recipe);
+    let gather = clips.iter().find(|c| c.name == "gather").unwrap();
+    let extend = clips.iter().find(|c| c.name == "extend").unwrap();
+    assert_eq!(gather.times.len(), 25);
+    assert!((gather.duration - 0.4).abs() < 1e-9);
+    assert!((extend.duration - 0.6).abs() < 1e-9);
+    let fore = asset.bone_index["fore_girdle_L"];
+    let (_, a) = gb_motion::pose_at(&asset, Some(gather), 0.);
+    let (_, b) = gb_motion::pose_at(&asset, Some(gather), 0.2);
+    let (_, c) = gb_motion::pose_at(&asset, Some(extend), 0.3);
+    assert!(len(sub(sub(b[fore], a[fore]), [0.,-0.02,0.02])) < 1e-5);
+    assert!(len(sub(c[fore], a[fore])) < 1e-5);
+    recipe.0["motion"]["clips"]["extend"]["length"] = json!(0.9);
+    let after = bake(&recipe);
+    let again = after.iter().find(|c| c.name == "gather").unwrap();
+    assert_eq!(again.times, gather.times);
+    assert_eq!(format!("{:?}",again.tracks),format!("{:?}",gather.tracks));
+    assert!((after.iter().find(|c| c.name == "extend").unwrap().duration - 0.9).abs() < 1e-9);
 }
 
 #[test]
-fn gait_bakes_moving_carriers_before_ik_and_respects_authored_flexion() {
-    let (mut recipe, asset) = galloper();
-    let gallop = ["gallop".into()];
-    let clip = build_clips(&asset, &recipe, Some(&gallop))
-        .unwrap()
-        .remove(0);
-    let params = &recipe.0["motion"]["clips"]["gallop"]["legs"]["foreleg"];
-    let limits = &params["bendLimits"];
+fn explicit_carrier_tracks_are_local_and_keep_declared_flexion() {
+    let (recipe, asset) = carrier_control();
+    let clip = build_clips(&asset, &recipe, Some(&["gather".into()])).unwrap().remove(0);
     for side in ["L", "R"] {
         let bone = |name| asset.bone_index[&format!("fore_{name}_{side}")];
         assert_eq!(asset.bones[bone("paw")].parent, Some(bone("lower")));
-        assert!(asset
-            .bone_index
-            .contains_key(&format!("hind_pastern_{side}")));
         let shift = translation(&clip, bone("girdle"));
         assert_eq!(shift.first(), shift.last());
         assert!(shift.iter().any(|t| t != &shift[0]));
+        // The carrier's explicit motion must not change a rigid span length
+        // or the authored bind flexion. No implicit gait pose is laid under it.
+        let (_, rest) = gb_motion::pose_at(&asset, None, 0.);
+        let (ra,rb,rc) = (rest[bone("upper")],rest[bone("lower")],rest[bone("paw")]);
+        let rest_flex = dot(norm(sub(rb,ra)),norm(sub(rc,rb))).clamp(-1.,1.).acos().to_degrees();
         for &time in &clip.times {
             let (_, p) = gb_motion::pose_at(&asset, Some(&clip), time.into());
-            let (a, b, c) = (p[bone("upper")], p[bone("lower")], p[bone("paw")]);
-            let flex = dot(norm(sub(b, a)), norm(sub(c, b)))
-                .clamp(-1., 1.)
-                .acos()
-                .to_degrees();
-            assert!(
-                flex >= limits[0].as_f64().unwrap() - 0.001
-                    && flex <= limits[1].as_f64().unwrap() + 0.001,
-                "{side} at {time}: {flex}"
-            );
+            let (a,b,c) = (p[bone("upper")],p[bone("lower")],p[bone("paw")]);
+            let flex = dot(norm(sub(b,a)),norm(sub(c,b))).clamp(-1.,1.).acos().to_degrees();
+            assert!(flex >= 10. - 0.001 && flex <= 130. + 0.001, "{side} at {time}: {flex}");
+            assert!((flex-rest_flex).abs() < 0.001, "{side} at {time}: {flex} vs {rest_flex}");
+            assert!((len(sub(b,a))-len(sub(rb,ra))).abs() < 1e-5);
+            assert!((len(sub(c,b))-len(sub(rc,rb))).abs() < 1e-5);
         }
-        assert!(
-            clip.report["legs"][format!("fore_{side}")]["stanceError"]
-                .as_f64()
-                .unwrap()
-                < 1e-5
-        );
     }
-    // The first sample applies even during stance. The paw stays planted.
-    let (_, p) = gb_motion::pose_at(&asset, Some(&clip), 0.);
-    let leg = sub(
-        p[asset.bone_index["hind_paw_L"]],
-        p[asset.bone_index["hind_pastern_L"]],
-    );
-    let angle = (-leg[2]).atan2(-leg[1]).to_degrees();
-    let first = recipe.0["motion"]["clips"]["gallop"]["legs"]["hindleg"]["pasternCycle"][0]
-        .as_f64()
-        .unwrap();
-    assert!((angle - first).abs() < 0.01, "{angle} vs {first}");
-    assert!(
-        clip.report["legs"]["hind_L"]["stanceError"]
-            .as_f64()
-            .unwrap()
-            < 1e-5
-    );
-
-    recipe.0["motion"]["clips"]["gallop"]["legs"]["foreleg"]["girdleCycle"] = json!([[0, 0, 0]]);
-    let err = build_clips(&asset, &recipe, Some(&gallop)).unwrap_err();
-    assert!(err.to_string().contains("girdleCycle"));
+    // The retired implicit carrier and pastern cycles must fail explicitly;
+    // neither one can silently fall back to an unrelated motion.
+    let mut recipe = recipe;
+    for (key, value) in [
+        ("period",json!(0.4)),
+        ("legs",json!({"foreleg":{"girdleCycle":[[0,0.08,-10],[0,-0.1,15]]}})),
+        ("legs",json!({"hindleg":{"pasternCycle":[-60,-10,30,5,-45,-70]}})),
+        ("headNod",json!({"amp":3,"bias":11}))
+    ] {
+        recipe.0["motion"]["clips"]["old"] = json!({(key):value});
+        let err = build_clips(&asset,&recipe,Some(&["old".into()])).unwrap_err().to_string();
+        assert!(err.contains("motion.legacyControls") && err.contains(&format!("motion.clips.old.{key}")), "{err}");
+    }
 }
 
 #[test]
-fn default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs() {
+fn explicit_moving_carrier_is_applied_before_scene_hold() {
+    let (mut recipe,asset) = carrier_control();
+    // Exactly the same moving carrier, now with the generic hold on one
+    // limb. The other side remains an independently moving control.
+    recipe.0["motion"]["clips"]["gather"]["ops"] = json!([
+        {"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":0.4,"turn":true}
+    ]);
+    let clip = build_clips(&asset,&recipe,Some(&["gather".into()])).unwrap().remove(0);
+    let h = &clip.report["holds"][0];
+    assert_eq!(h["reached"],true,"{h}");
+    let (_,rest) = gb_motion::pose_at(&asset,Some(&clip),0.);
+    let left = asset.bone_index["fore_paw_L"];
+    let right = asset.bone_index["fore_paw_R"];
+    let carrier = asset.bone_index["fore_girdle_L"];
+    for &time in &clip.times {
+        let (_,p) = gb_motion::pose_at(&asset,Some(&clip),time.into());
+        assert!(len(sub(p[left],rest[left])) < 1e-5,"left pin at {time}: {h}");
+    }
+    let (_,mid) = gb_motion::pose_at(&asset,Some(&clip),0.2);
+    assert!(len(sub(mid[carrier],rest[carrier])) > 0.01);
+    assert!(len(sub(mid[right],rest[right])) > 0.01);
+}
+
+#[test]
+fn declared_hock_direction_survives_shortened_legs() {
     let mut recipe = walker().0;
-    for fitted in [false, true] {
+    for fitted in [false,true] {
         if fitted {
-            // Shorter legs whose hip stands ahead of the paw.
             recipe.0["limbs"][0]["rootOffset"] = json!([0., 0.003, -0.123]);
             recipe.0["limbs"][0]["segments"] = json!([
                 [0.009, -0.194, -0.018],
@@ -296,60 +316,54 @@ fn default_trot_keeps_the_hock_behind_the_shank_on_shortened_legs() {
                 [-0.006, -0.203, 0.006]
             ]);
         }
-        let asset = assemble(
-            &recipe,
-            &AssembleOptions {
-                voxel: Some(0.02),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let clip = build_clips(&asset, &recipe, Some(&["trot".into()]))
-            .unwrap()
-            .remove(0);
-        for side in ["L", "R"] {
-            assert!(
-                clip.report["legs"][format!("hind_{side}")]["stanceError"]
-                    .as_f64()
-                    .unwrap()
-                    < 1e-5
-            );
+        // The designed hock bends in its negative-X plane. Here the test
+        // authors that turn on both sides rather than asking a role preset
+        // to invent a gait (or silently turning an undeclared joint).
+        recipe.0["limbs"][1]["articulation"]["joints"] = json!([
+            null, {"type":"hinge","axis":[1,0,0],"min":-25,"max":0}
+        ]);
+        recipe.0["motion"]["clips"]["bend"] = json!({"from":"rest","length":1,"loop":true,"ground":false,"tracks":{
+            "bone:hind_pastern_L.rotation":[[0,0,0,0],[0.5,-25,0,0],[1,0,0,0]],
+            "bone:hind_pastern_R.rotation":[[0,0,0,0],[0.5,-25,0,0],[1,0,0,0]]
+        }});
+        let asset = assemble(&recipe,&AssembleOptions{voxel:Some(0.02),..Default::default()}).unwrap();
+        let clip = build_clips(&asset,&recipe,Some(&["bend".into()])).unwrap().remove(0);
+        for side in ["L","R"] {
             for i in 0..96 {
                 let time = clip.duration * i as f64 / 96.;
-                let (_, p) = gb_motion::pose_at(&asset, Some(&clip), time);
+                let (_,p) = gb_motion::pose_at(&asset,Some(&clip),time);
                 let joint = |name| p[asset.bone_index[&format!("hind_{name}_{side}")]];
-                let thigh = sub(joint("lower"), joint("upper"));
-                let shank = sub(joint("pastern"), joint("lower"));
-                let foot = sub(joint("paw"), joint("pastern"));
-                assert!(
-                    thigh[1] < 0. && cross(shank, foot)[0] < 0.,
-                    "hind_{side} at {time}, fitted={fitted}"
-                );
+                let thigh = sub(joint("lower"),joint("upper"));
+                let shank = sub(joint("pastern"),joint("lower"));
+                let foot = sub(joint("paw"),joint("pastern"));
+                assert!(thigh[1] < 0. && cross(shank,foot)[0] < 0., "hind_{side} at {time}, fitted={fitted}");
             }
         }
     }
 }
 
 #[test]
-fn trot_head_carriage_does_not_change_the_foot_solve() {
+fn explicit_trot_head_carriage_does_not_change_the_foot_solve() {
     let (mut recipe, asset) = walker();
-    recipe.0["motion"]["clips"] = json!({"trot": {"headNod": {"amp": 3, "harmonic": 2, "bias": 11}}});
+    let gait = json!({"groups":"alternating","duty":0.65,"frequencyHz":1.2,"stride":0.14});
+    recipe.0["motion"]["clips"] = json!({"trot":{"gait":gait,"overlay":{
+        "bone:neck1.rotation":[[0,11,0,0],[0.5,14,0,0],[1,11,0,0]]
+    }}});
     let trot = ["trot".into()];
-    let bake = |r: &Recipe| build_clips(&asset, r, Some(&trot)).unwrap().remove(0);
+    let bake = |r:&Recipe| build_clips(&asset,r,Some(&trot)).unwrap().remove(0);
     let relaxed = bake(&recipe);
-    recipe.0["motion"]["clips"]["trot"]["headNod"]
-        .as_object_mut()
-        .unwrap()
-        .remove("bias");
+    recipe.0["motion"]["clips"]["trot"]["overlay"] =
+        json!({"bone:neck1.rotation":[[0,0,0,0],[0.5,3,0,0],[1,0,0,0]]});
     let neutral = bake(&recipe);
     let head = asset.bone_index["head"];
+    assert_eq!(relaxed.times,neutral.times);
     for &time in &relaxed.times {
-        let (_, a) = gb_motion::pose_at(&asset, Some(&relaxed), time.into());
-        let (_, b) = gb_motion::pose_at(&asset, Some(&neutral), time.into());
+        let (_,a) = gb_motion::pose_at(&asset,Some(&relaxed),time.into());
+        let (_,b) = gb_motion::pose_at(&asset,Some(&neutral),time.into());
         assert!(a[head][1] < b[head][1]);
-        for name in ["fore_paw_L", "fore_paw_R", "hind_paw_L", "hind_paw_R"] {
+        for name in ["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"] {
             let i = asset.bone_index[name];
-            assert_eq!(a[i], b[i]);
+            assert_eq!(a[i],b[i]);
         }
     }
 }
@@ -360,18 +374,18 @@ fn report_dispatch_before_baking_without_changing_the_walk() {
     let walk = ["walk".to_string()];
     let before = build_clips(&asset, &recipe, Some(&walk)).unwrap();
     recipe.0["motion"]["clips"]["walk"] = json!({"period":9.0});
-    let after = build_clips(&asset, &recipe, Some(&walk)).unwrap();
-    let report = &after[0].report["dispatch"];
-    assert_eq!(report["reason"], "stock animator");
-    assert_eq!(report["unused"], json!(["/motion/clips/walk/period"]));
+    let err = build_clips(&asset, &recipe, Some(&walk)).unwrap_err().to_string();
+    assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
+    let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap().to_string();
+    assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
+    recipe.0["motion"]["clips"].as_object_mut().unwrap().remove("walk");
+    let after = build_clips(&asset,&recipe,Some(&walk)).unwrap();
     assert_eq!(before[0].times, after[0].times);
     assert_eq!(format!("{:?}",before[0].tracks),format!("{:?}",after[0].tracks));
-    let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap();
-    assert!(err.to_string().contains("/motion/clips/walk/period"));
     recipe.0["motion"]["clips"]["walk"] = json!({"base":"walk","style":{"frequency":1.2}});
     let (_,plans) = gb_motion::dispatch::select(&asset,&recipe,Some(&["walk".into(),"trot".into()]),true).unwrap();
     assert_eq!(plans[0].report["reason"],"authored base");
-    assert_eq!(plans[1].report["engine"],"quadruped");
+    assert_eq!(plans[1].report["engine"],"animator");
 }
 
 #[test]
@@ -416,6 +430,12 @@ fn neutral_plant_checks_authored_pose_without_inventing_other_supports() {
     let leg = rig.limbs.iter().find(|l| l.key == "fore_L").unwrap();
     let below = rig.rest[*leg.bones.last().unwrap()][1] + leg.sole_local[1];
     let track = format!("bone:{}.translation", rig.names[leg.bones[0]]);
+    // The two direct controls deliberately move the limb root vertically:
+    // first to the measured plane, then 0.15 above it. No other joint
+    // displacement is permitted. The latter must fail the plant check,
+    // not an unrelated motion-range check.
+    recipe.0["rig"]["constraints"][&rig.names[leg.bones[0]]]["translation"] =
+        json!([[0,0],[(-below).min(0.),(0.15-below).max(0.)],[0,0]]);
     recipe.0["motion"]["clips"]["direct"] = json!({"from":"rest","length":1,"loop":true,"ground": true,
         "tracks": {(track.clone()): [[0,0,-below,0],[1,0,-below,0]]},
         "ops":[{"id":"plant","op":"plant","limb":"fore_L","at":0.0}]});
@@ -433,6 +453,7 @@ fn neutral_plant_checks_authored_pose_without_inventing_other_supports() {
 #[test]
 fn neutral_body_keys_and_scene_hold_work_together() {
     let (mut recipe, asset) = walker();
+    recipe.0["rig"]["constraints"]["chest"]["translation"] = json!([[0,0],[-0.03,0],[0,0]]);
     recipe.0["motion"]["clips"]["shift"] = json!({"from":"rest","length":2,"loop":true,
         "tracks":{"bone:chest.translation":[[0,0,0,0],[1,0,-0.03,0],[2,0,0,0]]},
         "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]});
@@ -454,6 +475,10 @@ fn explicit_path_pins_in_world_and_rejects_sliding_support() {
     let leg = rig.limbs.iter().find(|l| l.key == "fore_L").unwrap();
     let below = rig.rest[*leg.bones.last().unwrap()][1] + leg.sole_local[1];
     let track = format!("bone:{}.translation", rig.names[leg.bones[0]]);
+    // Later controls deliberately place this support on the measured
+    // floor plane before comparing moving-root drift with a scene hold.
+    recipe.0["rig"]["constraints"][&rig.names[leg.bones[0]]]["translation"] =
+        json!([[0,0],[(-below).min(0.),(-below).max(0.)],[0,0]]);
     let path = json!([[0,0,0,0,0],[1,0.015,0,-0.02,4],[2,0.03,0,-0.04,8]]);
     recipe.0["motion"]["clips"]["travel"] = json!({"from":"rest","length":2,"rootMotion":path,
         "ops":[{"id":"pin","op":"hold","limb":"fore_L","to":"scene","end":2,"turn":true}]});

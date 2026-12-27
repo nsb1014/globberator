@@ -6,12 +6,17 @@ fn rig() -> Value {
     let mut r=gb_tools::ops::new_recipe("branched_fit","blank").unwrap();
     r["scale"]=json!({"metersPerUnit":0.8});
     r["clay"]["voxel"]=json!(0.018);
+    // This specific shared-branch fixture intentionally compares unrestricted
+    // three-axis chest motion with constrained child hinges, and an
+    // unobserved, independently authored free tag. Keep their explicit
+    // reference frames rather than treating omission as a free joint.
+    common::intent(&mut r,"chest",common::free());
     r["skeleton"]=json!({"joints":[
         {"id":"a","parent":"chest","at":[0.18,0.02,0.03],"constraint":{"type":"hinge","axis":[0,0,1],"min":-35,"max":35}},
         {"id":"a_tip","parent":"a","at":[0.17,-0.08,0.04]},
         {"id":"b","parent":"chest","at":[-0.14,0.03,0.07],"constraint":{"type":"hinge","axis":[1,0,0],"min":-25,"max":40}},
         {"id":"b_tip","parent":"b","at":[-0.07,-0.2,0.1]},
-        {"id":"tag","parent":"pelvis","at":[0.07,0.04,-0.08]}
+        {"id":"tag","parent":"pelvis","at":[0.07,0.04,-0.08],"constraint":common::free()}
     ]});
     r["motion"]=json!({"fps":60,"include":["act","other"],"clips":{
         "act":{"from":"rest","length":1.2,"loop":false,"ground":false,"tracks":{
@@ -95,7 +100,7 @@ fn fits_shared_branch_and_root_to_observed_motion() {
     assert_eq!(limits["unconstrainedRotations"],json!(["chest","tag"]));
     let row=|n|limits["byBone"].as_array().unwrap().iter().find(|r|r["bone"]==n).unwrap();
     assert_eq!(row("chest")["limit"],"free");
-    assert_eq!(row("chest")["source"],"none");
+    assert_eq!(row("chest")["source"],"rig.constraints");
     assert_eq!(row("chest")["fitControlActive"],true);
     assert_eq!(row("chest")["constraintChecked"],false);
     assert!(row("chest")["offDegrees"].is_null());
@@ -224,14 +229,14 @@ fn selected_limit_check_distinguishes_free_and_resolved_swing_without_new_gate()
     let limits=&v["selectedLimitCheck"];
     assert_eq!(v["candidateWritten"],true);
     assert_eq!(v["rigEvaluation"],"assembled");
-    assert_eq!(limits["withinTolerance"],true);
+    assert!(limits["withinTolerance"].is_null() && limits["worstDegrees"].is_null());
     assert_eq!(limits["constrainedCheckedCount"],0);
     assert_eq!(limits["unconstrainedRotations"],json!(["chest"]));
     assert_eq!(limits["byBone"][0]["constraintChecked"],false);
     assert!(limits["byBone"][0]["offDegrees"].is_null());
     // A genuine resolved swing advertises its numerical bounds; the
     // generated candidate is still checked under the same existing rule.
-    r["skeleton"]["joints"][0]["constraint"]=json!({"type":"swing","axis":[0,0,1],"cone":80,"twist":[-90,90]});
+    r["skeleton"]["joints"][0]["constraint"]=json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":80,"twist":[-90,90]});
     free["rotations"]=json!(["a"]);
     free["landmarks"]=json!({"a":{"bone":"a_tip"}});
     free["samples"]=json!([{"time":0.0,"points":{"a":o["samples"][0]["points"]["a"]}}]);
@@ -341,7 +346,7 @@ fn angle_basis(a: [V3;3], b: [V3;3]) -> f64 {
 #[test]
 fn noisy_nearly_straight_chain_preserves_rotation_quality() {
     let mut r=rig();
-    r["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    r["skeleton"]["joints"][0]["constraint"]=common::free();
     r["skeleton"]["joints"][1]["at"]=json!([0.27,0.,0.]);
     r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id":"a_end","parent":"a_tip","at":[0.22,0.004,0.]}));
     let mut known=r.clone();
@@ -406,7 +411,12 @@ fn inactive_default_tail_is_allowed_but_active_one_shot_dynamics_are_named() {
     let mut r=rig();
     r["limbs"]=json!([{"uid":"tail","generator":"chain","role":"tail","mirror":false,
         "mount":{"bind":["r0","r1",0.05],"theta":90},
-        "segments":[[0.0,0.0,-0.15],[0.0,0.0,-0.15],[0.0,0.0,-0.15]],"radii":[0.05,0.05,0.04,0.03]}]);
+        "segments":[[0.0,0.0,-0.15],[0.0,0.0,-0.15],[0.0,0.0,-0.15]],"radii":[0.05,0.05,0.04,0.03],
+        // The authored 30° root turn plus the tail solver's explicit 10°
+        // deviation cap; only the actual simulated links have a range.
+        "articulation":{"first":common::swing([0.,0.,-1.],[0.,1.,0.],42.,[-15.,15.]),
+            "joints":[common::swing([0.,0.,-1.],[0.,1.,0.],12.,[-12.,12.]),
+                      common::swing([0.,0.,-1.],[0.,1.,0.],12.,[-12.,12.])]}}]);
     r["motion"]["clips"]["act"]["tracks"]["bone:tail_0.rotation"]=json!([[0,0,0,0],[0.6,0,30,0],[1.2,0,0,0]]);
     let mut disabled=r.clone();disabled["limbs"][0]["dynamics"]=json!(false);
     // Same actual one-shot local channels and geometry with an ordinary
@@ -760,7 +770,8 @@ fn unavailable_image_midpoints_are_advisory_but_observed_depth_is_strict() {
     assert!(mid["afterRmsPx"].is_number());
     assert_eq!(mid["byView"]["front"]["beforeUnavailable"],1);
     assert_eq!(mid["byLandmark"]["pelvis"]["afterMeasured"],1);
-    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    assert!(v["selectedLimitCheck"]["withinTolerance"].is_null());
+    assert_eq!(v["selectedLimitCheck"]["constrainedCheckedCount"],0);
     assert!(v["selectedLimitCheck"]["sampleCount"].as_u64().unwrap()>2);
     assert!(out.join("recipe.json").exists());
 
@@ -816,7 +827,8 @@ fn candidate_only_unavailable_midpoint_is_also_advisory() {
         "cameras":{"oblique":oblique,"side":side},"samples":samples});
     let (v,_)=invoke(&source,&spec,"landmark-fit-candidate-invalid-midpoint").unwrap();
     assert_eq!(v["candidateWritten"],true);
-    assert_eq!(v["selectedLimitCheck"]["withinTolerance"],true);
+    assert!(v["selectedLimitCheck"]["withinTolerance"].is_null());
+    assert_eq!(v["selectedLimitCheck"]["constrainedCheckedCount"],0);
     let row=v["midpoints"][0]["landmarks"].as_array().unwrap().iter().find(|r|r["view"]=="oblique").unwrap();
     assert_eq!(v["midpoints"][0]["time"],0.3);
     assert!(row["beforeResidualPx"].is_number()&&row["beforeProjectionUnavailable"].is_null());
@@ -833,7 +845,7 @@ fn candidate_only_unavailable_midpoint_is_also_advisory() {
 #[test]
 fn calibrated_noisy_nearly_straight_chain_preserves_rotation_quality() {
     let mut r=rig();
-    r["skeleton"]["joints"][0].as_object_mut().unwrap().remove("constraint");
+    r["skeleton"]["joints"][0]["constraint"]=common::free();
     r["skeleton"]["joints"][1]["at"]=json!([0.27,0.,0.]);
     r["skeleton"]["joints"].as_array_mut().unwrap().push(json!({"id":"a_end","parent":"a_tip","at":[0.22,0.004,0.]}));
     let mut known=r.clone();
@@ -1047,7 +1059,7 @@ fn periodic_samples(target:&gb_tools::BuildResult,marks:&Value,image:bool)->Valu
 fn periodic_free_rotation_fits_shared_boundary_in_actual_scene_and_images() {
     for (label,travel,image) in [("local",false,false),("travel",true,false),("calibrated",true,true)] {
         let mut r=periodic_rig(travel);
-        r["skeleton"]["joints"][0].as_object_mut().unwrap().shift_remove("constraint");
+        r["skeleton"]["joints"][0]["constraint"]=common::free();
         let mut known=r.clone();
         // Noncommuting axes, unequal key spacing and nonzero boundary motion.
         known["motion"]["clips"]["act"]["tracks"]["bone:a.rotation"]=json!({"keys":[[0,4,8,-12],[0.25,12,14,-25],[0.6,-12,6,14],[0.95,-7,1,8],[1.2,4,8,-12]],"interpolation":"continuous"});
@@ -1322,6 +1334,7 @@ fn grounded_fit_preserves_actual_support_while_root_or_joints_move() {
         assert_eq!(actual.glb.json["meshes"].as_array().unwrap().len(),3);
         let floor=b.report["groundShift"].as_f64().unwrap()*0.8;
         let requested=&anchors["plant"];
+        assert!(v["contactConstraints"]["after"]["plants"][0]["markers"][0]["targetHeightAboveFloorM"].as_f64().unwrap().abs()<1e-6);
         assert!(floor.abs()>0.001);
         assert!((floor+v["contactConstraints"]["after"]["floorYM"].as_f64().unwrap()).abs()<1e-7);
         let mut worst=0f64;
@@ -1350,6 +1363,43 @@ fn grounded_fit_preserves_actual_support_while_root_or_joints_move() {
         println!("grounded {label}: actual 3LOD key/midpoint max anchor error {worst:.6}m, typed contacts verified");
         assert!(worst<0.01,"{v:#}");
         std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
+    }
+}
+
+#[test]
+fn explicit_positive_micrometre_sole_target_preserves_actual_plant_contract(){
+    let (_,source,anchors,target)=grounded_fixture();
+    let mut o=grounded_observations(&target,&anchors,json!(["a"]),true);
+    for kind in ["positionM","heelM","toeM"]{
+        let y=o["contactAnchors"]["plant"][kind][1].as_f64().unwrap();
+        o["contactAnchors"]["plant"][kind][1]=json!(y+0.00005);
+    }
+    let (v,dir)=invoke(&source,&o,"landmark-grounded-positive-height").unwrap();
+    assert_eq!(v["candidateWritten"],true,"{v:#}");
+    assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],true);
+    let plant=&v["contactConstraints"]["after"]["plants"][0];
+    let row=&plant["markers"][0];
+    assert!((row["targetHeightAboveFloorM"].as_f64().unwrap()-0.00005).abs()<1e-6);
+    let b=built(&common::read_json(&dir.join("recipe.json")));
+    let actual=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let mut sampled=[f64::INFINITY,f64::NEG_INFINITY];
+    for k in 12..=48{
+        let joints=actual.joint_transforms(Some("act"),k as f64/60.).unwrap();
+        let y=joints.iter().find(|j|j.name=="socket_probe").unwrap().position[1];
+        sampled[0]=sampled[0].min(y);sampled[1]=sampled[1].max(y);
+    }
+    let got: [f64;2]=serde_json::from_value(row["actualHeightAboveFloorRangeM"].clone()).unwrap();
+    assert!(len([got[0]-sampled[0],got[1]-sampled[1],0.])<1e-6,"{got:?} vs {sampled:?}");
+    assert!(row["maxHeightErrorM"].as_f64().unwrap()<1e-4,"{row}");
+    let checks=gb_tools::gates::export_clip_gates(&actual,&["act".to_owned()]).unwrap();
+    assert!(checks["clips"]["act"]["failures"].as_array().unwrap().iter()
+        .all(|r|r["gate"]!="skin stays above the floor"),"{checks}");
+    let floor=v["contactConstraints"]["after"]["floorYM"].as_f64().unwrap();
+    let bound=plant["heightToleranceM"].as_f64().unwrap();
+    for (name,height) in [("below",-0.00005),("above",bound+0.0001)]{
+        o["contactAnchors"]["plant"]["positionM"][1]=json!(floor+height);
+        let e=invoke(&source,&o,&format!("landmark-grounded-height-{name}")).unwrap_err().to_string();
+        assert!(e.contains("recipeWorld floor Y")&&e.contains("positive plant height bound"),"{e}");
     }
 }
 
@@ -1415,6 +1465,7 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],false);
     assert_eq!(v["contactConstraints"]["anchorsMet"],false);
     assert!(v["contactConstraints"]["candidateTypedContactError"].is_string());
+    assert!(v["next"].as_str().unwrap().contains("contactConstraints.candidateTypedContactError"));
     assert!(v["contactConstraints"]["after"]["plants"][0]["markers"][0]["maxLateralAnchorErrorM"].as_f64().unwrap()>0.03);
     // Wrong floor, unknown or missing anchor ids and non-support socket
     // identity all refuse rather than silently skip a plant.
@@ -1838,7 +1889,8 @@ fn free_fit_uses_actual_mesh_centered_pivots_not_nominal_layout(){
         "mount":{"bind":["r0","r1",0.25],"theta":-22,"frame":"world","depth":0.8},
         "segments":[[0.,-0.2,0.07],[0.,-0.18,-0.08],[0.,-0.09,0.08]],
         "radii":[0.095,0.075,0.045,0.035],"rootBlend":0.05,
-        "joints":["upper","middle","lower"],"terminal":"tip"}]);
+        "joints":["upper","middle","lower"],"terminal":"tip",
+        "articulation":{"first":common::free()}}]);
     let draft=gb_rig::asset::draft(&Recipe::from_value(r.clone()).unwrap()).unwrap();
     let names=draft.layout.limbs.iter().find(|(_,l)|l.uid=="lever").unwrap().1.bones.clone();
     let rest=built(&r);
@@ -2033,6 +2085,9 @@ fn directional_missing_confidence_and_coincident_source_do_not_invent_measuremen
 fn directional_target_pair_degeneracy_and_image_mode_are_refused() {
     let mut r=rig();
     r["skeleton"]["joints"][1]["at"]=json!([0.25,0.,0.]);
+    // This intentionally malformed *direction pair* must be coincident
+    // because of valid authorized translation, not an undeclared movement.
+    common::intent(&mut r,"a_tip",json!({"translation":[[-0.25,0.],[0,0],[0,0]]}));
     r["motion"]["clips"]["act"]["tracks"]["bone:a_tip.translation"]=json!([[0,-0.25,0,0],[1.2,-0.25,0,0]]);
     let o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],"rotations":["a"],
         "landmarks":{"base":{"bone":"a","fitPosition":false},"tip":{"bone":"a_tip","fitPosition":false}},
@@ -2115,6 +2170,9 @@ fn generated_hinge_fixture(mount:bool,straight:bool)->Value {
         "joints":["upper","middle","lower"],"terminal":"tip"});
     if mount {
         limb["bendLimits"]=json!([[18,68]]);
+        // Straight unresolved-axis negative control deliberately has no
+        // axis. The motion control explicitly declares its signed axis.
+        if !straight {limb["articulation"]=json!({"joints":[{"axis":[1,0,0]},null]});}
     }else{
         limb["articulation"]=json!({"joints":[{"type":"hinge","axis":[1,0,0],"bend":[18,68]},{}]});
     }
@@ -2163,8 +2221,11 @@ fn generated_hinge_fit_uses_actual_auto_pivot_reference_and_calibrated_mount_loo
         let keys=json!([[0,5.-actual,0,0],[0.6,82.-actual,0,0],[1.2,5.-actual,0,0]]);
         target["motion"]["clips"]["act"]["tracks"][format!("bone:{}.rotation",names[1])]=
             json!({"keys":keys,"interpolation":"continuous"});
-        // This known capture deliberately requests bends outside the target
-        // anatomical range; constrained fitting must stop at the actual bound.
+        // The independent known capture intentionally has a wider range
+        // than the target rig. Its actual GLB is valid under its own intent;
+        // the target still must stop at 18..68 degrees.
+        if mount {target["limbs"][0]["bendLimits"]=json!([[0,100]]);}
+        else {target["limbs"][0]["articulation"]["joints"][0]["bend"]=json!([0,100]);}
         let b=built(&target);
         let known=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
         let floor=b.report["groundShift"].as_f64().unwrap()*0.37;
@@ -2217,7 +2278,7 @@ fn generated_hinge_fit_uses_actual_auto_pivot_reference_and_calibrated_mount_loo
 }
 
 #[test]
-fn declared_bend_without_resolved_axis_uses_actual_rig_but_remains_unverified() {
+fn declared_bend_without_resolved_axis_refuses_motion_fit_selection() {
     let r=generated_hinge_fixture(true,true);
     let b=built(&r);
     let a=gb_rig::asset::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
@@ -2227,15 +2288,8 @@ fn declared_bend_without_resolved_axis_uses_actual_rig_but_remains_unverified() 
     let p=sub(j.iter().find(|j|j.name==names[2]).unwrap().position,[0.,a.ground*0.37,0.]);
     let o=json!({"units":"meters","frame":"recipeWorld","clip":"act","interval":[0,1.2],
         "rotations":[names[1]],"landmarks":{"tip":{"bone":names[2]}},"samples":[{"time":0.,"points":{"tip":{"position":p}}}]});
-    let (v,_)=invoke(&r,&o,"landmark-generated-unresolved-axis").unwrap();
-    assert_eq!(v["candidateWritten"],true,"{v:#}");
-    assert_eq!(v["rigEvaluation"],"assembled");
-    let limits=&v["selectedLimitCheck"];
-    assert_eq!(limits["withinTolerance"],true);
-    assert_eq!(limits["constrainedCheckedCount"],0);
-    let row=&limits["byBone"][0];
-    assert_eq!(row["limit"],"free");
-    assert_eq!(row["declaredBendRangeDegrees"],json!([18.,68.]));
-    assert_eq!(row["constraintChecked"],false);
-    assert!(row["constraintNote"].as_str().unwrap().contains("no resolved hinge axis"));
+    assert_eq!(r["limbs"][0]["bendLimits"],json!([[18,68]]));
+    assert!(r["limbs"][0].get("articulation").is_none());
+    let e=invoke(&r,&o,"landmark-generated-unresolved-axis").unwrap_err().to_string();
+    assert!(e.contains(names[1].as_str())&&e.contains("unresolved rotation intent")&&e.contains("declare a hinge/bend axis"),"{e}");
 }

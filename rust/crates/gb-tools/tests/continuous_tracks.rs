@@ -52,6 +52,10 @@ fn authored_numeric_curves_keep_moving_brake_and_close_on_every_lod() {
         let label=if core {"core"} else {"axial"};
         let here=tmp.join(label);
         let (mut v,bone)=fixture(core);
+        common::intent(&mut v,&bone,json!({"translation":[[0,0],[-0.1,0.2],[-0.35,0]]}));
+        for name in ["twig","tip"] {
+            common::intent(&mut v,name,json!({"translation":[[0,0],[-0.1,0.1],[0,0]]}));
+        }
         let tr=format!("bone:{bone}.translation");
         let move_keys=json!([[0,0,0,0],[0.5,0,0.1,0],[1,0,0.2,0]]);
         let weight_keys=json!([[0,0],[0.5,0.4],[1,0.8]]);
@@ -134,7 +138,9 @@ fn authored_numeric_curves_keep_moving_brake_and_close_on_every_lod() {
 #[test]
 fn continuous_local_tracks_refuse_ambiguous_loop_or_half_turn() {
     for core in [false,true] {
-        let (v,bone)=fixture(core);
+        let (mut v,bone)=fixture(core);
+        common::intent(&mut v,&bone,common::free());
+        common::intent(&mut v,&bone,json!({"translation":[[0,0],[0,0],[0,0.1]]}));
         let r=Recipe::from_value(v).unwrap();
         let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
         let tr=format!("bone:{bone}.translation");
@@ -176,6 +182,9 @@ fn quaternion_curves_keep_physical_angular_velocity_on_actual_exports() {
         let label=if core {"core"} else {"axial"};
         let here=tmp.join(label);
         let (mut v,bone)=fixture(core);
+        // Intentionally arbitrary noncommuting rotations, half-turn crossing
+        // and a complete spin; this control alone needs explicit free intent.
+        common::intent(&mut v,&bone,common::free());
         let rot=format!("bone:{bone}.rotation");
         let wrap=json!([[0,0,170,0],[0.5,0,-170,0],[1,0,-140,0]]);
         let mixed=json!([[0,0,150,0],[0.2,20,170,12],[0.7,45,-165,34],[1,50,-145,60]]);
@@ -254,6 +263,7 @@ fn quaternion_curves_keep_physical_angular_velocity_on_actual_exports() {
 fn continuous_rotation_requires_enough_baked_samples_for_fast_turns() {
     for core in [false,true] {
         let (mut v,bone)=fixture(core);
+        common::intent(&mut v,&bone,json!({"type":"hinge","axis":[0,1,0],"min":0,"max":120}));
         v["motion"]=json!({"fps":1,"clips":{"fast":{"from":"rest","length":1,"ground":false,
             "tracks":{(format!("bone:{bone}.rotation")):continuous(json!([[0,0,0,0],[0.05,0,120,0],[1,0,120,0]]))}}}});
         let r=Recipe::from_value(v).unwrap();

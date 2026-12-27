@@ -388,20 +388,47 @@ impl Compiled {
     }
 
     /// Post-multiply every frame's local rotation, like bone:NAME.rotation tracks.
-    pub fn apply(&self, duration: f64, q: &mut [Vec<Quat>]) {
-        let period = if self.phase { 1. } else { duration };
-        let frames = q.len().saturating_sub(1).max(1);
-        let bones = self.bones();
-        for (i, rot) in q.iter_mut().enumerate() {
-            let time = period * i as f64 / frames as f64;
-            for &b in &bones {
-                let (q, fade) = self.resolve(b, time);
-                // An override replaces the base clip's rotation of the bone
-                // over its envelope; exclusive and add ops compose with it.
-                let base = if fade > 0. { quat_slerp(rot[b], QID, fade) } else { rot[b] };
-                rot[b] = quat_mul(base, q);
+    pub fn apply_checked(&self,duration:f64,q:&mut[Vec<Quat>],table:&gb_rig::joint_limits::JointTable,clip:&str)->Result<()> {
+        let period=if self.phase{1.}else{duration};
+        let frames=q.len().saturating_sub(1).max(1);
+        let bones=self.bones();
+        // Typed amplitudes can alias all the baked endpoints (e.g. an
+        // intentional complete pulse). Check true requested nonzero sweeps
+        // before priority resolution hides them on a zero-range joint.
+        for op in &self.ops{
+            if op.weight<=0.{continue;}
+            for w in &op.writes{
+                let row=&table.rows[w.bone];
+                if !crate::intent::zero_rotation(row){continue;}
+                let sweep=match &w.value{
+                    Value1::Wave{amp,..}=>amp.abs()>1e-6,
+                    Value1::Pulse{angle,..}=>angle.abs()>1e-6,
+                    _=>false,
+                };
+                ensure!(!sweep,"motion.jointIntent {}: clip {clip} typed op {} requests a nonzero sweep on {} with zero allowed rotation",
+                    crate::intent::rotation_path(row),op.id,row.name);
             }
         }
+        for (i,rot) in q.iter_mut().enumerate(){
+            let time=period*i as f64/frames as f64;
+            let seconds=duration*i as f64/frames as f64;
+            for &b in &bones{
+                let row=&table.rows[b];
+                if crate::intent::zero_rotation(row){
+                    for (oi,op) in self.ops.iter().enumerate(){
+                        for w in op.writes.iter().filter(|w|w.bone==b){
+                            crate::intent::requested_rotation(row,self.value(oi,w,time,0),clip,seconds)?;
+                        }
+                    }
+                }
+                let (delta,fade)=self.resolve(b,time);
+                let base=if fade>0.{quat_slerp(rot[b],QID,fade)}else{rot[b]};
+                let target=quat_mul(base,delta);
+                crate::intent::requested_rotation(row,quat_mul(quat_conj(rot[b]),target),clip,seconds)?;
+                rot[b]=target;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -783,6 +810,15 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 };
                 ensure!(r.get("turn").is_none_or(Value::is_boolean), "{path}.turn: expected true or false");
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a hold has the last word on its bones, so it takes no blend");
+                // A passive hold can already coincide with its target even
+                // when every local rotation/translation has zero authority.
+                // Measure actual limb reach and validate actual rigid writes,
+                // rather than demand motion permission at compile time.
+                if li.is_none() {
+                    let row = &rig.joint_intents.rows[bones[0]];
+                    ensure!(row.surface_glide.is_none() && row.linear_slide.is_none(),
+                        "{path}: motion.jointIntent {} has a native carrier/slide; its actuator is not generic rigid carry authority",row.name);
+                }
                 label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
                 locks.extend(&bones);
                 hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });

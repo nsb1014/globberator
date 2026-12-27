@@ -87,14 +87,33 @@ impl Skin {
 fn tag(r: &mut Value) {
     let bind = r["limbs"][0]["mount"]["bind"].clone();
     r["parts"] = json!([{"uid": "tag", "part": "prims", "mount": {"bind": bind, "theta": 90}, "params": {"joint": true, "offset": [0, 0.1, 0], "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.03, 0.01, 0.02]}]}}]);
+    // The tag is explicitly picked up from its dorsal mount, placed on the
+    // side/belly and oriented against moving skin. Only this carried part
+    // has free framed rotation and a finite translation box spanning the
+    // two fixtures' local torso cross-section and adjacent station.
+    common::intent(r,"tag",common::free());
+    common::intent(r,"tag",json!({"translation":[[-0.4,0.4],[-0.65,0.35],[-0.5,0.5]]}));
 }
 
 /// It rests on its belly, slides a shoulder back as the flipper presses its side, and holds the
 /// skin there with a hand. Its rump swings and its neck bulges as it turns.
 fn swimmer() -> Value {
     let mut r = seal();
+    // The separate stock-idle head-turn comparison intentionally retains
+    // the ordinary centered axial carrier sway (same seal body as the
+    // calibrated soft-press controls). Its first skeletal root is named
+    // tail; this X displacement is global body positioning, not a moving
+    // anatomical tail attachment.
+    r["rig"]["constraints"]["tail"]["translation"][0]=json!([-0.08,0.08]);
     let mut arm = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.12, 0.05, -0.2], [0.02, -0.05, -0.25], [0, 0, -0.04]]), json!([0.03, 0.025, 0.02, 0.015]));
     arm["mirror"] = json!(false);
+    // A second articulated hand deliberately reaches across to the
+    // named skin patch and keeps its grip as the trunk moves.
+    arm["articulation"] = json!({
+        "first":common::swing([0.,0.,-1.],[0.,1.,0.],110.,[-80.,80.]),
+        "each":common::swing([0.,0.,-1.],[0.,1.,0.],120.,[-90.,90.]),
+        "last":common::swing([0.,0.,-1.],[0.,1.,0.],90.,[-70.,70.])
+    });
     r["limbs"].as_array_mut().unwrap().push(arm);
     tag(&mut r);
     r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0", "pair": true, "along": {"way": [0, 0, 1], "range": [-0.05, 0.05]}}});
@@ -103,6 +122,10 @@ fn swimmer() -> Value {
     r["loose"] = json!({"rump": {"host": "tail", "mask": {"sphere": [0, 0.62, -0.35]}, "radius": 0.02, "falloff": 0.12}});
     r["shapes"] = json!({"nape": {"follow": {"bones": ["neck"], "by": [0, 25, 0]}, "ops": [{"op": "inflate", "mask": {"sphere": [0.19, 0.45, 0.42]}, "radius": 0.01, "falloff": 0.08, "strength": 0.02}]}});
     let clips = &mut r["motion"]["clips"];
+    // The composed shoulder glide, authored trunk yaw, pad settle and
+    // contact are the prescribed motion. A stock slither would add a
+    // second unrelated root yaw on top of the deliberate press.
+    clips["press"]["from"] = json!("rest");
     clips["press"]["ground"] = json!(true);
     clips["press"]["tracks"]["bone:fin_0_L.glide"] = json!([[0, 0], [0.4, 0], [0.8, -0.04], [1.2, -0.04], [1.6, 0], [2, 0]]);
     clips["press"]["tracks"]["bone:neck.rotation"] = common::press(0.0, 25.0, 0.0);

@@ -418,10 +418,14 @@ fn socket_findings(glb: &GlbAsset) -> Vec<Value> {
 /// - skin below the floor in a grounded clip, on every LOD: the action buries
 ///   the creature.
 ///
-/// Not applied here: the geometry gate and joint limits need the recipe, which
-/// the agent writes, so a loosened recipe would loosen the gate. Warnings,
+/// Not applied here: the geometry gate needs the recipe. Frozen exported
+/// joint intent is measured on the same local contract as recipe checks. Warnings,
 /// clipping depth between parts and every audit finding stay advisory.
 pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
+    let limits=crate::behavior::limits::measure(glb,None,Some(clips));
+    export_clip_gates_with_limits(glb,clips,&limits)
+}
+pub(crate) fn export_clip_gates_with_limits(glb:&GlbAsset,clips:&[String],limits:&Value)->Result<Value>{
     let h = height(glb)?;
     let structure = socket_findings(glb);
     let names = glb.animation_names();
@@ -462,9 +466,16 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
                 Err(e) => failures.push(sampling_failure("skin stays above the floor", "physical", e)),
             }
         }
-        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures, "supportClassification":support_classification}));
+        let checked=&limits["clips"][name];
+        let violations:Vec<_>=j::arr(checked,"rows").iter().filter(|r|r["blocking"]==true).collect();
+        if limits["status"]=="malformed" || !violations.is_empty(){
+            failures.push(json!({"gate":"declared joint motion","class":"structural",
+                "detail":{"status":limits["status"],"reason":limits["reason"],"jointLimits":violations}}));
+        }
+        out.insert(name.clone(), json!({"pass": failures.is_empty(), "failures": failures, "supportClassification":support_classification,
+            "jointLimitStatus":checked["status"],"jointLimits":checked["rows"]}));
     }
-    Ok(json!({"structure": structure, "toleranceM": {"slide": h * 0.01, "sink": h * 0.01, "floor": 0.003}, "clips": out}))
+    Ok(json!({"structure": structure, "toleranceM": {"slide": h * 0.01, "sink": h * 0.01, "floor": 0.003}, "clips": out,"jointLimitContract":limits}))
 }
 
 /// Run all gates on a built GLB. `rebuilt` is the GLB of a second build (gate 5).
@@ -476,15 +487,18 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
 pub fn check_some(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
     let recipe = &*recipe.expanded()?;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt, only)
+    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt, only,None)
 }
 
 /// The gates that need only the file. `glb` holds the clips to judge.
 pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: &Value) -> Result<Value> {
-    run(bytes, &Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"])
+    check_file_with_limits(bytes,glb,expected,validation,None)
+}
+pub(crate) fn check_file_with_limits(bytes:&[u8],glb:GlbAsset,expected:&[String],validation:&Value,limits:Option<&Value>)->Result<Value>{
+    run(bytes, &Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"],limits)
 }
 
-fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
+fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str], supplied_limits:Option<&Value>) -> Result<Value> {
     let mut gates = vec![];
     let errors = validation["errors"].as_u64().unwrap_or(1);
     let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
@@ -550,17 +564,23 @@ fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, exp
         let same = b == glb_bytes;
         gates.push(gate("deterministic build", same, json!({"bytes": [glb_bytes.len(), b.len()], "identical": same})));
     }
-    let behavior=valid_asset.zip(recipe).filter(|_|only.contains(&"clips")).map(|(g,r)|crate::behavior::report(g,r)).transpose()?;
-    if let Some(clips) = behavior.as_ref().and_then(|r| r["clips"].as_object()) {
-        let failures: Vec<_> = clips.values().flat_map(|c| j::arr(c, "jointLimits"))
-            .filter(|row| row["blocking"] == true).collect();
-        if !failures.is_empty() {
-            gates[1]["pass"] = json!(false);
-            gates[1]["detail"]["jointLimits"] = json!(failures);
+    let joint_limits=valid_asset.filter(|_|only.contains(&"clips"))
+        .map(|g|supplied_limits.cloned().unwrap_or_else(||crate::behavior::limits::measure(g,recipe,None)));
+    let behavior=valid_asset.zip(recipe).zip(joint_limits.as_ref())
+        .map(|((g,r),l)|crate::behavior::report_with_limits(g,r,l)).transpose()?;
+    if let Some(limits)=&joint_limits {
+        if let Some(gate)=gates.iter_mut().find(|g|g["gate"]=="clips exist and loop"){
+            let failures:Vec<_>=limits["clips"].as_object().into_iter().flat_map(|c|c.values())
+                .flat_map(|c|j::arr(c,"rows")).filter(|r|r["blocking"]==true).collect();
+            if limits["blocking"]==true {gate["pass"]=json!(false);}
+            gate["detail"]["jointLimits"]=json!(failures);
+            gate["detail"]["jointLimitStatus"]=limits["status"].clone();
+            gate["detail"]["jointLimitSourceMatch"]=limits["sourceMatch"].clone();
+            if let Some(reason)=limits.get("sourceMismatchReason").filter(|r|!r.is_null()).or_else(||limits.get("reason")){gate["detail"]["jointLimitReason"]=reason.clone();}
         }
     }
     let pass = gates.iter().all(|g| g["pass"].as_bool() == Some(true));
-    Ok(json!({"pass": pass, "gates": gates,"behavior":behavior}))
+    Ok(json!({"pass": pass, "gates": gates,"behavior":behavior,"jointLimitContract":joint_limits}))
 }
 
 /// Depth, as a share of body height, from which a clipping event is graded a

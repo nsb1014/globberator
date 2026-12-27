@@ -16,6 +16,8 @@ fn creature() -> Value {
     r["rig"] = json!({"spine": [{"name": "pelvis", "station": "r0"}, {"name": "chest", "station": "r1"}]});
     r["limbs"] = json!([{"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": ["r0", "r1", 0.8], "theta": 0},
         "segments": [[0.26, 0.0, 0.0], [0.02, 0.0, -0.22], [0.0, 0.0, -0.16]], "radii": [0.045, 0.035, 0.03, 0.03], "bendLimits": [[0, 150], null]}]);
+    r["rig"]["constraints"]["arm_0_L"]=json!({"type":"hinge","axis":[0,1,0],"min":0,"max":DEEP});
+    r["rig"]["constraints"]["arm_0_R"]=json!({"type":"hinge","axis":[0,1,0],"min":-DEEP,"max":0});
     r["motion"] = json!({"include": ["press"], "clips": {"press": swing([1.0, 1.0], DEEP)}});
     r
 }
@@ -146,6 +148,8 @@ fn a_piece_set_into_the_flank_is_at_home_there_and_is_hit_by_the_hand_however_th
         "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.045, 0.045, 0.045]}]}}]);
     let still = export(&dir, "a.glb", &r);
     let mut turned = r.clone();
+    // Deliberately rotate the whole fixture to test frame-invariant depth.
+    turned["rig"]["constraints"]["pelvis"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
     turned["motion"]["clips"]["press"]["tracks"]["bone:pelvis.rotation"] = json!([[0, 30, 70, 20], [1, 30, 70, 20]]);
     let turned = export(&dir, "b.glb", &turned);
     let (a, b) = (touch(&still, &["--lod", "all"]).unwrap(), touch(&turned, &["--lod", "all"]).unwrap());
@@ -423,6 +427,7 @@ fn a_thing_that_moves_by_itself_meets_the_body_at_every_level_and_again_with_lik
     // Out beside the flank at rest, and through it at 0.5 s.
     r["parts"] = json!([{"uid": "ball", "part": "prims", "surface": "separate", "mount": {"bind": ["r0", "r1", 0.2], "theta": 0, "depth": 0},
         "params": {"shapes": [{"type": "ellipsoid", "center": [0.2, 0, 0], "radii": [0.05, 0.05, 0.05]}]}}]);
+    r["rig"]["constraints"]["ball"]=json!({"translation":[[-0.1,0],[0,0],[0,0]]});
     r["motion"]["clips"]["press"] = json!({"length": 1.0, "loop": false, "tracks": {"bone:ball.translation": [[0, 0, 0, 0], [0.5, -0.1, 0, 0], [1, 0, 0, 0]]}});
     let file = export(&dir, "a.glb", &r);
     let out = dir.join("before");
@@ -520,6 +525,7 @@ fn skin_that_a_bend_buries_beside_a_mount_is_seen_and_held_to_what_was_asked() {
         let mut r = creature();
         r["parts"] = json!([{"uid": "post", "part": "prims", "surface": "independent", "mount": {"bind": ["r0", "r1", 0.3], "theta": 90},
             "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.09, 0], "radii": [0.05, 0.13, 0.05]}]}}]);
+        r["rig"]["constraints"]["post"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":degrees});
         r["motion"]["clips"]["press"] = json!({"length": 1.0, "loop": false, "tracks": {"bone:post.rotation": [[0, 0, 0, 0], [0.5, degrees, 0, 0], [1, 0, 0, 0]]}});
         r
     };

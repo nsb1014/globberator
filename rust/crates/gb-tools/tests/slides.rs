@@ -82,6 +82,9 @@ fn a_chain_can_slide_and_bend_at_once() {
     let mesh = gb_parts::plate::plate(&json!({"length": 0.2, "width": 0.04, "segments": [12, 4]})).unwrap().to_json();
     r["parts"] = json!([{"uid": "tongue", "part": "prims", "orient": "surface", "inset": 0.05, "mount": {"bind": ["s2", "s3", 0.5], "theta": 90},
         "params": {"slide": {"axis": [0, 1, 0], "range": [0, 0.04]}, "chain": [[0, 0, 0], [0, 0.1, 0], [0, 0.2, 0]], "shapes": [{"type": "mesh", "keep": true, "mesh": mesh}]}}]);
+    // The native slide provides the root's one linear DOF. Only its
+    // separate child needs authored angular permission.
+    r["rig"]["constraints"]["tongue_1"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":60});
     let far = |bend: f64| {
         let mut r = r.clone();
         r["motion"]["clips"]["out"]["tracks"] = json!({"bone:tongue.slide": [[0, 0], [0.5, 0.04], [1, 0]], "bone:tongue_1.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]});
@@ -96,7 +99,7 @@ fn a_chain_can_slide_and_bend_at_once() {
 }
 
 /// A round piece beside the body, and what is said about a small one that `slides` by it.
-fn beside(connect: Value, slide: Value, tracks: Value) -> (Value, Value) {
+fn beside(connect: Value, slide: Value, tracks: Value) -> anyhow::Result<(Value, Value)> {
     let mut r = recipe(0.12, json!([[0, 0]]));
     let ball = |radius: f64, thick: f64| gb_parts::plate::plate(&json!({"length": 2.0 * radius, "width": 2.0 * radius, "thickness": thick})).unwrap().to_json();
     let piece = |uid: &str, up: f64, params: Value| json!({"uid": uid, "part": "prims", "orient": "surface", "inset": -up, "mount": {"bind": ["s1", "s2", 0.5], "theta": 90}, "params": params});
@@ -104,9 +107,9 @@ fn beside(connect: Value, slide: Value, tracks: Value) -> (Value, Value) {
     r["parts"] = json!([piece("big", 0.1, json!({"shapes": kept(0.1, 0.2)})), piece("dart", -0.01, json!({"slide": slide, "shapes": kept(0.015, 0.02)}))]);
     r["parts"][1]["connect"] = connect;
     r["motion"]["clips"]["out"]["tracks"] = tracks;
-    let b = build(r).unwrap();
+    let b = build(r)?;
     let find = |list: &Value, name: &str| list.as_array().unwrap().iter().find(|c| c["name"] == name).unwrap().clone();
-    (find(&b.report["connections"]["connections"], "dart"), find(&b.report["clips"], "out"))
+    Ok((find(&b.report["connections"]["connections"], "dart"), find(&b.report["clips"], "out")))
 }
 
 /// Inside some other closed piece is not inside the host.
@@ -114,24 +117,26 @@ fn beside(connect: Value, slide: Value, tracks: Value) -> (Value, Value) {
 fn only_the_named_target_can_stow_a_part() {
     let slide = json!({"axis": [0, 1, 0], "range": [0, 0.4]});
     let far = json!({"bone:dart.slide": [[0, 0], [0.5, 0.18], [1, 0]]});
-    let (c, _) = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(), far.clone());
+    let (c, _) = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(), far.clone()).unwrap();
     assert_eq!(c["faults"].as_array().unwrap().iter().map(|f| &f["code"]).collect::<Vec<_>>(), [&json!("attachment.detached"); 3], "{c}");
     // And hidden wholly inside what it must keep clear of is no gap, at any level.
-    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide.clone(), far);
+    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide.clone(), far).unwrap();
     assert_eq!(c["faults"].as_array().unwrap().iter().map(|f| (&f["code"], &f["value"])).collect::<Vec<_>>(), [(&json!("attachment.tooClose"), &json!(0.0)); 3], "{c}");
-    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide, json!({"bone:dart.slide": [[0, 0], [0.5, 0.05], [1, 0]]}));
+    let (c, _) = beside(json!([{"mode": "clear", "to": "big"}]), slide, json!({"bone:dart.slide": [[0, 0], [0.5, 0.05], [1, 0]]})).unwrap();
     assert_eq!(c["pass"], true, "{c}");
 }
 
 #[test]
-fn a_part_taken_off_its_line_is_reported() {
+fn a_part_taken_off_its_native_line_is_refused() {
     let slide = json!({"axis": [0, 1, 0], "range": [0, 0.4]});
-    let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(), json!({"bone:dart.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0.03], [1, 0, 0, 0]]}));
-    let row = &clip["slides"]["dart"];
-    // Straight forward, and the line leans a little because the trunk is bent.
-    assert!(row["to"].as_f64().unwrap() < 0.002 && (row["offLine"]["distance"].as_f64().unwrap() - 0.03).abs() < 1e-4, "{row}");
-    assert_eq!(row["offLine"]["time"], 0.5);
-    let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide, json!({"bone:dart.slide": [[0, 0], [0.5, 0.1], [1, 0]]}));
+    // The native slide is the only permissible displacement. An off-line
+    // direct XYZ request must no longer emit an invalid clip with a warning.
+    let e = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(),
+        json!({"bone:dart.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0.03], [1, 0, 0, 0]]}))
+        .unwrap_err().to_string();
+    assert!(e.contains("motion.jointIntent") && e.contains("dart") && e.contains("zero-range coordinate"), "{e}");
+    let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide,
+        json!({"bone:dart.slide": [[0, 0], [0.5, 0.1], [1, 0]]})).unwrap();
     assert!(clip["slides"]["dart"].get("offLine").is_none(), "{clip}");
 }
 

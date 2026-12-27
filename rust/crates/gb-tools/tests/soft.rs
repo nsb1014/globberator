@@ -2,7 +2,7 @@
 //! exported file and held against the same creature exported without it, not against what
 //! the build says of itself.
 mod common;
-use common::{cli, clip, press, scratch, seal, sitter};
+use common::{cli, clip, press, scratch, sitter};
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -17,6 +17,35 @@ fn build(r: &Value) -> anyhow::Result<File> {
     for a in hard.glb.json["animations"].as_array_mut().unwrap() { a["channels"].as_array_mut().unwrap().retain(|c| c["target"]["path"] != "weights"); }
     let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
     Ok(File { glb, hard, bytes: b.glb, report: b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "press").unwrap().clone(), built: b.report, scale })
+}
+// The matched soft press geometry was calibrated over the stock idle
+// underlay (including the body sway explicitly exercised by stone contact).
+// "tail" is the first spine/body root of this fixture, not an appendage.
+// Its measured lateral recenter is about .055 recipe units; preserve the
+// intended finite body-root range locally, without changing common fixtures.
+fn seal() -> Value {
+    let mut r=common::seal();
+    r["rig"]["constraints"]["tail"]["translation"]=json!([[-0.08,0.08],[-0.12,0.12],[-0.03,0.03]]);
+    r
+}
+/// Long or nonperiodic idle profiles continue moving the head, unlike
+/// the short frozen-breath loop underlying the ordinary press controls.
+fn continuing_idle(r:&mut Value){
+    r["rig"]["constraints"]["head"]["cone"]=json!(35);
+    r["rig"]["constraints"]["head"]["twist"]=json!([-30,30]);
+    // The press intentionally moves the shoulder; the inner fin joints
+    // stay at bind even during a longer stock idle.
+    r["limbs"][0]["articulation"]["joints"]=json!([{"type":"fixed"},{"type":"fixed"}]);
+}
+/// This matched deep thigh press is intentionally composed above the
+/// standing posture. Its authored -75° X / 20° Y turn has geodesic size
+/// below 78°, and the actual retained standing pose is within a 30° idle
+/// envelope (27.14° in the nominal exported control). Allow their
+/// composition up to 110° on the pressing hind root alone.
+fn deep_sitter()->Value{
+    let mut r=sitter();
+    r["limbs"][0]["articulation"]["first"]["cone"]=json!(110);
+    r
 }
 fn soft(mut r: Value, v: Value) -> Value { r["soft"] = json!({"side": v}); r }
 
@@ -40,6 +69,13 @@ impl File {
         Skin { was, now, out, tri, part }
     }
     /// How many shapes of soft skin the file has.
+    /// Masks are authored in recipe space. The exported bind vertices
+    /// (grounded, in metres) carry the same vertex indices as the posed
+    /// skin; a stock clip's time zero need not be the bind pose.
+    fn bind_positions(&self,lod:usize)->Vec<V3>{
+        let m=self.glb.scene(lod,None,0.,false).unwrap().meshes.remove(0);
+        m.positions.chunks_exact(3).map(|p|scale([p[0] as f64,p[1] as f64,p[2] as f64],1.0/self.scale)).collect()
+    }
     fn targets(&self) -> usize { self.glb.glb.json["meshes"][0]["extras"]["targetNames"].as_array().map_or(0, |n| n.iter().filter(|n| n.as_str().unwrap().starts_with("soft_")).count()) }
     fn row(&self) -> &Value { &self.report["soft"]["side"] }
     /// How deep the two go into each other at a time, as `motion touch` measures the file.
@@ -78,7 +114,7 @@ fn it_gives_way_across_the_edge_of_finer_clay() { gives_way(true); }
 
 fn gives_way(finer: bool) {
     // The walker's thigh also folds into the crease of its own hip, where the skin doesn't give.
-    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", sitter(), "hind", 0.09, 0.6)] {
+    for (name, r, limb, depth, left) in [("seal", seal(), "fin", 0.06, 0.1), ("sitter", deep_sitter(), "hind", 0.09, 0.6)] {
         let mut r = r;
         let mut fine = None;
         if finer {
@@ -167,7 +203,7 @@ fn a_dent_is_a_soft_hollow_and_no_trench_with_a_rim() {
 /// there, it goes over into the limb smoothly, on coarse clay and on fine, and leaves no groove.
 #[test]
 fn swelling_leaves_no_groove_round_the_root_of_the_limb() {
-    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", sitter(), "hind_L")] {
+    for (name, r, limb) in [("seal", seal(), "fin_L"), ("sitter", deep_sitter(), "hind_L")] {
         for finer in [1.0, 0.5] {
             let mut r = r.clone();
             r["clay"]["voxel"] = json!(finer * r["clay"]["voxel"].as_f64().unwrap());
@@ -222,7 +258,17 @@ fn it_fills_again_and_does_nothing_when_nothing_presses() {
 #[test]
 fn it_is_the_same_dent_whichever_way_the_body_lies() {
     let area = json!({"by": ["fin"], "depth": 0.06});
-    let with = |more: Value| { let mut r = soft(seal(), area.clone()); for (k, v) in more.as_object().unwrap() { r["motion"]["clips"]["press"]["tracks"][k] = v.clone(); } build(&r).unwrap() };
+    let with = |more: Value| {
+        let mut r = soft(seal(), area.clone());
+        // Only the deliberately overturned and elevated whole-body
+        // control requests an arbitrary rigid orientation and 1.5u lift.
+        if more.get("bone:tail.rotation").is_some(){
+            r["rig"]["constraints"]["tail"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0],
+                "translation":[[-0.08,0.08],[-0.12,1.62],[-0.03,0.03]]});
+        }
+        for (k, v) in more.as_object().unwrap() { r["motion"]["clips"]["press"]["tracks"][k] = v.clone(); }
+        build(&r).unwrap()
+    };
     let plain = with(json!({}));
     let turned = with(json!({"bone:tail.rotation": [[0, 40, 20, 110], [2, 40, 20, 110]], "bone:tail.translation": [[0, 0, 1.5, 0], [2, 0, 1.5, 0]]}));
     let (a, b) = (plain.at(0, 1.0), turned.at(0, 1.0));
@@ -270,11 +316,11 @@ fn what_it_cannot_give_is_left_to_the_motion_and_bone_is_firm() {
     assert!(gb_tools::gates::soft_flags(&json!([f.report])).is_empty(), "{}", f.row());
     let s = f.at(0, 1.0);
     let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
-    // Its place as built, which is how the clip starts.
-    let p = f.at(0, 0.0).was[low];
+    // Its place as built, not the stock idle clip's recentered time zero.
+    let p = f.bind_positions(0)[low];
     let firm = build(&soft(seal(), json!({"by": ["fin"], "depth": 0.06, "protect": [{"mask": {"sphere": [p[0], p[1] + shift(&f), p[2]]}, "radius": 0.06, "band": 0.04}]}))).unwrap();
     let held = firm.at(0, 1.0);
-    let built = firm.at(0, 0.0).was;
+    let built = firm.bind_positions(0);
     let near = built.iter().zip(&held.out).filter(|(q, _)| len(sub(**q, p)) < 0.05).map(|x| x.1.abs()).fold(0.0, f64::max);
     println!("over bone {near} instead of {}", s.deepest());
     assert!(near < 1e-4 && !firm.row()["stillIn"].is_null(), "{near} {}", firm.row());
@@ -324,10 +370,10 @@ fn areas_that_overlap_share_one_depth_and_what_is_bone_to_one_is_bone_to_all() {
     // Bone in one of them.
     let s = single.at(0, 1.0);
     let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
-    let p = single.at(0, 0.0).was[low];
+    let p = single.bind_positions(0)[low];
     r["soft"]["again"]["protect"] = json!([{"mask": {"sphere": [p[0], p[1] + shift(&single), p[2]]}, "radius": 0.06, "band": 0.04}]);
     let firm = build(&r).unwrap();
-    let (built, held) = (firm.at(0, 0.0).was, firm.at(0, 1.0));
+    let (built, held) = (firm.bind_positions(0), firm.at(0, 1.0));
     let near = built.iter().zip(&held.out).filter(|(q, _)| len(sub(**q, p)) < 0.04).map(|x| x.1.abs()).fold(0.0, f64::max);
     assert!(near < 1e-4, "{near}");
 }
@@ -346,6 +392,7 @@ fn what_is_still_in_it_is_measured_on_the_finished_skin() {
     let stone_in = |by: f64, depth: f64| {
         let mut r = seal();
         r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.04, 0], "radii": [0.07, 0.07, 0.07]}]}}]);
+        r["rig"]["constraints"]["stone"]=json!({"translation":[[-by,0],[0,0],[0,0]]});
         clip(&mut r, json!({"bone:stone.translation": [[0, 0, 0, 0], [0.4, 0, 0, 0], [0.8, -by, 0, 0], [1.2, -by, 0, 0], [1.6, 0, 0, 0], [2, 0, 0, 0]]}));
         build(&soft(r, json!({"by": ["stone"], "depth": depth}))).unwrap()
     };
@@ -397,6 +444,15 @@ fn a_shank_that_folds_up_under_the_skin_is_found() {
     let mut leg = common::limb("hind", "leg", json!(["r0", "r1", 0.45]), -35.0, 0.67, json!([[0.065, -0.18, 0.11], [0.01, -0.18, -0.09], [0, -0.07, 0.055]]), json!([0.108, 0.09, 0.055, 0.045]));
     leg["skinSpread"] = json!(0.7);
     r["limbs"] = json!([leg]);
+    // The original fixture folds the shank from a standing idle pose.
+    // Preserve its existing supported posture; only the deliberately
+    // extreme 110° fold is a larger-than-ordinary inner joint excursion.
+    r["limbs"][0]["articulation"]=json!({
+        "first":common::swing([0.,-1.,0.],[0.,0.,1.],100.,[-80.,80.]),
+        "joints":[common::swing([0.,-1.,0.],[0.,0.,1.],160.,[-80.,80.]),
+                  common::swing([0.,-1.,0.],[0.,0.,1.],110.,[-80.,80.])],
+        "last":common::swing([0.,0.,1.],[0.,1.,0.],80.,[-65.,65.])
+    });
     clip(&mut r, json!({"bone:hind_0_L.rotation": press(-40.0, 0.0, 0.0), "bone:hind_1_L.rotation": press(110.0, 0.0, 0.0)}));
     let f = build(&soft(r, json!({"by": ["hind_L"], "depth": 0.05}))).unwrap();
     let still = f.row()["stillIn"].clone();
@@ -412,6 +468,7 @@ fn what_makes_no_dent_is_told_from_what_needs_none() {
     let stone = |by: f64| {
         let mut r = seal();
         r["parts"] = json!([{"uid": "stone", "part": "prims", "surface": "separate", "orient": "surface", "mount": {"bind": ["r1", "r2", 0.9], "theta": 0}, "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, 0.09, 0], "radii": [0.05, 0.05, 0.05]}]}}]);
+        r["rig"]["constraints"]["stone"]=json!({"translation":[[-by,0],[0,0],[0,0]]});
         clip(&mut r, json!({"bone:stone.translation": [[0, -by, 0, 0], [2, -by, 0, 0]]}));
         build(&soft(r, json!({"by": ["stone"], "depth": 0.01}))).unwrap()
     };
@@ -473,6 +530,7 @@ fn a_dent_begins_when_it_is_told_to_at_any_rate() {
         let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06, "ease": ease, "release": release}));
         r["motion"]["fps"] = json!(fps);
         r["motion"]["clips"]["press"]["length"] = json!(length);
+        if length>3.0 {continuing_idle(&mut r);}
         let f = build(&r).unwrap();
         // When its dent is first and last there, and the first key at which it is touched.
         let deep = |t: f64| f.at(0, t).deepest() > 1e-3;
@@ -501,6 +559,9 @@ fn the_row_counts_a_pad_on_the_same_skin() {
     r["pads"] = json!({"belly": {"mask": {"region": "body"}, "depth": 0.05}});
     // Down onto the ground while the leg is folded.
     r["motion"]["clips"]["press"]["ground"] = json!(true);
+    // Deliberately lower the existing support body onto the pad by .42u,
+    // in addition to its ordinary finite torso/breath displacement.
+    r["rig"]["constraints"]["pelvis"]["translation"][1]=json!([-0.60,0.18]);
     r["motion"]["clips"]["press"]["tracks"]["bone:pelvis.translation"] = json!([[0, 0, 0, 0], [0.8, 0, -0.42, 0], [1.2, 0, -0.42, 0], [2, 0, 0, 0]]);
     let f = build(&r).unwrap();
     let t = f.row()["time"].as_f64().unwrap();
@@ -613,6 +674,7 @@ fn creep_recipe(eta: f64, fps: usize, looped: bool) -> Value {
         "physical":{"preset":"soft","pressurePa":20000,"thickness":0.2,"viscosityPaS":eta}}));
     r["motion"]["fps"] = json!(fps);
     r["motion"]["clips"]["press"]["loop"] = json!(looped);
+    if !looped {continuing_idle(&mut r);}
     r
 }
 
@@ -774,6 +836,7 @@ fn review_overlap_probe() {
         let ordinary=json!({"by":["fin"],"depth":0.06});
         for reversed in [false,true] {
             let mut r=seal();
+            r["motion"]["clips"]["press"]["from"]=json!("rest");
             r["soft"]=if reversed {json!({"ordinary":ordinary,"side":material})} else {json!({"side":material,"ordinary":ordinary})};
             let f=build(&r).unwrap();
             let downs:Vec<f64>=(15..44).map(|k|f.at(0,k as f64/30.0).deepest()).collect();

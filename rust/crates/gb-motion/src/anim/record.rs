@@ -512,6 +512,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
         frames = ((length * fps).round() as usize).max(2);
         dt = length / frames as f64;
     }
+    an.joint_misses.clear();
+    an.seed_fallbacks.clear();
     let initial = an.world.inv();
     let n = an.rest.len();
     let mut quats: Vec<Vec<Quat>> = vec![];
@@ -528,9 +530,16 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // in body space, to re-measure stance on the final pose.
     let mut worlds: Vec<X> = vec![];
     let mut contacts: Vec<Vec<V3>> = vec![];
+    let mut missing_ik = std::collections::BTreeMap::<usize,(f64,f64)>::new();
     let mut f = 0usize;
     let mut done_at: Option<usize> = None;
     loop {
+        if !neutral {
+            for (&bone,&peak) in &an.missing_ik_rotation {
+                let row=missing_ik.entry(bone).or_insert((peak,f as f64*dt));
+                if peak>row.0{*row=(peak,f as f64*dt);}
+            }
+        }
         let (q, t, sc) = if neutral {
             (vec![QID; n], poser.rest_local.clone(), vec![[1.; 3]; n])
         } else { local_pose(&an.g, parents, n) };
@@ -581,8 +590,8 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     for track in &bone_tracks { track.validate_timing(duration, looped).with_context(|| format!("motion.clips.{name}"))?; }
     let edited = bone_tracks.iter().any(|t| !t.idle()) || compiled_ops.is_some();
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
-    for track in &bone_tracks { track.apply(duration, looped, &mut quats, &mut trans)?; }
-    if let Some(ops) = &compiled_ops { ops.apply(duration, &mut quats); }
+    for track in &bone_tracks { track.apply(duration,looped,&mut quats,&mut trans,&an.rig.joint_intents,name)?; }
+    if let Some(ops) = &compiled_ops { ops.apply_checked(duration,&mut quats,&an.rig.joint_intents,name)?; }
     let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &bone_tracks, duration, looped, &mut trans)?;
     if looped {
         quats[frames] = quats[0].clone();
@@ -665,7 +674,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     an.rig.links.apply(&mut quats, &mut trans, &scales);
     // The body comes to rest before anything takes hold of it.
     let ground = match custom { Some(spec) => read_ground(name, spec, if spec.get("base").is_some() { 1. } else { duration })?, None => Ground::Unsaid };
-    let rested = compiled_ops.as_ref().map(|ops| {
+    let (rested,settle_pressure) = compiled_ops.as_ref().map(|ops| {
         let up: Vec<f64> = travel.iter().map(|t| if looped || path.is_some() { 0.0 } else { t[1] }).collect();
         super::settle::apply(&an.rig, parents, ops, &ground, duration, looped, &mut quats, &mut trans, &scales, &shapes, &up)
     }).unwrap_or_default();
@@ -810,6 +819,13 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
+    if !missing_ik.is_empty() {
+        // Internal provenance consumed before delivery, including when this
+        // clip is baked as the source of another selected clip.
+        report["missingIkRotationRequests"] = json!(missing_ik.into_iter().map(|(bone,(peak,time))|
+            json!({"boneIndex":bone,"peakProposedDegrees":peak,"sourceSampleSeconds":time,"sourceClip":name})).collect::<Vec<_>>());
+    }
+    if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses,"attemptsWithFreshSeedFallback":an.seed_fallbacks}); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {
         report["secondary"] = coordinated_secondary["chains"].clone();
@@ -829,7 +845,7 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
                 "penetration": correction.max_penetration, "units": "recipe units"},
         });
     }
-    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![], pressed: vec![] }, travel })
+    Ok(Recorded { clip: Clip { name: name.into(), duration, times, tracks, report, shapes, glides: glided, before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![], settle_pressure }, travel })
 }
 
 /// Local rotations, translations and scales against the asset hierarchy

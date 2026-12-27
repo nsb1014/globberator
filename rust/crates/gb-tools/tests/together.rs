@@ -1,7 +1,7 @@
 //! Tools that answer to each other in one clip: what holds, presses, slides and rests, read
 //! from the exported file.
 mod common;
-use common::{point_triangle, seal, sitter};
+use common::{point_triangle, sitter};
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -36,10 +36,22 @@ impl File {
 
 fn most(v: &[f64]) -> f64 { v.iter().copied().fold(0.0, f64::max) }
 
+// Preserve the historically matched stock press; tail names the first
+// spine body root, which recenters by approximately .055u laterally.
+fn seal()->Value{
+    let mut r=common::seal();
+    r["rig"]["constraints"]["tail"]["translation"]=json!([[-0.08,0.08],[-0.12,0.12],[-0.03,0.03]]);
+    r
+}
+
 /// A small thing on the skin, held to it at `at`.
 fn tagged(mut r: Value, at: V3) -> Value {
     let bind = r["limbs"][0]["mount"]["bind"].clone();
     r["parts"] = json!([{"uid": "tag", "part": "prims", "mount": {"bind": bind, "theta": 90}, "params": {"joint": true, "offset": [0, 0.1, 0], "shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.02, 0.02, 0.02]}]}}]);
+    // Rigid tag can move and orient along the selected surface, over a
+    // bounded displacement within the actual trunk's dimensions.
+    r["rig"]["constraints"]["tag"]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0],
+        "translation":[[-0.6,0.6],[-0.6,0.6],[-0.6,0.6]]});
     r["motion"]["clips"]["press"]["ops"] = json!([{"id": "h", "op": "hold", "bone": "tag", "to": "skin:body", "at": at, "end": 2}]);
     r
 }
@@ -69,6 +81,10 @@ fn what_is_held_to_skin_goes_with_its_dent() {
 #[test]
 fn a_limb_does_not_follow_the_dent_it_makes() {
     let mut r = seal();
+    // The contact-producing fin now follows its grip by its actual joints.
+    r["limbs"][0]["articulation"]["joints"]=json!([
+        {"type":"swing","axis":[1,0,-0.5],"up":[0,1,0],"cone":120,"twist":[-60,60]},
+        {"type":"swing","axis":[1,0,-1],"up":[0,1,0],"cone":100,"twist":[-60,60]}]);
     r["motion"]["clips"]["press"]["tracks"] = json!({"bone:chest.rotation": [[0, 0, 0, 0], [1, 0, 12, 0], [2, 0, 0, 0]]});
     r["motion"]["clips"]["press"]["ops"] = json!([{"id": "h", "op": "hold", "limb": "fin_L", "to": "skin:body", "at": [0.26, 0.17, -0.1], "start": 0.6, "end": 1.4, "ramp": 0.2}]);
     let hard = build(&r);
@@ -88,6 +104,7 @@ fn a_hand_keeps_its_grip_on_skin_that_another_limb_presses() {
     let mut r = seal();
     let mut arm = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.12, 0.05, -0.2], [0.02, -0.05, -0.25], [0, 0, -0.04]]), json!([0.03, 0.025, 0.02, 0.015]));
     arm["mirror"] = json!(false);
+    arm["articulation"]=json!({"each":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":140,"twist":[-100,100]}});
     r["limbs"].as_array_mut().unwrap().push(arm);
     r["motion"]["clips"]["press"]["ops"] = json!([{"id": "h", "op": "hold", "limb": "hand", "to": "skin:body", "at": [0.25, 0.21, 0.06], "end": 2}]);
     let hard = build(&r);
@@ -106,10 +123,16 @@ fn a_hand_keeps_its_grip_on_skin_that_another_limb_presses() {
 fn what_is_held_to_skin_goes_with_a_pad_that_the_ground_flattens() {
     let mut r = tagged(seal(), [0.0, 0.0, 0.05]);
     r["pads"] = json!({"belly": {"depth": 0.05}});
+    // This one-shot deliberately settles the body onto its belly pad.
+    r["rig"]["constraints"]["tail"]["translation"][1]=json!([-0.35,0.12]);
+    r["rig"]["constraints"]["head"]["cone"]=json!(35);
+    r["rig"]["constraints"]["head"]["twist"]=json!([-30,30]);
     let clip = &mut r["motion"]["clips"]["press"];
+    clip["from"] = json!("rest");
     clip["tracks"] = json!({});
     clip["loop"] = json!(false);
-    // Clear of the ground, and then down on it.
+    // Clear of the ground, and then down on it. The authored settle
+    // and grip are the only motion; the fin links remain at bind.
     let hard = build(&r);
     let clip = &mut r["motion"]["clips"]["press"];
     clip["ground"] = json!(true);

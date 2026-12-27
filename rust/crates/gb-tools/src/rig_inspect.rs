@@ -224,7 +224,7 @@ fn limits_overlay(img: &mut Image, asset: &Asset, body: &crate::reach::Body, vie
         let r = len(d).min(0.12 * extent);
         let d = scale(norm(d), r);
         match limit {
-            crate::reach::Limit::Free => continue,
+            crate::reach::Limit::Free|crate::reach::Limit::Zero => continue,
             crate::reach::Limit::Fixed => { line(img, at(o), at(o), PLUM, 3); }
             crate::reach::Limit::Hinge { axis, min, max, .. } => {
                 let n = 24;
@@ -249,28 +249,39 @@ fn limits_overlay(img: &mut Image, asset: &Asset, body: &crate::reach::Body, vie
     }
 }
 
-/// Each limited joint, in rest-world axes and degrees from rest.
+/// Each actual joint's editable authority, in rest-world axes and degrees
+/// from bind. Undeclared zero and unresolved declarations remain distinct.
 fn limit_rows(body: &crate::reach::Body) -> Value {
     use crate::reach::Limit;
     let r = |v: f64| (v.to_degrees() * 1e6).round() / 1e6;
-    let rows: Vec<Value> = body.limits.iter().enumerate().filter_map(|(b, l)| {
-        let row = match l {
-            Limit::Free => return None,
-            Limit::Fixed => json!({"kind": "fixed"}),
+    let rows: Vec<Value> = body.limits.iter().enumerate().map(|(b,l)| {
+        let joint=&body.joint_table.rows[b];
+        let row=match l{
+            Limit::Free=>json!({"kind":"free","referenceFrame":joint.intent.reference_frame()}),
+            Limit::Fixed=>json!({"kind":"fixed"}),
+            Limit::Zero=>match &joint.intent.rotation{
+                gb_rig::joint_limits::RotationIntent::Unresolved{source,reason}=>json!({"kind":"unresolved","sourcePath":source,"reason":reason,"effectiveDegrees":[0,0]}),
+                _=>json!({"kind":"undeclared","effectiveDegrees":[0,0]}),
+            },
             Limit::Hinge { axis, min, max, reference } => json!({"kind": "hinge", "axis": axis, "min": r(*min), "max": r(*max), "restBend": r(*reference)}),
             Limit::Swing { axis, cone, twist } => json!({"kind": "swing", "axis": axis, "cone": r(*cone), "twist": [r(twist[0]), r(twist[1])]}),
         };
         let mut row = row;
         row["joint"] = json!(body.names[b]);
         row["source"] = json!(body.sources[b]);
-        Some(row)
+        row["translation"]=json!(joint.intent.translation);
+        row["scale"]=json!(joint.intent.scale);
+        if let Some(native)=&joint.linear_slide{row["linearSlide"]=json!(native);}
+        if let Some(native)=&joint.surface_glide{row["surfaceGlide"]=json!(native);}
+        if let Some(native)=&joint.native_loose{row["nativeLoose"]=json!(native);}
+        row
     }).collect();
     json!(rows)
 }
 
-/// What a runtime reading the exported GLB reproduces, and what stays in the
-/// recipe: binds are translation-only, so authored frames, limits and station
-/// bindings are editor data.
+/// Standard glTF playback reproduces the baked channels; the generated
+/// scene extras also preserve the actual resolved motion contract for audit.
+/// The original authored frames/rules remain recipe editor data.
 fn runtime_report(asset: &Asset, body: Option<&crate::reach::Body>) -> Value {
     let editor: Vec<Value> = asset.layout.skeleton.joints.iter().filter_map(|jt| {
         let mut kept = vec![];
@@ -285,7 +296,9 @@ fn runtime_report(asset: &Asset, body: Option<&crate::reach::Body>) -> Value {
     json!({
         "reproduces": ["bone names", "parent indices", "rest positions as translation-only inverse binds",
             "skin weights", "baked clip transforms"],
-        "recipeOnly": ["authored joint frames", "joint limits", "station bindings", "contacts", "mirror and repeat rules"],
+        "exportMetadata":["resolved joint motion intent"],
+        "note":"Standard glTF playback does not enforce these declared ranges; the Globberator actual export check reads the metadata.",
+        "recipeOnly":["authored joint frames and declarations","station bindings","contacts","mirror and repeat rules"],
         "limitedJoints": limited, "joints": editor,
     })
 }

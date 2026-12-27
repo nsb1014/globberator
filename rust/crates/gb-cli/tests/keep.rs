@@ -19,6 +19,7 @@ fn ok(args: &[&str]) -> Value { run(args).unwrap_or_else(|e| panic!("{args:?}: {
 fn text(bend: f64) -> String {
     let mut r = gb_tools::ops::new_recipe("kept", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.02);
+    r["rig"]["constraints"]["chest"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":35});
     r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}}});
     r["motion"]["include"] = json!(["nod"]);
     format!("\n  {r}\n\n")

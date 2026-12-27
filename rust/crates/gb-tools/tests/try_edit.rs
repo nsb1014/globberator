@@ -12,6 +12,9 @@ fn dir(name: &str) -> PathBuf {
 }
 fn recipe(bend: f64) -> Value {
     let mut r = gb_tools::ops::new_recipe("tried", "blank").unwrap();
+    // Keep intent identical for old/new angle edits, so the cache test
+    // still changes motion only. The largest exercised nod is 50 degrees.
+    r["rig"]["constraints"]["chest"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":50});
     r["motion"]["clips"] = json!({"nod": {"length": 1.0, "loop": true, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0], [0.5, bend, 0, 0], [1, 0, 0, 0]]}}});
     r
 }
@@ -180,6 +183,9 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
     use gb_tools::render::{render_at, RenderArgs, Source};
     let shift = |length: f64, y: f64, z: f64| {
         let mut r = recipe(0.0);
+        // Large lift/travel is an intentional camera-framing stress test,
+        // not permission for arbitrary bone translation.
+        r["rig"]["constraints"]["pelvis"] = json!({"translation":[[0,0],[0,2.8],[0,2.4]]});
         r["motion"]["clips"]["nod"] = json!({"length": length, "loop": false, "ground": false,
             "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [length, 0, y, z]]}});
         r
@@ -252,6 +258,7 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
 #[test]
 fn lifted_body_pixels_are_visible_in_side_and_low_side() {
     let mut r = recipe(0.0);
+    r["rig"]["constraints"]["pelvis"] = json!({"translation":[[0,0],[0,2.8],[0,0]]});
     r["motion"]["clips"]["nod"] = json!({"length": 1.0, "loop": false, "ground": false,
         "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [1, 0, 2.8, 0]]}});
     let a = TryArgs { views: vec!["side".into(), "low_side".into()], frames: 2, ..args(Some("nod")) };

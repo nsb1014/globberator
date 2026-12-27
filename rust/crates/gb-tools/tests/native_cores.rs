@@ -42,6 +42,14 @@ fn cores_export_their_own_supports() {
     for (action, count) in [("pulse", 8), ("crawl", 5), ("idle", 10), ("swim", 2)] {
         let id = action;
         let mut v = json!({"format":"globberator.recipe","body":star(count, action == "idle"),"clay":{"voxel":if count==2{0.022}else{0.012}}});
+        // Rigid idle only turns the core; nonrigid named radial arms
+        // flex without twist in the deliberately selected stroke.
+        common::intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":-2,"max":2}));
+        if action != "idle" {
+            for i in 0..count {
+                common::intent(&mut v,&format!("arm_{i}"),common::swing([0.,1.,0.],[0.,0.,1.],25.,[0.,0.]));
+            }
+        }
         v["motion"]["include"] = if action == "idle" { json!(["idle"]) } else { json!(["idle", action]) };
         if action != "idle" { v["motion"]["locomotion"] = json!(if action == "swim" { "paddling" } else { action }); }
         let r = Recipe::from_value(v).unwrap();
@@ -164,6 +172,18 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
             {"id":"side","parent":"fork","at":[-0.06,0.06,0],"radius":0.021}]},
         "shapes":{"bulge":{"ops":[{"op":"inflate","mask":{"sphere":[0,0.06,0]},"radius":0.09,"falloff":0.07,"strength":0.025}]}},
         "motion":{"locomotion":"pulse","include":["idle","pulse","retimed"],"clips":{"retimed":{"copy":"pulse","speed":1.4}}}});
+    // Declare stock pulse and direct branches before either build: the
+    // stock-byte equality assertion must not compare different rig metadata.
+    common::intent(&mut v,"core",json!({"type":"hinge","axis":[0,1,0],"min":-2,"max":2}));
+    for n in ["arm_0","arm_1","arm_2","arm_3","arm_4"] {
+        common::intent(&mut v,n,common::swing([0.,1.,0.],[0.,0.,1.],25.,[0.,0.]));
+    }
+    common::intent(&mut v,"fork",common::swing([0.,0.,1.],[0.,1.,0.],30.,[0.,0.]));
+    // Its authored socket faces +Z, so the stock pulse uses cross(+Z,+Y)
+    // = -X with signed sinusoidal excursions of ±14.33°. The delayed direct
+    // X rotation reaches +25°. One signed hinge covers both actions.
+    common::intent(&mut v,"prong",json!({"type":"hinge","axis":[1,0,0],"min":-15,"max":25}));
+    common::intent(&mut v,"side",json!({"translation":[[0,0.03],[0,0],[0,0]]}));
     let opts=gb_tools::BuildOptions { triangles:vec![3000,1500,700],texture:64,ao_rays:4,..Default::default() };
     let stock=gb_tools::build_asset(&Recipe::from_value(v.clone()).unwrap(),&opts).unwrap();
     let socket_owner=&stock.asset.layout.sockets.iter().find(|s|s.name=="arm_1").unwrap().owner;

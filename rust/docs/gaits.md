@@ -5,9 +5,11 @@ Look at what the engine finds on your rig, then write a gait for it. To move sin
 
 ## See what a rig can do
 
-`motion list RECIPE` gives every clip that this recipe can bake: the ones the engine generates, with walks and runs in other
-directions and turns on the spot, and the ones you wrote. `blocked` says what each of the others needs, or what is wrong with yours.
-`motion plan` explains them in detail.
+`motion list RECIPE` lists structurally available clip routes: generated walks, runs,
+turns and the clips you wrote. `blocked` names an unavailable route or malformed clip;
+`available` and `provisional` are not verified animation. The list does not bake every
+clip, and the chosen route may still need explicit joint ranges or a more reachable target.
+`motion plan` explains the route; `rig resolve` shows actual declared intent.
 
 ```sh
 globberator motion plan RECIPE [--clips a,b] [--strict]
@@ -21,7 +23,7 @@ The plan has two parts:
   - `supports`: the limbs that carry weight.
   - `pairs`: left/right pairs, ordered tail to head.
   - `supportGroups`: `alternating` (a tripod on six legs, a diagonal pair on four) and `wave` (one leg at a time, tail to head).
-  - `symmetry`, the clips the rig can bake, and `legacy`, which says whether the recipe falls back to the quadruped engine.
+  - `symmetry`, the structurally available routes, and their support topology.
 - `clips` holds one entry per clip:
   - `engine` and `reason`: the route, described below;
   - `gait`;
@@ -33,14 +35,20 @@ The bake, `motion list` and `motion plan` all read the same route. A clip's `rep
 
 ### Routes
 
+No role-based quadruped fallback is used. Author gallop, bound, sniff and
+other actions with a generic gait schedule or direct tracks. Old
+role-engine clip fields (such as top-level `legs`, `period` or `dips`)
+are rejected with an actionable path; equivalent timing belongs in
+`gait`, while exact joint motion belongs in `tracks` or `ops`.
+
+
 A clip's route is chosen in this order:
 
 | Reason | When |
 | --- | --- |
-| `support groups` | The clip has a `gait`, or it is `trot` on a rig with three or more support pairs. A generated trot uses the alternating groups, duty 0.54 and 1.45 times the walk's natural rate. It is reported as `motion.generatedGait`. |
+| `support groups` | The clip has a `gait`, or the explicitly selected `trot` route on a rig with two or more support pairs. An explicitly selected generic trot uses the alternating groups, duty 0.54 and 1.45 times the walk's natural rate. It is reported as `motion.generatedGait`. |
 | `authored base` / `authored tracks` | The clip has `base`, `tracks` or `ops`. |
 | native curl, stock animator | The clips the animator bakes natively for the rig. |
-| `quadruped fallback` | Recipes with `foreleg` and `hindleg` roles get `gallop` and `sniff` this way, and `trot` too when they have exactly two support pairs, reported as `motion.legacyFallback`. A six-leg recipe with those roles gets the stock `gallop`. Two more warnings can follow. `motion.legacyFallbackPartial` names supports with no leg role, which the engine does not pose. `motion.legacyFallbackSharedRole` names extra pairs of a repeated role, which copy the first pair's controls with no phase of their own. |
 | error | `motion.unavailable` names what the clip needs. |
 
 ### Turned trunks

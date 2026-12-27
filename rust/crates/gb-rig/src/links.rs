@@ -10,7 +10,6 @@
 //!
 //! A skeleton is a tree, so one pin of the loop is left out of it. A clip moves
 //! the bars it likes, and the ones that `follow` are turned until every pin meets.
-use crate::skeleton::{Constraint, Skeleton};
 use crate::sculpt::{err, unknown};
 use anyhow::Result;
 use gb_core::{json, math::*};
@@ -19,9 +18,13 @@ use serde_json::Value;
 
 /// A bar that is turned about one axis, or slid along one, to keep the pins together.
 #[derive(Clone, Debug)]
-pub struct Follow { pub bone: String, pub axis: V3, pub slides: bool,
-    /// How far it goes from rest: radians, or a distance.
-    pub range: [f64; 2] }
+pub struct Follow {
+    pub bone: String,
+    /// Optional physical direction of the one-DOF link, in recipe axes.
+    /// Zero means no separate direction: use the resolved joint hinge.
+    pub axis: V3,
+    pub slides: bool,
+}
 
 /// A point two bones share.
 #[derive(Clone, Debug)]
@@ -32,7 +35,7 @@ pub struct Link { pub name: String, pub follow: Vec<Follow>, pub pins: Vec<Pin> 
 
 /// `rig.links`, in the recipe's space, in the order they are solved.
 /// `slides` gives the line and limits of a bone that slides.
-pub fn links(recipe: &Value, bones: &[BoneSpec], skeleton: &Skeleton, slides: impl Fn(&str) -> Option<(V3, [f64; 2])>) -> Result<Vec<Link>> {
+pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option<(V3, [f64; 2])>) -> Result<Vec<Link>> {
     let Some(all) = recipe["rig"].get("links") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
     let bad = |path: String, message: String, fix: &str| err("rig.invalidLink", rid, path, message, fix);
@@ -58,16 +61,14 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], skeleton: &Skeleton, slides: im
                 let at = format!("{root}/follow/{i}");
                 let bone = bone(f, at.clone())?;
                 if follow.iter().any(|f: &Follow| f.bone == bone) { return Err(bad(at, format!("{bone} is listed twice"), "Leave one of them out")); }
-                let hinge = skeleton.get(&bone).and_then(|j| match &j.constraint {
-                    Some(Constraint::Hinge { axis, min, max, reference }) => Some((norm(add(add(scale(j.axes[0], axis[0]), scale(j.axes[1], axis[1])), scale(j.axes[2], axis[2]))), [(min - reference).to_radians(), (max - reference).to_radians()])),
-                    _ => None,
-                });
-                follow.push(match (slides(&bone), hinge, authored) {
-                    (Some((axis, range)), _, _) => Follow { bone, axis, slides: true, range },
-                    (None, Some((axis, range)), _) => Follow { bone, axis, slides: false, range },
-                    // A turn mirrored across the middle turns the other way.
-                    (None, None, Some(a)) => Follow { bone, axis: if right { [a[0], -a[1], -a[2]] } else { a }, slides: false, range: [f64::NEG_INFINITY, f64::INFINITY] },
-                    (None, None, None) => return Err(bad(at, format!("{bone} has no axis to turn about"), "Add axis: [x, y, z] to the link, or a hinge to the joint")),
+                // Layout describes physical connections, not motion authority.
+                // The actual assembled JointTable supplies all ranges and the
+                // signed hinge/native slide frame when a clip is solved.
+                follow.push(if let Some((axis, _))=slides(&bone) {
+                    Follow { bone, axis, slides:true }
+                } else {
+                    let a=authored.unwrap_or([0.;3]);
+                    Follow { bone, axis:if right{[a[0],-a[1],-a[2]]}else{a}, slides:false }
                 });
             }
             let mut pins = vec![];

@@ -29,9 +29,41 @@ fn strays(glb: &[PathBuf; 2], clip: &str, bone: &str) -> (f64, f64) {
 /// Held up high, and then lifted aside.
 fn lifted(name: &str) -> Value {
     let mut r = bodies::walker(name);
+    // The authored lift raises the body almost two recipe units and
+    // carries it 0.3 forward. No other bone can translate.
+    r["rig"]["constraints"]["pelvis"]["translation"][1][1] = json!(1.9);
+    r["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.3);
     r["motion"] = json!({"include": ["lift"], "clips": {"lift": {"length": 3, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 1.6, 0], [0.6, 0, 1.6, 0], [1, 0, 1.9, 0.3], [3, 0, 1.9, 0.3]]}}}});
     r
 }
+/// A static held anchor permits the root carrier to move around it. Use
+/// the authored skeleton path length (before any physics solve) as the
+/// reach radius. Both the source and refined root must be within this
+/// sphere about the same anchor, so their separation is at most twice
+/// that reach. With multiple anchors use the shortest bound. Expand only
+/// the physically relevant carrier axes, keeping every local joint range
+/// and every held-contact assertion unchanged.
+fn carried(r: &mut Value, anchors: &[&str], axes: &[usize]) {
+    let draft=gb_rig::asset::draft(&gb_core::Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let root=draft.bone_index["pelvis"];
+    let radius=anchors.iter().map(|&name| {
+        let mut bone=draft.bone_index[name];
+        let mut reach=0.;
+        while bone!=root {
+            let parent=draft.bones[bone].parent.expect("anchor descends from pelvis");
+            reach+=len(sub(draft.bones[bone].rest,draft.bones[parent].rest));
+            bone=parent;
+        }
+        reach
+    }).fold(f64::INFINITY,f64::min);
+    assert!(radius.is_finite() && radius>0.);
+    let d=2.*radius;
+    let t=&mut r["rig"]["constraints"]["pelvis"]["translation"];
+    for &k in axes {
+        t[k]=json!([n(&t[k][0])-d,n(&t[k][1])+d]);
+    }
+}
+
 fn works(path: &Path, clip: &str, held: &str) -> Value {
     let out = path.parent().unwrap().join("balance");
     cli(&["motion", "balance", path.to_str().unwrap(), "--clip", clip, "--held", held, "--out", out.to_str().unwrap()]).unwrap();
@@ -39,11 +71,25 @@ fn works(path: &Path, clip: &str, held: &str) -> Value {
 }
 fn works_at(v: &Value, bone: &str) -> f64 { n(&v["joints"].as_array().unwrap().iter().find(|j| j["bone"] == bone).unwrap()["mostNm"]) }
 
-/// The paw stays where it was and the body hangs below it. With nothing to hold them, no joint works that isn't at a limit.
+/// The same authored hold, with either a freely hanging chest or its
+/// original anatomical stop, to distinguish unloaded motion from load.
+fn hang_paw_recipe(free_chest:bool)->Value {
+    let mut r=lifted("hang-paw");
+    carried(&mut r,&["fore_paw_L"],&[0,1,2]);
+    let translation=r["rig"]["constraints"]["pelvis"]["translation"].clone();
+    r["rig"]["constraints"]["pelvis"]=common::free();
+    r["rig"]["constraints"]["pelvis"]["translation"]=translation;
+    if free_chest {r["rig"]["constraints"]["chest"]=common::free();}
+    r
+}
+
+/// The paw stays where it was and the body hangs below it. Unloaded
+/// joints should not need the reaction torque of a joint stop.
 #[test]
 fn a_limp_body_hangs_from_its_paw_in_the_file() {
     let dir = scratch("hang-paw");
-    let v = run(&dir, &lifted("hang-paw"), &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
+    let r=hang_paw_recipe(true);
+    let v = run(&dir, &r, &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
     assert_eq!(v["held"][0]["bone"], "fore_paw_L", "{v}");
     let glb = both(&dir);
     let (far, turned) = strays(&glb, "lift", "fore_paw_L");
@@ -57,10 +103,57 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
     assert!((a - b).abs() < 0.08 * a, "{a} {b}");
 }
 
+/// An anatomical stop can hold up a passive load while the paw stays
+/// exactly in its authored frame. This is not unwanted active motion.
+#[test]
+fn a_limp_body_at_a_chest_stop_has_a_measured_reaction() {
+    let dir=scratch("hang-paw-chest-stop");
+    let r=hang_paw_recipe(false);
+    let v=run(&dir,&r,&["--clip","lift","--held","fore_L","--limp","--most","170","--damping","0.05"]).unwrap();
+    let glb=both(&dir);
+    let (far,turned)=strays(&glb,"lift","fore_paw_L");
+    assert!(far<5e-4&&turned<0.004,"{far} {turned}");
+    let (paw,hip)=(at(&glb[0],"lift",0.,"fore_paw_L").1,at(&glb[0],"lift",0.,"pelvis").1);
+    assert!(paw[1]-hip[1]>0.3&&(paw[0]-hip[0]).hypot(paw[2]-hip[2])<0.1,"{paw:?} {hip:?}");
+    let after=works(&dir.join("recipe.json"),"lift","fore_L");
+    let row=after["joints"].as_array().unwrap().iter().find(|j|j["bone"]=="chest").unwrap();
+    let t=n(&row["time"]);
+    let forward=|name|norm(at(&glb[0],"lift",t,name).0[2]);
+    let cone=dot(forward("chest"),forward("spine2")).clamp(-1.,1.).acos().to_degrees();
+    assert!((cone-40.).abs()<0.05&&n(&row["mostNm"])>0.,"actual chest stop {cone}deg {row}");
+    let chest=v["pieces"].as_array().unwrap().iter().find(|p|p["bone"]=="chest").unwrap();
+    assert!(n(&chest["atLimit"])>0.99,"{chest}");
+    let (a,b)=(n(&v["pull"]["savedMost"]),n(&after["carries"][0]["mostN"]));
+    assert!((a-b).abs()<0.08*a,"{a} {b}");
+}
+
+/// A held position is not enough: the original narrow 35-degree torso
+/// cone prevents this hanging solve from retaining the paw's orientation.
+/// Keep the same geometric translation authority and held tolerance as
+/// the freely oriented control above, so only the carrier frame differs.
+#[test]
+fn a_limp_body_with_a_narrow_carrier_refuses_a_false_held_orientation() {
+    let dir=scratch("hang-paw-narrow-carrier");
+    let mut r=lifted("hang-paw-narrow-carrier");
+    carried(&mut r,&["fore_paw_L"],&[0,1,2]);
+    let e=run(&dir,&r,&["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"])
+        .unwrap_err().to_string();
+    let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
+        .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
+    let (far,turn,within)=(number_after("fore_paw_L would be "),number_after("and turned "),number_after("It may be "));
+    assert!(far<=within && turn>1., "the refusal must concern the actual held basis, even when the point is within range: {e}");
+    assert!(e.contains("degrees at") && e.contains("m and 1 degrees"),"{e}");
+    assert!(!dir.join("recipe.json").exists(),"refused motion must not save a candidate");
+}
+
 /// Both sides, every detail level, and a loop that goes on as it came. Springs let it give way, but not far.
 #[test]
 fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
     let mut r = bodies::flyer("hang-wings");
+    // Two held wing tips allow the whole body to give way around them;
+    // the declared root-carrier envelope covers that supported bob.
+    r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.4]);
+    r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
     r["motion"] = json!({"include": ["bob"], "clips": {"bob": {"length": 1.2, "loop": true, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.3, 0, 0.12, 0], [0.9, 0, -0.12, 0], [1.2, 0, 0, 0]]}}}});
     let dir = scratch("hang-wings");
     let v = run(&dir, &r, &["--clip", "bob", "--held", "forewing", "--freq", "1.5"]).unwrap();
@@ -97,6 +190,11 @@ fn a_loop_on_both_wings_closes_and_keeps_their_skin_at_every_level() {
 fn hands_that_stray_are_refused_with_what_would_help() {
     let dir = scratch("hang-strays");
     let mut r = bodies::flyer("hang-strays");
+    // The flight stroke intentionally raises the body for wing clearance;
+    // the held-wing refinement may shift the body around those anchors.
+    r["rig"]["constraints"]["pelvis"]["translation"][1] = json!([-0.4,0.7]);
+    r["rig"]["constraints"]["pelvis"]["translation"][2] = json!([-0.3,0.3]);
+    carried(&mut r,&["hindwing_1_L","hindwing_1_R"],&[0,1,2]);
     let e = run(&dir, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
     assert!(e.contains("hindwing_1_") && e.contains("motion.fps"), "{e}");
     r["motion"]["fps"] = json!(60);
@@ -121,7 +219,13 @@ fn skin_that_cannot_be_weighed_is_not_left_out() {
 #[test]
 fn a_body_on_its_feet_gives_way() {
     let mut r = bodies::walker("hang-feet");
+    // The input's deliberate forward jerk is 0.35. Only the root
+    // carrier can follow and give way behind that movement.
+    r["rig"]["constraints"]["pelvis"]["translation"][2][1] = json!(0.35);
     r["motion"] = json!({"include": ["jerk"], "clips": {"jerk": {"length": 2, "ground": false, "tracks": {"bone:pelvis.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0], [0.7, 0, 0, 0.35], [2, 0, 0, 0.35]]}}}});
+    // This comparison intentionally measures fore/aft overshoot around
+    // four fixed paws; keep the other carrier axes at their source bounds.
+    carried(&mut r,&["fore_paw_L","fore_paw_R","hind_paw_L","hind_paw_R"],&[2]);
     let dir = scratch("hang-feet");
     run(&dir, &r, &["--clip", "jerk", "--held", "fore,hind", "--freq", "1.2"]).unwrap();
     let glb = both(&dir);
@@ -157,7 +261,7 @@ fn a_row_moves_a_bone_and_says_what_is_wrong_with_it() {
 #[test]
 fn it_says_what_it_cannot_hold() {
     let dir = scratch("hang-refuse");
-    let r = lifted("hang-refuse");
+    let mut r = lifted("hang-refuse");
     for (args, says) in [
         (vec!["--held", "fore_L", "--part", "tail"], "one of the two"),
         (vec![], "one of the two"),
@@ -172,6 +276,8 @@ fn it_says_what_it_cannot_hold() {
         assert!(e.contains(says), "{all:?}: {e}");
     }
     // The same question again takes the place of its own row.
+    // Only this positive fixed-head carry needs the full root envelope.
+    carried(&mut r,&["head"],&[0,1,2]);
     run(&dir, &r, &["--clip", "lift", "--held", "head"]).unwrap();
     let once = common::read_json(&dir.join("recipe.json"));
     run(&dir, &once, &["--clip", "lift", "--held", "head"]).unwrap();

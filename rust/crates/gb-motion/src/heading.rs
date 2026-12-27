@@ -62,6 +62,17 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
         s["x"] = json!(p[0]);
         s["z"] = json!(p[2]);
     }
+    // Exact-name direction references are authored in recipe-world rest
+    // axes. Retain their orientation along with the turned geometry. A
+    // translation box cannot be re-encoded in those fixed axes at arbitrary
+    // yaw: the planner separately turns the actual resolved JointTable.
+    for (_, constraint) in v.pointer_mut("/rig/constraints").and_then(Value::as_object_mut).into_iter().flatten() {
+        for field in ["axis","forward","up"] {
+            if let Some(value)=constraint.get_mut(field) {
+                if let Some(direction)=gb_core::json::v3(value) { *value=json!(turn(direction,angle)); }
+            }
+        }
+    }
     for g in v.pointer_mut("/rig/glides").and_then(Value::as_object_mut).into_iter().flatten() { for lane in ["along", "across"] {
         if let Some(w) = g.1.get_mut(lane).and_then(|l| l.get_mut("way")) { if let Some(p) = gb_core::json::v3(w) { *w = json!(turn(p, angle)); } }
     } }

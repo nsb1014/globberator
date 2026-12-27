@@ -9,12 +9,14 @@ use serde_json::{json, Value};
 fn recipe(clips: Value) -> Recipe {
     let mut r = gb_tools::ops::new_recipe("seal", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.03);
+    // The only intended movement is the deliberately sunken root.
+    r["rig"]["constraints"]["pelvis"] = json!({"translation":[[0,0],[-0.4,0],[0,0]]});
     r["motion"] = json!({"include": clips.as_object().unwrap().keys().collect::<Vec<_>>(), "clips": clips});
     Recipe::from_value(r).unwrap()
 }
 
 fn clip(ground: Value) -> Value {
-    let mut c = json!({"from":"idle","length": 2, "tracks": {"bone:pelvis.translation": [[0, 0, -0.4, 0], [1, 0, 0, 0], [2, 0, 0, 0]]}});
+    let mut c = json!({"from":"rest","length": 2, "tracks": {"bone:pelvis.translation": [[0, 0, -0.4, 0], [1, 0, 0, 0], [2, 0, 0, 0]]}});
     if !ground.is_null() { c["ground"] = ground; }
     c
 }

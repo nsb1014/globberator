@@ -265,6 +265,58 @@ impl Compared<'_> {
         out
     }
 
+    /// Turn a final validator's actual triangle/face witness into new
+    /// protected source-side vertices. Only a corner which the candidate
+    /// actively displaced can cause a retry; its stationary collider is
+    /// not sacrificed to make the check pass. Mirrored correction kernels
+    /// map back to the source side by rest position.
+    fn witness_vertices(&self,f:&Found,scope:Scope,clip:&str,t:f64,vertices:impl IntoIterator<Item=usize>)->Vec<usize>{
+        let a=&self.was.asset;let b=&self.now.asset;
+        if a.indices!=b.indices||a.positions!=b.positions{return vec![];}
+        let (pa,_)=gb_motion::posed_skin(a,Some(self.was.clip(clip)),t);
+        let (pb,_)=gb_motion::posed_skin(b,Some(self.now.clip(clip)),t);
+        let weights=self.now.clip(clip).shape_weights(t,b.shapes.len());
+        let twin=f.site.bone.and_then(|i|other(&a.bones[i].name));
+        let pos=|v:usize|[0,1,2].map(|k|a.positions[3*v+k] as f64);
+        let mut out=vec![];
+        for v in vertices {
+            if v>=a.vertex_count()||!(0..3).any(|k|(pa[3*v+k]-pb[3*v+k]).abs() as f64>0.01*self.enough){continue;}
+            let(mut own,mut mirrored)=([0.;3],[0.;3]);
+            for &k in &self.new{
+                let d=scale(b.shapes[k].moves[v].map(f64::from),weights[k]);
+                if scope==Scope::Both&&twin.is_some()&&twin.as_deref()==b.layout.shapes[k].mends.as_deref(){mirrored=add(mirrored,d);}
+                else{own=add(own,d);}
+            }
+            if len(add(own,mirrored))<=1e-12{continue;}
+            if len(own)>1e-12{out.push(v);}
+            if len(mirrored)>1e-12{
+                let p=pos(v);let target=[-p[0],p[1],p[2]];
+                if let Some(j)=(0..a.vertex_count()).filter(|j|f.free[*j]>0.).map(|j|(j,len(sub(pos(j),target))))
+                    .filter(|x|x.1<=4.*self.enough).min_by(|a,b|a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).map(|x|x.0){out.push(j);}
+            }
+        }
+        out.sort_unstable();out.dedup();out
+    }
+
+    fn witness_corners(&self,f:&Found,scope:Scope,l:&Level,clip:&str,t:f64,spots:[Spot;2])->Vec<usize>{
+        if l.mesh.indices!=self.was.asset.indices{return vec![];}
+        let vertices=spots.iter().filter_map(|s|l.mesh.indices.get(3*s.face..3*s.face+3)).flatten().map(|&v|v as usize);
+        self.witness_vertices(f,scope,clip,t,vertices)
+    }
+
+    fn fold_witness(&self,f:&Found,scope:Scope,s:&Site,clip:&str,t:f64)->Vec<usize>{
+        let asset=&self.was.asset;
+        let (a,b)=(self.was.clip(clip),self.now.clip(clip));
+        let (was,now)=(mend::Posed::new(asset,Some(a),t),mend::Posed::new(&self.now.asset,Some(b),t));
+        let mut p=Poser::new(asset);let mut size=vec![[1.;3];p.len()];
+        a.sample(t,&mut p.q,&mut p.t,&mut size);
+        let Some(j)=s.bone else{return vec![];};p.q[j]=QID;
+        let (q,at)=p.world_all();
+        let without=Without::new(&s.patch,asset,&mend::Posed::on(asset,asset.positions.clone(),q.into_iter().map(quat_to_mat3).collect(),at).skin);
+        let vertices=mend::new_fold_vertices(&s.patch,&was.flat,&was.skin,&now.skin,&without);
+        self.witness_vertices(f,scope,clip,t,vertices)
+    }
+
     /// Whether it does harm. Past the bend up to which it holds it stays on, and need only not
     /// make things worse than they are there. `elsewhere` is not where it was worked out: the
     /// skin of the other side is cut a little otherwise, and may touch twice as deep.
@@ -413,6 +465,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
 
             // Anywhere else it plays, and between any two parts: does it do harm?
             let (mut harm, mut deeper): (Option<Value>, Vec<Value>) = (None, vec![]);
+            let mut witness_vertices=vec![];
             let mut here = !good;
             let mut checked = vec![json!({"clip": a.clip, "times": looks.len(), "from": r(when[0]), "to": r(when[when.len() - 1])})];
             if let Some(l) = astray.filter(|_| !good) { harm = Some(json!({"clip": a.clip, "time": r(l.t), "before": told(&l.was, unit), "after": told(&l.now, unit)})); }
@@ -430,13 +483,24 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                     let skin = |w: &Whole, t: f64| { let (p, n) = gb_motion::posed_skin(&w.asset, Some(w.clip(name)), t); Posed::new(p, n) };
                     let (worse, folds) = super::clear::kept::compare(&l, every, enough, name, [&|t| skin(&was, t), &|t| skin(&now, t)], &when, &|_, _| false);
                     let pair = |i: usize| json!([every[i].sides[0].name, every[i].sides[1].name]);
-                    if let Some(w) = worse.iter().max_by(|a, b| (a.now - a.was).total_cmp(&(b.now - b.was))) { harm = Some(json!({"clip": name, "time": r(w.t), "between": pair(w.pair), "wrong": w.what, "beforeM": r(w.was * unit), "afterM": r(w.now * unit)})); }
+                    if let Some(w) = worse.iter().max_by(|a, b| (a.now - a.was).total_cmp(&(b.now - b.was))) {
+                        harm = Some(json!({"clip": name, "time": r(w.t), "between": pair(w.pair), "wrong": w.what, "beforeM": r(w.was * unit), "afterM": r(w.now * unit)}));
+                        if tries<SPARED && *name==a.clip {
+                            if let Some(spots)=w.spots {witness_vertices=two.witness_corners(&f,scope,&l,name,w.t,spots);}
+
+                        }
+                    }
                     // Where two are one skin, how deep a fold is can't be told well, so it is only said.
                     deeper.extend(folds.iter().map(|w| json!({"clip": name, "time": r(w.t), "between": pair(w.pair), "beforeM": r(w.was * unit), "afterM": r(w.now * unit)})));
                     for (k, s) in sites.iter().enumerate() {
                         if harm.is_some() || k == 0 && *name == a.clip { continue; }
                         let seen: Vec<Seen> = when.par_iter().map(|t| two.look(s, name, *t)).collect();
-                        if let Some(l) = seen.iter().filter(|l| two.harms(l, true)).max_by(|a, b| bad(&a.now).total_cmp(&bad(&b.now))) { harm = Some(json!({"clip": name, "time": r(l.t), "bone": asset.bones[s.bone.unwrap()].name, "before": told(&l.was, unit), "after": told(&l.now, unit)})); }
+                        if let Some(l) = seen.iter().filter(|l| two.harms(l, true)).max_by(|a, b| bad(&a.now).total_cmp(&bad(&b.now))) {
+                            harm = Some(json!({"clip": name, "time": r(l.t), "bone": asset.bones[s.bone.unwrap()].name, "before": told(&l.was, unit), "after": told(&l.now, unit)}));
+                            if tries<SPARED&&*name==a.clip&&scope==Scope::Both&&k==1&&l.now.folded>l.was.folded+1e-3 {
+                                witness_vertices=two.fold_witness(&f,scope,s,name,l.t);
+                            }
+                        }
                         // On this side it would do the same however the shape is told where to play.
                         here |= harm.is_some() && *name == a.clip && k == 0;
                     }
@@ -460,7 +524,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             }
             report["worseAt"] = json!(harm);
             if good && tries < SPARED {
-                let deeper = two.pushed(&f, &a.clip, harm.as_ref().filter(|h| h["clip"] == a.clip.as_str()).and_then(|h| h["time"].as_f64()));
+                let mut deeper = two.pushed(&f, &a.clip, harm.as_ref().filter(|h| h["clip"] == a.clip.as_str()).and_then(|h| h["time"].as_f64()));
+                deeper.extend(witness_vertices);
+                deeper.sort_unstable();deeper.dedup();deeper.retain(|v|!spared.contains(v));
                 if !deeper.is_empty() { tries += 1; spared.extend(deeper); continue 'work; }
             }
             if here || scope == Scope::Clip {
@@ -627,7 +693,7 @@ impl Case<'_> {
         let (t, by) = (self.times[far], turns[far]);
         report["bends"] = json!({"deg": round_dp(len(by).to_degrees(), 2), "time": r(t)});
         ensure!(len(by) >= 5f64.to_radians(), "{name} turns {:.1} degrees at most in {}, which spoils no skin. Name the joint that bends, or the time with --from and --to", len(by).to_degrees(), a.clip);
-        let past = ranges(self.recipe, asset)?.0[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
+        let past = ranges(self.recipe, asset)?[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
         if past > 0.5 { report["first"] = json!(format!("{name} is bent {past:.1} degrees past its limit at {t:.3}s. Put the clip right first: a shape would only hide it.")); }
         let (mut free, two) = around_joint(asset, b);
         hold(asset, &mut free, self.enough);

@@ -119,7 +119,11 @@ impl<'a> Loose<'a> {
 
     pub fn apply(&self, clip: &mut Clip) {
         let n = clip.times.len();
-        if self.contacts.is_empty() || n < 4 { return; }
+        if self.contacts.is_empty(){return;}
+        if n<4{
+            clip.report["loose"]=json!(self.asset.layout.loose.iter().map(|a|(a.name.clone(),json!({"status":"unsimulatedInsufficientKeys"}))).collect::<std::collections::BTreeMap<_,_>>());
+            return;
+        }
         let looped = clip.report["loop"].as_bool() != Some(false);
         // The swing is worked out over even steps. A copy's keys may be anywhere.
         let step = clip.duration / (n - 1) as f64;

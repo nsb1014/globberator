@@ -56,6 +56,17 @@ fn open(s: &Sheet, root: V3, axis: V3, short: impl Fn(&Sheet) -> f64, gap: f64) 
     next
 }
 
+/// Preserve a declared trajectory axis rather than project onto an
+/// unrelated direction. Find a bounded feasible prefix of the requested
+/// correction; the caller reports whatever clearance remains.
+fn permitted(amount:f64, valid:impl Fn(f64)->bool)->f64{
+    if !valid(0.){return 0.;}
+    if valid(amount){return amount;}
+    let(mut lo,mut hi)=(0.,amount);
+    for _ in 0..20{let mid=(lo+hi)*0.5;if valid(mid){lo=mid;}else{hi=mid;}}
+    lo
+}
+
 /// Lift or open the pieces on every key, except on the `fixed` bones, which
 /// something holds or is held by. Returns each layer's largest moves, and when.
 pub fn apply(rig: &AnimRig, parents: &[Option<usize>], fixed: &BTreeSet<usize>, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>]) -> Map<String, Value> {
@@ -108,31 +119,60 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], fixed: &BTreeSet<usize>, 
                 (w.2, norm(quat_rotate(w.1, hinge)))
             }).collect();
             let need: Vec<f64> = at.par_iter().zip(&at_root).map(|(all, h)| open(&all[i], h.0, h.1, |s| clear(s, row.iter().map(|&j| &all[j]), p.gap), p.gap)).collect();
-            note(&p.layer, "opens", &need, 180.0 / std::f64::consts::PI);
-            for (f, by) in smooth(&need).into_iter().enumerate().filter(|x| x.1 > 0.0) {
+            let(mut used,mut limited,mut left)=(vec![0.;keys],vec![0.;keys],vec![0.;keys]);
+            let intent=&rig.joint_intents.rows[p.bone].intent;
+            for (f, requested) in smooth(&need).into_iter().enumerate().filter(|x| x.1 > 0.0) {
                 let (root, axis) = at_root[f];
-                at[f][i] = opened(&at[f][i], root, axis, by);
-                let axis = {
+                let local_axis = {
                     let pose = Pose { q: &quats[f], t: &trans[f], s: &scales[f] };
-                    parents[p.bone].map_or(axis, |b| norm(super::hold::turned(&pose.world(parents, b), axis)))
+                    parents[p.bone].map_or(axis, |b| norm(quat_rotate(quat_conj(pose.world(parents,b).1),axis)))
                 };
-                quats[f][p.bone] = quat_normalize(quat_mul(quat_axis_angle(axis, by), quats[f][p.bone]));
-                for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
+                let prior=quats[f][p.bone];
+                let turn=|by|quat_normalize(quat_mul(quat_axis_angle(local_axis,by),prior));
+                let by=if matches!(intent.effective_rotation(),gb_rig::joint_limits::Limit::Zero|gb_rig::joint_limits::Limit::Fixed){0.}
+                    else{permitted(requested,|by|crate::intent::rotation_excess(intent,turn(by)).is_some_and(|e|e.amount<=0.1*e.tolerance))};
+                used[f]=by;
+                if by>0.{
+                    quats[f][p.bone]=turn(by);
+                    at[f][i]=stands(p,Pose{q:&quats[f],t:&trans[f],s:&scales[f]});
+                    for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
+                }
+                if requested-by>1e-8{
+                    limited[f]=requested-by;
+                    let reach=at[f][i].points.iter().map(|v|len(sub(*v,root))).fold(1e-9,f64::max);
+                    left[f]=clear(&at[f][i].beyond(root,0.3*reach),row.iter().map(|&j|&at[f][j]),p.gap).max(0.);
+                }
             }
+            note(&p.layer,"opens",&used,180.0/std::f64::consts::PI);
+            note(&p.layer,"openingLimitedDegrees",&limited,180.0/std::f64::consts::PI);
+            note(&p.layer,"openingClearanceResidual",&left,1.0);
         }
         if rest.is_empty() { continue; }
         let need: Vec<f64> = at.par_iter().map(|s| clear(&s[i], rest.iter().map(|&j| &s[j]), p.gap)).collect();
-        note(&p.layer, "lifts", &need, 1.0);
-        for (f, by) in smooth(&need).into_iter().enumerate().filter(|x| x.1 > 0.0) {
-            let up = scale(at[f][i].up, by);
-            for v in &mut at[f][i].points { *v = add(*v, up); }
+        let(mut used,mut limited,mut left)=(vec![0.;keys],vec![0.;keys],vec![0.;keys]);
+        let joint=&rig.joint_intents.rows[p.bone];
+        let bind=parents[p.bone].map_or(rig.rest[p.bone],|b|sub(rig.rest[p.bone],rig.rest[b]));
+        for (f, requested) in smooth(&need).into_iter().enumerate().filter(|x| x.1 > 0.0) {
+            let up=at[f][i].up;
             let step = {
                 let pose = Pose { q: &quats[f], t: &trans[f], s: &scales[f] };
                 parents[p.bone].map_or(up, |b| super::hold::turned(&pose.world(parents, b), up))
             };
-            trans[f][p.bone] = add(trans[f][p.bone], step);
-            for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
+            let prior=trans[f][p.bone];
+            let moved=|by|add(prior,scale(step,by));
+            let by=if joint.linear_slide.is_some()||joint.surface_glide.is_some()||joint.intent.translation.source.is_none(){0.}
+                else{permitted(requested,|by|crate::intent::translation_excess(&joint.intent,None,sub(moved(by),bind)).is_some_and(|e|e.amount<=0.1*e.tolerance))};
+            used[f]=by;
+            if by>0.{
+                trans[f][p.bone]=moved(by);
+                at[f][i]=stands(p,Pose{q:&quats[f],t:&trans[f],s:&scales[f]});
+                for &j in &on[i] { at[f][j] = stands(&rig.layers[j], Pose { q: &quats[f], t: &trans[f], s: &scales[f] }); }
+            }
+            if requested-by>1e-8{limited[f]=requested-by;left[f]=clear(&at[f][i],rest.iter().map(|&j|&at[f][j]),p.gap).max(0.);}
         }
+        note(&p.layer,"lifts",&used,1.0);
+        note(&p.layer,"liftLimited",&limited,1.0);
+        note(&p.layer,"liftClearanceResidual",&left,1.0);
     }
     for (layer, bone) in still {
         let row = out.entry(layer).or_insert(json!({}));

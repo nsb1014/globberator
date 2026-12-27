@@ -13,9 +13,20 @@ fn recipe(ops: Value, more: Value) -> Value {
     r["clay"]["voxel"] = json!(0.02);
     r["limbs"] = json!([
         {"uid": "arm", "generator": "chain", "role": "arm", "mirror": true, "mount": {"bind": bind(0.8), "theta": 0},
-         "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "bendLimits": [[5, 150], null]},
+         "segments": [[0.12, -0.2, 0.05], [0.02, -0.05, 0.24], [0, 0, 0.06]], "radii": [0.045, 0.035, 0.025, 0.02], "articulation": {"first":{"type":"free","forward":[0,0,1],"up":[0,1,0]},
+             "joints":[{"bend":[5,150],"axis":[-0.0455,-0.0278,-0.002]},{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":110,"twist":[-150,150]}],
+             "last":{"type":"free","forward":[0,0,1],"up":[0,1,0]}}},
         {"uid": "tail", "generator": "chain", "role": "tail", "mirror": false, "mount": {"bind": bind(0.05), "theta": 90},
-         "segments": [[0, 0.05, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.04, 0.035, 0.03, 0.025, 0.02, 0.015]}]);
+         "segments": [[0, 0.05, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15], [0, 0, -0.15]], "radii": [0.04, 0.035, 0.03, 0.025, 0.02, 0.015],
+         "articulation":{"each":{"type":"swing","axis":[0,0,-1],"up":[0,1,0],"cone":150,"twist":[-180,180]}}}]);
+    // The bar follows authored three-axis keys, the ball can be carried
+    // rigidly, and the chest makes the small explicit torso movement.
+    r["rig"]["constraints"] = json!({
+        "bar":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":45,"twist":[-35,35],
+            "translation":[[-0.07,0.07],[-0.01,0.12],[-0.06,0.06]]},
+        "ball":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-0.2,0.2],[-0.2,0.2],[-0.2,0.2]]},
+        "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10]}
+    });
     let solid = |uid: &str, shape: Value| json!({"uid": uid, "part": "prims", "orient": "surface", "mount": {"bind": bind(0.9), "theta": 90}, "params": {"joint": true, "shapes": [shape]}});
     r["parts"] = json!([solid("bar", json!({"type": "cone", "a": [0.3, 0.1, 0], "b": [-0.3, 0.1, 0], "r": [0.02, 0.02]})), solid("ball", json!({"type": "ellipsoid", "center": [0, 0.05, 0], "radii": [0.04, 0.04, 0.04]}))]);
     let mut clip = json!({"length": 2, "loop": true, "ops": ops, "tracks": {
@@ -25,6 +36,16 @@ fn recipe(ops: Value, more: Value) -> Value {
     for (k, v) in more.as_object().unwrap() { clip[k] = v.clone(); }
     r["motion"] = json!({"include": ["grip"], "clips": {"grip": clip}});
     r
+}
+
+/// The two stock-idle overlay controls intentionally use the legless body's
+/// lateral curve, torso heading and breathing lift. Declare only these
+/// additional coordinates for that underlay.
+fn idle_authority(r: &mut Value) {
+    r["rig"]["constraints"]["pelvis"] = json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":20,"twist":[-10,10],
+        "translation":[[-0.15,0.15],[-0.05,0.05],[-0.04,0.04]]});
+    r["rig"]["constraints"]["chest"] = json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":50,"twist":[-10,10],
+        "translation":[[-0.20,0.20],[-0.02,0.02],[-0.04,0.04]]});
 }
 
 struct Clip { glb: GlbAsset, row: Vec<Value>, rest: Vec<(String, V3)>, scale: f64 }
@@ -159,6 +180,7 @@ fn one_hand_can_lead_a_prop_that_the_other_follows_also_over_a_base_clip() {
     let mut r = recipe(ops(2.0), json!({}));
     r["motion"]["clips"]["grip"]["tracks"]["bone:arm_0_R.rotation"] = json!([[0, 0, 0, 0], [1, -12, 0, 0], [2, 0, 0, 0]]);
     let mut over = recipe(ops(1.0), json!({}));
+    idle_authority(&mut over);
     over["motion"]["clips"]["grip"] = json!({"base": "idle", "ops": ops(1.0), "overlay": {"bone:arm_0_R.rotation": [[0, 0, 0, 0], [0.5, -12, 0, 0], [1, 0, 0, 0]]}});
     for r in [r, over] {
         let c = build(r).unwrap();
@@ -219,6 +241,7 @@ fn a_hold_claims_only_the_grip_it_has() {
 #[test]
 fn the_gap_over_a_base_clip_is_read_at_the_right_moment() {
     let mut r = recipe(json!([]), json!({}));
+    idle_authority(&mut r);
     r["motion"]["clips"]["grip"] = json!({"base": "idle", "ops": [{"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:bar", "start": 0.4, "end": 0.7, "ramp": 0.1}],
         "overlay": {"bone:bar.translation": [[0, 0, 0, 0], [0.2, 0, 0, 0], [0.5, 0, 0.1, 0.05], [1, 0, 0, 0]]}});
     let c = build(r).unwrap();
@@ -227,4 +250,88 @@ fn the_gap_over_a_base_clip_is_read_at_the_right_moment() {
     let row = &c.row[0];
     assert!((row["firmAt"].as_f64().unwrap() - 0.5 * long).abs() < 1e-4 && row["phase"] == true && row["reached"] == true, "{row}");
     assert!(spread(&c.on("arm_end_L", "bar", 0.5 * long, 0.6 * long)) < 0.01 * ARM * c.scale);
+}
+
+/// Exact user entry with a rotated explicit mount/hinge and two immobile
+/// neighbours. The reachable target is derived independently from the bind
+/// span and resolved signed axis; neither a role nor a rest-plane supplies it.
+#[test]
+fn hold_uses_declared_rotated_axis_and_does_not_unlock_fixed_neighbours() {
+    use gb_rig::joint_limits::{JointTable,Limit};
+    let mut r = recipe(json!([]), json!({"loop":false,"length":1,"tracks":{}}));
+    r["limbs"].as_array_mut().unwrap().truncate(1);
+    r["limbs"][0]["mirror"] = json!(false);
+    r["limbs"][0]["mount"]["theta"] = json!(37);
+    // Theta moves the seat around the trunk; the tilted trunk, not theta,
+    // rotates the declaration's rest-world axes.
+    r["spine"][1]["y"] = json!(0.83);
+    r["rig"]["constraints"] = json!({});
+    r["limbs"][0].as_object_mut().unwrap().remove("bendLimits");
+    r["limbs"][0]["articulation"] = json!({
+        "first":{"type":"hinge","axis":[0,1,1],"min":0,"max":55,"reference":0},
+        "joints":[{"type":"fixed"},null],
+        "last":{"type":"fixed"}
+    });
+    let p = Recipe::from_value(r.clone()).unwrap();
+    let a = gb_rig::assemble(&p,&Default::default()).unwrap();
+    let table = JointTable::new(&a,&p).unwrap();
+    let names = &a.layout.limbs.iter().find(|(name,_)|name=="arm").unwrap().1.bones;
+    let first = a.bone_index[&names[0]];
+    let end = a.bone_index[names.last().unwrap()];
+    let axis = match table.rows[first].intent.effective_rotation() {
+        Limit::Hinge{axis,..} => axis,
+        _ => panic!("fixture must resolve the actual mount hinge")
+    };
+    assert!(len(sub(axis,norm([0.,1.,1.])))>0.05);
+    let pivot = a.bones[first].rest;
+    let span = sub(a.bones[end].rest,pivot);
+    assert!(len(cross(axis,span))>0.05);
+    let target = |angle: f64| add(pivot,quat_rotate(quat_axis_angle(axis,angle.to_radians()),span));
+    r["motion"]["clips"]["grip"]["ops"] = json!([{"op":"hold","limb":"arm","to":"scene","at":target(32.),"end":1}]);
+    let c = build(r.clone()).unwrap();
+    assert_eq!(c.row[0]["reached"],true,"{}",c.row[0]);
+    for t in [0.,0.123,0.5,1.] {
+        let q = quat_axis_angle(axis,32f64.to_radians());
+        assert!(len(sub(c.at(names.last().unwrap(),t).0,scale(target(32.),c.scale)))<0.002*c.scale);
+        let actual = c.at(&names[0],t).1;
+        let x = quat_rotate(q,[1.,0.,0.]);
+        assert!(len(sub(actual[0],x))<0.005,"expected signed hinge frame: {actual:?}");
+        for n in &names[1..] {
+            let local = quat_rotate(q,[0.,1.,0.]);
+            assert!(len(sub(c.at(n,t).1[1],local))<0.005,"fixed/undeclared joint {n} moved locally");
+        }
+    }
+    // A target beyond the declared maximum remains a measured miss; it
+    // cannot be reached by silently widening the hinge or unlocking a joint.
+    r["motion"]["clips"]["grip"]["ops"][0]["at"] = json!(target(82.));
+    let c = build(r.clone()).unwrap();
+    assert_eq!(c.row[0]["reached"],false,"{}",c.row[0]);
+    assert_eq!(c.row[0]["code"],"motion.holdOutOfReach");
+    let x = quat_rotate(quat_axis_angle(axis,55f64.to_radians()),[1.,0.,0.]);
+    assert!(len(sub(c.at(&names[0],0.5).1[0],x))<0.005);
+    // A wholly undeclared/fixed chain cannot be granted IK freedom, but
+    // observing an already coincident grip needs no motion authority.
+    r["limbs"][0]["articulation"]["first"] = json!({"type":"fixed"});
+    let c = build(r.clone()).unwrap();
+    assert_eq!(c.row[0]["reached"],false,"{}",c.row[0]);
+    for t in [0.,0.123,0.5,1.] {
+        for n in names {
+            assert!(len(sub(c.at(n,t).0,c.rest(n)))<1e-5,"zero range moved {n}");
+            assert!(len(sub(c.at(n,t).1[0],[1.,0.,0.]))<1e-6,"zero range rotated {n}");
+        }
+    }
+    r["motion"]["clips"]["grip"]["ops"][0].as_object_mut().unwrap().remove("at");
+    let c = build(r.clone()).unwrap();
+    assert_eq!(c.row[0]["reached"],true,"{}",c.row[0]);
+    assert!(len(sub(c.at(names.last().unwrap(),0.5).0,c.rest(names.last().unwrap())))<1e-5);
+
+    // Rigid carry with no requested local motion is also legal, while an
+    // actual displaced undeclared carry must fail its exact local range.
+    r["motion"]["clips"]["grip"]["ops"] = json!([{"op":"hold","bone":"ball","to":"scene","end":1}]);
+    let c = build(r.clone()).unwrap();
+    assert_eq!(c.row[0]["reached"],true,"{}",c.row[0]);
+    assert!(len(sub(c.at("ball",0.5).0,c.rest("ball")))<1e-5);
+    r["motion"]["clips"]["grip"]["ops"][0]["at"] = json!(add(a.bones[a.bone_index["ball"]].rest,[0.12,0.,0.]));
+    let e = format!("{:#}",build(r).err().unwrap());
+    assert!(e.contains("motion.jointIntent") && e.contains("carried joint ball"),"{e}");
 }

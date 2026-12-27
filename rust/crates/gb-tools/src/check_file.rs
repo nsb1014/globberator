@@ -13,10 +13,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 /// What `check` also does with a recipe, and why the file is not enough.
-const NEEDS_RECIPE: [(&str, &str); 8] = [
+const NEEDS_RECIPE: [(&str, &str); 7] = [
     ("deterministic build", "there is nothing to rebuild"),
     ("required proportions", "the recipe declares them"),
-    ("joint limits and reversed joints", "the recipe declares each joint's axis and limits"),
     ("missing limbs and parts", "the recipe lists what should be there"),
     ("range of motion", "it bends the joints of a fresh build"),
     ("clipping between body parts", "it needs to know which part each surface belongs to"),
@@ -163,14 +162,22 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     let played = |c: &Value| !unplayed.iter().any(|u| u["clip"] == c["name"]);
     let declared = |c: &Value| unsaid(c).len() < 2;
     let promises = judge(&doc, true);
+    let promised_names:HashSet<_>=clips.iter().filter(|c|played(c)&&declared(c)).filter_map(|c|c["name"].as_str()).collect();
+    let is_promised=|c:&Value|c["name"].as_str().is_some_and(|n|promised_names.contains(n));
 
     // Clips that say whether they loop and stand on the ground are held to it.
-    let promised = with_clips(&bytes, &promises, |c| played(c) && declared(c))?;
+    // Joint contracts apply to every playable clip, independent of the
+    // optional loop/ground promises. Evaluate once before splitting the
+    // physical checks into promised and advisory views.
+    let mut promised = with_clips(&bytes, &doc, |c| played(c))?;
     // A clip that is there but cannot be played is reported below, not missing.
     let present: Vec<String> = clips.iter().map(name).collect();
     let (wanted, absent): (Vec<String>, Vec<String>) = expected.iter().cloned().partition(|n| present.contains(n));
     let validation = crate::validate::validate_bytes(&bytes, path.file_name().and_then(|n| n.to_str()).unwrap_or("file.glb"));
-    let mut result = crate::gates::check_file(&bytes, promised, &absent, &validation)?;
+    let limits=(validation["errors"]==0).then(||crate::behavior::limits::measure(&promised,None,None));
+    promised.glb.json=promises.clone();
+    if let Some(a)=promised.glb.json["animations"].as_array_mut(){a.retain(is_promised);}
+    let mut result = crate::gates::check_file_with_limits(&bytes, promised, &absent, &validation,limits.as_ref())?;
     let blocked: Vec<&String> = wanted.iter().filter(|n| unplayed.iter().any(|u| u["clip"] == json!(n))).collect();
     // An invalid file is judged on that alone, so it has no gate for clips.
     let fail = result["gates"].as_array_mut().into_iter().flatten().find(|g| g["gate"] == "clips exist and loop").map(|g| {
@@ -183,10 +190,13 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     if validation["errors"] == 0 {
         // The rest are measured the same way, but what they show may be intended.
         let loose: Vec<String> = clips.iter().filter(|c| played(c) && !unsaid(c).is_empty()).map(name).collect();
-        let undeclared = with_clips(&bytes, &judge(&doc, false), |c| played(c) && !unsaid(c).is_empty())?;
-        let measured = crate::gates::export_clip_gates(&undeclared, &loose)?;
+        let undeclared = with_clips(&bytes, &judge(&doc, false), |c|c["name"].as_str().is_some_and(|n|loose.iter().any(|l|l==n)))?;
+        let measured = crate::gates::export_clip_gates_with_limits(&undeclared, &loose,limits.as_ref().unwrap())?;
         for n in &loose {
             for f in list(&measured["clips"][n], "failures") {
+                // Already represented exactly once in the aggregate
+                // clip gate, even for partly declared clips.
+                if f["gate"]=="declared joint motion"{continue;}
                 let look = match f["gate"].as_str() {
                     Some("loop closure") => format!("{n} does not end where it starts; that is a fault only if it should loop"),
                     Some("skin stays above the floor") => format!("{n} goes below the ground; that is a fault only if it should stand on it"),
@@ -204,16 +214,18 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         }
         // Slipping feet, travel applied twice and dips into the ground, with
         // the bone and time of each.
-        let promised = with_clips(&bytes, &promises, |c| played(c) && declared(c))?;
+        let promised = with_clips(&bytes, &promises, is_promised)?;
         let audit = crate::motion_audit::audit(&promised, None, None, &Default::default())?;
         findings.extend(list(&audit, "findings").iter().cloned());
     }
     let undeclared: Vec<String> = clips.iter().filter(|c| !declared(c)).map(name).collect();
     let partly: Vec<Value> = clips.iter().filter(|c| unsaid(c).len() == 1).map(|c| json!({"clip": c["name"], "unsaid": unsaid(c)[0]})).collect();
     let mut skipped: Vec<Value> = NEEDS_RECIPE.iter().map(|(check, why)| json!({"check": check, "why": why})).collect();
+    if result["jointLimitContract"]["status"]=="unmeasured"{skipped.push(json!({"check":"declared joint motion","why":"the file has no frozen actual joint contract"}));}
     if validation["errors"] != 0 { skipped.insert(0, json!({"check": "clips, ground contact and loose pieces", "why": "the file is not valid; fix the errors under validation first"})); }
     Ok(json!({
         "glb": path.display().to_string(), "pass": result["pass"], "gates": result["gates"], "findings": findings,
+        "jointLimitContract":result["jointLimitContract"],
         "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
         "skipped": skipped,
     }))

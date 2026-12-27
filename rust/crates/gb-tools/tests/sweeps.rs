@@ -7,7 +7,8 @@ use serde_json::{json, Value};
 fn build(part: Value) -> anyhow::Result<Glb> {
     let mut r = gb_tools::ops::new_recipe("sweeps", "blank").unwrap();
     r["parts"] = json!([part]);
-    r["motion"] = json!({"include": ["idle"]});
+    // These controls read bind mesh, skin weights and volume only.
+    // Do not add an unrelated stock animation to a static export.
     let b = gb_tools::build_asset(&Recipe::from_value(r)?, &gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() })?;
     Glb::parse(&b.glb)
 }

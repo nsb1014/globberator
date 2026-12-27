@@ -75,7 +75,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
             if direct_spec(raw) {
                 let fps = dispatch["fps"].as_f64().unwrap();
                 let default_grounded = !matches!(stroke(r), Some("pulse" | "swim"));
-                let mut clip = Direct::read(asset, &name, raw, fps)?.bake(asset, name, fps, default_grounded)?;
+                let mut clip = Direct::read(asset, &name, raw, fps)?.bake(asset,r,name,fps,default_grounded)?;
                 clip.report["dispatch"] = dispatch;
                 return Ok(clip);
             }
@@ -122,7 +122,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
                 tracks,
                 report: json!({"engine":"core","dispatch":dispatch,"loop":true,"grounded":grounded}),
                 shapes: vec![],
-                glides: vec![], before: None, dents: vec![], pressed: vec![],
+                glides: vec![], before: None, dents: vec![], pressed: vec![], skin_anchor_triangles: vec![], settle_pressure: vec![],
             })
         })
         .collect()

@@ -70,7 +70,36 @@ A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` 
 
 The schedule drives generic support coordination:
 
-- It sets per-limb phase offsets, duty, rate and speed. It turns on whole-body planning when there are three or more legs.
+- It sets per-limb phase offsets, duty, rate and speed. By default it turns on whole-body planning when there are three or more supports.
 - Root displacement is applied once. With `--root-motion` it is on the root; otherwise the clip runs in place.
 - With a schedule, explicit `style` and phase `overlay` may refine the result. The schedule owns its timing and distance; a competing setting is reported by the plan.
 - The plan reports the smallest group, the low-support intervals and the schedule's minimum support count. `supportSchedule.touchdownPhases` records the requested timing. The exported events reflect sampled contact timing.
+
+### Choose the remaining motion, not just the contact timing
+
+The schedule is a generic motion generator, not merely a list of contact times.
+It still chooses a swing arc, settling, body bob, lateral transfer and leaning
+from the rig and support timing. Set its controls for the particular animal.
+Put these in the clip's `style` object, alongside (not inside) `supportSchedule`:
+
+| Style key | Default | What it changes |
+| --- | --- | --- |
+| `lift` | 1 | Multiplier on the generated swing height. The walking base is 11% of the reference leg length for the humanoid branch, 16% otherwise, capped before scaling by 35% of the shortest support height. Choose clearance from the actual leg and motion. |
+| `bob` | 1 | Multiplier on periodic body bob (the main vertical contribution scales with 5% of leg length and stance/swing phase); also scales the extra many-support rocking when uncoordinated. Set 0 to suppress those bob terms, not all vertical or lateral motion. |
+| `settle` | 0 | Extra body settling as a fraction of leg length; geometric standing clearance and solver adjustments can still lower the body when 0. |
+| `wholeBody` | true for three or more supports unless explicitly set | Enables coordinated support/body transfer; false does not remove all generated sway or leaning. |
+
+A clip-local style overrides the shared `motion.style` where applicable;
+`motion plan` reports the effective `lift`, `bob` and `settle` values and their
+sources under `defaults`.
+`supportSchedule.footRoll` (default 1 unless set in style) controls heel strike
+and toe-off. The two-support route also estimates sideways shift and roll from
+swing phase and stance width; changing `bob` does not control that independently.
+The schedule owns timing and travel, so setting a different style frequency or
+stride is not a way to change them.
+
+Review the resulting foot clearance, body displacement and rotation at normal
+speed, and change the controls based on the reference. For deliberate body
+transfer or precise foot paths that the generated motion cannot reproduce,
+author the tracks and scene holds directly; see [walks](walks.md). No extra
+stage or check is needed.

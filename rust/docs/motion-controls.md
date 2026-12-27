@@ -223,6 +223,13 @@ actual contact.
 
 `globberator describe --motion RECIPE.json` gives actual bones, limbs,
 contacts and declared clips. `rig resolve` reports resolved joint limits.
+Both commands report `limbs.restJoints` and contact points in the same
+assembled, ground-shifted recipe-unit frame as joint rest positions and
+scene hold coordinates. Their `restFrame.recipeToGroundOffset` identifies
+the post-assembly floor shift, not a full transform for fitted or
+cage-edited geometry; export metres additionally apply the resolved scale.
+Construction sockets, layout fits, anatomy and authored joint offsets
+retain their unlifted meaning.
 
 ## Select authored clips
 

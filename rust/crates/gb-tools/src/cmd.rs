@@ -783,7 +783,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let graph = crate::resolve::graph(&recipe, &asset)?;
                 return Ok(json!({
                     "clips": graph["actions"], "limbs": graph["limbs"], "joints": graph["joints"],
-                    "contacts": graph["contacts"], "authoring": motion_authoring(),
+                    "contacts": graph["contacts"], "restFrame": graph["restFrame"], "authoring": motion_authoring(),
                     "jointIntent": "All anatomical joints default to zero allowed motion until a range and axis are declared. Use rig resolve to inspect the resolved ranges."
                 }));
 

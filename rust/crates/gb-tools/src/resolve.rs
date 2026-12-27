@@ -124,13 +124,21 @@ pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
         };
         limbs.push(
             json!({"id":id,"uid":l.uid,"role":l.role,"bones":l.bones,"owner":l.parent_bone,
-            "tipBone":l.tip_bone,"restJoints":l.joints,"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,}),
+            "tipBone":l.tip_bone,"restJoints":l.bones.iter().map(|b|asset.bones[asset.bone_index[b]].rest).collect::<Vec<_>>(),"contactSource":source,"contacts":contacts,"fitted":asset.report["fittedContacts"][key],"generator":l.resolved["generator"],"tip":l.resolved["tip"],"hinges":l.tip_anim,}),
         );
     }
     let actions = actions(recipe, asset)?;
     let joints = joints(recipe, asset);
     Ok(
-        json!({"schema":1,"revision":revision(recipe)?,"bones":nodes,"joints":joints,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
+        json!({"schema":1,"revision":revision(recipe)?,
+        "restFrame":{"coordinates":"assembledGround","units":"recipe units","up":"+Y","forward":"+Z",
+            "recipeToGroundOffset":[0.,asset.ground,0.],
+            "offsetScope":"Floor translation after assembly, not a complete transform for fitted or cage-edited geometry.",
+            "positions":["bones.rest","joints.rest","limbs.restJoints","limbs.contacts","limbs.fitted.{heel,sole,toe}.mesh","limbs.fitted.{heel,sole,toe}.declared","contacts"],
+            "recipeSpace":["sockets.point","fits","anatomy"],
+            "localOffsets":{"joints.local":"actual translation-only bind axes","joints.authored.at":"authored parent frame"},
+            "use":"Scene hold targets and explicit grip points use these assembled rest coordinates; multiply by the export metersPerUnit for metres."},
+        "bones":nodes,"joints":joints,"limbs":limbs,"actions":actions,"sockets":asset.layout.sockets.iter().map(|s|json!({"id":s.name,"owner":s.owner,"point":s.point,"normal":s.normal})).collect::<Vec<_>>(),
         "fits":asset.layout.fits,"contacts":asset.contacts,"anatomy":asset.layout.anatomy}),
     )
 }

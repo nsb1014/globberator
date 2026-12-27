@@ -37,8 +37,50 @@ change. They are only cut finer.
 2. When you start on eyelids, nostrils, lips, fingers or toes, name those parts here.
 3. Look at them with `try --fine --views part:head`. Without `--fine`, every size is doubled.
 
-Choose `voxel` so that the thinnest thing you want to see is about three cells thick. If the part is
-still broken or stair-stepped, it is thinner than that.
+Choose `voxel` so that the thinnest solid **or empty gap** you want to see is about three cells
+wide. If the part is still broken or stair-stepped, it may be under-resolved.
+
+## Keep an empty gap between flexing parts
+
+Finer cells do not undo a clay bridge. If fingers, teeth, fins or other nearby forms have fused,
+first check their authored geometry and blend, then sampling, then the reduced game mesh.
+
+- **Geometry:** two overlapping solids fuse even with zero blend and arbitrarily fine cells.
+  Keep the intended overlap at the root, but leave a real positive gap farther out.
+- **Shape blend:** within a `prims` group, each shape's `blend` smooths it into the preceding
+  shapes; if two parallel equal-radius solids have gap `g`, a quadratic smooth union of radius
+  `k` fills the midpoint when `g <= k/2`. Set a small or zero per-shape `blend` on the forms
+  that need separation, and keep the intended root web as overlapping geometry. Do not thin
+  the entire form just to make a gap.
+- **Distal join fillet:** separately joined appendages have a root blend that fades to a fillet
+  of two base voxels (capped by the root blend). Local detail samples that same field. If the
+  fillet closes a real gap, opt in to a smaller physical fillet on the specific resolved join
+  root bones, without reducing the root blend:
+
+  ```json
+  "clay": {
+    "voxel": 0.016,
+    "detail": {"tips": {"on": ["branchA", "branchB"], "voxel": 0.002}},
+    "joinFloor": {"branchA": 0.004, "branchB": 0.004}
+  }
+  ```
+
+  `joinFloor` is a map from exact resolved clay join root bone names to nonnegative distances
+  in recipe units; use 0 for a hard distal union. The root radius and reach are unchanged.
+  Use exact names from `rig resolve` (e.g. `fore_0_L`) and explicitly list both mirrored joins
+  when wanted; an unknown name is an error with the available join roots. The explicit radius
+  stays fixed when the preview changes cell size. Parts within the
+  same enclosing appendage group still use their own shape blends. An omitted join keeps
+  the default. The build report lists the effective floors in `clayJoinFloors`.
+- **Sampling:** after the field has a gap, use local `clay.detail` fine enough to resolve it
+  and preview with `--fine`. A gap smaller than a few cells may disappear depending on the
+  grid alignment. Detail does not change root or shape blend.
+- **Reduction and motion:** inspect the dense clay and all exported detail levels (`lod review
+  FILE.glb --out DIR`), then bend each intended moving bone in a clip to check the gap and
+  joined root in motion. Raise a detail level's triangle allowance if it loses the gap.
+
+These tools are optional. A deliberate web, overlapping volumes or a rigid surface can be
+correct; only change what the brief calls for.
 
 Halving a place's cells takes about four times the triangles there, and eight times the memory, so mark
 the head and not the whole neck. A place that would take too much memory, or too long to smooth, is

@@ -416,7 +416,32 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
     let bone_index = index_bones(&lay);
     // Separate fields guarantee independent vertices and influences even
     // where the surfaces overlap. Preserve primitive order within each field.
-    let joins: Vec<gb_clay::Join> = lay.joins.iter().map(|j| gb_clay::Join { floor: 2.0 * voxel, ..j.clone() }).collect();
+    // Local refinement samples the same field: it cannot remove a bridge
+    // made by the base-grid distal fillet. Allow an explicit physical
+    // radius on selected resolved joins without changing their root blend.
+    let floor_overrides = clay.get("joinFloor").map(|v| v.as_object().ok_or_else(||
+        crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/joinFloor".into(),
+            "joinFloor must map resolved join root bone names to nonnegative distances".into(),
+            "Use an object such as {\"arm_L\": 0}; omit other joins to keep their default"))).transpose()?;
+    if let Some(overrides) = floor_overrides {
+        for (name, value) in overrides {
+            let path = format!("/clay/joinFloor/{}", gb_core::diagnostic::pointer(name));
+            if !lay.join_bones.contains(name) {
+                return Err(crate::sculpt::err("recipe.invalidField", recipe.name(), path,
+                    format!("{name} is not a resolved clay join root"),
+                    &format!("Choose a join root from: {}", lay.join_bones.join(", "))));
+            }
+            if !value.as_f64().is_some_and(|v| v.is_finite() && v >= 0.0) {
+                return Err(crate::sculpt::err("recipe.invalidField", recipe.name(), path,
+                    "join floor must be a finite nonnegative distance in recipe units".into(),
+                    "Write 0 for a hard distal union or a small positive fillet"));
+            }
+        }
+    }
+    let joins: Vec<gb_clay::Join> = lay.joins.iter().zip(&lay.join_bones).map(|(j, name)| gb_clay::Join {
+        floor: floor_overrides.and_then(|m| m.get(name)).and_then(Value::as_f64).unwrap_or(2.0 * voxel),
+        ..j.clone()
+    }).collect();
     let diffusion = recipe.get("skin").get("diffusion")
         .map(|v| crate::diffusion::Diffusion::parse(v, &bone_index)).transpose()?;
     // Which regions may share weights: each instance with its host, and the
@@ -612,6 +637,12 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             "total": t0.elapsed().as_millis() as u64,
         },
     });
+    if floor_overrides.is_some() {
+        report["clayJoinFloors"] = json!(joins.iter().zip(&lay.join_bones).map(|(j, name)| json!({
+            "bone": name, "floor": j.floor.min(j.k), "rootBlend": j.k, "rootReach": j.reach,
+            "explicit": floor_overrides.is_some_and(|m| m.contains_key(name))
+        })).collect::<Vec<_>>());
+    }
     if !finer.is_empty() { report["finerClay"] = json!(finer); }
     if !spread.is_empty() { report["skinSpread"] = json!(spread); }
     if !lay.sculpt_entries.is_empty() {

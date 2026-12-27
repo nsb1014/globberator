@@ -408,3 +408,106 @@ fn resolved_rest_joints_and_contacts_share_the_scene_hold_frame() {
         assert!(len(sub(grip,scale(sole,c.scale)))<1e-6,"{t}: {grip:?}");
     }
 }
+
+/// A three-span limb with a restricted wrist and non-collinear signed bends.
+/// The scene path is the same periodic action, merely cut inside its stationary
+/// span at different phases (so interpolation of the swing is unchanged).
+#[test]
+fn firm_turn_holds_do_not_depend_on_which_part_of_the_cycle_starts_the_clip() {
+    let stations = [
+        [0.75,-0.8,0.11,0.14],[0.75,-0.7,0.17,0.19],[0.75,-0.45,0.17,0.20],[0.75,-0.2,0.18,0.22],
+        [0.75,0.05,0.18,0.22],[0.77,0.22,0.15,0.19],[0.87,0.4,0.12,0.13],[1.05,0.53,0.10,0.1]];
+    let spine:Vec<Value>=stations.iter().enumerate().map(|(i,s)|json!({"id":format!("r{i}"),"y":s[0],"z":s[1],"w":s[2],"h":s[3]})).collect();
+    let mut r=json!({"format":"globberator.recipe","version":1,"name":"phase_control","clay":{"voxel":0.012,"smoothing":3,"weightFalloff":0.012},
+        "scale":{"metersPerUnit":0.5},"spine":spine,
+        "rig":{"spine":[{"name":"pelvis","station":"r1"},{"name":"spine1","station":"r2"},{"name":"spine2","station":"r3"},
+             {"name":"chest","station":"r4"},{"name":"neck1","station":"r6"},{"name":"head","station":"r7"}],
+             "constraints":{"pelvis":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-1,1],[-1,1],[-1,1]]}}},
+        "body":{"part":"spine_body","params":{"caps":"round","samples":64,"blend":0.06}},
+        "limbs":[{"uid":"limb","role":"hindleg","mount":{"bind":["r1","r2",0.15],"theta":-10,"depth":0.55,"frame":"world"},
+            "joints":["upper","lower","pastern"],"terminal":"paw","segments":[[0.03,-0.26,0.02],[0,-0.2,-0.28],[0,-0.24,0]],
+            "radii":[0.12,0.095,0.05,0.04],"rootBlend":0.07,"tip":{"part":"paw_digitigrade","params":{"size":0.78},"forward":[0,0,1],"up":[0,1,0]},
+            "articulation":{"first":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":70,"twist":[-40,40]},
+               "joints":[{"bend":[-5,140],"axis":[0.899037,0.356312,-0.254508]},{"bend":[-140,5],"axis":[1,0,0]}],
+               "last":{"type":"hinge","axis":[1,0,0],"min":-60,"max":60}}}],"motion":{"clips":{}}});
+    let src=[[0.,0.122,0.0611,-0.779],[0.78,0.122,0.0611,-0.779],[0.924,0.122,0.1211,-0.647],[1.08,0.122,0.1151,-0.427],[1.2,0.122,0.0611,-0.339]];
+    let duration=1.2;
+    let travel=0.44;
+    let offsets=[0.,0.24,0.6,0.72];
+    let phase=|offset:f64|format!("phase_{}",(offset*100.).round() as u32);
+    let rows=|offset:f64,sign:f64|{
+        let d=travel*offset/duration;
+        let mut rows=vec![[0.,sign*src[0][1],src[0][2],src[0][3]-d]];
+        for a in src.iter().skip(1).filter(|a|a[0]>offset){
+            rows.push([a[0]-offset,sign*a[1],a[2],a[3]-d]);
+        }
+        if offset>0.{rows.push([duration,sign*src[0][1],src[0][2],src[0][3]+travel-d]);}
+        rows
+    };
+    for offset in offsets {
+        r["motion"]["clips"][phase(offset)]=json!({"length":duration,"loop":true,"ground":false,
+          "rootMotion":[[0,0,0,0,0],[duration,0,0,travel,0]],
+          "tracks":{"bone:pelvis.translation":[[0,0,-0.09,0],[duration,0,-0.09,0]]},
+          "ops":[{"id":"left","op":"hold","limb":"limb_L","to":"scene","end":duration,"at":rows(offset,1.),"turn":true},
+                 {"id":"right","op":"hold","limb":"limb_R","to":"scene","end":duration,"at":rows(offset,-1.),"turn":true}]});
+    }
+    let opts=gb_tools::BuildOptions{texture:64,ao_rays:4,..Default::default()};
+    let b=gb_tools::pipeline::build_asset(&Recipe::from_value(r).unwrap(),&opts).unwrap();
+    let glb=GlbAsset::load(&b.glb).unwrap();
+    let rest=glb.joint_transforms(None,0.).unwrap();
+    let get=|name:&str|rest.iter().find(|j|j.name==name).unwrap().basis;
+    let angle=|p:[V3;3],q:[V3;3]| ((p.iter().zip(q).map(|(&a,b)|dot(norm(a),norm(b))).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
+    // Independently evaluate the written cubic path rather than trust the
+    // solver's reported goals; compare actual exported playback at keys and
+    // midpoints, including the swing. Equal endpoint slopes preserve the
+    // stationary intervals when the cycle is cut there.
+    let target=|rows:&[[f64;4]],t:f64| -> V3 {
+        if t<=rows[0][0]{return [rows[0][1],rows[0][2],rows[0][3]];}
+        let n=rows.len()-1;
+        if t>=rows[n][0]{return [rows[n][1],rows[n][2],rows[n][3]];}
+        let k=rows.iter().position(|r|r[0]>t).unwrap()-1;
+        let h=rows[k+1][0]-rows[k][0];let u=(t-rows[k][0])/h;
+        std::array::from_fn(|c|{
+            let c=c+1;
+            let secant=|j:usize|(rows[j+1][c]-rows[j][c])/(rows[j+1][0]-rows[j][0]);
+            let tangent=|j:usize|{if j==0||j==n{return 0.;}let (l,r)=(secant(j-1),secant(j));if l*r<=0.{0.}else{2./(1./l+1./r)}};
+            let hermite=|p:f64,q:f64,m:f64,n:f64|p+u*(h*m+u*(3.*(q-p)-h*(2.*m+n)+u*(2.*(p-q)+h*(m+n))));
+            hermite(rows[k][c],rows[k+1][c],tangent(k),tangent(k+1))
+        })
+    };
+    // Check actual orientation, no stretching, and smooth interpolation at
+    // 60 samples/s.
+    for offset in offsets {
+        let clip=phase(offset);
+        for (side,sign) in [("L",1.),("R",-1.)]{
+            let names=["upper","lower","pastern","paw"].map(|n|format!("limb_{n}_{side}"));
+            let path=rows(offset,sign);
+            let mut before:Option<(f64,Vec<[V3;3]>)>=None;
+            let mut max_pos=0f64;let mut max_angle=0f64;let mut max_step=0f64;
+            let chain_len: f64=names.windows(2).map(|p| {
+                let pos=|n:&str|rest.iter().find(|j|j.name==n).unwrap().position;
+                len(sub(pos(&p[1]),pos(&p[0])))
+            }).sum();
+            let samples=(0..=72).map(|k|duration*k as f64/72.).chain(path.iter().map(|r|r[0]));
+            for t in samples {
+                let joints=glb.joint_transforms(Some(&clip),t).unwrap();
+                let chain=names.iter().map(|n|joints.iter().find(|j|j.name==*n).unwrap()).collect::<Vec<_>>();
+                let foot=chain.last().unwrap();
+                max_pos=max_pos.max(len(sub(foot.position,scale(target(&path,t),0.5))));
+                max_angle=max_angle.max(angle(get(&names[3]),foot.basis));
+                let long: f64=chain.windows(2).map(|w|len(sub(w[1].position,w[0].position))).sum();
+                assert!((long-chain_len).abs()<1e-5);
+                let now=chain.iter().map(|j|j.basis).collect::<Vec<_>>();
+                if let Some((prior_t,prior))=&before {
+                    if t>*prior_t && t-*prior_t<0.018 {
+                        max_step=max_step.max(prior.iter().zip(&now).map(|(&a,&b)|angle(a,b)).fold(0.,f64::max));
+                    }
+                }
+                before=Some((t,now));
+            }
+            assert!(max_pos<chain_len*0.01,"{clip} {side}: {max_pos} m");
+            assert!(max_angle<1.0,"{clip} {side}: {max_angle} degrees");
+            assert!(max_step<20.0,"{clip} {side}: {max_step} degrees in 1/60 s");
+        }
+    }
+}

@@ -37,13 +37,13 @@ declared joint ranges after the body moves.
    They check contact; the hold path steers the foot.
 4. Scene hold coordinates are **grounded recipe units** (x sideways, y up,
    ground at 0, z forward), not metres unless one unit is a metre.
-   By default, the path steers the terminal bone origin, usually above the
-   sole. Measure its height; do not put the bone at y=0 just because the
-   foot contacts the floor. Alternatively, specify `point` as a gripping
-   point's absolute grounded rest-frame position, not a local offset;
-   draw the path for that point. `turn:true` preserves the starting direction
-   relative to the scene. Pose that direction first, or omit `turn` if the
-   foot should follow the limb and roll.
+   For a planted foot, use the measured sole in `limbs.contacts.sole` as
+   `point` (its absolute grounded rest-frame position, not a local offset),
+   draw the `at` path for that same point, and set `turn:true` to retain its
+   starting direction relative to the scene. Pose that direction first,
+   or omit `turn` if the foot should follow the limb and roll.
+   Without `point`, the path steers the terminal bone origin, usually above
+   the sole; do not put that bone at y=0 just because the foot touches the floor.
 5. With explicit root travel, goals already include the scene displacement.
    Do not subtract travel from a plant. In a straight traveling loop, the
    final goal of a full-cycle foot path is the first plus the cycle's travel;

@@ -91,7 +91,7 @@ Put these in the clip's `style` object, alongside (not inside) `supportSchedule`
 
 A clip-local style overrides the shared `motion.style` where applicable;
 `motion plan` reports the effective `lift`, `bob` and `settle` values and their
-sources under `defaults`.
+sources under `controls`.
 `supportSchedule.footRoll` (default 1 unless set in style) controls heel strike
 and toe-off. The two-support route also estimates sideways shift and roll from
 swing phase and stance width; changing `bob` does not control that independently.

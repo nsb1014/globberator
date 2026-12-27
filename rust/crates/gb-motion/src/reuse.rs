@@ -208,6 +208,11 @@ impl Copy {
         let mut notes = vec![];
         self.retell(&mut clip.report, from, &keys, looped, rate, &mut notes);
         if self.mirror { mirror(asset, &mut clip, &mut notes); }
+        // Unlike the destination pose labels, failed source-authoring requests
+        // identify the actual source bake's joint indices, clip and clock.
+        if let Some(requests)=from.report.get("missingIkRotationRequests") {
+            clip.report["missingIkRotationRequests"]=requests.clone();
+        }
         clip.report["name"] = json!(name);
         clip.report["copyOf"] = json!(self.of);
         for n in &mut notes { n["id"] = json!(name); n["path"] = json!(format!("/motion/clips/{name}")); }

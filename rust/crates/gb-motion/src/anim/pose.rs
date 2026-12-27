@@ -688,6 +688,7 @@ impl Animator {
     }
 
     pub fn pose(&mut self) {
+        self.missing_ik_rotation.clear();
         let coordinated = self.active_walk_plan().is_some() && self.legs.len() >= 3 && self.moving()
             && self.action.is_empty() && self.track("jump") <= 0.0;
         let previous = (coordinated && self.correction.active).then(|| self.g.clone());

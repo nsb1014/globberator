@@ -176,8 +176,38 @@ pub fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 }
 fn posed_unchecked(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&gb_rig::joint_limits::JointTable)->Result<Vec<Clip>>{
     let mut clips=raw_clips(asset,recipe,only,table)?;
+    require_procedural_authority(asset,recipe,table,&clips)?;
     crate::correct::apply(asset,recipe,&mut clips)?;
     Ok(clips)
+}
+
+/// Diagnose selected clips together after recording (and heading restoration),
+/// before correction/bake can conceal an unavailable projected target.
+fn require_procedural_authority(asset:&Asset,recipe:&gb_core::Recipe,table:&gb_rig::joint_limits::JointTable,clips:&[Clip])->Result<()> {
+    use gb_rig::joint_limits::RotationIntent;
+    let mut missing=Vec::new();
+    for clip in clips {
+        for request in gb_core::json::arr(&clip.report,"missingIkRotationRequests") {
+            let Some(row)=request["boneIndex"].as_u64().and_then(|i|table.rows.get(i as usize)) else{continue};
+            let (path,reason)=match &row.intent.rotation {
+                RotationIntent::Declared{..}=>continue,
+                RotationIntent::Unresolved{source,reason}=>(source.clone(),format!("unresolved: {reason}")),
+                RotationIntent::Undeclared=>{
+                    let path=asset.layout.limbs.iter().find(|(_,limb)|limb.bones.contains(&row.name))
+                        .and_then(|(_,limb)|recipe.limbs().iter().position(|r|r["uid"]==limb.uid))
+                        .map_or_else(||crate::intent::rotation_path(row),|i|format!("/limbs/{i}/articulation"));
+                    (path,"undeclared (zero allowed rotation)".to_owned())
+                }
+            };
+            let peak=request["peakProposedDegrees"].as_f64().map_or("unknown".to_owned(),|p|format!("{p:.4} degrees"));
+            let time=request["sourceSampleSeconds"].as_f64().map_or("unknown".to_owned(),|t|format!("{t:.6}s"));
+            let source=request["sourceClip"].as_str().unwrap_or(&clip.name);
+            let context=if source!=clip.name {format!("originating source clip {source:?} before copy/retime, sample")}else{"recorded sample".into()};
+            missing.push(format!("clip {:?}: {} at {}: {}; peak proposed local rotation {} ({context} {time})",clip.name,row.name,path,reason,peak));
+        }
+    }
+    anyhow::ensure!(missing.is_empty(),"motion.jointIntent: procedural IK proposed rotation without declared authority. Declare appropriate rotation ranges and reference frames, explicitly constrain intended fixed joints, or revise the motion:\n{}",missing.join("\n"));
+    Ok(())
 }
 
 fn raw_clips(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&gb_rig::joint_limits::JointTable)->Result<Vec<Clip>>{

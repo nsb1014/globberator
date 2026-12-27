@@ -363,7 +363,6 @@ impl<'a> Softs<'a> {
     /// Keep what the shapes make together within what the skin may do, and say how near it
     /// is to what each key asked for.
     fn hold(&self, a: &Area, clip: &Clip, p: &mut Pressed, picked: &[Row], weights: &mut [Vec<f64>], within: f64) -> Told {
-        let has_material = a.soft.skin.iter().any(|p| p.material);
         let keys: Vec<(f64, f64, f64)> = weights.par_iter_mut().enumerate().map(|(i, w)| {
             let want = full(&p.moves[i], a.points.len());
             if w.iter().all(|x| *x == 0.0) && p.moves[i].is_empty() { return (0.0, 0.0, 0.0); }
@@ -371,18 +370,15 @@ impl<'a> Softs<'a> {
             for (s, w) in picked.iter().zip(&*w).filter(|s| *s.1 != 0.0) { for (v, m) in s { x[*v as usize] += w * *m as f64; } }
             // Two mixed can go further than either. All of it is on less, then.
             let before = self.before(a, clip, i);
-            let over = if before.is_some() { within } else { 0.0 };
             let [deep, out] = a.limits(before.as_deref());
-            let mut by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = (if a.soft.skin[v].material { 0.0 } else { over }) + if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
-            if has_material && before.is_some() && by < 1.0 {
-                // Reduce contributing shapes first: one constrained vertex
-                // should not immediately suppress every other part of the dent.
-                // Re-fit inside the same hard limits, with global shrink as
-                // the fallback. This adds no material tolerance.
-                let bounds: Vec<[f64;2]> = deep.iter().zip(&out).zip(a.soft.skin.iter()).map(|((d,o),p)| {
-                    let slack=if p.material {0.0}else{over};
-                    [-d-slack,o+slack]
-                }).collect();
+            let mut by = x.iter().enumerate().fold(1.0, |by: f64, (v, x)| { let most = if *x < 0.0 { deep[v] } else { out[v] }; if x.abs() > most * (1.0 + 1e-6) { by.min(most / x.abs()) } else { by } });
+            if before.is_some() && by < 1.0 {
+                // The shape approximation tolerance is not an additional
+                // physical allowance shared between overlapping areas.
+                // Reduce contributing shapes first so a constrained vertex
+                // need not suppress an unrelated dent. Re-fit inside the
+                // same hard limits for every area, material or ordinary.
+                let bounds: Vec<[f64;2]> = deep.iter().zip(&out).map(|(d,o)| [-*d,*o]).collect();
                 refit_bounded(picked, w, &mut x, &want, &bounds);
                 by=1.0;
             } else {
@@ -781,8 +777,8 @@ fn few(all: &[Pressed], count: usize, within: f64, most: usize) -> (Vec<Row>, Ve
 /// coordinate's allowable step is the intersection of all of its vertices'
 /// inward/outward intervals. The objective is the same least-squares distance
 /// as the ordinary basis fit; unlike a second unconstrained fit, no step can
-/// spend another area's material allowance. Only used when an overlapping
-/// material actually forced a shrink.
+/// spend another area's inward/outward allowance. Only used when an earlier
+/// area has already spent some of the budget and the new mix needs shrink.
 fn refit_bounded(shapes: &[Row], weights: &mut [f64], x: &mut [f64], want: &[f64], bounds: &[[f64;2]]) {
     let safe_scale = |x: &[f64]| x.iter().zip(bounds).fold(1.0, |f:f64,(q,[lo,hi])| {
         // Numerical roundoff only (not the geometry's physical tolerance).

@@ -182,10 +182,42 @@ fn a_shoulder_blade_keeps_its_place_on_ribs_that_bend() {
     }
 }
 
+/// Same physical trajectory as the mobile ankle control, but with the
+/// original three parallel X hinges. The carrier travels on curved ribs;
+/// the held fore_3 is the third inner joint (not the unheld terminal).
+/// This scoped control demands an honest diagnostic when the limited
+/// hinge chain cannot recover the original point and basis.
+#[test]
+fn a_parallel_hinge_ankle_reports_its_unmet_stay() {
+    let mut r=stalker();
+    standing_clip(&mut r,"slip",json!({"bone:fore_0_L.glide":sway(0.08,0.03),"bone:fore_0_R.glide":sway(0.08,0.03)}));
+    let f=build(&r).unwrap();
+    let mut off=0f64;
+    let first=f.joint("fore_3_L",Some(0.0));
+    let mut turn=0f64;
+    for i in 0..=50 {
+        let t=Some(i as f64/25.);
+        let pose=f.joint("fore_3_L",t);
+        turn=turn.max((0..3).map(|k|dot(norm(first.1[k]),norm(pose.1[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max));
+        for toe in ["fore_3_L","fore_end_L"] {
+            off=off.max(len(sub(f.joint(toe,t).0,f.joint(toe,Some(0.)).0)));
+        }
+    }
+    let row=&f.report["glides"]["fore_0_L"];
+    assert!(off>2e-3 && turn>0.5,"actual constrained foot off {off}, turned {turn}, {row}");
+    assert!(row["endTurnError"]["degrees"].as_f64().unwrap()>0.5 && row["endTurnError"]["time"].is_number(),"{row}");
+}
+
 #[test]
 fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
     for (end, stays) in [(Value::Null, true), (json!("free"), false)] {
         let mut r = stalker();
+        // The foot's stayed basis needs a multiaxis ankle under a curved
+        // moving carrier. Only that actual inner joint gains a stable
+        // swing/twist frame; upstream sagittal hinges retain their ranges.
+        r["limbs"][0]["articulation"]["joints"][2]=json!({
+            "type":"swing","axis":[0,-0.02,0.06],"up":[0,1,0],"cone":60,"twist":[-45,45]
+        });
         if !end.is_null() { r["rig"]["glides"]["scapula"]["end"] = end; }
         standing_clip(&mut r, "slip", json!({"bone:fore_0_L.glide": sway(0.08, 0.03), "bone:fore_0_R.glide": sway(0.08, 0.03)}));
         let f = build(&r).unwrap();
@@ -202,6 +234,16 @@ fn feet_stay_down_as_the_shoulder_goes_unless_told_not_to() {
         assert!(len(sub(at("fore_0_L", Some(0.5)), at("fore_0_L", Some(0.0)))) > 0.06);
         assert!(if stays { off < 2e-3 } else { off > 0.06 }, "{off}");
         assert!(f.report["glides"]["fore_0_L"].get("endOff").is_none(), "{}", f.report["glides"]);
+        if stays {
+            // The same orientation criterion already used in the
+            // correction-return test, measured independently from GLB.
+            let first=f.joint("fore_3_L",Some(0.0)).1;
+            let turn=(0..=100).map(|i| {
+                let pose=f.joint("fore_3_L",Some(i as f64/50.)).1;
+                (0..3).map(|k|dot(norm(first[k]),norm(pose[k])).clamp(-1.,1.).acos().to_degrees()).fold(0.,f64::max)
+            }).fold(0.,f64::max);
+            assert!(turn<0.5,"stayed basis turned {turn} degrees");
+        }
     }
 }
 
@@ -557,10 +599,20 @@ fn skin_that_turns_under_a_root_is_told_of() {
     let recipe = |ops: Value, on: f64| {
         let mut r = swimmer();
         r["rig"]["glides"]["girdle"]["end"] = json!("stay");
+        // The almost straight original fin has <1mm slack, so the
+        // .04 curved carrier stroke can put its held tip beyond reach.
+        // Author a bent two-span fin with the SAME overall chord, enough
+        // unbending reach even for .04 travel directly away from the tip.
+        // This is a geometric prerequisite, not a guarantee for the stay solver.
+        let spans=[[0.15,0.08,-0.03],[0.15,-0.12,-0.03]];
+        let original=[[0.16,-0.02,-0.02],[0.14,-0.02,-0.04]];
+        assert!(len(sub(add(spans[0],spans[1]),add(original[0],original[1])))<1e-12);
+        assert!(len(spans[0])+len(spans[1])-len(add(spans[0],spans[1]))>0.04);
+        r["limbs"][0]["segments"]=json!(spans);
         // Staying at the hand requires actual fin joints that can turn;
         // the surface carrier itself still has no direct rotation.
         r["limbs"][0]["articulation"]=json!({
-            "first":{"type":"free","forward":[0.16,-0.02,-0.02],"up":[0,1,0]},
+            "first":{"type":"free","forward":spans[0],"up":[0,1,0]},
             "joints":[{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":110,"twist":[-90,90]}],
             "last":{"type":"swing","axis":[1,0,0],"up":[0,1,0],"cone":90,"twist":[-90,90]}
         });

@@ -513,6 +513,14 @@ impl Animator {
             end_b = mix(&end_b, &prev, follow);
         }
         seed_world.push(end_b);
+        // A geometric helper may choose a different bend for an already
+        // satisfied rest endpoint. That is not an actual motion request.
+        // Compare against inherited bind pose; explicit orientation/swivel
+        // and level-foot requests may independently need a local rotation.
+        let active_request = len(sub(target,self.rest_end(si))) > 1e-6
+            || ((is_leg || ["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some_and(|v|v.abs()>1e-4)))
+                && gb_rig::joint_limits::Limit::Zero.past(gp.b.inv().mul(&end_b).normalized().to_quat()) > 1e-4)
+            || self.limb_track(si,"swivel").is_some_and(|v|v.abs()>1e-4);
         let parents: Vec<_> = self.parents.iter().map(|&p| (p >= 0).then_some(p as usize)).collect();
         let count = parents.len();
         let mut q = vec![QID; count];
@@ -521,12 +529,19 @@ impl Animator {
         let mut world = vec![X::default(); count];
         let warm = self.joint_warm.get(&si);
         let mut start = vec![QID; n];
+        let mut missing_candidates = Vec::new();
         let order = self.joint_order.clone();
         for &i in &order {
             let up = parents[i].map_or(X::default(), |p| world[p]);
             let local = if let Some(k) = bones.iter().position(|&b| b == i) {
                 let seed_parent = if k == 0 { gp.b } else { seed_world[k-1] };
                 let seed = seed_parent.inv().mul(&seed_world[k]).normalized().to_quat();
+                if active_request {
+                    let intent = &self.rig.joint_intents.rows[i].intent;
+                    if let Some(peak) = crate::intent::missing_rotation_request(intent,seed) {
+                        missing_candidates.push((i,peak));
+                    }
+                }
                 let prior = warm.and_then(|w| w.get(k)).copied().unwrap_or(QID);
                 start[k] = quat_mul(quat_conj(prior),seed);
                 X::new(M3::from_quat(prior), self.rest_rel(i))
@@ -545,6 +560,44 @@ impl Animator {
             contact_aim,grip,Some(end_b.normalized().to_quat()),length.max(1e-8),
             self.limb_track(si,"swivel").is_some(),
             !is_leg&&["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some()));
+        // An accepted solve supersedes its earlier candidate for this limb.
+        // Undeclared joints are missing authority only for an unmet real
+        // task; an explicit unresolved declaration additionally needs its
+        // own nonzero proposed motion resolved even when the other DOFs can
+        // compensate. Neither applies to a synthetic passive wrist basis.
+        for i in &bones { self.missing_ik_rotation.remove(i); }
+        let end=*bones.last().unwrap();
+        let wants_orientation=is_leg||["hand_pitch","hand_yaw","hand_roll"].iter().any(|k|self.limb_track(si,k).is_some_and(|v|v.abs()>1e-4));
+        let point_unmet=miss>1e-4*length.max(1e-8);
+        let pose=super::hold::Pose{q:&q,t:&t,s:&sc};
+        let actual=pose.world(&parents,end);
+        let wanted=end_b.normalized().to_quat();
+        let orientation_unmet=wants_orientation&&gb_rig::joint_limits::Limit::Zero.past(quat_mul(actual.1,quat_conj(wanted))).to_radians()>1e-5;
+        if active_request {
+            for (i,peak) in missing_candidates {
+                let unresolved=matches!(self.rig.joint_intents.rows[i].intent.rotation,
+                    gb_rig::joint_limits::RotationIntent::Unresolved{..});
+                // An unresolved authored moving bend remains unresolved in
+                // its proposed posture even if the endpoint can be reached
+                // by the other joints. Do not impose either rule on a
+                // passive terminal with no point offset or orientation goal.
+                let relevant=i!=end || wants_orientation || len(grip)>1e-9;
+                let unmet=i!=end || orientation_unmet || (point_unmet&&len(grip)>1e-9);
+                if (unresolved&&relevant) || (missing_task_request(active_request,point_unmet,orientation_unmet)&&unmet) {
+                    self.missing_ik_rotation.insert(i,peak);
+                }
+            }
+            if orientation_unmet {
+                // The heuristic terminal seed can be identity even though the
+                // actual constrained parent leaves a genuine requested basis
+                // unmet. Evaluate the actual local turn needed here as well.
+                let up=parents[end].map_or(QID,|p|pose.world(&parents,p).1);
+                let needed=quat_mul(quat_conj(up),wanted);
+                if let Some(peak)=crate::intent::missing_rotation_request(&self.rig.joint_intents.rows[end].intent,needed) {
+                    self.missing_ik_rotation.entry(end).and_modify(|m|*m=m.max(peak)).or_insert(peak);
+                }
+            }
+        }
         self.joint_warm.insert(si,bones.iter().map(|&b| q[b]).collect());
         let label = self.limb(si).key.clone();
         if swivel_fallback{*self.swivel_fallbacks.entry(label.clone()).or_insert(0)+=1;}
@@ -726,5 +779,22 @@ impl Animator {
         let wrap = |t: f64| t.sin().atan2(t.cos()).abs();
         let ang = if wrap(base + spread) <= wrap(base - spread) { base + spread } else { base - spread };
         add(center, scale(add(scale(pole, ang.cos()), scale(other, ang.sin())), radius))
+    }
+}
+
+/// Keep speculative seed requests separate from actually unmet task results.
+fn missing_task_request(active:bool,point_unmet:bool,orientation_unmet:bool)->bool {
+    active&&(point_unmet||orientation_unmet)
+}
+
+#[cfg(test)]
+mod authority_request_tests {
+    use super::missing_task_request;
+    #[test]
+    fn a_passive_distal_seed_is_not_required_when_the_task_was_met(){
+        assert!(!missing_task_request(true,false,false));
+        assert!(!missing_task_request(false,true,true));
+        assert!(missing_task_request(true,true,false));
+        assert!(missing_task_request(true,false,true));
     }
 }

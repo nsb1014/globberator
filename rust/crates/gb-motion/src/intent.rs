@@ -5,6 +5,7 @@ use anyhow::{ensure,Result};
 use gb_core::{math::*,Recipe};
 use gb_rig::{Asset,joint_limits::{JointTable,JointRow,JointIntent,LinearSlide,NativeLoose,Limit,RotationIntent}};
 use crate::{Clip,Channel};
+use std::collections::BTreeMap;
 
 const TURN_TOL_DEG:f64=0.05;
 const ZERO_TURN_DEG:f64=0.0001;
@@ -41,6 +42,13 @@ pub fn loose_excess(spec:&NativeLoose,world_delta:V3)->Option<Excess>{
 pub fn scale_excess(intent:&JointIntent,s:V3)->Option<Excess>{
     if !s.iter().all(|v|v.is_finite()&&*v>0.){return None;}
     Some(Excess{amount:box_excess(s,intent.scale.range),tolerance:SCALE_TOL})
+}
+
+/// A real unprojected solver request on an unavailable, rather than
+/// intentionally constrained, rotation DOF. Use the existing zero tolerance.
+pub(crate) fn missing_rotation_request(intent:&JointIntent,q:Quat)->Option<f64>{
+    if matches!(intent.rotation,RotationIntent::Declared{..}) { return None; }
+    rotation_excess(intent,q).filter(|e|!e.passes()).map(|e|e.amount)
 }
 
 pub(crate) fn rotation_path(row:&JointRow)->String{
@@ -170,11 +178,59 @@ pub(crate) fn require_loose(asset:&Asset,table:&JointTable,clip:&Clip)->Result<(
     }
     Ok(())
 }
+/// Aggregate only missing/unresolved authority found by the existing
+/// baked-channel validation. Declared bounds, malformed data and the early
+/// pre-overwrite request checks still refuse immediately. One peak per
+/// actual clip/joint/channel, with no additional sampling or mesh work.
+#[derive(Default)]
+struct MissingBaked(BTreeMap<(usize,usize,u8),(f64,String)>);
+impl MissingBaked {
+    fn note(&mut self,key:(usize,usize,u8),ex:Excess,describe:impl FnOnce()->String){
+        if ex.passes(){return;}
+        if self.0.get(&key).is_none_or(|(amount,_)|ex.amount>*amount){
+            self.0.insert(key,(ex.amount,describe()));
+        }
+    }
+    fn rotation(&mut self,key:(usize,usize,u8),row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{
+        if !surface&&!matches!(row.intent.rotation,RotationIntent::Declared{..}){
+            if let Some(ex)=rotation_excess(&row.intent,q){
+                self.note(key,ex,||format!("{}: clip {clip} rotates {} at {t:.6}s beyond {} by {:.6} degrees; declare a sound hinge/swing/free reference or revise motion",rotation_path(row),row.name,reason(row),ex.amount));
+                return Ok(());
+            }
+        }
+        final_rotation(row,q,clip,t,surface)
+    }
+    fn translation(&mut self,key:(usize,usize,u8),row:&JointRow,d:V3,clip:&str,t:f64,surface:bool)->Result<()>{
+        if !surface&&row.native_loose.is_none()&&row.linear_slide.is_none()&&row.intent.translation.source.is_none(){
+            if let Some(ex)=translation_excess(&row.intent,None,d){
+                self.note(key,ex,||format!("/rig/constraints/{}: clip {clip} translates {} at {t:.6}s by {:?}, outside {:?} recipe-local units",gb_core::diagnostic::pointer(&row.name),row.name,row.intent.translation.frame_rest_world.map(|a|dot(a,d)),row.intent.translation.range));
+                return Ok(());
+            }
+        }
+        final_translation(row,d,clip,t,surface)
+    }
+    fn scale(&mut self,key:(usize,usize,u8),row:&JointRow,s:V3,clip:&str,t:f64)->Result<()>{
+        if row.intent.scale.source.is_none(){
+            if let Some(ex)=scale_excess(&row.intent,s){
+                self.note(key,ex,||format!("/rig/constraints/{}: clip {clip} scales {} at {t:.6}s by {:?}, outside {:?} local bind factors",gb_core::diagnostic::pointer(&row.name),row.name,s,row.intent.scale.range));
+                return Ok(());
+            }
+        }
+        final_scale(row,s,clip,t)
+    }
+    fn finish(self)->Result<()>{
+        ensure!(self.0.is_empty(),"motion.jointIntent: undeclared/unresolved baked motion (peak actual violations):
+{}",self.0.into_values().map(|(_,text)|text).collect::<Vec<_>>().join("
+"));
+        Ok(())
+    }
+}
 pub fn require_baked_table(asset:&Asset,table:&JointTable,clips:&[Clip])->Result<()>{
     let n=asset.bones.len();
     ensure!(table.rows.len()==n,"motion.jointIntent: actual table and skeleton disagree");
     let rest:Vec<_>=asset.bones.iter().map(|b|b.parent.map_or(b.rest,|p|sub(b.rest,asset.bones[p].rest)).map(|x|x as f32 as f64)).collect();
-    for clip in clips{
+    let mut missing=MissingBaked::default();
+    for (ci,clip) in clips.iter().enumerate(){
         ensure!(!clip.times.is_empty()&&clip.times.iter().all(|t|t.is_finite())&&clip.times.windows(2).all(|w|w[0]<w[1]),"motion.jointIntent: invalid clock in {}",clip.name);
         let times=&clip.times;
         let mut surfaces=vec![false;n];
@@ -201,16 +257,16 @@ pub fn require_baked_table(asset:&Asset,table:&JointTable,clips:&[Clip])->Result
             match &track.channel{
                 Channel::Rotation(q)=>{
                     ensure!(!std::mem::replace(&mut seen[i][0],true)&&q.len()==times.len(),"motion.jointIntent: invalid or duplicate rotation track for {}",row.name);
-                    for (t,v) in times.iter().zip(q){final_rotation(row,v.map(f64::from),&clip.name,*t as f64,surface)?;}
-                    for (k,w) in q.windows(2).enumerate(){final_rotation(row,quat_slerp(w[0].map(f64::from),w[1].map(f64::from),0.5),&clip.name,(times[k] as f64+times[k+1] as f64)*0.5,surface)?;}
+                    for (t,v) in times.iter().zip(q){missing.rotation((ci,i,0),row,v.map(f64::from),&clip.name,*t as f64,surface)?;}
+                    for (k,w) in q.windows(2).enumerate(){missing.rotation((ci,i,0),row,quat_slerp(w[0].map(f64::from),w[1].map(f64::from),0.5),&clip.name,(times[k] as f64+times[k+1] as f64)*0.5,surface)?;}
                 }
                 Channel::Translation(v)=>{
                     ensure!(!std::mem::replace(&mut seen[i][1],true)&&v.len()==times.len(),"motion.jointIntent: invalid or duplicate translation track for {}",row.name);
-                    for (t,v) in times.iter().zip(v){final_translation(row,sub(v.map(f64::from),rest[i]),&clip.name,*t as f64,surface)?;}
+                    for (t,v) in times.iter().zip(v){missing.translation((ci,i,1),row,sub(v.map(f64::from),rest[i]),&clip.name,*t as f64,surface)?;}
                 }
                 Channel::Scale(v)=>{
                     ensure!(!std::mem::replace(&mut seen[i][2],true)&&v.len()==times.len(),"motion.jointIntent: invalid or duplicate scale track for {}",row.name);
-                    for (t,v) in times.iter().zip(v){final_scale(row,v.map(f64::from),&clip.name,*t as f64)?;}
+                    for (t,v) in times.iter().zip(v){missing.scale((ci,i,2),row,v.map(f64::from),&clip.name,*t as f64)?;}
                 }
             }
         }
@@ -223,5 +279,5 @@ pub fn require_baked_table(asset:&Asset,table:&JointTable,clips:&[Clip])->Result
         }
         require_loose(asset,table,clip)?;
     }
-    Ok(())
+    missing.finish()
 }

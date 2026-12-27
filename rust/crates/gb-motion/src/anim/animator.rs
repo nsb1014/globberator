@@ -189,6 +189,8 @@ pub struct Animator {
     pub rig: AnimRig,
     pub(super) joint_warm:HashMap<usize,Vec<Quat>>,
     pub(super) joint_misses:HashMap<String,f64>,
+    // Unprojected procedural rotation requests for this pose, not warm-up.
+    pub(super) missing_ik_rotation:std::collections::BTreeMap<usize,f64>,
     pub(super) swivel_fallbacks:HashMap<String,usize>,
     pub(super) joint_order:Vec<usize>,
     pub(super) part_order:Vec<usize>,
@@ -332,7 +334,7 @@ impl Animator {
             walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV, turn_goal: None, turned: 0.0, variant: String::new(), path: None,
             path_index: 0, path_speed: 0.0, path_done: false, motion_time: 0.0, motion_basis: I3, reach_target: None, reach_arm: None,
             grip_pose: vec![], ground_pitch: 0.0, ground_roll: 0.0, setup_done: false, custom: HashMap::new(), overlay: None, fin_wave: None,
-            rest, parents, clips, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),swivel_fallbacks:HashMap::new(),joint_order,part_order,
+            rest, parents, clips, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),swivel_fallbacks:HashMap::new(),joint_order,part_order,
         };
         a.spine_progress = a.compute_spine_progress();
         for li in 0..a.rig.limbs.len() {

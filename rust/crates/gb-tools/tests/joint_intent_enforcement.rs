@@ -110,3 +110,97 @@ fn authored_rotated_heading_tracks_remain_in_original_actual_bind_axes(){
     assert!(len(sub(x,[1.,0.,0.]))<1e-4,"world X was reinterpreted: {x:?}");
     assert!(len(sub(y,[0.,30_f64.to_radians().cos(),30_f64.to_radians().sin()]))<1e-3,"{y:?}");
 }
+
+#[path = "common/bodies.rs"]
+mod bodies;
+
+#[test]
+fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths(){
+    let mut r=bodies::walker("missing procedural authority");
+    r["limbs"][0].as_object_mut().unwrap().remove("articulation");
+    r["limbs"][1]["articulation"]["joints"]=json!([{"bend":[-30,80]},null]);
+    r["motion"]["clips"]=json!({"neutral":{"from":"rest","ground":false,"length":0.5,"tracks":{}},"reverse":{"copy":"walk","speed":-1,"mirror":true}});
+    let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let e=format!("{:#}",gb_motion::posed_clips(&a,&rr,Some(&["walk".into(),"run".into()])).unwrap_err());
+    assert!(e.contains("procedural IK")&&e.contains("undeclared")&&e.contains("unresolved")&&e.contains("missing explicit"),"{e}");
+    assert!(e.contains("clip \"walk\"")&&e.contains("clip \"run\"")&&!e.contains("clip \"idle\""),"{e}");
+    assert!(e.contains("fore_upper_L")&&e.contains("fore_upper_R")&&e.contains("/limbs/0/articulation")&&e.contains("/limbs/1/articulation/joints/0")&&e.contains("peak proposed local rotation"),"{e}");
+    let e=format!("{:#}",gb_motion::posed_clips(&a,&rr,Some(&["reverse".into()])).unwrap_err());
+    assert!(e.contains("clip \"reverse\"")&&e.contains("originating source clip \"walk\"")&&!e.contains("clip \"run\""),"{e}");
+    // A missing range is not a requirement to declare every joint solely to
+    // construct an asset or record genuinely unchanged rest-only motion.
+    assert!(gb_motion::posed_clips(&a,&rr,Some(&["neutral".into()])).is_ok());
+    r["motion"]["include"]=json!(["neutral"]);
+    assert!(build(&r,"procedural-unselected-rest",&[]).is_ok());
+    r["motion"]["include"]=json!(["walk","run"]);
+    assert!(build(&r,"procedural-geometry-only",&["--no-anim"]).is_ok());
+    let e=failure(&r,"procedural-missing-selected");
+    assert!(e.contains("clip \"walk\"")&&e.contains("clip \"run\""),"{e}");
+}
+
+#[test]
+fn procedural_explicit_fixed_and_narrow_rotation_are_intentional_constraints(){
+    let mut r=bodies::walker("deliberate constrained stance");
+    // Only these existing controls are constrained; remaining walker authority
+    // is unchanged. A missed procedural foot target remains measured, not a
+    // missing declaration and not a reason to unlock an intended fixed joint.
+    r["limbs"][0]["articulation"]["first"]=json!({"type":"fixed"});
+    r["limbs"][1]["articulation"]["first"]=json!({"type":"hinge","axis":[1,0,0],"min":-1,"max":1});
+    let rr=Recipe::from_value(r).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let clips=gb_motion::posed_clips(&a,&rr,Some(&["walk".into()])).unwrap();
+    assert_eq!(clips.len(),1);
+    assert!(clips[0].report.get("missingIkRotationRequests").is_none());
+    let misses=clips[0].report["proceduralIk"]["peakSolverAttemptEndpointMissRecipeUnits"].as_object().unwrap();
+    assert!(misses.values().any(|v|v.as_f64().is_some_and(|x|x>0.)));
+}
+
+#[test]
+fn passive_arm_tip_needs_no_rotation_authority_for_a_position_only_request(){
+    let mut r=common::seal();
+    // This control intentionally retains the stock centered axial sway;
+    // its first skeletal root is named tail, not an independent appendage.
+    // Same calibrated finite X envelope as the earlier seal controls.
+    r["rig"]["constraints"]["tail"]["translation"][0]=json!([-0.08,0.08]);
+    let turn=json!({"type":"free","forward":[1,0,0],"up":[0,1,0]});
+    // The three moving spans can aim the arm, while the terminal pivot is
+    // not a wrist orientation target or a nonzero-offset support point.
+    r["limbs"][0]["articulation"]=json!({"first":turn,"joints":[turn,turn]});
+    // Use an intentionally moving hand target on a short repeating idle
+    // underlay. This suppresses unrelated stock breathing and gaze motion
+    // (idle_rate=0), rather than widening the old seal head constraint.
+    r["motion"]=json!({"include":["point"],"clips":{"point":{"from":"idle","ground":false,
+        "length":1,"loop":true,"tracks":{"fin.hand":[[0,0.75,-0.2,-0.3],[0.5,0.55,0.15,-0.55],[1,0.75,-0.2,-0.3]]}}}});
+    let rr=Recipe::from_value(r).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
+    let table=gb_rig::joint_limits::JointTable::new(&a,&rr).unwrap();
+    let terminal=a.bone_index[a.layout.limbs.iter().find(|(k,_)|k=="fin_L").unwrap().1.bones.last().unwrap()];
+    assert!(matches!(table.rows[terminal].intent.rotation,gb_rig::joint_limits::RotationIntent::Undeclared));
+    let clips=gb_motion::posed_clips(&a,&rr,Some(&["point".into()])).unwrap();
+    assert!(clips[0].report.get("missingIkRotationRequests").is_none());
+    let root=a.bone_index["fin_0_L"];
+    assert!(clips[0].tracks.iter().filter(|t|t.bone==root).any(|t|match &t.channel {
+        Channel::Rotation(q)=>q.windows(2).any(|w|gb_rig::joint_limits::Limit::Zero.past(quat_mul(quat_conj(w[0].map(f64::from)),w[1].map(f64::from)))>0.01),
+        _=>false
+    }),"the hand target should actually move the arm");
+    assert!(clips[0].tracks.iter().filter(|t|t.bone==terminal).all(|t|match &t.channel {
+        Channel::Rotation(q)=>q.iter().all(|v|gb_rig::joint_limits::Limit::Zero.past(v.map(f64::from))<1e-4),
+        _=>true
+    }));
+}
+
+#[test]
+fn reports_all_missing_baked_trunk_channels_in_one_selected_build(){
+    let mut r=bodies::walker("missing trunk authority");
+    // The generated limbs have their actual full intentional declarations;
+    // omit the mobile trunk and tail only, so this measures the existing
+    // baked validation rather than preprojection leg refusal.
+    r["rig"].as_object_mut().unwrap().remove("constraints");
+    r["limbs"][2].as_object_mut().unwrap().remove("articulation");
+    r["motion"]["include"]=json!(["walk","run"]);
+    let e=failure(&r,"missing-baked-trunk");
+    assert!(e.contains("peak actual violations")&&e.contains("clip walk")&&e.contains("clip run"),"{e}");
+    for path in ["/rig/constraints/pelvis","/rig/constraints/chest","/rig/constraints/head","/rig/constraints/tail_0"]{
+        assert!(e.contains(path),"{path}: {e}");
+    }
+    assert!(e.contains("rotates")&&e.contains("translates")&&!e.contains("clip trot"),"{e}");
+    assert!(build(&r,"missing-baked-trunk-geometry-only",&["--no-anim"]).is_ok());
+}

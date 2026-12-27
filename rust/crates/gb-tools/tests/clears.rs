@@ -112,11 +112,14 @@ impl File {
     }
     /// The triangles of one part, in recipe units.
     fn part(&self, lod: usize, name: &str, t: f64) -> Vec<[V3; 3]> {
+        self.part_pose(lod,name,Some(&self.clip),t)
+    }
+    fn part_pose(&self, lod:usize, name:&str, clip:Option<&str>, t:f64)->Vec<[V3;3]> {
         let j = &self.glb.glb.json;
         let id = j["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap().iter().position(|r| r == name).unwrap() as f32;
         let mesh = j["nodes"][self.glb.mesh_nodes()[lod].0]["mesh"].as_u64().unwrap() as usize;
         // A piece of its own is drawn by itself.
-        let meshes = self.glb.scene(lod, Some(&self.clip), t, false).unwrap().meshes;
+        let meshes = self.glb.scene(lod, clip, t, false).unwrap().meshes;
         let drawn = j["meshes"][mesh]["primitives"].as_array().unwrap();
         assert_eq!(meshes.len(), drawn.len());
         meshes.iter().zip(drawn).flat_map(|(m, d)| {
@@ -597,9 +600,34 @@ fn a_hold_on_skin_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn()
             panic!("skin swelling={swells}, initial actual GLB hand {hand:?}, bar bounds {lo:?}..{hi:?}, nearest hand-surface gap {gap:.8} recipe units, actual candidate state {v:#}");
         }
         let b=File::export(&common::read_json(&out.join("recipe.json")),"grip");
-        // How far the hand is from the bar, before and after.
-        let far = |f: &File, t: f64| { let p = f.joint("arm_end_L", t); f.part(0, "bar", t).iter().map(|c| off(p, *c)).fold(f64::INFINITY, f64::min) };
-        let slips = (0..20).map(|i| i as f64 / 10.0).map(|t| (far(&a, t) - far(&b, t)).abs()).fold(0.0, f64::max);
+        // Identify one material patch on the actual shared exported bind
+        // surface, not a new nearest point for each changing pose. Sliding
+        // along the bar can be a broken grip even at an unchanged normal gap.
+        let bind=a.part_pose(0,"bar",None,0.);
+        assert_eq!(bind,b.part_pose(0,"bar",None,0.),"same actual bind triangles in order");
+        let hand_bind=scale(a.glb.joint_positions(None,0.).unwrap().into_iter().find(|p|p.0=="arm_end_L").unwrap().1,1./a.unit);
+        let vertices:Vec<f32>=bind.iter().flatten().flatten().map(|v|*v as f32).collect();
+        let indices:Vec<u32>=(0..(3*bind.len()) as u32).collect();
+        let hit=gb_core::bvh::Bvh::new(&vertices,&indices).closest(hand_bind,1.,|_,_|true).unwrap();
+        let [p,q,r]=bind[hit.face];
+        let (u,edge_v,d)=(sub(q,p),sub(r,p),sub(hit.point,p));
+        let det=dot(u,u)*dot(edge_v,edge_v)-dot(u,edge_v).powi(2);
+        assert!(det>1e-18,"nondegenerate anchor triangle");
+        let y=(dot(d,u)*dot(edge_v,edge_v)-dot(d,edge_v)*dot(u,edge_v))/det;
+        let z=(dot(d,edge_v)*dot(u,u)-dot(d,u)*dot(u,edge_v))/det;
+        let bary=[1.-y-z,y,z];
+        assert!(bary.iter().all(|w|*w>=-1e-5&&*w<=1.+1e-5),"{bary:?}");
+        let offset=|f:&File,t:f64| {
+            let triangle=f.part(0,"bar",t)[hit.face];
+            let point=(0..3).fold([0.;3],|p,i|add(p,scale(triangle[i],bary[i])));
+            let tangent=norm(sub(triangle[1],triangle[0]));
+            let normal=norm(cross(tangent,sub(triangle[2],triangle[0])));
+            assert!(len(normal)>0.99);
+            let bitangent=cross(normal,tangent);
+            let d=sub(f.joint("arm_end_L",t),point);
+            [dot(d,tangent),dot(d,bitangent),dot(d,normal)]
+        };
+        let slips=(0..=60).map(|i| i as f64/30.).map(|t|len(sub(offset(&a,t),offset(&b,t)))).fold(0.,f64::max);
         (v, slips)
     };
     let (v, slips) = run(false);
@@ -718,10 +746,9 @@ fn a_shoulder_that_glides_can_bring_an_arm_clear() {
     assert!((a[2] - b[2]).abs() > 0.015, "{a:?} {b:?}");
 }
 
-/// With their hands kept in place, the arms turn to bring them back. That is as good, unless
-/// one of those joints was locked, or was told how far or which way it may turn.
-#[test]
-fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
+/// A stayed wrist with actual two-span slack, independent of the placement
+/// of the obstacle or whether the authored path enters it at a fixed end.
+fn stayed_slack() -> Value {
     let mut r = gliding();
     // Unlike the paired negative near-straight fixture below, this arm
     // has deliberately bent, coplanar Y-hinge spans. The old first two
@@ -735,6 +762,26 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let [a,b,c]=["arm_0_L","arm_1_L","arm_2_L"].map(|n|asset.bone(n).unwrap().rest);
     let (span,chord)=(len(sub(b,a))+len(sub(c,b)),len(sub(c,a)));
     assert!(span>0.33&&span-chord>0.02,"actual assembled wrist span {span}, chord {chord}");
+    r
+}
+
+/// With their hands kept in place, the arms turn to bring them back. That is as good, unless
+/// one of those joints was locked, or was told how far or which way it may turn.
+#[test]
+fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
+    let mut r=stayed_slack();
+    // The unchanged obstacle actually penetrated the fixed first pose by
+    // .04248m, making the former positive logically impossible. Deliberately
+    // move only the obstacle down and away at both ends, and back into the
+    // arm during its middle sweep (the measured separation was mainly +Y).
+    // Its own authored motion is not a correction DOF. Preserve the arm,
+    // glide/stay authority, and every lock/budget/clearance expectation.
+    r["rig"]["constraints"]["ball"]=json!({"translation":[[0,0],[-0.18,0.], [0,0]]});
+    r["motion"]["clips"]["fold"]["tracks"]["bone:ball.translation"]=json!([[0,0,-0.18,0],[0.5,0,-0.025,0],[1,0,-0.18,0]]);
+    let baseline=File::export(&r,"fold");
+    let ends=[baseline.depth(0,"arm_L",0.),baseline.depth(0,"arm_L",1.)];
+    let middle=baseline.deepest(0,"arm_L",1.);
+    assert!(ends.iter().all(|d|*d<0.001)&&middle>0.02,"source must have clear ends and real interior overlap: {ends:?}, peak {middle}");
     let dir = scratch("gliding-stay");
     let file = save(&dir, "arm.json", &r);
     let glides = "arm_0_L.glide,arm_0_R.glide";
@@ -756,6 +803,11 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
         let most=original.iter().zip(&candidate).map(|(a,b)|2.0*(0..4).map(|k|a.0[k]*b.0[k]).sum::<f64>().abs().min(1.).acos().to_degrees()).fold(0.,f64::max);
         let gap=original.iter().zip(&candidate).map(|(a,b)|len(sub(a.1,b.1))).fold(0.,f64::max);
         println!("glide {name}: max intended wrist gap {gap:.8} recipe units, inner correction {most:.5} degrees");
+        if report["cleared"]==true {
+            let candidate_file=File::export(&next,"fold");
+            assert!(candidate_file.deepest(0,"arm_L",1.)<0.001,"actual exported skin must be clear");
+            assert!(gap*baseline.unit<=2.*num(&report["toleranceM"]),"actual stayed wrist exceeded its existing contact tolerance: {gap}");
+        }
         (report, most)
     };
     let broken = |r: &Value, what: &str| r["broken"].as_array().is_some_and(|b| b.iter().any(|b| b["kept"] == what));
@@ -780,6 +832,21 @@ fn a_hand_that_stays_keeps_to_the_joints_that_may_turn() {
     let out = dir.join("stiff");
     let stiff = clear(&file, "fold", &["--joints", glides, "--out", out.to_str().unwrap()]).unwrap();
     assert!(stiff["cleared"] == false && ["arm_1_L", "arm_2_L"].iter().any(|b| broken(&stiff, &format!("the limit of {b}"))), "{stiff:#}");
+}
+
+#[test]
+fn a_stayed_glide_cannot_clear_an_obstacle_already_at_a_fixed_clip_end(){
+    let r=stayed_slack(); // original, fully measured blocked-end fixture
+    let baseline=File::export(&r,"fold");
+    assert!(baseline.depth(0,"arm_L",0.)>0.02,"the fixed initial skin actually overlaps");
+    let dir=scratch("gliding-stay-blocked-end");
+    let src=save(&dir,"arm.json",&r); let out=dir.join("out");
+    let v=clear(&src,"fold",&["--joints","arm_0_L.glide,arm_0_R.glide","--out",out.to_str().unwrap()]).unwrap();
+    assert_eq!(v["cleared"],false,"{v:#}");
+    assert!(v["residual"]["heldBackBy"].to_string().contains("first and last pose")&&num(&v["residual"]["byM"])>0.02,"{v:#}");
+    assert!(out.join("recipe.json").is_file(),"editable candidate retained {v}");
+    let candidate=File::export(&common::read_json(&out.join("recipe.json")),"fold");
+    assert!((baseline.depth(0,"arm_L",0.)-candidate.depth(0,"arm_L",0.)).abs()<0.001,"fixed endpoint was changed");
 }
 
 #[test]

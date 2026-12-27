@@ -293,6 +293,7 @@ impl Animator {
         let original_error = objective(self);
         let original_pose = self.g.clone();
         let original_warm = self.joint_warm.clone();
+        let original_missing = self.missing_ik_rotation.clone();
         self.correction.passes += 1;
         self.translate_body(delta);
         for &si in &self.legs.clone() {
@@ -310,6 +311,7 @@ impl Animator {
         } else {
             self.g = original_pose;
             self.joint_warm = original_warm;
+            self.missing_ik_rotation = original_missing;
             shift[1]
         }
     }
@@ -664,6 +666,7 @@ impl Animator {
                 let initial_error = len(sub(self.ankle_target(si, goal).0, self.g[end].o));
                 last_pose.clone_from(&self.g);
                 let saved_warm=self.joint_warm.get(&si).cloned();
+                let saved_missing=self.missing_ik_rotation.clone();
                 for direction in directions {
                     if len2(direction) < 1e-12 {
                         continue;
@@ -684,6 +687,7 @@ impl Animator {
                         best = trial;
                     }
                     self.g.clone_from(&last_pose);
+                    self.missing_ik_rotation.clone_from(&saved_missing);
                     if let Some(w)=&saved_warm { self.joint_warm.insert(si,w.clone()); } else { self.joint_warm.remove(&si); }
                 }
                 if best != goal {

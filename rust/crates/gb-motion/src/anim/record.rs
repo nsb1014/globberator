@@ -530,9 +530,16 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     // in body space, to re-measure stance on the final pose.
     let mut worlds: Vec<X> = vec![];
     let mut contacts: Vec<Vec<V3>> = vec![];
+    let mut missing_ik = std::collections::BTreeMap::<usize,(f64,f64)>::new();
     let mut f = 0usize;
     let mut done_at: Option<usize> = None;
     loop {
+        if !neutral {
+            for (&bone,&peak) in &an.missing_ik_rotation {
+                let row=missing_ik.entry(bone).or_insert((peak,f as f64*dt));
+                if peak>row.0{*row=(peak,f as f64*dt);}
+            }
+        }
         let (q, t, sc) = if neutral {
             (vec![QID; n], poser.rest_local.clone(), vec![[1.; 3]; n])
         } else { local_pose(&an.g, parents, n) };
@@ -812,6 +819,12 @@ pub fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usize>], po
     if !slid.is_empty() { report["slides"] = json!(slid); }
     if !layers.is_empty() { report["layers"] = json!(layers); }
     if !holds.is_empty() { report["holds"] = json!(holds); }
+    if !missing_ik.is_empty() {
+        // Internal provenance consumed before delivery, including when this
+        // clip is baked as the source of another selected clip.
+        report["missingIkRotationRequests"] = json!(missing_ik.into_iter().map(|(bone,(peak,time))|
+            json!({"boneIndex":bone,"peakProposedDegrees":peak,"sourceSampleSeconds":time,"sourceClip":name})).collect::<Vec<_>>());
+    }
     if !an.joint_misses.is_empty() { report["proceduralIk"] = json!({"peakSolverAttemptEndpointMissRecipeUnits": an.joint_misses,"attemptsWithUnresolvedSwivelPreference":an.swivel_fallbacks}); }
     if !secondary_locked.is_empty() { report["secondaryLocked"] = json!(secondary_locked); }
     if coordinated_walk {

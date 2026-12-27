@@ -32,9 +32,50 @@ fn probe() -> Value {
     // pelvis while the separate central chain isn't part of its leg IK.
     let track = |bone:&str, dx:f64| json!({"from":"rest","length":1,"loop":true,"ground":true,
         "tracks":{(format!("bone:{bone}.translation")):[[0,0,0,0],[0.5,dx,0,0],[1,0,0,0]]}});
+    let plant=json!([{"id":"down","op":"plant","limb":"probe","at":0.0},{"id":"up","op":"release","limb":"probe","at":0.9}]);
+    let mut control=track("probe",0.0);control["ops"]=plant.clone();
+    let mut gesture=track("head",0.14);gesture["ops"]=plant.clone();
+    let mut slip=track("probe",0.0);slip["ops"]=plant;
+    // Author a valid stationary plant and a tiny released movement so the
+    // actual exported file has a local channel. The negative modifies that
+    // channel AFTER baking, never asking the engine to create a false plant.
+    slip["tracks"]["bone:probe.translation"]=json!([[0,0,0,0],[0.9,0,0,0],[0.95,0.001,0,0],[1,0,0,0]]);
     r["motion"] = json!({"include":["control","gesture","slip"],"clips":{
-        "control":track("probe",0.0), "gesture":track("head",0.14), "slip":track("probe",0.13)}});
+        "control":control, "gesture":gesture, "slip":slip}});
     r
+}
+
+fn bytes_with(js:&Value,bin:&[u8])->Vec<u8>{
+    let mut js=serde_json::to_vec(js).unwrap();
+    while js.len()%4!=0 {js.push(b' ');}
+    let mut bytes=b"glTF".to_vec();
+    for n in [2u32,(28+js.len()+bin.len()) as u32,js.len() as u32] {bytes.extend(n.to_le_bytes());}
+    bytes.extend(b"JSON");bytes.extend(js);bytes.extend((bin.len() as u32).to_le_bytes());
+    bytes.extend(b"BIN\0");bytes.extend(bin);bytes
+}
+/// Seed a real 130mm local horizontal translation in the serialized planted
+/// support's own existing channel. Preserve its authored allowed box, the
+/// keys, intent/events, other supports and actual floor.
+fn seeded_slip(glb:&mut GlbAsset){
+    let j=&glb.glb.json;
+    let n=j["nodes"].as_array().unwrap().iter().position(|v|v["name"]=="probe").unwrap();
+    let a=j["animations"].as_array().unwrap().iter().find(|v|v["name"]=="slip").unwrap();
+    let events=&a["extras"]["globberator"]["events"];
+    assert!(events.as_array().unwrap().iter().any(|e|e["foot"]=="probe"&&e["type"]=="footdown"),"{events}");
+    let ch=a["channels"].as_array().unwrap().iter().find(|v|v["target"]["node"]==n&&v["target"]["path"]=="translation").unwrap();
+    let sampler=&a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+    let (times,nc)=glb.glb.read(sampler["input"].as_u64().unwrap() as usize).unwrap();
+    assert_eq!(nc,1);
+    let acc=&j["accessors"][sampler["output"].as_u64().unwrap() as usize];
+    assert_eq!(acc["componentType"],5126);assert_eq!(acc["type"],"VEC3");
+    let view=&j["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let off=(acc["byteOffset"].as_u64().unwrap_or(0)+view["byteOffset"].as_u64().unwrap_or(0)) as usize;
+    let stride=view["byteStride"].as_u64().unwrap_or(12) as usize;
+    let bind=j["nodes"][n]["translation"][0].as_f64().unwrap();
+    for (k,&t) in times.iter().enumerate(){
+        let dx=0.13*(1.-(t-0.45).abs()/0.4).clamp(0.,1.);
+        glb.glb.bin[off+k*stride..off+k*stride+4].copy_from_slice(&((bind+dx) as f32).to_le_bytes());
+    }
 }
 
 fn checks(glb: &GlbAsset, names:&[&str]) -> Value {
@@ -59,6 +100,9 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
     let rest = glb.joint_positions(None,0.).unwrap();
     let sole = rest.iter().find(|(n,_)|n=="socket_probe").unwrap().1;
     assert!((sole[0]-0.01).abs()<1e-6,"coordinate override changed: {sole:?}");
+    let clean=checks(&glb,&["control","gesture","slip"]);
+    assert_eq!(clean["clips"]["slip"]["pass"],true,"{clean}");
+    seeded_slip(&mut glb);
     let check = checks(&glb,&["control","gesture","slip"]);
     assert_eq!(check["clips"]["control"]["pass"], true, "{check}");
     assert_eq!(check["clips"]["gesture"]["pass"], true, "{check}");
@@ -68,7 +112,7 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
     assert_eq!(failures[0]["gate"],"planted feet neither slide nor sink");
     assert!(failures[0]["detail"]["slide"].as_f64().unwrap()>0.10,"{failures:?}");
     // The actual exported geometry was deliberately not moved into the floor.
-    let full = gates::check(&built.glb,&r,&built.report["validation"],None).unwrap();
+    let full = gates::check(&bytes_with(&glb.glb.json,&glb.glb.bin),&r,&built.report["validation"],None).unwrap();
     let ground = &full["gates"][2]["detail"];
     assert_eq!(ground["wholeMeshGround"]["pass"],true,"{ground}");
     assert!(ground["clips"]["gesture"].get("hand_L").is_none());
@@ -123,7 +167,8 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
 fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
     let r = Recipe::from_value(probe()).unwrap();
     let built = gb_tools::build_asset(&r, &gb_tools::BuildOptions { triangles:vec![3000],texture:64,ao_rays:1,..Default::default() }).unwrap();
-    let original = GlbAsset::load(&built.glb).unwrap();
+    let mut original = GlbAsset::load(&built.glb).unwrap();
+    seeded_slip(&mut original);
     let baseline = gates::check(&built.glb,&r,&built.report["validation"],None).unwrap();
     let names = baseline["gates"].as_array().unwrap().iter().map(|g|g["gate"].clone()).collect::<Vec<_>>();
     let bytes_with = |json: &Value| {
@@ -192,7 +237,9 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         anim["extras"]["globberator"]["grounded"]=json!(false);
         let air=GlbAsset::load(&bytes_with(&js)).unwrap();
         let clips=checks(&air,&["control"]);
-        assert_eq!(clips["clips"]["control"]["pass"],true,"{clips}");
+        assert_eq!(clips["clips"]["control"]["pass"],false,"{clips}");
+        assert!(clips["clips"]["control"]["failures"].as_array().unwrap().iter().all(|f|f["class"]=="structural"),"{clips}");
+        assert!(clips["clips"]["control"]["failures"].as_array().unwrap().iter().any(|f|f["gate"]=="declared joint motion"),"{clips}");
         assert_eq!(clips["clips"]["control"]["supportClassification"]["unmeasuredSupports"],json!([{"key":"fore_L","missingMarkers":[marker]}]));
         assert!(clips["structure"].as_array().unwrap().iter().any(|f|f["code"]=="export.missingSocket" && f["bone"]==marker));
     }

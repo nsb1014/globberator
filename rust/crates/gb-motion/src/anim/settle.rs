@@ -41,8 +41,18 @@ pub struct Settle { pub rests: Vec<usize>, pub press: f64, pub tilt: bool }
 /// The most a body is tilted, either way.
 const STEEP: f64 = 60.0;
 
-/// One place as the pose leaves it, and how far the pressed pad would lift it.
-struct Placed { at: V3, front: bool, may: f64 }
+/// One place as the pose leaves it, and its posed displacement at the
+/// requested pad pressure. The lift is a vector in the same frame as
+/// the contact point: a settling tilt rotates both.
+struct Placed { at: V3, front: bool, lift: V3 }
+
+impl Placed {
+    /// Height after rotating about the pivot. Use zero datum to compare
+    /// halves or the pivot's world height to obtain actual clearance.
+    fn height(&self, q: Quat, middle: V3, datum: f64) -> f64 {
+        quat_rotate(q, sub(self.at, middle))[1] + datum + quat_rotate(q, self.lift)[1]
+    }
+}
 
 /// Settle every frame that an op covers, `dy` being how far the clip's own
 /// travel has raised it. Nothing moves while the clip is off the ground. One report row for each op.
@@ -77,7 +87,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
                 let rest = shapes.iter().fold(x.rest, |p, (k, on)| add(p, scale(rests.shapes[*k][x.vertex].map(|c| c as f64), on[f] as f64)));
                 let go = |p: V3| x.on.iter().filter(|o| o.1 > 0.0).fold([0.0; 3], |q, &(b, w)| add(q, scale(point(&bones[b], sub(p, rig.rest[b])), w)));
                 let at = go(rest);
-                Placed { may: s.press * (go(add(rest, x.lift))[1] - at[1]), at: [at[0], at[1] + dy[f], at[2]], front: dot(x.rest, long) > half }
+                Placed { lift: scale(sub(go(add(rest, x.lift)), at), s.press), at: [at[0], at[1] + dy[f], at[2]], front: dot(x.rest, long) > half }
             }).collect();
             let mean = |keep: &dyn Fn(&Placed) -> bool| { let on: Vec<&Placed> = placed.iter().filter(|p| keep(p)).collect(); scale(on.iter().fold([0.0; 3], |a, p| add(a, p.at)), 1.0 / on.len().max(1) as f64) };
             let middle = mean(&|_| true);
@@ -90,7 +100,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
                     // How much lower the front would rest than the rear, tilted by `a`.
                     let gap = |a: f64| {
                         let q = quat_axis_angle(axis, a);
-                        let low = |front: bool| placed.iter().filter(|p| p.front == front).map(|p| quat_rotate(q, sub(p.at, middle))[1] + p.may).fold(f64::INFINITY, f64::min);
+                        let low = |front: bool| placed.iter().filter(|p| p.front == front).map(|p| p.height(q, middle, 0.0)).fold(f64::INFINITY, f64::min);
                         low(true) - low(false)
                     };
                     // Turning about this axis lowers the front.
@@ -100,7 +110,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
                     (whole, turn) = (quat_axis_angle(axis, angle), quat_axis_angle(axis, w * angle));
                 }
             }
-            let full = placed.iter().map(|p| quat_rotate(whole, sub(p.at, middle))[1] + middle[1] + p.may).fold(f64::INFINITY, f64::min);
+            let full = placed.iter().map(|p| p.height(whole, middle, middle[1])).fold(f64::INFINITY, f64::min);
             let down = [0.0, -w * full, 0.0];
             // The top bone's parent is the scene root, which stays where it is.
             let q0 = quats[f][0];
@@ -122,4 +132,25 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, ground: &
         out.push(row);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settle_rotates_the_pressed_point_and_its_lift_together() {
+        let p = Placed { at: [0.2, 0.25, -0.4], front: false, lift: [0.0, 0.04, 0.03] };
+        let middle = [0.1, 0.3, 0.1];
+        let q = quat_axis_angle([1.,0.,0.], 30f64.to_radians());
+        // Independently rotate the fully pressed point about the pivot.
+        let v = sub(add(p.at, p.lift), middle);
+        let expected = v[1] * 30f64.to_radians().cos() - v[2] * 30f64.to_radians().sin();
+        assert!((p.height(q, middle, 0.0) - expected).abs() < 1e-12);
+        let pretilt_scalar = quat_rotate(q, sub(p.at, middle))[1] + p.lift[1];
+        assert!((pretilt_scalar - expected).abs() > 0.01);
+        assert!((p.height(q, middle, middle[1]) - (expected + middle[1])).abs() < 1e-12);
+        // Without a tilt, the old scalar-height calculation is unchanged.
+        assert!((p.height(QID, middle, 0.0) - (p.at[1] - middle[1] + p.lift[1])).abs() < 1e-12);
+    }
 }

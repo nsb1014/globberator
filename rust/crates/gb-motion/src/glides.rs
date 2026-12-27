@@ -166,10 +166,19 @@ impl Glides {
             let (Some((li, bones)), Some(rig)) = (l, rig) else { return vec![vec![]; n] };
             let far = 1e-3 * crate::anim::glide::length(rig, *li);
             let looped = clip.report["loop"] == true && n > 1;
+            // A projected constrained wrist may also retain the point but
+            // lose its intended facing. Use a small-angle analogue of the
+            // existing relative point tolerance to find valid neighbour
+            // seeds for the same pose target.
+            let close = |f:usize| {
+                let q=quat_normalize(went[k][f].turn.map(f64::from));
+                let angular=2.*len([q[0],q[1],q[2]]).atan2(q[3].abs());
+                went[k][f].missed()<=far&&angular<=1e-3
+            };
             let find = |f: usize, step: isize| (1..n as isize).map(|i| (i as f64, f as isize + step * i)).map(|(i, g)| (i, if looped { g.rem_euclid(n as isize - 1) } else { g }))
-                .take_while(|(_, g)| (0..n as isize).contains(g)).find(|(_, g)| went[k][*g as usize].missed() <= far).map(|(i, g)| (i, g as usize));
+                .take_while(|(_, g)| (0..n as isize).contains(g)).find(|(_, g)| close(*g as usize)).map(|(i, g)| (i, g as usize));
             (0..n).map(|f| {
-                if went[k][f].missed() <= far { return vec![]; }
+                if close(f) { return vec![]; }
                 match (find(f, -1), find(f, 1)) {
                     (Some((i, a)), Some((j, b))) => bones.iter().map(|&x| (x, quat_slerp(quats[a][x], quats[b][x], i / (i + j)))).collect(),
                     (Some((_, a)), None) | (None, Some((_, a))) => bones.iter().map(|&x| (x, quats[a][x])).collect(),
@@ -188,9 +197,30 @@ impl Glides {
             // Nothing moved it, but for rounding, which the file has too and isn't worth another solve.
             if len(sub(now.1, place)) < 1e-5 * crate::anim::glide::length(rig, *li) && (0..4).map(|i| now.0[i] * turn[i]).sum::<f64>().abs() > 1.0 - 5e-7 { return; }
             (q[b], t[b]) = was;
+            let original:Vec<Quat>=bones.iter().map(|&i|q[i]).collect();
             for (b, own) in &starts[k][f] { q[*b] = *own; }
             let meant = went[k][f].meant((turn, place));
-            went[k][f].set(crate::anim::hold::keep(rig, &self.parents, *li, bones, b, to, Some(meant), q, t, &scales[f]));
+            let mut off=crate::anim::hold::keep(rig, &self.parents, *li, bones, b, to, Some(meant), q, t, &scales[f]);
+            if !starts[k][f].is_empty(){
+                // A nearby pose is only a seed, not a new authored target.
+                // Keep a competing current-frame solution if that is
+                // actually closer at the same intended point and facing.
+                let seeded:Vec<Quat>=bones.iter().map(|&i|q[i]).collect();
+                let seeded_carrier=(q[b],t[b]);
+                (q[b],t[b])=was;
+                for (&i,&v) in bones.iter().zip(&original){q[i]=v;}
+                let trial=crate::anim::hold::keep(rig,&self.parents,*li,bones,b,to,Some(meant),q,t,&scales[f]);
+                let distance=|v:(Quat,V3)|len(v.1);
+                let angle=|v:(Quat,V3)|gb_rig::joint_limits::quat_angle(quat_normalize(v.0));
+                let tol=1e-4*crate::anim::glide::length(rig,*li);
+                if distance(trial)+tol<distance(off) || (distance(trial)<=distance(off).max(tol)&&angle(trial)<angle(off)){
+                    off=trial;
+                }else{
+                    for (&i,&v) in bones.iter().zip(&seeded){q[i]=v;}
+                    (q[b],t[b])=seeded_carrier;
+                }
+            }
+            went[k][f].set(off);
             moved[k] = true;
         });
         clip.glides = went;

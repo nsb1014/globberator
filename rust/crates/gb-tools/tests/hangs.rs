@@ -77,6 +77,12 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
     let dir = scratch("hang-paw");
     let mut r=lifted("hang-paw");
     carried(&mut r,&["fore_paw_L"],&[0,1,2]);
+    // Hanging freely from one paw has no authored torso direction in
+    // world space. The top carrier must be able to orient about that
+    // anchor; its anatomical descendant joints keep their original bounds.
+    let translation=r["rig"]["constraints"]["pelvis"]["translation"].clone();
+    r["rig"]["constraints"]["pelvis"]=common::free();
+    r["rig"]["constraints"]["pelvis"]["translation"]=translation;
     let v = run(&dir, &r, &["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"]).unwrap();
     assert_eq!(v["held"][0]["bone"], "fore_paw_L", "{v}");
     let glb = both(&dir);
@@ -89,6 +95,25 @@ fn a_limp_body_hangs_from_its_paw_in_the_file() {
     // It pulls as hard as Newton says, which the other command works out from the saved clip.
     let (a, b) = (n(&v["pull"]["savedMost"]), n(&after["carries"][0]["mostN"]));
     assert!((a - b).abs() < 0.08 * a, "{a} {b}");
+}
+
+/// A held position is not enough: the original narrow 35-degree torso
+/// cone prevents this hanging solve from retaining the paw's orientation.
+/// Keep the same geometric translation authority and held tolerance as
+/// the freely oriented control above, so only the carrier frame differs.
+#[test]
+fn a_limp_body_with_a_narrow_carrier_refuses_a_false_held_orientation() {
+    let dir=scratch("hang-paw-narrow-carrier");
+    let mut r=lifted("hang-paw-narrow-carrier");
+    carried(&mut r,&["fore_paw_L"],&[0,1,2]);
+    let e=run(&dir,&r,&["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"])
+        .unwrap_err().to_string();
+    let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
+        .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
+    let (far,turn,within)=(number_after("fore_paw_L would be "),number_after("and turned "),number_after("It may be "));
+    assert!(far<=within && turn>1., "the refusal must concern the actual held basis, even when the point is within range: {e}");
+    assert!(e.contains("degrees at") && e.contains("m and 1 degrees"),"{e}");
+    assert!(!dir.join("recipe.json").exists(),"refused motion must not save a candidate");
 }
 
 /// Both sides, every detail level, and a loop that goes on as it came. Springs let it give way, but not far.

@@ -99,6 +99,12 @@ fn tag(r: &mut Value) {
 /// skin there with a hand. Its rump swings and its neck bulges as it turns.
 fn swimmer() -> Value {
     let mut r = seal();
+    // The separate stock-idle head-turn comparison intentionally retains
+    // the ordinary centered axial carrier sway (same seal body as the
+    // calibrated soft-press controls). Its first skeletal root is named
+    // tail; this X displacement is global body positioning, not a moving
+    // anatomical tail attachment.
+    r["rig"]["constraints"]["tail"]["translation"][0]=json!([-0.08,0.08]);
     let mut arm = common::limb("hand", "arm", json!(["r3", "r4", 0.3]), 30.0, 0.8, json!([[0.12, 0.05, -0.2], [0.02, -0.05, -0.25], [0, 0, -0.04]]), json!([0.03, 0.025, 0.02, 0.015]));
     arm["mirror"] = json!(false);
     // A second articulated hand deliberately reaches across to the

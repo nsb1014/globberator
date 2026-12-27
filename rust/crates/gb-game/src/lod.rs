@@ -98,15 +98,17 @@ fn fan_agreement(positions: &[f32], indices: &[u32], group: &[u32], reference: &
 /// Transfer LOD0 shading only inside locally coherent smoothing fans. The
 /// same retained vertex and normal basis is used on each atlas wedge, so the
 /// shared normal map remains closer to the basis in which it was baked.
-/// Between 45 and 75 degrees of disagreement fade smoothly back to the
-/// actual coarse geometric fan. This deliberately prefers geometry at folds
+/// Between 25 and 50 degrees of disagreement fade smoothly back to the
+/// actual coarse geometric fan. A rounded rim on a thin, wide part can
+/// shade a whole coarse triangle incorrectly even at moderate disagreement.
+/// This deliberately prefers geometry at folds
 /// and thin edges over preserving a high-resolution shading illusion.
 fn lower_normals(positions: &[f32], indices: &[u32], group: &[u32], reference: &[f32], source_agreement: &[f64]) -> Vec<f32> {
     let actual = welded_normals(positions, indices, group, reference);
     let target_agreement = fan_agreement(positions, indices, group, reference, source_agreement.len());
     actual.chunks_exact(3).zip(reference.chunks_exact(3)).zip(group).flat_map(|((a,r), &g)| {
         let x = source_agreement[g as usize].min(target_agreement[g as usize]);
-        let u = ((x - 75.0_f64.to_radians().cos()) / (45.0_f64.to_radians().cos() - 75.0_f64.to_radians().cos())).clamp(0.0,1.0);
+        let u = ((x - 50.0_f64.to_radians().cos()) / (25.0_f64.to_radians().cos() - 50.0_f64.to_radians().cos())).clamp(0.0,1.0);
         let w = u*u*(3.0-2.0*u);
         let n = gb_core::norm([0,1,2].map(|k| a[k] as f64*(1.0-w)+r[k] as f64*w));
         n.map(|v| v as f32)

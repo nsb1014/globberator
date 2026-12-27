@@ -168,3 +168,45 @@ fn refuses_ambiguous_multi_object_sources_and_references() {
     let v=run(&input,&out,&["--views","front"]).unwrap();
     assert_eq!(v["sourceLodProvenance"],"globberatorSequentialNames");
 }
+
+#[test]
+fn wide_thin_wings_keep_coarse_shading_close_to_lod0() {
+    // The existing generic flyer has broad thin lofts with rounded rims.
+    // Transferring rim normals too far into the face of a coarse triangle
+    // produces dark patches. Compare actual exported surfaces in matched
+    // frames, not just the normal values at the retained vertices.
+    let tmp = scratch("lod-thin-shading");
+    let source = fixture_dir().join("bodies/flyer.json");
+    let export = cli(&["build",source.to_str().unwrap(),"--out",tmp.to_str().unwrap(),
+        "--no-anim","--lods","8000,2000,700","--texture","256"]).unwrap();
+    let glb = Path::new(export["glb"].as_str().unwrap());
+    let out = tmp.join("review");
+    let report = cli(&["lod","review",glb.to_str().unwrap(),"--out",out.to_str().unwrap(),
+        "--size","480x320","--views","top"]).unwrap();
+    for (l,t) in [8000,2000,700].into_iter().enumerate() {
+        assert_eq!(report["levels"][l]["triangles"],t);
+    }
+    let bytes = std::fs::read(out.join("sample_00_top.png")).unwrap();
+    let (w,h,px) = gb_render::Image::load_png(&bytes).unwrap();
+    // Review sheets have a 28px header and a 24px label above each paired
+    // render and overlay. Only shared (gray) coverage pixels count: exclude
+    // red/blue silhouette discrepancies and background from the shading MAE.
+    let (tw,th) = (480,320);
+    assert_eq!((w,h),(2*tw,28+3*(24+th)));
+    let pixel = |x:usize,y:usize| &px[4*(y*w+x)..4*(y*w+x)+3];
+    for (level,limit) in [(1,2.35),(2,3.65)] {
+        let (mut n,mut sum)=(0usize,0usize);
+        for y in 0..th { for x in 0..tw {
+            let row = 52+level*(th+24)+y;
+            if pixel(tw+x,row)==[110,110,110] {
+                let a=pixel(x,52+y);
+                let b=pixel(x,row);
+                sum += a.iter().zip(b).map(|(&a,&b)| a.abs_diff(b) as usize).sum::<usize>();
+                n+=1;
+            }
+        }}
+        assert!(n>10000, "LOD{level}: too little common wing coverage ({n})");
+        let mae = sum as f64/(n*3) as f64;
+        assert!(mae<limit,"LOD{level} mean top shading error {mae:.3}/255, expected < {limit}");
+    }
+}

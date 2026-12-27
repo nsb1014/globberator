@@ -143,6 +143,121 @@ fn overlay(img: &mut Image, asset: &Asset, points: &[Point], selected: &[usize])
     }
 }
 
+/// Rotation status is deliberately not a general mobility verdict: slide,
+/// translation, scale and loose-skin channels have their own declarations.
+fn map_status(row: &gb_rig::joint_limits::JointRow) -> (&'static str, Color) {
+    use gb_rig::joint_limits::{Limit, RotationIntent};
+    match &row.intent.rotation {
+        RotationIntent::Undeclared => ("undeclared", ORANGE),
+        RotationIntent::Unresolved { .. } => ("unresolved", PLUM),
+        RotationIntent::Declared { limit, .. } => match limit {
+            Limit::Fixed => ("fixed", INK),
+            Limit::Hinge { min, max, .. } if *min == 0. && *max == 0. => ("declaredZero", INK),
+            Limit::Swing { cone, twist, .. } if *cone == 0. && *twist == [0.,0.] => ("declaredZero", INK),
+            _ => ("declaredRange", TEAL),
+        }
+    }
+}
+
+/// Quick, paged map for selecting actual assembled joint names. No ROM sweep,
+/// skin-weight renders, or animation bake. Each page labels a bounded subset
+/// on the same full skeleton; explicitly report any omitted labels.
+pub fn joint_map(recipe: &Recipe, out: &Path, names: Option<Vec<String>>) -> Result<Value> {
+    let asset = gb_rig::assemble(recipe, &Default::default())?;
+    let body = crate::reach::Body::new(recipe, &asset)?;
+    let limits = limit_rows(&body);
+    let resolved = crate::resolve::joints(recipe, &asset);
+    let revision = crate::resolve::revision(recipe)?;
+    let (mut lo, mut hi) = asset.bounds();
+    for b in &asset.bones {
+        for a in 0..3 {
+            lo[a] = lo[a].min(b.rest[a]);
+            hi[a] = hi[a].max(b.rest[a]);
+        }
+    }
+    let center = lerp3(lo, hi, 0.5);
+    let extent = sub(hi, lo).into_iter().fold(1e-6, f64::max) * 1.22;
+    let chosen: Vec<usize> = if let Some(names) = names {
+        let mut seen = HashSet::new();
+        names.iter().map(|name| {
+            ensure!(seen.insert(name), "duplicate joint {name}");
+            asset.bone_index.get(name).copied().with_context(|| format!("unknown joint {name}; use rig resolve"))
+        }).collect::<Result<_>>()?
+    } else {
+        (0..asset.bones.len()).collect()
+    };
+    ensure!(!chosen.is_empty(), "no joints available");
+    let rest = from_asset(&asset, None, 0., None)?;
+    let views = [FRONT, SIDE, TOP];
+    let opts = Options { width: SIZE, height: SIZE, ground: false, ..Default::default() };
+    let mut backdrops = vec![];
+    for view in &views {
+        let mut im = render_orthographic(&rest.meshes, &view.camera(center, extent), &opts, extent);
+        let points: Vec<_> = asset.bones.iter().map(|b| view.project(b.rest, center, extent)).collect();
+        for (i,b) in asset.bones.iter().enumerate() {
+            if let Some(p) = b.parent {
+                line(&mut im, points[p], points[i], WHITE, 2);
+                line(&mut im, points[p], points[i], [130,130,130], 1);
+            }
+        }
+        backdrops.push((im, points));
+    }
+    std::fs::create_dir_all(out)?;
+    let mut pages = vec![];
+    for (page, chunk) in chosen.chunks(24).enumerate() {
+        let mut tiles = vec![];
+        let mut omitted = vec![];
+        for (view,(base, points)) in views.iter().zip(&backdrops) {
+            let mut im = base.clone();
+            let p: Vec<_> = chunk.iter().map(|&i| points[i]).collect();
+            let mut places = vec![];
+            let mut labels = vec![];
+            let mut missing = vec![];
+            for &i in chunk {
+                let (_,color) = map_status(&body.joint_table.rows[i]);
+                line(&mut im, points[i], points[i], WHITE, 5);
+                line(&mut im, points[i], points[i], color, 3);
+                if let Some(at) = label_position(points[i], &places, &p) {
+                    line(&mut im, points[i], at, color, 0);
+                    places.push(at);
+                    labels.push((at,color,(i+1).to_string()));
+                } else {
+                    missing.push(i+1);
+                }
+            }
+            for ([x,y], color, id) in labels {
+                let half = id.len()*6;
+                im.fill(x as usize-half-3, y as usize-10, half*2+6, 20, color);
+                im.text(x as usize-half, y as usize-7, &id, 2, WHITE);
+            }
+            omitted.push(json!({"view":view.name,"ids":missing}));
+            tiles.push((view.name.to_string(), im));
+        }
+        let path = out.join(format!("joint-map-{:03}.png", page+1));
+        contact_sheet(&tiles, 3, Some("Rotation: orange undeclared   Plum unresolved   Ink fixed/zero   Teal declared range")).save(&path)?;
+        pages.push(json!({"sheet":path,"ids":chunk.iter().map(|i|i+1).collect::<Vec<_>>(),"omittedLabels":omitted}));
+    }
+    let rows:Vec<_> = resolved.into_iter().enumerate().map(|(i,r)| {
+        let (status,_) = map_status(&body.joint_table.rows[i]);
+        let joint = &body.joint_table.rows[i];
+        let mut limit = limits[i].clone();
+        let obj = limit.as_object_mut().unwrap();
+        obj.remove("joint");
+        if joint.intent.translation.source.is_none() { obj.remove("translation"); }
+        if joint.intent.scale.source.is_none() { obj.remove("scale"); }
+        if let gb_rig::joint_limits::RotationIntent::Declared { source, .. } = &joint.intent.rotation {
+            obj.insert("sourcePath".into(), json!(source));
+        }
+        json!({"id":i+1,"name":r["name"],"parent":r["parent"],"owner":r["owner"],"rest":r["rest"],
+            "rotationStatus":status,"limit":limit})
+    }).collect();
+    let report = json!({"revision":revision,"pages":pages,"joints":rows,
+        "restFrame":"assembledGround; recipe units, +Y up, +Z forward",
+        "use":"Numbers are temporary sheet labels for this recipe revision. Copy joint names into rig.constraintGroups[].joints or rig.constraints; never use numbers. Re-run after recipe edits. Colors represent rotation only; inspect the row for translation, scale and specialized movement. Omitted translation and scale mean undeclared zero translation and unit scale."});
+    std::fs::write(out.join("joint-map.json"), crate::jsfmt::pretty(&report)+"\n")?;
+    Ok(report)
+}
+
 /// Centreline, station IDs, local axes (orange lateral, teal up, ink
 /// tangent), section boundaries and spine mount normals, from the layout's
 /// own frame evaluator. `shift` carries recipe coordinates to the asset's.

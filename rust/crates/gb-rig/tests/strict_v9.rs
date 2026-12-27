@@ -25,19 +25,39 @@ fn nested_keys_are_refused_at_their_escaped_pointer() {
 }
 
 #[test]
-fn dynamic_ids_and_legacy_controls_are_valid() {
+fn dynamic_ids_are_valid_and_retired_controls_are_refused() {
     let recipe = json!({
         "rig": {"pivots": {"a/b": [0, 1, 2]}},
         "motion": {
-            "bell": true,
             "clips": {
                 "01": {
-                    "base": "walk",
+                    "supportSchedule": {
+                        "groups": [["foot.R"], ["foot.L"]],
+                        "touchdownPhases": [0, 0.5],
+                        "duty": 0.75,
+                        "period": 1,
+                        "stride": 0.2
+                    },
                     "overlay": {"bone:tail_1.rotation": [[0, 0, 0, 0]]},
                     "style": {"offsets": {"foot.R": {"walk": 0.5}}}
                 }
             }
         }
     });
-    refuse(&Recipe(recipe)).unwrap();
+    refuse(&Recipe(recipe.clone())).unwrap();
+    for (field, value, path) in [
+        ("bell", json!(true), "/motion/bell"),
+        ("locomotion", json!({}), "/motion/locomotion"),
+    ] {
+        let mut old = recipe.clone();
+        old["motion"][field] = value;
+        let err = refuse(&Recipe(old)).unwrap_err();
+        let d = err.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", path));
+    }
+    let mut old = recipe;
+    old["motion"]["clips"]["01"]["base"] = json!("walk");
+    let err = refuse(&Recipe(old)).unwrap_err();
+    let d = err.downcast_ref::<Diagnostic>().unwrap();
+    assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", "/motion/clips/01/base"));
 }

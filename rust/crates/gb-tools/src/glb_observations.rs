@@ -138,6 +138,13 @@ impl SourceGlb{
         no_extensions(v,"animation buffer view")?;
         ensure!(v["buffer"]==0 && v.get("byteStride").is_none(),"GLB animation view {view} must be contiguous in the embedded buffer (strided unsupported)");
         ensure!(offset(v,"byteOffset")?%4==0 && offset(a,"byteOffset")?%4==0,"GLB animation accessor {id} is unaligned");
+        // Ordinary playback bounds accessors by actual BIN bytes, but capture
+        // has always required the declared contiguous view and buffer ranges.
+        let declared=self.asset.glb.view_bytes(view)?.len();
+        let buffer_len=uint(&j["buffers"][0]["byteLength"],"buffer byteLength")?;
+        ensure!(offset(v,"byteOffset")?.checked_add(declared).is_some_and(|end|end<=buffer_len),"GLB animation view {view} extends outside the declared buffer");
+        let start=offset(a,"byteOffset")?;
+        ensure!(n.checked_mul(4).and_then(|len|start.checked_add(len)).is_some_and(|end|end<=declared),"GLB animation accessor {id} extends outside its view");
         *budget-=n;
         let (vals,c)=self.asset.glb.read(id)?;
         ensure!(c==comps && vals.len()==n && vals.iter().all(|x|x.is_finite()),"GLB animation accessor {id} must contain finite values of the declared shape");

@@ -435,9 +435,14 @@ impl GlbAsset {
         if tex.is_null(){return Ok(None);}
         let j=&self.glb.json;
         let ti=tex["index"].as_u64().context("material texture index is missing")? as usize;
-        let src=j["textures"][ti]["source"].as_u64().context("texture has no embedded source image")? as usize;
-        let img=&j["images"][src];
-        let bv=img["bufferView"].as_u64().with_context(||format!("image {src}: no embedded buffer view; export one self-contained .glb file"))?;
+        let texture=j["textures"].get(ti).with_context(||format!("texture {ti} does not exist"))?;
+        // Leave external images and extension-only texture sources out,
+        // just as the previous native renderer did. Never follow a URI.
+        let Some(source)=texture.get("source") else {return Ok(None)};
+        let src=source.as_u64().context("texture source must be an image index")? as usize;
+        let img=j["images"].get(src).with_context(||format!("image {src} does not exist"))?;
+        let Some(view)=img.get("bufferView") else {return Ok(None)};
+        let bv=view.as_u64().with_context(||format!("image {src}: invalid buffer view index"))?;
         Ok(Some(self.glb.view_bytes(bv as usize)?))
     }
 

@@ -101,4 +101,20 @@ mod tests {
             .to_string()
             .contains("embed external"));
     }
+    #[test]
+    fn tolerates_stray_bytes_after_an_embedded_bin() {
+        let mut bytes=b"glTF\x02\0\0\0\0\0\0\0\0\0\0\0JSON".to_vec();
+        let mut json=br#"{"meshes":[{}]}"#.to_vec();
+        while json.len()%4!=0 {json.push(b' ');}
+        bytes[12..16].copy_from_slice(&(json.len() as u32).to_le_bytes());
+        bytes.extend(json);bytes.extend(4u32.to_le_bytes());bytes.extend(b"BIN\0");bytes.extend([0;4]);
+        let size=bytes.len() as u32;bytes[8..12].copy_from_slice(&size.to_le_bytes());
+        assert!(check_glb(&bytes).is_ok());
+        for n in [2,4] {
+            let mut stray=bytes.clone();stray.resize(bytes.len()+n,0);
+            let size=stray.len() as u32;stray[8..12].copy_from_slice(&size.to_le_bytes());
+            assert!(check_glb(&stray).is_ok());assert!(gb_gltf::chunks(&stray).unwrap().trailing);
+        }
+    }
+
 }

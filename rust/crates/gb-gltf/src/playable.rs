@@ -59,9 +59,10 @@ impl Glb{
                     if self.read(id)?.0.iter().any(|&k|k as usize>=vertices){return Err(err(&loc,"index outside vertices"));}
                 }
                 if let Some(max)=skin{
-                    if let (Some(js),Some(_))=(attrs.get("JOINTS_0"),attrs.get("WEIGHTS_0")){
+                    if let (Some(js),Some(ws))=(attrs.get("JOINTS_0"),attrs.get("WEIGHTS_0")){
                         let id=index(js,&loc)?;self.require_unsigned(id,&loc)?;
-                        if self.read(id)?.0.iter().any(|&v|v as usize>=max){return Err(err(&loc,"vertex joint outside skin"));}
+                        let weights=self.read(index(ws,&loc)?)?.0;
+                        if self.read(id)?.0.iter().zip(weights).any(|(&v,w)|w!=0. && v as usize>=max){return Err(err(&loc,"vertex joint outside skin"));}
                     }
                 }
                 for t in p["targets"].as_array().into_iter().flatten(){
@@ -93,7 +94,7 @@ impl Glb{
             let cnt=n.checked_mul(slots).and_then(|x|x.checked_mul(mul)).ok_or_else(||err(&loc,"key count overflow"))?;
             self.require_shape(&sampler["output"],width,Some(cnt),&loc)?;
             let ts=self.read(inp)?.0;
-            if !ts.iter().all(|v|v.is_finite())||ts.windows(2).any(|p|p[0]>=p[1]){return Err(err(&loc,"key times must be finite and increasing"));}
+            if !ts.iter().all(|v|v.is_finite())||ts.windows(2).any(|p|p[0]>p[1]){return Err(err(&loc,"key times must be finite and nondecreasing"));}
         }
         Ok(())
     }

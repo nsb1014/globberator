@@ -1,7 +1,7 @@
 //! The owned GLB container and the single decoder for its embedded byte ranges.
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::{error::Error, fmt, ops::Range, sync::OnceLock};
+use std::{error::Error, fmt, sync::OnceLock};
 
 /// An input problem, distinct from I/O errors. The location is relative to the file.
 #[derive(Debug)]
@@ -42,6 +42,9 @@ pub fn chunks(bytes:&[u8])->Result<Chunks<'_>> {
         let mut rest=&bytes[20+jl..];
         let mut bin=None;let mut trailing=false;
         while !rest.is_empty() {
+            // A complete BIN followed by a few stray bytes remains readable.
+            // Capture can still insist on a strictly complete container.
+            if bin.is_some() && rest.len()<8 { trailing=true; break; }
             let hdr=take(rest,0,8,"GLB chunk header")?;
             let len=u32::from_le_bytes(hdr[..4].try_into()?) as usize;
             let payload=take(rest,8,len,"GLB chunk")?;
@@ -61,20 +64,21 @@ impl Glb {
         let layouts=(0..json["accessors"].as_array().map_or(0,Vec::len)).map(|_|OnceLock::new()).collect();
         Ok(Self{json,bin,layouts})
     }
-    /// Return the declared view, excluding buffer padding. No URI is followed.
+    /// Return explicitly counted bytes (e.g. images), bounded by the actual BIN. No URI is followed.
     pub fn view_bytes(&self, view: usize) -> Result<&[u8]> {
-        Ok(&self.bin[self.view_range(view)?])
+        let (start,v)=self.view_start(view)?;
+        let loc=format!("buffer view {view}");
+        take(&self.bin,start,integer(&v["byteLength"],&loc)?,&loc)
     }
-    fn view_range(&self,view:usize)->Result<Range<usize>> {
+    fn view_start(&self,view:usize)->Result<(usize,&Value)> {
         let loc=format!("buffer view {view}");
         let v=self.json["bufferViews"].get(view).ok_or_else(||bad(&loc,"missing buffer view"))?;
-        let b=integer(&v["buffer"],&loc)?;
+        let b=offset(v,"buffer",&loc)?;
         if b!=0 || self.json["buffers"][0].get("uri").is_some() {
             return Err(bad(&loc,format!("buffer {b} is stored outside the GLB's binary chunk; export one self-contained .glb file")));
         }
-        let bytes=take(&self.bin,0,integer(&self.json["buffers"][0]["byteLength"],&loc)?,&loc)?;
-        let start=offset(v,"byteOffset",&loc)?;let len=integer(&v["byteLength"],&loc)?;
-        take(bytes,start,len,&loc)?; Ok(start..start+len)
+        let start=offset(v,"byteOffset",&loc)?;
+        take(&self.bin,start,0,&loc)?; Ok((start,v))
     }
     fn layout(&self,id:usize)->Result<&Layout> {
         let slot=self.layouts.get(id).ok_or_else(||bad(&format!("accessor {id}"),"missing accessor"))?;
@@ -95,14 +99,17 @@ impl Glb {
         let storage=|at:&Value, ct:usize, count:usize, comps:usize|->Result<Storage>{
             let size=component_size(ct,&loc)?;
             let view=integer(&at["bufferView"],&loc)?;
-            let range=self.view_range(view)?;
+            let (base,v)=self.view_start(view)?;
             let start=offset(at,"byteOffset",&loc)?;
             let width=size*comps;
-            let stride=self.json["bufferViews"][view].get("byteStride").map(|v|integer(v,&loc)).transpose()?.unwrap_or(width);
+            let stride=v.get("byteStride").map(|v|integer(v,&loc)).transpose()?.unwrap_or(width);
             if stride<width{return Err(bad(&loc,"buffer view stride is smaller than the element"));}
             let span=if count==0{0}else{(count-1).checked_mul(stride).and_then(|v|v.checked_add(width)).ok_or_else(||bad(&loc,"element span overflow"))?};
-            if start.checked_add(span).is_none_or(|e|e>range.len()) {return Err(bad(&loc,format!("element range runs past buffer view {view}")));}
-            Ok(Storage{at:range.start+start,span,stride,width,size,ct})
+            // Ordinary readers use actual bytes: inaccurate buffer/view lengths
+            // have historically not changed successfully decoded accessors.
+            let at=base.checked_add(start).ok_or_else(||bad(&loc,"accessor offset overflow"))?;
+            take(&self.bin,at,span,&format!("{loc} buffer view {view}"))?;
+            Ok(Storage{at,span,stride,width,size,ct})
         };
         let base=if a.get("bufferView").is_some(){Some(storage(a,ct,count,comps)?)}
             else {if length>1<<27{return Err(bad(&loc,"accessor is too large"));}None};
@@ -113,7 +120,7 @@ impl Glb {
             if ![5121,5123,5125].contains(&ict){return Err(bad(&loc,"sparse index must use an unsigned integer component"));}
             Some((storage(&sp["indices"],ict,n,1)?,storage(&sp["values"],ct,n,comps)?))
         }else{None};
-        let normalized=if a["normalized"]==true {
+        let normalized=if a["normalized"]==true && ct!=5126 {
             Some(match ct{5121=>255.,5120=>127.,5123=>65535.,5122=>32767.,_=>return Err(bad(&loc,"normalization requires byte or short components"))})
         }else{None};
         Ok(Layout{base,sparse,normalized,count,comps})
@@ -217,4 +224,19 @@ mod tests{
         assert_eq!(parents[80],Some(79));assert_eq!(order,(0..81).collect::<Vec<_>>());
         assert!(hierarchy(&doc,Some(64)).is_err());
     }
+    #[test]
+    fn actual_accessor_bounds_and_explicit_image_counts_are_distinct() {
+        let j=json!({"buffers":[{}],"bufferViews":[{"byteLength":3}],
+            "accessors":[{"bufferView":0,"type":"SCALAR","componentType":5126,"count":1}]});
+        let f=2.5f32.to_le_bytes();
+        let g=Glb::parse(&crate::pack(&j,&f)).unwrap();
+        assert_eq!(g.read(0).unwrap(),(vec![2.5],1));
+        assert_eq!(g.view_bytes(0).unwrap(),&f[..3]);
+        assert!(Glb::parse(&crate::pack(&j,&f[..3])).unwrap().shape(0).unwrap_err().is::<ReadError>());
+        let mut j=j;j["bufferViews"][0].as_object_mut().unwrap().remove("byteLength");
+        let g=Glb::parse(&crate::pack(&j,&f)).unwrap();
+        assert_eq!(g.read(0).unwrap(),(vec![2.5],1));
+        assert!(g.view_bytes(0).unwrap_err().is::<ReadError>());
+    }
+
 }

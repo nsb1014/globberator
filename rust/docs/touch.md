@@ -1,7 +1,6 @@
 # See where parts touch
 
-`motion touch` finds which parts of a creature touch or go into each other in a clip: when, how deep, where on
-each, and what a turn of each joint between them would do. It changes nothing.
+Measure unintended clipping, deliberate contact and joint folds in a recipe or actual exported GLB. `motion touch` is read-only; it reports depths, times, skin locations and local joint-turn estimates.
 
 ```sh
 globberator motion touch RECIPE --clips walk                                  # from a recipe, without building it
@@ -9,8 +8,7 @@ globberator motion touch GAME.glb --lod all                                   # 
 globberator motion touch GAME.glb --between hand_L,body --clips rest --out DIR --video
 ```
 
-Without `--between` it looks through every pair of parts for ones that overlap, and measures every pair that the
-recipe says something of. Then name a pair to see when they meet, how near they come, and what moves them.
+Without `--between`, it scans overlapping pairs and pairs with declared contact intent. Name a pair for more detailed sampling.
 
 ## Name the two sides
 
@@ -20,19 +18,13 @@ recipe says something of. Then name a pair to see when they meet, how near they 
 - The same name twice finds where a part folds into itself.
 - A [row](rows.md) of pieces is one part, by the row's `uid`. Name one piece as `scutes_3_L`.
 
-Things with `surface: separate` are measured with the creature, at each of its detail levels.
-
-A GLB from another tool has no part names, so each bone's skin is a part. If it has several meshes, they must be
-detail levels, named `NAME_LOD0`, `NAME_LOD1` and so on. Join any others first.
+Separate surfaces are included at each LOD. Foreign GLBs without part names use bone-owned skin; multiple meshes must be LODs named `NAME_LOD0`, `NAME_LOD1`, etc. Join other meshes first.
 
 ## Look at the skeleton first
 
-`--out DIR` draws the worst moment: the skeleton, the whole creature, the two parts just before, then, and after,
-and the first part alone. `--video` adds the whole clip at its own speed, with the skeleton beside it.
+`--out DIR` shows skeleton, whole creature and paired regions around the worst time, plus the first part alone. `--video` adds normal-speed playback beside the skeleton.
 
-- If the bones cross, or the limb is in the wrong place, the pose is wrong. Change the clip.
-- If the bones are clear and only the skin overlaps, [`motion clear`](clear.md) can turn the joints just enough.
-- If it is only a little, the pose can stay.
+If pose is wrong, edit motion or use [bounded joint repair](clear.md) for small adjustments. If pose is right but skin needs compression or a corrective shape, use [soft](soft.md) or [mend](mend.md). Deep folds near joins are not necessarily intended.
 
 ## Read the report
 
@@ -52,22 +44,11 @@ Lengths are in meters. Each row of `pairs` is one pair in one clip, the worst fi
 | `worst.setInM` | How deep a part that is mounted on the other is set into it. Only a row of `motion.touches` can make it wrong. |
 | `seatFold` | How much deeper skin goes in beside the join than at rest (`seatM`), when, and where. A little is normal where a joint bends. |
 
-A look through everything also lists `seatFolds`, the deepest first: pairs that only fold in beside their join. They
-aren't called wrong, but nor are they known to be fine, so look at the deep ones. For a mounted part, a row of
-`motion.touches` holds the whole depth to its limit, seat and all. Parts that are one skin have no such limit at their
-join. If the fold there is deep, it goes under `unmeasured`.
+`seatFolds` ranks overlaps confined to joins; deep folds of fused skin go under `unmeasured`. For a mounted part, declared contact limits include the full seat depth. Rest overlap is allowed only at mounts or [connections](rig-controls.md#declare-how-each-connection-must-hold); older GLBs lacking mount metadata need rebuilding.
 
-`asMeant` is `null` if nothing is wrong but something meant couldn't be measured. `unmeasured` lists it, and why.
+`asMeant` is null when nothing measured is wrong but intent remains unmeasured. Joint `degrees` is a linear estimate for one joint, ignoring limits, not a repair.
 
-Only parts that were built onto each other may overlap at rest: by a mount, or by
-[`connect`](rig-controls.md#declare-how-each-connection-must-hold). Two parts that only came to overlap are `wrong`.
-A GLB from before this was recorded says so under `mounts`: build it again.
-
-`degrees` is a straight-line guess for that joint alone, without its limits. Turn part of the way, then measure again.
-
-`lods[].coverage` says how many times were looked at: every key, the middle between every two, and events. For a named
-pair it also looks closer wherever they are about to meet or part. `ranOut` means that it ran out of looks, so
-narrow the time with `--from` and `--to`. It knows nothing about the time in between.
+`lods[].coverage` includes keys, midpoints and events, with adaptive samples near contact transitions for named pairs. `ranOut` means narrow `--from`/`--to`; no continuous guarantee between samples.
 
 ## Say what is meant
 
@@ -87,9 +68,7 @@ Without more, any overlap is `wrong`. Put the touches you want in the recipe:
 | `rest` | They are apart, or one goes in. |
 | `press` | They are apart, or one goes in deeper than `depth`. |
 
-- Lengths are in recipe units, and times in seconds. Without `clips`, a row holds for all of them.
-- The last row that fits a pair and time counts.
-- A row for a part and what it is mounted on counts the depth it is set in, too.
+- Depth and gap are in recipe units, times in seconds. Last matching row wins; omitted `clips` means all clips. Mounted pairs include seat depth.
 - A [hold on skin](holds.md#hold-onto-skin) already counts as `rest` while it is firm. One with a `gap` or a `point`, or in a clip
   with a `base`, is under `unmeasured`: `check` measures its grip. Add a row if the whole limb should touch.
 - With a GLB, add `--recipe RECIPE` to read these.

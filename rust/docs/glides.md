@@ -1,9 +1,6 @@
 # Move a limb's root over the body
 
-A shoulder blade isn't fixed to the ribs. It rides over them, held by muscle, and carries the whole
-leg along. Hips under loose skin, flippers and wings do the same to some degree. A glide lets the first bone of
-a limb move over the surface it hangs from. It keeps its depth, turns with the curve, and follows the
-body as it bends.
+Move a limb root along curved clay (e.g. shoulder blade over ribs), carrying the limb with the surface's depth and orientation. For a stiff part moving on a straight line, use a [slide](rig-controls.md#slide-a-part-along-a-line) instead.
 
 ```json
 "rig": {"glides": {
@@ -11,11 +8,11 @@ body as it bends.
               "along":  {"way": [0, 0, 1], "range": [-0.09, 0.09]},
               "across": {"way": [0, 1, 0], "range": [-0.04, 0.04]}}
 }},
-"motion": {"clips": {"prowl": {"length": 1.2, "loop": true, "tracks": {
+"motion": {"clips": {"prowl": {"from": "rest", "ground": false, "length": 1.2, "loop": true, "tracks": {
   "bone:fore_0_L.glide": [[0, -0.06, 0], [0.6, 0.07, 0.03], [1.2, -0.06, 0]]}}}}
 ```
 
-Look at the path the limb takes: `globberator try RECIPE --clip prowl --paths fore --views side,front`.
+This fragment assumes a paired forelimb with declared joint ranges for any stay-end compensation; the glide declares translation range separately. Inspect the path: `globberator try RECIPE --clip prowl --paths fore --views side,front`.
 
 ## Write a glide
 
@@ -26,12 +23,10 @@ Look at the path the limb takes: `globberator try RECIPE --clip prowl --paths fo
 | `across` | The same for a second way that crosses the first. Leave it out for a path that is a single line. |
 | `on` | The part it goes over. `body` if left out. It must be clay. |
 | `pair` | Adds the mirrored side. Leave `_L` and `_R` off `bone`. |
-| `end` | `"stay"` keeps the foot or hand where the clip has it, and the joints between bend to allow it. `"free"` lets the whole limb go along. Left out, a leg's foot stays and anything else is free. |
+| `end` | `"stay"` solves to retain the authored endpoint; `"free"` moves the whole limb. Default is stay for legs, free for others. |
 | `blend` | How far from the limb the skin goes along with it. Left out, it fits the range. Too short is refused, because the skin would fold over. |
 
-The range follows from the animal. In small mammals that walk crouched, moving the blade gives more than half of the
-foreleg's step. In large ones that stand upright it gives far less. Hip joints are true sockets, so give a hip a
-small range or none.
+Choose travel from observed anatomy (scapula travel may be substantial; true hip sockets usually allow little or none).
 
 ## Move it
 
@@ -41,13 +36,7 @@ small range or none.
 - **Over an explicit support schedule**, add the track with `overlay`. The planted feet stay planted.
 - **With [`motion clear`](clear.md)**, which can shift the root as well as turn joints to part two shapes.
 
-A foot that stays also stays when `motion.corrections` moves the root or turns the body under it. A
-correction that turns the leg itself is meant to move the foot, and does.
-
-If a track and a driver add up to more than the range, it stops at the range and the report says `cutShort`.
-
-An extra bone, `fore_glide_L` or the like, carries the limb. The glide places it, so it can't be keyed.
-The limb's own bones keep all their turns and their lengths.
+Stay-end compensation also runs when corrections move the root or body, not when the correction explicitly rotates the leg. Summed tracks and drivers clamp to range (`cutShort`). An automatically placed carrier bone (e.g. `fore_glide_L`) cannot be keyed; limb lengths remain, though stay-end compensation can change rotations.
 
 ## Read the result
 
@@ -56,8 +45,8 @@ Each clip has a `glides` row for each limb that moved: how far it went, and
 | Key | What to do |
 | --- | --- |
 | `cutShort` | Ask for less, or widen `range`. |
-| `endOff` | The foot moved, by how much and when, since the limb is too short to reach. Glide less, bend the limb more at rest, or set `end` to `"free"`. |
-
+| `endOff` | Endpoint movement, amount and time when it cannot reach. Glide less, revise pose, or use `end: "free"` if the endpoint need not stay. |
+| `endPointError`, `endTurnError` | Stay-solve position (recipe units) and angular residual (degrees), at baked keys before later skin effects. These are not final GLB guarantees. |
 | `skinMovedAfter` | A pad, [soft skin](soft.md), or a shape that follows the limb itself, moved the body from under the root, or turned it by so many `degrees`. Keep it away from there. |
 | `squeezedFlat` | At this time the skin under the root is folded flat, so it faces no way at all. Bend or shape the body less there. |
 | `tooClose` | This limb and another that glides go apart or together by more than the skin between them can follow. Glide them less at the same time, or mount them further apart. |
@@ -67,16 +56,7 @@ glide too. `check` warns of `crowded` when there is too little skin for the glid
 
 ## Look at the skin
 
-No number says how much stretch is too much, so look, at normal speed, at both ends of the glide:
-
-1. `globberator try RECIPE --clip prowl` shows the clip.
-2. `globberator motion deform GLB --bones fore_0_L,ribs` lists how far the skin is drawn out and squeezed at each detail
-   level, as its first and last hundredth.
-3. `globberator motion deform GLB --diagnose DIR --recipe RECIPE` finds the worst patch and draws it at rest, at its worst and
-   just before and after. Run it again with `--like DIR/diagnosis.json` after an edit to compare the same patch.
-
-To ease a bad patch, in this order: glide less, share the motion with the joints, widen `blend`, then paint the
-[weights](motion-audit.md#check-deformation-on-every-lod-motion-deform) or turn on a [shape](shapes.md).
+Inspect both travel endpoints and playback with `globberator try RECIPE --clip prowl`. Quantify local stretching with `motion deform GLB --bones fore_0_L,ribs` (first/last percentiles at each LOD), or use [diagnose/like](motion-audit.md#check-deformation-on-every-lod-motion-deform) to compare the same patch after a change. Reduce excess travel, share motion with joints, widen blend where anatomical, or adjust weights/shapes.
 
 ## Limits
 

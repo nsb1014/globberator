@@ -1,8 +1,6 @@
 # Loose skin
 
-Mark an area of skin as loose and a spring moves it in every clip. It lags when the body
-speeds up, goes on when it stops, hangs the other way when the body turns over, and stays
-out of the rest of the body. Use it for bellies, dewlaps, jowls, throat skin and udders.
+Declare a loose skin patch for secondary spring motion (belly, dewlap, jowl, udder) driven by the authored body's motion and orientation, with sampled collision limits.
 
 ```json
 "loose": {
@@ -17,18 +15,9 @@ with a `chain` and [`dynamics`](#ears-and-other-hanging-parts) instead.
 
 ## Choose the area
 
-- **`mask`, `frame`, `radius` and `protect`** work as in [sculpting](sculpting.md). The skin inside
-  the mask is fully loose, so the mask has to touch it.
-- **`falloff`** is how far the looseness fades out. It is measured along the skin, so a leg beside
-  a belly stays firm. Wider looks softer.
-- **An area is one patch.** If the mask covers several, the largest is used.
-- **`host`** is the bone it hangs on. A `frame` already says so.
-- **`"pair": true`** adds the mirrored side.
+Use [sculpt masks](sculpting.md): `mask`, `frame`, `radius`, `protect`. The mask must touch skin; only the largest connected patch is used. `falloff` fades looseness by distance along skin (not through air), `host` names the bone unless implied by `frame`, and `pair: true` mirrors the patch.
 
-Plates, scales and other stiff pieces ride along whole when they are seated on the loose skin.
-One that stands more than three voxels off it, or belongs to a part with its own bone,
-stays with its host. A thin sheet follows only where it
-shares its bones with the loose skin.
+Seated rigid pieces ride along whole, except pieces more than three voxels away or with their own bone. Sheets follow only where they share bones.
 
 ## Set how it swings
 
@@ -46,8 +35,7 @@ need a higher `freq`.
 
 ## Let a wave run through it
 
-One area swings as one piece. On a long body, list the bones it runs along, and it becomes a row of
-patches that pull on their neighbours. A jolt at one end then travels to the other and dies away.
+Link patches along a body to propagate a local jolt; a single patch moves as one piece.
 
 ```json
 "blubber": {"along": ["pelvis", "waist", "chest"], "links": 5, "mask": {"region": "body"},
@@ -60,48 +48,31 @@ patches that pull on their neighbours. A jolt at one end then travels to the oth
 | `links` | 5 | Patches, 2 to 12, evenly spaced from the first bone to the last. |
 | `speed` | the whole length in one swing | How fast a wave runs, in recipe units per second. Slower lets the patches swing on their own. |
 
-- **The mask has to cover skin beside every bone in `along`.**
-- **Only motion makes a wave.** If the whole body moves as one, all the patches swing together. A landing
-  chest, a kick or a bending spine starts a wave there.
-- **`max`** is at most 0.6 of the distance between patches, so neighbours don't fold the skin between them.
-- **Each patch has its own row** in the report, `blubber_1` and on. Their `time`s show the wave passing.
-- **A held patch passes nothing on.** With a [`hold`](holds.md) on `bone:loose_blubber_3`, its neighbours swing
-  against skin that is still.
-- **A very fast wave over close patches is refused** before it is worked out. The error gives a `speed` that fits.
-- A flat, heavy belly also needs a [pad](pads.md), and one that a limb presses needs [soft skin](soft.md).
+- Mask skin beside every `along` bone. Uniform body movement moves patches together; local motion makes waves.
+- `max` ≤ 0.6 of patch spacing. Excess wave speed is refused with a usable speed in the error.
+- Each patch reports separately (`blubber_1`, etc.); their times show propagation. A [held](holds.md) patch (e.g. `bone:loose_blubber_3`) stops transmission.
+- Ground compression uses [pads](pads.md); limb compression uses [soft](soft.md).
 
 ## Read the result
 
-Each clip in the report has a `loose` row per area:
+Each clip's `loose` rows report:
 
-- **`moves`** and `time`: the furthest it went, and when.
-- **`atLimit`**: the share of the clip spent at `max`. If it is large, raise `freq` or widen the falloff.
-- **`pushedOut`**: the share of the clip where another part of the body pushed it back.
-- **`stillInside`**: how far the skin was left in another part, past the voxel it is allowed, and
-  when. No position within `max` kept it clear, so change `max`, the pose or the parts.
-- **`held`**: when a `hold` gripped the area.
-- **`stillMoving`**: a clip that doesn't loop ended before the skin settled. Make the clip longer.
+| Field | Meaning |
+| --- | --- |
+| `moves`, `time` | Maximum movement and time. |
+| `atLimit` | Clip share at `max`; consider higher frequency or wider falloff. |
+| `pushedOut` | Clip share where other parts pushed it back. |
+| `stillInside` | Residual overlap beyond allowed voxel, with time; no clear position within range. Revise pose/range. |
+| `held` | Grip interval. |
+| `stillMoving` | Nonloop ended before it settled; extend duration. |
 
-The report's own `loose` list names the parts each area took skin from. If one shouldn't be
-there, add it to `protect`.
-
-A loop repeats cleanly. A clip that plays once starts at rest and settles after the body stops.
-A [`hold`](holds.md) can grip `bone:loose_NAME`, as a hand pressed to a belly does. The
-skin comes to rest for the grip and swings on after it.
-
-Moving `bone:loose_NAME.translation` in a clip moves the place the spring pulls toward. The bone
-holds only half of the skin's weight and moves twice as far, so the area still bends with the body.
+The build's `loose` list names affected parts; exclude unwanted parts with `protect`. Loops repeat; one-shots start at rest and settle after motion stops. A hold on `bone:loose_NAME` stops motion during grip. Key `bone:loose_NAME.translation` to shift the spring rest target; the bone has half skin weight and travels twice as far.
 
 ## Ears and other hanging parts
 
-A `prims` part or a limb with a `dynamics` object swings bone by bone. Parts that set it
-themselves also swing in clips that play once, and their skin is kept out of the body. In
-those clips the report's `secondary` row has `stillMovingDeg` if the part was cut off mid-swing.
-In every clip it has `stillInside` if the part was left in the body, which can happen as
-several bones bend at once or reach `maxDeg`.
-Tails follow through in loops by default. Give one a `dynamics` object to get the rest.
+A `prims` part or limb with explicit `dynamics` swings bone by bone, including in one-shot clips. `secondary.stillMovingDeg` reports motion at the end; `stillInside` reports residual body overlap, including when multiple bones bend or reach `maxDeg`. A direct-rest clip has no automatic spring merely because it is named walk, idle or another action.
 
-To make its real weight show in one clip, use [`motion swing`](swing.md).
+Use authored bone tracks/rails for motion of a skinned membrane or cape, loose patches for localized secondary motion, or [motion swing](swing.md) to bake selected physics-assisted movement. None is a general cloth solver.
 
 ## Limits
 

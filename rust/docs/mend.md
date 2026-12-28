@@ -1,8 +1,6 @@
 # Put right the skin that a pose spoils
 
-A joint that bends far loses volume and pinches its skin. Two parts that press together cut into each other.
-`motion mend` works out where the skin should lie, and writes it as a [shape](shapes.md) that you can edit.
-Your recipe stays as it was.
+Generate editable corrective [shapes](shapes.md) for volume loss, pinching or intersecting skin while preserving authored joint transforms. Unlike [clear](clear.md), `motion mend` does not repair the pose or change resting anatomy. The input recipe stays unchanged.
 
 ```sh
 globberator motion mend RECIPE --clip fold --bone hind_1_L --out DIR      # a joint that bends
@@ -11,16 +9,14 @@ globberator try RECIPE DIR/ops.json --clip fold --compare                 # look
 globberator apply RECIPE DIR/ops.json                                     # keep it
 ```
 
-It takes about 2 to 25 seconds, and up to a minute for a limb that lies far into the body.
-
 ## Ask first if it is the right tool
 
 | What is wrong | Use |
 | --- | --- |
 | The pose itself: a limb in the wrong place, or a joint past its limit | Change the clip, or [`motion clear`](clear.md) |
-| The skin is pinched at small bends already | Wider [weights](rig-controls.md), or move the joint to the middle of the limb |
+| Skin pinches at small bends | Inspect [weights](rig-controls.md), pivot placement and rest geometry; fix the actual cause |
 | A soft belly that any limb may press, in any clip | [`soft`](soft.md) |
-| One joint that spoils its skin when it bends far | `motion mend --bone` |
+| One joint whose bend or twist spoils skin | `motion mend --bone` |
 | A shoulder or hip that loses its roundness when the limb hangs or swings | `motion mend --bone`, with `--form` |
 | One clip in which two parts press together | `motion mend --between` |
 
@@ -28,36 +24,21 @@ If the joint is past its limit, the report says so under `first`. A shape would 
 
 ## A joint, or two parts
 
-- **`--bone`** looks at the furthest bend of that joint in the clip. The shape has a `follow`, so it comes on with the same
-  bend in every clip, at any speed. Both sides get it if the other joint is a mirror image. It is worked out with this
-  joint bent and the others at rest, and then checked on both sides and in every clip. Where it would do harm it is
-  kept away: see [`plays`](#read-the-result). Bends count from the rest pose:
-  a creature that stands with its knees bent wears part of the shape as it stands.
-- **`--between`** looks at every key at which the two go into each other, and half way between keys. What is set into the skin as
-  built stays, and only what goes deeper is put right. The same bend may meet nothing in another
-  clip, so the shape gets a track in this clip only, which eases in for a quarter of a second before
-  they meet and out after. Run it again if the clip changes.
+- **`--bone`** fits the furthest bend with other joints at rest; adds a `follow` shape for that bend in all clips, mirrored if possible. It checks other clips/sides and restricts use where harmful (`plays`). Angle is rest-relative, even for bent standing poses.
+- **`--between`** measures overlapping keys and midpoints, preserving built seat depth. A clip-specific shape track eases in and out by 0.25 s around contact; regenerate after motion changes.
 
 ## Keep the form of a shoulder or hip
 
-A limb that is [built clear of the body](rig-workflow.md#build-it-in-a-clear-pose) has to come down in the clip, and its shoulder goes
-flat. The clay knows better: turn the limb's own shapes with its bone, blend them again, and there is the shoulder as it would
-have been built in that pose. The skin is laid on that, sliding over it, and what each place had to move is the shape.
+For a flattened shoulder or hip in an otherwise correct pose, reconstruct the clay contour at that bend and slide the existing skin over it, rather than moving the joint or widening the resting body.
 
 ```sh
 globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 ```
 
-- `--bone` does this by itself where it can't put all of the skin right through the whole bend. `--form` asks for it at once.
-- `offClay` is how far what shows is off that clay, before and after, at the bend in `deg`. It is the same skin both times.
-  `turnedAway` is the share of it that faces into the crease afterwards, which may not be more than 0.1.
-  `unevenDeg` is how lumpy the skin is, before and after: how many degrees a point faces another way than the skin round it, by its most uneven tenth.
-- `leaves` is the share of the skin that lies in the crease, inside other skin, or where limb and body are one. It is left to the bones.
-  A large share means that the limb is far into the body in that pose: turn it less, or make it thinner there.
-- Get the mount, the radii and the blend right first. If one of them changes later, run this again.
-- It works at the root and the joints of `chain` limbs. It can't at a joint in the trunk, whose shapes run through it, or
-  where the skin round the joint is on more than one surface, and says so. Parts with a surface of their own elsewhere don't matter.
-- A limb in [`rig.glides`](glides.md) stays where its glide put it. The shape for its own joint doesn't move its root.
+- `--bone` may fall back to this reconstruction; `--form` requests it directly.
+- `offClay` measures the same visible skin against reconstructed clay at `deg`; `turnedAway` is the share facing into the crease (maximum 0.1); `unevenDeg` measures the worst tenth of local normal variation.
+- `leaves` is the share in creases, inside other skin or fused joins, left to bones. A large value can indicate an infeasible pose.
+- Set anatomical mount, radii and blend before fitting; regenerate if these change. Supports root/joints of `chain` limbs, not trunk joints or multi-surface skin around the joint. Unrelated separate surfaces are fine. Glided roots retain placement.
 
 ## Options
 
@@ -73,7 +54,7 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
 
 - **`before`** and **`after`** are the worst time, read from the changed recipe after it is built again:
 
-  | | Sound | |
+  | Metric | Healthy reference (not a guarantee) | Meaning |
   | --- | --- | --- |
   | `pressedTo` | above 0.5 | the share of its area that the most pressed skin keeps |
   | `pulledTo` | below 1.7 | how many times as long the most pulled skin is |
@@ -82,26 +63,14 @@ globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR
   | `turnedOver` | 0 | the share of the skin that has folded over |
   | `volume` | 0.9 to 1.08 | what is left of the volume round the joint |
 
-- **`plays`**: on both sides and in every clip, on this side only, or in this clip only. `narrowed` says which clip or side it
-  was kept from, and what went wrong there. `otherSide` says that the two joints aren't alike: run it again for the other one.
-- **`checked`**: the clips whose skin it changes, and at how many times each was measured. That includes the time a soft dent takes to fill
-  again. A clip with more than 160 has them spread out, with `of` for all there are, so something short between two of them can be missed.
-  `not` lists the clips that `motion.include` leaves out. Those, and any that you add or change later, aren't checked. Run `motion touch` on
-  them, and on the file you export.
-- **`foldsDeeper`**: skin beside a join folds further. Look there in the pictures.
-- **`formToo`**: the skin is sound, but not as round as it was built. `--form` makes the other choice.
-- **`holdsTo`**: past this bend the shape no longer grows. `pastIt` shows the furthest bend, before and after.
-- **`stopped`**: the first bend that no shape was found for. `because` says what was wrong with the best one, and `before`, `after` and `offClay` give its numbers.
-  It speaks of that shape only. One drawn by hand may still do it.
-  In a pose that is held, the joint may never be bent less than that. Then `clip` is how far it is bent, and all is measured there.
-- **`heldBack`**: some of the skin lies against other skin, or would be pushed into it, and was left alone.
-- **`stillInto`**: what is left for the motion.
-- **`flattened`**: the weights all but flatten some skin, so a shape has little hold on it. Fix the weights.
-- **`offM`** is how far the shape is from what was worked out, `betweenM` how far off it is between two shapes, and
-  `elsewhereM` how far any other skin moves.
+- `plays`, `narrowed`, `otherSide`: where the shape can run, why use was restricted, and whether a separate fit is needed on the other side.
+- `checked`: clips and sample counts including soft recovery. Over 160 samples are spread out (`of` is total); brief faults may be missed. `not` lists clips excluded by `motion.include`. New/changed clips and actual export LODs are not tested.
+- `foldsDeeper`: worsened join folds; `formToo`: sound skin but flattened contour (`--form` may help).
+- `holdsTo`, `pastIt`: saturation bend and maximum bend before/after. `stopped`, `because`, `before`, `after`, `offClay`: first bend without acceptable fit and its metrics. A hand-authored shape can still work; for a persistently held bend, `clip` is the angle measured.
+- `heldBack`: skin left untouched to protect contact; `stillInto`: remaining overlap for motion repair; `flattened`: weights leave too little influence (fix weights).
+- `offM`, `betweenM`, `elsewhereM`: fit error, error between shapes, unintended movement elsewhere.
 
-`fits` is false when no compact shape comes near what is needed, or it does harm: nothing may be pinched, pulled, turned over or pushed into
-other skin more than before, between any two parts and at any time it plays. Then nothing is written. `worseAt` or `because` says why, and `next` what to try.
+If `fits` is false, no compact acceptable shape was found and nothing is written. `worseAt` or `because` identifies rejection, `next` suggests alternatives. The fit rejects measured new pinching, stretching, folding or penetration; sampled success does not certify all skin.
 
 ## Edit it
 

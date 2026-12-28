@@ -1069,15 +1069,42 @@ or model pins. This phase follows phase 9 and its workflow-optimization pass; it
 
 ## Phase 11: Optional rig-aware retopology and deformation-aligned edge flow
 
-The Yoke Bearer test highlighted irregular triangulation across heavily articulated
-wrists, elbows and shoulders. The goal is better shape retention and natural
+The Yoke Bearer wireframe prompted the question of whether better edge flow
+could help. The reviewer's measurement showed that its limbs are rigid pieces
+without cross-joint skin-weight blending at the shoulders, elbows, wrists and
+fingers, so it is not suitable evidence that retopology improves bending.
+Rigid pieces may be intentional for that design. The goal is better shape
+retention and natural
 deformation during fine, complex motion, not a predetermined quad-to-triangle
 ratio or a prettier wireframe alone. Standard game GLBs remain triangulated;
 quad-dominant editable topology is useful where it makes subsequent sculpting,
 skinning or corrective work easier. Do not infer vertex weights from a
 dominant-joint color render.
 
-### 11.1 Diagnose and compare before choosing the implementation
+### 11.1 Diagnose and compare before choosing the implementation (investigation only)
+
+First run a matched experiment after v0.2.1 is published. Do not build a
+production tool yet. Use two unlike continuous, smoothly skinned articulated
+creatures, with deep shoulder and elbow/knee bends and wrist/ankle-like twist.
+Rule out pivot/weight and local resolution defects before attributing a problem
+to edge flow. Keep the same joint transforms, authored motion, rest proportions
+and triangle budgets (full and reduced) across three alternatives:
+
+1. The current export, after the common rig/weight defects are corrected.
+2. The best attainable result using existing `skin.rings`, `skinSpread`, local
+   clay detail and `motion mend` controls.
+3. A temporary experimental edge-loop mesh built around actual moving joints,
+   with weights transferred from the same skin. Keep all prototypes and renders
+   outside the repository.
+
+Compare actual normal-speed playback, worst poses, local silhouette/volume,
+edge pinch/stretch and cost. Check whether rings provide little benefit at a
+14,000-triangle budget as suggested by the existing guide; do not assume it.
+Post the before/after images and numerical results to the plan discussion.
+If existing controls come close, improve their guidance rather than adding a
+tool; if joint-aligned topology clearly improves deformation, propose the
+smallest localized tool; if neither helps, investigate the actual cause. Nick
+decides whether any production implementation proceeds.
 
 - Inspect the current assembled mesh, actual joint axes and pivots, individual
   weight gradients, and rest/posed edge flow together. Distinguish a topology
@@ -1097,7 +1124,8 @@ dominant-joint color render.
 
 ### 11.2 Optional mesh refinement tool
 
-If the comparison supports a new tool, implement it as an opt-in Rust candidate
+Only if the comparison supports a new tool and Nick approves implementation,
+implement it as an opt-in Rust candidate
 operation against the existing recipe/mesh and resolved rig. Keep the ordinary
 clay authoring and quick preview path unchanged. No required Blender dependency,
 new mandatory stage or aesthetic gate.
@@ -1148,7 +1176,7 @@ operation makes real poses better or easier to revise; reject a prototype that
 only makes the wireframe look cleaner, worsens motion or adds unnecessary agent
 work.
 
-This follows the v0.2.1 release and does not block its publication. Implement
-in focused separately reviewed PRs only after the investigation establishes
-the useful scope. No generated creature assets, reference media or binary
+This follows the v0.2.1 release and does not block its publication. Initially
+perform only the investigation in 11.1; implement in focused separately
+reviewed PRs only after it establishes the useful scope and Nick approves. No generated creature assets, reference media or binary
 fixtures in the repository.

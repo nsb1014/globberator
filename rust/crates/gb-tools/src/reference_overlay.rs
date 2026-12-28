@@ -168,7 +168,7 @@ pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->R
     ensure!(!data.rows.is_empty()&&data.rows.len()<=512,"reference overlay: selected view needs 1..512 mapped landmark rows");
     let mut seen=BTreeSet::new();
     ensure!(data.rows.iter().all(|r|seen.insert((&r.bone,&r.landmark))),"reference overlay: duplicate mapped landmark in selected view");
-    let mut img=decode(image,data.size)?;
+    let mut img=decode(image,data.size).with_context(||format!("reference overlay: PNG {} must be a still image matching the fit report's recorded imageSize dimensions {:?}",image.display(),data.size))?;
     let mut rows=vec![];
     let mut counts=BTreeMap::<&str,usize>::new();
     for row in &data.rows {

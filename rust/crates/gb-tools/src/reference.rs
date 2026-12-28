@@ -474,8 +474,8 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     let (mut labels, mut label_names) = (None, vec![]);
     if let Some(rm) = &s.regions {
         let p = dir.join(&rm.image);
-        let (lw, lh, l) = read(&p, PngLimits { max_pixels: Some(32 * 1024 * 1024), expected_size: Some([w, h]), ..Default::default() })?;
-        ensure!((lw, lh) == (w, h), "source {}: region image is {lw}x{lh}, the reference {w}x{h}", s.id);
+        let (_, _, l) = read(&p, PngLimits { max_pixels: Some(32 * 1024 * 1024), expected_size: Some([w, h]), ..Default::default() })
+            .with_context(|| format!("source {}: region image {} must match reference dimensions {w}x{h}", s.id, p.display()))?;
         label_names = rm.labels.keys().cloned().collect();
         let colors: Vec<[u8; 3]> = rm.labels.values().map(|x| x.color).collect();
         labels = Some(l.chunks_exact(4).map(|p| colors.iter().position(|c| (0..3).all(|k| (c[k] as i32 - p[k] as i32).abs() <= 8)).map_or(-1, |i| i as i32)).collect());
@@ -1598,6 +1598,14 @@ mod tests {
         // Labels use straight stored RGB; transparency controls the source
         // mask, not the color lookup. Only the annotation canvas uses white.
         assert_eq!(reference.labels.unwrap(), [0, 1, -1]);
+        // Both files are normal images, but the label grid must align with the source.
+        Image::new(2, 2, [255;3]).save(&dir.join("wrong-region.png")).unwrap();
+        let mut wrong = spec.clone();
+        wrong.regions.as_mut().unwrap().image = "wrong-region.png".into();
+        let err = format!("{:#}", load_reference(&dir, &wrong, Path::new("indexed.png")).err().unwrap());
+        assert!(err.contains("source side: region image") && err.contains("wrong-region.png")
+            && err.contains("reference dimensions 3x1") && err.contains("PNG dimensions [2, 2]"), "{err}");
+        std::fs::remove_file(dir.join("wrong-region.png")).unwrap();
         std::fs::remove_file(dir.join("indexed.png")).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }

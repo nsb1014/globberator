@@ -170,10 +170,10 @@ fn distance(landmarks: &BTreeMap<String, Point>, pair: &[String; 2]) -> Result<f
 pub fn measure(spec: &Value) -> Result<Value> {
     let spec: Spec = serde_json::from_value(spec.clone()).context("invalid measurement spec")?;
     projection(&spec.view)?;
-    let file = gb_core::file_access::open(&spec.image).with_context(|| spec.image.display().to_string())?;
+    let file = gb_core::file_access::open(&spec.image).with_context(|| format!("reference measure: opening PNG {}", spec.image.display()))?;
     let image = gb_render::png_input::DecodedPng::read(BufReader::new(file), gb_render::png_input::PngLimits {
         max_decoded_bytes: Some(128 * 1024 * 1024), ..Default::default()
-    })?;
+    }).with_context(|| format!("reference measure: decoding PNG {}", spec.image.display()))?;
     let [w, h] = image.size;
     let has_alpha = image.has_alpha();
     let mode = spec

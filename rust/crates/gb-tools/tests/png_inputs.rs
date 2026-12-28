@@ -123,3 +123,45 @@ fn still_only_is_an_overlay_policy_not_a_global_format_change() {
     let err = DecodedPng::read(&bytes[..], PngLimits { still_only:true, ..Default::default() }).err().unwrap();
     assert!(err.to_string().contains("expected a still PNG"));
 }
+
+#[test]
+fn reference_png_errors_identify_the_input_and_expected_layout() {
+    let dir = common::scratch("png-diagnostics");
+    let spec = dir.join("measure.json");
+    let fit = dir.join("fit.json");
+    let png = dir.join("source.png");
+    let out = dir.join("overlay.png");
+    // An ordinary non-image file accidentally supplied as a reference.
+    std::fs::write(&png, b"This is not an image.").unwrap();
+    common::write_json(&spec, &json!({"image":"source.png","view":"front"}));
+    let error = format!("{:#}", common::cli(&["reference","measure","--spec",spec.to_str().unwrap()]).unwrap_err());
+    assert!(error.contains("reference measure: decoding PNG") && error.contains(png.to_str().unwrap())
+        && error.contains("invalid PNG header"), "{error}");
+
+    common::write_json(&fit, &json!({"draft":true,"sources":[{"view":"front","origin":[0,0,0],
+        "originPixels":[-50,-50],"unitsPerPixel":1,"flipX":false,"imageSize":[3,2]}],
+        "observations":[{"view":0,"bone":"tip","landmark":"tip","before":[0,0,0],"after":[0,0,0],"pixel":[-50,-50]}]}));
+    let overlay = || format!("{:#}", common::cli(&["reference","overlay","--fit",fit.to_str().unwrap(),
+        "--view","front","--image",png.to_str().unwrap(),"--out",out.to_str().unwrap()]).unwrap_err());
+    Image::new(2,3,[129;3]).save(&png).unwrap();
+    let error = overlay();
+    assert!(error.contains("reference overlay: PNG") && error.contains(png.to_str().unwrap())
+        && error.contains("fit report's recorded imageSize dimensions [3, 2]") && error.contains("PNG dimensions [2, 3]"), "{error}");
+    assert!(!out.exists());
+
+    let mut bytes = vec![];
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, 3, 2);
+        encoder.set_color(C::Grayscale);
+        encoder.set_depth(D::Eight);
+        encoder.set_animated(2,0).unwrap();
+        let mut frames = encoder.write_header().unwrap();
+        frames.write_image_data(&[100;6]).unwrap();
+        frames.write_image_data(&[200;6]).unwrap();
+    }
+    std::fs::write(&png, bytes).unwrap();
+    let error = overlay();
+    assert!(error.contains("reference overlay: PNG") && error.contains(png.to_str().unwrap())
+        && error.contains("expected a still PNG, not animated PNG"), "{error}");
+    assert!(!out.exists());
+}

@@ -20,6 +20,12 @@ For additive controls, add `--controls` to the handoff. Edit the clip actions in
 copy of `DIR/controls.blend`, run
 `python3 blender_tools.py bake-controls EDITED.blend --out BAKED.blend`, and ship `BAKED.blend`.
 
+For a single textured game detail level instead of dense clay, use
+`globberator build RECIPE --lods 39000 --texture 2048 --out DIR`. Import a
+supported single skinned GLB with
+`python3 blender_tools.py glb import DIR/NAME.glb --out EDIT`.
+Verify UVs and textures separately; the round-trip checks don't certify them.
+
 Add `--check-rig GAME.glb` to the handoff to compare it with a game export.
 
 Blender edits don't update the recipe, the game detail levels or baked textures.

@@ -113,7 +113,7 @@ outline. Ignored areas are hatched.
 - **`reference.contradiction`:** two views disagree on size (over 3%,
   with pixel tolerance). Check the references.
 - Shape findings ignore differences within remeshing tolerance
-  (half a voxel when known, at least a pixel).
+  (half a voxel when known, at least 1.5 pixels).
 
 A finding about shape has `owner`, the limb, part or sculpt op it belongs to, and may have
 `suggest`, fields to try with bounds from the brief's `limits`. They are places to start, not

@@ -75,6 +75,7 @@ profiles. For a pinned [anatomy check](anatomy.md), copy the measured
 image/annotation `source`, `confidence: "measured"` or `"estimated"`,
 `target: 0` and a positive `tolerance` suited to uncertainty. Set
 `required: false` for advisory. The score is mean absolute error over 64
-offsets (one per coordinate for unmatched occupied strips); 0.02 in
-matched strips means average boundary difference of 2% of subject width.
+offsets. A strip occupied in only one silhouette contributes 1 for each
+of its two offsets. For matching occupied strips, 0.02 means an average
+boundary difference of 2% of subject width.
 Keep the original target across edits.

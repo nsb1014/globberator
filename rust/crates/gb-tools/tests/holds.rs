@@ -564,3 +564,52 @@ fn final_facing_measures_copy_not_the_source_and_leaves_position_gate_alone() {
         assert_eq!(h["reached"],h["maxErrorOfLength"].as_f64().unwrap() <= 0.01,"{h}");
     }
 }
+
+#[test]
+fn tight_turn_hold_chooses_a_coherent_legal_span() {
+    let mut r:Value=serde_json::from_str(include_str!("fixtures/bodies/walker.json")).unwrap();
+    let rest=[0.127251564246059,0.052739738138370776,0.12438184555869385];
+    r["expectations"]=json!({});
+    r["skeleton"]=json!({"joints":[{"id":"guide","parent":"root","at":[rest[0],rest[1]-0.028337446972727776,rest[2]],
+        "constraint":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-1,1],[-1,1],[-1,1]]}}]});
+    let limb=r["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="fore").unwrap();
+    for (name, limit) in limb["articulation"].as_object_mut().unwrap() {
+        let cone=limit["cone"].as_f64().unwrap().min(70.);
+        limit["cone"]=json!(if name=="last"{15.}else{cone});
+        limit["twist"]=json!([-5,5]);
+    }
+    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":2,"loop":false,"ground":false,
+        "tracks":{"bone:guide.translation":[[0,0,0,0],[0.5,0.05,0.18,0.10],[1,-0.04,0.25,0.16],[1.5,0.03,0.14,0.2],[2,0,0,0]],
+            "bone:guide.rotation":[[0,0,0,0],[1,0,20,0],[2,0,0,0]],"bone:pelvis.rotation":[[0,0,0,0],[1,0,6,0],[2,0,0,0]]},
+        "ops":[{"id":"h","op":"hold","limb":"fore_L","to":"bone:guide","at":rest,"start":0,"end":2,"turn":true}]}}});
+    let c=build(r).unwrap();
+    let names=["chest","fore_upper_L","fore_lower_L","fore_pastern_L","fore_paw_L"];
+    let angle=|a:[V3;3],b:[V3;3]|((a.iter().zip(b).map(|(&a,b)|dot(norm(a),norm(b))).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
+    let relative=|a:[V3;3],p:[V3;3]|a.map(|axis|p.map(|v|dot(norm(axis),norm(v))));
+    let initial=relative(c.at("fore_paw_L",0.).1,c.at("guide",0.).1);
+    let initial_point=sub(c.at("fore_paw_L",0.).0,c.at("guide",0.).0);
+    let mut previous:Option<Vec<[V3;3]>>=None;
+    let(mut max_point,mut max_angle,mut max_step)=(0f64,0f64,0f64);
+    for k in 0..=120 {
+        let t=k as f64/60.;
+        let (guide,basis)=c.at("guide",t);
+        let (paw,paw_basis)=c.at("fore_paw_L",t);
+        max_point=max_point.max(len(sub(sub(paw,guide),initial_point)));
+        max_angle=max_angle.max(angle(initial,relative(paw_basis,basis)));
+        if k%2==0 {
+            let now=names.windows(2).map(|n|relative(c.at(n[1],t).1,c.at(n[0],t).1)).collect::<Vec<_>>();
+            if let Some(old)=&previous {max_step=max_step.max(old.iter().zip(&now).map(|(&a,&b)|angle(a,b)).fold(0.,f64::max));}
+            previous=Some(now);
+        }
+    }
+    assert!(max_point<0.0005,"position miss {max_point} m");
+    assert!(max_angle<2.0,"facing miss {max_angle} degrees");
+    assert!(max_step<10.0,"local jump {max_step} degrees");
+    // The integrated final-playback report must agree with the actual
+    // animation, not with the original missed branch.
+    let h=&c.row[0];
+    let report=h["finalTurnErrorDegrees"].as_f64().unwrap();
+    let time=h["finalTurnWorstAt"].as_f64().unwrap();
+    let at=angle(initial,relative(c.at("fore_paw_L",time).1,c.at("guide",time).1));
+    assert!((report-max_angle).abs()<0.01 && (report-at).abs()<0.01,"reported {report} at {time}, actual {at}, sampled {max_angle}");
+}

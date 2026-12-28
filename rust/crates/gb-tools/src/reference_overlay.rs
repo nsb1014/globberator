@@ -4,7 +4,7 @@ use anyhow::{bail,ensure,Context,Result};
 use gb_core::math::{sub,V3};
 use gb_render::Image;
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},io::{BufReader,Read,Write},path::Path};
+use std::{collections::{BTreeMap,BTreeSet},io::{BufReader,Read},path::Path};
 
 const MAX_FILE:u64=64*1024*1024;
 const MAX_PIXELS:usize=16*1024*1024;
@@ -210,9 +210,8 @@ pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->R
     canvas.text((img.w/2).max(4),img.h+14,"GREEN: CANDIDATE",1,AFTER);
     if data.evaluation=="draft and assembled rest" {canvas.text((img.w/2).max(4),img.h+25,"BLUE: ASSEMBLED",1,ASSEMBLED);}
     canvas.text(4,img.h+36,&format!("{} OUTSIDE / {} MISSING",counts.get("outside").copied().unwrap_or(0),counts.get("missing").copied().unwrap_or(0)),1,TARGET);
-    let mut f=gb_core::file_access::create_new(out).context("reference overlay: choose a new output PNG")?;
     // The encoded canvas is bounded by the same input pixel cap plus legend.
-    f.write_all(&canvas.png())?;
+    gb_core::file_access::write_new(out,canvas.png()).context("reference overlay: choose a new output PNG")?;
     Ok(json!({"image":out,"sourceImageSize":data.size,"outputImageSize":[canvas.w,canvas.h],
         "view":data.view,"time":data.time,"evaluation":data.evaluation,"candidateWritten":data.written,
         "points":rows,"counts":counts,"note":"Target/prior/candidate pixel points from saved calibration only; outside or missing points are not drawn. Transparent source pixels composite onto white. Not an acceptance or depth/skin check."}))

@@ -14,7 +14,7 @@ use gb_render::{contact_sheet, from_asset, render, Options};
 use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io::Write, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 struct Score {
@@ -370,17 +370,9 @@ pub fn optimize(recipe: &Recipe, out: &Path, joints: Option<Vec<String>>, rounds
     if !recipe.get("anatomy").is_null() {
         result["anatomy"] = anatomy;
     }
-    writeln!(
-        gb_core::file_access::create_new(&path)?,
-        "{}",
-        serde_json::to_string_pretty(&winner.0)?
-    )?;
+    gb_core::file_access::write_new(&path,serde_json::to_string_pretty(&winner.0)?+"\n")?;
     result["trials"] = json!(trials);
-    writeln!(
-        gb_core::file_access::create_new(&report)?,
-        "{}",
-        serde_json::to_string_pretty(&result)?
-    )?;
+    gb_core::file_access::write_new(&report,serde_json::to_string_pretty(&result)?+"\n")?;
     result.as_object_mut().unwrap().remove("trials");
     Ok(result)
 }

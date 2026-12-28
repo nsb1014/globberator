@@ -18,11 +18,8 @@ pub fn folder(project: Option<&str>) -> Result<PathBuf> {
     let dir = root.join(".globberator");
     gb_core::file_access::create_dir_all(&dir)?;
     // Keep outputs private in downstream projects too. Never replace a user's rules.
-    match gb_core::file_access::create_new(dir.join(".gitignore")) {
-        Ok(mut file) => {
-            use std::io::Write;
-            file.write_all(b"*\n")?;
-        }
+    match gb_core::file_access::write_new(dir.join(".gitignore"), b"*\n") {
+        Ok(()) => (),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(e) => return Err(e.into()),
     }

@@ -1336,10 +1336,10 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
         report["next"]=json!("Best-effort editable draft: original typed plant checks and selected limits hold, but requested world anchor tolerances were not met. Preview the draft and inspect the unmet marker/time residuals; adjust feasible targets/DOFs or edit the pose. This is not an accepted or checked delivery.");
     }
     if safe {
-        gb_core::file_access::write(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;
+        gb_core::file_access::write_new(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;
         report["candidate"]=json!(recipe_out);
     }
     report["report"]=json!(report_out);
-    gb_core::file_access::write(&report_out,serde_json::to_string_pretty(&report)?+"\n")?;
+    gb_core::file_access::write_new(&report_out,serde_json::to_string_pretty(&report)?+"\n")?;
     Ok(report)
 }

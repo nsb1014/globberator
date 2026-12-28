@@ -3,7 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, io::{Read, Write}, path::Path};
+use std::{collections::BTreeSet, io::Read, path::Path};
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all="camelCase")]
@@ -88,8 +88,7 @@ pub(crate) fn write_observations(path:&Path,map:&Path,out:&Path,obs:Value,mut re
     let data=serde_json::to_vec_pretty(&obs)?;
     ensure!(data.len()<=1_000_000,"mapped observation file exceeds motion fit's 1 MB limit");
     // Never overwrite a capture, map, prior observations or symlink.
-    let mut f=gb_core::file_access::create_new(out).with_context(||format!("choose a new output file: {}",out.display()))?;
-    f.write_all(&data)?;
+    gb_core::file_access::write_new(out,&data).with_context(||format!("choose a new output file: {}",out.display()))?;
     report["sourceFile"]=json!(path);
     report["mappingFile"]=json!(map);
     report["observations"]=json!(out);

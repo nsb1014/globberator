@@ -1065,3 +1065,90 @@ accuracy and limitations; the acceptance criterion is useful improvement in
 motion and iteration effort, not merely a lower numerical score. Keep all real
 reference media and creature demos outside the repository. No new mandatory checks
 or model pins. This phase follows phase 9 and its workflow-optimization pass; it does not block their implementation.
+
+
+## Phase 11: Optional rig-aware retopology and deformation-aligned edge flow
+
+The Yoke Bearer test highlighted irregular triangulation across heavily articulated
+wrists, elbows and shoulders. The goal is better shape retention and natural
+deformation during fine, complex motion, not a predetermined quad-to-triangle
+ratio or a prettier wireframe alone. Standard game GLBs remain triangulated;
+quad-dominant editable topology is useful where it makes subsequent sculpting,
+skinning or corrective work easier. Do not infer vertex weights from a
+dominant-joint color render.
+
+### 11.1 Diagnose and compare before choosing the implementation
+
+- Inspect the current assembled mesh, actual joint axes and pivots, individual
+  weight gradients, and rest/posed edge flow together. Distinguish a topology
+  defect from a misplaced pivot, insufficient articulation, incorrect weights,
+  an impossible authored pose or a rigid part that should remain rigid.
+- Evaluate existing `skin.rings`, local clay resolution and mesh reduction
+  against a bounded, rig-aware remeshing/retopology prototype. Assess whether
+  improving the existing triangulated representation is sufficient, or whether
+  an explicit quad-dominant editable representation provides an additional
+  practical advantage. Avoid merely pairing arbitrary triangles into quads.
+- Prioritize the bending and twisting zones of shoulders, hips, wrists, ankles,
+  elbows, knees, digits, and other arbitrary articulated chains or membranes.
+  Preserve loops or aligned edges around those zones and allow freer
+  triangulation on rigid or low-deformation surfaces. Let the actual rig,
+  weights and geometry guide the result; no fixed creature morphology or
+  assumed human/quadruped joint hierarchy.
+
+### 11.2 Optional mesh refinement tool
+
+If the comparison supports a new tool, implement it as an opt-in Rust candidate
+operation against the existing recipe/mesh and resolved rig. Keep the ordinary
+clay authoring and quick preview path unchanged. No required Blender dependency,
+new mandatory stage or aesthetic gate.
+
+- Preserve the intended silhouette and proportions, actual joint transforms,
+  hierarchy, named attachments and contacts. Do not alter the body shape to
+  make difficult poses easier. Local remeshing must preserve region/material
+  boundaries, intentional gaps, rigid surfaces and connected skin.
+- Transfer and normalize skin weights using correspondence to the original
+  surface, preserving seams and independent nearby parts; provide optional
+  local weight refinement informed by actual articulated poses. Preserve
+  authored morph targets, UVs and existing corrective/soft-tissue behavior
+  where defined, or report a specific unsupported case rather than silently
+  dropping channels. Keep the original mesh and editable recipe available;
+  topology-dependent references and cached checks must be remapped or marked
+  stale explicitly.
+- Retain an editable quad-dominant result when useful for downstream modeling,
+  with deterministic triangulation for standard GLB and ordinary game export.
+  Inspect the actual exported triangulation and skinning, not just the editable
+  mesh. If the cleanest quad representation belongs in the optional Blender
+  handoff, keep the engine independent and document the exact transfer contract.
+- Expose focused review commands, local controls, before/after render views and
+  per-joint weight gradients through the existing discovery/help interfaces.
+  Keep work bounded, deterministic and opt-in; a fast unchecked draft remains
+  available. Take advantage of existing joint rings and region/weight tools
+  rather than duplicating their functionality.
+
+### 11.3 Evidence and completion
+
+Compare the same rig, rest silhouette, weights/weight intent, named regions,
+authored motion and output budget before versus after the candidate operation.
+Use small procedural controls and varied articulated forms off-repository:
+deep bends, multi-axis wrist/ankle-like rotations, independent narrow digits,
+a broad attached limb and a rigid plate or thin membrane. Include an existing
+well-behaved joint as a negative control. Exercise isolated rotations and
+combined normal-speed clips from multiple views, including underside, and inspect
+actual dense and applicable game exports.
+
+Measure deformation quality (edge stretch/pinch distribution, local volume,
+silhouette and weighted pose error, contact and attachment residuals), topology
+quality (edge flow, poor-aspect/degenerate faces and manifoldness as appropriate),
+and preview/refinement cost. Report retained and transferred channels, actual
+triangulated export counts and editable topology when relevant, but do not use
+a quad percentage or numerical pass as a proxy for natural-looking motion.
+Confirm unchanged default preview/build behavior and independent GLB playback,
+Khronos validation and the usual exact-kept checks. Demonstrate that the optional
+operation makes real poses better or easier to revise; reject a prototype that
+only makes the wireframe look cleaner, worsens motion or adds unnecessary agent
+work.
+
+This follows the v0.2.1 release and does not block its publication. Implement
+in focused separately reviewed PRs only after the investigation establishes
+the useful scope. No generated creature assets, reference media or binary
+fixtures in the repository.

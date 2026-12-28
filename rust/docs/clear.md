@@ -16,7 +16,7 @@ This optional tool is local repair, not whole-body path planning. For a wrong po
 
 ## What it keeps
 
-A successful repair preserves bone lengths, declared joint and [glide](glides.md) limits, planted feet, [holds](holds.md), ground clearance, and every other contact pair: no added penetration, lost intended touch or reduced required gap. Undeclared joint intent defaults to zero; declare motion with the joint contract (including `articulation` and `bendLimits` where appropriate). Root, trunk and linked bones stay fixed by default; `--joints` can allow eligible trunk joints. A planted endpoint must not be restored by violating another joint limit, `--keep` or movement bound. Nonloop endpoints and loop seam are protected by default.
+A successful repair preserves bone lengths, declared joint and [glide](glides.md) limits, planted feet, [holds](holds.md), ground clearance, and every other contact pair: no added penetration, lost intended touch or reduced required gap. Undeclared joint intent defaults to zero; declare motion with the joint contract (including `articulation` and `bendLimits` where appropriate). Root, trunk and linked bones stay fixed by default; `--joints` can allow eligible trunk joints. If keeping a foot planted would break another joint limit, `--keep` or movement bound, it isn't `cleared`, and `broken` says which. Nonloop endpoints and loop seam are protected by default.
 
 Edits extend `--ease` seconds around overlap, even outside `--from`/`--to`. The candidate is posed again with shapes, links and holds; `cleared` uses sampled keys, midpoints and touch/hold boundaries on that result, not intermediate trials.
 

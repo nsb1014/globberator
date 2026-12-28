@@ -52,11 +52,9 @@ flexion. Declare an anatomical hinge or swing with independent twist
 bounds (or explicitly framed free rotation) as appropriate. If individual
 poses look good but the clip does not, inspect its authored tracks, IK and
 support orientation at the affected time before changing the anatomy.
-Distributing a legal rotation across the chain can reduce local skin twist
-when the required end orientation permits it; one controlled test retained about 82%
-of the minimum cross-section equivalent radius under a single 70° twist
-versus about 95% with distributed rotation. This is not a universal correction: review endpoint position and
-orientation, which may drift. [Mend](mend.md) can refine deformation while
+Spreading a legal twist along the forearm usually keeps more of the wrist's
+thickness when the required end orientation permits it. Review endpoint
+position and orientation, which may drift. [Mend](mend.md) can refine deformation while
 preserving authored transforms; it does not automatically redistribute twist.
 
 ## Check an exported LOD

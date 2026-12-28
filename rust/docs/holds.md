@@ -49,52 +49,52 @@ orientation: it does not infer a palm normal or force an arbitrary facing from
 a position alone. Match the starting facing first. The helper's translation and
 rotation are independent authored tracks; it carries no clay.
 
-Runnable example on the neutral test fixture
-`rust/crates/gb-tools/tests/fixtures/bodies/walker.json`: copy the recipe,
-clear its `expectations`, then replace its `skeleton` and `motion` with these
-fields. The fixture's `fore_L` already declares nonzero joint ranges.
+Start a small arm rig with the installed CLI:
+
+```sh
+globberator new --out arm.json
+```
+
+Set these three fields in `arm.json`, leaving the other fields as they are:
 
 ```json
 {
-  "skeleton":{"joints":[{"id":"guide","parent":"root",
-    "at":[0.127251564246059,0.024402291165643,0.124381845558694],
-    "constraint":{"type":"free","forward":[0,0,1],"up":[0,1,0],
-      "translation":[[-1,1],[-1,1],[-1,1]]}}]},
-  "motion":{"clips":{"facing":{"from":"rest","length":2,"loop":false,"ground":false,
-    "tracks":{
-      "bone:guide.translation":[[0,0,0,0],[0.5,0.05,0.18,0.10],
-        [1,-0.04,0.25,0.16],[1.5,0.03,0.14,0.2],[2,0,0,0]],
-      "bone:guide.rotation":[[0,0,0,0],[1,0,40,0],[2,0,0,0]],
-      "bone:pelvis.rotation":[[0,0,0,0],[1,0,6,0],[2,0,0,0]]},
-    "ops":[{"id":"h","op":"hold","limb":"fore_L","to":"bone:guide",
-      "start":0,"end":2,"turn":true}]}}}
+  "limbs": [{"uid": "arm", "mount": {"bind": ["r0", "r1", 0.8], "theta": -20, "depth": 0.7},
+    "segments": [[0.02, -0.18, -0.06], [0, -0.18, 0.08], [0, -0.05, 0.02]], "radii": [0.05, 0.04, 0.03, 0.025], "tip": null,
+    "articulation": {"each": {"type": "swing", "axis": [0, -1, 0], "up": [0, 0, 1], "cone": 100, "twist": [-80, 80]}}}],
+  "skeleton": {"joints": [{"id": "guide", "parent": "root", "at": [0.1187, 0.0541, 0.34],
+    "constraint": {"type": "free", "forward": [0, 0, 1], "up": [0, 1, 0], "translation": [[-1, 1], [-1, 1], [-1, 1]]}}]},
+  "motion": {"clips": {"facing": {"from": "rest", "length": 2, "loop": false, "ground": false,
+    "tracks": {"bone:guide.translation": [[0, 0, 0, 0], [1, 0.05, 0.12, 0.06], [2, 0, 0, 0]],
+      "bone:guide.rotation": [[0, 0, 0, 0], [1, 0, 40, 0], [2, 0, 0, 0]]},
+    "ops": [{"id": "h", "op": "hold", "limb": "arm_L", "to": "bone:guide", "start": 0, "end": 2, "turn": true}]}}}
 }
 ```
 
 ```sh
-globberator rig resolve RECIPE.json
-globberator build RECIPE.json --clips facing --out facing
-globberator try RECIPE.json --clip facing --paths fore_L
+globberator rig inspect arm.json --out rig
+globberator build arm.json --clips facing --out facing
+globberator try arm.json --clip facing --paths arm_L
 ```
 
-In another rig, find the measured terminal joint (or measured sole via `point`)
-in `rig resolve`. Helper construction `at` is **before** floor lift: subtract
-`restFrame.recipeToGroundOffset` from the assembled rest point for this
-root-parented helper. The example terminal rest point is
-[0.127251564246059, 0.052739738138371, 0.124381845558694], floor offset
-Y=0.028337446972728. Hold `at`, if needed, uses the **after-lift rest frame**;
-omit it for a grip that already coincides when the hold starts. To maintain
-a flat planted sole while the body moves or to roll the foot on purpose,
-choose the initial sole facing and animate the helper accordingly. A scene
-hold with `turn:true` instead keeps the initial scene-relative orientation.
+For another rig, use the terminal joint's `rest` in `rig inspect`'s
+`rig.json` for the root-parented helper's construction `at`. This is recipe
+space **before** floor lift, not `groundedRest` or the `rest` in
+`rig resolve` or `joint-map.json`. With a cage, inspection `rest` is
+post-cage; use the uncaged coordinates for construction
+([pivot frames](rig-controls.md#override-a-joint-pivot)).
+The hold's own `at`, if needed, uses the **after-lift rest frame**; omit it
+for a grip that already coincides when the hold starts. To maintain a flat
+planted sole while the body moves or roll the foot on purpose, choose the
+initial sole facing, use its measured sole as `point`, and animate the
+helper accordingly. A scene hold with `turn:true` instead keeps the initial
+scene-relative orientation.
 
 Position and orientation can be incompatible with tight joint limits.
 Inspect actual reach, joint axes and the exported terminal orientation.
 `reached` measures position, not facing; `bakedTurnErrorDegrees` is measured
 before final copies/refinements, not a final exported angular guarantee.
-The fixture example reaches within about 0.11 mm and 0.013° at exported
-keys and midpoints (released 0.2.1); that does not guarantee another rig
-or a more restrictive pose. For a spineless rig, use direct tracks
+For a spineless rig, use direct tracks
 ([route limits](motion-controls.md#start-at-the-rigs-rest-pose)).
 
 ## Hold onto skin

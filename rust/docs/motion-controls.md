@@ -208,7 +208,8 @@ are exported; if there are none, the output is a rigged mesh without animation.
 
 ## Small irregular motion
 
-`drift` adds explicitly requested small deterministic variation:
+A held pose or repeated sway can look mechanical. `drift` adds a little
+explicitly requested, deterministic irregular movement:
 
 ```json
 "rest": {"length": 6, "loop": true, "drift": {

@@ -24,7 +24,7 @@ A recipe `dynamics` spring is a lightweight editable effect across clips. Swing 
 | `--limp` | No powered tracking; hangs like a rope, with stabilized axial twist. |
 | `--most` | Peak departure from authored pose in degrees; default 60, unlimited for limp parts, 60 for held-body mode. |
 
-Frequency isn't a measured muscle property. A 1 m limp part swings roughly 0.6 Hz, 25 cm about 1.2 Hz and 4 m 0.3 Hz. Near clip frequency, swings can grow large. The tracking pose already carries its rest weight; acceleration, turns and tipping cause deviations. Respect explicit [joint ranges](skeleton.md); undeclared anatomical ranges default to zero, and an already out-of-range pose is not a license to extend it.
+Frequency isn't a measured muscle property. A 1 m limp part swings roughly 0.6 Hz, 25 cm about 1.2 Hz and 4 m 0.3 Hz. For a part with some muscle, try two to four times that. Near clip frequency, swings can grow large. The tracking pose already carries its rest weight; acceleration, turns and tipping cause deviations. Respect explicit [joint ranges](skeleton.md); undeclared anatomical ranges default to zero, and an already out-of-range pose is not a license to extend it.
 
 ## Let the whole body hang or give way
 

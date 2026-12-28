@@ -1,9 +1,6 @@
 # Linked joints
 
-Some bones are joined in a closed loop, so turning one turns the rest. Many fish jaws and bird
-beaks work this way, and so do pistons and folding machines. A skeleton can't hold a loop, so
-leave one joint of it open and name it as a pin. The bars that `follow` are then turned until
-the pin meets, in every clip.
+Solve a mechanical loop (jaw linkage, piston, folding mechanism) by leaving the skeleton tree open at a pin. Author the driving bar; `follow` bars solve pin closure within their range.
 
 ```json
 "skeleton": {"joints": [
@@ -42,14 +39,12 @@ A clip's own keys on a bar that follows are replaced, and so is a [`hold`](holds
 carries one. A limb can grip such a bar and moves with it. A hold that moves the driving bar is solved
 before one that grips a bar further round the loop.
 
-A clip that scales a bone makes its bars longer or shorter, and the loop closes with the lengths
-they have then. One link can drive another. If two depend
-on each other, put their bars and pins in one link.
+Bone scale changes bar lengths. Links may drive one another; place mutually dependent pins and bars in one link.
 
 ## Read the result
 
 Each clip in the report has a `links` row: how far each following bar `moves`, in degrees
-or in length, and the widest `gap` at a pin, between keys too. `rig pose` closes loops as well.
+or in length, and the widest `gap` at a pin, between keys too. `solverCoordinateRange` reports the unwrapped solver coordinates. `rig pose` closes loops as well.
 
 If the driving bar goes further than the others can reach, the bars keep their lengths and the pin
 comes apart. The row then says `open` with the time, and `check` warns. Move the driving

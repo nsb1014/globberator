@@ -2,12 +2,13 @@
 
 ## Give a limb a tip
 
-`limbs[].tip` is one of:
-
-- a stock shape sized to the limb's end: `cap`, `hoof`, `foot`, `pad`, `claw`
-  or `bird_foot`;
-- `paw_digitigrade`, a toe-walking paw with `size` and `dewclaw`;
-- your own shapes: `{"part": "prims", "params": {"shapes": [...]}}`.
+Author `limbs[].tip` with your own shapes:
+```json
+{"part":"prims","params":{"shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.035,0.025,0.06]}]}}
+```
+A tip can contain hinged pieces. For a more articulated digit hierarchy, use [authored joint trees](skeleton.md).
+Explicit `tip:null` removes it. Optional stock shapes sized to the limb end: `cap`, `hoof`,
+`foot`, `pad`, `claw`, `bird_foot`, or `paw_digitigrade` (toe-walking, with `size`, `dewclaw`).
 
 Your own shapes use the fields in `describe --part prims`, with the origin at
 the limb's last joint, y up and z forward.

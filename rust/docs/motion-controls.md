@@ -14,6 +14,7 @@ from rest. This fragment applies a traveling bend to explicitly declared spine j
 
 ```json
 {
+  "from": "rest",
   "length": 1.24,
   "loop": false,
   "ground": false,
@@ -45,7 +46,7 @@ from rest. This fragment applies a traveling bend to explicitly declared spine j
 - In a loop, make the last key match the first.
 - These offsets start from rest or layer on an explicitly scheduled support cycle. Requested springs run after them. They can lift a
   planted foot; baked joint ranges are verified, not a proxy for natural motion.
-  Inspect the clip and run `check` on the final export.
+
 
 ### Carry motion through intermediate keys
 
@@ -62,89 +63,62 @@ continuous track:
 }
 ```
 
-Continuous translation and shape values use the same shape-preserving
-component curves as an authored root journey. Moving middle keys carry
-speed; a held value or reversal still brakes, and the ends of a one-shot
-ease in/out. Each component stays between adjacent keyed values. Use
-`"interpolation":"eased"` (or ordinary arrays) for pose-blocking keys; the
-default is unchanged. `tracks` remain seconds, `overlay` remains phase
-0–1, and translation chains/delay still follow those time units. A
-continuous local loop must start and end at the same value; if its keys
-cover the full cycle, the tangent carries through the seam, otherwise the
-unkeyed time holds. These are local authoring curves, sampled at the clip
-rate; exported interpolation still uses the baked keys, and other motion
-constraints can alter the final motion.
+Continuous numeric keys (translation and shapes) carry velocity through
+intermediate moving keys using shape-preserving component curves. Holds and
+reversals brake; one-shots ease at their endpoints. Components stay between
+adjacent keys. Full-duration local loops match endpoints and carry tangent
+through the seam; unkeyed time holds.
 
-Rotation tracks may also use `"interpolation":"continuous"`. Key values
-remain degrees in the existing local Euler convention, but each keyed
-orientation becomes a unit quaternion. The curve carries a shared physical
-angular tangent through intermediate keys, with time-aware speed limits;
-equal orientations hold and reversals brake. It follows the shortest turn
-between each pair of keyed orientations, including across +180/-180.
-To author an intentional spin, give intermediate orientations with every
-relative turn strictly less than 180 degrees; exact half-turn pairs are
-ambiguous and refused. A 0-to-360 pair alone is a hold, not a spin. A
-rotational loop closes on the same physical orientation (0 and 360 can
-match), not necessarily the same Euler numbers. The curve's derivative
-bound must fit the baked sample rate; raise fps or spread the keys if
-the turn moves too far per saved interval.
+Continuous rotation converts the local Euler keys to unit quaternions,
+carrying a shared time-aware angular tangent. It takes the shortest turn
+between orientations (including across ±180°), holds equal poses and brakes
+at reversals. To spin, key intermediate orientations with each relative turn
+strictly under 180°: exact half-turns are refused, 0→360 alone is a hold.
+Loops close on physical orientation, not necessarily Euler numbers. Raise
+fps or spread keys if the turn exceeds the sample-rate derivative bound.
 
-Implicit and explicit eased rotations retain the original Euler
-pose-blocking sampler. Drivers, slide/glide and procedural body tracks do
-not take this option. Continuous clips work on the same axial and spineless
-direct bone and shape routes; continuous angular curves do not infer
-anatomically correct joint motion or replace pose/contact review.
-
-For a loop with a chain delay, set length to the time of the last key. Without it, the delay is added to the loop and the motion pauses at the seam.
+Both continuous modes work on direct axial and spineless bone/shape tracks;
+they are local authoring curves sampled at clip fps, and other constraints
+can alter final motion. Default arrays and explicit `"interpolation":"eased"`
+keep the pose-blocking sampler (Euler for rotations). Drivers, slides,
+glides and procedural body tracks do not take continuous interpolation.
+For delayed chain loops, set length to the last key time or the delay
+extends the cycle with a pause.
 
 ## Start at the rig's rest pose
 
-A direct authored clip starts from the resolved bind pose. Omit `from` or
-write `"from":"rest"`. No hidden stand, breathing, look, gait, planted-foot IK
-or tail spring is added. Direct bone, shape and driver tracks, typed ops and
-explicitly requested secondary chains work; use `hold` to place a limb, and
-declare the intended ground contact. The optional scene journey below is separate
-from local motion; without one this route is in place.
+Omit `from` or set `"from":"rest"`. No hidden stand, breathing, look, gait,
+foot IK or spring is added. Author the local tracks, explicit ops and
+secondary motion; use `hold` for placement and declare actual ground intent.
+Without a scene journey the route is in place.
 
 ```json
 "roll_head": {"from":"rest", "length":2, "loop":true,
   "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,0,15],[2,0,0,0]]}}
 ```
 
-Rest clips do not infer footfall timing from a default gait. A plant/release
-op asserts the contact of the authored motion; other support timing is unknown.
-Ground clearance remains independent of that intent. Set `ground` to the
-actual ground intervals if known.
+Plant/release asserts contact; clearance is independently checked on
+declared ground intervals. No support timing is inferred.
 
-A body with no spine can also author rest motion on its actual hierarchy:
-core, radial arms, socket attachments and custom joint trees. Use rotation and
-translation bone tracks, direct shapes, timed keys, and
-optionally the root path below. Named/retimed copies work as before. No fake
-spine or procedural stroke is used; no footfall intent is inferred. This
-direct spineless route does not yet support drivers, procedural body/limb
-controls, slides, typed ops (including holds and plants), glides or layering.
-Joint limits and actual skin clearance can still be inspected; the tracks
-themselves are not IK or a contact solver. For a still rest clip give
-`"tracks": {}`, optionally with a length. Core clips must also be declared and authored.
+Spineless cores, radial arms and custom joint trees support direct
+rotation/translation tracks, shapes, root path and copies on their own
+hierarchy. No drivers, procedural body/limb controls, slides/glides, typed
+ops (including holds/plants) or layering yet. Joint limits and skin
+clearance are inspectable. For a still clip supply `"tracks": {}` and
+optionally a length.
 
 ## Travel along an authored path
 
-For a rest clip (the default underlay), including a spineless core, add
-`rootMotion` as timed rows
-`[seconds, x, y, z, yawDegrees]`. Positions are displacements in recipe
-units (scaled once on export); positive yaw turns +Z toward +X. Begin
-with `[0,0,0,0,0]` and end at the clip length (inferred if not given).
-Path keys carry velocity through intermediate samples and brake at holds
-or reversals. One-shots ease in/out at the endpoints; cyclic paths carry
-velocity through the displaced seam, keeping constant-speed keys at
-constant speed. Equal moving middle keys on a local bone track and path
-need not cancel. Matching continuous translation keys and root travel without
-yaw can share the same numerical curve, but use a scene hold for a fixed
-foot on a rig that supports
-hold ops. Both are baked at the
-clip's sample rate; yaw is authored unwrapped.
-The scene-root track is exported even without `--root-motion`, which
-controls the travel export for an explicit scheduled support cycle.
+On direct rest clips, including spineless cores, `rootMotion` rows are
+`[seconds,x,y,z,yawDegrees]`: displacement in recipe units, scaled once
+on export; positive yaw turns +Z toward +X. Start at `[0,0,0,0,0]` and end
+at clip length (inferred if absent). Unwrap yaw. Path curves carry velocity
+through keys (constant-speed cyclic keys stay constant speed), brake at
+holds/reversals and ease one-shot endpoints. Eased local bone keys need not
+cancel similar path keys; matching continuous translation keys without yaw
+can share the same curve. For fixed feet use scene holds. Path and local
+pose bake at clip fps. Explicit root paths export even without
+`--root-motion` (which selects scheduled-cycle root travel).
 
 ```json
 "step": {"from":"rest","loop":true,
@@ -152,20 +126,15 @@ controls the travel export for an explicit scheduled support cycle.
   "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,0,8],[2,0,0,0]]}}
 ```
 
-A traveling loop closes its **local** pose, not the root displacement.
-Repeat by composing the cycle's translation once per cycle; a regular
-GLB mixer restarts its root track when the clip loops. The first version
-requires matching start/end height and facing for looping journeys;
-one-shots may turn or climb. On axial rigs, scene holds are solved in the
-traveling frame, and authored plant/release events verify rather than invent
-contact. Release a fixed scene hold before translating through the
-seam. Copying a clip with a scene-fixed hold and a root journey requires
-reauthoring its destination anchors, rather than guessing how to rebase
-them. Pose/shape tracks remain root-relative internally; previews and
-path drawings display the explicitly authored journey, as does the
-exported GLB. A cyclic path does not by itself drive the existing passive
-loop spring model; use explicit motion refinement if desired. No path or
-predefined gait is required.
+A traveling loop closes its **local** pose, not root displacement: compose
+travel once per lap; a regular GLB mixer restarts its root track. A loop
+must end at the initial height and facing; a one-shot may turn or climb.
+Axial scene holds solve in the traveling frame; plant/release events only
+verify contact. Release a fixed scene anchor before translating over the
+seam; copies of a scene-fixed hold with root travel require reauthored
+destination anchors. Local pose/shape tracks remain root-relative; preview
+paths and GLB show actual travel. A cyclic root journey does not itself
+drive passive loop springs.
 
 ## Pose the whole body
 
@@ -214,12 +183,11 @@ only as a limb channel; use explicit bone keys, IK holds or the support
 scheduler for foot placement. Positive swivel turns a forward-bending
 joint outward, a backward-bending joint inward.
 
-For exact target assistance, use `rig reach`, or author a
-[reach or hold op](motion-ops.md) on the actual limb. Check residuals and
-declare bend axes and signed limits rather than treating a requested point
-as evidence it is reachable. A scene-fixed foot with authored travel can
-be constrained by a scene [hold](holds.md); timed plant/release events verify
-actual contact.
+For a precise end trajectory, author a [hold](holds.md) on the actual limb.
+A [moving helper joint](holds.md#steer-position-and-facing-with-a-helper-joint)
+also steers the reachable palm/sole facing. A scene-fixed foot can use a scene
+hold; plant/release asserts actual contact. `rig reach` measures reach; it
+does not author a clip.
 
 `globberator describe --motion RECIPE.json` gives actual bones, limbs,
 contacts and declared clips. `rig resolve` reports resolved joint limits.
@@ -236,14 +204,12 @@ retain their unlifted meaning.
 `motion.include` selects declared clips for export (or use `--clips` for a
 one-off command). With no include list, all declarations in `motion.clips`
 are exported; if there are none, the output is a rigged mesh without animation.
-`motion list` lists the declared routes without baking them. Give each action
-a useful name, but do not expect that name to add any motion. Decide the
-timing and trajectory from the intended reference, not from a canned cycle.
+`motion list` lists the declared routes without baking them.
 
 ## Small irregular motion
 
-Something alive is never quite still, and a repeated sway looks mechanical. `drift` lets any track wander a
-little, on top of whatever else the clip does with it:
+A held pose or repeated sway can look mechanical. `drift` adds a little
+explicitly requested, deterministic irregular movement:
 
 ```json
 "rest": {"length": 6, "loop": true, "drift": {
@@ -256,13 +222,13 @@ little, on top of whatever else the clip does with it:
 - **`by`** is the furthest it goes from its middle, in the track's own units: degrees, recipe units, or a 0 to 1 value
   for a `shape:`, a `driver:` or a weight.
 - **`every`** is about how long it goes one way before it turns: seconds, or a share of the clip when it has an
-  explicit `supportSchedule`. It is at most half the clip. A heavy animal needs a longer one.
+  explicit `supportSchedule`. It is at most half the clip.
 - **`chain`** lets the bones listed after it follow a little late, each with some movement of its own.
 - **`seed`** picks another wander. The same recipe always gives the same motion.
 - A loop closes. An action starts and ends on its own poses.
 - It joins the clip's own `tracks`, so holds, planted feet and springs take it into account.
 
-Start small. Drift hides stiffness between poses, but it can't fix a pose or its timing.
+Drift cannot fix poses or timing.
 
 ## Say when a clip is on the ground
 

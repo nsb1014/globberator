@@ -1,8 +1,7 @@
 # Color, scales and short fur
 
-A `material` puts color, roughness and fine bumps into the finished model's
-textures. Plain clay stays the default, and the clay itself does not change. Add
-one when the shape and motion are settled.
+Use `material` for color, roughness and fine texture in the game GLB.
+It does not change the silhouette or joints: coloring can be independent of motion authoring.
 
 ```json
 "material": {
@@ -47,7 +46,7 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 
 ## Blotches, damp skin and streaks
 
-An even layer looks like paint. `patches` lets it show only here and there, and never repeats:
+Use `patches` for irregular blotches or streaks, such as a painted wet-skin effect:
 
 ```json
 "material": {
@@ -67,8 +66,7 @@ An even layer looks like paint. `patches` lets it show only here and there, and 
 | `along` | Which way they are drawn out, `[x, y, z]` | Down |
 | `seed` | Picks another set | 0 |
 
-- A wet animal is darker and shinier. Put a second wet layer with a `mask` and no `patches` where it is still in the water.
-- Patches are painted on. Water doesn't run or dry in a clip.
+- A dark glossy layer gives the appearance of wet skin. These patches are paint, not water that runs or dries in motion.
 - A patch narrower than about three clay voxels blurs away.
 
 ## Look at it
@@ -90,7 +88,7 @@ below 4, where the pattern blurs away. Raise `size` or `--texture`.
 
 ## Limits
 
-- The outline stays smooth. Use [rows](rows.md) for scales or plates big enough to see
-  from the side, and Blender for long hair.
+- The outline stays unchanged. Use [rows](rows.md) for silhouette-defining scales/plates and Blender for long hair.
+  If geometry changes, review deformation in the existing clips.
 - The bumps bend and stretch with the skin.
 - Markings come from masks. Paint freehand ones in Blender.

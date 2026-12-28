@@ -1,8 +1,6 @@
 # Move many bones with one value
 
-A driver is a named value from 0 to 1. One value can fold a wing, raise a crest, close a
-hand or curl a tail. Clips animate the value, so a shape is worked out once and
-reused in every clip.
+Author a reusable coordinated control (wing fold, grasp, crest raise) as a named 0–1 driver. Animate the value in clips rather than repeating its individual moves.
 
 ```json
 "motion": {
@@ -65,10 +63,7 @@ is mirrored. `driver:fold` moves both sides, and `driver:fold_L` or `driver:fold
 - The report lists each clip's drivers with their lowest and highest values.
 
 The driver pose is not a limit-constrained solve and does not keep a limb out
-of the body. The baked result still has to respect the declared joint intent. Give one clip the
-driver's whole range and run `check`, which reports clipping, stretched skin and anything
-below the floor along the way. A long limb often dips halfway through. Add a move that lifts it
-there and is zero at both ends:
+of the body. The baked result still has to respect the declared joint intent. Inspect intermediate poses for clipping, stretched skin or floor penetration as well as endpoints. For a limb dipping halfway through, an additional rotation can lift it while leaving the ends unchanged:
 
 ```json
 "bone:wing_humerus.rotation": [[0, 0, 0, 0], [0.5, 0, 0, 28], [1, 0, 0, 0]]

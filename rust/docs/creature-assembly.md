@@ -1,31 +1,12 @@
 # Assemble and inspect a creature
 
-For a new animal, [choose the body and joint layout](designing-a-creature.md)
-before fitting tips.
-
-## Try a change on both sides
-
-```sh
-globberator rig resolve walker.json > original.json
-rev=$(python3 -c 'import json; print(json.load(open("original.json"))["revision"])')
-globberator rig resolve walker.json --limb fore --tip hoof --revision "$rev" --out hoof.json
-globberator motion plan hoof.json --clips walk
-globberator check hoof.json --out game
-```
-
-Omit `--out` to preview. Both sides change together. Look at the bones that go, where the
-feet touch and the rebuilt clips.
-
-`--tip` also takes a JSON file with [your own shapes](tips-and-hinges.md).
-See [topology edits](topology-edits.md) to add a pair, replace the body
-or repair stale tracks in one preview. Use [explicit support coordination](walks.md#coordinate-a-walk-to-the-body)
-to compare new support schedules after each edit.
+Choose an axial trunk, radial core or [custom joint tree](skeleton.md) for the intended anatomy.
+Compose its skin, joints and attachments; use sockets or trunk mounts to place limbs and parts.
 
 ## Choose a body and limbs
 
 An axial recipe uses a spine and optional `spine_body` or `profile_body`.
-For a star, jelly or disc, omit the spine and use `radial_body`. You write its
-shapes, and it finds a socket at the end of each arm.
+For a star, jelly or disc, omit the spine and use `radial_body`. Author its shapes and arm count; the generator places arm-end sockets on the core.
 
 ```json
 {"format":"globberator.recipe","name":"star",
@@ -50,6 +31,25 @@ attached limb or part. Use `mirror:false` for a single site. Attached chains fol
 
 Limbs are joint chains: `segments`, `radii` and an optional
 [tip](tips-and-hinges.md). An explicit `tip:null` removes the tip.
+
+## Try a change on both sides
+
+For an existing mirrored limb, a tip swap is one optional topology edit:
+
+```sh
+globberator rig resolve walker.json
+```
+
+Copy the returned `revision` into `REVISION`:
+
+```sh
+globberator rig resolve walker.json --limb fore --tip hoof --revision REVISION --out hoof.json
+```
+
+Omit `--out` to preview changes on both sides. `--tip` also takes a JSON file with
+[your own shapes](tips-and-hinges.md). Review changed bones, contacts and affected clips.
+See [topology edits](topology-edits.md) for larger changes or stale tracks and
+[explicit support coordination](walks.md#coordinate-a-walk-to-the-body) for support schedules.
 
 ## Seat a part on the surface
 

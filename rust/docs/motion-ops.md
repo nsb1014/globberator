@@ -47,7 +47,7 @@ How the blends combine:
 | --- | --- | --- |
 | `oscillate` | `chain axis amp bias cycles\|period phase` | Sinusoidal rotation. Use a whole number of cycles on a loop, or `motion.loopSeam` warns. |
 | `wave` | `+ wavelength growth` | A travelling wave down the chain. `wavelength` is in chain lengths. `growth` scales the amplitude toward the tip. |
-| `twist` | `chain angle distribution` | Roll about each bone's length, spread `even`, toward the `root` or toward the `tip`. |
+| `twist` | `chain angle distribution` | Roll about each bone's length, spread `even`, toward the `root` or toward the `tip`; does not preserve world endpoint position or orientation by itself. |
 | `reach` | `limb target iterations` | Hinge-limited CCD toward a rest-frame point. The residual is reported as a clamp. |
 | `track` | `bone target aim maxDeg` | Aims a bone at a point. A request past `maxDeg` is clamped and reported. |
 | `grip`, `compress`, `extend` | `limb amount unlimitedDeg` | Drives each bend joint toward its limit: the far limit, the larger-magnitude limit, or straight. Joints with no limit use `unlimitedDeg` and are reported. |
@@ -57,7 +57,7 @@ How the blends combine:
 | `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
 | `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
 | `along` | `chain path` or `keys`, `repeat cycles` | Lays a chain on a drawn curve. See [follow a curve](#follow-a-curve). |
-| `hold` | `limb` or `bone`, `to at point turn` | Keeps a grip on something that moves. See [holds](holds.md). |
+| `hold` | `limb` or `bone`, `to at point turn` | Steers a grip, including a timed position and reachable facing via a [helper joint](holds.md#steer-position-and-facing-with-a-helper-joint). |
 | `settle` | `on press tilt` | Lowers the whole body until its pads rest on the ground. See [resting a body](pads.md). |
 
 ## Follow a curve
@@ -107,8 +107,7 @@ returns the same rows as `curves`. They describe the op alone, before blending, 
 
 ## Typed contacts
 
-An edit can lift a planted foot, but it can't plant one. Footfall events come from where the feet are in the finished
-clip.
+These assert contact rather than steer a foot; use [holds](holds.md) for placement. Footfall events come from the finished clip.
 
 `plant` says that a foot must stay down from `at` until that limb's next `release`, or for the whole cycle. The build is
 refused with `motion.typedContact` if the foot lifts, or drifts over 5% of the leg's length. The error names the time and

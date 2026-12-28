@@ -1,6 +1,6 @@
 # Test a rig before animating it
 
-Use `globberator describe RECIPE.json` to find exact bone names. Put the
+Use `globberator rig resolve RECIPE.json` or [the quick map](rig-inspect.md#quick-map-for-declaring-motion) for exact names and intent. Put the
 controls you want to exercise in a local JSON file. On a four-legged
 rig, try the shoulder and elbow alone, then together.
 
@@ -45,12 +45,24 @@ joints without re-solving these mechanisms.
 - The default views are `side` and `three_quarter`. Also available are
   `front`, `rear` and `top`. Keep a sheet to 64 tiles including rest.
 
+For a wrist rolling across the chest or an ankle twisting on contact, isolate
+distal flex, upstream twist and proximal swing before testing the combined
+pose. Use the actual resolved axes: a local X rotation is not universally
+flexion. Declare an anatomical hinge or swing with independent twist
+bounds (or explicitly framed free rotation) as appropriate. If individual
+poses look good but the clip does not, inspect its authored tracks, IK and
+support orientation at the affected time before changing the anatomy.
+Spreading a legal twist along the forearm usually keeps more of the wrist's
+thickness when the required end orientation permits it. Review endpoint
+position and orientation, which may drift. [Mend](mend.md) can refine deformation while
+preserving authored transforms; it does not automatically redistribute twist.
+
 ## Check an exported LOD
 
 Add `"glb": "out/creature.glb", "lod": 1` to the top-level spec
 to pose a previously exported Globberator mesh directly. The path is
 relative to the working directory or absolute. LOD indices start at 0,
-the default. The GLB provides the geometry, weights and skeleton. Its
+the default. The GLB provides geometry, weights and skeleton; this route expects one primitive per LOD (not separate-object multi-mesh exports). Its
 asset name must match the supplied recipe. Choose the intended revision
 explicitly since two exports can have the same name. The file stays unchanged.
 

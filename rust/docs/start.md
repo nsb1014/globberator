@@ -59,7 +59,6 @@ narrows it. `globberator help motion mend` gives command options.
 `globberator guide feathers`. Markdown links in these pages name guide topics.
 To steer a hand or foot along a path and to any reachable facing, animate
 a helper joint and [hold](holds.md) the limb to it with `turn: true`.
-The hold keeps the starting relative facing as the helper turns.
 
 ## Edit without breaking what is attached
 

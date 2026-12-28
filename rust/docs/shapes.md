@@ -1,7 +1,6 @@
 # Change the shape of the skin
 
-A shape is a second form of the finished skin, such as a full throat pouch, a smile or a
-flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are needed.
+Author reusable skin morphs for expressions, flexion and local deformation. A value of 0 is resting skin and 1 is the full shape; ordinary shapes need no new bones.
 
 ```json
 "shapes": {
@@ -16,24 +15,17 @@ flexed muscle. A clip turns it on by a value from 0 (at rest) to 1. No bones are
   "drivers": {"mood": {"pair": true, "moves": {
     "shape:smile": [[0, 1], [0.5, 0]], "shape:frown": [[0.5, 0], [1, 1]]}}},
   "clips": {
-    "croak": {"length": 2, "loop": true, "tracks": {"shape:throat": [[0, 0], [0.5, 1], [1.5, 0], [2, 0]]}},
-    "faces": {"length": 2, "loop": true, "tracks": {"driver:mood": [[0, 0], [1, 1], [2, 0]]}}
+    "croak": {"from": "rest", "ground": false, "length": 2, "loop": true, "tracks": {"shape:throat": [[0, 0], [0.5, 1], [1.5, 0], [2, 0]]}},
+    "faces": {"from": "rest", "ground": false, "length": 2, "loop": true, "tracks": {"driver:mood": [[0, 0], [1, 1], [2, 0]]}}
   }
 }
 ```
 
 ## Write a shape
 
-- **`ops`** are the [sculpt ops](sculpting.md) that move a surface: `inflate`, `deflate`,
-  `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge`, `pinch` and `folds`. Masks, frames, `falloff` and `protect` work the same way. `id`
-  is optional. `smooth`, `noise` and `envelope` rework the clay, so they are refused.
-- **Ops run in order,** and each starts from where the last one left the skin. Masks are
-  always read on the resting skin.
-- **`"pair": true`** writes the left side and mirrors it. `shape:smile` moves both sides, and
-  `shape:smile_L` or `shape:smile_R` moves one.
-- **`stretch`** makes part of the creature longer or shorter. A shape needs `ops`, `moves` or a
-  `stretch`.
-- A shape that moves nothing is an error.
+- `ops`: [sculpt operations](sculpting.md) `inflate`, `deflate`, `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge`, `pinch`, `folds`. Same masks, frames, falloff and protect; optional id. `smooth`, `noise`, `envelope` rework clay so are refused. Ops run in order; masks always read resting skin.
+- `pair: true` mirrors the left shape. `shape:smile` drives both; `shape:smile_L`/`_R` drive one.
+- Provide `ops`, `moves` or `stretch`; a shape moving nothing is an error.
 
 ## Place by place
 
@@ -57,28 +49,14 @@ short `falloff` lifts a flat patch with steep sides.
 }
 ```
 
-- **`by`** is how many times as long the skin on those bones gets at 1, from 0.3 to 3.
-- **`volume`** is how much of its volume it keeps by growing thinner or fatter. The default
-  is 1. Use 0 to change only the length.
-- **Name every bone that should change.** To squash a whole trunk, include the first and last
-  bones. `describe` lists the names. With `pair`, leave out `_L`.
-- Thickness eases in where other skin carries on, and stays full at a free tip.
-- What hangs from those bones, such as a head or a leg, is carried along at its own size. A
-  part with no joint of its own stretches with the skin it sits on. Give an eye or a plate a
-  joint to keep its shape.
-- To go both ways, write two shapes, one with `by` above 1 and one below.
-- Stretches that are on together add their changes. Two that shorten the same bones to 0.5
-  leave nothing, so the build stops and names the bones, the shapes and the time.
-- A `hold` with a `point` keeps that point fixed to its bone. If the bone's own skin
-  stretches, the skin slides away from it, so hold with a bone that doesn't stretch.
-- Feet slide when the trunk between them changes length. [Hold](holds.md) each foot to
-  the `scene`, with some `crouch` so the legs can reach.
+- `by`: length multiplier, 0.3–3 at full shape. Author separate shapes for shortening and lengthening.
+- `volume`: retained volume fraction (default 1); 0 changes length only. Thickness eases at adjoining skin, full at free tips.
+- Name all affected bones, including both ends of a trunk; `describe` lists names. Omit `_L` for pairs.
+- Attached bones move along at their own size; unjointed parts stretch with skin. Joint an eye/plate to preserve its form.
+- Simultaneous stretches add; a zero/negative resulting length is rejected with bone, shape and time.
+- Bone-point holds retain their point, not stretching skin; hold a nonstretching bone. For feet drifting as trunk length changes, hold them to the scene with crouch for reach.
 
-No bone is scaled. Game engines often shear or drop a bone's uneven scale, so the skin
-moves as a shape and the joints after it move along. An engine that plays only rotations
-loses the joint movement. Turn on translations when you import. Thickness is exact at 0 and 1.
-Between them it is off by under 2% of the radius for `by` 1.5, about 5% for 2 and
-12% for 3.
+Stretch shapes move skin and downstream joint translations, not bone scales. Import translations as well as rotations. Thickness is exact at weights 0 and 1; intermediate error is under 2% of radius at `by: 1.5`, about 5% at 2 and 12% at 3.
 
 ## Folds that come with a bend
 
@@ -93,16 +71,10 @@ turns, in every clip that turns it: tracks, drivers, explicit support schedules,
 }
 ```
 
-- **`by`** is the turn from rest at which the shape is fully on, in degrees about x, y and z as in a
-  `bone:NAME.rotation` track. Half the turn gives half the shape. A turn the other way gives none.
-- **`from`** is the share of `by` at which the shape starts, 0 to 0.95. Use it for a second shape that takes over in a deep bend.
-- **`bones`** lists the joints that share the bend. Their turns add up.
-- With `pair`, the right side follows the mirrored turn, so `"by": [0, 30, 0]` folds the left side on a
-  turn to the left and the right side on a turn to the right.
-- It adds to the shape's own tracks. A `stretch` can't follow, because it moves joints itself.
-- `by` is a turn about the recipe's own axes, whichever way the body faces.
-- A [`hold`](holds.md) on skin goes along with it.
-- `rom` shows it too, so you can judge a bend without writing a clip.
+- `by`: rest-relative XYZ degrees in recipe axes (regardless of world facing). Half turn gives half shape; opposite turn gives none.
+- `from`: share of `by` where shape begins (0–0.95), useful for a second shape at deep bends.
+- `bones`: turns add across joints. With `pair`, right follows mirrored turn.
+- Adds to shape tracks; skin holds follow deformed skin, and `rom` shows follow shapes. Stretch cannot follow because it moves joints.
 
 [`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
 one line. For a bend that thins or pinches the limb, let [`motion mend`](mend.md) work it out. To show the folds a little at rest, put a shallow copy in `sculpt`.
@@ -118,9 +90,7 @@ one line. For a bend that thins or pinches the limb, let [`motion mend`](mend.md
 
 ## Check it
 
-Render the clip at 0, 0.5 and 1. The skin travels in a straight line between its two forms,
-so a big turn, such as an eyelid closing over an eye, cuts the corner. Use a bone for that,
-or add a second shape for the halfway form.
+Morphs interpolate in straight lines, so a large turn (e.g. eyelid over an eye) cuts the corner. Use a bone or add an intermediate shape.
 
 Renders and the checks on clips use the changed skin. `rom` bends joints with only the
 shapes that `follow` them on, and baked shading keeps the resting form.

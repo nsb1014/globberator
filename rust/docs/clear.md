@@ -1,7 +1,6 @@
 # Move parts out of each other
 
-`motion clear` turns a few joints of a clip a little, for a while, so that parts which go into each other no longer
-do. It writes a copy of the recipe with the change in it. Your recipe and the clip itself stay as they were.
+Use `motion clear` for bounded pose adjustments that resolve unintended overlap without changing the rest mesh. It writes a candidate recipe and editable correction; the input stays unchanged.
 
 ```sh
 globberator motion clear RECIPE --clip walk --between mid,belly --out DIR
@@ -9,44 +8,17 @@ globberator try RECIPE DIR/ops.json --clip walk --compare      # look at the who
 globberator apply RECIPE DIR/ops.json                          # keep it
 ```
 
-Name the pair with `--between A,B`, as in [touch](touch.md). Without it, every two parts that the clip brings into
-each other are cleared. Limbs are moved even if they overlap at rest. Other parts that do are only listed, under
-`overlapAtRest`, since a clip is seldom the way to fix those.
-
-It doesn't mend skin that folds in beside the join of two parts, but it won't call that clear. `seatTooDeep` lists
-mounted parts that go deeper than `motion.touches` allows, `unmeasured` lists deep folds between parts that are one
-skin, and `foldsDeeper` lists the ones the change itself made worse.
-
-It takes a few seconds, or up to about half a minute when there isn't enough room.
+Specify `--between A,B` with [touch selectors](touch.md), or repair all animated overlaps. Limb overlap at rest is also considered; other at-rest overlap is listed in `overlapAtRest`. `seatTooDeep` flags mounted pairs beyond declared depth, `unmeasured` flags deep fused joins, and `foldsDeeper` flags worsened join folds (not repaired).
 
 ## Use it last
 
-It is for a pose that is nearly right. Look with [`motion touch`](touch.md) first:
-
-- If the bones cross, or a limb is in the wrong place, change the clip.
-- If two parts should touch, say so in [`motion.touches`](touch.md#say-what-is-meant). Touches you ask for are kept.
-- If soft skin should give way, make it [soft](soft.md). What it can't give is left for the joints.
-- If the skin should fold there in this one clip, use [`motion mend`](mend.md) for the rest.
+This optional tool is local repair, not whole-body path planning. For a wrong pose, edit the motion. Declare [intent](touch.md#say-what-is-meant) for deliberate contact; use [soft](soft.md) for compression or [mend](mend.md) for skin corrections that preserve joint transforms.
 
 ## What it keeps
 
-- The range of each [glide](glides.md), which it uses like any other joint. A limb whose foot stays turns its other joints to bring
-  it back. If that turns one past its limit, one that `--keep` names, or one further than you set by name or with `--most`, it isn't
-  `cleared`, and `broken` says which.
-- Joint limits: `articulation` and `bendLimits`. A joint without either is reported as `none is declared`. If it bends
-  one way at rest, it only bends that way.
-- Planted feet and [holds](holds.md#hold-onto-skin). The rest of the limb moves around them.
-- The ground, and every other pair of parts: none may go deeper than it did.
-- What [`motion.touches`](touch.md#say-what-is-meant) and holds on skin ask of any parts, not only those you named: what
-  rests or presses goes on touching, and what must stay clear keeps its gap.
-- The first and last pose of a clip that doesn't loop, and the seam of one that does.
-- The root, the trunk, and bones that a [link](links.md) places.
+A successful repair preserves bone lengths, declared joint and [glide](glides.md) limits, planted feet, [holds](holds.md), ground clearance, and every other contact pair: no added penetration, lost intended touch or reduced required gap. Undeclared joint intent defaults to zero; declare motion with the joint contract (including `articulation` and `bendLimits` where appropriate). Root, trunk and linked bones stay fixed by default; `--joints` can allow eligible trunk joints. If keeping a foot planted would break another joint limit, `--keep` or movement bound, it isn't `cleared`, and `broken` says which. Nonloop endpoints and loop seam are protected by default.
 
-Bones keep their length. The pose changes only near the overlap: from `--ease` seconds before the first of it to as
-long after the last. That can be outside `--from` and `--to`, and all of the above is kept there too.
-
-At the end the changed recipe is read back and posed afresh, with its shapes, links and holds, and measured at each
-key, between them, and where each touch or hold starts and ends. `cleared` is said of that, and not of what was tried on the way.
+Edits extend `--ease` seconds around overlap, even outside `--from`/`--to`. The candidate is posed again with shapes, links and holds; `cleared` uses sampled keys, midpoints and touch/hold boundaries on that result, not intermediate trials.
 
 ## Say what may move
 
@@ -62,8 +34,7 @@ key, between them, and where each touch or hold starts and ends. `cleared` is sa
 | `--ends free` | The first and last pose of a clip may change. |
 | `--from S --to S` | Clear only this part of the clip. |
 
-It works on the full skin. The smaller detail levels are a little off from it, so for a very close pass add `--gap` and
-check the GLB with `motion touch GAME.glb --lod all`.
+Repair uses full clay; actual LODs may differ. Use `--gap` for clearance and `motion touch GAME.glb --lod all` to measure the exported result.
 
 ## Read the report
 

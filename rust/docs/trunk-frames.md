@@ -1,7 +1,10 @@
 # Bend the trunk in three dimensions
 
-Spine stations can move sideways, roll the cross-section and give each side
-its own extent.
+Shape a curved, asymmetric trunk with spine stations. Example station:
+```json
+{"id":"mid","x":0.03,"y":0.2,"z":0,"w":0.12,"h":0.18,"roll":10}
+```
+`globberator describe RECIPE` reports frames; `rig inspect RECIPE --out DIR` draws them.
 
 ## Station fields
 
@@ -33,10 +36,11 @@ The trunk goes on past its first and last station. `caps` in `body.params` says 
 | `{"start":{"mode":"taper","extent":0.035},"end":"round"}` | Set the start cap's actual axial extension to 0.035 recipe units, independently of the end station size |
 | `{"mode":"round","extent":0.02}` | Same explicit cap on both ends. Omit mode for taper, or extent for the automatic length |
 
-An automatically rounded end is at most as long as the smaller of the station's `w` and `h`, and shorter where the trunk narrows. For a fuller
-rump or a blunter nose, make the end station bigger if the section itself is too small. Otherwise set the cap extent independently; do not move a fitted station just to remove its dome. With no explicit extent, equal or widening radii have no inward taper slope and can still produce a rounded dome. A zero extent emits no cap, just like flat; flat cannot have positive extent. A pointed end with a zero radius emits no extra rings even if requested. An explicit shortening keeps the inward-narrowing slope where feasible; a long extension can limit it to retain a monotone profile.
-
-Changing an end mode or extent moves the skin at that end, not its stations or mounts defined on the spine. `describe RECIPE` (frames.caps) and `rig inspect` (spine.caps) report the exact sampled endpoint and adjacent radii, effective taper slopes, automatic/requested/emitted extent and final cap ring center before blending or meshing, alongside station/mount frames. The report flags a rounded taper and limited explicit slope; it is a primitive measurement, not the final GLB skin bound. Look again at what is held, pressed or sculpted there, including surface-projected mounts. The existing mesh-derived root-pivot fit may move an exported joint even when its authored mount frame is byte-for-byte unchanged; inspect the build report's `pivots` and recheck motion. To hold a specific fitted joint position intentionally, use the existing [rig.pivots](rig-controls.md#override-a-joint-pivot) control (in recipe units before grounding). This is a separate choice, not a required step for changing a cap. Meshing can shift sampled vertices slightly, and a length-based scale may rescale the result. Prefer the default taper; use `"round"` only for an intentionally rounded end. Caps extend along the authored spine axis, even on an upright creature. Replace obsolete boolean settings with `"round"` for true or `"flat"` for false. `samples` is an integer from 2 to 4096 (default 64).
+- Automatic rounded caps extend at most the smaller of `w` and `h`, shorter on a narrowing trunk. Equal or widening radii have no inward taper and may form a dome. Change the station if its section is wrong; otherwise change cap extent without moving a fitted station.
+- Zero extent or a zero-radius point emits no extra rings; flat with positive extent is invalid. Explicit shortening preserves the inward slope where feasible; extension can limit it to keep a monotone profile.
+- Caps extend along the authored axis, including upright trunks. `samples`: integer 2–4096, default 64. Use named modes, not booleans.
+- `describe RECIPE` (`frames.caps`) and `rig inspect` (`spine.caps`) report sampled endpoints, adjacent radii, taper slopes, automatic/requested/emitted extent, final ring center and flags for rounded taper or limited slope. These are pre-blend primitive measurements, not final mesh bounds; meshing and length-based scaling can change them.
+- The authored stations and mounts stay fixed, but surface-projected mounts, holds, pressure, sculpting and mesh-derived root pivots may change. Check `pivots` and the affected motion. [`rig.pivots`](rig-controls.md#override-a-joint-pivot) can preserve a fitted joint position (recipe units before grounding).
 
 ## Closed section contours
 

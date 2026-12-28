@@ -1,8 +1,8 @@
 # Author joint trees
 
-A recipe can declare its own joints in `skeleton.joints`, beside
-the bones its trunk, limbs and parts generate. Authored joints can branch,
-mirror, repeat, bind to a trunk station and carry a limit.
+Declare custom joint trees in `skeleton.joints` beside generated bones.
+For actual names and legal axes use `globberator rig resolve RECIPE`; declare
+[constraints](#constraints) for each intended moving joint.
 
 ## Joint fields
 
@@ -24,6 +24,17 @@ mirror, repeat, bind to a trunk station and carry a limit.
 | `facing` | The direction a `socket` faces, in the joint's own axes. A right copy mirrors its x | `[0, 0, 1]` |
 
 In a joint's frame x is sideways, y up and z forward. The order of the list doesn't matter.
+
+| Coordinate context | Frame |
+| --- | --- |
+| Recipe world | +X creature left, +Y up, +Z forward |
+| Authored joint placement `at`, `rotate` | Parent (or station) frame; rotation X then Y then Z |
+| Authored joint constraint | Placed local frame |
+| Exact-name `rig.constraints`, groups | Recipe-world rest frame |
+| Generated limb articulation | Authored mount/segment frame |
+| Direct animation rotations and translations | Local Z then X then Y degrees; translations in parent axes |
+
+Use the resolved axes in [rig inspect](rig-inspect.md), not an assumed anatomical Euler axis.
 
 A `prims` part can follow a chain of joints with `params.joints`, a list of
 two or more exact bone names, root first. Its shapes are weighted along that
@@ -117,49 +128,14 @@ group and declare it separately. Reports name each actual joint and the
 group constraint path.
 
 
-A tree can't hold a closed loop of bones, as a four-bar jaw needs. See
+A tree cannot hold a closed loop such as a four-bar jaw. See
 [linked joints](links.md).
 
 ## Edit the tree
 
-Topology edits go through [the resolver](topology-edits.md) with a revision,
-like `swapTip` and `addPair`. Preview first, then write with the same
-revision:
-
-```sh
-globberator rig resolve RECIPE --ops OPS.json --revision SHA
-globberator rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
-```
-
-| Op | Fields | Effect |
-| --- | --- | --- |
-| `insertJoint` | `item`, optional `adopt` | Add one joint; `adopt` lists children to move under it |
-| `branch` | `from`, `joints` | Grow a chain from a joint or bone; each item defaults its parent to the previous one |
-| `splitJoint` | `joint`, `id`, optional `fraction` (0.5) | Insert `id` part-way along the segment into `joint`. A mirror moves to the new top |
-| `reparent` | `joint`, `parent`, optional `keep` | Move a joint and its subtree under another parent |
-| `detachJoint` | `joint`, optional `to` (`root`), optional `keep` | Move a joint onto a generated bone |
-| `mirrorJoint` | `joint`, optional `value` (true) | Turn the subtree's mirror on or off |
-| `removeJoint` | `joint`, optional `subtree` | Remove a joint. Its children move to its parent, or go with it when `subtree` is true |
-
-`keep` is `world` by default: `at` and `rotate` are recomputed from the placed
-joint so it and its subtree keep their world rest position and authoring
-axes. `keep: "local"` keeps the numbers and moves the subtree with its new
-parent.
-
-`rig.restMoved` means that a joint can't stay where it was, for example when a mirrored
-tree moves to a parent with another middle. Choose a parent with the same one, or add
-`"allowMove": true`. The preview then lists the joints under `moved`.
-
-The preview's `reach` lists everything that an edit touches. When you remove or rename a
-joint, say with `remap` which joint takes its place in clips, pivots, links, glides, skin
-paint, parts, anchors and declared deformations:
-
-```json
-[{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]
-```
-
-Without it the edit is refused, and the preview names what would be left over. If the new
-name already has a track or pivot, add `"replace": true` to overwrite it.
+Use [topology edits](topology-edits.md#edit-the-tree) to insert, branch,
+split, reparent, detach, mirror or remove joints, previewing the affected
+references before writing a new candidate.
 
 ## Pose and solve limits
 

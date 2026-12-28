@@ -1,8 +1,7 @@
 # Give a face or a hand finer clay
 
-`clay.voxel` is the size of the clay's cells, and nothing much thinner than two of them
-survives. A face, a hand or a foot often needs cells a quarter the size of the ones a back does.
-Name the places that do, and leave the rest coarse:
+Use `clay.detail` for small features and gaps without refining the entire mesh.
+`clay.voxel` is the base cell size:
 
 ```json
 "clay": {
@@ -28,17 +27,12 @@ Name the places that do, and leave the rest coarse:
   "eyes": {"mask": {"sphere": [0.08, 0.05, 0.1]}, "radius": 0.05, "frame": {"joint": "head"}, "pair": true, "voxel": 0.002}
   ```
 
-The skin stays one closed surface, and the shapes, blends and sculpting inside the place don't
-change. They are only cut finer.
+The skin stays closed; detail samples the same shapes, blends and sculpted field.
 
 ## When to use it
 
-1. Block out with coarse clay and no detail. It is quicker, and the big forms matter first.
-2. When you start on eyelids, nostrils, lips, fingers or toes, name those parts here.
-3. Look at them with `try --fine --views part:head`. Without `--fine`, every size is doubled.
-
-Choose `voxel` so that the thinnest solid **or empty gap** you want to see is about three cells
-wide. If the part is still broken or stair-stepped, it may be under-resolved.
+`globberator try RECIPE --fine --views part:head` previews full resolution; otherwise try doubles every cell size.
+Aim for about three cells across the thinnest solid **or gap**. Broken or stair-stepped features may be under-resolved.
 
 ## Keep an empty gap between flexing parts
 
@@ -79,8 +73,7 @@ first check their authored geometry and blend, then sampling, then the reduced g
   FILE.glb --out DIR`), then bend each intended moving bone in a clip to check the gap and
   joined root in motion. Raise a detail level's triangle allowance if it loses the gap.
 
-These tools are optional. A deliberate web, overlapping volumes or a rigid surface can be
-correct; only change what the brief calls for.
+A deliberate web or overlapping volume may be correct; preserve the intended anatomy.
 
 Halving a place's cells takes about four times the triangles there, and eight times the memory, so mark
 the head and not the whole neck. A place that would take too much memory, or too long to smooth, is

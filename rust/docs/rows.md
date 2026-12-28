@@ -52,7 +52,7 @@ the row's name means all of its pieces.
 
 ## Make a row less even
 
-Nature rarely spaces things evenly. Add these to the `row`:
+Vary spacing, dimensions, or swing. Add to the `row`:
 
 ```json
 {"uid": "whisker", "part": "prims", "at": 0.2,
@@ -63,10 +63,8 @@ Nature rarely spaces things evenly. Add these to the `row`:
 
 - **`vary`** is written like `to`. Each number is how far a piece's own may go either way, by chance. In a list,
   use 0 for what stays.
-- **`clump`** draws the pieces together in groups of `size`. `by` is how far, from 0 to 0.9, default 0.5. Everything
-  in `to` gathers: pieces of a group also come out closer in size, turn and `freq`. The groups stand apart only if
-  `to` moves the pieces, with `at` or `mount`.
-- **`seed`** picks another set. The same recipe always gives the same one.
+- **`clump`** groups pieces by `size`; `by` (0–0.9, default 0.5) gathers every interpolated field in `to`, including size, turn and `freq`. Spatial clumps need `at` or `mount` movement.
+- **`seed`** changes the deterministic variation.
 - **To swing out of step,** give the pieces a joint and [`dynamics`](loose.md#ears-and-other-hanging-parts), and vary `freq`. If `to`
   gives the last piece another `freq`, the stiffer end answers a sudden move first. `freq` is how springy a piece is,
   not when it starts, so they only swing if something moves them. For an exact order, key the joints in a clip.
@@ -74,12 +72,9 @@ Nature rarely spaces things evenly. Add these to the `row`:
 
 ## Seat them well
 
-- Use `"orient": "flush"` for pieces that lie along the body. It follows the real
-  slope of the clay. `surface` stands square to the trunk or bone, so pieces sink
-  in where the body narrows.
-- `inset` sinks the root so no gap shows. For a piece centered on a bone, set it to
-  the limb's radius there.
-- On a sloping trunk, `native` tilts with the trunk.
+- Use `flush` to follow clay slope (see [orient](creature-assembly.md#seat-a-part-on-the-surface)); `surface` can sink where the body narrows.
+- `inset` seats the root; for a piece centered on a bone try the limb radius there.
+- `native` tilts with the trunk.
 - Start a row where the limb has left the body. A piece wholly inside the model
   costs triangles nobody sees, so `build` and `check` list it under `buried`. It
   is a warning and never fails. A piece that comes out in a clip, such as a claw,
@@ -109,13 +104,12 @@ which lies on top. Add `layer` to the row:
   lie side by side, or across it when each follows the last, like scales down a
   back. Whatever still touches is lifted.
 - **In clips,** each piece needs its own bone, so set `joint: true`. Pieces that
-  follow each other open about their roots, and others lift. They start to move
-  about a tenth of a second early, so nothing jumps.
+  follow each other open about their roots, and others lift with anticipatory motion.
 - **Pieces without a bone** are ordered at rest only.
 - **A piece that a [hold](holds.md) grips stays put,** so the grip doesn't
   slip. So does one that carries the grip. The clip lists them under `held`, and
   what they cut is reported.
-- **Only stiff pieces** can be layered: plates, or kept meshes that follow one bone.
+- **Only stiff pieces** can be layered: plates, or kept one-bone meshes. Use [membranes](volumes-and-membranes.md#membranes) for a flexible sheet.
 
 `build` and `check` report each row under `layers`: its `tilt`, its `restLift` and
 how many pairs are still `cutting`, with the `worst` clip, time and depth. Cuts

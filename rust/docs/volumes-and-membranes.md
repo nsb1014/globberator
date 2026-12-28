@@ -1,8 +1,9 @@
 # Volumes, membranes and anchors
 
-A volume is a mass along the skeleton, such as a muscle or a belly. A membrane is a thin
-sheet between two edges, such as a web or a skin wing. Both are parts, and hang from
-anchors.
+Use a volume for a mass along multiple joints, or a membrane for a thin sheet between moving rails.
+Both attach by anchors; each follows the chosen skeleton rather than moving the pivots.
+For a cape, membranes support skinned geometry and authored folding, while [loose parts](loose.md) and [swing](swing.md)
+support bone motion. Neither is a general cloth solver.
 
 ## Anchors
 
@@ -63,7 +64,7 @@ last:
 | `region` | Export region name, with the side suffix added | the UID |
 | `tone` | Clay tone | the clay default |
 | `subtract` | Carve the volume out instead of adding it | `false` |
-| `caps` | `"round"` intentionally rounds the ends, and `"flat"` leaves them flat. `"taper"` continues the slope of narrowing radii (widening radii use the rounded profile). `{"start":"round","end":"taper"}` sets the modes independently in anchor order; either omitted end defaults to taper. Use `{"start":{"mode":"taper","extent":0.02},"end":"flat"}` for an explicit axial extension in recipe units (0 leaves the anchor end flat); same `{mode,extent}` for both ends. Omit extent for automatic mode; positive extent with flat is invalid. Use named modes, not booleans | `"taper"` |
+| `caps` | Same named modes and extents as [trunk caps](trunk-frames.md#the-ends-of-the-trunk), in first-to-last anchor order. E.g. `{"start":{"mode":"taper","extent":0.02},"end":"flat"}`. Extents are recipe units | `"taper"` |
 | `samples` | Sections along the path (4–256) | `24` |
 
 Use a joint-anchored swept volume for a **branch profile**: a sampled width
@@ -82,8 +83,9 @@ ordinary `prims` part. Then build the moving piece inside from
 its own skin, and the wall stays with the body. Root it on a mass that touches the back
 of the cavity so that it is not a loose piece.
 
-Leave the walls at least two or three voxels thick and the piece about a voxel of
-room. `check` reports confirmed clipping with a median depth of at least the smaller of one voxel or 1% of creature height, grouped by part pair. Broad, sustained clipping can be an advisory warning even when shallow. Persistent penetration between distinct parts without a shared resting mesh edge warrants a warning at a smaller affected area (0.5% rather than 10% of either part’s rest surface). Deep bone-local patches remain visible even within a much wider shallow overlap.
+Keep walls at least two or three voxels thick and allow about a voxel of room for the moving piece.
+[Clipping diagnostics](touch.md) report part-pair intrusion including broad persistent shallow clipping and deep local patches.
+Review actual motion and cavity geometry; don't widen sound anatomy just to suppress warnings.
 
 ## Membranes
 

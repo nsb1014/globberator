@@ -1,9 +1,7 @@
 # Reshape a whole region
 
-A cage is a box of points around part of the creature. Move the points and everything in
-the box goes with them: skin, eyes, plates, horns, joints and feet. Use one to change
-proportions, such as a longer muzzle, a bigger head or taller legs, without editing each
-shape inside.
+Use a cage to change proportions and move skin, eyes, plates, horns, joints and feet together.
+Unlike [sculpting](sculpting.md), it moves pivots as well as skin. Example: lengthen and narrow a muzzle.
 
 ```json
 "cages": {
@@ -55,8 +53,8 @@ cages add up, and each reads the creature as it was before any of them.
 - The same goes for places on the creature in clips: a hold's `point`, and its `at` on skin,
   a bone or a limb, each row of a slide included. They move with the cage. A place in the
   scene stays put.
-- A joint in the box moves, and its axes keep their direction. Clips are made on the moved
-  joints, so feet still land and holds still reach.
+- A joint in the box moves but its axes do not rotate. Clips rebuild on the moved joints;
+  review actual contact and reach. Inspect assembled pivots when converting fitted landmarks.
 - A cage stretches what is there and adds no detail. For a large change, edit the
   [parts](creature-assembly.md) or the trunk instead.
 - `report.json` lists each cage under `cages`, with how far it moves the skin and which

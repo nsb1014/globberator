@@ -1,17 +1,9 @@
 # Design and refine locomotion
 
-One action can be fast to author without accepting an unsuitable canned motion.
-Build the action for the rig's actual proportions, contacts and joint ranges.
-
-- Decide the target travel, support sequence and body transfer from the brief
-  and available reference. For an aquatic or aerial action, set `ground:false`.
-- Use direct [joint tracks and ops](motion-controls.md) when exact poses or
-  distinctive choreography matter. A traveling wave of local rotations can
-  drive a tail or fins without a default swim.
-- For a periodic ground action, a [support schedule](gaits.md) coordinates
-  actual supports. Declare groups, touchdown phases, duty, cycle period or rate,
-  and stride. No gait is selected from the clip name. The scheduler is optional,
-  and a numerical feasibility result does not establish an animal's natural gait.
+Author the trajectory, timing and body transfer for this rig and the brief.
+Use direct [tracks and ops](motion-controls.md) or the exact foot paths below;
+a [support schedule](gaits.md) is an optional generic generator, not the
+starting motion. For flight or swimming set `ground:false`.
 
 ## Draw foot paths and let the rig solve the angles
 
@@ -40,8 +32,7 @@ declared joint ranges after the body moves.
    For a planted foot, use the measured sole in `limbs.contacts.sole` as
    `point` (its absolute grounded rest-frame position, not a local offset),
    draw the `at` path for that same point, and set `turn:true` to retain its
-   starting direction relative to the scene. Pose that direction first,
-   or omit `turn` if the foot should follow the limb and roll.
+   starting direction relative to the scene. Pose that direction first, or [animate a helper joint](holds.md#steer-position-and-facing-with-a-helper-joint) for changing sole facing. Omit `turn` if the foot should follow the limb.
    Without `point`, the path steers the terminal bone origin, usually above
    the sole; do not put that bone at y=0 just because the foot touches the floor.
 5. With explicit root travel, goals already include the scene displacement.
@@ -52,12 +43,8 @@ declared joint ranges after the body moves.
 
 ### An upright two-legged body
 
-For a long-legged biped, shift the pelvis over the loaded foot, yield on
-weight acceptance and rise as the body passes over the support. Key any
-head counter-motion that the brief calls for. Here are **illustrative
-fragments** for one measured rig, not a clip or timings for another animal:
-a 1.4-second cycle, 0.42 units of travel, with the foot origin 0.04 units
-above its sole.
+Illustrative fragments, not a complete clip: a 1.4-second cycle, 0.42 units
+of travel, with the foot origin 0.04 units above its sole.
 
 ```json
 {"rootMotion":[[0,0,0,0,0],[1.4,0,0,0.42,0]],
@@ -84,22 +71,15 @@ motion at the hips and body.
 
 ### A long, low four-legged body
 
-Measure all four feet: their terminal heights, spread, joint centres and
-ranges may differ. For a slow four-beat action, choose the stance windows
-from reference, keeping each of the supporting feet's path goals still
-while another foot swings. A forefoot whose origin is 0.055 units above
-its sole, touching down at 0.2 s and lifting at 0.9 s, might have these
-**interior rows** before the swing in its own `at` path:
-
+Measure the different terminal heights, spread and ranges. For a forefoot
+origin 0.055 units above its sole, down at 0.2 s and up at 0.9 s, these
+interior path rows hold it still:
 ```json
 [[0.2,0.11,0.055,0.31],[0.9,0.11,0.055,0.31]]
 ```
 
-Draw each of the other three paths to its own dimensions and timing.
-Place sparse pelvis and chest keys where load transfers across the body
-and between the front and hind quarters; the shoulder and hip ranges
-must accommodate the actual motion. This uses the same solver without a
-prescribed support order or body pattern.
+Draw the other paths individually, with pelvis/chest motion for deliberate load
+transfer; this uses the same solver without a prescribed support order.
 
 If a hold misses, inspect the actual foot paths in `try --clip ACTION
 --paths LIMB[,LIMB]`, the grip point, joint limits, body height and reach.
@@ -130,15 +110,10 @@ watch the actual result at normal speed.
 
 ## Secondary motion
 
-Explicit `dynamics` on a chain can add bounded follow-through; no tail or
-other limb moves by default. Use [swing](swing.md) for optional physics-assisted
-motion refinement. Key the main arc first, then examine the actual skin during
-extreme bends and the transition between supports.
+Explicit `dynamics` or [swing](swing.md) can add follow-through; none is
+inherited from a clip name.
 
 ## Review a stride or stroke
 
-Use a fast preview to improve the silhouette, momentum and timing; check scene
-travel and local pose closure separately. Compare each intended action with
-its reference, not another animal's preset. Run the full checks on the final
-export and inspect any physical diagnostics. Correct the pose, anatomy or skin
-as needed before delivery.
+Compare local pose closure, travel, body transfer and skin at normal speed.
+Use [motion audit](motion-audit.md) on the final export.

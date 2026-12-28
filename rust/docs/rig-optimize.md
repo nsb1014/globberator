@@ -1,8 +1,5 @@
 # Optimize a rig while preserving the rest mesh
 
-[Anatomy checks](anatomy.md) constrain both optimizers. Start with a
-passing recipe and inspect rejected trials before changing the design.
-
 Use this when the silhouette already matches the project standard but skin
 folds, stretches, or loses volume around a joint. Work in a new output
 directory. The command needs no animation clips.
@@ -11,7 +8,7 @@ directory. The command needs no animation clips.
 globberator rig optimize work/recipe.json --preserve-shape --out work/rig-1 --joints fore_upper_L --rounds 1
 ```
 
-Select swept bone names from `rom`. The optimizer includes matching `_L` and
+This optional search takes minutes rather than seconds; for one pose use [rig pose](rig-pose.md). Declared [anatomy checks](anatomy.md) constrain trials. `--preserve-shape` is always on. Select swept bone names from `rom`. The optimizer includes matching `_L` and
 `_R` joints together and mirrors the displacement across X. Omit `--joints`
 to start with the joint with the highest measured cost and its mirror.
 
@@ -39,7 +36,6 @@ If nothing helps, `changed` is false and you keep what you had.
   six poses at the same camera and original rotations, before above and after
   below.
 
-Check the strips against your project standard. Then review the affected
-clips, contacts and exported LODs and run the delivery checks. Preserving
+Check the strips against your project standard. Review affected clips, contacts and exported LODs as appropriate. Preserving
 the rest mesh does not guarantee good motion, valid contacts or a better
 silhouette under load.

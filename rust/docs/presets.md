@@ -1,8 +1,8 @@
 # Editable project presets
 
-Use a preset to copy one part, limb or clip into another recipe. Presets
-are saved as `.globberator/presets/KIND-ID.json` in the current project. `--project DIR` chooses
-another project, and `--out FILE` another path. An existing file is never replaced.
+Use optional project presets to copy your own authored parts, limbs, components or clips.
+Derive writes `.globberator/presets/KIND-ID.json` in the current project; `--project DIR` chooses another project,
+`--out FILE` another path. Derive won't overwrite an existing file without `--replace`.
 
 ```sh
 globberator preset derive local-part ears --recipe finished.json
@@ -51,8 +51,7 @@ ordinary recipe. The recipe builds without the preset file. A project's own pres
 
 ## Share one between models
 
-Models in one project can share a piece, such as the horns of every beast in a herd. Each
-model has its own copy and may reshape it. When you improve the preset, offer it to the copies.
+Optionally track local project copies and offer them preset improvements. Each model retains its editable copy.
 
 ```sh
 globberator preset derive local-part horn --recipe ram.json --summary "every beast in the herd has these"

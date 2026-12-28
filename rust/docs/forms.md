@@ -1,8 +1,10 @@
 # Choose the shapes a part is made of
 
-A `prims` part is a list of `shapes` that blend into one clay skin. Block in with two or three
-big ones, look at the outline from the side, front and top, and only then add detail.
-`globberator describe --part prims` lists every field.
+Choose shapes for a `prims` part's `shapes` array. For example, an ellipsoid:
+```json
+{"type":"ellipsoid","center":[0,0,0],"radii":[0.1,0.15,0.2]}
+```
+`globberator describe --part prims` lists fields and axes.
 
 | `type` | Use it for |
 | --- | --- |
@@ -13,19 +15,14 @@ big ones, look at the outline from the side, front and top, and only then add de
 | `plate` | Thin, stiff things with a sharp edge: a scale, a feather, a claw blade. See [rows](rows.md) |
 | `mesh` | A shape [made elsewhere](import.md) |
 
-- **`blend`** rounds the join with the shapes before it. Give a soft form such as a cheek a large
-  one, and a hard edge such as a brow or a beak a small one.
-- **`subtract`** cuts a shape away, for a nostril, an eye socket or an open mouth.
-- **Nothing thinner than two voxels** survives as clay. Use a `plate`, or give
-  the part [finer clay](clay-detail.md).
-- A mass that follows several bones, such as a belly, is easier as a
-  [volume](volumes-and-membranes.md). For ridges and creases on finished clay, use
-  [sculpting](sculpting.md).
+- `blend` rounds the join to preceding shapes within the part, distinct from host blend. Use less for sharp edges.
+- `subtract` cuts the shell, e.g. a nostril or open mouth.
+- Clay features thinner than two voxels may disappear: use a `plate` or [finer clay](clay-detail.md).
+- Use [volumes](volumes-and-membranes.md) for masses following multiple bones, [sculpting](sculpting.md) for surface edits.
 
 ## Sweep a shape along a line
 
-A `sweep` is one round tube along a smooth line. Use it for a horn, a tusk, a
-tentacle, a spiral shell or a raised ridge, in place of a string of cones.
+A `sweep` makes one curved tube instead of a string of cones.
 
 ```json
 {"type": "sweep", "path": [[0,0,0], [0,0.1,0.02], [0,0.15,0.1]], "r": [0.03, 0.004], "ridges": {"count": 9, "height": 0.15}}

@@ -1,11 +1,7 @@
 # Sculpting the clay
 
-`sculpt` is an ordered list of local edits to the clay: ridges, grooves,
-smoothing, sunken eyes and scars. Each has a name, a place and a reach, and can be
-turned off. The joints stay where they would be without it.
-
-To change the proportions of a whole region, with its eyes and joints, use a
-[cage](cages.md) instead.
+Use an ordered `sculpt` stack for ridges, grooves, smoothing and localized clay edits.
+Each named op can be disabled; joints stay fixed. Use a [cage](cages.md) to move proportions and joints together.
 
 ```json
 "sculpt": {
@@ -173,9 +169,8 @@ sheet for each op, with the surface before and after, the mask, and how far the 
 moved, and `displacement_*.png` for the whole creature. The skin should move only
 inside the mask, and not in the areas around it.
 
-`build`, `check` and `keep` take `--sculpt off` to build without the stack. A build with
-ops takes about twice as long as one without. `--sculpt dense` is a slower way to the
-same result, for testing the program itself.
+`build`, `check` and `keep` take `--sculpt off` to isolate the unsculpted version.
+Ops may roughly double build time. The maintainer-only `--sculpt dense` uses a slower equivalent route.
 
 ## Repair checks
 
@@ -194,8 +189,8 @@ its falloff and three voxels more.
 | `sculpt.contactChanged` | A named contact moved or changed height, or the ground shift moved |
 | `sculpt.weightsEscaped` | Skin weights changed outside every reach |
 
-Each fault names the op and carries a `suggest`: half the strength, or half the falloff
-for a leak. Apply it and build again, more than once if you must.
+Faults identify the op and offer a `suggest` (half strength, or half falloff for a leak).
+Consider that alongside correcting placement, mask bounds, geometry, protection or weights; reducing strength alone may not solve the cause.
 
 - **`sculpt.noEffect`** is a warning: the op moved nothing. Its mask is usually inside the
   clay or off it. A station's `w` and `h` are half the width and height. Find the skin
@@ -223,9 +218,8 @@ the whole `mask`.
 
 ## Fine detail
 
-Sculpting holds shapes two or more voxels wide, at every detail level. Anything
-narrower breaks up. For small scales, short fur and color, add a [material](material.md). It is baked
-into the game textures. For pores and fine wrinkles:
+Clay detail needs at least two voxels; coarse exports may lose it. For small scale/fur patterns and color, use a
+[material](material.md) baked into game textures rather than clay geometry. For pores and fine wrinkles:
 
 - bake a normal map from a finer build, or
 - sculpt in Blender (see the [Blender stage](blender.md)).

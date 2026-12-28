@@ -1,8 +1,7 @@
 # Shape a limb: haunches, shoulders and paddles
 
-A limb's `radii` make a round tube. Real limbs are rarely round. A thigh is deep from front to back and flat from
-side to side, most of it lies behind the bone, and it begins above the hip. A tube looks like a pipe stuck on
-the body, above all when it swings. Give the limb `sections` for its real shape.
+Use `sections` for asymmetric flesh around a limb's bones, instead of the round tube from `radii`.
+For example, a deep haunch extends behind and above the hip.
 
 ```json
 {"uid": "hind", "generator": "chain", "role": "leg",
@@ -30,22 +29,18 @@ Between two sections the shape flows smoothly and never swells past either. The 
 
 ## Make it look alive
 
-1. **Start above the joint.** A first section at -0.3 to -0.6 gives the muscle that covers the hip or the shoulder. It belongs
-   to the limb's first bone and turns with it.
-2. **Put the mass where the muscle is.** On a hind leg that is behind the thigh and high on the shin. Tendon and bone below are
-   thin.
-3. **Let the joint show.** Narrow the sections toward a knee or an elbow and leave the shin its radius.
-4. **Keep the inner side flat,** so that two thighs don't meet.
-5. **Look at it bent:** `rom RECIPE --joints hind_0_L --out DIR` draws the joint both ways.
+A section at -0.3 to -0.6 can cover a hip/shoulder, bound to the first bone.
+Put muscle mass where the anatomy needs it (e.g. behind the thigh and high on the shin),
+narrow around bony joints and keep inner thighs flat.
+`rom RECIPE --joints hind_0_L --out DIR` draws the bend both ways.
 
 ## Let a limb or a head flow into the body
 
-A limb or a head can share one skin with the body and still look stuck on, with a round cap where it begins. Put the joint first, then
-shape the skin over it.
+A fused limb or head can still look stuck on. Keep anatomical pivots separate from skin shaping.
 
 1. **Put the joint where the animal turns.** `mount.depth` places it on a line out from the middle of the body: 0 is the middle and 1 the
-   surface. It moves the joint and not only the skin, so set it for the hip or shoulder you want. A joint near the surface leaves half
-   of a thick thigh standing out as a knob, and real hips and shoulders lie deeper. On a walker, 0.5 to 0.7 is worth a try.
+   surface. This moves the joint, not just skin. A superficial pivot leaves a thick thigh protruding;
+   0.5–0.7 may suit a walker, but fit the actual hip or shoulder.
 2. **If the joint is right, change only the shape.** Carry the muscle over it with [`sections`](#make-it-look-alive) that start above it. A part
    that stands on the surface sinks with [`inset`](creature-assembly.md#seat-a-part-on-the-surface).
 3. **Widen the blend.** `rootBlend` on a limb fills the crease at its root. It is 0.05 units unless you set it, which is narrow on a thick
@@ -61,8 +56,7 @@ globberator render RECIPE --views three_quarter,rear,top,head --out DIR
 globberator render RECIPE --clip walk --views joint:hind_0_L,three_quarter --frames 5 --out DIR
 ```
 
-The outline from above and behind shows a cap at once. If the join is smooth at rest but swivels or caves in as it moves, more blend
-won't help. Look at the joint's place and at the skin's weights, as the next section does.
+Top/rear views expose caps. If a smooth rest join caves in during motion, inspect joint placement and skin weights, not more blend.
 
 ## Let the skin follow a deep swing
 
@@ -102,8 +96,7 @@ for the joints you name:
 - **Name only joints that bend far.** Rings take triangles from the rest of the body. A level has the same count as before and
   keeps only as many rings as it has room for, so a list of every small joint does little for any of them. The most is 24
   joints, counting both sides.
-- **What to expect:** in tests on a shoulder, a hip, an elbow and a knee, a far bend was 15 to 55% nearer to the full skin at 6,000 and
-  2,500 triangles. The form at rest got a little rougher at some joints at 2,500. At 14,000 there is little to gain.
+- **Tradeoff:** preserving a coarse bend can reduce rest-mesh fidelity elsewhere.
 - **What it can't do:** it doesn't change how the skin bends. For a crease or a tear use `skinSpread`, or
   [mend the bend](mend.md).
 - **Look at it:** `build RECIPE.json --out DIR`, then `render --glb DIR/NAME.glb --lod 2 --clip CLIP --frames 8 --wire --out DIR`.
@@ -121,8 +114,8 @@ straight. A dent from [soft skin](soft.md) can settle a little differently.
 
 ## Paddles and other forms
 
-A paddle is the same tool: a small `out` and `in`, and a long `back` that shrinks toward the tip. Keep the thin side above
-one `clay.voxel`, or its edge comes out ragged. [Finer clay](clay-detail.md) on the limb lets it be thinner.
+For a paddle, use small `out`/`in` and long `back` tapering toward the tip.
+Above one voxel is a minimum, not reliable resolution; aim for about three cells across thin edges with [finer clay](clay-detail.md).
 
 For a mass that isn't round the bone, such as a crest or a hump, add a [volume](volumes-and-membranes.md) or a
 [sculpt stroke](sculpting.md). A limb has `sections` or `shapes`, not both.

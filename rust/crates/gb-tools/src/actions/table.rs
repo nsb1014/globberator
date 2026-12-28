@@ -365,7 +365,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("volumes-and-membranes", "parts", "web membrane skin wing bat sail frill muscle belly mass hanging hollow bell pouch caps taper"),
     ("cages", "cages", "too big too small widen narrow lengthen shorten longer shorter thicker thinner length width of the neck whole region head snout legs lattice free form deform proportion reshape scale area"),
     ("sculpting", "sculpt", "mouth line groove ridge wrinkle crease eye socket nostril scar dent fold lip lid surface detail sculpting gouge cracked stone rock bark rough carved cuts"),
-    ("material", "material", "color colour paint pattern stripes spots texture roughness wet shiny fur scales skin look markings"),
+    ("material", "material", "color colour paint pattern stripes spots texture roughness wet shiny fur scales skin look markings bark stone rock"),
     ("rig-controls#separate-objects", "parts.surface", "separate object weapon saddle armor eye own mesh prop loose piece"),
     ("rig-controls#slide-a-part-along-a-line", "parts.params.slide", "slide piston telescoping part moves along a line extend retract"),
     ("rig-controls#keep-weights-within-connected-regions", "skin", "leg moves drags pulls the belly chest wrong skin moves with bone dragged pulled along weights bleed neighbouring influence other leg"),

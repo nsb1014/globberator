@@ -19,7 +19,8 @@ globberator try RECIPE.json --watch --clip trot             # redraw on every sa
   from its rest pose, with room for the tile caption. Close-ups keep their tighter rest framing. A note says when
   the clip's length changed. View names are `side,front,three_quarter,top,rear,head,paw,paw_side,low_side`,
   `part:UID` and `joint:BONE`.
-- **Last pose.** Frames of a one-shot action run from its first pose to its last.
+- **Last pose.** Ordinary clip strips use four frames by default (six with
+  `--paths`), or set `--frames N`. Frames of a one-shot action run from its first pose to its last.
   A loop ends where it starts, so its last frame is left out.
 - **Coarse clay first.** Clay is drawn at twice the recipe's voxel size and the
   sheet says so. Coarse clay loses toes and other small forms. Use `--fine`, or

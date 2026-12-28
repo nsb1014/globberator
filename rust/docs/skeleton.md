@@ -16,7 +16,7 @@ mirror, repeat, bind to a trunk station and carry a limit.
 | `name` | Export name, if it differs from `id` | `id` |
 | `mirror` | Make a left (`_L`) and right (`_R`) copy of this joint's subtree | `false` |
 | `repeat` | `{"count": N, "at": [...], "rotate": [...]}`: N copies, each stepped by `at` and `rotate` | none |
-| `constraint` | A limit, see [constraints](#constraints) | free |
+| `constraint` | A limit, see [constraints](#constraints) | zero allowed motion when undeclared |
 | `radius` | Clay radius at the joint: a rounded cone to each child, or a ball at a leaf. Without it the joint is a bone only | none |
 | `contacts` | Named points in the joint's frame, reported as `NAME.key` | none |
 | `blend` | Smooth blend radius of the joint's clay | 0.02 |
@@ -54,8 +54,11 @@ A mirrored joint is copied across the middle of whatever it hangs from, which on
 trunk isn't the world's. Its limits are mirrored too, so the same angle poses both sides
 alike.
 
-The exported file has the joints' places and motion, but not their axes or limits. `rig
-inspect` and `rig reach` show those.
+The exported file includes a frozen resolved joint motion contract in its scene
+extras (`globberator.jointMotionContract`), including the resolved frames and
+limits. These are not live glTF constraints. `rig inspect` and `rig reach` show
+the recipe's resolved axes and limits; [check --glb](check-glb.md) measures
+the file's actual motion against its frozen contract.
 
 ## Constraints
 

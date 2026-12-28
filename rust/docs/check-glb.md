@@ -16,8 +16,16 @@ globberator check --glb creature.glb --clips idle,walk --out checks
 - **`pass` and `gates`** cover the file's structure, its loops, planted feet and
   ground contact, and pieces that have come loose.
 - **`findings`** are things to look at. They don't fail the check.
-- **`skipped`** lists what only a recipe check can do, such as clipping between
-  body parts, joint limits and range of motion.
+- **`skipped`** lists what needs the recipe, such as clipping between body
+  parts and range-of-motion sweeps.
+- **`jointLimitContract`** reports the actual exported local rotation,
+  translation and scale channels against the frozen joint contract when present.
+  It checks keys, interpolation midpoints and held endpoints; it does not
+  reconstruct skin or surface motion. A malformed contract or measured motion
+  outside the declared range fails, even without loop or ground declarations.
+  A foreign or older GLB without a contract is `unmeasured`, not compliant;
+  this check is listed under `skipped`. Native surface coverage can also be
+  `partial`: see the affected clip rows.
 - **`undeclaredClips`, `partlyDeclaredClips` and `unplayedClips`** list clips the
   checks could not fully judge.
 
@@ -29,7 +37,7 @@ For a file this engine exported, the shared checks give the same results as
 
 ## What counts as a failure
 
-A file is held only to what it says about itself. Our exports record which clips
+Beyond structural validity, physical checks are held to what the file declares. Our exports record which clips
 loop, which stand on the ground and how coarse the clay was, so a clip that
 breaks its loop or sinks fails.
 

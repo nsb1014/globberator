@@ -16,11 +16,19 @@ reused in every clip.
     "raise": {"moves": {"row:crest.rotation": {"first": [[0, 0, 0, 0], [1, 40, 0, 0]], "last": [[0, 0, 0, 0], [1, 70, 0, 0]]}}}
   },
   "clips": {
-    "stretch": {"length": 2, "loop": true, "tracks": {"driver:fold": [[0, 1], [1, 0], [2, 1]]}},
-    "flap": {"base": "fly", "overlay": {"driver:fold": [[0, 0.3], [0.2, 0], [0.7, 0], [1, 0.3]]}}
+    "stretch": {"from": "rest", "ground": false, "length": 2, "loop": true, "tracks": {"driver:fold": [[0, 1], [1, 0], [2, 1]]}},
+    "partial_fold": {"from": "rest", "ground": false, "length": 1, "loop": true, "tracks": {"driver:fold": [[0, 0.3], [0.2, 0], [0.7, 0], [1, 0.3]], "driver:raise": [[0, 0], [0.5, 1], [1, 0]]}}
   }
 }
 ```
+
+This fragment assumes a mirrored three-segment limb named `wing`, jointed
+paired row `quill`, and jointed row `crest`. Declare the intended ranges of
+every driven joint first (see [constraints](skeleton.md#constraints)). Use
+resolved exact joint names for the row pieces; the mirrored Y rotation has
+opposite signs on the two sides. The limb needs swing/twist or explicitly
+framed free constraints that cover the authored directions. A driver does
+not authorize motion merely by naming a joint.
 
 ## Moves
 
@@ -51,11 +59,14 @@ is mirrored. `driver:fold` moves both sides, and `driver:fold_L` or `driver:fold
   limb was doing, and other moves add to it.
 - Drivers run after the clip's own tracks and before typed ops, springs and holds.
 - The value eases between its keys. Moves follow the value in proportion.
-- A `wing` limb folds itself on the ground. To let a driver do it from fully open, set
-  the limb's `articulation.poses` to `{"stand": "rest", "move": "rest", "air": "rest"}`.
+- A direct clip from rest has no automatic wing motion. When using an explicitly
+  requested procedural support route that folds a wing, set its
+  `articulation.poses` to `{"stand": "rest", "move": "rest", "air": "rest"}`
+  if the driver should handle folding.
 - The report lists each clip's drivers with their lowest and highest values.
 
-A pose does not enforce `bendLimits` or keep a limb out of the body. Give one clip the
+The driver pose is not a limit-constrained solve and does not keep a limb out
+of the body. The baked result still has to respect the declared joint intent. Give one clip the
 driver's whole range and run `check`, which reports clipping, stretched skin and anything
 below the floor along the way. A long limb often dips halfway through. Add a move that lifts it
 there and is zero at both ends:

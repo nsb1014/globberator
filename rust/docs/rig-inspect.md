@@ -1,6 +1,6 @@
 # Inspect the rig before editing
 
-Run `globberator rig inspect RECIPE --out DIR [--joints BONE,...] [--top 4]`.
+Run `globberator rig inspect RECIPE --out DIR [--joints BONE,...] [--top 4] [--map-only]`.
 Use the numbered skeleton to find a joint, then use its name in `--joints`
 or an edit. For example, inspect both elbows of a four-legged recipe.
 

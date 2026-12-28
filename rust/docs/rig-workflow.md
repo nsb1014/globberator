@@ -38,7 +38,7 @@ an arm built against the chest or a thigh against its neighbor drags that skin a
 globberator rig inspect work/recipe.json --out work/initial
 ```
 
-[Inspect](rig-inspect.md) produces four sheets without recording any animation.
+[Inspect](rig-inspect.md) produces rest and articulation sheets without recording any animation.
 Check the silhouette in clay, map the numbered joints to the joint table,
 verify which surfaces each bone owns, then look at the isolated bends.
 

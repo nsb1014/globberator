@@ -35,13 +35,25 @@ right. Look at the frames before and after, then choose:
 - **Squeezed or stretched skin:** a patch of at least four triangles, below half its area
   at rest or stretched more than 1.7 times. It is a warning from 0.3 of the area or 2.5
   times the length. Every key is looked at.
-- **Clipping:** at least three points of one bone's skin, on one frame, that are a voxel or
-  more inside another's. Clips are looked at 15 times a second.
+- **Clipping:** at least three newly buried vertices with confirmed ray hits and
+  median depth at least the smaller of one clay voxel or 1% of body height.
+  Ordinary events group by unordered source-region pair (bone pair within one
+  region); the deepest qualifying directed bone group supplies the representative
+  depth when available. The ground threshold is still one voxel. Declared folds
+  retain their own bone-specific limits. Clips are sampled 15 times a second,
+  at least six samples per clip. Ordinary collision warnings are advisory:
+  a single qualifying sample at 5% of height or deeper warns. Shallower
+  events also warn when qualifying depths affect at least 10% of either
+  participant's rest surface (bone area for same-region pairs), or 0.5% for
+  distinct regions not joined by a mesh edge at rest. These area-based
+  alternatives require at least 0.1 s and 10% of the clip in qualifying
+  samples, not the span from first to last.
 - **Skin that is one with the body at rest** is found by `check`, and joints bent as far as
   they go by [`rom`](rig-pose.md). Neither needs a clip.
 
-A clip has at most one finding of each kind for stretched skin, and 12 for clipping. Fix
-those and look again.
+The sheet shows up to `--top` findings across clips, prioritizing violated
+declarations and then advisory findings. The clipping diagnostics retain all
+qualifying events, not a fixed count per clip.
 
 ## Declare intentional deformations
 

@@ -163,42 +163,51 @@ impl ShadowMap {
 #[derive(Clone, Copy)]
 struct Bg { c: [f32; 3], g: [f32; 3] }
 
-/// Ground and grid depend only on the camera: computed once and reused while
-/// the camera stays put (every frame of a video).
+const CACHED_SAMPLES: usize = 4_194_304;
+const DRAW_TARGET: usize = 1 << 30;
+const SHADOW_BYTES: usize = 2048 * 2048 * size_of::<f32>();
+
+fn cached_background(samples: usize) -> bool { samples <= CACHED_SAMPLES }
+
+/// Exact same sample function in the small shared cache and in the large drawing loop.
 #[allow(clippy::too_many_arguments)]
-fn background(cam: &Camera, w: usize, h: usize, aspect: f64, tanh: f64, fwd: V3, right: V3, up: V3, opts: &Options) -> Arc<Vec<Bg>> {
+fn background_sample(x: usize, y: usize, cam: &Camera, w: usize, h: usize, aspect: f64, tanh: f64, fwd: V3, right: V3, up: V3, opts: &Options) -> Bg {
+    let sx = ((x as f64 + 0.5) / w as f64 * 2.0 - 1.0) * tanh * aspect;
+    let sy = (1.0 - (y as f64 + 0.5) / h as f64 * 2.0) * tanh;
+    let dir = norm(add(add(fwd, scale(right, sx)), scale(up, sy)));
+    let mut c = BG;
+    let mut g = [f32::NAN; 3];
+    if opts.ground && dir[1] < -1e-6 {
+        let t = -cam.eye[1] / dir[1];
+        let gp = add(cam.eye, scale(dir, t));
+        if gp[0].abs() <= 2.0 && gp[2].abs() <= 2.0 && t < cam.far {
+            if opts.grid > 0.0 {
+                let px_world = t * 2.0 * tanh / h as f64 * 1.2;
+                let line = |v: f64| { let m = (v / opts.grid).round() * opts.grid; (v - m).abs() < px_world * 0.6 };
+                if line(gp[0]) || line(gp[2]) {
+                    let center = gp[0].abs() < px_world || gp[2].abs() < px_world;
+                    let gc = if center { 0.3185 } else { 0.4969 };
+                    for k in 0..3 { c[k] = c[k] * 0.65 + gc * 0.35; }
+                }
+            }
+            g = gp.map(|v| v as f32);
+        }
+    }
+    Bg { c, g }
+}
+
+fn background(cam: &Camera, w: usize, h: usize, opts: &Options, sample: impl Fn(usize,usize) -> Bg + Sync) -> Option<Arc<Vec<Bg>>> {
     static CACHE: std::sync::Mutex<Option<(Vec<u64>, Arc<Vec<Bg>>)>> = std::sync::Mutex::new(None);
+    if !cached_background(w * h) {
+        CACHE.lock().unwrap().take();
+        return None;
+    }
     let key: Vec<u64> = [cam.eye[0], cam.eye[1], cam.eye[2], cam.target[0], cam.target[1], cam.target[2], cam.fov_deg, cam.far, opts.grid, w as f64, h as f64, opts.ground as u8 as f64]
         .iter().map(|v| v.to_bits()).collect();
-    if let Some((k, v)) = &*CACHE.lock().unwrap() { if *k == key { return v.clone(); } }
-    let px: Vec<Bg> = (0..w * h).into_par_iter().map(|i| {
-        let (x, y) = (i % w, i / w);
-        let sx = ((x as f64 + 0.5) / w as f64 * 2.0 - 1.0) * tanh * aspect;
-        let sy = (1.0 - (y as f64 + 0.5) / h as f64 * 2.0) * tanh;
-        let dir = norm(add(add(fwd, scale(right, sx)), scale(up, sy)));
-        let mut c = BG;
-        let mut g = [f32::NAN; 3];
-        if opts.ground && dir[1] < -1e-6 {
-            let t = -cam.eye[1] / dir[1];
-            let gp = add(cam.eye, scale(dir, t));
-            if gp[0].abs() <= 2.0 && gp[2].abs() <= 2.0 && t < cam.far {
-                if opts.grid > 0.0 {
-                    let px_world = t * 2.0 * tanh / h as f64 * 1.2;
-                    let line = |v: f64| { let m = (v / opts.grid).round() * opts.grid; (v - m).abs() < px_world * 0.6 };
-                    if line(gp[0]) || line(gp[2]) {
-                        let center = gp[0].abs() < px_world || gp[2].abs() < px_world;
-                        let gc = if center { 0.3185 } else { 0.4969 };
-                        for k in 0..3 { c[k] = c[k] * 0.65 + gc * 0.35; }
-                    }
-                }
-                g = gp.map(|v| v as f32);
-            }
-        }
-        Bg { c, g }
-    }).collect();
-    let px = Arc::new(px);
-    *CACHE.lock().unwrap() = Some((key, px.clone()));
-    px
+    if let Some((k,v)) = &*CACHE.lock().unwrap() { if *k == key { return Some(v.clone()); } }
+    let px = Arc::new((0..w*h).into_par_iter().map(|i| sample(i % w, i / w)).collect());
+    *CACHE.lock().unwrap() = Some((key, Arc::clone(&px)));
+    Some(px)
 }
 
 /// Twice the screen-space area (y down): negative for front faces (CCW in the world).
@@ -243,17 +252,57 @@ thread_local! {
     static SHADE: std::cell::RefCell<Vec<[f32; 3]>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Working-set target, not a scene-size limit. Include retained output pixels,
+/// shadow map and cache (including a camera change); input geometry is not a raster budget.
+fn fixed_bytes(opts: &Options) -> usize {
+    let pixels = opts.width.saturating_mul(opts.height);
+    let ss = opts.supersample.max(1);
+    let samples = pixels.saturating_mul(ss).saturating_mul(ss);
+    pixels.saturating_mul(3)
+        .saturating_add(if opts.shadows { SHADOW_BYTES } else { 0 })
+        .saturating_add(if cached_background(samples) { 2 * samples * size_of::<Bg>() } else { 0 })
+}
+
+fn one_row(opts: &Options) -> usize {
+    let ss = opts.supersample.max(1);
+    opts.width.saturating_mul(ss).saturating_mul(ss)
+        .saturating_mul(size_of::<GPix>() + size_of::<[f32;3]>()).max(1)
+}
+
+/// Rows per band (normally 16), maximum simultaneously live band buffers.
+fn band_plan(opts: &Options, target: usize) -> (usize,usize) {
+    let available = target.saturating_sub(fixed_bytes(opts));
+    let row = one_row(opts);
+    let rows = (available / row).clamp(1,16);
+    (rows, (available / row.saturating_mul(rows)).max(1))
+}
+
+pub fn video_batch_size(opts: &Options) -> usize {
+    let bytes = fixed_bytes(opts).saturating_add(one_row(opts).saturating_mul(16))
+        .saturating_add(opts.width.saturating_mul(opts.height).saturating_mul(3)); // encoder copy
+    (DRAW_TARGET / bytes.max(1)).clamp(1,16)
+}
+
+pub fn render_video_frame(meshes: &[RenderMesh], cam: &Camera, opts: &Options, batch: usize) -> Image {
+    let rgb = opts.width.saturating_mul(opts.height).saturating_mul(3);
+    render_projection(meshes, cam, opts, None, (DRAW_TARGET / batch.max(1)).saturating_sub(rgb))
+}
+
+// Callers may be accumulating a sheet while drawing; all its retained RGB tiles
+// together fit the final checked sheet size. Budget conservatively even for a single view.
+const SHEET_DRAW_TARGET: usize = DRAW_TARGET - 3 * crate::picture_size::MAX_PIXELS;
+
 pub fn render(meshes: &[RenderMesh], cam: &Camera, opts: &Options) -> Image {
-    render_projection(meshes, cam, opts, None)
+    render_projection(meshes, cam, opts, None, SHEET_DRAW_TARGET)
 }
 
 /// Parallel rays over a vertical extent in scene units. The ground grid is
 /// perspective-only. From directly above, screen up is -Z and right is +X.
 pub fn render_orthographic(meshes: &[RenderMesh], cam: &Camera, opts: &Options, height: f64) -> Image {
-    render_projection(meshes, cam, &Options { ground: false, ..opts.clone() }, Some(height))
+    render_projection(meshes, cam, &Options { ground: false, ..opts.clone() }, Some(height), SHEET_DRAW_TARGET)
 }
 
-fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>) -> Image {
+fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize) -> Image {
     let ss = opts.supersample.max(1);
     let (w, h) = (opts.width * ss, opts.height * ss);
     let aspect = opts.width as f64 / opts.height as f64;
@@ -271,7 +320,8 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
         let y = dot(d, up) * f / divisor;
         [(x * 0.5 + 0.5) * w as f64, (0.5 - y * 0.5) * h as f64, z]
     }).collect()).collect();
-    let band = 16 * ss;
+    let (output_rows, max_workers) = band_plan(opts, target);
+    let band = output_rows * ss;
     let nb = h.div_ceil(band);
     // Bin triangles to row bands once (in mesh, triangle order: depth ties stay deterministic).
     let mut bins: Vec<Vec<(u32, u32)>> = vec![vec![]; nb];
@@ -295,97 +345,116 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
     let shadow = if opts.shadows { Some(ShadowMap::build(meshes, light, 2048)) } else { None };
     let bias = shadow.as_ref().map_or(0.0, |s| 2.0 * s.half * 2.5 / s.res as f64);
     let tanh = 1.0 / f;
-    let bgs = background(cam, w, h, aspect, tanh, fwd, right, up, opts);
-    let bgs = &bgs[..];
-    let shade = |x: usize, y: usize, p: GPix| -> [f32; 3] {
-        if p.mesh != u16::MAX {
-            let m = &meshes[p.mesh as usize];
-            let t = &m.indices[3 * p.tri as usize..3 * p.tri as usize + 3];
-            let bw = p.bary().map(|v| v as f64);
-            let at = |arr: &[f32], s: usize, k: usize| bw[0] * arr[s * t[0] as usize + k] as f64 + bw[1] * arr[s * t[1] as usize + k] as f64 + bw[2] * arr[s * t[2] as usize + k] as f64;
-            let pos = [at(&m.positions, 3, 0), at(&m.positions, 3, 1), at(&m.positions, 3, 2)];
-            let mut n = norm([at(&m.normals, 3, 0), at(&m.normals, 3, 1), at(&m.normals, 3, 2)]);
-            let mut albedo = if m.colors.is_empty() { [0.26; 3] } else { [at(&m.colors, 3, 0), at(&m.colors, 3, 1), at(&m.colors, 3, 2)] };
-            let mut occ = 1.0;
-            if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
-                let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
-                albedo = tex.base.texel(u, v).map(|c| c as f64);
-                if let Some(o) = &tex.occlusion { occ = o.texel(u, v) as f64; }
-                if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
-                    let tn = nm.texel(u, v);
-                    let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
-                    let tt = norm(sub(t0, scale(n, dot(t0, n))));
-                    let bt = scale(cross(n, tt), tg[4 * t[0] as usize + 3] as f64);
-                    n = norm(add(add(scale(tt, tn[0] as f64), scale(bt, tn[1] as f64)), scale(n, tn[2] as f64)));
-                }
+    let sample = |x,y| background_sample(x, y, cam, w, h, aspect, tanh, fwd, right, up, opts);
+    let bgs = background(cam, w, h, opts, &sample);
+    let shade_mesh = |p: GPix| -> [f32; 3] {
+        let m = &meshes[p.mesh as usize];
+        let t = &m.indices[3 * p.tri as usize..3 * p.tri as usize + 3];
+        let bw = p.bary().map(|v| v as f64);
+        let at = |arr: &[f32], s: usize, k: usize| bw[0] * arr[s * t[0] as usize + k] as f64 + bw[1] * arr[s * t[1] as usize + k] as f64 + bw[2] * arr[s * t[2] as usize + k] as f64;
+        let pos = [at(&m.positions, 3, 0), at(&m.positions, 3, 1), at(&m.positions, 3, 2)];
+        let mut n = norm([at(&m.normals, 3, 0), at(&m.normals, 3, 1), at(&m.normals, 3, 2)]);
+        let mut albedo = if m.colors.is_empty() { [0.26; 3] } else { [at(&m.colors, 3, 0), at(&m.colors, 3, 1), at(&m.colors, 3, 2)] };
+        let mut occ = 1.0;
+        if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
+            let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
+            albedo = tex.base.texel(u, v).map(|c| c as f64);
+            if let Some(o) = &tex.occlusion { occ = o.texel(u, v) as f64; }
+            if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
+                let tn = nm.texel(u, v);
+                let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
+                let tt = norm(sub(t0, scale(n, dot(t0, n))));
+                let bt = scale(cross(n, tt), tg[4 * t[0] as usize + 3] as f64);
+                n = norm(add(add(scale(tt, tn[0] as f64), scale(bt, tn[1] as f64)), scale(n, tn[2] as f64)));
             }
-            if let Some(hv) = &m.heat { albedo = heat_ramp((bw[0] * hv[t[0] as usize] as f64 + bw[1] * hv[t[1] as usize] as f64 + bw[2] * hv[t[2] as usize] as f64) as f32).map(|c| c as f64); }
-            // Face the camera (closed meshes; guards interpolated normals at silhouettes).
-            let view = if ortho.is_some() { scale(fwd, -1.) } else { norm(sub(cam.eye, pos)) };
-            if dot(n, view) < 0.0 { n = norm(add(n, scale(view, -1.2 * dot(n, view)))); }
-            let hemi = lerp3(GROUND_LIGHT, SKY, 0.5 * n[1] + 0.5);
-            let lit = shadow.as_ref().map_or(1.0, |s| s.lit(add(pos, scale(n, bias)), bias));
-            let ndl = dot(n, light).max(0.0);
-            let hv = norm(add(light, view));
-            let spec = 0.04 * { let x = dot(n, hv).max(0.0); let x3 = x * x * x; let x6 = x3 * x3; x6 * x6 } * ndl * lit * 2.2;
-            let k = std::f64::consts::FRAC_1_PI;
-            let mut out = [0, 1, 2].map(|c| (albedo[c] * (hemi[c] * 1.6 * occ + 2.2 * ndl * lit) * k + spec) as f32);
-            if opts.wire && p.bary().iter().cloned().fold(1.0f32, f32::min) < 0.04 { out = out.map(|v| v * 0.35); }
-            out
-        } else {
-            // Background: ground plane y = 0 with grid (cached per camera) and shadow.
-            let bgp = bgs[y * w + x];
-            let mut c = bgp.c;
-            if let (Some(s), false) = (&shadow, bgp.g[0].is_nan()) {
-                let gp = bgp.g.map(|v| v as f64);
-                let l = s.lit(add(gp, [0.0, bias, 0.0]), bias);
-                for k in 0..3 { c[k] *= (1.0 - 0.18 * (1.0 - l)) as f32; }
-            }
-            c
         }
+        if let Some(hv) = &m.heat { albedo = heat_ramp((bw[0] * hv[t[0] as usize] as f64 + bw[1] * hv[t[1] as usize] as f64 + bw[2] * hv[t[2] as usize] as f64) as f32).map(|c| c as f64); }
+        // Face the camera (closed meshes; guards interpolated normals at silhouettes).
+        let view = if ortho.is_some() { scale(fwd, -1.) } else { norm(sub(cam.eye, pos)) };
+        if dot(n, view) < 0.0 { n = norm(add(n, scale(view, -1.2 * dot(n, view)))); }
+        let hemi = lerp3(GROUND_LIGHT, SKY, 0.5 * n[1] + 0.5);
+        let lit = shadow.as_ref().map_or(1.0, |s| s.lit(add(pos, scale(n, bias)), bias));
+        let ndl = dot(n, light).max(0.0);
+        let hv = norm(add(light, view));
+        let spec = 0.04 * { let x = dot(n, hv).max(0.0); let x3 = x * x * x; let x6 = x3 * x3; x6 * x6 } * ndl * lit * 2.2;
+        let k = std::f64::consts::FRAC_1_PI;
+        let mut out = [0, 1, 2].map(|c| (albedo[c] * (hemi[c] * 1.6 * occ + 2.2 * ndl * lit) * k + spec) as f32);
+        if opts.wire && p.bary().iter().cloned().fold(1.0f32, f32::min) < 0.04 { out = out.map(|v| v * 0.35); }
+        out
+    };
+    let shade_background = |bgp: Bg| {
+        let mut c = bgp.c;
+        if let (Some(s), false) = (&shadow, bgp.g[0].is_nan()) {
+            let gp = bgp.g.map(|v| v as f64);
+            let l = s.lit(add(gp, [0.0, bias, 0.0]), bias);
+            for k in 0..3 { c[k] *= (1.0 - 0.18 * (1.0 - l)) as f32; }
+        }
+        c
     };
     let empty = GPix { depth: f32::INFINITY, mesh: u16::MAX, tri: 0, b: [0.0; 2] };
     let (ow, oh) = (opts.width, opts.height);
     let inv = 1.0 / (ss * ss) as f32;
     let mut px = vec![[0u8; 3]; ow * oh];
-    px.par_chunks_mut(ow * (band / ss)).enumerate().for_each(|(bi, out)| {
+    let draw = |bi: usize, out: &mut [[u8;3]], g: &mut Vec<GPix>, lin: &mut Vec<[f32;3]>| {
         let (y0, y1) = (bi * band, ((bi + 1) * band).min(h));
         let rows_n = y1 - y0;
-        GBUF.with(|gc| SHADE.with(|lc| {
-            let (mut g, mut lin) = (gc.borrow_mut(), lc.borrow_mut());
-            g.clear();
-            g.resize(w * rows_n, empty);
-            for &(mi, ti) in &bins[bi] {
-                let (m, sc) = (&meshes[mi as usize], &screen[mi as usize]);
-                let t = &m.indices[3 * ti as usize..3 * ti as usize + 3];
-                let (a, b, c) = (sc[t[0] as usize], sc[t[1] as usize], sc[t[2] as usize]);
-                raster_tri(a, b, c, w, h, y0, y1, |x, y, s| {
-                    let (z, weights) = if ortho.is_some() {
-                        (s[0]*a[2] + s[1]*b[2] + s[2]*c[2], [s[0], s[1]])
-                    } else {
-                        // Perspective-correct barycentrics.
-                        let (p0, p1, p2) = (s[0] / a[2], s[1] / b[2], s[2] / c[2]);
-                        let sum = p0 + p1 + p2;
-                        (1.0 / sum, [p0 / sum, p1 / sum])
-                    };
-                    let px = &mut g[(y - y0) * w + x];
-                    if (z as f32) < px.depth {
-                        *px = GPix { depth: z as f32, mesh: mi as u16, tri: ti, b: weights.map(|v| v as f32) };
-                    }
-                });
-            }
-            lin.clear();
-            lin.extend((0..w * rows_n).map(|i| shade(i % w, y0 + i / w, g[i])));
-            // Average supersamples in linear light, then encode once.
-            for (oy, orow) in out.chunks_mut(ow).enumerate() {
-                for (ox, o) in orow.iter_mut().enumerate() {
-                    let mut acc = [0f32; 3];
-                    for dy in 0..ss { let r = &lin[(oy * ss + dy) * w..]; for dx in 0..ss { let p = r[ox * ss + dx]; for k in 0..3 { acc[k] += p[k]; } } }
-                    *o = acc.map(|v| lin_to_srgb_fast(v * inv));
+        g.clear();
+        g.resize(w * rows_n, empty);
+        for &(mi, ti) in &bins[bi] {
+            let (m, sc) = (&meshes[mi as usize], &screen[mi as usize]);
+            let t = &m.indices[3 * ti as usize..3 * ti as usize + 3];
+            let (a, b, c) = (sc[t[0] as usize], sc[t[1] as usize], sc[t[2] as usize]);
+            raster_tri(a, b, c, w, h, y0, y1, |x, y, s| {
+                let (z, weights) = if ortho.is_some() {
+                    (s[0]*a[2] + s[1]*b[2] + s[2]*c[2], [s[0], s[1]])
+                } else {
+                    // Perspective-correct barycentrics.
+                    let (p0, p1, p2) = (s[0] / a[2], s[1] / b[2], s[2] / c[2]);
+                    let sum = p0 + p1 + p2;
+                    (1.0 / sum, [p0 / sum, p1 / sum])
+                };
+                let px = &mut g[(y - y0) * w + x];
+                if (z as f32) < px.depth {
+                    *px = GPix { depth: z as f32, mesh: mi as u16, tri: ti, b: weights.map(|v| v as f32) };
                 }
+            });
+        }
+        lin.clear();
+        // Select the cached path once per band, not once per sample. The cached
+        // band and G-buffer have identical layout: no coordinate division or lookup branch.
+        if let Some(bgs) = &bgs {
+            lin.extend(g.iter().zip(&bgs[y0*w..y1*w]).map(|(&p,&b)| {
+                if p.mesh == u16::MAX { shade_background(b) } else { shade_mesh(p) }
+            }));
+        } else {
+            lin.extend(g.iter().enumerate().map(|(i,&p)| {
+                if p.mesh == u16::MAX { shade_background(sample(i % w,y0+i/w)) } else { shade_mesh(p) }
+            }));
+        }
+        // Average supersamples in linear light, then encode once.
+        for (oy, orow) in out.chunks_mut(ow).enumerate() {
+            for (ox, o) in orow.iter_mut().enumerate() {
+                let mut acc = [0f32; 3];
+                for dy in 0..ss { let r = &lin[(oy * ss + dy) * w..]; for dx in 0..ss { let p = r[ox * ss + dx]; for k in 0..3 { acc[k] += p[k]; } } }
+                *o = acc.map(|v| lin_to_srgb_fast(v * inv));
             }
-        }));
-    });
+        }
+    };
+    let chunk = ow * output_rows;
+    let workers = rayon::current_num_threads();
+    if max_workers >= workers {
+        px.par_chunks_mut(chunk).enumerate().for_each(|(bi,out)| {
+            GBUF.with(|g| SHADE.with(|l| draw(bi, out, &mut g.borrow_mut(), &mut l.borrow_mut())));
+        });
+    } else {
+        // Each group reuses its own buffers across adjacent bands, then releases them:
+        // rotating worker identities must not accumulate one large pair per pool thread.
+        let bands = nb.div_ceil(max_workers);
+        px.par_chunks_mut(chunk.saturating_mul(bands)).enumerate().for_each(|(gi,group)| {
+            let (mut g, mut l) = (Vec::new(),Vec::new());
+            for (i,out) in group.chunks_mut(chunk).enumerate() { draw(gi*bands+i,out,&mut g,&mut l); }
+        });
+    }
     Image { w: ow, h: oh, px }
 }
 
@@ -442,5 +511,41 @@ mod png_maps {
             assert_eq!(maps.normal.as_ref().unwrap().texel(u, v), [(10 * ids[1]) as f32 / 127.5 - 1., 128. / 127.5 - 1., 1.]);
             assert_eq!(maps.occlusion.as_ref().unwrap().texel(u, v), (10 * ids[2]) as f32 / 255.);
         }
+    }
+}
+
+#[cfg(test)]
+mod raster_working_set {
+    use super::*;
+
+    #[test]
+    fn threshold_is_inclusive_and_band_target_never_refuses_a_picture() {
+        assert!(cached_background(CACHED_SAMPLES - 1));
+        assert!(cached_background(CACHED_SAMPLES));
+        assert!(!cached_background(CACHED_SAMPLES + 1));
+        let normal = Options::default();
+        assert!(cached_background(normal.width * normal.height * normal.supersample.pow(2)));
+        for (w,h) in [(8000,6000), (crate::picture_size::MAX_PIXELS,1)] {
+            let opts = Options { width:w, height:h, ..Default::default() };
+            assert!(crate::picture_size::raster(w,h,2).is_ok());
+            assert_eq!(band_plan(&opts,0), (1,1));
+        }
+        let large = Options { width:8000, height:6000, ..Default::default() };
+        let (rows,bands) = band_plan(&large,SHEET_DRAW_TARGET);
+        assert!(fixed_bytes(&large) + rows*bands*one_row(&large) <= SHEET_DRAW_TARGET);
+        assert!(video_batch_size(&large) < 16);
+    }
+
+    #[test]
+    fn narrower_bands_preserve_triangle_rasterization_and_supersampling() {
+        let mesh = RenderMesh { positions:vec![-0.4,0.,0., 0.4,0.,0., 0.,0.8,0.],
+            normals:[0.,0.,1.].repeat(3), indices:vec![0,1,2], ..Default::default() };
+        let cam = Camera { eye:[0.,0.5,1.8], target:[0.,0.3,0.], fov_deg:30., near:0.01, far:10. };
+        let opts = Options { width:97,height:65,wire:true,..Default::default() };
+        let mesh = [mesh];
+        let full = render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET);
+        let one_row = render_projection(&mesh,&cam,&opts,None,0);
+        assert!(full.px.iter().any(|p| *p != full.px[0]));
+        assert_eq!(full.px,one_row.px);
     }
 }

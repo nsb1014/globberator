@@ -19,7 +19,7 @@ pub fn raster(w: usize, h: usize, ss: usize) -> Result<()> {
     picture(w,h,"--size")?;
     let valid = w.checked_mul(ss).zip(h.checked_mul(ss))
         .and_then(|(w,h)| w.checked_mul(h))
-        // The current supersampled background has six f32 per pixel.
+        // Preserve the checked addressability of one six-f32 sample per AA location.
         .and_then(|n| n.checked_mul(24)).is_some_and(|n| n <= isize::MAX as usize);
     ensure!(ss>0 && valid, "--size {w}x{h} with {ss}x supersampling exceeds addressable picture size; limit {} bytes; lower --size",isize::MAX);
     Ok(())

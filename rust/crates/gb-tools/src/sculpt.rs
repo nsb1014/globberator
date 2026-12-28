@@ -437,6 +437,8 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
     let f = out.join("displacement_sheet.png");
     sheet.save(&f)?;
     files.push(f.display().to_string());
+    drop(sheet);
+    drop(tiles); // do not retain the three-view sheet while accumulating an op sheet
     let selected: Vec<_> = asset.layout.sculpt_entries.iter()
         .filter(|e| only.is_none_or(|id| e.name == id || e.name.trim_end_matches("_L").trim_end_matches("_R") == id))
         .map(|e| (e, asset.layout.sculpt.iter().find(|s| s.name == e.name))).collect();
@@ -468,13 +470,12 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
         let local = mine.iter().cloned().fold(0.0, f64::max);
         let dheat: Vec<f32> = mine.iter().map(|d| (d / local.max(1e-9)).min(1.0) as f32).collect();
         let tiles = vec![
-            ("before".to_string(), render(&scene(base, None)?, &cam, &opts)),
-            ("after".to_string(), render(&scene(&asset, None)?, &cam, &opts)),
-            ("mask weight".to_string(), render(&scene(base, Some(mask))?, &cam, &opts)),
-            (format!("displacement (max {local:.4})"), render(&scene(&asset, Some(dheat))?, &cam, &opts)),
+            ("before".to_string(), render(&scene(base, None)?, &cam, &opts).downsample(2)),
+            ("after".to_string(), render(&scene(&asset, None)?, &cam, &opts).downsample(2)),
+            ("mask weight".to_string(), render(&scene(base, Some(mask))?, &cam, &opts).downsample(2)),
+            (format!("displacement (max {local:.4})"), render(&scene(&asset, Some(dheat))?, &cam, &opts).downsample(2)),
         ];
-        let small: Vec<(String, gb_render::Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-        let sheet = contact_sheet(&small, 4, Some(&format!("{} ({})", e.name, e.op)))?;
+        let sheet = contact_sheet(&tiles, 4, Some(&format!("{} ({})", e.name, e.op)))?;
         let f = out.join(leaves.next().unwrap());
         sheet.save(&f)?;
         files.push(f.display().to_string());

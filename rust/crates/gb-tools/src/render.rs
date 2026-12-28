@@ -269,7 +269,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let f = out.join(leaves.next().unwrap());
                 img.save(&f)?;
                 files.push(f.display().to_string());
-                tiles.push((view.clone(), img));
+                tiles.push((view.clone(), img.downsample(2)));
             }
             Some(c) => {
                 let d = src.duration(c)?;
@@ -280,10 +280,9 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                     let f = out.join(leaves.next().unwrap());
                     img.save(&f)?;
                     files.push(f.display().to_string());
-                    strip.push((format!("{c} {:.2}s", t), img));
+                    strip.push((format!("{c} {:.2}s", t), img.downsample(2)));
                 }
-                let small: Vec<(String, Image)> = strip.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-                let sheet = contact_sheet(&small, small.len().min(4), Some(&format!("{view} / {c}")))?;
+                let sheet = contact_sheet(&strip, strip.len().min(4), Some(&format!("{view} / {c}")))?;
                 let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
                 files.push(f.display().to_string());
@@ -292,8 +291,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     }
     let mut sheet_file = Value::Null;
     if !tiles.is_empty() {
-        let small: Vec<(String, Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-        let sheet = contact_sheet(&small, 3.min(small.len()), None)?;
+        let sheet = contact_sheet(&tiles, 3.min(tiles.len()), None)?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
@@ -320,20 +318,19 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
         total=total.checked_add(n).ok_or_else(||anyhow!("video frame count for {c} exceeds {} addressable frames; lower --seconds or --fps",usize::MAX))?;
         plan.push((c,d,n));
     }
-    let job_limit=isize::MAX as usize/std::mem::size_of::<(&str,f64)>();
-    anyhow::ensure!(total<=job_limit,"video requested {total} frames; addressable frame-job limit is {job_limit}; lower --seconds or --fps");
     let t0=std::time::Instant::now();
-    let mut jobs=Vec::<(&str,f64)>::new();
-    jobs.try_reserve_exact(total).map_err(|_|anyhow!("video requested {total} frames, exceeding the available frame-job capacity; lower --seconds or --fps"))?;
-    for (c,d,n) in plan { for i in 0..n { jobs.push((c.as_str(), (i as f64 / fps) % d)); } }
-    let a=RenderArgs {width:w,height:h,..Default::default()};
+    let opts = Options { width:w, height:h, ..Default::default() };
     let cam=frame_for(src,view,w,h)?;
-    // Render frames in parallel chunks; stream them to ffmpeg in order.
+    let batch = gb_render::raster::video_batch_size(&opts);
+    let mut jobs = plan.into_iter().flat_map(|(c,d,n)|
+        (0..n).map(move |i| (c.as_str(), (i as f64 / fps) % d)));
     let mut enc = video::Mp4Writer::new(w, h, fps, out)?;
-    for chunk in jobs.chunks(16) {
+    loop {
+        let chunk: Vec<_> = jobs.by_ref().take(batch).collect();
+        if chunk.is_empty() { break; }
         let imgs: Vec<Result<Image>> = chunk.par_iter().map(|&(c, t)| {
             let scene = src.scene(Some(c), t, None)?;
-            let mut img = render(&scene.meshes, &cam, &Options { width: a.width, height: a.height, ..Default::default() });
+            let mut img = gb_render::raster::render_video_frame(&scene.meshes, &cam, &opts, chunk.len());
             if label { img.fill(0, 0, c.len() * 18 + 16, 34, [255, 255, 255]); img.text(8, 6, c, 3, [30, 30, 30]); }
             Ok(img)
         }).collect();

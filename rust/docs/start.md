@@ -34,8 +34,8 @@ When a version looks right, keep it for background checking:
 
 ```sh
 globberator keep RECIPE
-globberator kept RECIPE --id 0002 --wait
-globberator kept RECIPE --id 0002 --deliver DIR
+globberator kept RECIPE --id 0001 --wait
+globberator kept RECIPE --id 0001 --deliver DIR
 ```
 
 Use the actual kept ID and recipe path; deliver the exact fully checked export,
@@ -46,9 +46,7 @@ without game UV textures; a downstream Blender detail pass can use this.
 For one textured game detail tier instead, export one triangle budget with
 `globberator build RECIPE --lods 39000 --texture 2048 --out DIR`.
 This is normally one skinned mesh; separately kept objects can remain.
-The repository's optional Blender `glb import` workflow opens supported single
-skinned GLBs; see [local handoff](../../docs/local-handoff.md) for the command and verify
-UVs and textures separately. Reduced detail tiers are useful for game
+See [Blender handoff](blender.md) to import a supported single skinned GLB. Reduced detail tiers are useful for game
 exports, not a prerequisite to detailing.
 
 ## Find the right tool
@@ -59,9 +57,9 @@ narrows it. `globberator help motion mend` gives command options.
 `globberator guide` lists every page with its purpose; use
 `globberator guide TOPIC#SECTION` or search literal words such as
 `globberator guide feathers`. Markdown links in these pages name guide topics.
-For a limb following an animated helper joint, [holds](holds.md) with
-`turn:true` preserve the starting relative facing, not an arbitrary
-world orientation.
+To steer a hand or foot along a path and to any reachable facing, animate
+a helper joint and [hold](holds.md) the limb to it with `turn: true`.
+The hold keeps the starting relative facing as the helper turns.
 
 ## Edit without breaking what is attached
 

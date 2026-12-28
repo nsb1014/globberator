@@ -370,7 +370,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
-                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
+                let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
                 let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                 let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
                 if let Some(out) = a.get("out") { gb_core::file_access::write(out, serde_json::to_string_pretty(&report)?)?; }
@@ -378,7 +378,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("samples") {
                 need(a.pos.len() == 2 && a.get("out").is_some(), "motion samples GLB --out FILE [--clips a,b] [--every N]")?;
-                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
+                let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
                 let every = a.get("every").map(|v| v.parse()).transpose()?.unwrap_or(16);
                 let report = crate::motion_audit::samples(&glb, a.list("clips"), every)?;
                 gb_core::file_access::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
@@ -386,8 +386,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("deform") {
                 need(a.pos.len() == 2, "motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE] | --diagnose DIR [--recipe R] [--lod N] [--like DIAGNOSIS.json]")?;
-                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
-                let before = a.get("against").map(|p| gb_core::file_access::read(p).map_err(anyhow::Error::from).and_then(|b| gb_render::scene::GlbAsset::load(&b))).transpose()?;
+                let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
+                let before = a.get("against").map(|p| crate::render::read_glb_asset(Path::new(p))).transpose()?;
                 let bones = a.list("bones");
                 if let Some(dir) = a.get("diagnose") {
                     let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;

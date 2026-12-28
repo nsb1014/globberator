@@ -487,23 +487,27 @@ pub fn check(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Opt
 pub fn check_some(glb_bytes: &[u8], recipe: &Recipe, validation: &Value, rebuilt: Option<&[u8]>, only: &[&str]) -> Result<Value> {
     let recipe = &*recipe.expanded()?;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    run(glb_bytes, &GlbAsset::load(glb_bytes), Some(recipe), &expected, validation, rebuilt, only,None)
+    run(glb_bytes, GlbAsset::load(glb_bytes).as_ref(), Some(recipe), &expected, validation, rebuilt, only,None)
 }
 
 /// The gates that need only the file. `glb` holds the clips to judge.
 pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: &Value) -> Result<Value> {
-    check_file_with_limits(bytes,glb,expected,validation,None)
+    check_file_with_limits(bytes,&glb,expected,validation,None)
 }
-pub(crate) fn check_file_with_limits(bytes:&[u8],glb:GlbAsset,expected:&[String],validation:&Value,limits:Option<&Value>)->Result<Value>{
-    run(bytes, &Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"],limits)
+pub(crate) fn check_file_with_limits(bytes:&[u8],glb:&GlbAsset,expected:&[String],validation:&Value,limits:Option<&Value>)->Result<Value>{
+    run(bytes, Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"],limits)
 }
 
-fn run(glb_bytes: &[u8], loaded: &Result<GlbAsset>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str], supplied_limits:Option<&Value>) -> Result<Value> {
+pub(crate) fn unreadable_file(bytes:&[u8],expected:&[String],validation:&Value,error:anyhow::Error)->Result<Value>{
+    run(bytes,Err(&error),None,expected,validation,None,&[],None)
+}
+
+fn run(glb_bytes: &[u8], loaded: std::result::Result<&GlbAsset,&anyhow::Error>, recipe: Option<&Recipe>, expected: &[String], validation: &Value, rebuilt: Option<&[u8]>, only: &[&str], supplied_limits:Option<&Value>) -> Result<Value> {
     let mut gates = vec![];
     let errors = validation["errors"].as_u64().unwrap_or(1);
-    let required_sockets = loaded.as_ref().map(socket_findings).unwrap_or_default();
+    let required_sockets = loaded.map(socket_findings).unwrap_or_default();
     gates.push(gate("valid GLB", errors == 0 && loaded.is_ok() && required_sockets.is_empty(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into()), "findings": required_sockets})));
-    let valid_asset = loaded.as_ref().ok().filter(|_| errors == 0);
+    let valid_asset = loaded.ok().filter(|_| errors == 0);
     if let Some(glb) = valid_asset {
         let h = height(glb)?;
         if only.contains(&"clips") { gates.push(clips_gate(glb, expected, h * 1e-3)?); }

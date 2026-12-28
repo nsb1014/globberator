@@ -114,7 +114,7 @@ impl Shown {
     fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> {
         let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
-            let glb = GlbAsset::load(&bytes)?;
+            let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
             let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
             let mut bones: Vec<Bone> = nodes.iter().map(|n| Bone { name: n["name"].as_str().unwrap_or("").into(), parent: None }).collect();
             for (i, n) in nodes.iter().enumerate() { for c in n["children"].as_array().into_iter().flatten().filter_map(Value::as_u64) { if let Some(b) = bones.get_mut(c as usize) { b.parent = Some(i); } } }

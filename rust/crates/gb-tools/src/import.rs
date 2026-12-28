@@ -34,6 +34,7 @@ pub(crate) fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().m
 
 /// World matrices of the nodes in the default scene.
 pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
+    let (parents,_)=gb_gltf::hierarchy(doc,None).map_err(|e|anyhow::anyhow!("invalid hierarchy (a node may appear twice): {e}"))?;
     let nodes = list(doc, "nodes");
     let mut out = vec![None; nodes.len()];
     let index = |v: &Value| -> Result<usize> { v.as_u64().map(|i| i as usize).filter(|&i| i < nodes.len()).context("bad node index") };
@@ -42,8 +43,7 @@ pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
     match scene["nodes"].as_array() {
         Some(roots) => for r in roots { stack.push((index(r)?, IDENTITY)); },
         None => {
-            let children: std::collections::HashSet<u64> = nodes.iter().flat_map(|n| list(n, "children")).filter_map(Value::as_u64).collect();
-            stack.extend((0..nodes.len()).filter(|&i| !children.contains(&(i as u64))).map(|i| (i, IDENTITY)));
+            stack.extend(parents.iter().enumerate().filter(|(_,p)|p.is_none()).map(|(i,_)|(i,IDENTITY)));
         }
     }
     while let Some((i, parent)) = stack.pop() {
@@ -163,7 +163,7 @@ fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
             None => None,
             Some(s) => {
                 let s = &doc["skins"][s as usize];
-                let inv = s["inverseBindMatrices"].as_u64().map(|a| g.read(a as usize)).transpose()?.map(|x| x.0);
+                let inv=s.get("inverseBindMatrices").map(|a| {let (id,_)=g.require_shape(a,16,None,"inverseBindMatrices")?;g.read(id)}).transpose()?.map(|x|x.0);
                 Some(list(s, "joints").iter().enumerate().map(|(k, j)| {
                     let w = j.as_u64().and_then(|j| world.get(j as usize).copied().flatten()).context("a skin joint is outside the scene")?;
                     let b: M4 = match &inv { Some(v) => v.get(k * 16..k * 16 + 16).context("inverse bind matrices are short")?.try_into().unwrap(), None => IDENTITY };
@@ -174,12 +174,12 @@ fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
         for p in list(mesh, "primitives") {
             morphs |= p.get("targets").is_some();
             if p["mode"].as_u64().unwrap_or(4) != 4 { out.left.push("points, lines or triangle strips".into()); continue; }
-            let (pos, _) = g.read(p["attributes"]["POSITION"].as_u64().context("a primitive has no positions")? as usize)?;
-            let count = pos.len() / 3;
+            let (id,count)=g.require_shape(&p["attributes"]["POSITION"],3,None,"mesh POSITION")?;
+            let pos=g.read(id)?.0;
             let base = out.verts.len() as u32;
             let mut flip = det(&world[i].unwrap()) < 0.;
             if let Some(js) = &skin {
-                let attr = |k: &str| -> Result<Vec<f64>> { Ok(g.read(p["attributes"][k].as_u64().with_context(|| format!("a skinned mesh has no {k}"))? as usize)?.0) };
+                let attr=|k:&str|->Result<Vec<f64>>{let(id,_)=g.require_shape(&p["attributes"][k],4,Some(count),k)?;if k=="JOINTS_0"{g.require_unsigned(id,k)?;}Ok(g.read(id)?.0)};
                 ensure!(p["attributes"].get("JOINTS_1").is_none(), "more than four bone weights per vertex is not supported; limit weights to four and export again");
                 let (joint, mut weight) = (attr("JOINTS_0")?, attr("WEIGHTS_0")?);
                 ensure!(joint.len() == count * 4 && weight.len() == count * 4, "skin weights do not match the vertices");
@@ -202,7 +202,7 @@ fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
             } else {
                 out.verts.extend(pos.chunks_exact(3).map(|v| point(&world[i].unwrap(), [v[0], v[1], v[2]])));
             }
-            let idx: Vec<u32> = match p["indices"].as_u64() { Some(a) => g.read(a as usize)?.0.iter().map(|&x| x as u32).collect(), None => (0..count as u32).collect() };
+            let idx: Vec<u32> = match p.get("indices"){Some(a)=>{let(id,_)=g.require_shape(a,1,None,"mesh indices")?;g.require_unsigned(id,"mesh indices")?;g.read(id)?.0.iter().map(|&x|x as u32).collect()},None=>(0..count as u32).collect()};
             ensure!(idx.iter().all(|&x| (x as usize) < count), "an index is outside its vertices");
             out.tris.extend(idx.chunks_exact(3).map(|t| if flip { [t[0] + base, t[2] + base, t[1] + base] } else { [t[0] + base, t[1] + base, t[2] + base] }));
         }

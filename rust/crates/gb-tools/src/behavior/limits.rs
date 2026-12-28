@@ -162,14 +162,8 @@ fn read_contract(glb:&GlbAsset,value:Value)->Result<Contract>{
     let mut ids=HashSet::new();
     let mut counts=BTreeMap::new();
     for n in nodes.iter().filter(|n|n.get("mesh").is_none()) {if let Some(n)=n["name"].as_str(){*counts.entry(n).or_insert(0usize)+=1;}}
-    // Check real parent references, not just the last parent seen by a renderer.
-    let mut parents=vec![None;nodes.len()];
-    for (p,n) in nodes.iter().enumerate(){
-        for child in gb_core::json::arr(n,"children"){
-            let i=child.as_u64().and_then(|i|usize::try_from(i).ok()).filter(|&i|i<nodes.len()).context("invalid joint child index")?;
-            ensure!(parents[i].replace(p).is_none(),"multiple parents for node {i}");
-        }
-    }
+    // Ordinary load checks unique parents and acyclicity before sampling.
+    let parents=glb.node_parents();
     for r in &c.rows{
         let n=nodes.get(r.node).context("contract node index outside GLB")?;
         ensure!(ids.insert(r.node)&&names.insert(r.name.as_str())&&!r.name.is_empty()&&n["name"]==r.name&&parents[r.node]==r.parent&&n.get("mesh").is_none(),"joint contract identity/parent mismatch at {}",r.name);
@@ -231,15 +225,9 @@ fn read_accessor(glb:&GlbAsset,i:usize,comps:usize,budget:&mut usize)->Result<Ve
         &&a["normalized"]!=true&&a.get("sparse").is_none(),"unsupported joint sampler accessor");
     let vi=a["bufferView"].as_u64().and_then(|n|usize::try_from(n).ok()).context("missing joint sampler view")?;
     let v=glb.glb.json["bufferViews"].get(vi).context("missing joint sampler view")?;
-    let num=|v:&Value,k:&str,default:usize|->Result<usize>{
-        match v.get(k){None=>Ok(default),Some(x)=>x.as_u64().and_then(|n|usize::try_from(n).ok()).context("invalid joint sampler byte offset/length")}
-    };
-    let off=num(v,"byteOffset",0)?;
-    let inner=num(a,"byteOffset",0)?;
-    let bytes=num(v,"byteLength",0)?;
-    let stride=num(v,"byteStride",comps*4)?;
-    let end=inner.checked_add((count-1).checked_mul(stride).context("animation stride overflow")?).and_then(|x|x.checked_add(comps*4)).context("animation size overflow")?;
-    ensure!(v["buffer"]==0&&stride>=comps*4&&stride%4==0&&end<=bytes&&off.checked_add(bytes).is_some_and(|n|n<=glb.glb.bin.len()),"joint sampler outside its binary view");
+    // Native contract sampling accepts only float-aligned strides. The shared
+    // reader owns all byte range, element-size and embedded buffer checks.
+    ensure!(v.get("byteStride").is_none_or(|x|x.as_u64().is_some_and(|s|s%4==0)),"joint sampler stride is not float-aligned");
     let (out,n)=glb.glb.read(i)?;
     ensure!(n==comps&&out.len()==total&&out.iter().all(|v|v.is_finite()),"nonfinite/malformed joint sampler");
     Ok(out)

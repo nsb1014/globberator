@@ -23,16 +23,7 @@ pub fn b64(data: &[u8]) -> String {
 const SLOT: &str = r#"<script id="asset" type="application/octet-stream"></script>"#;
 
 fn check_glb(bytes: &[u8]) -> Result<()> {
-    ensure!(
-        bytes.len() >= 20 && bytes.starts_with(b"glTF\x02\0\0\0"),
-        "expected a GLB 2.0 file"
-    );
-    let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
-    ensure!(
-        word(8) == bytes.len() && &bytes[16..20] == b"JSON" && word(12) <= bytes.len() - 20,
-        "invalid GLB length or JSON chunk"
-    );
-    let doc: Value = serde_json::from_slice(&bytes[20..20 + word(12)])?;
+    let doc:Value=serde_json::from_slice(gb_gltf::chunks(bytes)?.json)?;
     ensure!(
         doc["meshes"].as_array().is_some_and(|m| !m.is_empty()),
         "GLB contains no meshes"
@@ -67,7 +58,7 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
         "output must end in .html"
     );
     let bytes = gb_core::file_access::read(input).with_context(|| format!("read {}", input.display()))?;
-    check_glb(&bytes)?;
+    check_glb(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",input.display()))?;
     let path = home().join("viewer.html");
     // The installed viewer template is a launch/runtime resource, not an asset path.
     let template = std::fs::read_to_string(&path).with_context(|| {

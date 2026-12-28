@@ -338,3 +338,20 @@ fn a_clip_is_held_only_to_the_half_it_declares() {
         assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
     }
 }
+
+#[test]
+fn an_unused_unsupported_clip_does_not_block_rest_or_another_clip() {
+    let (mut doc,bin)=outside();
+    let mut blink=doc["animations"][0].clone();
+    blink["name"]=json!("blink");
+    // This asset has no morph targets. The clip is unsupported; its rest
+    // geometry and separately authored translation remain perfectly readable.
+    blink["channels"][0]["target"]["path"]=json!("weights");
+    doc["animations"].as_array_mut().unwrap().push(blink);
+    let glb=GlbAsset::load(&bytes(&doc,&bin)).unwrap().with_source(std::path::Path::new("mixture.glb"));
+    let valid=glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions.clone();
+    assert!(glb.scene(0,None,0.,false).is_ok());
+    let error=glb.scene(0,Some("blink"),0.5,false).err().unwrap().to_string();
+    assert!(error.contains("mixture.glb") && error.contains("blink"),"{error}");
+    assert_eq!(glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions,valid);
+}

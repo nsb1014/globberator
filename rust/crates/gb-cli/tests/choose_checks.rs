@@ -204,3 +204,57 @@ fn a_broken_declared_limit_is_named_whichever_checks_ran() {
     // Not looked for, so not judged.
     assert_eq!(p.check(&["--only", "ground", "--out", "other"])["pass"], Value::Null);
 }
+
+#[test]
+fn simultaneous_checks_have_separate_outputs_and_share_results() {
+    let p = Project::new("simultaneous");
+    p.write(9.0, 0.12);
+    let scratch = p.0.join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    let previous = scratch.join("previous");
+    std::fs::create_dir(&previous).unwrap();
+    std::fs::write(previous.join("note"), b"previous").unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_globberator")).current_dir(&p.0)
+            .env_remove("GLOBBERATOR_PROJECT").env("TMPDIR", &scratch).env("TEMP", &scratch).env("TMP", &scratch)
+            .args(args).output().unwrap()
+    };
+    let check = |extra: &[&str]| {
+        let args = [&["check", "r.json", "--lods", "600,300", "--texture", "64"], extra].concat();
+        let out = run(&args);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| check(&["--only", "clips", "--fresh"]));
+        let b = s.spawn(|| check(&["--only", "clips", "--fresh"]));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let glb = |v: &Value| PathBuf::from(v["glb"].as_str().unwrap());
+    let (a_glb, b_glb) = (glb(&a), glb(&b));
+    assert_ne!(a_glb.parent(), b_glb.parent());
+    assert_eq!(std::fs::read(&a_glb).unwrap(), std::fs::read(&b_glb).unwrap());
+    assert_eq!(found(&a_glb.with_extension("report.json")), found(&b_glb.with_extension("report.json")));
+    assert_eq!(a["checks"]["clips"]["result"], "passed");
+    assert_eq!(b["checks"]["clips"]["result"], "passed");
+
+    // A subsequent process reads the completed cache entry.
+    let files = p.stored();
+    assert_eq!(files.len(), 1);
+    let listed = check(&["--list"]);
+    assert_eq!(reused(&listed, "clips"), "1 of 1");
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 3);
+    // An interrupted or damaged entry isn't an answer.
+    std::fs::write(&files[0], "{").unwrap();
+    assert_eq!(check(&["--list"])["checks"]["clips"]["result"], "not run");
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 3);
+    let c = check(&["--only", "clips"]);
+    assert_eq!(reused(&c, "clips"), "none");
+    assert_eq!(std::fs::read(glb(&c)).unwrap(), std::fs::read(&a_glb).unwrap());
+    assert_eq!(found(&glb(&c).with_extension("report.json")), found(&a_glb.with_extension("report.json")));
+    assert_eq!(reused(&check(&["--list"]), "clips"), "1 of 1");
+    // A failed invocation leaves the caller's prior outputs alone.
+    assert!(!run(&["check", "missing.json"]).status.success());
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 4);
+    assert_eq!(std::fs::read(previous.join("note")).unwrap(), b"previous");
+}

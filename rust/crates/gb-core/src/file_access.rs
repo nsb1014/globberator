@@ -70,8 +70,62 @@ pub fn initialize_worker() -> io::Result<()> {
 pub fn scoped() -> bool { SCOPE.get().is_some() }
 pub fn project() -> Option<PathBuf> { SCOPE.get().and_then(|s| s.project.clone()) }
 /// Use workspace-contained scratch outputs when scoped; keep direct CLI
-/// behavior unchanged. Temp-file naming and publication are separate work.
+/// scratch under the system temporary folder.
 pub fn temp_dir() -> PathBuf { project().map(|p| p.join(".globberator/tmp")).unwrap_or_else(std::env::temp_dir) }
+
+// Scratch belongs to one invocation, not to a process ID or recipe name.
+pub struct ScratchDir {
+    path: PathBuf,
+    remove: bool,
+}
+
+impl ScratchDir {
+    /// Claim a new directory without ever reusing an existing one. On Unix,
+    /// creation is private from the start; elsewhere inherit the parent ACL.
+    pub fn new(parent: &Path) -> io::Result<Self> {
+        let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+        create_dir_all(parent)?;
+        let parent = canonicalize(parent)?;
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = fs::DirBuilder::new();
+            builder.mode(0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
+        loop {
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = parent.join(format!("gb-run-{}-{stamp}-{n}", std::process::id()));
+            // Already present entries are not ours, even if they are links.
+            if fs::symlink_metadata(&path).is_ok() { continue; }
+            self::path(&path, true)?;
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self { path, remove: true }),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path { &self.path }
+
+    /// Only finished, returned outputs are retained. No subsequent invocation
+    /// will adopt this directory, even if the process is interrupted.
+    pub fn persist(mut self) -> PathBuf {
+        self.remove = false;
+        self.path.clone()
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        if self.remove { let _ = remove_dir_all(&self.path); }
+    }
+}
 
 pub fn begin_call() {
     if let Some(s) = SCOPE.get() { *s.denied.lock().unwrap() = None; }
@@ -189,6 +243,32 @@ pub fn is_dir(p: impl AsRef<Path>) -> bool { metadata(p).is_ok_and(|m| m.is_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scratch_folders_have_separate_lifetimes() {
+        let tree = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let first = ScratchDir::new(tree.path()).unwrap();
+        let stale = first.persist();
+        fs::write(stale.join("note"), b"previous").unwrap();
+        let a = ScratchDir::new(tree.path()).unwrap();
+        let b = ScratchDir::new(tree.path()).unwrap();
+        let pa = a.path().to_path_buf();
+        let pb = b.path().to_path_buf();
+        assert_ne!(pa, pb);
+        assert_ne!(pa, stale);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&pa).unwrap().permissions().mode() & 0o077, 0);
+        }
+        drop(a);
+        assert!(!pa.exists());
+        assert!(pb.is_dir());
+        assert_eq!(fs::read(stale.join("note")).unwrap(), b"previous");
+        drop(b);
+        assert!(!pb.exists());
+        assert!(stale.is_dir());
+    }
+
     #[test]
     fn a_filesystem_root_is_not_an_implicit_project() {
         #[cfg(windows)] let root = PathBuf::from(r"C:\");

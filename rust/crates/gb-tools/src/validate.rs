@@ -66,6 +66,49 @@ mod tests {
     }
 
     #[test]
+    fn recognize_the_executable_layout_and_workspace_identity() {
+        use std::fs;
+        let scratch = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let repo = scratch.path();
+        let rust = repo.join("rust");
+        let tools = rust.join("tools");
+        let deps = tools.join("node_modules/gltf-validator");
+        fs::create_dir_all(&deps).unwrap();
+        for file in [tools.join("validate.mjs"), deps.join("package.json")] { fs::write(file, "").unwrap(); }
+        let source = repo.join("unused-checkout");
+        let out = repo.join("external-target/release/build/gb-tools-id/out");
+        let locate = |exe: &Path| locate_tools(None, Some(exe), &out, &source);
+        let target = rust.join("target/release/globberator");
+        assert!(locate(&target).is_err());
+        for f in ["crates/gb-cli/src/main.rs", "crates/gb-tools/src/validate.rs"] {
+            let src = rust.join(f);
+            fs::create_dir_all(src.parent().unwrap()).unwrap();
+            fs::write(src, "").unwrap();
+        }
+        fs::write(rust.join("Cargo.toml"), "[workspace]").unwrap();
+        assert!(locate(&target).is_err());
+        fs::write(rust.join("Cargo.toml"), include_str!("../../../Cargo.toml")).unwrap();
+        for exe in [target, rust.join("target/a-target/debug/deps/test"), rust.join("globberator"), repo.join("globberator")] {
+            assert_eq!(locate(&exe).unwrap(), tools);
+        }
+        assert!(locate(&rust.join("unrelated/nested/bin/globberator")).is_err());
+        let external = repo.join("external-target/release");
+        for unit_out in [out.clone(), external.join("build/gb-tools/0123456789abcdef/out")] {
+            for executable in [external.join("globberator"), external.join("deps/test"),
+                external.join("build/gb-tools/9876543210abcdef/out/test")] {
+                assert_eq!(locate_tools(None, Some(&executable), &unit_out, &rust).unwrap(), tools);
+            }
+            assert!(locate_tools(None, Some(&external.join("installed/globberator")), &unit_out, &rust).is_err());
+        }
+        let configured = |dir: &Path| locate_tools(Some(dir.as_os_str()), Some(&rust.join("globberator")), &out, &source);
+        assert_eq!(configured(&tools).unwrap(), tools);
+        assert!(configured(Path::new("")).unwrap_err().contains("empty"));
+        assert!(configured(&rust).unwrap_err().contains("missing validate.mjs"));
+        fs::remove_file(deps.join("package.json")).unwrap();
+        assert!(configured(&tools).unwrap_err().contains("missing installed gltf-validator"));
+    }
+
+    #[test]
     fn rejects_nonfinite_components_and_negative_normalised_weights() {
         let mut doc = triangle();
         assert!(structural(&doc.to_glb().unwrap()).is_empty());
@@ -78,19 +121,88 @@ mod tests {
     }
 }
 
-fn tools_dir() -> Option<PathBuf> {
-    let mut cands = vec![];
-    if let Ok(d) = std::env::var("GLOBBERATOR_TOOLS") { cands.push(PathBuf::from(d)); }
-    if let Ok(exe) = std::env::current_exe() {
-        for anc in exe.ancestors() { cands.push(anc.join("tools")); }
+const UNAVAILABLE: &str = "run npm ci --prefix rust/tools in a Globberator checkout, then set GLOBBERATOR_TOOLS to that rust/tools folder";
+
+/// Recognize this Rust workspace, not merely a directory named "tools".
+/// The checkout (like an explicitly configured tools directory) must itself be trusted.
+fn checkout(root: &Path) -> bool {
+    use std::io::Read;
+    if !root.join("crates/gb-cli/src/main.rs").is_file() || !root.join("crates/gb-tools/src/validate.rs").is_file() {
+        return false;
     }
-    cands.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools"));
-    cands.into_iter().find(|d| d.join("node_modules/gltf-validator").exists())
+    let manifest = root.join("Cargo.toml");
+    if !manifest.is_file() { return false; }
+    let mut text = String::new();
+    std::fs::File::open(manifest).and_then(|file| file.take(8192).read_to_string(&mut text)).is_ok()
+        && text.lines().any(|l| l.trim() == r#"repository = "https://github.com/nsb1014/globberator""#)
+        && text.lines().any(|l| l.trim() == "[workspace]")
+}
+
+fn installed(dir: &Path) -> Result<(), &'static str> {
+    if !dir.is_dir() { Err("not a directory") }
+    else if !dir.join("validate.mjs").is_file() { Err("missing validate.mjs") }
+    else if !dir.join("node_modules/gltf-validator/package.json").is_file() { Err("missing installed gltf-validator") }
+    else { Ok(()) }
+}
+
+/// Cargo outputs can live in profile/, profile/deps/, or the per-unit
+/// profile/build/<crate>/<hash>/out/ layout. No filesystem search is involved.
+fn cargo_profile(dir: &Path) -> Option<&Path> {
+    if dir.ends_with("deps") { return dir.parent(); }
+    if dir.ends_with("out") {
+        let unit = dir.parent()?;
+        let package = unit.parent()?;
+        let build = if package.ends_with("build") { package } else {
+            let hash = unit.file_name()?.to_str()?;
+            if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+            package.parent()?.ends_with("build").then_some(package.parent()?)?
+        };
+        return build.parent();
+    }
+    Some(dir)
+}
+
+/// A local build may use a separate CARGO_TARGET_DIR and/or target triple.
+/// Never probe the saved source path for a copy installed outside that build location.
+fn locate_tools(configured: Option<&std::ffi::OsStr>, exe: Option<&Path>, out_dir: &Path, source: &Path) -> Result<PathBuf, String> {
+    if let Some(value) = configured {
+        if value.is_empty() { return Err("GLOBBERATOR_TOOLS is empty".into()); }
+        let dir = std::path::absolute(Path::new(value)).map_err(|e| format!("GLOBBERATOR_TOOLS: {e}"))?;
+        installed(&dir).map_err(|why| format!("GLOBBERATOR_TOOLS {}: {why}", dir.display()))?;
+        return Ok(dir);
+    }
+    let dir = exe.and_then(Path::parent).ok_or(UNAVAILABLE)?;
+    let profile = cargo_profile(dir).unwrap_or(dir);
+    if Some(profile) == cargo_profile(out_dir) && checkout(source) {
+        let tools = source.join("tools");
+        if installed(&tools).is_ok() { return Ok(tools); }
+    }
+    // Only the checkout root, its rust/ directory, or its conventional Cargo
+    // output layout. Do not search the launch directory or walk arbitrary parents.
+    let target = if profile.ends_with("release") || profile.ends_with("debug") {
+        profile.parent().and_then(|p| if p.ends_with("target") { Some(p) } else { p.parent().filter(|p| p.ends_with("target")) })
+    } else { None };
+    for root in [Some(dir.join("rust")), Some(dir.to_owned()), target.and_then(Path::parent).map(Path::to_owned)].into_iter().flatten() {
+        let tools = root.join("tools");
+        if checkout(&root) && installed(&tools).is_ok() { return Ok(tools); }
+    }
+    Err(UNAVAILABLE.into())
+}
+
+fn tools_dir() -> Result<PathBuf, String> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("gb-tools crate under rust/crates");
+    let configured = std::env::var_os("GLOBBERATOR_TOOLS");
+    // MCP can switch cwd to an asset project. Only the server launcher,
+    // not a project-relative path, may select the executable validator.
+    if gb_core::file_access::scoped() && configured.as_deref().is_some_and(|v| !v.is_empty() && !Path::new(v).is_absolute()) {
+        return Err("GLOBBERATOR_TOOLS must be an absolute trusted tools directory for MCP".into());
+    }
+    locate_tools(configured.as_deref(), std::env::current_exe().ok().as_deref(), Path::new(env!("OUT_DIR")), source)
 }
 
 /// Khronos validator on a written file (None when unavailable).
 pub fn khronos(path: &Path) -> Option<Value> {
-    run_khronos(&tools_dir()?, path)
+    run_khronos(&tools_dir().ok()?, path)
 }
 
 fn run_khronos(dir: &Path, path: &Path) -> Option<Value> {
@@ -103,17 +215,17 @@ fn run_khronos(dir: &Path, path: &Path) -> Option<Value> {
 /// Validate bytes: structural always, Khronos if available.
 pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
     let issues = structural(bytes);
-    let kh = (|| {
-        // No scratch export is needed when only structural validation runs.
-        let tools = tools_dir()?;
+    // No scratch export is needed when only structural validation runs.
+    let tools = tools_dir();
+    let kh = tools.as_ref().ok().and_then(|tools| {
         let scratch = gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir()).ok()?;
         let tmp = scratch.path().join(name);
         gb_core::file_access::create_new(&tmp).ok().and_then(|mut f| {
             use std::io::Write;
             f.write_all(bytes).ok()
         })?;
-        run_khronos(&tools, &tmp)
-    })();
+        run_khronos(tools, &tmp)
+    });
     match kh {
         Some(mut v) => {
             if !issues.is_empty() {
@@ -123,6 +235,6 @@ pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
             }
             v
         }
-        None => json!({"validator": "structural only (Khronos validator unavailable: npm ci --prefix rust/tools)", "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
+        None => json!({"validator": format!("structural only (Khronos validator unavailable: {})", tools.as_ref().err().map(String::as_str).unwrap_or("could not run Node validation")), "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
     }
 }

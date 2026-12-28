@@ -33,7 +33,11 @@ version while you go on editing, use [`keep`](docs/keep.md).
 To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the
-structural checks, run `npm ci --prefix tools`. For Blender editing, use the
+structural checks, run `npm ci --prefix tools` from this directory. A program
+built from this checkout finds it, even with a separate `CARGO_TARGET_DIR`.
+For a program anywhere else, set `GLOBBERATOR_TOOLS` to the full path of a
+trusted checkout's `rust/tools`. If that setting can't be used, `validation`
+says why and only the structural check runs. For Blender editing, use the
 [local handoff](../docs/local-handoff.md). The recipe format is `globberator.recipe`, version 1.
 
 ## Package a release (maintainers only)
@@ -87,3 +91,9 @@ Review the exact workflow commit before running it and recheck these pins
 against upstream releases and security fixes then. Keep workflow permissions
 at `contents: read`, granting `contents: write` only to the publish job. Build
 the exact reviewed source commit. Use `cargo build --locked` and `npm ci`.
+
+**Pinned dependency review.** The native CLI lockfile pins `heapless` 0.8.0 via `rapier3d-f64` → `parry3d-f64` → `rstar` 0.13.1.
+RustSec lists sorted-list pop/zeroize ([RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574.html), [RUSTSEC-2026-0578](https://rustsec.org/advisories/RUSTSEC-2026-0578.html)), SPSC peek ([RUSTSEC-2026-0575](https://rustsec.org/advisories/RUSTSEC-2026-0575.html)), and map truncate/insert ([RUSTSEC-2026-0576](https://rustsec.org/advisories/RUSTSEC-2026-0576.html), [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582.html));
+panicking destructors in deque/history/map operations and vector-iterator drop ([RUSTSEC-2026-0577](https://rustsec.org/advisories/RUSTSEC-2026-0577.html)), deque conversion/rearrangement ([RUSTSEC-2026-0579](https://rustsec.org/advisories/RUSTSEC-2026-0579.html), [RUSTSEC-2026-0581](https://rustsec.org/advisories/RUSTSEC-2026-0581.html)), and pool operations ([RUSTSEC-2026-0580](https://rustsec.org/advisories/RUSTSEC-2026-0580.html)).
+These affected paths are **not used by this build**: rstar directly uses only `heapless::binary_heap` for nearest-neighbor search, and Parry's only rstar caller is in its `spade`-gated mesh-intersection module. From `rust/`, check that `spade` is absent with `cargo tree --locked --offline -p gb-cli -e features -i parry3d-f64`.
+Recheck the advisories, callers and features before each release and whenever the locked heapless, rstar, Parry or Rapier version or feature selection changes.

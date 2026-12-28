@@ -33,6 +33,9 @@ pub struct Miss {
     /// Why it can't be measured.
     pub lost: Option<String>,
     fixed_anchor: Option<[usize; 3]>,
+    /// Final relative joint angle (degrees) and time; an unknown sample makes the whole maximum unknown.
+    facing: Option<(f64, f64)>,
+    facing_lost: Option<String>,
 }
 
 impl Miss {
@@ -49,6 +52,16 @@ fn bones(asset: &Asset, clip: &Clip, t: f64) -> Vec<World> {
     let mut out: Vec<World> = Vec::with_capacity(p.q.len());
     for b in 0..p.q.len() { let w = match p.parent[b] { Some(a) if a < b => pose.under(&out[a], b), _ => pose.world(&p.parent, b) }; out.push(w); }
     out
+}
+
+/// A sheared or reflected basis has no unique rigid facing matching the
+/// solver's rotation chain. Do not claim that angle for the exported frame.
+fn rigid_facing(w: &World) -> bool {
+    w.0.iter().enumerate().all(|(i, &axis)| {
+        let mut unit = [0.; 3];
+        unit[i] = 1.;
+        len(axis) > 1e-12 && len(sub(norm(axis), quat_rotate(w.1, unit))) < 1e-5
+    })
 }
 
 /// The two samples on either side of `s`, and how far it is from one to the other.
@@ -79,7 +92,7 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
         let own = &h[SKIN];
         if own.is_null() || j::arr(h, "firmKeys").is_empty() { continue; }
         let length = own["length"].as_f64().unwrap_or(1.0);
-        let mut miss = Miss { hold, by: 0.0, time: 0.0, length, solved: h["maxError"].as_f64().unwrap_or(0.0), shape: None, dent: (0.0, 0.0), copy: !own["clock"].is_null(), lost: None, fixed_anchor: None };
+        let mut miss = Miss { hold, by: 0.0, time: 0.0, length, solved: h["maxError"].as_f64().unwrap_or(0.0), shape: None, dent: (0.0, 0.0), copy: !own["clock"].is_null(), lost: None, fixed_anchor: None, facing: None, facing_lost: None };
         let clock: Vec<(f64, f64)> = rows(&own["clock"]);
         let lasts = own["lasts"].as_f64().unwrap_or(0.0);
         let path: Vec<(f64, [(usize, f64); 3])> = rows(&own["path"]);
@@ -126,27 +139,54 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
                 }
             }
         }
+        let facing: Option<Quat> = serde_json::from_value(own["facing"].clone()).ok();
+        if facing.is_some() {
+            if let Some(why) = own["facingLost"].as_str() { miss.facing_lost = Some(why.into()); }
+            else if !path.is_empty() && h.get("noClearSide").is_some() { miss.facing_lost = Some("the earlier skin facing reference had no clear side".into()); }
+            else if !path.is_empty() && own["mirror"] == true { miss.facing_lost = Some("the mirrored skin reference frame cannot be recovered".into()); }
+            else if times.is_empty() { miss.facing_lost = Some("there are no firm samples".into()); }
+        }
         for t in times {
             let world = posed.entry(t.to_bits()).or_insert_with(|| bones(asset, clip, t));
             let hand = point(&world[end], grip);
             let s = source(&clock, lasts, t);
-            let goal = |bones: Vec<World>, all: bool| -> V3 {
+            let goal = |bones: Vec<World>, all: bool| -> (V3, Quat, bool) {
                 let Some((from, way, patch)) = &on else {
                     let (a, b, u) = between(&aim, s);
                     let p = lerp3(*a, *b, u);
-                    return to.flatten().map_or(p, |b| point(&bones[b], p));
+                    return to.flatten().map_or((p, QID, true), |b| (point(&bones[b], p), bones[b].1, true));
                 };
                 let shapes = clip.shape_weights(t, asset.shapes.len() + clip.dents.len());
                 let more = shapes.iter().enumerate().filter(|(k, w)| **w != 0.0 && (all || !ours.contains(k))).map(|(k, w)| (&clip.shape(asset, k).moves[..], *w)).collect();
                 let at = Posed { bones, rest: &rest, shapes: vec![], more };
                 let (a, b, u) = between(way, s);
-                let p = patch.posed(a, from, &at).0;
-                if u == 0.0 { p } else { lerp3(p, patch.posed(b, from, &at).0, u) }
+                let (p, q, clear) = patch.posed(a, from, &at);
+                // Use only a known material sample's frame; a positional
+                // interpolation of distinct skin spots does not define one.
+                let exact = way.partition_point(|x| x.0 < s - 1e-6);
+                let exact = way.len() == 1 || way.get(exact).is_some_and(|x| (x.0-s).abs() <= 1e-6);
+                if u == 0.0 { (p, q, clear && exact) }
+                else {
+                    let (pb, qb, cb) = patch.posed(b, from, &at);
+                    let (q, clear) = if u < 0.5 { (q, clear) } else { (qb, cb) };
+                    (lerp3(p, pb, u), q, clear && exact)
+                }
             };
-            let meant = goal(world.clone(), false);
+            let (meant, held, clear) = goal(world.clone(), false);
+            if let Some(facing) = facing.filter(|_| miss.facing_lost.is_none()) {
+                if !rigid_facing(&world[end]) || to.flatten().is_some_and(|b| !rigid_facing(&world[b])) {
+                    miss.facing_lost = Some(format!("the final joint basis has no matching rigid facing at {:.4}s", t));
+                } else if !clear {
+                    miss.facing_lost = Some(format!("the final skin facing frame is not recoverable at {:.4}s (between material samples or no clear side)", t));
+                } else {
+                    let wanted = quat_mul(held, facing);
+                    let deg = gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(wanted), world[end].1))).to_degrees();
+                    if miss.facing.is_none_or(|(prev, _)| deg > prev) { miss.facing = Some((deg, t)); }
+                }
+            }
             let by = len(sub(hand, meant));
             if by > miss.by { (miss.by, miss.time) = (by, t); }
-            if !ours.is_empty() { let d = len(sub(goal(world.clone(), true), meant)); if d > miss.dent.0 { miss.dent = (d, t); } }
+            if !ours.is_empty() { let d = len(sub(goal(world.clone(), true).0, meant)); if d > miss.dent.0 { miss.dent = (d, t); } }
         }
         // What to name, if it is the skin that went.
         if let Some((_, way, _)) = &on {
@@ -173,6 +213,21 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
     let Some(rows) = clip.report["holds"].as_array_mut() else { return };
     for m in all {
         let h = &mut rows[m.hold];
+        // Facing is advisory and does not change the existing position-only gate.
+        if !h[SKIN]["facing"].is_null() {
+            if let Some(why) = m.lost.as_ref().or(m.facing_lost.as_ref()) {
+                h["facingReached"] = Value::Null;
+                h["facingUnmeasured"] = json!(why);
+            } else if let Some((deg, t)) = m.facing {
+                h["finalTurnErrorDegrees"] = json!(round_dp(deg, 5));
+                h["finalTurnWorstAt"] = json!(round_dp(t, 4));
+                // Match the solver's existing angular retry tolerance, not a new gate.
+                h["facingReached"] = json!(deg <= 0.01_f64.to_degrees());
+            } else {
+                h["facingReached"] = Value::Null;
+                h["facingUnmeasured"] = json!("no saved firm facing reference");
+            }
+        }
         if let Some(why) = &m.lost {
             let h = h.as_object_mut().unwrap();
             for k in ["maxError", "maxErrorOfLength", "worstAt", "code", "reason"] { h.shift_remove(k); }
@@ -199,5 +254,11 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
             }
         }
     }
-    for h in rows { if let Some(h) = h.as_object_mut() { h.shift_remove(SKIN); } }
+    for h in rows {
+        if !h[SKIN]["facing"].is_null() && h.get("facingReached").is_none() {
+            h["facingReached"] = Value::Null;
+            h["facingUnmeasured"] = json!("there are no recoverable firm samples in this clip");
+        }
+        if let Some(h) = h.as_object_mut() { h.shift_remove(SKIN); }
+    }
 }

@@ -184,6 +184,7 @@ fn what_slides_round_a_body_turns_with_its_surface() {
     let still = json!({"loop": false, "tracks": {"bone:chest.rotation": [[0, 0, 0, 0]]}});
     // From the top of the trunk to its side.
     let c = build(recipe(json!([{"id": "h", "op": "hold", "bone": "ball", "to": "skin:body", "at": [[0, 0, 0.45, 0], [1, 0.13, 0.39, 0], [2, 0.18, 0.271, 0]], "end": 2}]), still)).unwrap();
+    assert!(c.row[0]["finalTurnErrorDegrees"].is_number() || c.row[0]["facingUnmeasured"].is_string(), "{:?}",c.row);
     for (t, up) in [(0.0, [0.0, 1.0, 0.0]), (2.0, [1.0, 0.0, 0.0])] {
         let b = c.at("ball", t).1;
         assert!(dot(b[1], up) > 0.97, "{t}: {b:?}");
@@ -205,6 +206,7 @@ fn a_gap_and_a_turn_follow_skin_that_tilts() {
         }
         let c = build(r).unwrap();
         assert!(c.row[0].get("noClearSide").is_none(), "{:?}", c.row);
+        assert!(c.row[0]["finalTurnErrorDegrees"].as_f64().unwrap() < 1.0, "{:?}", c.row);
         // The exported triangles round the grip, at rest and at `t`.
         let rest = c.faces(None);
         let far = |i: usize| point_triangle(place, rest[i][0], rest[i][1], rest[i][2]);
@@ -290,7 +292,7 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     let j = &c.row[0]["jumps"];
     assert!(j["by"].as_f64().unwrap() > 0.03 && (0.0..2.0).contains(&j["at"].as_f64().unwrap()), "{:?}", c.row);
 
-    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:arm_R", "end": 2}]), json!({"loop": false}));
+    let mut r = recipe(json!([{"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:arm_R", "turn": true, "end": 2}]), json!({"loop": false}));
     r["motion"]["clips"]["other"] = json!({"copy": "grip", "mirror": true});
     r["motion"]["include"] = json!(["grip", "other"]);
     let rr=Recipe::from_value(r).unwrap();
@@ -305,6 +307,7 @@ fn a_slide_across_a_hollow_says_where_it_jumps_and_a_mirror_copy_names_the_other
     }
     let b = gb_tools::build_asset(&rr, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
     let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "other").unwrap()["holds"][0].clone();
+    assert!(row["facingUnmeasured"].is_string() && row["finalTurnErrorDegrees"].is_null(),"{row}");
     assert_eq!((&row["holds"], &row["by"]), (&json!("skin:arm_L"), &json!("arm_end_R")), "{row}");
     assert!(row["rides"].as_array().unwrap().iter().all(|n| n.as_str().unwrap().ends_with("_L")), "{row}");
 }

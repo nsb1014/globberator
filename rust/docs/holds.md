@@ -92,8 +92,12 @@ scene-relative orientation.
 
 Position and orientation can be incompatible with tight joint limits.
 Inspect actual reach, joint axes and the exported terminal orientation.
-`reached` measures position, not facing; `bakedTurnErrorDegrees` is measured
-before final copies/refinements, not a final exported angular guarantee.
+`reached` covers position only. For a hold with `turn`, or a carried object,
+`finalTurnErrorDegrees` and `finalTurnWorstAt` give the largest facing miss
+in the finished clip and when it happens, and `facingReached` is true within
+about 0.57°. If position is reached but facing isn't, check the joint limits
+along the limb, or ask for less turn. `facingUnmeasured` says why facing
+couldn't be measured, such as a hold that slides over skin.
 For a spineless rig, use direct tracks
 ([route limits](motion-controls.md#start-at-the-rigs-rest-pose)).
 

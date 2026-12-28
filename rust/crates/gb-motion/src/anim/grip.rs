@@ -214,7 +214,7 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
     for m in all {
         let h = &mut rows[m.hold];
         // Facing is advisory and does not change the existing position-only gate.
-        if !h["bakedTurnErrorDegrees"].is_null() {
+        if !h[SKIN]["facing"].is_null() {
             if let Some(why) = m.lost.as_ref().or(m.facing_lost.as_ref()) {
                 h["facingReached"] = Value::Null;
                 h["facingUnmeasured"] = json!(why);
@@ -255,7 +255,7 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
         }
     }
     for h in rows {
-        if !h["bakedTurnErrorDegrees"].is_null() && h.get("facingReached").is_none() {
+        if !h[SKIN]["facing"].is_null() && h.get("facingReached").is_none() {
             h["facingReached"] = Value::Null;
             h["facingUnmeasured"] = json!("there are no recoverable firm samples in this clip");
         }

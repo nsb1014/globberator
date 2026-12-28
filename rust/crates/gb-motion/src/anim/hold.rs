@@ -332,10 +332,9 @@ fn retry_neighbors(parents: &[Option<usize>], bones: &[usize], intents: &[&Joint
 
 /// The largest miss of a hold on the clip as it will play, and when: at both
 /// ends of each firm span, on every key in it and between the keys.
-fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>, f64) {
+fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) -> (f64, f64, usize, Option<f64>) {
     let frames = quats.len() - 1;
     let (mut off, mut when, mut keys, mut unsure) = (0f64, 0., 0, None);
-    let mut angular = 0f64;
     for &(a, b) in &s.spans {
         let mut times = vec![a, b];
         for f in 0..=2 * frames {
@@ -350,18 +349,14 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
             let mut q: Vec<Quat> = quats[k].iter().zip(&quats[n]).map(|(p, q)| quat_slerp(*p, *q, u)).collect();
             let (mut t3, s3) = (mix(trans), mix(scales));
             let pose = PoseMut { q: &mut q, t: &mut t3, s: &s3 };
-            let (goal, held, clear) = h.goal(rig, s.place, s.from.as_ref(), &s.path, &pose, parents, t / duration * period, &shapes_at(shapes, x));
+            let (goal, _, clear) = h.goal(rig, s.place, s.from.as_ref(), &s.path, &pose, parents, t / duration * period, &shapes_at(shapes, x));
             if !clear && unsure.is_none() { unsure = Some(t); }
             let hand = pose.world(parents, *h.bones.last().unwrap());
             let miss = len(sub(point(&hand, s.grip), goal));
-            if h.turn || h.limb.is_none() {
-                let wanted = quat_mul(held,s.facing);
-                angular = angular.max(gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(wanted),hand.1))).to_degrees());
-            }
             if miss > off { (off, when) = (miss, t); }
         }
     }
-    (off, when, keys, unsure, angular)
+    (off, when, keys, unsure)
 }
 
 /// Solve every hold on the finished clip.
@@ -504,7 +499,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys, unsure, angular) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()));
+        let (off, when, keys, unsure) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()));
         let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
@@ -545,12 +540,6 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         row["maxErrorOfLength"] = json!(round_dp(off / s.length, 5));
         row["worstAt"] = json!(round_dp(when, 4));
         row["reached"] = json!(off <= OFF * s.length);
-        if h.turn || h.limb.is_none() {
-            // Position is remeasured by grip::tell after subsequent shape
-            // refinement/copies. Do not imply that this earlier orientation
-            // measurement is a final export angular check.
-            row["bakedTurnErrorDegrees"] = json!(round_dp(angular, 5));
-        }
         if off > OFF * s.length {
             row["code"] = json!("motion.holdOutOfReach");
             let last = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64);

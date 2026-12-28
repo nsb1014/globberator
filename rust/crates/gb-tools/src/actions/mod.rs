@@ -591,6 +591,10 @@ mod tests {
             let f=found(q);
             assert!(f.iter().take(3).any(|n|n==want),"{q}: {f:?}");
         }
+        let cheeks=found("hollow cheeks");
+        assert_eq!(cheeks.first().map(String::as_str),Some("sculpting"),"{cheeks:?}");
+        let body=found("hollow body");
+        assert_eq!(body.first().map(String::as_str),Some("volumes-and-membranes"),"{body:?}");
         let f=find("shoulder looks hollow with the arm down",5,None,None).unwrap();
         assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
     }

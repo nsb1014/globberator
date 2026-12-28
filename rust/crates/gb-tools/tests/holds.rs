@@ -553,7 +553,13 @@ fn final_facing_measures_copy_not_the_source_and_leaves_position_gate_alone() {
         assert!((exported(time)-report).abs()<0.01 && (report-worst).abs()<0.01, "{name}: {h}, export {}",exported(time));
         assert!((0.0..=duration).contains(&time));
         assert_eq!(h["facingReached"],name=="early","{h}");
-        assert!((h["bakedTurnErrorDegrees"].as_f64().unwrap()-30.).abs()<0.01,"{h}");
+        // independently sample the whole finished clip at keys and midpoints,
+        // including the deliberately cropped good span. No inherited source maximum.
+        let halves = if name=="early" { 18 } else { 120 };
+        let measured = (0..=halves).map(|i|exported(duration*i as f64/halves as f64)).fold(0.0,f64::max);
+        assert!((measured-report).abs()<0.01 && (measured-worst).abs()<0.01,"{name}: {h}, export {measured}");
+        if name!="early" { assert!((time-duration/2.).abs()<0.0001,"{name}: {h}"); }
+        assert!(h.get("bakedTurnErrorDegrees").is_none(),"{h}");
         // Position alone still defines reached and has its own amount/time.
         assert_eq!(h["reached"],h["maxErrorOfLength"].as_f64().unwrap() <= 0.01,"{h}");
     }

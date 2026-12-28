@@ -389,26 +389,37 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
 }
 
 
-/// A missed fully-held, non-looped span may contain multiple incompatible
+/// A missed firm span may contain multiple incompatible
 /// local minima. Compare complete temporal candidates on the same actual
 /// interpolated hold samples, not a separate winner at each frame.
-/// Partial/rival holds and the existing point-only solve stay unchanged.
+/// Partial keys outside the firm bracket, rivals and the point-only solve stay unchanged.
 #[allow(clippy::too_many_arguments)]
 fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option<usize>],
-    intents: &[&JointIntent], goals: &[Option<Goal>], duration: f64, period: f64,
+    intents: &[&JointIntent], goals: &[Option<Goal>], duration: f64, period: f64, looped: bool,
     quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes) {
-    if !h.turn || goals.iter().any(|g| g.is_none()) || quats.len() < 2 { return; }
+    if !h.turn || quats.len() < 2 { return; }
+    let frames=quats.len()-1;
+    let Some(first)=goals.iter().position(Option::is_some) else {return};
+    let last=goals.iter().rposition(Option::is_some).unwrap();
+    // Only one contiguous firm island is in scope. A looping island and
+    // both unchanged boundary neighbors must be strictly clear of the seam.
+    if goals[first..=last].iter().any(Option::is_none)
+        || (looped && (first<2 || last+1>=frames)) {return;}
+    let partial=first!=0 || last!=frames;
+    if partial && solved.spans.len()!=1 {return;}
+    let active=first..=last;
+    let adjacent=first.saturating_sub(1)..=(last+1).min(frames);
     let end=*h.bones.last().unwrap();
     // A fixed upstream chain holding at the terminal pivot has no coupled
     // position/facing solution to search. The original terminal projection
     // already returns the closest allowed facing.
     if len(solved.grip)<1e-9 && !intents[..intents.len()-1].iter().any(|i|can_turn(i)) { return; }
-    if !(0..quats.len()).any(|f| needs_retry(goal_errors(&PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},
+    if !active.clone().any(|f| needs_retry(goal_errors(&PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},
         parents,end,solved.grip,goals[f].unwrap(),solved.length))) { return; }
     let original=quats.to_vec();
     let metric=|qs:&[Vec<Quat>], trans:&[Vec<V3>]| {
         let (off,_,_,_,ang,key,mean)=measure(rig,h,solved,parents,duration,period,qs,trans,scales,shapes,true);
-        let step=h.bones.iter().map(|&b|qs.windows(2).map(|w|gb_rig::joint_limits::quat_angle(
+        let step=h.bones.iter().map(|&b|qs[adjacent.clone()].windows(2).map(|w|gb_rig::joint_limits::quat_angle(
             quat_normalize(quat_mul(quat_conj(w[0][b]),w[1][b])))).fold(0.,f64::max)).collect::<Vec<_>>();
         (off,ang,step,key,mean)
     };
@@ -416,7 +427,94 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
     let mut best=old.clone();
     let tolerance=1e-4*solved.length;
     let key_limit=old.3.max(tolerance)/solved.length;
-    let anchor=(0..quats.len()).max_by(|&a,&b| {
+    // Preserve each bracket key, not merely its worst aggregate, when
+    // repairing a new partial island. The full-clip path stays identical.
+    let point_caps=if partial {active.clone().map(|f| goal_errors(
+        &PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},parents,end,
+        solved.grip,goals[f].unwrap(),solved.length).0.max(1e-4)).collect::<Vec<_>>()} else {vec![]};
+    let point_ok=|f:usize,e:f64| e<=key_limit+1e-7 && (!partial || e<=point_caps[f-first]);
+    // The final comparison measures span endpoints followed by each
+    // regular key/midpoint. Index by both interpolation keys, so a sample
+    // is evaluated only once both of those keys are irrevocably final.
+    let mut samples=Vec::new();
+    let mut by_key=vec![Vec::new();quats.len()];
+    for &(a,b) in &solved.spans {
+        let mut times=vec![(a,false),(b,false)];
+        for f in 0..=2*frames {
+            let t=duration*f as f64/(2*frames) as f64;
+            if t>=a-1e-9 && t<=b+1e-9 {times.push((t,true));}
+        }
+        for (t,regular) in times {
+            let x=(t/duration*frames as f64).clamp(0.,frames as f64);
+            let k=(x as usize).min(frames.max(1)-1);
+            let n=(k+1).min(frames);
+            let sample=samples.len();
+            samples.push((t,regular,k,n));
+            by_key[k].push(sample);
+            if n!=k {by_key[n].push(sample);}
+        }
+    }
+    let regular_count=samples.iter().filter(|s|s.1).count();
+    // Persistent absolute point errors are compared on the same regular
+    // firm lattice, not on intentional partial envelopes outside it.
+    let mm=0.001/rig.meters_per_unit;
+    let over_mm=|qs:&[Vec<Quat>],trans:&[Vec<V3>]| samples.iter().filter(|&&(t,regular,_,_)|
+        regular && measure_at(rig,h,solved,parents,duration,period,qs,trans,scales,shapes,t,true).0>mm).count();
+    let old_over=if partial {over_mm(&original,trans)} else {0};
+    let acceptable=|got:&(f64,f64,Vec<f64>,f64,f64),best:&(f64,f64,Vec<f64>,f64,f64),
+        candidate:&[Vec<Quat>],trans:&[Vec<V3>]| {
+        got.0<=old.0+1e-7*solved.length && got.1<=old.1+1e-5
+            && got.3<=old.3.max(tolerance) && got.4<=old.4+tolerance
+            && got.3<=best.3.max(tolerance) && got.4<=best.4+tolerance
+            && got.2.iter().zip(&old.2).all(|(a,b)|*a<=*b+1e-6)
+            && got.0<=best.0+1e-7*solved.length && got.1<=best.1+1e-5
+            && (got.0+1e-7*solved.length<best.0 || got.1+1e-5<best.1)
+            && (!partial || over_mm(candidate,trans)<=old_over)
+    };
+    if partial {
+        // Repair the firm island along one legal trajectory, at most four
+        // alternating sweeps, no new seeds. Both adjacent poses (including
+        // the unchanged partial boundaries) constrain each local solve.
+        let mut candidate=original.clone();
+        let identity=vec![QID;h.bones.len()];
+        for reverse in [false,true,false,true] {
+            let mut changed=false;
+            for k in active.clone() {
+                let f=if reverse {last-(k-first)}else{k};
+                let g=goals[f].unwrap();
+                let bounds=h.bones.iter().zip(&old.2).map(|(&b,&cap)|StepBound{
+                    before:f.checked_sub(1).map(|n|candidate[n][b]),
+                    after:(f<frames).then(||candidate[f+1][b]),cap,
+                }).collect::<Vec<_>>();
+                let saved=h.bones.iter().map(|&b|candidate[f][b]).collect::<Vec<_>>();
+                if !saved.iter().zip(intents).zip(&bounds).all(|((&q,i),c)|c.allows(i,q)){continue;}
+                let mut pose=PoseMut{q:&mut candidate[f],t:&mut trans[f],s:&scales[f]};
+                let before=goal_errors(&pose,parents,end,solved.grip,g,solved.length);
+                solve_inner_bounded(&mut pose,parents,&h.bones,&identity,intents,g.aim,solved.grip,g.wrist,solved.length,true,true,true,Some(&bounds));
+                let e=goal_errors(&pose,parents,end,solved.grip,g,solved.length);
+                if !point_ok(f,e.0) {
+                    solve_inner_bounded(&mut pose,parents,&h.bones,&identity,intents,g.aim,solved.grip,g.wrist,solved.length,true,false,true,Some(&bounds));
+                }
+                let e=goal_errors(&pose,parents,end,solved.grip,g,solved.length);
+                let legal=h.bones.iter().zip(intents).zip(&bounds).all(|((&b,i),c)|c.allows(i,pose.q[b]));
+                if !legal || !point_ok(f,e.0) || e.1>before.1.max(1e-4) {
+                    for (&b,&q) in h.bones.iter().zip(&saved){pose.q[b]=q;}
+                } else {
+                    changed|=h.bones.iter().zip(&saved).any(|(&b,&q)|StepBound::distance(q,pose.q[b])>1e-7);
+                }
+            }
+            let got=metric(&candidate,trans);
+            if acceptable(&got,&best,&candidate,trans) {
+                quats.clone_from_slice(&candidate);
+                best=got;
+            }
+            if !changed || (best.0<=tolerance && best.1<0.01){break;}
+        }
+        return;
+    }
+    // The complete-span retry keeps the original exploratory path.
+    // Partial islands return above and never build or search these seeds.
+    let anchor=active.clone().max_by(|&a,&b| {
         let mut get=|f:usize| {let e=goal_errors(&PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},
             parents,end,solved.grip,goals[f].unwrap(),solved.length); e.0+0.25*e.1};
         let a=get(a);let b=get(b);a.total_cmp(&b)
@@ -465,32 +563,9 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
         for (&b,&q) in h.bones.iter().zip(best_q.as_ref().unwrap_or(&before)){pose.q[b]=q;}
         goal_errors(pose,parents,end,solved.grip,g,solved.length)
     };
-    // The final comparison measures span endpoints followed by each
-    // regular key/midpoint. Index by both interpolation keys, so a sample
-    // is evaluated only once both of those keys are irrevocably final.
-    let frames=quats.len()-1;
-    let mut samples=Vec::new();
-    let mut by_key=vec![Vec::new();quats.len()];
-    for &(a,b) in &solved.spans {
-        let mut times=vec![(a,false),(b,false)];
-        for f in 0..=2*frames {
-            let t=duration*f as f64/(2*frames) as f64;
-            if t>=a-1e-9 && t<=b+1e-9 {times.push((t,true));}
-        }
-        for (t,regular) in times {
-            let x=(t/duration*frames as f64).clamp(0.,frames as f64);
-            let k=(x as usize).min(frames.max(1)-1);
-            let n=(k+1).min(frames);
-            let sample=samples.len();
-            samples.push((t,regular,k,n));
-            by_key[k].push(sample);
-            if n!=k {by_key[n].push(sample);}
-        }
-    }
-    let regular_count=samples.iter().filter(|s|s.1).count();
     'method: for method in 0..3 {
         let mut candidate=original.clone();
-        let mut finalized=vec![false;quats.len()];
+        let mut finalized=(0..quats.len()).map(|f|!active.contains(&f)).collect::<Vec<_>>();
         let mut errors=vec![0.;samples.len()];
         let mut finalize=|f:usize, qs:&[Vec<Quat>], trans:&[Vec<V3>]| {
             finalized[f]=true;
@@ -521,8 +596,8 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
             let mean=sum/regular_count.max(1) as f64;
             !(mean>old.4+tolerance || mean>best.4+tolerance)
         };
-        let order=if method==0 {(0..candidate.len()).map(|f|(f,f.checked_sub(1))).collect::<Vec<_>>()}
-        else if method==1 {(0..candidate.len()).rev().map(|f|(f,(f+1<candidate.len()).then_some(f+1))).collect()}
+        let order=if method==0 {active.clone().map(|f|(f,(f>first).then(||f-1))).collect::<Vec<_>>()}
+        else if method==1 {active.clone().rev().map(|f|(f,(f<last).then_some(f+1))).collect::<Vec<_>>()}
         else {
             // At the worst actual key, try legal local perturbations along
             // resolved axes. Continue through the whole span from the best.
@@ -576,8 +651,8 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
             candidate[anchor]=anchor_pose;
             let mut pose=PoseMut{q:&mut candidate[anchor],t:&mut trans[anchor],s:&scales[anchor]};
             let e=recover_point(&mut pose,goals[anchor].unwrap());
-            if e.0>key_limit+1e-7 || !finalize(anchor,&candidate,trans) {continue 'method;}
-            (0..anchor).rev().map(|f|(f,Some(f+1))).chain((anchor+1..candidate.len()).map(|f|(f,Some(f-1)))).collect()
+            if !point_ok(anchor,e.0) || !finalize(anchor,&candidate,trans) {continue 'method;}
+            (first..anchor).rev().map(|f|(f,Some(f+1))).chain((anchor+1..=last).map(|f|(f,Some(f-1)))).collect()
         };
         for (f,neighbor) in order {
             let g=goals[f].unwrap();
@@ -589,17 +664,10 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
             let e=if e.0>1e-4{recover_point(&mut pose,g)}else{e};
             // This key is now final for this candidate; do not spend time
             // solving more of a trajectory that already loses the point.
-            if e.0>key_limit+1e-7 || !finalize(f,&candidate,trans) {continue 'method;}
+            if !point_ok(f,e.0) || !finalize(f,&candidate,trans) {continue 'method;}
         }
         let got=metric(&candidate,trans);
-        if got.0<=old.0+1e-7*solved.length && got.1<=old.1+1e-5
-            // A single bad midpoint must not buy a worse keyed grip or
-            // a sustained drift. Position retains numerical solve tolerance.
-            && got.3<=old.3.max(tolerance) && got.4<=old.4+tolerance
-            && got.3<=best.3.max(tolerance) && got.4<=best.4+tolerance
-            && got.2.iter().zip(&old.2).all(|(a,b)|*a<=*b+1e-6)
-            && got.0<=best.0+1e-7*solved.length && got.1<=best.1+1e-5
-            && (got.0+1e-7*solved.length<best.0 || got.1+1e-5<best.1) {
+        if acceptable(&got,&best,&candidate,trans) {
             quats.clone_from_slice(&candidate);
             best=got;
         }
@@ -722,8 +790,8 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
         let outcome= Solved { op: i, facing, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked };
-        if missed && !looped && rivals.is_empty() && h.patch.is_none() && rig.links.led_by(&h.bones).is_empty() {
-            retry_facing_span(rig,h,&outcome,parents,&intents,&goals,duration,period,quats,trans,scales,shapes);
+        if missed && rivals.is_empty() && h.patch.is_none() && rig.links.led_by(&h.bones).is_empty() {
+            retry_facing_span(rig,h,&outcome,parents,&intents,&goals,duration,period,looped,quats,trans,scales,shapes);
         }
         solved.push(outcome);
     }
@@ -990,16 +1058,54 @@ fn solve_inner(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], s
 
 #[allow(clippy::too_many_arguments)]
 fn solve_inner_mode(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent], aim: V3, grip: V3, wrist: Option<Quat>, length: f64, prefer_seed:bool, orient:bool, explicit_terminal:bool) {
+    solve_inner_bounded(pose,parents,bones,start,intents,aim,grip,wrist,length,prefer_seed,orient,explicit_terminal,None);
+}
+
+/// A local geodesic cap relative to the current adjacent keys. The current
+/// trajectory starts legal and every accepted projected trial must remain
+/// inside the actual limit and both neighboring balls.
+#[derive(Clone,Copy)]
+struct StepBound { before: Option<Quat>, after: Option<Quat>, cap: f64 }
+impl StepBound {
+    fn distance(a:Quat,b:Quat)->f64 {
+        gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(a),b)))
+    }
+    fn allows(self, intent:&JointIntent, q:Quat)->bool {
+        intent.effective_rotation().past(q)<=1e-6 &&
+            [self.before,self.after].into_iter().flatten().all(|n|Self::distance(n,q)<=self.cap+1e-6)
+    }
+    fn project(self,intent:&JointIntent,want:Quat,prior:Quat)->Quat {
+        let mut q=projected(intent,want,prior);
+        if self.allows(intent,q){return q;}
+        // A short alternating projection is only a proposal. The final
+        // independent intersection check is mandatory; retain the known
+        // legal prior if the approximation does not enter the intersection.
+        for _ in 0..3 {
+            for n in [self.before,self.after].into_iter().flatten() {
+                let d=Self::distance(n,q);
+                if d>self.cap {q=quat_slerp(n,q,self.cap/d);}
+            }
+            q=projected(intent,q,prior);
+            if self.allows(intent,q){return q;}
+        }
+        prior
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn solve_inner_bounded(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usize], start: &[Quat], intents: &[&JointIntent], aim: V3, grip: V3, wrist: Option<Quat>, length: f64, prefer_seed:bool, orient:bool, explicit_terminal:bool, bounds:Option<&[StepBound]>) {
     let end = *bones.last().unwrap();
     let n = bones.len();
     let free = if (wrist.is_some() && !explicit_terminal) || (len(grip) < 1e-9 && !orient) { n - 1 } else { n };
     let prior: Vec<_> = bones.iter().map(|&b| pose.q[b]).collect();
+    let project_at=|k:usize,q:Quat,p:Quat| {
+        if let Some(c)=bounds {c[k].project(intents[k],q,p)} else {projected(intents[k],q,p)}
+    };
     let set = |pose: &mut PoseMut, qs: &[Quat]| {
         for (&b, &q) in bones.iter().zip(qs) { pose.q[b] = q; }
         if let Some(want) = wrist.filter(|_| !explicit_terminal) {
             let up = parents[end].map_or(QID, |p| pose.world(parents, p).1);
             let q = quat_mul(quat_conj(up), want);
-            pose.q[end] = projected(intents[n - 1], q, prior[n - 1]);
+            pose.q[end] = project_at(n-1,q,prior[n-1]);
         }
         let w=pose.world(parents,end);
         let p=point(&w,grip);
@@ -1010,13 +1116,13 @@ fn solve_inner_mode(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usiz
     let diff=|a:[f64;6],b:[f64;6]|std::array::from_fn::<_,6,_>(|k|a[k]-b[k]);
     let norm6=|v:[f64;6]|v.iter().map(|v|v*v).sum::<f64>().sqrt();
     let gap=|v:[f64;6]|if orient{norm6(diff(target,v))}else{len(sub(aim,[v[0],v[1],v[2]]))};
-    let mut qs: Vec<_> = prior.iter().zip(start).zip(intents)
-        .map(|((&q, &d), intent)| projected(intent, quat_mul(q, d), q)).collect();
+    let mut qs: Vec<_> = prior.iter().zip(start).enumerate()
+        .map(|(k,(&q,&d))| project_at(k,quat_mul(q,d),q)).collect();
     let mut at = set(pose, &qs);
     // Keep the prior as a competing seed, especially where the first firm
     // bend is inappropriate for a later pose.
     if !prefer_seed {
-        let unseeded: Vec<_> = prior.iter().zip(intents).map(|(&q,i)| projected(i,q,q)).collect();
+        let unseeded: Vec<_> = prior.iter().enumerate().map(|(k,&q)| project_at(k,q,q)).collect();
         let before = set(pose, &unseeded);
         if gap(before)<gap(at) {
             qs = unseeded;
@@ -1035,7 +1141,7 @@ fn solve_inner_mode(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usiz
         let mut derivatives = Vec::with_capacity(ways.len());
         for &(k, axis) in &ways {
             let mut trial = qs.clone();
-            let turn = |d| projected(intents[k], quat_mul(quat_axis_angle(axis, d), qs[k]), qs[k]);
+            let turn = |d| project_at(k,quat_mul(quat_axis_angle(axis,d),qs[k]),qs[k]);
             trial[k] = turn(H);
             let a = set(pose, &trial);
             trial[k] = turn(-H);
@@ -1079,7 +1185,7 @@ fn solve_inner_mode(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usiz
             let mut trial = qs.clone();
             let fraction = ease * 0.5f64.powi(j);
             for (&(k,axis), &step) in ways.iter().zip(&by) {
-                trial[k] = projected(intents[k], quat_mul(quat_axis_angle(axis,step*fraction),trial[k]),trial[k]);
+                trial[k] = project_at(k,quat_mul(quat_axis_angle(axis,step*fraction),trial[k]),trial[k]);
             }
             let p = set(pose, &trial);
             if gap(p)<miss - 1e-12*length {
@@ -1097,7 +1203,7 @@ fn solve_inner_mode(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[usiz
             for &(k,axis) in &ways {
                 for d in [2f64.to_radians(), -2f64.to_radians()] {
                     let mut trial = qs.clone();
-                    trial[k] = projected(intents[k],quat_mul(quat_axis_angle(axis,d),qs[k]),qs[k]);
+                    trial[k] = project_at(k,quat_mul(quat_axis_angle(axis,d),qs[k]),qs[k]);
                     let p = set(pose,&trial);
                     let miss = gap(p);
                     if miss < best - 1e-12*length { best=miss; seed=trial; at=p; }

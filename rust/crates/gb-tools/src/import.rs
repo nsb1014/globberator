@@ -34,7 +34,7 @@ pub(crate) fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().m
 
 /// World matrices of the nodes in the default scene.
 pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
-    let (parents,_)=gb_gltf::hierarchy(doc,None).map_err(|e|anyhow::anyhow!("invalid hierarchy (a node may appear twice): {e}"))?;
+    let (parents,_)=gb_gltf::hierarchy(doc,None)?;
     let nodes = list(doc, "nodes");
     let mut out = vec![None; nodes.len()];
     let index = |v: &Value| -> Result<usize> { v.as_u64().map(|i| i as usize).filter(|&i| i < nodes.len()).context("bad node index") };

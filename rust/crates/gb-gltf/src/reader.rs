@@ -168,12 +168,12 @@ pub fn hierarchy(doc:&Value,max_depth:Option<usize>)->Result<(Vec<Option<usize>>
                 }
             }
         }
-        if let Some(c)=n.get("children"){
+        if let Some(c)=n.get("children").filter(|c|!c.is_null()){
             let loc=format!("node {i} children");
             for v in c.as_array().ok_or_else(||bad(&loc,"expected an array"))? {
                 let k=integer(v,&loc)?;
                 if parents.get_mut(k).ok_or_else(||bad(&loc,"child index outside nodes"))?.replace(i).is_some(){
-                    return Err(bad(&loc,format!("node {k} has multiple parent references")));
+                    return Err(bad(&loc,format!("invalid hierarchy (a node may appear twice): node {k} has multiple parent references")));
                 }
             }
         }

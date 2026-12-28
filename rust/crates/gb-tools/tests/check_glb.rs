@@ -171,7 +171,6 @@ fn files_the_checks_would_misread_are_refused() {
         ("four bone weights", &|d| { let a = d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].clone(); d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_1"] = a; }),
         ("does not have", &|d| mesh(d, "indices", json!(999))),
         ("does not have", &|d| d["nodes"][0]["children"] = json!([999])),
-        ("twice", &|d| { let n = d["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "bone").unwrap(); d["nodes"][n]["children"] = json!([n]); }),
         ("no mesh", &|d| for n in d["nodes"].as_array_mut().unwrap() { n.as_object_mut().unwrap().remove("mesh"); }),
     ] {
         let e = edit(f);
@@ -383,6 +382,9 @@ fn readable_exporter_quirks_keep_the_same_geometry_and_playback() {
     cases.push(("short-view",clean.clone(),bytes(&j,&bin)));
     let mut j=doc.clone();j["bufferViews"][view].as_object_mut().unwrap().remove("byteLength");
     cases.push(("missing-view-length",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone(); let leaf=j["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n.get("children").is_none()).unwrap();
+    leaf["children"]=Value::Null;
+    cases.push(("null-children",clean.clone(),bytes(&j,&bin)));
     let mut j=doc.clone();j["accessors"][pos]["normalized"]=json!(true);
     cases.push(("float-normalized",clean.clone(),bytes(&j,&bin)));
     let mut b=bin.clone();
@@ -434,4 +436,32 @@ fn readable_exporter_quirks_keep_the_same_geometry_and_playback() {
         assert_eq!(got["unplayedClips"],want["unplayedClips"],"{label}");
         assert_eq!(got["clips"],want["clips"],"{label}");
     }
+}
+
+#[test]
+fn hierarchy_errors_describe_the_actual_problem() {
+    let (mut doc,bin)=outside();
+    let n=doc["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="bone").unwrap();
+    doc["nodes"][n]["children"]=json!([n]);
+    let checked=run("cycle",&doc,&bin,&[]).unwrap();
+    assert_eq!(checked["pass"],false);
+    assert!(checked.to_string().contains("nodes: hierarchy contains a cycle")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let (mut doc,bin)=outside();
+    doc["nodes"][0]["rotation"]=json!([0.,0.,0.]);
+    let folder=dir("node-diagnostic");let path=folder.join("file.glb");
+    std::fs::write(&path,bytes(&doc,&bin)).unwrap();
+    let o=gb_tools::import::Options{uid:"slab",node:None,size:None,keep:true};
+    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
+    assert!(err.contains("node 0 rotation")&&!err.contains("appear twice"),"{err}");
+    let checked=check(&path,&[]).unwrap();
+    assert!(checked.to_string().contains("node 0 rotation")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let (mut doc,bin)=outside();
+    let nodes=doc["nodes"].as_array_mut().unwrap();let child=nodes.len()-1;
+    // Two separate parents refer to a leaf, not a cycle.
+    nodes.push(json!({"children":[child]}));nodes.push(json!({"children":[child]}));
+    std::fs::write(&path,bytes(&doc,&bin)).unwrap();
+    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
+    assert!(err.contains("invalid hierarchy (a node may appear twice)"),"{err}");
+    let checked=check(&path,&[]).unwrap();
+    assert!(checked.to_string().contains("invalid hierarchy (a node may appear twice)"),"{checked:#}");
 }

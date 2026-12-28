@@ -385,10 +385,12 @@ fn search(recipe: &Recipe, spec: &Spec) -> Result<(Recipe, Value)> {
 }
 
 fn save(path: &Path, value: &Value) -> Result<()> {
-    let mut file = gb_core::file_access::create_new(path).with_context(|| format!("creating {}", path.display()))?;
+    let pending = gb_core::file_access::Output::new_file(path).with_context(|| format!("creating {}", path.display()))?;
+    let mut file = pending.create()?;
     serde_json::to_writer_pretty(&mut file, value)?;
     writeln!(file)?;
-    Ok(())
+    drop(file);
+    Ok(pending.finish()?)
 }
 
 /// Produce a review candidate without editing the source or overwriting previous runs.

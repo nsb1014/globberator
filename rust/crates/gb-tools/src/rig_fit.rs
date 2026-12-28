@@ -7,7 +7,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -214,8 +213,7 @@ fn apply(recipe: &Recipe, a: &Asset, spec: &Fit, points: &[Observation]) -> Resu
 }
 
 fn save(path: &Path, data: &Value) -> Result<()> {
-    let mut f = gb_core::file_access::create_new(path)?;
-    writeln!(f, "{}", serde_json::to_string_pretty(data)?)?;
+    gb_core::file_access::write_new(path,serde_json::to_string_pretty(data)?+"\n")?;
     Ok(())
 }
 

@@ -73,8 +73,9 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
     if let Some(dir) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         gb_core::file_access::create_dir_all(dir)?;
     }
-    let mut file = gb_core::file_access::create_new(output)
+    let pending = gb_core::file_access::Output::new_file(output)
         .with_context(|| format!("choose a fresh HTML path: {}", output.display()))?;
+    let mut file = pending.create()?;
     file.write_all(before.as_bytes())?;
     file.write_all(SLOT.trim_end_matches("</script>").as_bytes())?;
     for chunk in bytes.chunks(3 * 16384) {
@@ -82,7 +83,10 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
     }
     file.write_all(b"</script>")?;
     file.write_all(after.as_bytes())?;
-    Ok(json!({"viewer": output, "glb": input, "bytes": file.metadata()?.len()}))
+    let size = file.metadata()?.len();
+    drop(file);
+    pending.finish().with_context(|| format!("choose a fresh HTML path: {}", output.display()))?;
+    Ok(json!({"viewer": output, "glb": input, "bytes": size}))
 }
 
 #[cfg(test)]

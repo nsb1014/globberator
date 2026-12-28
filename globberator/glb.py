@@ -64,7 +64,10 @@ class Glb:
         for i, node in enumerate(self.nodes):
             loc = f"nodes[{i}]"
             self._dict(node, loc)
-            for j, child in enumerate(self._list(node.get("children", []), loc + ".children")):
+            children = node.get("children")
+            if children is None:
+                continue
+            for j, child in enumerate(self._list(children, loc + ".children")):
                 where = f"{loc}.children[{j}]"
                 self._at(self.nodes, child, where)
                 if child in self.parent:
@@ -72,7 +75,9 @@ class Glb:
                 self.parent[child] = i
         self._order = [i for i in range(len(self.nodes)) if i not in self.parent]
         for i in self._order:
-            self._order.extend(self.nodes[i].get("children", []))
+            children = self.nodes[i].get("children")
+            if children is not None:
+                self._order.extend(children)
         if len(self._order) != len(self.nodes):
             self._bad("nodes", "cycle in node hierarchy")
         self._rest = {}
@@ -180,7 +185,9 @@ class Glb:
 
     def name(self, node):
         n = self._at(self.nodes, node, "nodes")
-        name = n.get("name", f"node{node}")
+        name = n.get("name")
+        if name is None:
+            return f"node{node}"
         if not isinstance(name, str):
             self._bad(f"nodes[{node}].name", "expected a string")
         return name

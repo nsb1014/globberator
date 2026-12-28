@@ -148,6 +148,31 @@ class Reader(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"control.glb: nodes\[2\].children\[0\].*parent"):
             self.read()
 
+    def test_null_children_match_absent_children(self):
+        self.doc["nodes"] = [{"name": "leaf"}, {"children": [0], "translation": [1, 2, 3]}]
+        clean = self.read()
+        self.doc["nodes"][0]["children"] = None
+        variant = self.read()
+        self.assertEqual(variant.parent, clean.parent)
+        for name, pose in variant.world_pose(None, 0).items():
+            np.testing.assert_array_equal(pose, clean.world_pose(None, 0)[name])
+        self.doc["nodes"][0]["children"] = False
+        with self.assertRaisesRegex(ValueError, r"control.glb: nodes\[0\].children"):
+            self.read()
+
+    def test_null_node_names_match_absent_names_and_remain_distinct(self):
+        from globberator.glb_compare import compare
+        for node in self.doc["nodes"]:
+            node.pop("name", None)
+        clean = self.read()
+        for node in self.doc["nodes"]:
+            node["name"] = None
+        variant = self.read()
+        self.assertEqual(variant.skin()[0], clean.skin()[0])
+        self.assertEqual(variant.skinned_meshes(), clean.skinned_meshes())
+        self.assertEqual(list(variant.world_pose(None, 0)), ["node0", "node1"])
+        self.assertTrue(compare(clean, variant)["ok"])
+
     def test_array_lookup_and_only_consumed_animation(self):
         anim = self.doc["animations"][0]
         anim["channels"][0]["sampler"] = len(anim["samplers"])

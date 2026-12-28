@@ -28,19 +28,7 @@ impl Image {
         Ok(())
     }
     pub fn load_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
-        let dec = png::Decoder::new(std::io::Cursor::new(bytes));
-        let mut r = dec.read_info()?;
-        let mut buf = vec![0; r.output_buffer_size()];
-        let info = r.next_frame(&mut buf)?;
-        let ch = match info.color_type { png::ColorType::Rgba => 4, png::ColorType::Rgb => 3, png::ColorType::Grayscale => 1, png::ColorType::GrayscaleAlpha => 2, _ => 4 };
-        let (w, h) = (info.width as usize, info.height as usize);
-        let mut rgba = vec![0u8; w * h * 4];
-        for i in 0..w * h {
-            for k in 0..4 {
-                rgba[4 * i + k] = match (ch, k) { (1, 3) | (3, 3) => 255, (1, _) | (2, 0..=2) => buf[i * ch], (2, 3) => buf[i * ch + 1], _ => buf[i * ch + k] };
-            }
-        }
-        Ok((w, h, rgba))
+        crate::png_input::DecodedPng::read(bytes, Default::default())?.into_rgba()
     }
     /// Box-filter downsample by an integer factor (sRGB averaged in linear).
     pub fn downsample(&self, f: usize) -> Image {

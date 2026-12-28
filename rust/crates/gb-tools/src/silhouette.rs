@@ -170,30 +170,18 @@ fn distance(landmarks: &BTreeMap<String, Point>, pair: &[String; 2]) -> Result<f
 pub fn measure(spec: &Value) -> Result<Value> {
     let spec: Spec = serde_json::from_value(spec.clone()).context("invalid measurement spec")?;
     projection(&spec.view)?;
-    let file = gb_core::file_access::open(&spec.image).with_context(|| spec.image.display().to_string())?;
-    let mut decoder = png::Decoder::new(BufReader::new(file));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info()?;
-    ensure!(
-        reader.output_buffer_size() <= 128 * 1024 * 1024,
-        "reference PNG exceeds 128 MiB decoded"
-    );
-    let mut data = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut data)?;
-    let (w, h) = (info.width as usize, info.height as usize);
-    let channels = info.color_type.samples();
-    let pixels = || data[..info.buffer_size()].chunks_exact(channels);
-    let has_alpha = matches!(
-        info.color_type,
-        png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
-    );
-    let alpha = |p: &[u8]| if has_alpha { p[channels - 1] } else { 255 };
+    let file = gb_core::file_access::open(&spec.image).with_context(|| format!("reference measure: opening PNG {}", spec.image.display()))?;
+    let image = gb_render::png_input::DecodedPng::read(BufReader::new(file), gb_render::png_input::PngLimits {
+        max_decoded_bytes: Some(128 * 1024 * 1024), ..Default::default()
+    }).with_context(|| format!("reference measure: decoding PNG {}", spec.image.display()))?;
+    let [w, h] = image.size;
+    let has_alpha = image.has_alpha();
     let mode = spec
         .mask
         .as_ref()
         .map(|m| m.mode.as_str())
         .unwrap_or_else(|| {
-            if has_alpha && pixels().any(|p| alpha(p) < 128) {
+            if has_alpha && image.pixels().any(|p| p[3] < 128) {
                 "alpha"
             } else {
                 "dark"
@@ -211,16 +199,12 @@ pub fn measure(spec: &Value) -> Result<Value> {
     let mut columns = vec![(h, 0); w];
     let (mut left, mut right, mut top, mut bottom) = (w, 0, h, 0);
     let mut count = 0usize;
-    for (i, p) in pixels().enumerate() {
-        let gray = if channels <= 2 {
-            p[0]
-        } else {
-            ((2126 * p[0] as u32 + 7152 * p[1] as u32 + 722 * p[2] as u32 + 5000) / 10000) as u8
-        };
+    for (i, [r, g, b, alpha]) in image.pixels().enumerate() {
+        let gray = ((2126 * r as u32 + 7152 * g as u32 + 722 * b as u32 + 5000) / 10000) as u8;
         let foreground = match mode {
-            "alpha" => alpha(p) >= threshold,
-            "dark" => alpha(p) > 0 && gray < threshold,
-            _ => alpha(p) > 0 && gray >= threshold,
+            "alpha" => alpha >= threshold,
+            "dark" => alpha > 0 && gray < threshold,
+            _ => alpha > 0 && gray >= threshold,
         };
         if !foreground {
             continue;

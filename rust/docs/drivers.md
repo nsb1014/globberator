@@ -27,8 +27,7 @@ paired row `quill`, and jointed row `crest`. Declare the intended ranges of
 every driven joint first (see [constraints](skeleton.md#constraints)). Use
 resolved exact joint names for the row pieces; the mirrored Y rotation has
 opposite signs on the two sides. The limb needs swing/twist or explicitly
-framed free constraints that cover the authored directions. A driver does
-not authorize motion merely by naming a joint.
+framed free constraints that cover the authored directions.
 
 ## Moves
 

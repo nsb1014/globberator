@@ -18,14 +18,11 @@ globberator check --glb creature.glb --clips idle,walk --out checks
 - **`findings`** are things to look at. They don't fail the check.
 - **`skipped`** lists what needs the recipe, such as clipping between body
   parts and range-of-motion sweeps.
-- **`jointLimitContract`** reports the actual exported local rotation,
-  translation and scale channels against the frozen joint contract when present.
-  It checks keys, interpolation midpoints and held endpoints; it does not
-  reconstruct skin or surface motion. A malformed contract or measured motion
-  outside the declared range fails, even without loop or ground declarations.
-  A foreign or older GLB without a contract is `unmeasured`, not compliant;
-  this check is listed under `skipped`. Native surface coverage can also be
-  `partial`: see the affected clip rows.
+- **`jointLimitContract`** checks exported local rotation, translation and
+  scale against frozen joint ranges at keys, midpoints and held endpoints.
+  Malformed contracts or out-of-range motion fail. An absent contract is
+  `unmeasured` and skipped, not proof of compliance; native surface coverage
+  may be `partial` (see clip rows).
 - **`undeclaredClips`, `partlyDeclaredClips` and `unplayedClips`** list clips the
   checks could not fully judge.
 

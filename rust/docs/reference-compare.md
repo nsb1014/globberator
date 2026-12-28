@@ -8,9 +8,17 @@ A view is scored only when it is orthographic, shows the rest pose, and its anch
 fit the model. Anything else is **unevaluated**, with the reason.
 
 ```sh
-mkdir -p refs
-globberator reference render RECIPE.json --view side --scale 400 --out refs --id side > refs/side.source.json
-python3 -c 'import json; print(json.dumps({"format":"globberator.references","version":1,"sources":[json.load(open("refs/side.source.json"))]}))' > refs/manifest.json
+globberator reference render RECIPE.json --view side --scale 400 --out refs --id side
+```
+
+Save the following as UTF-8 JSON in `refs/manifest.json`, replacing the quoted
+placeholder with the entire JSON object printed by the render command.
+
+```json
+{"format": "globberator.references", "version": 1, "sources": ["REPLACE_WITH_RENDER_OUTPUT"]}
+```
+
+```sh
 globberator reference lock refs/manifest.json --recipe RECIPE.json --out refs.lock.json
 globberator reference compare CANDIDATE.json --lock refs.lock.json --out work/cmp
 globberator reference compare NEXT.json --lock refs.lock.json --out work/cmp2 --against work/cmp/comparison.json
@@ -66,9 +74,8 @@ A manifest lists the references. Paths in it are relative to it.
 | `design` | For a text-only project, the intended `proportions` (the keys of `restProportions` in a build report) and the `assumptions` behind them. `limits` bound any proposal by JSON pointer. |
 
 `reference render` draws a view of a recipe and its region labels, and prints the source
-to put in the manifest, not the entire manifest. The shell example wraps that
-entry in a manifest in the same directory as its images. The rendered source
-is not user-approved design evidence by default.
+to put in the manifest, not the entire manifest. Wrap that entry in a manifest in the same directory as its images.
+The rendered source is not user-approved design evidence by default.
 
 ## Calibration and the lock
 

@@ -106,6 +106,14 @@ impl Bench {
     /// view and at the same fractions of the clip.
     pub fn draw(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
         a.validate_views()?;
+        gb_render::picture_size::raster(a.width,a.height,2)?;
+        anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
+        let count=if a.clip.is_some()&&a.paths.is_empty(){a.frames}else{1};
+        let versions=if before.is_some()&&a.paths.is_empty(){2}else{1};
+        let tiles=a.views.len().checked_mul(count).and_then(|n|n.checked_mul(versions))
+            .ok_or_else(||anyhow::anyhow!("--frames {} × --views {} exceeds addressable tile count; use fewer views/frames",a.frames,a.views.len()))?;
+        let columns=if count==1 {a.views.len()} else {count};
+        gb_render::picture_size::sheet(a.width,a.height,tiles,columns,true)?;
         let t0 = Instant::now();
         let size = voxel(after, a, fine);
         let clip = a.clip.as_deref();
@@ -143,11 +151,20 @@ impl Bench {
         // One picture of the whole clip in place of its frames.
         let whole = match clip {
             Some(c) if !a.paths.is_empty() => {
-                let of = |s| Paths::new(s, c, &a.paths, a.hold_still.as_deref(), (0..n).map(|i| time(s, c, i)).collect::<Result<_>>()?);
+                let of = |s| {
+                    let mut poses=Vec::new();
+                    poses.try_reserve_exact(n).map_err(|_|anyhow::anyhow!("--frames requested {n} path samples; unavailable sample capacity; use fewer frames"))?;
+                    for i in 0..n { poses.push(time(s,c,i)?); }
+                    Paths::new(s,c,&a.paths,a.hold_still.as_deref(),poses)
+                };
                 let was = match &old {
                     Some((s, Some(_))) => of(s).map_err(|e| notes.push(format!("no earlier paths: {e:#}"))).ok(),
                     _ => None,
                 };
+                if was.is_some() {
+                    let tiles=a.views.len().checked_mul(2).ok_or_else(||anyhow::anyhow!("--views {} exceeds addressable tile count; use fewer views",a.views.len()))?;
+                    gb_render::picture_size::sheet(a.width,a.height,tiles,a.views.len(),true)?;
+                }
                 Some((of(&new)?, was))
             }
             _ => None,
@@ -229,7 +246,7 @@ impl Bench {
         }
         let cols = rows[0].len();
         let title = format!("voxel {size}{}, not checked", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" });
-        let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title));
+        let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title))?;
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
         if before.is_some() { report["changedPixels"] = Value::Object(changed); }
         if clip.is_some() { report["clipSeconds"] = lasts; }

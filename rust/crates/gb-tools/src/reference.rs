@@ -198,7 +198,7 @@ pub struct DesignCheck {
 /// Read and check a manifest. Returns it, its folder and a digest of the
 /// manifest and every file it names, so a lock can refuse changed references.
 pub fn load_manifest(path: &Path) -> Result<(Manifest, PathBuf, String)> {
-    let bytes = gb_core::file_access::read(path).with_context(|| format!("reading reference manifest {}", path.display()))?;
+    let bytes = gb_core::file_access::read_data(path).with_context(|| format!("reading reference manifest {}", path.display()))?;
     let m: Manifest = serde_json::from_slice(&bytes).context("invalid reference manifest")?;
     ensure!(m.format == MANIFEST_FORMAT && m.version == 1, "expected format {MANIFEST_FORMAT:?} version 1");
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -240,7 +240,7 @@ pub fn load_manifest(path: &Path) -> Result<(Manifest, PathBuf, String)> {
         }
         for f in s.image.iter().chain(s.regions.as_ref().map(|r| &r.image)) {
             let p = dir.join(f);
-            if let Ok(b) = gb_core::file_access::read(&p) { h.update(f.to_string_lossy().as_bytes()); h.update(&b); }
+            if let Ok(b) = gb_core::file_access::read_data(&p) { h.update(f.to_string_lossy().as_bytes()); h.update(&b); }
         }
     }
     Ok((m, dir, hex(&h.finalize())))
@@ -455,7 +455,7 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     let path = dir.join(image);
     use gb_render::png_input::{DecodedPng, PngLimits};
     let read = |p: &Path, limits: PngLimits| {
-        let file = gb_core::file_access::open(p).with_context(|| format!("reference image {}", p.display()))?;
+        let file = gb_core::asset_io::reader(p,gb_core::asset_io::DATA_BYTES).with_context(|| format!("reference image {}", p.display()))?;
         DecodedPng::read(std::io::BufReader::new(file), limits).with_context(|| format!("decoding reference image {}", p.display()))?.into_rgba()
     };
     let (w, h, rgba) = read(&path, PngLimits { max_pixels: Some(32 * 1024 * 1024), ..Default::default() })?;
@@ -834,6 +834,10 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
             "detail": format!("{} is in {} units and the lock in {lock_space} units: no view is scored. {}", subject.label,
                 subject.units["space"].as_str().unwrap_or("unknown"), subject.units["reason"].as_str().unwrap_or(""))}));
     }
+    if units_ok && a.out.is_some() {
+        let count=m.sources.iter().filter(|s| lock["sources"][&s.id]["status"]=="calibrated").count();
+        if count>0 { gb_render::picture_size::sheet(480,360,count,count.min(3),true)?; }
+    }
     let mismatch = json!({"status": "unevaluated", "code": "reference.units", "reason": format!("the subject's units ({}) do not match the lock's ({lock_space})", subject.units["space"].as_str().unwrap_or("unknown"))});
     let stems: Vec<_> = m.sources.iter().flat_map(|s| [format!("overlay_{}", s.id), format!("rig_{}", s.id)]).collect();
     let leaves = crate::portable_name::names(&stems, ".png", 255);
@@ -874,7 +878,7 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     out["pass"] = out["checks"]["pass"].clone();
     if let Some(o) = a.out {
         if !tiles.is_empty() {
-            let sheet = gb_render::contact_sheet(&tiles, tiles.len().min(3), Some(&format!("reference comparison: {}", Path::new(&subject.label).file_name().map_or(subject.label.clone(), |n| n.to_string_lossy().into_owned()))));
+            let sheet = gb_render::contact_sheet(&tiles, tiles.len().min(3), Some(&format!("reference comparison: {}", Path::new(&subject.label).file_name().map_or(subject.label.clone(), |n| n.to_string_lossy().into_owned()))))?;
             sheet.save(&o.join("sheet.png"))?;
             out["sheet"] = json!(o.join("sheet.png"));
         }
@@ -1439,7 +1443,7 @@ fn fit(src: &Image, w: usize, h: usize) -> Image {
 /// region label image and the manifest source that describes them: a known
 /// projection to start from, or a stand-in until a drawing exists.
 pub fn render_reference(subject: &Subject, view: &str, px_per_unit: f64, pad: f64, out: &Path, id: &str) -> Result<Value> {
-    ensure!(px_per_unit > 0.0 && pad >= 0.0, "scale must be positive");
+    ensure!(px_per_unit.is_finite() && px_per_unit > 0.0 && pad.is_finite() && pad >= 0.0, "reference scale {px_per_unit} and padding {pad} must be finite; scale positive and padding nonnegative");
     gb_core::file_access::create_dir_all(out)?;
     let t0 = Transform::new(view, false, px_per_unit, [0.0; 2])?;
     let pts: Vec<[f64; 2]> = subject.positions.iter().map(|p| t0.pixel(*p)).collect();
@@ -1447,7 +1451,7 @@ pub fn render_reference(subject: &Subject, view: &str, px_per_unit: f64, pad: f6
     let hi = [0, 1].map(|k| pts.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
     let origin = [(pad - lo[0]).round(), (pad - lo[1]).round()];
     let (w, h) = (((hi[0] - lo[0]) + 2.0 * pad).ceil() as usize, ((hi[1] - lo[1]) + 2.0 * pad).ceil() as usize);
-    ensure!(w * h <= 32 * 1024 * 1024, "the image would be {w}x{h}; lower the scale");
+    ensure!(w>0 && h>0 && w.checked_mul(h).is_some_and(|n| n <= 32 * 1024 * 1024), "reference image requested {w}x{h}; limit 33554432 pixels, nonzero dimensions; lower the scale or padding");
     let t = Transform::new(view, false, px_per_unit, origin)?;
     let ras = rasterize(subject, &t, w, h);
     let mut rgba = vec![0u8; w * h * 4];
@@ -1480,7 +1484,7 @@ fn label_color(r: u32) -> [u8; 3] {
 fn write_rgba(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
     use std::io::Write;
     let pending = gb_core::file_access::Output::replace(path)?;
-    let mut file = std::io::BufWriter::new(pending.create()?);
+    let mut file = std::io::BufWriter::new(gb_core::asset_io::writer(pending.create()?,path,gb_core::asset_io::DATA_BYTES));
     let mut e = png::Encoder::new(&mut file, w as u32, h as u32);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);

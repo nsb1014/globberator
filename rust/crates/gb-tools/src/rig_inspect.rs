@@ -234,7 +234,7 @@ pub fn joint_map(recipe: &Recipe, out: &Path, names: Option<Vec<String>>) -> Res
             tiles.push((view.name.to_string(), im));
         }
         let path = out.join(format!("joint-map-{:03}.png", page+1));
-        contact_sheet(&tiles, 3, Some("Rotation: orange undeclared   Plum unresolved   Ink fixed/zero   Teal declared range")).save(&path)?;
+        contact_sheet(&tiles, 3, Some("Rotation: orange undeclared   Plum unresolved   Ink fixed/zero   Teal declared range"))?.save(&path)?;
         pages.push(json!({"sheet":path,"ids":chunk.iter().map(|i|i+1).collect::<Vec<_>>(),"omittedLabels":omitted}));
     }
     let rows:Vec<_> = resolved.into_iter().enumerate().map(|(i,r)| {
@@ -507,6 +507,9 @@ pub fn inspect(
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let (sweep, clip, summary) = rom::sweep(&asset, recipe, &diag::appendages(recipe, &asset));
     let selected = select(&asset, joints, top, &summary)?;
+    let count = |n:usize| selected.len().checked_mul(n).ok_or_else(||anyhow::anyhow!("joint review requested {} joints; exceeds addressable tile count; select fewer joints",selected.len()));
+    gb_render::picture_size::sheet(380,380,count(3)?,3,true)?;
+    gb_render::picture_size::sheet(244,214,count(7)?,7,true)?;
     let (index, pairs) = inventory(&asset, &sweep);
     let (mut lo, mut hi) = asset.bounds();
     for b in &asset.bones {
@@ -636,7 +639,7 @@ pub fn inspect(
     gb_core::file_access::create_dir_all(out)?;
     let save = |file: &str, tiles: &[(String, Image)], cols, title: &str| -> Result<_> {
         let path = out.join(file);
-        contact_sheet(tiles, cols, Some(title)).save(&path)?;
+        contact_sheet(tiles, cols, Some(title))?.save(&path)?;
         Ok(path)
     };
     let spine_sheet = if spine_tiles.is_empty() { Value::Null } else {

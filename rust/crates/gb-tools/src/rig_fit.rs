@@ -49,7 +49,7 @@ struct Measurement {
 }
 
 fn read<T: serde::de::DeserializeOwned>(p: &Path) -> Result<T> {
-    serde_json::from_slice(&gb_core::file_access::read(p).with_context(|| p.display().to_string())?)
+    serde_json::from_slice(&gb_core::file_access::read_data(p).with_context(|| p.display().to_string())?)
         .with_context(|| format!("reading {}", p.display()))
 }
 
@@ -213,7 +213,7 @@ fn apply(recipe: &Recipe, a: &Asset, spec: &Fit, points: &[Observation]) -> Resu
 }
 
 fn save(path: &Path, data: &Value) -> Result<()> {
-    gb_core::file_access::write_new(path,serde_json::to_string_pretty(data)?+"\n")?;
+    gb_core::file_access::write_new_data(path,serde_json::to_string_pretty(data)?+"\n")?;
     Ok(())
 }
 

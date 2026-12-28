@@ -57,6 +57,23 @@ impl Default for RenderArgs {
     fn default() -> Self { RenderArgs { views: ["side", "front", "three_quarter", "top", "head"].map(String::from).to_vec(), width: 1200, height: 800, clip: None, frames: 8, heat_bone: None, wire: false } }
 }
 
+impl RenderArgs {
+    /// All stills, frames and downsampled sheet dimensions are known before
+    /// drawing. In particular downsample(2) needs a nonempty resulting tile.
+    pub fn validate_pictures(&self) -> Result<()> {
+        use gb_render::picture_size::{raster,sheet};
+        raster(self.width,self.height,2)?;
+        anyhow::ensure!(!self.views.is_empty(),"--views requested 0 views; supply at least one");
+        anyhow::ensure!(self.frames>0,"--frames requested 0 frames; supply at least one");
+        let count = if self.clip.is_some() {self.frames} else {self.views.len()};
+        let columns = count.min(if self.clip.is_some(){4}else{3});
+        sheet(self.width/2,self.height/2,count,columns,self.clip.is_some())?;
+        self.views.len().checked_mul(if self.clip.is_some(){self.frames.checked_add(1).ok_or_else(||anyhow!("--frames {} exceeds addressable output count; use fewer frames",self.frames))?}else{1})
+            .ok_or_else(||anyhow!("--frames {} × --views {} exceeds addressable output count; use fewer views/frames",self.frames,self.views.len()))?;
+        Ok(())
+    }
+}
+
 /// The rest centroid of a part with no bone of its own (a membrane), from
 /// the region its vertices carry: `uid`, or its left side `uid_L`. For a row,
 /// that of all its pieces on that side.
@@ -212,12 +229,14 @@ pub fn joint_camera(asset: &Asset, bone: &str) -> Result<gb_render::Camera> {
 
 /// Render with a given camera (for strips that hold one camera across frames).
 pub fn render_at(src: &Source, cam: &gb_render::Camera, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
+    gb_render::picture_size::raster(a.width,a.height,2)?;
     let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
     if a.wire { for m in &mut scene.meshes { m.heat = None; } }
     Ok(render(&scene.meshes, cam, &Options { width: a.width, height: a.height, wire: a.wire, ..Default::default() }))
 }
 
 pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
+    gb_render::picture_size::raster(a.width,a.height,2)?;
     let cam = frame_for(src, view, a.width, a.height)?;
     let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
     if a.wire { for m in &mut scene.meshes { m.heat = None; } }
@@ -226,6 +245,7 @@ pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &Rend
 
 /// Render views (rest, or `frames` evenly spaced frames of a clip) to `out`; also a contact sheet.
 pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> Result<Value> {
+    a.validate_pictures()?;
     gb_core::file_access::create_dir_all(out)?;
     let mut files = vec![];
     let mut tiles = vec![];
@@ -263,7 +283,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                     strip.push((format!("{c} {:.2}s", t), img));
                 }
                 let small: Vec<(String, Image)> = strip.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-                let sheet = contact_sheet(&small, small.len().min(4), Some(&format!("{view} / {c}")));
+                let sheet = contact_sheet(&small, small.len().min(4), Some(&format!("{view} / {c}")))?;
                 let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
                 files.push(f.display().to_string());
@@ -273,7 +293,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     let mut sheet_file = Value::Null;
     if !tiles.is_empty() {
         let small: Vec<(String, Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-        let sheet = contact_sheet(&small, 3.min(small.len()), None);
+        let sheet = contact_sheet(&small, 3.min(small.len()), None)?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
@@ -283,16 +303,31 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
 
 /// MP4 of clips played back to back, each for at least `seconds` (whole loops), labelled.
 pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seconds: f64, fps: f64, w: usize, h: usize, label: bool) -> Result<Value> {
-    let a = RenderArgs { width: w, height: h, ..Default::default() };
-    let cam = frame_for(src, view, w, h)?;
-    let t0 = std::time::Instant::now();
-    let mut jobs: Vec<(&str, f64)> = vec![];
+    gb_render::picture_size::raster(w,h,2)?;
+    anyhow::ensure!(w>=2 && h>=2,"video --size {w}x{h}; minimum 2x2 pixels due to even encoder dimensions");
+    anyhow::ensure!(seconds.is_finite() && seconds>0.0,"--seconds requested {seconds}; supply a finite positive duration");
+    anyhow::ensure!(fps.is_finite() && fps>0.0,"--fps requested {fps}; supply a finite positive frame rate");
+    anyhow::ensure!(!clips.is_empty(),"--clips requested 0 clips; supply at least one");
+    let mut total=0usize;
+    let mut plan=Vec::new();
     for c in clips {
-        let d = src.duration(c)?;
-        let loops = (seconds / d).ceil().max(1.0);
-        let n = (loops * d * fps).round() as usize;
-        for i in 0..n { jobs.push((c.as_str(), (i as f64 / fps) % d)); }
+        let d=src.duration(c)?;
+        anyhow::ensure!(d.is_finite()&&d>0.0,"clip {c} duration {d}; supply a finite positive clip duration");
+        let n=((seconds/d).ceil().max(1.0)*d*fps).round();
+        anyhow::ensure!(n.is_finite()&&n>=1.0&&n<(usize::MAX as f64),
+            "video clip {c}: requested {n} frames at --seconds {seconds} / --fps {fps}; limit is {} addressable frames; lower duration or frame rate",usize::MAX);
+        let n=n as usize;
+        total=total.checked_add(n).ok_or_else(||anyhow!("video frame count for {c} exceeds {} addressable frames; lower --seconds or --fps",usize::MAX))?;
+        plan.push((c,d,n));
     }
+    let job_limit=isize::MAX as usize/std::mem::size_of::<(&str,f64)>();
+    anyhow::ensure!(total<=job_limit,"video requested {total} frames; addressable frame-job limit is {job_limit}; lower --seconds or --fps");
+    let t0=std::time::Instant::now();
+    let mut jobs=Vec::<(&str,f64)>::new();
+    jobs.try_reserve_exact(total).map_err(|_|anyhow!("video requested {total} frames, exceeding the available frame-job capacity; lower --seconds or --fps"))?;
+    for (c,d,n) in plan { for i in 0..n { jobs.push((c.as_str(), (i as f64 / fps) % d)); } }
+    let a=RenderArgs {width:w,height:h,..Default::default()};
+    let cam=frame_for(src,view,w,h)?;
     // Render frames in parallel chunks; stream them to ffmpeg in order.
     let mut enc = video::Mp4Writer::new(w, h, fps, out)?;
     for chunk in jobs.chunks(16) {
@@ -312,6 +347,18 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checked_picture_plan_allows_high_res_single_still_and_refuses_large_sheet() {
+        let mut a=RenderArgs { width:8000,height:6000,views:vec!["side".into()], ..Default::default() };
+        assert!(a.validate_pictures().is_ok());
+        a.clip=Some("walk".into());
+        a.frames=8;
+        let e=a.validate_pictures().unwrap_err().to_string();
+        assert!(e.contains("contact sheet")&&e.contains("50331648")&&e.contains("fewer views/frames"),"{e}");
+        a.frames=0;assert!(a.validate_pictures().is_err());
+        a.frames=1;a.views.clear();assert!(a.validate_pictures().is_err());
+    }
 
     #[test]
     fn a_long_row_fits_its_own_view_and_one_piece_still_gets_a_close_up() {
@@ -348,6 +395,6 @@ mod tests {
 /// Central file-aware entry for native scene consumers. Byte-only callers can
 /// continue to load a freshly built in-memory export without inventing a path.
 pub fn read_glb_asset(path:&Path)->Result<GlbAsset>{
-    let bytes=gb_core::file_access::read(path).map_err(|e|anyhow!("{}: {e}",path.display()))?;
+    let bytes=gb_core::asset_io::read(path, gb_core::asset_io::GLB_BYTES).map_err(|e|anyhow!("{}: {e}",path.display()))?;
     GlbAsset::load(&bytes).map(|g|g.with_source(path)).map_err(|e|anyhow!("{}: {e:#}",path.display()))
 }

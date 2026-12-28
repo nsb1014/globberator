@@ -42,7 +42,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
     if let Some(dir) = out.parent() {
         gb_core::file_access::create_dir_all(dir)?;
     }
-    gb_core::file_access::write_new(out,crate::jsfmt::pretty(&preset)+"\n").with_context(|| {
+    gb_core::file_access::write_new_data(out,crate::jsfmt::pretty(&preset)+"\n").with_context(|| {
         format!(
             "choose a new preset path, could not create {}",
             out.display()
@@ -52,7 +52,7 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
 }
 
 fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&str>) -> Result<Value> {
-    let old: Value = serde_json::from_slice(&gb_core::file_access::read(out).with_context(|| format!("no preset to replace at {}", out.display()))?)?;
+    let old: Value = serde_json::from_slice(&gb_core::file_access::read_data(out).with_context(|| format!("no preset to replace at {}", out.display()))?)?;
     ensure!(old["format"] == FORMAT && old["kind"] == new["kind"], "{} is a {}, not a {}", out.display(), old["kind"], new["kind"]);
     ensure!(old["kind"] != "component" || old["name"] == new["name"],
         "this copy goes by {} and the preset by {}; replace it from a model that uses the preset's own name, or edit the preset file", new["name"], old["name"]);
@@ -78,7 +78,7 @@ fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&
     if !changes.is_empty() {
         for i in next["inputs"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) { if let Some(o) = i.as_object_mut() { o.remove("tested"); } }
     }
-    gb_core::file_access::write(out, crate::jsfmt::pretty(&next) + "\n")?;
+    gb_core::file_access::write_data(out, crate::jsfmt::pretty(&next) + "\n")?;
     Ok(json!({"preset": out, "kind": next["kind"], "replaced": true, "changes": changes}))
 }
 
@@ -277,7 +277,7 @@ mod tests {
             derive("local-part", "snout", Some(&r), &path, None, false).is_err(),
             "preset overwritten"
         );
-        let mut copy: Value = serde_json::from_slice(&gb_core::file_access::read(&path)?)?;
+        let mut copy: Value = serde_json::from_slice(&gb_core::file_access::read_data(&path)?)?;
         gb_core::file_access::remove_file(path)?;
         gb_core::file_access::remove_dir(dir)?;
         copy["value"]["params"]["tone"] = json!(0.25);

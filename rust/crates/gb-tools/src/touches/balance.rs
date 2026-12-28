@@ -412,7 +412,7 @@ fn draw(l: &Level, shown: &Shown, clip: &str, looks: &[(usize, String)], marks: 
             tiles.push((format!("{view} {:.2}s {}", m.t, if view == "side" { what.as_str() } else { "" }), img));
         }
     }
-    Ok(contact_sheet(&tiles, 3, Some("Black: middle  Green: what stands  Blue: pushes  Red: where a push is needed")))
+    contact_sheet(&tiles, 3, Some("Black: middle  Green: what stands  Blue: pushes  Red: where a push is needed"))
 }
 
 #[cfg(test)]

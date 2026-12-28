@@ -400,9 +400,14 @@ pub fn displacement(asset: &Asset, base: &Asset) -> Vec<f64> {
 /// whole creature's displacement from three views.
 pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel: Option<f64>, size: (usize, usize)) -> Result<Value> {
     use gb_render::{contact_sheet, render, Camera, Options};
+    gb_render::picture_size::raster(size.0,size.1,2)?;
+    gb_render::picture_size::sheet(size.0/2,size.1/2,3,3,true)?;
     gb_core::file_access::create_dir_all(out)?;
     let asset = gb_rig::assemble(recipe, &AssembleOptions { voxel, uncaged: true, ..Default::default() })?;
     if asset.layout.sculpt_entries.is_empty() { anyhow::bail!("the recipe has no sculpt ops"); }
+    if asset.layout.sculpt_entries.iter().any(|e| only.is_none_or(|id| e.name == id || e.name.trim_end_matches("_L").trim_end_matches("_R") == id) && asset.layout.sculpt.iter().any(|s| s.name==e.name)) {
+        gb_render::picture_size::sheet(size.0/2,size.1/2,4,4,true)?;
+    }
     let fresh;
     let base: &Asset = match &asset.unsculpted { Some(b) => b, None => { fresh = gb_rig::assemble(recipe, &AssembleOptions { voxel, sculpt: SculptMode::Off, uncaged: true, ..Default::default() })?; &fresh } };
     let disp = displacement(&asset, base);
@@ -428,7 +433,7 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
         files.push(f.display().to_string());
         tiles.push((format!("displacement {view} (max {:.4})", max), img.downsample(2)));
     }
-    let sheet = contact_sheet(&tiles, 3, Some("sculpt displacement"));
+    let sheet = contact_sheet(&tiles, 3, Some("sculpt displacement"))?;
     let f = out.join("displacement_sheet.png");
     sheet.save(&f)?;
     files.push(f.display().to_string());
@@ -469,7 +474,7 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
             (format!("displacement (max {local:.4})"), render(&scene(&asset, Some(dheat))?, &cam, &opts)),
         ];
         let small: Vec<(String, gb_render::Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
-        let sheet = contact_sheet(&small, 4, Some(&format!("{} ({})", e.name, e.op)));
+        let sheet = contact_sheet(&small, 4, Some(&format!("{} ({})", e.name, e.op)))?;
         let f = out.join(leaves.next().unwrap());
         sheet.save(&f)?;
         files.push(f.display().to_string());

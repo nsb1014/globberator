@@ -1315,8 +1315,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
 
 /// Write into a fresh output directory; never overwrite the input recipe.
 pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
-    ensure!(gb_core::file_access::metadata(file)?.len()<=1_000_000,"motion fit observation file exceeds 1 MB");
-    let spec: Spec = serde_json::from_slice(&gb_core::file_access::read(file)?).context("reading motion fit observations")?;
+    let spec: Spec = serde_json::from_slice(&gb_core::asset_io::read(file,1_000_000)?).context("reading motion fit observations")?;
     let (candidate,mut report) = run(recipe,&spec)?;
     gb_core::file_access::create_dir_all(out)?;
     let recipe_out=out.join("recipe.json");

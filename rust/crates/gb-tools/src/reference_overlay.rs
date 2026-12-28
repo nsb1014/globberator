@@ -4,7 +4,7 @@ use anyhow::{bail,ensure,Context,Result};
 use gb_core::math::{sub,V3};
 use gb_render::Image;
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},io::{BufReader,Read},path::Path};
+use std::{collections::{BTreeMap,BTreeSet},io::BufReader,path::Path};
 
 const MAX_FILE:u64=64*1024*1024;
 const MAX_PIXELS:usize=16*1024*1024;
@@ -17,12 +17,8 @@ const DARK:[u8;3]=[20,24,30];
 type Px=[f64;2];
 
 fn read_report(path:&Path)->Result<Value>{
-    let meta=gb_core::file_access::metadata(path).with_context(||format!("opening fit report {}",path.display()))?;
-    ensure!(meta.is_file()&&meta.len()<=MAX_FILE,"reference overlay: fit report must be a local file at most 64 MiB");
-    let file=gb_core::file_access::open(path)?;
-    let mut bytes=vec![];
-    file.take(MAX_FILE+1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64<=MAX_FILE,"reference overlay: fit report exceeds 64 MiB");
+    ensure!(gb_core::file_access::metadata(path)?.is_file(), "reference overlay: fit report must be a local file");
+    let bytes=gb_core::asset_io::read(path,MAX_FILE).with_context(||format!("opening fit report {}",path.display()))?;
     serde_json::from_slice(&bytes).context("reference overlay: invalid fit report JSON")
 }
 fn dimensions(v:&Value)->Result<[usize;2]>{
@@ -32,10 +28,9 @@ fn dimensions(v:&Value)->Result<[usize;2]>{
     Ok(size)
 }
 fn decode(path:&Path,size:[usize;2])->Result<Image>{
-    let meta=gb_core::file_access::metadata(path).with_context(||format!("opening explicit PNG {}",path.display()))?;
-    ensure!(meta.is_file()&&meta.len()<=MAX_FILE,"reference overlay: PNG must be a local file at most 64 MiB");
-    let f=gb_core::file_access::open(path)?;
-    let frame=gb_render::png_input::DecodedPng::read(BufReader::new(f.take(MAX_FILE+1)), gb_render::png_input::PngLimits {
+    ensure!(gb_core::file_access::metadata(path)?.is_file(), "reference overlay: PNG must be a local file");
+    let f=gb_core::asset_io::reader(path,MAX_FILE).with_context(||format!("opening explicit PNG {}",path.display()))?;
+    let frame=gb_render::png_input::DecodedPng::read(BufReader::new(f), gb_render::png_input::PngLimits {
         expected_size:Some(size), still_only:true, max_decoded_bytes:Some(MAX_PIXELS*4), ..Default::default()
     })?;
     let mut img=Image::new(size[0],size[1],[255;3]);
@@ -197,7 +192,7 @@ pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->R
     if data.evaluation=="draft and assembled rest" {canvas.text((img.w/2).max(4),img.h+25,"BLUE: ASSEMBLED",1,ASSEMBLED);}
     canvas.text(4,img.h+36,&format!("{} OUTSIDE / {} MISSING",counts.get("outside").copied().unwrap_or(0),counts.get("missing").copied().unwrap_or(0)),1,TARGET);
     // The encoded canvas is bounded by the same input pixel cap plus legend.
-    gb_core::file_access::write_new(out,canvas.png()).context("reference overlay: choose a new output PNG")?;
+    gb_core::file_access::write_new_data(out,canvas.png()).context("reference overlay: choose a new output PNG")?;
     Ok(json!({"image":out,"sourceImageSize":data.size,"outputImageSize":[canvas.w,canvas.h],
         "view":data.view,"time":data.time,"evaluation":data.evaluation,"candidateWritten":data.written,
         "points":rows,"counts":counts,"note":"Target/prior/candidate pixel points from saved calibration only; outside or missing points are not drawn. Transparent source pixels composite onto white. Not an acceptance or depth/skin check."}))

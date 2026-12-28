@@ -296,7 +296,7 @@ pub fn review(a: Review<'_>) -> Result<Value> {
         }
         for (vi,view) in a.views.iter().enumerate() {
             let file = a.out.join(format!("sample_{ti:02}_{view}.png"));
-            contact_sheet(&tiles[vi],2,Some(&format!("{view} / {t:.3}s / RED MISSING, BLUE EXCESS"))).save(&file)?;
+            contact_sheet(&tiles[vi],2,Some(&format!("{view} / {t:.3}s / RED MISSING, BLUE EXCESS")))?.save(&file)?;
             samples.push(json!({"view":view,"timeSeconds":t,"sheet":file,"comparisons":diffs[vi]}));
         }
     }

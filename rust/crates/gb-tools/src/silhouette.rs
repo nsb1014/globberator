@@ -166,14 +166,18 @@ fn distance(landmarks: &BTreeMap<String, Point>, pair: &[String; 2]) -> Result<f
 }
 
 /// Read a PNG and optional human- or agent-supplied landmark pairs.
+fn read_image(path:&std::path::Path,limit:usize)->Result<gb_render::png_input::DecodedPng> {
+    let file=gb_core::asset_io::reader(path,gb_core::asset_io::DATA_BYTES).with_context(||format!("reference measure: opening PNG {}",path.display()))?;
+    gb_render::png_input::DecodedPng::read(BufReader::new(file),gb_render::png_input::PngLimits {
+        max_pixels:Some(limit),max_decoded_bytes:Some(128*1024*1024),..Default::default()
+    }).with_context(||format!("reference measure: decoding PNG {}",path.display()))
+}
+
 /// Input landmarks remain in the image frame even when the profile is flipped.
 pub fn measure(spec: &Value) -> Result<Value> {
     let spec: Spec = serde_json::from_value(spec.clone()).context("invalid measurement spec")?;
     projection(&spec.view)?;
-    let file = gb_core::file_access::open(&spec.image).with_context(|| format!("reference measure: opening PNG {}", spec.image.display()))?;
-    let image = gb_render::png_input::DecodedPng::read(BufReader::new(file), gb_render::png_input::PngLimits {
-        max_decoded_bytes: Some(128 * 1024 * 1024), ..Default::default()
-    }).with_context(|| format!("reference measure: decoding PNG {}", spec.image.display()))?;
+    let image=read_image(&spec.image,gb_render::picture_size::MAX_PIXELS)?;
     let [w, h] = image.size;
     let has_alpha = image.has_alpha();
     let mode = spec
@@ -271,6 +275,17 @@ pub fn measure(spec: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measure_checks_shared_pixel_budget_with_filename() {
+        let folder=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path=folder.path().join("tiny.png");
+        gb_render::Image::new(3,2,[127;3]).save(&path).unwrap();
+        assert_eq!(read_image(&path,6).unwrap().size,[3,2]);
+        let err=read_image(&path,5).err().unwrap();
+        let info=format!("{err:#}");
+        assert!(info.contains("tiny.png")&&info.contains("3x2")&&info.contains("6 pixels")&&info.contains("limit is 5")&&info.contains("reduce"),"{info}");
+    }
 
     #[test]
     fn image_and_mesh_agree_after_translation_and_uniform_scaling() {

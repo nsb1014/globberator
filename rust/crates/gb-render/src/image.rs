@@ -23,8 +23,9 @@ impl Image {
         out
     }
     pub fn save(&self, path: &std::path::Path) -> Result<()> {
+        crate::picture_size::picture(self.w,self.h,"image output")?;
         if let Some(p) = path.parent() { gb_core::file_access::create_dir_all(p)?; }
-        gb_core::file_access::write(path, self.png())?;
+        gb_core::file_access::write_data(path, self.png())?;
         Ok(())
     }
     pub fn load_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
@@ -61,11 +62,11 @@ pub fn lin_to_srgb(c: f32) -> u8 {
 }
 
 /// Grid of labelled tiles.
-pub fn contact_sheet(tiles: &[(String, Image)], cols: usize, title: Option<&str>) -> Image {
-    let (tw, th) = (tiles[0].1.w, tiles[0].1.h);
-    let rows = tiles.len().div_ceil(cols);
+pub fn contact_sheet(tiles: &[(String, Image)], cols: usize, title: Option<&str>) -> Result<Image> {
+    let (tw, th) = tiles.first().map(|t| (t.1.w,t.1.h)).unwrap_or((0,0));
+    let (w,h) = crate::picture_size::sheet(tw,th,tiles.len(),cols,title.is_some())?;
     let head = if title.is_some() { 28 } else { 0 };
-    let mut sheet = Image::new(tw * cols.min(tiles.len()), th * rows + head, [245, 244, 240]);
+    let mut sheet = Image::new(w,h,[245, 244, 240]);
     if let Some(t) = title { sheet.text(8, 6, t, 2, [40, 40, 40]); }
     for (i, (label, img)) in tiles.iter().enumerate() {
         let (ox, oy) = ((i % cols) * tw, (i / cols) * th + head);
@@ -73,5 +74,5 @@ pub fn contact_sheet(tiles: &[(String, Image)], cols: usize, title: Option<&str>
         sheet.fill(ox, oy, label.len() * 12 + 10, 22, [255, 255, 255]);
         sheet.text(ox + 5, oy + 4, label, 2, [30, 30, 30]);
     }
-    sheet
+    Ok(sheet)
 }

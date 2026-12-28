@@ -222,11 +222,11 @@ fn comparison(
             }
         }
         let f = out.join(format!("joint-{k}.png"));
-        contact_sheet(&tiles, 6, Some(name)).save(&f)?;
+        contact_sheet(&tiles, 6, Some(name))?.save(&f)?;
         strips.push(f.display().to_string());
     }
     let path = out.join("comparison.png");
-    contact_sheet(&summary, 3, Some(&a.bones[js[targets[0]].bone].name)).save(&path)?;
+    contact_sheet(&summary, 3, Some(&a.bones[js[targets[0]].bone].name))?.save(&path)?;
     Ok((strips, path.display().to_string()))
 }
 
@@ -422,7 +422,7 @@ mod tests {
             .any(|v| v == "fore_upper_R"));
         assert_eq!(r["shapePreserved"], true);
         assert_eq!(r["anatomy"]["pass"], true);
-        let report: Value = serde_json::from_slice(&gb_core::file_access::read(out.join("rig-optimization.json"))?)?;
+        let report: Value = serde_json::from_slice(&gb_core::file_access::read_data(out.join("rig-optimization.json"))?)?;
         assert!(report["trials"]
             .as_array()
             .unwrap()

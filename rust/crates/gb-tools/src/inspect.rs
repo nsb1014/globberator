@@ -139,6 +139,7 @@ pub fn inspect(
         ground: false,
         ..Default::default()
     };
+    gb_render::picture_size::sheet(opts.width,opts.height,rows.len().max(1),2,true)?;
     let aspect = opts.width as f64 / opts.height as f64;
     let mut tiles = vec![];
     for (i, strain::Finding { flag: mut e, faces }) in rows.into_iter().enumerate() {
@@ -265,7 +266,7 @@ pub fn inspect(
     };
     gb_core::file_access::create_dir_all(out)?;
     let file = out.join("inspect.png");
-    contact_sheet(&tiles, 2, Some(title)).save(&file)?;
+    contact_sheet(&tiles, 2, Some(title))?.save(&file)?;
     let result = json!({"declaredDeformations":declared,"contactSheet": file, "events":events, "eventCount": count,
         "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe"});
     gb_core::file_access::write(

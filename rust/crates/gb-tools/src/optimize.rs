@@ -72,7 +72,7 @@ impl Spec {
             let (file, source) = o.name.split_once('#').context("a reference objective is named LOCK.json#SOURCE")?;
             ensure!(Path::new(file).is_relative(), "expected a lock path relative to the search spec: {file}");
             let path = base.join(file);
-            let lock: Value = serde_json::from_slice(&gb_core::file_access::read(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
+            let lock: Value = serde_json::from_slice(&gb_core::file_access::read_data(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
             ensure!(lock["sources"][source]["status"] == "calibrated", "reference source {source} is not calibrated in {}", path.display());
             ensure!(lock["sources"][source]["holdout"] != true, "reference source {source} is held out in {}: a held-out view checks a fit, it is never fitted", path.display());
             o.study = Some(json!({"lock": lock, "source": source}));
@@ -86,7 +86,7 @@ impl Spec {
                 o.name
             );
             let path = base.join(relative);
-            let data = gb_core::file_access::read(&path).with_context(|| format!("reading study {}", path.display()))?;
+            let data = gb_core::file_access::read_data(&path).with_context(|| format!("reading study {}", path.display()))?;
             o.study = Some(
                 serde_json::from_slice(&data).with_context(|| format!("parsing study {}", path.display()))?,
             );
@@ -386,7 +386,7 @@ fn search(recipe: &Recipe, spec: &Spec) -> Result<(Recipe, Value)> {
 
 fn save(path: &Path, value: &Value) -> Result<()> {
     let pending = gb_core::file_access::Output::new_file(path).with_context(|| format!("creating {}", path.display()))?;
-    let mut file = pending.create()?;
+    let mut file = gb_core::asset_io::writer(pending.create()?,path,gb_core::asset_io::DATA_BYTES);
     serde_json::to_writer_pretty(&mut file, value)?;
     writeln!(file)?;
     drop(file);

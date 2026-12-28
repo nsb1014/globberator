@@ -6,6 +6,14 @@ closed form intended to blend into the organic clay. The recipe still owns
 assembly, rigging and animation; importing is geometry exchange, not a
 round-trip of the other editor's rig or animation.
 
+Native asset file limits are 512 MiB for GLB and 64 MiB for OBJ, recipes,
+JSON reports, and encoded PNGs. The same byte limits apply to those outputs.
+If a file is too large, split the import or reduce the exported asset; picking
+a single node still requires reading the source file. Capture and calibrated
+reference tools retain their own, sometimes lower, limits. When reviewing
+GLBs, each decoded embedded texture also shares the picture limit of
+50,331,648 pixels; reduce texture dimensions if the renderer reports this limit.
+
 ```sh
 globberator import horn.glb --out horn.json --size 0.35
 globberator attach RECIPE.json horn.json --u 0.9 --theta 60 --out NEXT.json

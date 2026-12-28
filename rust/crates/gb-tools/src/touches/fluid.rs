@@ -220,7 +220,7 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
     if let Some(path)=out {
         if let Some(dir)=path.parent().filter(|p|!p.as_os_str().is_empty()) {gb_core::file_access::create_dir_all(dir)?;}
         scanned.report["samples"]=json!(scanned.samples.iter().map(Sample::report).collect::<Vec<_>>());
-        gb_core::file_access::write(path,serde_json::to_string_pretty(&scanned.report)?)?;
+        gb_core::file_access::write_data(path,serde_json::to_string_pretty(&scanned.report)?)?;
         scanned.report.as_object_mut().unwrap().remove("samples");
         scanned.report["report"]=json!(path);
     }

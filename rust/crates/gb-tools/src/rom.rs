@@ -402,7 +402,7 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
             let img = render_at(&src, &cam, Some("rom"), pose_time(k, i), &ra)?;
             tiles.push((format!("{p} {:+.0}° vol {:+.0}% fold {:.0}%", row["degrees"][p].as_f64().unwrap_or(0.0), -row["loss"][p].as_f64().unwrap_or(0.0) * 100.0, row["folded"][p].as_f64().unwrap_or(0.0) * 100.0), img));
         }
-        let sheet = gb_render::contact_sheet(&tiles, 7, Some(&format!("{b}: bend, side, twist")));
+        let sheet = gb_render::contact_sheet(&tiles, 7, Some(&format!("{b}: bend, side, twist")))?;
         let f = out.join(leaf);
         sheet.save(&f)?;
         Ok(f.display().to_string())

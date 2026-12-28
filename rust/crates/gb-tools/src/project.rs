@@ -30,7 +30,7 @@ pub fn folder(project: Option<&str>) -> Result<PathBuf> {
 }
 
 fn read(path: &Path) -> Result<Value> {
-    serde_json::from_slice(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)
+    serde_json::from_slice(&gb_core::file_access::read_data(path).with_context(|| path.display().to_string())?)
         .with_context(|| path.display().to_string())
 }
 
@@ -99,9 +99,15 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     ensure!(made["check"] == "passed", "only a version that passed its checks can be a standard");
     for kind in ["recipe", "glb", "report", "sidecar", "sheet"] { ensure!(made["files"][kind].is_object(), "the delivery has no {kind}; deliver the version again"); }
     let mut files = vec![];
+    let mut video = None;
     for (kind, f) in made["files"].as_object().context("the delivery lists no files")? {
         let name = Path::new(f["file"].as_str().unwrap_or("")).file_name().context("a file of the delivery has no name")?;
-        let bytes = gb_core::file_access::read(delivery.join(name)).with_context(|| delivery.join(name).display().to_string())?;
+        if kind == "video" {
+            video = Some((name.to_owned(), f["sha256"].as_str().unwrap_or("").to_owned()));
+            continue;
+        }
+        let limit = if kind == "glb" { gb_core::asset_io::GLB_BYTES } else { gb_core::asset_io::DATA_BYTES };
+        let bytes = gb_core::asset_io::read(&delivery.join(name),limit).with_context(|| delivery.join(name).display().to_string())?;
         ensure!(f["sha256"] == format!("{:x}", Sha256::digest(&bytes)).as_str(), "{} was changed after it was delivered", delivery.join(name).display());
         let to = match kind.as_str() { "glb" => "asset.glb".into(), "report" => "report.json".into(), "sidecar" => "asset.json".into(), _ => name.to_string_lossy().into_owned() };
         files.push((to, bytes));
@@ -112,6 +118,24 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     made["name"] = json!(id);
     let result = (|| -> Result<()> {
         for (to, bytes) in &files { gb_core::file_access::write(dst.join(to), bytes)?; }
+        if let Some((name, expected)) = video {
+            use std::io::{Read, Write};
+            let from = delivery.join(&name);
+            let pending = gb_core::file_access::Output::new_file(dst.join(name))?;
+            let mut input = gb_core::file_access::open(&from)?;
+            let mut file = pending.create()?;
+            let mut digest = Sha256::new();
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                let n = input.read(&mut buf)?;
+                if n == 0 { break; }
+                digest.update(&buf[..n]);
+                file.write_all(&buf[..n])?;
+            }
+            ensure!(expected == format!("{:x}", digest.finalize()), "{} was changed after it was delivered",from.display());
+            drop(file);
+            pending.finish()?;
+        }
         Ok(gb_core::file_access::write(dst.join("standard.json"), serde_json::to_vec_pretty(&made)?)?)
     })();
     if let Err(err) = result {
@@ -151,7 +175,7 @@ pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[Stri
         }
     }
     let path = out.join("standard_comparison.png");
-    contact_sheet(&pairs, 2, Some("Project standard / current")).save(&path)?;
+    contact_sheet(&pairs, 2, Some("Project standard / current"))?.save(&path)?;
     for (index, clip) in clips.iter().enumerate() {
         if !reference_names.contains(clip) || !current_names.contains(clip) {
             missing.push(clip);
@@ -169,7 +193,7 @@ pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[Stri
             }
         }
         let strip = out.join(format!("standard_clip_{index:03}.png"));
-        contact_sheet(&pairs, 2, Some(clip)).save(&strip)?;
+        contact_sheet(&pairs, 2, Some(clip))?.save(&strip)?;
         strips.push(json!({"clip":clip,"file":strip}));
     }
     Ok(

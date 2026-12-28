@@ -56,7 +56,9 @@ fn body_transfer(
     let paths = [(pelvis.clone(), track(&pelvis)?, [235u8, 140, 30]), (chest.clone(), track(&chest)?, [40, 90, 220])];
     let rest_at = |bone: &str| joints.iter().find(|j| j.0 == bone).map(|j| j.1).unwrap_or([0.; 3]);
     let opts = Options { width: 480, height: 320, ground: true, ..Default::default() };
-    let mut sheet = Image::new(960, 320 + 40 + 20 * feet.len() + 3 * 90 + 20, [247, 248, 248]);
+    let h=feet.len().checked_mul(20).and_then(|n|n.checked_add(650)).ok_or_else(||anyhow::anyhow!("body transfer picture: {} feet exceeds addressable height; reduce the review",feet.len()))?;
+    gb_render::picture_size::picture(960,h,"body transfer picture")?;
+    let mut sheet = Image::new(960,h,[247,248,248]);
     let scene = glb.scene(0, Some(name), 0., false)?;
     for (col, view) in ["front", "side"].iter().enumerate() {
         let cam = camera_for(view, lo, hi, None, None, 1.5);
@@ -159,7 +161,9 @@ pub fn inspect(
         let mut feet: Vec<_> = events.iter().filter_map(|e| e["foot"].as_str()).collect();
         feet.sort();
         feet.dedup();
-        let mut plot = Image::new(720, 36 + 20 * feet.len(), [247, 248, 248]);
+        let h=feet.len().checked_mul(20).and_then(|n|n.checked_add(36)).ok_or_else(||anyhow::anyhow!("support plot: {} feet exceeds addressable height; reduce the review",feet.len()))?;
+        gb_render::picture_size::picture(720,h,"support plot")?;
+        let mut plot = Image::new(720,h,[247,248,248]);
         plot.text(
             10,
             8,
@@ -236,7 +240,7 @@ pub fn inspect(
             } else {
                 "Mint = stance socket    Mass center unavailable"
             }),
-        )
+        )?
         .save(&sheet)?;
         let body = body_transfer(glb, recipe, name, d, events, &feet, lo, hi, &out.join(format!("body-{i}.png")))?;
         results.push(json!({"clip":name,"skinBoundaries":seams.report(),"sheet":sheet,"phasePlot":chart,"bodyTransfer":body,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));

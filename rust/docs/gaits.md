@@ -13,22 +13,11 @@ clip, and the chosen route may still need explicit joint ranges or a more reacha
 globberator motion plan RECIPE [--clips a,b] [--strict]
 ```
 
-The plan has two parts:
-
-- `capability` describes the rig.
-  - `chains`: each limb with its bones, effector, contacts and support flag, its mirror, and its bend joints. A bend joint carries the bone, the local bend axis, the rest bend and the limits from `bendLimits`.
-  - `axial`: the spine and tail.
-  - `supports`: the limbs that carry weight.
-  - `pairs`: left/right pairs, ordered tail to head.
-  - `symmetry` and support topology.
-- `clips` holds one entry per clip:
-  - `engine` and `reason`: the route, described below;
-  - authored `supportSchedule` if requested;
-  - the support `schedule` with feasibility;
-  - the `ops` report;
-  - `diagnostics`.
-
-The bake, `motion list` and `motion plan` all read the same route. A clip's `report.json` entry repeats the plan's decision under `dispatch`.
+The plan's `capability` lists actual chains, bones, effectors, contacts,
+bend axes/rest angles/limits, spine, tail, supports, pairs (tail-to-head),
+symmetry and support topology. Each `clips` row reports engine/reason,
+support schedule and feasibility, ops and diagnostics. Bake/list/plan share
+routing; the export report repeats it under `dispatch`.
 
 ### Routes
 
@@ -44,13 +33,28 @@ walk, gallop, idle, swim or grasp have no special routing effect.
 
 ### Turned trunks
 
-The walk solver plans ground travel and footprints along +Z. A trunk that faces another way is planned in its own heading: the engine bakes the clip on a copy of the asset turned about the vertical axis to face +Z, then turns every rotation and translation key, the travel samples and the root motion back. The clip reports `heading` (degrees from +Z toward +X), the exported clip metadata carries it, and root motion and the audit's in-place travel follow it. The plan notes this as `motion.trunkHeading` with severity `info`.
-
-The turned copy is used only when the recipe's layout, turned back, matches the asset's joint for joint, which holds when mounts follow the trunk frame (`mount.frame` `local`, the default). A trunk whose mounts keep a world frame, or a clip that scales a bone unevenly, is baked in place as before: the note stays a `warning`, the gait crabs and its pairs are not symmetric about the trunk's midplane. Each chain reports `mountLateral`, the lateral axis of its mount frame at rest. The swing clearance pushes a support outward along that axis, carried by the posed spine bone. World-frame mounts use world X.
+The scheduler plans along +Z, rotating the rig to its own heading when
+the layout allows the same joint positions after rotation (local mounts).
+It rotates keys, travel and root motion back, reporting `heading` in degrees
+from +Z toward +X and `motion.trunkHeading` info. World-frame mounts or
+uneven bone scales may prevent this: the warning remains and the gait can
+crab. `mountLateral` reports each chain's rest mount lateral; outward swing
+clearance follows that axis carried by the posed spine (world-frame mounts
+use world X).
 
 ### Authored supports
 
-A branch of `skeleton.joints` whose tip joint carries both a `heel` and a `toe` contact, and which has at least two joints from its tree's top, is a ground support. It appears in the plan under `chains` and `supports` with the tip joint's name as its key (`prop_foot_L`), can be named with other supports in `supportSchedule.groups`. The export gets `socket_KEY` and `contact_KEY_heel` and `_toe`, and a marker `contact_KEY_NAME` for each further point the tip declares (a one-word `NAME` of letters and digits, such as `outer` or `inner`), so the audit measures drift at every point of the patch and reports each in `markerDrift`. A patch with width, not only a heel-to-toe line, is how a roll about that line is seen. The support radius is the farthest declared point from the sole. The solver plants the foot on heel, sole and toe; the other points are checked, not solved, and no pressure or load is modelled. Declare the actual joint axes and signed limits. An undeclared joint has zero range; the planner and bake report infeasible requests. A contact point without both a heel and a toe stays a reported point (`authoredContacts` with `support: false`). The game-LOD surface recheck of foot contacts covers generated legs only.
+A custom joint-tree tip with heel and toe contacts and at least two joints
+from its tree's top becomes a support keyed by the tip name. A contact
+without both remains `authoredContacts` with `support:false`. Exported
+markers are `socket_KEY`, `contact_KEY_heel`, `contact_KEY_toe` and
+`contact_KEY_NAME` (additional NAMEs: letters/digits). A patch needs width
+to observe roll about the heel-toe line. The radius is the farthest point
+from the sole. The scheduler solves heel/sole/toe; additional points are
+checked as `markerDrift`, not solved. No pressure or load is modelled.
+Game-LOD contact-surface recheck covers generated legs only.
+These actual support definitions also matter to direct authored motion.
+Declare actual signed joint limits; undeclared rotation is zero.
 
 ## Write a support schedule
 
@@ -98,8 +102,4 @@ swing phase and stance width; changing `bob` does not control that independently
 The schedule owns timing and travel, so setting a different style frequency or
 stride is not a way to change them.
 
-Review the resulting foot clearance, body displacement and rotation at normal
-speed, and change the controls based on the reference. For deliberate body
-transfer or precise foot paths that the generated motion cannot reproduce,
-author the tracks and scene holds directly; see [walks](walks.md). No extra
-stage or check is needed.
+For precise motion prefer [authoring the body tracks and paths directly](walks.md).

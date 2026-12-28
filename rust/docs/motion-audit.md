@@ -1,6 +1,6 @@
 # Audit an exported clip
 
-These read the exported GLB. To find where a clip clips or tears, start with [inspect](inspect.md).
+These measure actual exported GLB motion and skin; see [inspect](inspect.md) for visual review.
 
 ## Feet, joints and the ground: `motion audit`
 
@@ -45,7 +45,7 @@ With `--against`, it adds `weightChange`:
 - weight paint and diffusion, twist distribution, and [corrective shapes](mend.md): supported;
 - auxiliary bones: unsupported, with the reason.
 
-Recheck every LOD after a weight repair. Simplification moves with the weights, so a repair that helps LOD0 can make a coarse LOD worse.
+Simplification depends on weights; a repair on LOD0 can worsen coarser LODs.
 
 ## Diagnose one fault and measure one edit
 
@@ -67,7 +67,7 @@ It renders five crops with one camera on the region:
 - the bone's weight overlay;
 - the previous, worst and next baked poses, as stretch heat with the bone's path over the clip.
 
-Three indicators separate the likely causes:
+Three heuristic indicators distinguish likely causes:
 
 - **weights**: the median change of the bone's weight across the region's edges, against the rest of the bone;
 - **geometry**: the median rest triangle aspect in the region, against the whole LOD;

@@ -153,33 +153,24 @@ is unchanged, not fitted.
 The route does not infer hidden joint rotation, long turns,
 or camera motion from sparse positional evidence.
 
-For noisy target points, use the optional `poseWeight` and `warmWeight`.
-For **metre observations** they default to 0.0001 each (range 0–1).
-For **calibrated image observations** they default to 4 each (range 0–100).
-They weight the authored pose and the
-previous observed correction of that control, respectively. Rotation differences are in
-radians, root translation differences in multiples of the rig reference
-length. The fit reports that length in metres (the rest skeleton's
-bounding-box diagonal, excluding the scene root, or twice the largest mapped
-offset if larger). In metre mode the weights multiply its squared length,
-so they scale with the physical rig; the robust data residual is the
-confidence-weighted sum of squared metre residuals with Huber falloff.
-Image residuals already use sigma-squared cost, so the image prior weights
-are dimensionless in that cost. The default 4 is the metre default converted
-using a nominal reference uncertainty of 0.005 reference lengths
-(0.0001 / 0.005²), not an inferred camera noise estimate. Supplied
-`sigmaPx` and confidence weight only the image data; increasing sigma does
-not lower its prior penalty. More or more reliable observations can exert
-more influence. Increase these weights for noisy or
-weakly observed points, or supply a better authored prior; do not mistake a
-low point residual for a reliable twist or natural motion. Warm-start
-regularization is sample-local, not a velocity penalty or a global temporal
-solve. The advisory report measures each fitted bone's maximum change from
-the prior and peak angular speeds on the actual recorded local channels
-(keys and midpoints); these are measurements, not quality gates.
+### Noisy observations and regularization
 
-No follow-through is supplied by default in direct-rest clips. Explicit dynamics that would run
-during the selected clip are named and refused rather than ignored.
+`poseWeight` and `warmWeight` weight the authored pose and preceding
+observed correction, respectively. Metre defaults are 0.0001 (range 0–1);
+image defaults are 4 (range 0–100). Increase them for noisy or weak evidence.
+They are sample-local priors, not a velocity penalty or global temporal solve.
+The report measures maximum change from prior and peak angular speeds on
+recorded keys and midpoints.
+
+Technical reference: rotations use radians; root shifts use multiples of
+the reported rig reference length (rest skeleton bounding-box diagonal
+excluding scene root, or twice the largest mapped offset if larger). Metric
+weights multiply its squared length, keeping scale-aware regularization
+against the confidence-weighted metre Huber residual. Image weights use
+dimensionless sigma-squared cost: 4 = 0.0001/0.005², a nominal uncertainty of
+0.005 reference lengths, not inferred camera noise. Sigma and confidence
+weight only data, not the priors. More reliable evidence has more influence.
+Active dynamics on the selected clip are refused, not ignored.
 
 ## Fit segment directions without forcing source proportions
 
@@ -211,41 +202,24 @@ This does not change the skeleton, estimate a source scale, or invent a
 retargeted correspondence. Without `directions` and `fitPosition:false`,
 ordinary position fitting is unchanged.
 
-For each direction the solver measures the two target-rest mapped points'
-physical separation as its lever (reported as `targetRestLeverM`).
-At each observed time, it compares the actual posed segment's unit vector
-with the supplied source unit vector; multiplying their difference by that
-lever gives a metre chord residual in the existing robust Huber objective.
-The smaller source endpoint confidence times the explicit `weight` (default
-1, range 0.001–100) weights that row. This is direction evidence, not a
-claim to recover twist or every motion from a single axis. Use noncollinear
-directions or point offsets when orientation is weakly observed, and a
-reasonable authored prior when ambiguous. Direction differences cancel
-common translation; direction-only observations never make the root chase
-source positions. Existing root and contact behavior otherwise remains
-unchanged.
+Each direction compares source and posed unit vectors; the chord difference
+times the target-rest separation (`targetRestLeverM`) is a metre residual.
+Its weight is the smaller endpoint confidence times `weight` (default 1,
+range 0.001–100). One axis cannot determine twist: use noncollinear direction
+pairs or multiple off-pivot points on the same rigid bone to constrain
+facing. Direction-only evidence does not move the root toward source
+positions. Preserve target proportions and use an authored prior for ambiguity.
 
-Missing/null or zero-confidence endpoints and coincident source points
-are unmeasured directions, not fabricated directions. A coincident
-target-rest pair or invalid target pose direction is refused rather than
-normalizing a zero vector. This route accepts up to 32 explicit directions
-within the existing sample/solver bounds. It uses metric 3D observations
-only (including imported 3D captures), not calibrated image directions.
-It also works with the existing periodic and explicit grounded routes,
-with shared local endpoint fitting and unchanged plant checks.
-
-`directionConstraints` separately reports measured-time angular errors
-in degrees (no synthetic midpoint angle), the metric lever and effective
-weights, source segment length ranges/median relative to the target-rest
-span, and adjacent positive-confidence observed point speeds (m/s) and
-direction angular speeds (degrees/s), including peak time interval and
-median. Missing observation gaps are not bridged for input speed. Two
-points on one rigid bone have a fixed separation; other articulated
-endpoint distances may vary, so a rest-span discrepancy is not by itself
-a proof of infeasibility. These are advisory measurements, not new gates
-or automatic outlier rejection. Source points excluded from positional
-fitting remain visible as supplied evidence; they do not count toward
-position residuals or fabricate zero residuals.
+Up to 32 metric 3D directions (including captures) share the sample/solver
+bounds and work with periodic and grounded fitting; image directions are
+unsupported. Missing/null/zero-confidence or coincident source endpoints
+are unmeasured; zero target-rest/pose directions are refused.
+`directionConstraints` reports measured-time angle errors (degrees, no
+synthetic midway targets), lever/weights, source lengths relative to rest
+span, and adjacent observed speeds (m/s, degrees/s, median/peak interval).
+Gaps are not bridged for these input speeds. Articulated distances may vary;
+span mismatch alone is not infeasibility. Excluded positional points remain
+evidence, not zero positional residuals or automatic outlier rejection.
 
 ## Explicit planted contacts (metric grounded clips)
 
@@ -291,48 +265,27 @@ residual relative to measured landmarks, but never uses Huber outlier
 discount. Camera-mode observations and metric contact anchors are not mixed
 in this route. Contacts-only fitting can set `landmarks:{},samples:[]`.
 
-The fitter assembles the asset once under recipe/default build options,
-since nominal floor and automatic pivots may differ from the real mesh. It uses the existing recorder's sole and actual export
-support descriptors; mismatched user socket overrides or unresolved contact
-points are refused, not guessed. The initial scope is axial rigs with
-genuine heel/toe support patches and only plant/release ops in the selected
-clip; other ops, active dynamics, mesh-dependent stretch pulls, spineless
-core plant ops and partial ground intervals remain separate.
-Keep a build's geometry/scale options consistent when using these coordinates.
+Scope: actual axial heel/toe support patches, only plant/release ops on
+the selected clip, consistent build geometry options. Unresolved points or
+mismatched socket overrides are refused; active dynamics, stretch pulls,
+spineless typed plants and partial ground intervals are not handled here.
 
-The solver includes joint and root controls affecting explicitly anchored
-points at plant/release boundaries and baked keys, even where no separate
-landmarks were observed. The existing bounded 128-sample/work limits apply
-to the combined sample times; shorten the clip or select fewer joints if
-refused. At an anchor-only synthetic key, the solver centers pose/warm
-priors on the neighboring actual observation's fitted correction (wrapped
-across the shared seam for loops), not a new landmark residual or a reset
-to the original pose. Fully observed solves are reused. A synthetic event
-or baked key within a quarter of the actual frame can share a nearby
-authored observation key; distinct observations remain distinct and exact
-physical plant/release boundaries remain independently measured.
-`contactConstraints` reports actual marker height, lateral anchor
-error and lateral drift at baked keys, midpoints and interval boundaries
-before and after. The tolerances use the recorder's existing neutral-plant
-height (1% of limb length) and lateral drift (5% of limb length); the explicit
-world anchor is checked against the same bounds. A candidate is written only
-if selected joint limits and the original typed plant checks hold on the
-serialized candidate. The optional fit anchors can still be unmet:
-`contactConstraints.anchorsMet:false` and
-`candidateSatisfiesContactIntent:false` explicitly identify that best-effort
-editable draft, with unchanged tolerances and every residual retained. It
-can be previewed and adjusted, but is not an accepted or checked delivery.
-An invalid initial plant can be diagnosed on an internal copy without the
-check-only ops; the input and written candidate retain all original ops.
-The report names any existing typed-contact error and the unmet marker
-targets rather than inventing success. No contact is held after its release.
+Anchor solves include observed times, plant/release boundaries and baked
+keys within the combined 128-sample/work bounds. Anchor-only keys inherit
+neighboring fitted corrections as pose/warm priors (wrapped for loops);
+events/keys within a quarter frame can share an existing observed key.
+Distinct observations and independently checked exact boundaries remain.
 
-These point constraints do not prove whole-mesh floor clearance, natural
-motion or rolling-foot dynamics. Review the actual final GLB using
-`motion audit`, normal-speed playback and the ordinary final checks.
-Existing [scene holds](holds.md) and [motion clear](clear.md) remain useful
-for editable fixed grips and later collision corrections; they are not
-mandatory steps in this fit.
+`contactConstraints` measures height, lateral anchor error and drift at
+keys, midpoints and boundaries (before/after). Bounds: plant height 1% of
+limb length and lateral drift 5%, also applied to anchor errors. A candidate
+requires selected limits and original typed contact checks to hold; optional
+anchors can still be unmet (`anchorsMet:false`, `candidateSatisfiesContactIntent:false`).
+An invalid initial plant can be measured internally without check-only ops;
+input and candidate retain all original ops, and errors remain in the report.
+No anchor is held past release. Point anchors do not guarantee sole-plane
+orientation, rolling dynamics or whole-mesh clearance. Use
+[motion audit](motion-audit.md) on the actual export.
 
 ### A planted support across a periodic seam
 
@@ -436,11 +389,8 @@ snap adjustment are reported. Otherwise require explicit `retime:true`,
 which scales all selected times to that length. Optional
 `iterations` and `huberM` pass through to the fitter. Capture and map are
 read-only and the adapter writes a new ordinary 3D observation JSON.
-Inspect the returned source root displacement and selected source frames,
-then run the fitter and preview the resulting editable candidate separately.
-The fitter still has the direct-rest one-shot, joint-limit, and selected
-root-translation (not root yaw) scope above; residuals may reflect different
-proportions or impossible targets. No inferred contacts or loop repair.
+Report includes selected frames and source root displacement.
+The canonical fitter retains the direct-rest, joint-limit, periodic and explicit contact scopes above (not automatic root yaw, contacts or correspondence). Residuals may reflect different proportions or unreachable targets.
 
 ## Import C3D markers
 
@@ -512,9 +462,7 @@ Residual magnitudes in file units use the low unsigned byte times
 `abs(POINT:SCALE)`; the full signed packed word determines missingness.
 The selected marker report includes coverage and residual ranges in source
 units and metres. Missing or uncertain motion remains a fitter limitation.
-The adapter writes only a new canonical observation file and preserves the
-capture and map. Preview/verify the resulting direct-rest fitted clip as
-usual.
+Like BVH, the adapter writes a new observation file without changing inputs.
 
 Format details: [C3D parameter section](https://www.c3d.org/HTML/Documents/theparametersection.htm),
 [header](https://www.c3d.org/HTML/Documents/theheadersection.htm),

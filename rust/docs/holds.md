@@ -1,7 +1,7 @@
 # Hold on to something
 
 `hold` is one of the [motion ops](motion-ops.md). It keeps a limb's end on a bar, a wall, another limb or anything else with a bone. It
-runs after every other op and after springs, so nothing moves the grip afterward.
+runs after other ops and springs; later refinement and copies can change the exported pose.
 
 ```json
 "ops": [
@@ -20,34 +20,82 @@ runs after every other op and after springs, so nothing moves the grip afterward
 | `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
 | `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 
-- **To hold a prop with both hands,** animate the prop and let the hands follow it. To
-  have one hand lead, hold the prop to that hand and the other hand to the prop.
-- **A prop** is a part with `"joint": true`, which gives it a bone of its own.
-- **After a hold ends,** a limb or prop goes back to its own tracks. Use `ramp` to ease in
-  and out. A carried prop doesn't stay where it was let go unless its own track puts
-  it there.
-- **Limbs never stretch.** Hinges stay within `bendLimits`. A grip more than 1% of the
-  limb's length off is out of reach: a build lists it under `missedHolds`, and `check`
-  fails its `holds` gate with the worst time. The grip is measured on the finished clip, at
-  and between keys, with every bone and shape as exported. In the report, `firmAt` and `worstAt` are in seconds, even when the
-  op's own times are phases of a base clip.
-- **A hold that is never at full strength** (a `weight` under 1, or ramps that
-  meet or leave only an instant between them) can't claim a grip. It is listed under `partialHolds` as not measured and fails nothing.
-- **A clip has poses only on its keys,** 30 a second by default. A firm grip that starts or
-  ends between two keys also takes the key on either side, so the hand can arrive or let
-  go up to one key early or late. `firmKeys` lists the first and last key it is firm on, in
-  seconds. Start and end on keys for exact timing.
-- **In a looping clip,** a hold that runs to the end must also be there at the start,
-  because the last pose is the first one.
-- **Holds on holds** are solved in the order they depend on each other. Two that depend
-  on each other at the same time are refused.
-- On a clip that walks in place, `scene` moves along with the body.
+A prop is a part with `"joint":true`. Animate it and let both hands
+follow; or lead with one hand, hold the prop to it, and the other hand to
+the prop. Holds run in dependency order; cycles are refused. After release,
+tracks resume: a prop stays at the released position only if its track
+puts it there. Use `ramp` to ease in/out.
 
-- **Look at `holdGapsM` in the build output.** A hold with no `at` keeps whatever distance
-  the hand starts with, so a hand that starts 10 cm from a bar stays 10 cm from it and
-  still counts as held. `holdGapsM` gives that distance from skin to skin, in meters; 0
-  means they touch or overlap. It is a number to read, not a check. A hold to `scene`,
-  or to a bone with no skin of its own, has none.
+Limbs never stretch; hinges stay within `bendLimits`. A positional grip
+more than 1% of limb length off is `missedHolds` and fails `holds`.
+The finished clip's position is measured at keys and between them.
+`firmAt` and `worstAt` are seconds even for phase-based ops. Weight <1,
+or ramps leaving no firm window, give `partialHolds` (unmeasured, no failure).
+At 30 fps (default), firm times between keys include the neighbouring key
+on either side; `firmKeys` lists actual seconds. Align boundaries to keys
+for exact timing. Loop-end holds must also be present at the start.
+On an in-place walk, `scene` moves with the body.
+
+`holdGapsM` measures skin-to-skin distance in metres (0 = touch or overlap),
+not a gate. Omitting `at` may preserve a gap the hand starts with. No gap
+is reported for scene or shape-free bones. A hold doesn't detect or prevent
+clipping or close fingers; use `grip` or tracks to close digits.
+
+## Steer position and facing with a helper joint
+
+For a moving palm, wrist or sole, animate a **shape-free helper joint** and hold
+the real limb to it with `turn:true`. The solver preserves the starting relative
+orientation: it does not infer a palm normal or force an arbitrary facing from
+a position alone. Match the starting facing first. The helper's translation and
+rotation are independent authored tracks; it carries no clay.
+
+Runnable example on the neutral test fixture
+`rust/crates/gb-tools/tests/fixtures/bodies/walker.json`: copy the recipe,
+clear its `expectations`, then replace its `skeleton` and `motion` with these
+fields. The fixture's `fore_L` already declares nonzero joint ranges.
+
+```json
+{
+  "skeleton":{"joints":[{"id":"guide","parent":"root",
+    "at":[0.127251564246059,0.024402291165643,0.124381845558694],
+    "constraint":{"type":"free","forward":[0,0,1],"up":[0,1,0],
+      "translation":[[-1,1],[-1,1],[-1,1]]}}]},
+  "motion":{"clips":{"facing":{"from":"rest","length":2,"loop":false,"ground":false,
+    "tracks":{
+      "bone:guide.translation":[[0,0,0,0],[0.5,0.05,0.18,0.10],
+        [1,-0.04,0.25,0.16],[1.5,0.03,0.14,0.2],[2,0,0,0]],
+      "bone:guide.rotation":[[0,0,0,0],[1,0,40,0],[2,0,0,0]],
+      "bone:pelvis.rotation":[[0,0,0,0],[1,0,6,0],[2,0,0,0]]},
+    "ops":[{"id":"h","op":"hold","limb":"fore_L","to":"bone:guide",
+      "start":0,"end":2,"turn":true}]}}}
+}
+```
+
+```sh
+globberator rig resolve RECIPE.json
+globberator build RECIPE.json --clips facing --out facing
+globberator try RECIPE.json --clip facing --paths fore_L
+```
+
+In another rig, find the measured terminal joint (or measured sole via `point`)
+in `rig resolve`. Helper construction `at` is **before** floor lift: subtract
+`restFrame.recipeToGroundOffset` from the assembled rest point for this
+root-parented helper. The example terminal rest point is
+[0.127251564246059, 0.052739738138371, 0.124381845558694], floor offset
+Y=0.028337446972728. Hold `at`, if needed, uses the **after-lift rest frame**;
+omit it for a grip that already coincides when the hold starts. To maintain
+a flat planted sole while the body moves or to roll the foot on purpose,
+choose the initial sole facing and animate the helper accordingly. A scene
+hold with `turn:true` instead keeps the initial scene-relative orientation.
+
+Position and orientation can be incompatible with tight joint limits.
+Inspect actual reach, joint axes and the exported terminal orientation.
+`reached` measures position, not facing; `bakedTurnErrorDegrees` is measured
+before final copies/refinements, not a final exported angular guarantee.
+The fixture example reaches within about 0.11 mm and 0.013° at exported
+keys and midpoints (released 0.2.1); that does not guarantee another rig
+or a more restrictive pose. For a spineless rig, use direct tracks
+([route limits](motion-controls.md#start-at-the-rigs-rest-pose)).
 
 ## Hold onto skin
 
@@ -95,6 +143,3 @@ Give `at` rows of `[time, x, y, z]`, in the op's own time:
 - **With `turn`, or a carried bone,** the grip turns with the surface as it goes round it.
 - **`jumps`** in the report gives a time when the nearest skin moved much further than the path did,
   as across a hollow or round a sharp edge. Add rows closer to the skin there.
-
-A hold doesn't stop the hand from passing through what it holds, and it doesn't
-close the fingers. Use `grip` or bone tracks for those.

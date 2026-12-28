@@ -55,7 +55,8 @@ impl Server {
 }
 impl Drop for Server { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
 fn data(reply: &Value) -> Value { serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap() }
-fn picture(reply: &Value) -> bool { reply["content"].as_array().unwrap().iter().any(|c| c["type"] == "image") }
+fn pictures(reply: &Value) -> usize { reply["content"].as_array().unwrap().iter().filter(|c| c["type"] == "image").count() }
+fn picture(reply: &Value) -> bool { pictures(reply) > 0 }
 fn recipe(path: &Path) {
     let mut r = gb_tools::ops::new_recipe("example", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.02);
@@ -129,7 +130,7 @@ fn project_setup_and_nested_reference() {
 }
 
 #[test]
-fn kept_worker_and_current_pictures() {
+fn kept_worker_and_reference_pictures() {
     let d = Folders::new("keep");
     let p = d.project();
     recipe(&p.join("model.json"));
@@ -138,12 +139,32 @@ fn kept_worker_and_current_pictures() {
     let final_result = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true}));
     let checked = data(&final_result);
     assert_eq!(checked["check"], "passed", "{checked}");
-    assert!(!picture(&final_result), "a previous call's picture remains a file path");
+    assert_eq!(pictures(&final_result), 1, "the worker's finished picture is attached");
     let delivery = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"deliver":"delivered","no_video":true}));
-    assert!(picture(&delivery), "the current call copied the checked picture");
+    assert_eq!(pictures(&delivery), 1, "delivery attaches the checked picture");
     let output = p.join(data(&delivery)["files"]["glb"].as_str().unwrap());
     let original = p.join(checked["files"]["glb"].as_str().unwrap());
     assert_eq!(fs::read(output).unwrap(),fs::read(original).unwrap());
+    s.ok("reference", json!({"action":"promote","name":"standard","dir":"delivered"}));
+    let selected = s.ok("reference", json!({"action":"use","name":"standard"}));
+    assert_eq!(pictures(&selected), 1, "the existing standard picture is attached");
+    let compared = data(&s.ok("keep", json!({"recipe":"model.json","out":"compared","dense":true,"no_anim":true})));
+    let compared = s.ok("kept", json!({"recipe":"model.json","out":"compared","id":compared["id"],"wait":true}));
+    assert_eq!(data(&compared)["check"], "passed");
+    assert_eq!(pictures(&compared), 2, "the worker's sheet and standard comparison are both attached");
+
+    let sheet = PathBuf::from(data(&selected)["contactSheet"].as_str().unwrap());
+    let saved_picture = d.references().join("standard.png");
+    fs::copy(&sheet, &saved_picture).unwrap();
+    fs::write(&sheet, b"not a PNG").unwrap();
+    assert_eq!(pictures(&s.ok("reference", json!({"action":"use","name":"standard"}))), 0);
+    #[cfg(unix)]
+    {
+        fs::remove_file(&sheet).unwrap();
+        std::os::unix::fs::symlink(&saved_picture, &sheet).unwrap();
+        assert_eq!(pictures(&s.ok("reference", json!({"action":"use","name":"standard"}))), 0);
+    }
+    s.ok("guide", json!({"topic":"start"}));
 }
 
 #[test]
@@ -162,4 +183,19 @@ fn kept_reference_scope_survives_restart() {
     assert_eq!(checked["check"], "error", "{checked}");
     assert!(checked["error"].as_str().unwrap().contains("MCP file access refused"));
     s.ok("guide", json!({"topic":"start"}));
+}
+
+#[test]
+fn invalid_explicit_launch_folder_explains_the_problem() {
+    let d = Folders::new("invalid-setup");
+    let p = d.project();
+    let missing = d.0.join("missing");
+    for flag in ["--project", "--read-root"] {
+        let command = Command::new(env!("CARGO_BIN_EXE_globberator")).current_dir(&p)
+            .args(["mcp",flag,missing.to_str().unwrap()]).env_remove("GLOBBERATOR_PROJECT").env_remove("GLOBBERATOR_READ_ROOTS")
+            .stdin(Stdio::null()).output().unwrap();
+        assert!(!command.status.success());
+        let error = String::from_utf8_lossy(&command.stderr);
+        assert!(error.contains("missing") && error.contains("GLOBBERATOR_PROJECT"), "{error}");
+    }
 }

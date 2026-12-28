@@ -1,12 +1,11 @@
 //! File authority for a local MCP session (and its keep worker). No scope is
 //! installed for the ordinary CLI. This is an application path guard, not an
 //! OS sandbox: it does not defend against concurrent changes to the filesystem.
-use std::{collections::BTreeSet, ffi::OsString, fs, io, path::{Component, Path, PathBuf}, sync::{Mutex, OnceLock}};
+use std::{ffi::OsString, fs, io, path::{Component, Path, PathBuf}, sync::{Mutex, OnceLock}};
 
 struct Scope {
     project: Option<PathBuf>,
     read_roots: Vec<PathBuf>,
-    pictures: Mutex<BTreeSet<PathBuf>>,
     denied: Mutex<Option<String>>,
 }
 static SCOPE: OnceLock<Scope> = OnceLock::new();
@@ -26,7 +25,7 @@ fn implicit_project(cwd: PathBuf, homes: impl Iterator<Item = PathBuf>) -> Optio
 
 fn install(project: Option<PathBuf>, read_roots: Vec<PathBuf>) -> io::Result<()> {
     if let Some(p) = &project { std::env::set_current_dir(p)?; }
-    SCOPE.set(Scope { project, read_roots, pictures: Mutex::new(BTreeSet::new()), denied: Mutex::new(None) })
+    SCOPE.set(Scope { project, read_roots, denied: Mutex::new(None) })
         .map_err(|_| invalid("MCP project already initialized"))
 }
 
@@ -49,7 +48,7 @@ pub fn initialize_mcp(args: &[String]) -> io::Result<()> {
         Some(p) => Some(directory(&p).map_err(|e| invalid(format!("MCP project {}: {e}. {PROJECT_HINT}", p.display())))?),
         None => implicit_project(cwd, ["HOME", "USERPROFILE"].into_iter().filter_map(std::env::var_os).map(PathBuf::from).chain(std::env::home_dir())),
     };
-    let read_roots = extra.iter().map(|p| directory(p)).collect::<io::Result<Vec<_>>>()?;
+    let read_roots = extra.iter().map(|p| directory(p).map_err(|e| invalid(format!("MCP read-only folder {}: {e}. {PROJECT_HINT}", p.display())))).collect::<io::Result<Vec<_>>>()?;
     install(project, read_roots)
 }
 
@@ -75,7 +74,7 @@ pub fn project() -> Option<PathBuf> { SCOPE.get().and_then(|s| s.project.clone()
 pub fn temp_dir() -> PathBuf { project().map(|p| p.join(".globberator/tmp")).unwrap_or_else(std::env::temp_dir) }
 
 pub fn begin_call() {
-    if let Some(s) = SCOPE.get() { s.pictures.lock().unwrap().clear(); *s.denied.lock().unwrap() = None; }
+    if let Some(s) = SCOPE.get() { *s.denied.lock().unwrap() = None; }
 }
 pub fn denied() -> Option<String> { SCOPE.get().and_then(|s| s.denied.lock().unwrap().clone()) }
 fn refusal(scope: &Scope, path: &Path, write: bool, why: &str) -> io::Error {
@@ -159,18 +158,10 @@ pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
     Ok(real)
 }
 
-fn remember_picture(real: PathBuf) {
-    if let Some(s) = SCOPE.get() { if real.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) { s.pictures.lock().unwrap().insert(real); } }
-}
-/// Only attach pictures this tool invocation actually wrote. A report may
-/// name a previous output for reference, but cannot ask the server to open it.
+/// Attach a permitted PNG, including results made earlier by a keep worker.
 pub fn picture(pathname: &Path) -> Option<Vec<u8>> {
-    if let Some(s) = SCOPE.get() {
-        let real = resolve(pathname).ok()?;
-        if !s.pictures.lock().unwrap().contains(&real) { return None; }
-        let bytes = read(pathname).ok()?;
-        bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
-    } else { fs::read(pathname).ok() }
+    let bytes = read(pathname).ok()?;
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
 }
 
 // All data filesystem I/O goes through these narrow functions. Preserve
@@ -183,10 +174,10 @@ pub fn canonicalize(p: impl AsRef<Path>) -> io::Result<PathBuf> { path(&p, false
 pub fn read_dir(p: impl AsRef<Path>) -> io::Result<fs::ReadDir> { path(&p, false)?; fs::read_dir(p) }
 pub fn create_dir(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::create_dir(p) }
 pub fn create_dir_all(p: impl AsRef<Path>) -> io::Result<()> { if p.as_ref().as_os_str().is_empty() { return Ok(()); } path(&p, true)?; fs::create_dir_all(p) }
-pub fn create(p: impl AsRef<Path>) -> io::Result<fs::File> { let real = path(&p, true)?; let f = fs::File::create(p)?; remember_picture(real); Ok(f) }
-pub fn create_new(p: impl AsRef<Path>) -> io::Result<fs::File> { let real = path(&p, true)?; let f = fs::File::create_new(p)?; remember_picture(real); Ok(f) }
-pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { let real = path(&p, true)?; fs::write(p, bytes)?; remember_picture(real); Ok(()) }
-pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> { path(&from, true)?; let real = path(&to, true)?; fs::rename(from, to)?; remember_picture(real); Ok(()) }
+pub fn create(p: impl AsRef<Path>) -> io::Result<fs::File> { path(&p, true)?; fs::File::create(p) }
+pub fn create_new(p: impl AsRef<Path>) -> io::Result<fs::File> { path(&p, true)?; fs::File::create_new(p) }
+pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { path(&p, true)?; fs::write(p, bytes) }
+pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> { path(&from, true)?; path(&to, true)?; fs::rename(from, to) }
 pub fn remove_file(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_file(p) }
 pub fn remove_dir_all(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_dir_all(p) }
 pub fn remove_dir(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_dir(p) }

@@ -25,21 +25,27 @@ Commands return JSON on stdout except help, guide, find and version. `find --jso
 and read stderr for errors. Use fresh output paths. If you keep
 `viewer.html` elsewhere, set `GLOBBERATOR_HOME` to its folder.
 
-For an MCP client, use the executable's absolute path as the command and
-`["mcp", "--project", "/absolute/project"]` as arguments. The server uses stdio.
-Codex and VS Code can also set the server's working directory to the project;
-Claude Code and Claude Desktop can pass the explicit project path in the
-server arguments or set `GLOBBERATOR_PROJECT` in its launch environment.
-If neither is supplied, the server uses its startup directory, except a home
-or an ancestor of home, including a filesystem/drive root: file tools then require a project. Guide and find
-still work. Relative MCP paths are relative to the selected project.
+Start the MCP server with your project folder:
 
-MCP file tools read and write within that project. Files elsewhere must be
-explicitly allowed at launch for reads, using one `--read-root DIR` per extra
-folder or `GLOBBERATOR_READ_ROOTS` (the platform's path-list separator). The
-server checks paths in files as well as tool arguments. It attaches only
-pictures made by the current call; earlier pictures remain file paths.
-This prevents mistakes and tricked agents, not an OS sandbox; it does not
+`globberator mcp --project /absolute/project`
+
+In client configuration, use the executable's absolute path as the command
+and `["mcp", "--project", "/absolute/project"]` as arguments. The server uses stdio. You can also set
+`GLOBBERATOR_PROJECT` in the server's launch environment. Relative MCP paths
+start from the selected project, and file tools read and write within it.
+
+To read files from another folder, add `--read-root /absolute/references` to
+the launch arguments. Repeat `--read-root` for more read-only folders, or set
+`GLOBBERATOR_READ_ROOTS` using the platform's path-list separator.
+
+Without an explicit project, the server uses its startup folder. Codex and
+VS Code can set that working folder in their MCP configurations. If startup
+is in a home folder or one of its ancestors, including a filesystem/drive
+root, file tools require an explicit project. Guide and find still work.
+An invalid explicitly configured folder stops the server with an explanation.
+
+The server checks paths in files as well as tool arguments. This helps prevent
+accidental or misleading file access requests. It is not an OS sandbox and does not
 protect against paths being changed concurrently. Direct CLI paths work as before.
 
 Core generation needs no Python, Cargo or Blender. Video export needs

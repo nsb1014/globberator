@@ -7,18 +7,23 @@ the pin meets, in every clip.
 
 ```json
 "skeleton": {"joints": [
-  {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1]},
-  {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02]},
-  {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2]}]},
+  {"id": "crank", "parent": "chest", "at": [0, -0.1, 0.1],
+   "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 45}},
+  {"id": "rod", "parent": "crank", "at": [0, -0.12, 0.02],
+   "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": -35, "max": 0}},
+  {"id": "beak", "parent": "chest", "at": [0, 0.05, 0.2],
+   "constraint": {"type": "hinge", "axis": [1, 0, 0], "min": 0, "max": 25}}]},
 "rig": {"links": {
   "jaw": {"axis": [1, 0, 0], "follow": ["rod", "beak"],
           "pins": [{"at": [0, 0.33, 0.78], "joins": ["rod", "beak"]}]}
 }},
-"motion": {"clips": {"bite": {"length": 1, "loop": true, "tracks": {
+"motion": {"clips": {"bite": {"from": "rest", "ground": false, "length": 1, "loop": true, "tracks": {
   "bone:crank.rotation": [[0, 0, 0, 0], [0.5, 40, 0, 0], [1, 0, 0, 0]]}}}}
 ```
 
-This is a loop of four bars: the trunk, the crank, the rod and the beak.
+This fragment adds a loop of four bars to a trunk with a `chest` bone. The
+crank has a driven track; the rod and beak have constrained motion determined
+by the link. Merge the `rig.links` field into the existing rig.
 
 ## Write a link
 

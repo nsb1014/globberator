@@ -35,13 +35,19 @@ right. Look at the frames before and after, then choose:
 - **Squeezed or stretched skin:** a patch of at least four triangles, below half its area
   at rest or stretched more than 1.7 times. It is a warning from 0.3 of the area or 2.5
   times the length. Every key is looked at.
-- **Clipping:** at least three points of one bone's skin, on one frame, that are a voxel or
-  more inside another's. Clips are looked at 15 times a second.
+- **Clipping:** at least three newly buried points with median depth at least
+  the smaller of one voxel or 1% of body height. Below-floor findings still
+  count from one voxel. Clips are sampled 15 times a second (at least six
+  samples). A warning is advisory: one qualifying sample at 5% of height or
+  deeper, or shallower clipping affecting enough rest surface (10%, or 0.5%
+  for distinct regions with no shared mesh edge) in samples totaling at least
+  0.1 s and 10% of the clip. A [declared fold](#declare-intentional-deformations)
+  keeps its own limits.
 - **Skin that is one with the body at rest** is found by `check`, and joints bent as far as
   they go by [`rom`](rig-pose.md). Neither needs a clip.
 
-A clip has at most one finding of each kind for stretched skin, and 12 for clipping. Fix
-those and look again.
+The sheet shows up to `--top` findings across clips, prioritizing violated
+declarations and then advisory findings.
 
 ## Declare intentional deformations
 

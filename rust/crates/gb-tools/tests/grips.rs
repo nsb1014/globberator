@@ -234,3 +234,21 @@ fn one_of_a_pair_follows_the_dent_of_the_other() {
     println!("went {went}, off {is}");
     assert!(went > 0.02 && is < 0.006, "went {went}, off {is}");
 }
+
+/// Dents are created after holds. Reuse the actual refined patch of each copy
+/// rather than inheriting an angular error from the source.
+#[test]
+fn facing_is_told_after_dents_and_copy_timing() {
+    let mut r = handed(FLANK);
+    r["motion"]["clips"]["press"]["ops"][0]["turn"] = json!(true);
+    r["motion"]["clips"]["quick"] = json!({"copy":"press","speed":2});
+    r["motion"]["include"] = json!(["press","quick"]);
+    let f=build(&r,None);
+    for c in ["press","quick"] {
+        let h=f.hold(c);
+        assert!(h["finalTurnErrorDegrees"].as_f64().is_some(),"{c}: {h}");
+        let limit=if c=="press"{2.0}else{1.0};
+        assert!((0.0..=limit).contains(&h["finalTurnWorstAt"].as_f64().unwrap()),"{c}: {h}");
+        f.agrees(c,"hand_end_L",&f.place(FLANK),0.0);
+    }
+}

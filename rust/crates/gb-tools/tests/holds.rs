@@ -38,22 +38,24 @@ fn recipe(ops: Value, more: Value) -> Value {
     r
 }
 
-struct Clip { glb: GlbAsset, row: Vec<Value>, rest: Vec<(String, V3)>, scale: f64 }
+struct Clip { name: String, glb: GlbAsset, row: Vec<Value>, rest: Vec<(String, V3)>, scale: f64 }
 
 /// Build the clip and read it back from the exported bytes.
-fn build(r: Value) -> anyhow::Result<Clip> {
-    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(vec!["grip".into()]), ..Default::default() };
+fn build(r: Value) -> anyhow::Result<Clip> { build_as(r, "grip") }
+
+fn build_as(r: Value, name: &str) -> anyhow::Result<Clip> {
+    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(vec![name.into()]), ..Default::default() };
     let b = gb_tools::pipeline::build_asset(&Recipe::from_value(r)?, &opts)?;
     let glb = GlbAsset::load(&b.glb)?;
-    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "grip").unwrap()["holds"].as_array().cloned().unwrap_or_default();
+    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["holds"].as_array().cloned().unwrap_or_default();
     let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
-    Ok(Clip { rest: glb.joint_positions(None, 0.0)?, glb, row, scale })
+    Ok(Clip { name: name.into(), rest: glb.joint_positions(None, 0.0)?, glb, row, scale })
 }
 
 impl Clip {
     /// A bone's place and axes at time `t`.
     fn at(&self, bone: &str, t: f64) -> (V3, [V3; 3]) {
-        let j = self.glb.joint_transforms(Some("grip"), t).unwrap();
+        let j = self.glb.joint_transforms(Some(&self.name), t).unwrap();
         let j = j.iter().find(|j| j.name == bone).unwrap_or_else(|| panic!("no {bone}"));
         (j.position, j.basis)
     }
@@ -91,6 +93,8 @@ fn two_hands_keep_their_place_on_a_bar_that_moves_and_turns() {
     }).fold((f64::MAX, f64::MIN), |(a, z), x| (a.min(x), z.max(x)));
     let (l, r) = (facing("arm_end_L"), facing("arm_end_R"));
     assert!(l.1 - l.0 < 1.0 && r.1 - r.0 > 3.0, "{l:?} {r:?}");
+    assert_eq!(c.row[0]["facingReached"], true, "{:?}", c.row);
+    assert!(c.row[1].get("finalTurnErrorDegrees").is_none(), "no turning request");
     // The arm turns at its joints. No bone gets longer.
     for pair in [["arm_0_L", "arm_1_L"], ["arm_1_L", "arm_2_L"]] {
         let long = |t: Option<f64>| t.map_or(len(sub(c.rest(pair[1]), c.rest(pair[0]))), |t| len(sub(c.at(pair[1], t).0, c.at(pair[0], t).0)));
@@ -120,6 +124,8 @@ fn a_carried_object_and_a_boneless_limb_hold_too() {
         {"id": "coil", "op": "hold", "limb": "tail", "to": "scene", "at": [0.25, 0.5, -0.75], "end": 2}]), json!({}))).unwrap();
     assert!(c.row.iter().all(|r| r["reached"] == true), "{:?}", c.row);
     assert!(spread(&c.on("ball", "arm_end_R", 0.0, 2.0)) < 0.01 * ARM * c.scale);
+    assert_eq!(c.row[0]["facingReached"], true, "{:?}", c.row);
+    assert!(c.row[0]["finalTurnErrorDegrees"].as_f64().unwrap() < 0.01);
     let tip: Vec<V3> = (0..=97).map(|i| c.at("tail_end", i as f64 / 48.5).0).collect();
     assert!(spread(&tip) < 0.01 * 0.75 * c.scale, "{}", spread(&tip));
 }
@@ -509,5 +515,46 @@ fn firm_turn_holds_do_not_depend_on_which_part_of_the_cycle_starts_the_clip() {
             assert!(max_angle<1.0,"{clip} {side}: {max_angle} degrees");
             assert!(max_step<20.0,"{clip} {side}: {max_step} degrees in 1/60 s");
         }
+    }
+}
+
+#[test]
+fn final_facing_measures_copy_not_the_source_and_leaves_position_gate_alone() {
+    let mut r = recipe(json!([{"id":"h","op":"hold","limb":"arm_L","to":"bone:bar","turn":true,"end":2}]), json!({
+        "from":"rest","loop":false,"ground":false,"tracks":{
+            "bone:bar.rotation":[[0,0,10,0],[0.3,0,10,0],[1,0,40,0],[2,0,10,0]]
+        }
+    }));
+    r["limbs"][0]["articulation"] = json!({"each":{"type":"fixed"}});
+    r["motion"]["clips"]["early"] = json!({"copy":"grip","timing":[[0,0],[0.3,0.3]],"loop":false});
+    r["motion"]["clips"]["back"] = json!({"copy":"grip","speed":-2,"loop":false});
+    r["motion"]["clips"]["mirror"] = json!({"copy":"grip","mirror":true,"loop":false});
+    r["motion"]["include"] = json!(["grip","early","back","mirror"]);
+    let relative = |c:&Clip,t:f64| {
+        let h=c.at(if c.name=="mirror"{"arm_end_R"}else{"arm_end_L"},t).1;
+        let b=c.at("bar",t).1;
+        h.map(|a| b.map(|x| dot(a,x)))
+    };
+    let source=build_as(r.clone(),"grip").unwrap();
+    let reference=relative(&source,0.);
+    for (name,duration,worst) in [("grip",2.,30.),("early",0.3,0.),("back",1.,30.),("mirror",2.,30.)] {
+        let c=build_as(r.clone(),name).unwrap();
+        let reference=if name=="mirror" {
+            std::array::from_fn(|i|std::array::from_fn(|j|reference[i][j]*if (i==0)!=(j==0){-1.0}else{1.0}))
+        }else{reference};
+        let h=&c.row[0];
+        let report=h["finalTurnErrorDegrees"].as_f64().unwrap();
+        let time=h["finalTurnWorstAt"].as_f64().unwrap();
+        let exported = |t| {
+            let now=relative(&c,t);
+            let trace=(0..3).flat_map(|i|(0..3).map(move|j|(i,j))).map(|(i,j)|reference[i][j]*now[i][j]).sum::<f64>();
+            ((trace-1.)/2.).clamp(-1.,1.).acos().to_degrees()
+        };
+        assert!((exported(time)-report).abs()<0.01 && (report-worst).abs()<0.01, "{name}: {h}, export {}",exported(time));
+        assert!((0.0..=duration).contains(&time));
+        assert_eq!(h["facingReached"],name=="early","{h}");
+        assert!((h["bakedTurnErrorDegrees"].as_f64().unwrap()-30.).abs()<0.01,"{h}");
+        // Position alone still defines reached and has its own amount/time.
+        assert_eq!(h["reached"],h["maxErrorOfLength"].as_f64().unwrap() <= 0.01,"{h}");
     }
 }

@@ -709,10 +709,20 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
         for r in rows { for k in [0, 3] { if let Some(x) = r[k].as_f64() { r[k] = json!(if x == 0. { 0. } else { -x }); } } }
     }
     let known = |s: &str| if let (None, Some(&b)) = (other(s), asset.bone_index.get(s)) { Some(bones[twin(b)].name.clone()) } else { other(s).filter(|n| asset.bone_index.contains_key(n) || asset.layout.limbs.iter().any(|l| l.0 == *n) || asset.shapes.iter().any(|x| x.name == *n)) };
+    // Do not compare against an unchanged bone when its mirrored motion was dropped.
+    for h in clip.report["holds"].as_array_mut().into_iter().flatten() {
+        let unpaired = [h["by"].as_str(), h[crate::follow::SKIN]["to"].as_str()].into_iter().flatten()
+            .any(|n| other(n).is_some_and(|partner| !asset.bone_index.contains_key(&partner)));
+        if unpaired && !h[crate::follow::SKIN].is_null() { h[crate::follow::SKIN]["facingLost"] = json!("a facing bone has no mirror partner"); }
+    }
     // A grip is in the axes of its bone. A place on the skin has no twin to be sure of.
     for own in clip.report["holds"].as_array_mut().into_iter().flatten().filter_map(|h| h.get_mut(crate::follow::SKIN)) {
         if let Some(p) = gb_core::json::v3(&own["grip"]) { own["grip"] = json!(flat(p)); }
         for p in own["aim"].as_array_mut().into_iter().flatten() { if let Some(at) = gb_core::json::v3(&p[1]) { p[1] = json!(flat(at)); } }
+        if let Ok(mut q) = serde_json::from_value::<Quat>(own["facing"].clone()) {
+            q[1] = -q[1]; q[2] = -q[2];
+            own["facing"] = json!(q);
+        }
         own["mirror"] = json!(own["mirror"] != true);
         if !j::arr(own, "path").is_empty() { own["lost"] = json!("it is on skin, in a clip that is a mirror image"); }
     }

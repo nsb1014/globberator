@@ -518,6 +518,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         }
         let Some(&(firm, _)) = s.spans.first() else {
             row["partial"] = json!(true);
+            if h.turn || h.limb.is_none() { row["facingReached"] = Value::Null; row["facingUnmeasured"] = json!("the hold is never at full strength"); }
             row["reached"] = Value::Null;
             row["code"] = json!("motion.holdPartial");
             row["reason"] = json!("the hold is never at full strength, so its grip was not measured; use weight 1 and a ramp under half its length for a firm grip");
@@ -536,7 +537,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
             _ => { let n = 2 * (quats.len() - 1); (0..=n).map(|f| { let t = f as f64 / n as f64; let p = h.at.as_ref().unwrap().at(t * period); (t * duration, h.to.map_or(p, |b| sub(p, rig.rest[b]))) }).collect() }
         };
         row[crate::follow::SKIN] = json!({"length": s.length, "path": path, "from": s.from.map(|p| p.corners), "gap": h.patch.as_ref().map_or(0., |p| p.gap), "aim": aim,
-            "to": h.to.map(|b| &rig.names[b]), "spans": s.spans, "own": h.own(rig), "grip": s.grip, "turn": h.turn});
+            "to": h.to.map(|b| &rig.names[b]), "spans": s.spans, "own": h.own(rig), "grip": s.grip, "turn": h.turn, "facing": (h.turn || h.limb.is_none()).then_some(s.facing)});
         // Seconds, also where the op's own times are phases of a base clip.
         row["firmAt"] = json!(round_dp(firm, 6));
         row["firmKeys"] = json!(s.baked);

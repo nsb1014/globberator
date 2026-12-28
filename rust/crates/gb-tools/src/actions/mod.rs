@@ -580,6 +580,21 @@ mod tests {
         assert!(find_text(&index).len() < 2000);
     }
 
+    #[test]
+    fn find_shape_and_contact_from_everyday_words() {
+        for (q,want) in [
+            ("robe draped over the shoulders","volumes-and-membranes"),
+            ("thigh pokes through the stomach when sitting","motion touch"),
+            ("shoulder looks hollow with the arm down","motion mend"),
+            ("fatter tail base without moving the joints","limb-shape")
+        ] {
+            let f=found(q);
+            assert!(f.iter().take(3).any(|n|n==want),"{q}: {f:?}");
+        }
+        let f=find("shoulder looks hollow with the arm down",5,None,None).unwrap();
+        assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
+    }
+
     /// A value can't become an option, and one of another type is refused before anything runs.
     #[test]
     fn a_value_stays_a_value() {

@@ -93,7 +93,16 @@ scene-relative orientation.
 Position and orientation can be incompatible with tight joint limits.
 Inspect actual reach, joint axes and the exported terminal orientation.
 `reached` measures position, not facing; `bakedTurnErrorDegrees` is measured
-before final copies/refinements, not a final exported angular guarantee.
+before final copies/refinements. For a turn or rigid carry,
+`finalTurnErrorDegrees` and `finalTurnWorstAt` measure the largest angular miss
+on the final clip at firm-span boundaries, keys and midpoints, relative to
+the original held orientation (reflected for a mirror). `facingReached`
+is advisory (within the existing solve tolerance of 0.01 radians, about
+0.57°); it does not alter the position gate. `facingUnmeasured` names cases
+without a recoverable facing reference, including moving skin frames between saved material samples or mirrored skin
+frames, skin without a clear side, and sheared joint frames. The fixed-skin frame uses the final
+deformed skin normal and weighted joint rotation, excluding its own dent
+just as the position measurement does.
 For a spineless rig, use direct tracks
 ([route limits](motion-controls.md#start-at-the-rigs-rest-pose)).
 

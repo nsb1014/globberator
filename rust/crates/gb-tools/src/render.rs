@@ -305,7 +305,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
 pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seconds: f64, fps: f64, w: usize, h: usize, label: bool) -> Result<Value> {
     gb_render::picture_size::raster(w,h,2)?;
     anyhow::ensure!(w>=2 && h>=2,"video --size {w}x{h}; minimum 2x2 pixels due to even encoder dimensions");
-    anyhow::ensure!(seconds.is_finite() && seconds>0.0,"--seconds requested {seconds}; supply a finite positive duration");
+    anyhow::ensure!(seconds.is_finite() && seconds>=0.0,"--seconds requested {seconds}; supply a finite nonnegative duration (0 plays at least one loop)");
     anyhow::ensure!(fps.is_finite() && fps>0.0,"--fps requested {fps}; supply a finite positive frame rate");
     anyhow::ensure!(!clips.is_empty(),"--clips requested 0 clips; supply at least one");
     let mut total=0usize;

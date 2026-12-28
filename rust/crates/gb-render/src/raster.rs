@@ -6,11 +6,15 @@ use gb_core::math::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
+// The exporter accepts --texture 8192. Keep that supported native review
+// resolution, even though drawn stills and sheets have their own pixel limit.
+const MAX_TEXTURE_PIXELS:usize=8192*8192;
+
 struct TextureMap<T> { w: usize, h: usize, data: Vec<T> }
 
 impl<T: Copy> TextureMap<T> {
     fn from_png(bytes: &[u8], convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
-        Self::from_png_limited(bytes,crate::picture_size::MAX_PIXELS,convert)
+        Self::from_png_limited(bytes,MAX_TEXTURE_PIXELS,convert)
     }
     fn from_png_limited(bytes: &[u8], limit: usize, convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
         let image=crate::png_input::DecodedPng::read(bytes,crate::png_input::PngLimits {
@@ -388,6 +392,24 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
 #[cfg(test)]
 mod png_maps {
     use super::*;
+    #[test]
+    fn texture_budget_includes_the_exporters_largest_supported_image() {
+        assert_eq!(MAX_TEXTURE_PIXELS,67_108_864);
+        // Header-only controls: the accepted 8192 square reaches the missing
+        // image-data error, while one extra row hits the pixel limit first.
+        // Neither case allocates a decoded large texture.
+        for (height,limited) in [(8192,true),(8193,false)] {
+            let mut header=Vec::new();
+            {
+                let mut enc=png::Encoder::new(&mut header,8192,height);
+                enc.set_color(png::ColorType::Grayscale);
+                enc.set_depth(png::BitDepth::Eight);
+                let _writer=enc.write_header().unwrap();
+            }
+            let e=TextureMap::from_png(&header[..33],|p|p[0]).err().unwrap().to_string();
+            assert_eq!(e.contains("limit is 67108864"),!limited,"{e}");
+        }
+    }
     #[test]
     fn embedded_texture_pixel_budget_precedes_converted_texels() {
         let png=Image::new(3,2,[120,80,50]).png();

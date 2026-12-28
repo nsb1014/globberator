@@ -11,8 +11,9 @@ JSON reports, and encoded PNGs. The same byte limits apply to those outputs.
 If a file is too large, split the import or reduce the exported asset; picking
 a single node still requires reading the source file. Capture and calibrated
 reference tools retain their own, sometimes lower, limits. When reviewing
-GLBs, each decoded embedded texture also shares the picture limit of
-50,331,648 pixels; reduce texture dimensions if the renderer reports this limit.
+GLBs, each decoded embedded texture is limited to 67,108,864 pixels
+(8192 × 8192, the largest supported export texture). Drawn pictures and
+reference tools retain their own limits. Reduce texture dimensions if needed.
 
 ```sh
 globberator import horn.glb --out horn.json --size 0.35

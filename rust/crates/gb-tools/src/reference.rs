@@ -453,8 +453,12 @@ struct RefImage { w: usize, h: usize, fg: Vec<bool>, ignored: Vec<bool>, mode: S
 
 fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> {
     let path = dir.join(image);
-    let (w, h, rgba) = Image::load_png(&gb_core::file_access::read(&path).with_context(|| format!("reference image {}", path.display()))?)?;
-    ensure!(w * h > 0 && w * h <= 32 * 1024 * 1024, "reference image {} must be 1 to 32M pixels", path.display());
+    use gb_render::png_input::{DecodedPng, PngLimits};
+    let read = |p: &Path, limits: PngLimits| {
+        let file = gb_core::file_access::open(p).with_context(|| format!("reference image {}", p.display()))?;
+        DecodedPng::read(std::io::BufReader::new(file), limits).with_context(|| format!("decoding reference image {}", p.display()))?.into_rgba()
+    };
+    let (w, h, rgba) = read(&path, PngLimits { max_pixels: Some(32 * 1024 * 1024), ..Default::default() })?;
     let has_alpha = rgba.chunks_exact(4).any(|p| p[3] < 255);
     let mode = s.mask.as_ref().map(|m| m.mode.clone()).unwrap_or_else(|| if rgba.chunks_exact(4).any(|p| p[3] < 128) { "alpha".into() } else { "dark".into() });
     ensure!(mode != "alpha" || has_alpha, "source {}: no transparency, choose mask mode dark or light", s.id);
@@ -470,8 +474,8 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     let (mut labels, mut label_names) = (None, vec![]);
     if let Some(rm) = &s.regions {
         let p = dir.join(&rm.image);
-        let (lw, lh, l) = Image::load_png(&gb_core::file_access::read(&p).with_context(|| format!("region image {}", p.display()))?)?;
-        ensure!((lw, lh) == (w, h), "source {}: region image is {lw}x{lh}, the reference {w}x{h}", s.id);
+        let (_, _, l) = read(&p, PngLimits { max_pixels: Some(32 * 1024 * 1024), expected_size: Some([w, h]), ..Default::default() })
+            .with_context(|| format!("source {}: region image {} must match reference dimensions {w}x{h}", s.id, p.display()))?;
         label_names = rm.labels.keys().cloned().collect();
         let colors: Vec<[u8; 3]> = rm.labels.values().map(|x| x.color).collect();
         labels = Some(l.chunks_exact(4).map(|p| colors.iter().position(|c| (0..3).all(|k| (c[k] as i32 - p[k] as i32).abs() <= 8)).map_or(-1, |i| i as i32)).collect());
@@ -1569,6 +1573,42 @@ pub fn gate(c: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_reference_preserves_transparency_and_straight_region_colors() {
+        let dir = std::env::temp_dir().join(format!("gb-png-region-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 3, 1);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_palette(vec![183, 54, 19, 25, 76, 123, 1, 2, 3]);
+            encoder.set_trns(vec![0, 128, 255]);
+            encoder.write_header().unwrap().write_image_data(&[0, 1, 2]).unwrap();
+        }
+        std::fs::write(dir.join("indexed.png"), bytes).unwrap();
+        let spec: SourceSpec = serde_json::from_value(json!({"id":"side","role":"design","provenance":"synthetic",
+            "confidence":"high","camera":{"view":"side"},
+            "regions":{"image":"indexed.png","labels":{"a":{"color":[183,54,19],"regions":["a"]},
+            "b":{"color":[25,76,123],"regions":["b"]}}}})).unwrap();
+        let reference = load_reference(&dir, &spec, Path::new("indexed.png")).unwrap();
+        assert_eq!(reference.mode, "alpha");
+        assert_eq!(reference.fg, [false, true, true]);
+        // Labels use straight stored RGB; transparency controls the source
+        // mask, not the color lookup. Only the annotation canvas uses white.
+        assert_eq!(reference.labels.unwrap(), [0, 1, -1]);
+        // Both files are normal images, but the label grid must align with the source.
+        Image::new(2, 2, [255;3]).save(&dir.join("wrong-region.png")).unwrap();
+        let mut wrong = spec.clone();
+        wrong.regions.as_mut().unwrap().image = "wrong-region.png".into();
+        let err = format!("{:#}", load_reference(&dir, &wrong, Path::new("indexed.png")).err().unwrap());
+        assert!(err.contains("source side: region image") && err.contains("wrong-region.png")
+            && err.contains("reference dimensions 3x1") && err.contains("PNG dimensions [2, 2]"), "{err}");
+        std::fs::remove_file(dir.join("wrong-region.png")).unwrap();
+        std::fs::remove_file(dir.join("indexed.png")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn distance_transform_matches_brute_force() {

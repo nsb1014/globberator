@@ -3,6 +3,7 @@
 //! viewer), plus labelled contact sheets, frame strips, weight heat maps and
 //! MP4 encoding through ffmpeg. No GPU, no window.
 pub mod image;
+pub mod png_input;
 pub mod font;
 pub mod raster;
 pub mod view;

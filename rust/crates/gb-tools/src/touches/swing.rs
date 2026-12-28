@@ -6,7 +6,7 @@
 //! `gb_physics`). Or hands and feet are held where the clip has them, and the body hangs from those and goes where that
 //! takes it. Where the clip already has a spring on the part, the answer takes its place.
 use super::clear::{ranges_from_table, Range};
-use gb_rig::joint_limits::{JointTable,Limit,hinge_angle,project};
+use gb_rig::joint_limits::{JointTable,Limit,RotationIntent,hinge_angle,project};
 use super::*;
 use gb_motion::correct::{self, Curve};
 use gb_motion::dynamics::{still_inside, Chain, DynParams};
@@ -426,6 +426,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {
         let (far, f) = (0..n).map(|f| (off(aims[i][f], after[f].q[*b]), f)).fold((0.0, 0), |m, x| if x.0 > m.0 { x } else { m });
         let mut row = json!({"bone": name(*b), "kg": round_sig(links[i].mass, 4), "mostDeg": r(far, 2), "time": r(times[f], 4)});
+        match &joint_table.rows[*b].intent.rotation {
+            RotationIntent::Undeclared => { row["rotationIntent"] = json!("undeclared"); }
+            RotationIntent::Unresolved { .. } => { row["rotationIntent"] = json!("unresolved"); }
+            RotationIntent::Declared { .. } => {}
+        }
         if limit_at[i] > 0 { row["atLimit"] = json!(r(limit_at[i] as f64 / looks as f64, 3)); }
         if links[i].hinge { row["hinge"] = json!(true); }
         // How far the weight on it moves by itself in the saved clip, each part of it by its share, against how far out it reaches.
@@ -551,8 +556,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let saved = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
     // What lies on something may carry a load and not move at all.
     let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
+    let no_range: Vec<_> = heavy.iter().filter(|&&b| matches!(&joint_table.rows[b].intent.rotation, RotationIntent::Undeclared | RotationIntent::Unresolved { .. })).map(|&b| name(b)).collect();
+    if !no_range.is_empty() {
+        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. See guide skeleton#constraints before swinging those joints.", no_range.join(", ")));
+    }
     if curves.is_empty() {
-        next.push("The clip doesn't throw it, so there is nothing to change.".into());
+        if no_range.is_empty() { next.push("The clip doesn't throw it, so there is nothing to change.".into()); }
         if had { report["removed"] = json!(id); }
         if fluid.is_some() { report["saved"] = saved.clone(); }
         if let Some(h) = &hits {

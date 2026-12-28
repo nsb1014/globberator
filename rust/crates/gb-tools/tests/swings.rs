@@ -669,3 +669,13 @@ fn it_says_what_nothing_can_hit() {
     assert!(no(&r, &["--clip", "walk", "--part", "tail_0", "--hits", "tail"]).contains("nothing that swings can hit tail"));
     assert!(no(&rod(1.0), &["--clip", "jerk", "--part", "rod", "--hits", "ground"]).contains("motion.clips.jerk.ground"));
 }
+
+#[test]
+fn a_swing_with_no_declared_range_reports_why_it_does_not_move() {
+    let mut r=rod(1.0);
+    r["rig"]["constraints"].as_object_mut().unwrap().remove("rod");
+    let v=swing(&scratch("swing-undeclared"),&r,&["--clip","jerk","--part","rod","--limp"]).unwrap();
+    assert_eq!(v["changed"], false,"{v}");
+    assert_eq!(v["pieces"][0]["rotationIntent"],"undeclared","{v}");
+    assert!(v["next"].as_str().unwrap().contains("effective allowed range is zero"),"{v}");
+}

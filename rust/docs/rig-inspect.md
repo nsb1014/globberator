@@ -9,6 +9,29 @@ globberator rig inspect RECIPE.json --out out/elbows \
   --joints fore_lower_L,fore_lower_R
 ```
 
+## Quick map for declaring motion
+
+`globberator rig inspect RECIPE --out DIR --map-only` draws the assembled rig
+without the articulation sweep or weight renders. The numbered pages show
+up to 24 selected joints each against the full rest clay, from front, side
+and top. Use `--joints NAME,...` to focus on an area once you know the names.
+
+Orange means no rotation range was declared, plum means a declaration could
+not be resolved, dark ink means explicitly fixed or declared zero rotation,
+and teal means a declared rotation range. Translation, scale and specialized
+slide/glide allowances are separate; see each row in `joint-map.json`.
+Omitted translation and scale mean undeclared zero translation and unit scale.
+The map does not infer or apply any motion range.
+
+Read `joint-map.json` for the exact assembled name, parent, owner, rest
+position, resolved limit and declaration source. It includes the same recipe
+revision as `rig resolve` and lists any omitted labels per view. Use the names,
+not the temporary numbers, in [grouped constraints](skeleton.md#constraints)
+or individual joint declarations. Re-run the map after editing the recipe;
+a number may identify a different bone after a topology change.
+
+## Full inspection
+
 * **skeleton.png** (`contactSheet`) labels bone heads by one-based ID. Lines
   connect each head to its parent. Orange labels mark the selection. For
   overlapping joints follow the leaders or check another view. Very dense
@@ -33,32 +56,12 @@ globberator rig inspect RECIPE.json --out out/elbows \
   from `min` to `max` with the hinge axis as a teal stub, and swing cones.
   They come from a joint's [`constraint`](skeleton.md#constraints) or a limb's `bendLimits`.
 
-Without `--joints` it shows the four joints that lose or gain the most volume as they bend.
-`--top` shows up to 12.
+An axial body also reports `spine.png` and trunk frames (see [trunk frames](trunk-frames.md)).
+
+The full inspection without `--joints` selects the four joints with largest volume changes; `--top` selects up to 12.
 
 ## Coordinates and IDs
 
 `rig.json` lists every joint. `rest` is its place in recipe units, as you write it, and
 `groundedRest` is the same with the feet on the ground. +X is the animal's left, +Y up and +Z
 forward. The numbers on the sheet change when bones are added, so use names in edits.
-
-## Quick map for declaring motion
-
-`globberator rig inspect RECIPE --out DIR --map-only` draws the assembled rig
-without the articulation sweep or weight renders. The numbered pages show
-up to 24 selected joints each against the full rest clay, from front, side
-and top. Use `--joints NAME,...` to focus on an area once you know the names.
-
-Orange means no rotation range was declared, plum means a declaration could
-not be resolved, dark ink means explicitly fixed or declared zero rotation,
-and teal means a declared rotation range. Translation, scale and specialized
-slide/glide allowances are separate; see each row in `joint-map.json`.
-Omitted translation and scale mean undeclared zero translation and unit scale.
-The map does not infer or apply any motion range.
-
-Read `joint-map.json` for the exact assembled name, parent, owner, rest
-position, resolved limit and declaration source. It includes the same recipe
-revision as `rig resolve` and lists any omitted labels per view. Use the names,
-not the temporary numbers, in [grouped constraints](skeleton.md#constraints)
-or individual joint declarations. Re-run the map after editing the recipe;
-a number may identify a different bone after a topology change.

@@ -43,14 +43,13 @@ target recipe's stations, existing mounts and side clearance first.
 
 Use `swapCore` to replace the body and reassign direct mounts by UID.
 This example moves a mirrored appendage from one trunkless body to
-another with fewer arms, and changes the declared clip selection in the same edit.
+another with fewer arms.
 
 ```json
 [
   {"op":"swapCore","body":{"part":"radial_body","params":{"arms":5,"shapes":[
       {"type":"ellipsoid","center":[0,0,0],"radii":[0.3,0.12,0.3]}]}},
-    "mounts":{"appendage":{"socket":"arm_1"}}},
-  {"op":"set","path":"motion.include","value":["idle"]}
+    "mounts":{"appendage":{"socket":"arm_1"}}}
 ]
 ```
 
@@ -69,11 +68,38 @@ written only after the candidate resolves and its selected clips bake.
 `anatomy.instances` gives each physical instance a UID and side. Its
 feature keys map to exact exported bone names. Each instance also reports
 its anatomical host and the bone that owns its transform. Use the
-resolved contacts and fits to judge the new geometry, then run
-`globberator motion plan NEXT.json` for the support schedule and inspect
-the exported actions.
+resolved contacts and fits to judge the new geometry; inspect affected authored clips.
 
-Edits to authored joints (`insertJoint`, `branch`, `splitJoint`,
-`reparent`, `detachJoint`, `mirrorJoint` and `removeJoint`) use the same
-preview and revision. [Joint trees](skeleton.md#edit-the-tree) lists
-their fields, `keep` and `remap`.
+## Edit the tree
+
+Use the same revision/preview workflow for these operations:
+
+| Op | Fields | Effect |
+| --- | --- | --- |
+| `insertJoint` | `item`, optional `adopt` | Add one joint; `adopt` lists children to move under it |
+| `branch` | `from`, `joints` | Grow a chain from a joint or bone; each item defaults its parent to the previous one |
+| `splitJoint` | `joint`, `id`, optional `fraction` (0.5) | Insert `id` part-way along the segment into `joint`. A mirror moves to the new top |
+| `reparent` | `joint`, `parent`, optional `keep` | Move a joint and its subtree under another parent |
+| `detachJoint` | `joint`, optional `to` (`root`), optional `keep` | Move a joint onto a generated bone |
+| `mirrorJoint` | `joint`, optional `value` (true) | Turn the subtree's mirror on or off |
+| `removeJoint` | `joint`, optional `subtree` | Remove a joint. Its children move to its parent, or go with it when `subtree` is true |
+
+`keep` is `world` by default: `at` and `rotate` are recomputed from the placed
+joint so it and its subtree keep their world rest position and authoring
+axes. `keep: "local"` keeps the numbers and moves the subtree with its new
+parent.
+
+`rig.restMoved` means that a joint can't stay where it was, for example when a mirrored
+tree moves to a parent with another middle. Choose a parent with the same one, or add
+`"allowMove": true`. The preview then lists the joints under `moved`.
+
+The preview's `reach` lists everything that an edit touches. When you remove or rename a
+joint, say with `remap` which joint takes its place in clips, pivots, links, glides, skin
+paint, parts, anchors and declared deformations:
+
+```json
+[{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]
+```
+
+Without it the edit is refused, and the preview names what would be left over. If the new
+name already has a track or pivot, add `"replace": true` to overwrite it.

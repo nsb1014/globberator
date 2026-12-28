@@ -1,24 +1,42 @@
 # Set the anatomy before fitting
 
-Start with a view, a source and two or three features that define the animal.
-Record the visible landmarks separately from inferred joint centers. For a
-fictional design, name the proxy and what it can tell you. Keep the original
-images, research notes and comparison renders in the local project. The recipe
-carries the measurements so moving it between runs preserves the targets.
+`globberator anatomy validate RECIPE.json` measures actual resting geometry
+and pivots, without needing targets. Use exact region/bone names to inspect
+proportions; add checks only for project measurements you want to pin.
 
-1. [Measure a PNG](reference-measure.md) with `reference measure --spec side.json`.
-   Record its view, baseline, source and any inference. For a project reference
-   recipe, use `anatomy validate RECIPE --views side,top,front` to obtain its
-   profiles and proportions.
-2. If the project needs pinned targets, put a nonempty `anatomy.checks` array in the recipe. Copy a measured
-   profile or ratio into the appropriate check. Keep that target fixed as the
-   model changes. An example check for a left foreleg is shown below.
-3. Run `globberator anatomy validate RECIPE.json`. Read
-   `actual`, `target`, `tolerance` and `pass` for each check. If the input
-   misses a required target, correct the construction or pivot first.
-4. Compare clay, joints and bent poses with the reference. Review complementary
-   angles and motion on the exported mesh. Give an independent reviewer the
-   brief, original views and candidate renders without showing scores.
+## Observe without targets
+
+Validation returns `proportions.observations`; the same observations
+appear in build `restProportions` and check `diagnostics.proportions`.
+No new gate is implied.
+
+- `observations.whole` and `observations.regions`: XYZ bounds and spans
+  of **actual dense rest vertices**, in recipe units before export scale.
+  Region keys are exact source region IDs; count zero means no surface
+  measurement, not zero size.
+- `observations.limbs`: full instance names, including sides (e.g.
+  `appendage_L`), regardless of role. Actual resolved rest joint heads,
+  segment lengths, end-to-end span and joint bounds. Separate tip bones
+  and girdles aren't counted as chain segments.
+- Upright, horizontal and spineless rigs need no normalization axis.
+  Observations use grounded XYZ recipe axes, Y up; spans are independent
+  of export scale.
+
+Legacy `bodyLength` and `ratios` normalize by trunk-dominated skin's Z
+extent, not longest-axis length. Named spans retain their definitions for
+existing locks. Without a measurable nonzero Z extent the ratio is
+unavailable/null. Repeated fore/hind/tail roles have no unique alias;
+`unavailableRatios` lists conflicting instances. Use exact joint pairs or
+per-instance observations instead of silently changing a lock.
+
+## Pin a measurement
+
+[Measure a PNG](reference-measure.md) or use
+`anatomy validate RECIPE --views side,top,front` on a reference recipe.
+Distinguish visible landmarks from inferred pivots, document a proxy
+or design choice, and keep source evidence locally. For repeated
+comparison put a nonempty `anatomy.checks` array in the recipe and retain
+its targets across edits. Example:
 
 ```json
 {
@@ -39,43 +57,14 @@ carries the measurements so moving it between runs preserves the targets.
 }
 ```
 
-## Observe without targets
-
-Run `globberator anatomy validate RECIPE.json` on any assembled recipe,
-with or without `anatomy.checks`. The same observations are in
-`restProportions` in a build report and `diagnostics.proportions` in a check
-report. No new check or gate is implied.
-
-- `observations.whole` and `observations.regions` give XYZ min/max bounds
-  and XYZ spans of the **actual dense rest vertices** in recipe units, before
-  export scale. Region keys are the exact source region IDs; count zero means
-  absent surface measurements, not a zero-sized part.
-- `observations.limbs` keys are the full instance names (including sides,
-  e.g. `appendage_L`), independent of role. Each gives its actual rest
-  joint heads, chain segment lengths, end-to-end span, and joint bounds.
-  These capture resolved pivots, not just constructor coordinates. Separate
-  tip bones and girdles are not counted as chain segments.
-- This works for upright, horizontal and spineless rigs without choosing a
-  normalization axis. Use the view or exact bone pair that measures your
-  brief. All observations use grounded XYZ recipe axes, Y up; spans do not
-  depend on the chosen export scale.
-
-Historical `bodyLength` and `ratios` still measure the Z extent of
-trunk-dominated skin as their normalization baseline, not longest-axis
-length. The legacy named spans retain their definitions for existing locks.
-Without a measurable nonzero trunk Z extent, the ratio is unavailable (or
-null), never divided by a made-up epsilon. A repeated fore/hind/tail role
-has no unique legacy alias; `unavailableRatios` lists the conflicting
-instance names. Use an explicit joint pair or the target-free per-instance
-observations instead of silently changing a lock.
-
 ## Measurements
 
 Use unique names, a source and a positive absolute tolerance. Confidence is
 `measured`, `estimated` or `design`. Confidence describes the evidence.
 Use `required: false` for advisory observations. All checks contribute
-absolute error divided by tolerance to the summed cost. A required check
-passes when that error is at most one. Missing landmarks or malformed checks
+absolute error divided by tolerance to the summed cost. A check passes
+when that error is at most one. Validation reports `actual`, `target`,
+`tolerance` and `pass`. Missing landmarks or malformed checks
 are errors even for advisory observations.
 
 The coordinate frame is the grounded dense rest mesh before export scaling.
@@ -105,6 +94,5 @@ Both optimizers check the starting model, skip trials that violate required
 constraints, and recheck the rebuilt result. To fit within the allowed
 range, add `{"metric":"anatomy"}` to generic optimization objectives.
 Geometry, weights and joint positions can be adjusted without rewriting the
-specification. Review candidate renders even when every check passes. A
-silhouette cannot detect hidden surfaces, and rest checks cannot establish
-realistic motion.
+specification. A silhouette cannot detect hidden surfaces, and rest checks cannot
+establish realistic motion; see [visual review](review.md).

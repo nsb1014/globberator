@@ -1,19 +1,15 @@
 # Measure a reference silhouette
 
-Use a clean PNG of a single subject in a rest pose. Keep the unmarked image
-and a separate JSON file of pixel coordinates together in your project.
-Exclude floor shadows, captions and other subjects from the mask. Measure
-each view separately.
-
-To compare whole silhouettes, regions and landmarks against calibrated
-views across iterations, use [reference comparison](reference-compare.md).
+Get ratios and an outline profile from a single clean PNG. No physical scale
+is required. Exclude floor shadows, captions and other subjects from the mask;
+measure each view separately. For calibrated whole-view comparison, use
+[reference compare](reference-compare.md).
 
 ```sh
 globberator reference measure --spec work/side.json
 ```
 
-A specification for a left-facing animal on transparent background could
-look like this. Replace the coordinates with measurements of your image.
+Replace these coordinates with measurements from your left-facing subject:
 
 ```json
 {
@@ -31,17 +27,15 @@ look like this. Replace the coordinates with measurements of your image.
 }
 ```
 
-The image path is relative to the spec. Only `image` and `view`
-are required. Landmark coordinates start at the top left of the original
-PNG, with X increasing rightward and Y downward. Each ratio is the straight
-line distance between its two landmarks divided by the baseline length.
-Here the height is 270 pixels over a 360-pixel baseline, giving 0.75. To
-compare against recipe proportions, use the same endpoints and baseline as
-the model measurement. An oblique view can foreshorten a measured span.
+Only `image` (relative to spec) and `view` are required. Landmark pixels
+start at the PNG's top left, X right, Y down. Each ratio is straight-line
+distance divided by baseline length: here 270/360 = 0.75. Match model
+endpoints and baseline; an oblique view can foreshorten spans.
 
 ## Orientation and mask
 
-Match the orthographic cameras in [rig inspect](rig-inspect.md).
+For comparable profiles, match the rest pose and orthographic inspection
+cameras:
 
 | View | Image right | Image down |
 | --- | --- | --- |
@@ -49,47 +43,38 @@ Match the orthographic cameras in [rig inspect](rig-inspect.md).
 | front | +X | −Y |
 | top | +X | +Z |
 
-The animal's nose points left in side view and down in top view. For a
-right-facing side reference, set `"flipX": true`. This reverses the profile
-columns and preserves the original landmark coordinates and bounds.
+The nose points left in side view, down in top view. For a right-facing
+side image, `"flipX": true` reverses profile columns, not landmark pixels
+or bounds. Rear numerical measurement isn't supported; use visual
+`globberator render RECIPE --views rear --out views`.
 
-Mask thresholds are 0–255, default 128. The `alpha` mode selects opacity at
-or above the threshold. Use `dark` for a dark subject on a light background
-or `light` for the reverse. These modes compare weighted grayscale against
-the threshold (below for dark, at or above for light) and ignore completely
-transparent pixels. Omitting `mask` uses alpha if any pixel has opacity below
-128 and dark otherwise. A solid foreground or empty mask is an error.
-The tool accepts PNGs up to 128 MiB decoded.
+Thresholds are 0–255 (default 128). `alpha` selects opacity at or above it;
+`dark` selects weighted grayscale below it, `light` at or above it.
+Dark/light ignore fully transparent pixels. Omitting `mask` uses alpha
+if any pixel's opacity is below 128, otherwise dark. Empty or solid
+foreground masks are errors. PNG limit: 128 MiB decoded.
 
 ## Interpret the result
 
-Check `bounds`, `foregroundPixels` and `warnings` before using a measurement.
-Bounds are left, top, right and bottom pixel edges with right and bottom
-exclusive. The `ratios` field is a plain name-to-number map.
-The `profile` field captures the subject's outer envelope in 32 vertical
-strips of equal width across the tight foreground box. Its 64 values are
-alternating top and bottom offsets measured down from the box top, divided
-by box width. A strip without any foreground contributes `[-1, -1]`.
+Inspect `bounds`, `foregroundPixels` and `warnings`. Bounds are left,
+top, right, bottom pixel edges (right/bottom exclusive); `ratios` maps names
+to numbers. The 64-value `profile` alternates top and bottom envelope
+offsets in 32 equal-width vertical strips across the tight box. Offsets
+measure down from box top, divided by box width; empty strips are
+`[-1, -1]`.
 
-The same measurement on projected mesh triangles retains aspect ratio and
-ignores image padding, translation and uniform scaling. It cannot reveal
-holes, internal seams or overlaps within a strip. Use the largest differences
-to locate a region for visual review, then check the complementary view
-before editing the recipe.
+The same projected-mesh profile preserves aspect ratio but ignores
+padding, translation and uniform scaling. Holes, seams and overlaps
+inside a strip are invisible; compare complementary views before editing.
 
 ## Validate a recipe
 
-Run `globberator anatomy validate RECIPE --views side,front,top` to see
-the current rest profiles. To track a reference over multiple edits,
-copy the measured `view` and `profile` into an entry in the recipe's
-`anatomy.checks` array. Set `metric` to `"silhouette"`, choose a unique
-`name`, record the image and annotation file in `source`, and record
-`confidence` as `"measured"` or `"estimated"`. Use `target` 0 and choose
-a positive `tolerance` based on pose and image uncertainty. Set `required`
-to false for an advisory check.
-
-The score is the mean absolute difference across 64 offsets. A strip
-occupied in just one silhouette contributes 1 for each of its two offsets.
-For matching occupied strips, 0.02 corresponds to an average boundary
-difference of two percent of the subject width. Re-run validation after
-edits and keep the measured profile pinned to the original reference.
+Use `globberator anatomy validate RECIPE --views side,front,top` for rest
+profiles. For a pinned [anatomy check](anatomy.md), copy the measured
+`view` and `profile`, use `metric: "silhouette"`, unique `name`,
+image/annotation `source`, `confidence: "measured"` or `"estimated"`,
+`target: 0` and a positive `tolerance` suited to uncertainty. Set
+`required: false` for advisory. The score is mean absolute error over 64
+offsets (one per coordinate for unmatched occupied strips); 0.02 in
+matched strips means average boundary difference of 2% of subject width.
+Keep the original target across edits.

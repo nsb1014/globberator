@@ -72,3 +72,18 @@ python3 tools/package_cli.py x86_64-pc-windows-gnu
 Cross-building and packaging Windows on Linux does not verify runtime
 execution on Windows. Test the extracted Windows executable on Windows
 before claiming runtime support.
+
+For an approved GitHub Actions release, use full commit pins:
+
+```yaml
+- uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+- uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+- uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+- uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+- uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+```
+
+Review the exact workflow commit before running it and recheck these pins
+against upstream releases and security fixes then. Keep workflow permissions
+at `contents: read`, granting `contents: write` only to the publish job. Build
+the exact reviewed source commit. Use `cargo build --locked` and `npm ci`.

@@ -121,7 +121,7 @@ mod tests {
     }
 }
 
-const UNAVAILABLE: &str = "npm ci --prefix rust/tools";
+const UNAVAILABLE: &str = "run npm ci --prefix rust/tools in a Globberator checkout, then set GLOBBERATOR_TOOLS to that rust/tools folder";
 
 /// Recognize this Rust workspace, not merely a directory named "tools".
 /// The checkout (like an explicitly configured tools directory) must itself be trusted.

@@ -33,18 +33,11 @@ version while you go on editing, use [`keep`](docs/keep.md).
 To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the
-structural checks, run `npm ci --prefix tools` from this directory. A Cargo build
-finds its source checkout even with an external `CARGO_TARGET_DIR`. An installed
-copy does not look up the checkout on the build machine or use the current
-project folder. The other recognized executable locations are the repository root,
-its `rust/` directory, and that workspace's conventional Cargo target/profile
-directories. The Rust workspace manifest must identify Globberator's repository
-and the CLI and validator source files must be present; a folder name alone
-does not identify a checkout. To opt in elsewhere, set `GLOBBERATOR_TOOLS` to a trusted checkout's
-installed `rust/tools` directory. Use an absolute path for MCP; the direct CLI
-also accepts a path relative to its launch directory. An unusable explicit
-setting is reported in `validation`; the structural check still runs and no
-other validator is substituted. For Blender editing, use the
+structural checks, run `npm ci --prefix tools` from this directory. A program
+built from this checkout finds it, even with a separate `CARGO_TARGET_DIR`.
+For a program anywhere else, set `GLOBBERATOR_TOOLS` to the full path of a
+trusted checkout's `rust/tools`. If that setting can't be used, `validation`
+says why and only the structural check runs. For Blender editing, use the
 [local handoff](../docs/local-handoff.md). The recipe format is `globberator.recipe`, version 1.
 
 ## Package a release (maintainers only)

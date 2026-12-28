@@ -34,7 +34,9 @@ fn cargo_artifact_and_installed_copy_use_their_own_validator_configuration() {
     fs::create_dir(installed.parent().unwrap()).unwrap();
     fs::copy(exe, &installed).unwrap();
     let relocated = validated(&installed, project, None, "installed-out");
-    assert!(relocated["validator"].as_str().unwrap().starts_with("structural only "), "{relocated}");
+    assert_eq!(relocated["validator"],
+        "structural only (Khronos validator unavailable: run npm ci --prefix rust/tools in a Globberator checkout, then set GLOBBERATOR_TOOLS to that rust/tools folder)",
+        "{relocated}");
     if has_validator {
         assert_eq!(validated(&installed, project, Some(&tools), "configured"), original);
     }

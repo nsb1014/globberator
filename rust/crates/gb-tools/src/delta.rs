@@ -108,7 +108,7 @@ struct Content { meshes: BTreeMap<String, String>, clips: BTreeMap<String, Strin
 fn content(bytes: &[u8]) -> Result<Content> {
     let glb = Glb::parse(bytes)?;
     let nodes = j::arr(&glb.json, "nodes");
-    let name = |i: &Value| i.as_u64().and_then(|i| nodes.get(i as usize)).and_then(|n| n["name"].as_str()).unwrap_or("").to_string();
+    let name=|i:&Value|->Result<String>{Ok(Glb::referenced(&glb.json,"nodes",i,"delta node")?["name"].as_str().unwrap_or("").to_owned())};
     let data = |h: &mut Sha256, accessor: &Value| -> Result<()> {
         if let Some(a) = accessor.as_u64() { for v in glb.read(a as usize)?.0 { h.update(v.to_le_bytes()); } }
         Ok(())
@@ -117,8 +117,8 @@ fn content(bytes: &[u8]) -> Result<Content> {
     for (mi, m) in j::arr(&glb.json, "meshes").iter().enumerate() {
         let mut h = Sha256::new();
         // The bones behind the joint slots its vertices name.
-        let skin = nodes.iter().find(|n| n["mesh"] == mi).and_then(|n| n["skin"].as_u64());
-        let bones: Vec<String> = skin.map_or(vec![], |s| j::arr(&glb.json["skins"][s as usize], "joints").iter().map(name).collect());
+        let skin=nodes.iter().find(|n|n["mesh"]==mi).and_then(|n|n.get("skin")).map(|s|Glb::referenced(&glb.json,"skins",s,"delta mesh skin")).transpose()?;
+        let bones=skin.map(|s|j::arr(s,"joints").iter().map(name).collect::<Result<Vec<String>>>()).transpose()?.unwrap_or_default();
         // How much of each shape is on at rest.
         if let Some(w) = m.get("weights") { h.update(w.to_string()); }
         for p in j::arr(m, "primitives") {
@@ -135,9 +135,13 @@ fn content(bytes: &[u8]) -> Result<Content> {
             let mut held: Vec<Vec<(&str, f64)>> = vec![];
             for set in 0.. {
                 let (Some(js), Some(ws)) = (p["attributes"][format!("JOINTS_{set}")].as_u64(), p["attributes"][format!("WEIGHTS_{set}")].as_u64()) else { break };
+                let (count,width)=glb.shape(js as usize)?;
+                anyhow::ensure!(width==4 && glb.shape(ws as usize)?==(count,4),"mesh {mi}: invalid joint/weight accessor shape");
+                glb.require_unsigned(js as usize,"mesh joints")?;
                 let (js, ws) = (glb.read(js as usize)?.0, glb.read(ws as usize)?.0);
-                held.resize(js.len() / 4, vec![]);
-                for (i, (&slot, &w)) in js.iter().zip(&ws).enumerate() { if w != 0.0 { held[i / 4].push((bones.get(slot as usize).map_or("", String::as_str), w)); } }
+                anyhow::ensure!(set==0 || held.len()==js.len()/4,"mesh {mi}: joint sets have different vertex counts");
+                held.resize(js.len()/4,vec![]);
+                for (i, (&slot, &w)) in js.iter().zip(&ws).enumerate() { if w != 0.0 { held[i / 4].push((bones.get(slot as usize).with_context(||format!("mesh {mi}: missing skin joint {slot}"))?.as_str(),w)); } }
             }
             for mut v in held {
                 v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -151,22 +155,23 @@ fn content(bytes: &[u8]) -> Result<Content> {
     for a in j::arr(&glb.json, "animations") {
         let mut tracks = BTreeMap::new();
         for c in j::arr(a, "channels") {
-            let s = &a["samplers"][c["sampler"].as_u64().unwrap_or(0) as usize];
+            let s=Glb::referenced(a,"samplers",&c["sampler"],"delta animation sampler")?;
             let mut h = Sha256::new();
             h.update(s["interpolation"].as_str().unwrap_or("LINEAR"));
             data(&mut h, &s["input"])?;
             data(&mut h, &s["output"])?;
-            tracks.insert(format!("{}.{}", name(&c["target"]["node"]), c["target"]["path"].as_str().unwrap_or("")), format!("{:x}", h.finalize()));
+            tracks.insert(format!("{}.{}", name(&c["target"]["node"])?, c["target"]["path"].as_str().unwrap_or("")), format!("{:x}", h.finalize()));
         }
         clips.insert(a["name"].as_str().unwrap_or("").to_string(), format!("{tracks:?}"));
     }
-    let mut parent = vec![String::new(); nodes.len()];
-    for n in nodes { for c in j::arr(n, "children") { if let Some(p) = c.as_u64().and_then(|c| parent.get_mut(c as usize)) { *p = n["name"].as_str().unwrap_or("").into(); } } }
+    let (parents,_)=gb_gltf::hierarchy(&glb.json,None)?;
+    let parent:Vec<_>=parents.iter().map(|p|p.and_then(|i|nodes[i]["name"].as_str()).unwrap_or("").to_owned()).collect();
     let mut rows: Vec<String> = nodes.iter().zip(&parent)
         .map(|(n, p)| format!("{p:?} {}", ["name", "translation", "rotation", "scale", "matrix"].map(|k| n[k].to_string()).join(" "))).collect();
     for s in j::arr(&glb.json, "skins") {
-        let bind = s["inverseBindMatrices"].as_u64().map(|a| glb.read(a as usize)).transpose()?.map_or(vec![], |x| x.0);
-        for (i, joint) in j::arr(s, "joints").iter().enumerate() { rows.push(format!("bind {:?} {:?}", name(joint), bind.get(16 * i..16 * i + 16))); }
+        let bind=s.get("inverseBindMatrices").map(|a|{let(id,n)=glb.require_shape(a,16,None,"delta inverse bind matrices")?;
+            anyhow::ensure!(n>=j::arr(s,"joints").len(),"delta skin has too few inverse bind matrices");glb.read(id)}).transpose()?.map_or(vec![],|x|x.0);
+        for (i, joint) in j::arr(s, "joints").iter().enumerate() { rows.push(format!("bind {:?} {:?}", name(joint)?, bind.get(16 * i..16 * i + 16))); }
     }
     rows.sort();
     let rest = Sha256::new().chain_update(rows.join("\n"));
@@ -192,7 +197,8 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
         return Ok(json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without}));
     }
     let (old, new) = (failed(&before.report), failed(&after.report));
-    let (a, b) = (content(&before.glb)?, content(&after.glb)?);
+    let named=|c:&Checked|content(&c.glb).map_err(|e|anyhow::anyhow!("{}: {e:#}",c.report["glb"].as_str().unwrap_or("GLB")));
+    let (a,b)=(named(before)?,named(after)?);
     let nothing = |v: &Value| v.as_object().is_some_and(Map::is_empty);
     let (meshes, clips) = (changed(&a.meshes, &b.meshes), changed(&a.clips, &b.clips));
     let flags = flags(&before.report, &after.report);

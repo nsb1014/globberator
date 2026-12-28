@@ -21,7 +21,7 @@ impl Source {
         Ok(Source::Asset { asset, clips })
     }
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        Self::from_bytes(&gb_core::file_access::read(path)?, lod)
+        Ok(Source::Glb{glb:read_glb_asset(path)?,lod,textures:true})
     }
     pub fn from_bytes(glb: &[u8], lod: usize) -> Result<Self> { Ok(Source::Glb { glb: GlbAsset::load(glb)?, lod, textures: true }) }
     pub fn clip_names(&self) -> Vec<String> {
@@ -343,4 +343,11 @@ mod tests {
         }
         assert!(reach("part:fin_4", "fin_4", 1200, 800) < 1.0 && reach("part:fin_4", "fin_9", 1200, 800) > 1.0);
     }
+}
+
+/// Central file-aware entry for native scene consumers. Byte-only callers can
+/// continue to load a freshly built in-memory export without inventing a path.
+pub fn read_glb_asset(path:&Path)->Result<GlbAsset>{
+    let bytes=gb_core::file_access::read(path).map_err(|e|anyhow!("{}: {e}",path.display()))?;
+    GlbAsset::load(&bytes).map(|g|g.with_source(path)).map_err(|e|anyhow!("{}: {e:#}",path.display()))
 }

@@ -288,8 +288,7 @@ impl Subject {
 
     /// LOD `lod` of a GLB at rest, with its `_REGION` attribute.
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
-        let glb = gb_render::scene::GlbAsset::load(&bytes)?;
+        let glb=crate::render::read_glb_asset(path)?;
         let scene = glb.scene(lod, None, 0.0, false)?;
         let j = &glb.glb.json;
         let names: Vec<String> = j["scenes"][0]["extras"]["globberator"]["regions"].as_array()

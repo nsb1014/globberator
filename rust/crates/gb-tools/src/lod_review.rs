@@ -18,7 +18,7 @@ pub struct Review<'a> {
 }
 
 fn load(path: &Path) -> Result<GlbAsset> {
-    GlbAsset::load(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)
+    crate::render::read_glb_asset(path)
 }
 fn meta(g: &GlbAsset) -> &Value { &g.glb.json["scenes"][0]["extras"]["globberator"] }
 

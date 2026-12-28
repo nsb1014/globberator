@@ -4,6 +4,7 @@
 use crate::raster::{RenderMesh, Textures};
 use anyhow::{anyhow, bail, Result};
 use gb_core::math::*;
+use anyhow::Context;
 use gb_gltf::Glb;
 use gb_motion::{pose_at, posed_skin, Clip};
 use gb_rig::Asset;
@@ -67,7 +68,15 @@ fn m_point(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1
 fn m_dir(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2]) }
 
 /// A loaded GLB: node hierarchy, skin, meshes and animations.
-pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, names: Vec<String>, strict_capture: bool, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
+pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, order: Vec<usize>, names: Vec<String>, strict_capture: bool, checked_clips: ClipChecks, source_path: Option<std::path::PathBuf>, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
+
+// The evaluator only consumes the selected clip. Merely inspecting a mesh at
+// rest must not parse the keys of unrequested clips, or fail on a foreign one.
+type ClipChecks = BTreeMap<String,std::sync::OnceLock<std::result::Result<(),String>>>;
+fn clip_checks(g:&Glb)->ClipChecks{
+    g.json["animations"].as_array().into_iter().flatten()
+        .map(|a|(a["name"].as_str().unwrap_or("").to_owned(),std::sync::OnceLock::new())).collect()
+}
 
 /// A named node's world-space transform. The basis columns include scale.
 pub struct JointTransform {
@@ -130,15 +139,15 @@ fn gather(glb: &mut Glb) -> Result<()> {
 
 impl GlbAsset {
     pub fn load(bytes: &[u8]) -> Result<Self> {
-        let mut glb = Glb::parse(bytes)?;
+        Self::from_glb(Glb::parse(bytes)?)
+    }
+    pub fn from_glb(mut glb:Glb)->Result<Self>{
+        glb.playback_geometry()?;
         gather(&mut glb)?;
         let nodes = glb.json["nodes"].as_array().cloned().unwrap_or_default();
-        let mut parents = vec![None; nodes.len()];
-        for (i, n) in nodes.iter().enumerate() {
-            for c in n["children"].as_array().into_iter().flatten() { parents[c.as_u64().unwrap() as usize] = Some(i); }
-        }
+        let (parents,order)=gb_gltf::hierarchy(&glb.json,None)?;
         let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
-        Ok(GlbAsset { glb, parents, names, strict_capture: false, tex_cache: Default::default() })
+        Ok(GlbAsset { checked_clips:clip_checks(&glb),source_path:None,glb, parents, order, names, strict_capture: false, tex_cache: Default::default() })
     }
     /// Node-only source capture: do not gather Globberator objects, read
     /// geometry, skin, or textures. The caller must preflight the animation
@@ -146,23 +155,20 @@ impl GlbAsset {
     /// Check the hierarchy here so its recursive world evaluator is bounded.
     pub fn from_node_glb(glb: Glb) -> Result<Self> {
         let nodes = glb.json["nodes"].as_array().ok_or_else(|| anyhow!("GLB nodes must be an array"))?;
-        let mut parents = vec![None; nodes.len()];
-        for (i, n) in nodes.iter().enumerate() {
-            if let Some(children) = n.get("children") {
-                for c in children.as_array().ok_or_else(|| anyhow!("GLB node {i} children must be an array"))? {
-                    let child = c.as_u64().and_then(|x| usize::try_from(x).ok()).filter(|&x| x < nodes.len())
-                        .ok_or_else(|| anyhow!("GLB node {i} child index outside nodes"))?;
-                    if parents[child].replace(i).is_some() { bail!("GLB node {child} has multiple parent references"); }
-                }
-            }
-        }
-        for i in 0..nodes.len() {
-            let mut cursor = Some(i);
-            for _ in 0..64 { cursor = cursor.and_then(|n| parents[n]); }
-            if cursor.is_some() { bail!("GLB node {i} hierarchy is cyclic or exceeds 64 levels"); }
-        }
+        let (parents,order)=gb_gltf::hierarchy(&glb.json,Some(64))?;
         let names = nodes.iter().map(|n| n["name"].as_str().unwrap_or("").to_string()).collect();
-        Ok(Self { glb, parents, names, strict_capture: true, tex_cache: Default::default() })
+        Ok(Self { checked_clips:Default::default(),source_path:None,glb, parents, order, names, strict_capture: true, tex_cache: Default::default() })
+    }
+    pub fn with_source(mut self,path:&std::path::Path)->Self{self.source_path=Some(path.to_owned());self}
+    fn file_error(&self,why:&str)->anyhow::Error{
+        match &self.source_path{Some(p)=>anyhow!("{}: {why}",p.display()),None=>anyhow!("{why}")}
+    }
+    /// Change reporting metadata/clip selection only; accessor layouts,
+    /// geometry and the node hierarchy remain the same. Invalidate clip
+    /// preparation so no old verdict is used for a new view of the channels.
+    pub fn replace_clip_view(&mut self,doc:serde_json::Value){
+        self.glb.json=doc;
+        self.checked_clips=clip_checks(&self.glb);
     }
     pub fn node_parents(&self) -> &[Option<usize>] { &self.parents }
 
@@ -182,6 +188,12 @@ impl GlbAsset {
     /// What every channel of an animation sets at time t: node, path, value.
     fn played(&self, name: &str, t: f64) -> Result<Vec<(usize, String, Vec<f64>)>> {
         let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?;
+        if !self.strict_capture {
+            if let Some(slot)=self.checked_clips.get(name){
+                let verdict=slot.get_or_init(||self.glb.playback_clip(a).map_err(|e|format!("{e:#}")));
+                if let Err(why)=verdict{return Err(self.file_error(why));}
+            }else{self.glb.playback_clip(a)?;}
+        }
         let mut out = vec![];
         for ch in a["channels"].as_array().into_iter().flatten() {
             let s = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
@@ -266,19 +278,13 @@ impl GlbAsset {
     }
 
     fn worlds(&self, locals: &[(V3, Quat, V3)]) -> Vec<M4> {
-        let n = locals.len();
-        let mut w: Vec<Option<M4>> = vec![None; n];
-        let fixed: Vec<Option<M4>> = self.glb.json["nodes"].as_array().into_iter().flatten()
-            .map(|n| n["matrix"].as_array().filter(|a| a.len() == 16).map(|a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.0)))).collect();
-        fn get(i: usize, w: &mut Vec<Option<M4>>, p: &[Option<usize>], l: &[(V3, Quat, V3)], fixed: &[Option<M4>]) -> M4 {
-            if let Some(m) = w[i] { return m; }
-            // A node given as a matrix cannot be animated.
-            let local = fixed[i].unwrap_or_else(|| m_trs(l[i].0, l[i].1, l[i].2));
-            let m = match p[i] { Some(pi) => { let pm = get(pi, w, p, l, fixed); m_mul(&pm, &local) } None => local };
-            w[i] = Some(m);
-            m
+        let mut w=vec![[0.;16];locals.len()];
+        for &i in &self.order {
+            let n=&self.glb.json["nodes"][i];
+            let local=n["matrix"].as_array().map(|a|std::array::from_fn(|k|a[k].as_f64().unwrap())).unwrap_or_else(||m_trs(locals[i].0,locals[i].1,locals[i].2));
+            w[i]=self.parents[i].map_or(local,|parent|m_mul(&w[parent],&local));
         }
-        (0..n).map(|i| get(i, &mut w, &self.parents, locals, &fixed)).collect()
+        w
     }
 
     /// World positions of every named node at time t.
@@ -397,7 +403,7 @@ impl GlbAsset {
                 let (mut pp, mut nn, mut tt) = ([0.0; 3], [0.0; 3], [0.0; 3]);
                 let tv = tangents.as_ref().map(|t| [t[4 * v], t[4 * v + 1], t[4 * v + 2]]);
                 match (&joints, &weights) {
-                    (Some(js), Some(ws)) => for k in 0..4 {
+                    (Some(js), Some(ws)) if nd["skin"].is_u64() => for k in 0..4 {
                         let w = ws[4 * v + k];
                         if w == 0.0 { continue; }
                         let m = &skin_mats[js[4 * v + k] as usize];
@@ -412,7 +418,10 @@ impl GlbAsset {
                 n_out.extend(nn.map(|c| c as f32));
                 if let (Some(to), Some(t)) = (&mut t_out, &tangents) { let u = norm(tt); to.extend([u[0] as f32, u[1] as f32, u[2] as f32, t[4 * v + 3] as f32]); }
             }
-            let colors = attr("COLOR_0")?.map(|c| c.iter().map(|&x| x as f32).collect()).unwrap_or_default();
+            let colors = if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
+                let (values,width)=self.glb.read(id as usize)?;
+                values.chunks_exact(width).flat_map(|rgba|rgba[..3].iter().map(|&x|x as f32)).collect()
+            }else{Vec::new()};
             let uvs = attr("TEXCOORD_0")?.map(|u| u.iter().map(|&x| x as f32).collect::<Vec<f32>>());
             let idx: Vec<u32> = match prim["indices"].as_u64() { Some(a) => self.glb.read(a as usize)?.0.iter().map(|&i| i as u32).collect(), None => (0..nv as u32).collect() };
             let tex = if textures { self.textures(prim["material"].as_u64())? } else { None };
@@ -422,29 +431,35 @@ impl GlbAsset {
         Ok(Scene { meshes, joints: jp })
     }
 
-    fn image_bytes(&self, tex: &serde_json::Value) -> Option<Vec<u8>> {
-        let j = &self.glb.json;
-        let ti = tex["index"].as_u64()? as usize;
-        let src = j["textures"][ti]["source"].as_u64()? as usize;
-        let bv = &j["bufferViews"][j["images"][src]["bufferView"].as_u64()? as usize];
-        let off = bv["byteOffset"].as_u64().unwrap_or(0) as usize;
-        Some(self.glb.bin[off..off + bv["byteLength"].as_u64()? as usize].to_vec())
+    fn image_bytes(&self, tex: &serde_json::Value) -> Result<Option<&[u8]>> {
+        if tex.is_null(){return Ok(None);}
+        let j=&self.glb.json;
+        let ti=tex["index"].as_u64().context("material texture index is missing")? as usize;
+        let texture=j["textures"].get(ti).with_context(||format!("texture {ti} does not exist"))?;
+        // Leave external images and extension-only texture sources out,
+        // just as the previous native renderer did. Never follow a URI.
+        let Some(source)=texture.get("source") else {return Ok(None)};
+        let src=source.as_u64().context("texture source must be an image index")? as usize;
+        let img=j["images"].get(src).with_context(||format!("image {src} does not exist"))?;
+        let Some(view)=img.get("bufferView") else {return Ok(None)};
+        let bv=view.as_u64().with_context(||format!("image {src}: invalid buffer view index"))?;
+        Ok(Some(self.glb.view_bytes(bv as usize)?))
     }
 
     fn textures(&self, material: Option<u64>) -> Result<Option<Arc<Textures>>> {
         let Some(mi) = material else { return Ok(None) };
         // Decoded once per material (video renders hundreds of frames).
         if let Some(t) = self.tex_cache.lock().unwrap().get(&mi) { return Ok(t.clone()); }
-        let t = self.decode_textures(mi)?;
+        let t=self.decode_textures(mi).map_err(|e|self.file_error(&format!("{e:#}")))?;
         self.tex_cache.lock().unwrap().insert(mi, t.clone());
         Ok(t)
     }
 
     fn decode_textures(&self, mi: u64) -> Result<Option<Arc<Textures>>> {
         let m = &self.glb.json["materials"][mi as usize];
-        let Some(base) = self.image_bytes(&m["pbrMetallicRoughness"]["baseColorTexture"]) else { return Ok(None) };
-        let normal = self.image_bytes(&m["normalTexture"]);
-        let orm = self.image_bytes(&m["occlusionTexture"]);
-        Ok(Some(Arc::new(Textures::from_png(&base, normal.as_deref(), orm.as_deref())?)))
+        let Some(base) = self.image_bytes(&m["pbrMetallicRoughness"]["baseColorTexture"])? else { return Ok(None) };
+        let normal = self.image_bytes(&m["normalTexture"])?;
+        let orm = self.image_bytes(&m["occlusionTexture"])?;
+        Ok(Some(Arc::new(Textures::from_png(base, normal, orm)?)))
     }
 }

@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
 use gb_game::bvh::Bvh;
 use gb_motion::{anim::m3::euler, skin_vertices, Poser};
-use gb_render::{camera_for, contact_sheet, render, GlbAsset, Options, RenderMesh};
+use gb_render::{camera_for, contact_sheet, render, Options, RenderMesh};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -109,7 +109,7 @@ fn source(
     if let Some(path) = &spec.glb {
         let lod = spec.lod.unwrap_or(0);
         let mut file =
-            GlbAsset::load(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)?;
+            crate::render::read_glb_asset(path)?;
         let doc = &file.glb.json;
         let meta = &doc["scenes"][0]["extras"]["globberator"];
         ensure!(

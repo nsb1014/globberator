@@ -171,7 +171,6 @@ fn files_the_checks_would_misread_are_refused() {
         ("four bone weights", &|d| { let a = d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].clone(); d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_1"] = a; }),
         ("does not have", &|d| mesh(d, "indices", json!(999))),
         ("does not have", &|d| d["nodes"][0]["children"] = json!([999])),
-        ("twice", &|d| { let n = d["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "bone").unwrap(); d["nodes"][n]["children"] = json!([n]); }),
         ("no mesh", &|d| for n in d["nodes"].as_array_mut().unwrap() { n.as_object_mut().unwrap().remove("mesh"); }),
     ] {
         let e = edit(f);
@@ -337,4 +336,132 @@ fn a_clip_is_held_only_to_the_half_it_declares() {
         assert_eq!(v["pass"], true, "{says}: {v:#}");
         assert!(kinds(&v).contains(&finding), "{says}: {v:#}");
     }
+}
+
+#[test]
+fn an_unused_unsupported_clip_does_not_block_rest_or_another_clip() {
+    let (mut doc,bin)=outside();
+    let mut blink=doc["animations"][0].clone();
+    blink["name"]=json!("blink");
+    // This asset has no morph targets. The clip is unsupported; its rest
+    // geometry and separately authored translation remain perfectly readable.
+    blink["channels"][0]["target"]["path"]=json!("weights");
+    doc["animations"].as_array_mut().unwrap().push(blink);
+    let glb=GlbAsset::load(&bytes(&doc,&bin)).unwrap().with_source(std::path::Path::new("mixture.glb"));
+    let valid=glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions.clone();
+    assert!(glb.scene(0,None,0.,false).is_ok());
+    let error=glb.scene(0,Some("blink"),0.5,false).err().unwrap().to_string();
+    assert!(error.contains("mixture.glb") && error.contains("blink"),"{error}");
+    assert_eq!(glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions,valid);
+}
+
+/// Files from other exporters can have readable geometry even with imperfect
+/// container metadata or texture features the native renderer does not use.
+#[test]
+fn readable_exporter_quirks_keep_the_same_geometry_and_playback() {
+    use gb_tools::{import, render};
+    let (doc,bin)=outside();
+    let pos=doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap() as usize;
+    let view=doc["accessors"][pos]["bufferView"].as_u64().unwrap() as usize;
+    let mut cases:Vec<(&str,Vec<u8>,Vec<u8>)>=vec![];
+    let clean=bytes(&doc,&bin);
+    for (label,n) in [("trailing-two",2),("trailing-four",4)] {
+        let mut b=clean.clone(); b.resize(b.len()+n,0);
+        let size=b.len() as u32; b[8..12].copy_from_slice(&size.to_le_bytes());
+        cases.push((label,clean.clone(),b));
+    }
+    let mut j=doc.clone();j["buffers"][0].as_object_mut().unwrap().remove("byteLength");
+    cases.push(("missing-buffer-length",clean.clone(),bytes(&j,&bin)));
+    j["buffers"][0]["byteLength"]=json!(bin.len()+4);
+    cases.push(("long-buffer-length",clean.clone(),bytes(&j,&bin)));
+    j["buffers"][0]["byteLength"]=json!(bin.len()-1);
+    cases.push(("short-buffer-length",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone();j["bufferViews"][view].as_object_mut().unwrap().remove("buffer");
+    cases.push(("missing-view-buffer",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone();j["bufferViews"][view]["byteLength"]=json!(j["bufferViews"][view]["byteLength"].as_u64().unwrap()-1);
+    cases.push(("short-view",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone();j["bufferViews"][view].as_object_mut().unwrap().remove("byteLength");
+    cases.push(("missing-view-length",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone(); let leaf=j["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n.get("children").is_none()).unwrap();
+    leaf["children"]=Value::Null;
+    cases.push(("null-children",clean.clone(),bytes(&j,&bin)));
+    let mut j=doc.clone();j["accessors"][pos]["normalized"]=json!(true);
+    cases.push(("float-normalized",clean.clone(),bytes(&j,&bin)));
+    let mut b=bin.clone();
+    let ji=doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].as_u64().unwrap() as usize;
+    let ja=&doc["accessors"][ji]; let jv=&doc["bufferViews"][ja["bufferView"].as_u64().unwrap() as usize];
+    let width=match ja["componentType"].as_u64().unwrap(){5121=>1,5123=>2,_=>panic!("test joint format")};
+    let offset=jv["byteOffset"].as_u64().unwrap_or(0) as usize+ja["byteOffset"].as_u64().unwrap_or(0) as usize;
+    b[offset+width]=1; // the second slot has weight zero
+    cases.push(("unused-joint-slot",clean.clone(),bytes(&doc,&b)));
+    let mut j=doc.clone(); let mut b=bin.clone();
+    let f=|vals: &[f32]| vals.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>();
+    let ti=accessor(&mut j,&mut b,&f(&[0.,0.,1.]),json!({"componentType":5126,"count":3,"type":"SCALAR","min":[0.],"max":[1.]}));
+    let oi=accessor(&mut j,&mut b,&f(&[0.,0.,0.,0.,0.,0.,0.,-0.5,0.]),json!({"componentType":5126,"count":3,"type":"VEC3"}));
+    j["animations"][0]["samplers"][0]["input"]=json!(ti);j["animations"][0]["samplers"][0]["output"]=json!(oi);
+    cases.push(("duplicate-clock",clean.clone(),bytes(&j,&b)));
+    let mut j=doc.clone();j["images"]=json!([{"uri":"color.png"}]);j["textures"]=json!([{"source":0}]);
+    j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]=json!({"index":0});
+    cases.push(("external-color",clean.clone(),bytes(&j,&bin)));
+    j["images"]=json!([{"uri":"color.webp"}]);j["extensionsUsed"]=json!(["EXT_texture_webp"]);
+    j["textures"]=json!([{"extensions":{"EXT_texture_webp":{"source":0}}}]);
+    cases.push(("webp-only",clean.clone(),bytes(&j,&bin)));
+    // With a real base map, an external normal map is still left out.
+    let mut j=doc.clone();let mut b=bin.clone();
+    let png=gb_render::image::Image::new(2,2,[180,150,120]).png();
+    let vs=j["bufferViews"].as_array_mut().unwrap();let vi=vs.len();
+    vs.push(json!({"buffer":0,"byteOffset":b.len(),"byteLength":png.len()}));b.extend(png);
+    j["buffers"][0]["byteLength"]=json!(b.len());j["images"]=json!([{"bufferView":vi,"mimeType":"image/png"}]);
+    j["textures"]=json!([{"source":0}]);j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]=json!({"index":0});
+    let base=bytes(&j,&b);j["images"].as_array_mut().unwrap().push(json!({"uri":"normal.png"}));
+    j["textures"].as_array_mut().unwrap().push(json!({"source":1}));j["materials"][0]["normalTexture"]=json!({"index":1});
+    cases.push(("external-normal",base,bytes(&j,&b)));
+    let folder=dir("readable-quirks");
+    for (label,clean,quirk) in cases {
+        let a=folder.join(label).join("clean");let b=folder.join(label).join("quirk");
+        for d in [&a,&b]{std::fs::create_dir_all(d).unwrap();}
+        let a=a.join("file.glb");let b=b.join("file.glb");
+        std::fs::write(&a,&clean).unwrap();std::fs::write(&b,&quirk).unwrap();
+        let actual=render::Source::from_glb(&b,0).unwrap_or_else(|e|panic!("{label}: {e:#}"));let expected=render::Source::from_glb(&a,0).unwrap();
+        let args=render::RenderArgs{width:128,height:128,..Default::default()};
+        for t in [0.,0.5,1.] {
+            let got=actual.scene(Some("sink"),t,None).unwrap_or_else(|e|panic!("{label}: {e:#}"));let want=expected.scene(Some("sink"),t,None).unwrap();
+            assert_eq!(got.meshes[0].positions,want.meshes[0].positions,"{label} at {t}");
+            let got=render::render_one(&actual,"top",Some("sink"),t,&args).unwrap();let want=render::render_one(&expected,"top",Some("sink"),t,&args).unwrap();
+            assert_eq!(got.px,want.px,"{label} at {t}");
+        }
+        let o=import::Options{uid:"slab",node:None,size:None,keep:true};
+        assert_eq!(import::import(&b,&o).unwrap_or_else(|e|panic!("{label}: {e:#}")).0,import::import(&a,&o).unwrap().0,"{label}");
+        let got=check(&b,&[]).unwrap_or_else(|e|panic!("{label}: {e:#}"));let want=check(&a,&[]).unwrap();
+        assert_eq!(got["unplayedClips"],want["unplayedClips"],"{label}");
+        assert_eq!(got["clips"],want["clips"],"{label}");
+    }
+}
+
+#[test]
+fn hierarchy_errors_describe_the_actual_problem() {
+    let (mut doc,bin)=outside();
+    let n=doc["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="bone").unwrap();
+    doc["nodes"][n]["children"]=json!([n]);
+    let checked=run("cycle",&doc,&bin,&[]).unwrap();
+    assert_eq!(checked["pass"],false);
+    assert!(checked.to_string().contains("nodes: hierarchy contains a cycle")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let (mut doc,bin)=outside();
+    doc["nodes"][0]["rotation"]=json!([0.,0.,0.]);
+    let folder=dir("node-diagnostic");let path=folder.join("file.glb");
+    std::fs::write(&path,bytes(&doc,&bin)).unwrap();
+    let o=gb_tools::import::Options{uid:"slab",node:None,size:None,keep:true};
+    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
+    assert!(err.contains("node 0 rotation")&&!err.contains("appear twice"),"{err}");
+    let checked=check(&path,&[]).unwrap();
+    assert!(checked.to_string().contains("node 0 rotation")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let (mut doc,bin)=outside();
+    let nodes=doc["nodes"].as_array_mut().unwrap();let child=nodes.len()-1;
+    // Two separate parents refer to a leaf, not a cycle.
+    nodes.push(json!({"children":[child]}));nodes.push(json!({"children":[child]}));
+    std::fs::write(&path,bytes(&doc,&bin)).unwrap();
+    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
+    assert!(err.contains("invalid hierarchy (a node may appear twice)"),"{err}");
+    let checked=check(&path,&[]).unwrap();
+    assert!(checked.to_string().contains("invalid hierarchy (a node may appear twice)"),"{checked:#}");
 }

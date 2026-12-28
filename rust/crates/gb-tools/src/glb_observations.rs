@@ -50,18 +50,14 @@ fn finite_array<const N:usize>(v:&Value,what:&str)->Result<[f64;N]>{
 }
 fn unit(q:&[f64])->bool{q.len()==4 && (q.iter().map(|x|x*x).sum::<f64>()-1.).abs()<=1e-4}
 
-struct SourceGlb{asset:GlbAsset,buffer_len:usize,skin_membership:Vec<Vec<usize>>}
+struct SourceGlb{asset:GlbAsset,skin_membership:Vec<Vec<usize>>}
 impl SourceGlb{
     fn read(path:&Path)->Result<Self>{
         let data=capture::read_bounded(path,MAX_FILE)?;
-        ensure!(data.len()>=20,"truncated GLB container");
-        let word=|at:usize|u32::from_le_bytes(data[at..at+4].try_into().unwrap()) as usize;
-        let jl=word(12);
-        ensure!(jl<=MAX_JSON && jl%4==0,"GLB JSON chunk exceeds bounded size or is unaligned");
-        let at=20usize.checked_add(jl).context("GLB chunk offset overflow")?;
-        ensure!(at.checked_add(8).is_some_and(|n|n<=data.len()),"GLB capture needs a self-contained BIN chunk");
-        let bl=word(at);ensure!(bl%4==0 && at.checked_add(8).and_then(|n|n.checked_add(bl))==Some(data.len()),"GLB capture needs one complete BIN chunk with no trailing chunks");
-        let glb=Glb::parse(&data)?;
+        let chunks=gb_gltf::chunks(&data)?;
+        ensure!(chunks.json.len()<=MAX_JSON && chunks.json.len()%4==0,"GLB JSON chunk exceeds bounded size or is unaligned");
+        ensure!(!chunks.trailing && chunks.bin.is_some_and(|b|b.len()%4==0),"GLB capture needs one complete BIN chunk with no trailing chunks");
+        let glb=Glb::from_chunks(chunks)?;
         let j=&glb.json;
         ensure!(j["asset"]["version"]=="2.0" && j["asset"].get("minVersion").is_none_or(|v|v=="2.0"),"GLB capture requires glTF 2.0 asset");
         if let Some(x)=j.get("extensionsRequired"){ensure!(x.as_array().is_some_and(|a|a.is_empty()),"GLB required extensions unsupported for node capture");}
@@ -118,7 +114,7 @@ impl SourceGlb{
         // Constructor bypasses ordinary mesh gather, and preflights parent
         // references/depth before the existing recursive world evaluator.
         let asset=GlbAsset::from_node_glb(glb)?;
-        Ok(Self{asset,buffer_len,skin_membership})
+        Ok(Self{asset,skin_membership})
     }
     fn nodes(&self)->&[Value]{self.asset.glb.json["nodes"].as_array().unwrap()}
     fn clips(&self)->&[Value]{self.asset.glb.json["animations"].as_array().unwrap()}
@@ -141,11 +137,14 @@ impl SourceGlb{
         let v=&j["bufferViews"][view];
         no_extensions(v,"animation buffer view")?;
         ensure!(v["buffer"]==0 && v.get("byteStride").is_none(),"GLB animation view {view} must be contiguous in the embedded buffer (strided unsupported)");
-        let base=offset(v,"byteOffset")?;let off=offset(a,"byteOffset")?;let len=uint(&v["byteLength"],"buffer view byteLength")?;
-        let end=base.checked_add(len).context("GLB buffer view offset overflow")?;
-        let bytes=n.checked_mul(4).context("GLB animation byte count overflow")?;
-        ensure!(base%4==0 && off%4==0 && end<=self.buffer_len && off.checked_add(bytes).is_some_and(|x|x<=len),
-            "GLB animation accessor {id} is unaligned or outside its buffer view/buffer");
+        ensure!(offset(v,"byteOffset")?%4==0 && offset(a,"byteOffset")?%4==0,"GLB animation accessor {id} is unaligned");
+        // Ordinary playback bounds accessors by actual BIN bytes, but capture
+        // has always required the declared contiguous view and buffer ranges.
+        let declared=self.asset.glb.view_bytes(view)?.len();
+        let buffer_len=uint(&j["buffers"][0]["byteLength"],"buffer byteLength")?;
+        ensure!(offset(v,"byteOffset")?.checked_add(declared).is_some_and(|end|end<=buffer_len),"GLB animation view {view} extends outside the declared buffer");
+        let start=offset(a,"byteOffset")?;
+        ensure!(n.checked_mul(4).and_then(|len|start.checked_add(len)).is_some_and(|end|end<=declared),"GLB animation accessor {id} extends outside its view");
         *budget-=n;
         let (vals,c)=self.asset.glb.read(id)?;
         ensure!(c==comps && vals.len()==n && vals.iter().all(|x|x.is_finite()),"GLB animation accessor {id} must contain finite values of the declared shape");
@@ -273,7 +272,7 @@ fn select(c:&Clip,m:&Map)->Result<(Vec<f64>,Vec<f64>,f64)>{
     Ok((times,target,duration_tolerance))
 }
 pub fn inspect(path:&Path)->Result<Value>{
-    let src=SourceGlb::read(path)?;
+    let src=SourceGlb::read(path).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?;
     let nodes:Vec<_>=src.nodes().iter().enumerate().map(|(i,n)|json!({"id":i,"name":n.get("name"),"parent":src.asset.node_parents()[i],"skinMembership":src.skin_membership[i]})).collect();
     let mut budget=MAX_FLOAT_READ;
     let clips:Vec<_>=src.clips().iter().enumerate().map(|(i,a)|{
@@ -287,7 +286,7 @@ pub fn inspect(path:&Path)->Result<Value>{
         "nodes":nodes,"clips":clips,"scope":"node pivots only; no mesh, skin deformation or textures evaluated"}))
 }
 pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
-    let mut src=SourceGlb::read(path)?;
+    let mut src=SourceGlb::read(path).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?;
     let m:Map=capture::read_map("GLB",map)?;
     let s=&m.source;let vector=s.vector_converter("GLB")?;
     ensure!(s.meters_per_unit==1.,"GLB world coordinates are metres; source metersPerUnit must equal 1 (no second model scaling)");

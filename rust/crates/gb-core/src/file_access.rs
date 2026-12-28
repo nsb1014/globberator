@@ -82,7 +82,9 @@ pub struct ScratchDir {
 impl ScratchDir {
     /// Claim a new directory without ever reusing an existing one. On Unix,
     /// creation is private from the start; elsewhere inherit the parent ACL.
-    pub fn new(parent: &Path) -> io::Result<Self> {
+    pub fn new(parent: &Path) -> io::Result<Self> { Self::allocate(parent, "gb-run-") }
+
+    fn allocate(parent: &Path, prefix: &str) -> io::Result<Self> {
         let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
         create_dir_all(parent)?;
         // Keep the user's path spelling in the returned filename (notably on
@@ -102,7 +104,7 @@ impl ScratchDir {
         let builder = fs::DirBuilder::new();
         loop {
             let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = parent.join(format!("gb-run-{}-{stamp}-{n}", std::process::id()));
+            let path = parent.join(format!("{prefix}{}-{stamp}-{n}", std::process::id()));
             // Already present entries are not ours, even if they are links.
             if fs::symlink_metadata(&path).is_ok() { continue; }
             self::path(&path, true)?;
@@ -233,7 +235,265 @@ pub fn create_dir(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::
 pub fn create_dir_all(p: impl AsRef<Path>) -> io::Result<()> { if p.as_ref().as_os_str().is_empty() { return Ok(()); } path(&p, true)?; fs::create_dir_all(p) }
 pub fn create(p: impl AsRef<Path>) -> io::Result<fs::File> { path(&p, true)?; fs::File::create(p) }
 pub fn create_new(p: impl AsRef<Path>) -> io::Result<fs::File> { path(&p, true)?; fs::File::create_new(p) }
-pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { path(&p, true)?; fs::write(p, bytes) }
+const SAVE_PREFIX: &str = ".gb-saving-";
+const SAVE_MARKER: &str = ".globberator-save-v1";
+const STALE_SAVE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+// Drop the OS lease before deleting the directory on Windows. A filesystem
+// without locking still gets staging, but never a collectible ownership mark.
+struct SaveStage { _lease: fs::File, scratch: ScratchDir }
+
+impl SaveStage {
+    fn new(parent: &Path) -> io::Result<Self> {
+        use std::io::Write;
+        let scratch = ScratchDir::allocate(parent, SAVE_PREFIX)?;
+        let mut lease = create_new(scratch.path().join(SAVE_MARKER))?;
+        if lease.try_lock().is_ok() { lease.write_all(b"A")?; }
+        // Limit incidental work to one bounded scan per parent per process.
+        // Staging never adopts old output folders.
+        let mut seen = SAVED_PARENTS.get_or_init(Default::default).lock().unwrap();
+        let first = seen.len() < 128 && seen.insert(parent.to_owned());
+        drop(seen);
+        if first { tidy_saves(parent, scratch.path()); }
+        Ok(Self { _lease: lease, scratch })
+    }
+    fn path(&self) -> &Path { self.scratch.path() }
+}
+
+static SAVED_PARENTS: OnceLock<Mutex<std::collections::HashSet<PathBuf>>> = OnceLock::new();
+
+fn save_name(s: &str) -> bool {
+    let Some(s) = s.strip_prefix(SAVE_PREFIX) else { return false };
+    let mut parts = s.split('-');
+    let mut num = || parts.next().filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) && (*s == "0" || !s.starts_with('0')));
+    num().and_then(|n| n.parse::<u32>().ok()).is_some()
+        && num().and_then(|n| n.parse::<u128>().ok()).is_some()
+        && num().and_then(|n| n.parse::<u64>().ok()).is_some() && parts.next().is_none()
+}
+
+fn plain_entry(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)] { use std::os::windows::fs::MetadataExt; if meta.file_attributes() & 0x400 != 0 { return false; } }
+    !meta.is_symlink()
+}
+
+#[cfg(unix)]
+fn ownership(meta: &fs::Metadata) -> (u32, u32) {
+    use std::os::unix::fs::MetadataExt;
+    (meta.uid(), meta.gid())
+}
+
+fn owned_by(meta: &fs::Metadata, current: &fs::Metadata) -> bool {
+    #[cfg(unix)] {
+        ownership(meta).0 == ownership(current).0
+    }
+    #[cfg(not(unix))] {
+        let _ = (meta, current);
+        true // marker plus lease; inherit parent ACL
+    }
+}
+
+fn old_save(meta: &fs::Metadata) -> bool {
+    meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > STALE_SAVE)
+}
+
+fn plain_owned_file(meta: &fs::Metadata, current: &fs::Metadata) -> bool {
+    #[cfg(unix)] { use std::os::unix::fs::MetadataExt; if meta.nlink() != 1 { return false; } }
+    plain_entry(meta) && meta.is_file() && owned_by(meta, current)
+}
+
+// Only collect our exact allocator/marker combination with an inactive OS
+// lease. An unrelated folder or anything of unknown type is never collected.
+// The parent is already canonically resolved and authorized in prepare_inner.
+fn tidy_saves(parent: &Path, current: &Path) {
+    use std::io::Read;
+    let Ok(caller) = fs::symlink_metadata(current) else { return };
+    let Ok(all) = fs::read_dir(parent) else { return };
+    for entry in all.take(4096).flatten() {
+        if !entry.file_name().to_str().is_some_and(save_name) { continue; }
+        let dir = entry.path();
+        if dir == current { continue; }
+        let Ok(meta) = fs::symlink_metadata(&dir) else { continue };
+        if !plain_entry(&meta) || !meta.is_dir() || !owned_by(&meta, &caller) || !old_save(&meta) { continue; }
+        let marker = dir.join(SAVE_MARKER);
+        let Ok(meta) = fs::symlink_metadata(&marker) else { continue };
+        if !plain_owned_file(&meta, &caller) || meta.len() != 1 || !old_save(&meta) { continue; }
+        let Ok(mut lease) = fs::OpenOptions::new().read(true).write(true).open(&marker) else { continue };
+        let mut state = [0];
+        if lease.try_lock().is_err() || lease.read_exact(&mut state).is_err() || state != *b"A" { continue; }
+        // Known contents only: the marker and at most one staged ordinary
+        // output. Never recursively collect foreign or linked children.
+        let Ok(children) = fs::read_dir(&dir) else { continue };
+        let mut count = 0;
+        let known = children.into_iter().all(|entry| {
+            let Ok(entry) = entry else { return false };
+            let name = entry.file_name();
+            if name == SAVE_MARKER { return true; }
+            count += 1;
+            count == 1 && (name == "output" || Path::new(&name).file_stem().is_some_and(|s| s == "output"))
+                && fs::symlink_metadata(entry.path()).is_ok_and(|m| plain_owned_file(&m, &caller) && old_save(&m))
+        });
+        if known {
+            drop(lease);
+            let _ = remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Complete an ordinary output in a private directory on its destination
+/// filesystem, then publish once. Explicitly allowed existing files which
+/// cannot be staged without changing access semantics retain direct I/O.
+pub struct Output {
+    requested: PathBuf,
+    destination: PathBuf,
+    staged: PathBuf,
+    scratch: Option<SaveStage>,
+    permissions: Option<fs::Permissions>,
+    fresh: bool,
+}
+
+fn at_output(p: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("writing {}: {e}", p.display()))
+}
+
+fn existing() -> io::Error { io::Error::new(io::ErrorKind::AlreadyExists, "output already exists") }
+
+impl Output {
+    pub fn replace(p: impl AsRef<Path>) -> io::Result<Self> { Self::prepare(p.as_ref(), false) }
+    pub fn new_file(p: impl AsRef<Path>) -> io::Result<Self> { Self::prepare(p.as_ref(), true) }
+
+    fn prepare(p: &Path, fresh: bool) -> io::Result<Self> {
+        Self::prepare_inner(p, fresh).map_err(|e| at_output(p, e))
+    }
+
+    fn prepare_inner(p: &Path, fresh: bool) -> io::Result<Self> {
+        let checked = path(p, true)?;
+        let mut existing_file = None;
+        let mut destination = checked;
+        if fresh {
+            // A new-only argument must not follow even an allowed existing link.
+            match fs::symlink_metadata(p) {
+                Ok(_) => return Err(existing()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+        } else {
+            match fs::metadata(&destination) {
+                Ok(meta) if meta.is_file() => {
+                    destination = fs::canonicalize(&destination)?;
+                    path(&destination, true)?;
+                    // Preserve an existing file's access policy, rather than
+                    // replacing a file that the original writer could not open.
+                    drop(fs::OpenOptions::new().write(true).open(&destination)?);
+                    existing_file = Some(meta);
+                }
+                Ok(_) => return Ok(Self::direct(p, destination)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    if fs::symlink_metadata(p).is_ok() {
+                        // Unrestricted CLI dangling links have always used
+                        // direct writes; MCP path() rejects unresolved links.
+                        return Ok(Self::direct(p, destination));
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let name = destination.file_name().ok_or_else(|| invalid("output needs a file name"))?.to_os_string();
+        let parent = destination.parent().ok_or_else(|| invalid("output needs a parent"))?;
+        // Do not create a missing destination parent that the former write
+        // would have refused. Callers that create their outputs' dirs still do.
+        let parent = fs::canonicalize(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
+        destination = parent.join(&name);
+        path(&destination, true)?;
+        let scratch = match SaveStage::new(&parent) {
+            Ok(scratch) => scratch,
+            Err(e) if existing_file.is_some() && e.kind() == io::ErrorKind::PermissionDenied && denied().is_none() => {
+                // The existing ordinary destination was already resolved,
+                // authorized and opened writable. Some directories permit
+                // writing that file but not creating siblings.
+                return Ok(Self::direct(p, destination));
+            }
+            Err(e) => return Err(e),
+        };
+        #[cfg(unix)]
+        if let Some(meta) = &existing_file {
+            // The staged file and the marker inherit the same owner/group in
+            // this private directory. Do not change either on replacement.
+            if ownership(meta) != ownership(&scratch._lease.metadata()?) {
+                return Ok(Self::direct(p, destination));
+            }
+        }
+        let permissions = existing_file.map(|meta| meta.permissions());
+        // Keep the extension (for the encoder's format detection), but
+        // never use a discoverable artifact/manifest basename in scratch.
+        let extension = if scoped() { destination.extension() } else { p.extension() };
+        let mut staged = scratch.path().join("output");
+        if let Some(ext) = extension { staged.set_extension(ext); }
+        path(&staged, true)?;
+        Ok(Self { requested: p.into(), destination, staged, scratch: Some(scratch), permissions, fresh })
+    }
+
+    fn direct(p: &Path, destination: PathBuf) -> Self {
+        Self { requested: p.into(), staged: destination.clone(), destination, scratch: None, permissions: None, fresh: false }
+    }
+
+    /// A filename for a trusted encoder that opens and closes its own output.
+    pub fn path(&self) -> &Path { &self.staged }
+
+    /// Open the stream once; the caller must close it before publishing.
+    pub fn create(&self) -> io::Result<fs::File> {
+        let f = if self.scratch.is_some() { create_new(&self.staged) } else { create(&self.staged) };
+        f.map_err(|e| at_output(&self.requested, e))
+    }
+
+    pub fn finish(self) -> io::Result<()> {
+        let result = (|| {
+            if self.scratch.is_none() { return Ok(()); }
+            path(&self.staged, true)?;
+            path(&self.destination, true)?;
+            if let Some(mode) = &self.permissions { fs::set_permissions(&self.staged, mode.clone())?; }
+            if self.fresh {
+                publish_new(&self.staged, &self.destination, |a, b| fs::hard_link(a, b), |a, b| rename(a, b))
+            } else {
+                rename(&self.staged, &self.destination)
+            }
+        })();
+        result.map_err(|e| at_output(&self.requested, e))
+    }
+}
+
+fn publish_new(
+    staged: &Path, destination: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    publish: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match link(staged, destination) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            // A filesystem or policy may forbid hard links. Exclusively
+            // reserve the name even when the precise link failure is unknown.
+            // Interruption after this claim can leave an empty file, never a
+            // partly written artifact or clobber a prior output.
+            drop(create_new(destination)?);
+            if let Err(e) = publish(staged, destination) {
+                let _ = remove_file(destination);
+                return Err(e);
+            }
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn write_output(output: Output, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut file = output.create()?;
+    file.write_all(bytes).map_err(|e| at_output(&output.requested, e))?;
+    drop(file);
+    output.finish()
+}
+
+pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::replace(p)?, bytes.as_ref()) }
+pub fn write_new(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::new_file(p)?, bytes.as_ref()) }
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> { path(&from, true)?; path(&to, true)?; fs::rename(from, to) }
 pub fn remove_file(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_file(p) }
 pub fn remove_dir_all(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_dir_all(p) }
@@ -270,6 +530,249 @@ mod tests {
         drop(b);
         assert!(!pb.exists());
         assert!(stale.is_dir());
+    }
+
+    #[test]
+    fn ordinary_outputs_publish_only_complete_bytes() {
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let final_path = dir.path().join("asset.bin");
+        fs::write(&final_path, b"old").unwrap();
+        let pending = Output::replace(&final_path).unwrap();
+        let scratch = pending.path().parent().unwrap().to_path_buf();
+        fs::write(pending.path(), b"partial").unwrap();
+        assert_eq!(fs::read(&final_path).unwrap(), b"old");
+        drop(pending);
+        assert!(!scratch.exists());
+        assert_eq!(fs::read(&final_path).unwrap(), b"old");
+        write(&final_path, b"new complete").unwrap();
+        assert_eq!(fs::read(&final_path).unwrap(), b"new complete");
+
+        let fresh = dir.path().join("fresh.bin");
+        let pending = Output::new_file(&fresh).unwrap();
+        fs::write(pending.path(), b"partial").unwrap();
+        drop(pending);
+        assert!(!fresh.exists());
+        write_new(&fresh, b"new").unwrap();
+        assert_eq!(write_new(&fresh, b"replacement").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&fresh).unwrap(), b"new");
+    }
+
+    #[test]
+    fn interrupted_output_child() {
+        // Invoked only by the following isolated subprocess test.
+        let Some(root) = std::env::var_os("GB_ATOMIC_OUTPUT_TEST_CHILD") else { return; };
+        let root = PathBuf::from(root);
+        let pending = Output::replace(root.join("final")).unwrap();
+        fs::write(pending.path(), b"incomplete").unwrap();
+        fs::write(root.join("ready"), b"ready").unwrap();
+        // Parent kills this test process while it owns the private stage.
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        drop(pending);
+    }
+
+    #[test]
+    fn interrupted_writer_leaves_last_complete_file() {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let final_path = dir.path().join("final");
+        fs::write(&final_path, b"old complete").unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "file_access::tests::interrupted_output_child"])
+            .env("GB_ATOMIC_OUTPUT_TEST_CHILD", dir.path())
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn().unwrap();
+        let start = Instant::now();
+        while !dir.path().join("ready").exists() && start.elapsed() < Duration::from_secs(5) {
+            if child.try_wait().unwrap().is_some() { break; }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ready = dir.path().join("ready").exists();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(ready);
+        assert_eq!(fs::read(&final_path).unwrap(), b"old complete");
+        write(&final_path, b"new complete").unwrap();
+        assert_eq!(fs::read(&final_path).unwrap(), b"new complete");
+    }
+
+    #[test]
+    fn no_clobber_late_conflict_and_unsupported_link_fallback() {
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let staged = dir.path().join("staged");
+        let final_path = dir.path().join("final");
+        fs::write(&staged, b"complete").unwrap();
+        fs::write(&final_path, b"other").unwrap();
+        let unsupported = |_: &Path, _: &Path| Err(io::Error::new(io::ErrorKind::Unsupported, "test"));
+        assert_eq!(publish_new(&staged, &final_path, unsupported, |_, _| panic!("unexpected rename")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&final_path).unwrap(), b"other");
+        fs::remove_file(&final_path).unwrap();
+        let neighbor = dir.path().join("neighbor");
+        fs::write(&neighbor, b"neighbor").unwrap();
+        let failed = publish_new(&staged, &final_path, unsupported, |_, _| Err(io::Error::other("test rename failure")));
+        assert!(failed.is_err() && !final_path.exists());
+        assert_eq!(fs::read(&neighbor).unwrap(), b"neighbor");
+        publish_new(&staged, &final_path, unsupported, |a,b| fs::rename(a,b)).unwrap();
+        assert_eq!(fs::read(&final_path).unwrap(), b"complete");
+        let denied_link = |_: &Path, _: &Path| Err(io::Error::new(io::ErrorKind::PermissionDenied, "link policy test"));
+        let staged = dir.path().join("another_stage");
+        fs::write(&staged, b"other payload").unwrap();
+        assert_eq!(publish_new(&staged, &final_path, denied_link, |_, _| panic!("no rename")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&final_path).unwrap(), b"complete");
+        let absent = dir.path().join("absent");
+        publish_new(&staged, &absent, denied_link, |a,b| fs::rename(a,b)).unwrap();
+        assert_eq!(fs::read(&absent).unwrap(), b"other payload");
+        let late = dir.path().join("late");
+        let pending = Output::new_file(&late).unwrap();
+        fs::write(pending.path(), b"candidate").unwrap();
+        fs::write(&late, b"other").unwrap();
+        assert_eq!(pending.finish().unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&late).unwrap(), b"other");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_file_in_nonwritable_directory_keeps_direct_io() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let parent = dir.path().join("readonly_parent");
+        fs::create_dir(&parent).unwrap();
+        let target = parent.join("asset.bin");
+        let missing = parent.join("missing.bin");
+        fs::write(&target, b"old").unwrap();
+        let original = fs::metadata(&target).unwrap().ino();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o500)).unwrap();
+        // Privileged users may bypass directory permissions. Don't claim
+        // this branch was exercised if the control can create a sibling.
+        let control = fs::create_dir(parent.join("control"));
+        let result = if control.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
+            let output = Output::replace(&target).unwrap();
+            let direct = output.path() == fs::canonicalize(&target).unwrap() && output.scratch.is_none();
+            let replaced = write_output(output, b"new");
+            let refused = Output::new_file(&missing).err().map(|e| e.kind());
+            let missing_replace = Output::replace(&missing).err().map(|e| e.kind());
+            Some((direct, replaced, refused, missing_replace))
+        } else { None };
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        if let Some((direct, replaced, refused, missing_replace)) = result {
+            assert!(direct);
+            replaced.unwrap();
+            assert_eq!(refused, Some(io::ErrorKind::PermissionDenied));
+            assert_eq!(missing_replace, Some(io::ErrorKind::PermissionDenied));
+            assert_eq!(fs::metadata(&target).unwrap().ino(), original);
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+            assert!(!missing.exists());
+            eprintln!("nonprivileged directory fallback exercised");
+        } else {
+            assert!(control.is_ok());
+            eprintln!("privileged context bypassed directory permission control");
+        }
+    }
+
+    #[test]
+    fn stage_cleanup_only_collects_old_marked_inactive_outputs() {
+        use std::time::{Duration, SystemTime};
+        fn age_dir(p: &Path, t: SystemTime) {
+            #[cfg(windows)] let file = {
+                use std::os::windows::fs::OpenOptionsExt;
+                fs::File::options().access_mode(0x100).custom_flags(0x02000000).open(p).unwrap()
+            };
+            #[cfg(not(windows))] let file = fs::File::open(p).unwrap();
+            file.set_modified(t).unwrap();
+        }
+        let root = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let root = root.path();
+        let old = SystemTime::now() - Duration::from_secs(25 * 3600);
+        let aged = |p: &Path| {
+            fs::File::options().write(true).open(p.join(SAVE_MARKER)).unwrap().set_modified(old).unwrap();
+            fs::File::options().write(true).open(p.join("output")).unwrap().set_modified(old).unwrap();
+            age_dir(p, old);
+        };
+        let allocate = || {
+            let s = SaveStage::new(root).unwrap();
+            fs::write(s.path().join("output"), b"partial").unwrap();
+            s
+        };
+        let archive = |s: SaveStage| {
+            let SaveStage { _lease, scratch } = s;
+            let path = scratch.persist();
+            drop(_lease);
+            path
+        };
+        let stopped = archive(allocate()); aged(&stopped);
+        let live = allocate(); aged(live.path());
+        let recent = archive(allocate());
+        let unknown = archive(allocate());
+        fs::write(unknown.join("note"), b"not ours").unwrap(); aged(&unknown);
+        let no_marker = root.join(".gb-saving-1-2-3");
+        fs::create_dir(&no_marker).unwrap(); age_dir(&no_marker, old);
+        let wrong = root.join(".gb-saving-caller");
+        fs::create_dir(&wrong).unwrap();
+        fs::write(wrong.join(SAVE_MARKER), b"A").unwrap(); fs::write(wrong.join("output"), b"x").unwrap();
+        aged(&wrong);
+        let wrong_state = archive(allocate());
+        fs::write(wrong_state.join(SAVE_MARKER), b"?").unwrap(); aged(&wrong_state);
+        let legacy = root.join("gb-run-1-2-3");
+        fs::create_dir(&legacy).unwrap(); age_dir(&legacy, old);
+        #[cfg(unix)] {
+            use std::os::unix::fs::symlink;
+            let linked = root.join(".gb-saving-4-5-6");
+            symlink(&stopped, &linked).unwrap();
+            let marker_link = root.join(".gb-saving-7-8-9");
+            fs::create_dir(&marker_link).unwrap();
+            symlink(recent.join(SAVE_MARKER), marker_link.join(SAVE_MARKER)).unwrap();
+            age_dir(&marker_link, old);
+            let linked_output = archive(allocate());
+            fs::remove_file(linked_output.join("output")).unwrap();
+            symlink(recent.join("output"), linked_output.join("output")).unwrap();
+            aged(&linked_output);
+            tidy_saves(root, recent.as_path());
+            assert!(linked.is_symlink() && marker_link.join(SAVE_MARKER).is_symlink() && linked_output.join("output").is_symlink());
+        }
+        tidy_saves(root, recent.as_path());
+        assert!(!stopped.exists());
+        assert!(live.path().is_dir() && recent.is_dir() && unknown.is_dir() && no_marker.is_dir() && wrong.is_dir() && wrong_state.is_dir() && legacy.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ordinary_link_and_mode_semantics() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let file = dir.path().join("real");
+        let hard = dir.path().join("hard");
+        let sym = dir.path().join("sym");
+        fs::write(&file, b"before").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        fs::hard_link(&file, &hard).unwrap();
+        symlink(&file, &sym).unwrap();
+        write(&sym, b"after").unwrap();
+        assert!(fs::symlink_metadata(&sym).unwrap().is_symlink());
+        assert_eq!(fs::read(&sym).unwrap(), b"after");
+        assert_eq!(fs::read(&hard).unwrap(), b"before");
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
+        let regular = dir.path().join("regular");
+        let staged = dir.path().join("new");
+        fs::write(&regular, b"x").unwrap();
+        write_new(&staged, b"x").unwrap();
+        assert_eq!(fs::metadata(&regular).unwrap().permissions().mode() & 0o777, fs::metadata(&staged).unwrap().permissions().mode() & 0o777);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_destination_stays_complete() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let final_path = dir.path().join("locked.bin");
+        fs::write(&final_path, b"old").unwrap();
+        let pending = Output::replace(&final_path).unwrap();
+        fs::write(pending.path(), b"new").unwrap();
+        // Allow reading and writing but not deletion/replacement.
+        let held = fs::OpenOptions::new().read(true).share_mode(3).open(&final_path).unwrap();
+        let err = pending.finish().unwrap_err();
+        assert!(err.to_string().contains("locked.bin"));
+        drop(held);
+        assert_eq!(fs::read(&final_path).unwrap(), b"old");
     }
 
     #[test]

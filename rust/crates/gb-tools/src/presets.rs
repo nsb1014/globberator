@@ -4,7 +4,7 @@ use crate::ops;
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::{json as j, Recipe};
 use serde_json::{json, Value};
-use std::{io::Write, path::Path};
+use std::path::Path;
 
 pub const FORMAT: &str = "globberator.preset.v1";
 
@@ -42,13 +42,12 @@ pub fn derive(kind: &str, id: &str, recipe: Option<&Recipe>, out: &Path, summary
     if let Some(dir) = out.parent() {
         gb_core::file_access::create_dir_all(dir)?;
     }
-    let mut file = gb_core::file_access::create_new(out).with_context(|| {
+    gb_core::file_access::write_new(out,crate::jsfmt::pretty(&preset)+"\n").with_context(|| {
         format!(
             "choose a new preset path, could not create {}",
             out.display()
         )
     })?;
-    writeln!(file, "{}", crate::jsfmt::pretty(&preset))?;
     Ok(json!({"preset":out,"kind":preset["kind"],"value":preset["value"],"note":preset["note"]}))
 }
 

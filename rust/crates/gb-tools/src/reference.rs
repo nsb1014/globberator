@@ -1475,11 +1475,18 @@ fn label_color(r: u32) -> [u8; 3] {
 }
 
 fn write_rgba(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
-    let mut e = png::Encoder::new(std::io::BufWriter::new(gb_core::file_access::create(path)?), w as u32, h as u32);
+    use std::io::Write;
+    let pending = gb_core::file_access::Output::replace(path)?;
+    let mut file = std::io::BufWriter::new(pending.create()?);
+    let mut e = png::Encoder::new(&mut file, w as u32, h as u32);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
-    e.write_header()?.write_image_data(rgba)?;
-    Ok(())
+    let mut writer = e.write_header()?;
+    writer.write_image_data(rgba)?;
+    writer.finish()?;
+    file.flush()?;
+    drop(file);
+    Ok(pending.finish()?)
 }
 
 /// Search the suggested controls (or `spec`'s variables) for a better fit to

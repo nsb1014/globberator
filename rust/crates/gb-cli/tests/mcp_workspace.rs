@@ -243,3 +243,44 @@ fn simultaneous_servers_keep_separate_check_outputs() {
     assert_eq!(fs::read_dir(p.join(".globberator/tmp")).unwrap().count(), 3);
     first.ok("guide", json!({"topic":"start"}));
 }
+
+#[test]
+fn final_outputs_rerender_without_changing_scope_or_refusals() {
+    let d = Folders::new("atomic");
+    let p = d.project();
+    recipe(&p.join("model.json"));
+    let mut s = Server::run(&d.0, &["--project", p.to_str().unwrap()], None);
+    let args = json!({"recipe":"model.json","out":"built","dense":true,"no_anim":true});
+    let first = data(&s.ok("build", args.clone()));
+    let glb = p.join(first["glb"].as_str().unwrap());
+    let bytes = fs::read(&glb).unwrap();
+    let second = data(&s.ok("build", args));
+    assert_eq!(first["glb"], second["glb"]);
+    assert_eq!(bytes, fs::read(&glb).unwrap());
+    let args = json!({"recipe":"model.json","out":"views","views":"side","size":"160x120"});
+    let first = s.ok("render", args.clone());
+    let sheet = p.join(data(&first)["contactSheet"].as_str().unwrap());
+    let before = fs::read(&sheet).unwrap();
+    assert!(picture(&first));
+    let second = s.ok("render", args);
+    assert!(picture(&second));
+    assert_eq!(data(&first)["contactSheet"], data(&second)["contactSheet"]);
+    assert_eq!(before, fs::read(&sheet).unwrap());
+    let images = |v: &Value| v["content"].as_array().unwrap().iter().filter(|x| x["type"] == "image").cloned().collect::<Vec<_>>();
+    assert_eq!(images(&first), images(&second));
+
+    #[cfg(unix)]
+    {
+        let linked = p.join("linked.json");
+        std::os::unix::fs::symlink(p.join("model.json"), &linked).unwrap();
+        s.ok("new", json!({"out":"linked.json"}));
+        assert!(fs::symlink_metadata(&linked).unwrap().is_symlink());
+        assert!(serde_json::from_slice::<Value>(&fs::read(p.join("model.json")).unwrap()).is_ok());
+    }
+    fs::write(p.join("viewer.html"), b"do not overwrite").unwrap();
+    let refusal = s.call("preview", json!({"glb":glb,"out":"viewer.html"}));
+    assert_eq!(refusal["isError"], true);
+    assert_eq!(fs::read(p.join("viewer.html")).unwrap(), b"do not overwrite");
+    s.refused("new", json!({"out":d.references().join("outside.json")}));
+    s.ok("guide", json!({"topic":"start"}));
+}

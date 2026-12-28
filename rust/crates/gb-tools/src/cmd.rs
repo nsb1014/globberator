@@ -498,11 +498,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         bail!("rig.invalidEdit: {}", result["diagnostics"]);
                     }
                     let candidate=result.get("candidate").context("--out requires a validated change")?;
-                    use std::io::Write;
                     let source=Recipe::load(Path::new(&a.pos[1]))?;
                     need(crate::resolve::revision(&source)?==result["sourceRevision"],"rig.stale: re-run resolve")?;
-                    let mut file=gb_core::file_access::create_new(out)?;
-                    writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
+                    gb_core::file_access::write_new(out, crate::jsfmt::pretty(candidate)+"\n")?;
                 }
                 return Ok(result);
             }
@@ -640,9 +638,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     }
                 }
                 let out = a.get("out").context("preset sample needs --out FILE (a new preset)")?;
-                let mut file = gb_core::file_access::create_new(out).context("choose a fresh preset path")?;
-                use std::io::Write;
-                writeln!(file, "{}", crate::jsfmt::pretty(&sampled))?;
+                gb_core::file_access::write_new(out, crate::jsfmt::pretty(&sampled)+"\n").context("choose a fresh preset path")?;
                 return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
             }
             if a.pos.first().is_some_and(|p| p == "status") {
@@ -672,9 +668,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let mut out = json!({"copies": copies, "written": false});
                 match (a.get("out"), next) {
                     (Some(path), Some(next)) => {
-                        use std::io::Write;
-                        let mut file = gb_core::file_access::create_new(path).context("choose a fresh output recipe path")?;
-                        writeln!(file, "{}", crate::jsfmt::pretty(&next))?;
+                        gb_core::file_access::write_new(path, crate::jsfmt::pretty(&next)+"\n").context("choose a fresh output recipe path")?;
                         out["written"] = json!(true);
                         out["recipe"] = json!(path);
                     }
@@ -725,10 +719,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     if let Some(parent) = Path::new(out).parent() {
                         gb_core::file_access::create_dir_all(parent)?;
                     }
-                    let mut file = gb_core::file_access::create_new(out)
-                        .context("choose a fresh output recipe path")?;
-                    use std::io::Write;
-                    writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
+                    gb_core::file_access::write_new(out, crate::jsfmt::pretty(&value)+"\n").context("choose a fresh output recipe path")?;
                     Ok(json!({"recipe":out, "warnings": warnings, "tracked": tracked}))
                 }
                 _ => bail!("preset derive, apply, status, update, sample, search or list"),

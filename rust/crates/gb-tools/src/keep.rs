@@ -38,11 +38,7 @@ fn read(p: &Path) -> Result<Value> { serde_json::from_slice(&gb_core::file_acces
 /// Written whole or not at all, so a reader never sees half a file.
 fn write(p: &Path, v: &Value) -> Result<()> { replace(p, (crate::jsfmt::pretty(v) + "\n").as_bytes()) }
 fn replace(p: &Path, bytes: &[u8]) -> Result<()> {
-    let mut name = p.file_name().context("no file name")?.to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = p.with_file_name(name);
-    gb_core::file_access::write(&tmp, bytes).with_context(|| tmp.display().to_string())?;
-    gb_core::file_access::rename(&tmp, p).with_context(|| p.display().to_string())
+    gb_core::file_access::write(p, bytes).with_context(|| p.display().to_string())
 }
 
 /// Where a recipe's kept versions live: in a folder of its own beside it,

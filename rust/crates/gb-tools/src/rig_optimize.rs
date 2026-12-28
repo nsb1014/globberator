@@ -14,7 +14,7 @@ use gb_render::{contact_sheet, from_asset, render, Options};
 use gb_rig::Asset;
 use rayon::prelude::*;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, io::Write, path::Path};
 
 #[derive(Debug, Clone, Copy, Default, serde::Serialize)]
 struct Score {
@@ -234,7 +234,7 @@ fn comparison(
 pub fn optimize(recipe: &Recipe, out: &Path, joints: Option<Vec<String>>, rounds: usize) -> Result<Value> {
     ensure!((1..=4).contains(&rounds), "rig optimize expects 1..4 rounds");
     ensure!(
-        !out.exists() || out.read_dir()?.next().is_none(),
+        !gb_core::file_access::exists(out) || gb_core::file_access::read_dir(out)?.next().is_none(),
         "use a fresh rig optimization directory"
     );
     for field in ["rig", "skin"] {
@@ -360,7 +360,7 @@ pub fn optimize(recipe: &Recipe, out: &Path, joints: Option<Vec<String>>, rounds
         after = before.clone();
     }
     let anatomy = check_anatomy(&winner, &rebuilt).context("reassembled rig")?;
-    fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let (strips, sheet) = comparison(&original, &rebuilt, &js, &clip, &selected, out)?;
     let path = out.join("candidate.json");
     let report = out.join("rig-optimization.json");
@@ -371,13 +371,13 @@ pub fn optimize(recipe: &Recipe, out: &Path, joints: Option<Vec<String>>, rounds
         result["anatomy"] = anatomy;
     }
     writeln!(
-        fs::File::create_new(&path)?,
+        gb_core::file_access::create_new(&path)?,
         "{}",
         serde_json::to_string_pretty(&winner.0)?
     )?;
     result["trials"] = json!(trials);
     writeln!(
-        fs::File::create_new(&report)?,
+        gb_core::file_access::create_new(&report)?,
         "{}",
         serde_json::to_string_pretty(&result)?
     )?;
@@ -430,7 +430,7 @@ mod tests {
             .any(|v| v == "fore_upper_R"));
         assert_eq!(r["shapePreserved"], true);
         assert_eq!(r["anatomy"]["pass"], true);
-        let report: Value = serde_json::from_slice(&fs::read(out.join("rig-optimization.json"))?)?;
+        let report: Value = serde_json::from_slice(&gb_core::file_access::read(out.join("rig-optimization.json"))?)?;
         assert!(report["trials"]
             .as_array()
             .unwrap()
@@ -445,7 +445,7 @@ mod tests {
         ));
         assert!(out.join("comparison.png").is_file());
         assert!(optimize(&recipe, &out, None, 1).is_err());
-        fs::remove_dir_all(out)?;
+        gb_core::file_access::remove_dir_all(out)?;
         Ok(())
     }
 }

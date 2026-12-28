@@ -11,11 +11,12 @@ impl Mp4Writer {
     pub fn new(w: usize, h: usize, fps: f64, out: &std::path::Path) -> Result<Self> {
         let (w, h) = (w & !1, h & !1);
         let ffmpeg = std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
-        if let Some(p) = out.parent() { if !p.as_os_str().is_empty() { std::fs::create_dir_all(p)?; } }
+        if let Some(p) = out.parent() { if !p.as_os_str().is_empty() { gb_core::file_access::create_dir_all(p)?; } }
+        let checked_out = gb_core::file_access::path(out, true)?;
         let child = Command::new(&ffmpeg)
             .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-",
                    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-crf", "20"])
-            .arg(out)
+            .arg(checked_out)
             .stdin(Stdio::piped()).spawn().with_context(|| format!("could not start {ffmpeg} (install ffmpeg or set FFMPEG)"))?;
         Ok(Mp4Writer { child, w, h, frames: 0 })
     }

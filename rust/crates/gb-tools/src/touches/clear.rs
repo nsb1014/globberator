@@ -270,8 +270,8 @@ fn whole(l: &Level, k: usize) -> Side { Side { name: l.groups[k].0.clone(), part
 
 /// A copy of the recipe, and the op that makes it from the one that was given.
 pub(super) fn save(dir: &Path, given: &Value, report: &mut Value) -> Result<std::path::PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
+    gb_core::file_access::create_dir_all(dir)?;
+    let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); gb_core::file_access::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
     let next = write("recipe.json", given)?;
     report["candidate"] = json!(next);
     report["ops"] = json!(write("ops.json", &json!([{"op": "set", "path": "motion.corrections", "value": given["motion"]["corrections"]}]))?);
@@ -931,8 +931,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["correction"] = rows.last().unwrap().clone();
     if slot.is_some_and(|i| i + 1 < rows.len()) { report["order"] = json!(format!("{id} is now the last of motion.corrections, after what it was worked out on top of.")); }
     if let Some(dir) = out {
-        std::fs::create_dir_all(dir)?;
-        let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
+        gb_core::file_access::create_dir_all(dir)?;
+        let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); gb_core::file_access::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
         let next = save(dir, &given, &mut report)?;
         // Drawn and measured again from the files themselves.
         let t = super::Args { between: own.iter().map(|(s, ..)| format!("{},{}", s[0].name, s[1].name)).collect(), clips: Some(vec![a.clip.clone()]), voxel: a.voxel, video: a.video, from: a.from, to: a.to, ..Default::default() };

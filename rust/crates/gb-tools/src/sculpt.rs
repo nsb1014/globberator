@@ -400,7 +400,7 @@ pub fn displacement(asset: &Asset, base: &Asset) -> Vec<f64> {
 /// whole creature's displacement from three views.
 pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel: Option<f64>, size: (usize, usize)) -> Result<Value> {
     use gb_render::{contact_sheet, render, Camera, Options};
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let asset = gb_rig::assemble(recipe, &AssembleOptions { voxel, uncaged: true, ..Default::default() })?;
     if asset.layout.sculpt_entries.is_empty() { anyhow::bail!("the recipe has no sculpt ops"); }
     let fresh;

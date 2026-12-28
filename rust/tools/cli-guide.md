@@ -26,7 +26,21 @@ and read stderr for errors. Use fresh output paths. If you keep
 `viewer.html` elsewhere, set `GLOBBERATOR_HOME` to its folder.
 
 For an MCP client, use the executable's absolute path as the command and
-`["mcp"]` as arguments. The server uses stdio. Use absolute project paths.
+`["mcp", "--project", "/absolute/project"]` as arguments. The server uses stdio.
+Codex and VS Code can also set the server's working directory to the project;
+Claude Code and Claude Desktop can pass the explicit project path in the
+server arguments or set `GLOBBERATOR_PROJECT` in its launch environment.
+If neither is supplied, the server uses its startup directory, except a home
+or an ancestor of home, including a filesystem/drive root: file tools then require a project. Guide and find
+still work. Relative MCP paths are relative to the selected project.
+
+MCP file tools read and write within that project. Files elsewhere must be
+explicitly allowed at launch for reads, using one `--read-root DIR` per extra
+folder or `GLOBBERATOR_READ_ROOTS` (the platform's path-list separator). The
+server checks paths in files as well as tool arguments. It attaches only
+pictures made by the current call; earlier pictures remain file paths.
+This prevents mistakes and tricked agents, not an OS sandbox; it does not
+protect against paths being changed concurrently. Direct CLI paths work as before.
 
 Core generation needs no Python, Cargo or Blender. Video export needs
 FFmpeg on PATH. Optional Khronos validation and Blender workflows require

@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use gb_core::Recipe;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, fs, io::Write, path::Path};
+use std::{collections::BTreeSet, io::Write, path::Path};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,7 +72,7 @@ impl Spec {
             let (file, source) = o.name.split_once('#').context("a reference objective is named LOCK.json#SOURCE")?;
             ensure!(Path::new(file).is_relative(), "expected a lock path relative to the search spec: {file}");
             let path = base.join(file);
-            let lock: Value = serde_json::from_slice(&fs::read(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
+            let lock: Value = serde_json::from_slice(&gb_core::file_access::read(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
             ensure!(lock["sources"][source]["status"] == "calibrated", "reference source {source} is not calibrated in {}", path.display());
             ensure!(lock["sources"][source]["holdout"] != true, "reference source {source} is held out in {}: a held-out view checks a fit, it is never fitted", path.display());
             o.study = Some(json!({"lock": lock, "source": source}));
@@ -86,7 +86,7 @@ impl Spec {
                 o.name
             );
             let path = base.join(relative);
-            let data = fs::read(&path).with_context(|| format!("reading study {}", path.display()))?;
+            let data = gb_core::file_access::read(&path).with_context(|| format!("reading study {}", path.display()))?;
             o.study = Some(
                 serde_json::from_slice(&data).with_context(|| format!("parsing study {}", path.display()))?,
             );
@@ -385,7 +385,7 @@ fn search(recipe: &Recipe, spec: &Spec) -> Result<(Recipe, Value)> {
 }
 
 fn save(path: &Path, value: &Value) -> Result<()> {
-    let mut file = fs::File::create_new(path).with_context(|| format!("creating {}", path.display()))?;
+    let mut file = gb_core::file_access::create_new(path).with_context(|| format!("creating {}", path.display()))?;
     serde_json::to_writer_pretty(&mut file, value)?;
     writeln!(file)?;
     Ok(())
@@ -419,7 +419,7 @@ fn run(recipe: &Recipe, spec: &Value, out: &Path, spec_dir: Option<&Path>) -> Re
         result["anatomy"] = check_anatomy(&best, &rebuilt)?;
     }
     result["spec"] = spec.clone();
-    fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     save(&candidate, &best.0)?;
     save(&report, &result)?;
     result.as_object_mut().unwrap().remove("trials");
@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(candidate.0, same.0);
         assert!(optimize(&original, &spec, &out).is_err());
         assert_eq!(candidate.0, Recipe::load(&path)?.0);
-        fs::remove_dir_all(out)?;
+        gb_core::file_access::remove_dir_all(out)?;
         Ok(())
     }
 
@@ -535,7 +535,7 @@ mod tests {
         let mut spec = Spec::parse(&recipe, &input)?;
         assert!(spec.load_studies(None).is_err());
         let dir = std::env::temp_dir().join(format!("gb-study-fit-{}", std::process::id()));
-        fs::create_dir_all(dir.join("references"))?;
+        gb_core::file_access::create_dir_all(dir.join("references"))?;
         let file = dir.join("references/study.json");
         assert!(spec.load_studies(Some(&dir)).is_err());
         let reference = json!({
@@ -554,7 +554,7 @@ mod tests {
         assert!(result["best"]["loss"].as_f64().unwrap().is_finite());
         draft_input["objectives"][0] = json!({"metric":"rest_fusion"});
         assert!(Spec::parse(&recipe, &draft_input).is_err());
-        fs::write(&file, b"{}")?;
+        gb_core::file_access::write(&file, b"{}")?;
         let score = measure(&recipe, &spec.objectives)?;
         assert!(score.measurements[0] > 0.0);
         assert_eq!(score.loss, 2.0 * score.measurements[0]);
@@ -564,7 +564,7 @@ mod tests {
         input["objectives"][0]["name"] = json!("references/study.json");
         input["objectives"][0]["max_error"] = json!(0.01);
         assert!(Spec::parse(&recipe, &input).is_err());
-        fs::remove_dir_all(dir)?;
+        gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }
 

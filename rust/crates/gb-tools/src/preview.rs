@@ -1,6 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
-use std::{fs, io::Write, path::Path};
+use std::{io::Write, path::Path};
 
 pub fn b64(data: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -66,10 +66,11 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
             .is_some_and(|s| s.eq_ignore_ascii_case("html")),
         "output must end in .html"
     );
-    let bytes = fs::read(input).with_context(|| format!("read {}", input.display()))?;
+    let bytes = gb_core::file_access::read(input).with_context(|| format!("read {}", input.display()))?;
     check_glb(&bytes)?;
     let path = home().join("viewer.html");
-    let template = fs::read_to_string(&path).with_context(|| {
+    // The installed viewer template is a launch/runtime resource, not an asset path.
+    let template = std::fs::read_to_string(&path).with_context(|| {
         format!(
             "missing {}. Restore viewer.html from the release or run npm run viewer --prefix rust/tools",
             path.display()
@@ -79,9 +80,9 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
         .split_once(SLOT)
         .context("invalid viewer template")?;
     if let Some(dir) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(dir)?;
+        gb_core::file_access::create_dir_all(dir)?;
     }
-    let mut file = fs::File::create_new(output)
+    let mut file = gb_core::file_access::create_new(output)
         .with_context(|| format!("choose a fresh HTML path: {}", output.display()))?;
     file.write_all(before.as_bytes())?;
     file.write_all(SLOT.trim_end_matches("</script>").as_bytes())?;

@@ -127,7 +127,7 @@ pub fn parse_plane(s: &str) -> Result<(usize, f64)> {
 
 pub fn review(asset: &Asset, uids: &[String], plane: Option<(usize, f64)>, out: &Path) -> Result<Value> {
     ensure!(!asset.positions.is_empty(), "nothing is meshed to review");
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let p = |v: u32| { let v = v as usize; [asset.positions[3 * v] as f64, asset.positions[3 * v + 1] as f64, asset.positions[3 * v + 2] as f64] };
     let nrm = |v: usize| [asset.normals[3 * v] as f64, asset.normals[3 * v + 1] as f64, asset.normals[3 * v + 2] as f64];
     let mut groups: Vec<(String, Vec<u32>)> = vec![];

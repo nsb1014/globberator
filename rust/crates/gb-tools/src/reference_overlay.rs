@@ -4,7 +4,7 @@ use anyhow::{bail,ensure,Context,Result};
 use gb_core::math::{sub,V3};
 use gb_render::Image;
 use serde_json::{json,Value};
-use std::{collections::{BTreeMap,BTreeSet},fs::{self,File,OpenOptions},io::{BufReader,Read,Write},path::Path};
+use std::{collections::{BTreeMap,BTreeSet},io::{BufReader,Read,Write},path::Path};
 
 const MAX_FILE:u64=64*1024*1024;
 const MAX_PIXELS:usize=16*1024*1024;
@@ -17,9 +17,9 @@ const DARK:[u8;3]=[20,24,30];
 type Px=[f64;2];
 
 fn read_report(path:&Path)->Result<Value>{
-    let meta=fs::metadata(path).with_context(||format!("opening fit report {}",path.display()))?;
+    let meta=gb_core::file_access::metadata(path).with_context(||format!("opening fit report {}",path.display()))?;
     ensure!(meta.is_file()&&meta.len()<=MAX_FILE,"reference overlay: fit report must be a local file at most 64 MiB");
-    let file=File::open(path)?;
+    let file=gb_core::file_access::open(path)?;
     let mut bytes=vec![];
     file.take(MAX_FILE+1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() as u64<=MAX_FILE,"reference overlay: fit report exceeds 64 MiB");
@@ -32,9 +32,9 @@ fn dimensions(v:&Value)->Result<[usize;2]>{
     Ok(size)
 }
 fn decode(path:&Path,size:[usize;2])->Result<Image>{
-    let meta=fs::metadata(path).with_context(||format!("opening explicit PNG {}",path.display()))?;
+    let meta=gb_core::file_access::metadata(path).with_context(||format!("opening explicit PNG {}",path.display()))?;
     ensure!(meta.is_file()&&meta.len()<=MAX_FILE,"reference overlay: PNG must be a local file at most 64 MiB");
-    let f=File::open(path)?;
+    let f=gb_core::file_access::open(path)?;
     let mut decoder=png::Decoder::new(BufReader::new(f.take(MAX_FILE+1)));
     decoder.set_transformations(png::Transformations::EXPAND|png::Transformations::STRIP_16);
     decoder.set_limits(png::Limits{bytes:64*1024*1024});
@@ -175,7 +175,7 @@ fn annotation(img:&mut Image,where_:Option<(i64,i64)>,text:&str){
 }
 
 pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->Result<Value>{
-    ensure!(!out.exists(),"reference overlay: choose a new output PNG (no overwrite)");
+    ensure!(!gb_core::file_access::exists(out),"reference overlay: choose a new output PNG (no overwrite)");
     ensure!(out.extension().and_then(|x|x.to_str()).is_some_and(|x|x.eq_ignore_ascii_case("png")),"reference overlay: --out must be a PNG filename");
     let report=read_report(report)?;
     let data=if report["sources"].is_array()&&report["draft"]==true {rest(&report,view,time)?}else if report["cameras"].is_object(){motion(&report,view,time)?}else{bail!("reference overlay: expected a rig fit or calibrated 2D motion fit report")};
@@ -210,7 +210,7 @@ pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->R
     canvas.text((img.w/2).max(4),img.h+14,"GREEN: CANDIDATE",1,AFTER);
     if data.evaluation=="draft and assembled rest" {canvas.text((img.w/2).max(4),img.h+25,"BLUE: ASSEMBLED",1,ASSEMBLED);}
     canvas.text(4,img.h+36,&format!("{} OUTSIDE / {} MISSING",counts.get("outside").copied().unwrap_or(0),counts.get("missing").copied().unwrap_or(0)),1,TARGET);
-    let mut f=OpenOptions::new().write(true).create_new(true).open(out).context("reference overlay: choose a new output PNG")?;
+    let mut f=gb_core::file_access::create_new(out).context("reference overlay: choose a new output PNG")?;
     // The encoded canvas is bounded by the same input pixel cap plus legend.
     f.write_all(&canvas.png())?;
     Ok(json!({"image":out,"sourceImageSize":data.size,"outputImageSize":[canvas.w,canvas.h],

@@ -375,9 +375,9 @@ pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::p
         }
         None => report["joints"].as_array().unwrap().iter().take(top).map(|j| j["bone"].as_str().unwrap().to_string()).collect(),
     };
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let strips = strips(asset, &js, c, &report, &names, out)?;
-    std::fs::write(out.join("rom.json"), crate::jsfmt::pretty(&report) + "\n")?;
+    gb_core::file_access::write(out.join("rom.json"), crate::jsfmt::pretty(&report) + "\n")?;
     Ok(json!({"strips": strips, "report": out.join("rom.json").display().to_string(), "flags": crate::gates::rom_flags(&report), "joints": report["joints"]}))
 }
 
@@ -385,7 +385,7 @@ pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::p
 /// angle, volume change and folded share, written as `rom_BONE.png`.
 pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[String], out: &std::path::Path) -> anyhow::Result<Vec<String>> {
     use crate::render::{joint_camera, render_at, RenderArgs, Source};
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let index: Vec<(String, usize)> = js.iter().enumerate().map(|(k, j)| (asset.bones[j.bone].name.clone(), k)).collect();
     let src = Source::Asset { asset, clips: vec![c] };
     let ra = RenderArgs { width: 600, height: 500, ..Default::default() };

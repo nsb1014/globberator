@@ -263,12 +263,12 @@ pub fn inspect(
     } else {
         "Orange / blue = collision   Red = below floor   Pink = deformation   Ring = sample"
     };
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let file = out.join("inspect.png");
     contact_sheet(&tiles, 2, Some(title)).save(&file)?;
     let result = json!({"declaredDeformations":declared,"contactSheet": file, "events":events, "eventCount": count,
         "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe"});
-    std::fs::write(
+    gb_core::file_access::write(
         out.join("inspect.json"),
         crate::jsfmt::pretty(&result) + "\n",
     )?;
@@ -413,10 +413,10 @@ mod tests {
         assert_eq!(e["clip"], "walk", "{report}");
         let peak = e["peakTime"].as_f64().unwrap();
         assert!(e["from"].as_f64().unwrap() <= peak && peak <= e["to"].as_f64().unwrap());
-        let bytes = std::fs::read(dir.join("inspect.png")).unwrap();
+        let bytes = gb_core::file_access::read(dir.join("inspect.png")).unwrap();
         let (w, h, pixels) = Image::load_png(&bytes).unwrap();
         assert_eq!((w, h), (1080, 388));
         assert!(pixels.chunks_exact(4).any(|c| c[..3] == [255, 241, 95]));
-        std::fs::remove_dir_all(dir).unwrap();
+        gb_core::file_access::remove_dir_all(dir).unwrap();
     }
 }

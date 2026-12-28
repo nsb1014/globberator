@@ -5,7 +5,7 @@ use gb_core::Recipe;
 use gb_rig::Asset;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 type Point = [f64; 2];
 
@@ -221,11 +221,11 @@ pub fn run(recipe: &Recipe, spec: &Value, out: &Path, draft: bool) -> Result<Val
     if draft {
         data["draftReport"] = asset.report;
     }
-    fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let report = out.join("motion-study.json");
     let sheet = out.join("motion-study.svg");
-    fs::write(&sheet, crate::study_plot::svg(&data))?;
-    fs::write(&report, serde_json::to_vec_pretty(&data)?)?;
+    gb_core::file_access::write(&sheet, crate::study_plot::svg(&data))?;
+    gb_core::file_access::write(&report, serde_json::to_vec_pretty(&data)?)?;
     Ok(
         json!({"sheet":sheet,"report":report,"clip":data["clip"],"draft":draft,
         "draftReport":data.get("draftReport"),"meanDistance":data["meanDistance"],"observations":data["observations"],

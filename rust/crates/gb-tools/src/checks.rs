@@ -92,7 +92,7 @@ impl Plan {
 
     fn known(&self, name: &str, key: &str) -> Option<(Value, f64)> {
         if self.fresh { return None; }
-        let v: Value = serde_json::from_slice(&std::fs::read(self.file(name, key)?).ok()?).ok()?;
+        let v: Value = serde_json::from_slice(&gb_core::file_access::read(self.file(name, key)?).ok()?).ok()?;
         // Edited, cut short, or the answer to another question under this
         // one's name: work it out again.
         (v["sha256"] == seal(name, key, &v["result"])).then(|| (v["result"].clone(), v["seconds"].as_f64().unwrap_or(0.0)))
@@ -103,14 +103,14 @@ impl Plan {
         // A result that can't be stored is only slower next time.
         let _ = (|| -> std::io::Result<()> {
             let dir = at.parent().unwrap();
-            std::fs::create_dir_all(dir)?;
+            gb_core::file_access::create_dir_all(dir)?;
             let tmp = at.with_extension(format!("{}.tmp", std::process::id()));
-            std::fs::write(&tmp, json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string())?;
-            std::fs::rename(&tmp, &at)?;
-            let mut all: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
+            gb_core::file_access::write(&tmp, json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string())?;
+            gb_core::file_access::rename(&tmp, &at)?;
+            let mut all: Vec<_> = gb_core::file_access::read_dir(dir)?.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
             if all.len() > KEPT {
                 all.sort();
-                for (_, p) in &all[..all.len() - KEPT * 3 / 4] { let _ = std::fs::remove_file(p); }
+                for (_, p) in &all[..all.len() - KEPT * 3 / 4] { let _ = gb_core::file_access::remove_file(p); }
             }
             Ok(())
         })();

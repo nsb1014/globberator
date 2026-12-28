@@ -198,7 +198,7 @@ pub struct DesignCheck {
 /// Read and check a manifest. Returns it, its folder and a digest of the
 /// manifest and every file it names, so a lock can refuse changed references.
 pub fn load_manifest(path: &Path) -> Result<(Manifest, PathBuf, String)> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading reference manifest {}", path.display()))?;
+    let bytes = gb_core::file_access::read(path).with_context(|| format!("reading reference manifest {}", path.display()))?;
     let m: Manifest = serde_json::from_slice(&bytes).context("invalid reference manifest")?;
     ensure!(m.format == MANIFEST_FORMAT && m.version == 1, "expected format {MANIFEST_FORMAT:?} version 1");
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -240,7 +240,7 @@ pub fn load_manifest(path: &Path) -> Result<(Manifest, PathBuf, String)> {
         }
         for f in s.image.iter().chain(s.regions.as_ref().map(|r| &r.image)) {
             let p = dir.join(f);
-            if let Ok(b) = std::fs::read(&p) { h.update(f.to_string_lossy().as_bytes()); h.update(&b); }
+            if let Ok(b) = gb_core::file_access::read(&p) { h.update(f.to_string_lossy().as_bytes()); h.update(&b); }
         }
     }
     Ok((m, dir, hex(&h.finalize())))
@@ -288,7 +288,7 @@ impl Subject {
 
     /// LOD `lod` of a GLB at rest, with its `_REGION` attribute.
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+        let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
         let glb = gb_render::scene::GlbAsset::load(&bytes)?;
         let scene = glb.scene(lod, None, 0.0, false)?;
         let j = &glb.glb.json;
@@ -454,7 +454,7 @@ struct RefImage { w: usize, h: usize, fg: Vec<bool>, ignored: Vec<bool>, mode: S
 
 fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> {
     let path = dir.join(image);
-    let (w, h, rgba) = Image::load_png(&std::fs::read(&path).with_context(|| format!("reference image {}", path.display()))?)?;
+    let (w, h, rgba) = Image::load_png(&gb_core::file_access::read(&path).with_context(|| format!("reference image {}", path.display()))?)?;
     ensure!(w * h > 0 && w * h <= 32 * 1024 * 1024, "reference image {} must be 1 to 32M pixels", path.display());
     let has_alpha = rgba.chunks_exact(4).any(|p| p[3] < 255);
     let mode = s.mask.as_ref().map(|m| m.mode.clone()).unwrap_or_else(|| if rgba.chunks_exact(4).any(|p| p[3] < 128) { "alpha".into() } else { "dark".into() });
@@ -471,7 +471,7 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     let (mut labels, mut label_names) = (None, vec![]);
     if let Some(rm) = &s.regions {
         let p = dir.join(&rm.image);
-        let (lw, lh, l) = Image::load_png(&std::fs::read(&p).with_context(|| format!("region image {}", p.display()))?)?;
+        let (lw, lh, l) = Image::load_png(&gb_core::file_access::read(&p).with_context(|| format!("region image {}", p.display()))?)?;
         ensure!((lw, lh) == (w, h), "source {}: region image is {lw}x{lh}, the reference {w}x{h}", s.id);
         label_names = rm.labels.keys().cloned().collect();
         let colors: Vec<[u8; 3]> = rm.labels.values().map(|x| x.color).collect();
@@ -514,7 +514,7 @@ pub fn lock(manifest_path: &Path, subject: &Subject) -> Result<Value> {
         findings.extend(f);
         sources.insert(s.id.clone(), row);
     }
-    let manifest = std::fs::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
+    let manifest = gb_core::file_access::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
     let mut out = json!({"format": LOCK_FORMAT, "version": 1, "manifest": manifest, "manifestSha256": sha, "lockedOn": subject.label,
         "units": {"space": "recipe", "convention": "transforms map recipe units to pixels; an exported GLB is divided by its recorded metersPerUnit before projection", "lockedOn": subject.units},
         "sources": sources, "findings": findings});
@@ -555,7 +555,7 @@ fn calibrate(dir: &Path, s: &SourceSpec, subject: &Subject) -> Result<(Value, Ve
     let Some(image) = &s.image else {
         return Ok((unevaluated("no image: image comparisons are not evaluated", "reference.noImage"), vec![]));
     };
-    if !dir.join(image).exists() {
+    if !gb_core::file_access::exists(dir.join(image)) {
         let why = format!("image {} is missing", image.display());
         return Ok((unevaluated(&why, "reference.noImage"), vec![finding("reference.noImage", "warning", why)]));
     }
@@ -820,7 +820,7 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
         ensure!(prev["lockId"] == id.as_str(), "the earlier comparison used another calibration of these references (lock {}, now {}); compare against the same lock",
             prev["lockId"].as_str().map_or("none", |x| &x[..x.len().min(12)]), &id[..12]);
     }
-    if let Some(o) = a.out { std::fs::create_dir_all(o)?; }
+    if let Some(o) = a.out { gb_core::file_access::create_dir_all(o)?; }
     let mut sources = vec![];
     let mut findings: Vec<Value> = lock["findings"].as_array().cloned().unwrap_or_default();
     let mut tiles = vec![];
@@ -872,8 +872,8 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
             sheet.save(&o.join("sheet.png"))?;
             out["sheet"] = json!(o.join("sheet.png"));
         }
-        std::fs::write(o.join("findings.json"), crate::jsfmt::pretty(&out["findings"]) + "\n")?;
-        std::fs::write(o.join("comparison.json"), crate::jsfmt::pretty(&out) + "\n")?;
+        gb_core::file_access::write(o.join("findings.json"), crate::jsfmt::pretty(&out["findings"]) + "\n")?;
+        gb_core::file_access::write(o.join("comparison.json"), crate::jsfmt::pretty(&out) + "\n")?;
         out["report"] = json!(o.join("comparison.json"));
     }
     Ok(out)
@@ -1434,7 +1434,7 @@ fn fit(src: &Image, w: usize, h: usize) -> Image {
 /// projection to start from, or a stand-in until a drawing exists.
 pub fn render_reference(subject: &Subject, view: &str, px_per_unit: f64, pad: f64, out: &Path, id: &str) -> Result<Value> {
     ensure!(px_per_unit > 0.0 && pad >= 0.0, "scale must be positive");
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let t0 = Transform::new(view, false, px_per_unit, [0.0; 2])?;
     let pts: Vec<[f64; 2]> = subject.positions.iter().map(|p| t0.pixel(*p)).collect();
     let lo = [0, 1].map(|k| pts.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
@@ -1470,7 +1470,7 @@ fn label_color(r: u32) -> [u8; 3] {
 }
 
 fn write_rgba(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
-    let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), w as u32, h as u32);
+    let mut e = png::Encoder::new(std::io::BufWriter::new(gb_core::file_access::create(path)?), w as u32, h as u32);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(png::BitDepth::Eight);
     e.write_header()?.write_image_data(rgba)?;
@@ -1481,8 +1481,8 @@ fn write_rgba(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
 /// the fitted views, inside the brief's limits, then compare the result with
 /// the start on every view, held-out ones included.
 pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject: &Subject, out: &Path, rounds: Option<u32>, spec: Option<Value>) -> Result<Value> {
-    ensure!(!out.join("proposal.json").exists(), "choose a fresh output directory");
-    std::fs::create_dir_all(out)?;
+    ensure!(!gb_core::file_access::exists(out.join("proposal.json")), "choose a fresh output directory");
+    gb_core::file_access::create_dir_all(out)?;
     let (m, _, _) = load_manifest(Path::new(lock["manifest"].as_str().context("lock manifest")?))?;
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let base_args = |dir: PathBuf, prev: Option<&Value>, r: &gb_core::Recipe, a: &gb_rig::Asset| -> Result<Value> {
@@ -1493,7 +1493,7 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
     let before = base_args(out.join("before"), None, recipe, &asset)?;
     let fitted: Vec<&SourceSpec> = m.sources.iter().filter(|s| !s.holdout && lock["sources"][&s.id]["status"] == "calibrated").collect();
     ensure!(!fitted.is_empty(), "no calibrated view that is not held out: nothing to fit");
-    std::fs::write(out.join("lock.json"), crate::jsfmt::pretty(lock) + "\n")?;
+    gb_core::file_access::write(out.join("lock.json"), crate::jsfmt::pretty(lock) + "\n")?;
     let fitted_ids: Vec<&str> = fitted.iter().map(|s| s.id.as_str()).collect();
     let objectives = || -> Vec<Value> { fitted.iter().map(|s| json!({"metric": "reference", "name": format!("lock.json#{}", s.id)})).collect() };
     let spec = match spec {
@@ -1536,9 +1536,9 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
             ensure!(v["min"].as_f64().is_some_and(|x| x >= l[0]) && v["max"].as_f64().is_some_and(|x| x <= l[1]), "{path} must stay inside the brief's limits {l:?}");
         }
     }
-    std::fs::write(out.join("search.json"), crate::jsfmt::pretty(&spec) + "\n")?;
+    gb_core::file_access::write(out.join("search.json"), crate::jsfmt::pretty(&spec) + "\n")?;
     let (best, search) = crate::optimize::search_value(recipe, &spec, out)?;
-    std::fs::write(out.join("proposal.json"), crate::jsfmt::pretty(&best.0) + "\n")?;
+    gb_core::file_access::write(out.join("proposal.json"), crate::jsfmt::pretty(&best.0) + "\n")?;
     let best_asset = gb_rig::assemble(&best, &Default::default())?;
     let after = base_args(out.join("after"), Some(&before), &best, &best_asset)?;
     Ok(json!({"proposal": out.join("proposal.json"), "changes": search["changes"], "evaluations": search["evaluations"], "fittedViews": fitted.iter().map(|s| &s.id).collect::<Vec<_>>(),

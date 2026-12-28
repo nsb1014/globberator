@@ -202,7 +202,7 @@ pub fn joint_map(recipe: &Recipe, out: &Path, names: Option<Vec<String>>) -> Res
         }
         backdrops.push((im, points));
     }
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let mut pages = vec![];
     for (page, chunk) in chosen.chunks(24).enumerate() {
         let mut tiles = vec![];
@@ -254,7 +254,7 @@ pub fn joint_map(recipe: &Recipe, out: &Path, names: Option<Vec<String>>) -> Res
     let report = json!({"revision":revision,"pages":pages,"joints":rows,
         "restFrame":"assembledGround; recipe units, +Y up, +Z forward",
         "use":"Numbers are temporary sheet labels for this recipe revision. Copy joint names into rig.constraintGroups[].joints or rig.constraints; never use numbers. Re-run after recipe edits. Colors represent rotation only; inspect the row for translation, scale and specialized movement. Omitted translation and scale mean undeclared zero translation and unit scale."});
-    std::fs::write(out.join("joint-map.json"), crate::jsfmt::pretty(&report)+"\n")?;
+    gb_core::file_access::write(out.join("joint-map.json"), crate::jsfmt::pretty(&report)+"\n")?;
     Ok(report)
 }
 
@@ -633,7 +633,7 @@ pub fn inspect(
             articulation.push((title, img));
         }
     }
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let save = |file: &str, tiles: &[(String, Image)], cols, title: &str| -> Result<_> {
         let path = out.join(file);
         contact_sheet(tiles, cols, Some(title)).save(&path)?;
@@ -659,7 +659,7 @@ pub fn inspect(
         "axes":{"x":"left","y":"up","z":"forward"},
         "orthographic":{"center":sub(center,[0.,asset.ground,0.]),"extent":extent},
     });
-    std::fs::write(out.join("rig.json"), crate::jsfmt::pretty(&report) + "\n")?;
+    gb_core::file_access::write(out.join("rig.json"), crate::jsfmt::pretty(&report) + "\n")?;
     Ok(report)
 }
 
@@ -717,10 +717,10 @@ mod tests {
             "weightSheet",
             "articulationSheet",
         ] {
-            let data = std::fs::read(report[key].as_str().unwrap()).unwrap();
+            let data = gb_core::file_access::read(report[key].as_str().unwrap()).unwrap();
             let (_, _, pixels) = Image::load_png(&data).unwrap();
             assert!(pixels.chunks_exact(4).any(|c| c[..3] != pixels[..3]));
         }
-        std::fs::remove_dir_all(out).unwrap();
+        gb_core::file_access::remove_dir_all(out).unwrap();
     }
 }

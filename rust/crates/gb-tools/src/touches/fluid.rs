@@ -205,7 +205,7 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
     let began=std::time::Instant::now();
     ensure!(path.extension().is_none_or(|e|e!="glb"),"motion fluid needs a recipe, not an exported GLB");
     medium(a)?;
-    if let Some(o)=out {ensure!(o!=path && std::fs::canonicalize(o).ok().zip(std::fs::canonicalize(path).ok()).is_none_or(|(a,b)|a!=b),"--out must not replace the source recipe");}
+    if let Some(o)=out {ensure!(o!=path && gb_core::file_access::canonicalize(o).ok().zip(gb_core::file_access::canonicalize(path).ok()).is_none_or(|(a,b)|a!=b),"--out must not replace the source recipe");}
     let recipe=Recipe::load(path)?.expanded()?.into_owned();
     let asset=gb_rig::assemble(&recipe,&gb_rig::AssembleOptions{voxel:a.voxel,..Default::default()})?;
     let s=gb_game::resolve_scale(&asset,&recipe,None)?.meters_per_unit;
@@ -218,9 +218,9 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
     let mut scanned=analyze(path,&asset,&clip,&weights,s,a,None)?;
     scanned.report["seconds"]=json!(began.elapsed().as_secs_f64());
     if let Some(path)=out {
-        if let Some(dir)=path.parent().filter(|p|!p.as_os_str().is_empty()) {std::fs::create_dir_all(dir)?;}
+        if let Some(dir)=path.parent().filter(|p|!p.as_os_str().is_empty()) {gb_core::file_access::create_dir_all(dir)?;}
         scanned.report["samples"]=json!(scanned.samples.iter().map(Sample::report).collect::<Vec<_>>());
-        std::fs::write(path,serde_json::to_string_pretty(&scanned.report)?)?;
+        gb_core::file_access::write(path,serde_json::to_string_pretty(&scanned.report)?)?;
         scanned.report.as_object_mut().unwrap().remove("samples");
         scanned.report["report"]=json!(path);
     }

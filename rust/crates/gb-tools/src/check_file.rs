@@ -150,7 +150,7 @@ fn with_clips(bytes: &[u8], doc: &Value, keep: impl Fn(&Value) -> bool) -> Resul
 
 /// Check a GLB on its own. `expected` names clips it must hold.
 pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
-    let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+    let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
     let parsed = Glb::parse(&bytes)?;
     readable(&parsed)?;
     let mut findings = vec![];

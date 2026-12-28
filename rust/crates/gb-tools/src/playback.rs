@@ -130,7 +130,7 @@ pub fn inspect(
     };
     let names = clips.unwrap_or_else(|| glb.animation_names());
     ensure!(!names.is_empty(), "no clips to inspect");
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let mut results = vec![];
     let opts = Options {
         width: 360,
@@ -242,7 +242,7 @@ pub fn inspect(
         results.push(json!({"clip":name,"skinBoundaries":seams.report(),"sheet":sheet,"phasePlot":chart,"bodyTransfer":body,"videos":videos,"massCenterSource":mass.map(|(_,_,s)|s)}));
     }
     let report = json!({"contactSheet":results[0]["sheet"],"playback":results,"behavior":crate::behavior::report(glb,recipe)?});
-    std::fs::write(
+    gb_core::file_access::write(
         out.join("playback.json"),
         serde_json::to_vec_pretty(&report)?,
     )?;

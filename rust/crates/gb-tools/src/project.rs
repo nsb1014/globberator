@@ -6,19 +6,19 @@ use gb_render::contact_sheet;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    fs,
     path::{Path, PathBuf},
 };
 
 pub fn folder(project: Option<&str>) -> Result<PathBuf> {
     let root = project
         .map(PathBuf::from)
+        .or_else(gb_core::file_access::project)
         .or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from))
         .unwrap_or(std::env::current_dir()?);
     let dir = root.join(".globberator");
-    fs::create_dir_all(&dir)?;
+    gb_core::file_access::create_dir_all(&dir)?;
     // Keep outputs private in downstream projects too. Never replace a user's rules.
-    match fs::File::create_new(dir.join(".gitignore")) {
+    match gb_core::file_access::create_new(dir.join(".gitignore")) {
         Ok(mut file) => {
             use std::io::Write;
             file.write_all(b"*\n")?;
@@ -27,13 +27,13 @@ pub fn folder(project: Option<&str>) -> Result<PathBuf> {
         Err(e) => return Err(e.into()),
     }
     for sub in ["references", "presets"] {
-        fs::create_dir_all(dir.join(sub))?;
+        gb_core::file_access::create_dir_all(dir.join(sub))?;
     }
-    Ok(dir.canonicalize()?)
+    Ok(gb_core::file_access::canonicalize(&dir)?)
 }
 
 fn read(path: &Path) -> Result<Value> {
-    serde_json::from_slice(&fs::read(path).with_context(|| path.display().to_string())?)
+    serde_json::from_slice(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)
         .with_context(|| path.display().to_string())
 }
 
@@ -52,7 +52,7 @@ pub fn check_name(id: &str) -> Result<()> {
 pub fn selected(root: &Path, requested: Option<&str>) -> Result<Option<PathBuf>> {
     let id = match requested {
         Some(n) => n.to_string(),
-        None => match fs::read_to_string(root.join("active")) {
+        None => match gb_core::file_access::read_to_string(root.join("active")) {
             Ok(s) => s.trim().to_string(),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
@@ -64,7 +64,7 @@ pub fn selected(root: &Path, requested: Option<&str>) -> Result<Option<PathBuf>>
     check_name(&id)?;
     let dir = root.join("references").join(&id);
     ensure!(
-        dir.join("standard.json").is_file() && dir.join("asset.glb").is_file(),
+        gb_core::file_access::is_file(dir.join("standard.json")) && gb_core::file_access::is_file(dir.join("asset.glb")),
         "unknown or incomplete project reference {id}"
     );
     Ok(Some(dir))
@@ -72,9 +72,9 @@ pub fn selected(root: &Path, requested: Option<&str>) -> Result<Option<PathBuf>>
 
 pub fn list(root: &Path) -> Result<Value> {
     let mut names = vec![];
-    for e in fs::read_dir(root.join("references"))? {
+    for e in gb_core::file_access::read_dir(root.join("references"))? {
         let p = e?.path();
-        if p.join("standard.json").is_file() {
+        if gb_core::file_access::is_file(p.join("standard.json")) {
             names.push(p);
         }
     }
@@ -89,7 +89,7 @@ pub fn list(root: &Path) -> Result<Value> {
 
 pub fn select(root: &Path, id: &str) -> Result<Value> {
     let dir = selected(root, Some(id))?;
-    fs::write(root.join("active"), id)?;
+    gb_core::file_access::write(root.join("active"), id)?;
     Ok(json!({"active":dir,"contactSheet":dir.as_ref().map(|p|p.join("sheet.png"))}))
 }
 
@@ -104,21 +104,21 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     let mut files = vec![];
     for (kind, f) in made["files"].as_object().context("the delivery lists no files")? {
         let name = Path::new(f["file"].as_str().unwrap_or("")).file_name().context("a file of the delivery has no name")?;
-        let bytes = fs::read(delivery.join(name)).with_context(|| delivery.join(name).display().to_string())?;
+        let bytes = gb_core::file_access::read(delivery.join(name)).with_context(|| delivery.join(name).display().to_string())?;
         ensure!(f["sha256"] == format!("{:x}", Sha256::digest(&bytes)).as_str(), "{} was changed after it was delivered", delivery.join(name).display());
         let to = match kind.as_str() { "glb" => "asset.glb".into(), "report" => "report.json".into(), "sidecar" => "asset.json".into(), _ => name.to_string_lossy().into_owned() };
         files.push((to, bytes));
     }
     let dst = root.join("references").join(id);
-    fs::create_dir(&dst).context("choose a fresh standard name, existing references are preserved")?;
+    gb_core::file_access::create_dir(&dst).context("choose a fresh standard name, existing references are preserved")?;
     // Publish the manifest last. Incomplete snapshots are never selected.
     made["name"] = json!(id);
     let result = (|| -> Result<()> {
-        for (to, bytes) in &files { fs::write(dst.join(to), bytes)?; }
-        Ok(fs::write(dst.join("standard.json"), serde_json::to_vec_pretty(&made)?)?)
+        for (to, bytes) in &files { gb_core::file_access::write(dst.join(to), bytes)?; }
+        Ok(gb_core::file_access::write(dst.join("standard.json"), serde_json::to_vec_pretty(&made)?)?)
     })();
     if let Err(err) = result {
-        let _ = fs::remove_dir_all(&dst);
+        let _ = gb_core::file_access::remove_dir_all(&dst);
         return Err(err);
     }
     select(root, id)
@@ -128,7 +128,7 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
 /// `sha256` is the model that was chosen, which must be the one that is drawn.
 pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[String]) -> Result<Value> {
     let glb = dir.join("asset.glb");
-    let bytes = fs::read(&glb).with_context(|| glb.display().to_string())?;
+    let bytes = gb_core::file_access::read(&glb).with_context(|| glb.display().to_string())?;
     ensure!(sha256 == format!("{:x}", Sha256::digest(&bytes)), "{} was changed after it was chosen", glb.display());
     let reference = Source::from_bytes(&bytes, 0)?;
     let args = RenderArgs {
@@ -196,36 +196,36 @@ mod tests {
         let root = folder(dir.to_str())?;
         let other = folder(dir.join("other").to_str())?;
         assert!(root.join("presets").is_dir());
-        assert_eq!(fs::read_to_string(root.join(".gitignore"))?, "*\n");
+        assert_eq!(gb_core::file_access::read_to_string(root.join(".gitignore"))?, "*\n");
         assert!(selected(&root, None)?.is_none());
         let src = dir.join("delivery");
-        fs::create_dir(&src)?;
+        gb_core::file_access::create_dir(&src)?;
         assert!(promote(&root, &src, "v1").is_err(), "nothing was delivered");
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
         let made = |check: &str| json!({"format": "globberator.delivery", "check": check, "files": {"glb": {"file": "test.glb", "sha256": hash("snapshot")},
             "recipe": {"file": "recipe.json", "sha256": hash("{}")}, "report": {"file": "test.report.json", "sha256": hash("{}")},
             "sidecar": {"file": "test.asset.json", "sha256": hash("{}")}, "sheet": {"file": "sheet.png", "sha256": hash("")}}});
-        let state = |check: &str| fs::write(src.join("delivery.json"), made(check).to_string());
-        for f in ["recipe.json", "test.report.json", "test.asset.json"] { fs::write(src.join(f), "{}")?; }
-        fs::write(src.join("sheet.png"), "")?;
+        let state = |check: &str| gb_core::file_access::write(src.join("delivery.json"), made(check).to_string());
+        for f in ["recipe.json", "test.report.json", "test.asset.json"] { gb_core::file_access::write(src.join(f), "{}")?; }
+        gb_core::file_access::write(src.join("sheet.png"), "")?;
         state("passed")?;
         assert!(promote(&root, &src, "v1").is_err(), "the model is missing");
         assert!(!root.join("references/v1").exists());
-        fs::write(src.join("test.glb"), "edited")?;
+        gb_core::file_access::write(src.join("test.glb"), "edited")?;
         assert!(promote(&root, &src, "v1").is_err(), "the model was changed");
-        fs::write(src.join("test.glb"), "snapshot")?;
+        gb_core::file_access::write(src.join("test.glb"), "snapshot")?;
         state("failed")?;
         assert!(promote(&root, &src, "v1").is_err());
         state("passed")?;
         assert!(promote(&root, &src, "../bad").is_err());
         // Every part of a delivery has to be there, and it has to be one.
-        fs::remove_file(src.join("test.report.json"))?;
+        gb_core::file_access::remove_file(src.join("test.report.json"))?;
         assert!(promote(&root, &src, "v1").is_err(), "the report's file is gone");
-        fs::write(src.join("test.report.json"), "{}")?;
+        gb_core::file_access::write(src.join("test.report.json"), "{}")?;
         for (path, why) in [("/files/report", "no report"), ("/format", "not a delivery")] {
             let mut bad = made("passed");
             *bad.pointer_mut(path).unwrap() = Value::Null;
-            fs::write(src.join("delivery.json"), bad.to_string())?;
+            gb_core::file_access::write(src.join("delivery.json"), bad.to_string())?;
             let e = promote(&root, &src, "v1").unwrap_err().to_string();
             assert!(e.contains(why), "{path}: {e}");
         }
@@ -233,14 +233,14 @@ mod tests {
         promote(&root, &src, "v1")?;
         let pinned = selected(&root, None)?.unwrap();
         assert!(promote(&root, &src, "v1").is_err(), "a standard is written once");
-        assert_eq!(fs::read_to_string(pinned.join("asset.glb"))?, "snapshot");
+        assert_eq!(gb_core::file_access::read_to_string(pinned.join("asset.glb"))?, "snapshot");
         assert!(selected(&other, None)?.is_none());
         assert!(select(&other, "v1").is_err());
         select(&root, "none")?;
         assert!(selected(&root, None)?.is_none());
         assert_eq!(selected(&root, Some("v1"))?, Some(pinned));
         assert_eq!(list(&root)?["references"].as_array().unwrap().len(), 1);
-        fs::remove_dir_all(dir)?;
+        gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }
 }

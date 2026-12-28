@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn every_page_is_listed_and_every_link_leads_somewhere() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
-        let files: std::collections::BTreeSet<String> = std::fs::read_dir(&dir).unwrap().filter_map(|f| f.unwrap().file_name().into_string().ok()?.strip_suffix(".md").map(String::from)).collect();
+        let files: std::collections::BTreeSet<String> = gb_core::file_access::read_dir(&dir).unwrap().filter_map(|f| f.unwrap().file_name().into_string().ok()?.strip_suffix(".md").map(String::from)).collect();
         assert_eq!(files, pages().map(|p| p.0.to_string()).collect());
         for (name, _, text) in pages() {
             for link in text.split("](").skip(1).filter_map(|l| l.split(')').next()) {

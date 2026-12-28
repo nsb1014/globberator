@@ -3,7 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, fs, io::{Read, Write}, path::Path};
+use std::{collections::BTreeSet, io::{Read, Write}, path::Path};
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all="camelCase")]
@@ -76,7 +76,7 @@ pub(crate) fn select(format:&str,total:usize,dt:f64,tick_rounding:f64,range:Opti
     Ok(Selection{start,end,span,duration_tolerance,frames,times})
 }
 pub(crate) fn read_bounded(path:&Path,max:u64)->Result<Vec<u8>>{
-    let f=fs::File::open(path).with_context(||format!("reading {}",path.display()))?;
+    let f=gb_core::file_access::open(path).with_context(||format!("reading {}",path.display()))?;
     ensure!(f.metadata()?.len()<=max,"{} exceeds file size limit",path.display());
     let mut data=Vec::new();f.take(max+1).read_to_end(&mut data)?;
     ensure!(data.len() as u64<=max,"{} exceeds file size limit",path.display());Ok(data)
@@ -88,7 +88,7 @@ pub(crate) fn write_observations(path:&Path,map:&Path,out:&Path,obs:Value,mut re
     let data=serde_json::to_vec_pretty(&obs)?;
     ensure!(data.len()<=1_000_000,"mapped observation file exceeds motion fit's 1 MB limit");
     // Never overwrite a capture, map, prior observations or symlink.
-    let mut f=fs::OpenOptions::new().write(true).create_new(true).open(out).with_context(||format!("choose a new output file: {}",out.display()))?;
+    let mut f=gb_core::file_access::create_new(out).with_context(||format!("choose a new output file: {}",out.display()))?;
     f.write_all(&data)?;
     report["sourceFile"]=json!(path);
     report["mappingFile"]=json!(map);

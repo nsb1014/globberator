@@ -218,7 +218,7 @@ pub fn compare(recipe: &Value, dir: &Path, only: Option<&str>, write: bool) -> R
         let mut report = json!({"as": name, "kind": r["kind"], "preset": file});
         ensure!(Path::new(file).components().count() == 1 && !file.starts_with('.'), "presets/{i}/preset is a file name in the project's presets folder");
         let Some(own) = mine(recipe, r) else { report["state"] = json!("gone"); out.push(report); continue };
-        let Ok(bytes) = std::fs::read(dir.join(file)) else { report["state"] = json!("no preset"); out.push(report); continue };
+        let Ok(bytes) = gb_core::file_access::read(dir.join(file)) else { report["state"] = json!("no preset"); out.push(report); continue };
         let preset: Value = serde_json::from_slice(&bytes).with_context(|| format!("preset {file}"))?;
         ensure!(preset["format"] == FORMAT && preset["kind"] == r["kind"], "preset {file} is not a {} any more", r["kind"]);
         let (new, inputs, dropped) = current(&preset, r).with_context(|| format!("preset {file}"))?;

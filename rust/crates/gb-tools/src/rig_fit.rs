@@ -7,7 +7,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    fs,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -51,7 +50,7 @@ struct Measurement {
 }
 
 fn read<T: serde::de::DeserializeOwned>(p: &Path) -> Result<T> {
-    serde_json::from_slice(&fs::read(p).with_context(|| p.display().to_string())?)
+    serde_json::from_slice(&gb_core::file_access::read(p).with_context(|| p.display().to_string())?)
         .with_context(|| format!("reading {}", p.display()))
 }
 
@@ -215,7 +214,7 @@ fn apply(recipe: &Recipe, a: &Asset, spec: &Fit, points: &[Observation]) -> Resu
 }
 
 fn save(path: &Path, data: &Value) -> Result<()> {
-    let mut f = fs::File::create_new(path)?;
+    let mut f = gb_core::file_access::create_new(path)?;
     writeln!(f, "{}", serde_json::to_string_pretty(data)?)?;
     Ok(())
 }
@@ -263,9 +262,9 @@ pub fn fit(recipe: &Recipe, path: &Path, out: &Path) -> Result<Value> {
         .map(|p| read::<Value>(&dir.join(p)))
         .transpose()?;
     if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
+        gb_core::file_access::create_dir_all(parent)?;
     }
-    fs::create_dir(out).context("choose a fresh fit output directory")?;
+    gb_core::file_access::create_dir(out).context("choose a fresh fit output directory")?;
     let mut result = json!({"draft":true,"assembled":spec.assembled,"mode":spec.mode,"mirror":spec.mirror,"recipe":candidate,
         "report":report,"sources":sources,"observations":rows,
         "review":"Compare residuals across views. Unobserved axes inherit the layout. Validate anatomy, contacts and the assembled mesh before acceptance."});
@@ -283,7 +282,7 @@ mod tests {
     use super::*;
     fn fixture(name: &str) -> Result<(PathBuf, Recipe)> {
         let dir = std::env::temp_dir().join(format!("gb-fit-{name}-{}", std::process::id()));
-        fs::create_dir_all(&dir)?;
+        gb_core::file_access::create_dir_all(&dir)?;
         let recipe = Recipe::from_value(crate::bodies::walker("test"))?;
         Ok((dir, recipe))
     }
@@ -352,7 +351,7 @@ mod tests {
             let error=target.into_iter().zip(p).filter_map(|(a,b)|a.map(|a|(a-b).powi(2))).sum::<f64>().sqrt()/scale;
             assert!((row["afterAssembledPixels"].as_f64().unwrap()-error).abs()<1e-8);
         }
-        fs::remove_dir_all(dir)?;
+        gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -393,7 +392,7 @@ mod tests {
             .unwrap()
             .iter()
             .all(|row| row["afterPixels"].as_f64().unwrap() > 49.));
-        fs::remove_dir_all(dir)?;
+        gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }
 }

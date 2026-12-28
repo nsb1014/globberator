@@ -2,7 +2,7 @@
 use anyhow::{ensure, Context, Result};
 use gb_core::{json as j, math::*, Recipe};
 use serde_json::{json, Value};
-use std::{fs, io::Write, path::Path};
+use std::{io::Write, path::Path};
 
 fn mirrored([x, y, z]: V3) -> V3 {
     [-x, y, z]
@@ -201,9 +201,9 @@ pub fn edit(
         );
     }
     if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
+        gb_core::file_access::create_dir_all(parent)?;
     }
-    let mut file = fs::File::create_new(out).context("choose a fresh output recipe")?;
+    let mut file = gb_core::file_access::create_new(out).context("choose a fresh output recipe")?;
     writeln!(file, "{}", crate::jsfmt::pretty(&next.0))?;
     Ok(
         json!({"anatomy":anatomy,"recipe":out,"mode":mode,"bone":bone,"before":before,"after":after,"shapePreserved":unchanged}),
@@ -250,7 +250,7 @@ mod tests {
         let p = Recipe::load(&out)?;
         assert!(p.get("rig")["pivots"]["fore_lower_L"].is_array());
         assert!(edit(&recipe, "pivot", "fore_lower_R", delta, true, &out).is_err());
-        fs::remove_dir_all(dir)?;
+        gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }
 }

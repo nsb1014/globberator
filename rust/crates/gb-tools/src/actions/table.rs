@@ -338,6 +338,7 @@ pub const ACTIONS: &[Action] = &[
             way("kept RECIPE --id 0002 --restore", "Go back to an earlier version", "undo revert recover roll back lost previous old version restore I broke it").writes(Recipe),
             way("kept RECIPE --deliver DIR", "Hand over the finished files", "deliver final finish done package ship export hand over send files video of each clip").writes(Files).takes("seconds for each clip, for the film").needs("ffmpeg, unless --no-video")], ..NONE },
     Action { name: "mcp", does: "Serve these commands to an MCP client over stdio", kind: Start, reads: "nothing", gives: "a server that runs until it is closed", time: "stays open", guide: "start", user_only: "it is the server itself",
+        args: &[&[PROJECT, opt("read-root", "DIR", "extra read-only folder; repeat when needed at launch").many()]],
         ways: &[way("mcp", "Connect an agent to Globberator", "server model context protocol client connect integration")], ..NONE },
 ];
 

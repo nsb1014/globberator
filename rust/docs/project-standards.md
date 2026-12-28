@@ -3,8 +3,14 @@
 Optional project-local visual comparisons against an approved delivery,
 not calibrated [reference locks](reference-compare.md).
 
-Project directory precedence: explicit `--project DIR`, then
-`GLOBBERATOR_PROJECT`, then the current CLI/MCP directory. The first `keep`, `reference list`
+On the CLI, project directory precedence is explicit `--project DIR`, then
+`GLOBBERATOR_PROJECT`, then the current directory. For MCP, choose the writable
+project when the server starts (`globberator mcp --project DIR`, the
+`GLOBBERATOR_PROJECT` launch variable, or a project working directory). A tool
+call's project path cannot expand the launch scope. External files require
+an explicit read-only launch grant (`--read-root DIR`); outputs stay in the
+writable project. An unconfigured home or filesystem root allows discovery,
+not file tools. The first `keep`, `reference list`
 or `preset list` creates `.globberator/references/`,
 `.globberator/presets/` and a local Git ignore file. Standards start empty.
 

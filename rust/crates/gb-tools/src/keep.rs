@@ -13,7 +13,7 @@ use gb_core::{json as j, Recipe};
 use gb_render::contact_sheet;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, TryLockError};
+use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -34,15 +34,15 @@ const ENGINE: &str = env!("GB_ENGINE_DIGEST");
 
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 fn sha(bytes: &[u8]) -> String { format!("{:x}", Sha256::digest(bytes)) }
-fn read(p: &Path) -> Result<Value> { serde_json::from_slice(&fs::read(p).with_context(|| p.display().to_string())?).with_context(|| format!("{} is not valid JSON", p.display())) }
+fn read(p: &Path) -> Result<Value> { serde_json::from_slice(&gb_core::file_access::read(p).with_context(|| p.display().to_string())?).with_context(|| format!("{} is not valid JSON", p.display())) }
 /// Written whole or not at all, so a reader never sees half a file.
 fn write(p: &Path, v: &Value) -> Result<()> { replace(p, (crate::jsfmt::pretty(v) + "\n").as_bytes()) }
 fn replace(p: &Path, bytes: &[u8]) -> Result<()> {
     let mut name = p.file_name().context("no file name")?.to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let tmp = p.with_file_name(name);
-    fs::write(&tmp, bytes).with_context(|| tmp.display().to_string())?;
-    fs::rename(&tmp, p).with_context(|| p.display().to_string())
+    gb_core::file_access::write(&tmp, bytes).with_context(|| tmp.display().to_string())?;
+    gb_core::file_access::rename(&tmp, p).with_context(|| p.display().to_string())
 }
 
 /// Where a recipe's kept versions live: in a folder of its own beside it,
@@ -55,7 +55,7 @@ pub fn folder(recipe: &Path, out: Option<&str>) -> PathBuf {
 /// Which recipe a version is of: its path as seen from the versions folder, so
 /// it still holds when a project is moved. The folder must exist.
 fn source(recipe: &Path, root: &Path) -> Result<String> {
-    let whole = |p: &Path| fs::canonicalize(if p.as_os_str().is_empty() { Path::new(".") } else { p }).with_context(|| p.display().to_string());
+    let whole = |p: &Path| gb_core::file_access::canonicalize(if p.as_os_str().is_empty() { Path::new(".") } else { p }).with_context(|| p.display().to_string());
     // The recipe itself may be gone when its versions are asked for.
     let to = whole(recipe.parent().unwrap_or(Path::new("")))?.join(recipe.file_name().context("the recipe has no file name")?);
     let from = whole(root)?;
@@ -74,16 +74,16 @@ fn versions(root: &Path, source: &str) -> Result<Vec<PathBuf>> {
 }
 
 fn all_versions(root: &Path) -> Result<Vec<PathBuf>> {
-    if !root.exists() { return Ok(vec![]); }
-    let mut all: Vec<PathBuf> = fs::read_dir(root).with_context(|| root.display().to_string())?.filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.join("version.json").is_file()).collect();
+    if !gb_core::file_access::exists(root) { return Ok(vec![]); }
+    let mut all: Vec<PathBuf> = gb_core::file_access::read_dir(root).with_context(|| root.display().to_string())?.filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| gb_core::file_access::is_file(p.join("version.json"))).collect();
     all.sort();
     Ok(all)
 }
 
 /// The recipe bytes a version fixed, refused if anything changed them since.
 fn bytes(dir: &Path, version: &Value) -> Result<Vec<u8>> {
-    let b = fs::read(dir.join("recipe.json"))?;
+    let b = gb_core::file_access::read(dir.join("recipe.json"))?;
     ensure!(version["recipeSha256"] == sha(&b).as_str(), "{} was edited after it was kept; keep the edit as a new version instead", dir.join("recipe.json").display());
     Ok(b)
 }
@@ -92,16 +92,16 @@ fn bytes(dir: &Path, version: &Value) -> Result<Vec<u8>> {
 fn locked(dir: &Path, version: &Value) -> Result<Option<Value>> {
     if version["references"].is_null() { return Ok(None); }
     let file = dir.join(LOCK);
-    let b = fs::read(&file).with_context(|| file.display().to_string())?;
+    let b = gb_core::file_access::read(&file).with_context(|| file.display().to_string())?;
     ensure!(version["referencesSha256"] == sha(&b).as_str(), "{} was changed after the version was kept; give the views again with --references FILE, or --references none", file.display());
     Ok(Some(serde_json::from_slice(&b)?))
 }
 
-fn running(dir: &Path) -> bool { matches!(File::open(dir.join("check.lock")).map(|f| f.try_lock_shared()), Ok(Err(TryLockError::WouldBlock))) }
+fn running(dir: &Path) -> bool { matches!(gb_core::file_access::open(dir.join("check.lock")).map(|f| f.try_lock_shared()), Ok(Err(TryLockError::WouldBlock))) }
 
 /// Whether the check was asked for so recently that it may not have the lock yet.
 fn starting(dir: &Path) -> bool {
-    ["check.log", "version.json"].iter().filter_map(|f| fs::metadata(dir.join(f)).ok()?.modified().ok())
+    ["check.log", "version.json"].iter().filter_map(|f| gb_core::file_access::metadata(dir.join(f)).ok()?.modified().ok())
         .any(|t| t.elapsed().is_ok_and(|e| e < START))
 }
 
@@ -111,7 +111,7 @@ fn damage(dir: &Path, version: &Value, check: &Value) -> Option<String> {
     if let Err(e) = bytes(dir, version) { return Some(format!("{e:#}")); }
     for (k, file) in check["files"].as_object().into_iter().flatten() {
         let file = dir.join(file.as_str().unwrap_or(""));
-        match fs::read(&file) {
+        match gb_core::file_access::read(&file) {
             Err(_) => return Some(format!("{} is missing", file.display())),
             Ok(b) if check["sha256"][k] != sha(&b).as_str() => return Some(format!("{} was changed after it was checked", file.display())),
             Ok(_) => {}
@@ -131,7 +131,7 @@ pub fn state(dir: &Path) -> Result<Value> {
     if !version["standardUnavailable"].is_null() { s["standard"] = json!({"unavailable": version["standardUnavailable"]}); }
     // Asked first: a check writes its result before it lets go of the lock.
     let running = running(dir);
-    let status = if check.is_file() {
+    let status = if gb_core::file_access::is_file(&check) {
         let c = read(&check)?;
         for k in ["against", "changes", "failures", "reference", "standard", "error", "seconds"] { if !c[k].is_null() { s[k] = c[k].clone(); } }
         // Joined here, so they hold from whatever folder this is asked in.
@@ -144,7 +144,7 @@ pub fn state(dir: &Path) -> Result<Value> {
         else { was }
     } else if running || starting(dir) { "pending".into() } else { "interrupted".into() };
     let decision = dir.join("decision.json");
-    let decided = if decision.is_file() { read(&decision)? } else { Value::Null };
+    let decided = if gb_core::file_access::is_file(&decision) { read(&decision)? } else { Value::Null };
     if !decided.is_null() { s["decision"] = decided.clone(); }
     s["check"] = json!(status);
     s["finished"] = json!(decided["is"] != "rejected" && (status == "passed" || status == "failed" && decided["is"] == "overridden"));
@@ -182,7 +182,7 @@ fn references(recipe: &Recipe, path: &Path, before: Option<&PathBuf>, asked: Opt
 /// unless the references differ from the last version's: the next version takes over
 /// what the last one was held to, so a change of them has to be the last.
 pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
-    let text = fs::read(recipe).with_context(|| recipe.display().to_string())?;
+    let text = gb_core::file_access::read(recipe).with_context(|| recipe.display().to_string())?;
     let value: Value = serde_json::from_slice(&text).with_context(|| format!("{} is not valid JSON", recipe.display()))?;
     let made = Recipe::from_value(value)?;
     let mut options = vec![];
@@ -193,14 +193,14 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
     build_options(&Args::parse(&options))?;
     let hash = sha(&text);
     let root = folder(recipe, a.get("out"));
-    fs::create_dir_all(&root).with_context(|| root.display().to_string())?;
+    gb_core::file_access::create_dir_all(&root).with_context(|| root.display().to_string())?;
     let source = source(recipe, &root)?;
     let earlier = versions(&root, &source)?;
     let lock = references(&made, recipe, earlier.last(), a.get("references"))?;
     let lock_id = lock.as_ref().map(crate::reference::lock_id);
     // The project's own standard is only for looking at, so losing it stops nothing.
     let chosen = crate::project::folder(a.get("project")).and_then(|p| crate::project::selected(&p, a.get("standard")))
-        .and_then(|dir| dir.map(|d| Ok(json!({"folder": d, "sha256": sha(&fs::read(d.join("asset.glb"))?)}))).transpose());
+        .and_then(|dir| dir.map(|d| Ok(json!({"folder": d, "sha256": sha(&gb_core::file_access::read(d.join("asset.glb"))?)}))).transpose());
     let (standard, unavailable) = match chosen {
         Ok(s) => (s, None),
         Err(e) if a.get("standard").is_none() => (None, Some(format!("{e:#}"))),
@@ -215,11 +215,11 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
             && old["standardUnavailable"] == json!(unavailable);
         if same && state(&v)?["check"] != "stale" { return Ok((v, false)); }
     }
-    let mut n = fs::read_dir(&root)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
+    let mut n = gb_core::file_access::read_dir(&root)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
     // Creating the folder claims the number, so two versions never share one.
     let dir = loop {
         let dir = root.join(format!("{n:04}"));
-        match fs::create_dir(&dir) {
+        match gb_core::file_access::create_dir(&dir) {
             Ok(()) => break dir,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(e).with_context(|| dir.display().to_string()),
@@ -235,7 +235,7 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
 
 /// Export and check one fixed version, and write its result.
 pub fn check(dir: &Path) -> Result<()> {
-    let lock = File::create(dir.join("check.lock"))?;
+    let lock = gb_core::file_access::create(dir.join("check.lock"))?;
     let mut tries = 0;
     loop {
         match lock.try_lock() {
@@ -248,9 +248,10 @@ pub fn check(dir: &Path) -> Result<()> {
         }
     }
     let done = dir.join("check.json");
-    if done.is_file() && !matches!(state(dir)?["check"].as_str(), Some("error" | "damaged")) { return Ok(()); }
+    if gb_core::file_access::is_file(&done) && !matches!(state(dir)?["check"].as_str(), Some("error" | "damaged")) { return Ok(()); }
     let t = Instant::now();
     let mut result = checked(dir).unwrap_or_else(|e| json!({"status": "error", "error": format!("{e:#}")}));
+    if let Some(message) = gb_core::file_access::denied() { result = json!({"status":"error","error":message}); }
     // The process that checked it, which may be newer than the one that kept it.
     result["engine"] = json!(ENGINE);
     result["seconds"] = json!(t.elapsed().as_secs_f64().round());
@@ -289,7 +290,7 @@ fn checked(dir: &Path) -> Result<Value> {
             .map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"]})).collect::<Vec<_>>()});
         files["references"] = json!(LOCK);
         files["comparison"] = json!("reference/comparison.json");
-        if dir.join("reference/sheet.png").is_file() { files["comparisonSheet"] = json!("reference/sheet.png"); }
+        if gb_core::file_access::is_file(dir.join("reference/sheet.png")) { files["comparisonSheet"] = json!("reference/sheet.png"); }
     }
     let mut standard = version["standard"].clone();
     if let Some(folder) = standard["folder"].as_str() {
@@ -303,7 +304,7 @@ fn checked(dir: &Path) -> Result<Value> {
     if !held.is_null() { out["reference"] = held; }
     if !version["standardUnavailable"].is_null() { standard = json!({"unavailable": version["standardUnavailable"]}); }
     if !standard.is_null() { out["standard"] = standard; }
-    for (k, file) in files.as_object().unwrap() { out["sha256"][k] = json!(sha(&fs::read(dir.join(file.as_str().unwrap()))?)); }
+    for (k, file) in files.as_object().unwrap() { out["sha256"][k] = json!(sha(&gb_core::file_access::read(dir.join(file.as_str().unwrap()))?)); }
     // The views that were compared with, even if someone changed the file since: then the version shows as damaged.
     if !files["references"].is_null() { out["sha256"]["references"] = version["referencesSha256"].clone(); }
     match before {
@@ -341,7 +342,7 @@ fn against_references(lock: &Value, dir: &Path, recipe: &Recipe, glb: &Path, rep
         None => None,
         Some(b) => {
             let old = b.join("reference/comparison.json");
-            let old = if old.is_file() { read(&old)? } else { Value::Null };
+            let old = if gb_core::file_access::is_file(&old) { read(&old)? } else { Value::Null };
             if old["lockId"] == lock_id(lock).as_str() { Some(old) } else {
                 let files = read(&b.join("check.json"))?["files"].take();
                 let file = |k: &str| b.join(files[k].as_str().unwrap_or(""));
@@ -354,8 +355,9 @@ fn against_references(lock: &Value, dir: &Path, recipe: &Recipe, glb: &Path, rep
 
 /// Start checking a version in a process of its own, which outlives this one.
 fn spawn(dir: &Path) -> Result<()> {
-    let log = File::create(dir.join("check.log"))?;
+    let log = gb_core::file_access::create(dir.join("check.log"))?;
     let mut c = std::process::Command::new(std::env::current_exe()?);
+    gb_core::file_access::worker_command(&mut c)?;
     c.args(["keep", "--check"]).arg(dir).stdin(std::process::Stdio::null()).stdout(log.try_clone()?).stderr(log);
     // Ctrl-C in the terminal stops the editing command, not the check.
     #[cfg(unix)]
@@ -370,7 +372,7 @@ pub fn keep(recipe: &Path, a: &Args) -> Result<Value> {
     let (dir, new) = fix(recipe, a)?;
     let before = state(&dir)?;
     if new || matches!(before["check"].as_str(), Some("interrupted" | "error" | "damaged")) {
-        if !new { let _ = fs::remove_file(dir.join("check.json")); }
+        if !new { let _ = gb_core::file_access::remove_file(dir.join("check.json")); }
         if a.flag("wait") { check(&dir)?; } else { spawn(&dir)?; }
     }
     let mut s = if a.flag("wait") { wait(&dir)? } else { state(&dir)? };
@@ -390,14 +392,14 @@ fn wait(dir: &Path) -> Result<Value> {
 pub fn kept(recipe: &Path, a: &Args) -> Result<Value> {
     let root = folder(recipe, a.get("out"));
     // Nothing kept yet, so nothing to tell apart.
-    let source = if root.exists() { source(recipe, &root)? } else { String::new() };
+    let source = if gb_core::file_access::exists(&root) { source(recipe, &root)? } else { String::new() };
     let all = versions(&root, &source)?;
     if let Some(to) = a.get("deliver") { return deliver(recipe, &all, a.get("id"), Path::new(to), a); }
     let decide = ["reject", "override", "restore"].into_iter().filter(|k| a.flag(k)).collect::<Vec<_>>();
     ensure!(decide.len() < 2, "choose one of --reject, --override and --restore");
     if a.get("id").is_none() && decide.is_empty() {
         if a.flag("wait") { for v in &all { wait(v)?; } }
-        let live = fs::read(recipe).map(|b| sha(&b)).unwrap_or_default();
+        let live = gb_core::file_access::read(recipe).map(|b| sha(&b)).unwrap_or_default();
         let (mut rows, mut at) = (vec![], Value::Null);
         for v in &all {
             let s = state(v)?;
@@ -437,7 +439,7 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     let dir = match id {
         Some(id) => named(all, id, recipe)?,
         None => {
-            let live = sha(&fs::read(recipe).with_context(|| recipe.display().to_string())?);
+            let live = sha(&gb_core::file_access::read(recipe).with_context(|| recipe.display().to_string())?);
             let same = |v: &&PathBuf| read(&v.join("version.json")).is_ok_and(|x| x["recipeSha256"] == live.as_str());
             all.iter().rev().find(same).cloned().with_context(|| format!("{} was edited since it was last kept; keep it first, or name a version with --id", recipe.display()))?
         }
@@ -446,20 +448,20 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     let name = s["id"].as_str().unwrap_or("").to_string();
     ensure!(s["finished"] == true, "version {name} isn't finished: its check is {}{}. See `kept {} --id {name}`", s["check"].as_str().unwrap_or(""),
         if s["decision"]["is"] == "rejected" { " and it was rejected" } else { "" }, recipe.display());
-    ensure!(!to.exists() || fs::read_dir(to)?.next().is_none(), "{} already has something in it; choose a new folder", to.display());
+    ensure!(!gb_core::file_access::exists(to) || gb_core::file_access::read_dir(to)?.next().is_none(), "{} already has something in it; choose a new folder", to.display());
     let (version, check) = (read(&dir.join("version.json"))?, read(&dir.join("check.json"))?);
-    fs::create_dir_all(to)?;
+    gb_core::file_access::create_dir_all(to)?;
     // The bytes that are hashed are the bytes that are written.
     let mut files = serde_json::Map::new();
     let mut put = |kind: &str, name: String, b: &[u8]| -> Result<()> {
-        fs::write(to.join(&name), b)?;
+        gb_core::file_access::write(to.join(&name), b)?;
         files.insert(kind.into(), json!({"file": name, "sha256": sha(b)}));
         Ok(())
     };
     put("recipe", "recipe.json".into(), &bytes(&dir, &version)?)?;
     for (kind, file) in check["files"].as_object().into_iter().flatten() {
         let from = dir.join(file.as_str().unwrap_or(""));
-        let b = fs::read(&from)?;
+        let b = gb_core::file_access::read(&from)?;
         ensure!(check["sha256"][kind] == sha(&b).as_str(), "{} was changed after it was checked", from.display());
         let name = match kind.as_str() { "references" => LOCK.into(), "comparison" => "reference.json".into(), "comparisonSheet" => "reference.png".into(), "standard" => "standard.png".into(), "sheet" => "sheet.png".into(),
             _ => from.file_name().unwrap().to_string_lossy().into_owned() };
@@ -474,7 +476,7 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
         let mp4 = to.join("review.mp4");
         render_video(&src, &mp4, &clips, a.get("view").unwrap_or("three_quarter"), a.num("seconds")?.unwrap_or(3.0), 30.0, 960, 540, true)
             .context("the checked files are copied, but the video could not be made; use --no-video to deliver without it")?;
-        files.insert("video".into(), json!({"file": "review.mp4", "sha256": sha(&fs::read(&mp4)?)}));
+        files.insert("video".into(), json!({"file": "review.mp4", "sha256": sha(&gb_core::file_access::read(&mp4)?)}));
     }
     out["files"] = files.into();
     // Written last, so a delivery that stopped half way is never taken for a whole one.
@@ -490,10 +492,10 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
 fn restore(recipe: &Path, dir: &Path, root: &Path) -> Result<Value> {
     let text = bytes(dir, &read(&dir.join("version.json"))?)?;
     let mut saved = Value::Null;
-    if let Ok(live) = fs::read(recipe) {
+    if let Ok(live) = gb_core::file_access::read(recipe) {
         if live != text {
             let to = root.join("replaced");
-            fs::create_dir_all(&to)?;
+            gb_core::file_access::create_dir_all(&to)?;
             let to = to.join(format!("{}.json", &sha(&live)[..16]));
             replace(&to, &live)?;
             saved = json!(to.display().to_string());

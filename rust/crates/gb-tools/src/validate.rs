@@ -91,6 +91,7 @@ fn tools_dir() -> Option<PathBuf> {
 /// Khronos validator on a written file (None when unavailable).
 pub fn khronos(path: &Path) -> Option<Value> {
     let dir = tools_dir()?;
+    gb_core::file_access::path(path, false).ok()?;
     let out = std::process::Command::new("node").arg(dir.join("validate.mjs")).arg(path).output().ok()?;
     if !out.status.success() { return Some(json!({"validator": "Khronos validator failed", "errors": 1, "warnings": 0, "messages": [String::from_utf8_lossy(&out.stderr).to_string()]})); }
     serde_json::from_slice(&out.stdout).ok()
@@ -103,9 +104,11 @@ pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
     // MCP server) may share a recipe name.
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = std::env::temp_dir().join(format!("gbv-{}-{n}-{name}", std::process::id()));
-    let kh = std::fs::write(&tmp, bytes).ok().and_then(|_| khronos(&tmp));
-    let _ = std::fs::remove_file(&tmp);
+    let temp = gb_core::file_access::temp_dir();
+    if gb_core::file_access::scoped() { let _ = gb_core::file_access::create_dir_all(&temp); }
+    let tmp = temp.join(format!("gbv-{}-{n}-{name}", std::process::id()));
+    let kh = gb_core::file_access::write(&tmp, bytes).ok().and_then(|_| khronos(&tmp));
+    let _ = gb_core::file_access::remove_file(&tmp);
     match kh {
         Some(mut v) => {
             if !issues.is_empty() {

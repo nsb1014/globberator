@@ -85,7 +85,10 @@ impl ScratchDir {
     pub fn new(parent: &Path) -> io::Result<Self> {
         let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
         create_dir_all(parent)?;
-        let parent = canonicalize(parent)?;
+        // Keep the user's path spelling in the returned filename (notably on
+        // Windows). The parent and each new child are still authorized via
+        // the canonical resolved path by create_dir_all and self::path.
+        let parent = std::path::absolute(parent)?;
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         #[cfg(unix)]

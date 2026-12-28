@@ -233,6 +233,10 @@ fn simultaneous_checks_have_separate_outputs_and_share_results() {
     let glb = |v: &Value| PathBuf::from(v["glb"].as_str().unwrap());
     let (a_glb, b_glb) = (glb(&a), glb(&b));
     assert_ne!(a_glb.parent(), b_glb.parent());
+    // A plain check should not add a Windows verbatim prefix to its JSON path.
+    #[cfg(windows)] if !scratch.to_string_lossy().starts_with(r"\\?\") {
+        assert!(!a_glb.to_string_lossy().starts_with(r"\\?\"));
+    }
     assert_eq!(std::fs::read(&a_glb).unwrap(), std::fs::read(&b_glb).unwrap());
     assert_eq!(found(&a_glb.with_extension("report.json")), found(&b_glb.with_extension("report.json")));
     assert_eq!(a["checks"]["clips"]["result"], "passed");

@@ -868,7 +868,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
-            let scratch = if cmd == "check" && a.get("out").is_none() { Some(gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir())?) } else { None };
+            let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
             let out = match (a.get("out"), &scratch) { (Some(o), _) => PathBuf::from(o), (None, Some(dir)) => dir.path().to_path_buf(), _ => bail!("build needs --out DIR") };
             let result = (|| -> Result<Value> {
                 let recipe = Recipe::load(Path::new(&a.pos[0]))?;

@@ -173,7 +173,9 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     // A clip that is there but cannot be played is reported below, not missing.
     let present: Vec<String> = clips.iter().map(name).collect();
     let (wanted, absent): (Vec<String>, Vec<String>) = expected.iter().cloned().partition(|n| present.contains(n));
-    let validation = crate::validate::validate_bytes(&bytes, path.file_name().and_then(|n| n.to_str()).unwrap_or("file.glb"));
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("file.glb").to_owned();
+    let validation_name = crate::portable_name::names(&[file], "", 210).remove(0);
+    let validation = crate::validate::validate_bytes(&bytes, &validation_name);
     let limits=(validation["errors"]==0).then(||crate::behavior::limits::measure(&promised,None,None));
     promised.glb.json=promises.clone();
     if let Some(a)=promised.glb.json["animations"].as_array_mut(){a.retain(is_promised);}

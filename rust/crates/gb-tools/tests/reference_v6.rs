@@ -715,3 +715,28 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     let voxel = gb_tools::reference::Subject::from_glb(Path::new(kept["files"]["glb"].as_str().unwrap()), 0).unwrap().voxel.unwrap();
     assert!((voxel - big["clay"]["voxel"].as_f64().unwrap()).abs() < 1e-6, "{voxel}");
 }
+
+#[test]
+fn reference_comparison_uses_actual_distinct_overlay_paths_for_equivalent_ids() {
+    use unicode_normalization::UnicodeNormalization;
+    let tmp = scratch("v6-portable-reference-ids");
+    let ids = ["Café", "CAFE\u{301}", "東京"];
+    let refs = references(&tmp, |sources, _| {
+        for (source, id) in sources.iter_mut().zip(ids) { source["id"] = json!(id); }
+    });
+    let result = compare(&refs, &fixture(), "portable", None);
+    let mut keys = std::collections::BTreeSet::new();
+    for id in ids {
+        let row = source(&result, id);
+        assert_eq!(row["status"], "evaluated");
+        for k in ["overlay", "rigOverlay"] {
+            let path = Path::new(row[k].as_str().unwrap());
+            assert_eq!(path.parent(), Some(tmp.join("cmp_portable").as_path()));
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let normalized = name.nfc().flat_map(char::to_uppercase).flat_map(char::to_lowercase).nfc().collect::<String>();
+            assert!(keys.insert(normalized));
+            assert!(std::fs::read(path).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
+    }
+    assert_eq!(keys.len(), 6);
+}

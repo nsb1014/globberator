@@ -80,8 +80,16 @@ pub fn base_name(recipe: &Recipe) -> String {
 
 /// Build and write GLB + sidecar + report (+ textures); optionally run the gates.
 pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Option<&str>, check: bool, textures: bool) -> Result<Value> {
+    let requested = name.map(String::from).unwrap_or_else(|| base_name(recipe));
+    // Check the longest extension before expensive work; all three outputs share the stem.
+    let leaf = crate::portable_name::names(&[requested.clone()], ".report.json", 255).remove(0);
+    let base = leaf.strip_suffix(".report.json").unwrap();
+    if name.is_some() && base != requested {
+        return Err(gb_core::diagnostic::Diagnostic::error("output.invalidName", recipe.name(), "--name",
+            "the requested output stem is not a portable file name",
+            "Choose a shorter portable --name without path separators, trailing dots/spaces or reserved file names, or omit --name").into());
+    }
     let res = crate::build_asset(recipe, opts)?;
-    let base = name.map(String::from).unwrap_or_else(|| base_name(recipe));
     gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
     gb_core::file_access::write(&glb_path, &res.glb)?;
@@ -619,12 +627,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 // one folder per input value.
                 if let Some(dir) = a.get("renders") {
                     let views = a.list("views").unwrap_or_else(|| vec!["side".into(), "top".into()]);
-                    for row in rows.iter_mut().filter(|r| r.get("error").is_none()) {
+                    let stems: Vec<_> = rows.iter().filter(|r| r.get("error").is_none())
+                        .map(|r| format!("{}={}", r["input"].as_str().unwrap(), r["value"].as_f64().unwrap())).collect();
+                    let leaves = crate::portable_name::names(&stems, "", 255);
+                    for (row, leaf) in rows.iter_mut().filter(|r| r.get("error").is_none()).zip(leaves) {
                         let (k, v) = (row["input"].as_str().unwrap().to_string(), row["value"].as_f64().unwrap());
                         let (next, _) = crate::components::apply(&recipe, &preset, a.get("uid"), &json!({k.clone(): v}))?;
                         let src = Source::from_recipe(&Recipe::from_value(next)?, None, false)?;
                         let ra = RenderArgs { width: 600, height: 400, views: views.clone(), ..Default::default() };
-                        let out = Path::new(dir).join(format!("{k}={v}"));
+                        let out = Path::new(dir).join(leaf);
                         row["renders"] = render_views(&src, &out, &ra, "")?["contactSheet"].clone();
                     }
                 }
@@ -836,7 +847,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
             if let Some(out) = a.get("out") {
                 gb_core::file_access::create_dir_all(out)?;
-                let at = Path::new(out).join(format!("{}.check.json", glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file")));
+                let stem = glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_owned();
+                let leaf = crate::portable_name::names(&[stem], ".check.json", 255).remove(0);
+                let at = Path::new(out).join(leaf);
                 gb_core::file_access::write(&at, serde_json::to_string_pretty(&v)?)?;
                 v["report"] = json!(at.display().to_string());
             }

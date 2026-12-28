@@ -390,7 +390,9 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
     let src = Source::Asset { asset, clips: vec![c] };
     let ra = RenderArgs { width: 600, height: 500, ..Default::default() };
     let rows: Vec<&Value> = report["joints"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
-    let strips: Vec<anyhow::Result<String>> = names.par_iter().map(|b| {
+    let stems: Vec<_> = names.iter().map(|b| format!("rom_{b}")).collect();
+    let leaves = crate::portable_name::names(&stems, ".png", 255);
+    let strips: Vec<anyhow::Result<String>> = names.par_iter().zip(leaves.par_iter()).map(|(b, leaf)| {
         let k = index.iter().find(|(n, _)| n == b).ok_or_else(|| anyhow::anyhow!("no swept joint {b}"))?.1;
         let row = rows.iter().find(|r| r["bone"] == b.as_str()).ok_or_else(|| anyhow::anyhow!("no report for {b}"))?;
         let Source::Asset { asset, .. } = &src else { unreachable!() };
@@ -401,7 +403,7 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
             tiles.push((format!("{p} {:+.0}° vol {:+.0}% fold {:.0}%", row["degrees"][p].as_f64().unwrap_or(0.0), -row["loss"][p].as_f64().unwrap_or(0.0) * 100.0, row["folded"][p].as_f64().unwrap_or(0.0) * 100.0), img));
         }
         let sheet = gb_render::contact_sheet(&tiles, 7, Some(&format!("{b}: bend, side, twist")));
-        let f = out.join(format!("rom_{b}.png"));
+        let f = out.join(leaf);
         sheet.save(&f)?;
         Ok(f.display().to_string())
     }).collect();

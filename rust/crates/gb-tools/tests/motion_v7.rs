@@ -716,6 +716,11 @@ fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
     let crops = d["crops"].as_array().unwrap();
     assert_eq!(crops.len(), 5);
     assert!(crops.iter().all(|c| Path::new(c.as_str().unwrap()).is_file()));
+    let expected = ["crop-0-rest.png".to_owned(), format!("crop-1-{}.png", d["bone"].as_str().unwrap()),
+        "crop-2-prev.png".to_owned(), "crop-3-worst.png".to_owned(), "crop-4-next.png".to_owned()];
+    for (file, expected) in crops.iter().zip(expected) {
+        assert_eq!(Path::new(file.as_str().unwrap()).file_name().unwrap().to_str().unwrap(), expected);
+    }
     let samples: Vec<f64> = d["samples"].as_array().unwrap().iter().map(|s| s["time"].as_f64().unwrap()).collect();
     assert!(samples[0] < samples[1] && samples[1] < samples[2] || samples[1] == worst, "{samples:?}");
     // The cause: a weight seam, not the motion or the rest geometry.

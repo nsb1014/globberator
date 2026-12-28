@@ -17,6 +17,7 @@ pub mod check_file;
 pub mod checks;
 pub mod behavior;
 pub mod cmd;
+mod portable_name;
 pub mod diag;
 pub mod playable;
 pub mod rig_edit;

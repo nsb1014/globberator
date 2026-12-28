@@ -427,8 +427,11 @@ pub fn diagnose(
         measured.push(json!({"sample":label,"time":round_dp(times[ti], 4),"regionP95Stretch":round_dp(value, 4)}));
     }
     let mut files = vec![];
-    for (k, (label, img)) in tiles.iter().enumerate() {
-        let f = out.join(format!("crop-{k}-{}.png", label.split([' ', ',']).next().unwrap_or("crop")));
+    let stems: Vec<_> = tiles.iter().enumerate().map(|(k, (label, _))|
+        format!("crop-{k}-{}", label.split([' ', ',']).next().unwrap_or("crop"))).collect();
+    let leaves = crate::portable_name::names(&stems, ".png", 255);
+    for ((_, img), leaf) in tiles.iter().zip(leaves) {
+        let f = out.join(leaf);
         img.save(&f)?;
         files.push(f);
     }

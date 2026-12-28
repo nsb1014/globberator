@@ -335,17 +335,18 @@ fn retry_neighbors(parents: &[Option<usize>], bones: &[usize], intents: &[&Joint
 /// ends of each firm span, on every key in it and between the keys.
 /// Facing is evaluated only for internal solver candidates, not the position
 /// report; final public facing is measured separately after refinement.
-fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, compare_facing: bool) -> (f64, f64, usize, Option<f64>, f64) {
+fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], duration: f64, period: f64, quats: &[Vec<Quat>], trans: &[Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, compare_facing: bool) -> (f64, f64, usize, Option<f64>, f64, f64, f64) {
     let frames = quats.len() - 1;
     let (mut off, mut when, mut keys, mut unsure) = (0f64, 0., 0, None);
     let mut angular = 0f64;
+    let (mut key_off, mut sum_off, mut samples) = (0f64, 0f64, 0usize);
     for &(a, b) in &s.spans {
         let mut times = vec![a, b];
         for f in 0..=2 * frames {
             let t = duration * f as f64 / (2 * frames) as f64;
             if t >= a - 1e-9 && t <= b + 1e-9 { times.push(t); keys += usize::from(f % 2 == 0); }
         }
-        for t in times {
+        for (sample, t) in times.into_iter().enumerate() {
             let x = (t / duration * frames as f64).clamp(0., frames as f64);
             let k = (x as usize).min(frames.max(1) - 1);
             let (u, n) = (x - k as f64, (k + 1).min(frames));
@@ -358,13 +359,19 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
             let hand = pose.world(parents, *h.bones.last().unwrap());
             let miss = len(sub(point(&hand, s.grip), goal));
             if compare_facing {
+                // The two span-end samples precede the regular key/midpoint
+                // lattice. Count the lattice once for persistent drift.
+                if sample>=2 {
+                    sum_off+=miss; samples+=1;
+                    if (x-x.round()).abs()<1e-6 {key_off=key_off.max(miss);}
+                }
                 let wanted = quat_mul(held,s.facing);
                 angular = angular.max(gb_rig::joint_limits::quat_angle(quat_normalize(quat_mul(quat_conj(wanted),hand.1))).to_degrees());
             }
             if miss > off { (off, when) = (miss, t); }
         }
     }
-    (off, when, keys, unsure, angular)
+    (off, when, keys, unsure, angular, key_off, sum_off/samples.max(1) as f64)
 }
 
 
@@ -386,14 +393,15 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
         parents,end,solved.grip,goals[f].unwrap(),solved.length))) { return; }
     let original=quats.to_vec();
     let metric=|qs:&[Vec<Quat>], trans:&[Vec<V3>]| {
-        let (off,_,_,_,ang)=measure(rig,h,solved,parents,duration,period,qs,trans,scales,shapes,true);
+        let (off,_,_,_,ang,key,mean)=measure(rig,h,solved,parents,duration,period,qs,trans,scales,shapes,true);
         let step=h.bones.iter().map(|&b|qs.windows(2).map(|w|gb_rig::joint_limits::quat_angle(
             quat_normalize(quat_mul(quat_conj(w[0][b]),w[1][b])))).fold(0.,f64::max)).collect::<Vec<_>>();
-        (off,ang,step)
+        (off,ang,step,key,mean)
     };
     let old=metric(&original,trans);
     let mut best=old.clone();
-
+    let tolerance=1e-4*solved.length;
+    let key_limit=old.3.max(tolerance)/solved.length;
     let anchor=(0..quats.len()).max_by(|&a,&b| {
         let mut get=|f:usize| {let e=goal_errors(&PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},
             parents,end,solved.grip,goals[f].unwrap(),solved.length); e.0+0.25*e.1};
@@ -407,7 +415,43 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
         }
         goal_errors(pose,parents,end,solved.grip,g,solved.length)
     };
-    for method in 0..3 {
+    // A coupled solve may settle on the wrong side of a joint limit.
+    // A small set of legal local bend seeds can restore the point without
+    // abandoning the nearby temporal pose. Only run on missed keys, never
+    // on good ones or on every exploratory anchor seed.
+    let recover_point=|pose:&mut PoseMut,g:Goal| {
+        let initial=goal_errors(pose,parents,end,solved.grip,g,solved.length);
+        if initial.0<=1e-4 {return initial;}
+        let before=h.bones.iter().map(|&b|pose.q[b]).collect::<Vec<_>>();
+        let mut best_q=None; let mut best_score=f64::INFINITY;
+        let mut tries=0;
+        'local: for (k,_) in h.bones.iter().enumerate().take(h.bones.len()-1) {
+            for axis in axes(intents[k],before[k]) {
+                for d in [-0.12,0.12,-0.35,0.35] {
+                    if tries>=36 {break 'local;}
+                    tries+=1;
+                    for (&b,&q) in h.bones.iter().zip(&before){pose.q[b]=q;}
+                    let q=before[k];let mut seed=vec![QID;h.bones.len()];
+                    seed[k]=quat_normalize(quat_mul(quat_conj(q),quat_mul(quat_axis_angle(axis,d),q)));
+                    // Restore point with the existing projected terminal
+                    // solve. The desired facing remains the wrist target.
+                    solve_inner_mode(pose,parents,&h.bones,&seed,intents,g.aim,solved.grip,g.wrist,solved.length,true,false,false);
+                    let e=goal_errors(pose,parents,end,solved.grip,g,solved.length);
+                    if e.0<=1e-4 {
+                        let change=h.bones.iter().zip(&before).map(|(&b,&q)|gb_rig::joint_limits::quat_angle(
+                            quat_normalize(quat_mul(quat_conj(q),pose.q[b])))).fold(0.,f64::max);
+                        let score=e.1+0.5*change;
+                        if score<best_score {
+                            best_score=score;best_q=Some(h.bones.iter().map(|&b|pose.q[b]).collect::<Vec<_>>());
+                        }
+                    }
+                }
+            }
+        }
+        for (&b,&q) in h.bones.iter().zip(best_q.as_ref().unwrap_or(&before)){pose.q[b]=q;}
+        goal_errors(pose,parents,end,solved.grip,g,solved.length)
+    };
+    'method: for method in 0..3 {
         let mut candidate=original.clone();
         let order=if method==0 {(0..candidate.len()).map(|f|(f,f.checked_sub(1))).collect::<Vec<_>>()}
         else if method==1 {(0..candidate.len()).rev().map(|f|(f,(f+1<candidate.len()).then_some(f+1))).collect()}
@@ -462,6 +506,9 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
                 if anchor_best.0<1e-7 && anchor_best.1<1e-6 {break;}
             }
             candidate[anchor]=anchor_pose;
+            let mut pose=PoseMut{q:&mut candidate[anchor],t:&mut trans[anchor],s:&scales[anchor]};
+            let e=recover_point(&mut pose,goals[anchor].unwrap());
+            if e.0>key_limit+1e-7 {continue 'method;}
             (0..anchor).rev().map(|f|(f,Some(f+1))).chain((anchor+1..candidate.len()).map(|f|(f,Some(f-1)))).collect()
         };
         for (f,neighbor) in order {
@@ -470,10 +517,18 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
                 h.bones.iter().map(|&b|quat_normalize(quat_mul(quat_conj(candidate[f][b]),candidate[n][b]))).collect()
             }};
             let mut pose=PoseMut{q:&mut candidate[f],t:&mut trans[f],s:&scales[f]};
-            refine(&mut pose,&seed,g);
+            let e=refine(&mut pose,&seed,g);
+            let e=if e.0>1e-4{recover_point(&mut pose,g)}else{e};
+            // This key is now final for this candidate; do not spend time
+            // solving more of a trajectory that already loses the point.
+            if e.0>key_limit+1e-7 {continue 'method;}
         }
         let got=metric(&candidate,trans);
         if got.0<=old.0+1e-7*solved.length && got.1<=old.1+1e-5
+            // A single bad midpoint must not buy a worse keyed grip or
+            // a sustained drift. Position retains numerical solve tolerance.
+            && got.3<=old.3.max(tolerance) && got.4<=old.4+tolerance
+            && got.3<=best.3.max(tolerance) && got.4<=best.4+tolerance
             && got.2.iter().zip(&old.2).all(|(a,b)|*a<=*b+1e-6)
             && got.0<=best.0+1e-7*solved.length && got.1<=best.1+1e-5
             && (got.0+1e-7*solved.length<best.0 || got.1+1e-5<best.1) {
@@ -627,7 +682,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys, unsure, _) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()), false);
+        let (off, when, keys, unsure, _, _, _) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()), false);
         let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }

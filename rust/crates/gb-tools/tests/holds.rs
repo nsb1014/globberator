@@ -565,8 +565,7 @@ fn final_facing_measures_copy_not_the_source_and_leaves_position_gate_alone() {
     }
 }
 
-#[test]
-fn tight_turn_hold_chooses_a_coherent_legal_span() {
+fn tight_turn_recipe(turn:[f64;3])->Value {
     let mut r:Value=serde_json::from_str(include_str!("fixtures/bodies/walker.json")).unwrap();
     let rest=[0.127251564246059,0.052739738138370776,0.12438184555869385];
     r["expectations"]=json!({});
@@ -580,9 +579,14 @@ fn tight_turn_hold_chooses_a_coherent_legal_span() {
     }
     r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":2,"loop":false,"ground":false,
         "tracks":{"bone:guide.translation":[[0,0,0,0],[0.5,0.05,0.18,0.10],[1,-0.04,0.25,0.16],[1.5,0.03,0.14,0.2],[2,0,0,0]],
-            "bone:guide.rotation":[[0,0,0,0],[1,0,20,0],[2,0,0,0]],"bone:pelvis.rotation":[[0,0,0,0],[1,0,6,0],[2,0,0,0]]},
+            "bone:guide.rotation":[[0.,0.,0.,0.],[1.,turn[0],turn[1],turn[2]],[2.,0.,0.,0.]],"bone:pelvis.rotation":[[0,0,0,0],[1,0,6,0],[2,0,0,0]]},
         "ops":[{"id":"h","op":"hold","limb":"fore_L","to":"bone:guide","at":rest,"start":0,"end":2,"turn":true}]}}});
-    let c=build(r).unwrap();
+    r
+}
+
+#[test]
+fn tight_turn_hold_chooses_a_coherent_legal_span() {
+    let c=build(tight_turn_recipe([0.,20.,0.])).unwrap();
     let names=["chest","fore_upper_L","fore_lower_L","fore_pastern_L","fore_paw_L"];
     let angle=|a:[V3;3],b:[V3;3]|((a.iter().zip(b).map(|(&a,b)|dot(norm(a),norm(b))).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
     let relative=|a:[V3;3],p:[V3;3]|a.map(|axis|p.map(|v|dot(norm(axis),norm(v))));
@@ -612,4 +616,32 @@ fn tight_turn_hold_chooses_a_coherent_legal_span() {
     let time=h["finalTurnWorstAt"].as_f64().unwrap();
     let at=angle(initial,relative(c.at("fore_paw_L",time).1,c.at("guide",time).1));
     assert!((report-max_angle).abs()<0.01 && (report-at).abs()<0.01,"reported {report} at {time}, actual {at}, sampled {max_angle}");
+}
+
+#[test]
+fn tight_facing_retry_preserves_every_held_key_and_avoids_persistent_drift() {
+    // These targets deliberately press against tight twist and swing limits.
+    // The original point-first solve reaches their keys even when its facing
+    // or interpolation is poor. A candidate must not buy facing by drifting.
+    for (turn, improve) in [([0.,-40.,0.],true),([20.,0.,0.],false)] {
+        let c=build(tight_turn_recipe(turn)).unwrap();
+        let joints=["fore_upper_L","fore_lower_L","fore_pastern_L","fore_paw_L"];
+        let length:f64 = joints.windows(2).map(|n|len(sub(c.rest(n[1]),c.rest(n[0])))).sum();
+        let initial=sub(c.at("fore_paw_L",0.).0,c.at("guide",0.).0);
+        let mut peak=0f64;let mut sum=0f64;let mut beyond=0;
+        for k in 0..=120 {
+            let t=k as f64/60.;
+            let point=len(sub(sub(c.at("fore_paw_L",t).0,c.at("guide",t).0),initial));
+            if k%2==0 {
+                assert!(point<=length*1e-4+1e-6,"turn {turn:?}, key {t}: point miss {point} m");
+            }
+            peak=peak.max(point);sum+=point;
+            beyond+=usize::from(point>0.001);
+        }
+        assert!(sum/121. < 0.00035 && beyond<=2,"turn {turn:?}: persistent drift avg={} m, count={beyond}",sum/121.);
+        if improve {
+            assert!(peak<0.001,"recoverable point path still jumps: {peak} m");
+            assert!(c.row[0]["finalTurnErrorDegrees"].as_f64().unwrap()<50.,"recovered path should also improve facing: {:?}",c.row[0]);
+        }
+    }
 }

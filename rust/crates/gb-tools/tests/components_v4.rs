@@ -169,6 +169,9 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
     for row in res["samples"].as_array().unwrap() {
         let sheet = PathBuf::from(row["renders"].as_str().unwrap_or_else(|| panic!("{row}")));
         assert!(sheet.is_file() && sheet.starts_with(&renders), "{row}");
+        assert_eq!(sheet.parent().unwrap().file_name().unwrap().to_str().unwrap(),
+            format!("{}={}", row["input"].as_str().unwrap(), row["value"].as_f64().unwrap()));
+        assert_eq!(sheet.file_name().unwrap().to_str().unwrap(), "contact_sheet.png");
     }
     let forward = &res["inputs"]["forward"]["tested"];
     let samples: Vec<(f64, bool)> = forward["samples"].as_array().unwrap().iter().map(|s| (s["value"].as_f64().unwrap(), s["pass"] == true)).collect();

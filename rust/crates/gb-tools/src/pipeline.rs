@@ -190,6 +190,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
 
     let name = asset.name.clone();
     let mut textures = BTreeMap::new();
+    let mut texture_files = BTreeMap::new();
     let mut game_report = Value::Null;
     let mut lods_out = vec![];
     let (meshes, material, lods_summary) = if opts.dense {
@@ -233,9 +234,12 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let t_bake = tb.elapsed().as_millis() as u64;
         let tex = |kind: &str| format!("{name}_{kind}");
         let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
-        textures.insert(format!("{}.png", tex("basecolor")), bc.clone());
-        textures.insert(format!("{}.png", tex("normal")), nm.clone());
-        textures.insert(format!("{}.png", tex("orm")), orm.clone());
+        let kinds = [("basecolor", &bc), ("normal", &nm), ("orm", &orm)];
+        let leaves = crate::portable_name::names(&kinds.map(|(kind, _)| tex(kind)), ".png", 255);
+        for ((kind, bytes), leaf) in kinds.into_iter().zip(leaves) {
+            texture_files.insert(kind, leaf.clone());
+            textures.insert(leaf, bytes.clone());
+        }
         let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3})).collect();
         let mut tex_report = json!({"size": maps.size});
         for (k, v) in maps.stats.as_object().unwrap() { tex_report[k] = v.clone(); }
@@ -281,7 +285,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     drop(connection_views);
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense { json!({"vertexColors": true}) } else {
-        json!({"baseColor": format!("{name}_basecolor.png"), "normal": format!("{name}_normal.png"), "orm": format!("{name}_orm.png"),
+        json!({"baseColor": texture_files["basecolor"], "normal": texture_files["normal"], "orm": texture_files["orm"],
                "textureSize": opts.texture, "normalConvention": "glTF / OpenGL (+Y green)", "ormChannels": "R occlusion, G roughness, B metalness"})
     };
     // `clayVoxelM` lets `check --glb` judge gaps between pieces as `check` does.
@@ -324,7 +328,9 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
-    let validation = crate::validate::validate_bytes(&glb, &format!("{}.glb", name));
+    // The validator adds its own prefix; leave room without changing its temp-file lifecycle.
+    let validation_name = crate::portable_name::names(&[name.clone()], ".glb", 210).remove(0);
+    let validation = crate::validate::validate_bytes(&glb, &validation_name);
     let export_ms = t_export.elapsed().as_millis() as u64;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();

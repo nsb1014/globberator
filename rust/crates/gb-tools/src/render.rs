@@ -229,11 +229,24 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     gb_core::file_access::create_dir_all(out)?;
     let mut files = vec![];
     let mut tiles = vec![];
+    let mut stems = vec![];
+    // Reserve the contact sheet first in case a view has the same name.
+    if a.clip.is_none() { stems.push(format!("{prefix}contact_sheet")); }
+    for view in &a.views {
+        if let Some(c) = &a.clip {
+            stems.extend((0..a.frames).map(|i| format!("{prefix}{view}_{c}_{i:02}")));
+            stems.push(format!("{prefix}{view}_{c}_strip"));
+        } else {
+            stems.push(format!("{prefix}{view}{}", a.heat_bone.as_ref().map(|b| format!("_{b}")).unwrap_or_default()));
+        }
+    }
+    let mut leaves = crate::portable_name::names(&stems, ".png", 255).into_iter();
+    let sheet_leaf = if a.clip.is_none() { leaves.next() } else { None };
     for view in &a.views {
         match &a.clip {
             None => {
                 let img = render_one(src, view, None, 0.0, a)?;
-                let f = out.join(format!("{prefix}{view}{}.png", a.heat_bone.as_ref().map(|b| format!("_{b}")).unwrap_or_default()));
+                let f = out.join(leaves.next().unwrap());
                 img.save(&f)?;
                 files.push(f.display().to_string());
                 tiles.push((view.clone(), img));
@@ -244,14 +257,14 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 for i in 0..a.frames {
                     let t = d * i as f64 / a.frames as f64;
                     let img = render_one(src, view, Some(c), t, a)?;
-                    let f = out.join(format!("{prefix}{view}_{c}_{i:02}.png"));
+                    let f = out.join(leaves.next().unwrap());
                     img.save(&f)?;
                     files.push(f.display().to_string());
                     strip.push((format!("{c} {:.2}s", t), img));
                 }
                 let small: Vec<(String, Image)> = strip.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
                 let sheet = contact_sheet(&small, small.len().min(4), Some(&format!("{view} / {c}")));
-                let f = out.join(format!("{prefix}{view}_{c}_strip.png"));
+                let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
                 files.push(f.display().to_string());
             }
@@ -261,7 +274,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     if !tiles.is_empty() {
         let small: Vec<(String, Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
         let sheet = contact_sheet(&small, 3.min(small.len()), None);
-        let f = out.join(format!("{prefix}contact_sheet.png"));
+        let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
     }

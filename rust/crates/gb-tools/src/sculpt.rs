@@ -432,9 +432,13 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
     let f = out.join("displacement_sheet.png");
     sheet.save(&f)?;
     files.push(f.display().to_string());
-    for e in &asset.layout.sculpt_entries {
-        if only.is_some_and(|id| e.name != id && e.name.trim_end_matches("_L").trim_end_matches("_R") != id) { continue; }
-        let Some(op) = asset.layout.sculpt.iter().find(|s| s.name == e.name) else {
+    let selected: Vec<_> = asset.layout.sculpt_entries.iter()
+        .filter(|e| only.is_none_or(|id| e.name == id || e.name.trim_end_matches("_L").trim_end_matches("_R") == id))
+        .map(|e| (e, asset.layout.sculpt.iter().find(|s| s.name == e.name))).collect();
+    let stems: Vec<_> = selected.iter().filter(|(_, op)| op.is_some()).map(|(e, _)| format!("op_{}", e.name)).collect();
+    let mut leaves = crate::portable_name::names(&stems, ".png", 255).into_iter();
+    for (e, op) in selected {
+        let Some(op) = op else {
             rows.push(json!({"name": e.name, "enabled": false}));
             continue;
         };
@@ -466,7 +470,7 @@ pub fn preview(recipe: &Recipe, out: &std::path::Path, only: Option<&str>, voxel
         ];
         let small: Vec<(String, gb_render::Image)> = tiles.into_iter().map(|(l, i)| (l, i.downsample(2))).collect();
         let sheet = contact_sheet(&small, 4, Some(&format!("{} ({})", e.name, e.op)));
-        let f = out.join(format!("op_{}.png", e.name));
+        let f = out.join(leaves.next().unwrap());
         sheet.save(&f)?;
         files.push(f.display().to_string());
         rows.push(json!({"name": e.name, "op": e.op, "path": e.path, "maxDisplacement": round_dp(local, 6), "sheet": f.display().to_string()}));

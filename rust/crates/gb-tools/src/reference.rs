@@ -832,9 +832,12 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
                 subject.units["space"].as_str().unwrap_or("unknown"), subject.units["reason"].as_str().unwrap_or(""))}));
     }
     let mismatch = json!({"status": "unevaluated", "code": "reference.units", "reason": format!("the subject's units ({}) do not match the lock's ({lock_space})", subject.units["space"].as_str().unwrap_or("unknown"))});
-    for s in &m.sources {
+    let stems: Vec<_> = m.sources.iter().flat_map(|s| [format!("overlay_{}", s.id), format!("rig_{}", s.id)]).collect();
+    let leaves = crate::portable_name::names(&stems, ".png", 255);
+    for (s, names) in m.sources.iter().zip(leaves.chunks_exact(2)) {
+        let (overlay, rig) = (&names[0], &names[1]);
         let row = if units_ok { &lock["sources"][&s.id] } else { &mismatch };
-        let (v, f, tile) = compare_source(&dir, s, row, subject, a)?;
+        let (v, f, tile) = compare_source(&dir, s, row, subject, a, (overlay, rig))?;
         findings.extend(f);
         if let Some(t) = tile { tiles.push(t); }
         sources.push(v);
@@ -892,7 +895,7 @@ fn severity(s: &SourceSpec, hard: bool) -> &'static str {
 }
 
 #[allow(clippy::type_complexity)]
-fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a: &CompareArgs) -> Result<(Value, Vec<Value>, Option<(String, Image)>)> {
+fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a: &CompareArgs, files: (&str, &str)) -> Result<(Value, Vec<Value>, Option<(String, Image)>)> {
     let mut base = json!({"id": s.id, "role": s.role, "approved": s.approved, "confidence": s.confidence, "provenance": s.provenance,
         "view": s.camera.view, "holdout": s.holdout, "pose": s.pose, "note": s.note});
     let checks_unevaluated = |why: &str| -> Value { json!(s.checks.iter().map(|c| check_row(s, c).as_object().cloned().map(|mut r| {
@@ -968,7 +971,7 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
         lms.push(r);
     }
     let mut f: Vec<Value> = vec![];
-    let evidence = a.out.map(|o| o.join(format!("overlay_{}.png", s.id)));
+    let evidence = a.out.map(|o| o.join(files.0));
     let mut push = |mut x: Value| {
         x["source"] = json!(s.id); x["view"] = json!(s.camera.view); x["role"] = json!(s.role); x["holdout"] = json!(s.holdout);
         if let Some(e) = &evidence { x["evidence"] = json!(e); }
@@ -1093,8 +1096,8 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
     }
     let tile = a.out.map(|o| -> Result<(String, Image)> {
         let img_o = overlay(&img, &ras, &lms, &outlines);
-        img_o.save(&o.join(format!("overlay_{}.png", s.id)))?;
-        if subject.dominant.is_some() { rig_overlay(&img, &ras, &t, subject).save(&o.join(format!("rig_{}.png", s.id)))?; }
+        img_o.save(&o.join(files.0))?;
+        if subject.dominant.is_some() { rig_overlay(&img, &ras, &t, subject).save(&o.join(files.1))?; }
         let name = if s.id == s.camera.view { s.id.clone() } else { format!("{} ({})", s.id, s.camera.view) };
         Ok((format!("{name}{}", if s.holdout { " held out" } else { "" }), fit(&img_o, 480, 360)))
     }).transpose()?;
@@ -1110,8 +1113,8 @@ fn compare_source(dir: &Path, s: &SourceSpec, row: &Value, subject: &Subject, a:
     base["legacyProfile"] = legacy;
     base["checks"] = json!(checks);
     if let Some(o) = a.out {
-        base["overlay"] = json!(o.join(format!("overlay_{}.png", s.id)));
-        if subject.dominant.is_some() { base["rigOverlay"] = json!(o.join(format!("rig_{}.png", s.id))); }
+        base["overlay"] = json!(o.join(files.0));
+        if subject.dominant.is_some() { base["rigOverlay"] = json!(o.join(files.1)); }
     }
     Ok((base, f, tile))
 }
@@ -1453,15 +1456,17 @@ pub fn render_reference(subject: &Subject, view: &str, px_per_unit: f64, pad: f6
         labels.px[i] = label_color(ras.region[i] as u32);
         used.insert(ras.region[i] as u32);
     }
-    let image = out.join(format!("{id}.png"));
+    let leaves = crate::portable_name::names(&[id.to_owned(), format!("{id}_regions")], ".png", 255);
+    let (image_name, regions_name) = (&leaves[0], &leaves[1]);
+    let image = out.join(image_name);
     write_rgba(&image, w, h, &rgba)?;
-    let regions = out.join(format!("{id}_regions.png"));
+    let regions = out.join(regions_name);
     labels.save(&regions)?;
     let labels_json: serde_json::Map<String, Value> = used.iter().map(|&r| (subject.region_name(r), json!({"color": label_color(r), "regions": [subject.region_name(r)]}))).collect();
     Ok(json!({"id": id, "role": "design", "approved": false, "provenance": format!("orthographic render of {}", subject.label), "confidence": "measured",
-        "image": format!("{id}.png"), "camera": {"view": view, "projection": "orthographic"}, "pose": "rest",
+        "image": image_name, "camera": {"view": view, "projection": "orthographic"}, "pose": "rest",
         "calibration": {"scale": px_per_unit, "origin": origin}, "mask": {"mode": "alpha", "threshold": 128},
-        "regions": {"image": format!("{id}_regions.png"), "labels": labels_json}}))
+        "regions": {"image": regions_name, "labels": labels_json}}))
 }
 
 fn label_color(r: u32) -> [u8; 3] {

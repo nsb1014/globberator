@@ -285,7 +285,12 @@ fn checked(dir: &Path) -> Result<Value> {
         // it may be a fair price for a better shape elsewhere.
         if c["checks"]["pass"] != true { failures.push(crate::reference::gate(&c)); }
         let worse: Vec<Value> = j::arr(&c, "findings").iter().filter(|f| ["reference.heldOutRegression", "reference.regression"].iter().any(|k| f["code"] == *k))
-            .map(|f| json!({"view": f["source"], "heldOut": f["code"] == "reference.heldOutRegression", "detail": f["detail"], "overlay": format!("reference/overlay_{}.png", f["source"].as_str().unwrap_or(""))})).collect();
+            .map(|f| {
+                let overlay = j::arr(&c, "sources").iter().find(|s| s["id"] == f["source"])
+                    .and_then(|s| s["overlay"].as_str()).and_then(|p| Path::new(p).strip_prefix(dir.join("reference")).ok())
+                    .and_then(|p| p.file_name()).map(|n| format!("reference/{}", n.to_string_lossy()));
+                json!({"view": f["source"], "heldOut": f["code"] == "reference.heldOutRegression", "detail": f["detail"], "overlay": overlay})
+            }).collect();
         held = json!({"pass": c["checks"]["pass"], "worse": worse, "lockId": c["lockId"], "against": c["against"]["subject"], "views": c["sources"].as_array().into_iter().flatten()
             .map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"]})).collect::<Vec<_>>()});
         files["references"] = json!(LOCK);

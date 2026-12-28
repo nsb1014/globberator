@@ -35,29 +35,15 @@ fn decode(path:&Path,size:[usize;2])->Result<Image>{
     let meta=gb_core::file_access::metadata(path).with_context(||format!("opening explicit PNG {}",path.display()))?;
     ensure!(meta.is_file()&&meta.len()<=MAX_FILE,"reference overlay: PNG must be a local file at most 64 MiB");
     let f=gb_core::file_access::open(path)?;
-    let mut decoder=png::Decoder::new(BufReader::new(f.take(MAX_FILE+1)));
-    decoder.set_transformations(png::Transformations::EXPAND|png::Transformations::STRIP_16);
-    decoder.set_limits(png::Limits{bytes:64*1024*1024});
-    let mut reader=decoder.read_info().context("reference overlay: invalid PNG header")?;
-    ensure!(reader.info().animation_control.is_none(),"reference overlay: expected a still PNG, not animated PNG");
-    let actual=[reader.info().width as usize,reader.info().height as usize];
-    ensure!(actual==size,"reference overlay: PNG dimensions {actual:?} do not match recorded imageSize {size:?}");
-    let n=reader.output_buffer_size();
-    ensure!(n<=MAX_PIXELS*4,"reference overlay: decoded PNG exceeds 64 MiB");
-    let mut data=vec![0;n];
-    let frame=reader.next_frame(&mut data).context("reference overlay: invalid PNG data")?;
-    ensure!([frame.width as usize,frame.height as usize]==size&&frame.bit_depth==png::BitDepth::Eight,"reference overlay: unexpected PNG frame layout");
-    let channels=frame.color_type.samples();
-    ensure!(matches!(frame.color_type,png::ColorType::Rgb|png::ColorType::Rgba|png::ColorType::Grayscale|png::ColorType::GrayscaleAlpha)
-        &&frame.buffer_size()==size[0]*size[1]*channels,"reference overlay: unsupported decoded PNG format");
+    let frame=gb_render::png_input::DecodedPng::read(BufReader::new(f.take(MAX_FILE+1)), gb_render::png_input::PngLimits {
+        expected_size:Some(size), still_only:true, max_decoded_bytes:Some(MAX_PIXELS*4), ..Default::default()
+    })?;
     let mut img=Image::new(size[0],size[1],[255;3]);
-    // Preserve source RGB. Composite transparent pixels on white for the
-    // RGB annotation canvas; the explicit input image is never modified.
-    for (dst,p) in img.px.iter_mut().zip(data[..frame.buffer_size()].chunks_exact(channels)){
-        let alpha=if channels==2||channels==4{p[channels-1] as u32}else{255};
+    // Composite on white only for this RGB annotation canvas.
+    for (dst,p) in img.px.iter_mut().zip(frame.pixels()){
+        let alpha=p[3] as u32;
         for k in 0..3 {
-            let c=p[if channels<=2{0}else{k}] as u32;
-            dst[k]=((c*alpha+255*(255-alpha)+127)/255) as u8;
+            dst[k]=((p[k] as u32*alpha+255*(255-alpha)+127)/255) as u8;
         }
     }
     Ok(img)

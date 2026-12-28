@@ -1,0 +1,90 @@
+//! Normalize one PNG frame to 8-bit samples without changing color space or
+//! compositing alpha. Callers apply their own limits and pixel interpretation.
+use anyhow::{ensure, Context, Result};
+use png::{BitDepth, ColorType};
+use std::io::Read;
+
+#[derive(Default)]
+pub struct PngLimits {
+    pub max_pixels: Option<usize>,
+    /// Bytes in the normalized native layout (gray, gray+alpha, RGB or RGBA).
+    pub max_decoded_bytes: Option<usize>,
+    pub expected_size: Option<[usize; 2]>,
+    pub still_only: bool,
+}
+
+pub struct DecodedPng {
+    pub size: [usize; 2],
+    color: ColorType,
+    data: Vec<u8>,
+}
+
+fn layout(w: usize, h: usize, channels: usize) -> Result<(usize, usize)> {
+    ensure!(w > 0 && h > 0, "PNG dimensions must be nonzero");
+    let pixels = w.checked_mul(h).context("PNG pixel count overflow")?;
+    let bytes = pixels.checked_mul(channels).context("PNG byte count overflow")?;
+    ensure!(bytes <= isize::MAX as usize, "PNG buffer exceeds addressable size");
+    Ok((pixels, bytes))
+}
+
+impl DecodedPng {
+    pub fn read(input: impl Read, limits: PngLimits) -> Result<Self> {
+        let mut decoder = png::Decoder::new(input);
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().context("invalid PNG header")?;
+        let meta = reader.info();
+        let canvas = [meta.width as usize, meta.height as usize];
+        let (color, depth) = reader.output_color_type();
+        ensure!(depth == BitDepth::Eight && color != ColorType::Indexed, "unsupported decoded PNG format");
+        let channels = color.samples();
+        let (pixels, bytes) = layout(canvas[0], canvas[1], channels)?;
+        if let Some(limit) = limits.max_pixels {
+            ensure!(pixels <= limit, "PNG has {pixels} pixels; limit is {limit}");
+        }
+        if let Some(limit) = limits.max_decoded_bytes {
+            ensure!(bytes <= limit, "decoded PNG needs {bytes} bytes; limit is {limit}");
+        }
+        if let Some(expected) = limits.expected_size {
+            ensure!(canvas == expected, "PNG dimensions {canvas:?} do not match expected {expected:?}");
+        }
+        ensure!(!limits.still_only || meta.animation_control.is_none(), "expected a still PNG, not animated PNG");
+        ensure!(reader.output_buffer_size() == bytes, "unexpected decoded PNG canvas layout");
+        let mut data = Vec::new();
+        data.try_reserve_exact(bytes).context("cannot allocate PNG buffer")?;
+        data.resize(bytes, 0);
+        let frame = reader.next_frame(&mut data).context("invalid PNG frame")?;
+        let size = [frame.width as usize, frame.height as usize];
+        // Only consume the PNG's default image: even for an animated PNG
+        // its IDAT image occupies the full IHDR canvas (never a later frame).
+        ensure!(size == canvas && frame.bit_depth == depth && frame.color_type == color &&
+                frame.line_size == size[0] * channels && frame.buffer_size() == bytes,
+                "unexpected decoded PNG first-frame layout");
+        Ok(Self { size, color, data })
+    }
+
+    pub fn has_alpha(&self) -> bool {
+        matches!(self.color, ColorType::GrayscaleAlpha | ColorType::Rgba)
+    }
+
+    pub fn pixels(&self) -> impl ExactSizeIterator<Item = [u8; 4]> + '_ {
+        self.data.chunks_exact(self.color.samples()).map(|p| match p {
+            [g] => [*g, *g, *g, 255],
+            [g, a] => [*g, *g, *g, *a],
+            [r, g, b] => [*r, *g, *b, 255],
+            [r, g, b, a] => [*r, *g, *b, *a],
+            _ => unreachable!("validated 8-bit pixel layout"),
+        })
+    }
+
+    pub fn into_rgba(self) -> Result<(usize, usize, Vec<u8>)> {
+        let [w, h] = self.size;
+        if self.color == ColorType::Rgba {
+            return Ok((w, h, self.data));
+        }
+        let (_, bytes) = layout(w, h, 4)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(bytes).context("cannot allocate PNG RGBA buffer")?;
+        for pixel in self.pixels() { out.extend_from_slice(&pixel); }
+        Ok((w, h, out))
+    }
+}

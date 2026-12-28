@@ -453,8 +453,12 @@ struct RefImage { w: usize, h: usize, fg: Vec<bool>, ignored: Vec<bool>, mode: S
 
 fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> {
     let path = dir.join(image);
-    let (w, h, rgba) = Image::load_png(&gb_core::file_access::read(&path).with_context(|| format!("reference image {}", path.display()))?)?;
-    ensure!(w * h > 0 && w * h <= 32 * 1024 * 1024, "reference image {} must be 1 to 32M pixels", path.display());
+    use gb_render::png_input::{DecodedPng, PngLimits};
+    let read = |p: &Path, limits: PngLimits| {
+        let file = gb_core::file_access::open(p).with_context(|| format!("reference image {}", p.display()))?;
+        DecodedPng::read(std::io::BufReader::new(file), limits).with_context(|| format!("decoding reference image {}", p.display()))?.into_rgba()
+    };
+    let (w, h, rgba) = read(&path, PngLimits { max_pixels: Some(32 * 1024 * 1024), ..Default::default() })?;
     let has_alpha = rgba.chunks_exact(4).any(|p| p[3] < 255);
     let mode = s.mask.as_ref().map(|m| m.mode.clone()).unwrap_or_else(|| if rgba.chunks_exact(4).any(|p| p[3] < 128) { "alpha".into() } else { "dark".into() });
     ensure!(mode != "alpha" || has_alpha, "source {}: no transparency, choose mask mode dark or light", s.id);
@@ -470,7 +474,7 @@ fn load_reference(dir: &Path, s: &SourceSpec, image: &Path) -> Result<RefImage> 
     let (mut labels, mut label_names) = (None, vec![]);
     if let Some(rm) = &s.regions {
         let p = dir.join(&rm.image);
-        let (lw, lh, l) = Image::load_png(&gb_core::file_access::read(&p).with_context(|| format!("region image {}", p.display()))?)?;
+        let (lw, lh, l) = read(&p, PngLimits { max_pixels: Some(32 * 1024 * 1024), expected_size: Some([w, h]), ..Default::default() })?;
         ensure!((lw, lh) == (w, h), "source {}: region image is {lw}x{lh}, the reference {w}x{h}", s.id);
         label_names = rm.labels.keys().cloned().collect();
         let colors: Vec<[u8; 3]> = rm.labels.values().map(|x| x.color).collect();
@@ -1569,6 +1573,34 @@ pub fn gate(c: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_reference_preserves_transparency_and_straight_region_colors() {
+        let dir = std::env::temp_dir().join(format!("gb-png-region-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 3, 1);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_palette(vec![183, 54, 19, 25, 76, 123, 1, 2, 3]);
+            encoder.set_trns(vec![0, 128, 255]);
+            encoder.write_header().unwrap().write_image_data(&[0, 1, 2]).unwrap();
+        }
+        std::fs::write(dir.join("indexed.png"), bytes).unwrap();
+        let spec: SourceSpec = serde_json::from_value(json!({"id":"side","role":"design","provenance":"synthetic",
+            "confidence":"high","camera":{"view":"side"},
+            "regions":{"image":"indexed.png","labels":{"a":{"color":[183,54,19],"regions":["a"]},
+            "b":{"color":[25,76,123],"regions":["b"]}}}})).unwrap();
+        let reference = load_reference(&dir, &spec, Path::new("indexed.png")).unwrap();
+        assert_eq!(reference.mode, "alpha");
+        assert_eq!(reference.fg, [false, true, true]);
+        // Labels use straight stored RGB; transparency controls the source
+        // mask, not the color lookup. Only the annotation canvas uses white.
+        assert_eq!(reference.labels.unwrap(), [0, 1, -1]);
+        std::fs::remove_file(dir.join("indexed.png")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn distance_transform_matches_brute_force() {

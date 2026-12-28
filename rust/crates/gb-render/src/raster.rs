@@ -6,20 +6,29 @@ use gb_core::math::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-pub struct Textures { pub w: usize, pub h: usize, pub base: Vec<[f32; 3]>, pub normal: Option<Vec<[f32; 3]>>, pub occlusion: Option<Vec<f32>> }
+struct TextureMap<T> { w: usize, h: usize, data: Vec<T> }
+
+impl<T: Copy> TextureMap<T> {
+    fn from_png(bytes: &[u8], convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
+        let (w, h, rgba) = Image::load_png(bytes)?;
+        Ok(Self { w, h, data: rgba.chunks_exact(4).map(convert).collect() })
+    }
+    fn texel(&self, u: f64, v: f64) -> T {
+        let x = ((u.clamp(0.0, 1.0) * self.w as f64) as usize).min(self.w - 1);
+        let y = ((v.clamp(0.0, 1.0) * self.h as f64) as usize).min(self.h - 1);
+        self.data[y * self.w + x]
+    }
+}
+
+pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>> }
 
 impl Textures {
     pub fn from_png(base: &[u8], normal: Option<&[u8]>, orm: Option<&[u8]>) -> anyhow::Result<Self> {
-        let (w, h, b) = Image::load_png(base)?;
-        let base = b.chunks_exact(4).map(|p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).collect();
-        let normal = normal.map(Image::load_png).transpose()?.map(|(_, _, n)| n.chunks_exact(4).map(|p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0]).collect());
-        let occlusion = orm.map(Image::load_png).transpose()?.map(|(_, _, o)| o.chunks_exact(4).map(|p| p[0] as f32 / 255.0).collect());
-        Ok(Textures { w, h, base, normal, occlusion })
-    }
-    fn texel<T: Copy>(&self, v: &[T], u: f64, vv: f64) -> T {
-        let x = ((u.clamp(0.0, 1.0) * self.w as f64) as usize).min(self.w - 1);
-        let y = ((vv.clamp(0.0, 1.0) * self.h as f64) as usize).min(self.h - 1);
-        v[y * self.w + x]
+        use anyhow::Context;
+        let base = TextureMap::from_png(base, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color PNG")?;
+        let normal = normal.map(|n| TextureMap::from_png(n, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal PNG")?;
+        let occlusion = orm.map(|o| TextureMap::from_png(o, |p| p[0] as f32 / 255.0)).transpose().context("occlusion PNG")?;
+        Ok(Textures { base, normal, occlusion })
     }
 }
 
@@ -290,10 +299,10 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
             let mut occ = 1.0;
             if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
                 let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
-                albedo = tex.texel(&tex.base, u, v).map(|c| c as f64);
-                if let Some(o) = &tex.occlusion { occ = tex.texel(o, u, v) as f64; }
+                albedo = tex.base.texel(u, v).map(|c| c as f64);
+                if let Some(o) = &tex.occlusion { occ = o.texel(u, v) as f64; }
                 if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
-                    let tn = tex.texel(nm, u, v);
+                    let tn = nm.texel(u, v);
                     let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
                     let tt = norm(sub(t0, scale(n, dot(t0, n))));
                     let bt = scale(cross(n, tt), tg[4 * t[0] as usize + 3] as f64);
@@ -368,4 +377,25 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
         }));
     });
     Image { w: ow, h: oh, px }
+}
+
+#[cfg(test)]
+mod png_maps {
+    use super::*;
+    #[test]
+    fn mixed_resolution_maps_sample_the_same_uv_in_their_own_grid() {
+        fn png(w: usize, h: usize) -> Vec<u8> {
+            let mut image = Image::new(w, h, [0; 3]);
+            for (i, pixel) in image.px.iter_mut().enumerate() { *pixel = [(10 * i) as u8, 128, 255]; }
+            image.png()
+        }
+        let (base, normal, orm) = (png(3, 2), png(1, 4), png(5, 1));
+        let maps = Textures::from_png(&base, Some(&normal), Some(&orm)).unwrap();
+        for (uv, ids) in [([0.6, 0.8], [4, 3, 3]), ([1., 1.], [5, 3, 4]), ([0., 0.], [0, 0, 0])] {
+            let [u, v] = uv;
+            assert_eq!(maps.base.texel(u, v), [srgb_to_lin(10 * ids[0]), srgb_to_lin(128), 1.0]);
+            assert_eq!(maps.normal.as_ref().unwrap().texel(u, v), [(10 * ids[1]) as f32 / 127.5 - 1., 128. / 127.5 - 1., 1.]);
+            assert_eq!(maps.occlusion.as_ref().unwrap().texel(u, v), (10 * ids[2]) as f32 / 255.);
+        }
+    }
 }

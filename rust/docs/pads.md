@@ -1,65 +1,52 @@
 # Rest a body on the ground
 
-A pad is skin that carries weight. Where a clip presses it into the ground, it goes flat and the
-skin beside it bulges out. Use pads for a crawling seal's belly, a sleeping dog's flank or a snake's underside.
-For skin that the creature's own limbs press, use [soft skin](soft.md).
+Use pads to flatten and bulge clay skin where an authored clip presses it below flat ground: a crawling belly, a sleeping flank, or an underside. Use [soft skin](soft.md) for contact from the creature's own limbs. Pads are geometric response, not a ground-pressure or load solver.
 
 ```json
+"rig": {"constraints": {"pelvis": {"type": "hinge", "axis": [1, 0, 0], "min": -30, "max": 30,
+  "translation": [[-0.005, 0.005], [-0.25, 0.3], [-0.15, 0.15]]}}},
 "pads": {"belly": {"depth": 0.04}},
-"motion": {"clips": {"nap": {"length": 4, "ground": true, "tracks": {},
-  "ops": [{"op": "settle", "id": "down", "end": 4, "ramp": 0.8, "tilt": true}]}}}
+"motion": {"clips": {"nap": {"from": "rest", "length": 2, "ground": [[0.1, 2]],
+  "tracks": {"bone:pelvis.translation": [[0, 0, 0.3, 0]], "bone:pelvis.rotation": [[0, -12, 0, 0]]},
+  "ops": [{"op": "settle", "id": "down", "start": 0.1, "end": 2, "ramp": 0.5, "tilt": true}]}}}
 ```
+
+Merge these fields into a blank trunk recipe (retain its rig spine). Declare carrier rotation and translation ranges for the actual body and settle motion.
 
 ## Choose the pad
 
-| Key | Default | What it does |
-| --- | --- | --- |
-| `depth` | required | How far the skin can be pressed in, up to 0.4 of the thickness of the skin it covers. |
-| `mask`, `frame`, `radius`, `protect` | the whole trunk | Which skin, as in [sculpting](sculpting.md). |
-| `falloff` | six voxels, or twice the depth | How far the pad fades out. |
-| `down` | `[0, -1, 0]` | The way the pad faces the ground, in the rest pose. `[1, 0, 0]` is a left flank. |
-| `bulge` | 1 | How much of the flattened volume comes out beside it. 0 is none. |
-| `count` | 4 | Separate stretches along the body, 1 to 16. More follow a crawl's wave better. |
-| `pair` | false | Adds the mirrored side. |
+Lengths in recipe units.
 
-One pad runs along one nearly straight stretch of body. Give a coiled snake several.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `depth` | required | Max indentation, capped at 0.4 of local thickness. |
+| `mask`, `frame`, `radius`, `protect` | whole trunk | Skin selection ([sculpting](sculpting.md)). |
+| `falloff` | 6 voxels or 2× depth | Fade distance. |
+| `down` | [0,-1,0] | Rest-facing direction: [1,0,0] for left flank. |
+| `bulge` | 1 | Share of flattened volume redistributed; 0 none. |
+| `count` | 4 | Separate stretches along body, 1–16. More follow a crawl wave better. |
+| `pair` | false | Mirror mask. |
+
+One pad covers a nearly straight body stretch; use several for curved/coiled bodies.
 
 ## Lower the body onto it
 
-The skin flattens only where the clip takes it below the ground. You can key that, or let a
-`settle` op in the clip's `ops` find the height:
+Key the height yourself, or use a `settle` op:
 
-| Key | Default | What it does |
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `on` | every pad | The pad it rests on, or a list. |
-| `press` | 0.5 | The share of the pad's depth that is pressed in. |
-| `tilt` | false | `true` also pitches the body until its front and rear both rest. Leave it off when the front is held up. |
-| `start`, `end`, `ramp` | the whole clip | When it rests. The ramp lowers the body at the start and raises it at the end, so it can lie down and get up. |
+| `on` | every pad | Pad name or list. |
+| `press` | 0.5 | Fraction of pad depth pressed. |
+| `tilt` | false | Pitch the body to rest both front and rear. |
+| `start`, `end`, `ramp` | whole clip | Seconds for rest interval and lowering/raising ramps. |
 
-- **It works only while the clip is on the ground.** With `"ground": [[1, 2]]` the body comes down from 1 s on, over
-  the op's `ramp`, is up again by 2 s, and is left exactly as posed outside. Start the time when it should begin to
-  go down. A clip with `"ground": false` can't have a `settle` op.
-  Without `ground`, the op itself says the clip is on the ground. An aquatic or airborne action that meets the ground should declare its ground intervals.
-- **It moves the whole body,** after tracks and springs. Pose the legs and spine as they should be when lying.
-- **Holds come after it.** A foot [held](holds.md) to the scene stays there while the body goes down.
-- **It stays down at the clip's ends.** An op that begins with the clip starts at rest, and one that runs to the end
-  has no ramp there. A clip that loops needs both or neither.
-- **Skin where the pad fades out holds nothing up.** If the root of a flipper sinks in, pose the flipper.
-- **It doesn't roll or bend the body.** Key those.
-- **The ground is flat and at height 0.** A pad won't wrap over an edge or a rock.
+- Works only while grounded: `"ground": [[1,2]]` lowers over the ramp from 1 s, raises by 2 s, and leaves pose outside unchanged. `ground:false` disallows settle and flattening; missing ground lets settle declare contact. Declare intervals explicitly for aquatic/airborne motions meeting ground.
+- Settling moves the body after tracks/springs, before scene [holds](holds.md); author legs, spine and roll separately.
+- Starts already down at clip start and stays down if ending at clip end; looping clips need both or neither, not a mismatched seam.
+- Mask fade carries no weight. Pose flippers/limbs if their roots sink. Only flat y=0 ground is supported; no wrapping over rocks or edges.
 
 ## Read the result
 
-Each clip in the report has a `pads` row:
+Clip `pads` row: `pressed` (1 = full depth) and peak time, `touches` share of keys with pad grounded, `stillUnder` residual depth and time. Raise the body or adjust physically appropriate depth. `settled` contains movement and `tiltDeg`; `offTheGround` means the op never intersects grounded time.
 
-- **`pressed`** and `time`: how far on the most flattened stretch was, and when. 1 is the whole depth.
-- **`touches`**: the share of the clip's keys with the pad on the ground.
-- **`stillUnder`**: how far skin is still below the ground, and when. Raise `depth`, or raise the body.
-
-`settled` has how far each `settle` op moved the body, and `tiltDeg`. `offTheGround` means none of the op's time
-is in the clip's `ground` times, so it did nothing.
-
-Pads may overlap. They are worked out together, so skin that two share is lifted only once.
-
-A clip's [`ground`](motion-controls.md) times decide when pads work. With `"ground": false`, nothing is
-flattened. Pads are exported as morph targets, `pad_NAME_1` and on, and only store the skin they move.
+Overlapping pads are evaluated together; shared skin lifts once. Ground intervals ([motion controls](motion-controls.md)) govern pad activity. Export has partial-skin morph targets `pad_NAME_1` onwards, not runtime simulation.

@@ -7,6 +7,11 @@ questions your edit raises:
 globberator check RECIPE --only ground,overlap --clips walk
 ```
 
+Use `--out DIR` to keep a recipe check's files. Without it, each check returns
+its own temporary result. The newest eight finished checks and all results
+from the last hour stay available; a later successful check may clean up older
+ones and stopped checks untouched for a day. Named output folders aren't collected.
+
 | Check | Asks | Worth running after |
 | --- | --- | --- |
 | `clips` | Are the expected clips there, do loops close, and do joints stay in their limits? | A motion edit |

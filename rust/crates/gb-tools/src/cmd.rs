@@ -860,51 +860,56 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "check" if a.flag("list") => {
             // What is already known about this version, without checking it.
             need(a.pos.len() == 1, "check --list takes one RECIPE.json, or nothing")?;
-            let dir = gb_core::file_access::temp_dir().join(format!("globberator-list-{}", std::process::id()));
+            let scratch = gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir())?;
             let mut opts = build_options(&a)?;
             opts.checks = crate::checks::Plan::of(None, false)?.looking();
-            let v = write_build(&Recipe::load(Path::new(&a.pos[0]))?, &opts, &dir, None, true, false);
-            let _ = gb_core::file_access::remove_dir_all(&dir);
-            Ok(json!({"checks": v?["checks"]}))
+            let v = write_build(&Recipe::load(Path::new(&a.pos[0]))?, &opts, scratch.path(), None, true, false)?;
+            Ok(json!({"checks": v["checks"]}))
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
-            let out = match (cmd.as_str(), a.get("out")) { (_, Some(o)) => PathBuf::from(o), ("check", None) => gb_core::file_access::temp_dir().join("globberator-check"), _ => bail!("build needs --out DIR") };
-            let recipe = Recipe::load(Path::new(&a.pos[0]))?;
-            let mut opts = build_options(&a)?;
-            let checking = cmd == "check" || a.flag("check");
-            need(!a.flag("only"), "--only needs the names of checks; check --list shows them")?;
-            need(a.get("only").is_none() || checking && a.get("against").is_none(), "--only works with check, and without --against, which compares whole checks")?;
-            opts.checks = if checking { crate::checks::Plan::of(a.list("only"), a.flag("fresh"))? } else { crate::checks::Plan::none() };
-            need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
-            // Read first: the earlier check may be in the folder this one writes to.
-            let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
-            let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
-            if cmd == "check" {
-                let report: Value = read_json(v["report"].as_str().unwrap())?;
-                if let Some(earlier) = &earlier {
-                    let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
-                    return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "glb": v["glb"], "report": v["report"]}));
+            let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
+            let out = match (a.get("out"), &scratch) { (Some(o), _) => PathBuf::from(o), (None, Some(dir)) => dir.path().to_path_buf(), _ => bail!("build needs --out DIR") };
+            let result = (|| -> Result<Value> {
+                let recipe = Recipe::load(Path::new(&a.pos[0]))?;
+                let mut opts = build_options(&a)?;
+                let checking = cmd == "check" || a.flag("check");
+                need(!a.flag("only"), "--only needs the names of checks; check --list shows them")?;
+                need(a.get("only").is_none() || checking && a.get("against").is_none(), "--only works with check, and without --against, which compares whole checks")?;
+                opts.checks = if checking { crate::checks::Plan::of(a.list("only"), a.flag("fresh"))? } else { crate::checks::Plan::none() };
+                need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
+                // Read first: the earlier check may be in the folder this one writes to.
+                let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
+                let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
+                if cmd == "check" {
+                    let report: Value = read_json(v["report"].as_str().unwrap())?;
+                    if let Some(earlier) = &earlier {
+                        let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
+                        return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "glb": v["glb"], "report": v["report"]}));
+                    }
+                    if let Some(lock) = a.get("references") {
+                        // The exported GLB's top LOD against the locked references.
+                        let lock = read_json(lock)?;
+                        let glb = PathBuf::from(v["glb"].as_str().context("check wrote no GLB")?);
+                        let subject = crate::reference::Subject::from_glb(&glb, 0)?;
+                        let dir = out.join("reference");
+                        // Design proportions as the build measured them, before export scaling.
+                        let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None,
+                            measured: report.get("restProportions").map(|p| (p, "the delivered build, before export scaling")),
+                            reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
+                        let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
+                        gates.push(crate::reference::gate(&c));
+                        // Null when nothing failed but not every check ran.
+                        let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
+                        return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
+                    }
+                    return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
                 }
-                if let Some(lock) = a.get("references") {
-                    // The exported GLB's top LOD against the locked references.
-                    let lock = read_json(lock)?;
-                    let glb = PathBuf::from(v["glb"].as_str().context("check wrote no GLB")?);
-                    let subject = crate::reference::Subject::from_glb(&glb, 0)?;
-                    let dir = out.join("reference");
-                    // Design proportions as the build measured them, before export scaling.
-                    let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None,
-                        measured: report.get("restProportions").map(|p| (p, "the delivered build, before export scaling")),
-                        reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
-                    let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
-                    gates.push(crate::reference::gate(&c));
-                    // Null when nothing failed but not every check ran.
-                    let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
-                    return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
-                }
-                return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
-            }
-            Ok(v)
+                Ok(v)
+            })();
+            // The caller may inspect the successful check's returned files.
+            if result.is_ok() { if let Some(scratch) = scratch { scratch.persist(); } }
+            result
         }
         "keep" => {
             if let Some(dir) = a.get("check") { crate::keep::check(Path::new(dir))?; return Ok(Value::Null); }

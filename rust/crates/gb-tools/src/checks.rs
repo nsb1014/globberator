@@ -9,7 +9,7 @@ use gb_rig::Asset;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -92,10 +92,18 @@ impl Plan {
 
     fn known(&self, name: &str, key: &str) -> Option<(Value, f64)> {
         if self.fresh { return None; }
-        let v: Value = serde_json::from_slice(&gb_core::file_access::read(self.file(name, key)?).ok()?).ok()?;
+        let at = self.file(name, key)?;
+        gb_core::file_access::path(at.parent()?, false).ok()?;
+        // The store only contains regular cache files. Do not follow links
+        // or try to parse another kind of entry as a stored result.
+        if !std::fs::symlink_metadata(&at).ok()?.is_file() { return None; }
+        let v: Value = serde_json::from_slice(&gb_core::file_access::read(&at).ok()?).ok()?;
         // Edited, cut short, or the answer to another question under this
         // one's name: work it out again.
-        (v["sha256"] == seal(name, key, &v["result"])).then(|| (v["result"].clone(), v["seconds"].as_f64().unwrap_or(0.0)))
+        let result = v.get("result")?;
+        if !result.is_object() { return None; }
+        let seconds = v["seconds"].as_f64().filter(|s| *s >= 0.)?;
+        (v["check"] == name && v["input"] == key && v["sha256"] == seal(name, key, result)).then(|| (result.clone(), seconds))
     }
 
     fn keep(&self, name: &str, key: &str, result: &Value, seconds: f64) {
@@ -104,14 +112,18 @@ impl Plan {
         let _ = (|| -> std::io::Result<()> {
             let dir = at.parent().unwrap();
             gb_core::file_access::create_dir_all(dir)?;
-            let tmp = at.with_extension(format!("{}.tmp", std::process::id()));
-            gb_core::file_access::write(&tmp, json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string())?;
-            gb_core::file_access::rename(&tmp, &at)?;
-            let mut all: Vec<_> = gb_core::file_access::read_dir(dir)?.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
-            if all.len() > KEPT {
-                all.sort();
-                for (_, p) in &all[..all.len() - KEPT * 3 / 4] { let _ = gb_core::file_access::remove_file(p); }
+            // A different process may be calculating the same answer. Only
+            // complete files are published; each writer owns its staging dir.
+            if std::fs::symlink_metadata(&at).is_ok_and(|m| !m.is_file()) { return Ok(()); }
+            let scratch = gb_core::file_access::ScratchDir::new(dir)?;
+            let tmp = scratch.path().join("result.json");
+            {
+                use std::io::Write;
+                let mut file = gb_core::file_access::create_new(&tmp)?;
+                file.write_all(json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string().as_bytes())?;
             }
+            gb_core::file_access::rename(&tmp, &at)?;
+            prune(dir, KEPT)?;
             Ok(())
         })();
     }
@@ -159,6 +171,29 @@ impl Plan {
 
 }
 
+/// Retention applies to completed cache-entry names only, never another
+/// writer's scratch directory or unrelated files in the cache folder.
+fn cache_entry(path: &Path) -> bool {
+    let Some(stem) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")) else { return false };
+    let Some((name, key)) = stem.split_once('-') else { return false };
+    CHECKS.iter().any(|c| c.name == name && name != "rebuild")
+        && key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn prune(dir: &Path, kept: usize) -> std::io::Result<()> {
+    let mut all: Vec<_> = gb_core::file_access::read_dir(dir)?.filter_map(|e| {
+        let e = e.ok()?;
+        let path = e.path();
+        if !cache_entry(&path) || !e.file_type().ok()?.is_file() { return None; }
+        Some((e.metadata().ok()?.modified().ok()?, path))
+    }).collect();
+    if all.len() > kept {
+        all.sort();
+        for (_, p) in &all[..all.len() - kept * 3 / 4] { let _ = gb_core::file_access::remove_file(p); }
+    }
+    Ok(())
+}
+
 /// Whether every check that a delivery needs has an outcome in this summary,
 /// however it came out. Being asked for is not enough.
 pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
@@ -199,6 +234,25 @@ pub fn file_key(glb: &[u8], recipe: &Recipe) -> String { digest(&[ENGINE.as_byte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retention_only_removes_completed_cache_entries() {
+        let dir = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let pending = gb_core::file_access::ScratchDir::new(dir.path()).unwrap();
+        let unrelated = dir.path().join("notes.txt");
+        let other = dir.path().join("other.json");
+        std::fs::write(&unrelated, b"notes").unwrap();
+        std::fs::write(&other, b"notes").unwrap();
+        std::fs::write(pending.path().join("result.json"), b"pending").unwrap();
+        for n in 0..5 {
+            std::fs::write(dir.path().join(format!("bend-{n:064x}.json")), b"entry").unwrap();
+        }
+        prune(dir.path(), 4).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).filter(|e| cache_entry(&e.path())).count(), 3);
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"notes");
+        assert_eq!(std::fs::read(&other).unwrap(), b"notes");
+        assert_eq!(std::fs::read(pending.path().join("result.json")).unwrap(), b"pending");
+    }
 
     #[test]
     fn region_assignment_is_part_of_shape_cache_identity() {

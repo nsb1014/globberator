@@ -90,7 +90,10 @@ fn tools_dir() -> Option<PathBuf> {
 
 /// Khronos validator on a written file (None when unavailable).
 pub fn khronos(path: &Path) -> Option<Value> {
-    let dir = tools_dir()?;
+    run_khronos(&tools_dir()?, path)
+}
+
+fn run_khronos(dir: &Path, path: &Path) -> Option<Value> {
     gb_core::file_access::path(path, false).ok()?;
     let out = std::process::Command::new("node").arg(dir.join("validate.mjs")).arg(path).output().ok()?;
     if !out.status.success() { return Some(json!({"validator": "Khronos validator failed", "errors": 1, "warnings": 0, "messages": [String::from_utf8_lossy(&out.stderr).to_string()]})); }
@@ -100,15 +103,17 @@ pub fn khronos(path: &Path) -> Option<Value> {
 /// Validate bytes: structural always, Khronos if available.
 pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
     let issues = structural(bytes);
-    // Unique per call: concurrent builds in one process (parallel tests, the
-    // MCP server) may share a recipe name.
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = gb_core::file_access::temp_dir();
-    if gb_core::file_access::scoped() { let _ = gb_core::file_access::create_dir_all(&temp); }
-    let tmp = temp.join(format!("gbv-{}-{n}-{name}", std::process::id()));
-    let kh = gb_core::file_access::write(&tmp, bytes).ok().and_then(|_| khronos(&tmp));
-    let _ = gb_core::file_access::remove_file(&tmp);
+    let kh = (|| {
+        // No scratch export is needed when only structural validation runs.
+        let tools = tools_dir()?;
+        let scratch = gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir()).ok()?;
+        let tmp = scratch.path().join(name);
+        gb_core::file_access::create_new(&tmp).ok().and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(bytes).ok()
+        })?;
+        run_khronos(&tools, &tmp)
+    })();
     match kh {
         Some(mut v) => {
             if !issues.is_empty() {

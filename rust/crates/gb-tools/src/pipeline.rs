@@ -328,7 +328,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
-    // The validator adds its own prefix; leave room without changing its temp-file lifecycle.
+    // Keep the existing portable validator filename.
     let validation_name = crate::portable_name::names(&[name.clone()], ".glb", 210).remove(0);
     let validation = crate::validate::validate_bytes(&glb, &validation_name);
     let export_ms = t_export.elapsed().as_millis() as u64;

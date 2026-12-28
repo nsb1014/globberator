@@ -199,3 +199,47 @@ fn invalid_explicit_launch_folder_explains_the_problem() {
         assert!(error.contains("missing") && error.contains("GLOBBERATOR_PROJECT"), "{error}");
     }
 }
+
+#[test]
+fn simultaneous_servers_keep_separate_check_outputs() {
+    let d = Folders::new("simultaneous");
+    let p = d.project();
+    recipe(&p.join("model.json"));
+    let mut first = Server::run(&p, &[], None);
+    let mut second = Server::run(&p, &[], None);
+    let args = json!({"recipe":"model.json","dense":true,"no_anim":true,"only":"clips","fresh":true});
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| data(&first.ok("check", args.clone())));
+        let b = s.spawn(|| data(&second.ok("check", args.clone())));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let file = |v: &Value| p.join(v["glb"].as_str().unwrap());
+    let (a_glb, b_glb) = (file(&a), file(&b));
+    assert_ne!(a_glb.parent(), b_glb.parent());
+    let scratch = fs::canonicalize(p.join(".globberator/tmp")).unwrap();
+    assert!(a_glb.starts_with(&scratch));
+    assert!(b_glb.starts_with(&scratch));
+    assert_eq!(fs::read(&a_glb).unwrap(), fs::read(&b_glb).unwrap());
+    assert_eq!(a["checks"]["clips"]["result"], b["checks"]["clips"]["result"]);
+    assert_eq!(a["gates"], b["gates"]);
+    let cache = p.join(".globberator/checks");
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    let mut list = args.clone();
+    let obj = list.as_object_mut().unwrap();
+    obj.remove("only");
+    obj.remove("fresh");
+    obj.insert("list".into(), json!(true));
+    let known = data(&second.ok("check", list.clone()));
+    assert_eq!(known["checks"]["clips"]["reused"], "1 of 1");
+    let stored = fs::read_dir(&cache).unwrap().next().unwrap().unwrap().path();
+    fs::write(stored, b"{").unwrap();
+    assert_eq!(data(&first.ok("check", list.clone()))["checks"]["clips"]["result"], "not run");
+    let mut ordinary_args = args;
+    ordinary_args.as_object_mut().unwrap().remove("fresh");
+    let ordinary = data(&first.ok("check", ordinary_args));
+    assert!(ordinary["checks"]["clips"]["reused"].is_null());
+    assert_eq!(fs::read(file(&ordinary)).unwrap(), fs::read(&a_glb).unwrap());
+    assert_eq!(data(&second.ok("check", list))["checks"]["clips"]["reused"], "1 of 1");
+    assert_eq!(fs::read_dir(p.join(".globberator/tmp")).unwrap().count(), 3);
+    first.ok("guide", json!({"topic":"start"}));
+}

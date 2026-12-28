@@ -112,7 +112,7 @@ fn grouped(parts: &[String], rows: &BTreeMap<String, usize>) -> Vec<(String, Vec
 
 impl Shown {
     fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> {
-        let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+        let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
             let glb = GlbAsset::load(&bytes)?;
             let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
@@ -697,7 +697,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         report["comparison"] = json!(comparison);
     }
     if let Some(dir) = out {
-        std::fs::create_dir_all(dir)?;
+        gb_core::file_access::create_dir_all(dir)?;
         if let Some(f) = found.first().filter(|f| !f.row["worst"]["places"].is_null()) {
             let l = drawn.iter().find(|l| l.index == f.level).unwrap();
             let sheet = dir.join("touch.png");
@@ -706,7 +706,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             if a.video { let to = dir.join("touch.mp4"); film(&shown, l, f, &to)?; report["video"] = json!(to); }
         }
         report["report"] = json!(dir.join("touch.json"));
-        std::fs::write(dir.join("touch.json"), crate::jsfmt::pretty(&report) + "\n")?;
+        gb_core::file_access::write(dir.join("touch.json"), crate::jsfmt::pretty(&report) + "\n")?;
     }
     report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
     Ok(report)

@@ -40,12 +40,12 @@ impl Args {
 }
 
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
-fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&std::fs::read_to_string(p).with_context(|| p.to_string())?).with_context(|| format!("{p} is not valid JSON"))?) }
+fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&gb_core::file_access::read_to_string(p).with_context(|| p.to_string())?).with_context(|| format!("{p} is not valid JSON"))?) }
 /// An OPS.json: a list, or `{"ops": [...]}`.
 fn ops_list(v: &Value) -> Vec<Value> { v.as_array().or(v["ops"].as_array()).cloned().unwrap_or_default() }
 fn write_recipe(p: &str, v: &Value) -> Result<()> {
-    if let Some(d) = Path::new(p).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
-    std::fs::write(p, crate::jsfmt::pretty(v) + "\n")?;
+    if let Some(d) = Path::new(p).parent() { if !d.as_os_str().is_empty() { gb_core::file_access::create_dir_all(d)?; } }
+    gb_core::file_access::write(p, crate::jsfmt::pretty(v) + "\n")?;
     Ok(())
 }
 
@@ -82,10 +82,10 @@ pub fn base_name(recipe: &Recipe) -> String {
 pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Option<&str>, check: bool, textures: bool) -> Result<Value> {
     let res = crate::build_asset(recipe, opts)?;
     let base = name.map(String::from).unwrap_or_else(|| base_name(recipe));
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
-    std::fs::write(&glb_path, &res.glb)?;
-    std::fs::write(out.join(format!("{base}.asset.json")), crate::jsfmt::pretty(&res.sidecar) + "\n")?;
+    gb_core::file_access::write(&glb_path, &res.glb)?;
+    gb_core::file_access::write(out.join(format!("{base}.asset.json")), crate::jsfmt::pretty(&res.sidecar) + "\n")?;
     let mut report = res.report.clone();
     report["glb"] = json!(format!("{base}.glb"));
     let mut summary = json!({
@@ -234,9 +234,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         summary["gates"] = json!({"pass": gates["pass"], "complete": complete, "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
         summary["flags"] = report["flags"].clone();
     }
-    std::fs::write(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
+    gb_core::file_access::write(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
     if textures {
-        for (n, png) in &res.textures { std::fs::write(out.join(n), png)?; }
+        for (n, png) in &res.textures { gb_core::file_access::write(out.join(n), png)?; }
         summary["textures"] = json!(res.textures.keys().collect::<Vec<_>>());
     }
     summary["report"] = json!(out.join(format!("{base}.report.json")).display().to_string());
@@ -362,24 +362,24 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
-                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
                 let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                 let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
-                if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+                if let Some(out) = a.get("out") { gb_core::file_access::write(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
             if a.pos.first().map(String::as_str) == Some("samples") {
                 need(a.pos.len() == 2 && a.get("out").is_some(), "motion samples GLB --out FILE [--clips a,b] [--every N]")?;
-                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
+                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
                 let every = a.get("every").map(|v| v.parse()).transpose()?.unwrap_or(16);
                 let report = crate::motion_audit::samples(&glb, a.list("clips"), every)?;
-                std::fs::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
+                gb_core::file_access::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
                 return Ok(json!({"out":a.get("out"),"clips":report["clips"].as_array().map(|c| c.len()),"lods":report["lods"]}));
             }
             if a.pos.first().map(String::as_str) == Some("deform") {
                 need(a.pos.len() == 2, "motion deform GLB [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE] | --diagnose DIR [--recipe R] [--lod N] [--like DIAGNOSIS.json]")?;
-                let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&a.pos[1])?)?;
-                let before = a.get("against").map(|p| std::fs::read(p).map_err(anyhow::Error::from).and_then(|b| gb_render::scene::GlbAsset::load(&b))).transpose()?;
+                let glb = gb_render::scene::GlbAsset::load(&gb_core::file_access::read(&a.pos[1])?)?;
+                let before = a.get("against").map(|p| gb_core::file_access::read(p).map_err(anyhow::Error::from).and_then(|b| gb_render::scene::GlbAsset::load(&b))).transpose()?;
                 let bones = a.list("bones");
                 if let Some(dir) = a.get("diagnose") {
                     let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
@@ -388,7 +388,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     return crate::motion_diagnose::diagnose(&glb, recipe.as_ref(), a.list("clips"), bones.as_deref(), lod, like.as_ref(), Path::new(dir));
                 }
                 let report = crate::motion_audit::deformation(&glb, a.list("clips"), bones.as_deref(), before.as_ref())?;
-                if let Some(out) = a.get("out") { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+                if let Some(out) = a.get("out") { gb_core::file_access::write(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
             if a.pos.first().map(String::as_str) == Some("touch") {
@@ -493,7 +493,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     use std::io::Write;
                     let source=Recipe::load(Path::new(&a.pos[1]))?;
                     need(crate::resolve::revision(&source)?==result["sourceRevision"],"rig.stale: re-run resolve")?;
-                    let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(out)?;
+                    let mut file=gb_core::file_access::create_new(out)?;
                     writeln!(file,"{}",crate::jsfmt::pretty(candidate))?;
                 }
                 return Ok(result);
@@ -590,9 +590,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos == ["list"] {
                 let dir = crate::project::folder(a.get("project"))?.join("presets");
                 let mut files = vec![];
-                for entry in std::fs::read_dir(&dir)? {
+                for entry in gb_core::file_access::read_dir(&dir)? {
                     let path = entry?.path();
-                    if path.is_file() && path.extension().is_some_and(|e| e == "json") {
+                    if gb_core::file_access::is_file(&path) && path.extension().is_some_and(|e| e == "json") {
                         files.push(path);
                     }
                 }
@@ -629,7 +629,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     }
                 }
                 let out = a.get("out").context("preset sample needs --out FILE (a new preset)")?;
-                let mut file = std::fs::File::create_new(out).context("choose a fresh preset path")?;
+                let mut file = gb_core::file_access::create_new(out).context("choose a fresh preset path")?;
                 use std::io::Write;
                 writeln!(file, "{}", crate::jsfmt::pretty(&sampled))?;
                 return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
@@ -639,8 +639,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let dir = crate::project::folder(a.get("project"))?.join("presets");
                 let mut files: Vec<PathBuf> = vec![];
                 for p in a.pos[1..].iter().map(PathBuf::from) {
-                    if !p.is_dir() { files.push(p); continue; }
-                    let mut inside: Vec<PathBuf> = std::fs::read_dir(&p)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "json")).collect();
+                    if !gb_core::file_access::is_dir(&p) { files.push(p); continue; }
+                    let mut inside: Vec<PathBuf> = gb_core::file_access::read_dir(&p)?.filter_map(|e| Some(e.ok()?.path())).filter(|p| gb_core::file_access::is_file(p) && p.extension().is_some_and(|e| e == "json")).collect();
                     inside.sort();
                     files.extend(inside);
                 }
@@ -662,7 +662,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 match (a.get("out"), next) {
                     (Some(path), Some(next)) => {
                         use std::io::Write;
-                        let mut file = std::fs::File::create_new(path).context("choose a fresh output recipe path")?;
+                        let mut file = gb_core::file_access::create_new(path).context("choose a fresh output recipe path")?;
                         writeln!(file, "{}", crate::jsfmt::pretty(&next))?;
                         out["written"] = json!(true);
                         out["recipe"] = json!(path);
@@ -703,18 +703,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let preset = read_json(&a.pos[2])?;
                     let (mut value, warnings) = crate::presets::apply_with(&recipe, &preset, a.get("uid"), &inputs)?;
                     // A preset of this project is remembered, so that a better version can be offered.
-                    let from = Path::new(&a.pos[2]).canonicalize()?;
-                    let home = a.get("project").map(PathBuf::from).or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from)).unwrap_or(std::env::current_dir()?);
-                    let ours = home.join(".globberator/presets").canonicalize().is_ok_and(|h| from.parent() == Some(h.as_path()));
+                    let from = gb_core::file_access::canonicalize(Path::new(&a.pos[2]))?;
+                    let home = a.get("project").map(PathBuf::from).or_else(gb_core::file_access::project).or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from)).unwrap_or(std::env::current_dir()?);
+                    let ours = gb_core::file_access::canonicalize(home.join(".globberator/presets")).is_ok_and(|h| from.parent() == Some(h.as_path()));
                     let row = if ours { crate::updates::row(&from.file_name().unwrap().to_string_lossy(), &preset, a.get("uid"), &inputs)? } else { None };
                     let tracked = row.is_some();
                     crate::updates::forget(&mut value, &preset, a.get("uid"));
                     if let Some(row) = row { crate::updates::record(&mut value, row); }
                     let out = a.get("out").context("preset apply needs --out FILE")?;
                     if let Some(parent) = Path::new(out).parent() {
-                        std::fs::create_dir_all(parent)?;
+                        gb_core::file_access::create_dir_all(parent)?;
                     }
-                    let mut file = std::fs::File::create_new(out)
+                    let mut file = gb_core::file_access::create_new(out)
                         .context("choose a fresh output recipe path")?;
                     use std::io::Write;
                     writeln!(file, "{}", crate::jsfmt::pretty(&value))?;
@@ -806,8 +806,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let stem: String = file.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
             let (shape, mut report) = crate::import::import(file, &crate::import::Options { uid: a.get("uid").unwrap_or(&stem), node: a.get("node"), size: a.num("size")?, keep: a.flag("keep") })?;
             let out = a.get("out").unwrap();
-            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { std::fs::create_dir_all(d)?; } }
-            std::fs::write(out, serde_json::to_string(&shape)? + "\n")?;
+            if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { gb_core::file_access::create_dir_all(d)?; } }
+            gb_core::file_access::write(out, serde_json::to_string(&shape)? + "\n")?;
             report["shape"] = json!(out);
             Ok(report)
         }
@@ -835,9 +835,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let glb = Path::new(a.get("glb").unwrap());
             let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
             if let Some(out) = a.get("out") {
-                std::fs::create_dir_all(out)?;
+                gb_core::file_access::create_dir_all(out)?;
                 let at = Path::new(out).join(format!("{}.check.json", glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file")));
-                std::fs::write(&at, serde_json::to_string_pretty(&v)?)?;
+                gb_core::file_access::write(&at, serde_json::to_string_pretty(&v)?)?;
                 v["report"] = json!(at.display().to_string());
             }
             Ok(v)
@@ -847,16 +847,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "check" if a.flag("list") => {
             // What is already known about this version, without checking it.
             need(a.pos.len() == 1, "check --list takes one RECIPE.json, or nothing")?;
-            let dir = std::env::temp_dir().join(format!("globberator-list-{}", std::process::id()));
+            let dir = gb_core::file_access::temp_dir().join(format!("globberator-list-{}", std::process::id()));
             let mut opts = build_options(&a)?;
             opts.checks = crate::checks::Plan::of(None, false)?.looking();
             let v = write_build(&Recipe::load(Path::new(&a.pos[0]))?, &opts, &dir, None, true, false);
-            let _ = std::fs::remove_dir_all(&dir);
+            let _ = gb_core::file_access::remove_dir_all(&dir);
             Ok(json!({"checks": v?["checks"]}))
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
-            let out = match (cmd.as_str(), a.get("out")) { (_, Some(o)) => PathBuf::from(o), ("check", None) => std::env::temp_dir().join("globberator-check"), _ => bail!("build needs --out DIR") };
+            let out = match (cmd.as_str(), a.get("out")) { (_, Some(o)) => PathBuf::from(o), ("check", None) => gb_core::file_access::temp_dir().join("globberator-check"), _ => bail!("build needs --out DIR") };
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
             let mut opts = build_options(&a)?;
             let checking = cmd == "check" || a.flag("check");
@@ -1096,7 +1096,7 @@ fn reference_command(a: &Args) -> Result<Value> {
             };
             let lock = rf::lock(Path::new(manifest), &subject)?;
             let out = a.get("out").context("reference lock needs --out LOCK.json")?;
-            std::fs::write(out, crate::jsfmt::pretty(&lock) + "\n")?;
+            gb_core::file_access::write(out, crate::jsfmt::pretty(&lock) + "\n")?;
             Ok(json!({"lock": out, "sources": lock["sources"], "findings": lock["findings"]}))
         }
         "compare" | "propose" => {

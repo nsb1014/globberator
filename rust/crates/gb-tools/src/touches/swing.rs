@@ -587,7 +587,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if !next.is_empty() { report["next"] = json!(next.join(" ")); }
     report["note"] = json!(if hangs { "What is held stays where the clip has it, however hard that pulls or pushes. motion balance on the saved recipe says how hard for each. Weights are estimates, and freq is a choice, not a measurement." } else { "The rest of the creature moves as the clip says, however hard that would be. Weights are estimates, and freq is a choice, not a measurement." });
     report["seconds"] = json!(r(began.elapsed().as_secs_f64(), 2));
-    if let Some(dir) = out { std::fs::create_dir_all(dir)?; std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
+    if let Some(dir) = out { gb_core::file_access::create_dir_all(dir)?; gb_core::file_access::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
     Ok(report)
 }
 

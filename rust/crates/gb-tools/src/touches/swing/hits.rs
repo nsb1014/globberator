@@ -261,7 +261,7 @@ impl Hits {
         if !self.thin.is_empty() { report["passThroughAsThin"] = json!(self.thin); }
         if !self.buried.is_empty() { report["passThroughAsBuried"] = json!(self.buried); }
         if let Some(dir) = out.filter(|_| !pushed.is_empty()) {
-            std::fs::create_dir_all(dir)?;
+            gb_core::file_access::create_dir_all(dir)?;
             let to = dir.join("contact.png");
             self.draw(x, seen, &shown, [&after, &was_name], &pushed.iter().take(3).map(|p| (p.1, p.2, p.3)).collect::<Vec<_>>())?.save(&to)?;
             report["sheet"] = json!(to);

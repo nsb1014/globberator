@@ -21,7 +21,7 @@ impl Source {
         Ok(Source::Asset { asset, clips })
     }
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        Self::from_bytes(&std::fs::read(path)?, lod)
+        Self::from_bytes(&gb_core::file_access::read(path)?, lod)
     }
     pub fn from_bytes(glb: &[u8], lod: usize) -> Result<Self> { Ok(Source::Glb { glb: GlbAsset::load(glb)?, lod, textures: true }) }
     pub fn clip_names(&self) -> Vec<String> {
@@ -226,7 +226,7 @@ pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &Rend
 
 /// Render views (rest, or `frames` evenly spaced frames of a clip) to `out`; also a contact sheet.
 pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> Result<Value> {
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let mut files = vec![];
     let mut tiles = vec![];
     for view in &a.views {

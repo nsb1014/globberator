@@ -100,7 +100,7 @@ impl Recipe {
         Ok(r)
     }
     pub fn load(path: &std::path::Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        let text = crate::file_access::read_to_string(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
         Self::from_value(serde_json::from_str(&text)?)
     }
     pub fn get(&self, key: &str) -> &Value { self.0.get(key).unwrap_or(&Value::Null) }

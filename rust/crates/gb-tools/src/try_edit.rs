@@ -255,24 +255,24 @@ impl Bench {
 /// recipe is itself a saved try.
 pub fn folder(recipe: &Path) -> PathBuf {
     let dir = recipe.parent().unwrap_or(Path::new(""));
-    match dir.parent() { Some(up) if dir.join("try.json").is_file() => up.to_path_buf(), _ => dir.join("tries") }
+    match dir.parent() { Some(up) if gb_core::file_access::is_file(dir.join("try.json")) => up.to_path_buf(), _ => dir.join("tries") }
 }
 
 /// Save a try under the next free number, so it can be reopened or branched from.
 pub fn save(out: &Path, recipe: &Value, d: &Drawing, extra: Value) -> Result<Value> {
-    std::fs::create_dir_all(out).with_context(|| out.display().to_string())?;
-    let last = std::fs::read_dir(out)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0);
+    gb_core::file_access::create_dir_all(out).with_context(|| out.display().to_string())?;
+    let last = gb_core::file_access::read_dir(out)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0);
     let mut n = last + 1;
     // Creating the folder claims the number, so two tries never share one.
     let dir = loop {
         let dir = out.join(format!("{n:04}"));
-        match std::fs::create_dir(&dir) {
+        match gb_core::file_access::create_dir(&dir) {
             Ok(()) => break dir,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(e).with_context(|| dir.display().to_string()),
         }
     };
-    std::fs::write(dir.join("recipe.json"), crate::jsfmt::pretty(recipe) + "\n")?;
+    gb_core::file_access::write(dir.join("recipe.json"), crate::jsfmt::pretty(recipe) + "\n")?;
     update(&dir, n, d, extra)
 }
 
@@ -283,7 +283,7 @@ fn update(dir: &Path, n: usize, d: &Drawing, extra: Value) -> Result<Value> {
     r["recipe"] = json!(dir.join("recipe.json").display().to_string());
     if let Some(o) = extra.as_object() { for (k, v) in o { r[k] = v.clone(); } }
     d.sheet.save(&dir.join("sheet.png"))?;
-    std::fs::write(dir.join("try.json"), crate::jsfmt::pretty(&r) + "\n")?;
+    gb_core::file_access::write(dir.join("try.json"), crate::jsfmt::pretty(&r) + "\n")?;
     Ok(r)
 }
 
@@ -296,7 +296,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
     let mut pending: Option<(PathBuf, usize, Instant)> = None;
     loop {
         // A save in progress can be missing or half written; the next look sees it whole.
-        let next = std::fs::read_to_string(path).unwrap_or_default();
+        let next = gb_core::file_access::read_to_string(path).unwrap_or_default();
         if !next.is_empty() && next != text {
             text = next;
             pending = None;

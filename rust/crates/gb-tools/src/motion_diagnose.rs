@@ -229,7 +229,7 @@ pub fn diagnose(
     like: Option<&Value>,
     out: &Path,
 ) -> Result<Value> {
-    std::fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let lod_index = like.and_then(|l| l["lod"].as_u64()).map(|x| x as usize).or(lod_index).unwrap_or(0);
     let lod = Lod::load(glb, lod_index)?;
     let lod_name = glb.mesh_nodes().get(lod_index).map(|n| n.1.clone()).context("no such LOD")?;
@@ -462,7 +462,7 @@ pub fn diagnose(
             "change": before.iter().zip(&after).map(|(b, a)| round_dp(a - b, 4)).collect::<Vec<_>>(),
             "maxTimeShift": round_dp(shift, 5), "sameRegion": true, "sameCamera": true});
     }
-    std::fs::write(out.join("diagnosis.json"), serde_json::to_vec_pretty(&report)?)?;
+    gb_core::file_access::write(out.join("diagnosis.json"), serde_json::to_vec_pretty(&report)?)?;
     Ok(report)
 }
 

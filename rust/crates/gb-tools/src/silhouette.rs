@@ -4,7 +4,7 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_rig::Asset;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs::File, io::BufReader, path::PathBuf};
+use std::{collections::BTreeMap, io::BufReader, path::PathBuf};
 
 const STRIPS: usize = 32;
 type Point = [f64; 2];
@@ -170,7 +170,7 @@ fn distance(landmarks: &BTreeMap<String, Point>, pair: &[String; 2]) -> Result<f
 pub fn measure(spec: &Value) -> Result<Value> {
     let spec: Spec = serde_json::from_value(spec.clone()).context("invalid measurement spec")?;
     projection(&spec.view)?;
-    let file = File::open(&spec.image).with_context(|| spec.image.display().to_string())?;
+    let file = gb_core::file_access::open(&spec.image).with_context(|| spec.image.display().to_string())?;
     let mut decoder = png::Decoder::new(BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info()?;
@@ -314,7 +314,7 @@ mod tests {
         spec["baseline"] = json!(["a", "b"]);
         spec["mask"] = json!({"mode":"dark","threshold":0});
         assert!(measure(&spec).is_err());
-        std::fs::remove_file(path).unwrap();
+        gb_core::file_access::remove_file(path).unwrap();
     }
 
     #[test]
@@ -325,7 +325,7 @@ mod tests {
             bytes[(y * 34 + x) * 4 + 3] = 255;
         }
         {
-            let mut encoder = png::Encoder::new(File::create(&path).unwrap(), 34, 20);
+            let mut encoder = png::Encoder::new(gb_core::file_access::create(&path).unwrap(), 34, 20);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             encoder
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(r["profile"][1], 0.5);
         assert_eq!(r["profile"][2], -1.);
         assert_eq!(r["profile"][62], 0.);
-        std::fs::remove_file(path).unwrap();
+        gb_core::file_access::remove_file(path).unwrap();
     }
 
     #[test]

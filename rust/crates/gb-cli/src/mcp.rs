@@ -9,7 +9,13 @@ use std::io::{BufRead, Write};
 const PROTOCOL: &str = "2025-06-18";
 
 fn call(name: &str, args: &Value) -> Value {
-    match complete(name, args).and_then(|_| to_argv(name, args)).and_then(|argv| gb_tools::cmd::dispatch(&argv)) {
+    gb_core::file_access::begin_call();
+    let result = complete(name, args).and_then(|_| to_argv(name, args)).and_then(|argv| {
+        gb_tools::actions::check_mcp_paths(name, args)?;
+        gb_tools::cmd::dispatch(&argv)
+    });
+    let result = match gb_core::file_access::denied() { Some(message) => Err(anyhow::anyhow!(message)), None => result };
+    match result {
         // To read, not a result to parse.
         Ok(v) if ["guide", "help"].contains(&name) => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
         Ok(v) => {
@@ -19,19 +25,19 @@ fn call(name: &str, args: &Value) -> Value {
             let compared = ["comparisonSheet", "standard"].map(|k| v["files"][k].as_str());
             let rig_sheets = ["sheet", "claySheet", "weightSheet", "articulationSheet"].map(|key| v[key].as_str());
             for p in [sheet].into_iter().chain(compared).chain(rig_sheets).flatten() {
-                if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
+                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
             }
             // Range-of-motion strips (rom): the first four, worst first.
             for p in v.get("strips").and_then(Value::as_array).into_iter().flatten().take(4).filter_map(Value::as_str) {
-                if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
+                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
             }
             // A close-up of each sculpt op, and the cut through a seat.
             for p in v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()).chain(v["section"]["image"].as_str()) {
-                if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
+                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
             }
             // One sheet for each sample of a component's inputs.
             for p in v["samples"].as_array().into_iter().flatten().filter_map(|row| row["renders"].as_str()).take(6) {
-                if let Ok(bytes) = std::fs::read(p) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
+                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
             }
             json!({"content": content, "isError": false})
         }

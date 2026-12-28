@@ -410,6 +410,32 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     Ok(argv)
 }
 
+/// Preflight explicitly supplied file paths before dispatch. The same guard
+/// is used again at I/O, including paths discovered inside asset documents.
+pub fn check_mcp_paths(tool: &str, args: &Value) -> Result<()> {
+    if !gb_core::file_access::scoped() { return Ok(()); }
+    let action = called(tool, args)?;
+    let Some(given) = args.as_object() else { return Ok(()) };
+    for (key, value) in given {
+        let write = match key.as_str() {
+            "out" | "deliver" | "project" | "renders" | "diagnose" => true,
+            "recipe" => action.name == "kept" && args["restore"] == true,
+            "glb" | "file" | "bvh" | "c3d" | "ops" | "against" | "shape" | "spec" | "map" | "observations" | "like" | "fit" | "image" | "manifest" | "lock" | "dir" | "preset" | "motion" | "reference" | "references" | "tip" => false,
+            _ => continue,
+        };
+        // Some fields have a non-file alternative, or apply to file-free
+        // actions only as a name. to_argv has already checked the schema.
+        let check = |s: &str| -> Result<()> {
+            if key == "references" && s == "none" || key == "tip" && !s.ends_with(".json") { return Ok(()); }
+            gb_core::file_access::path(s, write)?;
+            Ok(())
+        };
+        if let Some(s) = value.as_str() { check(s)?; }
+        else if let Some(list) = value.as_array() { for s in list.iter().filter_map(Value::as_str) { check(s)?; } }
+    }
+    Ok(())
+}
+
 /// Why an example can't be asked for over MCP.
 fn cli_only(a: &Action, run: &str) -> Option<&'static str> {
     if !a.user_only.is_empty() { return Some(a.user_only); }
@@ -631,10 +657,10 @@ mod tests {
     #[test]
     fn what_changes_nothing_writes_nothing() {
         let dir = std::env::temp_dir().join(format!("gb-writes-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        gb_core::file_access::create_dir_all(&dir).unwrap();
         let recipe = dir.join("r.json");
-        std::fs::write(&recipe, include_str!("../../tests/fixtures/bodies/walker.json")).unwrap();
-        let holds = || std::fs::read_dir(&dir).unwrap().map(|f| { let p = f.unwrap().path(); (p.clone(), std::fs::read(p).unwrap_or_default()) }).collect::<std::collections::BTreeMap<_, _>>();
+        gb_core::file_access::write(&recipe, include_str!("../../tests/fixtures/bodies/walker.json")).unwrap();
+        let holds = || gb_core::file_access::read_dir(&dir).unwrap().map(|f| { let p = f.unwrap().path(); (p.clone(), gb_core::file_access::read(p).unwrap_or_default()) }).collect::<std::collections::BTreeMap<_, _>>();
         let before = holds();
         let mut ran = 0;
         for a in ACTIONS.iter().filter(|a| a.user_only.is_empty()) {
@@ -645,7 +671,7 @@ mod tests {
             }
         }
         assert!(ran >= 7, "only {ran} ran");
-        std::fs::remove_dir_all(dir).unwrap();
+        gb_core::file_access::remove_dir_all(dir).unwrap();
         // The three that do more than their command are said to, in both answers.
         for (q, run, writes) in [("restore an earlier version", "--restore", "recipe"), ("hand over the finished files", "--deliver", "files")] {
             let v = find(q, 5, None, None).unwrap();

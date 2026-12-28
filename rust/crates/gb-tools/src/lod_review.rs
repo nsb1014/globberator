@@ -18,7 +18,7 @@ pub struct Review<'a> {
 }
 
 fn load(path: &Path) -> Result<GlbAsset> {
-    GlbAsset::load(&std::fs::read(path).with_context(|| path.display().to_string())?)
+    GlbAsset::load(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)
 }
 fn meta(g: &GlbAsset) -> &Value { &g.glb.json["scenes"][0]["extras"]["globberator"] }
 
@@ -252,7 +252,7 @@ pub fn review(a: Review<'_>) -> Result<Value> {
     };
     let tiers: Vec<_> = levels.iter().zip(&tier_counts).map(|(&l,c)|count_report(c,base_counts,l,a.targets.as_ref().map(|t|t[l]),&nodes[l].1)).collect();
     let frames = a.views.iter().map(|v| bounds.frame(v,w,h)).collect::<Result<Vec<_>>>()?;
-    std::fs::create_dir_all(a.out)?;
+    gb_core::file_access::create_dir_all(a.out)?;
     let opts = Options { width:w,height:h,supersample:1,ground:false,shadows:false,..Default::default() };
     let mut samples = vec![];
     // A single tier's geometry at a time; retain only masks and picture
@@ -309,6 +309,6 @@ pub fn review(a: Review<'_>) -> Result<Value> {
         "clip":a.clip,"timesSeconds":times,"size":[w,h],"commonBounds":{"min":bounds.lo,"max":bounds.hi},"cameras":cameras,
         "levels":tiers,"targetsSource":a.targets.as_ref().map(|_|"explicit --targets"),
         "samples":samples,"notes":["Actual GLB skinned and morphed geometry; no rebuild or gate.","Vertex counts are exported primitive entries, including splits, not welded vertices.","Missing region names are reported only with complete exported label metadata.","Masks measure projected triangle coverage, not texture, lighting, hidden detail, skin correspondence or a quality score.","No dense baseline is assumed: absent an explicit reference, LOD0 is the baseline. Separate reference LOD0 is assumed co-registered; matching sampled skin transforms are checked when available.","A sole mesh is index 0, not evidence of an LOD hierarchy. Multi-mesh inputs need recognizable generated LOD metadata or sequential generated LOD names."]});
-    std::fs::write(a.out.join("lod_review.json"),crate::jsfmt::pretty(&report)+"\n")?;
+    gb_core::file_access::write(a.out.join("lod_review.json"),crate::jsfmt::pretty(&report)+"\n")?;
     Ok(report)
 }

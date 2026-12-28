@@ -10,7 +10,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -110,7 +109,7 @@ fn source(
     if let Some(path) = &spec.glb {
         let lod = spec.lod.unwrap_or(0);
         let mut file =
-            GlbAsset::load(&fs::read(path).with_context(|| path.display().to_string())?)?;
+            GlbAsset::load(&gb_core::file_access::read(path).with_context(|| path.display().to_string())?)?;
         let doc = &file.glb.json;
         let meta = &doc["scenes"][0]["extras"]["globberator"];
         ensure!(
@@ -288,7 +287,7 @@ pub fn pose(recipe: &Recipe, spec: &Value, out: &Path) -> Result<Value> {
             tiles.push((label, render(std::slice::from_ref(&mesh), &cam, &opts)));
         }
     }
-    fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let sheet = out.join("pose.png");
     let title = if spec.glb.is_some() {
         format!("Manual articulation  LOD {}", spec.lod.unwrap_or(0))
@@ -303,7 +302,7 @@ pub fn pose(recipe: &Recipe, spec: &Value, out: &Path) -> Result<Value> {
         "vertices": embedded.len(), "openEdges": open,
         "embeddedAtRest": embedded.iter().filter(|&&b| b).count(),
     });
-    fs::write(out.join("pose.json"), crate::jsfmt::pretty(&report) + "\n")?;
+    gb_core::file_access::write(out.join("pose.json"), crate::jsfmt::pretty(&report) + "\n")?;
     Ok(report)
 }
 
@@ -332,7 +331,7 @@ mod tests {
         assert!(report["poses"][2]["maxStretch"].as_f64().unwrap() > 1.01);
         assert_eq!(report["poses"][3]["maxDisplacement"], 0.);
         let (w, h, _) =
-            gb_render::Image::load_png(&fs::read(out.join("pose.png")).unwrap()).unwrap();
+            gb_render::Image::load_png(&gb_core::file_access::read(out.join("pose.png")).unwrap()).unwrap();
         assert_eq!((w, h), (540, 360 * 5 + 28));
 
         let built = crate::build_asset(
@@ -347,17 +346,17 @@ mod tests {
         )
         .unwrap();
         let path = out.join("model.glb");
-        fs::write(&path, &built.glb).unwrap();
+        gb_core::file_access::write(&path, &built.glb).unwrap();
         spec["glb"] = json!(path);
         spec["lod"] = json!(1);
         let lod = pose(&recipe, &spec, &out).unwrap();
         assert_eq!(lod["vertices"], built.sidecar["lods"][1]["vertices"]);
         assert!(lod["poses"][2]["maxDisplacement"].as_f64().unwrap() > 0.01);
         assert_eq!(lod["poses"][3]["maxDisplacement"], 0.);
-        assert_eq!(fs::read(path).unwrap(), built.glb);
+        assert_eq!(gb_core::file_access::read(path).unwrap(), built.glb);
         spec["lod"] = json!(2);
         assert!(pose(&recipe, &spec, &out).is_err());
-        fs::remove_dir_all(out).unwrap();
+        gb_core::file_access::remove_dir_all(out).unwrap();
     }
 
     #[test]

@@ -351,10 +351,10 @@ pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[u
 pub fn search(dir: &std::path::Path, term: &str, socket: Option<&str>, fits: Option<(&str, f64)>) -> Result<Value> {
     let mut rows = vec![];
     let words: Vec<String> = term.to_lowercase().split_whitespace().map(String::from).collect();
-    let mut files: Vec<_> = std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+    let mut files: Vec<_> = gb_core::file_access::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     files.sort();
     for path in files.into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
-        let Ok(p) = serde_json::from_slice::<Value>(&std::fs::read(&path)?) else { continue };
+        let Ok(p) = serde_json::from_slice::<Value>(&gb_core::file_access::read(&path)?) else { continue };
         if p["format"] != "globberator.preset.v1" { continue; }
         let sockets: Vec<String> = j::arr(&p["value"], "joints").iter().filter_map(|jn| j::s(jn, "socket").map(String::from)).collect();
         if socket.is_some_and(|s| !sockets.iter().any(|x| x == s)) { continue; }

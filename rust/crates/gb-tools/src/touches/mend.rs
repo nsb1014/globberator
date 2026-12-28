@@ -560,8 +560,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let (next, played) = (&now.asset, now.clip(&a.clip));
     let (fits, half) = (true, f.half);
     if let (true, Some(dir)) = (fits, out) {
-        std::fs::create_dir_all(dir)?;
-        let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); std::fs::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
+        gb_core::file_access::create_dir_all(dir)?;
+        let write = |name: &str, v: &Value| -> Result<std::path::PathBuf> { let p = dir.join(name); gb_core::file_access::write(&p, crate::jsfmt::pretty(v) + "\n")?; Ok(p) };
         report["candidate"] = json!(write("recipe.json", &given)?);
         let mut ops = vec![json!({"op": "set", "path": "shapes", "value": given["shapes"]})];
         for (name, spec) in given["motion"]["clips"].as_object().into_iter().flatten().filter(|(n, c)| source.0["motion"]["clips"][n.as_str()] != **c) { ops.push(json!({"op": "set", "path": format!("motion.clips.{name}"), "value": spec})); }

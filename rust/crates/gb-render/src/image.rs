@@ -23,8 +23,8 @@ impl Image {
         out
     }
     pub fn save(&self, path: &std::path::Path) -> Result<()> {
-        if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        std::fs::write(path, self.png())?;
+        if let Some(p) = path.parent() { gb_core::file_access::create_dir_all(p)?; }
+        gb_core::file_access::write(path, self.png())?;
         Ok(())
     }
     pub fn load_png(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {

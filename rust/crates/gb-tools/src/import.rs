@@ -267,7 +267,7 @@ pub struct Options<'a> { pub uid: &'a str, pub node: Option<&'a str>, pub size: 
 
 /// The attachable shape and a report of what was read and left behind.
 pub fn import(file: &Path, o: &Options) -> Result<(Value, Value)> {
-    let bytes = std::fs::read(file).with_context(|| format!("{}", file.display()))?;
+    let bytes = gb_core::file_access::read(file).with_context(|| format!("{}", file.display()))?;
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let soup = match ext.as_str() {
         "glb" => glb(&bytes, o.node)?,

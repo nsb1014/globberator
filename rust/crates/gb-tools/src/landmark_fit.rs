@@ -12,7 +12,7 @@ use gb_motion::{Clip, Poser};
 use gb_rig::Asset;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, BTreeSet}, fs, path::Path, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path, time::Instant};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1315,13 +1315,13 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
 
 /// Write into a fresh output directory; never overwrite the input recipe.
 pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
-    ensure!(fs::metadata(file)?.len()<=1_000_000,"motion fit observation file exceeds 1 MB");
-    let spec: Spec = serde_json::from_slice(&fs::read(file)?).context("reading motion fit observations")?;
+    ensure!(gb_core::file_access::metadata(file)?.len()<=1_000_000,"motion fit observation file exceeds 1 MB");
+    let spec: Spec = serde_json::from_slice(&gb_core::file_access::read(file)?).context("reading motion fit observations")?;
     let (candidate,mut report) = run(recipe,&spec)?;
-    fs::create_dir_all(out)?;
+    gb_core::file_access::create_dir_all(out)?;
     let recipe_out=out.join("recipe.json");
     let report_out=out.join("landmark_fit.json");
-    ensure!(!recipe_out.exists() && !report_out.exists(),"motion fit: choose an output folder without recipe.json or landmark_fit.json");
+    ensure!(!gb_core::file_access::exists(&recipe_out) && !gb_core::file_access::exists(&report_out),"motion fit: choose an output folder without recipe.json or landmark_fit.json");
     let safe=report["candidateSafeForSelectedLimits"]==true
         && (report.get("contactConstraints").is_none()
             || report["contactConstraints"]["existingTypedContactsVerified"]==true);
@@ -1336,10 +1336,10 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
         report["next"]=json!("Best-effort editable draft: original typed plant checks and selected limits hold, but requested world anchor tolerances were not met. Preview the draft and inspect the unmet marker/time residuals; adjust feasible targets/DOFs or edit the pose. This is not an accepted or checked delivery.");
     }
     if safe {
-        fs::write(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;
+        gb_core::file_access::write(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;
         report["candidate"]=json!(recipe_out);
     }
     report["report"]=json!(report_out);
-    fs::write(&report_out,serde_json::to_string_pretty(&report)?+"\n")?;
+    gb_core::file_access::write(&report_out,serde_json::to_string_pretty(&report)?+"\n")?;
     Ok(report)
 }

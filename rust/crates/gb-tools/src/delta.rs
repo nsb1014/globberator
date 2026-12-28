@@ -12,8 +12,8 @@ const WORSE: f64 = 0.1;
 
 /// The build report a user points at: the file, or the folder it was written to.
 pub fn report_path(at: &Path) -> Result<PathBuf> {
-    if at.is_file() { return Ok(at.to_path_buf()); }
-    let mut found: Vec<PathBuf> = std::fs::read_dir(at).with_context(|| at.display().to_string())?
+    if gb_core::file_access::is_file(at) { return Ok(at.to_path_buf()); }
+    let mut found: Vec<PathBuf> = gb_core::file_access::read_dir(at).with_context(|| at.display().to_string())?
         .filter_map(|e| Some(e.ok()?.path())).filter(|p| p.to_string_lossy().ends_with(".report.json")).collect();
     match found.len() {
         1 => Ok(found.remove(0)),
@@ -36,10 +36,10 @@ impl Checked {
     /// Any checked build, such as the one just made, which may have failed early.
     pub fn load(at: &Path) -> Result<Self> {
         let path = report_path(at)?;
-        let report: Value = serde_json::from_str(&std::fs::read_to_string(&path)?).with_context(|| format!("{} is not valid JSON", path.display()))?;
+        let report: Value = serde_json::from_str(&gb_core::file_access::read_to_string(&path)?).with_context(|| format!("{} is not valid JSON", path.display()))?;
         if report["gates"]["gates"].is_null() { bail!("{} comes from a build without checks; run check on it first", path.display()); }
         let glb = path.with_file_name(report["glb"].as_str().context("the report names no GLB")?);
-        Ok(Checked { glb: std::fs::read(&glb).with_context(|| glb.display().to_string())?, report })
+        Ok(Checked { glb: gb_core::file_access::read(&glb).with_context(|| glb.display().to_string())?, report })
     }
 }
 

@@ -330,7 +330,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     if !next.is_empty() { report["next"] = json!(next.join(" ")); }
     report["note"] = json!("Weights are estimates, and pushes are means over overS seconds, so a hard landing is harder for a moment. A foot that is down for any part of that time counts for all of it, so feetChange and changingShare say where a foot comes or goes. Several feet can share a load in many ways, and this is the one with the least push. missing is what the clip has and nothing in it gives.");
     if let Some(dir) = out {
-        std::fs::create_dir_all(dir)?;
+        gb_core::file_access::create_dir_all(dir)?;
         // The worst of each kind, each time once.
         let mut looks: Vec<(usize, String)> = vec![];
         let mut look = |f: usize, what: &str| if let Some(l) = looks.iter_mut().find(|l| l.0.abs_diff(f) <= half) { l.1 += &format!(" {what}"); } else { looks.push((f, what.into())); };
@@ -342,7 +342,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             pushes: x.who.iter().zip(&x.gives).zip(&x.places).filter(|((w, g), _)| !w.0 || g.force[1] > 1e-6 * load)
                 .map(|((w, g), grip)| (if w.0 { [g.turn[2] / g.force[1], 0.0, -g.turn[0] / g.force[1]] } else { *grip }, g.force)).collect(), left: x.left.force } })?.save(&sheet)?;
         report["sheet"] = json!(sheet);
-        std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?;
+        gb_core::file_access::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?;
     }
     // All of them are in the saved report. The hardest say enough here.
     if joints.len() > 12 { report["joints"].as_array_mut().unwrap().truncate(12); report["moreJoints"] = json!(joints.len() - 12); }

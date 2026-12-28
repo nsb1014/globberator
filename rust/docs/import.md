@@ -1,6 +1,10 @@
 # Bring in an outside model
 
 `import` turns a GLB or OBJ file into a shape you can attach to a recipe.
+Use it for a hard custom shape, prop or armor modeled in another tool, or a
+closed form intended to blend into the organic clay. The recipe still owns
+assembly, rigging and animation; importing is geometry exchange, not a
+round-trip of the other editor's rig or animation.
 
 ```sh
 globberator import horn.glb --out horn.json --size 0.35

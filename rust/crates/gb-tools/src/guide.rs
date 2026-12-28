@@ -133,6 +133,22 @@ fn index() -> String {
     out
 }
 
+/// A compact map for new readers; the full index still describes every page.
+fn start_index() -> String {
+    let mut out = String::from("\n## Topics (read as needed)\n\n");
+    for (group, topics) in PAGES {
+        let names = topics.iter().filter(|p| p.0 != "start").map(|p| match p.0 {
+            "mend" => "mend (corrective shapes)",
+            "clear" => "clear (collision repair)",
+            "glides" => "glides (sliding joints)",
+            "loose" => "loose (jiggle)",
+            name => name,
+        }).collect::<Vec<_>>().join(", ");
+        out += &format!("**{group}:** {names}\n\n");
+    }
+    out
+}
+
 /// What a page or a section is for, in a line.
 pub fn goal(link: &str) -> String {
     let (name, part) = link.split_once('#').map_or((link, None), |(n, p)| (n, Some(p)));
@@ -146,7 +162,7 @@ pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
     let (name, part) = topic.split_once('#').map_or((topic, None), |(n, p)| (n, Some(p)));
     let name = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".md");
     if let Some((_, _, text)) = pages().find(|p| p.0 == name) {
-        let Some(part) = part else { return Ok(text.to_string()) };
+        let Some(part) = part else { return Ok(if name == "start" { format!("{text}{}", start_index()) } else { text.to_string() }) };
         return section(text, &slug(part)).ok_or_else(|| anyhow::anyhow!("{name} has no section {part:?}. It has: {}", headings(text).iter().skip(1).map(|h| h.2.as_str()).collect::<Vec<_>>().join(", ")));
     }
     let found = search(topic);
@@ -223,6 +239,19 @@ mod tests {
             // One name for the command. Only the Blender step needs a checkout.
             assert!(!text.contains("pf.py") && !text.contains("pf ") && (*name == "blender" || !text.contains("blender_tools.py")), "{name} calls the program by another name");
         }
+    }
+
+    #[test]
+    fn start_lists_every_other_topic_once_in_its_group() {
+        let start = guide(Some("start")).unwrap();
+        let map = start.split_once("## Topics (read as needed)").unwrap().1;
+        for (group, topics) in PAGES {
+            let line = map.lines().find(|l| l.starts_with(&format!("**{group}:**"))).unwrap();
+            let names: Vec<_> = line.split_once(":** ").unwrap().1.split(", ").map(|s| s.split(' ').next().unwrap()).collect();
+            assert_eq!(names, topics.iter().map(|p| p.0).filter(|name| *name != "start").collect::<Vec<_>>());
+        }
+        assert!(!guide(Some("start#the-loop")).unwrap().contains("## Topics"));
+        assert_eq!(guide(Some("rust/docs/start.md")).unwrap(), start);
     }
 
     #[test]

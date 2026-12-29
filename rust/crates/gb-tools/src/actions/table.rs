@@ -198,10 +198,10 @@ pub const ACTIONS: &[Action] = &[
             way("motion fit RECIPE --observations landmarks.json --out fitted", "Match planted feet to exact places and heights", "foot sole heel toe plant ground contact clearance micrometers micrometres offset bias position anchor height")], ..NONE },
     Action { name: "motion scene-query", does: "Find a point and direction on a finite environment object", kind: Measure, reads: "a recipe", gives: "world metres and grounded recipe point, normal and tangent", time: "seconds", guide: "motion-environment",
         args: &[&[RECIPE,opt("clip","NAME","authored clip"),opt("object","ID","scene object name"),opt("face","FACE","finite face"),opt("point","U,V","coordinates on face"),num("time","SEC","clip time")]],
-        ways: &[way("motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0", "Locate a slope contact or perch", "terrain hill slope ramp stairs step ledge perch branch platform surface target location environment")], ..NONE },
-    Action { name: "motion scene-audit", does: "Measure creature intersections and declared probes against scene geometry", kind: Measure, reads: "a GLB and explicit scene recipe", gives: "advisory per-pose per-LOD triangle intersections and probe gaps", time: "seconds to minutes", guide: "motion-environment",
+        ways: &[way("motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0", "Locate a slope contact or perch", "surface query target location normal tangent")], ..NONE },
+    Action { name: "motion scene-audit", does: "Measure creature intersections and declared probes against scene geometry", kind: Measure, reads: "a GLB and explicit scene recipe", gives: "advisory maxima per object and LOD; --out full sampled rows and probe measurements", time: "seconds to minutes", guide: "motion-environment",
         args: &[&[GLB,opt("recipe","RECIPE","explicit scene reference"),opt("clip","NAME","clip name"),opt("out","FILE","report to write")]],
-        ways: &[way("motion scene-audit GLB --recipe RECIPE --clip walk", "Inspect terrain and object contact in exported motion", "environment collision terrain slope hill stairs ledge perch branch platform ground intersection")], ..NONE },
+        ways: &[way("motion scene-audit GLB --recipe RECIPE --clip walk", "Inspect terrain and object contact in exported motion", "scene collision measure triangle intersection probe gap slip")], ..NONE },
     Action { name: "motion audit", does: "Slipping feet, joints past their limits and skin under the ground", kind: Measure, reads: "a GLB", gives: "each finding with its limb and time, and measured strides", time: "seconds", guide: "motion-audit#feet-joints-and-the-ground-motion-audit",
         args: &[&[GLB, opt("recipe", "RECIPE", "the recipe, to name conflicting tracks"), opt("clips", "a,b", "only these clips"), opt("out", "FILE", "report to write")]],
         ways: &[way("motion audit GLB --recipe RECIPE", "Find feet that slide while they are planted", "foot slip skate sliding feet drift in stance moonwalk float through floor ground knee bends backwards hyperextend stride speed")], ..NONE },
@@ -353,6 +353,7 @@ pub const ACTIONS: &[Action] = &[
 /// What a recipe can hold, by the guide page that explains it: the field to write, and the words people use for it.
 /// Pages about a command are found through the command.
 pub const FIELDS: &[(&str, &str, &str)] = &[
+    ("motion-environment", "motion.clips.scene", "environment terrain hill slope ramp stairs step ledge perch branch platform floor uneven ground climbing scenery scene"),
     ("start", "", "where do I start overview workflow loop steps beginner"),
     ("designing-a-creature", "", "text brief description design worked example whole creature from words"),
     ("research", "", "find references footage real animal how does it move study anatomy timing"),

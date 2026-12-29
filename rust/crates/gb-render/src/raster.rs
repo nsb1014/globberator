@@ -318,6 +318,7 @@ impl FixedCameraRaster {
         });
         Self { cam: *cam, opts: opts.clone(), shared, batch, target }
     }
+    pub fn camera(&self) -> &Camera { &self.cam }
     pub fn batch_size(&self) -> usize { self.batch }
     pub fn frame(&self, meshes: &[RenderMesh], together: usize) -> Image {
         let kept = self.shared.as_ref().map_or(0, |bg| bg.len() * size_of::<Bg>());

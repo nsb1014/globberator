@@ -7,7 +7,14 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Key { pub time:f64, pub position:V3, pub rotation:Quat }
+pub struct Key { pub time:f64, pub position:V3, #[serde(default)] pub rotation:V3 }
+
+impl Key {
+    fn orientation(&self)->Quat {
+        let [x,y,z]=self.rotation.map(f64::to_radians);
+        crate::anim::m3::euler(x,y,z).to_quat()
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag="type", rename_all="lowercase", deny_unknown_fields)]
@@ -39,14 +46,15 @@ impl Environment {
             ensure!(!id.is_empty()&&id.len()<=128,"{at}: invalid object name");
             ensure!(match o.shape {Shape::Box{size}=>size.into_iter().all(dimension),Shape::Cylinder{radius,height}=>dimension(radius)&&dimension(height)},"{at}.{id}: invalid dimensions (metres)");
             ensure!(!o.keys.is_empty()&&o.keys.len()<=128&&o.keys[0].time==0.,"{at}.{id}: give 1–128 keys starting at zero");
-            for k in &o.keys { ensure!(k.time.is_finite()&&k.time>=0.&&k.time<=length&&k.position.into_iter().all(bound)&&k.rotation.iter().all(|x|x.is_finite())&&(k.rotation.iter().map(|x|x*x).sum::<f64>()-1.).abs()<1e-5,"{at}.{id}: invalid time, metre position or unit quaternion [x,y,z,w]"); }
+            for k in &o.keys { ensure!(k.time.is_finite()&&k.time>=0.&&k.time<=length&&k.position.into_iter().all(bound)&&k.rotation.into_iter().all(bound),"{at}.{id}: invalid time, metre position or rotation degrees [x,y,z]"); }
             ensure!(o.keys.windows(2).all(|w|w[0].time<w[1].time),"{at}.{id}: keys must increase strictly");
-            if raw["loop"]==true && o.keys.len()>1 {let a=&o.keys[0];let b=o.keys.last().unwrap(); ensure!(b.time==length&&len(sub(a.position,b.position))<1e-8&&(a.rotation.iter().zip(b.rotation).map(|(x,y)|x*y).sum::<f64>().abs()-1.).abs()<1e-5,"{at}.{id}: a loop must close its object pose");}
+            if raw["loop"]==true && o.keys.len()>1 {let a=&o.keys[0];let b=o.keys.last().unwrap(); ensure!(b.time==length&&len(sub(a.position,b.position))<1e-8&&(a.orientation().iter().zip(b.orientation()).map(|(x,y)|x*y).sum::<f64>().abs()-1.).abs()<1e-5,"{at}.{id}: a loop must close its object pose");}
         }
-        for p in &s.probes {
-            let o=s.objects.get(&p.object).with_context(||format!("{at}: unknown probe object {}",p.object))?;
-            ensure!(!p.joint.is_empty()&&p.start.is_finite()&&p.end.is_finite()&&0.<=p.start&&p.start<=p.end&&p.end<=length,"{at}: invalid probe interval or joint");
-            o.shape.surface(&p.face,p.point)?;
+        for (i,p) in s.probes.iter().enumerate() {
+            let path=format!("{at}.probes[{i}]");
+            let o=s.objects.get(&p.object).with_context(||format!("{path}.object: unknown object {:?}; have {:?}",p.object,s.objects.keys().collect::<Vec<_>>()))?;
+            ensure!(!p.joint.is_empty()&&p.start.is_finite()&&p.end.is_finite()&&0.<=p.start&&p.start<=p.end&&p.end<=length,"{path}: invalid probe interval or joint");
+            o.shape.surface(&p.face,p.point).map_err(|err|anyhow::anyhow!("{path}.face/point: {err}"))?;
         }
         Ok(Some(s))
     }
@@ -69,9 +77,9 @@ impl Environment {
 impl Object {
     pub fn pose(&self,t:f64)->(Quat,V3) {
         let i=self.keys.partition_point(|k|k.time<=t).saturating_sub(1);
-        let a=&self.keys[i]; let Some(b)=self.keys.get(i+1) else{return (a.rotation,a.position)};
+        let a=&self.keys[i]; let Some(b)=self.keys.get(i+1) else{return (a.orientation(),a.position)};
         let u=((t-a.time)/(b.time-a.time)).clamp(0.,1.);
-        (quat_slerp(a.rotation,b.rotation,u),lerp3(a.position,b.position,u))
+        (quat_slerp(a.orientation(),b.orientation(),u),lerp3(a.position,b.position,u))
     }
 }
 impl Shape {

@@ -399,7 +399,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let recipe=Recipe::load(Path::new(a.get("recipe").context("--recipe required")?))?;
                 let report=crate::environment::audit(&glb,&recipe,a.get("clip").context("--clip required")?)?;
                 if let Some(out)=a.get("out"){gb_core::file_access::write_data(out,serde_json::to_string_pretty(&report)?)?;}
-                return Ok(report);
+                return Ok(crate::environment::summary(&report));
             }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;

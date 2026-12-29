@@ -181,7 +181,7 @@ impl Bench {
                 // A missing old clip draws the same rest pose in every tile.
                 for i in 0..if c.is_some() { n } else { 1 } {
                     let t = c.map(|c| time(src, c, i)).transpose()?.unwrap_or(0.0);
-                    let (l, h) = src.scene(c, t, None)?.bounds();
+                    let (l, h) = src.frame_bounds(c,t)?;
                     for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
                 }
                 Ok(())

@@ -73,6 +73,20 @@ fn plane(p:Vec<V3>,axis:usize,sign:f64,limit:f64)->Vec<V3>{
         if (da<0.&&db>0.)||(da>0.&&db<0.){out.push(lerp3(a,b,da/(da-db)));}
     }out
 }
+/// Crop reference drawing only, never the creature or the audit geometry.
+pub fn crop(m:&mut RenderMesh,cam:&gb_render::Camera){
+    let half=0.5*len(sub(cam.eye,cam.target));
+    let mut out=RenderMesh::default();
+    for t in m.indices.chunks_exact(3){
+        let at=|a:&[f32],i:u32|{let k=i as usize*3;[a[k] as f64,a[k+1] as f64,a[k+2] as f64]};
+        let mut p:Vec<V3>=t.iter().map(|&i|sub(at(&m.positions,i),cam.target)).collect();
+        for k in 0..3{p=plane(plane(p,k,1.,half),k,-1.,half);}
+        let first=(out.positions.len()/3) as u32;
+        for v in &p{out.positions.extend(add(*v,cam.target).map(|x|x as f32));out.normals.extend(at(&m.normals,t[0]).map(|x|x as f32));out.colors.extend(at(&m.colors,t[0]).map(|x|x as f32));}
+        for i in 2..p.len() as u32{out.indices.extend([first,first+i-1,first+i]);}
+    }
+    *m=out;
+}
 /// True if a triangle crosses the open interior of the finite object (1 µm tolerance).
 fn intersects(shape:&Shape,p:[V3;3])->bool{
     const EPS:f64=1e-6;
@@ -99,10 +113,10 @@ fn intersects(shape:&Shape,p:[V3;3])->bool{
 }
 pub fn query(recipe:&Recipe,name:&str,id:&str,face:&str,point:[f64;2],t:f64)->Result<Value>{
     let all=Environment::all(recipe)?;
-    let e=all.get(name).context("clip has no scene")?;
+    let e=all.get(name).with_context(||format!("clip {name:?} has no scene; scene clips: {:?}",all.keys().collect::<Vec<_>>()))?;
     let d=recipe.get("motion")["clips"][name]["length"].as_f64().unwrap_or(0.);
     ensure!(t.is_finite()&&(0. ..=d).contains(&t),"time outside clip");
-    let o=e.objects.get(id).context("unknown scene object")?;
+    let o=e.objects.get(id).with_context(||format!("unknown scene object {id:?}; have {:?}",e.objects.keys().collect::<Vec<_>>()))?;
     let (local,n,tangent)=o.shape.surface(face,point)?;
     let (q,p)=o.pose(t);
     let asset=gb_rig::assemble(recipe,&gb_rig::AssembleOptions::default())?;
@@ -113,11 +127,17 @@ pub fn query(recipe:&Recipe,name:&str,id:&str,face:&str,point:[f64;2],t:f64)->Re
 }
 pub fn audit(glb:&GlbAsset,recipe:&Recipe,name:&str)->Result<Value>{
     let all=Environment::all(recipe)?;
-    let e=all.get(name).context("clip has no scene")?;
-    let d=glb.animation_duration(name).context("no GLB clip")?;
+    let e=all.get(name).with_context(||format!("clip {name:?} has no scene; scene clips: {:?}",all.keys().collect::<Vec<_>>()))?;
+    let d=glb.animation_duration(name).with_context(||format!("no GLB clip {name:?}; have {:?}",glb.animation_names()))?;
     let declared=recipe.get("motion")["clips"][name]["length"].as_f64().unwrap_or(0.);
     ensure!((d-declared).abs()<1e-4,"scene recipe clip length differs from GLB");
     let m=meta(glb,name)?;
+    // Resolve every authored probe once before any expensive triangle sampling.
+    let joint_ids=if e.probes.is_empty(){vec![]}else{
+        let joints=glb.joint_transforms(None,0.)?;
+        e.probes.iter().enumerate().map(|(i,p)|joints.iter().position(|j|j.name==p.joint)
+            .with_context(||format!("motion.clips.{name}.scene.probes[{i}].joint: unknown exported joint {:?}",p.joint))).collect::<Result<Vec<_>>>()?
+    };
     let mut times=crate::motion_audit::key_times(glb,name)?;
     times.extend([0.,d]);
     times.extend(m["groundTimes"].as_array().into_iter().flatten().flat_map(|v|v.as_array().into_iter().flatten().filter_map(Value::as_f64)).filter(|t|(0. ..=d).contains(t)));
@@ -157,15 +177,43 @@ pub fn audit(glb:&GlbAsset,recipe:&Recipe,name:&str)->Result<Value>{
             for (i,p) in e.probes.iter().enumerate().filter(|(_,p)|t>=p.start-1e-7&&t<=p.end+1e-7){
                 let o=&e.objects[&p.object];let (q,origin)=o.pose(t);let q=quat_mul(f.0,q);let origin=add(quat_rotate(f.0,origin),f.1);
                 let (a,n,axis)=o.shape.surface(&p.face,p.point)?;
-                let j=joints.iter().find(|j|j.name==p.joint).with_context(||format!("missing probe joint {}",p.joint))?;
+                let j=&joints[joint_ids[i]];
                 let delta=sub(quat_rotate(quat_conj(q),sub(j.position,origin)),a);
                 let coords=[dot(delta,axis),dot(delta,cross(n,axis))];
                 let slip=prev.insert(i,coords).map(|old| (coords[0]-old[0]).hypot(coords[1]-old[1]));
-                probes.push(json!({"time":t,"joint":p.joint,"object":p.object,"normalGapMetres":dot(delta,n),"tangentOffsetMetres":coords,"stepSlipMetres":slip,"jointUpDotNormal":dot(norm(j.basis[1]),quat_rotate(q,n))}));
+                probes.push(json!({"probe":i,"time":t,"joint":p.joint,"object":p.object,"normalGapMetres":dot(delta,n),"tangentOffsetMetres":coords,"stepSlipMetres":slip,"jointUpDotNormal":dot(norm(j.basis[1]),quat_rotate(q,n))}));
             }
         }
     }
     Ok(json!({"clip":name,"advisory":true,"units":"metres","ground":m.get("groundTimes").or_else(||m.get("grounded")).cloned().unwrap_or(json!(true)),"method":"triangle interior intersection, discrete samples; not penetration depth or a gate","rows":rows,"probes":probes}))
+}
+
+
+/// Keep detailed rows in a file; stdout/MCP need only extrema of sampled values.
+pub fn summary(report:&Value)->Value{
+    let mut objects=BTreeMap::<(String,u64),Value>::new();
+    for r in report["rows"].as_array().into_iter().flatten(){
+        let object=r["object"].as_str().unwrap();
+        let lod=r["lod"].as_u64().unwrap();
+        let count=r["interiorTriangles"].as_u64().unwrap();
+        let t=&r["time"];
+        let row=objects.entry((object.to_owned(),lod)).or_insert_with(||json!({"object":object,"lod":lod,"maxInteriorTriangles":0,"maxAtSeconds":t,"firstPositiveSeconds":null,"lastPositiveSeconds":null}));
+        if count>row["maxInteriorTriangles"].as_u64().unwrap(){row["maxInteriorTriangles"]=json!(count);row["maxAtSeconds"]=t.clone();}
+        if count>0{if row["firstPositiveSeconds"].is_null(){row["firstPositiveSeconds"]=t.clone();}row["lastPositiveSeconds"]=t.clone();}
+    }
+    let mut probes=BTreeMap::<u64,Value>::new();
+    for r in report["probes"].as_array().into_iter().flatten(){
+        let i=r["probe"].as_u64().unwrap();
+        let gap=r["normalGapMetres"].as_f64().unwrap();
+        let slip=r["stepSlipMetres"].as_f64();
+        let t=&r["time"];
+        let row=probes.entry(i).or_insert_with(||json!({"probe":i,"joint":r["joint"],"object":r["object"],"worstNormalGapMetres":gap,"gapAtSeconds":t,"maxStepSlipMetres":null,"slipAtSeconds":null}));
+        if gap.abs()>row["worstNormalGapMetres"].as_f64().unwrap().abs(){row["worstNormalGapMetres"]=json!(gap);row["gapAtSeconds"]=t.clone();}
+        if let Some(slip)=slip{if row["maxStepSlipMetres"].as_f64().is_none_or(|old|slip>old){row["maxStepSlipMetres"]=json!(slip);row["slipAtSeconds"]=t.clone();}}
+    }
+    json!({"clip":report["clip"],"advisory":true,"units":"metres, seconds","ground":report["ground"],"method":report["method"],
+        "gapSign":"positive outside, negative inside; worst absolute gap retains sign","slip": "maximum tangent displacement between two successive samples, at later time",
+        "rows":objects.into_values().collect::<Vec<_>>(),"probes":probes.into_values().collect::<Vec<_>>(),"detail":"Use --out FILE for all sampled rows and probe facing/offsets."})
 }
 
 #[cfg(test)]
@@ -177,6 +225,15 @@ mod tests{
         let transformed=add(quat_rotate(q,world),p);
         let yaw=quat_axis_angle([0.,1.,0.],30f64.to_radians());
         assert!(len(sub(add(quat_rotate(yaw,transformed),[0.2,0.1,0.3]),world))<1e-12);
+    }
+    #[test] fn scenery_crop_keeps_crossing_floor(){
+        let mut floor=mesh(&serde_json::from_value(json!({"shape":{"type":"box","size":[20,0.1,20]},"keys":[{"time":0,"position":[0,-0.05,0]}]})).unwrap(),0.,(QID,[0.;3]),1.);
+        let cam=gb_render::Camera{eye:[1.,1.,1.],target:[0.,0.,0.],fov_deg:30.,near:0.01,far:20.};
+        let fwd=norm(sub(cam.target,cam.eye));
+        crop(&mut floor,&cam);
+        assert!(!floor.indices.is_empty());
+        assert!(floor.positions.chunks_exact(3).all(|p|dot(sub([p[0] as f64,p[1] as f64,p[2] as f64],cam.eye),fwd)>cam.near));
+        assert!(floor.positions.chunks_exact(3).any(|p|p[1]==0.));
     }
     #[test] fn finite_crossings(){
         let p=[[-2.,0.,0.],[2.,0.,0.],[0.,0.,2.]];

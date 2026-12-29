@@ -46,6 +46,30 @@ impl Source {
         let scenes=match self{Self::Asset{scenes,..}|Self::Glb{scenes,..}=>scenes};
         clip.is_some_and(|c|scenes.contains_key(c))
     }
+    fn scenery_count(&self,clip:Option<&str>)->usize {
+        let scenes=match self{Self::Asset{scenes,..}|Self::Glb{scenes,..}=>scenes};
+        clip.and_then(|c|scenes.get(c)).map_or(0,|e|e.objects.len())
+    }
+    pub fn frame_bounds(&self,clip:Option<&str>,t:f64)->Result<(gb_core::V3,gb_core::V3)>{
+        let mut s=self.scene(clip,t,None)?;
+        let count=self.scenery_count(clip);
+        if count==0{return Ok(s.bounds());}
+        let objects=s.meshes.split_off(s.meshes.len()-count);
+        let (lo,hi)=s.bounds();
+        let room=0.5*(0..3).map(|k|hi[k]-lo[k]).fold(0.,f64::max);
+        let(mut l,mut h)=(lo,hi);
+        for o in objects{
+            let(a,b)=Scene{meshes:vec![o],joints:vec![]}.bounds();
+            if (0..3).all(|k|a[k]<=hi[k]+room&&b[k]>=lo[k]-room){
+                for k in 0..3{l[k]=l[k].min(a[k].max(lo[k]-room));h[k]=h[k].max(b[k].min(hi[k]+room));}
+            }
+        }
+        Ok((l,h))
+    }
+    fn crop_scenery(&self,s:&mut Scene,clip:Option<&str>,cam:&gb_render::Camera){
+        let first=s.meshes.len()-self.scenery_count(clip);
+        for m in &mut s.meshes[first..]{crate::environment::crop(m,cam);}
+    }
     pub fn clip_names(&self) -> Vec<String> {
         match self { Source::Asset { clips, .. } => clips.iter().map(|c| c.name.clone()).collect(), Source::Glb { glb, .. } => glb.animation_names() }
     }
@@ -191,7 +215,7 @@ fn frame_at(src:&Source,view:&str,clip:Option<&str>,times:&[f64],w:usize,h:usize
     if !src.has_scene(clip)||view.starts_with("joint:")||view.starts_with("part:"){return frame_for(src,view,w,h);}
     let rest=src.scene(None,0.,None)?;
     let(mut lo,mut hi)=rest.bounds();
-    for &t in times{let(l,h)=src.scene(clip,t,None)?.bounds();for i in 0..3{lo[i]=lo[i].min(l[i]);hi[i]=hi[i].max(h[i]);}}
+    for &t in times{let(l,h)=src.frame_bounds(clip,t)?;for i in 0..3{lo[i]=lo[i].min(l[i]);hi[i]=hi[i].max(h[i]);}}
     Ok(camera_for(view,lo,hi,rest.joint("head"),rest.joint("fore_paw_L"),w as f64/h as f64))
 }
 /// One camera for two versions of a creature: close-ups follow the new one
@@ -274,6 +298,7 @@ pub fn joint_camera(asset: &Asset, bone: &str) -> Result<gb_render::Camera> {
 pub fn render_at(src: &Source, cam: &gb_render::Camera, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
     gb_render::picture_size::raster(a.width,a.height,2)?;
     let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
+    src.crop_scenery(&mut scene,clip,cam);
     if a.wire { for m in &mut scene.meshes { m.heat = None; } }
     Ok(render(&scene.meshes, cam, &Options { width: a.width, height: a.height, wire: a.wire, ground: !src.has_scene(clip), ..Default::default() }))
 }
@@ -281,9 +306,7 @@ pub fn render_at(src: &Source, cam: &gb_render::Camera, clip: Option<&str>, t: f
 pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
     gb_render::picture_size::raster(a.width,a.height,2)?;
     let cam = frame_at(src,view,clip,&[t],a.width,a.height)?;
-    let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
-    if a.wire { for m in &mut scene.meshes { m.heat = None; } }
-    Ok(render(&scene.meshes, &cam, &Options { width: a.width, height: a.height, wire: a.wire, ground: !src.has_scene(clip), ..Default::default() }))
+    render_at(src,&cam,clip,t,a)
 }
 
 /// Shared review-strip sampling. Loops omit the duplicate seam; one-shots
@@ -327,12 +350,13 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let mut strip = vec![];
                 let opts = Options {width:a.width,height:a.height,wire:a.wire,ground:!src.has_scene(Some(c)),..Default::default()};
                 let fixed = if a.frames > 1 {
-                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || { let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>(); frame_at(src,view,Some(c),&times,a.width,a.height) })?
+                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || { let times=if src.has_scene(Some(c)){(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>()}else{vec![]}; frame_at(src,view,Some(c),&times,a.width,a.height) })?
                 } else { None };
                 for i in 0..a.frames {
                     let t = strip_time(d, i, a.frames, ends);
                     let img = if let Some(fixed) = &fixed {
                         let mut scene = src.scene(Some(c),t,a.heat_bone.as_deref())?;
+                        src.crop_scenery(&mut scene,Some(c),fixed.camera());
                         if a.wire { for m in &mut scene.meshes { m.heat = None; } }
                         fixed.frame(&scene.meshes,1)
                     } else { render_one(src, view, Some(c), t, a)? };

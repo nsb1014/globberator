@@ -32,12 +32,12 @@ pub const TOP_LEVEL_KEYS: [&str; 26] = ["format", "version", "name", "notes", "c
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"];
 
 /// Fields a limb may carry.
-pub const LIMB_KEYS: [&str; 31] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",
+pub const LIMB_KEYS: [&str; 32] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",
     "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "bendLimits", "stance", "surface", "connect", "articulation"];
+    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "bendLimits", "stance", "surface", "connect", "articulation", "pivot"];
 /// Fields a part may carry.
-pub const PART_KEYS: [&str; 18] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "surface", "connect", "row", "layer"];
+pub const PART_KEYS: [&str; 19] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
+    "mirror", "normal", "orient", "params", "surface", "connect", "row", "layer", "pivot"];
 /// Fields of a limb or part `connect`.
 pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
 /// Fields of a spine or core mount.
@@ -185,6 +185,15 @@ impl Recipe {
             return Err(Diagnostic::error("recipe.unknownField", &u.id, u.path,
                 format!("{} field {:?} is not part of a recipe", u.what, u.key),
                 format!("Remove it, or check the spelling against: {}", u.allowed.join(", "))).into());
+        }
+        for (kind, items) in [("limbs", self.limbs()), ("parts", self.parts())] {
+            for (i, item) in items.iter().enumerate() {
+                if let Some(v) = item.get("pivot").filter(|v| v.as_str() != Some("mount")) {
+                    return Err(Diagnostic::error("recipe.invalidField", json::s(item, "uid").unwrap_or(""),
+                        format!("/{kind}/{i}/pivot"), format!("pivot is {v}, expected \"mount\""),
+                        "Set pivot to \"mount\" to keep the authored root, or remove it for automatic centering").into());
+                }
+            }
         }
         Ok(())
     }

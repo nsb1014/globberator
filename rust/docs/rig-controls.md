@@ -1,7 +1,7 @@
 # Surface relationships and skin weights
 
 Put `surface` beside the item's `uid` to control meshing and automatic weights; bone parents stay unchanged.
-If a wrong neighbor pulls skin, use [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) or targeted [paint](#refine-the-weights); if the surfaces have fused, first separate their geometry (e.g. [local join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts)). A mask selects vertices; it is not a weight correction. For deep joint folds try [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) or [mend](mend.md).
+If a wrong neighbor pulls skin, use [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) or targeted [paint](#refine-the-weights); if the surfaces have fused, first separate their geometry (use `surface: independent` on adjacent limbs that must move separately, or [local join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts)). A mask selects vertices; it is not a weight correction. For deep joint folds try [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) or [mend](mend.md).
 
 | `surface` | When to use it | Result |
 | --- | --- | --- |

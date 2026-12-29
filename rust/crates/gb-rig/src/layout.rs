@@ -105,6 +105,8 @@ pub struct Layout {
     pub joins: Vec<Join>,
     /// The root bone of each join, in the same order.
     pub join_bones: Vec<String>,
+    /// The exact owner UID of each join, in the same order.
+    pub(crate) join_owners: Vec<String>,
     /// Uids that intentionally share the host's full blend and skin.
     pub continuous: HashSet<String>,
     /// Per-primitive shell indices, empty for a single field. 0 is the body.
@@ -1011,7 +1013,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         Some(sub(at, center))
     });
     let (continuous, shells, independent) = surfaces.finish(primitives.len());
-    let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().unzip();
+    let mut join_owners = vec![];
+    let (joins, join_bones) = clay_groups(recipe, &bones, &mut primitives, &continuous, &skeleton).into_iter().map(|(join, bone, owner)| {
+        join_owners.push(owner);
+        (join, bone)
+    }).unzip();
     let objects = objects(recipe, &bones)?;
     let mut sockets = sockets;
     sockets.extend(sockets_out);
@@ -1045,7 +1051,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             }
         }
     }
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, detail, pads, soft, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, join_owners, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, detail, pads, soft, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
 }
 
 /// The separate objects a recipe asks for, by side.
@@ -1080,7 +1086,7 @@ fn objects(recipe: &Recipe, bones: &[BoneSpec]) -> Result<Vec<Object>> {
 /// the body or a neighbour anywhere else. `rootReach` on a limb or part
 /// widens or narrows that root (in lengths of the first bone; `rootBlend`
 /// stays the root primitive's blend radius).
-fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuous: &HashSet<String>, skeleton: &crate::skeleton::Skeleton) -> Vec<(Join, String)> {
+fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuous: &HashSet<String>, skeleton: &crate::skeleton::Skeleton) -> Vec<(Join, String, String)> {
     const ROOT_REACH: f64 = 1.0 / 3.0;
     let index: HashMap<&str, usize> = bones.iter().enumerate().map(|(i, b)| (b.name.as_str(), i)).collect();
     let parent: Vec<Option<usize>> = bones.iter().map(|b| b.parent.as_deref().and_then(|p| index.get(p).copied())).collect();
@@ -1155,8 +1161,8 @@ fn clay_groups(recipe: &Recipe, bones: &[BoneSpec], prims: &mut [Prim], continuo
                 (axis, far)
             }
         };
-        let blend = owner[r].map_or(ROOT_REACH, |o| owners[o].1);
-        Some((Join { group: g, root, axis, reach: length * blend, k, floor: 0.0 }, bones[r].name.clone()))
+        let (uid, blend) = &owners[owner[r].expect("join root has an owner")];
+        Some((Join { group: g, root, axis, reach: length * blend, k, floor: 0.0 }, bones[r].name.clone(), uid.clone()))
     }).collect()
 }
 

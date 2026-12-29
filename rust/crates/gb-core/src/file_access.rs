@@ -721,7 +721,7 @@ mod tests {
     fn poisoned_scope_child() {
         let Some(dir) = std::env::var_os("GB_TEST_POISONED_SCOPE_CHILD") else { return; };
         let root = PathBuf::from(dir);
-        install(Some(root.clone()), vec![]).unwrap();
+        install(Some(directory(&root).unwrap()), vec![]).unwrap();
         assert!(path(root.join("allowed.json"), false).is_ok());
         let stopped = std::panic::catch_unwind(|| {
             let _held = SCOPE.get().unwrap().denied.lock().unwrap();

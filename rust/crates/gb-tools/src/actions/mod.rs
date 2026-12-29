@@ -21,7 +21,7 @@ impl Kind {
 #[derive(Clone, Copy, PartialEq)]
 enum Form { Place, Option, Flag }
 #[derive(Clone, Copy, PartialEq)]
-enum Value_ { Text, Number, List, Object }
+enum Value_ { Text, Number, Index, IndexOrAll, List, Object }
 
 /// One argument. One that goes by its place can be either of two, as in `glb|recipe`.
 #[derive(Clone, Copy)]
@@ -31,6 +31,7 @@ const fn arg(name: &'static str, val: &'static str, does: &'static str, form: Fo
 const fn pos(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Place, Value_::Text) }
 const fn opt(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Option, Value_::Text) }
 const fn num(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Option, Value_::Number) }
+const fn index(name: &'static str, val: &'static str, does: &'static str) -> Arg { arg(name, val, does, Form::Option, Value_::Index) }
 const fn flag(name: &'static str, does: &'static str) -> Arg { arg(name, "", does, Form::Flag, Value_::Text) }
 impl Arg {
     const fn need(self) -> Arg { Arg { needed: true, ..self } }
@@ -38,6 +39,7 @@ impl Arg {
     const fn at(self) -> Arg { Arg { form: Form::Place, ..self } }
     /// Can be given more than once.
     const fn many(self) -> Arg { Arg { holds: Value_::List, ..self } }
+    const fn or_all(self) -> Arg { Arg { holds: Value_::IndexOrAll, ..self } }
     const fn object(self) -> Arg { Arg { holds: Value_::Object, ..self } }
     /// Takes every place that is left.
     const fn rest(self) -> Arg { Arg { holds: Value_::List, ..self } }
@@ -47,6 +49,15 @@ impl Arg {
     fn shown(&self) -> String {
         let more = if self.holds == Value_::List { " ..." } else { "" };
         match self.form { Form::Place => format!("{}{more}", self.val), Form::Option => format!("--{} {}{more}", self.name, self.val), Form::Flag => format!("--{}", self.name) }
+    }
+    /// Common value constraints for both the CLI and MCP's textual values.
+    fn value_problem(&self, s: &str) -> Option<&'static str> {
+        match self.holds {
+            Value_::Number if !s.parse::<f64>().is_ok_and(f64::is_finite) => Some("a number (finite)"),
+            Value_::Index if index_value(s).is_none() => Some("a nonnegative whole number"),
+            Value_::IndexOrAll if s != "all" && index_value(s).is_none() => Some("a nonnegative whole number or all"),
+            _ => None,
+        }
     }
     /// The value of an MCP argument as words of a command line. One of another type, or one that would be read as an option, is refused.
     fn take(&self, v: &Value) -> Result<Vec<String>> {
@@ -64,7 +75,10 @@ impl Arg {
         };
         match (self.holds, v) {
             (Value_::List, Value::Array(l)) if l.iter().all(Value::is_string) => l.iter().map(one).collect(),
-            (Value_::Number, _) => { let s = one(v).map_err(|_| wrong("a number"))?; if s.parse::<f64>().is_ok_and(f64::is_finite) { Ok(vec![s]) } else { Err(wrong("a number")) } }
+            (Value_::Number | Value_::Index | Value_::IndexOrAll, _) => {
+                let s = one(v).map_err(|_| wrong(self.value_problem("").unwrap()))?;
+                if let Some(problem) = self.value_problem(&s) { Err(wrong(problem)) } else { Ok(vec![s]) }
+            }
             (Value_::Object, Value::Object(_)) => Ok(vec![v.to_string()]),
             (Value_::Object, _) => Err(wrong("an object")),
             (Value_::List, _) => Ok(vec![one(v).map_err(|e| if v.is_string() { e } else { wrong("text, or a list of texts") })?]),
@@ -75,6 +89,29 @@ impl Arg {
     fn choices(&self) -> Option<Vec<&'static str>> {
         (self.val.contains('|') && self.val.bytes().all(|c| c.is_ascii_lowercase() || c == b'|' || c == b'-')).then(|| self.val.split('|').collect())
     }
+}
+
+/// An exactly whole, nonnegative index in the addressable range. Accept
+/// integral decimal/exponent spellings (e.g. 1.0 or 1e0) without a float cast
+/// that could round a fractional index to a different level.
+pub(crate) fn index_value(raw: &str) -> Option<usize> {
+    if let Ok(n) = raw.parse::<usize>() { return Some(n); }
+    let (negative, s) = if let Some(s) = raw.strip_prefix('-') { (true, s) } else { (false, raw.strip_prefix('+').unwrap_or(raw)) };
+    let (mantissa, exponent) = s.split_once(['e', 'E']).unwrap_or((s, "0"));
+    let e_digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+    if e_digits.is_empty() || !e_digits.bytes().all(|c| c.is_ascii_digit()) { return None; }
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty() || !whole.bytes().chain(fraction.bytes()).all(|c| c.is_ascii_digit()) { return None; }
+    let digits = [whole, fraction].concat();
+    let significant = digits.trim_start_matches('0');
+    if significant.is_empty() { return Some(0); }
+    if negative { return None; }
+    let core = significant.trim_end_matches('0');
+    let shift = exponent.parse::<i64>().ok()?
+        .checked_sub(i64::try_from(fraction.len()).ok()?)?
+        .checked_add(i64::try_from(significant.len() - core.len()).ok()?)?;
+    let factor = 10usize.checked_pow(u32::try_from(shift).ok()?)?;
+    core.parse::<usize>().ok()?.checked_mul(factor)
 }
 
 /// What running something changes.
@@ -258,39 +295,88 @@ fn apart(a: &str, b: &str) -> usize {
     row[b.chars().count()]
 }
 
-/// For the engine itself, and not in the help.
-const QUIET: [&str; 2] = ["ao-rays", "check"];
-
-/// Refuse an action that isn't there, an option it doesn't take, and one that lacks what it needs. Left alone, a
-/// misspelled option would do nothing, and what comes back would look like the answer to it.
-pub fn accept(argv: &[String]) -> Result<()> {
-    if of(&argv[0]).is_empty() { bail!("{}", unknown(&argv.iter().map(String::as_str).collect::<Vec<_>>())); }
-    known(argv)?;
-    needs(argv)
+/// For the engine itself, and not in the help. In particular, build's
+/// public --check is a switch, while keep's worker must be given a directory.
+const QUIET: [Arg; 2] = [
+    num("ao-rays", "N", "ambient occlusion samples"),
+    opt("check", "DIR", "kept version for its own worker"),
+];
+fn quiet_arg(a: &Action, name: &str) -> Option<&'static Arg> {
+    QUIET.iter().find(|x| name == x.name && match x.name {
+        "check" => a.name == "keep",
+        "ao-rays" => matches!(a.name, "build" | "check" | "keep"),
+        _ => false,
+    })
+}
+fn option_arg(a: &Action, name: &str) -> Option<&'static Arg> {
+    a.args().find(|x| !x.placed() && x.name == name).or_else(|| quiet_arg(a, name))
 }
 
+/// Refuse an action that isn't there, an option it doesn't take, malformed
+/// options it does take, and an action that lacks what it needs.
+pub fn accept(argv: &[String]) -> Result<()> {
+    if argv.is_empty() { bail!("{}", usage()); }
+    if of(&argv[0]).is_empty() { bail!("{}", unknown(&argv.iter().map(String::as_str).collect::<Vec<_>>())); }
+    let a = Args::parse(&argv[1..]);
+    let (action, taken) = command_action(argv[0].as_str(), &a)?;
+    known_args(action, &a)?;
+    typed_args(action, taken, &a)?;
+    needs(action, taken, &a)
+}
+
+fn command_action(cmd: &str, a: &Args) -> Result<(&'static Action, usize)> {
+    let mut words = vec![cmd];
+    words.extend(a.pos.first().map(String::as_str));
+    action(&words).ok_or_else(|| anyhow::anyhow!("{}", unknown(&words)))
+}
+
+#[cfg(test)]
 pub(crate) fn known(argv: &[String]) -> Result<()> {
     let Some((cmd, rest)) = argv.split_first().filter(|a| !of(a.0).is_empty()) else { return Ok(()) };
     let a = Args::parse(rest);
-    let mut words = vec![cmd.as_str()];
-    words.extend(a.pos.first().map(String::as_str));
-    let Some((action, _)) = action(&words) else { bail!("{}", unknown(&words)) };
-    let mut takes: Vec<&str> = action.args().filter(|x| !x.placed()).map(|x| x.name).collect();
-    takes.sort_unstable();
-    if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| !takes.contains(&o.as_str()) && !QUIET.contains(&o.as_str())) {
+    let (action, _) = command_action(cmd, &a)?;
+    known_args(action, &a)
+}
+
+fn known_args(action: &Action, a: &Args) -> Result<()> {
+    if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| option_arg(action, o).is_none()) {
+        let mut takes: Vec<&str> = action.args().filter(|x| !x.placed()).map(|x| x.name).collect();
+        takes.sort_unstable();
         if takes.is_empty() { bail!("{} has no option --{o}. It takes none", action.name); }
         bail!("{} has no option --{o}. It takes {}", action.name, takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
     }
     Ok(())
 }
 
-fn needs(argv: &[String]) -> Result<()> {
-    let a = Args::parse(&argv[1..]);
+fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
+    // Validate every occurrence, not just the last: a missing or extra
+    // value must not disappear behind another copy of the same option.
+    for name in &a.flags {
+        let x = option_arg(action, name).unwrap(); // known_args just checked
+        if x.form != Form::Flag {
+            bail!("{}: --{name} needs a value ({}); supply it or omit --{name}", action.name, x.val);
+        }
+    }
+    for (name, values) in &a.kv {
+        let x = option_arg(action, name).unwrap();
+        if x.form == Form::Flag {
+            bail!("{}: --{name} takes no value (got {:?}); use --{name} alone, or omit it", action.name, values[0]);
+        }
+        for s in values {
+            if let Some(problem) = x.value_problem(s) {
+                bail!("{}: --{name} needs {problem}, got {s:?}; supply a valid {}", action.name, x.val);
+            }
+        }
+    }
+    for (x, s) in action.args().filter(|x| x.placed()).zip(a.pos.iter().skip(taken - 1)) {
+        if let Some(problem) = x.value_problem(s) { bail!("{}: {} needs {problem}, got {s:?}", action.name, x.val); }
+    }
+    Ok(())
+}
+
+fn needs(action: &Action, taken: usize, a: &Args) -> Result<()> {
     // How a kept version checks itself.
-    if a.get("check").is_some() { return Ok(()); }
-    let mut words = vec![argv[0].as_str()];
-    words.extend(a.pos.iter().map(String::as_str));
-    let Some((action, taken)) = action(&words) else { return Ok(()) };
+    if action.name == "keep" && a.get("check").is_some() { return Ok(()); }
     let given = a.pos.len() + 1 - taken;
     let has = |name: &str| a.get(name).is_some() || a.flag(name);
     let mut which = "";
@@ -328,7 +414,10 @@ pub fn tools() -> Vec<Value> {
             let x = uses[0].1;
             let mut p = match (x.form, x.holds) {
                 (Form::Flag, _) => json!({"type": "boolean"}),
-                // A number for one action and a word for another, such as a level or all.
+                (_, Value_::Index | Value_::IndexOrAll) if uses.iter().any(|u| u.1.holds == Value_::IndexOrAll) =>
+                    json!({"anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "description": "a whole index, or all for touch"}]}),
+                (_, Value_::Index | Value_::IndexOrAll) => json!({"type": "integer", "minimum": 0}),
+                // A number for one action and a word for another.
                 (_, Value_::Number) if uses.iter().any(|u| u.1.holds != Value_::Number) => json!({"type": "string"}),
                 (_, Value_::Number) => json!({"type": "number"}),
                 (_, Value_::Object) => json!({"type": "object"}),
@@ -452,7 +541,7 @@ fn as_call(run: &str) -> Option<Value> {
     let given = Args::parse(&argv[taken..]);
     let mut args = Map::new();
     if let Some(act) = a.act() { args.insert("action".into(), json!(act)); }
-    let number = |x: &Arg, s: &str| match (x.holds, s.parse::<f64>()) { (Value_::Number, Ok(n)) => s.parse::<i64>().map_or(json!(n), |n| json!(n)), (Value_::List, _) => json!([s]), _ => json!(s) };
+    let number = |x: &Arg, s: &str| match (x.holds, s.parse::<f64>()) { (Value_::Number | Value_::Index | Value_::IndexOrAll, Ok(n)) => s.parse::<i64>().map_or(json!(n), |n| json!(n)), (Value_::List, _) => json!([s]), _ => json!(s) };
     let places: Vec<&Arg> = a.args().filter(|x| x.placed()).collect();
     for (i, x) in places.iter().enumerate().take(given.pos.len()) {
         // The last takes what is left, as in `help motion mend`.
@@ -502,7 +591,7 @@ mod tests {
     /// An option that is read but not in a row could not be asked for, or found.
     #[test]
     fn every_option_the_code_reads_is_in_a_row() {
-        let known: BTreeSet<&str> = ACTIONS.iter().flat_map(|a| a.args().map(|x| x.name)).chain(QUIET).collect();
+        let known: BTreeSet<&str> = ACTIONS.iter().flat_map(|a| a.args().map(|x| x.name)).chain(QUIET.iter().map(|x| x.name)).collect();
         for code in [CODE, include_str!("../keep.rs")] {
             for by in ["a.get(\"", "a.flag(\"", "a.num(\"", "a.list(\"", "a.all(\""] {
                 for s in code.split(by).skip(1) { let o = s.split('"').next().unwrap(); assert!(known.contains(o), "--{o} is read and in no row"); }
@@ -565,6 +654,114 @@ mod tests {
         assert!(call("motion", json!({"action": "samples", "glb": "a", "out": "b"})).contains("not an MCP tool"));
         assert_eq!(to_argv("surface", &json!({"recipe": "r", "x": 2.0, "y": -0.5, "z": 0})).unwrap(), ["surface", "r", "2", "-0.5", "0"]);
         assert!(call("nothing", json!({})).contains("unknown command"));
+    }
+
+    /// Exercised against every row of the command table, including optional
+    /// values which used to be silently treated as absent.
+    #[test]
+    fn every_option_has_its_declared_arity() {
+        for action in ACTIONS {
+            for x in action.args().filter(|x| !x.placed()) {
+                let mut cli: Vec<String> = action.name.split(' ').map(String::from).collect();
+                cli.push(format!("--{}", x.name));
+                let message = if x.form == Form::Flag {
+                    cli.push("true".into());
+                    "takes no value"
+                } else { "needs a value" };
+                let e = accept(&cli).unwrap_err().to_string();
+                assert!(e.contains(&format!("--{}", x.name)) && e.contains(message), "{cli:?}: {e}");
+            }
+        }
+        for (run, setting) in [
+            ("build r --out d --dense false", "--dense"),
+            ("build r --out d --dense --dense true", "--dense"),
+            ("build r --out d --voxel .01 --voxel", "--voxel"),
+            ("build r --out d --voxel --voxel .01", "--voxel"),
+            ("build r --out d --ao-rays", "--ao-rays"),
+            ("check r --ao-rays", "--ao-rays"),
+            ("keep r --ao-rays", "--ao-rays"),
+            ("keep --check", "--check"),
+            ("build r --check kept --out d", "--check"),
+            ("render --glb file --out d --check", "--check"),
+            ("find --ao-rays 1", "--ao-rays"),
+            ("new --out --name name", "--out"),
+        ] {
+            let e = accept(&argv(run)).unwrap_err().to_string();
+            assert!(e.contains(setting), "{run}: {e}");
+        }
+        for run in ["build true --out d --dense --check --ao-rays 1", "keep --check some-dir",
+            "build false --out d --voxel 1e-2", "surface r -1.5 0 1e-4",
+            "attach r shape --out n --theta -90", "video --glb file --out v.mp4 --seconds 0",
+            "motion touch r --lod all --between a,b --between c,d"] {
+            accept(&argv(run)).unwrap_or_else(|e| panic!("{run}: {e}"));
+        }
+    }
+
+    #[test]
+    fn detail_level_is_exact_and_shared() {
+        for (s, want) in [("0", 0), ("-0.0", 0), (".00", 0), ("1", 1), ("+2", 2), ("01", 1),
+            ("1.0", 1), ("2.00e+0", 2), ("100e-2", 1), (".3e1", 3), ("0e999999999999999999999", 0)] {
+            assert_eq!(index_value(s), Some(want), "{s}");
+        }
+        assert_eq!(index_value(&usize::MAX.to_string()), Some(usize::MAX));
+        for s in ["-1", "-0.1", "0.9", "1.7", "NaN", "nan", "inf", "1e99999999999999", "1e-99999999999999",
+            "1.00000000000000001", "0.0000000000000000001", ".", "1e", "1e+-0", "all", "", "1.2.0"] {
+            assert_eq!(index_value(s), None, "{s}");
+        }
+        assert_eq!(index_value(&format!("{}0", usize::MAX)), None);
+        let lod_actions = ACTIONS.iter().filter(|a| a.args().any(|x| x.name == "lod"));
+        let mut count = 0;
+        for action in lod_actions {
+            count += 1;
+            let mut cli = argv(action.name);
+            cli.push("--lod".into());
+            for bad in ["-1", "0.9", "1.7", "nan", "inf", "1e-999", "not-a-level"] {
+                let mut words = cli.clone();
+                words.push(bad.into());
+                let e = accept(&words).unwrap_err().to_string();
+                assert!(e.contains("--lod") && e.contains("nonnegative whole number"), "{words:?}: {e}");
+            }
+            for bad in [json!(-1), json!(0.9), json!(1.7), json!("nan"), json!("not-a-level"), json!(true), json!([])] {
+                let mut args = json!({"lod": bad});
+                if let Some(act) = action.act() { args["action"] = json!(act); }
+                let e = to_argv(action.command(), &args).unwrap_err().to_string();
+                assert!(e.contains("lod") && e.contains("nonnegative whole number"), "{args}: {e}");
+            }
+            for good in [json!(0), json!(1.0), json!("2e0")] {
+                let mut args = json!({"lod": good});
+                if let Some(act) = action.act() { args["action"] = json!(act); }
+                assert!(to_argv(action.command(), &args).is_ok(), "{args}");
+            }
+        }
+        assert_eq!(count, 7); // render/video, motion deform/touch, reference render/lock/compare
+        assert!(to_argv("motion", &json!({"action": "touch", "lod": "all"})).is_ok());
+        assert!(to_argv("motion", &json!({"action": "deform", "lod": "all"})).is_err());
+        let schemas = tools();
+        let render = schemas.iter().find(|s| s["name"] == "render").unwrap();
+        assert_eq!(render["inputSchema"]["properties"]["lod"]["type"], "integer");
+        assert_eq!(render["inputSchema"]["properties"]["lod"]["minimum"], 0);
+        let motion = schemas.iter().find(|s| s["name"] == "motion").unwrap();
+        assert_eq!(motion["inputSchema"]["properties"]["lod"]["anyOf"][0]["type"], "integer");
+    }
+
+    #[test]
+    fn valid_json_booleans_and_finite_numbers_are_not_extra_flags() {
+        for v in [json!(true), json!(false), Value::Null] {
+            let a = to_argv("build", &json!({"recipe": "true", "out": "d", "dense": v, "voxel": "1e-2"})).unwrap();
+            accept(&a).unwrap();
+            assert_eq!(a.iter().any(|s| s == "--dense"), v == true);
+        }
+        for v in [json!("true"), json!("false"), json!(1), json!([]), json!({})] {
+            let e = to_argv("build", &json!({"recipe": "r", "out": "d", "dense": v})).unwrap_err().to_string();
+            assert!(e.contains("dense must be true or false"), "{v}: {e}");
+        }
+        for bad in ["NaN", "nan", "inf", "1e999", "not-a-number"] {
+            let e = accept(&argv(&format!("build r --out d --voxel {bad}"))).unwrap_err().to_string();
+            assert!(e.contains("--voxel") && e.contains("a number"), "{bad}: {e}");
+            assert!(to_argv("build", &json!({"recipe": "r", "out": "d", "voxel": bad})).is_err());
+        }
+        assert!(accept(&argv("surface r NaN 0 0")).unwrap_err().to_string().contains("X needs a number"));
+        assert!(to_argv("surface", &json!({"recipe": "r", "x": -1.5, "y": 0, "z": "1e-4"})).is_ok());
     }
 
     fn found(q: &str) -> Vec<String> { find(q, 5, None, None).unwrap()["found"].as_array().unwrap().iter().map(|r| r["action"].as_str().or(r["page"].as_str()).unwrap().to_string()).collect() }
@@ -706,7 +903,7 @@ mod tests {
             for x in a.args() { for n in x.name.split('|') { assert_eq!(schema["properties"].get(under(n)).is_some(), x.cli_only.is_empty(), "{} {n}", a.name); } }
         }
         let motion = &tool("motion")["inputSchema"]["properties"];
-        assert!(motion["lod"]["type"] == "string" && motion["ends"]["enum"] == json!(["keep", "free"]) && motion["action"]["description"].as_str().unwrap().contains("mend needs recipe, clip, bone or between"));
+        assert!(motion["lod"]["anyOf"][0]["type"] == "integer" && motion["ends"]["enum"] == json!(["keep", "free"]) && motion["action"]["description"].as_str().unwrap().contains("mend needs recipe, clip, bone or between"));
         assert!(tools.iter().all(|t| t["name"] != "mcp"));
     }
 }

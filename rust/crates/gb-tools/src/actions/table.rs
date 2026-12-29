@@ -1,6 +1,6 @@
 //! Every action, once. The help, `find`, the options a command takes and the MCP tools all come from these rows,
 //! so a new action needs a row here and nothing else to be found.
-use super::{flag, num, opt, pos, Action, Arg, Kind::*, Way, Writes::*};
+use super::{flag, index, num, opt, pos, Action, Arg, Kind::*, Way, Writes::*};
 
 const fn way(run: &'static str, does: &'static str, words: &'static str) -> Way { Way { run, does, words, writes: None, time: "", needs: "" } }
 const NONE: Action = Action { name: "", does: "", kind: Look, reads: "", gives: "", writes: Nothing, time: "", limits: "", needs: "", guide: "", args: &[], either: &[], which: "", first: &[], user_only: "", ways: &[] };
@@ -28,7 +28,7 @@ const BUILD: &[Arg] = &[
 const REFERENCE_FILE: &[Arg] = &[
     pos("recipe", "RECIPE", "recipe path"),
     opt("glb", "FILE", "a GLB in place of the recipe"),
-    num("lod", "N", "detail level of the GLB"),
+    index("lod", "N", "detail level of the GLB"),
     VOXEL,
 ];
 
@@ -71,7 +71,7 @@ pub const ACTIONS: &[Action] = &[
             way("try RECIPE --views joint:chest", "Look closely at one part or joint", "zoom close up single part detail shoulder"),
             way("try RECIPE --watch", "Redraw each time you save", "live automatic reload watch file").takes("stays open")], ..NONE },
     Action { name: "render", writes: Files, does: "Draw a recipe or a GLB from several sides", kind: Look, reads: "a recipe or a GLB", gives: "pictures and a contact sheet", time: "seconds", guide: "review#look-closer-at-one-thing",
-        args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), num("lod", "N", "detail level of the GLB"), OUT, opt("views", "side,front,...", "side, front, three_quarter, top, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), opt("clip", "NAME", "draw frames of this clip"), num("frames", "N", "frames of the clip"),
+        args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), index("lod", "N", "detail level of the GLB"), OUT, opt("views", "side,front,...", "side, front, three_quarter, top, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), opt("clip", "NAME", "draw frames of this clip"), num("frames", "N", "frames of the clip"),
             opt("bone", "NAME", "color the skin by how much this bone moves it"), flag("wire", "draw the triangles too"), VOXEL, opt("size", "WxH", "size of each picture (1200x800)")]],
         either: &["recipe", "glb"],
         ways: &[way("render RECIPE --out DIR", "Draw still pictures from several sides", "image picture screenshot turnaround views still"),
@@ -89,7 +89,7 @@ pub const ACTIONS: &[Action] = &[
             way("lod review FILE.glb --clip walk --times 0,0.5 --out DIR", "Compare exported skin in matched poses", "lod lower tier posed animation deformation mesh quality reference")], ..NONE },
     Action { name: "video", writes: Files, does: "Record clips at their real speed", kind: Look, reads: "a recipe or a GLB", gives: "an MP4", time: "seconds", needs: "ffmpeg", guide: "review#look-at-it",
         args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("out", "FILE.mp4", "film to write").need(), opt("clips", "a,b", "clips to record, all by default"), opt("view", "side", "view to film from"), num("seconds", "S", "seconds for each clip (3)"), num("fps", "N", "frames a second (30)"),
-            opt("size", "WxH", "picture size (960x540)"), flag("no-label", "leave out the clip names"), num("lod", "N", "detail level of the GLB"), VOXEL]],
+            opt("size", "WxH", "picture size (960x540)"), flag("no-label", "leave out the clip names"), index("lod", "N", "detail level of the GLB"), VOXEL]],
         either: &["recipe", "glb"],
         ways: &[way("video RECIPE --clips walk --out walk.mp4", "Watch a clip at normal speed", "movie film mp4 record playback animation looks unnatural stiff watch")], ..NONE },
     Action { name: "preview", writes: Files, does: "Make an offline interactive 3D GLB viewer", kind: Share, reads: "a GLB", gives: "an HTML viewer with the model inside", time: "instant", guide: "review#export",
@@ -199,11 +199,11 @@ pub const ACTIONS: &[Action] = &[
         args: &[&[GLB, opt("recipe", "RECIPE", "the recipe, to name conflicting tracks"), opt("clips", "a,b", "only these clips"), opt("out", "FILE", "report to write")]],
         ways: &[way("motion audit GLB --recipe RECIPE", "Find feet that slide while they are planted", "foot slip skate sliding feet drift in stance moonwalk float through floor ground knee bends backwards hyperextend stride speed")], ..NONE },
     Action { name: "motion deform", writes: Files, does: "How far the skin stretches or is squeezed at each bone", kind: Measure, reads: "a GLB", gives: "stretch for each bone and detail level, or the worst place with pictures and what to edit", time: "seconds", guide: "motion-audit#check-deformation-on-every-lod-motion-deform",
-        args: &[&[GLB, opt("clips", "a,b", "only these clips"), opt("bones", "a,b", "only these bones"), opt("against", "BEFORE.glb", "an earlier file, to list changed weights"), opt("out", "FILE", "report to write"), opt("diagnose", "DIR", "folder for the worst place, with pictures and the control to edit"), opt("recipe", "RECIPE", "with diagnose: the recipe, to name the control"), num("lod", "N", "with diagnose: a detail level"), opt("like", "DIAGNOSIS.json", "with diagnose: an earlier one to repeat, to measure one edit")]],
+        args: &[&[GLB, opt("clips", "a,b", "only these clips"), opt("bones", "a,b", "only these bones"), opt("against", "BEFORE.glb", "an earlier file, to list changed weights"), opt("out", "FILE", "report to write"), opt("diagnose", "DIR", "folder for the worst place, with pictures and the control to edit"), opt("recipe", "RECIPE", "with diagnose: the recipe, to name the control"), index("lod", "N", "with diagnose: a detail level"), opt("like", "DIAGNOSIS.json", "with diagnose: an earlier one to repeat, to measure one edit")]],
         ways: &[way("motion deform GLB --diagnose DIR --recipe RECIPE", "Find where the skin tears, pinches or collapses, and what to edit", "mesh tears stretch stretchy rubber rip pinch collapse flat shoulder goes flat in clip skin breaks distorted ugly deformation worst place"),
             way("motion deform GLB --against before.glb", "See if an edit changed the stretch", "compare deformation regression weights changed lod").writes(Nothing)], ..NONE },
     Action { name: "motion touch", writes: Files, does: "Which parts touch or go into each other in a clip", kind: Measure, reads: "a GLB or a recipe", gives: "when, how deep, where on each, and what a turn of each joint between them does", time: "seconds", guide: "touch",
-        args: &[&[pos("glb|recipe", "GLB|RECIPE", "the file to measure").need(), opt("between", "A,B", "a pair of parts. bone:NAME is the skin a bone moves, and + joins several. Without it, every pair that overlaps").many(), opt("clips", "a,b", "only these clips"), num("from", "S", "start, seconds"), num("to", "S", "end, seconds"), opt("lod", "N|all", "detail level of the GLB"), opt("recipe", "RECIPE", "with a GLB: says which touches are meant"),
+        args: &[&[pos("glb|recipe", "GLB|RECIPE", "the file to measure").need(), opt("between", "A,B", "a pair of parts. bone:NAME is the skin a bone moves, and + joins several. Without it, every pair that overlaps").many(), opt("clips", "a,b", "only these clips"), num("from", "S", "start, seconds"), num("to", "S", "end, seconds"), index("lod", "N|all", "detail level of the GLB").or_all(), opt("recipe", "RECIPE", "with a GLB: says which touches are meant"),
             opt("out", "DIR", "folder for the report and a picture of the worst"), flag("video", "with out: also a film, with the skeleton beside it"), opt("like", "TOUCH.json", "an earlier report to measure again"), num("seat", "M", "metres along the skin from a join that its seat goes (as wide as the join)"), num("tolerance", "M", "metres that count as touching"), VOXEL]],
         ways: &[way("motion touch RECIPE --clips walk --out DIR", "See when a limb goes through the body", "flipper intersects body arm clips through torso leg passes through belly overlap penetrate collision self-intersection poke contact hands touch sitting")], ..NONE },
     Action { name: "motion balance", writes: Files, does: "What holds the creature up in a clip, when it would tip or slip, and what each foot and joint carries", kind: Measure, reads: "a recipe", gives: "how much of its weight the ground, what is held and nothing hold up, with the times it leans past its feet", time: "seconds", guide: "balance",
@@ -273,7 +273,7 @@ pub const ACTIONS: &[Action] = &[
         either: &["recipe", "glb"],
         ways: &[way("reference render RECIPE --view side --scale 200 --out DIR", "Make an orthographic silhouette", "orthographic blueprint mask outline side view exact scale")], ..NONE },
     Action { name: "reference lock", writes: Files, does: "Line up reference images with a model once", kind: Start, reads: "a manifest of images, and a recipe or a GLB", gives: "a lock file that every comparison uses", time: "seconds", guide: "reference-compare#calibration-and-the-lock",
-        args: &[&[pos("manifest", "MANIFEST.json", "the images and their landmarks").need(), opt("recipe", "RECIPE", "recipe to find the landmarks on"), opt("glb", "FILE", "a GLB in place of the recipe"), num("lod", "N", "detail level of the GLB"), opt("out", "LOCK.json", "lock to write").need()]],
+        args: &[&[pos("manifest", "MANIFEST.json", "the images and their landmarks").need(), opt("recipe", "RECIPE", "recipe to find the landmarks on"), opt("glb", "FILE", "a GLB in place of the recipe"), index("lod", "N", "detail level of the GLB"), opt("out", "LOCK.json", "lock to write").need()]],
         either: &["recipe", "glb"],
         ways: &[way("reference lock manifest.json --recipe RECIPE --out lock.json", "Set up reference images to compare with", "calibrate align register scale reference photo setup")], ..NONE },
     Action { name: "reference compare", writes: Files, does: "Compare a version with its reference views", kind: Measure, reads: "a recipe or a GLB, and a lock", gives: "outlines, landmarks, regions and gaps for each view, and what got better or worse", time: "seconds", guide: "reference-compare",

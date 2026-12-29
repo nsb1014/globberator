@@ -211,8 +211,8 @@ fn centre_pivots(recipe: &Recipe, lay: &Layout, bones: &mut [Bone], positions: &
         .filter(|x| json::s(x, "pivot") == Some("mount")).filter_map(|x| json::s(x, "uid")).collect();
     let n = positions.len() / 3;
     let mut out = vec![];
-    for (join, name) in lay.joins.iter().zip(&lay.join_bones) {
-        if keep.iter().any(|u| name == u || name.strip_prefix(u).is_some_and(|r| r.starts_with('_'))) { continue; }
+    for ((join, name), owner) in lay.joins.iter().zip(&lay.join_bones).zip(&lay.join_owners) {
+        if keep.contains(&owner.as_str()) { continue; }
         // Authored joints keep the pivot they were given.
         if lay.skeleton.contains(name) { continue; }
         let Some(b) = bones.iter().position(|x| &x.name == name) else { continue };

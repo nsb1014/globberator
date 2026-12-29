@@ -284,3 +284,67 @@ fn final_outputs_rerender_without_changing_scope_or_refusals() {
     s.refused("new", json!({"out":d.references().join("outside.json")}));
     s.ok("guide", json!({"topic":"start"}));
 }
+
+#[test]
+fn mistyped_settings_fail_before_writing_and_valid_calls_match() {
+    let d = Folders::new("settings");
+    let p = d.project();
+    // A literal positional recipe named "true" is not a flag value.
+    recipe(&p.join("true"));
+    let cli = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_globberator"))
+        .current_dir(&p).args(args).env_remove("GLOBBERATOR_PROJECT").output().unwrap();
+    let refused = |args: &[&str], setting: &str, why: &str| {
+        let o = cli(args);
+        let error = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success() && error.contains(setting) && error.contains(why), "{args:?}: {error}");
+    };
+    for v in ["true", "false", "1"] {
+        refused(&["build", "true", "--out", "bad", "--dense", v], "--dense", "takes no value");
+    }
+    refused(&["build", "true", "--out", "bad", "--voxel"], "--voxel", "needs a value");
+    refused(&["build", "true", "--out", "bad", "--voxel", "NaN"], "--voxel", "a number");
+
+    let built = cli(&["build", "true", "--out", "cli", "--lods", "1500,600,300", "--texture", "64", "--voxel", "2e-2", "--no-anim"]);
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let glb = "cli/example.glb";
+    for v in ["-1", "0.9", "1.7", "nan", "1e-999"] {
+        refused(&["render", "--glb", glb, "--out", "bad", "--lod", v], "--lod", "nonnegative whole number");
+    }
+    refused(&["render", "--glb", glb, "--out", "bad", "--lod"], "--lod", "needs a value");
+
+    let mut mcp = Server::run(&p, &[], None);
+    for (name, args, setting, why) in [
+        ("build", json!({"recipe":"true","out":"bad","dense":"true"}), "dense", "true or false"),
+        ("build", json!({"recipe":"true","out":"bad","voxel":true}), "voxel", "a number"),
+        ("render", json!({"glb":glb,"out":"bad","lod":-1}), "lod", "nonnegative whole number"),
+        ("render", json!({"glb":glb,"out":"bad","lod":1.7}), "lod", "nonnegative whole number"),
+        ("render", json!({"glb":glb,"out":"bad","lod":"nan"}), "lod", "nonnegative whole number"),
+        ("render", json!({"glb":glb,"lod":1}), "out", "needs"),
+    ] {
+        let r = mcp.call(name, args);
+        let text = r["content"][0]["text"].as_str().unwrap_or("");
+        assert_eq!(r["isError"], true, "{name}: {r}");
+        assert!(text.contains(setting) && text.contains(why), "{name}: {text}");
+    }
+    assert!(!p.join("bad").exists());
+
+    mcp.ok("build", json!({"recipe":"true","out":"mcp","lods":"1500,600,300","texture":64,"voxel":"2e-2","no_anim":true,"dense":false}));
+    assert_eq!(fs::read(p.join(glb)).unwrap(), fs::read(p.join("mcp/example.glb")).unwrap());
+    let rendered = cli(&["render","--glb",glb,"--out","cli-view","--lod","1","--views","side","--size","160x120"]);
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    mcp.ok("render", json!({"glb":glb,"out":"mcp-view","lod":1,"views":"side","size":"160x120"}));
+    let images = |dir: &str| fs::read_dir(p.join(dir)).unwrap().filter_map(|e| {
+        let path = e.ok()?.path();
+        (path.extension().is_some_and(|e| e == "png")).then(|| (path.file_name().unwrap().to_owned(), fs::read(&path).unwrap()))
+    }).collect::<std::collections::BTreeMap<_,_>>();
+    let cli_images = images("cli-view");
+    assert!(!cli_images.is_empty());
+    assert_eq!(cli_images, images("mcp-view"));
+    // Integral exponent form is meaningful too, without changing the
+    // user's filename spelling. A valid index still has to exist.
+    let rendered = cli(&["render","--glb",glb,"--out","exponent","--lod","1e0","--views","side","--size","160x120"]);
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    assert_eq!(images("exponent").into_values().collect::<Vec<_>>(), cli_images.into_values().collect::<Vec<_>>());
+    let o = cli(&["render","--glb",glb,"--out","bad","--lod","9","--views","side","--size","160x120"]);
+    assert!(!o.status.success());
+}

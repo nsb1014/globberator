@@ -136,7 +136,7 @@ fn building_twice_is_only_on_request_and_never_remembered() {
     }
     let listed = p.run(&["check", "--list"]).unwrap();
     assert_eq!((&listed["bend"]["default"], &listed["rebuild"]["default"]), (&json!(true), &json!(false)));
-    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "needs the names"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
+    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "--only needs a value (a,b)"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
         let e = p.run(&[&["check", "r.json"], &args[..]].concat()).unwrap_err();
         assert!(e.contains(says), "{args:?}: {e}");
     }

@@ -30,6 +30,10 @@ impl Args {
     pub fn all(&self, k: &str) -> Vec<String> { self.kv.get(k).cloned().unwrap_or_default() }
     pub fn flag(&self, k: &str) -> bool { self.flags.iter().any(|f| f == k) }
     pub fn num(&self, k: &str) -> Result<Option<f64>> { self.get(k).map(|v| v.parse::<f64>().map_err(|_| anyhow!("--{k} needs a number, got {v}"))).transpose() }
+    fn lod(&self) -> Result<Option<usize>> {
+        self.get("lod").map(|s| crate::actions::index_value(s)
+            .with_context(|| format!("--lod needs a nonnegative whole number, got {s:?}"))).transpose()
+    }
     pub fn list(&self, k: &str) -> Option<Vec<String>> { self.get(k).map(|v| v.split(',').filter(|s| !s.is_empty()).map(String::from).collect()) }
     fn frame_count(&self) -> Result<Option<usize>> {
         self.get("frames").map(|s| {
@@ -260,7 +264,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
 
 fn source(a: &Args, with_clips: bool) -> Result<Source> {
     match a.get("glb") {
-        Some(g) => Source::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize),
+        Some(g) => Source::from_glb(Path::new(g), a.lod()?.unwrap_or(0)),
         None => {
             need(a.pos.len() == 1, "needs RECIPE.json or --glb FILE.glb")?;
             let only = a.get("clip").map(|name| vec![name.to_owned()]).or_else(|| a.list("clips"));
@@ -399,7 +403,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 if let Some(dir) = a.get("diagnose") {
                     let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                     let like = a.get("like").map(read_json).transpose()?;
-                    let lod = a.get("lod").map(|v| v.parse()).transpose()?;
+                    let lod = a.lod()?;
                     return crate::motion_diagnose::diagnose(&glb, recipe.as_ref(), a.list("clips"), bones.as_deref(), lod, like.as_ref(), Path::new(dir));
                 }
                 let report = crate::motion_audit::deformation(&glb, a.list("clips"), bones.as_deref(), before.as_ref())?;
@@ -409,7 +413,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos.first().map(String::as_str) == Some("touch") {
                 use crate::touches::{command, Args as Touch, USAGE};
                 need(a.pos.len() == 2, USAGE)?;
-                let lod = a.get("lod").filter(|l| *l != "all").map(|l| l.parse().map_err(|_| anyhow!("--lod is a number or all, got {l}"))).transpose()?;
+                let lod = if a.get("lod") == Some("all") { None } else { a.lod()? };
                 let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
                     seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
                 need(!t.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
@@ -1076,7 +1080,7 @@ pub fn seam_gates(report: &Value) -> Vec<Value> {
 /// built at rest (with its asset, for owners and proportions).
 fn reference_subject(a: &Args, at: usize) -> Result<(crate::reference::Subject, Option<(Recipe, gb_rig::Asset)>)> {
     match a.get("glb") {
-        Some(g) => Ok((crate::reference::Subject::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize)?, None)),
+        Some(g) => Ok((crate::reference::Subject::from_glb(Path::new(g), a.lod()?.unwrap_or(0))?, None)),
         None => {
             let path = a.pos.get(at).context("needs RECIPE.json or --glb FILE.glb")?;
             let recipe = Recipe::load(Path::new(path))?;
@@ -1107,7 +1111,7 @@ fn reference_command(a: &Args) -> Result<Value> {
             let manifest = a.pos.get(1).context("reference lock MANIFEST.json (RECIPE.json --recipe | --glb FILE) --out LOCK.json")?;
             let path = a.get("recipe").map(String::from);
             let subject = match (a.get("glb"), path) {
-                (Some(g), _) => rf::Subject::from_glb(Path::new(g), a.num("lod")?.unwrap_or(0.0) as usize)?,
+                (Some(g), _) => rf::Subject::from_glb(Path::new(g), a.lod()?.unwrap_or(0))?,
                 (None, Some(p)) => rf::Subject::from_asset(&gb_rig::assemble(&Recipe::load(Path::new(&p))?, &Default::default())?, &p),
                 _ => bail!("reference lock needs --recipe RECIPE.json or --glb FILE.glb to resolve anchors on"),
             };

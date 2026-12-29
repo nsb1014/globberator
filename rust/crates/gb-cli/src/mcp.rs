@@ -4,11 +4,58 @@
 use gb_tools::actions::{complete, to_argv, tools};
 use gb_tools::preview::b64;
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 
 const PROTOCOL: &str = "2025-06-18";
+const REQUEST_BYTES: usize = 1_048_576;
+const PREVIEW_BYTES: usize = 16_777_216;
 
+fn tool_error(e: &anyhow::Error) -> Value {
+    json!({"content": [{"type": "text", "text": crate::error_json(e).to_string()}], "isError": true})
+}
+
+fn panic_result(name: &str) -> Value {
+    // The original panic hook still reports to stderr. Do not include its payload
+    // in the protocol or imply that unwinding rolls back earlier side effects.
+    if let Some(message) = gb_core::file_access::denied() {
+        return tool_error(&anyhow::anyhow!(message));
+    }
+    json!({"content": [{"type": "text", "text": format!(
+        "Tool {name} stopped unexpectedly. See server error output. The MCP session is still accepting requests. Check any output files before retrying; this call may have written partial results."
+    )}], "isError": true})
+}
+
+#[cfg(test)]
 fn call(name: &str, args: &Value) -> Value {
+    guarded_call(name, args, &Value::Null, PREVIEW_BYTES)
+}
+
+fn guarded_call(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
+    guard(name, || call_inner(name, args, id, budget))
+}
+
+fn guard(name: &str, run: impl FnOnce() -> Value) -> Value {
+    match catch_unwind(AssertUnwindSafe(run)) {
+        Ok(result) => result,
+        Err(_) => panic_result(name),
+    }
+}
+
+fn picture_paths(v: &Value) -> Vec<&str> {
+    let sheet = v["contactSheet"].as_str().or(v["files"]["sheet"].as_str().filter(|_| v["sheet"].is_null()));
+    let compared = ["comparisonSheet", "standard"].map(|k| v["files"][k].as_str());
+    let rig_sheets = ["sheet", "claySheet", "weightSheet", "articulationSheet"].map(|key| v[key].as_str());
+    [sheet].into_iter().chain(compared).chain(rig_sheets).flatten()
+        .chain(v["strips"].as_array().into_iter().flatten().take(4).filter_map(Value::as_str))
+        .chain(v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()))
+        .chain(v["section"]["image"].as_str())
+        .chain(v["samples"].as_array().into_iter().flatten().filter_map(|row| row["renders"].as_str()).take(6))
+        .collect()
+}
+
+fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
     gb_core::file_access::begin_call();
     let result = complete(name, args).and_then(|_| to_argv(name, args)).and_then(|argv| {
         gb_tools::actions::check_mcp_paths(name, args)?;
@@ -16,36 +63,138 @@ fn call(name: &str, args: &Value) -> Value {
     });
     let result = match gb_core::file_access::denied() { Some(message) => Err(anyhow::anyhow!(message)), None => result };
     match result {
-        // To read, not a result to parse.
         Ok(v) if ["guide", "help"].contains(&name) => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
         Ok(v) => {
-            let mut content = vec![json!({"type": "text", "text": gb_tools::jsfmt::pretty(&v)})];
-            // Show the contact sheet, and what a kept version was compared with, so the agent looks at them.
-            let sheet = v["contactSheet"].as_str().or(v["files"]["sheet"].as_str().filter(|_| v["sheet"].is_null()));
-            let compared = ["comparisonSheet", "standard"].map(|k| v["files"][k].as_str());
-            let rig_sheets = ["sheet", "claySheet", "weightSheet", "articulationSheet"].map(|key| v[key].as_str());
-            for p in [sheet].into_iter().chain(compared).chain(rig_sheets).flatten() {
-                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
-            }
-            // Range-of-motion strips (rom): the first four, worst first.
-            for p in v.get("strips").and_then(Value::as_array).into_iter().flatten().take(4).filter_map(Value::as_str) {
-                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
-            }
-            // A close-up of each sculpt op, and the cut through a seat.
-            for p in v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()).chain(v["section"]["image"].as_str()) {
-                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
-            }
-            // One sheet for each sample of a component's inputs.
-            for p in v["samples"].as_array().into_iter().flatten().filter_map(|row| row["renders"].as_str()).take(6) {
-                if let Some(bytes) = gb_core::file_access::picture(std::path::Path::new(p)) { content.push(json!({"type": "image", "data": b64(&bytes), "mimeType": "image/png"})); }
-            }
-            json!({"content": content, "isError": false})
+            let text = gb_tools::jsfmt::pretty(&v);
+            inline_pictures(text, &picture_paths(&v), id, budget)
         }
-        Err(e) => json!({"content": [{"type": "text", "text": crate::error_json(&e).to_string()}], "isError": true}),
+        Err(e) => tool_error(&e),
     }
 }
 
+#[derive(Default)]
+struct Count(usize);
+impl Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.checked_add(bytes.len()).ok_or_else(|| io::Error::other("JSON size overflow"))?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+}
+fn wire_len(v: &Value) -> usize {
+    let mut counter = Count::default();
+    if serde_json::to_writer(&mut counter, v).is_err() { usize::MAX } else { counter.0 }
+}
+
+// Authorize and open only once. Scope resolution is still the existing
+// application guard, not a guarantee against concurrent path replacement.
+struct Picture<'a> {
+    path: &'a str,
+    file: std::fs::File,
+    size: usize,
+}
+impl<'a> Picture<'a> {
+    fn open(path: &'a str) -> Option<Self> {
+        let mut file = gb_core::file_access::open(Path::new(path)).ok()?;
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() { return None; }
+        let size = usize::try_from(meta.len()).ok()?;
+        let mut sig = [0; 8];
+        file.read_exact(&mut sig).ok()?;
+        if sig != *b"\x89PNG\r\n\x1a\n" || size < sig.len() { return None; }
+        Some(Self { path, file, size })
+    }
+
+    fn cost(&self, image_overhead: usize) -> usize {
+        self.size.div_ceil(3).saturating_mul(4).saturating_add(image_overhead)
+    }
+
+    fn read(mut self) -> Option<Value> {
+        // Never buffer an exported file beyond the size we already budgeted,
+        // even if it grows after open. At most one excess byte is probed.
+        if self.size as u64 > gb_core::asset_io::DATA_BYTES { return None; }
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(self.size).ok()?;
+        bytes.resize(self.size, 0);
+        bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        self.file.read_exact(&mut bytes[8..]).ok()?;
+        if self.file.read(&mut [0]).ok()? != 0 { return None; }
+        let mut item = json!({"type": "image", "data": "", "mimeType": "image/png"});
+        item["data"] = Value::String(b64(&bytes));
+        Some(item)
+    }
+}
+
+fn omitted_notice(paths: impl Iterator<Item = impl AsRef<str>>, budget: usize) -> Value {
+    let paths: Vec<_> = paths.map(|p| p.as_ref().to_owned()).collect();
+    let mut text = format!("Not shown inline ({}-byte preview limit). Open these picture files in the project (or configured read folder):", if budget == PREVIEW_BYTES { "16,777,216".to_owned() } else { budget.to_string() });
+    for p in paths { text.push('\n'); text.push_str(&p); }
+    json!({"type": "text", "text": text})
+}
+
+fn inline_pictures(text: String, paths: &[&str], id: &Value, budget: usize) -> Value {
+    let mut base = json!({"content": [{"type": "text", "text": ""}], "isError": false});
+    base["content"][0]["text"] = Value::String(text);
+    let envelope = wire_len(&json!({"jsonrpc":"2.0","id":id,"result":null})).saturating_sub(4);
+    let baseline = wire_len(&base).saturating_add(envelope);
+    let image_overhead = wire_len(&json!({"type":"image","data":"","mimeType":"image/png"})) + 1;
+    let pics: Vec<_> = paths.iter().filter_map(|p| Picture::open(p)).collect();
+    // Compute attachment allowance from actual source sizes. Include JSON
+    // escaped notices and commas, without ever serializing image payloads twice.
+    let all_cost = pics.iter().fold(baseline, |n,p| n.saturating_add(p.cost(image_overhead)));
+    let mut plan = vec![all_cost <= budget; pics.len()];
+    if all_cost > budget {
+        let mut used = baseline;
+        for (i,pic) in pics.iter().enumerate() {
+            plan[i] = true;
+            let notice = omitted_notice(pics.iter().enumerate().filter(|(j,_)| !plan[*j]).map(|(_,p)| p.path), budget);
+            let extra = if plan.iter().all(|b| *b) { 0 } else { wire_len(&notice) + 1 };
+            let cost = pic.cost(image_overhead);
+            if used.saturating_add(cost).saturating_add(extra) <= budget {
+                used += cost;
+            } else {
+                plan[i] = false;
+            }
+        }
+    }
+    let names: Vec<_> = pics.iter().map(|p| p.path).collect();
+    let mut selected = Vec::new();
+    let mut used = baseline;
+    for (i,pic) in pics.into_iter().enumerate() {
+        if plan[i] {
+            if let Some(item) = pic.read() {
+                let cost = item["data"].as_str().map_or(usize::MAX, |s| s.len().saturating_add(image_overhead));
+                used = used.saturating_add(cost);
+                selected.push((i, item, cost));
+                continue;
+            }
+            plan[i] = false;
+        }
+    }
+    // Changed/missing data can invalidate a planned attachment. Reaccount
+    // notices and remove complete images from the end if required.
+    let notice = loop {
+        if plan.iter().all(|b| *b) { break None; }
+        let notice = omitted_notice(names.iter().enumerate().filter(|(j,_)| !plan[*j]).map(|(_,p)| *p), budget);
+        if used.saturating_add(wire_len(&notice)+1) <= budget { break Some(notice); }
+        let Some((i,_,cost)) = selected.pop() else { break Some(notice); };
+        used = used.saturating_sub(cost);
+        plan[i] = false;
+    };
+    let content = base["content"].as_array_mut().unwrap();
+    content.extend(selected.into_iter().map(|(_,v,_)| v));
+    if let Some(notice) = notice { content.push(notice); }
+    base
+}
+
+fn rpc_error(code: i64, message: impl AsRef<str>) -> Value {
+    json!({"jsonrpc":"2.0","id": null,"error":{"code":code,"message":message.as_ref()}})
+}
+
 pub fn handle(msg: &Value) -> Option<Value> {
+    if !msg.is_object() {
+        return Some(rpc_error(-32600, "Expected one JSON-RPC object per line; MCP batches are not supported."));
+    }
     let id = msg.get("id").cloned();
     let method = msg["method"].as_str().unwrap_or("");
     let result = match method {
@@ -57,31 +206,212 @@ pub fn handle(msg: &Value) -> Option<Value> {
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
-        "tools/call" => call(msg["params"]["name"].as_str().unwrap_or(""), &msg["params"]["arguments"]),
+        "tools/call" => guarded_call(msg["params"]["name"].as_str().unwrap_or(""), &msg["params"]["arguments"], id.as_ref().unwrap_or(&Value::Null), PREVIEW_BYTES),
         _ if id.is_none() => return None, // notifications
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("method not found: {method}")}})),
     };
-    id.map(|id| json!({"jsonrpc": "2.0", "id": id, "result": result}))
+    id.map(|id| {
+        let mut reply = json!({"jsonrpc": "2.0", "id": id, "result": null});
+        reply["result"] = result;
+        reply
+    })
+}
+
+enum Frame { Bytes(Vec<u8>), TooLong }
+
+// Stdio's newline delimiter is independent of UTF-8 validity. On overflow
+// drain exactly this frame, retaining at most the requested limit plus a CR.
+fn next_frame(input: &mut impl BufRead, limit: usize) -> io::Result<Option<Frame>> {
+    let mut line = Vec::new();
+    let mut overflow = false;
+    let mut saw_data = false;
+    loop {
+        let chunk = input.fill_buf()?;
+        if chunk.is_empty() {
+            if !saw_data { return Ok(None); }
+            return Ok(Some(if overflow || line.len() > limit { Frame::TooLong } else { Frame::Bytes(line) }));
+        }
+        saw_data = true;
+        let end = chunk.iter().position(|&b| b == b'\n');
+        let n = end.unwrap_or(chunk.len());
+        if !overflow {
+            if n > limit.saturating_add(1).saturating_sub(line.len()) {
+                overflow = true;
+                line = Vec::new();
+            } else {
+                line.extend_from_slice(&chunk[..n]);
+            }
+        }
+        input.consume(n + usize::from(end.is_some()));
+        if end.is_some() {
+            if line.last() == Some(&b'\r') { line.pop(); }
+            return Ok(Some(if overflow || line.len() > limit { Frame::TooLong } else { Frame::Bytes(line) }));
+        }
+    }
+}
+
+fn serve_io(input: &mut impl BufRead, out: &mut impl Write, limit: usize) -> anyhow::Result<()> {
+    while let Some(frame) = next_frame(input, limit)? {
+        let reply = match frame {
+            Frame::TooLong => Some(rpc_error(-32000, format!("MCP request exceeds {} bytes. Send one smaller request; pass recipes and edit lists as project file paths.", if limit == REQUEST_BYTES { "1,048,576".to_owned() } else { limit.to_string() }))),
+            Frame::Bytes(line) => match std::str::from_utf8(&line) {
+                Err(_) => Some(rpc_error(-32700, "Invalid UTF-8 in MCP request. Send one UTF-8 JSON object per line.")),
+                Ok(line) if line.trim().is_empty() => None,
+                Ok(line) => match serde_json::from_str::<Value>(line) {
+                    Ok(msg) => handle(&msg),
+                    Err(e) => Some(rpc_error(-32700, format!("Invalid JSON in MCP request at line {}, column {}. Send one JSON object per line.", e.line(), e.column()))),
+                }
+            }
+        };
+        if let Some(r) = reply {
+            serde_json::to_writer(&mut *out, &r)?;
+            out.write_all(b"\n")?;
+            out.flush()?;
+        }
+    }
+    Ok(())
 }
 
 pub fn serve() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() { continue; }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => handle(&msg),
-            Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})),
-        };
-        if let Some(r) = reply { writeln!(out, "{}", serde_json::to_string(&r)?)?; out.flush()?; }
-    }
-    Ok(())
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    serve_io(&mut stdin.lock(), &mut out, REQUEST_BYTES)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn framing_errors_drain_the_line_and_recover() {
+        let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let mut input = Vec::new();
+        for _ in 0..2 {
+            input.extend_from_slice(ping);
+            input.extend_from_slice(b"\r\n");
+        }
+        input.extend_from_slice(b"\xff\n[{}]\n{\n");
+        input.extend_from_slice(&vec![b'x'; 3*ping.len()]);
+        input.extend_from_slice(b"\n");
+        input.extend_from_slice(ping);
+        input.extend_from_slice(b"\n");
+        input.extend_from_slice(br#"{"method":"notifications/initialized"}"#);
+        input.extend_from_slice(b"\n");
+        input.extend_from_slice(ping); // EOF-terminated frame
+        let mut out = Vec::new();
+        // Tiny chunks force the delimiter and invalid frames to cross read boundaries.
+        serve_io(&mut io::BufReader::with_capacity(3, input.as_slice()), &mut out, ping.len()).unwrap();
+        let rows: Vec<Value> = std::str::from_utf8(&out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(rows.len(), 8);
+        for (idx, code) in [(2,-32700),(3,-32600),(4,-32700),(5,-32000)] {
+            assert_eq!(rows[idx]["error"]["code"], code);
+            assert!(rows[idx]["id"].is_null());
+        }
+        for idx in [0,1,6,7] { assert_eq!(rows[idx]["result"], json!({})); }
+        let mut one = b"123456789\n12345678\r\n".as_slice();
+        assert!(matches!(next_frame(&mut one, 8).unwrap(), Some(Frame::TooLong)));
+        assert!(matches!(next_frame(&mut one, 8).unwrap(), Some(Frame::Bytes(v)) if v == b"12345678"));
+    }
+
+    // A genuine 1x1 PNG, with an optional valid ancillary chunk to control
+    // each base64 remainder and exercise exact escaped path accounting.
+    fn tiny_png(n: usize) -> Vec<u8> {
+        let hex = "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082";
+        let mut b: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i+2],16).unwrap()).collect();
+        let iend = b.split_off(b.len()-12);
+        let chunk = [b"tEXtk\0".as_slice(), &vec![b'x';n]].concat();
+        b.extend_from_slice(&((chunk.len()-4) as u32).to_be_bytes());
+        b.extend_from_slice(&chunk);
+        let mut crc = !0u32;
+        for x in chunk { crc ^= u32::from(x); for _ in 0..8 { crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1)); } }
+        b.extend_from_slice(&(!crc).to_be_bytes());
+        b.extend_from_slice(&iend);
+        b
+    }
+
+    #[test]
+    fn picture_budget_preserves_full_text_and_whole_images() {
+        let root = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let files: Vec<_> = ["big.png","small-Ω.png","other.png"].into_iter().map(|n| root.path().join(n)).collect();
+        for (i,(p,n)) in files.iter().zip([2001,0,0]).enumerate() {
+            let bytes = tiny_png(n+i);
+            std::fs::write(p, bytes).unwrap();
+        }
+        let paths: Vec<_> = files.iter().map(|p| p.to_str().unwrap()).collect();
+        let id = json!("request Ω \"quoted\"");
+        let text = "{\"fold\":\"Ω\",\"report\":\"all\ntext\"}".to_owned();
+        let response_len = |r: &Value| wire_len(&json!({"id":id,"jsonrpc":"2.0","result":r}));
+        let full = inline_pictures(text.clone(), &paths, &id, usize::MAX);
+        let full_size = response_len(&full);
+        assert_eq!(full["content"].as_array().unwrap().len(), 4);
+        assert_eq!(inline_pictures(text.clone(), &paths, &id, full_size), full);
+        let one_over = inline_pictures(text.clone(), &paths, &id, full_size - 1);
+        assert!(response_len(&one_over) < full_size);
+        assert!(one_over["content"].as_array().unwrap().iter().any(|c| c["type"]=="text" && c["text"].as_str().unwrap().contains("Not shown inline")));
+        let limited = inline_pictures(text.clone(), &paths, &id, 1100);
+        let c = limited["content"].as_array().unwrap();
+        assert!(response_len(&limited) <= 1100);
+        assert_eq!(c[0]["text"],text);
+        assert_eq!(c.iter().filter(|v| v["type"]=="image").count(),2);
+        assert_eq!(c[1], full["content"][2]); assert_eq!(c[2], full["content"][3]);
+        assert!(c[3]["text"].as_str().unwrap().contains(paths[0]));
+        assert!(!c[3]["text"].as_str().unwrap().contains(paths[1]));
+        let over = inline_pictures("full text".repeat(1500), &paths, &id, 20);
+        assert_eq!(over["content"][0]["text"], "full text".repeat(1500));
+        assert_eq!(over["content"].as_array().unwrap().len(),2);
+        for path in paths { assert!(over["content"][1]["text"].as_str().unwrap().contains(path)); }
+        assert_eq!(over["isError"],false);
+    }
+
+    #[test]
+    fn picture_growth_after_open_is_not_an_unbounded_read() {
+        let root = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path = root.path().join("growth.png");
+        let bytes = tiny_png(1);
+        std::fs::write(&path, &bytes).unwrap();
+        let pic = Picture::open(path.to_str().unwrap()).unwrap();
+        assert_eq!(pic.size, bytes.len());
+        std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"extra").unwrap();
+        assert!(pic.read().is_none());
+    }
+
+    #[test]
+    fn scoped_recovery_child() {
+        let Some(dir) = std::env::var_os("GB_TEST_MCP_RECOVERY_CHILD") else { return; };
+        let dir = std::path::PathBuf::from(dir);
+        gb_core::file_access::initialize_mcp(&["--project".into(),dir.display().to_string()]).unwrap();
+        let args = json!({"recipe":"recipe.json","size":"128x96","views":"side","out":"picture"});
+        let expected = call("render", &args);
+        assert_eq!(expected["isError"],false,"{expected}");
+        let first = guard("render", || {
+            gb_core::file_access::begin_call();
+            panic!("test before drawing");
+        });
+        assert_eq!(first["isError"],true);
+        let msg=first["content"][0]["text"].as_str().unwrap();
+        assert!(msg.contains("Tool render") && msg.contains("See server error output") && msg.contains("session is still accepting requests"));
+        let actual = call("render", &args);
+        assert_eq!(actual,expected);
+        let refused = guard("render", || {
+            gb_core::file_access::begin_call();
+            assert!(gb_core::file_access::path(dir.parent().unwrap(),false).is_err());
+            panic!("test after file refusal");
+        });
+        assert_eq!(refused["isError"],true);
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains("MCP file access refused"));
+        assert_eq!(call("render", &args),expected);
+    }
+
+    #[test]
+    fn scoped_unwind_recovers_same_tool_and_preserves_access_refusal() {
+        let root = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        std::fs::write(root.path().join("recipe.json"),crate::bodies::walker("recovery").to_string()).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","mcp::tests::scoped_recovery_child"])
+            .env("GB_TEST_MCP_RECOVERY_CHILD",root.path())
+            .status().unwrap();
+        assert!(status.success());
+    }
+
     #[test]
     fn protocol() {
         let init = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();

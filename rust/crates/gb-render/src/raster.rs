@@ -344,6 +344,11 @@ pub fn render_orthographic(meshes: &[RenderMesh], cam: &Camera, opts: &Options, 
     render_projection(meshes, cam, &Options { ground: false, ..opts.clone() }, Some(height), SHEET_DRAW_TARGET, Backdrop::Still)
 }
 
+// Test-only trigger, captured on the caller thread and used in the actual
+// parallel drawing band. No production option, environment or feature.
+#[cfg(test)]
+thread_local! { static FAIL_DRAW_BAND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
 fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize, backdrop: Backdrop) -> Image {
     let ss = opts.supersample.max(1);
     let (w, h) = (opts.width * ss, opts.height * ss);
@@ -434,7 +439,11 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
     let (ow, oh) = (opts.width, opts.height);
     let inv = 1.0 / (ss * ss) as f32;
     let mut px = vec![[0u8; 3]; ow * oh];
+    #[cfg(test)]
+    let fail_draw_band = FAIL_DRAW_BAND.with(|flag| flag.replace(false));
     let draw = |bi: usize, out: &mut [[u8;3]], g: &mut Vec<GPix>, lin: &mut Vec<[f32;3]>| {
+        #[cfg(test)]
+        if fail_draw_band && bi == 0 { panic!("test unwind in a worker drawing band"); }
         let (y0, y1) = (bi * band, ((bi + 1) * band).min(h));
         let rows_n = y1 - y0;
         g.clear();
@@ -604,6 +613,23 @@ mod raster_working_set {
             assert!(film.shared.is_some());
             assert_eq!(film.frame(&mesh,film.batch_size()).px,still.px);
             assert_eq!(render_projection(&mesh,&cam,&opts,None,DRAW_TARGET,Backdrop::Video(None)).px,still.px);
+        }
+    }
+
+    #[test]
+    fn draw_band_unwind_recovers_both_background_paths() {
+        let mesh = [RenderMesh { positions:vec![-0.4,0.,0., 0.4,0.,0., 0.,0.8,0.],
+            normals:[0.,0.,1.].repeat(3), indices:vec![0,1,2], ..Default::default() }];
+        let cam = Camera { eye:[0.,0.5,1.8], target:[0.,0.3,0.], fov_deg:30., near:0.01, far:10. };
+        for (width, height, cached) in [(97, 65, true), (1025, 1025, false)] {
+            let opts = Options { width, height, shadows:false, ..Default::default() };
+            assert_eq!(cached_background(width * height * opts.supersample.pow(2)), cached);
+            let expected = render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET,Backdrop::Still);
+            FAIL_DRAW_BAND.with(|flag| flag.set(true));
+            let result = std::panic::catch_unwind(|| render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET,Backdrop::Still));
+            assert!(result.is_err());
+            let actual = render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET,Backdrop::Still);
+            assert_eq!(actual.px, expected.px);
         }
     }
 

@@ -42,3 +42,29 @@ Audit measures the actual posed triangles and probe signed normal gap
 (positive outside), tangent displacement between samples, and facing.
 Keys, midpoints and interval boundaries are sampled on every LOD: advisory,
 not continuous collision detection or a gate. It does not alter the animation.
+
+## Hold directly onto an object
+
+For a timed authored clip, use the same face and local coordinates as
+`scene-query`:
+
+```json
+{"op":"hold","limb":"arm_L","to":"scene:ramp",
+ "at":{"face":"+y","point":[0,0]},"start":0.2,"end":0.8,"ramp":0.1,"turn":true}
+```
+
+The existing hold solver follows the material point in metres as the object
+moves and turns. `turn:true` preserves relative grip orientation at attachment;
+`point:[x,y,z]` on the operation selects the grip in grounded rest recipe
+units (default: end joint). Use the actual sole or palm point when appropriate.
+The normal hold strength, ramp and reach limits still apply. The final hold
+report measures position and facing after refinements. Use a scene probe to
+measure signed surface gap and slip in exported playback.
+
+Use a scene object instead of a helper joint when a perch or platform is
+only an external movement reference. A helper joint remains useful for a
+prop that belongs to the exported rig. The scene does not become skin, a
+bone, or a GLB mesh. No collision avoidance or motion is invented.
+
+Copy, mirror, blend, and retime of a scene clip are unsupported: author the
+destination scene and hold directly.

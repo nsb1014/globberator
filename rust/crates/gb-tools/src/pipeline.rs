@@ -126,6 +126,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         }
         v
     });
+    let scene_recipe=recipe;
     let recipe=stripped.as_ref().unwrap_or(recipe);
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt, uncaged: false })?;
     if opts.anim {
@@ -155,10 +156,10 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
     let plan_recipe = if let Some(scale) = &opts.scale {
-        motion_recipe = recipe.clone();
+        motion_recipe = scene_recipe.clone();
         motion_recipe.0["scale"] = scale.clone();
         &motion_recipe
-    } else { recipe };
+    } else { scene_recipe };
     let tm = std::time::Instant::now();
     let joint_table=gb_rig::joint_limits::JointTable::new(&asset,plan_recipe)?;
     let mut clips = if opts.anim { gb_motion::quadruped::build_clips_with_table(&asset, plan_recipe, opts.clips.as_deref(), &joint_table)? } else { vec![] };

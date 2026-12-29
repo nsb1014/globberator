@@ -1115,3 +1115,160 @@ fn four_hard_held_feet_keep_root_and_partial_pose_and_repair_legal_islands() {
         }
     }
 }
+
+#[test]
+fn direct_scene_holds_follow_finite_perch_in_export() {
+    let mut r=recipe(json!([]),json!({"loop":false,"ground":false}));
+    r["scale"]=json!({"metersPerUnit":0.5});
+    let rest=build(r.clone()).unwrap();
+    let left=rest.rest("arm_end_L");
+    let right=rest.rest("arm_end_R");
+    let middle=scale(add(left,right),0.5);
+    let radius=0.01;
+    let origin=add(middle,[0.,-radius,0.]);
+    let pose=json!({"shape":{"type":"cylinder","radius":radius,"height":1.},
+        "keys":[{"time":0,"position":origin,"rotation":[0,0,-90]},
+        {"time":1,"position":add(origin,[0.005,0.005,0.005]),"rotation":[0,2,-88]},
+        {"time":2,"position":add(origin,[0.,0.008,0.007]),"rotation":[0,0,-90]}]});
+    let c=&mut r["motion"]["clips"]["grip"];
+    c["tracks"]=json!({});
+    c["rootMotion"]=json!([[0,0,0,0,0],[1,0,-0.005,0.006,2],[2,0,-0.008,0.008,3]]);
+    c["scene"]=json!({"objects":{"perch":pose},"probes":[
+        {"joint":"arm_end_L","object":"perch","face":"side","point":[std::f64::consts::PI,left[0]-middle[0]],"start":0.4,"end":1.6},
+        {"joint":"arm_end_R","object":"perch","face":"side","point":[std::f64::consts::PI,right[0]-middle[0]],"start":0.4,"end":1.6}
+    ]});
+    c["ops"]=json!([
+        {"id":"left","op":"hold","limb":"arm_L","to":"scene:perch","at":{"face":"side","point":[std::f64::consts::PI,left[0]-middle[0]]},"start":0.2,"end":1.8,"ramp":0.2,"turn":true},
+        {"id":"right","op":"hold","limb":"arm_R","to":"scene:perch","at":{"face":"side","point":[std::f64::consts::PI,right[0]-middle[0]]},"start":0.2,"end":1.8,"ramp":0.2,"turn":true}]);
+    let scene=gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let perch=&scene["grip"].objects["perch"];
+    let parsed=Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&parsed,&Default::default()).unwrap();
+    let raw=gb_motion::quadruped::build_clips(&asset,&parsed,None).unwrap();
+    let local_clip=&raw[0];
+    let result=build(r.clone()).unwrap();
+    assert_eq!(result.glb.glb.json["meshes"].as_array().unwrap().len(),3);
+    assert!(!result.glb.glb.json.to_string().contains("perch"),"scene leaked into GLB");
+    assert_eq!(result.glb.glb.json["nodes"].as_array().unwrap().len(),rest.glb.glb.json["nodes"].as_array().unwrap().len());
+    for (hand, initial,row) in [("arm_end_L",left,&result.row[0]),("arm_end_R",right,&result.row[1])] {
+        let (p,_,_)=perch.shape.surface("side",[std::f64::consts::PI,initial[0]-middle[0]]).unwrap();
+        let mut max_gap=0f64;
+        for f in 24..=96 {
+            let t=f as f64/60.;
+            let (q,v)=perch.pose(t);
+            let target=add(v,quat_rotate(q,p));
+            let (mat,positions)=gb_motion::skinning::pose_at(&asset,Some(local_clip),t);
+            let index=asset.bone_index[hand];
+            let (rq,rt)=gb_motion::loose::authored_root_at(local_clip,t).unwrap();
+            let baked=scale(add(quat_rotate(rq,positions[index]),rt),0.5);
+            let (actual,basis)=result.at(hand,t);
+            assert!(len(sub(baked,actual))<1e-6,"root applied twice or omitted");
+            for axis in 0..3 {
+                let local=mat[index][axis*3..axis*3+3].try_into().unwrap();
+                assert!(len(sub(quat_rotate(rq,local),basis[axis]))<1e-5);
+            }
+            assert!(len(sub(positions[index],scale(quat_rotate(quat_conj(rq),sub(target,scale(rt,0.5))),2.)))<0.006);
+            let gap=len(sub(actual,target));
+            max_gap=max_gap.max(gap);
+        }
+        eprintln!("{hand}: max gap {max_gap}m, report {row}");
+        assert!(max_gap<0.003,"{hand}: {max_gap} {row}");
+        assert_eq!(row["reached"],true,"{row}");
+        assert!(row["finalTurnErrorDegrees"].as_f64().unwrap()<1.,"{row}");
+        assert!((row["maxError"].as_f64().unwrap()*0.5-max_gap).abs()<0.0003,"{row}");
+    }
+    let audit=gb_tools::environment::audit(&result.glb,&parsed,"grip").unwrap();
+    assert_eq!(audit["ground"],false);
+    let summary=gb_tools::environment::summary(&audit);
+    assert_eq!(summary["rows"].as_array().unwrap().len(),3);
+    for probe in summary["probes"].as_array().unwrap(){
+        eprintln!("actual exported probe {probe}");
+        assert!(probe["worstNormalGapMetres"].as_f64().unwrap().abs()<0.003);
+        assert!(probe["maxStepSlipMetres"].as_f64().unwrap()<0.003);
+    }
+    let mut invalid=r.clone();
+    invalid["motion"]["clips"]["grip"]["ops"][0]["to"]=json!("scene:wrong");
+    let err=build(invalid).err().unwrap().to_string();
+    assert!(err.contains("perch")&&err.contains("wrong"),"{err}");
+    r["motion"]["clips"]["grip"]["ops"][0]["at"]["point"]=json!([0,100]);
+    assert!(build(r).is_err());
+}
+
+#[test]
+fn direct_scene_hold_static_tilt_and_ground_range() {
+    let mut r=recipe(json!([]),json!({"loop":false,"ground":[[0.,1.]]}));
+    r["scale"]=json!({"metersPerUnit":0.5});
+    let rest=build(r.clone()).unwrap();
+    let hand=rest.rest("arm_end_L");
+    let q=quat_axis_angle([1.,0.,0.],10f64.to_radians());
+    let origin=sub(hand,quat_rotate(q,[0.,0.02,0.]));
+    let c=&mut r["motion"]["clips"]["grip"];
+    c["tracks"]=json!({});
+    c["rootMotion"]=json!([[0,0,0,0,0],[1,0,0,0.005,0],[2,0,-0.01,0.012,0]]);
+    c["scene"]=json!({"objects":{
+        "slope":{"shape":{"type":"box","size":[0.1,0.04,0.1]},"keys":[{"time":0,"position":origin,"rotation":[10,0,0]}]},
+        "step":{"shape":{"type":"box","size":[0.1,0.04,0.1]},"keys":[{"time":0,"position":[0.,-0.08,0.2]}]}
+    }});
+    c["ops"]=json!([{"op":"hold","limb":"arm_L","to":"scene:slope",
+        "at":{"face":"+y","point":[0,0]},"end":2,"turn":true}]);
+    let result=build(r.clone()).unwrap();
+    assert_eq!(result.row[0]["reached"],true,"{}",result.row[0]);
+    let mut gap=0f64;
+    for i in 0..=120 {gap=gap.max(len(sub(result.at("arm_end_L",i as f64/60.).0,hand)));}
+    assert!(gap<0.003,"static slope max gap {gap}");
+    eprintln!("static slope max gap {gap}m");
+    let audit=gb_tools::environment::audit(&result.glb,&Recipe::from_value(r.clone()).unwrap(),"grip").unwrap();
+    assert_eq!(audit["ground"],json!([[0.,1.]]));
+    assert_eq!(gb_tools::environment::summary(&audit)["rows"].as_array().unwrap().len(),6);
+    assert!(result.at("root",2.).0[1]<0.);
+
+    // A common rigid world translation/yaw of the subject and scene
+    // leaves the solved local grip invariant once the new journey arrives.
+    let mut invariant=r.clone();
+    invariant["motion"]["clips"]["grip"]["ground"]=json!(false);
+    invariant["motion"]["clips"]["grip"].as_object_mut().unwrap().shift_remove("rootMotion");
+    invariant["motion"]["clips"]["grip"]["ops"][0]["start"]=json!(0.5);
+    invariant["motion"]["clips"]["grip"]["ops"][0]["end"]=json!(1.5);
+    invariant["motion"]["clips"]["grip"]["ops"][0]["ramp"]=json!(0.1);
+    let local=build(invariant.clone()).unwrap();
+    let yaw=35.;
+    let q=quat_axis_angle([0.,1.,0.],35f64.to_radians());
+    let delta=[0.08,-0.04,0.1];
+    let d=scale(delta,2.);
+    invariant["motion"]["clips"]["grip"]["rootMotion"]=json!([[0,0,0,0,0],[0.25,d[0],d[1],d[2],yaw],[2,d[0],d[1],d[2],yaw]]);
+    invariant["motion"]["clips"]["grip"]["scene"]["objects"]["slope"]["keys"][0]=json!({
+        "time":0,"position":add(quat_rotate(q,origin),delta),"rotation":[10,yaw,0]});
+    let global=build(invariant).unwrap();
+    let mut invariance=0f64;
+    for i in 36..=84 {
+        let t=i as f64/60.;
+        let (p,b)=local.at("arm_end_L",t);
+        let (w,bb)=global.at("arm_end_L",t);
+        invariance=invariance.max(len(sub(w,add(quat_rotate(q,p),delta))));
+        assert!((0..3).all(|axis|len(sub(bb[axis],quat_rotate(q,b[axis])))<1e-4));
+    }
+    assert!(invariance<1e-5,"common world-frame gap {invariance}");
+    eprintln!("common translate+yaw actual GLB max gap {invariance}m");
+    // A later authored correction must not inherit the earlier solver's
+    // successful result: measure the final exported pose independently.
+    let mut corrected=r.clone();
+    corrected["motion"]["corrections"]=json!([{"id":"move-after-solve","clip":"grip",
+        "bones":{"arm_0_L":[[0,0,0,0],[1,0,8,0],[2,0,0,0]]}}]);
+    let final_pose=build(corrected).unwrap();
+    let final_gap=(0..=120).map(|i|len(sub(final_pose.at("arm_end_L",i as f64/60.).0,hand))).fold(0.,f64::max);
+    eprintln!("corrected scene hold final gap {final_gap}m, {}",final_pose.row[0]);
+    assert!(final_gap>0.003);
+    assert_eq!(final_pose.row[0]["reached"],false);
+    assert!((final_pose.row[0]["maxError"].as_f64().unwrap()*0.5-final_gap).abs()<1e-5);
+    for spec in [
+        json!({"copy":"grip"}),
+        json!({"copy":"grip","mirror":true}),
+        json!({"copy":"grip","speed":2}),
+        json!({"blend":["grip","other"],"weight":0.5}),
+    ] {
+        let mut bad=r.clone();
+        bad["motion"]["clips"]["later"]=spec;
+        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err().to_string();
+        assert!(err.contains("later")&&err.contains("directly"),"{err}");
+    }
+}

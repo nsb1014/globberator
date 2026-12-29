@@ -1,11 +1,11 @@
 //! Explicit, finite rigid reference geometry. Never a skin or an exported node.
 use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Key { pub time:f64, pub position:V3, #[serde(default)] pub rotation:V3 }
 
@@ -16,19 +16,19 @@ impl Key {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag="type", rename_all="lowercase", deny_unknown_fields)]
 pub enum Shape { Box { size:V3 }, Cylinder { radius:f64, height:f64 } }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Object { pub shape:Shape, pub keys:Vec<Key> }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Probe { pub joint:String, pub object:String, pub face:String, pub point:[f64;2], pub start:f64, pub end:f64 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Environment { pub objects:BTreeMap<String,Object>, #[serde(default)] pub probes:Vec<Probe> }
 
@@ -63,8 +63,11 @@ impl Environment {
         let mut out=BTreeMap::new();
         for (name,raw) in clips.as_object().into_iter().flatten() {
             if let Some(s)=Self::new(name,raw)? {out.insert(name.clone(),s);}
-            for op in raw["ops"].as_array().into_iter().flatten() {
-                if op["to"].as_str().is_some_and(|s|s.starts_with("scene:")) {anyhow::bail!("motion.clips.{name}: direct scene holds are not supported yet; author the motion directly");}
+            for (i,op) in raw["ops"].as_array().into_iter().flatten().enumerate() {
+                if let Some(id)=op["to"].as_str().and_then(|s|s.strip_prefix("scene:")) {
+                    ensure!(op["op"]=="hold","motion.clips.{name}: scene targets require a direct hold");
+                    Target::new(out.get(name),id,&op["at"],&format!("motion.clips.{name}.ops[{i}]"),1.)?;
+                }
             }
         }
         for (name,raw) in clips.as_object().into_iter().flatten() {
@@ -101,5 +104,61 @@ impl Shape {
                 else {let sign=match face{"+y"=>1.,"-y"=>-1.,_=>anyhow::bail!("cylinder face must be side,+y,-y")};ensure!(u.hypot(v)<=radius,"point outside finite cylinder cap");Ok(([u,sign*height*0.5,v],[0.,sign,0.],[1.,0.,0.]))}
             }
         }
+    }
+}
+
+/// A finite material point on a rigid reference object. Captured only in the
+/// internal hold measurement record, never the exported scene metadata.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Target { pub name:String, object:Object, anchor:V3, metres_per_unit:f64 }
+
+impl Target {
+    pub fn new(scene:Option<&Environment>,id:&str,at:&Value,path:&str,metres_per_unit:f64)->Result<Self> {
+        let scene=scene.with_context(||format!("{path}: declare a scene to hold scene:{id}"))?;
+        let object=scene.objects.get(id).with_context(||format!("{path}.to: unknown scene object {id:?}; have {:?}",scene.objects.keys().collect::<Vec<_>>()))?;
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Anchor { face:String, point:[f64;2] }
+        let Anchor{face,point}=serde_json::from_value(at.clone()).with_context(||format!(r#"{path}.at: expected {{"face":"+y","point":[u,v]}}"#))?;
+        let (anchor,_,_)=object.shape.surface(&face,point).with_context(||format!("{path}.at.face/point"))?;
+        ensure!(metres_per_unit.is_finite()&&metres_per_unit>0.,"{path}: scene holds need positive metresPerUnit");
+        Ok(Self{name:format!("scene:{id}"),object:object.clone(),anchor,metres_per_unit})
+    }
+    pub fn goal(&self,t:f64)->(V3,Quat,bool) {
+        let (q,p)=self.object.pose(t);
+        (scale(add(p,quat_rotate(q,self.anchor)),1./self.metres_per_unit),q,true)
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn scene_target_follows_object_at_exact_time_and_scale() {
+        let spec=json!({"length":1.,"scene":{"objects":{"ramp":{
+            "shape":{"type":"box","size":[2.,0.2,1.]},
+            "keys":[{"time":0.,"position":[0.5,-0.2,0.]},
+                    {"time":1.,"position":[0.7,-0.3,0.1],"rotation":[20.,40.,0.]}]
+        }}}});
+        let env=Environment::new("move",&spec).unwrap().unwrap();
+        let at=json!({"face":"+y","point":[0.3,0.4]});
+        let target=Target::new(Some(&env),"ramp",&at,"hold",0.25).unwrap();
+        let saved:Target=serde_json::from_value(serde_json::to_value(&target).unwrap()).unwrap();
+        for t in [0.,0.13,0.51,0.99,1.] {
+            let (q,p)=env.objects["ramp"].pose(t);
+            let wanted=add(p,quat_rotate(q,[0.4,0.1,0.3]));
+            let (goal,turn,clear)=saved.goal(t);
+            assert!(clear && len(sub(scale(goal,0.25),wanted))<1e-12);
+            assert_eq!(turn,q);
+            // Same physical material point in a jointly translated and yawed frame.
+            let rotation=quat_axis_angle([0.,1.,0.],0.65);
+            let translation=[2.,-1.,0.8];
+            let w=add(quat_rotate(rotation,wanted),translation);
+            let back=quat_rotate(quat_conj(rotation),sub(w,translation));
+            assert!(len(sub(back,scale(goal,0.25)))<1e-12);
+        }
+        assert!(Target::new(Some(&env),"ramp",&json!({"face":"+y","point":[9.,0.]}),"hold",1.).is_err());
+        assert!(Target::new(Some(&env),"ramp",&at,"hold",0.).is_err());
     }
 }

@@ -667,6 +667,11 @@ fn pack(
     Some(result)
 }
 
+pub(crate) fn packing_margin(resolution: u32, padding: u32) -> (usize, f64) {
+    let side = resolution.min(512) as usize;
+    (side, (padding as f64).max(0.5) * side as f64 / resolution as f64)
+}
+
 pub(crate) fn unwrap(
     positions: &[f32],
     normals: &[f32],
@@ -708,8 +713,7 @@ pub(crate) fn unwrap(
             .then(charts[j].area.total_cmp(&charts[i].area))
             .then(i.cmp(&j))
     });
-    let side = resolution.min(512) as usize;
-    let pad = (padding as f64).max(0.5) * side as f64 / resolution as f64;
+    let (side, pad) = packing_margin(resolution, padding);
     let area = charts.iter().map(|c| c.area).sum::<f64>();
     ensure!(
         area > 0. && area.is_finite(),
@@ -729,10 +733,8 @@ pub(crate) fn unwrap(
     }
     let Some(places) = answer else {
         bail!(
-            "cannot pack {} UV charts with {} px padding in a {} px atlas",
-            charts.len(),
-            padding,
-            resolution
+            "cannot pack {} UV charts with {} px padding in a {} px atlas ({}×{} packing grid, {:.4} grid cells per margin). Reduce unnecessary separate surfaces or use smaller --texture-padding; smaller margins can bleed at a distance. With default proportional padding, doubling a power-of-two texture at 512 px or above does not change the packing grid or margin; a larger texture may help with explicit fixed padding.",
+            charts.len(), padding, resolution, side, side, pad
         )
     };
     let mut u = Unwrap {
@@ -859,7 +861,10 @@ mod tests {
     #[test]
     fn refuses_impossible_padding_and_bad_input_without_partial_atlas() {
         let p = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
-        assert!(unwrap(&p, &p, &[0, 1, 2], 8, 4, None).is_err());
+        let e = unwrap(&p, &p, &[0, 1, 2], 8, 4, None).err().unwrap().to_string();
+        assert!(e.contains("cannot pack 1 UV charts") && e.contains("8×8 packing grid") && e.contains("--texture-padding") && e.contains("default proportional padding"), "{e}");
+        assert_eq!(packing_margin(2048, 8), packing_margin(4096, 16));
+        assert_eq!(packing_margin(4096, 4), (512, 0.5));
         assert!(unwrap(&p, &p, &[0, 1, 1000], 128, 2, None).is_err());
         assert!(unwrap(&p, &p, &[0, 1, 1], 128, 2, None).is_err());
         let a = unwrap(&p, &p, &[0, 1, 2, 0, 1, 1], 128, 2, None).unwrap();

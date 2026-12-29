@@ -73,6 +73,19 @@ they can be right for your design. A warning names the topic that explains it.
 | Checked game GLB, review video and contact sheet | `globberator keep RECIPE --wait`, then `kept RECIPE --deliver DIR`. The video needs ffmpeg |
 | Editable Blender rig | See `blender` |
 
+For textured builds, the default UV chart margin stays proportional to texture
+size (at least 2 px). If a crowded atlas makes fine markings blurry, try
+`--texture-padding 4` with `--texture 4096`. Smaller margins leave more room for
+detail up close, but colors can bleed across seams at a distance; compare both.
+The explicit margin is 1–128 whole pixels, with room for two margins in the
+atlas. Omit it for the default. The build report shows atlas padding, chart count,
+and texture coverage; an explicit margin also reports the internal packing grid
+and its margin in grid cells. On power-of-two textures at 512 px or larger,
+doubling texture size with default proportional padding cannot make more charts
+fit. Reduce unnecessary separate surfaces or try a smaller explicit margin.
+The same option works on `build`, recipe `check`, and `keep`; it does not apply
+to dense clay or checking an existing GLB.
+
 ## Before you hand it over
 
 1. Open the exact file you deliver, in a clean session.

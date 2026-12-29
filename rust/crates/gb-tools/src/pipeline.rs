@@ -19,6 +19,7 @@ pub struct BuildOptions {
     pub dense: bool,
     pub triangles: Vec<usize>,
     pub texture: usize,
+    pub texture_padding: Option<u32>,
     pub ao_rays: usize,
     pub root_motion: bool,
     pub scale: Option<Value>,
@@ -29,7 +30,7 @@ pub struct BuildOptions {
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded, checks: crate::checks::Plan::all() }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, texture_padding: None, ao_rays: 32, root_motion: false, scale: None, sculpt: gb_rig::SculptMode::Bounded, checks: crate::checks::Plan::all() }
     }
 }
 
@@ -101,7 +102,16 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
     asset.bones.iter().map(|b| gl::Joint { name: b.name.clone(), parent: b.parent, rest: b.rest }).collect()
 }
 
+pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
+    if let Some(padding) = opts.texture_padding {
+        anyhow::ensure!(!opts.dense, "--texture-padding requires a textured build, not --dense; omit the padding or --dense");
+        gb_game::lod::validate_padding(opts.texture, padding)?;
+    }
+    Ok(())
+}
+
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
+    validate_texture_padding(opts)?;
     let t0 = std::time::Instant::now();
     let rows = crate::touches::rows(recipe);
     let recipe = &*recipe.expanded()?;
@@ -219,7 +229,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         let mixed = mixes(&asset, &clips);
         let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
             locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-        let (mut lods, atlas) = gb_game::build_lods(&dense, &opts.triangles, opts.texture as u32)?;
+        let (mut lods, atlas) = lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)?;
         let mut split = vec![];
         for l in &mut lods {
             let (t, sc) = gb_game::mikk_tangents(&l.positions, &l.normals, &l.uvs, &l.indices);

@@ -156,7 +156,21 @@ impl Kept {
 }
 
 pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(Vec<Lod>, Atlas)> {
-    let padding = (resolution as f64 / 256.0).round().max(2.0) as u32;
+    build_lods_with_padding(dense, targets, resolution, None)
+}
+
+/// Validate an explicit per-chart gutter (pixels in the final atlas).
+pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
+    if !(1..=128).contains(&padding) || 2 * padding as usize >= resolution {
+        bail!("--texture-padding needs 1–128 whole pixels and room for two margins inside the {} px atlas; choose a smaller padding or omit it for the default", resolution);
+    }
+    Ok(())
+}
+
+pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>) -> Result<(Vec<Lod>, Atlas)> {
+    if let Some(p) = padding { validate_padding(resolution as usize, p)?; }
+    let explicit = padding.is_some();
+    let padding = padding.unwrap_or_else(|| (resolution as f64 / 256.0).round().max(2.0) as u32);
     let Some((&base_target, lower_targets)) = targets.split_first() else {
         bail!("at least one LOD target is required");
     };
@@ -189,8 +203,13 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     let unwrap_start = Instant::now();
     let atlas = unwrap(&base_pos, &base_nrm, &base_idx, resolution, padding, Some(&regions))?;
     let unwrap_ms = unwrap_start.elapsed().as_millis() as u64;
-    let info = json!({"width": atlas.width, "height": atlas.height, "charts": atlas.charts,
+    let mut info = json!({"width": atlas.width, "height": atlas.height, "charts": atlas.charts,
         "atlases": 1, "resolution": resolution, "padding": padding});
+    if explicit {
+        let (grid, margin) = crate::unwrap::packing_margin(resolution, padding);
+        info["packingGrid"] = json!(grid);
+        info["packingPadding"] = json!(margin);
+    }
     let (xref, uvs, uv_idx) = (atlas.xref, atlas.uvs, atlas.indices);
 
     let source: Vec<u32> = xref.iter().map(|&b| base_remap[b as usize]).collect();

@@ -77,7 +77,7 @@ turns, in every clip that turns it: tracks, drivers, explicit support schedules,
 - Adds to shape tracks; skin holds follow deformed skin, and `rom` shows follow shapes. Stretch cannot follow because it moves joints.
 
 [`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
-one line. For a bend that thins or pinches the limb, let [`motion mend`](mend.md) work it out. To show the folds a little at rest, put a shallow copy in `sculpt`.
+one line. If a bend thins or loses the form of an otherwise correct limb, try [`motion mend --bone BONE --form`](mend.md) first, then hand-author any visible muscle definition. Review the exported LODs and contact; the fit may saturate or refuse. To show the folds a little at rest, put a shallow copy in `sculpt`.
 
 ## Flex a muscle and tense it
 

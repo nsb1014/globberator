@@ -254,12 +254,17 @@ thread_local! {
 
 /// Working-set target, not a scene-size limit. Include retained output pixels,
 /// shadow map and cache (including a camera change); input geometry is not a raster budget.
+fn rgb_bytes(opts: &Options) -> usize {
+    opts.width.saturating_mul(opts.height).saturating_mul(3)
+}
+fn frame_bytes(opts: &Options) -> usize {
+    rgb_bytes(opts).saturating_add(if opts.shadows { SHADOW_BYTES } else { 0 })
+}
 fn fixed_bytes(opts: &Options) -> usize {
     let pixels = opts.width.saturating_mul(opts.height);
     let ss = opts.supersample.max(1);
     let samples = pixels.saturating_mul(ss).saturating_mul(ss);
-    pixels.saturating_mul(3)
-        .saturating_add(if opts.shadows { SHADOW_BYTES } else { 0 })
+    frame_bytes(opts)
         .saturating_add(if cached_background(samples) { 2 * samples * size_of::<Bg>() } else { 0 })
 }
 
@@ -270,22 +275,59 @@ fn one_row(opts: &Options) -> usize {
 }
 
 /// Rows per band (normally 16), maximum simultaneously live band buffers.
-fn band_plan(opts: &Options, target: usize) -> (usize,usize) {
-    let available = target.saturating_sub(fixed_bytes(opts));
+fn band_plan(opts: &Options, available: usize) -> (usize,usize) {
     let row = one_row(opts);
     let rows = (available / row).clamp(1,16);
     (rows, (available / row.saturating_mul(rows)).max(1))
 }
 
-pub fn video_batch_size(opts: &Options) -> usize {
-    let bytes = fixed_bytes(opts).saturating_add(one_row(opts).saturating_mul(16))
-        .saturating_add(opts.width.saturating_mul(opts.height).saturating_mul(3)); // encoder copy
-    (DRAW_TARGET / bytes.max(1)).clamp(1,16)
+/// A fixed-camera video may keep a single private backdrop whenever it and two
+/// frames (including normal band scratch and encoder copies) fit the target.
+fn video_plan(opts: &Options) -> (bool, usize) {
+    let ss = opts.supersample.max(1);
+    let shared_bytes = opts.width.saturating_mul(opts.height).saturating_mul(ss).saturating_mul(ss)
+        .saturating_mul(size_of::<Bg>());
+    let frame = frame_bytes(opts).saturating_add(one_row(opts).saturating_mul(16))
+        .saturating_add(rgb_bytes(opts));
+    let share = shared_bytes.saturating_add(frame.saturating_mul(2)) <= DRAW_TARGET;
+    let left = DRAW_TARGET - if share { shared_bytes } else { 0 };
+    (share, (left / frame.max(1)).clamp(1,16))
 }
 
-pub fn render_video_frame(meshes: &[RenderMesh], cam: &Camera, opts: &Options, batch: usize) -> Image {
-    let rgb = opts.width.saturating_mul(opts.height).saturating_mul(3);
-    render_projection(meshes, cam, opts, None, (DRAW_TARGET / batch.max(1)).saturating_sub(rgb))
+/// One video's immutable backdrop is counted once and released with the video.
+/// Neither its creation nor a too-large video touches the still-image cache.
+pub struct VideoRaster { cam: Camera, opts: Options, shared: Option<Vec<Bg>>, batch: usize }
+
+impl VideoRaster {
+    pub fn new(cam: &Camera, opts: &Options) -> Self {
+        let (share, batch) = video_plan(opts);
+        let shared = share.then(|| {
+            let ss = opts.supersample.max(1);
+            let (w,h) = (opts.width * ss, opts.height * ss);
+            let v = View::new(cam, opts, None);
+            (0..w*h).into_par_iter().map(|i| background_sample(i % w, i / w, cam, w, h, v.aspect, 1.0 / v.f, v.fwd, v.right, v.up, opts)).collect()
+        });
+        Self { cam: *cam, opts: opts.clone(), shared, batch }
+    }
+    pub fn batch_size(&self) -> usize { self.batch }
+    pub fn frame(&self, meshes: &[RenderMesh], together: usize) -> Image {
+        let kept = self.shared.as_ref().map_or(0, |bg| bg.len() * size_of::<Bg>());
+        let target = ((DRAW_TARGET - kept) / together.max(1)).saturating_sub(rgb_bytes(&self.opts));
+        render_projection(meshes, &self.cam, &self.opts, None, target, Backdrop::Video(self.shared.as_deref()))
+    }
+}
+
+enum Backdrop<'a> { Still, Video(Option<&'a [Bg]>) }
+
+struct View { aspect: f64, f: f64, fwd: V3, right: V3, up: V3 }
+impl View {
+    fn new(cam: &Camera, opts: &Options, ortho: Option<f64>) -> Self {
+        let fwd = norm(sub(cam.target, cam.eye));
+        let vertical = if ortho.is_some() && fwd[1].abs() > 1.0 - 1e-12 { [0., 0., -1.] } else { [0., 1., 0.] };
+        let right = norm(cross(fwd, vertical));
+        Self { aspect: opts.width as f64 / opts.height as f64, fwd, right, up: cross(right, fwd),
+            f: ortho.map_or_else(|| 1.0 / (cam.fov_deg.to_radians() / 2.0).tan(), |height| 2.0 / height) }
+    }
 }
 
 // Callers may be accumulating a sheet while drawing; all its retained RGB tiles
@@ -293,24 +335,19 @@ pub fn render_video_frame(meshes: &[RenderMesh], cam: &Camera, opts: &Options, b
 const SHEET_DRAW_TARGET: usize = DRAW_TARGET - 3 * crate::picture_size::MAX_PIXELS;
 
 pub fn render(meshes: &[RenderMesh], cam: &Camera, opts: &Options) -> Image {
-    render_projection(meshes, cam, opts, None, SHEET_DRAW_TARGET)
+    render_projection(meshes, cam, opts, None, SHEET_DRAW_TARGET, Backdrop::Still)
 }
 
 /// Parallel rays over a vertical extent in scene units. The ground grid is
 /// perspective-only. From directly above, screen up is -Z and right is +X.
 pub fn render_orthographic(meshes: &[RenderMesh], cam: &Camera, opts: &Options, height: f64) -> Image {
-    render_projection(meshes, cam, &Options { ground: false, ..opts.clone() }, Some(height), SHEET_DRAW_TARGET)
+    render_projection(meshes, cam, &Options { ground: false, ..opts.clone() }, Some(height), SHEET_DRAW_TARGET, Backdrop::Still)
 }
 
-fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize) -> Image {
+fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize, backdrop: Backdrop) -> Image {
     let ss = opts.supersample.max(1);
     let (w, h) = (opts.width * ss, opts.height * ss);
-    let aspect = opts.width as f64 / opts.height as f64;
-    let fwd = norm(sub(cam.target, cam.eye));
-    let vertical = if ortho.is_some() && fwd[1].abs() > 1.0 - 1e-12 { [0., 0., -1.] } else { [0., 1., 0.] };
-    let right = norm(cross(fwd, vertical));
-    let up = cross(right, fwd);
-    let f = ortho.map_or_else(|| 1.0 / (cam.fov_deg.to_radians() / 2.0).tan(), |height| 2.0 / height);
+    let View { aspect, f, fwd, right, up } = View::new(cam, opts, ortho);
     // Screen coords + clip w per vertex.
     let screen: Vec<Vec<[f64; 3]>> = meshes.iter().map(|m| m.positions.chunks_exact(3).map(|p| {
         let d = sub([p[0] as f64, p[1] as f64, p[2] as f64], cam.eye);
@@ -320,7 +357,8 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
         let y = dot(d, up) * f / divisor;
         [(x * 0.5 + 0.5) * w as f64, (0.5 - y * 0.5) * h as f64, z]
     }).collect()).collect();
-    let (output_rows, max_workers) = band_plan(opts, target);
+    let fixed = if matches!(backdrop, Backdrop::Still) { fixed_bytes(opts) } else { frame_bytes(opts) };
+    let (output_rows, max_workers) = band_plan(opts, target.saturating_sub(fixed));
     let band = output_rows * ss;
     let nb = h.div_ceil(band);
     // Bin triangles to row bands once (in mesh, triangle order: depth ties stay deterministic).
@@ -346,7 +384,8 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
     let bias = shadow.as_ref().map_or(0.0, |s| 2.0 * s.half * 2.5 / s.res as f64);
     let tanh = 1.0 / f;
     let sample = |x,y| background_sample(x, y, cam, w, h, aspect, tanh, fwd, right, up, opts);
-    let bgs = background(cam, w, h, opts, &sample);
+    let still = if matches!(backdrop, Backdrop::Still) { background(cam, w, h, opts, &sample) } else { None };
+    let bgs: Option<&[Bg]> = match backdrop { Backdrop::Still => still.as_ref().map(|b| &b[..]), Backdrop::Video(b) => b };
     let shade_mesh = |p: GPix| -> [f32; 3] {
         let m = &meshes[p.mesh as usize];
         let t = &m.indices[3 * p.tri as usize..3 * p.tri as usize + 3];
@@ -531,9 +570,41 @@ mod raster_working_set {
             assert_eq!(band_plan(&opts,0), (1,1));
         }
         let large = Options { width:8000, height:6000, ..Default::default() };
-        let (rows,bands) = band_plan(&large,SHEET_DRAW_TARGET);
+        let (rows,bands) = band_plan(&large,SHEET_DRAW_TARGET.saturating_sub(fixed_bytes(&large)));
         assert!(fixed_bytes(&large) + rows*bands*one_row(&large) <= SHEET_DRAW_TARGET);
-        assert!(video_batch_size(&large) < 16);
+        assert!(!video_plan(&large).0 && video_plan(&large).1 < 16);
+    }
+
+    #[test]
+    fn video_budget_counts_one_shared_background_and_two_frames() {
+        for (w,h,share) in [(960,540,true),(1200,800,true),(1280,720,true),(1920,1080,true),
+            (2560,1440,true),(3840,2160,true),(4000,3000,false),(8000,6000,false)] {
+            let opts = Options {width:w,height:h,..Default::default()};
+            let (keep,batch)=video_plan(&opts);
+            assert_eq!(keep,share,"{w}x{h}");
+            let bg=w*h*opts.supersample.pow(2)*size_of::<Bg>();
+            let frame=frame_bytes(&opts)+16*one_row(&opts)+rgb_bytes(&opts);
+            assert_eq!(keep,bg+2*frame<=DRAW_TARGET);
+            assert!((1..=16).contains(&batch));
+            assert!(frame*batch+if keep {bg} else {0}<=DRAW_TARGET);
+            if keep { assert!(batch>=2); }
+            if w==960 {assert_eq!(batch,16);}
+        }
+    }
+
+    #[test]
+    fn shared_video_background_matches_still_and_on_demand() {
+        let mesh = [RenderMesh { positions:vec![-0.4,0.,0., 0.4,0.,0., 0.,0.8,0.],
+            normals:[0.,0.,1.].repeat(3), indices:vec![0,1,2], ..Default::default() }];
+        let cam = Camera { eye:[0.,0.5,1.8], target:[0.,0.3,0.], fov_deg:30., near:0.01, far:10. };
+        for w in [1024,1025] {
+            let opts=Options {width:w,height:1024,..Default::default()};
+            let still=render(&mesh,&cam,&opts);
+            let film=VideoRaster::new(&cam,&opts);
+            assert!(film.shared.is_some());
+            assert_eq!(film.frame(&mesh,film.batch_size()).px,still.px);
+            assert_eq!(render_projection(&mesh,&cam,&opts,None,DRAW_TARGET,Backdrop::Video(None)).px,still.px);
+        }
     }
 
     #[test]
@@ -543,8 +614,8 @@ mod raster_working_set {
         let cam = Camera { eye:[0.,0.5,1.8], target:[0.,0.3,0.], fov_deg:30., near:0.01, far:10. };
         let opts = Options { width:97,height:65,wire:true,..Default::default() };
         let mesh = [mesh];
-        let full = render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET);
-        let one_row = render_projection(&mesh,&cam,&opts,None,0);
+        let full = render_projection(&mesh,&cam,&opts,None,SHEET_DRAW_TARGET,Backdrop::Still);
+        let one_row = render_projection(&mesh,&cam,&opts,None,0,Backdrop::Still);
         assert!(full.px.iter().any(|p| *p != full.px[0]));
         assert_eq!(full.px,one_row.px);
     }

@@ -321,7 +321,8 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     let t0=std::time::Instant::now();
     let opts = Options { width:w, height:h, ..Default::default() };
     let cam=frame_for(src,view,w,h)?;
-    let batch = gb_render::raster::video_batch_size(&opts);
+    let film = gb_render::raster::VideoRaster::new(&cam, &opts);
+    let batch = film.batch_size();
     let mut jobs = plan.into_iter().flat_map(|(c,d,n)|
         (0..n).map(move |i| (c.as_str(), (i as f64 / fps) % d)));
     let mut enc = video::Mp4Writer::new(w, h, fps, out)?;
@@ -330,7 +331,7 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
         if chunk.is_empty() { break; }
         let imgs: Vec<Result<Image>> = chunk.par_iter().map(|&(c, t)| {
             let scene = src.scene(Some(c), t, None)?;
-            let mut img = gb_render::raster::render_video_frame(&scene.meshes, &cam, &opts, chunk.len());
+            let mut img = film.frame(&scene.meshes, chunk.len());
             if label { img.fill(0, 0, c.len() * 18 + 16, 34, [255, 255, 255]); img.text(8, 6, c, 3, [30, 30, 30]); }
             Ok(img)
         }).collect();

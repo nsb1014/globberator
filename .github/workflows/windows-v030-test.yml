@@ -1,0 +1,148 @@
+name: v0.3.0 native Windows verification (test only)
+on:
+  push:
+    branches: ["release-check/v0.3.0-windows"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          # Replace this placeholder with the reviewed, merged version commit.
+          ref: 80b32fcda53212f0dc6b2fe4bbaaa089ba9560f9
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify exact reviewed source
+        working-directory: source
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '80b32fcda53212f0dc6b2fe4bbaaa089ba9560f9') { throw 'Wrong source commit' }
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          rustc -Vv
+          rustup show active-toolchain
+          if ((rustc -Vv | Out-String) -notmatch 'host: .*windows') { throw 'Not native Windows' }
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
+          rustup target add x86_64-pc-windows-gnu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm ci --prefix rust/tools
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Native core file rules and complete saves
+        working-directory: source/rust
+        run: |
+          $log = cargo test --locked --release --target x86_64-pc-windows-gnu -p gb-core --lib file_access::tests:: -- --test-threads=1 2>&1
+          $code=$LASTEXITCODE
+          $log | Write-Host
+          $out=$log -join "`n"
+          if ($code -ne 0 -or $out -notmatch 'test result: ok\. [1-9][0-9]* passed' -or $out -notmatch 'test file_access::tests::locked_destination_stays_complete \.\.\. ok') { throw "Core file-access tests failed or locked-file test not run" }
+      - name: Native CLI and MCP workspaces and settings, validator discovery
+        working-directory: source/rust
+        run: |
+          $log = cargo test --locked --release --target x86_64-pc-windows-gnu -p gb-cli --test mcp_workspace --test choose_checks --test validator -- --test-threads=1 2>&1
+          $code=$LASTEXITCODE
+          $log | Write-Host
+          $out=$log -join "`n"
+          $passes=[regex]::Matches($out,'test result: ok\. ([0-9]+) passed')
+          if ($code -ne 0 -or $passes.Count -ne 3 -or @($passes | Where-Object { $_.Groups[1].Value -eq '0' }).Count -ne 0 -or $out -notmatch 'test mistyped_settings_fail_before_writing_and_valid_calls_match \.\.\. ok' -or $out -notmatch 'test cargo_artifact_and_installed_copy_use_their_own_validator_configuration \.\.\. ok') { throw "CLI/MCP/validator tests failed or did not run" }
+      - name: Native explicit extended Windows path checks
+        working-directory: source/rust
+        run: |
+          @'
+          import json, os, pathlib, subprocess, tempfile
+          exe = str(pathlib.Path("target/x86_64-pc-windows-gnu/release/globberator.exe").resolve())
+          with tempfile.TemporaryDirectory(prefix="gb-path-") as tmp:
+              root = pathlib.Path(tmp)
+              project = root / "project"; project.mkdir()
+              sibling = root / "sibling"; sibling.mkdir()
+              env = {k:v for k,v in os.environ.items() if k not in ("GLOBBERATOR_PROJECT", "GLOBBERATOR_READ_ROOTS")}
+              pfx = "\\\\?\\"
+              outside = sibling / "outside.json"
+              subprocess.run([exe,"new","--out",str(outside)], cwd=project, env=env, check=True, capture_output=True)
+              original = outside.read_bytes()
+              cases = [
+                  ("new", {"out":"nested/good.json"}, False),
+                  ("describe", {"recipe":pfx+str(project/"nested/good.json")}, False),
+                  ("new", {"out":pfx+str(project/"nested/second.json")}, False),
+                  ("describe", {"recipe":pfx+str(outside)}, True),
+                  ("new", {"out":pfx+str(sibling/"forbidden.json")}, True),
+                  ("new", {"out":project.drive+"relative.json"}, True),
+                  ("new", {"out":"nested/good.json:stream"}, True),
+                  ("new", {"out":"nested/NUL.json"}, True),
+                  ("new", {"out":"nested/ended. "}, True),
+                  ("describe", {"recipe":"nested/second.json"}, False),
+              ]
+              req = "".join(json.dumps({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":n,"arguments":a}})+"\n"
+                            for i,(n,a,_) in enumerate(cases,1))
+              result=subprocess.run([exe,"mcp","--project",str(project)],cwd=project,env=env,input=req,
+                                    text=True,capture_output=True,timeout=120,check=True)
+              replies=[json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+              assert len(replies)==len(cases), (len(replies),result.stderr)
+              for i,(reply,(n,args,refuse)) in enumerate(zip(replies,cases),1):
+                  assert reply["id"]==i and reply["result"]["isError"]==refuse, (n,args,reply)
+                  if refuse:
+                      assert "MCP file access refused" in reply["result"]["content"][0]["text"], reply
+              assert outside.read_bytes()==original and not (sibling/"forbidden.json").exists()
+              assert (project/"nested/second.json").is_file()
+              print("PASS: 10 explicit native extended-path, scope, device and stream controls")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Try save on a disposable actual FAT32 volume
+        working-directory: source/rust
+        run: |
+          # Never select an existing disk; only use a newly created VHD.
+          if (-not (Get-Command New-VHD -ErrorAction SilentlyContinue) -or -not (Get-Command Mount-VHD -ErrorAction SilentlyContinue)) {
+            "NOT RUN: Hyper-V VHD commands unavailable; FAT/exFAT native save remains unverified." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            exit 0
+          }
+          $vhd = Join-Path $env:RUNNER_TEMP ("gb-test-" + [guid]::NewGuid().ToString() + ".vhdx")
+          $oldTemp=$env:TEMP; $oldTmp=$env:TMP
+          $prepared=$false
+          try {
+            try {
+              New-VHD -Path $vhd -SizeBytes 256MB -Dynamic -ErrorAction Stop | Out-Null
+              Mount-VHD -Path $vhd -ErrorAction Stop | Out-Null
+              $image=Get-VHD -Path $vhd -ErrorAction Stop
+              if ($null -eq $image.DiskNumber) { throw "No disk number for owned VHD" }
+              $disk=Get-Disk -Number $image.DiskNumber -ErrorAction Stop
+              if ($disk.IsBoot -or $disk.IsSystem -or $disk.PartitionStyle -ne 'RAW' -or $disk.Size -gt 256MB -or $disk.Size -lt 128MB) { throw "Owned VHD sanity check refused" }
+              Initialize-Disk -Number $disk.Number -PartitionStyle MBR -ErrorAction Stop | Out-Null
+              $part=New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter -ErrorAction Stop
+              if (-not $part.DriveLetter) { throw "No drive letter on owned VHD" }
+              $vol=Format-Volume -DriveLetter $part.DriveLetter -FileSystem FAT32 -NewFileSystemLabel 'GB_TEST' -Confirm:$false -ErrorAction Stop
+              if ($vol.FileSystem -ne 'FAT32') { throw "Unexpected file system" }
+              $dir="$($part.DriveLetter):\gb-temp"
+              New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+              $prepared=$true
+            } catch {
+              "NOT RUN: disposable FAT32 VHD could not be prepared: $_" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            }
+            if ($prepared) {
+              $env:TEMP=$dir; $env:TMP=$dir
+              $log=cargo test --locked --release --target x86_64-pc-windows-gnu -p gb-core --lib file_access::tests::ordinary_outputs_publish_only_complete_bytes -- --exact 2>&1
+              $code=$LASTEXITCODE
+              $log | Write-Host
+              if ($code -ne 0 -or ($log -join "`n") -notmatch '1 passed; 0 failed') { throw "Actual FAT32 save test failed or did not run" }
+              "PASS: native FAT32 ordinary replace and create-new file save." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            }
+          } finally {
+            $env:TEMP=$oldTemp; $env:TMP=$oldTmp
+            if (Test-Path -LiteralPath $vhd) {
+              $owned=Get-VHD -Path $vhd -ErrorAction SilentlyContinue
+              if ($owned -and $owned.Attached) { Dismount-VHD -Path $vhd -ErrorAction Stop }
+              Remove-Item -LiteralPath $vhd -ErrorAction Stop
+            }
+          }

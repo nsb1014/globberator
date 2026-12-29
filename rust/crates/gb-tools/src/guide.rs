@@ -35,7 +35,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "limb-shape": "Give a thigh, a shoulder or a paddle its real shape, stop its skin tearing as it swings, or keep a far bend smooth in the smaller detail levels",
         "tips-and-hinges": "Feet, hands, claws and hinged pieces",
         "rows": "Scales, plates, spines and feathers, and which lies on top",
-        "volumes-and-membranes": "Muscles, hanging masses, webs and skin wings",
+        "volumes-and-membranes": "Rest-form muscle bellies, hanging masses, webs and skin wings",
         "cages": "Change the proportions of a head, legs or any region at once",
         "sculpting": "Ridges, grooves, mouth lines, wrinkles, sockets and scars",
         "material": "Color, scales and short fur in the finished textures",

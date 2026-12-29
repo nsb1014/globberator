@@ -38,6 +38,8 @@ All geometric lengths are recipe units; timing is seconds.
 | `pair` | false | Mirror mask. |
 | `physical`, `materials` | none | Optional prescribed material limits below. |
 
+For a visible ring around the dent, try wider `spread`, `falloff` and `edge`; compare residual overlap as well as appearance. A bounded protection has a nested mask, e.g. `"protect": [{"mask": {"sphere": [0.1, 0.3, 0.2]}, "radius": 0.04}]`. Use the [motion touch](touch.md) `restAt` point to place a mask: divide exported metres by `metersPerUnit` and subtract the build report's recipe-unit `groundShift` from Y.
+
 ## Prescribed-pressure material
 
 When normal pressure is known or estimated, cap local indentation using a material independent of visual [material](material.md). This reuses contact masks, protections, fades, volume redistribution and baked morphs.

@@ -625,6 +625,18 @@ mod tests {
         assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
     }
 
+    #[test]
+    fn find_muscle_motion_and_soft_skin() {
+        for q in ["muscle", "muscle that flexes", "biceps", "bicep", "tendon", "triceps tensing", "muscle effort"] {
+            let f = found(q);
+            assert_eq!(f.first().map(String::as_str), Some("shapes"), "{q}: {f:?}");
+        }
+        assert_eq!(found("flab").first().map(String::as_str), Some("loose"));
+        // Building the resting mass is different from changing the animated skin.
+        let f = found("static muscle belly");
+        assert_eq!(f.first().map(String::as_str), Some("volumes-and-membranes"), "{f:?}");
+    }
+
     /// A value can't become an option, and one of another type is refused before anything runs.
     #[test]
     fn a_value_stays_a_value() {

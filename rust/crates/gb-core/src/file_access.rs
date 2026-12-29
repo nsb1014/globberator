@@ -227,12 +227,6 @@ pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
     Ok(real)
 }
 
-/// Attach a permitted PNG, including results made earlier by a keep worker.
-pub fn picture(pathname: &Path) -> Option<Vec<u8>> {
-    let bytes = read_data(pathname).ok()?;
-    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
-}
-
 // All data filesystem I/O goes through these narrow functions. Preserve
 // caller path spelling for reports/relative paths and the ordinary CLI.
 fn asset_limit(p: &Path) -> u64 {

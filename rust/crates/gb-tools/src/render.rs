@@ -274,14 +274,23 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
             Some(c) => {
                 let d = src.duration(c)?;
                 let mut strip = vec![];
+                let opts = Options {width:a.width,height:a.height,wire:a.wire,..Default::default()};
+                let fixed = if a.frames > 1 {
+                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || frame_for(src,view,a.width,a.height))?
+                } else { None };
                 for i in 0..a.frames {
                     let t = d * i as f64 / a.frames as f64;
-                    let img = render_one(src, view, Some(c), t, a)?;
+                    let img = if let Some(fixed) = &fixed {
+                        let mut scene = src.scene(Some(c),t,a.heat_bone.as_deref())?;
+                        if a.wire { for m in &mut scene.meshes { m.heat = None; } }
+                        fixed.frame(&scene.meshes,1)
+                    } else { render_one(src, view, Some(c), t, a)? };
                     let f = out.join(leaves.next().unwrap());
                     img.save(&f)?;
                     files.push(f.display().to_string());
                     strip.push((format!("{c} {:.2}s", t), img.downsample(2)));
                 }
+                drop(fixed); // release the per-view backdrop before assembling the sheet
                 let sheet = contact_sheet(&strip, strip.len().min(4), Some(&format!("{view} / {c}")))?;
                 let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
@@ -321,7 +330,7 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     let t0=std::time::Instant::now();
     let opts = Options { width:w, height:h, ..Default::default() };
     let cam=frame_for(src,view,w,h)?;
-    let film = gb_render::raster::VideoRaster::new(&cam, &opts);
+    let film = gb_render::raster::FixedCameraRaster::new(&cam, &opts);
     let batch = film.batch_size();
     let mut jobs = plan.into_iter().flat_map(|(c,d,n)|
         (0..n).map(move |i| (c.as_str(), (i as f64 / fps) % d)));
@@ -356,6 +365,28 @@ mod tests {
         assert!(e.contains("contact sheet")&&e.contains("50331648")&&e.contains("fewer views/frames"),"{e}");
         a.frames=0;assert!(a.validate_pictures().is_err());
         a.frames=1;a.views.clear();assert!(a.validate_pictures().is_err());
+    }
+
+    #[test]
+    fn clip_strip_above_threshold_matches_individual_stills() {
+        let recipe=Recipe::from_value(crate::bodies::walker("strip")).unwrap();
+        let src=Source::from_recipe_selected(&recipe,None,true,Some(&["walk".into()])).unwrap();
+        let a=RenderArgs {width:1025,height:1024,frames:3,views:vec!["side".into()],
+            clip:Some("walk".into()),heat_bone:Some("fore_upper_L".into()),..Default::default()};
+        let out=std::env::temp_dir().join(format!("gb-clip-strip-{}",std::process::id()));
+        let report=render_views(&src,&out,&a,"").unwrap();
+        let files=report["files"].as_array().unwrap();
+        assert_eq!(files.len(),4);
+        let mut tiles=vec![];
+        for (i,f) in files[..3].iter().enumerate() {
+            let t=src.duration("walk").unwrap()*i as f64/3.;
+            let img=render_one(&src,"side",Some("walk"),t,&a).unwrap();
+            assert_eq!(gb_core::file_access::read(f.as_str().unwrap()).unwrap(),img.png());
+            tiles.push((format!("walk {t:.2}s"),img.downsample(2)));
+        }
+        let want=contact_sheet(&tiles,3,Some("side / walk")).unwrap();
+        assert_eq!(gb_core::file_access::read(files[3].as_str().unwrap()).unwrap(),want.png());
+        gb_core::file_access::remove_dir_all(out).unwrap();
     }
 
     #[test]

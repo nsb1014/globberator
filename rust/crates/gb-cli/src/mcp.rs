@@ -22,9 +22,9 @@ fn panic_result(name: &str) -> Value {
     if let Some(message) = gb_core::file_access::denied() {
         return tool_error(&anyhow::anyhow!(message));
     }
-    json!({"content": [{"type": "text", "text": format!(
+    tool_error(&anyhow::anyhow!(
         "Tool {name} stopped unexpectedly. See server error output. The MCP session is still accepting requests. Check any output files before retrying; this call may have written partial results."
-    )}], "isError": true})
+    ))
 }
 
 #[cfg(test)]
@@ -387,8 +387,10 @@ mod tests {
             panic!("test before drawing");
         });
         assert_eq!(first["isError"],true);
-        let msg=first["content"][0]["text"].as_str().unwrap();
-        assert!(msg.contains("Tool render") && msg.contains("See server error output") && msg.contains("session is still accepting requests"));
+        assert_eq!(first["content"].as_array().unwrap().len(),1);
+        assert_eq!(first["content"][0]["type"],"text");
+        let crash:Value=serde_json::from_str(first["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(crash,json!({"error":"Tool render stopped unexpectedly. See server error output. The MCP session is still accepting requests. Check any output files before retrying; this call may have written partial results."}));
         let actual = call("render", &args);
         assert_eq!(actual,expected);
         let refused = guard("render", || {
@@ -397,7 +399,11 @@ mod tests {
             panic!("test after file refusal");
         });
         assert_eq!(refused["isError"],true);
-        assert!(refused["content"][0]["text"].as_str().unwrap().contains("MCP file access refused"));
+        assert_eq!(refused["content"].as_array().unwrap().len(),1);
+        assert_eq!(refused["content"][0]["type"],"text");
+        let refusal:Value=serde_json::from_str(refused["content"][0]["text"].as_str().unwrap()).unwrap();
+        let message=refusal["error"].as_str().unwrap();
+        assert!(message.contains("MCP file access refused") && !message.contains("stopped unexpectedly"));
         assert_eq!(call("render", &args),expected);
     }
 

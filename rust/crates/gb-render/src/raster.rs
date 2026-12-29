@@ -294,25 +294,34 @@ fn video_plan(opts: &Options) -> (bool, usize) {
     (share, (left / frame.max(1)).clamp(1,16))
 }
 
-/// One video's immutable backdrop is counted once and released with the video.
-/// Neither its creation nor a too-large video touches the still-image cache.
-pub struct VideoRaster { cam: Camera, opts: Options, shared: Option<Vec<Bg>>, batch: usize }
+/// One fixed-camera view's immutable backdrop is counted once and released
+/// with that video or clip strip. It never touches the still-image cache.
+pub struct FixedCameraRaster { cam: Camera, opts: Options, shared: Option<Vec<Bg>>, batch: usize, target: usize }
 
-impl VideoRaster {
+impl FixedCameraRaster {
     pub fn new(cam: &Camera, opts: &Options) -> Self {
         let (share, batch) = video_plan(opts);
+        Self::with_backdrop(cam,opts,share,batch,DRAW_TARGET)
+    }
+    /// Ordinary/too-large pictures follow the existing still route. Reserve
+    /// final sheet tiles and one RGB encoder copy before sharing a backdrop.
+    pub fn for_strip(opts: &Options, camera: impl FnOnce() -> anyhow::Result<Camera>) -> anyhow::Result<Option<Self>> {
+        if !strip_can_share(opts) { return Ok(None); }
+        Ok(Some(Self::with_backdrop(&camera()?,opts,true,1,SHEET_DRAW_TARGET)))
+    }
+    fn with_backdrop(cam: &Camera, opts: &Options, share: bool, batch: usize, target: usize) -> Self {
         let shared = share.then(|| {
             let ss = opts.supersample.max(1);
             let (w,h) = (opts.width * ss, opts.height * ss);
             let v = View::new(cam, opts, None);
             (0..w*h).into_par_iter().map(|i| background_sample(i % w, i / w, cam, w, h, v.aspect, 1.0 / v.f, v.fwd, v.right, v.up, opts)).collect()
         });
-        Self { cam: *cam, opts: opts.clone(), shared, batch }
+        Self { cam: *cam, opts: opts.clone(), shared, batch, target }
     }
     pub fn batch_size(&self) -> usize { self.batch }
     pub fn frame(&self, meshes: &[RenderMesh], together: usize) -> Image {
         let kept = self.shared.as_ref().map_or(0, |bg| bg.len() * size_of::<Bg>());
-        let target = ((DRAW_TARGET - kept) / together.max(1)).saturating_sub(rgb_bytes(&self.opts));
+        let target = ((self.target - kept) / together.max(1)).saturating_sub(rgb_bytes(&self.opts));
         render_projection(meshes, &self.cam, &self.opts, None, target, Backdrop::Video(self.shared.as_deref()))
     }
 }
@@ -333,6 +342,14 @@ impl View {
 // Callers may be accumulating a sheet while drawing; all its retained RGB tiles
 // together fit the final checked sheet size. Budget conservatively even for a single view.
 const SHEET_DRAW_TARGET: usize = DRAW_TARGET - 3 * crate::picture_size::MAX_PIXELS;
+
+fn strip_can_share(opts: &Options) -> bool {
+    let ss = opts.supersample.max(1);
+    let samples = opts.width.saturating_mul(opts.height).saturating_mul(ss).saturating_mul(ss);
+    !cached_background(samples) && samples.saturating_mul(size_of::<Bg>())
+        .saturating_add(frame_bytes(opts)).saturating_add(rgb_bytes(opts))
+        .saturating_add(one_row(opts).saturating_mul(16)) <= SHEET_DRAW_TARGET
+}
 
 pub fn render(meshes: &[RenderMesh], cam: &Camera, opts: &Options) -> Image {
     render_projection(meshes, cam, opts, None, SHEET_DRAW_TARGET, Backdrop::Still)
@@ -602,6 +619,15 @@ mod raster_working_set {
     }
 
     #[test]
+    fn strip_shares_only_above_threshold_and_with_sheet_reserve() {
+        for (w,h,share) in [(1200,800,false),(1024,1024,false),(1025,1024,true),
+            (2400,1600,true),(3840,2160,true),(4000,3000,false),(8000,6000,false)] {
+            let opts=Options {width:w,height:h,..Default::default()};
+            assert_eq!(strip_can_share(&opts),share,"{w}x{h}");
+        }
+    }
+
+    #[test]
     fn shared_video_background_matches_still_and_on_demand() {
         let mesh = [RenderMesh { positions:vec![-0.4,0.,0., 0.4,0.,0., 0.,0.8,0.],
             normals:[0.,0.,1.].repeat(3), indices:vec![0,1,2], ..Default::default() }];
@@ -609,7 +635,7 @@ mod raster_working_set {
         for w in [1024,1025] {
             let opts=Options {width:w,height:1024,..Default::default()};
             let still=render(&mesh,&cam,&opts);
-            let film=VideoRaster::new(&cam,&opts);
+            let film=FixedCameraRaster::new(&cam,&opts);
             assert!(film.shared.is_some());
             assert_eq!(film.frame(&mesh,film.batch_size()).px,still.px);
             assert_eq!(render_projection(&mesh,&cam,&opts,None,DRAW_TARGET,Backdrop::Video(None)).px,still.px);

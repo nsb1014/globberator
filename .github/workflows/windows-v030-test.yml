@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           # Replace this placeholder with the reviewed, merged version commit.
-          ref: 80b32fcda53212f0dc6b2fe4bbaaa089ba9560f9
+          ref: e93902970dbac0b3f09b818ac74680367da05cbb
           path: source
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -30,7 +30,7 @@ jobs:
       - name: Verify exact reviewed source
         working-directory: source
         run: |
-          if ((git rev-parse HEAD).Trim() -ne '80b32fcda53212f0dc6b2fe4bbaaa089ba9560f9') { throw 'Wrong source commit' }
+          if ((git rev-parse HEAD).Trim() -ne 'e93902970dbac0b3f09b818ac74680367da05cbb') { throw 'Wrong source commit' }
           git rev-parse HEAD
           git rev-parse 'HEAD^{tree}'
           rustc -Vv
@@ -50,6 +50,7 @@ jobs:
           $out=$log -join "`n"
           if ($code -ne 0 -or $out -notmatch 'test result: ok\. [1-9][0-9]* passed' -or $out -notmatch 'test file_access::tests::locked_destination_stays_complete \.\.\. ok') { throw "Core file-access tests failed or locked-file test not run" }
       - name: Native CLI and MCP workspaces and settings, validator discovery
+        if: ${{ !cancelled() }}
         working-directory: source/rust
         run: |
           $log = cargo test --locked --release --target x86_64-pc-windows-gnu -p gb-cli --test mcp_workspace --test choose_checks --test validator -- --test-threads=1 2>&1
@@ -59,11 +60,14 @@ jobs:
           $passes=[regex]::Matches($out,'test result: ok\. ([0-9]+) passed')
           if ($code -ne 0 -or $passes.Count -ne 3 -or @($passes | Where-Object { $_.Groups[1].Value -eq '0' }).Count -ne 0 -or $out -notmatch 'test mistyped_settings_fail_before_writing_and_valid_calls_match \.\.\. ok' -or $out -notmatch 'test cargo_artifact_and_installed_copy_use_their_own_validator_configuration \.\.\. ok') { throw "CLI/MCP/validator tests failed or did not run" }
       - name: Native explicit extended Windows path checks
+        if: ${{ !cancelled() }}
         working-directory: source/rust
         run: |
           @'
           import json, os, pathlib, subprocess, tempfile
           exe = str(pathlib.Path("target/x86_64-pc-windows-gnu/release/globberator.exe").resolve())
+          if not pathlib.Path(exe).is_file():
+              raise SystemExit("Extended-path check cannot run: preceding CLI test step did not build the native executable")
           with tempfile.TemporaryDirectory(prefix="gb-path-") as tmp:
               root = pathlib.Path(tmp)
               project = root / "project"; project.mkdir()
@@ -101,6 +105,7 @@ jobs:
           '@ | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Try save on a disposable actual FAT32 volume
+        if: ${{ !cancelled() }}
         working-directory: source/rust
         run: |
           # Never select an existing disk; only use a newly created VHD.

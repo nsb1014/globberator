@@ -1,0 +1,234 @@
+name: Publish CLI v0.3.0
+
+on:
+  push:
+    branches: [release/cli-v0.3.0]
+    paths: [.github/workflows/cli-release.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-v0.3.0
+  cancel-in-progress: false
+
+env:
+  RELEASE_SHA: bce30b3be1d40d4abb8d61f697f83ed38d64fce2
+  RELEASE_TAG: v0.3.0
+  REVIEWED_TREE: 1120b88da9eabfcb78aac2ecedfaf728edee9ded
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: bce30b3be1d40d4abb8d61f697f83ed38d64fce2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Build and package reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$REVIEWED_TREE"
+          sudo apt-get update
+          sudo apt-get install -y musl-tools mingw-w64
+          npm ci --prefix rust/tools
+          npm run viewer --prefix rust/tools
+          rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+          mkdir "$RUNNER_TEMP/release-files"
+          cd rust
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+          strip "${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-musl/release/globberator"
+          linux_archive=$(python3 tools/package_cli.py x86_64-unknown-linux-musl)
+          test "$(basename "$linux_archive")" = globberator-v0.3.0-linux-x64.tar.gz
+          bash tools/package_smoke.sh "$linux_archive" "$(mktemp -d)/clean smoke"
+          # Check the actual packaged binary version, not only the Cargo metadata.
+          version_dir=$(mktemp -d)
+          tar xf "$linux_archive" -C "$version_dir"
+          test "$("$version_dir/globberator-v0.3.0-linux-x64/globberator" --version)" = "globberator 0.3.0"
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+            cargo build --locked --release --target x86_64-pc-windows-gnu
+          windows_archive=$(python3 tools/package_cli.py x86_64-pc-windows-gnu)
+          test "$(basename "$windows_archive")" = globberator-v0.3.0-windows-x64.zip
+          cp "$linux_archive" "$windows_archive" viewer.html "$RUNNER_TEMP/release-files/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-release-packages
+          path: ${{ runner.temp }}/release-files/*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-smoke:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: bce30b3be1d40d4abb8d61f697f83ed38d64fce2
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-release-packages
+          path: ${{ runner.temp }}/release-files
+      - name: Smoke-test packaged executable on Windows Server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne $env:RELEASE_SHA) { throw 'Wrong checkout' }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:REVIEWED_TREE) { throw 'Wrong source tree' }
+          $testPreview = Join-Path $PWD 'rust/tools/test_preview.py'
+          $archive = Join-Path $env:RUNNER_TEMP 'release-files/globberator-v0.3.0-windows-x64.zip'
+          $work = Join-Path $env:RUNNER_TEMP ("globberator clean smoke " + [Guid]::NewGuid().ToString())
+          $packageDir = Join-Path $work 'a package'
+          $projectDir = Join-Path $work 'a project'
+          $homeDir = Join-Path $work 'home'
+          New-Item -ItemType Directory -Path $packageDir,$projectDir,$homeDir | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $packageDir
+          $pkg = Join-Path $packageDir 'globberator-v0.3.0-windows-x64'
+          foreach ($f in @('globberator.exe','viewer.html','AGENTS.md','LICENSE')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $pkg $f) -PathType Leaf)) { throw "Missing $f" }
+          }
+          $app = Join-Path $pkg 'globberator.exe'
+          $env:HOME = $homeDir
+          $env:USERPROFILE = $homeDir
+          function Invoke-App {
+            $oldPath = $env:PATH
+            try {
+              $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+              & $app @args
+              if ($LASTEXITCODE -ne 0) { throw "CLI failed: $LASTEXITCODE ($args)" }
+            } finally {
+              $env:PATH = $oldPath
+            }
+          }
+          Set-Location -LiteralPath $projectDir
+          if ((Invoke-App --version) -ne 'globberator 0.3.0') { throw 'Wrong package version' }
+          if ((Invoke-App guide start | Out-String) -notmatch 'Build a creature') { throw 'Missing guide' }
+          Invoke-App new --template blank --name Control --out base.json | Out-Null
+          @'
+          [
+            {"op":"set","path":"motion","value":{"clips":{"bend":{"length":1,"loop":true,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,0,8,0],[1,0,0,0]]}}}}},
+            {"op":"set","path":"rig.constraints","value":{"chest":{"type":"hinge","axis":[0,1,0],"min":-10,"max":10}}}
+          ]
+          '@ | Set-Content -LiteralPath ops.json -Encoding utf8NoBOM
+          $empty = Invoke-App motion list base.json | Out-String | ConvertFrom-Json
+          if (@($empty.available).Count -ne 0) { throw 'Blank recipe has clips' }
+          $trial = Invoke-App try base.json ops.json --views side | Out-String | ConvertFrom-Json
+          $recipe = $trial.recipe
+          if (-not $recipe) { throw 'Missing candidate recipe' }
+          $clips = Invoke-App motion list $recipe | Out-String | ConvertFrom-Json
+          if (@($clips.available).Count -ne 1 -or $clips.available[0] -ne 'bend') { throw 'Wrong clips' }
+          Invoke-App build $recipe --out game --lods '6000,3000' | Out-Null
+          $audit = Invoke-App motion audit game/control.glb | Out-String | ConvertFrom-Json
+          if ($audit.clean -ne $true) { throw 'Motion audit not clean' }
+          Invoke-App preview game/control.glb --out review.html | Out-Null
+          python $testPreview (Join-Path $pkg 'viewer.html') game/control.glb review.html
+          if ($LASTEXITCODE -ne 0) { throw 'Preview verification failed' }
+          $rpc = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"motion","arguments":{"action":"list","recipe":"base.json"}}}'
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $lines = @($rpc | & $app mcp)
+            if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) { throw 'MCP process failed' }
+            $response = $lines[0] | ConvertFrom-Json
+            if ($null -eq $response.result -or $response.result.isError -ne $false) { throw 'MCP call failed' }
+          } finally {
+            $env:PATH = $oldPath
+          }
+
+  publish:
+    needs: [build, windows-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-release-packages
+          path: release-files
+      - name: Publish reviewed release without overwriting existing tag or release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-files
+          test -f globberator-v0.3.0-linux-x64.tar.gz
+          test -f globberator-v0.3.0-windows-x64.zip
+          test -f viewer.html
+          sha256sum globberator-v0.3.0-linux-x64.tar.gz globberator-v0.3.0-windows-x64.zip viewer.html > checksums.txt
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          A prerelease of the Globberator command-line tool for building, rigging and animating creatures as GLB files.
+          
+          ## What's new
+          - **Steadier holds.** A hand or foot held in place stays put better in looping clips, and one limb can have several separate holds. Difficult missed holds can take longer to preview, up to about a second for a hard 10-second loop in review.
+          - **Muscles that flex.** The guide has a working example of a muscle that swells as a joint bends and can stay tense on its own. Searching for "muscle", "biceps" or "tendon" finds it.
+          - **Large pictures use much less memory.** Very large videos and sheets can take longer.
+          - **Safer saves.** If an ordinary file save fails, your finished file is left as it was.
+          
+          ## What might surprise you
+          - **Mistyped settings now stop with a message.** Previously, some were silently ignored. For example, `--dense true` should be `--dense`, `--voxel` needs a number, and a detail level must be a whole number from 0 up. Scripts that relied on the old behavior need correcting.
+          - **Agents using MCP can only reach your project folder unless extra read-only folders are allowed.** Start the server in that folder, or use `globberator mcp --project DIR` (or `GLOBBERATOR_PROJECT`). To let it read another folder, add `--read-root DIR`. This is a limit inside the program, not an OS security sandbox. Standalone command-line file access isn't affected.
+          - **Some textures may look different.** Some kinds of PNG used to be misread, and texture maps of different sizes were mixed up. Both are fixed.
+          - **Damaged GLB files are refused** when the damaged part is used.
+          
+          ## Limits
+          - Typed recipes, JSON, OBJ and PNG files: 64 MiB each. GLB files: 512 MiB.
+          - Pictures and contact sheets: about 50 million pixels each. One 8000 × 6000 picture fits, but a sheet of several doesn't.
+          - Textures inside a GLB: 8192 × 8192.
+          - MCP requests: 1 MiB each, excluding the newline. Replies retain all text, leave out pictures that would exceed the 16 MiB soft reply budget, and name the files instead. Recoverable tool failures and malformed requests no longer necessarily end the session.
+          - On drives without hard links, such as many USB sticks, a crash while saving a new file can leave an empty file behind.
+          
+          ## Download
+          | File | For |
+          | --- | --- |
+          | `globberator-v0.3.0-linux-x64.tar.gz` | 64-bit Linux |
+          | `globberator-v0.3.0-windows-x64.zip` | 64-bit Windows |
+          | `viewer.html` | Viewing a GLB offline in a WebGL 2 browser |
+          | `checksums.txt` | Checking your download |
+          
+          Extract the whole archive and keep `viewer.html` beside the program. Builds are unsigned.
+          
+          ## What was tested
+          - **Linux:** the full test suite, and the downloadable package.
+          - **Windows:** file saving, project folder limits, commands and the MCP server on Windows Server 2025, and the downloadable package on Windows Server 2022. The full test suite was not run on Windows, and desktop Windows 10 and 11 were not tested.
+          - **USB-style drives:** saving was tested on a real FAT32 volume on Windows. exFAT was not tested.
+          - **macOS:** not tested, and there is no download for it.
+          
+          The checks look at contacts, joint ranges and file validity. Watch the motion yourself before using a creature.
+          NOTES
+          # Only an explicit 404 is accepted as absence; auth or service errors stop.
+          ensure_absent() {
+            local output
+            if output=$(gh api --include "$1" 2>&1); then
+              echo "Refusing to overwrite existing $1" >&2
+              exit 1
+            elif ! grep -Eq 'HTTP/[0-9.]+ 404|\(HTTP 404\)' <<<"$output"; then
+              printf '%s\n' "$output" >&2
+              exit 1
+            fi
+          }
+          ensure_absent "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG"
+          ensure_absent "repos/$GH_REPO/releases/tags/$RELEASE_TAG"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')" = "$RELEASE_SHA"
+          gh release create "$RELEASE_TAG" \
+            globberator-v0.3.0-linux-x64.tar.gz \
+            globberator-v0.3.0-windows-x64.zip viewer.html checksums.txt \
+            --repo "$GH_REPO" --target "$RELEASE_SHA" \
+            --prerelease --title "Globberator v0.3.0" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')" = "$RELEASE_SHA"

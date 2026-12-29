@@ -33,11 +33,11 @@ impl Source {
             Source::Glb { glb, .. } => glb.animation_duration(clip).ok_or_else(|| anyhow!("no clip {clip}; have {:?}", self.clip_names())),
         }
     }
-    /// Whether a clip ends where it starts. A GLB does not say, so it counts as a loop.
+    /// Whether a clip ends where it starts. Unmarked GLBs retain loop sampling.
     pub fn loops(&self, clip: &str) -> bool {
         match self {
             Source::Asset { clips, .. } => clips.iter().find(|c| c.name == clip).is_none_or(|c| c.report["loop"] != false),
-            Source::Glb { .. } => true,
+            Source::Glb { glb, .. } => glb.animation_loops(clip).unwrap_or(true),
         }
     }
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
@@ -243,6 +243,13 @@ pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &Rend
     Ok(render(&scene.meshes, &cam, &Options { width: a.width, height: a.height, wire: a.wire, ..Default::default() }))
 }
 
+/// Shared review-strip sampling. Loops omit the duplicate seam; one-shots
+/// include both ends (a single one-shot frame is its final pose).
+pub(crate) fn strip_time(duration: f64, i: usize, n: usize, ends: bool) -> f64 {
+    if ends && i == n - 1 { duration }
+    else { duration * i as f64 / (if ends { n - 1 } else { n }) as f64 }
+}
+
 /// Render views (rest, or `frames` evenly spaced frames of a clip) to `out`; also a contact sheet.
 pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> Result<Value> {
     a.validate_pictures()?;
@@ -273,13 +280,14 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
             }
             Some(c) => {
                 let d = src.duration(c)?;
+                let ends = !src.loops(c);
                 let mut strip = vec![];
                 let opts = Options {width:a.width,height:a.height,wire:a.wire,..Default::default()};
                 let fixed = if a.frames > 1 {
                     gb_render::raster::FixedCameraRaster::for_strip(&opts, || frame_for(src,view,a.width,a.height))?
                 } else { None };
                 for i in 0..a.frames {
-                    let t = d * i as f64 / a.frames as f64;
+                    let t = strip_time(d, i, a.frames, ends);
                     let img = if let Some(fixed) = &fixed {
                         let mut scene = src.scene(Some(c),t,a.heat_bone.as_deref())?;
                         if a.wire { for m in &mut scene.meshes { m.heat = None; } }
@@ -354,6 +362,74 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_samples_include_one_shot_end_and_skip_loop_seam() {
+        assert_eq!(strip_time(2.0, 0, 1, true), 2.0);
+        assert_eq!(strip_time(2.0, 0, 1, false), 0.0);
+        assert_eq!((0..3).map(|i| strip_time(2.0, i, 3, true)).collect::<Vec<_>>(), [0., 1., 2.]);
+        assert_eq!((0..4).map(|i| strip_time(2.0, i, 4, false)).collect::<Vec<_>>(), [0., 0.5, 1., 1.5]);
+        assert_eq!(strip_time(1.1, 7, 8, true), 1.1);
+    }
+
+    #[test]
+    fn recipe_and_exported_strips_respect_clip_intent() {
+        let mut r = crate::ops::new_recipe("sample", "blank").unwrap();
+        r["rig"]["constraints"]["chest"] = json!({"type":"hinge","axis":[1,0,0],"min":0,"max":65});
+        r["motion"]["clips"] = json!({
+            "end": {"length":1.0,"loop":false,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[0.8,0,0,0],[1,65,0,0]]}},
+            "cycle": {"length":1.0,"loop":true,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,65,0,0],[1,0,0,0]]}}
+        });
+        let recipe = Recipe::from_value(r).unwrap();
+        let src = Source::from_recipe(&recipe, Some(0.02), true).unwrap();
+        let built = crate::pipeline::build_asset(&recipe, &crate::pipeline::BuildOptions {
+            voxel:Some(0.02), dense:true, checks:crate::checks::Plan::none(), ..Default::default()
+        }).unwrap();
+        let mut glb = Source::from_bytes(&built.glb, 0).unwrap();
+        let out = std::env::temp_dir().join(format!("gb-render-timing-{}", std::process::id()));
+        for source in [&src, &glb] {
+            assert!(!source.loops("end"));
+            assert!(source.loops("cycle"));
+            for (clip, n, times) in [("end",1,vec![1.]),("end",3,vec![0.,0.5,1.]),
+                ("cycle",1,vec![0.]),("cycle",4,vec![0.,0.25,0.5,0.75])] {
+                let a = RenderArgs {width:240,height:160,frames:n,views:vec!["side".into()],clip:Some(clip.into()),..Default::default()};
+                let report = render_views(source,&out,&a,"").unwrap();
+                let files = report["files"].as_array().unwrap();
+                assert_eq!(files.len(), n+1);
+                for (f,t) in files.iter().zip(times) {
+                    let expected = render_one(source,"side",Some(clip),t,&a).unwrap();
+                    assert_eq!(gb_core::file_access::read(f.as_str().unwrap()).unwrap(),expected.png(),"{clip} at {t}");
+                }
+                if clip=="end" && n==1 {
+                    assert_ne!(gb_core::file_access::read(files[0].as_str().unwrap()).unwrap(),
+                        render_one(source,"side",Some(clip),0.,&a).unwrap().png());
+                }
+            }
+        }
+        // Foreign GLBs without explicit boolean intent still use loop timing.
+        if let Source::Glb { glb: scene, .. } = &mut glb {
+            let mut doc = scene.glb.json.clone();
+            for a in doc["animations"].as_array_mut().unwrap() {
+                a.as_object_mut().unwrap().remove("extras");
+            }
+            scene.replace_clip_view(doc);
+        }
+        assert!(glb.loops("end"));
+        assert!(glb.loops("cycle"));
+        let a = RenderArgs {width:240,height:160,frames:1,views:vec!["side".into()],clip:Some("end".into()),..Default::default()};
+        let report = render_views(&glb,&out,&a,"").unwrap();
+        assert_eq!(gb_core::file_access::read(report["files"][0].as_str().unwrap()).unwrap(),
+            render_one(&glb,"side",Some("end"),0.,&a).unwrap().png());
+        if let Source::Glb { glb: scene, .. } = &mut glb {
+            let mut doc = scene.glb.json.clone();
+            for a in doc["animations"].as_array_mut().unwrap() {
+                a["extras"] = json!({"globberator":{"loop":"false"}});
+            }
+            scene.replace_clip_view(doc);
+        }
+        assert!(glb.loops("end"));
+        gb_core::file_access::remove_dir_all(out).unwrap();
+    }
 
     #[test]
     fn checked_picture_plan_allows_high_res_single_still_and_refuses_large_sheet() {

@@ -24,6 +24,9 @@ edits no longer help, or to accept a check that fails. Don't ask about every edi
 - Draw the reference angle and one other at the same scale. Compare the outline,
   the proportions and the joins on both sides.
 - Bend it to its extremes. Look for gaps, pinching and pieces that come loose.
+- For `render --clip NAME --frames N`, one-shots include the final pose
+  (one frame shows the end), loops omit the duplicate seam. GLBs without
+  explicit Globberator loop metadata use loop sampling. Video playback is unchanged.
 - Play each clip at normal speed. Watch the direction joints bend, the feet on the
   ground, and the start and end of a loop.
 - For large changes, an independent reviewer with the references and renders sees

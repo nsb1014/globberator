@@ -347,3 +347,31 @@ fn named_scene_grip_is_not_mistaken_for_a_standing_foot() {
     near(n(&report["heldUpBy"]["held"]),1.,0.01,"named grip");
     near(n(&report["heldUpBy"]["ground"]),0.,0.01,"not terrain support");
 }
+
+#[test]
+fn scene_contact_tolerance_scales_with_creature_not_one_centimetre() {
+    let mut r=bodies::walker("scaled_scene_balance");
+    let dir=scratch("scaled_scene_balance");
+    for scale in [0.05,8.] {
+        r["scale"]=json!({"metersPerUnit":scale});
+        let half=0.08*scale;
+        // Same geometry in recipe units at 160x different physical scales.
+        let top=-0.006*scale;
+        r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":1,"loop":false,"ground":false,"tracks":{},"scene":{"objects":{"platform":{"shape":{"type":"box","size":[4.*scale,2.*half,4.*scale]},"keys":[{"time":0,"position":[0,top-half,0]}]}}}}}});
+        let v=balance(&dir,&r,&["--clip","act"]).unwrap();
+        eprintln!("scaled {scale}m/unit, high {}m, near {}",v["heightM"],v["sceneSupport"]);
+        near(n(&v["heldUpBy"]["ground"]),1.,0.03,"size relative support");
+        near(n(&v["heldUpBy"]["held"]),0.,0.001,"push only");
+        assert!(v.get("missing").is_none());
+        let glb=GlbAsset::load(&std::fs::read(build(&dir.join("r.json"),&dir.join(format!("actual-{scale}")))).unwrap()).unwrap();
+        let lowest=glb.scene(0,Some("act"),0.5,false).unwrap().meshes.iter().flat_map(|m|m.positions.chunks_exact(3)).map(|p|p[1] as f64).fold(f64::INFINITY,f64::min);
+        let gap=lowest-top;
+        eprintln!("actual scaled GLB lowest {lowest}m, gap {gap}m");
+        assert!(gap.abs()<0.01*n(&v["heightM"]));
+        if scale>1. {assert!(gap>0.01,"old centimetre cap must miss actual support");}
+        // A much lower scene surface must be airborne at either scale.
+        r["motion"]["clips"]["act"]["scene"]["objects"]["platform"]["keys"][0]["position"][1]=json!(-0.04*scale-half);
+        let v=balance(&dir,&r,&["--clip","act"]).unwrap();
+        near(n(&v["heldUpBy"]["nothing"]),1.,0.01,"no invented support");
+    }
+}

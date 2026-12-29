@@ -37,4 +37,4 @@ For a slow tipping pose, adjust body translation relative to the authored foot h
 
 ## What it leaves out
 
-The proxy treats each bone's assigned flesh as rigid, counts skin within 1% of height as standing (finite [scene surfaces](motion-environment.md#balance-on-finite-terrain) additionally cap this at 1 cm and reject deep penetration), and averages impacts rather than resolving instantaneous forces. Feet can share weight many ways; the solution minimizes total push, not a unique measurement of load sharing. It does not model soft tissue, strength, or coupled dynamics.
+The proxy treats each bone's assigned flesh as rigid, counts skin within 1% of height as standing (finite [scene surfaces](motion-environment.md#balance-on-finite-terrain) use the same size-relative tolerance and reject deep penetration; check the reported gap rather than assuming exact contact), and averages impacts rather than resolving instantaneous forces. Feet can share weight many ways; the solution minimizes total push, not a unique measurement of load sharing. It does not model soft tissue, strength, or coupled dynamics.

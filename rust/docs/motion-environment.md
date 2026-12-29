@@ -54,7 +54,7 @@ For a timed authored clip, use the same face and local coordinates as
 ```
 
 The existing hold solver follows the material point in metres as the object
-moves and turns. `turn:true` preserves relative grip orientation at attachment. For a leg, `turn:"sole"` aligns the rest sole to the named face at attachment, preserving its projected heading; the hold then follows that face. If limits prevent alignment, the final facing report shows the miss.
+moves and turns. `turn:true` preserves relative grip orientation at attachment. For a leg, `turn:"sole"` aligns the rest sole to the named face at attachment, preserving its projected heading; the hold then follows that face. This is the default for a finite-scene leg hold without either `turn` or `point`; explicit `turn:true`, `turn:false` or a custom point alone keeps authored orientation intent. If limits prevent alignment, the final facing report shows the miss.
 `point:[x,y,z]` on the operation selects the grip in grounded rest recipe
 units (default: the sole for a leg, otherwise the end joint). Specify a point
 for another grip, such as the palm.
@@ -75,8 +75,10 @@ destination scene and hold directly.
 
 `motion balance RECIPE --clip CLIP --friction 0.5` measures the authored
 movement against the scene, even when `ground:false` excludes the infinite
-floor. Feet do not need holds: posed skin close to the finite surface can
-support the body. It uses real contact heights and outward normals in the
+floor. Feet do not need holds: posed skin within 1% of body height of a
+finite surface is inferred as possible support. This is not exact contact:
+check the reported gap, especially for a large creature. The solver uses
+actual surface heights and outward normals in the
 friction-limited, push-only force solve; explicit reached non-leg holds
 can grip. Strongly intersecting limb patches are not standing contacts.
 The uppermost possible support is not inferred beyond a finite edge.

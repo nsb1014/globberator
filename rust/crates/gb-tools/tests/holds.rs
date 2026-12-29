@@ -1357,7 +1357,7 @@ fn scene_sole_aligns_both_feet_to_finite_slope() {
         let pos=sub(sole,quat_rotate(q,[0.,0.04,0.]));
         let id=format!("slope{side}");
         objects.insert(id.clone(),json!({"shape":{"type":"box","size":[0.1,0.08,0.16]},"keys":[{"time":0,"position":pos,"rotation":[15,0,0]}]}));
-        ops.push(json!({"op":"hold","limb":format!("fore_{side}"),"to":format!("scene:{id}"),"at":{"face":"+y","point":[0,0]},"end":1,"turn":"sole"}));
+        ops.push(json!({"op":"hold","limb":format!("fore_{side}"),"to":format!("scene:{id}"),"at":{"face":"+y","point":[0,0]},"end":1}));
     }
     r["motion"]["clips"]["grip"]["scene"]=json!({"objects":objects});
     r["motion"]["clips"]["grip"]["ops"]=json!(ops);
@@ -1368,6 +1368,7 @@ fn scene_sole_aligns_both_feet_to_finite_slope() {
         eprintln!("{side}: basis {basis:?}, normal {normal:?}, report {}",actual.row[i]);
         assert!(dot(basis[1],normal)>0.999, "sole angle");
         assert_eq!(actual.row[i]["reached"],true);
+        assert_eq!(actual.row[i]["facingReached"],true);
         for lod in 0..3 {
             let pose=actual.glb.scene(lod,Some("grip"),0.5,false).unwrap();
             let low=pose.meshes.iter().flat_map(|m|m.positions.chunks_exact(3)).filter_map(|p|{
@@ -1376,10 +1377,27 @@ fn scene_sole_aligns_both_feet_to_finite_slope() {
                 (local[0].abs()<0.05&&local[2].abs()<0.08).then_some(local[1])
             }).fold(f64::INFINITY,f64::min);
             eprintln!("{side} LOD{lod}: lowest signed sole gap {low}m");
-            assert!(low.abs()<0.008);
+            assert!(low.abs()<0.0015);
         }
     }
-    for op in r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap(){op["turn"]=json!(true);}
-    let old=build(r).unwrap();
-    assert!(dot(old.at("fore_paw_L",0.5).1[1],normal)<0.99,"old turn doesn't align normal");
+    // Explicit sole is identical to the default; explicit true/false
+    // or a custom grip point retains the authored orientation instead.
+    for mode in ["sole","true","false","point"] {
+        let mut explicit=r.clone();
+        for (i,op) in explicit["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap().iter_mut().enumerate(){
+            match mode {
+                "sole"=>op["turn"]=json!("sole"),
+                "true"=>op["turn"]=json!(true),
+                "false"=>op["turn"]=json!(false),
+                _=>op["point"]=json!(scale(rest.rest(&format!("socket_fore_{}",["L","R"][i])),1./rest.scale)),
+            }
+        }
+        let result=build(explicit).unwrap();
+        for side in ["L","R"] {
+            let aligned=dot(result.at(&format!("fore_paw_{side}"),0.5).1[1],normal);
+            eprintln!("mode {mode}, side {side}, normal dot {aligned}");
+            if mode=="sole" {assert!(aligned>0.999);}
+            else {assert!(aligned<0.99,"explicit {mode} must not flatten");}
+        }
+    }
 }

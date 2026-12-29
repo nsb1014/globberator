@@ -55,13 +55,17 @@ impl Bvh {
                 }
                 let area = |lo: [f32; 3], hi: [f32; 3]| { let d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; if d[0] < 0.0 { 0.0 } else { d[0] * d[1] + d[1] * d[2] + d[2] * d[0] } };
                 let (mut best, mut best_i) = (f32::INFINITY, B / 2);
+                // Cumulative bounds/counts for all split candidates.
+                let empty = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+                let merge = |a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])| {
+                    (std::array::from_fn(|k| a.0[k].min(b.0[k])), std::array::from_fn(|k| a.1[k].max(b.1[k])))
+                };
+                let (mut left, mut right) = ([empty; B + 1], [empty; B + 1]);
+                let (mut lc, mut rc) = ([0usize; B + 1], [0usize; B + 1]);
+                for i in 0..B { left[i + 1] = merge(left[i], bb[i]); lc[i + 1] = lc[i] + bc[i]; }
+                for i in (0..B).rev() { right[i] = merge(bb[i], right[i + 1]); rc[i] = rc[i + 1] + bc[i]; }
                 for s in 1..B {
-                    let (mut l, mut r) = (([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]), ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]));
-                    let (mut nl, mut nr) = (0, 0);
-                    for i in 0..B {
-                        let tgt = if i < s { nl += bc[i]; &mut l } else { nr += bc[i]; &mut r };
-                        for k in 0..3 { tgt.0[k] = tgt.0[k].min(bb[i].0[k]); tgt.1[k] = tgt.1[k].max(bb[i].1[k]); }
-                    }
+                    let (l, r, nl, nr) = (left[s], right[s], lc[s], rc[s]);
                     if nl == 0 || nr == 0 { continue; }
                     let cost = area(l.0, l.1) * nl as f32 + area(r.0, r.1) * nr as f32;
                     if cost < best { best = cost; best_i = s; }
@@ -439,5 +443,109 @@ mod projection_tests {
         // Past both ends, and side by side.
         let (p, q) = between_edges([[0., 0., 0.], [1., 0., 0.]], [[2., 1., 0.], [3., 1., 0.]]);
         assert_eq!((p, q), ([1., 0., 0.], [2., 1., 0.]));
+    }
+}
+
+#[cfg(test)]
+mod split_parity {
+    use super::*;
+    fn legacy_new(positions: &[f32], indices: &[u32]) -> Bvh {
+        let v: Vec<[f32; 3]> = positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
+        let nt = indices.len() / 3;
+        let mut tris: Vec<u32> = (0..nt as u32).collect();
+        let cent: Vec<[f32; 3]> = (0..nt).map(|t| {
+            let (a, b, c) = (v[indices[3 * t] as usize], v[indices[3 * t + 1] as usize], v[indices[3 * t + 2] as usize]);
+            [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, (a[2] + b[2] + c[2]) / 3.0]
+        }).collect();
+        let tb: Vec<([f32; 3], [f32; 3])> = (0..nt).map(|t| {
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            for k in 0..3 { let p = v[indices[3 * t + k] as usize]; for a in 0..3 { lo[a] = lo[a].min(p[a]); hi[a] = hi[a].max(p[a]); } }
+            (lo, hi)
+        }).collect();
+        let mut nodes = vec![Node { lo: [0.0; 3], hi: [0.0; 3], left: 0, count: nt as u32 }];
+        let mut stack = vec![(0usize, 0usize, nt)];
+        while let Some((ni, start, count)) = stack.pop() {
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            let mut clo = [f32::INFINITY; 3];
+            let mut chi = [f32::NEG_INFINITY; 3];
+            for &t in &tris[start..start + count] {
+                let (a, b) = tb[t as usize];
+                let c = cent[t as usize];
+                for k in 0..3 { lo[k] = lo[k].min(a[k]); hi[k] = hi[k].max(b[k]); clo[k] = clo[k].min(c[k]); chi[k] = chi[k].max(c[k]); }
+            }
+            nodes[ni].lo = lo;
+            nodes[ni].hi = hi;
+            if count <= 4 { nodes[ni].left = start as u32; nodes[ni].count = count as u32; continue; }
+            // Binned SAH split on the widest centroid axis.
+            let axis = (0..3).max_by(|&a, &b| (chi[a] - clo[a]).partial_cmp(&(chi[b] - clo[b])).unwrap()).unwrap();
+            let ext = chi[axis] - clo[axis];
+            let mid = if ext <= 0.0 { start + count / 2 } else {
+                const B: usize = 16;
+                let bin = |t: u32| (((cent[t as usize][axis] - clo[axis]) / ext * B as f32) as usize).min(B - 1);
+                let mut bc = [0usize; B];
+                let mut bb = [([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); B];
+                for &t in &tris[start..start + count] {
+                    let i = bin(t);
+                    bc[i] += 1;
+                    let (a, b) = tb[t as usize];
+                    for k in 0..3 { bb[i].0[k] = bb[i].0[k].min(a[k]); bb[i].1[k] = bb[i].1[k].max(b[k]); }
+                }
+                let area = |lo: [f32; 3], hi: [f32; 3]| { let d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; if d[0] < 0.0 { 0.0 } else { d[0] * d[1] + d[1] * d[2] + d[2] * d[0] } };
+                let (mut best, mut best_i) = (f32::INFINITY, B / 2);
+                for s in 1..B {
+                    let (mut l, mut r) = (([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]), ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]));
+                    let (mut nl, mut nr) = (0, 0);
+                    for i in 0..B {
+                        let tgt = if i < s { nl += bc[i]; &mut l } else { nr += bc[i]; &mut r };
+                        for k in 0..3 { tgt.0[k] = tgt.0[k].min(bb[i].0[k]); tgt.1[k] = tgt.1[k].max(bb[i].1[k]); }
+                    }
+                    if nl == 0 || nr == 0 { continue; }
+                    let cost = area(l.0, l.1) * nl as f32 + area(r.0, r.1) * nr as f32;
+                    if cost < best { best = cost; best_i = s; }
+                }
+                let slice = &mut tris[start..start + count];
+                let mut i = 0;
+                for j in 0..slice.len() { if bin(slice[j]) < best_i { slice.swap(i, j); i += 1; } }
+                if i == 0 || i == count { start + count / 2 } else { start + i }
+            };
+            let l = nodes.len();
+            nodes.push(Node { lo: [0.0; 3], hi: [0.0; 3], left: 0, count: 0 });
+            nodes.push(Node { lo: [0.0; 3], hi: [0.0; 3], left: 0, count: 0 });
+            nodes[ni].left = l as u32;
+            nodes[ni].count = 0;
+            stack.push((l, start, mid - start));
+            stack.push((l + 1, mid, start + count - mid));
+        }
+        Bvh { nodes, tris, v, idx: indices.to_vec() }
+    }
+
+
+    #[test]
+    fn prefix_split_preserves_tree_and_tie_queries() {
+        for seed in 0..64 {
+            let mut p = Vec::new(); let mut t = Vec::new();
+            let mut random = (seed + 1) as u64;
+            let mut next = || { random = random.wrapping_mul(6364136223846793005).wrapping_add(1); (((random >> 32) as u32 % 31) as f32 - 15.) / 3. };
+            for k in 0..100u32 {
+                let n = p.len() as u32 / 3;
+                if k % 10 == 0 { p.extend([0., -0., 0., 1., 0., -0., 0., 1., -0.]); }
+                else { for _ in 0..9 { p.push(next()); } }
+                t.extend([n,n+1,n+2]);
+            }
+            let a=legacy_new(&p,&t); let b=Bvh::new(&p,&t);
+            assert_eq!(a.tris,b.tris); assert_eq!(a.nodes.len(),b.nodes.len());
+            for (a,b) in a.nodes.iter().zip(&b.nodes) {
+                assert_eq!((a.left,a.count),(b.left,b.count));
+                assert_eq!(a.lo.map(f32::to_bits),b.lo.map(f32::to_bits));
+                assert_eq!(a.hi.map(f32::to_bits),b.hi.map(f32::to_bits));
+            }
+            for x in [0.0,0.1,0.2,0.3,0.4] {
+                let q=[x,x,1.0]; let d=[0.,0.,-1.];
+                let hit=|b:&Bvh| b.raycast(q,d,0.,100.).map(|h|(h.face,h.t.to_bits()));
+                assert_eq!(hit(&a),hit(&b));
+            }
+        }
     }
 }

@@ -137,7 +137,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let skin=shown.pose(0,Some((&a.clip,times[f])))?;
             let mut near:BTreeMap<(usize,usize),Vec<SurfaceContact>>=BTreeMap::new();
             let mut inside=std::collections::BTreeSet::new();
-            let tolerance=(NEAR*high).min(0.01);
+            let tolerance=NEAR*high;
             for (object,o) in scene.objects.values().enumerate() {
                 let (rot,origin)=o.pose(times[f]);
                 let inv=quat_conj(rot);

@@ -44,12 +44,19 @@ struct Clip { name: String, glb: GlbAsset, row: Vec<Value>, rest: Vec<(String, V
 fn build(r: Value) -> anyhow::Result<Clip> { build_as(r, "grip") }
 
 fn build_as(r: Value, name: &str) -> anyhow::Result<Clip> {
-    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(vec![name.into()]), ..Default::default() };
+    Ok(build_named(r, &[name])?.remove(0))
+}
+
+/// Several clip controls share one real exported mesh, not separate builds.
+fn build_named(r: Value, names: &[&str]) -> anyhow::Result<Vec<Clip>> {
+    let opts = gb_tools::BuildOptions { texture: 64, ao_rays: 4, clips: Some(names.iter().map(|n| (*n).into()).collect()), ..Default::default() };
     let b = gb_tools::pipeline::build_asset(&Recipe::from_value(r)?, &opts)?;
-    let glb = GlbAsset::load(&b.glb)?;
-    let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["holds"].as_array().cloned().unwrap_or_default();
-    let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
-    Ok(Clip { name: name.into(), rest: glb.joint_positions(None, 0.0)?, glb, row, scale })
+    names.iter().map(|&name| {
+        let glb = GlbAsset::load(&b.glb)?;
+        let row = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["holds"].as_array().cloned().unwrap_or_default();
+        let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap_or(1.0);
+        Ok(Clip { name: name.into(), rest: glb.joint_positions(None, 0.0)?, glb, row, scale })
+    }).collect()
 }
 
 impl Clip {
@@ -702,6 +709,9 @@ fn check_firm(m:&FirmMetrics,point:f64,facing:f64,mean:f64,key:f64,caps:[f64;4])
 // exact FK of four legal Z rotations at the thirty-Hz bake keys, with rest
 // poses outside the island. The hold solver receives only the guide tracks.
 fn biped_firm_recipe()->Value {
+    biped_hold_recipe(false,[-65.,65.,65.,-15.])
+}
+fn biped_hold_recipe(looped:bool,peak:[f64;4])->Value {
     let stations=[[0.76,0.,0.15,0.13],[0.98,0.,0.16,0.115],[1.22,0.01,0.22,0.145],
         [1.37,0.01,0.13,0.1],[1.48,0.01,0.125,0.12],[1.66,0.01,0.09,0.085]];
     let spine:Vec<Value>=stations.iter().enumerate().map(|(i,s)|json!({"id":format!("s{i}"),"y":s[0],"z":s[1],"w":s[2],"h":s[3]})).collect();
@@ -734,9 +744,9 @@ fn biped_firm_recipe()->Value {
     r["skeleton"]=json!({"joints":[helper("L",1.),helper("R",-1.)]});
     let (mut path,mut turn)=(vec![],vec![]);
     for i in 0..=60 {
-        let t=i as f64/30.;let u=((t-0.3)/1.4).clamp(0.,1.);
+        let t=i as f64/30.;let u=if looped{t/2.}else{((t-0.3)/1.4).clamp(0.,1.)};
         let f=(std::f64::consts::PI*u).sin().powi(2);
-        let local=[-65.*f,65.*f,65.*f,-15.*f];
+        let local=peak.map(|a|a*f);
         let mut p=pivots[0];let mut q=0f64;
         for j in 0..4 {
             if j>0 {p=add(p,quat_rotate(quat_axis_angle([0.,0.,1.],q.to_radians()),sub(pivots[j],pivots[j-1])));}
@@ -744,10 +754,130 @@ fn biped_firm_recipe()->Value {
         }
         let d=sub(p,rest);path.push([t,d[0],d[1],d[2]]);turn.push([t,0.,0.,q]);
     }
-    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":2,"loop":false,"ground":false,
+    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":2,"loop":looped,"ground":false,
         "tracks":{"bone:guide_L.translation":path,"bone:guide_L.rotation":turn},
-        "ops":[{"id":"h","op":"hold","limb":"arm_L","to":"bone:guide_L","at":rest,"start":0,"end":2,"turn":true,"ramp":0.3}]}}});
+        "ops":[{"id":"h","op":"hold","limb":"arm_L","to":"bone:guide_L","at":rest,"start":0,"end":2,"turn":true}]}}});
+    if !looped {r["motion"]["clips"]["grip"]["ops"][0]["ramp"]=json!(0.3);}
     r
+}
+
+/// Convert exported local basis columns to a proper quaternion, then
+/// compare incoming and outgoing *vectors* in the same parent axes.
+fn local_quat(a:[V3;3])->Quat {
+    quat_normalize(gb_motion::pose::quat_from_mat([0,1,2].map(|k|[a[0][k],a[1][k],a[2][k]])))
+}
+fn local_step(a:Quat,b:Quat)->V3 {
+    let q=quat_normalize(quat_mul(b,quat_conj(a)));
+    let q=if q[3]<0.{q.map(|x|-x)}else{q};
+    let v=[q[0],q[1],q[2]];let n=len(v);
+    if n<1e-12{[0.;3]}else{scale(v,2.*n.atan2(q[3])/n*30.*180./std::f64::consts::PI)}
+}
+fn check_loop_seam(m:&FirmMetrics,caps:[f64;4]) {
+    for (j,cap) in caps.into_iter().enumerate(){
+        let (a,b,c,d)=(local_quat(m.local[59][j]),local_quat(m.local[60][j]),local_quat(m.local[0][j]),local_quat(m.local[1][j]));
+        assert!(axis_angle(m.local[60][j],m.local[0][j])<0.00001,"joint {j} does not close");
+        let jump=len(sub(local_step(c,d),local_step(a,b)));
+        assert!(jump<=cap+0.02,"joint {j} seam velocity change {jump} exceeds {cap} deg/s");
+    }
+}
+fn check_tight_keys(m:&FirmMetrics,axes:[V3;4]) {
+    use gb_rig::joint_limits::Limit;
+    for pose in &m.local{
+        for (j,&a) in pose.iter().enumerate(){
+            let lim=Limit::Swing{axis:axes[j],cone:if j==3{15f64.to_radians()}else{70f64.to_radians()},
+                twist:[-5f64.to_radians(),5f64.to_radians()]};
+            assert!(lim.past(local_quat(a))<=1e-5,"joint {j} outside declared limit");
+        }
+    }
+}
+/// Read exact sampler payloads independent of accessor indices or clip names.
+fn sampler_bits(c:&Clip)->Vec<(String,Vec<u64>,Vec<u64>)>{
+    let g=&c.glb.glb;
+    let a=g.json["animations"].as_array().unwrap().iter().find(|a|a["name"]==c.name).unwrap();
+    let read=|v:&Value|g.read(v.as_u64().unwrap() as usize).unwrap().0.into_iter().map(f64::to_bits).collect();
+    a["channels"].as_array().unwrap().iter().map(|c|{
+        let node=&g.json["nodes"][c["target"]["node"].as_u64().unwrap()as usize]["name"];
+        let s=&a["samplers"][c["sampler"].as_u64().unwrap()as usize];
+        (format!("{}:{}",node,c["target"]["path"]),read(&s["input"]),read(&s["output"]))
+    }).collect()
+}
+
+#[test]
+fn whole_loop_turn_hold_repairs_legal_target_without_new_seam_jump() {
+    let mut r=biped_hold_recipe(true,[-65.,65.,65.,-15.]);
+    // A known-incompatible loop: its authored grip slides to a different
+    // endpoint. Preserve main's measured failure, not an artificial repair.
+    let mut open=r["motion"]["clips"]["grip"].clone();
+    let p:V3=serde_json::from_value(open["ops"][0]["at"].clone()).unwrap();
+    open["ops"][0]["at"]=json!([[0.,p[0],p[1],p[2]],[2.,p[0]+0.1,p[1],p[2]]]);
+    r["motion"]["clips"]["open"]=open;
+    // A perfectly good static grip is equivalent whether or not facing is
+    // requested. The exported sampler payload must remain exactly equal.
+    let good=biped_hold_recipe(true,[0.;4])["motion"]["clips"]["grip"].clone();
+    let mut plain=good.clone();plain["ops"][0]["turn"]=json!(false);
+    r["motion"]["clips"]["good"]=good;r["motion"]["clips"]["plain"]=plain;
+    let names=["grip","open","good","plain"];
+    r["motion"]["include"]=json!(names);
+    let clips=build_named(r,&names).unwrap();
+    let chain=["chest","arm_0_L","arm_1_L","arm_2_L","arm_end_L"];
+    let m=firm_metrics(&clips[0],chain,"guide_L",[0.,2.],[0,60]);
+    // Main: 28.784 mm, 91.292°, 2449°/s. The guide was made by legal FK.
+    check_firm(&m,0.001,20.,0.0001,0.00005,[20.97,17.60,81.64,3.80]);
+    assert!(m.steps.iter().copied().fold(0.,f64::max)<15.,"large swivel jump remains");
+    check_loop_seam(&m,[8.30,10.17,0.96,7.42]);
+    check_tight_keys(&m,[[1.,0.,0.];4]);
+    assert!((clips[0].row[0]["finalTurnErrorDegrees"].as_f64().unwrap()-m.facing).abs()<0.02);
+    assert_eq!(clips[0].row[0]["reached"],true);
+    let open=&clips[1].row[0];
+    assert_eq!(open["reached"],false);
+    assert_eq!(open["code"],"motion.holdOutOfReach");
+    assert!(open["reason"].as_str().unwrap().contains("does not end where it began"));
+    assert!((open["maxError"].as_f64().unwrap()-0.1).abs()<1e-6);
+    assert!((open["finalTurnErrorDegrees"].as_f64().unwrap()-85.26607).abs()<0.05,"{open}");
+    assert_eq!(clips[2].row[0]["reached"],true);
+    assert_eq!(clips[2].row[0]["facingReached"],true);
+    assert_eq!(sampler_bits(&clips[2]),sampler_bits(&clips[3]),"already exact grip changed sampler bytes");
+}
+
+#[test]
+fn whole_loop_turn_hold_preserves_travel_on_a_different_rig() {
+    let mut r=tight_turn_recipe([0.,40.,0.]);
+    // These are the assembled foreleg pivots. Generate the guide from a
+    // periodic, explicitly legal four-X-axis FK path, not a preset pose.
+    let pivots=[[0.11725156424605898,0.7127397381383708,0.16438184555869384],
+        [0.127251564246059,0.4727397381383708,0.044381845558693844],
+        [0.127251564246059,0.22273973813837078,0.09438184555869385],
+        [0.127251564246059,0.05273973813837077,0.12438184555869385]];
+    let (mut path,mut turn)=(vec![],vec![]);
+    for i in 0..=60{
+        let t=i as f64/30.;
+        let f=(std::f64::consts::PI*(i%60)as f64/30.).sin();
+        let local=[-65.*f,65.*f,65.*f,-15.*f];
+        let (mut p,mut q)=(pivots[0],0f64);
+        for j in 0..4 {
+            if j>0{p=add(p,quat_rotate(quat_axis_angle([1.,0.,0.],q.to_radians()),sub(pivots[j],pivots[j-1])));}
+            q+=local[j];
+        }
+        let d=sub(p,pivots[3]);path.push([t,d[0],d[1],d[2]]);turn.push([t,q,0.,0.]);
+    }
+    let clip=&mut r["motion"]["clips"]["grip"];
+    clip["loop"]=json!(true);
+    clip["rootMotion"]=json!([[0.,0.,0.,0.,0.],[2.,0.,0.,0.16,0.]]);
+    clip["tracks"]=json!({"bone:guide.translation":path,"bone:guide.rotation":turn});
+    let c=build(r).unwrap();
+    let m=firm_metrics(&c,["chest","fore_upper_L","fore_lower_L","fore_pastern_L","fore_paw_L"],"guide",[0.,2.],[0,60]);
+    // Main: 14.633 mm, 66.061°, 2346°/s. Authored travel is independent.
+    check_firm(&m,0.0005,10.5,0.0001,0.00004,[22.04,8.79,78.21,7.16]);
+    assert!(m.steps.iter().copied().fold(0.,f64::max)<12.,"large swivel jump remains");
+    check_loop_seam(&m,[14.28,18.84,7.29,12.77]);
+    check_tight_keys(&m,[[0.,-1.,0.],[0.,-1.,0.],[0.,-1.,0.],[0.,0.,1.]]);
+    let root=c.at("root",0.).0;
+    for k in 0..=120 {
+        let t=k as f64/60.;
+        assert!(len(sub(sub(c.at("root",t).0,root),[0.,0.,0.16*c.scale*t/2.]))<1e-6,"authored travel at {t}");
+    }
+    assert_eq!(c.row[0]["reached"],true);
+    assert!((c.row[0]["finalTurnErrorDegrees"].as_f64().unwrap()-m.facing).abs()<0.02);
 }
 
 #[test]

@@ -567,7 +567,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         for (name, spec) in given["motion"]["clips"].as_object().into_iter().flatten().filter(|(n, c)| source.0["motion"]["clips"][n.as_str()] != **c) { ops.push(json!({"op": "set", "path": format!("motion.clips.{name}"), "value": spec})); }
         report["ops"] = json!(write("ops.json", &json!(ops))?);
         let cam = crate::render::joint_camera(asset, &f.look)?;
-        let draw = |asset: &Asset, clip: &Clip, t: f64| -> Result<Image> { let src = crate::render::Source::Asset { asset: asset.clone(), clips: vec![clip.clone()] }; crate::render::render_at(&src, &cam, Some(&a.clip), t, &crate::render::RenderArgs { width: 700, height: 600, ..Default::default() }) };
+        let draw = |asset: &Asset, clip: &Clip, t: f64| -> Result<Image> { let src = crate::render::Source::Asset { asset: asset.clone(), clips: vec![clip.clone()], scenes:Default::default(),mpu:1. }; crate::render::render_at(&src, &cam, Some(&a.clip), t, &crate::render::RenderArgs { width: 700, height: 600, ..Default::default() }) };
         let mut tiles = vec![];
         for t in [half, worst] { for (name, a, c) in [("before", asset, clip), ("after", next, played)] { tiles.push((format!("{name} {t:.3}s"), draw(a, c, t)?)); } }
         let sheet = dir.join("mend.png");

@@ -352,5 +352,7 @@ fn route_clip(an: &Animator, _recipe: &Recipe, name: &str, raw: &Value) -> Resul
         let (spec, gait, diagnostics) = compile_support_schedule(an, name, raw)?;
         return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), support_schedule: Some(gait), diagnostics });
     }
-    Ok(Route { engine: "animator", reason: "authored tracks", spec: Some(raw.clone()), support_schedule: None, diagnostics: vec![] })
+    let mut spec = raw.clone();
+    if let Some(fields) = spec.as_object_mut() { fields.shift_remove("scene"); }
+    Ok(Route { engine: "animator", reason: "authored tracks", spec: Some(spec), support_schedule: None, diagnostics: vec![] })
 }

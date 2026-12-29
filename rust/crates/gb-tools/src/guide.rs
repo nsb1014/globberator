@@ -60,6 +60,7 @@ const PAGES: &[(&str, &[Page])] = &[
         "walks": "Design and refine locomotion for the actual animal",
         "motion-ops": "Waves, twists, reaches, curves and other typed moves",
         "holds": "Keep a hand, foot or prop on a bar, a surface or another limb",
+        "motion-environment": "Draw and measure contact with slopes, steps and moving perches",
         "motion-audit": "Measure slipping feet, joints past their limits and stretched skin in a file",
         "touch": "See when two parts touch or go into each other, how deep, and what to turn",
         "clear": "Turn joints a little so that parts no longer go into each other, with feet and holds kept",

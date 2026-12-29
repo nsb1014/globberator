@@ -71,3 +71,4 @@ pub mod paths;
 pub mod components;
 pub mod preview;
 mod seams;
+pub mod environment;

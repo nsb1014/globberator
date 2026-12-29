@@ -179,6 +179,7 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
     for key in ["locomotion", "bell", "gait"] {
         ensure!(motion.get(key).is_none(), "motion.legacyControls: motion.{key} is retired; author movement per clip");
     }
+    crate::environment::Environment::all(recipe)?;
     for (name, raw) in motion["clips"].as_object().into_iter().flatten() {
         validate_spec(name, raw)?;
         if raw.get("blend").is_some() { crate::graded::Blend::read(recipe,name,raw)?; }

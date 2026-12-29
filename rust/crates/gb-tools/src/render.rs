@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 /// What to render: a recipe build (asset + clips) or a GLB file.
-pub enum Source { Asset { asset: Asset, clips: Vec<Clip> }, Glb { glb: GlbAsset, lod: usize, textures: bool } }
+pub enum Source { Asset { asset: Asset, clips: Vec<Clip>, scenes: crate::environment::Scenes, mpu: f64 }, Glb { glb: GlbAsset, lod: usize, textures: bool, scenes: crate::environment::Scenes } }
 
 impl Source {
     pub fn from_recipe(recipe: &Recipe, voxel: Option<f64>, with_clips: bool) -> Result<Self> {
@@ -18,12 +18,34 @@ impl Source {
     pub fn from_recipe_selected(recipe: &Recipe, voxel: Option<f64>, with_clips: bool, only: Option<&[String]>) -> Result<Self> {
         let asset = gb_rig::assemble(recipe, &gb_rig::AssembleOptions { voxel, ..Default::default() })?;
         let clips = if with_clips { gb_motion::build_clips(&asset, recipe, only)? } else { vec![] };
-        Ok(Source::Asset { asset, clips })
+        Self::asset_source(asset, clips, recipe)
     }
     pub fn from_glb(path: &Path, lod: usize) -> Result<Self> {
-        Ok(Source::Glb{glb:read_glb_asset(path)?,lod,textures:true})
+        Ok(Source::Glb{glb:read_glb_asset(path)?,lod,textures:true,scenes:Default::default()})
     }
-    pub fn from_bytes(glb: &[u8], lod: usize) -> Result<Self> { Ok(Source::Glb { glb: GlbAsset::load(glb)?, lod, textures: true }) }
+    pub fn from_bytes(glb: &[u8], lod: usize) -> Result<Self> { Ok(Source::Glb { glb: GlbAsset::load(glb)?, lod, textures: true, scenes:Default::default() }) }
+    pub fn asset_source(asset: Asset, clips: Vec<Clip>, recipe:&Recipe)->Result<Self>{
+        let scenes=gb_motion::environment::Environment::all(recipe)?;
+        let mpu=if scenes.is_empty(){1.}else{gb_game::resolve_scale(&asset,recipe,None)?.meters_per_unit};
+        anyhow::ensure!(mpu.is_finite()&&mpu>0.,"scene review needs positive metresPerUnit");
+        Ok(Self::Asset{asset,clips,scenes,mpu})
+    }
+    pub fn with_scene_recipe(mut self,recipe:&Recipe)->Result<Self>{
+        let Self::Glb{glb,scenes,..}=&mut self else {anyhow::bail!("--scene-recipe needs --glb")};
+        *scenes=gb_motion::environment::Environment::all(recipe)?;
+        for name in scenes.keys(){
+            if let Some(d)=glb.animation_duration(name){
+                let declared=recipe.get("motion")["clips"][name]["length"].as_f64().unwrap_or(0.);
+                anyhow::ensure!((d-declared).abs()<1e-4,"scene recipe clip {name} length differs from GLB");
+                crate::environment::meta(glb,name)?;
+            }
+        }
+        Ok(self)
+    }
+    pub fn has_scene(&self,clip:Option<&str>)->bool{
+        let scenes=match self{Self::Asset{scenes,..}|Self::Glb{scenes,..}=>scenes};
+        clip.is_some_and(|c|scenes.contains_key(c))
+    }
     pub fn clip_names(&self) -> Vec<String> {
         match self { Source::Asset { clips, .. } => clips.iter().map(|c| c.name.clone()).collect(), Source::Glb { glb, .. } => glb.animation_names() }
     }
@@ -42,11 +64,25 @@ impl Source {
     }
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
         match self {
-            Source::Asset { asset, clips } => {
+            Source::Asset { asset, clips, scenes, mpu } => {
                 let c = match clip { Some(n) => Some(clips.iter().find(|c| c.name == n).ok_or_else(|| anyhow!("no clip {n}"))?), None => None };
-                gb_render::from_asset(asset, c, t, heat_bone)
+                let mut s=gb_render::from_asset(asset,c,t,heat_bone)?;
+                if let Some((c,e))=c.and_then(|c|scenes.get(&c.name).map(|e|(c,e))){
+                    let mut f=crate::environment::frame(&c.report,t,c.duration)?;
+                    f.1=gb_core::scale(f.1,*mpu);
+                    crate::environment::overlay(&mut s,e,t,f,1./mpu);
+                }
+                Ok(s)
             }
-            Source::Glb { glb, lod, textures } => glb.scene(*lod, clip, t, *textures),
+            Source::Glb { glb, lod, textures, scenes } => {
+                let mut s=glb.scene(*lod,clip,t,*textures)?;
+                if let Some((c,e))=clip.and_then(|c|scenes.get(c).map(|e|(c,e))){
+                    crate::environment::mpu(glb)?;
+                    let m=crate::environment::meta(glb,c)?;
+                    let f=crate::environment::frame(m,t,self.duration(c)?)?;
+                    crate::environment::overlay(&mut s,e,t,f,1.);
+                } Ok(s)
+            },
         }
     }
 }
@@ -151,6 +187,13 @@ fn frame_for(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::
     Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), rest.joint("head"), rest.joint("fore_paw_L"), w as f64 / h as f64))
 }
 
+fn frame_at(src:&Source,view:&str,clip:Option<&str>,times:&[f64],w:usize,h:usize)->Result<gb_render::Camera>{
+    if !src.has_scene(clip)||view.starts_with("joint:")||view.starts_with("part:"){return frame_for(src,view,w,h);}
+    let rest=src.scene(None,0.,None)?;
+    let(mut lo,mut hi)=rest.bounds();
+    for &t in times{let(l,h)=src.scene(clip,t,None)?.bounds();for i in 0..3{lo[i]=lo[i].min(l[i]);hi[i]=hi[i].max(h[i]);}}
+    Ok(camera_for(view,lo,hi,rest.joint("head"),rest.joint("fore_paw_L"),w as f64/h as f64))
+}
 /// One camera for two versions of a creature: close-ups follow the new one
 /// (or the old one, when an edit removes the part), and whole-body views fit both.
 pub fn shared_frame(new: &Source, old: Option<&Source>, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
@@ -232,15 +275,15 @@ pub fn render_at(src: &Source, cam: &gb_render::Camera, clip: Option<&str>, t: f
     gb_render::picture_size::raster(a.width,a.height,2)?;
     let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
     if a.wire { for m in &mut scene.meshes { m.heat = None; } }
-    Ok(render(&scene.meshes, cam, &Options { width: a.width, height: a.height, wire: a.wire, ..Default::default() }))
+    Ok(render(&scene.meshes, cam, &Options { width: a.width, height: a.height, wire: a.wire, ground: !src.has_scene(clip), ..Default::default() }))
 }
 
 pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
     gb_render::picture_size::raster(a.width,a.height,2)?;
-    let cam = frame_for(src, view, a.width, a.height)?;
+    let cam = frame_at(src,view,clip,&[t],a.width,a.height)?;
     let mut scene = src.scene(clip, t, a.heat_bone.as_deref())?;
     if a.wire { for m in &mut scene.meshes { m.heat = None; } }
-    Ok(render(&scene.meshes, &cam, &Options { width: a.width, height: a.height, wire: a.wire, ..Default::default() }))
+    Ok(render(&scene.meshes, &cam, &Options { width: a.width, height: a.height, wire: a.wire, ground: !src.has_scene(clip), ..Default::default() }))
 }
 
 /// Shared review-strip sampling. Loops omit the duplicate seam; one-shots
@@ -282,9 +325,9 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let d = src.duration(c)?;
                 let ends = !src.loops(c);
                 let mut strip = vec![];
-                let opts = Options {width:a.width,height:a.height,wire:a.wire,..Default::default()};
+                let opts = Options {width:a.width,height:a.height,wire:a.wire,ground:!src.has_scene(Some(c)),..Default::default()};
                 let fixed = if a.frames > 1 {
-                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || frame_for(src,view,a.width,a.height))?
+                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || { let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>(); frame_at(src,view,Some(c),&times,a.width,a.height) })?
                 } else { None };
                 for i in 0..a.frames {
                     let t = strip_time(d, i, a.frames, ends);
@@ -336,6 +379,9 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
         plan.push((c,d,n));
     }
     let t0=std::time::Instant::now();
+    let scene=clips.iter().any(|c|src.has_scene(Some(c)));
+    // Preserve the ordinary camera/render path when no scene was requested.
+    anyhow::ensure!(!scene,"scene clips use render or try strips; standalone scene video is not supported yet");
     let opts = Options { width:w, height:h, ..Default::default() };
     let cam=frame_for(src,view,w,h)?;
     let film = gb_render::raster::FixedCameraRaster::new(&cam, &opts);

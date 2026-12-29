@@ -1,7 +1,7 @@
 //! Review cameras (same framing as the old viewer: 30° vertical fov).
 use gb_core::math::*;
 
-pub const VIEWS: &[&str] = &["side", "front", "three_quarter", "top", "rear", "head", "paw", "paw_side", "low_side"];
+pub const VIEWS: &[&str] = &["side", "front", "three_quarter", "top", "bottom", "rear", "head", "paw", "paw_side", "low_side"];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Camera { pub eye: V3, pub target: V3, pub fov_deg: f64, pub near: f64, pub far: f64 }
@@ -20,6 +20,7 @@ pub fn camera_for(view: &str, lo: V3, hi: V3, head: Option<V3>, paw: Option<V3>,
         "side" => [1.0, 0.05, 0.0],
         "front" => [0.0, 0.08, 1.0],
         "top" => [0.001, 1.0, 0.0001],
+        "bottom" => [0.001, -1.0, 0.0001],
         "rear" => [0.0, 0.1, -1.0],
         "low_side" => [1.0, -0.02, 0.0],
         _ => [0.75, 0.35, 0.85],
@@ -39,7 +40,7 @@ pub fn camera_for(view: &str, lo: V3, hi: V3, head: Option<V3>, paw: Option<V3>,
         }
     }
     if view == "low_side" { target[1] = lo[1] + size[1] * 0.2; d = dist * 0.6; }
-    if matches!(view, "side" | "front" | "three_quarter" | "top" | "rear") {
+    if matches!(view, "side" | "front" | "three_quarter" | "top" | "bottom" | "rear") {
         d = fit_box(lo, hi, target, norm(dir), fov, aspect, 0.92);
     }
     let eye = add(target, scale(norm(dir), d));

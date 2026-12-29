@@ -99,7 +99,7 @@ impl Bench {
             Some(c) => gb_motion::build_clips(&asset, &Recipe::from_value(recipe.clone())?, Some(&[c.to_string()]))?,
             None => vec![],
         };
-        Ok((Source::Asset { asset: (*asset).clone(), clips }, reused))
+        Ok((Source::asset_source((*asset).clone(),clips,&Recipe::from_value(recipe.clone())?)?, reused))
     }
 
     /// Draw `after`, under `before` when there is one, through one camera per
@@ -128,6 +128,7 @@ impl Bench {
                 Err(e) => return Err(e.context("the version before the edit")),
             },
         };
+        anyhow::ensure!(a.paths.is_empty() || !(new.has_scene(clip) || old.as_ref().is_some_and(|(s,c)|s.has_scene(*c))),"scene clips use ordinary try strips, not --paths");
         let build = t0.elapsed().as_secs_f64();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         let n = if clip.is_some() { a.frames.max(1) } else { 1 };
@@ -169,7 +170,7 @@ impl Bench {
             }
             _ => None,
         };
-        let whole_view = |v: &str| matches!(v, "side" | "front" | "three_quarter" | "top" | "rear");
+        let whole_view = |v: &str| matches!(v, "side" | "front" | "three_quarter" | "top" | "rear" | "bottom");
         let strip_view = |v: &str| whole_view(v) || v == "low_side";
         // Frame only the poses that will actually be in the strips, in both
         // versions. A traveling one-shot may be nowhere near its rest pose.

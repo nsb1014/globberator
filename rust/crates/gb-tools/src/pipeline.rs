@@ -115,6 +115,18 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     let t0 = std::time::Instant::now();
     let rows = crate::touches::rows(recipe);
     let recipe = &*recipe.expanded()?;
+    // Scene data is review-only: even dense rig metadata's recipe revision
+    // must describe the exact same exported creature with or without a scene.
+    // Validate before stripping so unsupported copies and holds cannot slip through.
+    let scenes=gb_motion::environment::Environment::all(recipe)?;
+    let stripped=(!scenes.is_empty()).then(||{
+        let mut v=recipe.clone();
+        if let Some(clips)=v.0["motion"]["clips"].as_object_mut(){
+            for name in scenes.keys(){if let Some(c)=clips.get_mut(name).and_then(Value::as_object_mut){c.shift_remove("scene");}}
+        }
+        v
+    });
+    let recipe=stripped.as_ref().unwrap_or(recipe);
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt, uncaged: false })?;
     if opts.anim {
         if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {

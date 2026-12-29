@@ -3,7 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, io::Read, path::Path};
+use std::{collections::BTreeSet, path::Path};
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all="camelCase")]
@@ -76,10 +76,7 @@ pub(crate) fn select(format:&str,total:usize,dt:f64,tick_rounding:f64,range:Opti
     Ok(Selection{start,end,span,duration_tolerance,frames,times})
 }
 pub(crate) fn read_bounded(path:&Path,max:u64)->Result<Vec<u8>>{
-    let f=gb_core::file_access::open(path).with_context(||format!("reading {}",path.display()))?;
-    ensure!(f.metadata()?.len()<=max,"{} exceeds file size limit",path.display());
-    let mut data=Vec::new();f.take(max+1).read_to_end(&mut data)?;
-    ensure!(data.len() as u64<=max,"{} exceeds file size limit",path.display());Ok(data)
+    gb_core::asset_io::read(path,max).with_context(||format!("reading {}",path.display()))
 }
 pub(crate) fn read_map<T:DeserializeOwned>(format:&str,path:&Path)->Result<T>{
     serde_json::from_slice(&read_bounded(path,128*1024)?).with_context(||format!("reading {format} mapping"))

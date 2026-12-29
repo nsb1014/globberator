@@ -302,7 +302,7 @@ impl Hits {
             tiles.push((format!("skin {t:.2}s"), skin(clips[0])?));
             tiles.push((format!("before {t:.2}s"), skin(clips[1])?));
         }
-        Ok(contact_sheet(&tiles, 3, Some("Hardest pushes: what swings (pink) and what it hits (blue)")))
+        contact_sheet(&tiles, 3, Some("Hardest pushes: what swings (pink) and what it hits (blue)"))
     }
 }
 

@@ -31,6 +31,13 @@ impl Args {
     pub fn flag(&self, k: &str) -> bool { self.flags.iter().any(|f| f == k) }
     pub fn num(&self, k: &str) -> Result<Option<f64>> { self.get(k).map(|v| v.parse::<f64>().map_err(|_| anyhow!("--{k} needs a number, got {v}"))).transpose() }
     pub fn list(&self, k: &str) -> Option<Vec<String>> { self.get(k).map(|v| v.split(',').filter(|s| !s.is_empty()).map(String::from).collect()) }
+    fn frame_count(&self) -> Result<Option<usize>> {
+        self.get("frames").map(|s| {
+            let n=s.parse::<f64>().ok().filter(|n|n.is_finite()&&*n>=1.0&&n.fract()==0.0&&*n<usize::MAX as f64)
+                .ok_or_else(||anyhow!("--frames requested {s}; expected a positive whole frame count, at most {}; use fewer frames",usize::MAX))?;
+            Ok(n as usize)
+        }).transpose()
+    }
     fn size(&self, d: (usize, usize)) -> Result<(usize, usize)> {
         match self.get("size") {
             Some(s) => { let p: Vec<&str> = s.split('x').collect(); if p.len() != 2 { bail!("--size WxH"); } Ok((p[0].parse()?, p[1].parse()?)) }
@@ -45,7 +52,7 @@ fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&gb_core::file_
 fn ops_list(v: &Value) -> Vec<Value> { v.as_array().or(v["ops"].as_array()).cloned().unwrap_or_default() }
 fn write_recipe(p: &str, v: &Value) -> Result<()> {
     if let Some(d) = Path::new(p).parent() { if !d.as_os_str().is_empty() { gb_core::file_access::create_dir_all(d)?; } }
-    gb_core::file_access::write(p, crate::jsfmt::pretty(v) + "\n")?;
+    gb_core::file_access::write_data(p, crate::jsfmt::pretty(v) + "\n")?;
     Ok(())
 }
 
@@ -93,7 +100,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
     gb_core::file_access::write(&glb_path, &res.glb)?;
-    gb_core::file_access::write(out.join(format!("{base}.asset.json")), crate::jsfmt::pretty(&res.sidecar) + "\n")?;
+    gb_core::file_access::write_data(out.join(format!("{base}.asset.json")), crate::jsfmt::pretty(&res.sidecar) + "\n")?;
     let mut report = res.report.clone();
     report["glb"] = json!(format!("{base}.glb"));
     let mut summary = json!({
@@ -242,7 +249,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         summary["gates"] = json!({"pass": gates["pass"], "complete": complete, "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
         summary["flags"] = report["flags"].clone();
     }
-    gb_core::file_access::write(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
+    gb_core::file_access::write_data(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
     if textures {
         for (n, png) in &res.textures { gb_core::file_access::write(out.join(n), png)?; }
         summary["textures"] = json!(res.textures.keys().collect::<Vec<_>>());
@@ -373,7 +380,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
                 let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                 let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
-                if let Some(out) = a.get("out") { gb_core::file_access::write(out, serde_json::to_string_pretty(&report)?)?; }
+                if let Some(out) = a.get("out") { gb_core::file_access::write_data(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
             if a.pos.first().map(String::as_str) == Some("samples") {
@@ -381,7 +388,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
                 let every = a.get("every").map(|v| v.parse()).transpose()?.unwrap_or(16);
                 let report = crate::motion_audit::samples(&glb, a.list("clips"), every)?;
-                gb_core::file_access::write(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
+                gb_core::file_access::write_data(a.get("out").unwrap(), serde_json::to_string(&report)?)?;
                 return Ok(json!({"out":a.get("out"),"clips":report["clips"].as_array().map(|c| c.len()),"lods":report["lods"]}));
             }
             if a.pos.first().map(String::as_str) == Some("deform") {
@@ -396,7 +403,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     return crate::motion_diagnose::diagnose(&glb, recipe.as_ref(), a.list("clips"), bones.as_deref(), lod, like.as_ref(), Path::new(dir));
                 }
                 let report = crate::motion_audit::deformation(&glb, a.list("clips"), bones.as_deref(), before.as_ref())?;
-                if let Some(out) = a.get("out") { gb_core::file_access::write(out, serde_json::to_string_pretty(&report)?)?; }
+                if let Some(out) = a.get("out") { gb_core::file_access::write_data(out, serde_json::to_string_pretty(&report)?)?; }
                 return Ok(report);
             }
             if a.pos.first().map(String::as_str) == Some("touch") {
@@ -500,7 +507,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let candidate=result.get("candidate").context("--out requires a validated change")?;
                     let source=Recipe::load(Path::new(&a.pos[1]))?;
                     need(crate::resolve::revision(&source)?==result["sourceRevision"],"rig.stale: re-run resolve")?;
-                    gb_core::file_access::write_new(out, crate::jsfmt::pretty(candidate)+"\n")?;
+                    gb_core::file_access::write_new_data(out, crate::jsfmt::pretty(candidate)+"\n")?;
                 }
                 return Ok(result);
             }
@@ -638,7 +645,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     }
                 }
                 let out = a.get("out").context("preset sample needs --out FILE (a new preset)")?;
-                gb_core::file_access::write_new(out, crate::jsfmt::pretty(&sampled)+"\n").context("choose a fresh preset path")?;
+                gb_core::file_access::write_new_data(out, crate::jsfmt::pretty(&sampled)+"\n").context("choose a fresh preset path")?;
                 return Ok(json!({"preset": out, "samples": rows, "inputs": sampled["inputs"]}));
             }
             if a.pos.first().is_some_and(|p| p == "status") {
@@ -668,7 +675,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let mut out = json!({"copies": copies, "written": false});
                 match (a.get("out"), next) {
                     (Some(path), Some(next)) => {
-                        gb_core::file_access::write_new(path, crate::jsfmt::pretty(&next)+"\n").context("choose a fresh output recipe path")?;
+                        gb_core::file_access::write_new_data(path, crate::jsfmt::pretty(&next)+"\n").context("choose a fresh output recipe path")?;
                         out["written"] = json!(true);
                         out["recipe"] = json!(path);
                     }
@@ -719,7 +726,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     if let Some(parent) = Path::new(out).parent() {
                         gb_core::file_access::create_dir_all(parent)?;
                     }
-                    gb_core::file_access::write_new(out, crate::jsfmt::pretty(&value)+"\n").context("choose a fresh output recipe path")?;
+                    gb_core::file_access::write_new_data(out, crate::jsfmt::pretty(&value)+"\n").context("choose a fresh output recipe path")?;
                     Ok(json!({"recipe":out, "warnings": warnings, "tracked": tracked}))
                 }
                 _ => bail!("preset derive, apply, status, update, sample, search or list"),
@@ -809,7 +816,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (shape, mut report) = crate::import::import(file, &crate::import::Options { uid: a.get("uid").unwrap_or(&stem), node: a.get("node"), size: a.num("size")?, keep: a.flag("keep") })?;
             let out = a.get("out").unwrap();
             if let Some(d) = Path::new(out).parent() { if !d.as_os_str().is_empty() { gb_core::file_access::create_dir_all(d)?; } }
-            gb_core::file_access::write(out, serde_json::to_string(&shape)? + "\n")?;
+            gb_core::file_access::write_data(out, serde_json::to_string(&shape)? + "\n")?;
             report["shape"] = json!(out);
             Ok(report)
         }
@@ -841,7 +848,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let stem = glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_owned();
                 let leaf = crate::portable_name::names(&[stem], ".check.json", 255).remove(0);
                 let at = Path::new(out).join(leaf);
-                gb_core::file_access::write(&at, serde_json::to_string_pretty(&v)?)?;
+                gb_core::file_access::write_data(&at, serde_json::to_string_pretty(&v)?)?;
                 v["report"] = json!(at.display().to_string());
             }
             Ok(v)
@@ -917,7 +924,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (width, height) = a.size((600, 400))?;
             let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, ..Default::default() };
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
-            if let Some(f) = a.num("frames")? { need(f >= 1.0, "--frames needs at least 1")?; t.frames = f as usize; }
+            if let Some(f) = a.frame_count()? { t.frames = f; }
             if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
             t.hold_still = a.get("hold-still").map(String::from);
             need(t.hold_still.is_none() || !t.paths.is_empty(), "--hold-still needs --paths")?;
@@ -959,11 +966,12 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "render" => {
             let out = a.get("out").ok_or_else(|| anyhow!("render needs --out DIR"))?;
-            let src = source(&a, a.get("clip").is_some())?;
             let (w, h) = a.size((1200, 800))?;
             let mut ra = RenderArgs { width: w, height: h, clip: a.get("clip").map(String::from), heat_bone: a.get("bone").map(String::from), wire: a.flag("wire"), ..Default::default() };
             if let Some(v) = a.list("views") { ra.views = v; }
-            if let Some(f) = a.num("frames")? { ra.frames = f as usize; }
+            if let Some(f) = a.frame_count()? { ra.frames = f; }
+            ra.validate_pictures()?;
+            let src = source(&a, a.get("clip").is_some())?;
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
             render_views(&src, Path::new(out), &ra, &prefix)
         }
@@ -1105,7 +1113,7 @@ fn reference_command(a: &Args) -> Result<Value> {
             };
             let lock = rf::lock(Path::new(manifest), &subject)?;
             let out = a.get("out").context("reference lock needs --out LOCK.json")?;
-            gb_core::file_access::write(out, crate::jsfmt::pretty(&lock) + "\n")?;
+            gb_core::file_access::write_data(out, crate::jsfmt::pretty(&lock) + "\n")?;
             Ok(json!({"lock": out, "sources": lock["sources"], "findings": lock["findings"]}))
         }
         "compare" | "propose" => {

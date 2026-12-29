@@ -22,6 +22,10 @@ globberator try RECIPE.json --watch --clip trot             # redraw on every sa
 - **Last pose.** Ordinary clip strips use four frames by default (six with
   `--paths`), or set `--frames N`. Frames of a one-shot action run from its first pose to its last.
   A loop ends where it starts, so its last frame is left out.
+- For try and render, each still and complete contact sheet is limited to
+  50,331,648 pixels, including its header. If a sheet is too large, reduce
+  --size, --views or --frames; a single 8000x6000 still fits.
+  Video uses the picture limit per frame, not a fixed duration limit.
 - **Coarse clay first.** Clay is drawn at twice the recipe's voxel size and the
   sheet says so. Coarse clay loses toes and other small forms. Use `--fine`, or
   `--voxel V`, for close work.

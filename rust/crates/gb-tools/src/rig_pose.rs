@@ -294,7 +294,7 @@ pub fn pose(recipe: &Recipe, spec: &Value, out: &Path) -> Result<Value> {
     } else {
         "Manual articulation  dense clay".to_string()
     };
-    contact_sheet(&tiles, spec.views.len(), Some(&title)).save(&sheet)?;
+    contact_sheet(&tiles, spec.views.len(), Some(&title))?.save(&sheet)?;
     let report = json!({
         "contactSheet": sheet, "views": spec.views, "poses": results, "glb": spec.glb,
         "lod": spec.glb.as_ref().map(|_| spec.lod.unwrap_or(0)),

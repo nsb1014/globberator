@@ -6,11 +6,21 @@ use gb_core::math::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
+// The exporter accepts --texture 8192. Keep that supported native review
+// resolution, even though drawn stills and sheets have their own pixel limit.
+const MAX_TEXTURE_PIXELS:usize=8192*8192;
+
 struct TextureMap<T> { w: usize, h: usize, data: Vec<T> }
 
 impl<T: Copy> TextureMap<T> {
     fn from_png(bytes: &[u8], convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
-        let (w, h, rgba) = Image::load_png(bytes)?;
+        Self::from_png_limited(bytes,MAX_TEXTURE_PIXELS,convert)
+    }
+    fn from_png_limited(bytes: &[u8], limit: usize, convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
+        let image=crate::png_input::DecodedPng::read(bytes,crate::png_input::PngLimits {
+            max_pixels:Some(limit),..Default::default()
+        })?;
+        let (w,h,rgba)=image.into_rgba()?;
         Ok(Self { w, h, data: rgba.chunks_exact(4).map(convert).collect() })
     }
     fn texel(&self, u: f64, v: f64) -> T {
@@ -382,6 +392,41 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
 #[cfg(test)]
 mod png_maps {
     use super::*;
+    #[test]
+    fn texture_budget_includes_the_exporters_largest_supported_image() {
+        assert_eq!(MAX_TEXTURE_PIXELS,67_108_864);
+        // Header-only controls: the accepted 8192 square reaches the missing
+        // image-data error, while one extra row hits the pixel limit first.
+        // Neither case allocates a decoded large texture.
+        for (height,limited) in [(8192,true),(8193,false)] {
+            let mut header=Vec::new();
+            {
+                let mut enc=png::Encoder::new(&mut header,8192,height);
+                enc.set_color(png::ColorType::Grayscale);
+                enc.set_depth(png::BitDepth::Eight);
+                let _writer=enc.write_header().unwrap();
+            }
+            let e=TextureMap::from_png(&header[..33],|p|p[0]).err().unwrap().to_string();
+            assert_eq!(e.contains("limit is 67108864"),!limited,"{e}");
+        }
+    }
+    #[test]
+    fn embedded_texture_pixel_budget_precedes_converted_texels() {
+        let png=Image::new(3,2,[120,80,50]).png();
+        let converted=std::cell::Cell::new(0);
+        let convert=|p:&[u8]| {converted.set(converted.get()+1);p[0]};
+        let tex=TextureMap::from_png_limited(&png,6,convert).unwrap();
+        assert_eq!((tex.w,tex.h,tex.data.len(),converted.get()),(3,2,6,6));
+        converted.set(0);
+        // The one-over policy also refuses the valid, tiny IHDR before
+        // trying to consume the intentionally absent image data.
+        for bytes in [&png[..],&png[..33]] {
+            let refused=TextureMap::from_png_limited(bytes,5,convert);
+            let e=refused.err().expect("one pixel above budget").to_string();
+            assert!(e.contains("3x2")&&e.contains("6 pixels")&&e.contains("limit is 5")&&e.contains("reduce"),"{e}");
+            assert_eq!(converted.get(),0);
+        }
+    }
     #[test]
     fn mixed_resolution_maps_sample_the_same_uv_in_their_own_grid() {
         fn png(w: usize, h: usize) -> Vec<u8> {

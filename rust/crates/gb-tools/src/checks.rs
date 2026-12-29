@@ -97,7 +97,7 @@ impl Plan {
         // The store only contains regular cache files. Do not follow links
         // or try to parse another kind of entry as a stored result.
         if !std::fs::symlink_metadata(&at).ok()?.is_file() { return None; }
-        let v: Value = serde_json::from_slice(&gb_core::file_access::read(&at).ok()?).ok()?;
+        let v: Value = serde_json::from_slice(&gb_core::file_access::read_data(&at).ok()?).ok()?;
         // Edited, cut short, or the answer to another question under this
         // one's name: work it out again.
         let result = v.get("result")?;
@@ -120,7 +120,7 @@ impl Plan {
             {
                 use std::io::Write;
                 let mut file = gb_core::file_access::create_new(&tmp)?;
-                file.write_all(json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string().as_bytes())?;
+                gb_core::asset_io::writer(&mut file,&at,gb_core::asset_io::DATA_BYTES).write_all(json!({"sha256": seal(name, key, result), "check": name, "input": key, "seconds": seconds, "result": result}).to_string().as_bytes())?;
             }
             gb_core::file_access::rename(&tmp, &at)?;
             prune(dir, KEPT)?;

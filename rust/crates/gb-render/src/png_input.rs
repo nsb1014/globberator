@@ -31,16 +31,21 @@ impl DecodedPng {
     pub fn read(input: impl Read, limits: PngLimits) -> Result<Self> {
         let mut decoder = png::Decoder::new(input);
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        // The pixel budget only needs IHDR. Refuse it before reading image
+        // data, ancillary chunks or allocating the normalized frame.
+        if let Some(limit)=limits.max_pixels {
+            let info=decoder.read_header_info().context("invalid PNG header")?;
+            let (w,h)=(info.width as usize,info.height as usize);
+            let pixels=w.checked_mul(h).with_context(||format!("PNG {w}x{h} pixel count overflow; limit is {limit} pixels; reduce the image dimensions"))?;
+            ensure!(pixels<=limit,"PNG {w}x{h} has {pixels} pixels; limit is {limit} pixels; reduce the image dimensions");
+        }
         let mut reader = decoder.read_info().context("invalid PNG header")?;
         let meta = reader.info();
         let canvas = [meta.width as usize, meta.height as usize];
         let (color, depth) = reader.output_color_type();
         ensure!(depth == BitDepth::Eight && color != ColorType::Indexed, "unsupported decoded PNG format");
         let channels = color.samples();
-        let (pixels, bytes) = layout(canvas[0], canvas[1], channels)?;
-        if let Some(limit) = limits.max_pixels {
-            ensure!(pixels <= limit, "PNG has {pixels} pixels; limit is {limit}");
-        }
+        let (_, bytes) = layout(canvas[0], canvas[1], channels)?;
         if let Some(limit) = limits.max_decoded_bytes {
             ensure!(bytes <= limit, "decoded PNG needs {bytes} bytes; limit is {limit}");
         }

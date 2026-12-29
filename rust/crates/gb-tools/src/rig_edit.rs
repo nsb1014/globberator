@@ -203,7 +203,7 @@ pub fn edit(
     if let Some(parent) = out.parent() {
         gb_core::file_access::create_dir_all(parent)?;
     }
-    gb_core::file_access::write_new(out,crate::jsfmt::pretty(&next.0)+"\n").context("choose a fresh output recipe")?;
+    gb_core::file_access::write_new_data(out,crate::jsfmt::pretty(&next.0)+"\n").context("choose a fresh output recipe")?;
     Ok(
         json!({"anatomy":anatomy,"recipe":out,"mode":mode,"bone":bone,"before":before,"after":after,"shapePreserved":unchanged}),
     )

@@ -112,7 +112,7 @@ fn grouped(parts: &[String], rows: &BTreeMap<String, usize>) -> Vec<(String, Vec
 
 impl Shown {
     fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> {
-        let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
+        let bytes = gb_core::asset_io::asset_or_recipe(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
             let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
             let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
@@ -879,7 +879,7 @@ fn draw(s: &Shown, l: &Level, f: &Found) -> Result<Image> {
     ];
     let depth = f.row["worst"]["depthM"].as_f64().unwrap_or(0.0);
     let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{:.1} mm deep", 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
-    Ok(contact_sheet(&tiles, 3, Some(&title)))
+    contact_sheet(&tiles, 3, Some(&title))
 }
 
 /// The whole clip at its own speed, beside its skeleton, marked while they touch.

@@ -436,7 +436,7 @@ pub fn diagnose(
         files.push(f);
     }
     let sheet = out.join("diagnosis.png");
-    contact_sheet(&tiles, 5, Some("Pink = region at rest   Weight: blue 0 .. red 1   Stretch: blue 1.0 .. red 2.5   Blue line = bone path")).save(&sheet)?;
+    contact_sheet(&tiles, 5, Some("Pink = region at rest   Weight: blue 0 .. red 1   Stretch: blue 1.0 .. red 2.5   Blue line = bone path"))?.save(&sheet)?;
     let mut report = json!({
         "clip": clip, "lod": lod_index, "lodName": lod_name, "bone": bone, "chain": chain,
         "worstTime": round_dp(times[worst_i], 4), "units": {"time":"s","length":"m"},

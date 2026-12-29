@@ -431,7 +431,7 @@ impl GlbAsset {
         Ok(Scene { meshes, joints: jp })
     }
 
-    fn image_bytes(&self, tex: &serde_json::Value) -> Result<Option<&[u8]>> {
+    fn image_bytes(&self, tex: &serde_json::Value) -> Result<Option<(usize,&[u8])>> {
         if tex.is_null(){return Ok(None);}
         let j=&self.glb.json;
         let ti=tex["index"].as_u64().context("material texture index is missing")? as usize;
@@ -443,7 +443,7 @@ impl GlbAsset {
         let img=j["images"].get(src).with_context(||format!("image {src} does not exist"))?;
         let Some(view)=img.get("bufferView") else {return Ok(None)};
         let bv=view.as_u64().with_context(||format!("image {src}: invalid buffer view index"))?;
-        Ok(Some(self.glb.view_bytes(bv as usize)?))
+        Ok(Some((src,self.glb.view_bytes(bv as usize)?)))
     }
 
     fn textures(&self, material: Option<u64>) -> Result<Option<Arc<Textures>>> {
@@ -457,9 +457,13 @@ impl GlbAsset {
 
     fn decode_textures(&self, mi: u64) -> Result<Option<Arc<Textures>>> {
         let m = &self.glb.json["materials"][mi as usize];
-        let Some(base) = self.image_bytes(&m["pbrMetallicRoughness"]["baseColorTexture"])? else { return Ok(None) };
+        let Some((base_id,base)) = self.image_bytes(&m["pbrMetallicRoughness"]["baseColorTexture"])? else { return Ok(None) };
         let normal = self.image_bytes(&m["normalTexture"])?;
         let orm = self.image_bytes(&m["occlusionTexture"])?;
-        Ok(Some(Arc::new(Textures::from_png(base, normal, orm)?)))
+        let maps=Textures::from_png(base,normal.map(|(_,bytes)|bytes),orm.map(|(_,bytes)|bytes))
+            .with_context(||format!("material {mi}: base color image {base_id}, normal image {}, occlusion image {}",
+                normal.map_or_else(||"none".into(),|(id,_)|id.to_string()),
+                orm.map_or_else(||"none".into(),|(id,_)|id.to_string())))?;
+        Ok(Some(Arc::new(maps)))
     }
 }

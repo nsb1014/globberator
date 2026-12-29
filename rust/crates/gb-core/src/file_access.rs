@@ -219,14 +219,18 @@ pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
 
 /// Attach a permitted PNG, including results made earlier by a keep worker.
 pub fn picture(pathname: &Path) -> Option<Vec<u8>> {
-    let bytes = read(pathname).ok()?;
+    let bytes = read_data(pathname).ok()?;
     bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
 }
 
 // All data filesystem I/O goes through these narrow functions. Preserve
 // caller path spelling for reports/relative paths and the ordinary CLI.
-pub fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> { path(&p, false)?; fs::read(p) }
-pub fn read_to_string(p: impl AsRef<Path>) -> io::Result<String> { path(&p, false)?; fs::read_to_string(p) }
+fn asset_limit(p: &Path) -> u64 {
+    if p.extension().is_some_and(|s| s.eq_ignore_ascii_case("glb")) { crate::asset_io::GLB_BYTES } else { crate::asset_io::DATA_BYTES }
+}
+pub fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> { crate::asset_io::read(p.as_ref(), asset_limit(p.as_ref())) }
+pub fn read_data(p: impl AsRef<Path>) -> io::Result<Vec<u8>> { crate::asset_io::read(p.as_ref(), crate::asset_io::DATA_BYTES) }
+pub fn read_to_string(p: impl AsRef<Path>) -> io::Result<String> { String::from_utf8(crate::asset_io::read(p.as_ref(), crate::asset_io::DATA_BYTES)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)) }
 pub fn open(p: impl AsRef<Path>) -> io::Result<fs::File> { path(&p, false)?; fs::File::open(p) }
 pub fn metadata(p: impl AsRef<Path>) -> io::Result<fs::Metadata> { path(&p, false)?; fs::metadata(p) }
 pub fn canonicalize(p: impl AsRef<Path>) -> io::Result<PathBuf> { path(&p, false)?; fs::canonicalize(p) }
@@ -484,16 +488,19 @@ fn publish_new(
     }
 }
 
-fn write_output(output: Output, bytes: &[u8]) -> io::Result<()> {
+fn write_output(output: Output, bytes: &[u8], limit: u64) -> io::Result<()> {
     use std::io::Write;
+    crate::asset_io::check_size(&output.requested, bytes.len() as u64, limit)?;
     let mut file = output.create()?;
     file.write_all(bytes).map_err(|e| at_output(&output.requested, e))?;
     drop(file);
     output.finish()
 }
 
-pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::replace(p)?, bytes.as_ref()) }
-pub fn write_new(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::new_file(p)?, bytes.as_ref()) }
+pub fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { let limit = asset_limit(p.as_ref()); write_output(Output::replace(p)?, bytes.as_ref(), limit) }
+pub fn write_new(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { let limit = asset_limit(p.as_ref()); write_output(Output::new_file(p)?, bytes.as_ref(), limit) }
+pub fn write_data(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::replace(p)?, bytes.as_ref(), crate::asset_io::DATA_BYTES) }
+pub fn write_new_data(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> { write_output(Output::new_file(p)?, bytes.as_ref(), crate::asset_io::DATA_BYTES) }
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> { path(&from, true)?; path(&to, true)?; fs::rename(from, to) }
 pub fn remove_file(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_file(p) }
 pub fn remove_dir_all(p: impl AsRef<Path>) -> io::Result<()> { path(&p, true)?; fs::remove_dir_all(p) }
@@ -506,6 +513,23 @@ pub fn is_dir(p: impl AsRef<Path>) -> bool { metadata(p).is_ok_and(|m| m.is_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn typed_data_roundtrip_does_not_require_a_json_suffix() {
+        let dir=ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path=dir.path().join("recipe.glb");
+        let json=br#"{"name":"small"}"#;
+        write_new_data(&path,json).unwrap();
+        assert_eq!(read_data(&path).unwrap(),json);
+        write_data(&path,json).unwrap();
+        // An injected small bound proves the same checked write path preserves
+        // the previous complete file on one-byte refusal, independently of its suffix.
+        let n=json.len() as u64;
+        write_output(Output::replace(&path).unwrap(),json,n).unwrap();
+        assert!(write_output(Output::replace(&path).unwrap(),json,n-1).is_err());
+        assert!(crate::asset_io::read(&path,n-1).is_err());
+        assert_eq!(read_data(&path).unwrap(),json);
+    }
+
     #[test]
     fn scratch_folders_have_separate_lifetimes() {
         let tree = ScratchDir::new(&std::env::temp_dir()).unwrap();
@@ -648,7 +672,7 @@ mod tests {
         let result = if control.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
             let output = Output::replace(&target).unwrap();
             let direct = output.path() == fs::canonicalize(&target).unwrap() && output.scratch.is_none();
-            let replaced = write_output(output, b"new");
+            let replaced = write_output(output, b"new",crate::asset_io::DATA_BYTES);
             let refused = Output::new_file(&missing).err().map(|e| e.kind());
             let missing_replace = Output::replace(&missing).err().map(|e| e.kind());
             Some((direct, replaced, refused, missing_replace))

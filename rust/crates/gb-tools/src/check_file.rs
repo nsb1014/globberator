@@ -123,7 +123,7 @@ fn judge(doc: &Value, promised: bool) -> Value {
 
 /// Check a GLB on its own. `expected` names clips it must hold.
 pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
-    let bytes = gb_core::file_access::read(path).with_context(|| path.display().to_string())?;
+    let bytes = gb_core::asset_io::read(path, gb_core::asset_io::GLB_BYTES).with_context(|| path.display().to_string())?;
     let file=path.file_name().and_then(|x|x.to_str()).unwrap_or("file.glb").to_string();
     let validation_name=crate::portable_name::names(&[file],"",210).remove(0);
     let report_invalid=|e:anyhow::Error|->Result<Value>{

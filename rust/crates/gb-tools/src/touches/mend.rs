@@ -571,7 +571,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let mut tiles = vec![];
         for t in [half, worst] { for (name, a, c) in [("before", asset, clip), ("after", next, played)] { tiles.push((format!("{name} {t:.3}s"), draw(a, c, t)?)); } }
         let sheet = dir.join("mend.png");
-        contact_sheet(&tiles, 2, None).save(&sheet)?;
+        contact_sheet(&tiles, 2, None)?.save(&sheet)?;
         report["sheet"] = json!(sheet);
         write("mend.json", &report)?;
     }

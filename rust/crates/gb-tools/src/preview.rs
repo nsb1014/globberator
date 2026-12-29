@@ -57,7 +57,7 @@ pub fn write(input: &Path, output: &Path) -> Result<Value> {
             .is_some_and(|s| s.eq_ignore_ascii_case("html")),
         "output must end in .html"
     );
-    let bytes = gb_core::file_access::read(input).with_context(|| format!("read {}", input.display()))?;
+    let bytes = gb_core::asset_io::read(input, gb_core::asset_io::GLB_BYTES).with_context(|| format!("read {}", input.display()))?;
     check_glb(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",input.display()))?;
     let path = home().join("viewer.html");
     // The installed viewer template is a launch/runtime resource, not an asset path.

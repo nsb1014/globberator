@@ -39,7 +39,7 @@ impl Checked {
         let report: Value = serde_json::from_str(&gb_core::file_access::read_to_string(&path)?).with_context(|| format!("{} is not valid JSON", path.display()))?;
         if report["gates"]["gates"].is_null() { bail!("{} comes from a build without checks; run check on it first", path.display()); }
         let glb = path.with_file_name(report["glb"].as_str().context("the report names no GLB")?);
-        Ok(Checked { glb: gb_core::file_access::read(&glb).with_context(|| glb.display().to_string())?, report })
+        Ok(Checked { glb: gb_core::asset_io::read(&glb, gb_core::asset_io::GLB_BYTES).with_context(|| glb.display().to_string())?, report })
     }
 }
 

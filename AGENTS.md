@@ -4,8 +4,10 @@ This page is for changing Globberator itself. To build or animate a creature, ru
 `globberator guide start` using the installed or [source-built CLI](rust/README.md#run-the-cli)
 directly, from your project folder.
 
-Globberator is a general 3D generation suite. Its aim is the shortest possible
-edit, look, edit loop for modeling and animation, on any creature.
+Globberator is a general 3D generation suite for AI agents. A language model writes
+code to build a creature but cannot continuously see the shape as it edits. The
+core job is to let it edit, look, measure and correct quickly, for modeling,
+rigging and animation on any creature.
 
 ## Find your way
 
@@ -38,12 +40,20 @@ ask for a merge. The Python tests are listed in [tests](tests/README.md).
 
 ## Rules for a change
 
+- **Stay in scope.** Help build, rig or animate a creature. Extend existing tools
+  before adding a parallel system, and stop if the gain cannot be seen or measured.
 - **Build tools, not designs.** Don't add parts, showcases or code for one animal.
   Try a new tool on two creatures that need it for different reasons.
 - **Research first.** Find how the real thing works and how animators or modelers
   do it. Turn each rule into a test.
-- **Keep the loop short.** Measure `try` before and after a change to building,
-  posing or drawing.
+- **Keep the loop short.** Measure `try` before and after changes to building,
+  posing or drawing, against main and the last release. Costly features are
+  opt-in; recipes that do not use them stay as fast as before.
+- **Improve what exists.** Pre-release outputs, defaults and recipe fields can
+  change when the result is better. Say what changed, and check that creatures
+  not using the new feature look and move at least as well as before.
+  If older recipes break, put what changed and how to fix them in the pull request,
+  for the release notes.
 - **Prove it in the exported file,** at every detail level and on both sides. Don't
   let a test trust the report of the code it tests.
 - **Say what went wrong and how to fix it.** An error names the recipe path.

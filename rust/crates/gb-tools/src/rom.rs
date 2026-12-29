@@ -387,7 +387,7 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
     use crate::render::{joint_camera, render_at, RenderArgs, Source};
     gb_core::file_access::create_dir_all(out)?;
     let index: Vec<(String, usize)> = js.iter().enumerate().map(|(k, j)| (asset.bones[j.bone].name.clone(), k)).collect();
-    let src = Source::Asset { asset, clips: vec![c] };
+    let src = Source::Asset { asset, clips: vec![c], scenes:Default::default(),mpu:1. };
     let ra = RenderArgs { width: 600, height: 500, ..Default::default() };
     let rows: Vec<&Value> = report["joints"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
     let stems: Vec<_> = names.iter().map(|b| format!("rom_{b}")).collect();

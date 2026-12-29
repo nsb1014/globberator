@@ -774,6 +774,9 @@ mod tests {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");
         }
+        for q in ["scene","branch","floor","uneven ground","climbing","stairs","slope"] {
+            assert!(found(q).iter().take(3).any(|x|x=="motion-environment"),"{q}: {:?}",found(q));
+        }
         let blender = find("sculpt fur in blender", 5, None, None).unwrap();
         let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["page"] == "blender").unwrap();
         assert_eq!(handoff["alsoRun"], "python3 blender_tools.py handoff RECIPE --out DIR");

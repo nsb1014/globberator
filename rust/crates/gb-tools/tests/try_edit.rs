@@ -208,7 +208,7 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
             let r = gb_core::Recipe::from_value(r.clone()).unwrap();
             let asset = gb_rig::assemble(&r, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() }).unwrap();
             let clips = c.map(|n| gb_motion::build_clips(&asset, &r, Some(&[n.to_string()])).unwrap()).unwrap_or_default();
-            Source::Asset { asset, clips }
+            Source::Asset { asset, clips, scenes:Default::default(),mpu:1. }
         };
         let after = source(newer, Some("nod"));
         let earlier = before.map(|r| source(r, before_clip));

@@ -129,7 +129,7 @@ pub struct Paths<'a> {
 
 impl<'a> Paths<'a> {
     pub fn new(src: &'a Source, clip: &str, names: &[String], held: Option<&str>, poses: Vec<f64>) -> Result<Self> {
-        let Source::Asset { asset, clips } = src else { bail!("--paths needs a recipe") };
+        let Source::Asset { asset, clips, .. } = src else { bail!("--paths needs a recipe") };
         let clip: &Clip = clips.iter().find(|c| c.name == clip).ok_or_else(|| anyhow::anyhow!("no clip {clip}"))?;
         let held = held.map(|b| {
             let bone = *asset.bone_index.get(b).ok_or_else(|| anyhow::anyhow!("--hold-still: no bone {b}. Bones: {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;

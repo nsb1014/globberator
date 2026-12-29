@@ -269,9 +269,12 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
 
 fn source(a: &Args, with_clips: bool) -> Result<Source> {
     match a.get("glb") {
-        Some(g) => Source::from_glb(Path::new(g), a.lod()?.unwrap_or(0)),
+        Some(g) => {
+            let src=Source::from_glb(Path::new(g),a.lod()?.unwrap_or(0))?;
+            match a.get("scene-recipe"){Some(p)=>src.with_scene_recipe(&Recipe::load(Path::new(p))?),None=>Ok(src)}
+        },
         None => {
-            need(a.pos.len() == 1, "needs RECIPE.json or --glb FILE.glb")?;
+            need(a.pos.len() == 1 && a.get("scene-recipe").is_none(), "needs RECIPE.json or --glb FILE.glb; --scene-recipe is for GLB")?;
             let only = a.get("clip").map(|name| vec![name.to_owned()]).or_else(|| a.list("clips"));
             Source::from_recipe_selected(&Recipe::load(Path::new(&a.pos[0]))?, a.num("voxel")?, with_clips, only.as_deref())
         }
@@ -383,6 +386,20 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos.first().map(String::as_str) == Some("list") {
                 need(a.pos.len() == 2, "motion list RECIPE")?;
                 return crate::playable::list(&Recipe::load(Path::new(&a.pos[1]))?);
+            }
+            if a.pos.first().map(String::as_str)==Some("scene-query"){
+                need(a.pos.len()==2,"motion scene-query RECIPE --clip NAME --object ID --face FACE --point U,V --time SEC")?;
+                let point=a.get("point").context("--point U,V required")?.split(',').map(str::parse::<f64>).collect::<std::result::Result<Vec<_>,_>>()?;
+                let point:[f64;2]=point.try_into().map_err(|_|anyhow!("--point needs U,V"))?;
+                return crate::environment::query(&Recipe::load(Path::new(&a.pos[1]))?,a.get("clip").context("--clip required")?,a.get("object").context("--object required")?,a.get("face").context("--face required")?,point,a.num("time")?.context("--time required")?);
+            }
+            if a.pos.first().map(String::as_str)==Some("scene-audit"){
+                need(a.pos.len()==2,"motion scene-audit GLB --recipe RECIPE --clip NAME")?;
+                let glb=crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
+                let recipe=Recipe::load(Path::new(a.get("recipe").context("--recipe required")?))?;
+                let report=crate::environment::audit(&glb,&recipe,a.get("clip").context("--clip required")?)?;
+                if let Some(out)=a.get("out"){gb_core::file_access::write_data(out,serde_json::to_string_pretty(&report)?)?;}
+                return Ok(crate::environment::summary(&report));
             }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
@@ -984,6 +1001,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(f) = a.frame_count()? { ra.frames = f; }
             ra.validate_pictures()?;
             let src = source(&a, a.get("clip").is_some())?;
+            need(a.get("scene-recipe").is_none()||src.has_scene(a.get("clip")),"--scene-recipe requires --clip naming a scene in that recipe")?;
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
             render_views(&src, Path::new(out), &ra, &prefix)
         }

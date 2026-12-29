@@ -274,3 +274,76 @@ fn an_elbow_on_the_ground_spares_the_hand() {
         assert!(works(format!("{part}{side}")) > 5.0 * hangs, "{v}");
     } }
 }
+
+
+#[test]
+fn finite_scene_skin_support_without_holds_and_no_false_air_support() {
+    let mut r=bodies::walker("scene_balance");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":1,"loop":false,"ground":false,"tracks":{},"scene":{"objects":{"platform":{"shape":{"type":"box","size":[2.,0.08,2.]},"keys":[{"time":0,"position":[0,-0.04,0]}]}}}}}});
+    let dir=scratch("scene-balance");
+    let v=balance(&dir,&r,&["--clip","act"]).unwrap();
+    eprintln!("scene skin support {v}");
+    near(n(&v["heldUpBy"]["ground"]),1.,0.02,"feet on scene");
+    near(n(&v["heldUpBy"]["held"]),0.,0.001,"push only");
+    assert!(v.get("missing").is_none());
+    for y in [-0.25,0.0] {
+        // At y=0 the platform extends to +4cm: the skin is inside,
+        // not standing on its upper face.
+        r["motion"]["clips"]["act"]["scene"]["objects"]["platform"]["keys"][0]["position"][1]=json!(y);
+        let v=balance(&dir,&r,&["--clip","act"]).unwrap();
+        eprintln!("no support at {y}: {v}");
+        near(n(&v["heldUpBy"]["nothing"]),1.,0.01,"no invented support");
+    }
+}
+
+#[test]
+fn held_soles_support_on_slopes_and_two_heights_not_as_grips() {
+    let mut r=bodies::walker("sloped_bal");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":1,"loop":false,"ground":false,"tracks":{}}}});
+    let dir=scratch("sloped_bal");
+    let path=dir.join("r.json");write_json(&path,&r);
+    let glb=GlbAsset::load(&std::fs::read(build(&path,&dir.join("rest"))).unwrap()).unwrap();
+    let joints=glb.joint_positions(None,0.).unwrap();
+    let angle=20f64.to_radians();let q=quat_axis_angle([1.,0.,0.],angle);
+    let mut objects=serde_json::Map::new();let mut ops=vec![];
+    for limb in ["fore_L","fore_R","hind_L","hind_R"] {
+        let p=joints.iter().find(|(name,_)|name==&format!("socket_{limb}")).unwrap().1;
+        let elevated=if limb.starts_with("hind") {0.015} else {0.};
+        let sole=add(p,[0.,elevated,0.]);
+        let center=sub(sole,quat_rotate(q,[0.,0.04,0.]));
+        objects.insert(limb.into(),json!({"shape":{"type":"box","size":[0.1,0.08,0.18]},"keys":[{"time":0,"position":center,"rotation":[20,0,0]}]}));
+        ops.push(json!({"op":"hold","limb":limb,"to":format!("scene:{limb}"),"at":{"face":"+y","point":[0,0]},"end":1,"turn":"sole"}));
+    }
+    r["motion"]["clips"]["act"]["scene"]=json!({"objects":objects});
+    r["motion"]["clips"]["act"]["ops"]=json!(ops);
+    let v=balance(&dir,&r,&["--clip","act","--friction","0.5"]).unwrap();
+    eprintln!("slope high friction {v}");
+    near(n(&v["heldUpBy"]["ground"]),1.,0.04,"scene slope held soles");
+    near(n(&v["heldUpBy"]["held"]),0.,0.001,"held feet push only");
+    near(n(&v["gripNeeded"]["friction"]),angle.tan(),0.025,"slope friction threshold");
+    assert!(v.get("missing").is_none());
+    let v=balance(&dir,&r,&["--clip","act","--friction","0.2"]).unwrap();
+    eprintln!("slope low friction {v}");
+    assert!(v["missing"]["timesItsWeight"].as_f64().unwrap_or(0.)>0.08);
+}
+
+#[test]
+fn named_scene_grip_is_not_mistaken_for_a_standing_foot() {
+    let mut r=bodies::swimmer("scene_grip");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":1,"loop":false,"ground":false,"tracks":{}}}});
+    let dir=scratch("scene_grip");
+    let path=dir.join("r.json");write_json(&path,&r);
+    let g=GlbAsset::load(&std::fs::read(build(&path,&dir.join("rest"))).unwrap()).unwrap();
+    let j=g.joint_positions(None,0.).unwrap();
+    let p=j.iter().find(|(name,_)|name=="fin_tip_L").unwrap().1;
+    let origin=add(p,[0.,0.01,0.]);
+    r["motion"]["clips"]["act"]["scene"]=json!({"objects":{"grip":{"shape":{"type":"box","size":[0.02,0.02,0.02]},"keys":[{"time":0,"position":origin}]}}});
+    r["motion"]["clips"]["act"]["ops"]=json!([{"op":"hold","limb":"fin_L","to":"scene:grip","at":{"face":"-y","point":[0,0]},"end":1}]);
+    let report=balance(&dir,&r,&["--clip","act"]).unwrap();
+    eprintln!("named non-leg grip {report}");
+    near(n(&report["heldUpBy"]["held"]),1.,0.01,"named grip");
+    near(n(&report["heldUpBy"]["ground"]),0.,0.01,"not terrain support");
+}

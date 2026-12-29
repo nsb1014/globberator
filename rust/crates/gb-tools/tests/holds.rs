@@ -1340,3 +1340,46 @@ fn direct_scene_hold_leg_defaults_to_actual_sole_on_step() {
     assert!(height-sunk>0.02,"red control did not sink");
     assert_eq!(old.row[0]["reached"],true);
 }
+
+
+#[test]
+fn scene_sole_aligns_both_feet_to_finite_slope() {
+    let mut r=bodies::walker("slope_sole");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["limbs"].as_array_mut().unwrap().truncate(1);
+    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}}}});
+    let rest=build(r.clone()).unwrap();
+    let q=quat_axis_angle([1.,0.,0.],15f64.to_radians());
+    let normal=quat_rotate(q,[0.,1.,0.]);
+    let mut objects=serde_json::Map::new(); let mut ops=vec![];
+    for side in ["L","R"] {
+        let sole=rest.rest(&format!("socket_fore_{side}"));
+        let pos=sub(sole,quat_rotate(q,[0.,0.04,0.]));
+        let id=format!("slope{side}");
+        objects.insert(id.clone(),json!({"shape":{"type":"box","size":[0.1,0.08,0.16]},"keys":[{"time":0,"position":pos,"rotation":[15,0,0]}]}));
+        ops.push(json!({"op":"hold","limb":format!("fore_{side}"),"to":format!("scene:{id}"),"at":{"face":"+y","point":[0,0]},"end":1,"turn":"sole"}));
+    }
+    r["motion"]["clips"]["grip"]["scene"]=json!({"objects":objects});
+    r["motion"]["clips"]["grip"]["ops"]=json!(ops);
+    let actual=build(r.clone()).unwrap();
+    for (i,side) in ["L","R"].into_iter().enumerate() {
+        let sole=rest.rest(&format!("socket_fore_{side}"));
+        let (_,basis)=actual.at(&format!("fore_paw_{side}"),0.5);
+        eprintln!("{side}: basis {basis:?}, normal {normal:?}, report {}",actual.row[i]);
+        assert!(dot(basis[1],normal)>0.999, "sole angle");
+        assert_eq!(actual.row[i]["reached"],true);
+        for lod in 0..3 {
+            let pose=actual.glb.scene(lod,Some("grip"),0.5,false).unwrap();
+            let low=pose.meshes.iter().flat_map(|m|m.positions.chunks_exact(3)).filter_map(|p|{
+                let p=sub([p[0] as f64,p[1] as f64,p[2] as f64],sole);
+                let local=quat_rotate(quat_conj(q),p);
+                (local[0].abs()<0.05&&local[2].abs()<0.08).then_some(local[1])
+            }).fold(f64::INFINITY,f64::min);
+            eprintln!("{side} LOD{lod}: lowest signed sole gap {low}m");
+            assert!(low.abs()<0.008);
+        }
+    }
+    for op in r["motion"]["clips"]["grip"]["ops"].as_array_mut().unwrap(){op["turn"]=json!(true);}
+    let old=build(r).unwrap();
+    assert!(dot(old.at("fore_paw_L",0.5).1[1],normal)<0.99,"old turn doesn't align normal");
+}

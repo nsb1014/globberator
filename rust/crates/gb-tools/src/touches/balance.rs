@@ -28,14 +28,16 @@ const PRESSES: f64 = 0.5;
 
 /// Everything at one frame, in metres and where the clip has taken it.
 #[derive(Clone)]
-struct Frame { bones: Vec<(Quat, V3)>, middles: Vec<V3>, 
+struct SurfaceContact { bone:usize, object:usize, vertex:usize, at:V3, normal:V3, local:V3, gap:f64, local_normal:V3 }
+#[derive(Clone)]
+struct Frame { surfaces:Vec<SurfaceContact>, deep:Vec<(usize,usize)>, bones: Vec<(Quat, V3)>, middles: Vec<V3>,
     /// The skin on the ground by the bone that moves it, at the frame or up to half a frame from it where the ground comes or goes.
     stands: Vec<(usize, Vec<V3>)> }
 impl Frame {
     /// The same a whole loop later or earlier.
     fn moved(&self, q: Quat, by: V3) -> Frame {
         let to = |p: &V3| add(quat_rotate(q, *p), by);
-        Frame { bones: self.bones.iter().map(|(r, p)| (quat_mul(q, *r), to(p))).collect(), middles: self.middles.iter().map(to).collect(), stands: self.stands.iter().map(|(g, v)| (*g, v.iter().map(to).collect())).collect() }
+        Frame { deep:self.deep.clone(), surfaces:self.surfaces.iter().map(|c| SurfaceContact{at:to(&c.at),normal:quat_rotate(q,c.normal),..c.clone()}).collect(), bones: self.bones.iter().map(|(r, p)| (quat_mul(q, *r), to(p))).collect(), middles: self.middles.iter().map(to).collect(), stands: self.stands.iter().map(|(g, v)| (*g, v.iter().map(to).collect())).collect() }
     }
 }
 
@@ -73,7 +75,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let steps = n - 1;
     let fps = steps as f64 / d;
     let times: Vec<f64> = (0..n).map(|f| d * f as f64 / steps as f64).collect();
-    let looped = posed.report["loop"] != json!(false);
+    let scene=gb_motion::environment::Environment::new(&a.clip,&recipe.get("motion")["clips"][&a.clip])?;
+    let authored_loop=posed.report["loop"] != json!(false);
 
     let weights = masses(&asset, &recipe, s, COLUMNS)?;
     let heavy: Vec<usize> = (0..asset.bones.len()).filter(|b| weights.bones[*b].mass > 0.0).collect();
@@ -84,7 +87,13 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // Where the clip takes it. On a treadmill the ground slides back, which is the same as going on over ground that stands still.
     let mut way: Vec<(Quat, V3)> = gb_motion::loose::journey(&posed, false).into_iter().map(|(q, p)| (q, scale(p, s))).collect();
     let speed = posed.report["speed"].as_f64().unwrap_or(0.0);
-    if looped && way.iter().all(|w| len(sub(w.1, way[0].1)) < 1e-6 && w.0 == way[0].0) { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
+    if authored_loop && scene.is_none() && way.iter().all(|w| len(sub(w.1, way[0].1)) < 1e-6 && w.0 == way[0].0) { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
+
+    // A finite world-space scene isn't translated with repeat travel.
+    // Only pad a scene loop if both the journey and references really close.
+    let same_pose=|a:(Quat,V3),b:(Quat,V3)|len(sub(a.1,b.1))<1e-8&&
+        (a.0.iter().zip(b.0).map(|(x,y)|x*y).sum::<f64>().abs()-1.).abs()<1e-8;
+    let looped=authored_loop && scene.as_ref().is_none_or(|s|same_pose(way[0],way[n-1])&&s.objects.values().all(|o|same_pose(o.pose(0.),o.pose(d))));
 
     // What stands: for each foot, or whatever else is down, its skin near the ground.
     let spans: Vec<(f64, f64)> = j::rows(&clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
@@ -99,6 +108,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // spares the hand.
     let kind: Vec<usize> = (0..asset.bones.len()).map(|b| { let k = limb_of(b).unwrap_or_else(|| name(b).to_string()); kinds.iter().position(|x| *x == k).unwrap_or_else(|| { kinds.push(k); kinds.len() - 1 }) }).collect();
     let lead: Vec<usize> = level.joints.iter().zip(&level.weights).map(|(j, w)| j[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b]).then(b.cmp(a))).unwrap()]).collect();
+    if let Some(scene)=&scene {
+        ensure!(lead.len().saturating_mul(n).saturating_mul(scene.objects.len())<=100_000_000,"scene balance exceeds 100 million vertex-object samples; simplify scene or shorten clip");
+    }
     let frames: Vec<Frame> = (0..n).into_par_iter().map(|f| {
         let (q, p) = pose(&asset, &clip, times[f]).0.world_all();
         let (turn, to) = way[f];
@@ -116,11 +128,46 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let (turn, to) = (quat_slerp(q0, q1, k), lerp3(p0, p1, k));
             for (v, c) in skin.p.chunks_exact(3).enumerate() {
                 let p = add(quat_rotate(turn, [c[0] as f64, c[1] as f64, c[2] as f64]), to);
-                if p[1] < NEAR * high { by.entry(lead[v]).or_default().push([p[0], p[2]]); }
+                if p[1] < NEAR * high && (scene.is_none() || p[1]>=-NEAR*high) { by.entry(lead[v]).or_default().push([p[0], p[2]]); }
             }
         }
         let stands = by.into_iter().map(|(k, v)| (k, hull(v).into_iter().map(|p| [p[0], 0.0, p[1]]).collect())).collect();
-        Ok(Frame { bones, middles, stands })
+        let mut surfaces=vec![]; let mut deep=vec![];
+        if let Some(scene)=&scene {
+            let skin=shown.pose(0,Some((&a.clip,times[f])))?;
+            let mut near:BTreeMap<(usize,usize),Vec<SurfaceContact>>=BTreeMap::new();
+            let mut inside=std::collections::BTreeSet::new();
+            let tolerance=(NEAR*high).min(0.01);
+            for (object,o) in scene.objects.values().enumerate() {
+                let (rot,origin)=o.pose(times[f]);
+                let inv=quat_conj(rot);
+                for (vertex,c) in skin.p.chunks_exact(3).enumerate() {
+                    let bone=lead[vertex];
+                    let p=add(quat_rotate(turn,[c[0] as f64,c[1] as f64,c[2] as f64]),to);
+                    let local=quat_rotate(inv,sub(p,origin));
+                    let (at,local_normal,gap)=o.shape.closest(local);
+                    if gap < -tolerance { inside.insert((kind[bone],object)); }
+                    if gap.abs()>tolerance {continue;}
+                    let normal=quat_rotate(rot,local_normal);
+                    if normal[1]<=0.1 {continue;}
+                    near.entry((bone,object)).or_default().push(SurfaceContact{bone,object,vertex,at:add(origin,quat_rotate(rot,at)),normal,local,gap,local_normal});
+                }
+            }
+            deep.extend(inside.iter().copied());
+            // Reduce each patch to its extreme points, not a sample-count
+            // dependent cloud. Keep real 3D positions and normals.
+            for ((bone,object),v) in near {
+                if inside.contains(&(kind[bone],object)) {continue;}
+                let mut selected=std::collections::BTreeSet::new();
+                for x in [-1.,0.,1.] {for y in [-1.,0.,1.] {for z in [-1.,0.,1.] {
+                    if x==0.&&y==0.&&z==0. {continue;}
+                    let direction=[x,y,z];
+                    if let Some((i,_))=v.iter().enumerate().max_by(|(_,a),(_,b)|dot(direction,a.at).total_cmp(&dot(direction,b.at))) {selected.insert(i);}
+                }}}
+                surfaces.extend(selected.into_iter().map(|i|v[i].clone()));
+            }
+        }
+        Ok(Frame { bones, middles, stands, surfaces, deep })
     }).collect::<Result<_>>()?;
     let mut frames = frames;
     let lap = { let ((q0, p0), (q1, p1)) = (way[0], way[n - 1]); let q = quat_mul(q1, quat_conj(q0)); (q, sub(p1, quat_rotate(q, p0))) };
@@ -161,9 +208,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // A grip on a place that stands still is one the clip already tells of. A foot that is pinned to the ground only stands there,
     // also while its heel comes up.
     let stood = |b: usize, w: [f64; 2]| frames.iter().zip(&times).any(|(x, t)| *t >= w[0] - 1e-6 && *t <= w[1] + 1e-6 && x.stands.iter().any(|s| kind[s.0] == kind[b]));
-    for h in j::arr(&clip.report, "holds").iter().filter(|h| h["holds"] == "scene") {
+    for h in j::arr(&clip.report, "holds").iter().filter(|h| h["holds"] == "scene" || h["holds"].as_str().is_some_and(|s|s.starts_with("scene:"))) {
         let Some(b) = h["by"].as_str().and_then(|b| asset.bone_index.get(b).copied()) else { continue };
-        for k in j::rows(&h["firmKeys"]) { if k.len() == 2 { if !stood(b, [k[0], k[1]]) && !held.iter().any(|x| x.0 == b && x.1 == [k[0], k[1]]) { held.push((b, [k[0], k[1]])); } } }
+        let named_scene=h["holds"].as_str().is_some_and(|s|s.starts_with("scene:"));
+        if named_scene && (asset.layout.limbs.iter().any(|(k,l)|*k==kinds[kind[b]]&&gb_motion::anim::rig::limb_motion_role(l)=="leg") || h["reached"]!=true) {continue;}
+        for k in j::rows(&h["firmKeys"]) { if k.len() == 2 { if (named_scene || !stood(b, [k[0], k[1]])) && !held.iter().any(|x| x.0 == b && x.1 == [k[0], k[1]]) { held.push((b, [k[0], k[1]])); } } }
     }
     held.sort_by(|a, b| a.0.cmp(&b.0).then(a.1[0].total_cmp(&b.1[0])));
     // Said twice, it is still one grip.
@@ -179,9 +228,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // Which frame of the clip one of `all` is.
     let clip_frame = |k: usize| if looped { (k + steps * (1 + pad / steps) - pad) % steps } else { k };
     // Whether anything stands or is held at a frame, or up to half a frame from it.
-    let now_up = |f: usize| !frames[f].stands.is_empty() || hands.iter().any(|b| grips(*b, f));
+    let now_up = |f: usize| !frames[f].stands.is_empty() || !frames[f].surfaces.is_empty() || hands.iter().any(|b| grips(*b, f));
 
-    struct Now { changes: bool, need: Push, middle: V3, who: Vec<(bool, usize)>, places: Vec<V3>, gives: Vec<Push>, left: Push, feet: Vec<[f64; 2]>, lean: Option<(f64, V3, V3)>, joints: Vec<f64> }
+    struct Now { normals:Vec<V3>, changes: bool, need: Push, middle: V3, who: Vec<(bool, usize)>, places: Vec<V3>, gives: Vec<Push>, left: Push, feet: Vec<[f64; 2]>, lean: Option<(f64, V3, V3)>, joints: Vec<f64> }
     let below: Vec<Vec<usize>> = (0..asset.bones.len()).map(|b| (0..heavy.len()).filter(|i| std::iter::successors(Some(heavy[*i]), |x| asset.bones[*x].parent).any(|x| x == b)).collect()).collect();
     let on: Vec<Now> = (0..n).into_par_iter().map(|f| {
         let f = f + pad;
@@ -206,19 +255,30 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         for v in down.values_mut() { *v = hull(std::mem::take(v)); }
         let mut points: BTreeMap<usize, usize> = BTreeMap::new();
         for (b, v) in &down { *points.entry(kind[*b]).or_default() += v.len(); }
+        let mut surface:BTreeMap<(usize,usize),Vec<(V3,V3)>>=BTreeMap::new();
+        // Use contacts in this averaging interval in world metres. Contact
+        // points remain separate from flat floor, even for a raised flat step.
+        for k in between.clone() { for c in &all[k].surfaces {if hands.iter().any(|b|kind[*b]==kind[c.bone]&&grips(*b,clip_frame(k))){continue;} surface.entry((c.bone,c.object)).or_default().push((c.at,c.normal));} }
+        for ((b,_),v) in &surface { *points.entry(kind[*b]).or_default()+=v.len(); }
         for (b, v) in &down { who.push((true, *b)); places.push([0.0; 3]); rests.push(Rest::Floor(v.iter().map(|p| [p[0], 0.0, p[1]]).collect(), points[&kind[*b]])); }
+        let normals:Vec<V3>=surface.values().flatten().map(|p|p.1).chain(down.values().flatten().map(|_|[0.,1.,0.])).collect();
+        for ((b,_),v) in surface {
+            who.push((true,b));
+            places.push(scale(v.iter().fold([0.;3],|s,p|add(s,p.0)),1./v.len() as f64));
+            rests.push(Rest::Surface(v,points[&kind[b]]));
+        }
         for b in &hands {
             let at: Vec<V3> = between.clone().filter(|k| grips(*b, clip_frame(*k))).map(|k| all[k].bones[*b].1).collect();
             if !at.is_empty() { let p = scale(at.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / at.len() as f64); who.push((false, *b)); places.push(p); rests.push(Rest::Grip(p)); }
         }
         // Whether the same things hold it up all that time.
-        let set = |k: usize| -> Vec<(bool, usize)> { all[k].stands.iter().map(|s| (true, kind[s.0])).chain(hands.iter().filter(|b| grips(**b, clip_frame(k))).map(|b| (false, *b))).collect::<std::collections::BTreeSet<_>>().into_iter().collect() };
+        let set = |k: usize| -> Vec<(bool, usize)> { all[k].stands.iter().map(|s| (true, kind[s.0])).chain(all[k].surfaces.iter().map(|c|(true,kind[c.bone]))).chain(hands.iter().filter(|b| grips(**b, clip_frame(k))).map(|b| (false, *b))).collect::<std::collections::BTreeSet<_>>().into_iter().collect() };
         let first = set(from + 1);
         let changes = between.clone().any(|k| set(k) != first);
         let (gives, left) = share(need, &rests, friction, middle, high);
         // Where one push from level ground would have to be, and how far that is inside or outside of what stands.
         let feet = hull(down.values().flatten().copied().collect());
-        let lean = (need.force[1] > PRESSES * load && !feet.is_empty() && who.iter().all(|w| w.0)).then(|| {
+        let lean = (scene.is_none() && need.force[1] > PRESSES * load && !feet.is_empty() && who.iter().all(|w| w.0)).then(|| {
             let p = [need.turn[2] / need.force[1], -need.turn[0] / need.force[1]];
             let edge = (0..feet.len()).map(|i| { let (a, b) = (feet[i], feet[(i + 1) % feet.len()]); let v = [b[0] - a[0], b[1] - a[1]]; let k = if v == [0.0; 2] { 0.0 } else { (((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / (v[0] * v[0] + v[1] * v[1])).clamp(0.0, 1.0) }; [a[0] + k * v[0], 0.0, a[1] + k * v[1]] }).min_by(|a, b| (a[0] - p[0]).hypot(a[2] - p[1]).total_cmp(&(b[0] - p[0]).hypot(b[2] - p[1]))).unwrap();
             (margin(p, &feet).unwrap(), [p[0], 0.0, p[1]], edge)
@@ -232,7 +292,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             }
             len(p.about(mean(&|x| x.bones[b].1)).turn)
         }).collect();
-        Now { changes, need, middle, who, places, gives, left, feet, lean, joints }
+        Now { normals, changes, need, middle, who, places, gives, left, feet, lean, joints }
     }).collect();
 
     // Around a loop the last frame is the first.
@@ -251,6 +311,31 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let mut report = json!({"recipe": path, "clip": a.clip, "units": {"mass": "kg", "time": "s", "force": "N", "turn": "Nm"}, "kg": r(whole), "weightN": r(load), "heightM": r(high),
         "overS": round_dp((2 * half - 1) as f64 / fps, 3), "friction": friction, "metersPerUnit": s});
     let mut next: Vec<String> = vec![];
+    if scene.is_some() {
+        let mut max_gap=0f64; let mut max_slip=0f64; let mut pairs=0usize;
+        for f in &frames { for c in &f.surfaces {max_gap=max_gap.max(c.gap.abs());} }
+        for w in frames.windows(2) {
+            let former:BTreeMap<(usize,usize),&SurfaceContact>=w[0].surfaces.iter().map(|c|((c.object,c.vertex),c)).collect();
+            for c in &w[1].surfaces {
+                if let Some(a)=former.get(&(c.object,c.vertex)) {
+                    let delta=sub(c.local,a.local);
+                    max_slip=max_slip.max(len(sub(delta,scale(c.local_normal,dot(delta,c.local_normal)))));
+                    pairs+=1;
+                }
+            }
+        }
+        let scene=scene.as_ref().unwrap();
+        let objects:Vec<Value>=scene.objects.keys().enumerate().map(|(i,id)| {
+            let points:Vec<&SurfaceContact>=frames.iter().flat_map(|f|f.surfaces.iter()).filter(|c|c.object==i).collect();
+            let height=|c:&&SurfaceContact|c.at[1];
+            let height_range=(!points.is_empty()).then(||[points.iter().map(height).fold(f64::INFINITY,f64::min),points.iter().map(height).fold(f64::NEG_INFINITY,f64::max)].map(r));
+            let frames_supported=frames.iter().filter(|f|f.surfaces.iter().any(|c|c.object==i)).count();
+            let deep_limbs:std::collections::BTreeSet<&str>=frames.iter().flat_map(|f|f.deep.iter()).filter(|(_,o)|*o==i).map(|(b,_)|kinds[*b].as_str()).collect();
+            json!({"object":id,"contactFrameCount":frames_supported,"heightRangeM":height_range,"deeplyIntersecting":deep_limbs})
+        }).collect();
+        report["sceneSupport"]=json!({"maxGapM":frames.iter().any(|f|!f.surfaces.is_empty()).then(||r(max_gap)),"maxSampleSlipM":(pairs>0).then(||r(max_slip)),"matchedSamplePairs":pairs,"objects":objects,
+            "method":"near-skin finite contact at keys, actual normals and heights; deep intersecting limb patches excluded; slip on matched selected skin samples, not a dynamic simulation"});
+    }
     report["heldUpBy"] = json!({"ground": up(sum(true)), "held": up(sum(false)), "nothing": up(told.iter().map(|x| x.left.force[1]).sum())});
 
     // Which way, as the creature faces then.
@@ -272,18 +357,31 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["footing"] = json!({"leastInsideM": r(least), "feetChange": on[f].changes, "time": round_dp(times[f], 3), "toward": side, "pastItsFeet": runs(&past).iter().take(12).collect::<Vec<_>>()});
         if past(f) { next.push(format!("At {} s it would tip to the {side}: its weight, with how it moves, presses {} m past what stands. Shift the body to the {} by that, slow it there, or put a foot down on that side.", round_dp(times[f], 3), r(-least), opposite(side))); }
     }
-    let rub = |x: &Now| if x.need.force[1] > PRESSES * load && !x.who.is_empty() && x.who.iter().all(|w| w.0) { x.need.force[0].hypot(x.need.force[2]) / x.need.force[1] } else { f64::NEG_INFINITY };
+    let rub = |x: &Now| if x.need.force[1] > PRESSES * load && !x.who.is_empty() && x.who.iter().all(|w| w.0) { if scene.is_none(){x.need.force[0].hypot(x.need.force[2]) / x.need.force[1]}
+        else if let Some(n)=x.normals.first().filter(|n| x.normals.iter().all(|a|dot(**n,*a)>0.9999)) {
+            let normal=dot(x.need.force,*n);
+            if normal>0. {len(sub(x.need.force,scale(*n,normal)))/normal} else {f64::NEG_INFINITY}
+        } else {f64::NEG_INFINITY} } else { f64::NEG_INFINITY };
     let (slides, at) = most(&rub);
     if slides > f64::NEG_INFINITY {
-        report["gripNeeded"] = json!({"friction": r(slides), "time": round_dp(times[at], 3), "toward": toward(on[at].need.force, at)});
-        if slides > friction { next.push(format!("At {} s its feet would slip: it needs a friction of {}, and has {friction}. Let it speed up or stop over a longer time, or give --friction for a rougher ground.", round_dp(times[at], 3), r(slides))); }
+        let demand=on[at].need.force;
+        let direction=if scene.is_some() {
+            on[at].normals.first().map_or(demand,|n|sub(demand,scale(*n,dot(demand,*n))))
+        } else {demand};
+        report["gripNeeded"] = json!({"friction": r(slides), "time": round_dp(times[at], 3), "toward": toward(direction, at)});
+        if scene.is_some() {
+            if len(direction)<=1e-8*load {report["gripNeeded"]["toward"]=Value::Null;}
+            if slides>friction {next.push(format!("At {} s the scene contacts need friction {} but have {friction}; their friction-limited forces cannot match the authored motion. Try a less steep surface, different body motion or support, or a physically rougher material.",round_dp(times[at],3),r(slides)));}
+        } else if slides > friction { next.push(format!("At {} s its feet would slip: it needs a friction of {}, and has {friction}. Let it speed up or stop over a longer time, or give --friction for a rougher ground.", round_dp(times[at], 3), r(slides))); }
     }
     // In the air only weight acts. That is looked at from the first frame with nothing under it to the last, and in no mean that the
     // ground has a part in.
     let ups: Vec<bool> = (0..count).map(now_up).collect();
     report["support"] = json!({"shareOfClip": round_dp(ups.iter().filter(|u| **u).count() as f64 / count as f64, 3), "changingShare": round_dp(told.iter().filter(|x| x.changes).count() as f64 / count as f64, 3)});
     if ups.iter().all(|u| !u) {
-        next.push("Nothing touches the ground or is held. That is right for something that swims, flies or hangs from what isn't in the recipe: missing says what the water, the air or the rope gives. Name what is held with --held.".into());
+        if scene.is_some() && frames.iter().any(|f|!f.deep.is_empty()) {
+            next.push("No usable support was found. Deeply intersecting skin is not a standing contact: see sceneSupport objects and revise the pose or surface.".into());
+        } else {next.push("Nothing touches the ground or is held. That is right for something that swims, flies or hangs from what isn't in the recipe: missing says what the water, the air or the rope gives. Name what is held with --held.".into());}
     } else {
         let whole_middle = |x: &Frame| scale(heavy.iter().fold([0.0; 3], |s, b| add(s, scale(x.middles[*b], weights.bones[*b].mass))), 1.0 / whole);
         let path: Vec<V3> = frames[..count].iter().map(whole_middle).collect();
@@ -338,9 +436,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if !lacking.is_empty() { look(most(&|x| len(x.left.force) / load + twist(x) / (load * high)).1, "missing"); }
         look(most(&|x| x.need.force[1]).1, "heaviest");
         let sheet = dir.join("balance.png");
-        draw(&level, &shown, &a.clip, &looks, &|f| { let x = &on[f]; Marks { t: times[f], way: way[f], load, high, middle: x.middle, need: x.lean.map(|l| l.1), around: x.feet.clone(), feet: frames[f].stands.iter().map(|s| s.1.clone()).collect(),
+        draw(&level, &shown, &a.clip, &looks, &|f| { let x = &on[f]; Marks { t: times[f], way: way[f], load, high, middle: x.middle, need: x.lean.map(|l| l.1), around: x.feet.clone(), feet: frames[f].stands.iter().map(|s| s.1.clone()).chain(frames[f].surfaces.iter().map(|c|vec![c.at])).collect(),
             pushes: x.who.iter().zip(&x.gives).zip(&x.places).filter(|((w, g), _)| !w.0 || g.force[1] > 1e-6 * load)
-                .map(|((w, g), grip)| (if w.0 { [g.turn[2] / g.force[1], 0.0, -g.turn[0] / g.force[1]] } else { *grip }, g.force)).collect(), left: x.left.force } })?.save(&sheet)?;
+                .map(|((w, g), grip)| (if w.0 && scene.is_none() { [g.turn[2] / g.force[1], 0.0, -g.turn[0] / g.force[1]] } else { *grip }, g.force)).collect(), left: x.left.force } })?.save(&sheet)?;
         report["sheet"] = json!(sheet);
         gb_core::file_access::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?;
     }

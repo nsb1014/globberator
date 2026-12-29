@@ -17,7 +17,7 @@ runs after other ops and springs; later refinement and copies can change the exp
 | `to` | `bone:NAME`, a limb key for that limb's end, `skin:PART` or `skin` for a [surface](#hold-onto-skin), `scene` for a fixed place in the clip, or `scene:NAME` for a finite [scene object](motion-environment.md#hold-directly-onto-an-object). |
 | `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. Rows of `[time, x, y, z]` [slide](#slide-a-grip) it. For `scene:NAME`, give `{"face":"+y","point":[0,0]}` instead. |
 | `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position, or a leg's sole when it holds skin or a finite scene object. |
-| `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
+| `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. For a leg on a finite scene object, `"sole"` additionally aligns the rest sole with the face on attachment, preserving the projected heading, within the same joint limits. |
 | `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 
 A prop is a part with `"joint":true`. Animate it and let both hands
@@ -91,7 +91,7 @@ for a grip that already coincides when the hold starts. To maintain a flat
 planted sole while the body moves or roll the foot on purpose, choose the
 initial sole facing, use its measured sole as `point`, and animate the
 helper accordingly. A scene hold with `turn:true` instead keeps the initial
-scene-relative orientation.
+scene-relative orientation. With a named finite object, `turn:"sole"` for a leg additionally aligns its sole to the chosen face at attachment.
 
 Position and orientation can be incompatible with tight joint limits.
 Inspect actual reach, joint axes and the exported terminal orientation.

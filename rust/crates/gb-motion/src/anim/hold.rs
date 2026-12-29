@@ -26,6 +26,7 @@ pub struct Hold {
     pub point: Option<V3>,
     /// Keep the end's direction on the thing held, as it was at the start.
     pub turn: bool,
+    pub align_sole: bool,
 }
 
 /// Where a grip is over time: one place, or several it slides between.
@@ -775,7 +776,21 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 (None, None) => Place::Fixed(h.to.map_or(point(&hand, grip), |b| local(&pose.world(parents, b), point(&hand, grip)))),
             };
             let held = h.goal(rig, place, spots[i].as_ref(), &paths[i], &pose, parents, op.start, &shapes_at(shapes, first as f64)).1;
-            (place, quat_mul(quat_conj(held), hand.1))
+            let facing=if h.align_sole {
+                let normal=h.target.as_ref().unwrap().normal(op.start);
+                let limb=&rig.limbs[h.limb.unwrap()];
+                let heading=limb.contacts.as_ref().map(|c|sub(c.toe,c.heel)).unwrap_or([0.,0.,1.]);
+                let heading=norm([heading[0],0.,heading[2]]);
+                let heading=if len(heading)<1e-8 {[0.,0.,1.]} else {heading};
+                let rotated=quat_rotate(hand.1,heading);
+                let aligned=quat_mul(quat_from_unit_vectors(quat_rotate(hand.1,[0.,1.,0.]),normal),hand.1);
+                let a=quat_rotate(aligned,heading);
+                let b=norm(sub(rotated,scale(normal,dot(rotated,normal))));
+                if len(b)<1e-8 {aligned} else {
+                    quat_mul(quat_axis_angle(normal,dot(normal,cross(a,b)).atan2(dot(a,b))),aligned)
+                }
+            } else {hand.1};
+            (place, quat_mul(quat_conj(held), facing))
         };
         let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
         let intents: Vec<_> = h.bones.iter().map(|&b| &rig.joint_intents.rows[b].intent).collect();

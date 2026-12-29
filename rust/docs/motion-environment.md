@@ -54,7 +54,7 @@ For a timed authored clip, use the same face and local coordinates as
 ```
 
 The existing hold solver follows the material point in metres as the object
-moves and turns. `turn:true` preserves relative grip orientation at attachment;
+moves and turns. `turn:true` preserves relative grip orientation at attachment. For a leg, `turn:"sole"` aligns the rest sole to the named face at attachment, preserving its projected heading; the hold then follows that face. If limits prevent alignment, the final facing report shows the miss.
 `point:[x,y,z]` on the operation selects the grip in grounded rest recipe
 units (default: the sole for a leg, otherwise the end joint). Specify a point
 for another grip, such as the palm.
@@ -69,3 +69,25 @@ bone, or a GLB mesh. No collision avoidance or motion is invented.
 
 Copy, mirror, blend, and retime of a scene clip are unsupported: author the
 destination scene and hold directly.
+
+
+## Balance on finite terrain
+
+`motion balance RECIPE --clip CLIP --friction 0.5` measures the authored
+movement against the scene, even when `ground:false` excludes the infinite
+floor. Feet do not need holds: posed skin close to the finite surface can
+support the body. It uses real contact heights and outward normals in the
+friction-limited, push-only force solve; explicit reached non-leg holds
+can grip. Strongly intersecting limb patches are not standing contacts.
+The uppermost possible support is not inferred beyond a finite edge.
+Unlike flat-ground footing, mixed heights and normals don't have a single
+level support polygon; inspect the missing force/twist instead. For a
+common normal, gripNeeded describes the friction needed along it. The
+sceneSupport report measures selected skin samples' signed-gap magnitude
+and tangent slip in the object's local frame, only where the same
+selected vertex is present in adjacent samples. It does not model dynamic
+sliding, frictional reaction during a solve, or every intervening instant.
+A finite scene is evaluated over its authored clip, not a translated
+repeat on an invented duplicate scene. The agent chooses the body pose,
+swing and contact timing; neither balance nor sole alignment moves the
+pelvis for you.

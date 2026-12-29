@@ -73,6 +73,11 @@ they can be right for your design. A warning names the topic that explains it.
 | Checked game GLB, review video and contact sheet | `globberator keep RECIPE --wait`, then `kept RECIPE --deliver DIR`. The video needs ffmpeg |
 | Editable Blender rig | See `blender` |
 
+If fine markings look blurry on a creature with many separate surfaces, try
+`--texture 4096 --texture-padding 4` on `build`, recipe `check` or `keep`.
+It leaves less empty space between pieces of the texture, so each gets more
+pixels. Colors can bleed across seams at a distance, so compare both from far away.
+
 ## Before you hand it over
 
 1. Open the exact file you deliver, in a clean session.

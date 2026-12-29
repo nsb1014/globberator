@@ -70,6 +70,11 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     o.clips = a.list("clips");
     if let Some(l) = a.list("lods") { o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?; }
     if let Some(t) = a.num("texture")? { o.texture = t as usize; }
+    if let Some(p) = a.get("texture-padding") {
+        o.texture_padding = Some(crate::actions::index_value(p).filter(|p| (1..=128).contains(p))
+            .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
+    }
+    crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? { o.ao_rays = r as usize; }
     o.sculpt = match a.get("sculpt") {
         None | Some("bounded") => gb_rig::SculptMode::Bounded,
@@ -844,7 +849,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "check" if a.get("glb").is_some() => {
             need(a.pos.is_empty(), "check takes RECIPE.json or --glb FILE.glb, not both")?;
-            for k in ["against", "references"] { need(a.get(k).is_none(), &format!("--{k} needs a recipe check, not --glb"))?; }
+            for k in ["against", "references", "texture-padding"] { need(a.get(k).is_none(), &format!("--{k} needs a recipe check, not --glb"))?; }
             let glb = Path::new(a.get("glb").unwrap());
             let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
             if let Some(out) = a.get("out") {
@@ -857,7 +862,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             Ok(v)
         }
-        "check" if a.pos.is_empty() && a.flag("list") => Ok(crate::checks::list()),
+        "check" if a.pos.is_empty() && a.flag("list") => {
+            need(a.get("texture-padding").is_none(), "--texture-padding needs a recipe check, not a check list")?;
+            Ok(crate::checks::list())
+        },
         "check" if a.get("list").is_some() => bail!("write check RECIPE.json --list, with the recipe first"),
         "check" if a.flag("list") => {
             // What is already known about this version, without checking it.

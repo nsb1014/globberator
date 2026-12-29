@@ -667,6 +667,11 @@ fn pack(
     Some(result)
 }
 
+pub(crate) fn packing_margin(resolution: u32, padding: u32) -> (usize, f64) {
+    let side = resolution.min(512) as usize;
+    (side, (padding as f64).max(0.5) * side as f64 / resolution as f64)
+}
+
 pub(crate) fn unwrap(
     positions: &[f32],
     normals: &[f32],
@@ -708,8 +713,7 @@ pub(crate) fn unwrap(
             .then(charts[j].area.total_cmp(&charts[i].area))
             .then(i.cmp(&j))
     });
-    let side = resolution.min(512) as usize;
-    let pad = (padding as f64).max(0.5) * side as f64 / resolution as f64;
+    let (side, pad) = packing_margin(resolution, padding);
     let area = charts.iter().map(|c| c.area).sum::<f64>();
     ensure!(
         area > 0. && area.is_finite(),
@@ -729,10 +733,13 @@ pub(crate) fn unwrap(
     }
     let Some(places) = answer else {
         bail!(
-            "cannot pack {} UV charts with {} px padding in a {} px atlas",
-            charts.len(),
-            padding,
-            resolution
+            "cannot pack {} UV charts with {} px padding in a {} px atlas. {}, or give fewer parts a separate surface",
+            charts.len(), padding, resolution,
+            if resolution < 512 || padding < 2 {
+                "Use a larger --texture".to_string()
+            } else {
+                format!("Set --texture-padding to {} or less. Default padding grows with texture size, so doubling a power-of-two --texture won't help. A larger texture may help with explicit fixed padding", padding / 2)
+            }
         )
     };
     let mut u = Unwrap {
@@ -859,7 +866,10 @@ mod tests {
     #[test]
     fn refuses_impossible_padding_and_bad_input_without_partial_atlas() {
         let p = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
-        assert!(unwrap(&p, &p, &[0, 1, 2], 8, 4, None).is_err());
+        let e = unwrap(&p, &p, &[0, 1, 2], 8, 4, None).err().unwrap().to_string();
+        assert!(e.contains("cannot pack 1 UV charts") && e.contains("Use a larger --texture") && !e.contains("--texture-padding"), "{e}");
+        assert_eq!(packing_margin(2048, 8), packing_margin(4096, 16));
+        assert_eq!(packing_margin(4096, 4), (512, 0.5));
         assert!(unwrap(&p, &p, &[0, 1, 1000], 128, 2, None).is_err());
         assert!(unwrap(&p, &p, &[0, 1, 1], 128, 2, None).is_err());
         let a = unwrap(&p, &p, &[0, 1, 2, 0, 1, 1], 128, 2, None).unwrap();
@@ -867,6 +877,28 @@ mod tests {
         let i = &a.indices[3..];
         assert_eq!(uv(&a, i[0]), uv(&a, i[1]));
         assert_eq!(uv(&a, i[1]), uv(&a, i[2]));
+    }
+    #[test]
+    fn packing_advice_leads_to_a_larger_atlas_or_a_smaller_margin() {
+        let mut p = vec![];
+        let mut t = vec![];
+        // 256 disjoint squares: enough for the 64px default and a 1024px
+        // atlas with 64px margins to fail, but easy to pack with room.
+        for i in 0..256 {
+            let x = 2. * (i % 16) as f32;
+            let y = 2. * (i / 16) as f32;
+            p.extend([x, y, 0., x+1., y, 0., x+1., y+1., 0., x, y+1., 0.]);
+            let a = i as u32 * 4;
+            t.extend([a, a+1, a+2, a, a+2, a+3]);
+        }
+        let run = |res, pad| unwrap(&p, &p, &t, res, pad, None);
+        let small = run(64, 2).err().unwrap().to_string();
+        assert!(small.contains("cannot pack 256 UV charts") && small.contains("Use a larger --texture"), "{small}");
+        assert_eq!(run(512, 2).unwrap().charts, 256);
+        let tight = run(1024, 64).err().unwrap().to_string();
+        assert!(tight.contains("Set --texture-padding to 32 or less") && tight.contains("explicit fixed padding"), "{tight}");
+        assert_eq!(run(1024, 8).unwrap().charts, 256);
+        assert_eq!(run(4096, 64).unwrap().charts, 256);
     }
     #[test]
     fn overlapping_same_winding_faces_and_flipped_uvs_are_not_valid() {

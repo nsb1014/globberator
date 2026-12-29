@@ -132,14 +132,23 @@ impl Drop for ScratchDir {
     }
 }
 
+const POISONED_SCOPE: &str = "MCP file access refused: the access state is poisoned. Restart the MCP server before using file tools.";
 pub fn begin_call() {
-    if let Some(s) = SCOPE.get() { *s.denied.lock().unwrap() = None; }
+    if let Some(s) = SCOPE.get() {
+        if let Ok(mut denied) = s.denied.lock() { *denied = None; }
+        // A poisoned authorization state is not a new, empty permission set.
+    }
 }
-pub fn denied() -> Option<String> { SCOPE.get().and_then(|s| s.denied.lock().unwrap().clone()) }
+pub fn denied() -> Option<String> {
+    SCOPE.get().and_then(|s| match s.denied.lock() {
+        Ok(denied) => denied.clone(),
+        Err(_) => Some(POISONED_SCOPE.into()),
+    })
+}
 fn refusal(scope: &Scope, path: &Path, write: bool, why: &str) -> io::Error {
     let project = scope.project.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not configured".into());
     let message = format!("MCP file access refused ({} {}): {why}. Project: {project}. {PROJECT_HINT}", if write { "write" } else { "read" }, path.display());
-    let mut first = scope.denied.lock().unwrap();
+    let Ok(mut first) = scope.denied.lock() else { return io::Error::new(io::ErrorKind::PermissionDenied, POISONED_SCOPE); };
     if first.is_none() { *first = Some(message.clone()); }
     io::Error::new(io::ErrorKind::PermissionDenied, message)
 }
@@ -206,6 +215,7 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
 pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
     let path = path.as_ref();
     let Some(scope) = SCOPE.get() else { return Ok(path.to_path_buf()) };
+    if scope.denied.is_poisoned() { return Err(io::Error::new(io::ErrorKind::PermissionDenied, POISONED_SCOPE)); }
     let Some(project) = scope.project.as_ref() else { return Err(refusal(scope, path, write, "configure a project before using file tools")) };
     let real = resolve(path).map_err(|e| refusal(scope, path, write, &e.to_string()))?;
     if !real.starts_with(project) && (write || !scope.read_roots.iter().any(|p| real.starts_with(p))) {
@@ -215,12 +225,6 @@ pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
         if !meta.is_file() && !meta.is_dir() { return Err(refusal(scope, path, write, "not a regular file or directory")); }
     }
     Ok(real)
-}
-
-/// Attach a permitted PNG, including results made earlier by a keep worker.
-pub fn picture(pathname: &Path) -> Option<Vec<u8>> {
-    let bytes = read_data(pathname).ok()?;
-    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
 }
 
 // All data filesystem I/O goes through these narrow functions. Preserve
@@ -691,6 +695,53 @@ mod tests {
             assert!(control.is_ok());
             eprintln!("privileged context bypassed directory permission control");
         }
+    }
+
+    #[test]
+    fn stage_unwind_leaves_previous_file_and_removes_owned_stage() {
+        use std::io::Write;
+        let dir = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let dest = dir.path().join("prior.json");
+        fs::write(&dest, b"complete").unwrap();
+        let fail = std::panic::catch_unwind(|| {
+            let output = Output::replace(&dest).unwrap();
+            assert!(output.scratch.is_some());
+            output.create().unwrap().write_all(b"partial").unwrap();
+            panic!("test unwind during staged save");
+        });
+        assert!(fail.is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"complete");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        write(&dest, b"next").unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"next");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn poisoned_scope_child() {
+        let Some(dir) = std::env::var_os("GB_TEST_POISONED_SCOPE_CHILD") else { return; };
+        let root = PathBuf::from(dir);
+        install(Some(root.clone()), vec![]).unwrap();
+        assert!(path(root.join("allowed.json"), false).is_ok());
+        let stopped = std::panic::catch_unwind(|| {
+            let _held = SCOPE.get().unwrap().denied.lock().unwrap();
+            panic!("test unwind while holding access state");
+        });
+        assert!(stopped.is_err());
+        begin_call();
+        assert_eq!(denied().as_deref(), Some(POISONED_SCOPE));
+        for write in [false, true] {
+            assert_eq!(path(root.join("allowed.json"), write).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
+    }
+
+    #[test]
+    fn poisoned_scope_fails_closed_in_isolated_process() {
+        let root = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "file_access::tests::poisoned_scope_child"])
+            .env("GB_TEST_POISONED_SCOPE_CHILD", root.path()).status().unwrap();
+        assert!(child.success());
     }
 
     #[test]

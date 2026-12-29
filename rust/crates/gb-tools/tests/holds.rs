@@ -880,6 +880,103 @@ fn whole_loop_turn_hold_preserves_travel_on_a_different_rig() {
     assert!((c.row[0]["finalTurnErrorDegrees"].as_f64().unwrap()-m.facing).abs()<0.02);
 }
 
+
+/// Compare the combined export to the same authored clips with one hold
+/// at a time. Include the exact baked keys, their midpoints and the free
+/// interval, not just the solver report.
+fn separated_hold_control(mut r: Value, windows: &[[f64;2]], ramp: f64,
+    phase: bool, tip: &str, guide: &str, first_caps: Option<[f64;2]>) {
+    let original=r["motion"]["clips"]["grip"].clone();
+    let mut holds=vec![];
+    for (i,[a,b]) in windows.iter().copied().enumerate() {
+        let mut op=original["ops"][0].clone();
+        op["id"]=json!(format!("h{i}"));op["start"]=json!(a);
+        op["end"]=json!(b);op["ramp"]=json!(ramp);holds.push(op);
+    }
+    let mut names=vec!["many".to_owned(),"free".to_owned()];
+    for i in 0..holds.len(){names.push(format!("alone_{i}"));}
+    let mut many=original.clone();many["ops"]=json!(holds);
+    let mut free=original.clone();free["ops"]=json!([]);
+    r["motion"]["clips"]=json!({"many":many,"free":free});
+    for (i,op) in holds.iter().enumerate() {
+        let mut c=original.clone();c["ops"]=json!([op]);
+        r["motion"]["clips"][&names[i+2]]=c;
+    }
+    r["motion"]["include"]=json!(names);
+    let refs=names.iter().map(String::as_str).collect::<Vec<_>>();
+    let c=build_named(r,&refs).unwrap();
+    let g=&c[0].glb.glb;
+    let a=g.json["animations"].as_array().unwrap().iter().find(|a|a["name"]=="many").unwrap();
+    let keys=a["samplers"].as_array().unwrap().iter().map(|s|g.read(s["input"].as_u64().unwrap()as usize).unwrap().0)
+        .max_by_key(Vec::len).unwrap();
+    let duration=*keys.last().unwrap();
+    let clock=if phase{duration}else{1.};
+    let all_times=keys.iter().copied().chain(keys.windows(2).map(|w|(w[0]+w[1])*0.5)).collect::<Vec<_>>();
+    for t in all_times.iter().copied() {
+        let active=windows.iter().position(|&[a,b]|a*clock<t+1e-7 && t<b*clock+1e-7);
+        // At a shared endpoint, both zero-strength ramps give the same pose.
+        let other=&c[active.map_or(1,|j|j+2)];
+        let a=c[0].glb.joint_transforms(Some("many"),t).unwrap();
+        let b=other.glb.joint_transforms(Some(&other.name),t).unwrap();
+        for (a,b) in a.iter().zip(&b) {
+            assert_eq!(a.name,b.name);
+            assert!(len(sub(a.position,b.position))<1e-6 && axis_angle(a.basis,b.basis)<0.0001,
+                "combined hold differs from {} at {t}: {}",other.name,a.name);
+        }
+    }
+    assert_eq!(c[0].row.len(),holds.len());
+    for (i,[a,b]) in windows.iter().copied().enumerate(){
+        assert_eq!(c[0].row[i],c[i+2].row[0],"hold report mismatch");
+        if phase {assert_eq!(c[0].row[i]["phase"],true);}
+        let anchor=keys.iter().copied().min_by(|x,y|(x-a*clock).abs().total_cmp(&(y-a*clock).abs())).unwrap();
+        let initial=relative_axes(c[1].at(tip,anchor).1,c[1].at(guide,anchor).1);
+        let rest=c[0].glb.joint_transforms(None,0.).unwrap();
+        let get=|n:&str|rest.iter().find(|j|j.name==n).unwrap();
+        let delta=sub(get(tip).position,get(guide).position);
+        let offset=get(guide).basis.map(|v|dot(delta,norm(v)));
+        let mut max_point=0f64;let mut max_angle=0f64;
+        for t in all_times.iter().copied().filter(|&t|t>=(a+ramp)*clock-1e-7&&t<=(b-ramp)*clock+1e-7) {
+            let (p,q)=c[0].at(tip,t);let (g,axes)=c[0].at(guide,t);
+            let wanted=add(g,(0..3).fold([0.;3],|p,j|add(p,scale(norm(axes[j]),offset[j]))));
+            max_point=max_point.max(len(sub(p,wanted)));
+            max_angle=max_angle.max(axis_angle(initial,relative_axes(q,axes)));
+        }
+        if i==0 {if let Some([point,face])=first_caps {
+            assert!(max_point<point&&max_angle<face,"first hold error {max_point}m, {max_angle}deg");
+        }}
+    }
+}
+
+#[test]
+fn independent_arm_holds_keep_each_firm_repair() {
+    let r=biped_hold_recipe(true,[-65.,65.,65.,-15.]);
+    separated_hold_control(r.clone(),&[[0.1,0.9],[1.1,1.9]],0.1,false,
+        "arm_end_L","guide_L",Some([0.0005,8.]));
+    separated_hold_control(r,&[[0.1,0.55],[0.75,1.25],[1.45,1.9]],0.1,false,
+        "arm_end_L","guide_L",None);
+}
+
+#[test]
+fn independent_foot_holds_keep_each_firm_repair() {
+    let mut r=tight_turn_recipe([0.,40.,0.]);
+    r["motion"]["clips"]["grip"]["loop"]=json!(true);
+    separated_hold_control(r.clone(),&[[0.1,0.9],[1.1,1.9]],0.1,false,
+        "fore_paw_L","guide",Some([0.00025,5.]));
+    separated_hold_control(r.clone(),&[[0.1,1.],[1.,1.9]],0.1,false,
+        "fore_paw_L","guide",None);
+    let clip=&mut r["motion"]["clips"]["grip"];
+    let mut tracks=clip.as_object_mut().unwrap().shift_remove("tracks").unwrap();
+    for rows in tracks.as_object_mut().unwrap().values_mut() {
+        for row in rows.as_array_mut().unwrap() {row[0]=json!(row[0].as_f64().unwrap()/2.);}
+    }
+    for key in ["length","from","loop"] {clip.as_object_mut().unwrap().shift_remove(key);}
+    clip["overlay"]=tracks;
+    clip["supportSchedule"]=json!({"groups":[["fore_L"],["hind_R"],["fore_R"],["hind_L"]],
+        "touchdownPhases":[0.,0.25,0.5,0.75],"duty":0.75,"period":2.,"stride":0.14,"footRoll":0.});
+    separated_hold_control(r,&[[0.05,0.45],[0.55,0.95]],0.05,true,
+        "fore_paw_L","guide",None);
+}
+
 #[test]
 fn ramped_firm_biped_repairs_between_keys_and_respects_mirrored_copy() {
     let mut r=biped_firm_recipe();

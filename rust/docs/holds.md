@@ -33,7 +33,10 @@ The finished clip's position is measured at keys and between them.
 or ramps leaving no firm window, give `partialHolds` (unmeasured, no failure).
 At 30 fps (default), firm times between keys include the neighbouring key
 on either side; `firmKeys` lists actual seconds. Align boundaries to keys
-for exact timing. Loop-end holds must also be present at the start.
+for exact timing. Loop-end holds must also be present at the start. To keep
+one hold inside a loop, author the clip starting in its free interval; for a
+planted foot, [plant and release events](motion-fit.md#a-planted-support-across-a-periodic-seam)
+can cross the restart.
 On an in-place walk, `scene` moves with the body.
 
 `holdGapsM` measures skin-to-skin distance in metres (0 = touch or overlap),

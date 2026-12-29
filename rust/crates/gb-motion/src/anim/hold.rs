@@ -392,7 +392,7 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
 /// A missed firm span may contain multiple incompatible
 /// local minima. Compare complete temporal candidates on the same actual
 /// interpolated hold samples, not a separate winner at each frame.
-/// Partial keys outside the firm bracket, rivals and the point-only solve stay unchanged.
+/// Partial keys outside the firm bracket, other holds and the point-only solve stay unchanged.
 #[allow(clippy::too_many_arguments)]
 fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option<usize>],
     intents: &[&JointIntent], goals: &[Option<Goal>], duration: f64, period: f64, looped: bool,
@@ -839,8 +839,33 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
         let outcome= Solved { op: i, facing, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked };
-        if missed && rivals.is_empty() && h.patch.is_none() && rig.links.led_by(&h.bones).is_empty() {
-            retry_facing_span(rig,h,&outcome,parents,&intents,&goals,duration,period,looped,quats,trans,scales,shapes);
+        if missed && h.patch.is_none() && rig.links.led_by(&h.bones).is_empty() {
+            // The retry changes only firm keys and consults their immediate
+            // neighbors. Sharing a chain at a different time is harmless,
+            // but a rival influencing that neighborhood must keep the
+            // original solve. Include its rounded anchor and bracket
+            // extensions, even where the authored envelope is zero.
+            let isolated = rivals.is_empty() || goals.iter().position(Option::is_some).is_some_and(|first| {
+                let last = goals.iter().rposition(Option::is_some).unwrap();
+                let a = first.saturating_sub(1);
+                let b = (last + 1).min(frames);
+                !rivals.iter().any(|&j| {
+                    let rival = &ops.ops[j];
+                    let anchor = ((rival.start / period * frames as f64).round() as usize).min(frames);
+                    (a..=b).contains(&anchor)
+                        || (a.saturating_sub(1)..=(b + 1).min(frames)).any(|f| {
+                            rival.envelope(period * f as f64 / frames as f64, ops.phase) > 0.
+                        })
+                        || firm_spans(rival, ops.phase, duration).iter().any(|&(s, e)| {
+                            let lo = (s / key + 1e-6).floor() as usize;
+                            let hi = ((e / key - 1e-6).ceil() as usize).min(frames);
+                            lo <= b && hi >= a
+                        })
+                })
+            });
+            if isolated {
+                retry_facing_span(rig,h,&outcome,parents,&intents,&goals,duration,period,looped,quats,trans,scales,shapes);
+            }
         }
         solved.push(outcome);
     }

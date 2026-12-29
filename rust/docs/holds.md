@@ -14,9 +14,9 @@ runs after other ops and springs; later refinement and copies can change the exp
 | Key | Meaning |
 | --- | --- |
 | `limb` or `bone` | A limb that turns its joints to keep its grip, or one bone carried rigidly, such as a prop. |
-| `to` | `bone:NAME`, a limb key for that limb's end, `skin:PART` or `skin` for a [surface](#hold-onto-skin), or `scene` for a fixed place in the clip. |
-| `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. Rows of `[time, x, y, z]` [slide](#slide-a-grip) it. |
-| `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position, or a leg's sole when it holds skin. |
+| `to` | `bone:NAME`, a limb key for that limb's end, `skin:PART` or `skin` for a [surface](#hold-onto-skin), `scene` for a fixed place in the clip, or `scene:NAME` for a finite [scene object](motion-environment.md#hold-directly-onto-an-object). |
+| `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. Rows of `[time, x, y, z]` [slide](#slide-a-grip) it. For `scene:NAME`, give `{"face":"+y","point":[0,0]}` instead. |
+| `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position, or a leg's sole when it holds skin or a finite scene object. |
 | `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
 | `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 

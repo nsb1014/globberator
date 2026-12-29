@@ -542,6 +542,7 @@ fn ccd(rig: &AnimRig, li: usize, target: V3, iterations: usize) -> (Vec<(usize, 
 pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value, phase: bool, length: f64, looped: bool) -> Result<Option<Compiled>> {
     let Some(rows) = spec.get("ops") else { return Ok(None) };
     let rows = rows.as_array().with_context(|| format!("motion.clips.{clip}.ops: expected an array"))?;
+    let scene=crate::environment::Environment::new(clip,spec)?;
     let mut ops: Vec<Op> = vec![];
     let mut diagnostics = vec![];
     let mut clamps = vec![];
@@ -785,9 +786,9 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     (None, Some(b)) => (None, vec![bone("bone", b)?]),
                     _ => bail!("{path}: name either a limb that grips or a bone that is carried"),
                 };
-                let to = match j::s(r, "to").with_context(|| format!("{path}.to: expected \"scene\", \"skin\", \"skin:PART\", \"bone:NAME\" or a limb key"))? {
+                let to = match j::s(r, "to").with_context(|| format!("{path}.to: expected \"scene\", \"scene:NAME\", \"skin\", \"skin:PART\", \"bone:NAME\" or a limb key"))? {
                     "scene" => None,
-                    s if s == "skin" || s.starts_with("skin:") => None,
+                    s if s == "skin" || s.starts_with("skin:") || s.starts_with("scene:") => None,
                     b if b.starts_with("bone:") => Some(bone("to", b)?),
                     l => Some(*rig.limbs[limb("to", l)?].bones.last().unwrap()),
                 };
@@ -804,7 +805,11 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     (Some(s), Some(k)) => Some(super::skin::Patch::new(k, s.strip_prefix("skin:").unwrap_or(""), &bones, parents, gap.unwrap_or(0.)).with_context(|| format!("{path}.to"))?),
                     _ => None,
                 };
-                let at = r.get("at").map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()))).transpose().with_context(|| format!("{path}.at"))?;
+                let target=j::s(r,"to").and_then(|s|s.strip_prefix("scene:")).map(|id| {
+                    ensure!(!phase,"{path}: author a direct timed scene hold");
+                    crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit)
+                }).transpose()?;
+                let at = r.get("at").filter(|_|target.is_none()).map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()))).transpose().with_context(|| format!("{path}.at"))?;
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };
@@ -821,7 +826,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 }
                 label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
                 locks.extend(&bones);
-                hold = Some(super::hold::Hold { limb: li, bones, to, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });
+                hold = Some(super::hold::Hold { limb: li, bones, to, target, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });
             }
             "settle" => {
                 ensure!(!rig.pads.is_empty(), "{path}: a body settles onto its pads, and the recipe has none; add pads: {{\"belly\": {{\"depth\": 0.04}}}}");

@@ -1115,3 +1115,228 @@ fn four_hard_held_feet_keep_root_and_partial_pose_and_repair_legal_islands() {
         }
     }
 }
+
+#[test]
+fn direct_scene_holds_follow_finite_perch_in_export() {
+    let mut r=recipe(json!([]),json!({"loop":false,"ground":false}));
+    r["scale"]=json!({"metersPerUnit":0.5});
+    let rest=build(r.clone()).unwrap();
+    let left=rest.rest("arm_end_L");
+    let right=rest.rest("arm_end_R");
+    let middle=scale(add(left,right),0.5);
+    let radius=0.01;
+    let origin=add(middle,[0.,-radius,0.]);
+    let c=&mut r["motion"]["clips"]["grip"];
+    c["tracks"]=json!({});
+    c["rootMotion"]=json!([[0,0,0,0,0],[1,0.12,0.025,0.4,30],[2,0.22,0.04,0.8,60]]);
+    // Follow the authored world journey, with independent small relative
+    // motion so a hold still has work to do. Root displacement is tens of
+    // centimetres, far beyond the measured tolerance.
+    let journey_recipe=Recipe::from_value(r.clone()).unwrap();
+    let journey_asset=gb_rig::assemble(&journey_recipe,&Default::default()).unwrap();
+    let journey=gb_motion::quadruped::build_clips(&journey_asset,&journey_recipe,None).unwrap();
+    let keys:Vec<Value>=(0..=60).map(|i|{
+        let t=i as f64/30.;
+        let (q,p)=gb_motion::loose::authored_root_at(&journey[0],t).unwrap();
+        let front=quat_rotate(q,[0.,0.,1.]);
+        let yaw=front[0].atan2(front[2]).to_degrees();
+        let bump=(std::f64::consts::PI*t/2.).sin();
+        let position=add(scale(p,0.5),quat_rotate(q,add(origin,[0.005*bump,0.005*bump,0.005*bump])));
+        json!({"time":t,"position":position,"rotation":[0,yaw+2.*bump,-90.+2.*bump]})
+    }).collect();
+    let pose=json!({"shape":{"type":"cylinder","radius":radius,"height":1.},"keys":keys});
+    let c=&mut r["motion"]["clips"]["grip"];
+    c["scene"]=json!({"objects":{"perch":pose},"probes":[
+        {"joint":"arm_end_L","object":"perch","face":"side","point":[std::f64::consts::PI,left[0]-middle[0]],"start":0.4,"end":1.6},
+        {"joint":"arm_end_R","object":"perch","face":"side","point":[std::f64::consts::PI,right[0]-middle[0]],"start":0.4,"end":1.6}
+    ]});
+    c["ops"]=json!([
+        {"id":"left","op":"hold","limb":"arm_L","to":"scene:perch","at":{"face":"side","point":[std::f64::consts::PI,left[0]-middle[0]]},"start":0.2,"end":1.8,"ramp":0.2,"turn":true},
+        {"id":"right","op":"hold","limb":"arm_R","to":"scene:perch","at":{"face":"side","point":[std::f64::consts::PI,right[0]-middle[0]]},"start":0.2,"end":1.8,"ramp":0.2,"turn":true}]);
+    let scene=gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    let perch=&scene["grip"].objects["perch"];
+    let parsed=Recipe::from_value(r.clone()).unwrap();
+    let asset=gb_rig::assemble(&parsed,&Default::default()).unwrap();
+    let raw=gb_motion::quadruped::build_clips(&asset,&parsed,None).unwrap();
+    let local_clip=&raw[0];
+    let result=build(r.clone()).unwrap();
+    assert_eq!(result.glb.glb.json["meshes"].as_array().unwrap().len(),3);
+    assert!(!result.glb.glb.json.to_string().contains("perch"),"scene leaked into GLB");
+    assert_eq!(result.glb.glb.json["nodes"].as_array().unwrap().len(),rest.glb.glb.json["nodes"].as_array().unwrap().len());
+    for (hand, initial,row) in [("arm_end_L",left,&result.row[0]),("arm_end_R",right,&result.row[1])] {
+        let (p,_,_)=perch.shape.surface("side",[std::f64::consts::PI,initial[0]-middle[0]]).unwrap();
+        let mut max_gap=0f64;
+        let mut omitted_travel_gap=0f64;
+        for f in 24..=96 {
+            let t=f as f64/60.;
+            let (q,v)=perch.pose(t);
+            let target=add(v,quat_rotate(q,p));
+            let (mat,positions)=gb_motion::skinning::pose_at(&asset,Some(local_clip),t);
+            let index=asset.bone_index[hand];
+            let (rq,rt)=gb_motion::loose::authored_root_at(local_clip,t).unwrap();
+            let baked=scale(add(quat_rotate(rq,positions[index]),rt),0.5);
+            let (actual,basis)=result.at(hand,t);
+            assert!(len(sub(baked,actual))<1e-6,"root applied twice or omitted");
+            for axis in 0..3 {
+                let local=mat[index][axis*3..axis*3+3].try_into().unwrap();
+                assert!(len(sub(quat_rotate(rq,local),basis[axis]))<1e-5);
+            }
+            assert!(len(sub(positions[index],scale(quat_rotate(quat_conj(rq),sub(target,scale(rt,0.5))),2.)))<0.006);
+            let gap=len(sub(actual,target));
+            omitted_travel_gap=omitted_travel_gap.max(len(sub(scale(positions[index],0.5),target)));
+            max_gap=max_gap.max(gap);
+        }
+        eprintln!("{hand}: max gap {max_gap}m, omit-travel red gap {omitted_travel_gap}m, report {row}");
+        assert!(omitted_travel_gap>0.1,"travel omitted could pass");
+        assert!(max_gap<0.003,"{hand}: {max_gap} {row}");
+        assert_eq!(row["reached"],true,"{row}");
+        assert!(row["finalTurnErrorDegrees"].as_f64().unwrap()<1.,"{row}");
+        assert!((row["maxError"].as_f64().unwrap()*0.5-max_gap).abs()<0.0003,"{row}");
+    }
+    let audit=gb_tools::environment::audit(&result.glb,&parsed,"grip").unwrap();
+    assert_eq!(audit["ground"],false);
+    let summary=gb_tools::environment::summary(&audit);
+    assert_eq!(summary["rows"].as_array().unwrap().len(),3);
+    for probe in summary["probes"].as_array().unwrap(){
+        eprintln!("actual exported probe {probe}");
+        assert!(probe["worstNormalGapMetres"].as_f64().unwrap().abs()<0.003);
+        assert!(probe["maxStepSlipMetres"].as_f64().unwrap()<0.003);
+    }
+    // Actual GLB red control: remove travel but keep the moving finite
+    // object and the same authored holds. It must miss, not silently pass.
+    let mut no_travel=r.clone();
+    no_travel["motion"]["clips"]["grip"].as_object_mut().unwrap().shift_remove("rootMotion");
+    let red=build(no_travel).unwrap();
+    let (p,_,_)=perch.shape.surface("side",[std::f64::consts::PI,left[0]-middle[0]]).unwrap();
+    let t=1.6;
+    let (q,v)=perch.pose(t);
+    let red_gap=len(sub(red.at("arm_end_L",t).0,add(v,quat_rotate(q,p))));
+    eprintln!("no-travel actual GLB red gap {red_gap}m, report {}",red.row[0]);
+    assert!(red_gap>0.05 && red.row[0]["reached"]==false,"removed travel did not cause a substantial miss");
+    let mut invalid=r.clone();
+    invalid["motion"]["clips"]["grip"]["ops"][0]["to"]=json!("scene:wrong");
+    let err=build(invalid).err().unwrap().to_string();
+    assert!(err.contains("perch")&&err.contains("wrong"),"{err}");
+    r["motion"]["clips"]["grip"]["ops"][0]["at"]["point"]=json!([0,100]);
+    assert!(build(r).is_err());
+}
+
+#[test]
+fn direct_scene_hold_static_tilt_and_ground_range() {
+    let mut r=recipe(json!([]),json!({"loop":false,"ground":[[0.,1.]]}));
+    r["scale"]=json!({"metersPerUnit":0.5});
+    let rest=build(r.clone()).unwrap();
+    let hand=rest.rest("arm_end_L");
+    let q=quat_axis_angle([1.,0.,0.],10f64.to_radians());
+    let origin=sub(hand,quat_rotate(q,[0.,0.02,0.]));
+    let c=&mut r["motion"]["clips"]["grip"];
+    c["tracks"]=json!({});
+    c["rootMotion"]=json!([[0,0,0,0,0],[1,0,0,0.005,0],[2,0,-0.01,0.012,0]]);
+    c["scene"]=json!({"objects":{
+        "slope":{"shape":{"type":"box","size":[0.1,0.04,0.1]},"keys":[{"time":0,"position":origin,"rotation":[10,0,0]}]},
+        "step":{"shape":{"type":"box","size":[0.1,0.04,0.1]},"keys":[{"time":0,"position":[0.,-0.08,0.2]}]}
+    }});
+    c["ops"]=json!([{"op":"hold","limb":"arm_L","to":"scene:slope",
+        "at":{"face":"+y","point":[0,0]},"end":2,"turn":true}]);
+    let result=build(r.clone()).unwrap();
+    assert_eq!(result.row[0]["reached"],true,"{}",result.row[0]);
+    let mut gap=0f64;
+    for i in 0..=120 {gap=gap.max(len(sub(result.at("arm_end_L",i as f64/60.).0,hand)));}
+    assert!(gap<0.003,"static slope max gap {gap}");
+    eprintln!("static slope max gap {gap}m");
+    let audit=gb_tools::environment::audit(&result.glb,&Recipe::from_value(r.clone()).unwrap(),"grip").unwrap();
+    assert_eq!(audit["ground"],json!([[0.,1.]]));
+    assert_eq!(gb_tools::environment::summary(&audit)["rows"].as_array().unwrap().len(),6);
+    assert!(result.at("root",2.).0[1]<0.);
+
+    // A common rigid world translation/yaw of the subject and scene
+    // leaves the solved local grip invariant once the new journey arrives.
+    let mut invariant=r.clone();
+    invariant["motion"]["clips"]["grip"]["ground"]=json!(false);
+    invariant["motion"]["clips"]["grip"].as_object_mut().unwrap().shift_remove("rootMotion");
+    invariant["motion"]["clips"]["grip"]["ops"][0]["start"]=json!(0.5);
+    invariant["motion"]["clips"]["grip"]["ops"][0]["end"]=json!(1.5);
+    invariant["motion"]["clips"]["grip"]["ops"][0]["ramp"]=json!(0.1);
+    let local=build(invariant.clone()).unwrap();
+    let yaw=35.;
+    let q=quat_axis_angle([0.,1.,0.],35f64.to_radians());
+    let delta=[0.08,-0.04,0.1];
+    let d=scale(delta,2.);
+    invariant["motion"]["clips"]["grip"]["rootMotion"]=json!([[0,0,0,0,0],[0.25,d[0],d[1],d[2],yaw],[2,d[0],d[1],d[2],yaw]]);
+    invariant["motion"]["clips"]["grip"]["scene"]["objects"]["slope"]["keys"][0]=json!({
+        "time":0,"position":add(quat_rotate(q,origin),delta),"rotation":[10,yaw,0]});
+    let global=build(invariant).unwrap();
+    let mut invariance=0f64;
+    for i in 36..=84 {
+        let t=i as f64/60.;
+        let (p,b)=local.at("arm_end_L",t);
+        let (w,bb)=global.at("arm_end_L",t);
+        invariance=invariance.max(len(sub(w,add(quat_rotate(q,p),delta))));
+        assert!((0..3).all(|axis|len(sub(bb[axis],quat_rotate(q,b[axis])))<1e-4));
+    }
+    assert!(invariance<1e-5,"common world-frame gap {invariance}");
+    eprintln!("common translate+yaw actual GLB max gap {invariance}m");
+    // A later authored correction must not inherit the earlier solver's
+    // successful result: measure the final exported pose independently.
+    let mut corrected=r.clone();
+    corrected["motion"]["corrections"]=json!([{"id":"move-after-solve","clip":"grip",
+        "bones":{"arm_0_L":[[0,0,0,0],[1,0,8,0],[2,0,0,0]]}}]);
+    let final_pose=build(corrected).unwrap();
+    let final_gap=(0..=120).map(|i|len(sub(final_pose.at("arm_end_L",i as f64/60.).0,hand))).fold(0.,f64::max);
+    eprintln!("corrected scene hold final gap {final_gap}m, {}",final_pose.row[0]);
+    assert!(final_gap>0.003);
+    assert_eq!(final_pose.row[0]["reached"],false);
+    assert!((final_pose.row[0]["maxError"].as_f64().unwrap()*0.5-final_gap).abs()<1e-5);
+    for spec in [
+        json!({"copy":"grip"}),
+        json!({"copy":"grip","mirror":true}),
+        json!({"copy":"grip","speed":2}),
+        json!({"blend":["grip","other"],"weight":0.5}),
+    ] {
+        let mut bad=r.clone();
+        bad["motion"]["clips"]["later"]=spec;
+        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err().to_string();
+        assert!(err.contains("later")&&err.contains("directly"),"{err}");
+    }
+}
+
+#[test]
+fn direct_scene_hold_leg_defaults_to_actual_sole_on_step() {
+    let mut r=bodies::walker("step_sole");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["limbs"].as_array_mut().unwrap().truncate(1);
+    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}}}});
+    let rest=build(r.clone()).unwrap();
+    let sole=rest.rest("socket_fore_L");
+    let end=rest.rest("fore_paw_L");
+    let height=0.08;
+    assert!(end[1]-sole[1]>0.02,"fixture needs physical sole below end joint");
+    let c=&mut r["motion"]["clips"]["grip"];
+    // Raise the body only halfway; an actual foot still needs to bend up
+    // onto the step, rather than merely being carried to the top.
+    let raise=height*0.5/rest.scale;
+    c["rootMotion"]=json!([[0,0,0,0,0],[0.25,0,raise,0,0],[1,0,raise,0,0]]);
+    c["scene"]=json!({"objects":{"step":{"shape":{"type":"box","size":[0.10,height,0.16]},
+        "keys":[{"time":0,"position":[sole[0],height/2.,sole[2]]}]}}});
+    c["ops"]=json!([{"op":"hold","limb":"fore_L","to":"scene:step","at":{"face":"+y","point":[0,0]},
+        "start":0.4,"end":1,"turn":true}]);
+    let lowest=|c:&Clip| (24..=60).flat_map(|f|{
+        let posed=c.glb.scene(0,Some("grip"),f as f64/60.,false).unwrap();
+        posed.meshes.into_iter().flat_map(|m|m.positions.chunks_exact(3).filter(|p|
+            (p[0] as f64-sole[0]).abs()<0.05 && (p[2] as f64-sole[2]).abs()<0.08)
+            .map(|p|p[1] as f64).collect::<Vec<_>>()).collect::<Vec<_>>()
+    }).fold(f64::INFINITY,f64::min);
+    let held=build(r.clone()).unwrap();
+    let low=lowest(&held);
+    eprintln!("no-point step sole: lowest skin {low}m, top {height}m, report {}",held.row[0]);
+    assert!((low-height).abs()<0.003,"physical skin missed scene top: {low} vs {height}");
+    assert_eq!(held.row[0]["reached"],true);
+    // The explicit end-pivot point reproduces the old default, which
+    // falsely reports reaching while the actual exported foot sinks.
+    r["motion"]["clips"]["grip"]["ops"][0]["point"]=json!(scale(end,2.));
+    let old=build(r).unwrap();
+    let sunk=lowest(&old);
+    eprintln!("explicit end-joint red control: lowest skin {sunk}m, sunk {}m, report {}",height-sunk,old.row[0]);
+    assert!(height-sunk>0.02,"red control did not sink");
+    assert_eq!(old.row[0]["reached"],true);
+}

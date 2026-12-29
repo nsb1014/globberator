@@ -97,9 +97,10 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
         let lasts = own["lasts"].as_f64().unwrap_or(0.0);
         let path: Vec<(f64, [(usize, f64); 3])> = rows(&own["path"]);
         let aim: Vec<(f64, V3)> = rows(&own["aim"]);
+        let scene_target:Option<crate::environment::Target>=serde_json::from_value(own["sceneTarget"].clone()).ok();
         let (Some(end), Some(grip)) = (h["by"].as_str().and_then(|b| asset.bone_index.get(b).copied()), j::v3(&own["grip"])) else { miss.lost = Some("its bone has no partner on the other side".into()); out.push(miss); continue };
         let to = own["to"].as_str().map(|b| asset.bone_index.get(b).copied());
-        if path.is_empty() && (aim.is_empty() || to == Some(None)) { miss.lost = Some("what it holds has no partner on the other side".into()); out.push(miss); continue; }
+        if path.is_empty() && scene_target.is_none() && (aim.is_empty() || to == Some(None)) { miss.lost = Some("what it holds has no partner on the other side".into()); out.push(miss); continue; }
         // The skin that it is on, and where. In a mirror image that is the nearest skin to the place opposite.
         let on = if path.is_empty() { None } else {
             let name = h["holds"].as_str().and_then(|s| s.strip_prefix("skin")).unwrap_or("").trim_start_matches(':');
@@ -151,6 +152,7 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
             let hand = point(&world[end], grip);
             let s = source(&clock, lasts, t);
             let goal = |bones: Vec<World>, all: bool| -> (V3, Quat, bool) {
+                if let Some(target)=&scene_target {return target.goal(s);}
                 let Some((from, way, patch)) = &on else {
                     let (a, b, u) = between(&aim, s);
                     let p = lerp3(*a, *b, u);
@@ -250,7 +252,9 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
                 h["reason"] = json!(if m.copy { format!("shape {shape} moves the skin under the grip at another moment than in the clip that this copies, because skin gives way in seconds and the copy has other times; give the hold a clip of its own, or keep nearer to the speed of the source") } else { format!("shape {shape} still moves the skin under the grip after the hold is solved twice, because the hold changes what moves it; hold a place it leaves alone") });
             } else {
                 h["code"] = json!("motion.holdOutOfReach");
-                h["reason"] = json!("a glide or a link that comes after the hold moves it off; hold something that they leave alone");
+                h["reason"] = if h[SKIN]["sceneTarget"].is_object() {
+                    json!("a correction or refinement after the hold moves the grip off the scene target; inspect the final pose and revise that motion")
+                } else {json!("a glide or a link that comes after the hold moves it off; hold something that they leave alone")};
             }
         }
     }

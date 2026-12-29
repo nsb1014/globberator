@@ -353,6 +353,7 @@ fn route_clip(an: &Animator, _recipe: &Recipe, name: &str, raw: &Value) -> Resul
         return Ok(Route { engine: "animator", reason: "support groups", spec: Some(spec), support_schedule: Some(gait), diagnostics });
     }
     let mut spec = raw.clone();
-    if let Some(fields) = spec.as_object_mut() { fields.shift_remove("scene"); }
+    let direct_scene_hold=raw["ops"].as_array().into_iter().flatten().any(|op|op["op"]=="hold"&&op["to"].as_str().is_some_and(|t|t.starts_with("scene:")));
+    if !direct_scene_hold {if let Some(fields) = spec.as_object_mut() { fields.shift_remove("scene"); }}
     Ok(Route { engine: "animator", reason: "authored tracks", spec: Some(spec), support_schedule: None, diagnostics: vec![] })
 }

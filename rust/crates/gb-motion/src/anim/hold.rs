@@ -16,6 +16,7 @@ pub struct Hold {
     pub bones: Vec<usize>,
     /// The bone held onto. None is the scene, or the skin.
     pub to: Option<usize>,
+    pub(super) target: Option<crate::environment::Target>,
     /// `skin` or `skin:PART` as written, and the skin itself once there is one.
     pub skin: Option<String>,
     pub patch: Option<Patch>,
@@ -113,12 +114,12 @@ impl Hold {
     /// The region of what holds.
     fn own<'a>(&self, rig: &'a AnimRig) -> &'a str { self.limb.map_or_else(|| rig.names[*self.bones.last().unwrap()].as_str(), |l| rig.limbs[l].key.as_str()) }
 
-    /// The gripping point, from the last bone. On skin, a leg stands on its sole.
+    /// The gripping point, from the last bone. On skin or a finite scene object, a leg stands on its sole.
     fn grip(&self, rig: &AnimRig) -> V3 {
         let end = *self.bones.last().unwrap();
         match (self.point, self.limb) {
             (Some(p), _) => sub(p, rig.rest[end]),
-            (None, Some(li)) if self.skin.is_some() && rig.limbs[li].role == "leg" => rig.limbs[li].sole_local,
+            (None, Some(li)) if (self.skin.is_some() || self.target.is_some()) && rig.limbs[li].role == "leg" => rig.limbs[li].sole_local,
             _ => [0.; 3],
         }
     }
@@ -127,6 +128,7 @@ impl Hold {
     /// `path` has the places on the skin already looked up. False when the skin has no clear side there.
     #[allow(clippy::too_many_arguments)]
     fn goal(&self, rig: &AnimRig, place: Place, from: Option<&Spot>, path: &[(f64, Spot)], pose: &PoseMut, parents: &[Option<usize>], t: f64, shapes: &[(usize, f64)]) -> (V3, Quat, bool) {
+        if let Some(target)=&self.target {return target.goal(t);}
         if let (Some(patch), Some(from)) = (&self.patch, from) {
             let spot = match place { Place::Skin(s) => s, _ => {
                 let i = path.partition_point(|p| p.0 < t - 1e-9);
@@ -893,7 +895,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
         let (off, when, keys, unsure, _, _, _) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()), false);
-        let mut row = json!({"id": op.id, "holds": h.skin.as_deref().unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
+        let mut row = json!({"id": op.id, "holds": h.target.as_ref().map(|t|t.name.as_str()).or(h.skin.as_deref()).unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
         if h.patch.is_some() { row["rides"] = json!(s.rides.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>()); }
@@ -920,12 +922,13 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         };
         // The place on a bone, in its own axes, or in the scene. A slide has one for each key and between.
         let aim: Vec<(f64, V3)> = match s.place {
-            _ if h.patch.is_some() => vec![],
+            _ if h.patch.is_some() || h.target.is_some() => vec![],
             Place::Fixed(p) => vec![(0., p)],
             _ => { let n = 2 * (quats.len() - 1); (0..=n).map(|f| { let t = f as f64 / n as f64; let p = h.at.as_ref().unwrap().at(t * period); (t * duration, h.to.map_or(p, |b| sub(p, rig.rest[b]))) }).collect() }
         };
         row[crate::follow::SKIN] = json!({"length": s.length, "path": path, "from": s.from.map(|p| p.corners), "gap": h.patch.as_ref().map_or(0., |p| p.gap), "aim": aim,
             "to": h.to.map(|b| &rig.names[b]), "spans": s.spans, "own": h.own(rig), "grip": s.grip, "turn": h.turn, "facing": (h.turn || h.limb.is_none()).then_some(s.facing)});
+        if let Some(target)=&h.target {row[crate::follow::SKIN]["sceneTarget"]=json!(target);}
         // Seconds, also where the op's own times are phases of a base clip.
         row["firmAt"] = json!(round_dp(firm, 6));
         row["firmKeys"] = json!(s.baked);

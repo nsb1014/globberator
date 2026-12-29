@@ -258,7 +258,7 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         };
         let tracks = spec.get("base").is_none();
         let base = if tracks { "rest" } else { "walk" };
-        inputs.take(&["ops", "ground", "drift"]);
+        inputs.take(&["ops", "ground", "drift", "scene"]);
         if tracks { inputs.take(&["tracks", "from", "length", "loop", "rootMotion"]); }
         else { inputs.take(&["style", "overlay", "base"]); }
         let reason = route.reason;

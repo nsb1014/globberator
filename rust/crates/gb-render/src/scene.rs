@@ -178,6 +178,11 @@ impl GlbAsset {
     pub fn mesh_nodes(&self) -> Vec<(usize, String)> {
         self.glb.json["nodes"].as_array().into_iter().flatten().enumerate().filter(|(_, n)| n.get("mesh").is_some()).map(|(i, n)| (i, n["name"].as_str().unwrap_or("").to_string())).collect()
     }
+    /// Authored loop intent, if explicitly marked in the animation metadata.
+    pub fn animation_loops(&self, name: &str) -> Option<bool> {
+        let a = self.glb.json["animations"].as_array()?.iter().find(|a| a["name"] == name)?;
+        a["extras"]["globberator"]["loop"].as_bool()
+    }
     pub fn animation_duration(&self, name: &str) -> Option<f64> {
         let a = self.glb.json["animations"].as_array()?.iter().find(|a| a["name"] == name)?;
         let mut d = 0f64;

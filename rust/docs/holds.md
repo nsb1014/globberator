@@ -17,7 +17,7 @@ runs after other ops and springs; later refinement and copies can change the exp
 | `to` | `bone:NAME`, a limb key for that limb's end, `skin:PART` or `skin` for a [surface](#hold-onto-skin), `scene` for a fixed place in the clip, or `scene:NAME` for a finite [scene object](motion-environment.md#hold-directly-onto-an-object). |
 | `at` | The place held, as a rest-frame point. Left out, it is wherever the grip is when the hold starts. Rows of `[time, x, y, z]` [slide](#slide-a-grip) it. For `scene:NAME`, give `{"face":"+y","point":[0,0]}` instead. |
 | `point` | The gripping point on the limb's last bone or on the carried bone, as a rest-frame point. The default is that bone's own position, or a leg's sole when it holds skin or a finite scene object. |
-| `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. |
+| `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. For a leg on a finite scene object, `"sole"` additionally aligns the rest sole with the face on attachment, preserving the projected heading, within the same joint limits. That is also the default if both `turn` and `point` are omitted; explicit `true`, `false` or a custom `point` (without `turn`) keeps authored orientation intent. |
 | `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 
 A prop is a part with `"joint":true`. Animate it and let both hands
@@ -91,7 +91,7 @@ for a grip that already coincides when the hold starts. To maintain a flat
 planted sole while the body moves or roll the foot on purpose, choose the
 initial sole facing, use its measured sole as `point`, and animate the
 helper accordingly. A scene hold with `turn:true` instead keeps the initial
-scene-relative orientation.
+scene-relative orientation. With a named finite object, `turn:"sole"` for a leg additionally aligns its sole to the chosen face at attachment (the default when neither `turn` nor `point` is supplied).
 
 Position and orientation can be incompatible with tight joint limits.
 Inspect actual reach, joint axes and the exported terminal orientation.
@@ -119,7 +119,7 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
   only has to be close: `globberator surface` gives exact places. Without `at` it is the
   point nearest the grip when the hold starts, before any other hold moves it. If another
   hold brings that skin to the hand, give `at`.
-- **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg.
+- **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg except for a finite-scene leg hold with no explicit point, which defaults to sole alignment.
 - **`turn` and `gap` follow the skin itself,** also where a shape tilts it and no bone moves.
   `noClearSide` in the report gives a time when the skin was squeezed flat or inside out there,
   so the bones were used instead.

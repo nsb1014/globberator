@@ -349,8 +349,18 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let ends = !src.loops(c);
                 let mut strip = vec![];
                 let opts = Options {width:a.width,height:a.height,wire:a.wire,ground:!src.has_scene(Some(c)),..Default::default()};
+                // Scene strips must retain the same camera even when their
+                // raster is too small to share a backdrop. Ordinary strips
+                // keep the existing camera/sampling path.
+                let scene_cam = if src.has_scene(Some(c)) {
+                    let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>();
+                    Some(frame_at(src,view,Some(c),&times,a.width,a.height)?)
+                } else { None };
                 let fixed = if a.frames > 1 {
-                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || { let times=if src.has_scene(Some(c)){(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>()}else{vec![]}; frame_at(src,view,Some(c),&times,a.width,a.height) })?
+                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || match scene_cam {
+                        Some(cam) => Ok(cam),
+                        None => frame_for(src,view,a.width,a.height),
+                    })?
                 } else { None };
                 for i in 0..a.frames {
                     let t = strip_time(d, i, a.frames, ends);
@@ -359,7 +369,8 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                         src.crop_scenery(&mut scene,Some(c),fixed.camera());
                         if a.wire { for m in &mut scene.meshes { m.heat = None; } }
                         fixed.frame(&scene.meshes,1)
-                    } else { render_one(src, view, Some(c), t, a)? };
+                    } else if let Some(cam)=&scene_cam { render_at(src,cam,Some(c),t,a)? }
+                    else { render_one(src, view, Some(c), t, a)? };
                     let f = out.join(leaves.next().unwrap());
                     img.save(&f)?;
                     files.push(f.display().to_string());

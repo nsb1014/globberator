@@ -99,12 +99,7 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
         // One that meets the whole question is better than one that meets a word of it well.
         (sum * (0.4 + 0.6 * met) + if named { 1000.0 } else { 0.0 }, i)
     }).collect();
-    // A bare noun with equally relevant documentation and action is better
-    // introduced by the recipe field; a named command still wins outright.
-    let field_first=|i:usize| matches!(all[i].row,Row::Field(_,field,_) if !field.is_empty());
-    ranked.sort_by(|a,b|b.0.total_cmp(&a.0)
-        .then_with(||if asked.len()==1{field_first(b.1).cmp(&field_first(a.1))}else{std::cmp::Ordering::Equal})
-        .then(a.1.cmp(&b.1)));
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let best = ranked.first().map_or(0.0, |r| r.0);
     if best < 2.0 { return vec![]; }
     let mut out: Vec<Value> = vec![];

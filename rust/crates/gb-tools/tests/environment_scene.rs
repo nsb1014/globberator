@@ -136,3 +136,49 @@ fn scene_degrees_and_actionable_errors(){
     r["motion"]["clips"]["move"]["scene"]["objects"]["perch"]["keys"][2]["rotation"]=json!([0,20,0]);
     assert!(gb_motion::environment::Environment::all(&Recipe::from_value(r).unwrap()).is_err());
 }
+
+#[test]
+fn scene_strip_keeps_fixed_post_at_same_pixels(){
+    let tmp=scratch("scene-fixed-camera");
+    let mut r=recipe();
+    let rest=Source::from_recipe(&Recipe::from_value(r.clone()).unwrap(),None,false).unwrap().scene(None,0.,None).unwrap();
+    let (lo,hi)=rest.bounds();
+    let span=0.5*(0..3).map(|k|hi[k]-lo[k]).fold(0.,f64::max);
+    // Above the creature, so the stationary post is never occluded.
+    let post=json!({"objects":{"post":{"shape":{"type":"box","size":[0.12*span,0.18*span,0.12*span]},
+        "keys":[{"time":0,"position":[0.,hi[1]*0.5+0.23*span,(lo[2]+hi[2])*0.25]}]}}});
+    let motion=json!([[0,0,0,0,0],[0.5,0,0,0.6*span,0],[1,0,0,1.2*span,0]]);
+    r["motion"]["clips"]["move"]["scene"]=post.clone();
+    r["motion"]["clips"]["move"]["rootMotion"]=motion;
+    r["motion"]["clips"]["cycle"]=json!({"from":"rest","length":1,"loop":true,"ground":false,"tracks":{},
+        "rootMotion":[[0,0,0,0,0],[0.5,0,0,0.6*span,0],[1,0,0,0,0]],"scene":post});
+    let p=tmp.join("scene.json");write_json(&p,&r);
+    let built=cli(&["build",p.to_str().unwrap(),"--out",tmp.join("build").to_str().unwrap(),"--dense"]).unwrap();
+    let g=built["glb"].as_str().unwrap();
+    let bounds=|file:&std::path::Path|{
+        let (w,h,rgba)=gb_render::Image::load_png(&std::fs::read(file).unwrap()).unwrap();
+        let mut b=[w,h,0,0];let mut count=0;
+        for (i,p) in rgba.chunks_exact(4).enumerate(){
+            if p[2] as i32-p[0] as i32>20 && p[1] as i32-p[0] as i32>10 {
+                let (x,y)=(i%w,i/w);b[0]=b[0].min(x);b[1]=b[1].min(y);b[2]=b[2].max(x);b[3]=b[3].max(y);count+=1;
+            }
+        }
+        assert!(count>20,"post missing from {}",file.display());b
+    };
+    for (mode,clip) in [("recipe","move"),("glb","move"),("recipe","cycle")] {
+        let out=tmp.join(format!("{mode}-{clip}"));
+        let mut args=vec!["render"];
+        if mode=="glb"{args.extend(["--glb",g,"--scene-recipe",p.to_str().unwrap()]);}else{args.push(p.to_str().unwrap());}
+        args.extend(["--clip",clip,"--frames","3","--views","side","--size","600x400","--out",out.to_str().unwrap()]);
+        cli(&args).unwrap();
+        let boxes=(0..3).map(|i|bounds(&out.join(format!("side_{clip}_{i:02}.png")))).collect::<Vec<_>>();
+        assert_eq!(boxes[0],boxes[1],"{mode}/{clip}: {boxes:?}");
+        assert_eq!(boxes[0],boxes[2],"{mode}/{clip}: {boxes:?}");
+        // The single-frame path must still draw a post for both clip clocks.
+        let single=tmp.join(format!("{mode}-{clip}-one"));
+        let n=args.iter().position(|a|*a=="--frames").unwrap()+1;args[n]="1";
+        let o=args.iter().position(|a|*a=="--out").unwrap()+1;args[o]=single.to_str().unwrap();
+        cli(&args).unwrap();bounds(&single.join(format!("side_{clip}_00.png")));
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
+}

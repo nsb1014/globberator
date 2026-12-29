@@ -79,6 +79,27 @@ turns, in every clip that turns it: tracks, drivers, explicit support schedules,
 [`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
 one line. For a bend that thins or pinches the limb, let [`motion mend`](mend.md) work it out. To show the folds a little at rest, put a shallow copy in `sculpt`.
 
+## Flex a muscle and tense it
+
+Build the resting mass with [volumes](volumes-and-membranes.md). For the moving skin, place an elongated `path` along the muscle, not a round swelling. Example for paired arms with declared elbow ranges; fit the points to your resting surface:
+
+```json
+"shapes": {
+  "arm_bend": {"pair": true, "follow": {"bones": ["arm_1"], "by": [-45, 0, 0]}, "ops": [
+    {"op": "inflate", "mask": {"path": [[0.16, 0.39, 0.25], [0.19, 0.34, 0.25], [0.2, 0.29, 0.25]]},
+     "radius": 0.018, "falloff": 0.06, "strength": 0.015}]},
+  "arm_effort": {"pair": true, "ops": [
+    {"op": "inflate", "mask": {"path": [[0.16, 0.39, 0.25], [0.19, 0.34, 0.25], [0.2, 0.29, 0.25]]},
+     "radius": 0.018, "falloff": 0.06, "strength": 0.008}]}
+},
+"motion": {"clips": {"flex": {"from": "rest", "ground": false, "length": 2, "loop": false, "tracks": {
+  "bone:arm_1_L.rotation": [[0, 0, 0, 0], [1, -45, 0, 0], [1.5, 0, 0, 0], [2, 0, 0, 0]],
+  "bone:arm_1_R.rotation": [[0, 0, 0, 0], [1, -45, 0, 0], [1.5, 0, 0, 0], [2, 0, 0, 0]],
+  "shape:arm_effort": [[0, 0], [1, 1], [1.5, 0.7], [2, 0]]}}}}
+```
+
+Separate effort from the bend so tension can persist at a straight joint, rather than saturating one shape at weight 1. To balance outward swelling, add a small opposing `deflate` within the same shape; compare sections and strain at the bend and release, on both sides and any exported LODs. This is authored deformation, not simulated muscle or tendon force.
+
 ## Move it
 
 - `"shape:NAME": [[t, value], ...]` works in a clip's `tracks` or `overlay`, and as a move in a

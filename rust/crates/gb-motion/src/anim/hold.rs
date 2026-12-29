@@ -401,15 +401,36 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
     let frames=quats.len()-1;
     let Some(first)=goals.iter().position(Option::is_some) else {return};
     let last=goals.iter().rposition(Option::is_some).unwrap();
-    // Only one contiguous firm island is in scope. A looping island and
-    // both unchanged boundary neighbors must be strictly clear of the seam.
+    // A single firm island is in scope, or all of a closed loop. A
+    // partially held island and its unchanged neighbors must clear the seam.
+    let cyclic=looped && frames>=3 && first==0 && last==frames
+        && solved.spans.len()==1 && solved.spans[0].0.abs()<1e-9
+        && (solved.spans[0].1-duration).abs()<1e-9;
     if goals[first..=last].iter().any(Option::is_none)
-        || (looped && (first<2 || last+1>=frames)) {return;}
+        || (looped && !cyclic && (first<2 || last+1>=frames)) {return;}
     let partial=first!=0 || last!=frames;
     if partial && solved.spans.len()!=1 {return;}
+    let guarded=partial||cyclic;
     let active=first..=last;
     let adjacent=first.saturating_sub(1)..=(last+1).min(frames);
     let end=*h.bones.last().unwrap();
+    if cyclic {
+        // The same local chain pose must be able to satisfy both endpoint
+        // goals. Compare in the actual carrier frame, rather than world
+        // coordinates (a valid loop can travel or turn in the scene).
+        let local_goal=|f:usize,q:&[Quat],t:&[V3]| {
+            let pose=Pose{q,t,s:&scales[f]};
+            let g=goals[f].unwrap();
+            parents[h.bones[0]].map_or((g.aim,g.wrist),|p|{
+                let w=pose.world(parents,p);
+                (local(&w,g.aim),g.wrist.map(|want|quat_mul(quat_conj(w.1),want)))
+            })
+        };
+        let (a,qa)=local_goal(0,&quats[0],&trans[0]);
+        let (b,qb)=local_goal(frames,&quats[frames],&trans[frames]);
+        if len(sub(a,b))>1e-6*solved.length
+            || qa.zip(qb).is_some_and(|(a,b)|StepBound::distance(a,b)>1e-6) {return;}
+    }
     // A fixed upstream chain holding at the terminal pivot has no coupled
     // position/facing solution to search. The original terminal projection
     // already returns the closest allowed facing.
@@ -427,12 +448,13 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
     let mut best=old.clone();
     let tolerance=1e-4*solved.length;
     let key_limit=old.3.max(tolerance)/solved.length;
-    // Preserve each bracket key, not merely its worst aggregate, when
-    // repairing a new partial island. The full-clip path stays identical.
-    let point_caps=if partial {active.clone().map(|f| goal_errors(
+    // Preserve each held key, not merely its worst aggregate, when
+    // repairing a partial island or a closed loop. Nonlooping full spans
+    // keep the existing exploratory path.
+    let point_caps=if guarded {active.clone().map(|f| goal_errors(
         &PoseMut{q:&mut quats[f],t:&mut trans[f],s:&scales[f]},parents,end,
         solved.grip,goals[f].unwrap(),solved.length).0.max(1e-4)).collect::<Vec<_>>()} else {vec![]};
-    let point_ok=|f:usize,e:f64| e<=key_limit+1e-7 && (!partial || e<=point_caps[f-first]);
+    let point_ok=|f:usize,e:f64| e<=key_limit+1e-7 && (!guarded || e<=point_caps[f-first]);
     // The final comparison measures span endpoints followed by each
     // regular key/midpoint. Index by both interpolation keys, so a sample
     // is evaluated only once both of those keys are irrevocably final.
@@ -460,7 +482,7 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
     let mm=0.001/rig.meters_per_unit;
     let over_mm=|qs:&[Vec<Quat>],trans:&[Vec<V3>]| samples.iter().filter(|&&(t,regular,_,_)|
         regular && measure_at(rig,h,solved,parents,duration,period,qs,trans,scales,shapes,t,true).0>mm).count();
-    let old_over=if partial {over_mm(&original,trans)} else {0};
+    let old_over=if guarded {over_mm(&original,trans)} else {0};
     let acceptable=|got:&(f64,f64,Vec<f64>,f64,f64),best:&(f64,f64,Vec<f64>,f64,f64),
         candidate:&[Vec<Quat>],trans:&[Vec<V3>]| {
         got.0<=old.0+1e-7*solved.length && got.1<=old.1+1e-5
@@ -469,22 +491,30 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
             && got.2.iter().zip(&old.2).all(|(a,b)|*a<=*b+1e-6)
             && got.0<=best.0+1e-7*solved.length && got.1<=best.1+1e-5
             && (got.0+1e-7*solved.length<best.0 || got.1+1e-5<best.1)
-            && (!partial || over_mm(candidate,trans)<=old_over)
+            && (!guarded || over_mm(candidate,trans)<=old_over)
     };
-    if partial {
-        // Repair the firm island along one legal trajectory, at most four
-        // alternating sweeps, no new seeds. Both adjacent poses (including
-        // the unchanged partial boundaries) constrain each local solve.
+    if guarded {
+        // Repair one trajectory with both neighbors in the legal search.
+        // A full loop has only frames unique keys; key zero also drives the
+        // stored duplicate last key while preserving its authored scene root.
         let mut candidate=original.clone();
         let identity=vec![QID;h.bones.len()];
+        let unique_last=if cyclic{frames-1}else{last};
+        let seam=|qs:&[Vec<Quat>]| h.bones.iter().map(|&b| {
+            if !cyclic {return 0.;}
+            let before=orientation_error(qs[0][b],qs[frames-1][b]);
+            let after=orientation_error(qs[1][b],qs[0][b]);
+            len(sub(after,before))
+        }).collect::<Vec<_>>();
+        let old_seam=seam(&original);
         for reverse in [false,true,false,true] {
             let mut changed=false;
-            for k in active.clone() {
-                let f=if reverse {last-(k-first)}else{k};
+            for k in first..=unique_last {
+                let f=if reverse {unique_last-(k-first)}else{k};
                 let g=goals[f].unwrap();
                 let bounds=h.bones.iter().zip(&old.2).map(|(&b,&cap)|StepBound{
-                    before:f.checked_sub(1).map(|n|candidate[n][b]),
-                    after:(f<frames).then(||candidate[f+1][b]),cap,
+                    before:f.checked_sub(1).or_else(||cyclic.then_some(unique_last)).map(|n|candidate[n][b]),
+                    after:if cyclic && f==unique_last {Some(candidate[0][b])}else{(f<frames).then(||candidate[f+1][b])},cap,
                 }).collect::<Vec<_>>();
                 let saved=h.bones.iter().map(|&b|candidate[f][b]).collect::<Vec<_>>();
                 if !saved.iter().zip(intents).zip(&bounds).all(|((&q,i),c)|c.allows(i,q)){continue;}
@@ -499,9 +529,28 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
                 let legal=h.bones.iter().zip(intents).zip(&bounds).all(|((&b,i),c)|c.allows(i,pose.q[b]));
                 if !legal || !point_ok(f,e.0) || e.1>before.1.max(1e-4) {
                     for (&b,&q) in h.bones.iter().zip(&saved){pose.q[b]=q;}
-                } else {
-                    changed|=h.bones.iter().zip(&saved).any(|(&b,&q)|StepBound::distance(q,pose.q[b])>1e-7);
+                    continue;
                 }
+                if cyclic && f==0 {
+                    let g=goals[frames].unwrap();
+                    let new_first=h.bones.iter().map(|&b|candidate[0][b]).collect::<Vec<_>>();
+                    let last_pose=PoseMut{q:&mut candidate[frames],t:&mut trans[frames],s:&scales[frames]};
+                    let before=goal_errors(&last_pose,parents,end,solved.grip,g,solved.length);
+                    for (&b,&q) in h.bones.iter().zip(&new_first){last_pose.q[b]=q;}
+                    let e=goal_errors(&last_pose,parents,end,solved.grip,g,solved.length);
+                    if !point_ok(frames,e.0)||e.1>before.1.max(1e-4){
+                        for (&b,&q) in h.bones.iter().zip(&saved){last_pose.q[b]=q;}
+                        for (&b,&q) in h.bones.iter().zip(&saved){candidate[f][b]=q;}
+                        continue;
+                    }
+                }
+                if cyclic && (f==0 || f==1 || f==unique_last)
+                    && seam(&candidate).iter().zip(&old_seam).any(|(s,old)|*s>*old+1e-6) {
+                    for (&b,&q) in h.bones.iter().zip(&saved){candidate[f][b]=q;}
+                    if f==0 {for (&b,&q) in h.bones.iter().zip(&saved){candidate[frames][b]=q;}}
+                    continue;
+                }
+                changed|=h.bones.iter().zip(&saved).any(|(&b,&q)|StepBound::distance(q,candidate[f][b])>1e-7);
             }
             let got=metric(&candidate,trans);
             if acceptable(&got,&best,&candidate,trans) {

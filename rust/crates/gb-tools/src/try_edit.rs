@@ -2,7 +2,7 @@
 //! textures or detail levels. `Bench` keeps built creatures between draws, so a motion
 //! edit does not rebuild one.
 use crate::paths::Paths;
-use crate::render::{render_at, shared_frame, RenderArgs, Source};
+use crate::render::{render_at, shared_frame, strip_time, RenderArgs, Source};
 use anyhow::{Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_render::{contact_sheet, Image};
@@ -134,7 +134,7 @@ impl Bench {
         // A loop ends where it starts. Anything else must show its last pose.
         let once = |s: &Source| clip.is_some_and(|c| !s.loops(c));
         let ends = once(&new) || old.as_ref().is_some_and(|(s, c)| c.is_some() && once(s));
-        let at = |i: usize| match (ends, n) { (true, 1) => 1.0, (true, _) => i as f64 / (n - 1) as f64, _ => i as f64 / n as f64 };
+        let at = |i: usize| strip_time(1.0, i, n, ends);
         let mut lasts = json!({});
         if let Some(c) = clip { lasts["after"] = json!(new.duration(c)?); if let Some((s, Some(_))) = &old { lasts["before"] = json!(s.duration(c)?); } }
         if let (false, Some(c), Some(b), Some(x)) = (a.clock, clip, lasts["before"].as_f64(), lasts["after"].as_f64()) {

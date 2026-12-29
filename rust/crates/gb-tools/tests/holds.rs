@@ -1126,13 +1126,26 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     let middle=scale(add(left,right),0.5);
     let radius=0.01;
     let origin=add(middle,[0.,-radius,0.]);
-    let pose=json!({"shape":{"type":"cylinder","radius":radius,"height":1.},
-        "keys":[{"time":0,"position":origin,"rotation":[0,0,-90]},
-        {"time":1,"position":add(origin,[0.005,0.005,0.005]),"rotation":[0,2,-88]},
-        {"time":2,"position":add(origin,[0.,0.008,0.007]),"rotation":[0,0,-90]}]});
     let c=&mut r["motion"]["clips"]["grip"];
     c["tracks"]=json!({});
-    c["rootMotion"]=json!([[0,0,0,0,0],[1,0,-0.005,0.006,2],[2,0,-0.008,0.008,3]]);
+    c["rootMotion"]=json!([[0,0,0,0,0],[1,0.12,0.025,0.4,30],[2,0.22,0.04,0.8,60]]);
+    // Follow the authored world journey, with independent small relative
+    // motion so a hold still has work to do. Root displacement is tens of
+    // centimetres, far beyond the measured tolerance.
+    let journey_recipe=Recipe::from_value(r.clone()).unwrap();
+    let journey_asset=gb_rig::assemble(&journey_recipe,&Default::default()).unwrap();
+    let journey=gb_motion::quadruped::build_clips(&journey_asset,&journey_recipe,None).unwrap();
+    let keys:Vec<Value>=(0..=60).map(|i|{
+        let t=i as f64/30.;
+        let (q,p)=gb_motion::loose::authored_root_at(&journey[0],t).unwrap();
+        let front=quat_rotate(q,[0.,0.,1.]);
+        let yaw=front[0].atan2(front[2]).to_degrees();
+        let bump=(std::f64::consts::PI*t/2.).sin();
+        let position=add(scale(p,0.5),quat_rotate(q,add(origin,[0.005*bump,0.005*bump,0.005*bump])));
+        json!({"time":t,"position":position,"rotation":[0,yaw+2.*bump,-90.+2.*bump]})
+    }).collect();
+    let pose=json!({"shape":{"type":"cylinder","radius":radius,"height":1.},"keys":keys});
+    let c=&mut r["motion"]["clips"]["grip"];
     c["scene"]=json!({"objects":{"perch":pose},"probes":[
         {"joint":"arm_end_L","object":"perch","face":"side","point":[std::f64::consts::PI,left[0]-middle[0]],"start":0.4,"end":1.6},
         {"joint":"arm_end_R","object":"perch","face":"side","point":[std::f64::consts::PI,right[0]-middle[0]],"start":0.4,"end":1.6}
@@ -1153,6 +1166,7 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     for (hand, initial,row) in [("arm_end_L",left,&result.row[0]),("arm_end_R",right,&result.row[1])] {
         let (p,_,_)=perch.shape.surface("side",[std::f64::consts::PI,initial[0]-middle[0]]).unwrap();
         let mut max_gap=0f64;
+        let mut omitted_travel_gap=0f64;
         for f in 24..=96 {
             let t=f as f64/60.;
             let (q,v)=perch.pose(t);
@@ -1169,9 +1183,11 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
             }
             assert!(len(sub(positions[index],scale(quat_rotate(quat_conj(rq),sub(target,scale(rt,0.5))),2.)))<0.006);
             let gap=len(sub(actual,target));
+            omitted_travel_gap=omitted_travel_gap.max(len(sub(scale(positions[index],0.5),target)));
             max_gap=max_gap.max(gap);
         }
-        eprintln!("{hand}: max gap {max_gap}m, report {row}");
+        eprintln!("{hand}: max gap {max_gap}m, omit-travel red gap {omitted_travel_gap}m, report {row}");
+        assert!(omitted_travel_gap>0.1,"travel omitted could pass");
         assert!(max_gap<0.003,"{hand}: {max_gap} {row}");
         assert_eq!(row["reached"],true,"{row}");
         assert!(row["finalTurnErrorDegrees"].as_f64().unwrap()<1.,"{row}");
@@ -1186,6 +1202,17 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
         assert!(probe["worstNormalGapMetres"].as_f64().unwrap().abs()<0.003);
         assert!(probe["maxStepSlipMetres"].as_f64().unwrap()<0.003);
     }
+    // Actual GLB red control: remove travel but keep the moving finite
+    // object and the same authored holds. It must miss, not silently pass.
+    let mut no_travel=r.clone();
+    no_travel["motion"]["clips"]["grip"].as_object_mut().unwrap().shift_remove("rootMotion");
+    let red=build(no_travel).unwrap();
+    let (p,_,_)=perch.shape.surface("side",[std::f64::consts::PI,left[0]-middle[0]]).unwrap();
+    let t=1.6;
+    let (q,v)=perch.pose(t);
+    let red_gap=len(sub(red.at("arm_end_L",t).0,add(v,quat_rotate(q,p))));
+    eprintln!("no-travel actual GLB red gap {red_gap}m, report {}",red.row[0]);
+    assert!(red_gap>0.05 && red.row[0]["reached"]==false,"removed travel did not cause a substantial miss");
     let mut invalid=r.clone();
     invalid["motion"]["clips"]["grip"]["ops"][0]["to"]=json!("scene:wrong");
     let err=build(invalid).err().unwrap().to_string();
@@ -1271,4 +1298,45 @@ fn direct_scene_hold_static_tilt_and_ground_range() {
         let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err().to_string();
         assert!(err.contains("later")&&err.contains("directly"),"{err}");
     }
+}
+
+#[test]
+fn direct_scene_hold_leg_defaults_to_actual_sole_on_step() {
+    let mut r=bodies::walker("step_sole");
+    r["scale"]=json!({"metersPerUnit":0.5});
+    r["limbs"].as_array_mut().unwrap().truncate(1);
+    r["motion"]=json!({"include":["grip"],"clips":{"grip":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}}}});
+    let rest=build(r.clone()).unwrap();
+    let sole=rest.rest("socket_fore_L");
+    let end=rest.rest("fore_paw_L");
+    let height=0.08;
+    assert!(end[1]-sole[1]>0.02,"fixture needs physical sole below end joint");
+    let c=&mut r["motion"]["clips"]["grip"];
+    // Raise the body only halfway; an actual foot still needs to bend up
+    // onto the step, rather than merely being carried to the top.
+    let raise=height*0.5/rest.scale;
+    c["rootMotion"]=json!([[0,0,0,0,0],[0.25,0,raise,0,0],[1,0,raise,0,0]]);
+    c["scene"]=json!({"objects":{"step":{"shape":{"type":"box","size":[0.10,height,0.16]},
+        "keys":[{"time":0,"position":[sole[0],height/2.,sole[2]]}]}}});
+    c["ops"]=json!([{"op":"hold","limb":"fore_L","to":"scene:step","at":{"face":"+y","point":[0,0]},
+        "start":0.4,"end":1,"turn":true}]);
+    let lowest=|c:&Clip| (24..=60).flat_map(|f|{
+        let posed=c.glb.scene(0,Some("grip"),f as f64/60.,false).unwrap();
+        posed.meshes.into_iter().flat_map(|m|m.positions.chunks_exact(3).filter(|p|
+            (p[0] as f64-sole[0]).abs()<0.05 && (p[2] as f64-sole[2]).abs()<0.08)
+            .map(|p|p[1] as f64).collect::<Vec<_>>()).collect::<Vec<_>>()
+    }).fold(f64::INFINITY,f64::min);
+    let held=build(r.clone()).unwrap();
+    let low=lowest(&held);
+    eprintln!("no-point step sole: lowest skin {low}m, top {height}m, report {}",held.row[0]);
+    assert!((low-height).abs()<0.003,"physical skin missed scene top: {low} vs {height}");
+    assert_eq!(held.row[0]["reached"],true);
+    // The explicit end-pivot point reproduces the old default, which
+    // falsely reports reaching while the actual exported foot sinks.
+    r["motion"]["clips"]["grip"]["ops"][0]["point"]=json!(scale(end,2.));
+    let old=build(r).unwrap();
+    let sunk=lowest(&old);
+    eprintln!("explicit end-joint red control: lowest skin {sunk}m, sunk {}m, report {}",height-sunk,old.row[0]);
+    assert!(height-sunk>0.02,"red control did not sink");
+    assert_eq!(old.row[0]["reached"],true);
 }

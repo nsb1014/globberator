@@ -56,7 +56,8 @@ For a timed authored clip, use the same face and local coordinates as
 The existing hold solver follows the material point in metres as the object
 moves and turns. `turn:true` preserves relative grip orientation at attachment;
 `point:[x,y,z]` on the operation selects the grip in grounded rest recipe
-units (default: end joint). Use the actual sole or palm point when appropriate.
+units (default: the sole for a leg, otherwise the end joint). Specify a point
+for another grip, such as the palm.
 The normal hold strength, ramp and reach limits still apply. The final hold
 report measures position and facing after refinements. Use a scene probe to
 measure signed surface gap and slip in exported playback.

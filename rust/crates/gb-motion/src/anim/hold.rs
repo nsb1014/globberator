@@ -114,12 +114,12 @@ impl Hold {
     /// The region of what holds.
     fn own<'a>(&self, rig: &'a AnimRig) -> &'a str { self.limb.map_or_else(|| rig.names[*self.bones.last().unwrap()].as_str(), |l| rig.limbs[l].key.as_str()) }
 
-    /// The gripping point, from the last bone. On skin, a leg stands on its sole.
+    /// The gripping point, from the last bone. On skin or a finite scene object, a leg stands on its sole.
     fn grip(&self, rig: &AnimRig) -> V3 {
         let end = *self.bones.last().unwrap();
         match (self.point, self.limb) {
             (Some(p), _) => sub(p, rig.rest[end]),
-            (None, Some(li)) if self.skin.is_some() && rig.limbs[li].role == "leg" => rig.limbs[li].sole_local,
+            (None, Some(li)) if (self.skin.is_some() || self.target.is_some()) && rig.limbs[li].role == "leg" => rig.limbs[li].sole_local,
             _ => [0.; 3],
         }
     }

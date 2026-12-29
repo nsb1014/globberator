@@ -86,6 +86,39 @@ impl Object {
     }
 }
 impl Shape {
+    /// Closest boundary point and outward normal in object-local metres.
+    /// Negative signed distance is inside. At a corner outside, the
+    /// direction is the normal of the closest-point displacement.
+    pub fn closest(&self,p:V3)->(V3,V3,f64) {
+        let (at,n,inside)=match *self {
+            Self::Box{size}=>{
+                let h=scale(size,0.5);
+                let q=std::array::from_fn(|i|p[i].clamp(-h[i],h[i]));
+                if p!=q {(q,norm(sub(p,q)),false)}
+                else {
+                    let i=(0..3).min_by(|a,b|(h[*a]-p[*a].abs()).total_cmp(&(h[*b]-p[*b].abs()))).unwrap();
+                    let mut n=[0.;3]; n[i]=if p[i]<0. {-1.} else {1.};
+                    let mut q=p; q[i]=n[i]*h[i]; (q,n,true)
+                }
+            }
+            Self::Cylinder{radius,height}=>{
+                let r=p[0].hypot(p[2]); let h=height*0.5;
+                let radial=if r>0. {[p[0]/r,0.,p[2]/r]} else {[1.,0.,0.]};
+                if r>radius||p[1].abs()>h {
+                    let q=add(scale(radial,r.min(radius)),[0.,p[1].clamp(-h,h),0.]);
+                    (q,norm(sub(p,q)),false)
+                } else if radius-r<h-p[1].abs() {
+                    (add(scale(radial,radius),[0.,p[1],0.]),radial,true)
+                } else {
+                    let sign=if p[1]<0. {-1.} else {1.};
+                    ([p[0],sign*h,p[2]],[0.,sign,0.],true)
+                }
+            }
+        };
+        (at,n,len(sub(p,at))*if inside {-1.} else {1.})
+    }
+
+
     /// Face coordinates in metres (cylinder side: angle in radians, height in metres).
     pub fn surface(&self,face:&str,uv:[f64;2])->Result<(V3,V3,V3)> {
         ensure!(uv.iter().all(|x|x.is_finite()),"face coordinates must be finite");
@@ -110,7 +143,7 @@ impl Shape {
 /// A finite material point on a rigid reference object. Captured only in the
 /// internal hold measurement record, never the exported scene metadata.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Target { pub name:String, object:Object, anchor:V3, metres_per_unit:f64 }
+pub(crate) struct Target { pub name:String, object:Object, anchor:V3, normal:V3, metres_per_unit:f64 }
 
 impl Target {
     pub fn new(scene:Option<&Environment>,id:&str,at:&Value,path:&str,metres_per_unit:f64)->Result<Self> {
@@ -120,10 +153,11 @@ impl Target {
         #[serde(deny_unknown_fields)]
         struct Anchor { face:String, point:[f64;2] }
         let Anchor{face,point}=serde_json::from_value(at.clone()).with_context(||format!(r#"{path}.at: expected {{"face":"+y","point":[u,v]}}"#))?;
-        let (anchor,_,_)=object.shape.surface(&face,point).with_context(||format!("{path}.at.face/point"))?;
+        let (anchor,normal,_)=object.shape.surface(&face,point).with_context(||format!("{path}.at.face/point"))?;
         ensure!(metres_per_unit.is_finite()&&metres_per_unit>0.,"{path}: scene holds need positive metresPerUnit");
-        Ok(Self{name:format!("scene:{id}"),object:object.clone(),anchor,metres_per_unit})
+        Ok(Self{name:format!("scene:{id}"),object:object.clone(),anchor,normal,metres_per_unit})
     }
+    pub fn normal(&self,t:f64)->V3 {quat_rotate(self.object.pose(t).0,self.normal)}
     pub fn goal(&self,t:f64)->(V3,Quat,bool) {
         let (q,p)=self.object.pose(t);
         (scale(add(p,quat_rotate(q,self.anchor)),1./self.metres_per_unit),q,true)
@@ -134,6 +168,23 @@ impl Target {
 mod target_tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn finite_closest_point_reports_distance_and_normal() {
+        let box_shape=Shape::Box{size:[2.,0.2,2.]};
+        for (p,expected_at,expected_n,expected_gap) in [
+            ([0.2,0.12,0.3],[0.2,0.1,0.3],[0.,1.,0.],0.02),
+            ([0.2,0.08,0.3],[0.2,0.1,0.3],[0.,1.,0.],-0.02),
+            ([2.,0.,0.],[1.,0.,0.],[1.,0.,0.],1.),
+        ] {
+            let (at,n,gap)=box_shape.closest(p);
+            assert!(len(sub(at,expected_at))<1e-10&&len(sub(n,expected_n))<1e-10&&(gap-expected_gap).abs()<1e-10);
+        }
+        let cylinder=Shape::Cylinder{radius:1.,height:0.2};
+        let (at,n,gap)=cylinder.closest([0.3,0.2,0.4]);
+        assert!(len(sub(at,[0.3,0.1,0.4]))<1e-10 && n==[0.,1.,0.] && (gap-0.1).abs()<1e-10);
+        let (at,n,gap)=cylinder.closest([2.,0.,0.]);
+        assert_eq!((at,n,gap),([1.,0.,0.],[1.,0.,0.],1.));
+    }
     #[test]
     fn scene_target_follows_object_at_exact_time_and_scale() {
         let spec=json!({"length":1.,"scene":{"objects":{"ramp":{

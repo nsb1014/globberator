@@ -13,6 +13,8 @@ pub enum Rest {
     Floor(Vec<V3>, usize),
     /// A grip. It holds, pulls and twists any way.
     Grip(V3),
+    /// Contact points with outward unit normals, friction-limited push only.
+    Surface(Vec<(V3,V3)>, usize),
 }
 
 /// What one of them gives: a push, and a twist about the origin.
@@ -50,6 +52,19 @@ pub fn share(need: Push, rests: &[Rest], friction: f64, mid: V3, size: f64) -> (
                         let a = std::f64::consts::TAU * s as f64 / n as f64;
                         let f = scale([friction * a.cos(), 1.0, friction * a.sin()], k);
                         ways.push((i, six(Push { force: f, turn: cross(*p, f) }), false));
+                    }
+                }
+            }
+            Rest::Surface(at, of) => {
+                let k=1.0/(*of as f64).sqrt();
+                for (p,n) in at {
+                    let tangent=norm(cross(*n,if n[2].abs()<0.9 {[0.,0.,1.]} else {[1.,0.,0.]}));
+                    let across=cross(tangent,*n);
+                    let sides=if friction>0. {SIDES} else {1};
+                    for j in 0..sides {
+                        let a=std::f64::consts::TAU*j as f64/sides as f64;
+                        let f=scale(add(*n,scale(add(scale(tangent,a.cos()),scale(across,a.sin())),friction)),k);
+                        ways.push((i,six(Push{force:f,turn:cross(*p,f)}),false));
                     }
                 }
             }
@@ -149,6 +164,21 @@ mod tests {
         let down = Push { force: [0.0, -5.0, 0.0], turn: [0.0; 3] };
         let (g, left) = share(down, &foot, 0.5, [0.0; 3], 1.0);
         assert!(g[0].force[1].abs() < 1e-6 && (left.force[1] + 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn slope_contact_respects_normal_friction_and_never_pulls() {
+        let a=20f64.to_radians();let n=[a.sin(),a.cos(),0.];
+        let need=weight(1.,[0.;3]);
+        let floor=[Rest::Surface(vec![([0.;3],n)],1)];
+        let (g,left)=share(need,&floor,a.tan()+0.02,[0.;3],1.);
+        assert!(len(left.force)<0.001);
+        assert!(dot(g[0].force,n)>0.);
+        let (_,left)=share(need,&floor,a.tan()-0.05,[0.;3],1.);
+        assert!(len(left.force)>0.1);
+        let pull=Push{force:scale(n,-10.),turn:[0.;3]};
+        let (g,left)=share(pull,&floor,0.8,[0.;3],1.);
+        assert!(len(g[0].force)<1e-6 && len(sub(left.force,pull.force))<1e-6);
     }
 
     /// A grip holds whatever is asked, and nothing holds nothing.

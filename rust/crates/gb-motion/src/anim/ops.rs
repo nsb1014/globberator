@@ -813,7 +813,11 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };
-                ensure!(r.get("turn").is_none_or(Value::is_boolean), "{path}.turn: expected true or false");
+                let explicit_sole=r["turn"]=="sole";
+                let scene_leg=target.is_some()&&li.is_some_and(|l|rig.limbs[l].role=="leg");
+                let align_sole=explicit_sole || (scene_leg && r.get("turn").is_none() && r.get("point").is_none());
+                ensure!(r.get("turn").is_none_or(Value::is_boolean)||explicit_sole, "{path}.turn: expected true, false or \"sole\"");
+                ensure!(!explicit_sole||scene_leg,"{path}.turn: sole needs a leg and a finite scene target");
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a hold has the last word on its bones, so it takes no blend");
                 // A passive hold can already coincide with its target even
                 // when every local rotation/translation has zero authority.
@@ -826,7 +830,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 }
                 label = li.map_or_else(|| rig.names[bones[0]].clone(), |li| rig.limbs[li].key.clone());
                 locks.extend(&bones);
-                hold = Some(super::hold::Hold { limb: li, bones, to, target, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true });
+                hold = Some(super::hold::Hold { limb: li, bones, to, target, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true || align_sole, align_sole });
             }
             "settle" => {
                 ensure!(!rig.pads.is_empty(), "{path}: a body settles onto its pads, and the recipe has none; add pads: {{\"belly\": {{\"depth\": 0.04}}}}");

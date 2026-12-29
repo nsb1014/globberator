@@ -34,7 +34,7 @@ declared joint ranges after the body moves.
    draw the `at` path for that same point, and set `turn:true` to retain its
    starting direction relative to the scene. Pose that direction first, or [animate a helper joint](holds.md#steer-position-and-facing-with-a-helper-joint) for changing sole facing. Omit `turn` if the foot should follow the limb.
    Without `point`, the path steers the terminal bone origin, usually above
-   the sole; do not put that bone at y=0 just because the foot touches the floor.
+   the sole; do not put that bone at y=0 just because the foot touches the floor. For a finite [scene object](motion-environment.md#hold-directly-onto-an-object), `to:"scene:NAME"` instead defaults to the sole, with named face/point in metres and sole alignment when neither the hold's `turn` nor its custom grip `point` is supplied. Specify `turn:"sole"` explicitly to align a custom grip, or `true`/`false` for authored facing.
 5. With explicit root travel, goals already include the scene displacement.
    Do not subtract travel from a plant. In a straight traveling loop, the
    final goal of a full-cycle foot path is the first plus the cycle's travel;

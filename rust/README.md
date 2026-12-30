@@ -30,8 +30,8 @@ this directory.
 To find the tool for a problem, run `globberator find "feet slide"`.
 For how to do anything with it, run `globberator guide`. It prints the pages in
 [`docs`](docs/start.md), which are built into the program.
-To see an edit in seconds while you work, use [`try`](docs/try.md). To check a
-version while you go on editing, use [`keep`](docs/keep.md).
+To see an edit in seconds while you work, use [`try`](docs/try.md). To save a
+version and its exact export without checks, use [`keep`](docs/keep.md); optionally request named diagnostics.
 To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the

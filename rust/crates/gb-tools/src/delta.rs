@@ -203,23 +203,30 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
         if !untested.is_empty() { out["untestedRules"] = json!(untested); }
         return Ok(out);
     }
-    // Unmeasured non-deformation declarations may have been the source
-    // of a previously failing gate or finding. Do not say it was fixed
-    // merely because its clip or sampler is missing now.
+    // A clip this build left out was not measured, so nothing about it is
+    // fixed or cleared. Everything both builds measured is still compared.
     let intent: Vec<_>=j::arr(&after.report,"notRun").iter().filter(|r|
         r["path"].as_str().is_some_and(|p|!p.starts_with("/expectations/deformations/"))).cloned().collect();
-    if !intent.is_empty() {
-        let mut out=json!({"notCompared":"some authored intent was not measured; missing evidence cannot be called fixed","untestedIntent":intent});
-        if !untested.is_empty(){out["untestedRules"]=json!(untested);}
-        return Ok(out);
-    }
-    let (old, new) = (failed(&before.report), failed(&after.report));
-    let settled = |g: &&String| untested.is_empty() || g.as_str() != "declared deformations stay in their limits";
     let named=|c:&Checked|content(&c.glb).map_err(|e|anyhow::anyhow!("{}: {e:#}",c.report["glb"].as_str().unwrap_or("GLB")));
     let (a,b)=(named(before)?,named(after)?);
+    // Use the actual animations, not just declared ground/hold intent:
+    // an airborne clip can have overlap or strain findings too.
+    let unbuilt = |clip: &Value| clip.as_str().is_some_and(|c| a.clips.contains_key(c) && !b.clips.contains_key(c));
+    let omitted = a.clips.keys().any(|c| !b.clips.contains_key(c));
+    let (old, new) = (failed(&before.report), failed(&after.report));
+    let settled = |g: &&String| match g.as_str() {
+        "declared deformations stay in their limits" => untested.is_empty(),
+        g if g.starts_with("planted feet") || g == "holds" => !omitted && !intent.iter().any(|r| r["check"] == "ground"),
+        // These aggregate gates also examine motion. With a clip missing,
+        // a prior failure may have been on that clip rather than repaired.
+        g if g.starts_with("clips exist") || ["membranes","connections"].contains(&g) => !omitted,
+        _ => true,
+    };
     let nothing = |v: &Value| v.as_object().is_some_and(Map::is_empty);
     let (meshes, clips) = (changed(&a.meshes, &b.meshes), changed(&a.clips, &b.clips));
-    let flags = flags(&before.report, &after.report, &untested);
+    let mut earlier = json!({"flags": before.report["flags"]});
+    if let Some(f) = earlier["flags"].as_array_mut() { f.retain(|f| !unbuilt(&f["clip"])); }
+    let flags = flags(&earlier, &after.report, &untested);
     let quiet = ["new", "worse", "cleared"].iter().all(|k| flags[*k].as_array().is_some_and(Vec::is_empty));
     let skeleton = a.skeleton != b.skeleton;
     let same = old == new && quiet && !skeleton && nothing(&meshes) && nothing(&clips);
@@ -227,6 +234,7 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
         "gates": {"newlyFailing": new.difference(&old).collect::<Vec<_>>(), "stillFailing": new.intersection(&old).collect::<Vec<_>>(), "fixed": old.difference(&new).filter(settled).collect::<Vec<_>>()},
         "flags": flags, "meshes": meshes, "clips": clips, "skeletonChanged": skeleton});
     if !untested.is_empty() { out["untestedRules"] = json!(untested); }
+    if !intent.is_empty() { out["untestedIntent"] = json!(intent); }
     Ok(out)
 }
 

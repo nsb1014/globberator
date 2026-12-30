@@ -342,9 +342,6 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
     for row in report["diagnostics"]["declaredDeformations"]["rules"].as_array().cloned().unwrap_or_default().iter().filter(|r|r["pass"].is_null() && plan.wants(r["check"].as_str().unwrap_or(""))) {
         report["notRun"].as_array_mut().unwrap().push(row.clone());
     }
-    if report["notRun"].as_array().is_some_and(|r|!r.is_empty()) && gates["pass"]==true {
-        gates["pass"]=Value::Null;report["gates"]["pass"]=Value::Null;
-    }
     summary["notRun"] = report["notRun"].clone();
     summary["checks"] = report["checks"].clone();
     summary["gates"] = json!({"pass": gates["pass"], "complete": complete,
@@ -367,14 +364,20 @@ pub(crate) fn unmeasured_intent(recipe: &Recipe, report: &Value, plan: &crate::c
     for clip in gb_core::json::arr(recipe.get("expectations"), "clips") {
         add("clips","/expectations/clips".into(),clip.clone(),false);
     }
-    for (name, clip) in recipe.get("motion")["clips"].as_object().into_iter().flatten() {
+    // A clip that motion.include leaves out is no part of this version.
+    let include = &recipe.get("motion")["include"];
+    let left_out = |clip: &Value| include.as_array().is_some_and(|all| !all.contains(clip)) && !names.iter().any(|n| clip == n);
+    for (name, clip) in recipe.get("motion")["clips"].as_object().into_iter().flatten().filter(|(n, _)| !left_out(&json!(n))) {
         if clip.get("ground").is_some_and(|g|g!=false) || clip.get("supportSchedule").is_some() { add("ground",format!("/motion/clips/{}",gb_core::diagnostic::pointer(name)),json!(name),!names.contains(name)); }
         for (i, op) in gb_core::json::arr(clip,"ops").iter().enumerate().filter(|(_,o)|o["op"]=="hold") {
             add("ground",format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(name)),op["id"].clone(),!names.contains(name));
         }
     }
     for (i,row) in gb_core::json::arr(recipe.get("motion"),"touches").iter().enumerate() {
-        add("overlap",format!("/motion/touches/{i}"),row["between"].clone(),names.is_empty() || row["clips"].as_array().is_some_and(|cs|cs.iter().any(|c|!names.iter().any(|n|c==n))));
+        // An explicitly targeted row solely on clips excluded by include is
+        // also outside this version, even when overlap was not requested.
+        if row["clips"].as_array().is_some_and(|cs|!cs.is_empty() && cs.iter().all(left_out)) { continue; }
+        add("overlap",format!("/motion/touches/{i}"),row["between"].clone(),names.is_empty() || row["clips"].as_array().is_some_and(|cs|cs.iter().any(|c|!left_out(c) && !names.iter().any(|n|c==n))));
     }
     for (i,row) in gb_core::json::arr(recipe.get("anatomy"),"checks").iter().enumerate().filter(|(_,r)|r["required"]==true) {
         add("pieces",format!("/anatomy/checks/{i}"),row["name"].clone(),false);

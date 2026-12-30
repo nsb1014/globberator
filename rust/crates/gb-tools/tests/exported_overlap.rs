@@ -161,6 +161,39 @@ fn easing_an_exported_overlap_keeps_the_same_finding_in_against() {
 }
 
 
+#[test]
+fn an_excluded_ground_clip_and_an_omitted_airborne_overlap_are_not_false_failures_or_repairs() {
+    let unique=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let d=unique.path();
+    let mut r=walker();
+    r["name"]=json!(format!("subset review {}",d.file_name().unwrap().to_string_lossy()));
+    r["motion"]["clips"]["spare"]=r["motion"]["clips"]["quiet"].clone();
+    r["motion"]["clips"]["spare"]["ground"]=json!(true);
+    // The spare grounded clip is explicitly outside this version; only
+    // quiet is expected. Crossed is airborne and has a real body overlap.
+    r["expectations"]["clips"]=json!(["quiet"]);
+    let recipe=d.join("recipe.json");
+    write_json(&recipe,&r);
+    let run=|name:&str, more:&[&str]| {
+        let out=d.join(name);
+        let args=[&["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()][..],more].concat();
+        cli(&args).unwrap()
+    };
+    let all=run("full",&[]);
+    assert_eq!(all["pass"],true,"{}",all["checks"]);
+    assert!(all["notRun"].as_array().unwrap().iter().all(|row|row["detail"]!="spare"),"{}",all["notRun"]);
+    assert!(flags(&all,"crossed").iter().any(|f|f["severity"]=="warning"),"actual exported airborne overlap");
+    let faults:Vec<_>=all["flags"].as_array().unwrap().iter().filter(|f|f["clip"]=="crossed").collect();
+    assert!(faults.iter().any(|f|f["source"]=="deformation"),"airborne strain also measured");
+    let subset=run("subset",&["--clips","quiet","--against",all["report"].as_str().unwrap()]);
+    assert_eq!(subset["pass"],true,"{subset}");
+    assert_eq!(subset["changes"]["clips"],json!({"removed":["crossed"]}));
+    assert!(subset["changes"]["notCompared"].is_null());
+    assert!(subset["changes"]["untestedIntent"].is_null(),"no grounded/hold declarations on the omitted airborne clip");
+    assert!(subset["changes"]["flags"]["cleared"].as_array().unwrap().iter().all(|f|faults.iter().all(|old|f!=&old["look"])),"{}",subset["changes"]);
+}
+
+
 fn thin_plate()->Value {
     // Closed, independently kept mesh, wide and thin. Plenty of corners
     // along the sliding direction so new skin can enter an existing contact.

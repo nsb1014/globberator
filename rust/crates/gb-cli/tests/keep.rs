@@ -85,7 +85,9 @@ fn a_failed_check_stays_visible_and_delivery_does_not_require_override() {
     std::fs::write(&path, v.to_string()).unwrap();
     let untouched=keep(&path,&[]);
     assert_eq!((&untouched["check"],&untouched["pass"]),(&json!("not run"),&Value::Null));
-    assert!(untouched["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="clips" && r["detail"]=="moonwalk"));
+    assert!(untouched["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="clips" && r["detail"]=="moonwalk" && r["action"]=="keep RECIPE --check clips"));
+    let error=run(&["keep",r,"--check",""]).unwrap_err();
+    assert!(error.contains("--check") && !error.contains("--only"),"{error}");
     let s=keep(&path,&["--wait","--check",ALL]);
     assert_eq!(s["id"],untouched["id"]);
     assert_eq!((&s["check"], &s["finished"]), (&json!("failed"), &json!(true)), "{s}");

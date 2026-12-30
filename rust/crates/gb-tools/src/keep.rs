@@ -270,6 +270,17 @@ fn settings(dir: &Path, version: &Value) -> Result<(Recipe, crate::BuildOptions)
     Ok((recipe,build_options(&Args::parse(&options))?))
 }
 
+/// Requests printed for a kept artifact should measure that saved file,
+/// not export another copy through the recipe check command.
+fn kept_actions(mut rows: Value) -> Value {
+    for r in rows.as_array_mut().into_iter().flatten() {
+        let Some(check)=r["check"].as_str() else { continue };
+        let missing=r["action"].as_str().is_some_and(|a|a.starts_with("build the named clip")) || r["reason"]=="clip not built";
+        r["action"]=json!(if missing {format!("include the named clip when keeping it, then keep RECIPE --check {check}")} else {format!("keep RECIPE --check {check}")});
+    }
+    rows
+}
+
 /// Freeze a valid file and sheet exactly once, with no selected diagnostics.
 fn export(dir: &Path) -> Result<Value> {
     let version=read(&dir.join("version.json"))?;
@@ -291,7 +302,7 @@ fn export(dir: &Path) -> Result<Value> {
         "sheet":"sheet.png","sidecar":inside(&glb.with_extension("asset.json"))?});
     if locked(dir,&version)?.is_some() { files["references"]=json!(LOCK); }
     let mut artifact=json!({"status":"ready","files":files,"checks":opts.checks.summary(|_|"not run"),
-        "notRun":crate::cmd::unmeasured_intent(&recipe,&report,&opts.checks,&src.clip_names()),"standard":if version["standardUnavailable"].is_null(){version["standard"].clone()}else{json!({"unavailable":version["standardUnavailable"]})}});
+        "notRun":kept_actions(crate::cmd::unmeasured_intent(&recipe,&report,&opts.checks,&src.clip_names())),"standard":if version["standardUnavailable"].is_null(){version["standard"].clone()}else{json!({"unavailable":version["standardUnavailable"]})}});
     hash_files(dir,&mut artifact)?;
     Ok(artifact)
 }
@@ -372,6 +383,7 @@ fn checked(dir:&Path,version:&Value,artifact:&Value,request:&Value)->Result<Valu
             result["reused"]=json!("1 of 1");result["seconds"]=json!(0.);
             report["checks"]["rebuild"]=result;
         }
+        report["notRun"]=kept_actions(report["notRun"].take());
         report["glb"]=json!(glb.file_name().unwrap().to_string_lossy());
         report["glbSha256"]=artifact["sha256"]["glb"].clone();
         let evidence=format!("export/checks-{}.report.json",&sha(request.to_string().as_bytes())[..16]);
@@ -477,7 +489,10 @@ fn spawn(dir: &Path) -> Result<()> {
 /// Save the artifact now; only explicit named diagnostics may run later.
 pub fn keep(recipe:&Path,a:&Args)->Result<Value>{
     let names=a.list("check").unwrap_or_default();
-    if a.get("check").is_some(){crate::checks::Plan::of(Some(names.clone()),false)?;}
+    if a.get("check").is_some(){
+        ensure!(!names.is_empty(),"--check needs the names of checks; check --list shows them");
+        crate::checks::Plan::of(Some(names.clone()),false)?;
+    }
     let (dir,new)=fix(recipe,a)?;
     let artifact_path=dir.join("artifact.json");
     if !gb_core::file_access::is_file(&artifact_path) || read(&artifact_path)?["status"]=="error" {
@@ -579,8 +594,9 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     };
     let s = if a.flag("wait") { wait(&dir)? } else { state(&dir)? };
     let name = s["id"].as_str().unwrap_or("").to_string();
-    ensure!(s["finished"] == true, "version {name} isn't ready to deliver: its artifact/check status is {}{}. See `kept {} --id {name}`", s["check"].as_str().unwrap_or(""),
-        if s["decision"]["is"] == "rejected" { " and it was rejected" } else { s["problem"].as_str().unwrap_or("") }, recipe.display());
+    ensure!(s["finished"] == true, "version {name} isn't ready to deliver: it is {}{}{}. See `kept {} --id {name}`", s["check"].as_str().unwrap_or(""),
+        s["problem"].as_str().map(|p| format!(" ({p})")).unwrap_or_default(),
+        if s["decision"]["is"] == "rejected" { " and it was rejected" } else { "" }, recipe.display());
     ensure!(!gb_core::file_access::exists(to) || gb_core::file_access::read_dir(to)?.next().is_none(), "{} already has something in it; choose a new folder", to.display());
     let (version, artifact) = (read(&dir.join("version.json"))?,read(&dir.join("artifact.json"))?);
     let checked=read(&dir.join("check.json")).unwrap_or(Value::Null);

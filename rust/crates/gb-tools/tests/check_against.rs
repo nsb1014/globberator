@@ -61,6 +61,39 @@ fn an_unchanged_recipe_reports_nothing_and_a_bad_edit_reports_only_itself() {
 }
 
 #[test]
+fn omitted_ground_clip_is_not_a_repair_and_the_other_clip_is_compared() {
+    let tmp=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let d=tmp.path();
+    let mut r=recipe(8.0,true);
+    // "nod" sinks below ground, whereas "idle" is the other clean clip.
+    let idle=r["motion"]["clips"].as_object_mut().unwrap().shift_remove("still").unwrap();
+    r["motion"]["clips"]["idle"]=idle;
+    r["motion"]["include"]=json!(["nod","idle"]);
+    r["expectations"]["clips"]=json!(["idle"]);
+    let old=check(d,"old",&r,&[]).unwrap();
+    assert_eq!(old["pass"],false);
+    assert!(old["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="planted feet neither slide nor sink" && g["pass"]==false),"actual grounded fault");
+    let next=check(d,"subset",&r,&["--clips","idle","--against",d.join("old").to_str().unwrap()]).unwrap();
+    assert_eq!(next["pass"],true,"{next}");
+    let c=&next["changes"];
+    assert!(c["notCompared"].is_null(),"{c}");
+    assert_eq!(c["clips"],json!({"removed":["nod"]}),"{c}");
+    assert!(c["untestedIntent"].as_array().unwrap().iter().any(|r|r["check"]=="ground" && r["detail"]=="nod"),"{c}");
+    assert!(!c["gates"]["fixed"].as_array().unwrap().iter().any(|g|g=="planted feet neither slide nor sink"),"{c}");
+    // This still detects a change on a clip present in both builds.
+    r["motion"]["clips"]["idle"]["tracks"]["bone:chest.rotation"][1][1]=json!(5.0);
+    let changed=check(d,"edited",&r,&["--clips","idle","--against",d.join("old").to_str().unwrap()]).unwrap();
+    assert_eq!(changed["changes"]["clips"],json!({"changed":["idle"],"removed":["nod"]}));
+    // Remove the prior failing clip from the recipe's normal include list.
+    // That is not missing intent, but neither is it a repair.
+    r["motion"]["include"]=json!(["idle"]);
+    let excluded=check(d,"excluded",&r,&["--against",d.join("old").to_str().unwrap()]).unwrap();
+    assert_eq!(excluded["pass"],true);
+    assert!(excluded["changes"]["untestedIntent"].is_null());
+    assert!(!excluded["changes"]["gates"]["fixed"].as_array().unwrap().iter().any(|g|g=="planted feet neither slide nor sink"));
+}
+
+#[test]
 fn a_missed_required_proportion_fails_the_check() {
     let d = dir("anatomy");
     let mut r = recipe(8.0, false);

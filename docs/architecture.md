@@ -24,7 +24,7 @@ A model made elsewhere can join a recipe through
   [saved in the project](../rust/docs/presets.md) that needs them.
 - **Edits name things.** An edit names a part, a place or a bone, never a vertex, so it survives a rebuild.
 - **Looking is free, checking is asked for.** [`try`](../rust/docs/try.md) runs no checks. [`keep`](../rust/docs/keep.md) saves
-  a version and checks it in the background. Passing the checks doesn't mean that it looks natural.
+  a version and its exact export; named checks are optional and can run in the background. Passing checks does not mean it looks natural.
 - **Everything is baked.** Contact, soft skin, springs and holds are worked out when a clip is built, and repeat exactly.
   The game plays joints and morph targets, which any glTF player supports.
 - **Nothing is on by default.** A recipe that doesn't use a feature builds the same file as before.

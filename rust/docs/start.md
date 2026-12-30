@@ -34,7 +34,7 @@ When a version looks right, keep its export. Request only diagnostics that help 
 
 ```sh
 globberator keep RECIPE
- # Optional: globberator keep RECIPE --check ground,overlap --wait
+# Optional: globberator keep RECIPE --check ground,overlap --wait
 globberator kept RECIPE --id 0001 --deliver DIR
 ```
 

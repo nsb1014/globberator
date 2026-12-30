@@ -74,7 +74,10 @@ share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly re
   overlap and stretch are not applicable. Authored deformation limits still
   say `not tested` for an omitted clip or missing sampler; `pass`
   is then `null`, `--against` still compares the rest, and `changes.untestedRules`
-  lists them. A partial check can't be
+  lists them. Clips left out by `motion.include` are outside this version; clips
+  left out by `--clips` or `--no-anim` are not measured and do not cancel a pass
+  on the built clips. Compared builds list removed clips without calling their
+  findings cleared. A partial check can't be
   used with `--against`, passed or failed. If the new version is the one with results
   missing, `changes.notCompared` says so.
 

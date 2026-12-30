@@ -182,6 +182,7 @@ pub fn for_warning(flag: &serde_json::Value) -> Option<&'static str> {
         "link" => "links",
         "glide" => "glides",
         "soft" => "soft",
+        "clipping" if flag["metric"] == "exported touch maximum" => "touch",
         "clipping" | "deformation" => "inspect",
         "rom" => "rig-pose",
         "restFusion" => "rig-workflow#build-it-in-a-clear-pose",

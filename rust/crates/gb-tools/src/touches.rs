@@ -23,6 +23,8 @@ pub mod clear;
 pub mod fluid;
 pub mod mend;
 pub mod swing;
+#[path = "touches/overlap_review.rs"]
+pub(crate) mod overlap_review;
 
 pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
 

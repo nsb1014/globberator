@@ -33,7 +33,7 @@ right. Look at the frames before and after, then choose:
 | A tear along the edge of a limb | [Skin weights](rig-controls.md#refine-the-weights), or `motion deform --diagnose` in [motion audit](motion-audit.md#diagnose-one-fault-and-measure-one-edit) |
 | "not proof of a collision" (distant ray exit) | A local fold whose ray left the body far away. The bone named second may have nothing to do with it |
 
-`inspect` draws the dense clay. To look at the file you will ship, run `check`, or add
+`inspect` currently draws the dense clay and uses its earlier ray sampler for ordinary clipping. It can disagree with the newer exported overlap check; use `check` and `motion touch` on its GLB to verify an actual collision. The same-file inspect migration is a separate change. To look at the file you will ship, run `check`, or add
 `--glb GAME.glb` for a picture of how the body carries its weight in each clip. See
 [body transfer](motion-audit.md#body-transfer-on-a-gait).
 
@@ -107,7 +107,7 @@ other motion measurements.
 | `gates.behavior.clips` | For each clip: slipping feet, joints past their `bendLimits`, jumps where a loop repeats, a trunk that stays stiff |
 | `detail.wholeMeshGround` | The deepest skin below the floor, at each detail level. It fails when three points are more than 3 mm under. A clip that is [off the ground](motion-controls.md#say-when-a-clip-is-on-the-ground) is skipped, and one that doesn't say gets a warning |
 | `game.deformedContacts` | Advisory lowest weighted-surface height and vertical marker gap for each foot at each detail level |
-| `diagnostics.deformation`, `diagnostics.clipping` | The findings above, for the clips you built |
+| `diagnostics.deformation`, `diagnostics.clipping` | Dense strain and [exported ordinary overlap](check.md), plus dense ground/declared-fold findings, for the clips you built |
 
 A loop fails when its ends differ by more than 0.1% of the creature's height or 0.1°. A
 joint fails when it passes its limit by more than 0.1°.

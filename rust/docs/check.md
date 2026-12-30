@@ -22,15 +22,30 @@ ones and stopped checks untouched for a day. Named output folders aren't collect
 | `bend` | Does each joint bend well alone, through its whole range? | A shape or joint edit |
 
 `overlap` is usually the slowest, and its cost grows with the length of the clips.
-Overlap and stretch summaries measure sampled **dense clay**, not every exported
-detail level. They include the final pose of a one-shot (a loop's duplicate seam is
-not counted twice); overlap duration estimates still count only the regular
-interval samples. A one-shot can stay in its final pose, so qualifying area-level
-clipping there warns just as persistent overlap would, without inventing any time.
-The coverage line names the clips and sampled moments; the saved
-report has exact times. It does not establish clearance between samples, at
-independent rest intersections, or on exported lower detail levels. For a named
-pair or actual exported skin, use `motion touch GLB --lod all`.
+Ordinary overlap measures newly buried skin on the **exported GLB**, using
+the same contact geometry as [motion touch](touch.md). It looks at LOD0's
+animation keys, then at the worst LOD0 moments on lower detail levels. It
+includes the final pose of a one-shot (not an extra persistence interval);
+a loop's duplicate seam is not counted twice. Lower levels are not scanned
+over their whole clips. The coverage line and saved report identify exactly
+what was sampled; they do not establish clearance between moments, on lower
+levels outside those peaks, or for skin already intersecting at rest.
+
+The depth is the deepest newly buried place, with a warning from 5% of body
+height, or shallower sustained/held-final overlap with enough affected rest
+area. Declared contact exceeding its permitted depth also warns. Use
+[motion.touches](touch.md#say-what-is-meant) to say that two parts are meant
+to press together, and how much. Firm skin holds count as rest contact.
+Within declared depth there is no ordinary overlap finding. An intended
+touch that fails to happen, or a rest intersection, can still be examined
+with motion touch. For a named pair or a full scan at every exported level,
+use motion touch GAME.glb --recipe RECIPE --lod all.
+
+Stretch summaries, below-floor advisory findings and specifically declared
+separated-ray fold limits retain their dense samplers. Ordinary overlap now
+uses exported contact, so some old ray-based warnings disappear and genuine
+buried skin can gain warnings. The saved report keeps the actual witnesses
+for each implicated detail level; printed check does not repeat these arrays.
 Every recipe check still builds and validates the export and reports rest/build findings
 and authored invariants (such as required anatomy, declared connections and holds).
 `overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
@@ -45,7 +60,8 @@ share them. When you deliver, only what you haven't checked yet runs.
 | You changed | Runs again |
 | --- | --- |
 | Nothing | Cached selectable checks are reused; the export is still built |
-| One clip | `clips`, `ground` and `pieces`, and `overlap` and `stretch` for that clip |
+| One clip | `clips`, `ground` and `pieces`, and `overlap` and `stretch` for that clip if the exported skin stays the same |
+| Contact intent in one clip | `overlap` for that clip (and any other checks whose input changes) |
 | The shape or rig | Everything |
 | The engine | Everything |
 

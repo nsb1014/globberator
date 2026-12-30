@@ -162,10 +162,26 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let shape = crate::checks::shape_key(&res.asset, expanded);
         let keys: Vec<String> = res.clips.iter().map(|c| crate::checks::clip_key(&shape, c)).collect();
         let these = |at: &[usize]| at.iter().map(|&i| res.clips[i].clone()).collect::<Vec<_>>();
-        // Each clip is judged alone, so a change to one leaves the others' results standing.
-        let overlap = plan.results("overlap", &keys, |at| {
-            let v = crate::diag::clipping_with_rules(&res.asset, &these(at), 15.0, 6, voxel, &rules);
-            Ok(at.iter().map(|&i| v["clips"][&res.clips[i].name].clone()).collect())
+        // The ordinary overlap answer is on the exported file. The older ray
+        // sampler survives only for explicitly declared fold limits and ground.
+        let overlap_keys = if plan.wants("overlap") && !res.clips.is_empty() {
+            crate::checks::overlap_keys(&res.glb,&res.asset,&res.clips,recipe)?
+        } else { vec![] };
+        let overlap = plan.results("overlap", &overlap_keys, |at| {
+            let clips = these(at);
+            let mut actual = crate::touches::overlap_review::run(&glb_path, recipe, &clips, voxel)?;
+            let dense = crate::diag::clipping_declared_and_ground(&res.asset, &clips, 15.0, 6, voxel, &rules);
+            Ok(clips.iter().map(|c| {
+                let mut row = dense["clips"][&c.name].clone();
+                let mut measured = actual.remove(&c.name).unwrap();
+                row["events"].as_array_mut().unwrap().append(measured["events"].as_array_mut().unwrap());
+                row["declaredFrames"] = row["frames"].take();
+                row["declaredIntervals"] = row["sampleIntervals"].take();
+                row["frames"] = json!(measured["coverage"][0]["times"].as_array().map_or(0,Vec::len));
+                row["exportedReview"] = measured;
+                row.as_object_mut().unwrap().retain(|k,_| !["joint","fused","collision","sampleIntervals"].contains(&k.as_str()));
+                row
+            }).collect())
         })?;
         let stretch = plan.results("stretch", &keys, |at| {
             let v = crate::diag::deformation(&res.asset, &these(at), 6);
@@ -180,7 +196,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let overlap_samples: BTreeMap<_, _> = res.clips.iter().zip(&overlap).filter_map(|(c, v)| {
             let v = v.as_ref()?;
             v["events"].as_array()?;
-            Some((c.name.as_str(), v["frames"].as_u64()? as usize))
+            Some((c.name.as_str(), v["declaredFrames"].as_u64()? as usize))
         }).collect();
         let stretch_samples: BTreeMap<_, _> = res.clips.iter().zip(&stretch).filter_map(|(c, v)| {
             let v = v.as_ref()?;
@@ -188,7 +204,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             (v["clip"]["frames"].as_u64()? > 0).then_some((c.name.as_str(), c.times.len()))
         }).collect();
         if plan.wants("overlap") {
-            diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &[], 15.0, 6, voxel, &rules);
+            diag["clipping"] = json!({"clips": {}, "note": "Overlap: newly buried skin on the exported GLB, LOD0 keys and lower levels at LOD0 peaks only. Rest intersections and meant contact within its declared depth are excluded. Depth is the measured contact maximum; area is qualifying rest-area support. Dense ray depth is retained only for authored separated-fold limits; floor findings retain their dense sampler."});
             for (c, v) in res.clips.iter().zip(overlap) { diag["clipping"]["clips"][&c.name] = v.unwrap_or_default(); }
         }
         let mut strain = vec![];
@@ -287,6 +303,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
                 .filter(|r| r["pass"].is_null()).collect::<Vec<_>>());
         }
         summary["flags"] = report["flags"].clone();
+        without_witnesses(&mut summary["flags"]);
     }
     gb_core::file_access::write_data(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
     if textures {
@@ -299,6 +316,26 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
 
 /// Only the printed recipe check is abridged. The saved report (and the
 /// measurements and gates used to make it) keeps all the original data.
+// Preserve evidence in the saved report; do not repeat all detail-tier
+// witnesses in a command's printed JSON.
+fn without_witnesses(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            o.shift_remove("witnesses");
+            // Actual overlap coverage has one row per tier. Keep the scope,
+            // number of poses and omitted pair count here; full lists remain
+            // at report, including the specific unmeasured intent.
+            if o.contains_key("lod") && o.contains_key("mesh") && o.contains_key("unmeasuredPairs") && o.contains_key("scope") {
+                if let Some(times) = o.shift_remove("times") { o.insert("moments".into(),json!(times.as_array().map_or(0,Vec::len))); }
+                if let Some(pairs) = o.shift_remove("unmeasuredPairs") { o.insert("unmeasuredPairCount".into(),json!(pairs.as_array().map_or(0,Vec::len))); }
+            }
+            for v in o.values_mut() { without_witnesses(v); }
+        },
+        Value::Array(a) => for v in a { without_witnesses(v); },
+        _ => (),
+    }
+}
+
 fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
     let full = &report["gates"]["behavior"];
     let behavior = if full.is_object() {
@@ -339,6 +376,7 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
             out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
         }
     }
+    without_witnesses(&mut out);
     out
 }
 
@@ -1017,7 +1055,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let report: Value = read_json(v["report"].as_str().unwrap())?;
                     if let Some(earlier) = &earlier {
                         let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
-                        return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]}));
+                        let mut printed = json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]});
+                        without_witnesses(&mut printed);
+                        return Ok(printed);
                     }
                     if let Some(lock) = a.get("references") {
                         // The exported GLB's top LOD against the locked references.

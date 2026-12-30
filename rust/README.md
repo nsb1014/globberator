@@ -6,58 +6,7 @@ Globberator's default builder.
 
 ## Install
 
-Install the pinned [v0.3.0 prerelease](https://github.com/nsb1014/globberator/releases/tag/v0.3.0) binary into a fresh directory from a writable folder. No Rust, Python or Blender is needed for core modeling. Use the exact version URL: GitHub's `releases/latest` API returns 404 while only prereleases are available.
-
-**Linux x64** (Bash, with curl, coreutils and tar):
-
-```sh
-(
-  set -eu
-  mkdir globberator-v0.3.0-install
-  cd globberator-v0.3.0-install
-  base=https://github.com/nsb1014/globberator/releases/download/v0.3.0
-  archive=globberator-v0.3.0-linux-x64.tar.gz
-  curl -fL "$base/$archive" -o "$archive"
-  curl -fL "$base/checksums.txt" -o checksums.txt
-  awk -v file="$archive" '$2 == file { print; n++ } END { if (n != 1) exit 1 }' checksums.txt > archive.sha256
-  sha256sum --check --strict archive.sha256
-  tar -xzf "$archive"
-  ./globberator-v0.3.0-linux-x64/globberator --version
-  ./globberator-v0.3.0-linux-x64/globberator guide start
-)
-```
-
-**Windows x64** (PowerShell):
-
-```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $install = New-Item -ItemType Directory -Path 'globberator-v0.3.0-install'
-    Push-Location -LiteralPath $install.FullName
-    try {
-        $base = 'https://github.com/nsb1014/globberator/releases/download/v0.3.0'
-        $archive = 'globberator-v0.3.0-windows-x64.zip'
-        Invoke-WebRequest -UseBasicParsing "$base/$archive" -OutFile $archive
-        Invoke-WebRequest -UseBasicParsing "$base/checksums.txt" -OutFile checksums.txt
-        $lines = @(Get-Content checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?globberator-v0\.3\.0-windows-x64\.zip$' })
-        if ($lines.Count -ne 1) { throw 'Missing or ambiguous archive checksum' }
-        if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $lines[0].Substring(0,64)) {
-            throw 'Archive checksum mismatch'
-        }
-        Expand-Archive -LiteralPath $archive -DestinationPath .
-        & '.\globberator-v0.3.0-windows-x64\globberator.exe' --version
-        if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
-        & '.\globberator-v0.3.0-windows-x64\globberator.exe' guide start
-        if ($LASTEXITCODE -ne 0) { throw 'Guide failed' }
-    } finally {
-        Pop-Location
-    }
-}
-```
-
-Both commands stop before unpacking if verification fails. Use the absolute path to the verified executable in your project folder for the `globberator` commands in the guides. The built-in `guide` matches the installed version; pages on main may describe unreleased tools.
-
-Review video needs ffmpeg. Optional Khronos GLB validation needs Node and the matching release checkout's `rust/tools` (see [validation setup](#run-the-cli)). Build from source when changing the engine, needing an unreleased feature, or using an unsupported platform such as macOS.
+Follow the [prebuilt Linux and Windows installation instructions](../README.md#install).
 
 ## Run the CLI
 
@@ -95,7 +44,7 @@ says why and only the structural check runs. For Blender editing, use the
 
 ## Package a release (maintainers only)
 
-When publishing a new prebuilt release, update the pinned version and archive names in the install commands in both READMEs; verify the new checksums and run the commands again.
+When publishing a new prebuilt release, update the pinned version and archive names in the install commands in [README.md](../README.md#install); verify the new checksums and run those commands again on Linux and on Windows (including Windows PowerShell 5.1) before publishing.
 
 From the repository root, generate the offline viewer, then build and
 package the exact release target. For portable Linux x64 (with a musl

@@ -32,6 +32,7 @@ Install the pinned [v0.3.0 prerelease](https://github.com/nsb1014/globberator/re
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
     $install = New-Item -ItemType Directory -Path 'globberator-v0.3.0-install'
     Push-Location -LiteralPath $install.FullName
     try {

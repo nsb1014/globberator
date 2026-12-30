@@ -59,7 +59,7 @@ fn size(f: &Value) -> (u8, f64, u64) {
     (rank, most, f["cutting"].as_u64().unwrap_or(0) + f["steep"].as_u64().unwrap_or(0))
 }
 
-fn flags(before: &Value, after: &Value) -> Value {
+fn flags(before: &Value, after: &Value, untested: &[Value]) -> Value {
     let group = |r: &Value| {
         let mut m: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for f in j::arr(r, "flags") { m.entry(identity(f)).or_default().push(f.clone()); }
@@ -74,6 +74,7 @@ fn flags(before: &Value, after: &Value) -> Value {
         for i in 0..a.len().max(b.len()) {
             match (a.get(i), b.get(i)) {
                 (None, Some(f)) => added.push(f.clone()),
+                (Some(f), None) if !f["declaration"].is_null() && untested.iter().any(|r| r["clip"] == f["clip"]) => {}
                 (Some(f), None) => cleared.push(f["look"].clone()),
                 (Some(x), Some(y)) => {
                     let ((rx, sx, nx), (ry, sy, ny)) = (size(x), size(y));
@@ -92,7 +93,7 @@ fn flags(before: &Value, after: &Value) -> Value {
 }
 
 fn failed(report: &Value) -> BTreeSet<String> {
-    j::arr(&report["gates"], "gates").iter().filter(|g| g["pass"] != true).filter_map(|g| g["gate"].as_str().map(String::from)).collect()
+    j::arr(&report["gates"], "gates").iter().filter(|g| g["pass"] != true && g["status"] != "not tested").filter_map(|g| g["gate"].as_str().map(String::from)).collect()
 }
 
 /// The gates a report fails, with their detail.
@@ -192,29 +193,29 @@ fn changed(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Value 
 /// What a check never looked for is not fixed, so an incomplete check is not
 /// compared at all.
 pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
+    // A limit this build didn't test is not fixed, and neither is its finding.
+    let untested: Vec<Value> = j::arr(&after.report["diagnostics"]["declaredDeformations"], "rules").iter().filter(|r| r["pass"].is_null()).cloned().collect();
     if after.report["gates"]["complete"] != true {
         let without: Vec<&String> = after.report["checks"].as_object().into_iter().flatten().filter(|(n, c)| c["result"] == "not run" && *n != "rebuild").map(|(n, _)| n).collect();
-        let mut missing = json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without});
-        let rules: Vec<_> = j::arr(&after.report["diagnostics"]["declaredDeformations"], "rules").iter()
-            .filter(|r| r["pass"].is_null()).collect();
-        if !rules.is_empty() {
-            missing["notCompared"] = json!("authored deformation limits were not tested, so they can't be called fixed; see failures");
-            missing["untestedRules"] = json!(rules);
-        }
-        return Ok(missing);
+        let mut out = json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without});
+        if !untested.is_empty() { out["untestedRules"] = json!(untested); }
+        return Ok(out);
     }
     let (old, new) = (failed(&before.report), failed(&after.report));
+    let settled = |g: &&String| untested.is_empty() || g.as_str() != "declared deformations stay in their limits";
     let named=|c:&Checked|content(&c.glb).map_err(|e|anyhow::anyhow!("{}: {e:#}",c.report["glb"].as_str().unwrap_or("GLB")));
     let (a,b)=(named(before)?,named(after)?);
     let nothing = |v: &Value| v.as_object().is_some_and(Map::is_empty);
     let (meshes, clips) = (changed(&a.meshes, &b.meshes), changed(&a.clips, &b.clips));
-    let flags = flags(&before.report, &after.report);
+    let flags = flags(&before.report, &after.report, &untested);
     let quiet = ["new", "worse", "cleared"].iter().all(|k| flags[*k].as_array().is_some_and(Vec::is_empty));
     let skeleton = a.skeleton != b.skeleton;
     let same = old == new && quiet && !skeleton && nothing(&meshes) && nothing(&clips);
-    Ok(json!({"same": same,
-        "gates": {"newlyFailing": new.difference(&old).collect::<Vec<_>>(), "stillFailing": new.intersection(&old).collect::<Vec<_>>(), "fixed": old.difference(&new).collect::<Vec<_>>()},
-        "flags": flags, "meshes": meshes, "clips": clips, "skeletonChanged": skeleton}))
+    let mut out = json!({"same": same,
+        "gates": {"newlyFailing": new.difference(&old).collect::<Vec<_>>(), "stillFailing": new.intersection(&old).collect::<Vec<_>>(), "fixed": old.difference(&new).filter(settled).collect::<Vec<_>>()},
+        "flags": flags, "meshes": meshes, "clips": clips, "skeletonChanged": skeleton});
+    if !untested.is_empty() { out["untestedRules"] = json!(untested); }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -226,7 +227,7 @@ mod tests {
         let report = |rows: Value| json!({"flags": crate::gates::link_flags(&json!([{"name": "bite", "links": rows}]))});
         let open = |gap: f64| json!({"gap": gap, "open": true, "time": 0.5});
         let before = report(json!({"left": open(0.02), "right": {"gap": 0.0}}));
-        let change = |rows: Value| { let d = flags(&before, &report(rows)); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
+        let change = |rows: Value| { let d = flags(&before, &report(rows), &[]); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
         assert_eq!(change(json!({"left": open(0.02), "right": {"gap": 0.0}})), [0, 0, 0]);
         // The other loop opens, the same one opens further, or it flips instead.
         assert_eq!(change(json!({"left": {"gap": 0.0}, "right": open(0.02)})), [1, 0, 1]);
@@ -288,12 +289,12 @@ mod tests {
         let before = json!({"flags": [hit("walk", "head", 0.03, "info"), hit("run", "head", 0.03, "info"), hit("trot", "head", 0.04, "info"), pinch(0.4)]});
         // walk grows, run is a hair deeper, trot clears, sniff is new and the pinch tightens.
         let after = json!({"flags": [hit("walk", "head", 0.04, "info"), hit("run", "head", 0.031, "info"), hit("sniff", "chest", 0.01, "info"), hit("sniff", "neck", 0.2, "warning"), pinch(0.2)]});
-        let d = flags(&before, &after);
+        let d = flags(&before, &after, &[]);
         let looks = |k: &str| d[k].as_array().unwrap().iter().map(|f| f["look"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(looks("new"), ["sniff neck 0.2", "sniff chest 0.01"], "worst first");
         assert_eq!(looks("worse"), ["pinch 0.2", "walk head 0.04"]);
         assert_eq!((&d["worse"][0]["was"], &d["cleared"], &d["unchanged"]), (&json!("pinch 0.4"), &json!(["trot head 0.04"]), &json!(1)));
-        assert_eq!(flags(&after, &after), json!({"new": [], "worse": [], "cleared": [], "unchanged": 5}));
+        assert_eq!(flags(&after, &after, &[]), json!({"new": [], "worse": [], "cleared": [], "unchanged": 5}));
     }
 
     #[test]
@@ -302,7 +303,7 @@ mod tests {
             let layers: Map<String, Value> = rows.iter().map(|(name, clip, n, depth, steep)| (name.to_string(), json!({"cutting": n, "steep": steep, "worst": {"clip": clip, "time": 0.5, "depth": depth, "pieces": ["p", "q"]}}))).collect();
             json!({"flags": crate::gates::layer_flags(&Value::Object(layers))})
         };
-        let count = |a: &Value, b: &Value| { let d = flags(a, b); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
+        let count = |a: &Value, b: &Value| { let d = flags(a, b, &[]); ["new", "worse", "cleared"].map(|k| d[k].as_array().unwrap().len()) };
         let base = r(&[("tiles", "nod", 2, Some(0.02), 0)]);
         assert_eq!(count(&base, &r(&[("fringe", "nod", 2, Some(0.02), 0)])), [1, 0, 1], "another row");
         assert_eq!(count(&base, &r(&[("tiles", "nod", 2, Some(0.03), 0)])), [0, 1, 0], "deeper");
@@ -320,12 +321,20 @@ mod tests {
         let d = compare(&checked(&failing), &checked(&broken)).unwrap();
         assert!(d["notCompared"].is_string() && d["without"] == json!(["ground"]) && d.get("gates").is_none() && d.get("flags").is_none(), "{d}");
         assert_eq!(failures(&broken)[0]["gate"], "valid GLB");
+        // Genuine incomplete checks still refuse comparison, but keep the
+        // authored-limit coverage that is already known about them.
+        let mut with_rule = broken;
+        let rule = json!({"clip":"nod","bone":"chest","kind":"stretch","check":"stretch","status":"not tested","pass":null});
+        with_rule["diagnostics"]["declaredDeformations"]["rules"] = json!([rule.clone()]);
+        let d = compare(&checked(&failing),&checked(&with_rule)).unwrap();
+        assert_eq!(d["untestedRules"],json!([rule]));
+        assert!(d["notCompared"].is_string() && d.get("gates").is_none() && d.get("flags").is_none());
     }
 
     #[test]
     fn a_different_buried_piece_is_a_new_finding() {
         let r = |names: &[&str]| json!({"flags": crate::gates::buried_flags(&json!(names))});
-        let d = flags(&r(&["a", "both"]), &r(&["b", "both"]));
+        let d = flags(&r(&["a", "both"]), &r(&["b", "both"]), &[]);
         assert_eq!((d["new"].as_array().unwrap().len(), &d["new"][0]["piece"], &d["unchanged"]), (1, &json!("b"), &json!(1)));
         assert!(d["cleared"].as_array().unwrap().len() == 1 && d["cleared"][0].as_str().unwrap().starts_with("a is"));
     }

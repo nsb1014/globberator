@@ -276,7 +276,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             if ran.is_empty() { "not run" } else if ran.iter().all(|g| g["pass"] == true) { "passed" } else { "failed" }
         });
         // Some checks passing is not a pass.
-        let complete = crate::checks::complete(&report["checks"]) && !untested;
+        let complete = crate::checks::complete(&report["checks"]);
         report["gates"]["complete"] = json!(complete);
         if !complete && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
         summary["checks"] = report["checks"].clone();

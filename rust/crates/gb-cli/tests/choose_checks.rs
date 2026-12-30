@@ -243,7 +243,11 @@ fn a_broken_declared_limit_is_named_whichever_checks_ran() {
     assert_eq!(detail(&missing)["rules"][4]["status"],"not tested");
     assert_eq!(detail(&missing)["rules"][4]["reason"],"clip not built");
     assert!(detail(&missing)["rules"].as_array().unwrap()[..4].iter().all(|r|r["status"]=="passed"));
-    assert!(p.run(&["check","r.json","--against","missing","--out","rejected"]).unwrap_err().contains("result for every check"));
+    // The rest still compares, so work on one clip isn't held up by another's rule.
+    let one = p.check(&["--clips","nod","--against","missing","--out","one"]);
+    assert_eq!(one["pass"],Value::Null);
+    assert_eq!(one["changes"]["same"],true);
+    assert_eq!(one["changes"]["untestedRules"][0]["index"],4);
     let permissive = p.check(&["--out","permissive"]);
     assert_eq!(permissive["pass"],true);
     assert_eq!(rule_gate(&permissive)["pass"],true);
@@ -278,9 +282,10 @@ fn keeping_an_untested_limit_never_calls_a_previous_failure_fixed() {
     assert_eq!(next["check"],"failed");
     assert_eq!(next["finished"],false);
     assert_eq!(next["against"],first["id"]);
-    assert!(next["changes"]["notCompared"].as_str().unwrap().contains("not tested"));
     assert_eq!(next["changes"]["untestedRules"].as_array().unwrap().len(),2);
-    assert!(next["changes"]["gates"]["fixed"].is_null());
+    assert_eq!(next["changes"]["gates"]["fixed"],json!([]));
+    // The broken limit's own finding isn't listed as cleared either.
+    assert!(!next["changes"]["flags"]["cleared"].as_array().unwrap().iter().any(|l|l.as_str().unwrap().contains("nod")),"{}",next["changes"]);
     let untested=failure(&next);
     assert_eq!(untested["pass"],Value::Null);
     assert_eq!(untested["status"],"not tested");

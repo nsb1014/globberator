@@ -60,7 +60,7 @@ fn static_gate_check_reports_unbuilt_deformation_rules_as_not_tested() {
     let report: serde_json::Value = serde_json::from_slice(
         &std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!(report["gates"]["pass"], serde_json::Value::Null, "{}", report["gates"]);
-    assert_eq!(report["gates"]["complete"], false);
+    assert_eq!(report["gates"]["complete"], true, "every check that applies has run");
     assert_eq!(report["diagnostics"]["declaredDeformations"]["events"], json!([]));
     let row = &report["diagnostics"]["declaredDeformations"]["rules"][0];
     assert_eq!(row["status"],"not tested");

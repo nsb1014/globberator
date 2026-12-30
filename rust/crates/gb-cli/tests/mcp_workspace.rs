@@ -357,3 +357,69 @@ fn mistyped_settings_fail_before_writing_and_valid_calls_match() {
     let o = cli(&["render","--glb",glb,"--out","bad","--lod","9","--views","side","--size","160x120"]);
     assert!(!o.status.success());
 }
+
+
+#[test]
+fn scale_requires_an_object_and_positive_numbers_through_cli_mcp_and_recipe_validation() {
+    let d = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let p = d.path();
+    let mut s = Server::run(p, &[], None);
+    let mut r = gb_tools::ops::new_recipe("scale-control", "blank").unwrap();
+    r["clay"]["voxel"] = json!(0.02);
+    let mut bad = vec![];
+    for value in [json!(0.103), json!("small"), json!(null), json!(true), json!([])] {
+        bad.push((value, "/scale".to_string(), r#"{"metersPerUnit": 0.103}"#.to_string()));
+    }
+    for key in ["metersPerUnit", "meters"] {
+        for value in [json!("0.1"), json!(-0.1), json!(0), json!(null), json!(true), json!([]), json!({})] {
+            let mut scale = json!({"measure":"height"});
+            scale[key] = value;
+            let path = format!("/scale/{key}");
+            let fix = format!("Set {path} to a plain number of metres, without quotes");
+            bad.push((scale, path, fix));
+        }
+    }
+    for (value, path, fix) in bad {
+        r["scale"] = value;
+        let err = gb_core::Recipe::from_value(r.clone()).unwrap_err();
+        let diagnostic = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(diagnostic.path, path);
+        assert!(diagnostic.fix.contains(&fix));
+        fs::write(p.join("model.json"), r.to_string()).unwrap();
+        for args in [&["build", "model.json", "--out", "built"][..],
+            &["try", "model.json", "--out", "tried"][..], &["rig", "resolve", "model.json"][..]] {
+            let result = Command::new(env!("CARGO_BIN_EXE_globberator")).current_dir(p).args(args).output().unwrap();
+            assert!(!result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stdout));
+            let err: Value = serde_json::from_slice(&result.stderr).unwrap();
+            assert_eq!(err["diagnostic"]["path"], path, "{args:?}: {err}");
+            assert!(err["diagnostic"]["fix"].as_str().unwrap().contains(&fix));
+        }
+        for (tool, args) in [("build", json!({"recipe":"model.json","out":"built"})),
+            ("try", json!({"recipe":"model.json","out":"tried"})),
+            ("rig", json!({"action":"resolve","recipe":"model.json"}))] {
+            let reply = s.call(tool, args);
+            assert_eq!(reply["isError"], true, "{tool}: {reply}");
+            let err = data(&reply);
+            assert_eq!(err["diagnostic"]["path"], path, "{tool}: {err}");
+            assert!(err["diagnostic"]["fix"].as_str().unwrap().contains(&fix));
+        }
+    }
+    assert!(!p.join("built").exists() && !p.join("tried").exists());
+    // Keep object variants valid at the schema boundary; measure/empty objects
+    // retain the existing resolver's measurement semantics.
+    for value in [json!({}), json!({"measure":"length","meters":0.103})] {
+        r["scale"] = value;
+        gb_core::Recipe::from_value(r.clone()).unwrap();
+    }
+    for (value, meters) in [(None, 1.0), (Some(json!({"metersPerUnit":0.103})), 0.103)] {
+        r.as_object_mut().unwrap().remove("scale");
+        if let Some(value) = value { r["scale"] = value; }
+        fs::write(p.join("model.json"), r.to_string()).unwrap();
+        let summary = data(&s.ok("build", json!({"recipe":"model.json","out":"built","lods":"600,300","texture":64})));
+        assert_eq!(summary["metersPerUnit"].as_f64(), Some(meters));
+        let bytes = fs::read(p.join(summary["glb"].as_str().unwrap())).unwrap();
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let glb: Value = serde_json::from_slice(&bytes[20..20+len]).unwrap();
+        assert_eq!(glb["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64(), Some(meters));
+    }
+}

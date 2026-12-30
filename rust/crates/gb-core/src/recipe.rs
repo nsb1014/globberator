@@ -152,6 +152,18 @@ impl Recipe {
                     format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))).into());
             }
         }
+        if let Some(v) = self.0.get("scale").filter(|v| !v.is_object()) {
+            return Err(Diagnostic::error("recipe.invalidField", &name, "/scale",
+                format!("scale is {v}, expected an object"),
+                r#"Set scale to {"metersPerUnit": 0.103} (using your intended metres per unit), or omit scale to use 1 metre per unit"#).into());
+        }
+        for key in ["metersPerUnit", "meters"] {
+            if let Some(v) = self.get("scale").get(key).filter(|v| !v.as_f64().is_some_and(|x| x.is_finite() && x > 0.0)) {
+                return Err(Diagnostic::error("recipe.invalidField", &name, format!("/scale/{key}"),
+                    format!("scale {key} is {v}, expected a number above 0"),
+                    format!("Set /scale/{key} to a plain number of metres, without quotes, such as 0.103")).into());
+            }
+        }
         self.validate_nested()?;
         for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("").to_string();

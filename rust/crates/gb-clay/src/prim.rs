@@ -129,6 +129,28 @@ pub enum Shape {
     Loft { rings: Vec<Ring> },
     SectionLoft { rings: Vec<SectionRing> },
     Custom(CustomSdf),
+    Sweep(Arc<Sweep>),
+}
+
+/// The exact sweep union and its optional conservative no-op certificate.
+#[derive(Clone)]
+pub struct Sweep {
+    cones: Vec<Prim>,
+    pub(crate) certified: bool,
+}
+impl Sweep {
+    fn sdf(&self, p: V3) -> f64 {
+        let outside = |b: &Bounds, p: V3| hypot3((b.min[0] - p[0]).max(p[0] - b.max[0]).max(0.0), (b.min[1] - p[1]).max(p[1] - b.max[1]).max(0.0), (b.min[2] - p[2]).max(p[2] - b.max[2]).max(0.0));
+        let mut best = f64::INFINITY;
+        // A cone is no nearer than its box, so most are passed over.
+        for c in &self.cones { if outside(&c.bounds, p) < best.max(1e-12) { best = best.min(c.sdf(p)); } }
+        best
+    }
+    pub(crate) fn above(&self, b: Bounds, min: f64) -> bool {
+        // The sweep's min can choose any evaluated cone; certify all of
+        // them, independent of the union's bounding-box pruning.
+        self.certified && self.cones.iter().all(|c| crate::sweep_bound::above(&c.shape, b, min))
+    }
 }
 
 /// What a primitive is there for: the clay's form, whose the skin on it is, or both.
@@ -184,7 +206,7 @@ impl Prim {
     pub fn tag(mut self, t: &str) -> Self { self.tag = t.to_string(); self }
     pub fn bone_name(&self) -> Option<&str> { if let Owner::Bone(b) = &self.owner { Some(b) } else { None } }
     pub fn kind(&self) -> &'static str {
-        match self.shape { Shape::RoundCone { .. } => "roundCone", Shape::Ellipsoid { .. } => "ellipsoid", Shape::Loft { .. } => "loft", Shape::SectionLoft { .. } => "sectionLoft", Shape::Custom(_) => "custom" }
+        match self.shape { Shape::RoundCone { .. } => "roundCone", Shape::Ellipsoid { .. } => "ellipsoid", Shape::Loft { .. } => "loft", Shape::SectionLoft { .. } => "sectionLoft", Shape::Custom(_) | Shape::Sweep(_) => "custom" }
     }
 
     /// Capsule whose radius varies linearly from r1 at a to r2 at b (exact).
@@ -354,6 +376,12 @@ impl Prim {
         Prim::new(Shape::Custom(sdf), Bounds::padded(min, max, 0.0))
     }
 
+    /// The same sweep union, with a conservative tile test for its exact cone formula.
+    pub fn sweep(cones: Vec<Prim>, min: V3, max: V3) -> Self {
+        let certified = !cones.is_empty() && cones.iter().all(|p| crate::sweep_bound::supported(&p.shape));
+        Self::new(Shape::Sweep(Arc::new(Sweep { cones, certified })), Bounds::padded(min, max, 0.0))
+    }
+
     #[inline]
     pub fn sdf(&self, p: V3) -> f64 {
         match &self.shape {
@@ -382,6 +410,7 @@ impl Prim {
             Shape::Loft { rings } => loft_sdf(rings, p),
             Shape::SectionLoft { rings } => section_loft_sdf(rings, p),
             Shape::Custom(f) => f(p),
+            Shape::Sweep(s) => s.sdf(p),
         }
     }
 }

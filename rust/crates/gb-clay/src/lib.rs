@@ -3,6 +3,7 @@
 pub mod prim;
 pub mod field;
 mod sparse;
+mod sweep_bound;
 pub mod mesh;
 pub mod mesh_sdf;
 pub mod nest;

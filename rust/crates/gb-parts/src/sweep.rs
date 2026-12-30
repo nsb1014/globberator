@@ -1,10 +1,9 @@
 //! `sweep`: a round tube along a smooth path or a coil, for horns, tusks,
 //! tentacles, spiral shells, coils and ridges, in one shape.
-use gb_clay::{Bounds, Prim};
+use gb_clay::Prim;
 use gb_core::{json, math::*};
 use serde_json::Value;
 use std::f64::consts::TAU;
-use std::sync::Arc;
 
 pub const SWEEP_KEYS: &[&str] = &["path", "coil", "ridges"];
 const COIL_KEYS: &[&str] = &["turns", "radius", "shrink", "rise"];
@@ -142,13 +141,7 @@ pub fn solid(p: &[(V3, f64)]) -> Prim {
     }).collect();
     let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for c in &cones { for k in 0..3 { min[k] = min[k].min(c.bounds.min[k]); max[k] = max[k].max(c.bounds.max[k]); } }
-    let outside = |b: &Bounds, p: V3| hypot3((b.min[0] - p[0]).max(p[0] - b.max[0]).max(0.0), (b.min[1] - p[1]).max(p[1] - b.max[1]).max(0.0), (b.min[2] - p[2]).max(p[2] - b.max[2]).max(0.0));
-    Prim::custom(Arc::new(move |p: V3| {
-        let mut best = f64::INFINITY;
-        // A cone is no nearer than its box, so most are passed over.
-        for c in &cones { if outside(&c.bounds, p) < best.max(1e-12) { best = best.min(c.sdf(p)); } }
-        best
-    }), min, max)
+    Prim::sweep(cones, min, max)
 }
 
 #[cfg(test)]
@@ -249,6 +242,33 @@ mod tests {
         ] {
             let e = stations(&s).unwrap_err();
             assert!(e.contains(say), "{e}");
+        }
+    }
+
+    #[test]
+    fn paths_coils_and_ridges_keep_exact_dense_field() {
+        use gb_clay::{Grid, primitive_bounds};
+        use std::sync::Arc;
+        for spec in [
+            json!({"path":[[-0.45,-0.3,0.0],[0.05,0.05,0.08],[0.42,0.38,-0.04]],"r":[0.024,0.04,0.013]}),
+            json!({"coil":{"turns":1.35,"radius":0.2,"rise":0.12,"shrink":0.68},"r":[0.04,0.013],"ridges":{"count":13,"height":0.3}}),
+            json!({"path":[[0,0,0],[0.00002,0,0],[0.2,0.01,0]],"r":[0.015,0.014,0.003]}),
+        ] {
+            let mut p=solid(&stations(&spec).unwrap()).blend(0.006);
+            let body=Prim::ellipsoid([0.;3], [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],[0.42,0.35,0.25]);
+            for subtract in [false,true] {
+                p.subtract=subtract;
+                let inner=p.clone();
+                // Same SDF, but the plain custom shape has no tile optimization.
+                let mut q=Prim::custom(Arc::new(move |v| inner.sdf(v)), p.bounds.min, p.bounds.max).blend(p.blend);
+                q.subtract=subtract;
+                let fast=[body.clone(),p.clone()]; let slow=[body.clone(),q];
+                let v=0.018;
+                let bounds=primitive_bounds(&fast,v);
+                let mut a=Grid::new_dense(bounds,v).unwrap(); let mut b=Grid::new_dense(bounds,v).unwrap();
+                a.sample(&fast,&[]).unwrap(); b.sample(&slow,&[]).unwrap();
+                assert!(a.values.iter().zip(&b.values).all(|(a,b)| a.to_bits()==b.to_bits()), "{spec} subtract {subtract}");
+            }
         }
     }
 }

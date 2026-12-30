@@ -85,7 +85,7 @@ Copy the clip and bone names from the finding, and `center` from its `restAt` in
 | --- | --- |
 | `gates.behavior.clips` | For each clip: slipping feet, joints past their `bendLimits`, jumps where a loop repeats, a trunk that stays stiff |
 | `detail.wholeMeshGround` | The deepest skin below the floor, at each detail level. It fails when three points are more than 3 mm under. A clip that is [off the ground](motion-controls.md#say-when-a-clip-is-on-the-ground) is skipped, and one that doesn't say gets a warning |
-| `game.deformedContacts` | How far each foot's skin is from its marker at each detail level |
+| `game.deformedContacts` | Advisory lowest weighted-surface height and vertical marker gap for each foot at each detail level |
 | `diagnostics.deformation`, `diagnostics.clipping` | The findings above, for the clips you built |
 
 A loop fails when its ends differ by more than 0.1% of the creature's height or 0.1°. A
@@ -97,3 +97,16 @@ also fails if a foot it plants slides or sinks.
 
 `detail.wholeMeshGround` measures all the skin at every detail level, on each key and halfway between
 keys. A dip at any other moment is missed, so watch the clip too.
+
+`game.deformedContacts` measures sampled heights on the LOD skin, not horizontal slip.
+For an anatomical tip built directly on its terminal bone, `source: "terminalHostProxy"`
+means the sample can include ankle skin; it is not a separately fitted sole.
+The authored heel, sole and toe remain unchanged. Dedicated tips use their existing
+tip subtree. `denseVertices` counts candidates before simplification with the
+same >50% dominant-weight rule as `vertices` after simplification.
+If fewer than three remain, the nonblocking `unavailable` row says whether
+coverage was insufficient already on the dense skin or only after LOD simplification.
+With no grounded samples the row is `notApplicable`, not a warning.
+The LOD contact report does not apply to dense-only exports or foreign GLB checks
+without a recipe. None of these advisory states changes the marker or whole-mesh
+ground gates.

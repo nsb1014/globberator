@@ -3,6 +3,7 @@
 //! may fit positions to the dense surface without changing their connectivity.
 use gb_rig::rings::Rings;
 use anyhow::{bail, Result};
+use rayon::prelude::*;
 use crate::{simplify::simplify_locked, unwrap::unwrap};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -31,6 +32,8 @@ pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub ind
     pub shapes: Vec<&'a [[f32; 3]]>,
     /// Number of initial entries in shapes that are authored geometry, not clip mixes.
     pub authored_shapes: usize,
+    /// Dense points of the tips that legs stand on, which keep their height. Empty for none.
+    pub soles: &'a [bool],
     /// Edges that run round joints, which triangles are only taken away along.
     pub rings: &'a Rings }
 
@@ -197,8 +200,9 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
     }).sum() };
     let kept = |triangles: usize| if ringed { kept(dense.rings, area, triangles) } else { vec![] };
     let rings = kept(base_target);
-    let lod0 = simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
-        None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes, ringed.then(|| Kept::new(dense.rings, &rings, None)).as_ref());
+    let (lod0, fitter) = rayon::join(|| simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
+        None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes, ringed.then(|| Kept::new(dense.rings, &rings, None)).as_ref()),
+        || (!lower_targets.is_empty()).then(|| crate::fit::Fit::new(dense.positions, dense.indices)));
     let (base_idx, base_remap) = compact(&lod0);
     let base_pos = gather(dense.positions, &base_remap, 3);
     let base_nrm = gather(dense.normals, &base_remap, 3);
@@ -237,8 +241,8 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
     let mut lods = vec![full.clone()];
     let source_agreement = if lower_targets.is_empty() { vec![] } else { fan_agreement(&full.positions, &full.indices, &full.group, &full.normals, base_remap.len()) };
     // Atlas and normal-map bake remain on the unfitted first level.
-    let fitter = (!lower_targets.is_empty()).then(|| crate::fit::Fit::new(dense.positions, dense.indices));
-    for &t in lower_targets {
+    // Each is made from the largest, so they can be made side by side.
+    let lower: Vec<_> = lower_targets.par_iter().map(|&t| {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         // It is made from the largest level, so it can only have rings that level still has.
         let rings: Vec<bool> = kept(t).iter().zip(&full.rings).map(|(a, b)| *a && *b).collect();
@@ -253,16 +257,17 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
         // avoids inventing a projection along a potentially crossing ring.
         let pinned = fit_pins(dense, &source);
         if let Some(fitter) = &fitter {
-            fitter.lower(&mut positions, &ci, &group, &source, &pinned,
+            fitter.lower(&mut positions, &ci, &group, &source, &pinned, dense.soles,
                 &dense.shapes[..dense.authored_shapes]);
         }
         let normals = lower_normals(&positions, &ci, &group, &gather(&full.normals, &remap, 3), &source_agreement);
-        lods.push(Lod {
+        Lod {
             uvs: gather(&full.uvs, &remap, 2), skin_index: gather(&full.skin_index, &remap, 4),
             skin_weight: gather(&full.skin_weight, &remap, 4), source,
             positions, normals, indices: ci, group, tangents: vec![], rings,
-        });
-    }
+        }
+    }).collect();
+    lods.extend(lower);
     Ok((lods, Atlas { info, unwrap_ms }))
 }
 
@@ -275,7 +280,7 @@ mod tests {
         let rings = Rings { on: vec![0, 0, 1], sets: vec![vec![], vec![0]], rows: vec![] };
         let dense = Dense {
             positions: &[], normals: &[], indices: &[], skin_index: &[], skin_weight: &[],
-            locked: Some(&[false, true, false]), shapes: vec![], authored_shapes: 0, rings: &rings,
+            locked: Some(&[false, true, false]), shapes: vec![], authored_shapes: 0, soles: &[], rings: &rings,
         };
         assert_eq!(fit_pins(&dense, &[2, 1, 0, 2]), vec![true, true, false, true]);
     }

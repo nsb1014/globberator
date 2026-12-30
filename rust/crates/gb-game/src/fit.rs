@@ -3,6 +3,7 @@
 //! (https://github.com/UverseLabs/crater); implementation uses our own BVH.
 //! LOD0 and its normal-map bake stay untouched.
 use gb_core::{bvh::Bvh, math::*};
+use rayon::prelude::*;
 
 const PASSES: usize = 3;
 const COS_LIMIT: f64 = 0.5; // 60 degrees from the original face
@@ -105,6 +106,7 @@ pub(crate) struct Fit<'a> {
     weights: Vec<f64>,
     tree: Bvh,
     index_count: usize,
+    floor: f64,
 }
 impl<'a> Fit<'a> {
     pub(crate) fn new(dense: &'a [f32], indices: &[u32]) -> Self {
@@ -114,12 +116,13 @@ impl<'a> Fit<'a> {
             let w = len(face_normal(corners(dense,f)))/6.;
             for i in f { weights[i] += w; }
         }
-        Self { dense, weights, tree: Bvh::new(dense,indices), index_count: indices.len() }
+        Self { dense, weights, tree: Bvh::new(dense,indices), index_count: indices.len(),
+            floor: dense.chunks_exact(3).map(|p| p[1] as f64).fold(f64::INFINITY,f64::min) }
     }
     /// All wedges of a weld group move by one displacement. Do not merge
     /// distinct groups merely because their positions happen to coincide.
     pub(crate) fn lower(&self, positions: &mut [f32], indices: &[u32], group: &[u32],
-                        source: &[u32], pinned: &[bool], shapes: &[&[[f32; 3]]]) {
+                        source: &[u32], pinned: &[bool], soles: &[bool], shapes: &[&[[f32; 3]]]) {
         if indices.is_empty() || indices.len() >= self.index_count { return; }
         let mut group_to_local = vec![usize::MAX;group.iter().copied().max().unwrap_or(0) as usize+1];
         let mut map = Vec::with_capacity(group.len());
@@ -159,34 +162,42 @@ impl<'a> Fit<'a> {
             };
             // Dense vertices represent the area of their incident triangles.
             // Their closest coarse triangle supplies the fitting residual.
-            for (i,&w) in self.weights.iter().enumerate() {
-                if w <= 0. { continue; }
+            // Indexed parallel collections retain input order; sum in that
+            // order so worker count and scheduling cannot round differently.
+            let pulls: Vec<_> = self.weights.par_iter().enumerate().map(|(i,&w)| {
+                if w <= 0. { return None; }
                 let q = point(self.dense,i);
-                if let Some(hit) = tree.closest(q,f64::INFINITY,|_,_| true) {
-                    let f = tree.face(hit.face).map(|i| i as usize);
-                    if let Some(b) = bary(corners(&p,f),hit.point) {
-                        accumulate(f,b,sub(q,hit.point),w);
-                    }
-                }
-            }
+                let hit = tree.closest(q,f64::INFINITY,|_,_| true)?;
+                let f = tree.face(hit.face).map(|i| i as usize);
+                Some((f,bary(corners(&p,f),hit.point)?,sub(q,hit.point),w))
+            }).collect();
+            for (f,b,error,w) in pulls.into_iter().flatten() { accumulate(f,b,error,w); }
             // And sample the coarse surface towards the dense one, avoiding
             // the opposite-facing side of thin surfaces.
-            for face in indices.chunks_exact(3) {
+            let pulls: Vec<_> = indices.par_chunks_exact(3).map(|face| {
                 let f = face_indices(face);
-                if f.iter().all(|&i| locked[i]) { continue; }
                 let c = corners(&p,f);
                 let n = face_normal(c);
                 let w = len(n)/6.;
-                if w <= 0. { continue; }
-                for b in SAMPLES {
+                if w <= 0. || f.iter().all(|&i| locked[i]) { return (f,w,[None;3]); }
+                (f,w,SAMPLES.map(|b| {
                     let q = at(c,b);
-                    if let Some(hit) = self.tree.closest(q,f64::INFINITY,|_,other| dot(n,other)>0.) {
-                        accumulate(f,b,sub(hit.point,q),w);
-                    }
+                    self.tree.closest(q,f64::INFINITY,|_,other| dot(n,other)>0.).map(|hit| sub(hit.point,q))
+                }))
+            }).collect();
+            for (f,w,errors) in pulls {
+                for (b,error) in SAMPLES.into_iter().zip(errors) {
+                    if let Some(error) = error { accumulate(f,b,error,w); }
                 }
             }
-            let delta: Vec<V3> = sum.iter().zip(&denom).map(|(&s,&w)| {
-                if w > 0. { scale(s,0.5/w) } else { [0.;3] }
+            let delta: Vec<V3> = sum.iter().zip(&denom).zip(&dense_source).map(|((&s,&w),&v)| {
+                let mut d = if w > 0. { scale(s,0.5/w) } else { [0.;3] };
+                if soles.get(v as usize) == Some(&true) { d[1] = 0.; }
+                d
+            }).enumerate().map(|(i,mut d)| {
+                // Nothing goes lower than the dense body, which may lie on the ground.
+                d[1] = d[1].max(self.floor-p[3*i+1] as f64);
+                d
             }).collect();
             p = guard.step(&p,&delta,&locked);
         }
@@ -225,14 +236,14 @@ mod tests {
         let g = [0,1,2,0,2,3];
         let source = [0,1,2,0,2,3];
         let pinned = [true,false,false,false,false,false];
-        fitter.lower(&mut p,&ix,&g,&source,&pinned,&[]);
+        fitter.lower(&mut p,&ix,&g,&source,&pinned,&[],&[]);
         assert_eq!(&p[..3],&initial[..3]);
         assert_eq!(&p[..3],&p[9..12]);
         assert_eq!(&p[6..9],&p[12..15]);
         assert_ne!(p,initial);
         // No clip input: identical selected geometry/locks repeat exactly.
         let mut again = initial;
-        fitter.lower(&mut again,&ix,&g,&source,&pinned,&[]);
+        fitter.lower(&mut again,&ix,&g,&source,&pinned,&[],&[]);
         assert_eq!(again,p);
     }
 }

@@ -240,7 +240,8 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         }
         // Shapes that are on together are looked at together as well, as they play.
         let mixed = mixes(&asset, &clips);
-        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
+        let soles = gb_game::contacts::soles(&asset);
+        let dense = lod::Dense { soles: &soles, positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
             locked: locked.as_deref(), authored_shapes: asset.shapes.len(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
         let (mut lods, atlas) = lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)?;
         let mut split = vec![];

@@ -20,6 +20,27 @@ fn posed_height(asset: &Asset, lod: &Lod, v: usize, basis: &[[f64; 9]], position
         .sum()
 }
 
+/// The bones at the end of a leg that stand on the ground.
+fn standing(asset: &Asset, limb: &gb_rig::LimbEntry) -> Vec<usize> {
+    match limb.tip_contacts {
+        TipContacts::TerminalMesh => vec![asset.bone_index[limb.bones.last().unwrap()]],
+        _ => tip_bones(limb, &asset.bones, &asset.bone_index),
+    }
+}
+
+/// The same dominant tip-weight rule selects measured and height-preserved soles.
+fn on_sole(index: &[u16], weight: &[f32], v: usize, bones: &[usize]) -> bool {
+    (4 * v..4 * v + 4).any(|k| weight[k] > 0.5 && bones.contains(&(index[k] as usize)))
+}
+
+/// Dense vertices mostly moved by the bones that a leg stands on.
+pub fn soles(asset: &Asset) -> Vec<bool> {
+    let bones: Vec<usize> = asset.layout.limbs.iter().map(|(_, l)| l).filter(|l| l.role.to_ascii_lowercase().contains("leg"))
+        .flat_map(|l| standing(asset, l)).collect();
+    if bones.is_empty() { return vec![]; }
+    (0..asset.vertex_count()).map(|v| on_sole(&asset.skin_index, &asset.skin_weight, v, &bones)).collect()
+}
+
 pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
     let mut reports = vec![];
     for (key, limb) in &asset.layout.limbs {
@@ -29,10 +50,7 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
         let Some(&socket) = asset.bone_index.get(&format!("socket_{key}")) else {
             continue;
         };
-        let dominant = match limb.tip_contacts {
-            TipContacts::TerminalMesh => vec![asset.bone_index[limb.bones.last().unwrap()]],
-            _ => tip_bones(limb, &asset.bones, &asset.bone_index),
-        };
+        let dominant = standing(asset, limb);
         let markers: Vec<_> = ["heel", "toe"]
             .iter()
             .filter_map(|m| asset.bone_index.get(&format!("contact_{key}_{m}")).copied())
@@ -49,11 +67,7 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
             .sum();
         for (level, lod) in lods.iter().enumerate() {
             let vertices: Vec<_> = (0..lod.positions.len() / 3)
-                .filter(|&v| {
-                    (4 * v..4 * v + 4).any(|k| {
-                        lod.skin_weight[k] > 0.5 && dominant.contains(&(lod.skin_index[k] as usize))
-                    })
-                })
+                .filter(|&v| on_sole(&lod.skin_index, &lod.skin_weight, v, &dominant))
                 .collect();
             if vertices.len() < 3 {
                 reports.push(json!({"limb":key,"lod":level,"state":"unavailable","vertices":vertices.len(),

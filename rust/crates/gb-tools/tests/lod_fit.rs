@@ -2,14 +2,19 @@
 //! fitter's own intermediate coordinates.
 #[path = "common/bodies.rs"]
 mod bodies;
+mod common;
 use gb_core::{bvh::Bvh, math::*, Recipe};
 use gb_gltf::Glb;
 use gb_tools::{BuildOptions, BuildResult};
 use serde_json::{json, Value};
 
 fn build(recipe: &Value, dense: bool) -> BuildResult {
+    build_levels(recipe, dense, &[20000, 8000, 3000])
+}
+
+fn build_levels(recipe: &Value, dense: bool, triangles: &[usize]) -> BuildResult {
     let b = gb_tools::build_asset(&Recipe::from_value(recipe.clone()).unwrap(), &BuildOptions {
-        dense, texture: 256, ao_rays: 1, triangles: vec![20000, 8000, 3000],
+        dense, texture: 256, ao_rays: 1, triangles: triangles.to_vec(),
         checks: gb_tools::checks::Plan::none(), ..Default::default()
     }).unwrap();
     assert_eq!(b.report["validation"]["errors"], 0, "{}", b.report["validation"]);
@@ -119,5 +124,60 @@ fn retiming_a_joint_clip_does_not_change_lower_levels() {
         for name in ["POSITION","indices","NORMAL","TEXCOORD_0","TANGENT","JOINTS_0","WEIGHTS_0"] {
             assert_eq!(attribute(&g,i,name),attribute(&h,i,name),"LOD{i} {name}");
         }
+    }
+}
+
+#[test]
+fn planted_soles_do_not_sink_at_lower_levels() {
+    let recipe = bodies::walker("LOD planted soles");
+    let b = build(&recipe,false);
+    let rows = b.report["game"]["deformedContacts"].as_array().unwrap();
+    // Read the same sampled planted support surfaces as the contact report;
+    // the stock trot has two alternating pairs of planted limbs.
+    let mut checked = 0;
+    for limb in ["fore_L", "fore_R", "hind_L", "hind_R"] {
+        let at = |level: usize| {
+            let row = rows.iter().find(|row| row["clip"]=="trot" && row["limb"]==limb
+                && row["lod"].as_u64()==Some(level as u64)).unwrap();
+            assert_eq!(row["state"],"measured","{row}");
+            assert!(row["samples"].as_u64().unwrap()>0,"{row}");
+            row["minimumSurfaceYM"].as_f64().unwrap()
+        };
+        let first = at(0);
+        for lod in 1..3 {
+            let y = at(lod);
+            // The measured main/first-tier soles agree to hundredths of a
+            // millimetre. Allow 0.02 mm roundoff, not millimetre-scale sinking.
+            assert!(y >= first - 0.00002, "{limb} LOD{lod} sole {y}m below LOD0 {first}m");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked,8);
+}
+
+#[test]
+fn a_legless_body_does_not_sink_below_the_dense_floor() {
+    // Existing rounded seal control: a belly and flippers, no standing legs.
+    // Its rest geometry is grounded by assembly; coarse tiers previously
+    // could push the belly below the lowest dense point while fitting curves.
+    let mut recipe = common::seal();
+    recipe["name"] = json!("LOD grounded belly");
+    let b = build_levels(&recipe,false,&[8000,2000,700]);
+    let dense = build_levels(&recipe,true,&[8000,2000,700]);
+    assert!(b.asset.layout.limbs.iter().all(|(_,l)| !l.role.to_ascii_lowercase().contains("leg")));
+    let export = Glb::parse(&b.glb).unwrap();
+    let reference = Glb::parse(&dense.glb).unwrap();
+    let floor = |p: &[f32]| p.chunks_exact(3).map(|p| p[1]).fold(f32::INFINITY,f32::min);
+    let (dp,di) = mesh(&reference,0);
+    let ground = floor(&dp);
+    assert!(ground.abs()<1e-6,"dense rest floor {ground}m");
+    assert_eq!(dp,b.asset.positions);
+    assert_eq!(di,b.asset.indices);
+    assert_eq!(b.lods.len(),3);
+    for (lod,target) in [8000,2000,700].into_iter().enumerate() {
+        let (p,ix) = mesh(&export,lod);
+        assert!(ix.len()/3<=target && !ix.is_empty());
+        assert_eq!(p,b.lods[lod].positions);
+        assert!(floor(&p)>=ground, "LOD{lod} floor {}m below dense {ground}m",floor(&p));
     }
 }

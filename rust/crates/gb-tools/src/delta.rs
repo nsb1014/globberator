@@ -47,6 +47,8 @@ impl Checked {
 fn identity(f: &Value) -> String {
     // A layer is one finding, wherever in the clips it is worst.
     if let Some(l) = f["layer"].as_str() { return format!("layer|{l}"); }
+    // Exported overlap is about two parts. The bones at its deepest point move with every edit.
+    if f["metric"] == "exported touch maximum" { return format!("overlap|{}|{}", f["clip"].as_str().unwrap_or(""), f["group"]); }
     ["source", "kind", "clip", "bone", "parent", "into", "with", "pose", "piece", "link", "issue"].iter().map(|k| f[*k].as_str().unwrap_or("")).collect::<Vec<_>>().join("|")
 }
 

@@ -322,6 +322,11 @@ fn without_witnesses(v: &mut Value) {
     match v {
         Value::Object(o) => {
             o.shift_remove("witnesses");
+            // The exact skin points stay in the saved report.
+            if o.get("metric").is_some_and(|m| m == "exported touch maximum") {
+                for k in ["places", "out", "mesh", "metric", "group", "crosses"] { o.shift_remove(k); }
+                o.retain(|_, v| !v.is_null());
+            }
             // Actual overlap coverage has one row per tier. Keep the scope,
             // number of poses and omitted pair count here; full lists remain
             // at report, including the specific unmeasured intent.

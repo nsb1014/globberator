@@ -39,7 +39,7 @@ to press together, and how much. Firm skin holds count as rest contact.
 Within declared depth there is no ordinary overlap finding. An intended
 touch that fails to happen, or a rest intersection, can still be examined
 with motion touch. For a named pair or a full scan at every exported level,
-use motion touch GAME.glb --recipe RECIPE --lod all.
+use `motion touch GAME.glb --recipe RECIPE --lod all`.
 
 Stretch summaries, below-floor advisory findings and specifically declared
 separated-ray fold limits retain their dense samplers. Ordinary overlap now

@@ -70,14 +70,22 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
     assert!(hit["depthOfHeight"].as_f64().unwrap()>=0.05);
     assert!(!f.iter().any(|f|f["between"]==json!(["fore_L","fore_R"])));
     assert!(flags(&first,"quiet").is_empty());
-    assert!(hit.get("witnesses").is_none(),"printed findings do not duplicate the witnesses");
+    for field in ["witnesses","places","out","mesh","metric","group","crosses"] {
+        assert!(hit.get(field).is_none(),"printed findings do not duplicate {field}");
+    }
+    assert!(hit.as_object().unwrap().values().all(|v| !v.is_null()));
     assert!(hit["look"].as_str().unwrap().contains("body and fore_R overlap"));
     assert!(hit["look"].as_str().unwrap().contains("LOD0"));
     let printed=&first["diagnostics"]["clipping"]["clips"]["crossed"]["exportedReview"]["coverage"][0];
     assert_eq!(printed["moments"],31);
     assert!(printed.get("times").is_none() && printed.get("unmeasuredPairs").is_none());
     let saved=common::read_json(Path::new(first["report"].as_str().unwrap()));
-    let witnesses=flags(&saved,"crossed")[0]["witnesses"].as_array().unwrap();
+    let full=flags(&saved,"crossed")[0];
+    for field in ["witnesses","places","out","mesh","metric","group","crosses"] {
+        assert!(full.get(field).is_some(),"saved findings preserve {field}");
+    }
+    assert_eq!(full["metric"],"exported touch maximum");
+    let witnesses=full["witnesses"].as_array().unwrap();
     assert_eq!(witnesses.len(),3,"same fault at all three exported levels");
     let glb=file(&first);
     for lod in 0..3 {
@@ -104,7 +112,54 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
     let meant=check(&d,"meant",&r,false);
     assert_eq!(meant["checks"]["overlap"]["reused"],"1 of 2","{meant}");
     assert!(flags(&meant,"crossed").is_empty(),"declared depth exceeds the actual hit");
+    let quiet=json!({"between":["body","hind_R"],"as":"press","depth":0.5,"clips":["quiet"]});
+    // Appending an unrelated row does not shift the crossed row or its path.
+    r["motion"]["touches"].as_array_mut().unwrap().push(quiet.clone());
+    let appended=check(&d,"appended",&r,false);
+    assert_eq!(appended["checks"]["overlap"]["reused"],"1 of 2","{appended}");
+    // Inserting the same row before it changes the crossed row's index and
+    // may change a saved source path, so both clips must remeasure.
+    r["motion"]["touches"].as_array_mut().unwrap().insert(0,quiet);
+    let inserted=check(&d,"inserted",&r,false);
+    assert!(inserted["checks"]["overlap"]["reused"].is_null(),"{inserted}");
+    assert!(flags(&inserted,"crossed").is_empty());
+
 }
+
+#[test]
+fn easing_an_exported_overlap_keeps_the_same_finding_in_against() {
+    let unique=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let d=unique.path();
+    let mut r=walker();
+    r["name"]=json!(format!("overlap delta {}",d.file_name().unwrap().to_string_lossy()));
+    let recipe=d.join("recipe.json");
+    let run=|name:&str, r:&Value, before:Option<&Path>| {
+        write_json(&recipe,r);
+        let out=d.join(name);
+        let mut args=vec!["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200",
+            "--texture","128","--ao-rays","4","--out",out.to_str().unwrap(),"--fresh"];
+        if let Some(p)=before { args.extend(["--against",p.to_str().unwrap()]); }
+        cli(&args).unwrap()
+    };
+    r["motion"]["clips"]["crossed"]=clip("fore_upper_R",[48.,0.,28.]);
+    let old=run("old",&r,None);
+    let old_path=Path::new(old["report"].as_str().unwrap());
+    let old_full=common::read_json(old_path);
+    assert_eq!(old_full["gates"]["complete"],true);
+    let before=flags(&old_full,"crossed").into_iter().find(|f|f["severity"]=="warning").unwrap();
+    r["motion"]["clips"]["crossed"]=clip("fore_upper_R",[46.,0.,26.]);
+    let eased=run("eased",&r,Some(old_path));
+    let new_full=common::read_json(Path::new(eased["report"].as_str().unwrap()));
+    let after=flags(&new_full,"crossed").into_iter().find(|f|f["severity"]=="warning").unwrap();
+    assert_eq!(before["group"],after["group"]);
+    assert_ne!((&before["bone"],&before["into"]),(&after["bone"],&after["into"]),
+        "the deepest witness moves to a different bone identity");
+    let changes=&eased["changes"]["flags"];
+    assert!(changes["new"].as_array().unwrap().iter().all(|f| f["source"]!="clipping" || f["clip"]!="crossed"),"{changes}");
+    assert!(changes["cleared"].as_array().unwrap().iter().all(|f|f!=&before["look"]),"{changes}");
+    assert!(changes["unchanged"].as_u64().unwrap()>0,"{changes}");
+}
+
 
 fn thin_plate()->Value {
     // Closed, independently kept mesh, wide and thin. Plenty of corners

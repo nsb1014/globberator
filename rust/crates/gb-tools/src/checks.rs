@@ -288,12 +288,14 @@ pub(crate) fn overlap_keys(bytes: &[u8], asset: &Asset, clips: &[Clip], recipe: 
             accessor(&mut h,&g,&samp["input"])?; accessor(&mut h,&g,&samp["output"])?;
         }
         let actual = format!("{:x}", h.finalize());
-        let intents: Vec<&Value> = rows.as_array().into_iter().flatten().filter(|r| {
+        // Preserve source indices: an inserted row can change a saved
+        // unmeasured-intent path even when its measurement is unchanged.
+        let intents: Vec<(usize, &Value)> = rows.as_array().into_iter().flatten().enumerate().filter(|(_, r)| {
             r.get("clips").is_none() || r["clips"].as_array().is_some_and(|a| a.iter().any(|n| n == &c.name))
         }).collect();
         // A firm skin hold can change intent without changing the baked pose.
         let authored = &recipe.0["motion"]["clips"][&c.name];
-        let holds: Vec<&Value> = authored["ops"].as_array().into_iter().flatten().filter(|o| o["op"]=="hold").collect();
+        let holds: Vec<(usize, &Value)> = authored["ops"].as_array().into_iter().flatten().enumerate().filter(|(_, o)| o["op"]=="hold").collect();
         let legacy = clip_key(&dense,c);
         Ok(digest(&[ENGINE.as_bytes(), mesh.as_bytes(), actual.as_bytes(), legacy.as_bytes(),
             json!(intents).to_string().as_bytes(), json!(holds).to_string().as_bytes(),

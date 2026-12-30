@@ -20,10 +20,12 @@ Paste this field into an authored clip with an explicit length:
    A scene clip has a fixed camera per clip, framed from up to 33 samples along
    the motion; a one-shot holds its final pose rather than repeating.
    `try RECIPE --clip walk --paths leg,head` shows all ghosts in one
-   world frame. The scene is solid only at the first drawn time; timed
-   local-axis markers indicate subsequent moving or turning references.
-   `--hold-still` and before/after comparisons that mix scene and non-scene
-   paths are unsupported; use ordinary strips for those comparisons.
+   world frame. The scene is solid only at the first drawn time; subsequent
+   moving or turning references have numbered local-axis markers matching the
+   creature's poses. Each object is named once where its label fits.
+   `--hold-still` is unsupported. If only one version in a before/after
+   comparison has a scene, only the new paths are drawn and a note explains
+   why; leave out `--paths` to compare the two versions in ordinary strips.
 2. Find a point: `motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0`.
    Returns world metres, grounded recipe point, unit normal and tangent.
 3. Measure: `motion scene-audit FILE --recipe RECIPE --clip walk --out audit.json`.

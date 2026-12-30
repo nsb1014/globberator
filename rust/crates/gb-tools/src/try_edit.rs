@@ -128,8 +128,12 @@ impl Bench {
                 Err(e) => return Err(e.context("the version before the edit")),
             },
         };
-        anyhow::ensure!(a.paths.is_empty() || old.as_ref().is_none_or(|(s,c)|c.is_none()||s.has_scene(*c)==new.has_scene(clip)),
-            "before and after paths must both use a scene, or both omit it; use ordinary strips to compare different frames");
+        // Paths with a scene are in the world, and others in the creature's own frame.
+        let old = old.filter(|(s, c)| {
+            let same = a.paths.is_empty() || c.is_none() || s.has_scene(*c) == new.has_scene(clip);
+            if !same { notes.push("before isn't drawn: only one version has a scene, so their paths are in different frames. Leave out --paths to compare them".into()); }
+            same
+        });
         let build = t0.elapsed().as_secs_f64();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         let n = if clip.is_some() { a.frames.max(1) } else { 1 };
@@ -250,7 +254,7 @@ impl Bench {
         let title = format!("voxel {size}{}, not checked", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" });
         let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title))?;
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
-        if before.is_some() { report["changedPixels"] = Value::Object(changed); }
+        if old.is_some() { report["changedPixels"] = Value::Object(changed); }
         if clip.is_some() { report["clipSeconds"] = lasts; }
         if let (Some(name), Source::Asset { clips, .. }) = (clip, &new) {
             let told: Vec<&Value> = clips.iter().filter(|c| c.name == name).flat_map(|c| gb_core::json::arr(&c.report["dispatch"], "diagnostics")).filter(|d| d["severity"] == "warning").collect();

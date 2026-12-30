@@ -17,7 +17,7 @@ globberator apply RECIPE DIR/ops.json                                     # keep
 | Skin pinches at small bends | Inspect [weights](rig-controls.md), pivot placement and rest geometry; fix the actual cause |
 | A soft belly that any limb may press, in any clip | [`soft`](soft.md) |
 | One joint whose bend or twist spoils skin | `motion mend --bone` |
-| A shoulder or hip that loses its roundness when the limb hangs or swings | `motion mend --bone`, with `--form` |
+| A limb that gets thinner or loses its form as a joint bends | `motion mend --bone`, with `--form` |
 | One clip in which two parts press together | `motion mend --between` |
 
 If the joint is past its limit, the report says so under `first`. A shape would only hide that.
@@ -29,7 +29,7 @@ If the joint is past its limit, the report says so under `first`. A shape would 
 
 ## Keep the form of a shoulder or hip
 
-For a flattened shoulder or hip in an otherwise correct pose, reconstruct the clay contour at that bend and slide the existing skin over it, rather than moving the joint or widening the resting body.
+For a flattened shoulder or hip in an otherwise correct pose, try this before hand-authoring visible muscle definition. It aims to reconstruct the clay contour at that bend and slide the existing skin over it, rather than moving the joint or widening the resting body.
 
 ```sh
 globberator motion mend RECIPE --clip hang --bone arm_0_L --form --out DIR

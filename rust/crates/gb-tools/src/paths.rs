@@ -200,18 +200,32 @@ impl<'a> Paths<'a> {
         if let Some((e,u))=self.reference {
             let c=[32,79,98];
             img.text(6,img.h.saturating_sub(26),&format!("scene solid at {:.2}s",self.poses[0]),1,c);
+            let mut occupied=Vec::<(usize,usize,usize,usize)>::new();
             for (name,o) in &e.objects{
                 let first=o.pose(self.poses[0]);
+                let mut named=false;
                 for (i,&t) in self.poses.iter().enumerate() {
                     let (r,p)=o.pose(t);
-                    if t!=self.poses[0] && (r,p)==first{continue;}
+                    if i>0 && (r,p)==first{continue;}
                     let p=scale(p,1./u);
                     // Small fixed-size local-axis marks show rotation too.
                     let step=0.025*len(sub(cam.eye,cam.target));
                     for a in [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]] {crate::motion_diagnose::polyline(img,cam,&[p,add(p,scale(quat_rotate(r,a),step))],c);}
-                    if let Some((x,y))=crate::motion_diagnose::dot_at(img,cam,p,2,c){
-                        if x>=0&&y>=0{img.text(x as usize+4,y as usize+i*8,&format!("{name} {t:.2}s"),1,c);}
-                    }
+                    let Some((x,y))=crate::motion_diagnose::dot_at(img,cam,p,2,c) else {continue};
+                    if x<0 || y<0 || x as usize>=img.w || y as usize>=img.h {continue;}
+                    // Match the creature's pose numbers, putting the name on
+                    // the first visible marker with room for its label.
+                    let n=i+1;
+                    let label=if named {n.to_string()} else {format!("{n} {name}")};
+                    let (x,y)=(x as usize,y as usize);
+                    let w=label.chars().count()*6;
+                    let Some(left)=x.checked_add(4).filter(|a|a.saturating_add(w)<=img.w).or_else(||x.checked_sub(w+4)) else {continue};
+                    let Some(top)=Some(y).filter(|a|a.saturating_add(7)<=img.h.saturating_sub(26)).or_else(||y.checked_sub(10).filter(|a|a.saturating_add(7)<=img.h.saturating_sub(26))) else {continue};
+                    let (right,bottom)=(left+w,top+7);
+                    if occupied.iter().any(|&(a,b,d,e)|left<d+3&&a<right+3&&top<e+3&&b<bottom+3){continue;}
+                    img.text(left,top,&label,1,c);
+                    occupied.push((left,top,right,bottom));
+                    named=true;
                 }
             }
         }
@@ -340,5 +354,35 @@ mod tests {
         let camera=gb_render::camera_for("side",lo,hi,None,None,1.5);
         let (plain,marked)=paths.picture(None,&camera,240,160).unwrap();
         assert_ne!(plain.png(),marked.png());
+    }
+
+    #[test]
+    fn moving_reference_is_named_once_at_first_visible_pose(){
+        let mut r=crate::bodies::walker("scene_labels");
+        r["scale"]=json!({"metersPerUnit":1.});
+        r["motion"]=json!({"include":["step"],"clips":{"step":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{},
+            "scene":{"objects":{"lift":{"shape":{"type":"box","size":[0.1,0.1,0.1]},"keys":[
+                {"time":0,"position":[0,0,2.]},{"time":0.25,"position":[0,0,0.4]},
+                {"time":0.5,"position":[0,0,0.41]},{"time":1,"position":[0,0,-0.4]}]}}}}}});
+        let recipe=gb_core::Recipe::from_value(r).unwrap();
+        let src=Source::from_recipe(&recipe,Some(0.03),true).unwrap();
+        let paths=Paths::new(&src,"step",&["fore".into()],None,vec![0.,0.25,0.5,1.]).unwrap();
+        let cam=Camera{eye:[3.,0.,0.],target:[0.;3],fov_deg:30.,near:0.01,far:30.};
+        let c=[32,79,98];let bg=[255;3];
+        let mut image=Image::new(360,240,bg);
+        paths.draw_reference(&mut image,&cam);
+        // Check the actual bitmap, not only the positions of the markers.
+        // Pose 1 is offscreen; 3 is crowded against 2 and is left unlabelled.
+        let mut scratch=Image::new(image.w,image.h,bg);
+        let (x,y)=crate::motion_diagnose::dot_at(&mut scratch,&cam,[0.,0.,0.4],2,c).unwrap();
+        let (x4,y4)=crate::motion_diagnose::dot_at(&mut scratch,&cam,[0.,0.,-0.4],2,c).unwrap();
+        let mut expected=Image::new(36,7,bg);expected.text(0,0,"2 lift",1,c);
+        assert!((0..7).all(|j|(0..36).all(|i|image.get(x as usize+4+i,y as usize+j)==expected.get(i,j))));
+        let mut number=Image::new(6,7,bg);number.text(0,0,"4",1,c);
+        assert!((0..7).all(|j|(0..6).all(|i|image.get(x4 as usize+4+i,y4 as usize+j)==number.get(i,j))));
+        let mut word=Image::new(24,7,bg);word.text(0,0,"lift",1,c);
+        let count=(0..=image.h-word.h).flat_map(|y|(0..=image.w-word.w).map(move |x|(x,y)))
+            .filter(|&(x,y)|(0..word.h).all(|j|(0..word.w).all(|i|image.get(x+i,y+j)==word.get(i,j)))).count();
+        assert_eq!(count,1,"only one visible object name");
     }
 }

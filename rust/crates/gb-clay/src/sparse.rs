@@ -2,7 +2,7 @@
 //! own positive halo, so neighbouring bricks use identical corner values.
 //! Interval tests may overestimate a primitive's range but must never omit a
 //! zero crossing. User SDFs and lofts have no assumed Lipschitz constant.
-use crate::field::{smin, staged, Join, OUTSIDE};
+use crate::field::{smin, staged, steady_grid, Join, OUTSIDE};
 use crate::prim::{Prim, Shape};
 use anyhow::{bail, Result};
 use rayon::prelude::*;
@@ -59,6 +59,7 @@ impl Bricks {
             .into_iter()
             .map(|(j, group)| (j, group.into_iter().map(|p| entry(p, origin, dims, voxel)).collect()))
             .collect();
+        let use_steady = steady_grid(origin, dims, voxel);
         let [bx, by, bz] = self.dims;
         let count = bx * by * bz;
         self.values.clear();
@@ -74,7 +75,7 @@ impl Bricks {
                 .map(|i| {
                     let lo = [i % bx * B, (i / bx) % by * B, i / (bx * by) * B];
                     let hi = std::array::from_fn(|k| (lo[k] + B).min(dims[k] - 1));
-                    brick(&stages, lo, hi, origin, voxel)
+                    brick(&stages, lo, hi, origin, voxel, use_steady)
                 })
                 .collect();
             active += group.iter().filter(|v| v.0.is_some()).count();
@@ -93,7 +94,7 @@ fn overlaps(e: &Entry, lo: [usize; 3], hi: [usize; 3]) -> bool {
 
 /// Conservative [min, max] of one stage's field over the brick, starting
 /// from empty space. It may overestimate the range but never omit a crossing.
-fn window_of(entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3], voxel: f64) -> [f64; 2] {
+fn window_of(entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3], voxel: f64, use_steady: bool) -> [f64; 2] {
     let mut window = [OUTSIDE as f64; 2];
     let center: [f64; 3] =
         std::array::from_fn(|k| origin[k] + ((hi[k] + lo[k]) as f64 * 0.5) * voxel);
@@ -134,6 +135,10 @@ fn window_of(entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3
                 }
                 range
             }
+            _ if use_steady && p.steady => {
+                let at = |c: [usize; 3]| std::array::from_fn(|k| origin[k] + c[k] as f64 * voxel);
+                p.span(at(lo), at(hi)).unwrap_or([f64::NEG_INFINITY, f64::INFINITY])
+            }
             _ => [f64::NEG_INFINITY, f64::INFINITY],
         };
         // Smooth min/max are monotonic. Avoid smin(inf, inf) by using
@@ -167,9 +172,11 @@ fn window_of(entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3
 }
 
 /// Smooth-union one stage's primitives into a brick's samples, in order.
-fn fill(data: &mut [f32; N], entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3], voxel: f64) {
+fn fill(data: &mut [f32; N], entries: &[&Entry], lo: [usize; 3], hi: [usize; 3], origin: [f64; 3], voxel: f64, use_steady: bool) {
     for e in entries {
         let p = e.prim;
+        let at = |c: [usize; 3]| std::array::from_fn(|k| origin[k] + c[k] as f64 * voxel);
+        if use_steady && p.steady && p.leaves(at(lo), at(hi), data.iter()) { continue; }
         for z in lo[2].max(e.lo[2])..=hi[2].min(e.hi[2]) {
             for y in lo[1].max(e.lo[1])..=hi[1].min(e.hi[1]) {
                 let row = (W * (z - lo[2]) + y - lo[1]) * W;
@@ -197,6 +204,7 @@ fn brick(
     hi: [usize; 3],
     origin: [f64; 3],
     voxel: f64,
+    use_steady: bool,
 ) -> (Option<Box<[f32]>>, bool) {
     let mut window = [OUTSIDE as f64; 2];
     let mut active: Vec<(Option<&Join>, Vec<&Entry>)> = Vec::new();
@@ -205,7 +213,7 @@ fn brick(
         if candidates.is_empty() {
             continue;
         }
-        let w = window_of(&candidates, lo, hi, origin, voxel);
+        let w = window_of(&candidates, lo, hi, origin, voxel, use_steady);
         window = match join {
             // The base stage comes first and starts from empty space.
             None => w,
@@ -223,11 +231,11 @@ fn brick(
     let mut data = [OUTSIDE; N];
     for (join, candidates) in &active {
         let Some(j) = join else {
-            fill(&mut data, candidates, lo, hi, origin, voxel);
+            fill(&mut data, candidates, lo, hi, origin, voxel, use_steady);
             continue;
         };
         let mut group = [OUTSIDE; N];
-        fill(&mut group, candidates, lo, hi, origin, voxel);
+        fill(&mut group, candidates, lo, hi, origin, voxel, use_steady);
         for z in 0..=hi[2] - lo[2] {
             for y in 0..=hi[1] - lo[1] {
                 for x in 0..=hi[0] - lo[0] {
@@ -356,5 +364,45 @@ mod tests {
         assert!(Grid::new(box1, 0.002).unwrap().values.is_empty());
         assert!(Grid::new(box1, 0.00000001).is_err());
         assert!(Grid::new(box1, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn a_steady_sweep_cannot_cull_an_out_of_range_grid() {
+        let voxel = 2f64.powi(540);
+        let bounds = Bounds { min: [-100.0 * voxel; 3], max: [100.0 * voxel; 3] };
+        let p = Prim::sweep_stations(&[([0., 0., -0.1], 0.05), ([0., 0., 0.1], 0.05)]);
+        assert!(p.steady);
+        assert!(p.span([-voxel; 3], [voxel; 3]).is_none());
+        let mut q = p.clone(); q.steady = false;
+        let mut a = Grid::new(bounds, voxel).unwrap();
+        let mut b = Grid::new(bounds, voxel).unwrap();
+        assert_eq!(a.dims, [203; 3]);
+        assert!(a.values.is_empty() && !steady_grid(a.origin, a.dims, a.voxel));
+        a.sample(&[p], &[]).unwrap();
+        b.sample(&[q], &[]).unwrap();
+        let a = a.bricks.unwrap(); let b = b.bricks.unwrap();
+        assert_eq!(a.solid, b.solid);
+        let i = (12 * b.dims[1] + 12) * b.dims[0] + 12;
+        let old = b.values[i].as_ref().expect("brick includes negative origin and positive surroundings");
+        let new = a.values[i].as_ref().expect("do not cull this brick");
+        assert!(old.iter().any(|v| *v < 0.0));
+        assert!(new.iter().zip(old.iter()).all(|(a, b)| a.to_bits() == b.to_bits()));
+    }
+
+    #[test]
+    fn uncertified_or_nonfinite_span_and_held_take_original_path() {
+        let p = Prim::sweep_stations(&[([0., 0., -0.1], 0.05), ([0., 0., 0.1], 0.05)]);
+        let lo = [0.2; 3]; let hi = [0.21; 3];
+        assert!(p.span(lo, hi).is_some());
+        assert!(!p.leaves(lo, hi, [0.0, f32::NAN].iter()));
+        assert!(!p.leaves(lo, hi, [0.0, f32::INFINITY].iter()));
+        assert!(p.span([f64::NAN, 0., 0.], hi).is_none());
+        let mut q = p.clone();
+        q.shape = Shape::Custom(std::sync::Arc::new(|_| -1.0));
+        assert!(q.span(lo, hi).is_none());
+        let mut q = p.clone();
+        q.bounds.min[0] -= 0.1;
+        assert!(q.span(lo, hi).is_none());
+        assert!(p.blend(f64::NAN).span(lo, hi).is_none());
     }
 }

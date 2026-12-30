@@ -5,6 +5,7 @@ use gb_core::math::*;
 use std::sync::Arc;
 
 const EPS: f64 = 1e-9;
+pub(crate) const STEADY_LIMIT: f64 = 1e6;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Bounds { pub min: V3, pub max: V3 }
@@ -171,11 +172,40 @@ pub struct Prim {
     /// appendage, with what is mounted on it, is its own group and joins the
     /// rest only through its `Join` (see `field::Join`).
     pub group: u32,
+    /// Eligible for the bounded sweep shortcut; false always forces original sampling.
+    pub steady: bool,
+    /// Keep the permission attached to the certified closure and its original bounds.
+    steady_source: Option<(CustomSdf, Bounds)>,
 }
 
 impl Prim {
     fn new(shape: Shape, bounds: Bounds) -> Self {
-        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, role: Role::Both, shares: None, group: 0 }
+        Prim { shape, bounds, blend: 0.0, tone: None, owner: Owner::None, tag: String::new(), subtract: false, role: Role::Both, shares: None, group: 0, steady: false, steady_source: None }
+    }
+    /// A range from one sample, only inside the tested coordinate domain.
+    /// Unknown or changed shapes must take the original sampling path.
+    pub(crate) fn span(&self, lo: V3, hi: V3) -> Option<[f64; 2]> {
+        let (source, bounds) = self.steady_source.as_ref()?;
+        let Shape::Custom(sdf) = &self.shape else { return None; };
+        if !self.steady || !Arc::ptr_eq(source, sdf) || self.bounds.min != bounds.min || self.bounds.max != bounds.max
+            || !self.blend.is_finite() || (0..3).any(|i| lo[i] > hi[i] || bounds.min[i] > bounds.max[i])
+            || lo.iter().chain(&hi).chain(&bounds.min).chain(&bounds.max)
+                .any(|v| !v.is_finite() || v.abs() > STEADY_LIMIT) { return None; }
+        // Tested rounding allowance, growing with both the sample box and the shape.
+        let far = (0..3).flat_map(|i| [lo[i], hi[i], bounds.min[i], bounds.max[i]]).fold(0.0, |m: f64, v| m.max(v.abs()));
+        let mid = self.sdf([0, 1, 2].map(|i| 0.5 * (lo[i] + hi[i])));
+        let reach = 0.5 * len(sub(hi, lo)) + 1e-7 * far;
+        if !mid.is_finite() || !reach.is_finite() { return None; }
+        let range = [(mid - reach).next_down(), (mid + reach).next_up()];
+        range.iter().all(|v| v.is_finite()).then_some(range)
+    }
+    /// Whether blending this shape in leaves every held f32 unchanged.
+    pub(crate) fn leaves<'a>(&self, lo: V3, hi: V3, mut held: impl Iterator<Item = &'a f32>) -> bool {
+        let Some(most) = held.try_fold(f64::NEG_INFINITY, |m, v| {
+            v.is_finite().then(|| m.max(if self.subtract { -*v as f64 } else { *v as f64 }))
+        }) else { return false; };
+        let limit = (most + self.blend.max(0.0)).next_up();
+        limit.is_finite() && self.span(lo, hi).is_some_and(|range| range[0] >= limit)
     }
     pub fn blend(mut self, k: f64) -> Self { self.blend = k; self }
     pub fn tone(mut self, t: Option<f64>) -> Self { self.tone = t; self }
@@ -348,6 +378,39 @@ impl Prim {
             left.push((b, hi));
         }
         false
+    }
+
+    /// One solid through sweep stations already placed in the world.
+    /// Only this constructor can create a matching steady certificate.
+    pub fn sweep_stations(p: &[(V3, f64)]) -> Prim {
+        let cones: Vec<Prim> = p.windows(2).map(|w| {
+            let ((a, r1), (b, r2)) = (w[0], w[1]);
+            if len(sub(b, a)) <= (r1 - r2).abs() + 1e-9 {
+                let (c, r) = if r1 >= r2 { (a, r1) } else { (b, r2) };
+                return Prim::ellipsoid(c, [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]], [r.max(1e-9); 3]);
+            }
+            Prim::round_cone(a, b, r1, r2)
+        }).collect();
+        // Fallback balls jump near their middle; out-of-range, malformed
+        // or empty sweeps are not certified.
+        let plain = !cones.is_empty() && p.iter().all(|(c, r)| *r >= 0.0 && r.is_finite() && c.iter().all(|v| v.is_finite()))
+            && cones.iter().all(|c| matches!(c.shape, Shape::RoundCone { a2, l2, .. } if a2 > 0.0 && l2 > 1e-9)
+                && c.bounds.min.iter().chain(&c.bounds.max).all(|v| v.abs() < STEADY_LIMIT));
+        let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for c in &cones { for k in 0..3 { min[k] = min[k].min(c.bounds.min[k]); max[k] = max[k].max(c.bounds.max[k]); } }
+        let outside = |b: &Bounds, p: V3| hypot3((b.min[0] - p[0]).max(p[0] - b.max[0]).max(0.0), (b.min[1] - p[1]).max(p[1] - b.max[1]).max(0.0), (b.min[2] - p[2]).max(p[2] - b.max[2]).max(0.0));
+        let sdf: CustomSdf = Arc::new(move |p: V3| {
+            let mut best = f64::INFINITY;
+            // A cone is no nearer than its box, so most are passed over.
+            for c in &cones { if outside(&c.bounds, p) < best.max(1e-12) { best = best.min(c.sdf(p)); } }
+            best
+        });
+        let mut out = Prim::custom(sdf.clone(), min, max);
+        if plain {
+            out.steady = true;
+            out.steady_source = Some((sdf, out.bounds));
+        }
+        out
     }
 
     pub fn custom(sdf: CustomSdf, min: V3, max: V3) -> Self {

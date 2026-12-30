@@ -1,0 +1,509 @@
+[
+  {
+    "name": "authored-fold-press-01.jpg",
+    "source": "trial/authored-fold/new-pictures/review-001.png",
+    "bytes": 39936,
+    "detail": {
+      "group": [
+        "body",
+        "hind_L"
+      ],
+      "between": [
+        "body",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.7833333313465118,
+      "depthM": 0.10240976199329228,
+      "mesh": "bb999c2dd214ec23"
+    },
+    "sourceSha256": "f26f2135f84e43d126382c9cace1076a08133876a01bfadc26482858115fa2d7"
+  },
+  {
+    "name": "authored-fold-press-02.jpg",
+    "source": "trial/authored-fold/new-pictures/review-002.png",
+    "bytes": 37681,
+    "detail": {
+      "group": [
+        "hind_L",
+        "hind_L"
+      ],
+      "between": [
+        "hind_L",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.800000011920929,
+      "depthM": 0.078802349787998,
+      "mesh": "bb999c2dd214ec23"
+    },
+    "sourceSha256": "54533fb1ac2545c5e9cc25593b8e5a24b34429f906de707d04890c1eec15479a"
+  },
+  {
+    "name": "brief-hind-probe-01.jpg",
+    "source": "trial/brief-hind/new-pictures/review-001.png",
+    "bytes": 42186,
+    "detail": {
+      "group": [
+        "body",
+        "hind_R"
+      ],
+      "between": [
+        "body",
+        "hind_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.05838325581943721,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "86ee8ac8abce2267cc20e8fabf62a6806a821c40fe991f4471fa47231466eeb2"
+  },
+  {
+    "name": "brief-hind-probe-02.jpg",
+    "source": "trial/brief-hind/new-pictures/review-002.png",
+    "bytes": 43209,
+    "detail": {
+      "group": [
+        "fore_R",
+        "hind_R"
+      ],
+      "between": [
+        "fore_R",
+        "hind_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.02419351279152906,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "319aa78fe6e5a021962b62e8b2f51d65e2d9bdc120d37a1128d0bfdbc5e12d13"
+  },
+  {
+    "name": "broad-authored-press-01.jpg",
+    "source": "trial/broad-authored/new-pictures/review-001.png",
+    "bytes": 36760,
+    "detail": {
+      "group": [
+        "left",
+        "right"
+      ],
+      "between": [
+        "left",
+        "right"
+      ],
+      "lod": 0,
+      "time": 0.2666666805744171,
+      "depthM": 0.014939744848805546,
+      "mesh": "8575bb36fea7a821"
+    },
+    "sourceSha256": "7071528c15bd896e8558adce83003c4d9c98a5d997e8bd66ef53d764c49055b1"
+  },
+  {
+    "name": "broad-detached-press-01.jpg",
+    "source": "trial/broad-detached/new-pictures/review-001.png",
+    "bytes": 36760,
+    "detail": {
+      "group": [
+        "left",
+        "right"
+      ],
+      "between": [
+        "left",
+        "right"
+      ],
+      "lod": 0,
+      "time": 0.2666666805744171,
+      "depthM": 0.014939744848805546,
+      "mesh": "8575bb36fea7a821"
+    },
+    "sourceSha256": "7071528c15bd896e8558adce83003c4d9c98a5d997e8bd66ef53d764c49055b1"
+  },
+  {
+    "name": "critical-declared-fold-probe-01.jpg",
+    "source": "trial/critical-declared-fold/new-pictures/review-001.png",
+    "bytes": 45485,
+    "detail": {
+      "group": [
+        "body",
+        "fore_R"
+      ],
+      "between": [
+        "body",
+        "fore_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.07646257859110954,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "ce8d9577570259c68c5778ee1dd57f4be406f6d55c5e36562b62e1b9d25a5950"
+  },
+  {
+    "name": "critical-declared-fold-legacy-only-0-actual-gap.jpg",
+    "source": "trial/critical-declared-fold/legacy-only-0/touch.png",
+    "bytes": 44295,
+    "detail": {
+      "kind": "existing actual GLB named gap at old-only peak"
+    },
+    "sourceSha256": "48ec274e27040fd5ff718bbf694fcd475a8c4ad889fe7e66c594c98b3fc14e1f"
+  },
+  {
+    "name": "crossed-foreleg-probe-01.jpg",
+    "source": "trial/crossed-foreleg/new-pictures/review-001.png",
+    "bytes": 45485,
+    "detail": {
+      "group": [
+        "body",
+        "fore_R"
+      ],
+      "between": [
+        "body",
+        "fore_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.07646257859110954,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "ce8d9577570259c68c5778ee1dd57f4be406f6d55c5e36562b62e1b9d25a5950"
+  },
+  {
+    "name": "crossed-foreleg-legacy-only-0-actual-gap.jpg",
+    "source": "trial/crossed-foreleg/legacy-only-0/touch.png",
+    "bytes": 44295,
+    "detail": {
+      "kind": "existing actual GLB named gap at old-only peak"
+    },
+    "sourceSha256": "48ec274e27040fd5ff718bbf694fcd475a8c4ad889fe7e66c594c98b3fc14e1f"
+  },
+  {
+    "name": "fins-probe-01.jpg",
+    "source": "trial/fins/new-pictures/review-001.png",
+    "bytes": 35410,
+    "detail": {
+      "group": [
+        "body",
+        "fin_L"
+      ],
+      "between": [
+        "body",
+        "fin_L"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.10210749091747502,
+      "mesh": "302fb498f859647e"
+    },
+    "sourceSha256": "5c4dd8cc63292c760edb0b286670032133dfea2b7ce67a156afe867a6b523d55"
+  },
+  {
+    "name": "fins-probe-02.jpg",
+    "source": "trial/fins/new-pictures/review-002.png",
+    "bytes": 34402,
+    "detail": {
+      "group": [
+        "body",
+        "fin_R"
+      ],
+      "between": [
+        "body",
+        "fin_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.1012729622689749,
+      "mesh": "302fb498f859647e"
+    },
+    "sourceSha256": "392cbe18c2c75ed18c244810be655a2477297355c224445ce72db8e58669b2ab"
+  },
+  {
+    "name": "head-into-chest-probe-01.jpg",
+    "source": "trial/head-into-chest/new-pictures/review-001.png",
+    "bytes": 45203,
+    "detail": {
+      "group": [
+        "body",
+        "body"
+      ],
+      "between": [
+        "body",
+        "body"
+      ],
+      "lod": 2,
+      "time": 0.46666666865348816,
+      "depthM": 0.03660269910978201,
+      "mesh": "e6642b3f8408cbf5"
+    },
+    "sourceSha256": "20e11310a92b415d26280d5a26056f9600d18e8d7ce2767878fa7105ab79ca73"
+  },
+  {
+    "name": "head-into-chest-probe-02.jpg",
+    "source": "trial/head-into-chest/new-pictures/review-002.png",
+    "bytes": 43651,
+    "detail": {
+      "group": [
+        "body",
+        "head"
+      ],
+      "between": [
+        "body",
+        "snout"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.060418901675375565,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "ff426d32864c7ef5e5037ec80e39187ab46d543213148cc6b9575557022e33ac"
+  },
+  {
+    "name": "held-hind-probe-01.jpg",
+    "source": "trial/held-hind/new-pictures/review-001.png",
+    "bytes": 42178,
+    "detail": {
+      "group": [
+        "body",
+        "hind_R"
+      ],
+      "between": [
+        "body",
+        "hind_R"
+      ],
+      "lod": 0,
+      "time": 0.5,
+      "depthM": 0.05838324296042887,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "b4bdac29bb5e14959f7d3d7e1ca174f9cbc473128e4c411df8e432882a449122"
+  },
+  {
+    "name": "held-hind-probe-02.jpg",
+    "source": "trial/held-hind/new-pictures/review-002.png",
+    "bytes": 43127,
+    "detail": {
+      "group": [
+        "fore_R",
+        "hind_R"
+      ],
+      "between": [
+        "fore_R",
+        "hind_R"
+      ],
+      "lod": 0,
+      "time": 0.45000000298023224,
+      "depthM": 0.026019967375337676,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "33a2816d95a7dc6be46e7b236dfa0dcdcd7f336f4712bdd9cb6f5e8fe68a9232"
+  },
+  {
+    "name": "nonlocal-tail-probe-01.jpg",
+    "source": "trial/nonlocal-tail/new-pictures/review-001.png",
+    "bytes": 38830,
+    "detail": {
+      "group": [
+        "body",
+        "tail"
+      ],
+      "between": [
+        "body",
+        "tail"
+      ],
+      "lod": 0,
+      "time": 0.36666667461395264,
+      "depthM": 0.08977003343683451,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "1ec91e4325d9dc5254a87448a1703892eae223d8091eff73a6766028ea1d733c"
+  },
+  {
+    "name": "seal-press-01.jpg",
+    "source": "trial/seal/new-pictures/review-001.png",
+    "bytes": 36352,
+    "detail": {
+      "group": [
+        "body",
+        "fin_L"
+      ],
+      "between": [
+        "body",
+        "fin_L"
+      ],
+      "lod": 0,
+      "time": 0.800000011920929,
+      "depthM": 0.04271450073860566,
+      "mesh": "302fb498f859647e"
+    },
+    "sourceSha256": "333e9232a0eee5f5c47c9c98c118bd64d4334d5d1b9ccc0d57a1a6a9deda603b"
+  },
+  {
+    "name": "soft-sitter-press-01.jpg",
+    "source": "trial/soft-sitter/new-pictures/review-001.png",
+    "bytes": 39936,
+    "detail": {
+      "group": [
+        "body",
+        "hind_L"
+      ],
+      "between": [
+        "body",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.7833333313465118,
+      "depthM": 0.10240976199329228,
+      "mesh": "bb999c2dd214ec23"
+    },
+    "sourceSha256": "f26f2135f84e43d126382c9cace1076a08133876a01bfadc26482858115fa2d7"
+  },
+  {
+    "name": "soft-sitter-press-02.jpg",
+    "source": "trial/soft-sitter/new-pictures/review-002.png",
+    "bytes": 37681,
+    "detail": {
+      "group": [
+        "hind_L",
+        "hind_L"
+      ],
+      "between": [
+        "hind_L",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.800000011920929,
+      "depthM": 0.078802349787998,
+      "mesh": "bb999c2dd214ec23"
+    },
+    "sourceSha256": "54533fb1ac2545c5e9cc25593b8e5a24b34429f906de707d04890c1eec15479a"
+  },
+  {
+    "name": "walker-walk-01.jpg",
+    "source": "trial/walker/new-pictures/review-001.png",
+    "bytes": 45423,
+    "detail": {
+      "group": [
+        "body",
+        "hind_L"
+      ],
+      "between": [
+        "body",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.7046874761581421,
+      "depthM": 0.025757051974831514,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "b98e4cec0390bfa6c05350e9364cd921fccd4cb2126aecb84558923347f3d6d3"
+  },
+  {
+    "name": "walker-walk-02.jpg",
+    "source": "trial/walker/new-pictures/review-002.png",
+    "bytes": 51071,
+    "detail": {
+      "group": [
+        "body",
+        "hind_R"
+      ],
+      "between": [
+        "body",
+        "hind_R"
+      ],
+      "lod": 1,
+      "time": 0.15468749403953552,
+      "depthM": 0.03146892965332685,
+      "mesh": "b09837be642faaf1"
+    },
+    "sourceSha256": "4ace8b99aed82d062751c86c4233fac54ce93cfd9d197d2ae0b85f56c0b9c53d"
+  },
+  {
+    "name": "walker-trot-03.jpg",
+    "source": "trial/walker/new-pictures/review-003.png",
+    "bytes": 43720,
+    "detail": {
+      "group": [
+        "body",
+        "hind_L"
+      ],
+      "between": [
+        "body",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.26249998807907104,
+      "depthM": 0.02526573804901412,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "9426915f1f0f28e5ee450b9abddecae42a18db8876a3367c60628c5ab408335b"
+  },
+  {
+    "name": "walker-trot-04.jpg",
+    "source": "trial/walker/new-pictures/review-004.png",
+    "bytes": 42656,
+    "detail": {
+      "group": [
+        "body",
+        "hind_R"
+      ],
+      "between": [
+        "body",
+        "hind_R"
+      ],
+      "lod": 1,
+      "time": 0.6625000238418579,
+      "depthM": 0.023771634246250072,
+      "mesh": "b09837be642faaf1"
+    },
+    "sourceSha256": "128f9a9d59c977fc616f2f048c767d15019864787eef5e411d900848496114bb"
+  },
+  {
+    "name": "walker-run-05.jpg",
+    "source": "trial/walker/new-pictures/review-005.png",
+    "bytes": 45719,
+    "detail": {
+      "group": [
+        "body",
+        "hind_L"
+      ],
+      "between": [
+        "body",
+        "hind_L"
+      ],
+      "lod": 0,
+      "time": 0.203125,
+      "depthM": 0.026064977557484638,
+      "mesh": "122d82e3ef9b1239"
+    },
+    "sourceSha256": "d8d3b675ccc291fcade546d8508a1a30925008c110810de11952eebdcb39c820"
+  },
+  {
+    "name": "walker-run-06.jpg",
+    "source": "trial/walker/new-pictures/review-006.png",
+    "bytes": 42697,
+    "detail": {
+      "group": [
+        "body",
+        "hind_R"
+      ],
+      "between": [
+        "body",
+        "hind_R"
+      ],
+      "lod": 1,
+      "time": 0.528124988079071,
+      "depthM": 0.02453213061826171,
+      "mesh": "b09837be642faaf1"
+    },
+    "sourceSha256": "eb55136030acab4d50b86af8df049ce2291f08c416dae9bb927e339092d63e35"
+  },
+  {
+    "name": "crossed-foreleg-legacy-dense.jpg",
+    "source": "trial/crossed-foreleg/legacy-inspect-probe/inspect.png",
+    "bytes": 102300,
+    "detail": {
+      "kind": "legacy dense inspect, not actual GLB"
+    },
+    "sourceSha256": "7a3a40099d58d1b376f9f81b6bd29898d9a102254625d77b3132fad9fc4c0e12"
+  }
+]

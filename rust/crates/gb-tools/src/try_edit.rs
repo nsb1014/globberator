@@ -128,7 +128,8 @@ impl Bench {
                 Err(e) => return Err(e.context("the version before the edit")),
             },
         };
-        anyhow::ensure!(a.paths.is_empty() || !(new.has_scene(clip) || old.as_ref().is_some_and(|(s,c)|s.has_scene(*c))),"scene clips use ordinary try strips, not --paths");
+        anyhow::ensure!(a.paths.is_empty() || old.as_ref().is_none_or(|(s,c)|c.is_none()||s.has_scene(*c)==new.has_scene(clip)),
+            "before and after paths must both use a scene, or both omit it; use ordinary strips to compare different frames");
         let build = t0.elapsed().as_secs_f64();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         let n = if clip.is_some() { a.frames.max(1) } else { 1 };
@@ -198,7 +199,7 @@ impl Bench {
                 Some((lo, hi)) => clip_camera(view, lo, hi, a.width as f64 / a.height as f64, a.height),
                 None => shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?,
             };
-            if let (Some((now, was)), true) = (&whole, whole_view(view)) {
+            if let (Some((now, was)), true) = (&whole, whole_view(view) || (new.has_scene(clip)&&view=="low_side")) {
                 let (mut lo, mut hi) = now.bounds()?;
                 if let Some(w) = was {
                     let (l, h) = w.bounds()?;
@@ -262,6 +263,7 @@ impl Bench {
         }
         if let Some((now, was)) = &whole {
             report["paths"] = now.report();
+            if new.has_scene(clip) {report["pathFrame"]=json!("world, grounded recipe units");}
             if let Some(w) = was { report["pathsBefore"] = w.report(); }
         }
         if !notes.is_empty() { report["notes"] = json!(notes); }

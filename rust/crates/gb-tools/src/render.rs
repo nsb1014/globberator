@@ -394,6 +394,13 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     Ok(json!({"files": files, "contactSheet": sheet_file}))
 }
 
+// Scene one-shots retain the authored clock, then hold the endpoint. The
+// frame plan includes an endpoint sample even when the requested
+// duration is not an integer number of frames.
+fn scene_video_time(d:f64,fps:f64,i:usize,ends:bool)->f64{
+    if ends {(i as f64/fps).min(d)} else {(i as f64/fps)%d}
+}
+
 /// MP4 of clips played back to back, each for at least `seconds` (whole loops), labelled.
 pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seconds: f64, fps: f64, w: usize, h: usize, label: bool) -> Result<Value> {
     gb_render::picture_size::raster(w,h,2)?;
@@ -406,7 +413,8 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     for c in clips {
         let d=src.duration(c)?;
         anyhow::ensure!(d.is_finite()&&d>0.0,"clip {c} duration {d}; supply a finite positive clip duration");
-        let n=((seconds/d).ceil().max(1.0)*d*fps).round();
+        let scene_once=src.has_scene(Some(c))&&!src.loops(c);
+        let n=if scene_once {(seconds.max(d)*fps).ceil()+1.} else {((seconds/d).ceil().max(1.0)*d*fps).round()};
         anyhow::ensure!(n.is_finite()&&n>=1.0&&n<(usize::MAX as f64),
             "video clip {c}: requested {n} frames at --seconds {seconds} / --fps {fps}; limit is {} addressable frames; lower duration or frame rate",usize::MAX);
         let n=n as usize;
@@ -415,25 +423,51 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     }
     let t0=std::time::Instant::now();
     let scene=clips.iter().any(|c|src.has_scene(Some(c)));
-    // Preserve the ordinary camera/render path when no scene was requested.
-    anyhow::ensure!(!scene,"scene clips use render or try strips; standalone scene video is not supported yet");
     let opts = Options { width:w, height:h, ..Default::default() };
     let cam=frame_for(src,view,w,h)?;
-    let film = gb_render::raster::FixedCameraRaster::new(&cam, &opts);
-    let batch = film.batch_size();
-    let mut jobs = plan.into_iter().flat_map(|(c,d,n)|
-        (0..n).map(move |i| (c.as_str(), (i as f64 / fps) % d)));
     let mut enc = video::Mp4Writer::new(w, h, fps, out)?;
-    loop {
-        let chunk: Vec<_> = jobs.by_ref().take(batch).collect();
-        if chunk.is_empty() { break; }
-        let imgs: Vec<Result<Image>> = chunk.par_iter().map(|&(c, t)| {
-            let scene = src.scene(Some(c), t, None)?;
-            let mut img = film.frame(&scene.meshes, chunk.len());
-            if label { img.fill(0, 0, c.len() * 18 + 16, 34, [255, 255, 255]); img.text(8, 6, c, 3, [30, 30, 30]); }
-            Ok(img)
-        }).collect();
-        for img in imgs { enc.push(&img?)?; }
+    // Keep the ordinary path unchanged, including its batching and clock.
+    if !scene {
+        let film = gb_render::raster::FixedCameraRaster::new(&cam, &opts);
+        let batch = film.batch_size();
+        let mut jobs = plan.into_iter().flat_map(|(c,d,n)|
+            (0..n).map(move |i| (c.as_str(), (i as f64 / fps) % d)));
+        loop {
+            let chunk: Vec<_> = jobs.by_ref().take(batch).collect();
+            if chunk.is_empty() { break; }
+            let imgs: Vec<Result<Image>> = chunk.par_iter().map(|&(c, t)| {
+                let scene = src.scene(Some(c), t, None)?;
+                let mut img = film.frame(&scene.meshes, chunk.len());
+                if label { img.fill(0, 0, c.len() * 18 + 16, 34, [255, 255, 255]); img.text(8, 6, c, 3, [30, 30, 30]); }
+                Ok(img)
+            }).collect();
+            for img in imgs { enc.push(&img?)?; }
+        }
+    } else {
+        for (c,d,n) in plan {
+            let has=src.has_scene(Some(c));
+            let ends=has&&!src.loops(c);
+            let time=|i|scene_video_time(d,fps,i,ends);
+            // A bounded framing pass, once per scene clip (not per frame).
+            let count=n.clamp(1,33);
+            let samples=(0..count).map(|i|strip_time(d,i,count,true)).collect::<Vec<_>>();
+            let camera=if has {frame_at(src,view,Some(c),&samples,w,h)?} else {cam};
+            let film=gb_render::raster::FixedCameraRaster::new(&camera,&Options{ground:!has,..opts.clone()});
+            let batch=film.batch_size();
+            let mut jobs=(0..n).map(time);
+            loop {
+                let chunk:Vec<_>=jobs.by_ref().take(batch).collect();
+                if chunk.is_empty(){break;}
+                let imgs:Vec<Result<Image>>=chunk.par_iter().map(|&t|{
+                    let mut scene=src.scene(Some(c),t,None)?;
+                    src.crop_scenery(&mut scene,Some(c),&camera);
+                    let mut img=film.frame(&scene.meshes,chunk.len());
+                    if label { img.fill(0,0,c.len()*18+16,34,[255,255,255]); img.text(8,6,c,3,[30,30,30]); }
+                    Ok(img)
+                }).collect();
+                for img in imgs {enc.push(&img?)?;}
+            }
+        }
     }
     let nframes = enc.finish()?;
     let secs = nframes as f64 / fps;
@@ -443,6 +477,14 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_video_clock_holds_one_shot_end_and_repeats_loops(){
+        assert_eq!((0..8).map(|i|scene_video_time(1.,4.,i,true)).collect::<Vec<_>>(),[0.,0.25,0.5,0.75,1.,1.,1.,1.]);
+        assert_eq!((0..5).map(|i|scene_video_time(1.,4.,i,true)).collect::<Vec<_>>(),[0.,0.25,0.5,0.75,1.]);
+        assert_eq!((0..8).map(|i|scene_video_time(1.,4.,i,false)).collect::<Vec<_>>(),[0.,0.25,0.5,0.75,0.,0.25,0.5,0.75]);
+        assert_eq!(scene_video_time(1.,1.,1,true),1.);
+    }
 
     #[test]
     fn strip_samples_include_one_shot_end_and_skip_loop_seam() {

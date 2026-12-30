@@ -15,6 +15,15 @@ Paste this field into an authored clip with an explicit length:
 
 1. Look: `try RECIPE --clip walk` or `render RECIPE --clip walk --out DIR`.
    For the exact export, `render --glb FILE --scene-recipe RECIPE --clip walk --out DIR`.
+   Film at normal speed: `video RECIPE --clips walk --out review.mp4`,
+   or `video --glb FILE --scene-recipe RECIPE --clips walk --out review.mp4`.
+   A scene clip has a fixed camera per clip, framed from up to 33 samples along
+   the motion; a one-shot holds its final pose rather than repeating.
+   `try RECIPE --clip walk --paths leg,head` shows all ghosts in one
+   world frame. The scene is solid only at the first drawn time; timed
+   local-axis markers indicate subsequent moving or turning references.
+   `--hold-still` and before/after comparisons that mix scene and non-scene
+   paths are unsupported; use ordinary strips for those comparisons.
 2. Find a point: `motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0`.
    Returns world metres, grounded recipe point, unit normal and tangent.
 3. Measure: `motion scene-audit FILE --recipe RECIPE --clip walk --out audit.json`.

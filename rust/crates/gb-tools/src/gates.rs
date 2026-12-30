@@ -657,7 +657,7 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
 /// a tenth of a second and a tenth of the clip also merits review, as
 /// does qualifying overlap in a one-shot final pose that may be held.
 pub(crate) fn ordinary_clip_warning(e: &Value) -> bool {
-    e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH ||
+    e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH || e["beyondTouchM"].as_f64().is_some_and(|v| v > 0.) ||
         (e["kind"] == "collision" &&
          (e["atEnd"] == true || (e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
          e["broadSampleShare"].as_f64().unwrap_or(0.0) >= 0.1) ||
@@ -694,8 +694,17 @@ pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
             f["source"] = json!("clipping");
             f["class"] = json!("physical");
             f["clip"] = json!(name);
-            let into = e["into"].as_str().map(|b| format!(" into {b}")).unwrap_or_else(|| " below the ground".into());
-            f["look"] = json!(format!("{name} at {:.4}s: {}{into}", e["peakTime"].as_f64().unwrap_or(0.0), e["bone"].as_str().unwrap_or("")));
+            if e["metric"] == "exported touch maximum" {
+                // Dominant bones may be the same on both patches of shared
+                // skin. The actual measured region pair is what is wrong.
+                f["look"] = json!(format!("{name} at {:.4}s: {} and {} overlap {:.1} mm on LOD{}",
+                    e["peakTime"].as_f64().unwrap_or(0.), e["between"][0].as_str().unwrap_or(""),
+                    e["between"][1].as_str().unwrap_or(""), e["depth"].as_f64().unwrap_or(0.)*1000.,
+                    e["lod"].as_u64().unwrap_or(0)));
+            } else {
+                let into = e["into"].as_str().map(|b| format!(" into {b}")).unwrap_or_else(|| " below the ground".into());
+                f["look"] = json!(format!("{name} at {:.4}s: {}{into}", e["peakTime"].as_f64().unwrap_or(0.0), e["bone"].as_str().unwrap_or("")));
+            }
             flags.push(f);
         }
     }

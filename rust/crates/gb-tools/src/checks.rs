@@ -228,6 +228,81 @@ pub fn clip_key(shape: &str, clip: &Clip) -> String {
     digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, (&clip.report["grounded"], &clip.report["groundTimes"], &clip.report["loop"])).as_bytes()])
 }
 
+/// Each overlap answer reads the exported skin and one exported animation,
+/// not the byte offsets of unrelated animation buffers. Dense data is still
+/// needed for ground and explicitly declared ray-fold limits.
+pub(crate) fn overlap_keys(bytes: &[u8], asset: &Asset, clips: &[Clip], recipe: &Recipe) -> Result<Vec<String>> {
+    fn value(h: &mut Sha256, v: &Value) {
+        let text = v.to_string();
+        h.update((text.len() as u64).to_le_bytes());
+        h.update(text.as_bytes());
+    }
+    fn accessor(h: &mut Sha256, g: &gb_gltf::Glb, a: &Value) -> Result<()> {
+        if let Some(id) = a.as_u64() {
+            let (values, comps) = g.read(id as usize)?;
+            h.update((comps as u64).to_le_bytes());
+            h.update((values.len() as u64).to_le_bytes());
+            for v in values { h.update(v.to_le_bytes()); }
+        } else { h.update([0]); }
+        Ok(())
+    }
+    let g = gb_gltf::Glb::parse(bytes)?;
+    let j = &g.json;
+    let mut h = Sha256::new();
+    // Rest node transforms, hierarchy, mesh/skin associations and default morph weights.
+    value(&mut h, &j["nodes"]);
+    let extra = &j["scenes"][0]["extras"]["globberator"];
+    for k in ["regions","builtOnto","rows","glides","lods","metersPerUnit"] { value(&mut h,&extra[k]); }
+    for skin in j["skins"].as_array().into_iter().flatten() {
+        value(&mut h,&skin["joints"]); value(&mut h,&skin["skeleton"]);
+        accessor(&mut h,&g,&skin["inverseBindMatrices"])?;
+    }
+    for mesh in j["meshes"].as_array().into_iter().flatten() {
+        value(&mut h,&mesh["name"]); value(&mut h,&mesh["weights"]);
+        for prim in mesh["primitives"].as_array().into_iter().flatten() {
+            value(&mut h,&prim["mode"]);
+            accessor(&mut h,&g,&prim["indices"])?;
+            for k in ["POSITION","NORMAL","JOINTS_0","WEIGHTS_0","_REGION"] { accessor(&mut h,&g,&prim["attributes"][k])?; }
+            for target in prim["targets"].as_array().into_iter().flatten() {
+                for k in ["POSITION","NORMAL"] { accessor(&mut h,&g,&target[k])?; }
+            }
+            value(&mut h,&json!(prim["targets"].as_array().map_or(0,Vec::len)));
+        }
+    }
+    let mesh = format!("{:x}", h.finalize());
+    // The dense adapter has its old key, but unrelated touch rows no longer
+    // invalidate the shape; the applicable contact intent is keyed below.
+    let mut dense_recipe = recipe.clone();
+    if let Some(m) = dense_recipe.0["motion"].as_object_mut() { m.shift_remove("touches"); }
+    let dense = shape_key(asset, &dense_recipe);
+    let rows = &recipe.0["motion"]["touches"];
+    clips.iter().map(|c| {
+        let mut h = Sha256::new();
+        let anim = j["animations"].as_array().into_iter().flatten().find(|a| a["name"] == c.name)
+            .ok_or_else(|| anyhow::anyhow!("export has no clip {}",c.name))?;
+        value(&mut h,&anim["name"]); value(&mut h,&anim["extras"]);
+        for ch in anim["channels"].as_array().into_iter().flatten() {
+            value(&mut h,&ch["target"]);
+            let samp = &anim["samplers"][ch["sampler"].as_u64().ok_or_else(|| anyhow::anyhow!("animation sampler"))? as usize];
+            value(&mut h,&samp["interpolation"]);
+            accessor(&mut h,&g,&samp["input"])?; accessor(&mut h,&g,&samp["output"])?;
+        }
+        let actual = format!("{:x}", h.finalize());
+        // Preserve source indices: an inserted row can change a saved
+        // unmeasured-intent path even when its measurement is unchanged.
+        let intents: Vec<(usize, &Value)> = rows.as_array().into_iter().flatten().enumerate().filter(|(_, r)| {
+            r.get("clips").is_none() || r["clips"].as_array().is_some_and(|a| a.iter().any(|n| n == &c.name))
+        }).collect();
+        // A firm skin hold can change intent without changing the baked pose.
+        let authored = &recipe.0["motion"]["clips"][&c.name];
+        let holds: Vec<(usize, &Value)> = authored["ops"].as_array().into_iter().flatten().enumerate().filter(|(_, o)| o["op"]=="hold").collect();
+        let legacy = clip_key(&dense,c);
+        Ok(digest(&[ENGINE.as_bytes(), mesh.as_bytes(), actual.as_bytes(), legacy.as_bytes(),
+            json!(intents).to_string().as_bytes(), json!(holds).to_string().as_bytes(),
+            authored["length"].to_string().as_bytes(), authored["supportSchedule"].to_string().as_bytes()]))
+    }).collect()
+}
+
 /// The exported file, and the recipe that says what it should hold.
 pub fn file_key(glb: &[u8], recipe: &Recipe) -> String { digest(&[ENGINE.as_bytes(), glb, recipe.0.to_string().as_bytes()]) }
 

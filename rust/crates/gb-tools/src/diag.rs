@@ -164,29 +164,42 @@ pub(crate) fn review_coverage(asset: &Asset, clips: &[Clip], clipping: &Value,
     for c in clips {
         let times = |by: &Value| by["clips"][&c.name]["sampleIntervals"].as_u64()
             .map(|n| review_moments(c, n as usize).map(|(t, _)| t).collect::<Vec<_>>());
-        let overlap = times(clipping);
+        let levels = clipping["clips"][&c.name]["exportedReview"]["coverage"].as_array();
+        let overlap = levels.and_then(|l| l.first()).and_then(|l| l["times"].as_array())
+            .map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).or_else(|| times(clipping));
         let stretch = times(deformation);
         let keys = (inspect_strain || stretch.is_some()).then(|| c.times.clone());
         totals[0] += overlap.as_ref().map_or(0, Vec::len);
         totals[1] += stretch.as_ref().map_or(0, Vec::len);
         totals[2] += keys.as_ref().map_or(0, Vec::len);
-        rows.push(json!({"clip":c.name,"duration":c.duration,"loop":c.report["loop"],
-            "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys}));
+        let mut row = json!({"clip":c.name,"duration":c.duration,"loop":c.report["loop"],
+            "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys});
+        if let Some(levels) = levels { row["overlapLevels"] = json!(levels); }
+        rows.push(row);
     }
     let names = clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
     let count = |n: usize| if n == 0 { "not sampled".to_string() } else { format!("{n} moments") };
+    let exported = rows.iter().any(|r| r["overlapLevels"].is_array());
     let line = if clips.is_empty() {
         "Clip overlap and stretch not measured (no clips built); rest and exported detail-level collisions not measured here.".to_string()
+    } else if exported {
+        format!("Exported overlap ({names}): LOD0 {} (keys), lower levels only LOD0 peaks; dense stretch summary {}, strain {}. Rest intersections and between samples not tested.",
+            count(totals[0]), count(totals[1]), count(totals[2]))
     } else {
         format!("Full-detail body before export ({names}): overlap: {}; stretch summary: {}; skin strain: {} (counts may share times). Not measured here: rest or exported detail-level collisions, or between samples.",
             count(totals[0]), count(totals[1]), count(totals[2]))
     };
-    let detail = json!({"mesh":{"kind":"dense before LOD reduction","vertices":asset.vertex_count(),
+    let mut detail = json!({"mesh":{"kind":"dense before LOD reduction" ,"vertices":asset.vertex_count(),
         "triangles":asset.indices.len()/3}, "clips":rows, "notExamined":[
         "intersections on exported detail levels",
         "independent intersections already present at rest or already-buried vertices worsening",
         "joint/fused overlap is counted but not a collision event; ordinary collision needs three confirmed vertices and qualifying median depth",
         "triangle crossings without qualifying vertices, and motion between sampled times"]});
+    if exported {
+        detail["overlapMesh"] = json!("actual exported GLB; per-tier identity and moments in overlapLevels");
+        detail["notExamined"] = json!(["independent intersections already present at rest (only newly buried points count)",
+            "lower detail levels except at LOD0 overlap peaks", "between sampled times", "seat folds are not ordinary overlap"]);
+    }
     (line, detail)
 }
 
@@ -666,7 +679,15 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
     clipping_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
 }
 
-pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>) -> Value {
+pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, visuals: Option<&mut PeakVisuals>) -> Value {
+    clipping_impl(asset, clips, rate, min_frames, voxel, rules, visuals, false)
+}
+
+pub(crate) fn clipping_declared_and_ground(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
+    clipping_impl(asset, clips, rate, min_frames, voxel, rules, None, true)
+}
+
+fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>, declared_only: bool) -> Value {
     let capture = visuals.is_some();
     let owner = dominant_bone(asset);
     let nb = asset.bones.len();
@@ -714,7 +735,9 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
     let tol = 0.01 * height;
     let mut contact = vec![false; nb];
     for v in 0..asset.vertex_count() { if (asset.positions[3 * v + 1] as f64) < ground + 2.0 * tol { contact[owner[v]] = true; } }
-    let rest_inside = inside_set(&Bvh::new(&asset.positions, &asset.indices), &asset.positions, &asset.normals, height);
+    let rest_inside = if !declared_only || clips.iter().any(|c| rules.has_fold(&c.name)) {
+        inside_set(&Bvh::new(&asset.positions, &asset.indices), &asset.positions, &asset.normals, height)
+    } else { vec![] };
 
     let mut out = BTreeMap::new();
     for c in clips {
@@ -726,11 +749,14 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
         // bone direction at that median for inspect's isolated view.
         let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
         for (t, represents_interval) in review_moments(c, frames) {
+            if declared_only && !rules.has_fold(&c.name) && !gb_core::json::on_ground(&c.report, t) { continue; }
             let (pos, nrm) = posed_skin(asset, Some(c), t);
-            let bvh = Bvh::new(&pos, &asset.indices);
-            let inside = inside_set(&bvh, &pos, &nrm, height);
-            let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
-            let depths: Vec<(usize, Option<(f64, usize)>)> = fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect();
+            let depths: Vec<(usize, Option<(f64, usize)>)> = if !declared_only || rules.has_fold(&c.name) {
+                let bvh = Bvh::new(&pos, &asset.indices);
+                let inside = inside_set(&bvh, &pos, &nrm, height);
+                let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
+                fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect()
+            } else { vec![] };
             // Depths per (kind, bone, into); the median is robust to a single
             // vertex wedged between two close surfaces.
             let mut frame: BTreeMap<(&str, usize, usize), Vec<(f64, usize)>> = BTreeMap::new();
@@ -763,6 +789,7 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
                             crate::inspect::patch_separation(&pos, &asset.indices, &owner, [a, b]).is_some()
                         })
                     } else { None };
+                    if declared_only && k == "collision" && rule.is_none() { continue; }
                     // A declared limit can be stricter than the ordinary voxel filter.
                     if k == "collision" && rule.is_none() {
                         for &(d,v) in ds.iter() {

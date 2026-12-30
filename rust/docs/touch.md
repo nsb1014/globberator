@@ -52,7 +52,11 @@ Lengths are in meters. Each row of `pairs` is one pair in one clip, the worst fi
 
 ## Say what is meant
 
-Without more, any overlap is `wrong`. Put the touches you want in the recipe:
+Without more, any overlap is `wrong` in motion touch. Ordinary recipe
+[`check`](check.md) instead reviews newly buried skin, at exported LOD0 keys
+and lower levels' LOD0 peak times; it respects the same applicable contact
+depth and firm skin holds, but does not test missing contact or clearance.
+Put the touches you want in the recipe:
 
 ```json
 "motion": {"touches": [

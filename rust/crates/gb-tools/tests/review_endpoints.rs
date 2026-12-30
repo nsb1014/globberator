@@ -32,18 +32,21 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     write_json(&path, &walker());
     let out = dir.join("checked");
     let result = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--fresh","--out",out.to_str().unwrap()]).unwrap();
+        "--dense","--texture","128","--ao-rays","4","--fresh","--out",out.to_str().unwrap()]).unwrap();
     assert!(result["pass"].is_null(),"partial check, not a clearance");
     let clips = &result["diagnostics"]["clipping"]["clips"];
-    assert_eq!(clips["held"]["frames"],16);
-    assert_eq!(clips["endpoint"]["frames"],16);
-    assert_eq!(clips["loop"]["frames"],15);
-    assert_eq!(clips["clear"]["frames"],16);
-    assert_eq!(clips["held"]["sampleIntervals"],15);
-    let count = |n: &str| clips[n]["collision"]["vertices"].as_u64().unwrap();
-    assert!(count("held")>100,"real body control must penetrate");
-    assert_eq!(count("endpoint"),count("held"),"the same terminal pose must be seen");
-    assert_eq!(clips["endpoint"]["collision"]["time"],1.0);
+    assert_eq!(clips["held"]["frames"],31);
+    assert_eq!(clips["endpoint"]["frames"],31);
+    assert_eq!(clips["loop"]["frames"],30);
+    assert_eq!(clips["clear"]["frames"],31);
+    assert_eq!(clips["held"]["declaredIntervals"],15);
+    // The shipped final skin is identical. Do not equate dense buried vertex
+    // counts or ray depths with exported contact measurements.
+    let glb = gb_render::scene::GlbAsset::load(&std::fs::read(result["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let pose = |clip| glb.scene(0,Some(clip),1.0,false).unwrap().meshes.remove(0).positions;
+    let (held,end)=(pose("held"),pose("endpoint"));
+    assert!(held.iter().zip(&end).all(|(a,b)| (a-b).abs()<1e-5));
+    assert!(!clips["held"]["events"].as_array().unwrap().is_empty(),"the real held pose penetrates");
     let events = clips["endpoint"]["events"].as_array().unwrap();
     assert!(!events.is_empty(),"the final-pose collision must not disappear");
     for e in events.iter().filter(|e| e["kind"]=="collision") {
@@ -67,7 +70,6 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     assert!(!mild.is_empty(), "a light actual contact should still be reported");
     assert!(mild.iter().all(|f| f["severity"]=="info" && f.get("atEnd").is_none()));
     assert!(clipping("clear").is_empty());
-    assert_eq!(count("clear"),0);
     assert!(clips["clear"]["events"].as_array().unwrap().is_empty());
     let stretch = &result["diagnostics"]["deformation"]["clips"];
     assert_eq!(stretch["endpoint"]["frames"],7);
@@ -80,8 +82,8 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     // The held clip travels through more poses; its worst pinch may occur
     // on the way to the final pose, rather than in the held pose itself.
     assert_eq!(stretch["clear"]["maxStretch"]["ratio"],1.0);
-    assert!(result["coverage"].as_str().unwrap().contains("overlap: 79 moments"));
-    assert!(result["coverage"].as_str().unwrap().contains("rest or exported detail-level collisions"));
+    assert!(result["coverage"].as_str().unwrap().contains("LOD0 154 moments"));
+    assert!(result["coverage"].as_str().unwrap().contains("lower levels only LOD0 peaks"));
     let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     let coverage = saved["reviewCoverage"]["clips"].as_array().unwrap();
     let row = |n: &str| coverage.iter().find(|x| x["clip"]==n).unwrap();
@@ -90,7 +92,7 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     assert!(row("loop")["overlapTimes"].as_array().unwrap().iter().all(|t| t.as_f64().unwrap()<1.0));
     // Same actual project cache path must retain the new measurements.
     let again = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--out",out.to_str().unwrap()]).unwrap();
+        "--dense","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()]).unwrap();
     assert_eq!(again["checks"]["overlap"]["reused"],"5 of 5");
     assert_eq!(again["checks"]["stretch"]["reused"],"5 of 5");
     assert_eq!(again["diagnostics"]["clipping"],result["diagnostics"]["clipping"]);
@@ -104,7 +106,7 @@ fn static_partial_check_does_not_claim_clip_clearance() {
     write_json(&path, &walker());
     let out = dir.join("checked");
     let result = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--no-anim","--out",out.to_str().unwrap()]).unwrap();
+        "--dense","--texture","128","--ao-rays","4","--no-anim","--out",out.to_str().unwrap()]).unwrap();
     assert_eq!(result["checks"]["overlap"]["result"],"not applicable");
     assert_eq!(result["checks"]["stretch"]["result"],"not applicable");
     assert!(result["pass"].is_null());

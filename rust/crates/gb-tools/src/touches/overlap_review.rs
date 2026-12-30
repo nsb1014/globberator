@@ -68,6 +68,30 @@ fn allowed(said: &Said<'_>, l: &Level, clip: &str, t: f64, unit: f64, spots: [Sp
 
 pub(crate) fn run(path: &Path, recipe: &Recipe, clips: &[gb_motion::Clip], voxel: f64) -> Result<BTreeMap<String, Value>> {
     let (shown, _) = Shown::load(path, &Args::default())?;
+    run_shown(&shown, recipe, clips, voxel, None)
+}
+
+/// Keep the already loaded levels for the pictures. No second overlap scan.
+pub(crate) struct Inspection {
+    shown: Shown,
+    levels: Vec<Level>,
+    color_groups: BTreeMap<String,String>,
+    pub rows: BTreeMap<String, Value>,
+}
+
+pub(crate) fn inspect(glb: &[u8], recipe: &Recipe, clips: &[gb_motion::Clip], voxel: f64) -> Result<Inspection> {
+    let shown = Shown::from_file(GlbAsset::load(glb)?)?;
+    let mut levels=vec![];
+    let rows=run_shown(&shown,recipe,clips,voxel,Some(&mut levels))?;
+    // The same attached-part grouping used for reporting supplies visual
+    // context (for example the separate snout of a named head).
+    let color_groups=levels.iter().flat_map(|l|l.parts.iter().chain(l.groups.iter().map(|g|&g.0)))
+        .map(|name|(name.clone(),group_side(recipe,name))).collect();
+    Ok(Inspection { shown, levels, color_groups, rows })
+}
+
+fn run_shown(shown: &Shown, recipe: &Recipe, clips: &[gb_motion::Clip], voxel:f64,
+    mut retain:Option<&mut Vec<Level>>) -> Result<BTreeMap<String,Value>> {
     let clip_names: Vec<_> = clips.iter().map(|c| c.name.clone()).collect();
     let (mut meant, _) = held(recipe, &clip_names);
     meant.extend(Meant::read(recipe)?);
@@ -87,6 +111,7 @@ pub(crate) fn run(path: &Path, recipe: &Recipe, clips: &[gb_motion::Clip], voxel
                     "mesh":l.digest,"triangles":l.part.len(),"times":[],
                     "scope":"LOD0 overlap peaks only; none found","unmeasuredPairs":[]}));
             }
+            if let Some(levels)=retain.as_deref_mut() {levels.push(l);}
             continue;
         }
         let patches = Patches::default();
@@ -115,7 +140,7 @@ pub(crate) fn run(path: &Path, recipe: &Recipe, clips: &[gb_motion::Clip], voxel
         }).partition(|(_, pair)| pair.is_ok());
         let built: Vec<_> = made.into_iter().map(|(s,p)| (s,p.ok().unwrap())).collect();
         let unmeasured: Vec<_> = missed.into_iter().map(|(s,p)| json!({"between":[s[0].name,s[1].name],"why":p.err().unwrap()})).collect();
-        let rest = shown.pose(index,None)?;
+        let rest = shown.geometry_pose(index,None)?;
         if built.len()>2 { rest.cross_all(&l.mesh); }
         let rest: Vec<ReviewRest> = built.par_iter().map(|(_,p)| p.review_rest(&l.mesh,&rest,enough)).collect();
         for c in clips {
@@ -129,7 +154,7 @@ pub(crate) fn run(path: &Path, recipe: &Recipe, clips: &[gb_motion::Clip], voxel
             let mut tracked: Vec<Event> = built.iter().map(|_| Event::default()).collect();
             for (chunk, ts) in times.chunks(32).enumerate() {
                 let seen: Vec<Vec<_>> = ts.par_iter().map(|&t| {
-                    let pose = shown.pose(index, Some((&c.name,t)))?;
+                    let pose = shown.geometry_pose(index, Some((&c.name,t)))?;
                     if built.len()>2 { pose.cross_all(&l.mesh); }
                     let limit = |spots| allowed(&said,&l,&c.name,t,shown.unit,spots);
                     Ok(built.iter().enumerate().filter_map(|(i,(_,pair))| {
@@ -171,10 +196,103 @@ pub(crate) fn run(path: &Path, recipe: &Recipe, clips: &[gb_motion::Clip], voxel
                 "scope":if index==0 {"exported keys, endpoint when one-shot"} else {"LOD0 overlap peaks only; no persistence inferred"},
                 "unmeasuredPairs":unmeasured,"unmeasuredIntent":unclear.iter().filter(|(m,_)| m.clips.is_empty() || m.clips.contains(&c.name)).map(|(_,v)|v).collect::<Vec<_>>() }));
         }
+        if let Some(levels)=retain.as_deref_mut() {levels.push(l);}
     }
     for (clip, result) in &mut output {
         result["events"]=json!(group(recipe,events.remove(clip).unwrap_or_default()));
         result["heightM"]=json!(height);
     }
     Ok(output)
+}
+
+/// The same result assembly used by check and inspect. No new measurements.
+pub(crate) fn combined_rows(clips: &[gb_motion::Clip], dense: &Value, mut actual: BTreeMap<String,Value>) -> Vec<Value> {
+    clips.iter().map(|c| {
+        let mut row=dense["clips"][&c.name].clone();
+        let mut measured=actual.remove(&c.name).unwrap();
+        row["events"].as_array_mut().unwrap().append(measured["events"].as_array_mut().unwrap());
+        row["declaredFrames"]=row["frames"].take();
+        row["declaredIntervals"]=row["sampleIntervals"].take();
+        row["frames"]=json!(measured["coverage"][0]["times"].as_array().map_or(0,Vec::len));
+        row["exportedReview"]=measured;
+        row.as_object_mut().unwrap().retain(|k,_| !["joint","fused","collision","sampleIntervals"].contains(&k.as_str()));
+        row
+    }).collect()
+}
+
+/// Render input for the exact representative level and time. No new contact
+/// measurement, and no invented sample cloud. The two saved spots identify
+/// the actual witness triangles and their posed barycentric positions.
+pub(crate) struct Picture {
+    pub mesh: RenderMesh,
+    pub colors: Vec<usize>,
+    pub points: Vec<V3>,
+    pub probes: [Option<usize>;2],
+    pub out: Option<V3>,
+}
+
+impl Inspection {
+    pub(crate) fn picture(&self,event:&Value) -> Result<Picture> {
+        let index=event["lod"].as_u64().context("overlap witness level")? as usize;
+        let l=self.levels.get(index).context("overlap witness level was not measured")?;
+        ensure!(l.index==index && event["mesh"]==l.digest,"overlap witness mesh identity changed");
+        let clip=event["clip"].as_str().context("overlap witness clip")?;
+        let time=event["peakTime"].as_f64().context("overlap witness time")?;
+        let From::File(g)=&self.shown.from else {bail!("overlap witness is not an exported mesh")};
+        let scene=g.scene(index,Some(clip),time,false)?;
+        let (positions,normals,indices)=one(&scene.meshes);
+        ensure!(indices==l.mesh.indices && positions.len()==l.mesh.rest.len(),"overlap witness topology changed");
+        let mut colors=vec![];
+        for m in &scene.meshes {
+            if m.colors.len()==m.positions.len() {colors.extend(&m.colors);}
+            else {colors.extend([0.62,0.60,0.56].repeat(m.positions.len()/3));}
+        }
+        let mesh=RenderMesh {positions,normals,indices,colors,..Default::default()};
+        let names=[0,1].map(|k|event["between"][k].as_str().unwrap_or(""));
+        let side=|k:usize| -> Result<Side> {sides(l,names[k])?.into_iter().next().context("overlap witness side")};
+        let sides=[side(0)?,side(1)?];
+        let grouping=|name:&str|self.color_groups.get(name).map(String::as_str).unwrap_or("");
+        let grouped=names.map(grouping);
+        let bones=[event["bone"].as_str(),event["into"].as_str()].map(|n|n.and_then(|n|l.names.iter().position(|b|b==n)));
+        let mut probes=[None,None];
+        let mut points=vec![];
+        let mut spots=[None,None];
+        for k in 0..2 {
+            let place=&event["places"][k];
+            let Some(face)=place["triangle"].as_u64().map(|v|v as usize).filter(|&f|f<l.part.len()) else {continue};
+            let Some(share)=j::v3(&place["share"]) else {continue};
+            if !share.iter().all(|x|x.is_finite() && *x>=-1e-5 && *x<=1.00001) || (share.iter().sum::<f64>()-1.).abs()>1e-4 {continue}
+            let spot=Spot{face,share};
+            let at=l.mesh.at(&mesh.positions,spot);
+            // The recorded point and its actual barycentric position should
+            // agree up to place()'s display rounding. If not, omit that mark.
+            if j::v3(&place["at"]).is_none_or(|q|len(sub(q,at))>1e-4) {continue}
+            spots[k]=Some(spot);
+            points.push(at);
+            let corner=(0..3).max_by(|&a,&b|share[a].total_cmp(&share[b])).unwrap();
+            probes[k]=Some(mesh.indices[3*face+corner] as usize);
+        }
+        let same=sides[0].same(&sides[1]);
+        let mut colors=vec![2;mesh.positions.len()/3];
+        for (v,c) in colors.iter_mut().enumerate() {
+            let bone=lead(&l.joints[v],&l.weights[v]);
+            // Actual measured regions have first claim. Also color their
+            // named bones (skull and snout can be different regions).
+            let a=sides[0].parts.contains(&l.own[v]) || sides[0].bones.contains(&(bone as u32));
+            let b=sides[1].parts.contains(&l.own[v]) || sides[1].bones.contains(&(bone as u32));
+            let g=grouping(&l.parts[l.own[v] as usize]);
+            *c=if !same && a!=b {if a {0}else{1}}
+                else if !same && grouped[0]!=grouped[1] && !g.is_empty() && g==grouped[0] {0}
+                else if !same && grouped[0]!=grouped[1] && !g.is_empty() && g==grouped[1] {1}
+                else if bones[0]!=bones[1] && Some(bone)==bones[0] {0}
+                else if bones[0]!=bones[1] && Some(bone)==bones[1] {1}
+                else {2};
+        }
+        // When both witnesses are on the very same region/bone, name the
+        // actual two triangle patches, rather than pretend there are two parts.
+        if same {for k in 0..2 {if let Some(s)=spots[k] {
+            for &v in &mesh.indices[s.face*3..s.face*3+3] {colors[v as usize]=k;}
+        }}}
+        Ok(Picture {mesh,colors,points,probes,out:j::v3(&event["out"]).filter(|d|len(*d)>1e-9)})
+    }
 }

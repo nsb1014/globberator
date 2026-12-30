@@ -4,19 +4,23 @@
 globberator inspect RECIPE.json --out review [--clips walk,run] [--top 4]
 ```
 
-Look at `review/inspect.png`. Each row is one finding, worst first: the whole animal at
-that moment, and a close-up. `inspect.json` has the clip, `peakTime` in seconds, the bone
-and `at`, the place in recipe units. `--top` takes 1 to 12 rows.
+Look at `review/inspect.png`. Each row is one finding: the whole animal at
+that moment, and a close-up. `inspect.json` has the clip, `peakTime` in seconds,
+and the measured location. Ordinary overlap uses the delivered detail level
+and metres, with the actual witness pair, `lod` and mesh identity.
+Dense ground, strain and declared folds keep recipe-space locations.
+`--top` takes 1 to 12 picture rows; `overlapFindings` lists all ordinary
+overlap findings in the same order of importance as `check`.
 
 | On the sheet | Means |
 | --- | --- |
 | Ring | Selected measured location, even when foreground skin hides it |
 | Pink | The measured squeezed or stretched skin patch |
 | Orange / blue | The implicated parts, kept in whole-body context; a darker shade means dark skin on that part |
-| Magenta dots | Captured buried vertices in the measured peak group, drawn see-through over the skin, not an intersection surface |
+| Magenta dots | Actual exported overlap witness locations, drawn see-through over the skin, not an intersection surface |
 | Red dots | Captured vertices below the floor; the horizontal reference is recipe y=0 |
 
-Missing drawing samples leave a ring without dots, not a failed inspect.
+A missing witness leaves no invented mark; a dense drawing sample may leave a ring without dots.
 The close-up uses local visibility to show the implicated parts while preserving
 intervening skin. A "not proof of a collision" title means a ray exited a
 separate patch, not that the two parts intersect. The colors indicate measured
@@ -33,25 +37,27 @@ right. Look at the frames before and after, then choose:
 | A tear along the edge of a limb | [Skin weights](rig-controls.md#refine-the-weights), or `motion deform --diagnose` in [motion audit](motion-audit.md#diagnose-one-fault-and-measure-one-edit) |
 | "not proof of a collision" (distant ray exit) | A local fold whose ray left the body far away. The bone named second may have nothing to do with it |
 
-`inspect` currently draws the dense clay and uses its earlier ray sampler for ordinary clipping. It can disagree with the newer exported overlap check; use `check` and `motion touch` on its GLB to verify an actual collision. The same-file inspect migration is a separate change. To look at the file you will ship, run `check`, or add
-`--glb GAME.glb` for a picture of how the body carries its weight in each clip. See
-[body transfer](motion-audit.md#body-transfer-on-a-gait).
+`inspect` measures ordinary overlap on the same delivered mesh geometry as
+`check`. It draws each representative witness at its named LOD and time,
+without baking appearance textures. The other measurements (ground, strain,
+declared folds) retain their dense skin. A contact within the depth declared
+in [motion touches](touch.md) is not an ordinary overlap finding.
+For richer contact review, use `motion touch` on the exported GLB.
 
 ## What counts as a finding
 
 - **Squeezed or stretched skin:** a patch of at least four triangles, below half its area
   at rest or stretched more than 1.7 times. It is a warning from 0.3 of the area or 2.5
   times the length. Every key is looked at.
-- **Clipping:** at least three newly buried points with median depth at least
-  the smaller of one voxel or 1% of body height. Below-floor findings still
-  count from one voxel. Clips are sampled 15 times a second (at least six
-  samples), plus the final pose of a nonlooping clip. The final pose is measured
-  without counting an extra interval of persistence. A warning is advisory: one qualifying sample at 5% of height or
-  deeper, or shallower clipping affecting enough rest surface (10%, or 0.5%
-  for distinct regions with no shared mesh edge) in samples totaling at least
-  0.1 s and 10% of the clip, or that same qualifying area in a one-shot's final
-  pose (marked `atEnd`, with no extra duration). A [declared fold](#declare-intentional-deformations)
-  keeps its own limits.
+- **Ordinary overlap:** newly buried skin in the exported file; the same
+  contact measurement, threshold, warnings and intended-contact limits as
+  `check`. LOD0 uses exported keys including the one-shot endpoint; lower
+  levels are examined only at LOD0 peaks, without inventing persistence.
+  Rest intersections and meant contact within its declared depth are excluded.
+- **Ground / declared fold:** the existing dense sampler (15 times a second,
+  at least six samples, plus one-shot endpoint); below-floor findings retain
+  their one-voxel threshold, and a [declared fold](#declare-intentional-deformations)
+  retains its own limit and separate-ray interpretation.
 - **Skin that is one with the body at rest** is found by `check`, and joints bent as far as
   they go by [`rom`](rig-pose.md). Neither needs a clip.
 
@@ -59,7 +65,7 @@ The sheet shows up to `--top` findings across clips, prioritizing violated
 declarations and then advisory findings. The coverage line counts the sampled
 moments and the saved report has their times. No qualifying events yields a
 rest-pose picture, not visual evidence of every sampled frame. It is not a
-clearance of the rest, unmeasured intervals or exported LODs.
+clearance of the rest, unmeasured intervals or unmeasured lower-LOD poses.
 
 ## Declare intentional deformations
 
@@ -72,7 +78,7 @@ To accept one finding, and be told if it gets worse, write a rule for it:
 ]}
 ```
 
-Copy the clip and bone names from the finding, and `center` from its `restAt` in
+For a dense deformation finding (not exported ordinary overlap), copy the clip and bone names, and `center` from its `restAt` in
 `inspect.json`. The report of a build has metres there, which don't fit.
 
 | `kind` | `limit` |

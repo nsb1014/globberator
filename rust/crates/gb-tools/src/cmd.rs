@@ -169,19 +169,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         } else { vec![] };
         let overlap = plan.results("overlap", &overlap_keys, |at| {
             let clips = these(at);
-            let mut actual = crate::touches::overlap_review::run(&glb_path, recipe, &clips, voxel)?;
+            let actual = crate::touches::overlap_review::run(&glb_path, recipe, &clips, voxel)?;
             let dense = crate::diag::clipping_declared_and_ground(&res.asset, &clips, 15.0, 6, voxel, &rules);
-            Ok(clips.iter().map(|c| {
-                let mut row = dense["clips"][&c.name].clone();
-                let mut measured = actual.remove(&c.name).unwrap();
-                row["events"].as_array_mut().unwrap().append(measured["events"].as_array_mut().unwrap());
-                row["declaredFrames"] = row["frames"].take();
-                row["declaredIntervals"] = row["sampleIntervals"].take();
-                row["frames"] = json!(measured["coverage"][0]["times"].as_array().map_or(0,Vec::len));
-                row["exportedReview"] = measured;
-                row.as_object_mut().unwrap().retain(|k,_| !["joint","fused","collision","sampleIntervals"].contains(&k.as_str()));
-                row
-            }).collect())
+            Ok(crate::touches::overlap_review::combined_rows(&clips,&dense,actual))
         })?;
         let stretch = plan.results("stretch", &keys, |at| {
             let v = crate::diag::deformation(&res.asset, &these(at), 6);

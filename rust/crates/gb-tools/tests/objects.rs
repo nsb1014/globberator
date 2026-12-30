@@ -64,6 +64,16 @@ fn an_object_is_exported_as_its_own_mesh_and_can_be_left_behind() {
     // Read back, each detail level is whole again.
     let g = GlbAsset::load(&b.glb).unwrap();
     assert_eq!(g.mesh_nodes().len(), 3);
+    // A geometric review of each gathered level uses the same posed skin
+    // and object primitives as the normal exported scene.
+    for lod in 0..3 {for t in [0.,0.5,1.] {
+        let a=g.scene(lod,Some("leave"),t,false).unwrap();
+        let b=g.geometry_scene(lod,Some("leave"),t).unwrap();
+        assert_eq!(a.joints,b.joints);assert_eq!(a.meshes.len(),b.meshes.len());
+        for (x,y) in a.meshes.iter().zip(&b.meshes) {
+            assert_eq!(x.positions,y.positions);assert_eq!(x.normals,y.normals);assert_eq!(x.indices,y.indices);
+        }
+    }}
     let at = |t: f64| { let s = g.scene(0, Some("leave"), t, false).unwrap(); assert_eq!(s.meshes.len(), 2); s };
     let (from, to) = (at(0.0), at(1.0));
     let moved = |k: usize| from.meshes[k].positions.iter().zip(&to.meshes[k].positions).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);

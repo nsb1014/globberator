@@ -81,6 +81,10 @@ Copy the clip and bone names from the finding, and `center` from its `restAt` in
 
 ## What `check` measures in the file
 
+The printed result lists behavior findings with their clip, joint or foot, and time,
+plus coverage status. Open the saved JSON at `report` for the full joint, foot and
+other motion measurements.
+
 | In the report | Says |
 | --- | --- |
 | `gates.behavior.clips` | For each clip: slipping feet, joints past their `bendLimits`, jumps where a loop repeats, a trunk that stays stiff |
@@ -106,7 +110,9 @@ tip subtree. `denseVertices` counts candidates before simplification with the
 same >50% dominant-weight rule as `vertices` after simplification.
 If fewer than three remain, the nonblocking `unavailable` row says whether
 coverage was insufficient already on the dense skin or only after LOD simplification.
-With no grounded samples the row is `notApplicable`, not a warning.
+With no grounded samples the row is `notApplicable`, not a warning. The printed
+result counts those rows under `deformedContactsNotApplicable`; the report keeps each
+foot and detail-level row.
 The LOD contact report does not apply to dense-only exports or foreign GLB checks
 without a recipe. None of these advisory states changes the marker or whole-mesh
 ground gates.

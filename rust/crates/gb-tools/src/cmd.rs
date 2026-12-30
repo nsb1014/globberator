@@ -271,6 +271,81 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     Ok(summary)
 }
 
+/// Only the printed recipe check is abridged. The saved report (and the
+/// measurements and gates used to make it) keeps all the original data.
+fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
+    let full = &report["gates"]["behavior"];
+    let behavior = if full.is_object() {
+        let clips: serde_json::Map<String, Value> = full["clips"].as_object().into_iter().flatten().map(|(name, clip)| {
+            let ground = &clip["ground"];
+            let findings: Vec<_> = clip["findings"].as_array().into_iter().flatten()
+                .filter(|f| f["blocking"] == true || matches!(f["severity"].as_str(), Some("warning" | "error"))).collect();
+            let mut row = json!({"findings": findings, "jointLimitStatus": clip["jointLimitStatus"], "sampling": clip["sampling"]});
+            // An absent finding is not proof that the check was applicable.
+            if ground.is_object() {
+                let mut summary = serde_json::Map::new();
+                for key in ["status", "reason", "unmeasuredSupports", "supportNote"] {
+                    if let Some(v) = ground.get(key) { summary.insert(key.into(), v.clone()); }
+                }
+                if let Some(support) = ground["support"].as_object() {
+                    let coverage: serde_json::Map<String, Value> = support.iter()
+                        .filter(|(key, _)| ["status", "reason"].contains(&key.as_str()))
+                        .map(|(key, v)| (key.clone(), v.clone())).collect();
+                    summary.insert("support".into(), json!(coverage));
+                }
+                row["ground"] = json!(summary);
+            }
+            (name.clone(), row)
+        }).collect();
+        let contract: serde_json::Map<String, Value> = full["jointLimitContract"].as_object().into_iter().flatten()
+            .filter(|(key, _)| key.as_str() != "clips").map(|(key, v)| (key.clone(), v.clone())).collect();
+        json!({"clips": clips, "jointLimitContract": contract})
+    } else { Value::Null };
+    let mut out = json!({"validation": build["validation"], "pass": pass, "checks": build["checks"], "gates": gates,
+        "behavior": behavior, "deformedContacts": report["game"]["deformedContacts"],
+        "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": build["coverage"],
+        "glb": build["glb"], "report": build["report"]});
+    if let Some(rows) = out["deformedContacts"].as_array_mut() {
+        let before = rows.len();
+        rows.retain(|r| r["state"] != "notApplicable");
+        let skipped = before - rows.len();
+        if skipped > 0 {
+            out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[test]
+fn printed_check_retains_findings_and_unmeasured_status_without_mutating_report() {
+    let warning = json!({"severity":"warning","blocking":false,"clip":"walk","foot":"paw_L","time":0.5,"value":0.1});
+    let error = json!({"severity":"error","blocking":true,"clip":"walk","bone":"hip","time":1.0,"reason":"limit"});
+    let info = json!({"severity":"info","clip":"walk","bone":"hip","time":0.3});
+    let unavailable = json!({"state":"unavailable","limb":"paw_L","lod":0,"reason":"insufficientLodSupport"});
+    let skipped = json!({"state":"notApplicable","limb":"paw_R","lod":0,"reason":"noGroundedSamples"});
+    let report = json!({"gates":{"behavior":{"jointLimitContract":{"status":"partial","sourceMatch":false,
+        "sourceMismatchReason":"mismatch","clips":{"walk":{"rows":[error.clone(),info.clone()]}}},
+        "clips":{"walk":{"findings":[warning.clone(),error.clone(),info],"jointLimitStatus":"partial",
+            "sampling":{"keysBetweenSamples":1},"ground":{"status":"partial","unmeasuredSupports":[{"key":"paw_R"}],
+            "supportNote":"unmeasured","support":{"status":"unavailable","reason":"missing markers","samples":[1,2,3]}}}}}},
+        "game":{"deformedContacts":[unavailable.clone(),skipped]}});
+    let original = report.clone();
+    let shown = printed_check(&report,&json!({"report":"full.report.json"}),json!([]),json!(false));
+    assert_eq!(shown["behavior"]["clips"]["walk"]["findings"],json!([warning,error]));
+    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["status"],"partial");
+    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["support"]["reason"],"missing markers");
+    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["unmeasuredSupports"],json!([{"key":"paw_R"}]));
+    assert_eq!(shown["behavior"]["clips"]["walk"]["sampling"]["keysBetweenSamples"],1);
+    assert_eq!(shown["behavior"]["jointLimitContract"]["sourceMatch"],false);
+    assert_eq!(shown["behavior"]["jointLimitContract"]["sourceMismatchReason"],"mismatch");
+    assert_eq!(shown["deformedContacts"],json!([unavailable]));
+    assert_eq!(shown["deformedContactsNotApplicable"]["rows"],1);
+    assert_eq!(shown["report"],"full.report.json");
+    assert_eq!(report,original);
+    assert!(printed_check(&Value::Null,&Value::Null,json!([]),Value::Null)["behavior"].is_null());
+}
+
 fn source(a: &Args, with_clips: bool) -> Result<Source> {
     match a.get("glb") {
         Some(g) => {
@@ -932,9 +1007,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         gates.push(crate::reference::gate(&c));
                         // Null when nothing failed but not every check ran.
                         let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
-                        return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": v["coverage"], "glb": v["glb"], "report": v["report"], "reference": {"report": c["report"], "findings": c["findings"]}}));
+                        let mut printed = printed_check(&report, &v, json!(gates), pass);
+                        printed["reference"] = json!({"report": c["report"], "findings": c["findings"]});
+                        return Ok(printed);
                     }
-                    return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]}));
+                    return Ok(printed_check(&report, &v, report["gates"]["gates"].clone(), report["gates"]["pass"].clone()));
                 }
                 Ok(v)
             })();

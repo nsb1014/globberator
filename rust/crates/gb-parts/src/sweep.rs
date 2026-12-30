@@ -129,20 +129,7 @@ fn refine(p: &[(V3, f64)], step: f64) -> (Vec<(V3, f64)>, Vec<f64>) {
 }
 
 /// One solid through stations already placed in the world.
-pub fn solid(p: &[(V3, f64)]) -> Prim {
-    let cones: Vec<Prim> = p.windows(2).map(|w| {
-        let ((a, r1), (b, r2)) = (w[0], w[1]);
-        // One end can lie wholly inside the other, where a cone has no side.
-        if len(sub(b, a)) <= (r1 - r2).abs() + 1e-9 {
-            let (c, r) = if r1 >= r2 { (a, r1) } else { (b, r2) };
-            return Prim::ellipsoid(c, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [r.max(1e-9); 3]);
-        }
-        Prim::round_cone(a, b, r1, r2)
-    }).collect();
-    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-    for c in &cones { for k in 0..3 { min[k] = min[k].min(c.bounds.min[k]); max[k] = max[k].max(c.bounds.max[k]); } }
-    Prim::sweep(cones, min, max)
-}
+pub fn solid(p: &[(V3, f64)]) -> Prim { Prim::sweep_stations(p) }
 
 #[cfg(test)]
 mod tests {
@@ -246,29 +233,57 @@ mod tests {
     }
 
     #[test]
-    fn paths_coils_and_ridges_keep_exact_dense_field() {
-        use gb_clay::{Grid, primitive_bounds};
-        use std::sync::Arc;
-        for spec in [
-            json!({"path":[[-0.45,-0.3,0.0],[0.05,0.05,0.08],[0.42,0.38,-0.04]],"r":[0.024,0.04,0.013]}),
-            json!({"coil":{"turns":1.35,"radius":0.2,"rise":0.12,"shrink":0.68},"r":[0.04,0.013],"ridges":{"count":13,"height":0.3}}),
-            json!({"path":[[0,0,0],[0.00002,0,0],[0.2,0.01,0]],"r":[0.015,0.014,0.003]}),
-        ] {
-            let mut p=solid(&stations(&spec).unwrap()).blend(0.006);
-            let body=Prim::ellipsoid([0.;3], [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],[0.42,0.35,0.25]);
-            for subtract in [false,true] {
-                p.subtract=subtract;
-                let inner=p.clone();
-                // Same SDF, but the plain custom shape has no tile optimization.
-                let mut q=Prim::custom(Arc::new(move |v| inner.sdf(v)), p.bounds.min, p.bounds.max).blend(p.blend);
-                q.subtract=subtract;
-                let fast=[body.clone(),p.clone()]; let slow=[body.clone(),q];
-                let v=0.018;
-                let bounds=primitive_bounds(&fast,v);
-                let mut a=Grid::new_dense(bounds,v).unwrap(); let mut b=Grid::new_dense(bounds,v).unwrap();
-                a.sample(&fast,&[]).unwrap(); b.sample(&slow,&[]).unwrap();
-                assert!(a.values.iter().zip(&b.values).all(|(a,b)| a.to_bits()==b.to_bits()), "{spec} subtract {subtract}");
-            }
+    fn skipping_tiles_never_changes_a_value() {
+        use gb_clay::{primitive_bounds, Grid};
+        let mut seed = 7u64;
+        let mut rnd = move || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as f64 / (1u64 << 31) as f64 };
+        let mut skipped = 0;
+        for n in 0..400 {
+            let far = [0.0, 0.0, 30.0, 1e4, 1e7][n % 5];
+            let at = |v: V3| [v[0] + far, v[1] - far, v[2] + 0.3 * far];
+            let count = 2 + (rnd() * 4.0) as usize;
+            // Every third is steeply tapered, or has two stations almost in one place.
+            let mut p: Vec<(V3, f64)> = (0..count).map(|_| (at([rnd() - 0.5, rnd() - 0.5, 0.4 * rnd()]), 0.002 + 0.06 * rnd() * rnd())).collect();
+            if n % 3 == 0 { let l = p[0]; p[1] = (add(l.0, [0.05, 1e-3, 0.0]), l.1 + 0.05 * (1.0 - 1e-6)); }
+            let mut fast = solid(&p).blend([0.0, 0.003, 0.03][n % 3]);
+            fast.subtract = n % 2 == 1;
+            skipped += fast.steady as usize;
+            let mut slow = fast.clone();
+            slow.steady = false;
+            let body = Prim::ellipsoid(at([0.0; 3]), [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.45, 0.35, 0.3]);
+            let (a, b) = ([body.clone(), fast], [body, slow]);
+            let bounds = primitive_bounds(&a, 0.013);
+            let (mut x, mut y) = (Grid::new_dense(bounds, 0.013).unwrap(), Grid::new_dense(bounds, 0.013).unwrap());
+            x.sample(&a, &[]).unwrap(); y.sample(&b, &[]).unwrap();
+            assert!(x.values.iter().zip(&y.values).all(|(a, b)| a.to_bits() == b.to_bits()), "{n}: {p:?}");
         }
+        assert!(skipped > 200, "{skipped}");
+    }
+
+    #[test]
+    fn fine_clay_is_the_same_whether_or_not_grooves_are_skipped() {
+        use gb_clay::{primitive_bounds, surface_nets, Grid};
+        for n in 0..4 {
+            let line = |i: usize| (0..9).map(|j| ([-0.5 + 0.125 * j as f64, 0.28 * (0.7 * j as f64 + i as f64).sin(), 0.2 * (i as f64 + 0.3 * j as f64).cos()], 0.004 + 0.003 * n as f64)).collect::<Vec<_>>();
+            let body = Prim::ellipsoid([0.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.5, 0.35, 0.3]);
+            let set = |steady: bool| std::iter::once(body.clone()).chain((0..6).map(|i| { let mut q = solid(&line(i)).blend(0.004 * n as f64); assert!(q.steady); q.subtract = i % 2 == 0; q.steady = steady; q })).collect::<Vec<_>>();
+            let mesh = |p: Vec<Prim>| { let mut g = Grid::new(primitive_bounds(&p, 0.0035), 0.0035).unwrap(); assert!(g.values.is_empty()); g.sample(&p, &[]).unwrap(); format!("{:?}", surface_nets(&g)) };
+            assert!(mesh(set(true)) == mesh(set(false)), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_ball_or_an_extreme_coordinate_is_never_skipped() {
+        for (a, r1, b, r2) in [([1e-3; 3], 1000.0, [1.1e-3, 1e-3, 1e-3], 999.0), ([1e12, 0.0, -1.0], 1e12, [1e12, 0.0, 1.0], 1e12), ([0.0; 3], 2f64.powi(136), [0.0, 0.0, 2f64.powi(140)], 2f64.powi(136))] {
+            assert!(!solid(&[(a, r1), (b, r2)]).steady);
+        }
+        assert!(solid(&[([0.0; 3], 0.1), ([0.0, 1.0, 0.0], 0.05)]).steady);
+        assert!(solid(&[([999_999.0, 0.0, 0.0], 0.1), ([999_999.5, 0.0, 0.0], 0.1)]).steady);
+        assert!(!solid(&[([999_999.9, 0.0, 0.0], 0.2), ([999_999.9, 0.5, 0.0], 0.2)]).steady);
+        let l = 1e-9f64.sqrt();
+        assert!(!solid(&[([0.; 3], 0.01), ([0., l * 0.999, 0.], 0.01)]).steady);
+        assert!(solid(&[([0.; 3], 0.01), ([0., l * 1.001, 0.], 0.01)]).steady);
+        assert!(!solid(&[([0.; 3], 0.11 - 0.5e-9), ([0., 0.1, 0.], 0.01)]).steady);
+        assert!(solid(&[([0.; 3], 0.11 - 2e-9), ([0., 0.1, 0.], 0.01)]).steady);
     }
 }

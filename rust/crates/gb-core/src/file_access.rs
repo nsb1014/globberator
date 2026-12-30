@@ -875,7 +875,7 @@ mod appearing {
         // One side makes each file once while the other keeps asking for it.
         let refused = std::thread::scope(|s| {
             s.spawn(|| for f in &files { fs::write(f, b"*").unwrap(); });
-            let mut refused = vec[];
+            let mut refused = vec![];
             for f in &files { loop { if let Err(e) = resolve(f) { refused.push(e.to_string()); } if f.exists() { break; } } }
             refused
         });

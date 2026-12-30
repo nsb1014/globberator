@@ -4,11 +4,13 @@ This directory holds Globberator's Rust engine and its tests.
 See [LICENSE](LICENSE). It builds from this checkout alone and is
 Globberator's default builder.
 
+## Install
+
+Follow the [prebuilt Linux and Windows installation instructions](../README.md#install).
+
 ## Run the CLI
 
-Use an installed `globberator` executable if you have one. When working from
-this source checkout, build the release CLI once if it is not already built.
-From the repository root:
+For a source build, from the repository root:
 
 ```sh
 cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli
@@ -36,11 +38,13 @@ Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB
 structural checks, run `npm ci --prefix tools` from this directory. A program
 built from this checkout finds it, even with a separate `CARGO_TARGET_DIR`.
 For a program anywhere else, set `GLOBBERATOR_TOOLS` to the full path of a
-trusted checkout's `rust/tools`. If that setting can't be used, `validation`
+trusted checkout's `rust/tools` matching the installed version. If that setting can't be used, `validation`
 says why and only the structural check runs. For Blender editing, use the
 [local handoff](../docs/local-handoff.md). The recipe format is `globberator.recipe`, version 1.
 
 ## Package a release (maintainers only)
+
+After publishing a new prebuilt release, update the pinned version and archive names in the install commands in [README.md](../README.md#install). Then run them on Linux and on Windows, including Windows PowerShell 5.1.
 
 From the repository root, generate the offline viewer, then build and
 package the exact release target. For portable Linux x64 (with a musl

@@ -104,7 +104,7 @@ globberator motion balance RECIPE --clip ACTION --out balance.json
 ```
 
 The report can show `wholeBodyCorrection` and the measured
-`behavior.clips.ACTION.ground.support`. These are diagnostic observations,
+`gates.behavior.clips.ACTION.ground.support` in the saved report. These are diagnostic observations,
 not required pose targets. The body should move deliberately as weight shifts;
 watch the actual result at normal speed.
 

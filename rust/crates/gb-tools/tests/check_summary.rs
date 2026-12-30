@@ -13,6 +13,8 @@ fn check(label: &str, recipe: &Value) -> (Value, Value) {
     let out = dir.join("checked");
     let result = cli(&["check",path.to_str().unwrap(),"--only","clips,ground,pieces",
         "--lods","7000,3000","--texture","128","--ao-rays","2","--fresh","--out",out.to_str().unwrap()]).unwrap();
+    // As it is printed: the report has been written and read back the same way.
+    let result: Value = serde_json::from_str(&gb_tools::jsfmt::pretty(&result)).unwrap();
     let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     (result, saved)
 }

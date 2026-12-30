@@ -362,6 +362,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("blender", "", "blender sculpt detail fur high poly clean up animation fk controls handoff external editor"),
     ("anatomy", "anatomy", "pin proportions lock ratio keep head size leg length from changing"),
     ("forms", "parts", "shape of a part horn beak shell ear sweep curve cone box sphere sharp rim hollow cup primitive"),
+    ("forms#blend-shapes-without-a-ring", "parts.params.shapes.blend", "rings where shapes blend shape blending order reverse circular seam sharp waist narrow wide blend radius smooth union join"),
     ("clay-detail", "clay.detail", "blurry face lumpy fingers melted together webbed toes fused digits narrow gap more resolution finer clay small features lost voxel"),
     ("clay-detail#keep-an-empty-gap-between-flexing-parts", "clay.joinFloor", "fused fingers digit gap close surfaces smooth union blend distal join fillet root web attached shapes fuse"),
     ("trunk-frames", "spine", "bend trunk curve body roll asymmetric flat belly cross section spine shape torso hump back caps taper"),

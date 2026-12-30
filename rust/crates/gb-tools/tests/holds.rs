@@ -213,6 +213,63 @@ fn the_report_says_how_far_the_hand_is_from_what_it_holds() {
     assert_eq!((&touching.row[0]["reached"], &touching.row[0]["surfaceGapM"]), (&json!(true), &json!(0.0)), "{:?}", touching.row);
 }
 
+/// The implicit anchor is a real captured point, not the helper's origin.
+#[test]
+fn implicit_helper_hold_reports_the_starting_gap_it_keeps() {
+    let mut r:Value=serde_json::from_str(include_str!("fixtures/bodies/walker.json")).unwrap();
+    // The stock left paw's assembled rest, plus a deliberate reachable offset.
+    let rest=[0.127251564246059,0.052739738138370776,0.12438184555869385];
+    let target=add(rest,[0.025,0.025,0.015]);
+    r["name"]=json!("helper gap control");
+    r["expectations"]=json!({"clips":["implicit","explicit"]});
+    r["skeleton"]=json!({"joints":[{"id":"guide","parent":"root","at":sub(target,[0.,0.028337446972727776,0.]),
+        "constraint":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-1,1],[-1,1],[-1,1]]}}]});
+    let clip=|at:Option<V3>| {
+        let mut op=json!({"id":"h","op":"hold","limb":"fore_L","to":"bone:guide","start":0,"end":2,"turn":true});
+        if let Some(p)=at {op["at"]=json!(p);}
+        json!({"from":"rest","length":2,"loop":false,"ground":false,"tracks":{
+            "bone:guide.translation":[[0,0,0,0],[1,0.015,0.04,0.025],[2,0,0,0]],
+            "bone:guide.rotation":[[0,0,15,0],[1,0,25,0],[2,0,15,0]]},"ops":[op]})
+    };
+    r["motion"]=json!({"fps":30,"include":["implicit","explicit"],"clips":{"implicit":clip(None),"explicit":clip(Some(target))}});
+    let dir=std::env::temp_dir().join(format!("gb-helper-captured-gap-{}",std::process::id()));
+    let _=std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let input=dir.join("recipe.json");
+    std::fs::write(&input,serde_json::to_vec(&r).unwrap()).unwrap();
+    let out=dir.join("build");
+    let args=["build",input.to_str().unwrap(),"--out",out.to_str().unwrap(),"--texture","64","--lods","8000,3000"];
+    let result=gb_tools::cmd::dispatch(&args.iter().map(|v|v.to_string()).collect::<Vec<_>>()).unwrap();
+    let report:Value=serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
+    let glb=GlbAsset::load(&std::fs::read(result["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let scale=report["metersPerUnit"].as_f64().unwrap();
+    for name in ["implicit","explicit"] {
+        let row=&report["clips"].as_array().unwrap().iter().find(|c|c["name"]==name).unwrap()["holds"][0];
+        assert_eq!(row["reached"],true,"{row}");
+        assert_eq!(row["facingReached"],true,"{row}");
+        let gap=if name=="implicit" {
+            let gap=row["capturedTargetGap"].as_f64().unwrap();
+            assert!((gap-len(sub(target,rest))).abs()<1e-5,"same actual captured starting point {row}");
+            assert!((result["holdTargetGapsM"]["implicit/h"].as_f64().unwrap()-gap*scale).abs()<1e-6);
+            gap*scale
+        } else {
+            assert!(row.get("capturedTargetGap").is_none());
+            assert!(result["holdTargetGapsM"].get("explicit/h").is_none());
+            0.
+        };
+        for k in 0..=120 {
+            let t=k as f64/60.;let joints=glb.joint_transforms(Some(name),t).unwrap();
+            let paw=joints.iter().find(|j|j.name=="fore_paw_L").unwrap();
+            let guide=joints.iter().find(|j|j.name=="guide").unwrap();
+            assert!((len(sub(paw.position,guide.position))-gap).abs()<1e-4,"{name} at {t} did not keep its intended anchor");
+            let trace=(0..3).map(|i|dot(norm(paw.basis[i]),norm(guide.basis[i]))).sum::<f64>();
+            let relative_angle=((trace-1.)*0.5).clamp(-1.,1.).acos().to_degrees();
+            assert!((relative_angle-15.).abs()<0.02,"{name} at {t}: {relative_angle}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Only what was measured at full strength on the final clip may claim a grip.
 #[test]
 fn a_hold_claims_only_the_grip_it_has() {

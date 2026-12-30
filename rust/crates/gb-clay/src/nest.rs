@@ -155,6 +155,35 @@ impl Work {
     }
 }
 
+/// Explain the work on a named detail patch only when a budget rejects it.
+fn budget_context(grid: &Grid, details: &[Detail], p: &Patch, w: &Work) -> String {
+    // Patches can merge or contain finer patches. List the contributing detail
+    // requests rather than claiming one alone caused an aggregate limit.
+    let mut names: Vec<_> = details.iter().filter(|d| d.levels >= p.level &&
+        (0..3).all(|k| d.bounds.min[k] <= p.bounds.max[k] && p.bounds.min[k] <= d.bounds.max[k]))
+        .map(|d| format!("/clay/detail/{}", d.name.replace('~', "~0").replace('/', "~1"))).collect();
+    names.sort();
+    names.dedup();
+    let mut region = p.bounds;
+    let mut smooth = Vec::new();
+    // Follow the same backward dependencies as Work::new, using its already
+    // scaled operations. An intersecting smooth can enlarge the needed grid
+    // even when its mask is not on the original detail patch.
+    for op in w.ops.iter().rev() {
+        let next = sculpt::needed(std::slice::from_ref(op), &region, grid.voxel, p.voxel);
+        if next.min != region.min || next.max != region.max {
+            if let Kind::Smooth { iterations, .. } | Kind::Envelope { iterations, .. } = op.kind {
+                smooth.push(format!("{:?} ({} smoothing rounds at this detail level)", op.id, iterations));
+            }
+        }
+        region = next;
+    }
+    let names = if names.is_empty() { "/clay/detail (nested grid)".into() } else { names.join(", ") };
+    let growth = if smooth.is_empty() { "no smoothing step enlarged this grid".into() }
+        else { format!("smoothing enlarged this grid: {} (see /sculpt/ops)", smooth.join(", ")) };
+    format!("Detail patch {names} (voxel {}): {growth}. Give that detail a larger voxel or smaller area; if smoothing enlarged it, reduce the named operation's iterations or narrow its selection", p.voxel)
+}
+
 /// Fill a finer grid for each place that asks for one. `ops` are the sculpt
 /// operations already applied to `grid`.
 pub fn sample(grid: &Grid, details: &[Detail], prims: &[Prim], joins: &[Join], ops: &[Op]) -> Result<Vec<Patch>> {
@@ -165,10 +194,19 @@ pub fn sample(grid: &Grid, details: &[Detail], prims: &[Prim], joins: &[Join], o
     let largest = works.iter().map(|w| w.dims.iter().product::<usize>()).max().unwrap_or(0);
     let millions = |n: usize| n.div_ceil(1_000_000);
     if largest > MOST_AT_ONCE || kept + largest > MOST_IN_ALL {
-        bail!("the finer clay takes {} million samples in {} grids, the largest {} million with what sculpting brings into it. That is over {} million in all or {} million in one", millions(kept + largest), patches.len(), millions(largest), MOST_IN_ALL / 1_000_000, MOST_AT_ONCE / 1_000_000);
+        let i = works.iter().enumerate().max_by_key(|(_, w)| w.dims.iter().product::<usize>()).unwrap().0;
+        let limit = match (largest > MOST_AT_ONCE, kept + largest > MOST_IN_ALL) {
+            (true, true) => format!("the {} million single-grid and {} million total limits", MOST_AT_ONCE / 1_000_000, MOST_IN_ALL / 1_000_000),
+            (true, false) => format!("the {} million single-grid limit", MOST_AT_ONCE / 1_000_000),
+            _ => format!("the {} million total limit", MOST_IN_ALL / 1_000_000),
+        };
+        bail!("the finer clay takes {} million samples in {} grids, the largest {} million with what sculpting brings into it. That is over {limit}. Largest working grid: {}", millions(kept + largest), patches.len(), millions(largest), budget_context(grid, details, &patches[i], &works[i]));
     }
     let passes: f64 = works.iter().map(|w| w.passes).sum();
-    if passes > MOST_PASSES { bail!("sculpting the finer clay takes {:.1} billion steps, over {:.0}. Smoothing takes 4 times the rounds each time the cells are halved, so smooth less there or keep the smoothing out of the finer place", passes / 1e9, MOST_PASSES / 1e9); }
+    if passes > MOST_PASSES {
+        let i = works.iter().enumerate().max_by(|(_, a), (_, b)| a.passes.total_cmp(&b.passes)).unwrap().0;
+        bail!("sculpting the finer clay takes {:.1} billion steps, over the {:.0} billion step limit. Smoothing takes 4 times the rounds each time the cells are halved. Most work in one grid: {}", passes / 1e9, MOST_PASSES / 1e9, budget_context(grid, details, &patches[i], &works[i]));
+    }
     for (i, Work { from, dims, ops, .. }) in works.into_iter().enumerate() {
         let p = &patches[i];
         let place = |c: [i64; 3]| -> V3 { [0, 1, 2].map(|k| grid.origin[k] + c[k] as f64 * p.voxel) };
@@ -614,10 +652,12 @@ mod tests {
         let many: Vec<Detail> = (0..64).map(|i| { let c = [i % 4, i / 4 % 4, i / 16].map(|n| -0.75 + 0.5 * n as f64); place("p", c.map(|x| x - 0.1), c.map(|x| x + 0.1), 3) }).collect();
         let g = grid(0.01);
         let e = sample(&g, &many, &prims, &[], &[]).err().unwrap().to_string();
-        assert!(e.contains("million samples in 192 grids"), "{e}");
+        assert!(e.contains("million samples in 192 grids") && e.contains("160 million total limit"), "{e}");
+        assert!(e.contains("/clay/detail/p") && e.contains("no smoothing step enlarged"), "{e}");
         let smooth = Op { id: "s".into(), kind: Kind::Smooth { strength: 0.5, iterations: 50 }, mask: Mask::Sphere { c: [0.0; 3], r: 0.3 }, falloff: 0.05, protect: vec![], origin: [0.0; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] };
-        let e = sample(&g, &[place("p", [-0.1; 3], [0.1; 3], 3)], &prims, &[], &[smooth]).err().unwrap().to_string();
-        assert!(e.contains("billion steps"), "{e}");
+        let e = sample(&g, &[place("fine/eye~rim", [-0.1; 3], [0.1; 3], 3)], &prims, &[], &[smooth]).err().unwrap().to_string();
+        assert!(e.contains("billion steps") && e.contains("4 billion step limit"), "{e}");
+        assert!(e.contains("/clay/detail/fine~1eye~0rim") && e.contains("smoothing enlarged this grid: \"s\"") && e.contains("3200 smoothing rounds") && e.contains("iterations"), "{e}");
         assert!(start.elapsed().as_secs_f64() < 5.0);
     }
 }

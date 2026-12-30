@@ -812,7 +812,9 @@ mod tests {
             ("robe draped over the shoulders","volumes-and-membranes"),
             ("thigh pokes through the stomach when sitting","motion touch"),
             ("shoulder looks hollow with the arm down","motion mend"),
-            ("fatter tail base without moving the joints","limb-shape")
+            ("fatter tail base without moving the joints","limb-shape"),
+            ("rings where shapes blend","forms#blend-shapes-without-a-ring"),
+            ("shape blend order","forms#blend-shapes-without-a-ring")
         ] {
             let f=found(q);
             assert!(f.iter().take(3).any(|n|n==want),"{q}: {f:?}");

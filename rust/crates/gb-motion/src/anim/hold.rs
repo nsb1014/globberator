@@ -220,7 +220,7 @@ fn firm_spans(op: &super::ops::Op, phase: bool, duration: f64) -> Vec<(f64, f64)
 }
 
 /// A hold as solved, to be measured once every hold is.
-pub struct Solved { op: usize, facing: Quat, place: Place, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
+pub struct Solved { op: usize, facing: Quat, place: Place, captured_target_gap: Option<f64>, from: Option<Spot>, path: Vec<(f64, Spot)>, rides: Vec<usize>, jump: Option<(f64, f64)>, grip: V3, length: f64, spans: Vec<(f64, f64)>, baked: Vec<[f64; 2]> }
 
 /// The actual authored target at a firm key before solving its chain.
 /// Part-strength ramps and rival holds retain the original solve.
@@ -765,7 +765,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         let shapes = &under(h, rig, shapes, felt, spots[i].as_ref(), frames + 1);
         // Where it takes hold, from the clip itself.
         let first = ((op.start / period * frames as f64).round() as usize).min(frames);
-        let (place, facing) = {
+        let (place, facing, captured_target_gap) = {
             let pose = PoseMut { q: &mut quats[first], t: &mut trans[first], s: &scales[first] };
             let hand = pose.world(parents, end);
             let place = match (spots[i], &h.at) {
@@ -790,7 +790,12 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                     quat_mul(quat_axis_angle(normal,dot(normal,cross(a,b)).atan2(dot(a,b))),aligned)
                 }
             } else {hand.1};
-            (place, quat_mul(quat_conj(held), facing))
+            // This is the world-space distance retained by a bone-relative
+            // grip captured from the starting pose, not a miss or skin gap.
+            let captured_target_gap = if h.at.is_none() && h.skin.is_none() && h.target.is_none() {
+                h.to.map(|b| len(sub(point(&hand, grip), pose.world(parents, b).2)))
+            } else { None };
+            (place, quat_mul(quat_conj(held), facing), captured_target_gap)
         };
         let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
         let intents: Vec<_> = h.bones.iter().map(|&b| &rig.joint_intents.rows[b].intent).collect();
@@ -855,7 +860,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             let first = on.next()?;
             Some([first, on.next_back().unwrap_or(first)].map(|f| round_dp(key * f as f64, 6)))
         }).collect();
-        let outcome= Solved { op: i, facing, place, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked };
+        let outcome= Solved { op: i, facing, place, captured_target_gap, from: spots[i], path: std::mem::take(&mut paths[i]), rides: std::mem::take(&mut rides[i]), jump: jumps[i], grip, length, spans, baked };
         if missed && h.patch.is_none() && rig.links.led_by(&h.bones).is_empty() {
             // The retry changes only firm keys and consults their immediate
             // neighbors. Sharing a chain at a different time is harmless,
@@ -945,6 +950,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
             "to": h.to.map(|b| &rig.names[b]), "spans": s.spans, "own": h.own(rig), "grip": s.grip, "turn": h.turn, "facing": (h.turn || h.limb.is_none()).then_some(s.facing)});
         if let Some(target)=&h.target {row[crate::follow::SKIN]["sceneTarget"]=json!(target);}
         // Seconds, also where the op's own times are phases of a base clip.
+        if let Some(gap) = s.captured_target_gap { row["capturedTargetGap"] = json!(round_dp(gap, 6)); }
         row["firmAt"] = json!(round_dp(firm, 6));
         row["firmKeys"] = json!(s.baked);
         row["maxError"] = json!(round_dp(off, 6));

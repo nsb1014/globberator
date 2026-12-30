@@ -40,16 +40,23 @@ can cross the restart.
 On an in-place walk, `scene` moves with the body.
 
 `holdGapsM` measures skin-to-skin distance in metres (0 = touch or overlap),
-not a gate. Omitting `at` may preserve a gap the hand starts with. No gap
-is reported for scene or shape-free bones. A hold doesn't detect or prevent
-clipping or close fingers; use `grip` or tracks to close digits.
+not a gate. No such surface gap is reported for scene or shape-free bones.
+For a bone or limb target without `at`, `capturedTargetGap` in the hold report
+is the distance from the grip to the target joint's origin in the captured
+starting pose, in recipe units. `build` prints the same captured gap in metres
+as `holdTargetGapsM`. It is not a miss, a surface gap or a measurement of all
+frames: `reached` means the captured point was reached, not the joint's origin.
+A hold doesn't detect or prevent clipping or close fingers; use `grip` or tracks
+to close digits.
 
 ## Steer position and facing with a helper joint
 
 For a moving palm, wrist or sole, animate a **shape-free helper joint** and hold
-the real limb to it with `turn:true`. The solver preserves the starting relative
-orientation: it does not infer a palm normal or force an arbitrary facing from
-a position alone. Match the starting facing first. The helper's translation and
+the real limb to it with `turn:true`. Without `at`, the hold captures the
+starting offset from the helper, instead of snapping the grip onto its origin.
+Even with explicit `at`, `turn:true` preserves the starting relative orientation:
+it does not infer a palm normal or force an arbitrary facing from a position
+alone. Match the starting facing first. The helper's translation and
 rotation are independent authored tracks; it carries no clay.
 
 Start a small arm rig with the installed CLI:
@@ -86,8 +93,10 @@ space **before** floor lift, not `groundedRest` or the `rest` in
 `rig resolve` or `joint-map.json`. With a cage, inspection `rest` is
 post-cage; use the uncaged coordinates for construction
 ([pivot frames](rig-controls.md#override-a-joint-pivot)).
-The hold's own `at`, if needed, uses the **after-lift rest frame**; omit it
-for a grip that already coincides when the hold starts. To maintain a flat
+The hold's own `at`, if needed, uses the **after-lift rest frame**. To put
+the grip at the helper origin, copy the helper's `rest` from `rig resolve`
+into the hold's `at`; omit it only when the grip already coincides or when
+you want to keep the starting offset. To maintain a flat
 planted sole while the body moves or roll the foot on purpose, choose the
 initial sole facing, use its measured sole as `point`, and animate the
 helper accordingly. A scene hold with `turn:true` instead keeps the initial

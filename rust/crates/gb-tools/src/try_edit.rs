@@ -128,7 +128,12 @@ impl Bench {
                 Err(e) => return Err(e.context("the version before the edit")),
             },
         };
-        anyhow::ensure!(a.paths.is_empty() || !(new.has_scene(clip) || old.as_ref().is_some_and(|(s,c)|s.has_scene(*c))),"scene clips use ordinary try strips, not --paths");
+        // Paths with a scene are in the world, and others in the creature's own frame.
+        let old = old.filter(|(s, c)| {
+            let same = a.paths.is_empty() || c.is_none() || s.has_scene(*c) == new.has_scene(clip);
+            if !same { notes.push("before isn't drawn: only one version has a scene, so their paths are in different frames. Leave out --paths to compare them".into()); }
+            same
+        });
         let build = t0.elapsed().as_secs_f64();
         let ra = RenderArgs { width: a.width, height: a.height, ..Default::default() };
         let n = if clip.is_some() { a.frames.max(1) } else { 1 };
@@ -198,7 +203,7 @@ impl Bench {
                 Some((lo, hi)) => clip_camera(view, lo, hi, a.width as f64 / a.height as f64, a.height),
                 None => shared_frame(&new, old.as_ref().map(|o| &o.0), view, a.width, a.height)?,
             };
-            if let (Some((now, was)), true) = (&whole, whole_view(view)) {
+            if let (Some((now, was)), true) = (&whole, whole_view(view) || (new.has_scene(clip)&&view=="low_side")) {
                 let (mut lo, mut hi) = now.bounds()?;
                 if let Some(w) = was {
                     let (l, h) = w.bounds()?;
@@ -249,7 +254,7 @@ impl Bench {
         let title = format!("voxel {size}{}, not checked", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" });
         let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title))?;
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
-        if before.is_some() { report["changedPixels"] = Value::Object(changed); }
+        if old.is_some() { report["changedPixels"] = Value::Object(changed); }
         if clip.is_some() { report["clipSeconds"] = lasts; }
         if let (Some(name), Source::Asset { clips, .. }) = (clip, &new) {
             let told: Vec<&Value> = clips.iter().filter(|c| c.name == name).flat_map(|c| gb_core::json::arr(&c.report["dispatch"], "diagnostics")).filter(|d| d["severity"] == "warning").collect();
@@ -262,6 +267,7 @@ impl Bench {
         }
         if let Some((now, was)) = &whole {
             report["paths"] = now.report();
+            if new.has_scene(clip) {report["pathFrame"]=json!("world, grounded recipe units");}
             if let Some(w) = was { report["pathsBefore"] = w.report(); }
         }
         if !notes.is_empty() { report["notes"] = json!(notes); }

@@ -54,6 +54,32 @@ fn an_edit_shows_the_earlier_path_too() {
 }
 
 #[test]
+fn adding_a_scene_during_path_comparison_draws_new_only_and_next_save_compares() {
+    let before=recipe(30.0);
+    let mut after=before.clone();
+    after["motion"]["clips"]["nod"]["scene"]=json!({"objects":{"post":{"shape":{"type":"box","size":[0.1,0.3,0.1]},"keys":[{"time":0,"position":[0,0.3,0]}]}}});
+    let a=args(&["pole_L"]);
+    let mut bench=Bench::default();
+    bench.draw(None,&before,&a,false).unwrap();
+    let added=bench.draw(Some(&before),&after,&a,false).unwrap();
+    let alone=bench.draw(None,&after,&a,false).unwrap();
+    assert_eq!(added.sheet.png(),alone.sheet.png());
+    assert!(added.report["notes"][0].as_str().unwrap().contains("only one version has a scene"));
+    assert!(added.report["pathsBefore"].is_null()&&added.report["changedPixels"].is_null());
+    assert_eq!(added.report["pathFrame"],"world, grounded recipe units");
+    // watch advances its previous recipe only after a successful draw.
+    let mut next=after.clone();
+    next["motion"]["clips"]["nod"]["tracks"]["bone:pole_L.rotation"][1][1]=json!(60);
+    let compared=bench.draw(Some(&after),&next,&a,false).unwrap();
+    assert!(compared.report["pathsBefore"]["pole_L"].is_object());
+    assert!(compared.report["changedPixels"]["side"].as_f64().unwrap()>0.0);
+    // Removing the scene likewise draws the new version alone.
+    let removed=bench.draw(Some(&after),&before,&a,false).unwrap();
+    assert!(removed.report["notes"][0].as_str().unwrap().contains("only one version has a scene"));
+    assert!(removed.report["pathsBefore"].is_null());
+}
+
+#[test]
 fn wrong_names_are_told() {
     let say = |names: &[&str]| format!("{:#}", Bench::default().draw(None, &recipe(30.0), &args(names), false).err().unwrap());
     let e = say(&["tusk"]);

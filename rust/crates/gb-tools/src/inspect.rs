@@ -125,8 +125,10 @@ pub fn inspect(
     let clipping = diag::clipping_with_rules(&asset, &clips, 15.0, 6, voxel, &rules);
     let collisions = gates::clipping_flags(&clipping);
     let patches = strain::find(&asset, &clips, &rules);
-    let declared =
-        crate::deformations::summary(collisions.iter().chain(patches.iter().map(|p| &p.flag)));
+    let declared = rules.reviewed(collisions.iter().chain(patches.iter().map(|p| &p.flag)), &clips, |clip, check| {
+        if check == "overlap" { clipping["clips"][&clip.name]["frames"].as_u64().map(|n| n as usize) }
+        else { Some(clip.times.len()) }
+    });
     let count = collisions.len() + patches.len();
     let rows = review_rows(collisions, patches, top);
     let mut events = vec![];

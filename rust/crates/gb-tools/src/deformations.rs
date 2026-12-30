@@ -57,7 +57,8 @@ impl Rules {
             ensure!(
                 !r.clip.trim().is_empty()
                     && !r.clip.contains('*')
-                    && (subset || clips.iter().any(|c| c.name == r.clip)),
+                    && (subset || clips.iter().any(|c| c.name == r.clip)
+                        || recipe.get("motion")["clips"].as_object().is_some_and(|c| c.contains_key(&r.clip))),
                 "{path}: unknown clip {:?}",
                 r.clip
             );
@@ -84,6 +85,69 @@ impl Rules {
             units_per_recipe,
             meters_per_unit,
         })
+    }
+
+    /// A saved peak belongs to the strictest matching declaration, but also
+    /// proves a violation of any other region containing that exact anchor.
+    /// Peaks for a stricter overlapping rule can hide smaller peaks in the
+    /// shared region. If the saved peak alone cannot settle this rule, leave
+    /// it unknown rather than calling it passed.
+    fn event_verdict(&self, i: usize, events: &[Value]) -> (Option<bool>, Option<usize>) {
+        let r = &self.rules[i];
+        let mut shadowed = None;
+        for (event_index, event) in events.iter().enumerate() {
+            let Some(j) = event["declaration"]["index"].as_u64().map(|n| n as usize) else { continue };
+            let Some(other) = self.rules.get(j) else { continue };
+            if other.clip != r.clip || other.bone != r.bone || other.kind != r.kind { continue; }
+            if j == i && event["declaration"]["pass"] != true { return (Some(false), Some(event_index)); }
+            let measured = event["declaration"]["measured"].as_f64();
+            if measured.is_some_and(|n| n <= r.limit) { continue; }
+            let inside = gb_core::json::v3k(event, "restAt")
+                .is_some_and(|p| len(sub(scale(p, 1. / self.units_per_recipe), r.region.center)) <= r.region.radius);
+            if inside && measured.is_some() { return (Some(false), Some(event_index)); }
+            // matching() picks the lowest limit, then the first equal rule.
+            let precedes = other.limit.total_cmp(&r.limit).then(j.cmp(&i)).is_lt();
+            let overlap = len(sub(other.region.center, r.region.center)) <= other.region.radius + r.region.radius;
+            if precedes && overlap { shadowed = Some(event_index); }
+        }
+        if shadowed.is_some() { (None, shadowed) } else { (Some(true), None) }
+    }
+
+    /// Judge the sampled rules, not merely the events that happened to be
+    /// found. A completed sampler with no violating event is a pass under
+    /// the existing matching rules; an omitted sampler or clip is unknown.
+    pub fn reviewed<'a>(&self, flags: impl Iterator<Item = &'a Value>, clips: &[Clip],
+                        samples: impl Fn(&Clip, &str) -> Option<usize>) -> Value {
+        let mut result = summary(flags);
+        let rows: Vec<_> = self.rules.iter().enumerate().map(|(i, r)| {
+            let check = if r.kind == "fold" { "overlap" } else { "stretch" };
+            let clip = clips.iter().find(|c| c.name == r.clip);
+            let count = clip.and_then(|c| samples(c, check)).filter(|n| *n > 0);
+            let (verdict, evidence) = self.event_verdict(i, result["events"].as_array().unwrap());
+            let pass = if verdict == Some(false) { Some(false) } else { count.and(verdict) };
+            let status = match pass { Some(true) => "passed", Some(false) => "failed", None => "not tested" };
+            let mut row = json!({"index":i,"clip":r.clip,"bone":r.bone,"kind":r.kind,"limit":r.limit,
+                "check":check,"samples":count,"sampleScope":"whole clip poses; matching qualifying events, not region coverage","status":status,"pass":pass});
+            if let Some(index) = evidence { row["evidenceEvent"] = json!(index); }
+            if pass.is_none() {
+                let shadowed = count.is_some() && verdict.is_none();
+                row["reason"] = json!(if clip.is_none() { "clip not built" }
+                    else if shadowed { "a higher-priority overlapping declaration may hide other peaks in this region" }
+                    else { "required check has no result for this clip" });
+                let action = if clip.is_none() { format!("build clip {} and run {check}", r.clip) }
+                    else if shadowed { format!("review the overlapping regions and their measured peaks with {check}") }
+                    else { format!("run {check}") };
+                row["look"] = json!(format!("{} on {} in {}: not tested, {action}", r.kind, r.bone, r.clip));
+            }
+            row
+        }).collect();
+        if rows.iter().any(|r| r["pass"] == false) {
+            result["pass"] = json!(false);
+        } else if result["pass"] == true && rows.iter().any(|r| r["pass"].is_null()) {
+            result["pass"] = Value::Null;
+        }
+        result["rules"] = json!(rows);
+        result
     }
 
     pub fn stricter(&self, clip: &str, kind: &str, default: f64) -> Vec<f64> {
@@ -144,6 +208,41 @@ pub fn summary<'a>(flags: impl Iterator<Item = &'a Value>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn overlapping_limits_use_the_actual_anchor_and_never_assume_hidden_peaks_pass() {
+        let rule = |center, radius, limit| Rule {
+            clip:"tuck".into(),kind:"compression".into(),bone:"paw_L".into(),
+            region:Region { center, radius },limit,
+        };
+        // Same anchor is in both regions when expressed in recipe units.
+        for scale in [0.5, 1.0] {
+            let rules = Rules {
+                rules:vec![rule([1.,0.,0.],0.4,0.2),rule([1.3,0.,0.],0.3,0.4),
+                           rule([3.,0.,0.],0.2,0.4)],
+                units_per_recipe:scale,meters_per_unit:1.,
+            };
+            let event = |x, measured| {
+                let mut e = json!({"restAt":[x*scale,0.,0.]});
+                rules.mark(&mut e,0,measured);
+                e
+            };
+            let both = [event(1.15,0.6)];
+            assert_eq!(rules.event_verdict(0,&both),(Some(false),Some(0)));
+            assert_eq!(rules.event_verdict(1,&both),(Some(false),Some(0)));
+            assert_eq!(rules.event_verdict(2,&both),(Some(true),None));
+            let strict = [event(1.15,0.3)];
+            assert_eq!(rules.event_verdict(0,&strict),(Some(false),Some(0)));
+            assert_eq!(rules.event_verdict(1,&strict),(Some(true),None));
+            // The retained peak is outside the looser region but its rule
+            // overlaps that region. A second, unsaved peak could exceed it.
+            let hidden = [event(0.8,0.6)];
+            assert_eq!(rules.event_verdict(0,&hidden),(Some(false),Some(0)));
+            assert_eq!(rules.event_verdict(1,&hidden),(None,Some(0)));
+            assert_eq!(rules.event_verdict(2,&hidden),(Some(true),None));
+            assert_eq!(rules.event_verdict(1,&[]),(Some(true),None));
+        }
+    }
+
     #[test]
     fn only_proven_ray_exits_match_and_strictest_overlapping_region_wins() {
         let rule = |limit| Rule {

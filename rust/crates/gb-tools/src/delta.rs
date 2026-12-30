@@ -194,7 +194,14 @@ fn changed(a: &BTreeMap<String, String>, b: &BTreeMap<String, String>) -> Value 
 pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
     if after.report["gates"]["complete"] != true {
         let without: Vec<&String> = after.report["checks"].as_object().into_iter().flatten().filter(|(n, c)| c["result"] == "not run" && *n != "rebuild").map(|(n, _)| n).collect();
-        return Ok(json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without}));
+        let mut missing = json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without});
+        let rules: Vec<_> = j::arr(&after.report["diagnostics"]["declaredDeformations"], "rules").iter()
+            .filter(|r| r["pass"].is_null()).collect();
+        if !rules.is_empty() {
+            missing["notCompared"] = json!("authored deformation limits were not tested, so they can't be called fixed; see failures");
+            missing["untestedRules"] = json!(rules);
+        }
+        return Ok(missing);
     }
     let (old, new) = (failed(&before.report), failed(&after.report));
     let named=|c:&Checked|content(&c.glb).map_err(|e|anyhow::anyhow!("{}: {e:#}",c.report["glb"].as_str().unwrap_or("GLB")));

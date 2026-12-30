@@ -26,7 +26,10 @@ globberator kept RECIPE.json --deliver out --brief "a shy fox"   # hand over the
 - **`changes`** lists only what differs from the recipe's last good version. The
   full report is under `files.report`. `engineChanged` means an older engine
   checked that version, so some differences may not come from your edit.
-- **`failures`** lists every failed check, including ones that were there before.
+- **`failures`** lists every failed check, including ones that were there before,
+  and authored deformation limits that were not tested. For an omitted clip the
+  rule names the clip to build and check. An untested rule is not called fixed,
+  and its evidence stays in the failure list even after a user override.
 - **`finished`** is true when the check passed and you have not rejected the
   version. A failed version is finished only after `--override --note "why"`. That
   is the user's decision. An agent must not make it, and it is not offered over

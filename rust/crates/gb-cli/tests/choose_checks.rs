@@ -194,15 +194,106 @@ fn a_broken_declared_limit_is_named_whichever_checks_ran() {
     let at = p.0.join("r.json");
     let mut r: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
     r["expectations"] = json!({"deformations": (["chest", "pelvis"].map(|b| json!({"clip": "nod", "bone": b, "kind": "stretch", "region": {"center": [0, 0, 0], "radius": 50}, "limit": 1.0001})))});
+    let rules = r["expectations"]["deformations"].as_array_mut().unwrap();
+    rules.push(json!({"clip":"nod","bone":"chest","kind":"compression","region":{"center":[0,0,0],"radius":50},"limit":0.99}));
+    rules.push(json!({"clip":"nod","bone":"chest","kind":"fold","region":{"center":[0,0,0],"radius":50},"limit":1.0}));
     std::fs::write(&at, r.to_string()).unwrap();
     let failed = |v: &Value| v["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let some = p.check(&["--only", "stretch", "--out", "some"]);
     assert_eq!((&some["pass"], failed(&some), &some["checks"]["stretch"]["result"]), (&json!(false), vec!["declared deformations stay in their limits".to_string()], &json!("failed")), "{some}");
-    // The feet are not blamed for it.
+    let detail = |v: &Value| v["diagnostics"]["declaredDeformations"].clone();
+    let rule_gate = |v: &Value| v["gates"].as_array().unwrap().iter()
+        .find(|g|g["gate"]=="declared deformations stay in their limits").unwrap().clone();
+    let declared = detail(&some);
+    assert!(declared["rules"].as_array().unwrap()[..2].iter().any(|r|r["status"]=="failed"));
+    assert_eq!(declared["rules"][2]["status"],"passed");
+    assert_eq!(declared["rules"][3]["status"],"not tested");
+    assert_eq!(declared["rules"][3]["check"],"overlap");
+    assert_eq!(rule_gate(&some)["pass"],false,"a tested failure wins over untested rules");
+    // The feet are not blamed for it; the full run has the same stretch
+    // events and its fold is now tested. Exact matching cache reuse is fine.
     let all = p.check(&["--out", "all"]);
     assert_eq!((failed(&all), &all["checks"]["ground"]["result"]), (failed(&some), &json!("passed")));
-    // Not looked for, so not judged.
-    assert_eq!(p.check(&["--only", "ground", "--out", "other"])["pass"], Value::Null);
+    let all_detail = detail(&all);
+    let strain: Vec<_> = all_detail["events"].as_array().unwrap().iter().filter(|e| e["kind"]!="fold").cloned().collect();
+    assert_eq!(json!(strain),declared["events"]);
+    assert_eq!(detail(&all)["rules"][3]["status"],"passed");
+    assert_ne!(reused(&all,"stretch"),"none");
+    // A skipped sampler is not inferred from a previously cached result.
+    let other = p.check(&["--only", "ground", "--out", "other"]);
+    assert_eq!(other["pass"],Value::Null);
+    assert_eq!(rule_gate(&other)["pass"],Value::Null);
+    assert!(detail(&other)["rules"].as_array().unwrap().iter().all(|r|r["status"]=="not tested"));
+    let overlap = p.check(&["--only","overlap","--out","overlap"]);
+    assert_eq!(rule_gate(&overlap)["pass"],Value::Null);
+    assert_eq!(detail(&overlap)["rules"][3]["status"],"passed");
+    assert!(detail(&overlap)["rules"].as_array().unwrap()[..3].iter().all(|r|r["status"]=="not tested"));
+    assert_eq!(detail(&overlap)["rules"][2]["check"],"stretch");
+    assert!(!detail(&overlap)["rules"][3]["samples"].is_null());
+
+    // The same body with permissive limits passes the full check as before.
+    // Omit a different clip from the build, not from the authored recipe.
+    let rules = r["expectations"]["deformations"].as_array_mut().unwrap();
+    for rule in &mut rules[..2] { rule["limit"] = json!(100.0); }
+    rules.push(json!({"clip":"sway","bone":"chest","kind":"compression","region":{"center":[0,0,0],"radius":50},"limit":0.99}));
+    std::fs::write(&at,r.to_string()).unwrap();
+    let missing = p.check(&["--clips","nod","--out","missing"]);
+    assert_eq!(missing["pass"],Value::Null);
+    assert_eq!(rule_gate(&missing)["pass"],Value::Null);
+    assert_eq!(detail(&missing)["rules"][4]["status"],"not tested");
+    assert_eq!(detail(&missing)["rules"][4]["reason"],"clip not built");
+    assert!(detail(&missing)["rules"].as_array().unwrap()[..4].iter().all(|r|r["status"]=="passed"));
+    assert!(p.run(&["check","r.json","--against","missing","--out","rejected"]).unwrap_err().contains("result for every check"));
+    let permissive = p.check(&["--out","permissive"]);
+    assert_eq!(permissive["pass"],true);
+    assert_eq!(rule_gate(&permissive)["pass"],true);
+    assert!(detail(&permissive)["rules"].as_array().unwrap().iter().all(|r|r["status"]=="passed"));
+    // The recipe's authored include list can omit a defined clip as well.
+    r["motion"]["include"] = json!(["nod"]);
+    std::fs::write(&at,r.to_string()).unwrap();
+    let included = p.check(&["--out","included"]);
+    assert_eq!(included["pass"],Value::Null);
+    assert_eq!(detail(&included)["rules"][4]["reason"],"clip not built");
+}
+
+#[test]
+fn keeping_an_untested_limit_never_calls_a_previous_failure_fixed() {
+    let p = Project::new("keep-declared-coverage");
+    p.write(30.0, 0.12);
+    let at = p.0.join("r.json");
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    r["expectations"] = json!({"deformations": (["chest","pelvis"].map(|b|json!({
+        "clip":"nod","bone":b,"kind":"stretch","region":{"center":[0,0,0],"radius":50},"limit":1.0001
+    })))});
+    std::fs::write(&at,r.to_string()).unwrap();
+    let keep = |more: &[&str]| p.run(&[&["keep","r.json","--wait","--lods","600,300","--texture","64"],more].concat()).unwrap();
+    let failure = |v: &Value| v["failures"].as_array().unwrap().iter()
+        .find(|g|g["gate"]=="declared deformations stay in their limits").unwrap().clone();
+    let first=keep(&[]);
+    assert_eq!(first["check"],"failed");
+    assert_eq!(failure(&first)["pass"],false);
+    let first=p.run(&["kept","r.json","--id","0001","--override","--note","temporary limit failure"]).unwrap();
+    assert_eq!(first["finished"],true);
+    let next=keep(&["--clips","sway"]);
+    assert_eq!(next["check"],"failed");
+    assert_eq!(next["finished"],false);
+    assert_eq!(next["against"],first["id"]);
+    assert!(next["changes"]["notCompared"].as_str().unwrap().contains("not tested"));
+    assert_eq!(next["changes"]["untestedRules"].as_array().unwrap().len(),2);
+    assert!(next["changes"]["gates"]["fixed"].is_null());
+    let untested=failure(&next);
+    assert_eq!(untested["pass"],Value::Null);
+    assert_eq!(untested["status"],"not tested");
+    assert!(untested["notTested"].as_array().unwrap().iter().any(|r|
+        r.as_str().unwrap().contains("stretch on chest in nod: not tested, build clip nod and run stretch")));
+    assert!(p.run(&["kept","r.json","--deliver","before-override","--no-video"]).is_err());
+    let accepted=p.run(&["kept","r.json","--id","0002","--override","--note","nod left out for this delivery"]).unwrap();
+    assert_eq!(accepted["finished"],true);
+    assert_eq!(failure(&accepted),untested);
+    let delivery=p.run(&["kept","r.json","--id","0002","--deliver","delivery","--no-video"]).unwrap();
+    assert_eq!(failure(&delivery),untested);
+    let manifest: Value=serde_json::from_slice(&std::fs::read(p.0.join("delivery/delivery.json")).unwrap()).unwrap();
+    assert_eq!(failure(&manifest),untested);
 }
 
 #[test]

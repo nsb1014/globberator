@@ -360,8 +360,9 @@ impl AnimRig {
             let mirror = side < 0.0;
             let tip_frame = if mirror { M3::diag(-1.0, 1.0, 1.0) } else { I3 };
             let (tip_hinge_frame, jaws) = e.tip_anim.as_ref().map(|a| part_motion(asset, a)).unwrap_or((I3, vec![]));
-            // Use the same source as the support sampler. For newly enabled
-            // hinged hands, measure their actual reach, not the wrist tube.
+            // Motion deliberately keeps its own support/reach selection, not
+            // the diagnostic foot-surface selector. Changing this for anatomical
+            // tips can change gait support radii; hinged hands need actual reach.
             let sampled_bones = if e.tip_contacts == TipContacts::TipMesh || !jaws.is_empty() {
                 tip_bones(e, &asset.bones, &asset.bone_index)
             } else { vec![*bones.last().unwrap()] };

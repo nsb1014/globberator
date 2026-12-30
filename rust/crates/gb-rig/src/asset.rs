@@ -157,6 +157,30 @@ pub fn tip_bones(limb: &crate::LimbEntry, bones: &[Bone], index: &HashMap<String
     indices
 }
 
+/// Shared selection for dense contact fitting and LOD surface diagnostics.
+/// Anatomical tips can be built directly on the terminal bone without a tip
+/// subtree. Its weighted skin is then a proxy (which may also include ankle
+/// skin), not an independently fitted sole. TipMesh never falls back.
+pub fn contact_diagnostic_bones(limb: &crate::LimbEntry, bones: &[Bone], index: &HashMap<String, usize>) -> (Vec<usize>, &'static str) {
+    let terminal = || limb.bones.last().and_then(|b| index.get(b)).copied().into_iter().collect();
+    match limb.tip_contacts {
+        TipContacts::TerminalMesh => (terminal(), "terminal"),
+        TipContacts::Anatomical if limb.tip_bone.is_none() => (terminal(), "terminalHostProxy"),
+        _ => (tip_bones(limb, bones, index), "tipSubtree"),
+    }
+}
+
+/// The same dominance rule before and after LOD simplification: a single
+/// selected bone must carry more than half the vertex's weight.
+pub fn contact_diagnostic_vertices(skin_index: &[u16], skin_weight: &[f32], selected: &[usize]) -> Vec<usize> {
+    skin_index.chunks_exact(4).zip(skin_weight.chunks_exact(4)).enumerate()
+        .filter_map(|(v, (indices, weights))| {
+            let mut best = 0;
+            for k in 1..4 { if weights[k] > weights[best] { best = k; } }
+            (weights[best] > 0.5 && selected.contains(&(indices[best] as usize))).then_some(v)
+        }).collect()
+}
+
 /// The pivot, across the bone, about which a joint's skin keeps its volume
 /// to first order when the joint bends or side-bends.
 ///
@@ -345,25 +369,25 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
     let mut fitted_contacts = serde_json::Map::new();
     for (key, limb) in &lay.limbs {
         if !limb.role.to_ascii_lowercase().contains("leg") { continue; }
-        let sampled_bones = if limb.tip_contacts != TipContacts::TerminalMesh {
-            tip_bones(limb, bones, bone_index)
-        } else {
-            let Some(&terminal) = limb.bones.last().and_then(|b| bone_index.get(b)) else { continue };
-            vec![terminal]
-        };
-        let pts: Vec<V3> = (0..positions.len() / 3).filter(|&v| {
-            let (mut best, mut w) = (usize::MAX, 0f32);
-            for k in 0..4 { if skin_weight[4 * v + k] > w { w = skin_weight[4 * v + k]; best = skin_index[4 * v + k] as usize; } }
-            sampled_bones.contains(&best) && w > 0.5
-        }).map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
+        let (sampled_bones, source) = contact_diagnostic_bones(limb, bones, bone_index);
+        let pts: Vec<V3> = contact_diagnostic_vertices(skin_index, skin_weight, &sampled_bones).into_iter()
+            .map(|v| [positions[3 * v] as f64, positions[3 * v + 1] as f64, positions[3 * v + 2] as f64]).collect();
         if pts.len() < 3 {
-            fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len()}));
+            fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len(),"source":source}));
             if limb.tip_contacts == TipContacts::TipMesh {
                 anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
             }
             continue;
         }
         let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        if source == "terminalHostProxy" {
+            // The low point is useful evidence, but a 15% band of this
+            // terminal host can reach up the ankle. Do not infer heel/toe
+            // positions from it or replace authored anatomical markers.
+            fitted_contacts.insert(key.clone(), json!({"state":"measured","samples":pts.len(),"source":source,
+                "minimumSurfaceY":low,"note":"terminal-host skin proxy; authored anatomical markers unchanged"}));
+            continue;
+        }
         let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
         let band: Vec<&V3> = pts.iter().filter(|p| p[1] <= low + 0.15 * (high - low)).collect();
         let nb = band.len() as f64;
@@ -375,7 +399,7 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
         let along = |p: &&V3| p[0] * facing[0] + p[2] * facing[1];
         let heel = **band.iter().min_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
         let toe = **band.iter().max_by(|a, b| along(a).partial_cmp(&along(b)).unwrap()).unwrap();
-        let mut measured=json!({"state":"measured","samples":pts.len()});
+        let mut measured=json!({"state":"measured","samples":pts.len(),"source":source});
         for (name, p) in [("heel", heel), ("sole", sole), ("toe", toe)] {
             let k = format!("{key}.{name}");
             let authored=contacts.iter().find(|c|c.0==k).map(|c|c.1);

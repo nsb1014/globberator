@@ -15,3 +15,4 @@ pub use bake::{bake_maps, Maps, encode_png};
 
 mod simplify;
 mod unwrap;
+mod fit;

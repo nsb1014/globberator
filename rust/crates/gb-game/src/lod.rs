@@ -1,5 +1,6 @@
 //! Dense clay → LOD0 → chart and pack → simplify while preserving UV seams.
-//! Retained vertices keep their original positions and skin weights.
+//! Retained vertices keep their source identity and skin weights; lower levels
+//! may fit positions to the dense surface without changing their connectivity.
 use gb_rig::rings::Rings;
 use anyhow::{bail, Result};
 use crate::{simplify::simplify_locked, unwrap::unwrap};
@@ -28,6 +29,8 @@ pub struct Dense<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub ind
     pub locked: Option<&'a [bool]>,
     /// How far each shape moves each dense vertex, and each mix of them that plays.
     pub shapes: Vec<&'a [[f32; 3]]>,
+    /// Number of initial entries in shapes that are authored geometry, not clip mixes.
+    pub authored_shapes: usize,
     /// Edges that run round joints, which triangles are only taken away along.
     pub rings: &'a Rings }
 
@@ -155,6 +158,15 @@ impl Kept {
     }
 }
 
+/// Fitting must preserve all attachment locks and original ring coordinates.
+fn fit_pins(dense: &Dense, source: &[u32]) -> Vec<bool> {
+    source.iter().map(|&v| {
+        let v = v as usize;
+        dense.locked.is_some_and(|l| l[v])
+            || (!dense.rings.on.is_empty() && !dense.rings.sets[dense.rings.on[v] as usize].is_empty())
+    }).collect()
+}
+
 pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(Vec<Lod>, Atlas)> {
     build_lods_with_padding(dense, targets, resolution, None)
 }
@@ -168,6 +180,7 @@ pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
 }
 
 pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>) -> Result<(Vec<Lod>, Atlas)> {
+    if dense.authored_shapes > dense.shapes.len() { bail!("authored shape count exceeds dense shape geometry"); }
     if let Some(p) = padding { validate_padding(resolution as usize, p)?; }
     let explicit = padding.is_some();
     let padding = padding.unwrap_or_else(|| (resolution as f64 / 256.0).round().max(2.0) as u32);
@@ -223,6 +236,8 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
     let shapes: Vec<&[[f32; 3]]> = shapes.iter().map(|s| s.as_slice()).collect();
     let mut lods = vec![full.clone()];
     let source_agreement = if lower_targets.is_empty() { vec![] } else { fan_agreement(&full.positions, &full.indices, &full.group, &full.normals, base_remap.len()) };
+    // Atlas and normal-map bake remain on the unfitted first level.
+    let fitter = (!lower_targets.is_empty()).then(|| crate::fit::Fit::new(dense.positions, dense.indices));
     for &t in lower_targets {
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         // It is made from the largest level, so it can only have rings that level still has.
@@ -231,12 +246,20 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
         let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
             Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes, on.as_ref());
         let (ci, remap) = compact(&idx);
-        let positions = gather(&full.positions, &remap, 3);
+        let mut positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);
+        let source = gather(&full.source, &remap, 1);
+        // A ring's retained corners stay on the original cut; freezing them
+        // avoids inventing a projection along a potentially crossing ring.
+        let pinned = fit_pins(dense, &source);
+        if let Some(fitter) = &fitter {
+            fitter.lower(&mut positions, &ci, &group, &source, &pinned,
+                &dense.shapes[..dense.authored_shapes]);
+        }
         let normals = lower_normals(&positions, &ci, &group, &gather(&full.normals, &remap, 3), &source_agreement);
         lods.push(Lod {
             uvs: gather(&full.uvs, &remap, 2), skin_index: gather(&full.skin_index, &remap, 4),
-            skin_weight: gather(&full.skin_weight, &remap, 4), source: gather(&full.source, &remap, 1),
+            skin_weight: gather(&full.skin_weight, &remap, 4), source,
             positions, normals, indices: ci, group, tangents: vec![], rings,
         });
     }
@@ -246,6 +269,16 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_pins_keep_locked_and_ring_sources_in_every_wedge() {
+        let rings = Rings { on: vec![0, 0, 1], sets: vec![vec![], vec![0]], rows: vec![] };
+        let dense = Dense {
+            positions: &[], normals: &[], indices: &[], skin_index: &[], skin_weight: &[],
+            locked: Some(&[false, true, false]), shapes: vec![], authored_shapes: 0, rings: &rings,
+        };
+        assert_eq!(fit_pins(&dense, &[2, 1, 0, 2]), vec![true, true, false, true]);
+    }
 
     #[test]
     fn smooth_source_normal_survives_chart_splits() {

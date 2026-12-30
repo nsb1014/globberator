@@ -824,6 +824,14 @@ fn bones(s: &Shown, img: &mut Image, cam: &Camera, at: &[V3], own: &[Vec<String>
     }
 }
 
+// Shared presentation rule: across the exit direction, on the body's
+// outward side, with enough elevation to recognize the silhouette.
+pub(crate) fn contact_view_direction(out: V3, middle: V3, center: V3) -> V3 {
+    let across = cross(out, if out[1].abs() < 0.8 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] });
+    let across = norm(if dot(across, sub(middle, center)) < 0.0 { scale(across, -1.0) } else { across });
+    norm(add(across, [0.0, 0.25, 0.0]))
+}
+
 struct Scene { cam: Camera, sides: [Side; 2], bones: [Vec<String>; 2], points: [V3; 2] }
 
 fn scene(s: &Shown, l: &Level, f: &Found, wide: bool) -> Result<Scene> {
@@ -839,12 +847,11 @@ fn scene(s: &Shown, l: &Level, f: &Found, wide: bool) -> Result<Scene> {
     let center = lerp3(lo, hi, 0.5);
     let middle = lerp3(points[0], points[1], 0.5);
     // Across the way out, so that depth shows, from the side the skin is on.
-    let across = cross(out, if out[1].abs() < 0.8 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] });
-    let across = norm(if dot(across, sub(middle, center)) < 0.0 { scale(across, -1.0) } else { across });
+    let direction = contact_view_direction(out, middle, center);
     let deep = len(sub(points[0], points[1]));
     let (target, size) = if wide { (center, 0.55 * len(sub(hi, lo))) } else { (middle, (3.0 * deep).max(0.16 * l.mesh.height())) };
     let d = size / 15f64.to_radians().sin();
-    let cam = Camera { eye: add(target, scale(norm(add(across, [0.0, 0.25, 0.0])), d)), target, fov_deg: 30.0, near: 0.02 * d, far: 20.0 * d };
+    let cam = Camera { eye: add(target, scale(direction, d)), target, fov_deg: 30.0, near: 0.02 * d, far: 20.0 * d };
     // The bones that lead each side's skin.
     let mut lead = [vec![], vec![]];
     for f in 0..l.part.len() { for k in 0..2 { if sides[k].has(l, f) { let n = &l.names[l.led[f] as usize]; if !lead[k].contains(n) { lead[k].push(n.clone()); } } } }

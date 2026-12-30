@@ -87,6 +87,7 @@ struct Level {
     mesh: Mesh,
     /// The part of each triangle, and the bone that moves most of it.
     part: Vec<u32>,
+    own: Vec<u32>,
     parts: Vec<String>,
     /// The parts to go through one by one: a row of pieces is one.
     groups: Vec<(String, Vec<u32>)>,
@@ -117,23 +118,7 @@ impl Shown {
         let bytes = gb_core::asset_io::asset_or_recipe(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
             let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
-            let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
-            let mut bones: Vec<Bone> = nodes.iter().map(|n| Bone { name: n["name"].as_str().unwrap_or("").into(), parent: None }).collect();
-            for (i, n) in nodes.iter().enumerate() { for c in n["children"].as_array().into_iter().flatten().filter_map(Value::as_u64) { if let Some(b) = bones.get_mut(c as usize) { b.parent = Some(i); } } }
-            let extras = &glb.glb.json["scenes"][0]["extras"]["globberator"];
-            // One detail level is one mesh, with what the creature wears or holds put
-            // back into it. Any other mesh would be taken for another level.
-            let meshes: Vec<String> = glb.mesh_nodes().into_iter().map(|n| n.1).collect();
-            let level = |(i, n): (usize, &String)| n.rsplit_once("_LOD").is_some_and(|(_, k)| k == i.to_string());
-            ensure!(meshes.len() < 2 || j::arr(extras, "lods").len() == meshes.len() || meshes.iter().enumerate().all(level),
-                "the file has {} meshes, {}, and doesn't say that they are detail levels of one thing, so what touches between them can't be told. Join them into one mesh, or name them NAME_LOD0, NAME_LOD1 and so on if they are levels", meshes.len(), meshes.join(", "));
-            let names: Vec<&str> = j::arr(extras, "regions").iter().map(|r| r.as_str().unwrap_or("")).collect();
-            let built = Built {
-                carriers: extras["glides"].as_object().into_iter().flatten().filter_map(|(_, g)| g["carriedBy"].as_str().map(String::from)).collect(),
-                rows: extras["rows"].as_object().into_iter().flatten().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect(),
-                onto: extras["builtOnto"].as_array().map(|a| a.iter().filter_map(|p| { let of = |k: usize| names.get(p[k].as_u64()? as usize).map(|n| n.to_string()); Some((of(0)?, of(1)?)) }).collect()),
-            };
-            return Ok((Shown { unit: meters_per_unit(&glb), built, from: From::File(glb), bones }, None));
+            return Ok((Shown::from_file(glb)?, None));
         }
         ensure!(!a.every_lod && a.lod.unwrap_or(0) == 0, "a recipe has only its clay to measure. Build it, then give the GLB to measure a detail level");
         let recipe = Recipe::load(path)?;
@@ -141,6 +126,26 @@ impl Shown {
         let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
         let clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
         Ok((Shown::clay(asset, clips, &whole, rows(&recipe))?, Some(recipe)))
+    }
+
+    fn from_file(glb: GlbAsset) -> Result<Shown> {
+        let nodes = glb.glb.json["nodes"].as_array().cloned().unwrap_or_default();
+        let mut bones: Vec<Bone> = nodes.iter().map(|n| Bone { name: n["name"].as_str().unwrap_or("").into(), parent: None }).collect();
+        for (i, n) in nodes.iter().enumerate() { for c in n["children"].as_array().into_iter().flatten().filter_map(Value::as_u64) { if let Some(b) = bones.get_mut(c as usize) { b.parent = Some(i); } } }
+        let extras = &glb.glb.json["scenes"][0]["extras"]["globberator"];
+        // One detail level is one mesh, with what the creature wears or holds put
+        // back into it. Any other mesh would be taken for another level.
+        let meshes: Vec<String> = glb.mesh_nodes().into_iter().map(|n| n.1).collect();
+        let level = |(i, n): (usize, &String)| n.rsplit_once("_LOD").is_some_and(|(_, k)| k == i.to_string());
+        ensure!(meshes.len() < 2 || j::arr(extras, "lods").len() == meshes.len() || meshes.iter().enumerate().all(level),
+            "the file has {} meshes, {}, and doesn't say that they are detail levels of one thing, so what touches between them can't be told. Join them into one mesh, or name them NAME_LOD0, NAME_LOD1 and so on if they are levels", meshes.len(), meshes.join(", "));
+        let names: Vec<&str> = j::arr(extras, "regions").iter().map(|r| r.as_str().unwrap_or("")).collect();
+        let built = Built {
+            carriers: extras["glides"].as_object().into_iter().flatten().filter_map(|(_, g)| g["carriedBy"].as_str().map(String::from)).collect(),
+            rows: extras["rows"].as_object().into_iter().flatten().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect(),
+            onto: extras["builtOnto"].as_array().map(|a| a.iter().filter_map(|p| { let of = |k: usize| names.get(p[k].as_u64()? as usize).map(|n| n.to_string()); Some((of(0)?, of(1)?)) }).collect()),
+        };
+        Ok(Shown { unit: meters_per_unit(&glb), built, from: From::File(glb), bones })
     }
 
     /// The clay of an expanded recipe and its clips, in metres.
@@ -189,7 +194,7 @@ impl Shown {
         for x in &rest { h.update(x.to_le_bytes()); }
         for x in &indices { h.update(x.to_le_bytes()); }
         let digest = format!("{:x}", h.finalize())[..16].to_string();
-        Ok(Level { index, name, part: face_parts(&indices, &own), led: face_parts(&indices, &led), mesh: Mesh::new(rest, indices), groups: grouped(&parts, &self.built.rows), onto, parts, names, joints, weights, digest })
+        Ok(Level { index, name, part: face_parts(&indices, &own), own, led: face_parts(&indices, &led), mesh: Mesh::new(rest, indices), groups: grouped(&parts, &self.built.rows), onto, parts, names, joints, weights, digest })
     }
 
     fn clips(&self) -> Vec<String> { match &self.from { From::File(g) => g.animation_names(), From::Clay(_, c) => c.iter().map(|c| c.name.clone()).collect() } }
@@ -214,6 +219,14 @@ impl Shown {
             From::Clay(a, _) => gb_motion::posed_skin(a, at.and_then(|x| self.clip(x.0)), at.map_or(0.0, |x| x.1)),
         };
         Ok(Posed::new(p, n))
+    }
+
+    // Ordinary exported overlap only needs posed geometry. The shared GLB
+    // evaluator leaves positions/normals unchanged and omits appearance.
+    fn geometry_pose(&self,level:usize,at:Option<(&str,f64)>)->Result<Posed>{
+        let From::File(g)=&self.from else {return self.pose(level,at)};
+        let (p,n,_)=one(&g.geometry_scene(level,at.map(|a|a.0),at.map_or(0.,|a|a.1))?.meshes);
+        Ok(Posed::new(p,n))
     }
 
     /// Where every bone is, in the order of `bones`.

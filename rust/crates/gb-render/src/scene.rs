@@ -325,7 +325,7 @@ impl GlbAsset {
         for (lod, (node, name)) in self.mesh_nodes().into_iter().enumerate() {
             let (Some(p), Some(q)) = (from.get(&node), to.get(&node)) else { continue };
             let Some((i, _)) = p.iter().zip(q).map(|(p, q)| (p - q).abs()).enumerate().max_by(|x, y| x.1.total_cmp(&y.1)).filter(|x| x.1 > 0.0) else { continue };
-            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false)?, self.scene_shaped(lod, Some(anim), a, b, false)?);
+            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false, false)?, self.scene_shaped(lod, Some(anim), a, b, false, false)?);
             let moved = p.meshes.iter().zip(&q.meshes).flat_map(|(p, q)| p.positions.chunks_exact(3).zip(q.positions.chunks_exact(3)))
                 .map(|(p, q)| len([0, 1, 2].map(|k| (p[k] - q[k]) as f64))).fold(0.0, f64::max);
             if worst.as_ref().is_none_or(|w| moved > w.0) {
@@ -359,10 +359,16 @@ impl GlbAsset {
     }
 
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.
-    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures) }
+    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures, false) }
+
+    /// The very same posed positions, normals and indices without unused
+    /// appearance accessors. For geometric measurements, not rendering.
+    pub fn geometry_scene(&self,lod:usize,anim:Option<&str>,t:f64)->Result<Scene>{
+        self.scene_shaped(lod,anim,t,t,false,true)
+    }
 
     /// The bones at time `t` with the shapes they have at `shaped`.
-    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool) -> Result<Scene> {
+    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool, geometry_only:bool) -> Result<Scene> {
         let j = &self.glb.json;
         let (locals, mut set) = self.pose(anim, t)?;
         if shaped != t { set = self.pose(anim, shaped)?.1; }
@@ -390,7 +396,7 @@ impl GlbAsset {
             let weights = attr("WEIGHTS_0")?;
             let nv = pos.len() / 3;
             // The shape the file stands in: its morph targets at their set weights.
-            let (mut pos, mut nrm, mut tangents) = (pos, nrm, attr("TANGENT")?);
+            let (mut pos, mut nrm, mut tangents) = (pos, nrm, if geometry_only {None}else{attr("TANGENT")?});
             for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(&morph) {
                 let w = *w;
                 if w == 0.0 { continue; }
@@ -398,7 +404,11 @@ impl GlbAsset {
                 if let Some(d) = moved("POSITION")? { for (p, d) in pos.iter_mut().zip(d) { *p += w * d; } }
                 if let Some(d) = moved("NORMAL")? { for (n, d) in nrm.iter_mut().zip(d) { *n += w * d; } }
                 // A tangent's fourth number is its side, which targets leave out.
-                if let (Some(t), Some(d)) = (&mut tangents, moved("TANGENT")?) { for (k, d) in d.into_iter().enumerate() { t[k / 3 * 4 + k % 3] += w * d; } }
+                if !geometry_only {
+                    if let (Some(t),Some(d))=(&mut tangents,moved("TANGENT")?) {
+                        for (k,d) in d.into_iter().enumerate() {t[k/3*4+k%3]+=w*d;}
+                    }
+                }
             }
             let mut p_out = Vec::with_capacity(pos.len());
             let mut n_out = Vec::with_capacity(pos.len());
@@ -423,11 +433,11 @@ impl GlbAsset {
                 n_out.extend(nn.map(|c| c as f32));
                 if let (Some(to), Some(t)) = (&mut t_out, &tangents) { let u = norm(tt); to.extend([u[0] as f32, u[1] as f32, u[2] as f32, t[4 * v + 3] as f32]); }
             }
-            let colors = if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
+            let colors = if geometry_only {Vec::new()} else if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
                 let (values,width)=self.glb.read(id as usize)?;
                 values.chunks_exact(width).flat_map(|rgba|rgba[..3].iter().map(|&x|x as f32)).collect()
             }else{Vec::new()};
-            let uvs = attr("TEXCOORD_0")?.map(|u| u.iter().map(|&x| x as f32).collect::<Vec<f32>>());
+            let uvs = if geometry_only {None}else{attr("TEXCOORD_0")?.map(|u| u.iter().map(|&x| x as f32).collect::<Vec<f32>>())};
             let idx: Vec<u32> = match prim["indices"].as_u64() { Some(a) => self.glb.read(a as usize)?.0.iter().map(|&i| i as u32).collect(), None => (0..nv as u32).collect() };
             let tex = if textures { self.textures(prim["material"].as_u64())? } else { None };
             meshes.push(RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None });
@@ -470,5 +480,42 @@ impl GlbAsset {
                 normal.map_or_else(||"none".into(),|(id,_)|id.to_string()),
                 orm.map_or_else(||"none".into(),|(id,_)|id.to_string())))?;
         Ok(Some(Arc::new(maps)))
+    }
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+    use gb_gltf::{Animation,Channel,Document,Joint,Material,MeshData,Target,Track};
+
+    #[test]
+    fn geometry_scene_is_exact_with_skin_morphs_and_appearance() {
+        let mesh=MeshData {
+            name:"skin".into(),
+            positions:vec![0.,0.,0.,1.,0.,0.,0.,1.,0.],
+            normals:[0.,0.,1.].repeat(3),
+            colors:Some([0.2,0.4,0.6].repeat(3)),
+            uvs:Some(vec![0.,0.,1.,0.,0.,1.]),
+            tangents:Some([1.,0.,0.,1.].repeat(3)),
+            joints:vec![0;12],weights:[1.,0.,0.,0.].repeat(3),indices:vec![0,1,2],
+            targets:vec![Target{name:"bend".into(),positions:vec![0.,0.,0.,0.,0.,0.2,0.,0.,0.4],normals:[0.,0.1,0.].repeat(3)}],
+            ..Default::default()
+        };
+        let bytes=Document{scene_name:"geometry".into(),joints:vec![Joint{name:"root".into(),parent:None,rest:[0.;3]}],
+            meshes:vec![mesh],material:Material::Clay{name:"clay".into(),roughness:0.8},
+            animations:vec![Animation{name:"act".into(),tracks:vec![Track{joint:0,times:vec![0.,1.],channel:Channel::Translation(vec![[0.;3],[0.2,0.3,0.4]])}],
+                extras:None,weights:Some((vec![0.,1.],vec![0.,1.]))}],scene_extras:None}.to_glb().unwrap();
+        let g=GlbAsset::load(&bytes).unwrap();
+        for (clip,t) in [(None,0.),(Some("act"),0.),(Some("act"),0.375),(Some("act"),1.)] {
+            let normal=g.scene(0,clip,t,false).unwrap();
+            let geometry=g.geometry_scene(0,clip,t).unwrap();
+            assert_eq!(normal.joints,geometry.joints);
+            let a=&normal.meshes[0];let b=&geometry.meshes[0];
+            assert_eq!(a.positions,b.positions);
+            assert_eq!(a.normals,b.normals);
+            assert_eq!(a.indices,b.indices);
+            assert!(!a.colors.is_empty() && a.uvs.is_some() && a.tangents.is_some());
+            assert!(b.colors.is_empty() && b.uvs.is_none() && b.tangents.is_none() && b.textures.is_none());
+        }
     }
 }

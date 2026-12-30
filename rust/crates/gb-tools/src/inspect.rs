@@ -1,11 +1,16 @@
-//! Visualize clipping and deformation on the dense animated recipe. Markers
-//! stay attached to measured vertices even when hidden inside a mesh.
+//! Review ordinary overlap on the delivered LOD geometry, and dense ground,
+//! declared folds and strain on their existing measured skin.
 use crate::{diag, gates, strain};
 use anyhow::{ensure, Result};
 use gb_core::{math::*, Recipe};
 use gb_render::{camera_for, contact_sheet, from_asset, render, Camera, Image, Options};
 use serde_json::{json, Value};
 use std::path::Path;
+
+fn severity(e:&Value)->u8 {
+    match e["severity"].as_str() {Some("error")=>0,Some("warning")=>1,_=>2}
+}
+fn exported(e:&Value)->bool {e["metric"]=="exported touch maximum"}
 
 // Give blocking declarations first claim on the total row budget. Divide
 // the remaining rows as before, preserving both kinds of advisory feedback.
@@ -14,11 +19,9 @@ fn review_rows(
     mut patches: Vec<strain::Finding>,
     top: usize,
 ) -> Vec<strain::Finding> {
-    clipping.sort_by(|a, b| {
-        (b["severity"] == "warning").cmp(&(a["severity"] == "warning"))
-            .then_with(|| b["depthOfHeight"].as_f64().unwrap()
-                .total_cmp(&a["depthOfHeight"].as_f64().unwrap()))
-    });
+    // check sorts flags by severity, stably. Never reorder the ordinary
+    // exported overlap findings by a different picture-only metric.
+    clipping.sort_by_key(|e| severity(e));
     patches.sort_by(|a, b| {
         let rank = |f: &strain::Finding| {
             (
@@ -49,8 +52,12 @@ fn review_rows(
     blockers.sort_by(|a, b| overrun(b).total_cmp(&overrun(a)));
     blockers.truncate(top);
     let remaining = top - blockers.len();
+    // A note never takes the picture of a warning.
+    let warnings = |rows: &[strain::Finding]| rows.iter().filter(|r| r.flag["severity"] == "warning").count();
     let quota = (remaining / 2)
         .max(remaining.saturating_sub(clipping.len()))
+        .max(remaining.saturating_sub(warnings(&clipping)).min(warnings(&patches)))
+        .min(remaining - warnings(&clipping).min(remaining - warnings(&patches).min(remaining / 2)))
         .min(patches.len());
     let mut rows: Vec<_> = clipping.into_iter().take(remaining - quota).collect();
     rows.extend(patches.into_iter().take(quota));
@@ -115,20 +122,35 @@ pub fn inspect(
         clips.as_ref().is_none_or(|c| !c.is_empty()),
         "inspect needs a nonempty clip selection"
     );
-    let asset = gb_rig::assemble(recipe, &Default::default())?;
-    let subset = clips.is_some();
-    let clips = gb_motion::build_clips(&asset, recipe, clips.as_deref())?;
+    let subset=clips.is_some();
+    let res=crate::pipeline::build_review_asset(recipe,&crate::BuildOptions{
+        clips, checks:crate::checks::Plan::none(), ..Default::default()
+    })?;
+    let asset=res.asset;
+    let clips=res.clips;
     ensure!(!clips.is_empty(), "no clips to inspect");
-    let voxel = asset.report["voxel"].as_f64().unwrap();
-    let mpu = gb_game::resolve_scale(&asset, recipe, None)?.meters_per_unit;
-    let rules = crate::deformations::Rules::read(recipe, &asset, &clips, subset, 1., mpu)?;
-    let mut visuals = diag::PeakVisuals::new();
-    let clipping = diag::clipping_with_visual(&asset, &clips, 15.0, 6, voxel, &rules, Some(&mut visuals));
-    let collisions = gates::clipping_flags(&clipping);
-    let patches = strain::find(&asset, &clips, &rules);
-    let declared = rules.reviewed(collisions.iter().chain(patches.iter().map(|p| &p.flag)), &clips, |clip, check| {
-        if check == "overlap" { clipping["clips"][&clip.name]["frames"].as_u64().map(|n| n as usize) }
-        else { Some(clip.times.len()) }
+    let mpu=res.report["metersPerUnit"].as_f64().unwrap();
+    let voxel=asset.report["voxel"].as_f64().unwrap()*mpu;
+    let rules=crate::deformations::Rules::read(recipe,&asset,&clips,subset,mpu,1.)?;
+    // These reviews share only immutable inputs. Keep their independent
+    // computations concurrent, without altering either sampler or ordering.
+    let (actual,(dense,patches,visuals))=rayon::join(
+        ||crate::touches::overlap_review::inspect(&res.glb,recipe,&clips,voxel),
+        || {
+            let mut visuals=diag::PeakVisuals::new();
+            let dense=diag::clipping_declared_and_ground_with_visual(&asset,&clips,15.,6,voxel,&rules,Some(&mut visuals));
+            let patches=strain::find(&asset,&clips,&rules);
+            (dense,patches,visuals)
+        });
+    let mut actual=actual?;
+    let rows=crate::touches::overlap_review::combined_rows(&clips,&dense,std::mem::take(&mut actual.rows));
+    let clipping=json!({"clips":clips.iter().zip(rows).map(|(c,v)|(c.name.clone(),v)).collect::<serde_json::Map<_,_>>()});
+    let collisions=gates::clipping_flags(&clipping);
+    let mut ordinary:Vec<_>=collisions.iter().filter(|e|exported(e)).cloned().collect();
+    ordinary.sort_by_key(severity);
+    let declared=rules.reviewed(collisions.iter().chain(patches.iter().map(|p|&p.flag)),&clips,|clip,check| {
+        if check=="overlap" {clipping["clips"][&clip.name]["declaredFrames"].as_u64().map(|n|n as usize)}
+        else {Some(clip.times.len())}
     });
     let count = collisions.len() + patches.len();
     let rows = review_rows(collisions, patches, top);
@@ -147,16 +169,37 @@ pub fn inspect(
     let mut tiles = vec![];
     let mut buried_marks=false;
     for (i, strain::Finding { flag: mut e, faces }) in rows.into_iter().enumerate() {
+        if exported(&e) {
+            let pic=actual.picture(&e)?;
+            let (min,max)=gb_rig::asset::bounds_of(&pic.mesh.positions);
+            let at=pic.points.first().copied();
+            let (whole,detail)=painted_views(&pic.mesh,&|v|pic.colors[v],&[],at,pic.probes,pic.out,
+                &pic.points,min,max,false,false,false,voxel,&opts);
+            let time=e["peakTime"].as_f64().unwrap();
+            let lod=e["lod"].as_u64().unwrap();
+            let metric=if e["estimate"].is_string() { "ESTIMATE" } else { "" };
+            let headline=format!("#{} LOD{} {:.4}s {:.1}mm {} {}",i+1,lod,time,e["depth"].as_f64().unwrap()*1000.,metric,e["clip"].as_str().unwrap_or(""));
+            tiles.push((label(&headline),whole));
+            tiles.push((label(&if e["between"][0]==e["between"][1] { if e["bone"]==e["into"] { format!("{} INTO ITSELF",e["bone"].as_str().unwrap_or("")) } else { format!("{} / {}",e["bone"].as_str().unwrap_or(""),e["into"].as_str().unwrap_or("")) } }
+                else { format!("{} / {}",e["between"][0].as_str().unwrap_or(""),e["between"][1].as_str().unwrap_or("")) }),detail));
+            if let Some(at)=at {e["at"]=json!(at);}
+            buried_marks|=!pic.points.is_empty();
+            e["row"]=json!(i+1);
+            events.push(e);
+            continue;
+        }
         let patch = !faces.is_empty();
         let clip = clips.iter().find(|c| e["clip"] == c.name).unwrap();
         let time = e["peakTime"].as_f64().unwrap();
-        let scene = from_asset(&asset, Some(clip), time, None)?;
-        let (min, max) = scene.bounds();
+        // Use exactly the posed dense skin that declared/ground/strain measured.
+        // The build has already exported authored root motion; do not apply it twice.
+        let (positions,normals)=gb_motion::posed_skin(&asset,Some(clip),time);
+        let mesh=gb_render::RenderMesh{positions,normals,indices:asset.indices.clone(),colors:asset.colors.clone(),..Default::default()};
+        let (min,max)=gb_rig::asset::bounds_of(&mesh.positions);
         let bone = e["bone"].as_str().unwrap();
         let src = asset.bone_index[bone];
         let into = e["into"].as_str();
         let other = into.map(|n| asset.bone_index[n]);
-        let mesh = &scene.meshes[0];
         let v = e[if patch {
             "anchorVertex"
         } else {
@@ -185,7 +228,7 @@ pub fn inspect(
         let ray = separated.is_some() || e["depthInterpretation"] == "distantRayExit";
         buried_marks |= e["kind"]=="collision" && !ray && visual.is_some_and(|p|!p.vertices.is_empty());
         let (whole, detail) = finding_views(
-            &scene.meshes[0], &asset, &owner, &e, v, &faces, visual, min, max,
+            &mesh, &asset, &owner, &e, v, &faces, visual, min, max,
             ray, voxel, &opts,
         );
         let headline = if ray { format!("#{} {:.4}s NOT PROOF OF A COLLISION", i+1, time) }
@@ -197,9 +240,11 @@ pub fn inspect(
             e["look"] = json!(look);
             e["depthInterpretation"] = json!("distantRayExit");
             e["patchSeparation"] =
-                json!({"axis":axis,"lowerBound":gap,"units":"recipe","time":time});
+                json!({"axis":axis,"lowerBound":gap/mpu,"units":"recipe","time":time});
         }
-        e["at"] = json!(at);
+        e["at"] = json!(scale(at,1./mpu));
+        if let Some(rest)=gb_core::json::v3(&e["restAt"]) {e["restAt"]=json!(scale(rest,1./mpu));}
+        for key in ["depth","deepestVertex"] {if let Some(d)=e[key].as_f64(){e[key]=json!(d/mpu);}}
         e["row"] = json!(i + 1);
         events.push(e);
     }
@@ -215,7 +260,7 @@ pub fn inspect(
         let ground = events.iter().any(|e| e["kind"] == "ground");
         let mut labels = Vec::new();
         if collision { labels.push("Orange/blue parts"); } else if ground { labels.push("Orange part"); }
-        if buried_marks { labels.push("Magenta buried (see-through)"); }
+        if buried_marks { labels.push("Magenta witnesses (see-through)"); }
         if patch { labels.push("Pink strain"); }
         if ground { labels.push("Red below floor"); }
         legend = labels.join("   ");
@@ -225,15 +270,21 @@ pub fn inspect(
     let file = out.join("inspect.png");
     contact_sheet(&tiles, 2, Some(title))?.save(&file)?;
     let (coverage, detail) = diag::review_coverage(&asset, &clips, &clipping, &Value::Null, true);
-    let result = json!({"declaredDeformations":declared,"contactSheet": file, "events":events, "eventCount": count,
-        "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe","coverage":coverage});
+    let result=json!({"declaredDeformations":declared,"contactSheet":file,"events":events,"eventCount":count,
+        "overlapFindings":ordinary,"clips":clips.iter().map(|c|&c.name).collect::<Vec<_>>(),
+        "units":"exported overlap metres; dense ground, strain and declared fold recipe units","coverage":coverage});
     let mut saved = result.clone();
     saved["reviewCoverage"] = detail;
     gb_core::file_access::write(
         out.join("inspect.json"),
         crate::jsfmt::pretty(&saved) + "\n",
     )?;
-    Ok(result)
+    // The exact skin points are in inspect.json. Print one line for each finding.
+    let mut printed = result;
+    printed["overlapFindings"] = printed["overlapFindings"].as_array().unwrap().iter()
+        .map(|f| json!({"severity": f["severity"], "look": f["look"]})).collect();
+    crate::cmd::without_witnesses(&mut printed["events"]);
+    Ok(printed)
 }
 
 // Presentation only: select a revealing camera using the touch direction
@@ -242,14 +293,10 @@ pub fn inspect(
 fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[usize], event: &Value,
     anchor: usize, faces: &[usize], visual: Option<&diag::PeakVisual>, lo: V3, hi: V3,
     separated: bool, voxel: f64, opts: &Options) -> (Image, Image) {
-    let aspect = opts.width as f64 / opts.height as f64;
-    let center = lerp3(lo, hi, 0.5);
-    let span = len(sub(hi, lo)).max(voxel * 8.);
     let point = |v: usize| [0,1,2].map(|k| mesh.positions[3*v+k] as f64);
-    let at = point(anchor);
+    let at=point(anchor);
     let source = owner[anchor];
     let other = event["into"].as_str().and_then(|b| asset.bone_index.get(b).copied());
-    let patch = !faces.is_empty();
     let ground = event["kind"] == "ground";
     // Ordinary pair findings group by region, except within one region.
     // Colour the actual two region surfaces rather than isolated bones in that case.
@@ -264,8 +311,27 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
         else if owner[v]==source {0} else if Some(owner[v])==other {1} else {2}
     } else if owner[v]==source {0} else if Some(owner[v])==other {1} else {2};
 
+    let measured:Vec<V3>=visual.into_iter().flat_map(|v|v.vertices.iter()).map(|&v|point(v)).collect();
+    let target=visual.and_then(|v|v.target).filter(|&v|v<owner.len());
+    let exit=target.map(|v|norm(sub(point(v),at))).filter(|d|len(*d)>1e-8);
+    painted_views(mesh,&which,faces,Some(at),[Some(anchor),target],exit,&measured,lo,hi,
+        ground,event["kind"]=="compression",separated,voxel,opts)
+}
+
+/// Common approved presentation for dense and exported witnesses. The
+/// positions marked are supplied by the measurement, never by camera probes.
+fn painted_views(mesh:&gb_render::RenderMesh,which:&dyn Fn(usize)->usize,faces:&[usize],
+    anchor:Option<V3>, anchors:[Option<usize>;2],exit:Option<V3>,measured:&[V3],lo:V3,hi:V3,
+    ground:bool,compression:bool,separated:bool,voxel:f64,opts:&Options)->(Image,Image) {
+    let aspect=opts.width as f64/opts.height as f64;
+    let center=lerp3(lo,hi,0.5);
+    let span=len(sub(hi,lo)).max(voxel*8.);
+    let point=|v:usize|[0,1,2].map(|k|mesh.positions[3*v+k] as f64);
+    let at=anchor.unwrap_or(center);
+    let patch=!faces.is_empty();
+    let n=mesh.positions.len()/3;
     let mut painted = mesh.clone();
-    let mut marked = vec![false; owner.len()];
+    let mut marked = vec![false; n];
     for &f in faces { for &v in &mesh.indices[3*f..3*f+3] { marked[v as usize]=true; } }
     // Keep every triangle: context and silhouette must not vanish at ownership seams.
     for (v, rgb) in painted.colors.chunks_exact_mut(3).enumerate() {
@@ -280,12 +346,7 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
             };
         rgb.copy_from_slice(&color);
     }
-    let measured: &[usize] = visual.map(|v|v.vertices.as_slice()).unwrap_or(&[]);
-    // Already selected target vertex in the posed scene: camera hint only.
-    let exit = visual.and_then(|v|v.target).filter(|&v|v<owner.len())
-        .map(|v|norm(sub(point(v),at))).filter(|d|len(*d)>1e-8);
-    let normal = norm([0,1,2].map(|k|mesh.normals[3*anchor+k] as f64));
-    let compression = event["kind"] == "compression";
+    let normal=anchors[0].map(|v|norm([0,1,2].map(|k|mesh.normals[3*v+k] as f64))).filter(|n|len(*n)>1e-8).unwrap_or([0.,1.,0.]);
     let primary = if patch { normal } else if ground { [if at[0]>=center[0] {1.} else {-1.},0.,0.] }
         else { crate::touches::contact_view_direction(exit.unwrap_or(normal),at,center) };
     let primary = if primary[1].abs()>0.995 { norm([0.02,primary[1],0.12]) } else { primary };
@@ -304,7 +365,7 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
     // Probe a bounded number of already owned/marked surface points, not more
     // animation moments or more collision samples. Prefer seeing both parts.
     let mut groups = [vec![],vec![]];
-    for v in 0..owner.len() {
+    for v in 0..n {
         if patch { if marked[v] { groups[0].push(v); } }
         else { let k=which(v); if k<2 {groups[k].push(v);} }
     }
@@ -328,8 +389,7 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
         let step=(g.len()/24).max(1);
         g.into_iter().step_by(step).take(25).collect::<Vec<_>>()
     });
-    probes[0].push(anchor);
-    if let Some(v)=visual.and_then(|p|p.target).filter(|&v|v<owner.len()) { probes[1].push(v); }
+    for k in 0..2 {if let Some(v)=anchors[k] {probes[k].push(v);}}
     let bvh=gb_game::bvh::Bvh::new(&mesh.positions,&mesh.indices);
     let eps=(voxel*0.5).max(span*0.001);
     let visible=|cam:&Camera,v:usize| {
@@ -360,9 +420,8 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
         ranked.iter().find(|r|r.1[1]>=0. && r.2>=0.65*ranked[0].2).unwrap_or(&ranked[0])
     } else { &ranked[0] };
     let dir=best.1;
-    let focus=measured.iter().copied().chain(std::iter::once(anchor))
-        .chain(marked.iter().enumerate().filter_map(|(v,m)| (compression && *m).then_some(v)))
-        .map(|v|len(sub(point(v),at))).fold(0.0_f64,f64::max);
+    let focus=measured.iter().copied().chain(marked.iter().enumerate().filter_map(|(v,m)| (compression && *m).then(||point(v))))
+        .map(|p|len(sub(p,at))).fold(0.0_f64,f64::max);
     let radius=((if compression {0.14} else {0.24})*span).max(1.25*focus).max(voxel*8.);
     let detail_target=if ground {[at[0],0.,at[2]]} else {at};
     let detail_radius=if ground {radius.max(at[1].abs()*1.10)} else {radius};
@@ -396,12 +455,12 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
                 }
             }
         }
-        mark_radius(&mut img,&cam,at,[255,241,95],16);
+        if let Some(at)=anchor {mark_radius(&mut img,&cam,at,[255,241,95],16);}
         if !patch && !separated {
-            // Actual vertices of the qualifying peak group; drawn on top,
-            // explicitly see-through, not an asserted intersection surface.
+            // Actual measured witness positions, explicitly see-through,
+            // not an asserted intersection surface.
             let color=if ground {[230,30,30]} else {[255,0,150]};
-            for &v in measured { crate::motion_diagnose::dot_at(&mut img,&cam,point(v),2,color); }
+            for &p in measured { crate::motion_diagnose::dot_at(&mut img,&cam,p,2,color); }
         }
 
         img
@@ -476,7 +535,7 @@ mod tests {
     #[test]
     fn deformation_does_not_fill_the_sheet_when_clipping_is_present() {
         for top in [1, 4] {
-            let clipping = vec![json!({"depthOfHeight":0.1}); 6];
+            let clipping = vec![json!({"depthOfHeight":0.1,"severity":"warning"}); 6];
             let patches = (0..6)
                 .map(|_| strain::Finding {
                     flag: json!({"restAreaShare":0.01,"severity":"warning"}),
@@ -567,44 +626,61 @@ mod tests {
     }
 
     #[test]
-    fn picture_marks_real_contact_and_missing_or_uncertain_samples_are_safe() {
-        let recipe=seeded(crate::bodies::walker("picture collision"), false,
-            "bone:hind_upper_L.rotation",json!([[0,0,0,0],[0.97,0,0,0],[1,-80,0,0]]));
-        let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
-        let clips=gb_motion::build_clips(&asset,&recipe,None).unwrap();
-        let voxel=asset.report["voxel"].as_f64().unwrap();
-        let rules=crate::deformations::Rules::empty();
-        let mut visuals=diag::PeakVisuals::new();
-        let ordinary=diag::clipping_with_rules(&asset,&clips,15.,6,voxel,&rules);
-        let captured=diag::clipping_with_visual(&asset,&clips,15.,6,voxel,&rules,Some(&mut visuals));
-        assert_eq!(ordinary,captured,"picture capture cannot change diagnostics");
-        let event=gates::clipping_flags(&captured).into_iter().find(|e|e["kind"]=="collision" && e["bone"]=="hind_paw_L" && e["into"]=="fore_upper_L").expect("seeded paw collision");
-        let anchor=event["medianVertex"].as_u64().unwrap() as usize;
-        let t=event["peakTime"].as_f64().unwrap();
-        let visual=visuals.get(&(clips[0].name.clone(),"collision".into(),anchor,t.to_bits())).and_then(Option::as_ref).unwrap();
-        assert_eq!(visual.vertices.len(),event["peakVertices"].as_u64().unwrap() as usize);
-        let scene=from_asset(&asset,Some(&clips[0]),t,None).unwrap();
-        let (lo,hi)=scene.bounds();let owner=diag::dominant_bone(&asset);
+    fn picture_marks_real_exported_witnesses_at_each_named_level() {
+        let recipe=seeded(crate::bodies::walker("picture collision"),false,
+            "bone:fore_upper_R.rotation",json!([[0,0,0,0],[0.5,60,0,40],[1,60,0,40]]));
+        let res=crate::pipeline::build_review_asset(&recipe,&crate::BuildOptions{checks:crate::checks::Plan::none(),..Default::default()}).unwrap();
+        let voxel=res.asset.report["voxel"].as_f64().unwrap()*res.report["metersPerUnit"].as_f64().unwrap();
+        let actual=crate::touches::overlap_review::inspect(&res.glb,&recipe,&res.clips,voxel).unwrap();
+        let row=actual.rows["act"]["events"].as_array().unwrap().iter()
+            .find(|e|e["between"]==json!(["body","fore_R"])).expect("actual crossed foreleg body hit");
         let opts=Options{width:540,height:360,ground:false,..Default::default()};
-        let make=|visual,separated|finding_views(&scene.meshes[0],&asset,&owner,&event,anchor,&[],visual,lo,hi,separated,voxel,&opts);
-        let (whole,detail)=make(Some(visual),false);
-        for image in [&whole,&detail] {
-            assert!(pixels_for(image,[255,0,150])>0,"measured buried samples missing");
-            assert!(pixels_for(image,[255,241,95])>0,"ring missing");
-            let orange=image.px.iter().filter(|p|p[0]>100 && p[0]>p[2].saturating_add(75) && p[1]>p[2].saturating_add(25)).count();
-            let blue=image.px.iter().filter(|p|p[2]>100 && p[2]>p[0].saturating_add(65) && p[1]>p[0].saturating_add(25)).count();
-            assert!(orange>25 && blue>25,"both contact parts should remain visible ({orange}, {blue})");
-        }
-        let near_contact=detail.px.iter().enumerate().filter(|(i,p)| {
-            let x=(*i%detail.w) as i32-detail.w as i32/2;
-            let y=(*i/detail.w) as i32-detail.h as i32/2;
-            x*x+y*y<90*90 && p[0]>100 && p[0]>p[2].saturating_add(75) && p[1]>p[2].saturating_add(25)
-        }).count();
-        assert!(near_contact>300,"the orange paw must be visible near the contact, not hidden by the foreleg ({near_contact})");
-        for (v,separated) in [(None,false),(Some(visual),true)] {
-            let (a,b)=make(v,separated);
+        let mut lower=false;
+        for witness in row["witnesses"].as_array().unwrap() {
+            let mut event=witness.clone();event["clip"]=json!("act");
+            let pic=actual.picture(&event).unwrap();
+            let lod=event["lod"].as_u64().unwrap() as usize;
+            lower|=lod>0;
+            assert_eq!(pic.mesh.indices.len()/3,actual.rows["act"]["coverage"][lod]["triangles"].as_u64().unwrap() as usize);
+            assert_eq!(pic.points.len(),2);
+            let (lo,hi)=gb_rig::asset::bounds_of(&pic.mesh.positions);
+            let make=|points:&[V3],probe|painted_views(&pic.mesh,&|v|pic.colors[v],&[],
+                points.first().copied(),probe,pic.out,points,lo,hi,false,false,false,voxel,&opts);
+            let (whole,detail)=make(&pic.points,pic.probes);
+            for img in [&whole,&detail] {
+                assert!(pixels_for(img,[255,0,150])>0,"actual witness dots missing on LOD{lod}");
+                assert!(pixels_for(img,[255,241,95])>0,"ring missing on LOD{lod}");
+                let orange=img.px.iter().filter(|p|p[0]>100 && p[0]>p[2].saturating_add(75) && p[1]>p[2].saturating_add(25)).count();
+                let blue=img.px.iter().filter(|p|p[2]>100 && p[2]>p[0].saturating_add(65) && p[1]>p[0].saturating_add(25)).count();
+                assert!(orange>25 && blue>25,"both contact parts should remain visible on LOD{lod}");
+            }
+            let (a,b)=make(&[],[None,None]);
             assert_eq!(pixels_for(&a,[255,0,150])+pixels_for(&b,[255,0,150]),0);
-            assert!(pixels_for(&a,[255,241,95])>0);
+            assert_eq!(pixels_for(&a,[255,241,95])+pixels_for(&b,[255,241,95]),0);
+        }
+        assert!(lower,"test must actually draw a named lower tier");
+    }
+
+    #[test]
+    fn same_bone_fold_colors_skin_beyond_witness_triangles() {
+        let mut body=crate::bodies::walker("self fold picture");
+        body["limbs"][0]["articulation"]["each"]["cone"]=json!(180);
+        let recipe=seeded(body,false,"bone:fore_lower_L.rotation",
+            json!([[0,0,0,0],[0.5,-150,0,0],[1,-150,0,0]]));
+        let res=crate::pipeline::build_review_asset(&recipe,&crate::BuildOptions{checks:crate::checks::Plan::none(),..Default::default()}).unwrap();
+        let voxel=res.asset.report["voxel"].as_f64().unwrap()*res.report["metersPerUnit"].as_f64().unwrap();
+        let actual=crate::touches::overlap_review::inspect(&res.glb,&recipe,&res.clips,voxel).unwrap();
+        let mut event=actual.rows["act"]["events"].as_array().unwrap().iter()
+            .find(|e|e["bone"]==e["into"] && e["between"][0]==e["between"][1])
+            .expect("the stock elbow really folds into the same bone's skin").clone();
+        event["clip"]=json!("act");
+        let pic=actual.picture(&event).unwrap();
+        assert_eq!(pic.points.len(),2);
+        for side in [0,1] {
+            let n=pic.colors.iter().filter(|&&c|c==side).count();
+            // Previously only the three corners of each witness triangle
+            // were colored for same-bone folds, obscuring the actual skin.
+            assert!(n>3,"same-bone side {side} must color real skin beyond the triangle: {n}");
         }
     }
 

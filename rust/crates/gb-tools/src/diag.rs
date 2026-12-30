@@ -174,7 +174,12 @@ pub(crate) fn review_coverage(asset: &Asset, clips: &[Clip], clipping: &Value,
         totals[2] += keys.as_ref().map_or(0, Vec::len);
         let mut row = json!({"clip":c.name,"duration":c.duration,"loop":c.report["loop"],
             "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys});
-        if let Some(levels) = levels { row["overlapLevels"] = json!(levels); }
+        if let Some(levels) = levels {
+            row["overlapLevels"] = json!(levels);
+            if inspect_strain {
+                row["denseGroundFoldTimes"]=clipping["clips"][&c.name]["denseObservedTimes"].clone();
+            }
+        }
         rows.push(row);
     }
     let names = clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -684,7 +689,11 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
 }
 
 pub(crate) fn clipping_declared_and_ground(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
-    clipping_impl(asset, clips, rate, min_frames, voxel, rules, None, true)
+    clipping_declared_and_ground_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
+}
+
+pub(crate) fn clipping_declared_and_ground_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel:f64, rules:&Rules, visuals:Option<&mut PeakVisuals>) -> Value {
+    clipping_impl(asset,clips,rate,min_frames,voxel,rules,visuals,true)
 }
 
 fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>, declared_only: bool) -> Value {
@@ -748,8 +757,10 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
         // Each region pair has its own combined median, and stores the actual
         // bone direction at that median for inspect's isolated view.
         let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
+        let mut observed=vec![];
         for (t, represents_interval) in review_moments(c, frames) {
             if declared_only && !rules.has_fold(&c.name) && !gb_core::json::on_ground(&c.report, t) { continue; }
+            if capture && declared_only { observed.push(t); }
             let (pos, nrm) = posed_skin(asset, Some(c), t);
             let depths: Vec<(usize, Option<(f64, usize)>)> = if !declared_only || rules.has_fold(&c.name) {
                 let bvh = Bvh::new(&pos, &asset.indices);
@@ -900,6 +911,7 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
         entry.insert("events".into(), json!(ev));
         entry.insert("frames".into(), json!(review_moments(c, frames).count()));
         entry.insert("sampleIntervals".into(), json!(frames));
+        if capture && declared_only {entry.insert("denseObservedTimes".into(),json!(observed));}
         out.insert(c.name.clone(), Value::Object(entry));
     }
     json!({"clips": out, "note": "joint: folding into a part near the joint they share (expected at a bend). fused: folding into a farther part it shares skin with at rest (the rest pose fuses them: give clearance, or, for an upper limb enclosed in the body, rig its skin: describe --part chain). collision: entering a part it did not touch at rest (fix the motion). ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area; separatedSampleSeconds estimates time with at least 0.5% affected area on a distinct region pair with no mesh edge joining them at rest. Same-region collisions group by bone pair, and depth uses the deepest qualifying bone group when one exists."})

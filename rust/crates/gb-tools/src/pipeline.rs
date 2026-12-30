@@ -111,6 +111,16 @@ pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
 }
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
+    build_asset_impl(recipe, opts, false)
+}
+
+/// Internal clay-coloured GLB for inspection, using exactly the delivered LOD
+/// geometry, rig, and clips. No texture bake or unrelated delivery reports.
+pub(crate) fn build_review_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
+    build_asset_impl(recipe, opts, true)
+}
+
+fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool) -> Result<BuildResult> {
     validate_texture_padding(opts)?;
     let t0 = std::time::Instant::now();
     let rows = crate::touches::rows(recipe);
@@ -135,23 +145,27 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         }
     }
     let t_repair = std::time::Instant::now();
-    if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
-        asset.report["sculpt"]["repair"] = repair;
+    if !review_geometry {
+        if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
+            asset.report["sculpt"]["repair"] = repair;
+        }
     }
     let sculpt_repair_ms = t_repair.elapsed().as_millis() as u64;
-    if recipe.0.get("anatomy").is_some() {
+    if !review_geometry && recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
     }
     // Range of motion first: every joint bent, side-bent and twisted on the
     // skin as built, before any clip is made from it.
     let t_rom = std::time::Instant::now();
-    let still = crate::checks::still(recipe);
-    let rom = opts.checks.result("bend", &crate::checks::shape_key(&asset, recipe), || {
-        let (_, _, mut rom) = crate::rom::sweep(&asset, &still, &crate::diag::appendages(&still, &asset));
-        rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
-        Ok(rom)
-    })?;
+    let rom = if review_geometry { None } else {
+        let still = crate::checks::still(recipe);
+        opts.checks.result("bend", &crate::checks::shape_key(&asset, recipe), || {
+            let (_, _, mut rom) = crate::rom::sweep(&asset, &still, &crate::diag::appendages(&still, &asset));
+            rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
+            Ok(rom)
+        })?
+    };
     let rom_ms = t_rom.elapsed().as_millis() as u64;
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
@@ -170,16 +184,16 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // Membranes on the unscaled skin, at rest and through every clip,
     // reported in metres.
     let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
-    let membranes = crate::membranes::report(&asset, &clips, voxel, s);
+    let membranes = if review_geometry { Value::Null } else { crate::membranes::report(&asset, &clips, voxel, s) };
     let ground_units = asset.ground;
     // Design proportions on the delivered build itself, before export scaling.
-    let rest_proportions = crate::diag::proportions(&asset);
-    let joint_contract=crate::behavior::limits::export_contract(&asset,&joint_table,recipe,s)?;
+    let rest_proportions = if review_geometry { Value::Null } else { crate::diag::proportions(&asset) };
+    let joint_contract=if review_geometry { Value::Null } else { crate::behavior::limits::export_contract(&asset,&joint_table,recipe,s)? };
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let socket_meta = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
     let sockets = socket_meta.sockets;
-    let collision = gb_game::collision_shapes(&asset, recipe);
+    let collision = if review_geometry { Value::Null } else { gb_game::collision_shapes(&asset, recipe) };
 
     let mut clip_meta = Map::new();
     let mut out_clips = vec![];
@@ -244,38 +258,49 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
         let (mut lods, atlas) = lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)?;
         let mut split = vec![];
-        for l in &mut lods {
-            let (t, sc) = gb_game::mikk_tangents(&l.positions, &l.normals, &l.uvs, &l.indices);
-            l.tangents = t;
-            split.push(sc);
+        if !review_geometry {
+            for l in &mut lods {
+                let (t, sc) = gb_game::mikk_tangents(&l.positions, &l.normals, &l.uvs, &l.indices);
+                l.tangents = t;
+                split.push(sc);
+            }
         }
         let t_lod = tl.elapsed().as_millis() as u64;
-        let tb = std::time::Instant::now();
-        let surface = bake::surfaces(&asset);
-        let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-        let maps = bake::bake_maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut());
-        let t_bake = tb.elapsed().as_millis() as u64;
-        let tex = |kind: &str| format!("{name}_{kind}");
-        let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
-        let kinds = [("basecolor", &bc), ("normal", &nm), ("orm", &orm)];
-        let leaves = crate::portable_name::names(&kinds.map(|(kind, _)| tex(kind)), ".png", 255);
-        for ((kind, bytes), leaf) in kinds.into_iter().zip(leaves) {
-            texture_files.insert(kind, leaf.clone());
-            textures.insert(leaf, bytes.clone());
-        }
         let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3})).collect();
-        let mut tex_report = json!({"size": maps.size});
-        for (k, v) in maps.stats.as_object().unwrap() { tex_report[k] = v.clone(); }
-        game_report = json!({"lods": summary, "atlas": atlas.info, "texture": tex_report, "splitTangents": split, "timings": {"lod": t_lod, "unwrap": atlas.unwrap_ms, "bake": t_bake}});
-        if let Some(c) = &coat { game_report["material"] = c.report.clone(); }
-        game_report["deformedContacts"] = json!(gb_game::contacts::measure(&asset, &lods, &out_clips));
+        let material = if review_geometry {
+            // Keep the atlas/seams and all three LODs above: they affect the actual
+            // exported vertices and indices. Only the appearance is replaced.
+            gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 }
+        } else {
+            let tb = std::time::Instant::now();
+            let surface = bake::surfaces(&asset);
+            let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
+            let maps = bake::bake_maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut());
+            let t_bake = tb.elapsed().as_millis() as u64;
+            let tex = |kind: &str| format!("{name}_{kind}");
+            let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
+            let kinds = [("basecolor", &bc), ("normal", &nm), ("orm", &orm)];
+            let leaves = crate::portable_name::names(&kinds.map(|(kind, _)| tex(kind)), ".png", 255);
+            for ((kind, bytes), leaf) in kinds.into_iter().zip(leaves) {
+                texture_files.insert(kind, leaf.clone());
+                textures.insert(leaf, bytes.clone());
+            }
+            let mut tex_report = json!({"size": maps.size});
+            for (k, v) in maps.stats.as_object().unwrap() { tex_report[k] = v.clone(); }
+            game_report = json!({"lods": summary, "atlas": atlas.info, "texture": tex_report, "splitTangents": split, "timings": {"lod": t_lod, "unwrap": atlas.unwrap_ms, "bake": t_bake}});
+            if let Some(c) = &coat { game_report["material"] = c.report.clone(); }
+            game_report["deformedContacts"] = json!(gb_game::contacts::measure(&asset, &lods, &out_clips));
+            gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }
+        };
         let meshes = lods.iter().enumerate().map(|(i, l)| gl::MeshData {
-            name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: Some(l.uvs.clone()),
-            tangents: Some(l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(), colors: None,
+            name: format!("{name}_LOD{i}"), positions: l.positions.clone(), normals: l.normals.clone(), uvs: (!review_geometry).then(||l.uvs.clone()),
+            tangents: (!review_geometry).then(||l.tangents.clone()), joints: l.skin_index.clone(), weights: l.skin_weight.clone(), indices: l.indices.clone(),
+            // Source indices include UV seam copies and are retained at every tier.
+            colors: review_geometry.then(|| l.source.iter().flat_map(|&v| asset.colors[3*v as usize..3*v as usize+3].iter().copied()).collect()),
             regions: regions_of(&asset, Some(&l.source)), targets: targets_of(&asset, Some(&l.source)), object: None,
         }).collect();
         // What each level has left of the rings, which it may not have had room for.
-        if !asset.rings.on.is_empty() {
+        if !review_geometry && !asset.rings.on.is_empty() {
             let bones: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
             for row in asset.report["skinRings"].as_array_mut().unwrap().iter_mut().filter(|r| r["rings"] != 0) {
                 let bone = bones.iter().position(|b| row["bone"] == b.as_str()).unwrap();
@@ -283,31 +308,36 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
             }
         }
         lods_out = lods;
-        (meshes, gl::Material::Textured { name: format!("{name} Clay"), base_color: (tex("basecolor"), bc), normal: (tex("normal"), nm), orm: (tex("orm"), orm) }, json!(summary))
+        (meshes, material, json!(summary))
     };
 
-    // Connections on the exported meshes (scaled units), every LOD.
-    let connection_views: Vec<crate::connections::View> = if opts.dense {
-        regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
-            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
-    } else {
-        lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
-            name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
-    };
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
-    let layers = crate::connections::layers(&asset, &connection_views, &clips, seat);
-    let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
-    if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
-    if let Some(v) = connection_views.first() {
-        for c in &mut clips {
-            let gaps: Vec<Option<f64>> = c.report["holds"].as_array().into_iter().flatten().map(|h| crate::connections::grip_gap(&asset, v, c, h)).collect();
-            for (i, g) in gaps.into_iter().enumerate() { if let Some(g) = g { c.report["holds"][i]["surfaceGapM"] = json!(r(g, 4)); } }
+    let (layers, connections, buried) = if review_geometry {
+        (Value::Null, Value::Null, None)
+    } else {
+        // Connections on the exported meshes (scaled units), every LOD.
+        let connection_views: Vec<crate::connections::View> = if opts.dense {
+            regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
+                skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
+        } else {
+            lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
+                name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
+        };
+        let layers = crate::connections::layers(&asset, &connection_views, &clips, seat);
+        let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+        if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
+        if let Some(v) = connection_views.first() {
+            for c in &mut clips {
+                let gaps: Vec<Option<f64>> = c.report["holds"].as_array().into_iter().flatten().map(|h| crate::connections::grip_gap(&asset, v, c, h)).collect();
+                for (i, g) in gaps.into_iter().enumerate() { if let Some(g) = g { c.report["holds"][i]["surfaceGapM"] = json!(r(g, 4)); } }
+            }
         }
-    }
-    let buried = connection_views.first().filter(|_| !asset.layout.mesh_region.is_empty()).map(|v| crate::connections::buried(&asset, v, &clips));
-    drop(connection_views);
+        let buried = connection_views.first().filter(|_| !asset.layout.mesh_region.is_empty()).map(|v| crate::connections::buried(&asset, v, &clips));
+        drop(connection_views);
+        (layers, connections, buried)
+    };
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
-    let material_info = if opts.dense { json!({"vertexColors": true}) } else {
+    let material_info = if opts.dense || review_geometry { json!({"vertexColors": true}) } else {
         json!({"baseColor": texture_files["basecolor"], "normal": texture_files["normal"], "orm": texture_files["orm"],
                "textureSize": opts.texture, "normalConvention": "glTF / OpenGL (+Y green)", "ormChannels": "R occlusion, G roughness, B metalness"})
     };
@@ -341,7 +371,7 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
     // The bones that carry limbs whose root glides. Their keys are where the glide puts them.
     let glides: Map<String, Value> = asset.layout.glides.iter().map(|g| (g.bone.clone(), json!({"carriedBy": g.carrier, "over": g.on, "rangeM": g.range.map(|x| x.map(|d| r(d * s, 6)))}))).collect();
     if !glides.is_empty() { sidecar["glides"] = json!(glides); }
-    if opts.dense || recipe.get("rig")["exportMetadata"]==true {
+    if !review_geometry && (opts.dense || recipe.get("rig")["exportMetadata"]==true) {
         sidecar["rigJson"]=json!(serde_json::to_string(&crate::resolve::metadata(recipe,&asset,s)?)?);
     }
     let t_export = std::time::Instant::now();
@@ -351,6 +381,13 @@ pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> 
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
     let glb = doc.to_glb()?;
+    if review_geometry {
+        // The shared overlap loader preflights geometry itself. Do not run a
+        // second independent validation or write a delivery report for this
+        // internal file; the normal public build still does both.
+        let report = json!({"metersPerUnit": s, "timings": {"build": t0.elapsed().as_millis() as u64}});
+        return Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out });
+    }
     // Keep the existing portable validator filename.
     let validation_name = crate::portable_name::names(&[name.clone()], ".glb", 210).remove(0);
     let validation = crate::validate::validate_bytes(&glb, &validation_name);

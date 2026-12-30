@@ -290,9 +290,21 @@ impl Inspection {
         }
         // When both witnesses are on the very same region/bone, name the
         // actual two triangle patches, rather than pretend there are two parts.
-        if same {for k in 0..2 {if let Some(s)=spots[k] {
-            for &v in &mesh.indices[s.face*3..s.face*3+3] {colors[v as usize]=k;}
-        }}}
+        // One bone's skin folding into itself has no second part to color.
+        // Split that skin between the two places, by which is nearer at rest.
+        if let (true,[Some(a),Some(b)])=(same,spots) {
+            if bones[0]==bones[1] {
+                let near=[a,b].map(|s|l.mesh.at(&l.mesh.rest,s));
+                for (v,c) in colors.iter_mut().enumerate() {
+                    if Some(lead(&l.joints[v],&l.weights[v]))!=bones[0] || !sides[0].parts.contains(&l.own[v]) {continue}
+                    let p=[0,1,2].map(|i|l.mesh.rest[3*v+i] as f64);
+                    *c=(len(sub(p,near[1]))<len(sub(p,near[0]))) as usize;
+                }
+            }
+            for (k,s) in [a,b].into_iter().enumerate() {
+                for &v in &mesh.indices[s.face*3..s.face*3+3] {colors[v as usize]=k;}
+            }
+        }
         Ok(Picture {mesh,colors,points,probes,out:j::v3(&event["out"]).filter(|d|len(*d)>1e-9)})
     }
 }

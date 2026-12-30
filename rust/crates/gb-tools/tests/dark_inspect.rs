@@ -25,7 +25,8 @@ fn dark_head_collision_colors_both_parts() {
         body["expectations"]["clips"]=json!(["act"]);
         let recipe=Recipe::from_value(body).unwrap();
         let dir=std::env::temp_dir().join(format!("gb-dark-head-picture-{dark}-{}",std::process::id()));
-        let report=gb_tools::inspect::inspect(&recipe,&dir,None,12).unwrap();
+        gb_tools::inspect::inspect(&recipe,&dir,None,12).unwrap();
+        let report:Value=serde_json::from_slice(&std::fs::read(dir.join("inspect.json")).unwrap()).unwrap();
         let event=report["events"].as_array().unwrap().iter().find(|e|
             e["metric"]=="exported touch maximum" &&
             e["group"]==json!(["body","head"]))

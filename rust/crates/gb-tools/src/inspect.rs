@@ -52,8 +52,12 @@ fn review_rows(
     blockers.sort_by(|a, b| overrun(b).total_cmp(&overrun(a)));
     blockers.truncate(top);
     let remaining = top - blockers.len();
+    // A note never takes the picture of a warning.
+    let warnings = |rows: &[strain::Finding]| rows.iter().filter(|r| r.flag["severity"] == "warning").count();
     let quota = (remaining / 2)
         .max(remaining.saturating_sub(clipping.len()))
+        .max(remaining.saturating_sub(warnings(&clipping)).min(warnings(&patches)))
+        .min(remaining - warnings(&clipping).min(remaining - warnings(&patches).min(remaining / 2)))
         .min(patches.len());
     let mut rows: Vec<_> = clipping.into_iter().take(remaining - quota).collect();
     rows.extend(patches.into_iter().take(quota));
@@ -176,7 +180,8 @@ pub fn inspect(
             let metric=if e["estimate"].is_string() { "ESTIMATE" } else { "" };
             let headline=format!("#{} LOD{} {:.4}s {:.1}mm {} {}",i+1,lod,time,e["depth"].as_f64().unwrap()*1000.,metric,e["clip"].as_str().unwrap_or(""));
             tiles.push((label(&headline),whole));
-            tiles.push((label(&format!("{} / {}",e["between"][0].as_str().unwrap_or(""),e["between"][1].as_str().unwrap_or(""))),detail));
+            tiles.push((label(&if e["between"][0]==e["between"][1] { if e["bone"]==e["into"] { format!("{} INTO ITSELF",e["bone"].as_str().unwrap_or("")) } else { format!("{} / {}",e["bone"].as_str().unwrap_or(""),e["into"].as_str().unwrap_or("")) } }
+                else { format!("{} / {}",e["between"][0].as_str().unwrap_or(""),e["between"][1].as_str().unwrap_or("")) }),detail));
             if let Some(at)=at {e["at"]=json!(at);}
             buried_marks|=!pic.points.is_empty();
             e["row"]=json!(i+1);
@@ -274,7 +279,12 @@ pub fn inspect(
         out.join("inspect.json"),
         crate::jsfmt::pretty(&saved) + "\n",
     )?;
-    Ok(result)
+    // The exact skin points are in inspect.json. Print one line for each finding.
+    let mut printed = result;
+    printed["overlapFindings"] = printed["overlapFindings"].as_array().unwrap().iter()
+        .map(|f| json!({"severity": f["severity"], "look": f["look"]})).collect();
+    crate::cmd::without_witnesses(&mut printed["events"]);
+    Ok(printed)
 }
 
 // Presentation only: select a revealing camera using the touch direction
@@ -525,7 +535,7 @@ mod tests {
     #[test]
     fn deformation_does_not_fill_the_sheet_when_clipping_is_present() {
         for top in [1, 4] {
-            let clipping = vec![json!({"depthOfHeight":0.1}); 6];
+            let clipping = vec![json!({"depthOfHeight":0.1,"severity":"warning"}); 6];
             let patches = (0..6)
                 .map(|_| strain::Finding {
                     flag: json!({"restAreaShare":0.01,"severity":"warning"}),
@@ -649,6 +659,29 @@ mod tests {
             assert_eq!(pixels_for(&a,[255,241,95])+pixels_for(&b,[255,241,95]),0);
         }
         assert!(lower,"test must actually draw a named lower tier");
+    }
+
+    #[test]
+    fn same_bone_fold_colors_skin_beyond_witness_triangles() {
+        let mut body=crate::bodies::walker("self fold picture");
+        body["limbs"][0]["articulation"]["each"]["cone"]=json!(180);
+        let recipe=seeded(body,false,"bone:fore_lower_L.rotation",
+            json!([[0,0,0,0],[0.5,-150,0,0],[1,-150,0,0]]));
+        let res=crate::pipeline::build_review_asset(&recipe,&crate::BuildOptions{checks:crate::checks::Plan::none(),..Default::default()}).unwrap();
+        let voxel=res.asset.report["voxel"].as_f64().unwrap()*res.report["metersPerUnit"].as_f64().unwrap();
+        let actual=crate::touches::overlap_review::inspect(&res.glb,&recipe,&res.clips,voxel).unwrap();
+        let mut event=actual.rows["act"]["events"].as_array().unwrap().iter()
+            .find(|e|e["bone"]==e["into"] && e["between"][0]==e["between"][1])
+            .expect("the stock elbow really folds into the same bone's skin").clone();
+        event["clip"]=json!("act");
+        let pic=actual.picture(&event).unwrap();
+        assert_eq!(pic.points.len(),2);
+        for side in [0,1] {
+            let n=pic.colors.iter().filter(|&&c|c==side).count();
+            // Previously only the three corners of each witness triangle
+            // were colored for same-bone folds, obscuring the actual skin.
+            assert!(n>3,"same-bone side {side} must color real skin beyond the triangle: {n}");
+        }
     }
 
     #[test]

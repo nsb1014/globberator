@@ -308,7 +308,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
 /// measurements and gates used to make it) keeps all the original data.
 // Preserve evidence in the saved report; do not repeat all detail-tier
 // witnesses in a command's printed JSON.
-fn without_witnesses(v: &mut Value) {
+pub(crate) fn without_witnesses(v: &mut Value) {
     match v {
         Value::Object(o) => {
             o.shift_remove("witnesses");

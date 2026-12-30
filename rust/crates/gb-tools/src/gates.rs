@@ -679,6 +679,17 @@ fn shallow_but_broad_sustained_contact_is_advisory_warning() {
     assert!(flags.iter().all(|f|f["blocking"]==false));
 }
 
+#[cfg(test)]
+#[test]
+fn clipping_severity_then_depth_orders_review() {
+    let event=|d,wide|json!({"kind":"collision","depthOfHeight":d,
+        "broadSampleSeconds":if wide {0.2} else {0.},"broadSampleShare":if wide {0.2} else {0.}});
+    let flags=clipping_flags(&json!({"clips":{"a":{"events":[event(0.01,true),event(0.02,false),event(0.08,false)]},
+        "b":{"events":[event(0.04,false),event(0.03,false)]}}}));
+    let ordered:Vec<_>=flags.iter().map(|f|(f["severity"].as_str().unwrap(),f["depthOfHeight"].as_f64().unwrap())).collect();
+    assert_eq!(ordered,[("warning",0.08),("warning",0.01),("info",0.04),("info",0.03),("info",0.02)]);
+}
+
 /// Flags from `diag::clipping`: advisory collision or ground findings, with
 /// the clip and actual representative bone and time to render.
 pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
@@ -708,6 +719,10 @@ pub fn clipping_flags(clipping: &Value) -> Vec<Value> {
             flags.push(f);
         }
     }
+    // Worst first, for the report and for the pictures alike.
+    let rank = |f: &Value| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 };
+    let depth = |f: &Value| f["depthOfHeight"].as_f64().unwrap_or(0.);
+    flags.sort_by(|a, b| rank(a).cmp(&rank(b)).then(depth(b).total_cmp(&depth(a))));
     flags
 }
 

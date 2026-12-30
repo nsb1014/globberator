@@ -45,7 +45,13 @@ fn paired(dir: &Path, r: &Value) -> (Value, Value, GlbAsset) {
         "same findings, including every field and importance order, regardless of the picture budget");
     // Command JSON uses jsfmt's number normalization (e.g. 1.0 -> 1).
     let printed:Value=serde_json::from_str(&gb_tools::jsfmt::pretty(&result)).unwrap();
-    assert_eq!(printed["overlapFindings"],inspect["overlapFindings"]);
+    let summaries: Vec<_>=expected.iter().map(|f|json!({"severity":f["severity"],"look":f["look"]})).collect();
+    assert_eq!(printed["overlapFindings"],json!(summaries));
+    assert!(!gb_tools::jsfmt::pretty(&printed).contains("\"witnesses\""));
+    assert!(!gb_tools::jsfmt::pretty(&printed).contains("\"places\""));
+    assert!(expected.windows(2).all(|pair| pair[0]["severity"]!=pair[1]["severity"] ||
+        pair[0]["depthOfHeight"].as_f64().unwrap()>=pair[1]["depthOfHeight"].as_f64().unwrap()),
+        "equal severity overlap findings must be deepest first");
     let drawn:Vec<_>=inspect["events"].as_array().unwrap().iter().filter(|v|ordinary(v)).map(|e| {
         let mut v=e.clone();
         v.as_object_mut().unwrap().shift_remove("row");
@@ -169,5 +175,48 @@ fn an_intended_press_is_not_an_inspect_fault() {
     let (inspect,_,_)=paired(&dir,&r);
     assert!(!inspect["overlapFindings"].as_array().unwrap().iter().any(|f|f["between"]==json!(["body","fore_R"])));
     assert!(!inspect["events"].as_array().unwrap().iter().any(|f|ordinary(f)&&f["between"]==json!(["body","fore_R"])));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn stock_walk_warns_before_overlap_notes() {
+    let mut r=bodies::walker("inspect walk priority");
+    r["motion"]["include"]=json!(["walk"]);
+    r["expectations"]["clips"]=json!(["walk"]);
+    let dir=scratch("inspect-walk-priority");
+    let path=dir.join("recipe.json");
+    write_json(&path,&r);
+    let result=cli(&["inspect",path.to_str().unwrap(),"--top","1","--out",dir.join("inspect").to_str().unwrap()]).unwrap();
+    let saved=read_json(&dir.join("inspect/inspect.json"));
+    let findings=saved["overlapFindings"].as_array().unwrap();
+    assert!(!findings.is_empty() && findings.iter().all(|f|f["severity"]=="info"),"must have real overlap notes but no overlap warnings: {findings:?}");
+    assert_eq!(result["events"].as_array().unwrap().len(),1);
+    let event=&saved["events"][0];
+    assert_eq!(event["severity"],"warning","a note may not displace a real strain warning");
+    assert!(matches!(event["kind"].as_str(),Some("compression"|"stretch")),"expected a real strain warning: {event}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn one_bone_folding_into_itself_colors_both_sides() {
+    let mut r=bodies::walker("inspect elbow self fold");
+    r["limbs"][0]["articulation"]["each"]["cone"]=json!(180);
+    r["motion"]=json!({"fps":30,"include":["reverse"],"clips":{
+        "reverse":clip("fore_lower_L",json!([[0,0,0,0],[0.5,-150,0,0],[1,-150,0,0]]))
+    }});
+    r["expectations"]["clips"]=json!(["reverse"]);
+    let dir=scratch("inspect-one-bone-fold");
+    let (inspect,_,glb)=paired(&dir,&r);
+    let event=inspect["events"].as_array().unwrap().iter().find(|e|ordinary(e) && e["bone"]==e["into"] && e["between"][0]==e["between"][1])
+        .expect("a real exported same-region same-bone self fold must be drawn");
+    witness(&glb,event["clip"].as_str().unwrap(),event);
+    picture(&dir,event);
+    let (w,_,pixels)=Image::load_png(&std::fs::read(dir.join("inspect/inspect.png")).unwrap()).unwrap();
+    let y=28+(event["row"].as_u64().unwrap() as usize-1)*360;
+    let colors:Vec<_>=(y..y+360).flat_map(|row|pixels[(row*w+540)*4..(row*w+w)*4].iter().copied()).collect();
+    let orange=colors.chunks_exact(4).filter(|p|p[..3]!=[255,241,95] && p[0]>100 && p[0]>p[2].saturating_add(75) && p[1]>p[2].saturating_add(25)).count();
+    let blue=colors.chunks_exact(4).filter(|p|p[2]>100 && p[2]>p[0].saturating_add(65) && p[1]>p[0].saturating_add(25)).count();
+    assert!(orange>150 && blue>150,"color the two actual skin patches, not merely the witness triangle or ring: {orange}, {blue}");
     std::fs::remove_dir_all(dir).unwrap();
 }

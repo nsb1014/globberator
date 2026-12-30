@@ -31,7 +31,7 @@ revision; `--project DIR` selects another project. No upload.
 
 `reference list` shows snapshots and the active one; `reference use NAME`
 switches or `reference use none` disables comparison. `keep` fixes the
-active choice, or explicit `--standard NAME`, at keep time.
+active choice, or explicit `--standard NAME`, at keep time. Only the explicitly requested standard is drawn.
 
 In `kept`, `files.standard` compares approved (left) and new (right)
 LOD0, framed separately: check sizes in the sidecar. Its version folder

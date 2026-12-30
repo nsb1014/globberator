@@ -174,7 +174,7 @@ Ops may roughly double build time. The maintainer-only `--sculpt dense` uses a s
 
 ## Repair checks
 
-Each build is compared with one that has no sculpting. `check` and `keep` fail on what
+The build records repair observations against one with no sculpting. A requested pieces diagnostic fails on what
 is in this table, and `report.sculpt.repair` has the details. An op's reach is its mask,
 its falloff and three voxels more.
 

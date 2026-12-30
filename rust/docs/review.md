@@ -2,7 +2,7 @@
 
 While editing, use `try` without checks and look at the changed feature on its host.
 If a diagnostic will help, select the checks that fit what changed; see `check`.
-The final kept export needs full checks and visual review.
+The final kept export needs visual review; diagnostics are optional.
 
 **Checks find broken files. They don't say the creature fits the brief or looks
 good.** Only looking does.
@@ -11,13 +11,13 @@ good.** Only looking does.
 
 1. Edit and look with `try` until nothing you can still improve matters to the brief.
    You don't need to compare or check every edit.
-2. Run every check on that version, with `globberator keep`.
+2. Save the version with `globberator keep`; choose a named diagnostic only if it helps resolve a question.
 3. If you change anything after that, go back to step 1.
-4. Deliver the files that were checked, with `globberator kept RECIPE --deliver DIR`.
+4. Deliver the exact saved files, with `globberator kept RECIPE --deliver DIR`.
    Don't build them again.
 
 Ask the person when a problem that matters is left and you can't settle it, when more
-edits no longer help, or to accept a check that fails. Don't ask about every edit.
+edits no longer help, or when a measured problem matters to the brief. Don't ask about every edit.
 
 ## Look at it
 
@@ -38,9 +38,10 @@ Compare a finding with the reference before you act on it. Note the ones you lea
 
 | Need | Command |
 | --- | --- |
-| Check a version while you go on editing | `globberator keep RECIPE --note TEXT`, then `globberator kept RECIPE` |
+| Save a version | `globberator keep RECIPE --note TEXT` |
+| Ask a diagnostic about that saved file | `globberator keep RECIPE --check ground,overlap` |
 | Go back, or turn a version down | `globberator kept RECIPE --id N --restore`, or `--reject --note TEXT` |
-| Hold every version to reference views | `globberator keep RECIPE --references MANIFEST.json`, once. See `reference-compare` |
+| Compare a version to reference views | `globberator keep RECIPE --references MANIFEST.json`; ask again for the next comparison. See `reference-compare` |
 
 See `keep`.
 

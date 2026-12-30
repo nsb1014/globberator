@@ -1,7 +1,7 @@
 //! The five hard gates (pass/fail: a working file), flags (quality findings
 //! to review unless a declared limit is violated) and diagnostics (numbers,
 //! no thresholds). Gates are measured on the exported GLB as an engine loads it.
-//!   1. valid GLB   2. requested clips exist and loop   3. planted feet neither
+//!   1. valid GLB   2. requested clips exist and loop endpoints match   3. planted feet neither
 //!   slide nor sink; whole-mesh ground and declared limits   4. no detached or missing geometry   5. deterministic build, when asked
 use anyhow::{ensure, Result};
 mod floor;
@@ -90,7 +90,7 @@ fn clips_gate_for(glb: &GlbAsset, expected: &[String], tol: f64, only: Option<&s
         if let Some((by, mesh, name)) = shape { row["shapeGap"] = json!(round_dp(by, 6)); row["shapeGapMesh"] = json!(mesh); row["shapeGapShape"] = json!(name); }
         loops.insert(n.clone(), row);
     }
-    Ok(gate("clips exist and loop", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol,
+    Ok(gate("clips exist and loop endpoints match", ok, json!({"expected": expected, "missing": missing, "clips": loops, "tolerance": tol,
         "orientationToleranceDegrees":ORIENTATION_TOLERANCE_DEGREES,"axisScaleTolerance":SCALE_TOLERANCE})))
 }
 
@@ -508,7 +508,7 @@ fn run(glb_bytes: &[u8], loaded: std::result::Result<&GlbAsset,&anyhow::Error>, 
     let required_sockets = loaded.map(socket_findings).unwrap_or_default();
     gates.push(gate("valid GLB", errors == 0 && loaded.is_ok() && required_sockets.is_empty(), json!({"validator": validation["validator"], "errors": errors, "warnings": validation["warnings"], "messages": validation["messages"], "imports": loaded.as_ref().err().map(|e| e.to_string()).unwrap_or_else(|| "ok".into()), "findings": required_sockets})));
     let valid_asset = loaded.ok().filter(|_| errors == 0);
-    if let Some(glb) = valid_asset {
+    if let Some(glb) = valid_asset.filter(|_| !only.is_empty()) {
         let h = height(glb)?;
         if only.contains(&"clips") { gates.push(clips_gate(glb, expected, h * 1e-3)?); }
         if only.contains(&"ground") {
@@ -570,10 +570,10 @@ fn run(glb_bytes: &[u8], loaded: std::result::Result<&GlbAsset,&anyhow::Error>, 
     }
     let joint_limits=valid_asset.filter(|_|only.contains(&"clips"))
         .map(|g|supplied_limits.cloned().unwrap_or_else(||crate::behavior::limits::measure(g,recipe,None)));
-    let behavior=valid_asset.zip(recipe).zip(joint_limits.as_ref())
-        .map(|((g,r),l)|crate::behavior::report_with_limits(g,r,l)).transpose()?;
+    let behavior=valid_asset.zip(recipe).filter(|_|only.contains(&"clips")||only.contains(&"ground"))
+        .map(|(g,r)|crate::behavior::report_selected(g,r,joint_limits.as_ref().unwrap_or(&Value::Null),only.contains(&"clips"),only.contains(&"ground"))).transpose()?;
     if let Some(limits)=&joint_limits {
-        if let Some(gate)=gates.iter_mut().find(|g|g["gate"]=="clips exist and loop"){
+        if let Some(gate)=gates.iter_mut().find(|g|g["gate"]=="clips exist and loop endpoints match"){
             let failures:Vec<_>=limits["clips"].as_object().into_iter().flat_map(|c|c.values())
                 .flat_map(|c|j::arr(c,"rows")).filter(|r|r["blocking"]==true).collect();
             if limits["blocking"]==true {gate["pass"]=json!(false);}

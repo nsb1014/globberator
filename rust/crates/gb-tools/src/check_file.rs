@@ -171,7 +171,7 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     let mut result = crate::gates::check_file_with_limits(&bytes, &promised, &absent, &validation,limits.as_ref())?;
     let blocked: Vec<&String> = wanted.iter().filter(|n| unplayed.iter().any(|u| u["clip"] == json!(n))).collect();
     // An invalid file is judged on that alone, so it has no gate for clips.
-    let fail = result["gates"].as_array_mut().into_iter().flatten().find(|g| g["gate"] == "clips exist and loop").map(|g| {
+    let fail = result["gates"].as_array_mut().into_iter().flatten().find(|g| g["gate"] == "clips exist and loop endpoints match").map(|g| {
         g["detail"]["expected"] = json!(expected);
         if !blocked.is_empty() { g["pass"] = json!(false); g["detail"]["unplayable"] = json!(blocked); }
         !blocked.is_empty()

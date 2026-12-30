@@ -111,16 +111,22 @@ pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
 }
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, false)
+    build_asset_impl(recipe, opts, false, None)
 }
 
 /// Internal clay-coloured GLB for inspection, using exactly the delivered LOD
 /// geometry, rig, and clips. No texture bake or unrelated delivery reports.
 pub(crate) fn build_review_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, true)
+    build_asset_impl(recipe, opts, true, None)
 }
 
-fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool) -> Result<BuildResult> {
+/// Reconstruct the dense inputs of diagnostics without tessellating, baking,
+/// exporting, or writing another file. File measurements still read the original GLB.
+pub(crate) fn saved_check_inputs(recipe: &Recipe, opts: &BuildOptions, glb: Vec<u8>, report: Value) -> Result<BuildResult> {
+    build_asset_impl(recipe, opts, false, Some((glb, report)))
+}
+
+fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool, saved: Option<(Vec<u8>, Value)>) -> Result<BuildResult> {
     validate_texture_padding(opts)?;
     let t0 = std::time::Instant::now();
     let rows = crate::touches::rows(recipe);
@@ -145,20 +151,20 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
         }
     }
     let t_repair = std::time::Instant::now();
-    if !review_geometry {
+    if !review_geometry && saved.is_none() {
         if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
             asset.report["sculpt"]["repair"] = repair;
         }
     }
     let sculpt_repair_ms = t_repair.elapsed().as_millis() as u64;
-    if !review_geometry && recipe.0.get("anatomy").is_some() {
+    if !review_geometry && saved.is_none() && recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
     }
     // Range of motion first: every joint bent, side-bent and twisted on the
     // skin as built, before any clip is made from it.
     let t_rom = std::time::Instant::now();
-    let rom = if review_geometry { None } else {
+    let rom = if review_geometry || !opts.checks.wants("bend") { None } else {
         let still = crate::checks::still(recipe);
         opts.checks.result("bend", &crate::checks::shape_key(&asset, recipe), || {
             let (_, _, mut rom) = crate::rom::sweep(&asset, &still, &crate::diag::appendages(&still, &asset));
@@ -184,16 +190,17 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
     // Membranes on the unscaled skin, at rest and through every clip,
     // reported in metres.
     let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
-    let membranes = if review_geometry { Value::Null } else { crate::membranes::report(&asset, &clips, voxel, s) };
+    let membranes = if review_geometry || saved.is_some() { Value::Null } else { crate::membranes::report(&asset, &clips, voxel, s) };
     let ground_units = asset.ground;
     // Design proportions on the delivered build itself, before export scaling.
-    let rest_proportions = if review_geometry { Value::Null } else { crate::diag::proportions(&asset) };
+    let rest_proportions = if review_geometry || saved.is_some() { Value::Null } else { crate::diag::proportions(&asset) };
     let joint_contract=if review_geometry { Value::Null } else { crate::behavior::limits::export_contract(&asset,&joint_table,recipe,s)? };
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let socket_meta = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
+    crate::deformations::Rules::read(recipe, &asset, &clips, !opts.anim || opts.clips.is_some(), s, 1.)?;
     let sockets = socket_meta.sockets;
-    let collision = if review_geometry { Value::Null } else { gb_game::collision_shapes(&asset, recipe) };
+    let collision = if review_geometry || saved.is_some() { Value::Null } else { gb_game::collision_shapes(&asset, recipe) };
 
     let mut clip_meta = Map::new();
     let mut out_clips = vec![];
@@ -225,6 +232,10 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
         out_clips.push(out);
     }
 
+    if let Some((glb, mut report)) = saved {
+        if let Some(rom) = rom { report["rom"] = rom; }
+        return Ok(BuildResult { glb, report, sidecar: Value::Null, textures: BTreeMap::new(), asset, clips: out_clips, lods: vec![] });
+    }
     let name = asset.name.clone();
     let mut textures = BTreeMap::new();
     let mut texture_files = BTreeMap::new();

@@ -152,7 +152,7 @@ fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
             assert_eq!(v["pass"], !required, "{v}");
             let gates = v["gates"].as_array().unwrap();
             assert_eq!((&gates[0]["gate"], &gates[0]["pass"]), (&json!("valid GLB"), &json!(true)));
-            let clips = gates.iter().find(|g| g["gate"] == "clips exist and loop").unwrap();
+            let clips = gates.iter().find(|g| g["gate"] == "clips exist and loop endpoints match").unwrap();
             assert_eq!(clips["pass"], !required, "{v}");
             if required { assert_eq!(clips["detail"]["unplayable"], json!(["smile"])); }
             else { assert!(clips["detail"]["unplayable"].is_null(), "{v}"); }

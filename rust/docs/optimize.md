@@ -82,4 +82,4 @@ recipe you started with may win.
 
 Review the resulting candidate against your project references. A change
 that reduces clipping can also reduce motion or hide a feature. Inspect the
-affected joints and clips, then run the full delivery checks before accepting.
+affected joints and clips, then run whichever focused diagnostics help settle the remaining questions.

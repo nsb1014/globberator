@@ -385,6 +385,9 @@ pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
     report_with_limits(glb,recipe,&joint_limits)
 }
 pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value)->Result<Value>{
+    report_selected(glb,recipe,joint_limits,true,true)
+}
+pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, motion:bool, on_ground:bool)->Result<Value>{
     let mut clips = serde_json::Map::new();
     let mut spine: Vec<_> = gb_core::json::arr(recipe.get("rig"), "spine")
         .iter()
@@ -445,7 +448,7 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
     feet.retain(|f| !missing.iter().any(|m| m.key == f.key));
     let animations = gb_core::json::arr(&glb.glb.json, "animations");
     let has_support_schedule = |anim: &Value| anim["extras"]["globberator"]["supportSchedule"].is_object();
-    let mass_center = if missing.is_empty() && !feet.is_empty() && animations.iter().any(has_support_schedule) {
+    let mass_center = if on_ground && missing.is_empty() && !feet.is_empty() && animations.iter().any(has_support_schedule) {
         let carrier = names
             .iter()
             .position(|n| n == "pelvis")
@@ -488,7 +491,8 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
             has_support_schedule(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
         let meta = &anim["extras"]["globberator"];
         let looping = meta["loop"] != false;
-        let mut report = measure(&names, &frames, d, &spine, looping, length);
+        let mut report = if motion { measure(&names, &frames, d, &spine, looping, length) } else { json!({"findings":[]}) };
+        if motion {
         motion_axes(
             &transforms,
             &names,
@@ -506,6 +510,8 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
         report["jointLimits"] = json!(limits);
         report["jointLimitStatus"] = joint_limits["clips"][name]["status"].clone();
         chain_motion(&resolved, &names, &frames, d / n as f64, &mut report);
+        }
+        if on_ground {
         let mut ground = ground::report(
             meta,
             &rest,
@@ -538,6 +544,7 @@ pub(crate) fn report_with_limits(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Valu
             ground.as_object_mut().unwrap().remove("findings");
         }
         report["ground"] = ground;
+        } else { report["ground"] = json!({"status":"not run","reason":"run ground"}); }
         report["sampling"] = json!({"samples": n + 1, "keys": keys.len(), "keysBetweenSamples": missed});
         for finding in report["findings"].as_array_mut().unwrap() {
             finding["clip"] = json!(name);

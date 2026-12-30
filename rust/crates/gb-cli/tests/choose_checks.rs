@@ -270,7 +270,7 @@ fn keeping_an_untested_limit_never_calls_a_previous_failure_fixed() {
         "clip":"nod","bone":b,"kind":"stretch","region":{"center":[0,0,0],"radius":50},"limit":1.0001
     })))});
     std::fs::write(&at,r.to_string()).unwrap();
-    let keep = |more: &[&str]| p.run(&[&["keep","r.json","--wait","--lods","600,300","--texture","64"],more].concat()).unwrap();
+    let keep = |more: &[&str]| p.run(&[&["keep","r.json","--wait","--check","clips,ground,pieces,overlap,stretch,bend","--lods","600,300","--texture","64"],more].concat()).unwrap();
     let failure = |v: &Value| v["failures"].as_array().unwrap().iter()
         .find(|g|g["gate"]=="declared deformations stay in their limits").unwrap().clone();
     let first=keep(&[]);
@@ -279,8 +279,8 @@ fn keeping_an_untested_limit_never_calls_a_previous_failure_fixed() {
     let first=p.run(&["kept","r.json","--id","0001","--override","--note","temporary limit failure"]).unwrap();
     assert_eq!(first["finished"],true);
     let next=keep(&["--clips","sway"]);
-    assert_eq!(next["check"],"failed");
-    assert_eq!(next["finished"],false);
+    assert_eq!(next["check"],"partial");
+    assert_eq!(next["finished"],true);
     assert_eq!(next["against"],first["id"]);
     assert_eq!(next["changes"]["untestedRules"].as_array().unwrap().len(),2);
     assert_eq!(next["changes"]["gates"]["fixed"],json!([]));
@@ -291,9 +291,7 @@ fn keeping_an_untested_limit_never_calls_a_previous_failure_fixed() {
     assert_eq!(untested["status"],"not tested");
     assert!(untested["notTested"].as_array().unwrap().iter().any(|r|
         r.as_str().unwrap().contains("stretch on chest in nod: not tested, build clip nod and run stretch")));
-    assert!(p.run(&["kept","r.json","--deliver","before-override","--no-video"]).is_err());
-    let accepted=p.run(&["kept","r.json","--id","0002","--override","--note","nod left out for this delivery"]).unwrap();
-    assert_eq!(accepted["finished"],true);
+    let accepted=p.run(&["kept","r.json","--deliver","before-override","--no-video"]).unwrap();
     assert_eq!(failure(&accepted),untested);
     let delivery=p.run(&["kept","r.json","--id","0002","--deliver","delivery","--no-video"]).unwrap();
     assert_eq!(failure(&delivery),untested);

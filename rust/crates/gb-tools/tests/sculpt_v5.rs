@@ -385,15 +385,16 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     // Kept, the failing stack is never finished, and the version before it goes back.
     let live = write(&tmp, "live", &slice_swimmer());
     let s = live.to_str().unwrap();
-    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", s, "--wait", "--no-anim", "--lods", "8000", "--project", tmp.to_str().unwrap()]).unwrap() };
+    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", s, "--wait", "--check","clips,ground,pieces,overlap,stretch,bend","--no-anim", "--lods", "8000", "--project", tmp.to_str().unwrap()]).unwrap() };
     let start = keep(&slice_swimmer());
     assert_eq!(start["finished"], true, "{start}");
     let text = std::fs::read(&live).unwrap();
     let bad = keep(&pinched);
-    assert_eq!((&bad["check"], &bad["finished"]), (&json!("failed"), &json!(false)));
+    assert_eq!((&bad["check"], &bad["finished"]), (&json!("failed"), &json!(true)));
     let failed = bad["failures"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
     assert!(failed.to_string().contains("sculpt.topologyChanged"), "{failed}");
-    assert!(cli(&["kept", s, "--deliver", tmp.join("out").to_str().unwrap()]).is_err());
+    let accepted=cli(&["kept", s, "--deliver", tmp.join("out").to_str().unwrap(),"--no-video"]).unwrap();
+    assert_eq!(accepted["check"],"failed");
     cli(&["kept", s, "--id", "0001", "--restore"]).unwrap();
     assert!(std::fs::read(&live).unwrap() == text, "its own bytes come back");
     assert_eq!(keep(&r)["finished"], true);

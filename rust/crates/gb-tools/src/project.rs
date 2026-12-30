@@ -90,13 +90,13 @@ pub fn select(root: &Path, id: &str) -> Result<Value> {
     Ok(json!({"active":dir,"contactSheet":dir.as_ref().map(|p|p.join("sheet.png"))}))
 }
 
-/// Make a standard of a delivery, whose files must still be the ones that were checked.
+/// Make a standard of a delivery, whose files must still be the ones that were saved.
 pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     check_name(id)?;
     ensure!(id != "none", "none is reserved to disable comparisons");
     let mut made = read(&delivery.join(crate::keep::DELIVERY)).context("--dir is the folder that kept RECIPE --deliver wrote")?;
     ensure!(made["format"] == crate::keep::DELIVERY_FORMAT, "{} is not a delivery", delivery.join(crate::keep::DELIVERY).display());
-    ensure!(made["check"] == "passed", "only a version that passed its checks can be a standard");
+    ensure!(made["artifactReady"] == true && made["decision"]["is"]!="rejected", "the delivery has no ready immutable artifact; deliver the saved version again");
     for kind in ["recipe", "glb", "report", "sidecar", "sheet"] { ensure!(made["files"][kind].is_object(), "the delivery has no {kind}; deliver the version again"); }
     let mut files = vec![];
     let mut video = None;
@@ -223,7 +223,7 @@ mod tests {
         gb_core::file_access::create_dir(&src)?;
         assert!(promote(&root, &src, "v1").is_err(), "nothing was delivered");
         let hash = |s: &str| format!("{:x}", Sha256::digest(s.as_bytes()));
-        let made = |check: &str| json!({"format": "globberator.delivery", "check": check, "files": {"glb": {"file": "test.glb", "sha256": hash("snapshot")},
+        let made = |check: &str| json!({"format": "globberator.delivery", "artifactReady":true,"check": check, "files": {"glb": {"file": "test.glb", "sha256": hash("snapshot")},
             "recipe": {"file": "recipe.json", "sha256": hash("{}")}, "report": {"file": "test.report.json", "sha256": hash("{}")},
             "sidecar": {"file": "test.asset.json", "sha256": hash("{}")}, "sheet": {"file": "sheet.png", "sha256": hash("")}}});
         let state = |check: &str| gb_core::file_access::write(src.join("delivery.json"), made(check).to_string());
@@ -236,7 +236,7 @@ mod tests {
         assert!(promote(&root, &src, "v1").is_err(), "the model was changed");
         gb_core::file_access::write(src.join("test.glb"), "snapshot")?;
         state("failed")?;
-        assert!(promote(&root, &src, "v1").is_err());
+        assert!(promote(&root, &src, "previous-failure").is_ok(), "an explicit standard need not pass optional diagnostics");
         state("passed")?;
         assert!(promote(&root, &src, "../bad").is_err());
         // Every part of a delivery has to be there, and it has to be one.
@@ -260,7 +260,7 @@ mod tests {
         select(&root, "none")?;
         assert!(selected(&root, None)?.is_none());
         assert_eq!(selected(&root, Some("v1"))?, Some(pinned));
-        assert_eq!(list(&root)?["references"].as_array().unwrap().len(), 1);
+        assert_eq!(list(&root)?["references"].as_array().unwrap().len(), 2);
         gb_core::file_access::remove_dir_all(dir)?;
         Ok(())
     }

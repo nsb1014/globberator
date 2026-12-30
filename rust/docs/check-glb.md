@@ -13,7 +13,7 @@ globberator check --glb creature.glb --clips idle,walk --out checks
 
 ## Read the result
 
-- **`pass` and `gates`** cover the file's structure, its loops, planted feet and
+- **`pass` and `gates`** cover the file's structure, its loop endpoints (not smooth playback), planted feet and
   ground contact, and pieces that have come loose.
 - **`findings`** are things to look at. They don't fail the check.
 - **`skipped`** lists what needs the recipe, such as clipping between body

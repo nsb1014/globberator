@@ -56,7 +56,10 @@ share them. When you deliver, only what you haven't checked yet runs.
 - `pass` is `null` while some checks have not run, or `false` if one that ran failed.
   `gates.complete` says whether all applicable selectable checks have a result, not
   whether the whole creature has been visually reviewed. With no built clips,
-  overlap and stretch are not applicable. A partial check can't be
+  overlap and stretch are not applicable. Authored deformation limits still
+  say `not tested` for an omitted clip or missing sampler; `pass`
+  is then `null`, `--against` still compares the rest, and `changes.untestedRules`
+  lists them. A partial check can't be
   used with `--against`, passed or failed. If the new version is the one with results
   missing, `changes.notCompared` says so.
 

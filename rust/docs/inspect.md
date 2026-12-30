@@ -78,6 +78,15 @@ Copy the clip and bone names from the finding, and `center` from its `restAt` in
 - A rule is checked even where the ordinary limits would find nothing. Where rules
   overlap, the lowest limit counts.
 - A `fold` rule never excuses parts that really touch, or skin below the ground.
+- `declaredDeformations.rules` lists each rule as passed, failed, or not tested.
+  Compression and stretch need the stretch check; folds need overlap. A missing
+  clip or sampler is not a pass, and leaves the declared-deformations gate null
+  unless another tested rule fails. Passing means no matching violating event
+  was found in the sampled poses, not proof of clearance between them or of
+  qualifying geometry in every declared region. The sample count is for the
+  whole clip. If a stricter (or earlier equal-limit) overlapping rule retains a
+  peak that cannot settle the other region, the latter is not tested rather
+  than passed. `evidenceEvent` points into the saved events array.
 
 ## What `check` measures in the file
 

@@ -175,6 +175,18 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
                 json!({"clip": v["clips"][name], "embeddedAtRest": v["embeddedAtRest"], "events": found.iter().filter(|f| f["clip"] == name.as_str()).collect::<Vec<_>>()})
             }).collect())
         })?;
+        // Coverage comes from actual returned (possibly cached) clip results,
+        // not merely from the requested checks. Strain examines baked keys.
+        let overlap_samples: BTreeMap<_, _> = res.clips.iter().zip(&overlap).filter_map(|(c, v)| {
+            let v = v.as_ref()?;
+            v["events"].as_array()?;
+            Some((c.name.as_str(), v["frames"].as_u64()? as usize))
+        }).collect();
+        let stretch_samples: BTreeMap<_, _> = res.clips.iter().zip(&stretch).filter_map(|(c, v)| {
+            let v = v.as_ref()?;
+            v["events"].as_array()?;
+            (v["clip"]["frames"].as_u64()? > 0).then_some((c.name.as_str(), c.times.len()))
+        }).collect();
         if plan.wants("overlap") {
             diag["clipping"] = crate::diag::clipping_with_rules(&res.asset, &[], 15.0, 6, voxel, &rules);
             for (c, v) in res.clips.iter().zip(overlap) { diag["clipping"]["clips"][&c.name] = v.unwrap_or_default(); }
@@ -206,12 +218,21 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         flags.extend(crate::gates::soft_flags(&report["clips"]));
         flags.extend(crate::gates::ground_flags(&gates));
         flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
-        let declared = crate::deformations::summary(flags.iter());
-        // Folds come from overlap and strain from stretch. What neither looked for is not judged.
-        let limits = expanded.get("expectations").get("deformations").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
-        if limits && !res.clips.is_empty() && (plan.wants("overlap") || plan.wants("stretch")) {
+        let declared = rules.reviewed(flags.iter(), &res.clips, |clip, check| {
+            let sampled = if check == "overlap" { &overlap_samples } else { &stretch_samples };
+            sampled.get(clip.name.as_str()).copied()
+        });
+        let untested = declared["rules"].as_array().unwrap().iter().any(|r| r["pass"].is_null());
+        if declared["rules"].as_array().is_some_and(|r| !r.is_empty()) {
             if declared["pass"] == false { gates["pass"] = json!(false); }
-            gates["gates"].as_array_mut().unwrap().push(json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true}));
+            else if declared["pass"].is_null() && gates["pass"] == true { gates["pass"] = Value::Null; }
+            let mut gate = json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true});
+            if gate["pass"].is_null() { gate["status"] = json!("not tested"); }
+            if untested {
+                gate["notTested"] = json!(declared["rules"].as_array().unwrap().iter()
+                    .filter(|r| r["pass"].is_null()).map(|r| &r["look"]).collect::<Vec<_>>());
+            }
+            gates["gates"].as_array_mut().unwrap().push(gate);
         }
         diag["declaredDeformations"] = declared;
         // The proportions the recipe marks as required.
@@ -259,7 +280,12 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         report["gates"]["complete"] = json!(complete);
         if !complete && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
         summary["checks"] = report["checks"].clone();
-        summary["gates"] = json!({"pass": gates["pass"], "complete": complete, "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
+        summary["gates"] = json!({"pass": gates["pass"], "complete": complete,
+            "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] == false).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
+        if untested {
+            summary["gates"]["notTested"] = json!(report["diagnostics"]["declaredDeformations"]["rules"].as_array().unwrap().iter()
+                .filter(|r| r["pass"].is_null()).collect::<Vec<_>>());
+        }
         summary["flags"] = report["flags"].clone();
     }
     gb_core::file_access::write_data(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;

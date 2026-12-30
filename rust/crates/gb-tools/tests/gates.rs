@@ -47,7 +47,7 @@ fn measured(name: &str) -> Recipe {
 }
 
 #[test]
-fn static_gate_check_does_not_require_deformation_clips() {
+fn static_gate_check_reports_unbuilt_deformation_rules_as_not_tested() {
     let mut recipe = measured("walker");
     recipe.0["expectations"]["clips"] = json!([]);
     recipe.0["expectations"]["deformations"] = json!([{
@@ -59,8 +59,17 @@ fn static_gate_check_does_not_require_deformation_clips() {
     let result = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static"), true, false).unwrap();
     let report: serde_json::Value = serde_json::from_slice(
         &std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(report["gates"]["pass"], true, "{}", report["gates"]);
+    assert_eq!(report["gates"]["pass"], serde_json::Value::Null, "{}", report["gates"]);
+    assert_eq!(report["gates"]["complete"], true, "every check that applies has run");
     assert_eq!(report["diagnostics"]["declaredDeformations"]["events"], json!([]));
+    let row = &report["diagnostics"]["declaredDeformations"]["rules"][0];
+    assert_eq!(row["status"],"not tested");
+    assert_eq!(row["check"],"stretch");
+    assert_eq!(row["reason"],"clip not built");
+    assert_eq!(result["gates"]["notTested"],json!([row]));
+    recipe.0["expectations"]["deformations"] = json!([]);
+    let control = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static-control"), true, false).unwrap();
+    assert_eq!(control["gates"]["pass"],true);
     let _ = std::fs::remove_dir_all(out);
 }
 

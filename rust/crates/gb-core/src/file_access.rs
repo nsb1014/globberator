@@ -190,6 +190,7 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
     let absolute = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir()?.join(path) };
     let mut cursor = absolute.as_path();
     let mut suffix: Vec<OsString> = vec![];
+    let mut again = false;
     loop {
         match fs::canonicalize(cursor) {
             Ok(mut base) => {
@@ -197,7 +198,11 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
                 return Ok(base);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if fs::symlink_metadata(cursor).is_ok() { return Err(invalid("unresolved filesystem link")); }
+                if let Ok(found) = fs::symlink_metadata(cursor) {
+                    // Another process may have made this ordinary file since. A broken link stays one.
+                    if !found.file_type().is_symlink() && !again { again = true; continue; }
+                    return Err(invalid("unresolved filesystem link"));
+                }
                 match cursor.components().next_back() {
                     Some(Component::Normal(name)) => suffix.push(name.to_os_string()),
                     _ => return Err(invalid("unresolved parent or root")),
@@ -855,5 +860,27 @@ mod tests {
         #[cfg(windows)] let root = PathBuf::from(r"C:\");
         #[cfg(not(windows))] let root = PathBuf::from("/");
         assert!(implicit_project(root, std::iter::empty()).is_none());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod appearing {
+    use super::*;
+    /// Two servers can start in one project and both write its first files.
+    #[test]
+    fn a_file_that_appears_while_its_path_is_resolved_is_not_a_link() {
+        let scratch = ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let dir = scratch.path();
+        let files: Vec<_> = (0..20_000).map(|i| dir.join(i.to_string())).collect();
+        // One side makes each file once while the other keeps asking for it.
+        let refused = std::thread::scope(|s| {
+            s.spawn(|| for f in &files { fs::write(f, b"*").unwrap(); });
+            let mut refused = vec![];
+            for f in &files { loop { if let Err(e) = resolve(f) { refused.push(e.to_string()); } if f.exists() { break; } } }
+            refused
+        });
+        assert!(refused.is_empty(), "{} refused, first: {}", refused.len(), refused[0]);
+        std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("broken")).unwrap();
+        for p in ["broken", "broken/inside"] { assert!(resolve(&dir.join(p)).unwrap_err().to_string().contains("unresolved filesystem link")); }
     }
 }

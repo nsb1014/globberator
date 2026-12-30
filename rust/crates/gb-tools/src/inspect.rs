@@ -107,6 +107,18 @@ pub fn inspect(
     clips: Option<Vec<String>>,
     top: usize,
 ) -> Result<Value> {
+    inspect_mode(recipe, out, clips, top, false)
+}
+
+/// Draft-only comparison entry point. The ordinary inspect path above remains
+/// unchanged until the blinded evidence review decides whether these views earn
+/// their place.
+#[doc(hidden)]
+pub fn inspect_prototype(recipe: &Recipe, out: &Path, clips: Option<Vec<String>>, top: usize) -> Result<Value> {
+    inspect_mode(recipe, out, clips, top, true)
+}
+
+fn inspect_mode(recipe: &Recipe, out: &Path, clips: Option<Vec<String>>, top: usize, prototype: bool) -> Result<Value> {
     ensure!(
         (1..=12).contains(&top),
         "inspect --top must be 1 through 12"
@@ -122,7 +134,12 @@ pub fn inspect(
     let voxel = asset.report["voxel"].as_f64().unwrap();
     let mpu = gb_game::resolve_scale(&asset, recipe, None)?.meters_per_unit;
     let rules = crate::deformations::Rules::read(recipe, &asset, &clips, subset, 1., mpu)?;
-    let clipping = diag::clipping_with_rules(&asset, &clips, 15.0, 6, voxel, &rules);
+    let mut visuals = diag::PeakVisuals::new();
+    let clipping = if prototype {
+        diag::clipping_with_visual(&asset, &clips, 15.0, 6, voxel, &rules, Some(&mut visuals))
+    } else {
+        diag::clipping_with_rules(&asset, &clips, 15.0, 6, voxel, &rules)
+    };
     let collisions = gates::clipping_flags(&clipping);
     let patches = strain::find(&asset, &clips, &rules);
     let declared = rules.reviewed(collisions.iter().chain(patches.iter().map(|p| &p.flag)), &clips, |clip, check| {
@@ -166,9 +183,6 @@ pub fn inspect(
         let separated = other
             .filter(|_| e["kind"] == "collision")
             .and_then(|dst| patch_separation(&mesh.positions, &mesh.indices, &owner, [src, dst]));
-        let cam = camera_for("three_quarter", min, max, None, None, aspect);
-        let mut overview = render(&scene.meshes, &cam, &opts);
-        mark(&mut overview, &cam, at);
         let metric = if separated.is_some() {
             "distant ray exit".to_owned()
         } else if let Some(area) = e["areaRatio"].as_f64() {
@@ -178,6 +192,23 @@ pub fn inspect(
         } else {
             format!("{:.1}% deep", 100. * e["depthOfHeight"].as_f64().unwrap())
         };
+        if prototype {
+            let visual = visuals.get(&(clip.name.clone(), e["kind"].as_str().unwrap().to_owned(), v, time.to_bits()));
+            if !patch {
+                ensure!(visual.is_some_and(|p| p.vertices.len() == e["peakVertices"].as_u64().unwrap() as usize),
+                    "prototype did not retain the selected peak group's samples");
+            }
+            let (whole, detail) = prototype_views(
+                &scene.meshes[0], &asset, &owner, &e, v, &faces, visual, min, max,
+                separated.is_some() || e["depthInterpretation"] == "distantRayExit", voxel, &opts,
+                gb_motion::loose::authored_root_at(clip, time).map(|p| p.0),
+            );
+            tiles.push((label(&format!("#{} {} {:.4}s  {metric}", i + 1, clip.name, time)), whole));
+            tiles.push((label(&format!("{bone} / {}", into.or_else(|| patch.then(|| e["kind"].as_str().unwrap())).unwrap_or("below ground"))), detail));
+        } else {
+        let cam = camera_for("three_quarter", min, max, None, None, aspect);
+        let mut overview = render(&scene.meshes, &cam, &opts);
+        mark(&mut overview, &cam, at);
         tiles.push((
             label(&format!("#{} {} {:.4}s  {metric}", i + 1, clip.name, time)),
             overview,
@@ -247,6 +278,7 @@ pub fn inspect(
             )),
             detail,
         ));
+        }
         if let Some((axis, gap)) = separated {
             let look = format!("{} at {time:.4}s: inspect {bone} for a local fold. The ray exits on a separate patch.", clip.name);
             e["look"] = json!(look);
@@ -263,6 +295,8 @@ pub fn inspect(
         let cam = camera_for("three_quarter", lo, hi, None, None, aspect);
         tiles.push(("Rest pose".into(), render(&rest.meshes, &cam, &opts)));
         "No qualifying events in sampled frames"
+    } else if prototype {
+        "Orange/blue = parts   Magenta dots = through-skin samples   Pink = strain   Red = below floor"
     } else {
         "Orange / blue = collision   Red = below floor   Pink = deformation   Ring = sample"
     };
@@ -279,6 +313,116 @@ pub fn inspect(
         crate::jsfmt::pretty(&saved) + "\n",
     )?;
     Ok(result)
+}
+
+// Presentation only: select a revealing camera using the touch direction
+// and a small set of alternatives. Sample visibility here is not a clipping
+// measurement and is never written into a finding.
+fn prototype_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[usize], event: &Value,
+    anchor: usize, faces: &[usize], visual: Option<&diag::PeakVisual>, lo: V3, hi: V3,
+    separated: bool, voxel: f64, opts: &Options, root_rotation: Option<[f64;4]>) -> (Image, Image) {
+    let aspect = opts.width as f64 / opts.height as f64;
+    let center = lerp3(lo, hi, 0.5);
+    let span = len(sub(hi, lo)).max(voxel * 8.);
+    let point = |v: usize| [0,1,2].map(|k| mesh.positions[3*v+k] as f64);
+    let at = point(anchor);
+    let source = owner[anchor];
+    let other = event["into"].as_str().and_then(|b| asset.bone_index.get(b).copied());
+    let patch = !faces.is_empty();
+    let ground = event["kind"] == "ground";
+    // Ordinary pair findings group by region, except within one region.
+    // Colour the actual two region surfaces rather than isolated bones in that case.
+    let distinct_regions = event["between"].as_array().filter(|p| p.len()==2 && p[0]!=p[1]);
+    let source_region = asset.region[anchor];
+    let target_region = distinct_regions.and_then(|p| p.iter()
+        .find(|n| n.as_str() != Some(asset.regions[source_region as usize].as_str()))
+        .and_then(|n| asset.regions.iter().position(|s| n.as_str()==Some(s.as_str()))).map(|r| r as u32));
+    let which = |v:usize| if let Some(target) = target_region {
+        if asset.region[v]==source_region {0} else if asset.region[v]==target {1} else {2}
+    } else if owner[v]==source {0} else if Some(owner[v])==other {1} else {2};
+
+    let mut painted = mesh.clone();
+    let mut marked = vec![false; owner.len()];
+    for &f in faces { for &v in &mesh.indices[3*f..3*f+3] { marked[v as usize]=true; } }
+    // Keep every triangle: context and silhouette must not vanish at ownership seams.
+    for (v, rgb) in painted.colors.chunks_exact_mut(3).enumerate() {
+        let color = if patch && marked[v] { [1., 0.02, 0.45] }
+            else if patch { [0.62,0.60,0.56] }
+            else { match which(v) { 0=>[1.,0.26,0.02],1=>[0.02,0.38,1.],_=>[0.62,0.60,0.56] } };
+        rgb.copy_from_slice(&color);
+    }
+    let measured: &[usize] = visual.map(|v|v.vertices.as_slice()).unwrap_or(&[]);
+    let exit = visual.and_then(|v|v.exit).map(|d| root_rotation.map_or(d, |q|quat_rotate(q,d)));
+    let normal = norm([0,1,2].map(|k|mesh.normals[3*anchor+k] as f64));
+    let primary = if patch { normal } else if ground { norm([if at[0]>=center[0] {1.} else {-1.},0.08,0.25]) }
+        else { crate::touches::contact_view_direction(exit.unwrap_or(normal),at,center) };
+    let primary = if primary[1].abs()>0.995 { norm([0.02,primary[1],0.12]) } else { primary };
+    let dirs = [primary, [-primary[0],primary[1],-primary[2]],
+        [1.,0.1,0.0],[-1.,0.1,0.0],[0.,0.12,1.],[0.,0.12,-1.],
+        [0.12,0.85,0.25],[0.12,-0.85,0.25]].map(norm);
+    let make_cam = |target:V3,dir:V3,d:f64| Camera { eye:add(target,scale(dir,d)),target,
+        fov_deg:30.,near:(d*0.01).max(1e-6),far:10.*d };
+    let full = |dir| make_cam(center,dir,gb_render::fit_box(lo,hi,center,dir,30.,aspect,0.90).max(span*0.25));
+    // Probe a bounded number of already owned/marked surface points, not more
+    // animation moments or more collision samples. Prefer seeing both parts.
+    let mut groups = [vec![],vec![]];
+    for v in 0..owner.len() {
+        if patch { if marked[v] { groups[0].push(v); } }
+        else { let k=which(v); if k<2 {groups[k].push(v);} }
+    }
+    let mut probes=groups.map(|g| {
+        let step=(g.len()/24).max(1);
+        g.into_iter().step_by(step).take(25).collect::<Vec<_>>()
+    });
+    probes[0].push(anchor);
+    if let Some(v)=visual.and_then(|p|p.target) { probes[1].push(v); }
+    let bvh=gb_game::bvh::Bvh::new(&mesh.positions,&mesh.indices);
+    let eps=(voxel*0.5).max(span*0.001);
+    let visible=|cam:&Camera,v:usize| {
+        let p=point(v);let delta=sub(p,cam.eye);let d=len(delta);
+        d>eps && bvh.raycast(cam.eye,scale(delta,1./d),eps,d-eps).is_none()
+    };
+    let score=|cam:&Camera| {
+        let counts=probes.each_ref().map(|g| if g.is_empty(){1.}else{
+            g.iter().filter(|&&v|visible(cam,v)).count() as f64 / g.len() as f64
+        });
+        counts[0]+counts[1]+2.*counts[0].min(counts[1])
+    };
+    let mut ranked:Vec<_>=dirs.into_iter().enumerate().map(|(i,d)| {
+        let cam=full(d);(i,d,score(&cam))
+    }).collect();
+    ranked.sort_by(|a,b|b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+    let dir=ranked[0].1;
+    // Use a genuinely different contextual angle when the chosen whole view
+    // leaves too much of one surface hidden. Never cut away the rest of the body.
+    let alternate=ranked.iter().find(|r|dot(r.1,dir)<0.8 && r.2 >= ranked[0].2*0.55);
+    let close_dir=alternate.map_or(dir,|r|r.1);
+    let focus=measured.iter().copied().chain(std::iter::once(anchor))
+        .map(|v|len(sub(point(v),at))).fold(0.0_f64,f64::max);
+    let radius=(0.24*span).max(1.25*focus).max(voxel*8.);
+    let camera=[full(dir),make_cam(at,close_dir,radius/15f64.to_radians().sin())];
+    let mut draw_opts=opts.clone();
+    if ground { draw_opts.ground=true; } // existing rest-floor context, not a new ground check
+    let images=camera.map(|cam| {
+        let mut img=render(std::slice::from_ref(&painted),&cam,&draw_opts);
+        if !patch && !separated {
+            // Actual vertices of the qualifying peak group; drawn on top,
+            // explicitly see-through, not an asserted intersection surface.
+            let color=if ground {[230,30,30]} else {[255,0,150]};
+            for &v in measured { crate::motion_diagnose::dot_at(&mut img,&cam,point(v),2,color); }
+        }
+        mark(&mut img,&cam,at);
+        let note=if separated {"RAY EXIT ON SEPARATE PATCH - NOT COLLISION PROOF"}
+            else if patch {"PINK = MEASURED DISTORTED PATCH"}
+            else if ground {"RED DOTS = SAMPLED BELOW FLOOR"}
+            else if measured.is_empty() {"SAMPLE LOCATION ONLY - NO CAPTURED PATCH"}
+            else {"MAGENTA DOTS = BURIED SAMPLES (SEE THROUGH)"};
+        img.fill(0,img.h-15,img.w,15,[245,244,240]);
+        img.text(7,img.h-12,note,1,[30,30,30]);
+        img
+    });
+    let [whole,detail]=images;
+    (whole,detail)
 }
 
 fn label(s: &str) -> String {

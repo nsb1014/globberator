@@ -542,12 +542,12 @@ pub fn rest_fusion_scaled(asset: &Asset, appendages: &[String], units_per_recipe
 /// flag it). Depth is the nearest exit over six directions, counting a direction
 /// only when its nearest hit is a back face; the bone owns that face.
 pub(crate) fn confirmed_depth(bvh: &Bvh, positions: &[f32], normals: &[f32], owner: &[usize], v: usize, height: f64) -> Option<(f64, usize)> {
-    confirmed_hit(bvh, positions, normals, v, height).map(|(depth, hit)| (depth, owner[hit]))
+    confirmed_hit(bvh, positions, normals, v, height).map(|(depth, hit, _)| (depth, owner[hit]))
 }
 
 /// Return an actual target vertex as well as the distance: its source region
 /// identifies the part even when neighboring bones share skin weights.
-fn confirmed_hit(bvh: &Bvh, positions: &[f32], normals: &[f32], v: usize, height: f64) -> Option<(f64, usize)> {
+fn confirmed_hit(bvh: &Bvh, positions: &[f32], normals: &[f32], v: usize, height: f64) -> Option<(f64, usize, V3)> {
     let p = vtx(positions, v);
     let n = norm(vtx(normals, v));
     let t1 = norm(if n[0].abs() < 0.9 { cross(n, [1.0, 0.0, 0.0]) } else { cross(n, [0.0, 1.0, 0.0]) });
@@ -563,12 +563,22 @@ fn confirmed_hit(bvh: &Bvh, positions: &[f32], normals: &[f32], v: usize, height
     for d in [n, norm(add(scale(n, c), scale(t1, s))), norm(add(scale(n, c), scale(t2, -s)))] {
         if !matches!(first(d), Some((_, true, _))) { return None; }
     }
-    let mut best: Option<(f64, usize)> = None;
+    let mut best: Option<(f64, usize, V3)> = None;
     for d in [n, scale(n, -1.0), t1, scale(t1, -1.0), t2, scale(t2, -1.0)] {
-        if let Some((t, true, b)) = first(d) { if best.map_or(true, |x| t < x.0) { best = Some((t, b)); } }
+        if let Some((t, true, b)) = first(d) { if best.map_or(true, |x| t < x.0) { best = Some((t, b, d)); } }
     }
     best
 }
+
+/// Private render evidence from the already selected peak group. It never
+/// enters a check report, cache key, rule, threshold or finding selection.
+#[derive(Clone)]
+pub(crate) struct PeakVisual {
+    pub vertices: Vec<usize>,
+    pub exit: Option<V3>,
+    pub target: Option<usize>,
+}
+pub(crate) type PeakVisuals = BTreeMap<(String, String, usize, u64), PeakVisual>;
 
 /// Keep the deepest qualifying frame together with the sample that
 /// determined its depth. A one-vertex outlier cannot borrow another frame's count.
@@ -586,13 +596,14 @@ struct ClipEvent {
     separated_samples: usize,
     at_end: bool,
     samples: usize,
+    visual: Option<PeakVisual>,
 }
 
 impl ClipEvent {
-    fn observe(&mut self, t: f64, sorted: &[(f64, usize)], voxel: f64) {
-        if sorted.len() < 3 { return; }
+    fn observe(&mut self, t: f64, sorted: &[(f64, usize)], voxel: f64) -> bool {
+        if sorted.len() < 3 { return false; }
         let (median, vertex) = sorted[sorted.len() / 2];
-        if median < voxel { return; }
+        if median < voxel { return false; }
         self.samples += 1;
         if self.count == 0 { self.from = t; }
         self.to = t;
@@ -602,7 +613,9 @@ impl ClipEvent {
             self.median = median;
             self.vertex = vertex;
             self.deepest = sorted.last().unwrap().0;
+            return true;
         }
+        false
     }
 }
 
@@ -643,6 +656,11 @@ pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vox
 }
 
 pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
+    clipping_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
+}
+
+pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>) -> Value {
+    let capture = visuals.is_some();
     let owner = dominant_bone(asset);
     let nb = asset.bones.len();
     let name = |b: usize| asset.bones[b].name.clone();
@@ -705,15 +723,17 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
             let bvh = Bvh::new(&pos, &asset.indices);
             let inside = inside_set(&bvh, &pos, &nrm, height);
             let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
-            let depths: Vec<(usize, Option<(f64, usize)>)> = fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect();
+            let depths: Vec<(usize, Option<(f64, usize, V3)>)> = fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect();
             // Depths per (kind, bone, into); the median is robust to a single
             // vertex wedged between two close surfaces.
             let mut frame: BTreeMap<(&str, usize, usize), Vec<(f64, usize)>> = BTreeMap::new();
             let mut hits = HashMap::new();
+            let mut exits = HashMap::new();
             for (v, d) in &depths {
-                let Some((d, hit)) = d else { continue };
+                let Some((d, hit, exit)) = d else { continue };
                 let into = owner[*hit];
                 hits.insert(*v, *hit);
+                if capture { exits.insert(*v, *exit); }
                 frame.entry((kind(owner[*v], into, *v), owner[*v], into)).or_default().push((*d, *v));
             }
             // Swimming and flying have no floor.
@@ -745,7 +765,12 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                             pair_frame.entry(pair_key(x,y,a,b)).or_default().entry((a,b)).or_default().push((d,v));
                         }
                     } else {
-                        events.entry((k, a, b, rule)).or_default().observe(t, ds, if rule.is_some() { 0. } else { voxel });
+                        let event = events.entry((k, a, b, rule)).or_default();
+                        if event.observe(t, ds, if rule.is_some() { 0. } else { voxel }) && capture {
+                            event.visual = Some(PeakVisual { vertices: ds.iter().map(|&(_,v)|v).collect(),
+                                exit: if k == "ground" { None } else { exits.get(&event.vertex).copied() },
+                                target: if k == "ground" { None } else { hits.get(&event.vertex).copied() } });
+                        }
                     }
                 }
             }
@@ -756,7 +781,10 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 let row = pairs.entry((*x,*y,*bones)).or_default();
                 let old = (row.0.median, row.0.count);
                 let samples = row.0.samples;
-                row.0.observe(t,&rep,collision_floor);
+                if row.0.observe(t,&rep,collision_floor) && capture {
+                    row.0.visual = Some(PeakVisual { vertices: rep.iter().map(|&(_,v)|v).collect(),
+                        exit: exits.get(&row.0.vertex).copied(), target: hits.get(&row.0.vertex).copied() });
+                }
                 if row.0.samples == samples { continue; }
                 if (row.0.median,row.0.count) > old {
                     row.1 = owner[row.0.vertex];
@@ -805,6 +833,9 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
             let mut e = json!({"kind": k, "bone": name(a), "from": p.from, "to": p.to, "peakVertices": p.count,
                 "peakTime": p.time,
                 "medianVertex": p.vertex, "depth": r(p.median), "depthOfHeight": r(p.median / height), "deepestVertex": r(p.deepest)});
+            if let (Some(out), Some(v)) = (visuals.as_deref_mut(), p.visual.as_ref()) {
+                out.insert((c.name.clone(), k.to_owned(), p.vertex, p.time.to_bits()), v.clone());
+            }
             if k == "collision" { e["into"] = json!(name(b)); }
             e["restAt"] = json!(vtx(&asset.positions, p.vertex));
             if let Some(i) = rule {
@@ -826,6 +857,9 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 "broadSampleSeconds":seconds,"broadSampleShare":p.broad_samples as f64 / frames as f64,
                 "separatedSampleSeconds":p.separated_samples as f64 * c.duration / frames as f64,
                 "separatedSampleShare":p.separated_samples as f64 / frames as f64});
+            if let (Some(out), Some(v)) = (visuals.as_deref_mut(), p.visual.as_ref()) {
+                out.insert((c.name.clone(), "collision".to_owned(), p.vertex, p.time.to_bits()), v.clone());
+            }
             if p.at_end { e["atEnd"] = json!(true); }
             if let Some((x,y)) = bones { e["betweenBones"] = json!([name(x),name(y)]); }
             ev.push(e);

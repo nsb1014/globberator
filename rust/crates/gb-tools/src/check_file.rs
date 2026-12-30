@@ -138,7 +138,7 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         skipped.extend(NEEDS_RECIPE.iter().map(|(check,why)|json!({"check":check,"why":why})));
         Ok(json!({"glb":path.display().to_string(),"pass":false,"gates":gate["gates"],"findings":[],"jointLimitContract":gate["jointLimitContract"],
             "clips":[],"undeclaredClips":[],"partlyDeclaredClips":[],"unplayedClips":[],"validation":validation,"skipped":skipped,
-            "coverage":"Exported GLB invalid; no clip overlap/stretch moments sampled or further physical checks run."}))
+            "coverage":"Exported file invalid; body overlap, stretch and further physical checks were not run."}))
     };
     let mut parsed=match Glb::parse(&bytes){Ok(g)=>g,Err(e)=>return report_invalid(e)};
     if let Err(e)=readable(&parsed){return report_invalid(e);}
@@ -221,6 +221,6 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         "jointLimitContract":result["jointLimitContract"],
         "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
         "skipped": skipped,
-        "coverage": "Exported GLB only; no body overlap/stretch moments sampled (rest, clip and detail-level intersections skipped); see skipped and gate details.",
+        "coverage": "Exported file only. Body overlap and stretch were not sampled; rest, clip and detail-level intersections were not measured.",
     }))
 }

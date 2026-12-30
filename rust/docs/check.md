@@ -25,7 +25,9 @@ ones and stopped checks untouched for a day. Named output folders aren't collect
 Overlap and stretch summaries measure sampled **dense clay**, not every exported
 detail level. They include the final pose of a one-shot (a loop's duplicate seam is
 not counted twice); overlap duration estimates still count only the regular
-interval samples. The coverage line names the clips and sampled moments; the saved
+interval samples. A one-shot can stay in its final pose, so qualifying area-level
+clipping there warns just as persistent overlap would, without inventing any time.
+The coverage line names the clips and sampled moments; the saved
 report has exact times. It does not establish clearance between samples, at
 independent rest intersections, or on exported lower detail levels. For a named
 pair or actual exported skin, use `motion touch GLB --lod all`.

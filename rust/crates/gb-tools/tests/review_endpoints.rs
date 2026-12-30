@@ -14,13 +14,14 @@ fn walker() -> Value {
         "from":"rest","length":1,"loop":looping,"ground":false,
         "tracks":{"bone:hind_upper_L.rotation":keys}
     });
-    r["motion"] = json!({"fps":30,"include":["held","endpoint","loop","clear"],"clips":{
+    r["motion"] = json!({"fps":30,"include":["held","endpoint","loop","clear","mild"],"clips":{
         "held": clip(json!([[0,0,0,0],[0.5,-80,0,0],[1,-80,0,0]]),false),
         "endpoint": clip(json!([[0,0,0,0],[0.97,0,0,0],[1,-80,0,0]]),false),
         "loop": clip(json!([[0,-80,0,0],[0.5,0,0,0],[1,-80,0,0]]),true),
-        "clear": clip(json!([[0,0,0,0],[1,0,0,0]]),false)
+        "clear": clip(json!([[0,0,0,0],[1,0,0,0]]),false),
+        "mild": clip(json!([[0,0,0,0],[0.97,0,0,0],[1,80,0,0]]),false)
     }});
-    r["expectations"]["clips"] = json!(["held","endpoint","loop","clear"]);
+    r["expectations"]["clips"] = json!(["held","endpoint","loop","clear","mild"]);
     r
 }
 
@@ -54,6 +55,18 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
         assert_eq!(e["broadSampleShare"],0.0);
         assert_eq!(e["separatedSampleShare"],0.0);
     }
+    // Below the ordinary 5%-height depth threshold, a qualifying final
+    // collision gets a warning without assuming any extra duration.
+    let flags = result["flags"].as_array().unwrap();
+    let clipping = |clip: &'static str| flags.iter().filter(move |f| f["source"]=="clipping" && f["clip"]==clip).collect::<Vec<_>>();
+    assert!(clipping("endpoint").iter().any(|f| f["severity"]=="warning" &&
+        f["atEnd"]==true && f["depthOfHeight"].as_f64().unwrap()<0.05));
+    assert!(clipping("held").iter().any(|f| f["severity"]=="warning"));
+    assert!(clipping("loop").iter().all(|f| f.get("atEnd").is_none()));
+    let mild = clipping("mild");
+    assert!(!mild.is_empty(), "a light actual contact should still be reported");
+    assert!(mild.iter().all(|f| f["severity"]=="info" && f.get("atEnd").is_none()));
+    assert!(clipping("clear").is_empty());
     assert_eq!(count("clear"),0);
     assert!(clips["clear"]["events"].as_array().unwrap().is_empty());
     let stretch = &result["diagnostics"]["deformation"]["clips"];
@@ -67,8 +80,8 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     // The held clip travels through more poses; its worst pinch may occur
     // on the way to the final pose, rather than in the held pose itself.
     assert_eq!(stretch["clear"]["maxStretch"]["ratio"],1.0);
-    assert!(result["coverage"].as_str().unwrap().contains("overlap 63"));
-    assert!(result["coverage"].as_str().unwrap().contains("not rest/LOD collisions"));
+    assert!(result["coverage"].as_str().unwrap().contains("overlap: 79 moments"));
+    assert!(result["coverage"].as_str().unwrap().contains("rest or exported detail-level collisions"));
     let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     let coverage = saved["reviewCoverage"]["clips"].as_array().unwrap();
     let row = |n: &str| coverage.iter().find(|x| x["clip"]==n).unwrap();
@@ -78,8 +91,8 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     // Same actual project cache path must retain the new measurements.
     let again = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
         "--dense","--out",out.to_str().unwrap()]).unwrap();
-    assert_eq!(again["checks"]["overlap"]["reused"],"4 of 4");
-    assert_eq!(again["checks"]["stretch"]["reused"],"4 of 4");
+    assert_eq!(again["checks"]["overlap"]["reused"],"5 of 5");
+    assert_eq!(again["checks"]["stretch"]["reused"],"5 of 5");
     assert_eq!(again["diagnostics"]["clipping"],result["diagnostics"]["clipping"]);
     assert_eq!(again["coverage"],result["coverage"]);
 }

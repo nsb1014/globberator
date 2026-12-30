@@ -174,11 +174,11 @@ pub(crate) fn review_coverage(asset: &Asset, clips: &[Clip], clipping: &Value,
             "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys}));
     }
     let names = clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
-    let count = |n: usize| if n == 0 { "not sampled".to_string() } else { n.to_string() };
+    let count = |n: usize| if n == 0 { "not sampled".to_string() } else { format!("{n} moments") };
     let line = if clips.is_empty() {
-        "Dense clip overlap/stretch: not applicable (no clips built); rest and exported LOD collision not measured here.".to_string()
+        "Clip overlap and stretch not measured (no clips built); rest and exported detail-level collisions not measured here.".to_string()
     } else {
-        format!("Dense pre-LOD clip diagnostics ({names}): overlap {}; stretch summary {}; strain keys {} (moments total); not rest/LOD collisions or between samples.",
+        format!("Full-detail body before export ({names}): overlap: {}; stretch summary: {}; skin strain: {} (counts may share times). Not measured here: rest or exported detail-level collisions, or between samples.",
             count(totals[0]), count(totals[1]), count(totals[2]))
     };
     let detail = json!({"mesh":{"kind":"dense before LOD reduction","vertices":asset.vertex_count(),
@@ -584,6 +584,7 @@ struct ClipEvent {
     affected_share: f64,
     broad_samples: usize,
     separated_samples: usize,
+    at_end: bool,
     samples: usize,
 }
 
@@ -773,11 +774,15 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 }
                 let share = (shares[0]/area_x.max(1e-30)).max(shares[1]/area_y.max(1e-30));
                 row.0.affected_share = row.0.affected_share.max(share);
-                // The nonlooping endpoint can be the worst measured pose,
-                // but represents no extra duration in a persistence estimate.
-                if represents_interval && share >= 0.10 { row.0.broad_samples += 1; }
-                if represents_interval && bones.is_none() && !region_joined.contains(&(*x,*y)) && share >= 0.005 {
-                    row.0.separated_samples += 1;
+                // A one-shot's final pose may be held by the player. It meets
+                // the same area limits as persistent overlap, but adds no time.
+                let broad = share >= 0.10;
+                let separated = bones.is_none() && !region_joined.contains(&(*x,*y)) && share >= 0.005;
+                if represents_interval {
+                    row.0.broad_samples += usize::from(broad);
+                    row.0.separated_samples += usize::from(separated);
+                } else {
+                    row.0.at_end = broad || separated;
                 }
             }
             for (k, (n, d)) in per_kind {
@@ -821,6 +826,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 "broadSampleSeconds":seconds,"broadSampleShare":p.broad_samples as f64 / frames as f64,
                 "separatedSampleSeconds":p.separated_samples as f64 * c.duration / frames as f64,
                 "separatedSampleShare":p.separated_samples as f64 / frames as f64});
+            if p.at_end { e["atEnd"] = json!(true); }
             if let Some((x,y)) = bones { e["betweenBones"] = json!([name(x),name(y)]); }
             ev.push(e);
         }

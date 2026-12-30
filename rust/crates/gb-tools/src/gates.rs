@@ -654,11 +654,12 @@ pub fn rom_flags(rom: &Value) -> Vec<Value> {
 
 /// Depth alone misses wide, persistent clipping in thin surfaces. A broad
 /// patch (10% of either region's rest area) at qualifying depth for at least
-/// a tenth of a second and a tenth of the clip also merits review.
+/// a tenth of a second and a tenth of the clip also merits review, as
+/// does qualifying overlap in a one-shot final pose that may be held.
 pub(crate) fn ordinary_clip_warning(e: &Value) -> bool {
     e["depthOfHeight"].as_f64().unwrap_or(0.0) >= CLIP_WARN_DEPTH ||
         (e["kind"] == "collision" &&
-         ((e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
+         (e["atEnd"] == true || (e["broadSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
          e["broadSampleShare"].as_f64().unwrap_or(0.0) >= 0.1) ||
          (e["separatedSampleSeconds"].as_f64().unwrap_or(0.0) >= 0.1 &&
          e["separatedSampleShare"].as_f64().unwrap_or(0.0) >= 0.1)))

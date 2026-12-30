@@ -42,7 +42,8 @@ right. Look at the frames before and after, then choose:
   without counting an extra interval of persistence. A warning is advisory: one qualifying sample at 5% of height or
   deeper, or shallower clipping affecting enough rest surface (10%, or 0.5%
   for distinct regions with no shared mesh edge) in samples totaling at least
-  0.1 s and 10% of the clip. A [declared fold](#declare-intentional-deformations)
+  0.1 s and 10% of the clip, or that same qualifying area in a one-shot's final
+  pose (marked `atEnd`, with no extra duration). A [declared fold](#declare-intentional-deformations)
   keeps its own limits.
 - **Skin that is one with the body at rest** is found by `check`, and joints bent as far as
   they go by [`rom`](rig-pose.md). Neither needs a clip.

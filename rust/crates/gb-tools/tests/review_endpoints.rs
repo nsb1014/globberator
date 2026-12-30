@@ -72,8 +72,8 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     let coverage = saved["reviewCoverage"]["clips"].as_array().unwrap();
     let row = |n: &str| coverage.iter().find(|x| x["clip"]==n).unwrap();
-    assert_eq!(row("endpoint")["overlapTimes"].as_array().unwrap().last().unwrap(),&json!(1.0));
-    assert_eq!(row("endpoint")["stretchSummaryTimes"].as_array().unwrap().last().unwrap(),&json!(1.0));
+    assert_eq!(row("endpoint")["overlapTimes"].as_array().unwrap().last().unwrap().as_f64(),Some(1.0));
+    assert_eq!(row("endpoint")["stretchSummaryTimes"].as_array().unwrap().last().unwrap().as_f64(),Some(1.0));
     assert!(row("loop")["overlapTimes"].as_array().unwrap().iter().all(|t| t.as_f64().unwrap()<1.0));
     // Same actual project cache path must retain the new measurements.
     let again = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",

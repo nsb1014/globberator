@@ -259,7 +259,9 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
         .find(|n| n.as_str() != Some(asset.regions[source_region as usize].as_str()))
         .and_then(|n| asset.regions.iter().position(|s| n.as_str()==Some(s.as_str()))).map(|r| r as u32));
     let which = |v:usize| if let Some(target) = target_region {
-        if asset.region[v]==source_region {0} else if asset.region[v]==target {1} else {2}
+        // Skin of the named bones counts too: a head's skull and snout are separate regions.
+        if asset.region[v]==source_region {0} else if asset.region[v]==target {1}
+        else if owner[v]==source {0} else if Some(owner[v])==other {1} else {2}
     } else if owner[v]==source {0} else if Some(owner[v])==other {1} else {2};
 
     let mut painted = mesh.clone();
@@ -269,9 +271,13 @@ fn finding_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &[u
     for (v, rgb) in painted.colors.chunks_exact_mut(3).enumerate() {
         let dark = rgb.iter().copied().fold(0.0_f32, f32::max) < 0.18;
         let color = if patch && marked[v] { [1., 0.02, 0.45] }
-            else if dark { continue; } // Keep naturally dark landmarks (eyes/nose).
-            else if patch { [0.62,0.60,0.56] }
-            else { match which(v) { 0=>[1.,0.26,0.02],1=>[0.02,0.38,1.],_=>[0.62,0.60,0.56] } };
+            else {
+                let part = if patch {2} else {which(v)};
+                if dark && part==2 { continue; } // Keep dark landmarks (eyes/nose).
+                let c: [f32;3] = match part { 0=>[1.,0.26,0.02],1=>[0.02,0.38,1.],_=>[0.62,0.60,0.56] };
+                // Dark skin of a named part gets a deeper shade: eyes still show, and no part goes uncolored.
+                if dark { c.map(|x| x*0.3) } else { c }
+            };
         rgb.copy_from_slice(&color);
     }
     let measured: &[usize] = visual.map(|v|v.vertices.as_slice()).unwrap_or(&[]);

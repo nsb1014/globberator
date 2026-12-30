@@ -12,7 +12,7 @@ and `at`, the place in recipe units. `--top` takes 1 to 12 rows.
 | --- | --- |
 | Ring | Selected measured location, even when foreground skin hides it |
 | Pink | The measured squeezed or stretched skin patch |
-| Orange / blue | The implicated parts, kept in whole-body context |
+| Orange / blue | The implicated parts, kept in whole-body context; a darker shade means dark skin on that part |
 | Magenta dots | Captured buried vertices in the measured peak group, drawn see-through over the skin, not an intersection surface |
 | Red dots | Captured vertices below the floor; the horizontal reference is recipe y=0 |
 

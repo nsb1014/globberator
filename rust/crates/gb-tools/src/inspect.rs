@@ -267,11 +267,14 @@ pub fn inspect(
     gb_core::file_access::create_dir_all(out)?;
     let file = out.join("inspect.png");
     contact_sheet(&tiles, 2, Some(title))?.save(&file)?;
+    let (coverage, detail) = diag::review_coverage(&asset, &clips, &clipping, &Value::Null, true);
     let result = json!({"declaredDeformations":declared,"contactSheet": file, "events":events, "eventCount": count,
-        "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe"});
+        "clips":clips.iter().map(|c| &c.name).collect::<Vec<_>>(), "units":"recipe","coverage":coverage});
+    let mut saved = result.clone();
+    saved["reviewCoverage"] = detail;
     gb_core::file_access::write(
         out.join("inspect.json"),
-        crate::jsfmt::pretty(&result) + "\n",
+        crate::jsfmt::pretty(&saved) + "\n",
     )?;
     Ok(result)
 }

@@ -30,7 +30,7 @@ struct Layer<'a> {
 pub struct Coat<'a> { layers: Vec<Layer<'a>>, surface: &'a [u32], pub report: Value }
 
 /// What a layer stack does at one texel.
-pub struct Shade { pub color: V3, pub roughness: f64, pub normal: V3 }
+pub struct Shade { pub color: V3, pub roughness: f64, pub normal: V3, pub openness: f64 }
 
 fn at(p: &[f32], i: usize) -> V3 { [p[3 * i] as f64, p[3 * i + 1] as f64, p[3 * i + 2] as f64] }
 fn flat(v: V3, n: V3) -> V3 { sub(v, scale(n, dot(v, n))) }
@@ -260,9 +260,10 @@ impl<'a> Coat<'a> {
     }
 
     /// The stack at a point of the dense skin: on triangle `f` at weights `w`.
-    /// `color` is linear, and `step` is about a texel.
-    pub fn shade(&self, p: V3, normal: V3, f: [u32; 3], w: V3, color: V3, roughness: f64, step: f64) -> Shade {
-        let mut out = Shade { color, roughness, normal };
+    /// `color` is linear, `openness` is the original baked AO sample (1 = open),
+    /// and `step` is about a texel.
+    pub fn shade(&self, p: V3, normal: V3, f: [u32; 3], w: V3, color: V3, roughness: f64, openness: f64, step: f64) -> Shade {
+        let mut out = Shade { color, roughness, normal, openness };
         // Light and shade in the pattern on top, kept apart so that a tint takes them on.
         let mut light = 1.0;
         let (mut tiles, mut plates) = (vec![], vec![]);
@@ -271,6 +272,13 @@ impl<'a> Coat<'a> {
             if show <= 0.0 { continue; }
             if let Some(c) = l.cover.color { for k in 0..3 { out.color[k] += (linear(c[k]) - out.color[k]) * show; } }
             if let Some(r) = l.cover.roughness { out.roughness += (r - out.roughness) * show; }
+            if let Some(a) = l.cover.ao_strength {
+                // Receive less of the original AO, without changing the rays
+                // or the surfaces which cast it. Omitted AO leaves the lower
+                // layer alone; explicit 1 restores the original sample exactly.
+                let target = if a == 1.0 { openness } else { 1.0 - (1.0 - openness) * a };
+                out.openness += (target - out.openness) * show;
+            }
             if l.cover.pattern == Pattern::Tint { continue; }
             let (mut shine, mut bump) = (1.0, [0.0; 3]);
             if l.cover.pattern.tiled() {
@@ -311,7 +319,7 @@ mod tests {
     #[test]
     fn creases_run_on_across_drawn_out_plates() {
         for (size, length) in [(0.05, 0.0125), (0.05, 0.05), (0.02, 0.4)] {
-            let cover = Cover { name: "hide".into(), on: vec![], masks: vec![], falloff: 0.0, protect: vec![], strength: 1.0, color: None, roughness: None, vary: 0.0,
+            let cover = Cover { name: "hide".into(), on: vec![], masks: vec![], falloff: 0.0, protect: vec![], strength: 1.0, color: None, roughness: None, ao_strength: None, vary: 0.0,
                 pattern: Pattern::Wrinkles, size, length, depth: 0.01, flow: None, patches: None };
             let (cell, up) = (f64::max(size, length), [0.0, 1.0, 0.0]);
             let mut l = Layer { cover: &cover, weight: vec![], size, length, depth: 0.01, cell, tiles: vec![], grid: HashMap::new() };

@@ -10,10 +10,17 @@ and `at`, the place in recipe units. `--top` takes 1 to 12 rows.
 
 | On the sheet | Means |
 | --- | --- |
-| Ring | The place, even when other skin hides it |
-| Pink | Skin squeezed or stretched |
-| Orange, then blue | Skin of one bone that goes into another, and where it would come out |
-| Red | Skin below the floor |
+| Ring | Selected measured location, even when foreground skin hides it |
+| Pink | The measured squeezed or stretched skin patch |
+| Orange / blue | The implicated parts, kept in whole-body context |
+| Magenta dots | Captured buried vertices in the measured peak group, drawn see-through over the skin, not an intersection surface |
+| Red dots | Captured vertices below the floor; the horizontal reference is recipe y=0 |
+
+Missing drawing samples leave a ring without dots, not a failed inspect.
+The close-up uses local visibility to show the implicated parts while preserving
+intervening skin. A "not proof of a collision" title means a ray exited a
+separate patch, not that the two parts intersect. The colors indicate measured
+locations, not an extra collision test.
 
 These are places to look at, not proof of a fault. A fold under a tucked paw can be
 right. Look at the frames before and after, then choose:
@@ -24,7 +31,7 @@ right. Look at the frames before and after, then choose:
 | Two parts that go into each other | [`motion touch`](touch.md) for how deep, then [`motion clear`](clear.md) |
 | Skin that should give way | [Soft skin](soft.md) or a [pad](pads.md) |
 | A tear along the edge of a limb | [Skin weights](rig-controls.md#refine-the-weights), or `motion deform --diagnose` in [motion audit](motion-audit.md#diagnose-one-fault-and-measure-one-edit) |
-| "distant ray exit" | A local fold whose ray left the body far away. The bone named second may have nothing to do with it |
+| "not proof of a collision" (distant ray exit) | A local fold whose ray left the body far away. The bone named second may have nothing to do with it |
 
 `inspect` draws the dense clay. To look at the file you will ship, run `check`, or add
 `--glb GAME.glb` for a picture of how the body carries its weight in each clip. See
@@ -50,7 +57,8 @@ right. Look at the frames before and after, then choose:
 
 The sheet shows up to `--top` findings across clips, prioritizing violated
 declarations and then advisory findings. The coverage line counts the sampled
-moments and the saved report has their times. No qualifying events is not a
+moments and the saved report has their times. No qualifying events yields a
+rest-pose picture, not visual evidence of every sampled frame. It is not a
 clearance of the rest, unmeasured intervals or exported LODs.
 
 ## Declare intentional deformations

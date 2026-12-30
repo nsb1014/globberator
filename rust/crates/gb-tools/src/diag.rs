@@ -570,6 +570,23 @@ fn confirmed_hit(bvh: &Bvh, positions: &[f32], normals: &[f32], v: usize, height
     best
 }
 
+/// Private render evidence from the already selected peak group. It never
+/// enters a check report, cache key, rule, threshold or finding selection.
+#[derive(Clone,PartialEq,Eq)]
+pub(crate) struct PeakVisual {
+    pub vertices: Vec<usize>,
+    pub target: Option<usize>,
+}
+pub(crate) type PeakVisuals = BTreeMap<(String, String, usize, u64), Option<PeakVisual>>;
+
+// A declared and ordinary group can share an anchor and frame. Do not draw
+// either group's sample cloud if their visual identities are ambiguous.
+fn record_peak_visual(out: &mut PeakVisuals, key: (String,String,usize,u64), visual: &PeakVisual) {
+    out.entry(key).and_modify(|old| {
+        if old.as_ref()!=Some(visual) { *old=None; }
+    }).or_insert_with(||Some(visual.clone()));
+}
+
 /// Keep the deepest qualifying frame together with the sample that
 /// determined its depth. A one-vertex outlier cannot borrow another frame's count.
 #[derive(Default)]
@@ -586,13 +603,14 @@ struct ClipEvent {
     separated_samples: usize,
     at_end: bool,
     samples: usize,
+    visual: Option<Box<PeakVisual>>,
 }
 
 impl ClipEvent {
-    fn observe(&mut self, t: f64, sorted: &[(f64, usize)], voxel: f64) {
-        if sorted.len() < 3 { return; }
+    fn observe(&mut self, t: f64, sorted: &[(f64, usize)], voxel: f64) -> bool {
+        if sorted.len() < 3 { return false; }
         let (median, vertex) = sorted[sorted.len() / 2];
-        if median < voxel { return; }
+        if median < voxel { return false; }
         self.samples += 1;
         if self.count == 0 { self.from = t; }
         self.to = t;
@@ -602,7 +620,9 @@ impl ClipEvent {
             self.median = median;
             self.vertex = vertex;
             self.deepest = sorted.last().unwrap().0;
+            return true;
         }
+        false
     }
 }
 
@@ -643,6 +663,11 @@ pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vox
 }
 
 pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
+    clipping_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
+}
+
+pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>) -> Value {
+    let capture = visuals.is_some();
     let owner = dominant_bone(asset);
     let nb = asset.bones.len();
     let name = |b: usize| asset.bones[b].name.clone();
@@ -745,7 +770,11 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                             pair_frame.entry(pair_key(x,y,a,b)).or_default().entry((a,b)).or_default().push((d,v));
                         }
                     } else {
-                        events.entry((k, a, b, rule)).or_default().observe(t, ds, if rule.is_some() { 0. } else { voxel });
+                        let event = events.entry((k, a, b, rule)).or_default();
+                        if event.observe(t, ds, if rule.is_some() { 0. } else { voxel }) && capture {
+                            event.visual = Some(Box::new(PeakVisual { vertices: ds.iter().map(|&(_,v)|v).collect(),
+                                target: if k == "ground" { None } else { hits.get(&event.vertex).copied() } }));
+                        }
                     }
                 }
             }
@@ -756,7 +785,10 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 let row = pairs.entry((*x,*y,*bones)).or_default();
                 let old = (row.0.median, row.0.count);
                 let samples = row.0.samples;
-                row.0.observe(t,&rep,collision_floor);
+                if row.0.observe(t,&rep,collision_floor) && capture {
+                    row.0.visual = Some(Box::new(PeakVisual { vertices: rep.iter().map(|&(_,v)|v).collect(),
+                        target: hits.get(&row.0.vertex).copied() }));
+                }
                 if row.0.samples == samples { continue; }
                 if (row.0.median,row.0.count) > old {
                     row.1 = owner[row.0.vertex];
@@ -805,6 +837,9 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
             let mut e = json!({"kind": k, "bone": name(a), "from": p.from, "to": p.to, "peakVertices": p.count,
                 "peakTime": p.time,
                 "medianVertex": p.vertex, "depth": r(p.median), "depthOfHeight": r(p.median / height), "deepestVertex": r(p.deepest)});
+            if let (Some(out), Some(v)) = (visuals.as_deref_mut(), p.visual.as_deref()) {
+                record_peak_visual(out,(c.name.clone(), k.to_owned(), p.vertex, p.time.to_bits()),v);
+            }
             if k == "collision" { e["into"] = json!(name(b)); }
             e["restAt"] = json!(vtx(&asset.positions, p.vertex));
             if let Some(i) = rule {
@@ -826,6 +861,9 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 "broadSampleSeconds":seconds,"broadSampleShare":p.broad_samples as f64 / frames as f64,
                 "separatedSampleSeconds":p.separated_samples as f64 * c.duration / frames as f64,
                 "separatedSampleShare":p.separated_samples as f64 / frames as f64});
+            if let (Some(out), Some(v)) = (visuals.as_deref_mut(), p.visual.as_deref()) {
+                record_peak_visual(out,(c.name.clone(), "collision".to_owned(), p.vertex, p.time.to_bits()),v);
+            }
             if p.at_end { e["atEnd"] = json!(true); }
             if let Some((x,y)) = bones { e["betweenBones"] = json!([name(x),name(y)]); }
             ev.push(e);

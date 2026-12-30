@@ -152,6 +152,11 @@ impl Recipe {
                     format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))).into());
             }
         }
+        if let Some(v) = self.0.get("scale").filter(|v| !v.is_object()) {
+            return Err(Diagnostic::error("recipe.invalidField", &name, "/scale",
+                format!("scale is {v}, expected an object"),
+                r#"Set scale to {"metersPerUnit": 0.103} (using your intended metres per unit), or omit scale to use 1 metre per unit"#).into());
+        }
         self.validate_nested()?;
         for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("").to_string();

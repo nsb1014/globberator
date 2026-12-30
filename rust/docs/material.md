@@ -64,8 +64,11 @@ between 0 and 1 lighten the original AO toward white (0 is fully open).
 
 This changes only the red (occlusion) channel of the baked ORM texture shared
 by all game LODs. It does not stop any part casting occlusion, change the normal
-map, change geometry or remove a viewer's real-time cast shadow. Render the
-actual game GLB before treating every dark patch as an AO problem.
+map, change geometry or remove a viewer's real-time cast shadow.
+Globberator's own pictures also draw a sun shadow that isn't in the file.
+To see how much of a dark patch is AO, temporarily set `aoStrength` to 0 there
+and compare the two pictures. What stays dark is that shadow, the color or
+the shape.
 
 ## Blotches, damp skin and streaks
 

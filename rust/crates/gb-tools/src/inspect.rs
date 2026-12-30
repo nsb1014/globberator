@@ -203,7 +203,10 @@ fn inspect_mode(recipe: &Recipe, out: &Path, clips: Option<Vec<String>>, top: us
                 separated.is_some() || e["depthInterpretation"] == "distantRayExit", voxel, &opts,
                 gb_motion::loose::authored_root_at(clip, time).map(|p| p.0),
             );
-            tiles.push((label(&format!("#{} {} {:.4}s  {metric}", i + 1, clip.name, time)), whole));
+            let ray = separated.is_some() || e["depthInterpretation"] == "distantRayExit";
+            let headline = if ray { format!("#{} {:.4}s NOT PROOF OF A COLLISION", i+1, time) }
+                else { format!("#{} {} {:.4}s  {metric}", i+1, clip.name, time) };
+            tiles.push((label(&headline), whole));
             tiles.push((label(&format!("{bone} / {}", into.or_else(|| patch.then(|| e["kind"].as_str().unwrap())).unwrap_or("below ground"))), detail));
         } else {
         let cam = camera_for("three_quarter", min, max, None, None, aspect);
@@ -290,13 +293,24 @@ fn inspect_mode(recipe: &Recipe, out: &Path, clips: Option<Vec<String>>, top: us
         e["row"] = json!(i + 1);
         events.push(e);
     }
+    let legend;
     let title = if tiles.is_empty() {
         let rest = from_asset(&asset, None, 0., None)?;
         let cam = camera_for("three_quarter", lo, hi, None, None, aspect);
         tiles.push(("Rest pose".into(), render(&rest.meshes, &cam, &opts)));
         "No qualifying events in sampled frames"
     } else if prototype {
-        "Orange/blue = parts   Magenta dots = through-skin samples   Pink = strain   Red = below floor"
+        let collision = events.iter().any(|e| e["kind"] == "collision");
+        let buried = events.iter().any(|e| e["kind"] == "collision" && e["depthInterpretation"] != "distantRayExit");
+        let patch = events.iter().any(|e| e["kind"] == "compression" || e["kind"] == "stretch");
+        let ground = events.iter().any(|e| e["kind"] == "ground");
+        let mut labels = Vec::new();
+        if collision { labels.push("Orange/blue parts"); }
+        if buried { labels.push("Magenta buried (see-through)"); }
+        if patch { labels.push("Pink strain"); }
+        if ground { labels.push("Red below floor"); }
+        legend = labels.join("   ");
+        &legend
     } else {
         "Orange / blue = collision   Red = below floor   Pink = deformation   Ring = sample"
     };
@@ -346,7 +360,9 @@ fn prototype_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &
     for &f in faces { for &v in &mesh.indices[3*f..3*f+3] { marked[v as usize]=true; } }
     // Keep every triangle: context and silhouette must not vanish at ownership seams.
     for (v, rgb) in painted.colors.chunks_exact_mut(3).enumerate() {
+        let dark = rgb.iter().copied().fold(0.0_f32, f32::max) < 0.18;
         let color = if patch && marked[v] { [1., 0.02, 0.45] }
+            else if dark { continue; } // Keep naturally dark landmarks (eyes/nose).
             else if patch { [0.62,0.60,0.56] }
             else { match which(v) { 0=>[1.,0.26,0.02],1=>[0.02,0.38,1.],_=>[0.62,0.60,0.56] } };
         rgb.copy_from_slice(&color);
@@ -354,12 +370,17 @@ fn prototype_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &
     let measured: &[usize] = visual.map(|v|v.vertices.as_slice()).unwrap_or(&[]);
     let exit = visual.and_then(|v|v.exit).map(|d| root_rotation.map_or(d, |q|quat_rotate(q,d)));
     let normal = norm([0,1,2].map(|k|mesh.normals[3*anchor+k] as f64));
-    let primary = if patch { normal } else if ground { norm([if at[0]>=center[0] {1.} else {-1.},0.08,0.25]) }
+    let compression = event["kind"] == "compression";
+    let primary = if patch { normal } else if ground { norm([if at[0]>=center[0] {1.} else {-1.},0.18,0.05]) }
         else { crate::touches::contact_view_direction(exit.unwrap_or(normal),at,center) };
     let primary = if primary[1].abs()>0.995 { norm([0.02,primary[1],0.12]) } else { primary };
-    let dirs = [primary, [-primary[0],primary[1],-primary[2]],
+    let mut dirs = vec![primary, [-primary[0],primary[1],-primary[2]],
         [1.,0.1,0.0],[-1.,0.1,0.0],[0.,0.12,1.],[0.,0.12,-1.],
-        [0.12,0.85,0.25],[0.12,-0.85,0.25]].map(norm);
+        [0.12,0.85,0.25],[0.12,-0.85,0.25]];
+    if ground { dirs = vec![[1.,0.18,0.05],[-1.,0.18,0.05]]; }
+    if compression {
+        dirs.extend([[0.35,0.85,0.35],[-0.35,0.85,0.35],[0.35,0.85,-0.35],[-0.35,0.85,-0.35]]);
+    }
     let make_cam = |target:V3,dir:V3,d:f64| Camera { eye:add(target,scale(dir,d)),target,
         fov_deg:30.,near:(d*0.01).max(1e-6),far:10.*d };
     let full = |dir| make_cam(center,dir,gb_render::fit_box(lo,hi,center,dir,30.,aspect,0.90).max(span*0.25));
@@ -383,42 +404,64 @@ fn prototype_views(mesh: &gb_render::RenderMesh, asset: &gb_rig::Asset, owner: &
         d>eps && bvh.raycast(cam.eye,scale(delta,1./d),eps,d-eps).is_none()
     };
     let score=|cam:&Camera| {
+        if compression {
+            // Visible projected patch area proxy, weighted by the renderer's light
+            // direction. An edge-on or shadow-side patch is not a useful picture.
+            let light = norm([2.5,4.,3.]);
+            return probes[0].iter().filter(|&&v|visible(cam,v)).map(|&v| {
+                let n = norm([0,1,2].map(|k|mesh.normals[3*v+k] as f64));
+                let view = norm(sub(cam.eye,point(v)));
+                dot(n,view).max(0.) * (0.35 + 0.65*dot(n,light).max(0.))
+            }).sum::<f64>() / probes[0].len().max(1) as f64;
+        }
         let counts=probes.each_ref().map(|g| if g.is_empty(){1.}else{
             g.iter().filter(|&&v|visible(cam,v)).count() as f64 / g.len() as f64
         });
         counts[0]+counts[1]+2.*counts[0].min(counts[1])
     };
-    let mut ranked:Vec<_>=dirs.into_iter().enumerate().map(|(i,d)| {
+    let mut ranked:Vec<_>=dirs.into_iter().map(norm).enumerate().map(|(i,d)| {
         let cam=full(d);(i,d,score(&cam))
     }).collect();
     ranked.sort_by(|a,b|b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
-    let dir=ranked[0].1;
+    let best=if compression {
+        ranked.iter().find(|r|r.1[1]>=0. && r.2>=0.65*ranked[0].2).unwrap_or(&ranked[0])
+    } else { &ranked[0] };
+    let dir=best.1;
     // Use a genuinely different contextual angle when the chosen whole view
     // leaves too much of one surface hidden. Never cut away the rest of the body.
     let alternate=ranked.iter().find(|r|dot(r.1,dir)<0.8 && r.2 >= ranked[0].2*0.55);
-    let close_dir=alternate.map_or(dir,|r|r.1);
+    let close_dir=if compression || ground {dir} else {alternate.map_or(dir,|r|r.1)};
     let focus=measured.iter().copied().chain(std::iter::once(anchor))
+        .chain(marked.iter().enumerate().filter_map(|(v,m)| (compression && *m).then_some(v)))
         .map(|v|len(sub(point(v),at))).fold(0.0_f64,f64::max);
-    let radius=(0.24*span).max(1.25*focus).max(voxel*8.);
-    let camera=[full(dir),make_cam(at,close_dir,radius/15f64.to_radians().sin())];
+    let radius=((if compression {0.14} else {0.24})*span).max(1.25*focus).max(voxel*8.);
+    let detail_target = if ground { [at[0],at[1]*0.5,at[2]] } else {at};
+    let detail_radius = if ground {radius.max(at[1].abs()*0.7)} else {radius};
+    let mut detail = make_cam(detail_target,close_dir,detail_radius/15f64.to_radians().sin());
+    if ground && detail.eye[1]<0.1*span { detail.eye[1]=0.1*span; }
+    let camera=[full(dir),detail];
     let mut draw_opts=opts.clone();
     if ground { draw_opts.ground=true; } // existing rest-floor context, not a new ground check
     let images=camera.map(|cam| {
         let mut img=render(std::slice::from_ref(&painted),&cam,&draw_opts);
+        if ground {
+            // Reference line at y=0 through the sample depth, drawn over the
+            // perspective image. The existing floor grid also gives spatial context.
+            if let Some((_,y))=crate::motion_diagnose::dot_at(&mut img,&cam,[at[0],0.,at[2]],0,[45,45,45]) {
+                if y>=24 && y<(img.h as i64-15) {
+                    for x in 0..img.w { if (x/9)%2==0 { img.set(x,y as usize,[45,45,45]); img.set(x,y as usize+1,[45,45,45]); } }
+                    img.fill(5,y as usize-13,94,12,[245,244,240]); img.text(7,y as usize-12,"FLOOR Y=0",1,[30,30,30]);
+                }
+            }
+        }
+        mark_radius(&mut img,&cam,at,[255,241,95],16);
         if !patch && !separated {
             // Actual vertices of the qualifying peak group; drawn on top,
             // explicitly see-through, not an asserted intersection surface.
             let color=if ground {[230,30,30]} else {[255,0,150]};
             for &v in measured { crate::motion_diagnose::dot_at(&mut img,&cam,point(v),2,color); }
         }
-        mark(&mut img,&cam,at);
-        let note=if separated {"RAY EXIT ON SEPARATE PATCH - NOT COLLISION PROOF"}
-            else if patch {"PINK = MEASURED DISTORTED PATCH"}
-            else if ground {"RED DOTS = SAMPLED BELOW FLOOR"}
-            else if measured.is_empty() {"SAMPLE LOCATION ONLY - NO CAPTURED PATCH"}
-            else {"MAGENTA DOTS = BURIED SAMPLES (SEE THROUGH)"};
-        img.fill(0,img.h-15,img.w,15,[245,244,240]);
-        img.text(7,img.h-12,note,1,[30,30,30]);
+
         img
     });
     let [whole,detail]=images;
@@ -436,6 +479,10 @@ fn mark(img: &mut Image, cam: &Camera, p: V3) {
 }
 
 pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8; 3]) {
+    mark_radius(img,cam,p,highlight,10);
+}
+
+fn mark_radius(img: &mut Image, cam: &Camera, p: V3, highlight: [u8; 3], radius:i32) {
     let fwd = norm(sub(cam.target, cam.eye));
     let right = norm(cross(fwd, [0., 1., 0.]));
     let up = cross(right, fwd);
@@ -443,11 +490,11 @@ pub(crate) fn ring(img: &mut Image, cam: &Camera, p: V3, highlight: [u8; 3]) {
     let size = img.h as f64 * 0.5 / (0.5 * cam.fov_deg.to_radians()).tan() / dot(offset, fwd);
     let x = (img.w as f64 * 0.5 + size * dot(offset, right)).round() as i32;
     let y = (img.h as f64 * 0.5 - size * dot(offset, up)).round() as i32;
-    for dy in -10..=10 {
-        for dx in -10..=10 {
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
             let d2 = dx * dx + dy * dy;
-            if (36..=100).contains(&d2) {
-                let color = if (49..=81).contains(&d2) {
+            if ((radius-4).pow(2)..=radius.pow(2)).contains(&d2) {
+                let color = if ((radius-3).pow(2)..=(radius-1).pow(2)).contains(&d2) {
                     highlight
                 } else {
                     [30, 25, 20]

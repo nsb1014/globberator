@@ -20,6 +20,39 @@ Choose shapes for a `prims` part's `shapes` array. For example, an ellipsoid:
 - Clay features thinner than two voxels may disappear: use a `plate` or [finer clay](clay-detail.md).
 - Use [volumes](volumes-and-membranes.md) for masses following multiple bones, [sculpting](sculpting.md) for surface edits.
 
+## Blend shapes without a ring
+
+Positive shapes are combined in the order listed. Each incoming shape's own
+`blend` rounds it into the accumulated shapes, not an average of the two radii.
+The first positive shape has no earlier shape to blend into within that part.
+A narrow blend on a later shape can leave a visible ring even when the shape
+before it has a wide blend.
+
+For example, in an independent `prims` part with `clay.voxel` set to 0.008,
+this `params.shapes` array leaves a sharp circular seam:
+
+```json
+"shapes": [
+  {"type": "ellipsoid", "center": [0,0,-0.07], "radii": [0.14,0.14,0.14], "blend": 0.12},
+  {"type": "ellipsoid", "center": [0,0,0.13], "radii": [0.14,0.14,0.14], "blend": 0.001}
+]
+```
+
+Reverse just the order, keeping the shapes and blend values the same:
+
+```json
+"shapes": [
+  {"type": "ellipsoid", "center": [0,0,0.13], "radii": [0.14,0.14,0.14], "blend": 0.001},
+  {"type": "ellipsoid", "center": [0,0,-0.07], "radii": [0.14,0.14,0.14], "blend": 0.12}
+]
+```
+
+The incoming shape now has the wider blend, giving this pair a smoother waist.
+Compare your own shape in both orders with `try` or `render`, keeping everything
+else fixed. Neither widest-first nor widest-last is a rule for an entire stack:
+subtraction and intersection also depend on what came before. Keep the authored
+order; don't sort shapes by blend.
+
 ## Sweep a shape along a line
 
 A `sweep` makes one curved tube instead of a string of cones.

@@ -143,6 +143,12 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
         .map(|h| (format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), h["surfaceGapM"].clone())).collect();
     if !gaps.is_empty() { summary["holdGapsM"] = json!(gaps); }
+    let unit = report["metersPerUnit"].as_f64().unwrap_or(1.0);
+    let captured: serde_json::Map<String, Value> = held(&report).iter().filter_map(|h| {
+        let gap = h["capturedTargetGap"].as_f64()?;
+        Some((format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), json!(gb_core::math::round_dp(gap * unit, 6))))
+    }).collect();
+    if !captured.is_empty() { summary["holdTargetGapsM"] = json!(captured); }
     let missed: Vec<Value> = held(&report).into_iter().filter(|h| h["reached"] == false).collect();
     if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
     let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true || h["unmeasured"].is_string()).collect();

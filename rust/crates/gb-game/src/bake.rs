@@ -218,8 +218,8 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                     let col = [m(dense.colors, 0), m(dense.colors, 1), m(dense.colors, 2)];
                     match coat {
                         Some(c) => {
-                            let s = c.shade(hh.point, hn, fd, [ua, ub, uc], col, roughness, texel);
-                            (s.normal, s.color, o, s.roughness, true)
+                            let s = c.shade(hh.point, hn, fd, [ua, ub, uc], col, roughness, o, texel);
+                            (s.normal, s.color, s.openness, s.roughness, true)
                         }
                         None => (hn, col, o, roughness, true),
                     }
@@ -240,8 +240,8 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                         Some(c) => {
                             let at = |v: usize| [0, 1, 2].map(|k| dense.positions[3 * v + k] as f64);
                             let q = add(add(scale(at(sa), wa), scale(at(sb), wb)), scale(at(sc), wc));
-                            let s = c.shade(q, n, [sa, sb, sc].map(|v| v as u32), w, col, roughness, texel);
-                            (s.normal, s.color, o, s.roughness, false)
+                            let s = c.shade(q, n, [sa, sb, sc].map(|v| v as u32), w, col, roughness, o, texel);
+                            (s.normal, s.color, s.openness, s.roughness, false)
                         }
                         None => (n, col, o, roughness, false),
                     }

@@ -1,6 +1,6 @@
 # Color, scales and short fur
 
-Use `material` for color, roughness and fine texture in the game GLB.
+Use `material` for color, roughness, baked ambient occlusion (AO) strength and fine texture in the game GLB.
 It does not change the silhouette or joints: coloring can be independent of motion authoring.
 
 ```json
@@ -19,7 +19,7 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 
 | `pattern` | Effect |
 | --- | --- |
-| left out | Changes color and roughness, and keeps the pattern below |
+| left out | Changes color, roughness or AO strength, and keeps the pattern below |
 | `plain` | Smooth, covering the pattern below |
 | `scales` | Overlapping scales with rounded tips |
 | `fur` | Short tapering tufts |
@@ -29,6 +29,7 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 | --- | --- | --- |
 | `color` | Red, green and blue from 0 to 1, as in an image editor | What is below |
 | `roughness` | 0 is shiny, 1 is matte | What is below |
+| `aoStrength` | 0 receives no baked ambient occlusion, 1 receives it fully | What is below (initially 1) |
 | `size` | Width of one scale, tuft or plate of skin, in recipe units | Needed |
 | `length` | Its length | 1.2 sizes for scales, 6 for fur, 1 for wrinkles |
 | `depth` | How far it seems to stand out | 0.2 sizes, 0.4 for fur, 0.12 for wrinkles |
@@ -43,6 +44,31 @@ fur, because it only tints. The horns are smooth, because `plain` covers the fur
 - `frame`, `mask`, `radius`, `falloff` and `protect` work as in
   [sculpting](sculpting.md#frames-and-masks). `"pair": true` adds the mirrored mask.
 - With neither, a layer covers everything.
+
+## Soften a dark AO patch
+
+If a dark patch on the exported skin is caused by baked ambient occlusion (AO),
+add an AO-only layer, for example:
+
+```json
+"material": {
+  "eyes": {"on": "eye", "aoStrength": 0.25}
+}
+```
+
+The named region covers both sides of the pair. Use the existing mask, falloff,
+protect, patches and strength controls to blend the effect. The layers blend in
+order just as for roughness; an omitted AO setting keeps what is below, and
+an explicit 1 restores full receiving strength where the layer shows. Values
+between 0 and 1 lighten the original AO toward white (0 is fully open).
+
+This changes only the red (occlusion) channel of the baked ORM texture shared
+by all game LODs. It does not stop any part casting occlusion, change the normal
+map, change geometry or remove a viewer's real-time cast shadow.
+Globberator's own pictures also draw a sun shadow that isn't in the file.
+To see how much of a dark patch is AO, temporarily set `aoStrength` to 0 there
+and compare the two pictures. What stays dark is that shadow, the color or
+the shape.
 
 ## Blotches, damp skin and streaks
 

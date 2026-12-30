@@ -1,4 +1,4 @@
-//! Detail material: color, roughness and fine bumps for the finished model,
+//! Detail material: color, roughness, AO receiving strength and fine bumps for the finished model,
 //! baked into the game textures and nowhere else.
 //!
 //! ```json
@@ -15,7 +15,7 @@ use gb_clay::sculpt::{weight, Mask};
 use gb_core::{json, math::*};
 use serde_json::Value;
 
-pub const KEYS: [&str; 18] = ["on", "frame", "mask", "protect", "radius", "falloff", "pair", "color", "roughness", "vary", "pattern", "size", "length", "depth", "flow", "strength", "patches", "note"];
+pub const KEYS: [&str; 19] = ["on", "frame", "mask", "protect", "radius", "falloff", "pair", "color", "roughness", "aoStrength", "vary", "pattern", "size", "length", "depth", "flow", "strength", "patches", "note"];
 pub const PATTERNS: [&str; 4] = ["plain", "scales", "fur", "wrinkles"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +93,8 @@ pub struct Cover {
     /// sRGB, 0 to 1.
     pub color: Option<V3>,
     pub roughness: Option<f64>,
+    /// Receiving strength of baked ambient occlusion; None keeps the layer below.
+    pub ao_strength: Option<f64>,
     /// How much one tile's brightness differs from the next.
     pub vary: f64,
     pub pattern: Pattern,
@@ -138,7 +140,7 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
             if let Some(k) = ["size", "length", "depth", "flow", "vary"].iter().find(|k| v.get(**k).is_some()) {
                 return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without tiles"), "Add \"pattern\": \"scales\", \"fur\" or \"wrinkles\", or remove it"));
             }
-            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() { return Err(bad(root, "this layer changes nothing".into(), "Give it a color, a roughness or a pattern")); }
+            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() && v.get("aoStrength").is_none() { return Err(bad(root, "this layer changes nothing".into(), "Give it a color, roughness, aoStrength or a pattern")); }
         } else if v.get("size").is_none() {
             return Err(bad(format!("{root}/size"), "a pattern needs a size".into(), "Give the width of one scale, tuft or plate of skin in recipe units"));
         }
@@ -188,7 +190,8 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
             return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), "Add a mask, or remove it"));
         }
         out.push(Cover { name: name.clone(), on, masks, falloff, protect: protect(scene, v, &root, name)?, strength: n("strength", 1.0, 0.0, 1.0)?, color,
-            roughness: v.get("roughness").map(|_| n("roughness", 0.85, 0.0, 1.0)).transpose()?, vary: n("vary", if pattern == Pattern::Wrinkles { 0.05 } else { 0.15 }, 0.0, 1.0)?, pattern, size, length, depth, flow, patches });
+            roughness: v.get("roughness").map(|_| n("roughness", 0.85, 0.0, 1.0)).transpose()?,
+            ao_strength: v.get("aoStrength").map(|_| n("aoStrength", 1.0, 0.0, 1.0)).transpose()?, vary: n("vary", if pattern == Pattern::Wrinkles { 0.05 } else { 0.15 }, 0.0, 1.0)?, pattern, size, length, depth, flow, patches });
     }
     Ok(out)
 }

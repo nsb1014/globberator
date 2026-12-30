@@ -1,7 +1,7 @@
 # Try an edit
 
 `try` draws an edit in seconds and runs no checks. Use it while
-you shape or animate, then [`keep`](keep.md) the versions worth checking.
+you shape or animate, then [`keep`](keep.md) the versions worth saving.
 
 ```sh
 globberator try RECIPE.json OPS.json --views side,head      # draw an edit

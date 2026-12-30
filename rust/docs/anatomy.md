@@ -85,8 +85,8 @@ Use recipe units. X points left, Y up and Z forward.
 
 ## Enforcement
 
-A required failure fails `check` and a kept version, so it can't be delivered or
-made a standard. When a kept version has other anatomy checks than the last good
+A required failure fails the requested pieces diagnostic. It stays disclosed in a kept version
+and delivery; without that diagnostic the requirement is not run. When a kept version has other anatomy checks than the earlier measured
 one, `changes.anatomyChecksChanged` says so: a looser target is not a better fit.
 Rig edits show the measurements too.
 

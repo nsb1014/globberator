@@ -138,19 +138,28 @@ fn kept_worker_and_reference_pictures() {
     let started = data(&s.ok("keep", json!({"recipe":"model.json","out":"saved","dense":true,"no_anim":true})));
     let final_result = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true}));
     let checked = data(&final_result);
-    assert_eq!(checked["check"], "passed", "{checked}");
+    assert_eq!(checked["check"], "not run", "{checked}");
+    assert_eq!(checked["artifactReady"],true);
     assert_eq!(pictures(&final_result), 1, "the worker's finished picture is attached");
     let delivery = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"deliver":"delivered","no_video":true}));
     assert_eq!(pictures(&delivery), 1, "delivery attaches the checked picture");
     let output = p.join(data(&delivery)["files"]["glb"].as_str().unwrap());
     let original = p.join(checked["files"]["glb"].as_str().unwrap());
-    assert_eq!(fs::read(output).unwrap(),fs::read(original).unwrap());
+    assert_eq!(fs::read(output).unwrap(),fs::read(&original).unwrap());
+    let timestamp=fs::metadata(&original).unwrap().modified().unwrap();
+    let asked=data(&s.ok("keep",json!({"recipe":"model.json","out":"saved","dense":true,"no_anim":true,"check":"pieces"})));
+    assert_eq!(asked["id"],started["id"]);assert_eq!(asked["artifactReady"],true);
+    let one=data(&s.ok("kept",json!({"recipe":"model.json","out":"saved","id":asked["id"],"wait":true})));
+    assert_eq!(one["id"],started["id"]);assert_eq!(one["check"],"partial");
+    assert_eq!(one["checks"]["overlap"]["result"],"not run");
+    assert_eq!(fs::metadata(&original).unwrap().modified().unwrap(),timestamp);
+
     s.ok("reference", json!({"action":"promote","name":"standard","dir":"delivered"}));
     let selected = s.ok("reference", json!({"action":"use","name":"standard"}));
     assert_eq!(pictures(&selected), 1, "the existing standard picture is attached");
-    let compared = data(&s.ok("keep", json!({"recipe":"model.json","out":"compared","dense":true,"no_anim":true})));
+    let compared = data(&s.ok("keep", json!({"recipe":"model.json","out":"compared","dense":true,"no_anim":true,"standard":"standard"})));
     let compared = s.ok("kept", json!({"recipe":"model.json","out":"compared","id":compared["id"],"wait":true}));
-    assert_eq!(data(&compared)["check"], "passed");
+    assert_eq!(data(&compared)["check"], "not run");
     assert_eq!(pictures(&compared), 2, "the worker's sheet and standard comparison are both attached");
 
     let sheet = PathBuf::from(data(&selected)["contactSheet"].as_str().unwrap());
@@ -178,7 +187,7 @@ fn kept_reference_scope_survives_restart() {
     drop(s);
     // The new session does not inherit the former session's read grant.
     let mut s = Server::run(&p, &[], None);
-    let started = data(&s.ok("keep", json!({"recipe":"model.json","out":"saved","references":"reference.lock.json","dense":true,"no_anim":true})));
+    let started = data(&s.ok("keep", json!({"recipe":"model.json","out":"saved","references":"reference.lock.json","dense":true,"no_anim":true,"check":"clips"})));
     let checked = data(&s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true})));
     assert_eq!(checked["check"], "error", "{checked}");
     assert!(checked["error"].as_str().unwrap().contains("MCP file access refused"));

@@ -188,10 +188,10 @@ fn a_seam_only_failure_is_not_promoted() {
     assert_eq!(gate("connections")["pass"], false, "{}", gate("connections"));
     // Kept, it isn't finished, and the good version before it stays the one to compare with.
     let live = write(&tmp, "live", &start);
-    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", &s(&live), "--wait", "--no-anim", "--lods", "40000,1600,700", "--project", &s(&tmp)]).unwrap() };
+    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", &s(&live), "--wait", "--check","clips,ground,pieces,overlap,stretch,bend","--no-anim", "--lods", "40000,1600,700", "--project", &s(&tmp)]).unwrap() };
     let first = keep(&start);
     assert_eq!(first["finished"], true, "{first}");
     let hollow = keep(&r);
-    assert_eq!((&hollow["check"], &hollow["finished"], &hollow["against"]), (&json!("failed"), &json!(false), &first["id"]));
+    assert_eq!((&hollow["check"], &hollow["finished"], &hollow["against"]), (&json!("failed"), &json!(true), &first["id"]));
     assert!(hollow["failures"].as_array().unwrap().iter().any(|g| g["gate"] == "connections" && g.to_string().contains("plate")), "{}", hollow["failures"]);
 }

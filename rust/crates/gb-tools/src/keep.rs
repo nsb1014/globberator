@@ -1,10 +1,6 @@
-//! `keep`: fix one version of a recipe under an ID, then export and check that
-//! copy while editing goes on. Results belong to the ID, never to the live file.
-//!
-//! Each writer has its own file, so none can overwrite another's:
-//! `version.json` and `recipe.json` are written once, `check.json` by the
-//! checking process and `decision.json` by the user's override or rejection.
-//! `deliver` copies the files that were checked, and never builds them again.
+//! Keep one immutable export under an ID. Optional diagnostics belong to the
+//! hash of that export, never to the live recipe. Delivery copies the saved
+//! files without running a check or rebuilding them.
 use crate::cmd::{build_options, write_build, Args};
 use crate::delta;
 use crate::render::{render_one, render_video, RenderArgs, Source};
@@ -96,11 +92,12 @@ fn locked(dir: &Path, version: &Value) -> Result<Option<Value>> {
     Ok(Some(serde_json::from_slice(&b)?))
 }
 
-fn running(dir: &Path) -> bool { matches!(gb_core::file_access::open(dir.join("check.lock")).map(|f| f.try_lock_shared()), Ok(Err(TryLockError::WouldBlock))) }
+fn running_lock(dir:&Path,name:&str)->bool { matches!(gb_core::file_access::open(dir.join(name)).map(|f|f.try_lock_shared()),Ok(Err(TryLockError::WouldBlock))) }
+fn running(dir:&Path)->bool {running_lock(dir,"check.lock")}
 
 /// Whether the check was asked for so recently that it may not have the lock yet.
 fn starting(dir: &Path) -> bool {
-    ["check.log", "version.json"].iter().filter_map(|f| gb_core::file_access::metadata(dir.join(f)).ok()?.modified().ok())
+    ["check.log", "version.json", "request.json"].iter().filter_map(|f| gb_core::file_access::metadata(dir.join(f)).ok()?.modified().ok())
         .any(|t| t.elapsed().is_ok_and(|e| e < START))
 }
 
@@ -109,57 +106,92 @@ fn starting(dir: &Path) -> bool {
 fn damage(dir: &Path, version: &Value, check: &Value) -> Option<String> {
     if let Err(e) = bytes(dir, version) { return Some(format!("{e:#}")); }
     for (k, file) in check["files"].as_object().into_iter().flatten() {
-        let file = dir.join(file.as_str().unwrap_or(""));
+        let relative=Path::new(file.as_str().unwrap_or(""));
+        if relative.as_os_str().is_empty() || !relative.components().all(|c|matches!(c,std::path::Component::Normal(_))) {
+            return Some(format!("invalid saved path for {k}"));
+        }
+        let file = dir.join(relative);
         match gb_core::asset_io::read(&file, artifact_limit(k)) {
             Err(_) => return Some(format!("{} is missing", file.display())),
-            Ok(b) if check["sha256"][k] != sha(&b).as_str() => return Some(format!("{} was changed after it was checked", file.display())),
+            Ok(b) if check["sha256"][k] != sha(&b).as_str() => return Some(format!("{} was changed after it was saved", file.display())),
             Ok(_) => {}
         }
     }
     None
 }
 
-/// One version as it stands: pending, passed, failed, error, interrupted,
-/// stale (checked by another build of the engine) or damaged (its files are no
-/// longer the ones that were checked), and whether it is finished.
+fn artifact_damage(dir:&Path,version:&Value,a:&Value)->Option<String> {
+    for k in ["glb","report","sheet","sidecar"] {
+        if !a["files"][k].is_string() || !a["sha256"][k].is_string(){return Some(format!("saved artifact has no {k} or hash"));}
+    }
+    if let Err(e)=locked(dir,version){return Some(format!("{e:#}"));}
+    damage(dir,version,a)
+}
+
+/// Artifact readiness and optional diagnostic status are independent.
 pub fn state(dir: &Path) -> Result<Value> {
     let version = read(&dir.join("version.json"))?;
-    let check = dir.join("check.json");
-    let mut s = json!({"id": version["id"], "note": version["note"], "folder": dir.display().to_string()});
+    let mut s = json!({"id":version["id"],"note":version["note"],"folder":dir.display().to_string(),"pass":null});
     if !version["references"].is_null() { s["references"] = json!(dir.join(LOCK).display().to_string()); }
-    if !version["standardUnavailable"].is_null() { s["standard"] = json!({"unavailable": version["standardUnavailable"]}); }
-    // Asked first: a check writes its result before it lets go of the lock.
-    let running = running(dir);
-    let status = if gb_core::file_access::is_file(&check) {
-        let c = read(&check)?;
-        for k in ["against", "changes", "failures", "reference", "standard", "error", "seconds"] { if !c[k].is_null() { s[k] = c[k].clone(); } }
-        // Joined here, so they hold from whatever folder this is asked in.
-        for w in s.pointer_mut("/reference/worse").and_then(Value::as_array_mut).into_iter().flatten() { w["overlay"] = json!(dir.join(w["overlay"].as_str().unwrap_or("")).display().to_string()); }
-        for (k, file) in c["files"].as_object().into_iter().flatten() { s["files"][k] = json!(dir.join(file.as_str().unwrap_or("")).display().to_string()); }
-        let was = c["status"].as_str().unwrap_or("error").to_string();
-        if was == "error" { was }
-        else if let Some(problem) = damage(dir, &version, &c) { s["was"] = json!(was); s["problem"] = json!(problem); "damaged".into() }
-        else if c["engine"] != ENGINE { s["was"] = json!(was); s["problem"] = json!("another build of the engine checked it; keep the recipe again to check it with this one"); "stale".into() }
-        else { was }
-    } else if running || starting(dir) { "pending".into() } else { "interrupted".into() };
     let decision = dir.join("decision.json");
     let decided = if gb_core::file_access::is_file(&decision) { read(&decision)? } else { Value::Null };
     if !decided.is_null() { s["decision"] = decided.clone(); }
-    s["check"] = json!(status);
-    s["finished"] = json!(decided["is"] != "rejected" && (status == "passed" || status == "failed" && decided["is"] == "overridden"));
+    let artifact = dir.join("artifact.json");
+    let mut ready = false;
+    let mut status = String::from("not run");
+    if !gb_core::file_access::is_file(&artifact) {
+        status = (if gb_core::file_access::is_file(dir.join("check.json")) { "incompatible" }
+            else if running_lock(dir,"artifact.lock") || starting(dir) { "pending" } else { "interrupted" }).into();
+        if status == "incompatible" { s["problem"] = json!("this kept version predates immutable artifacts; keep the recipe again with this engine"); }
+    } else {
+        let a = read(&artifact)?;
+        if a["status"] == "error" { status="error".into(); s["error"]=a["error"].clone(); }
+        else if let Some(problem) = artifact_damage(dir,&version,&a) { status="damaged".into(); s["problem"]=json!(problem); }
+        else {
+            ready = a["status"]=="ready" && a["sha256"]["glb"].is_string();
+            s["checks"] = a["checks"].clone();
+            s["notRun"] = a["notRun"].clone();
+            if !version["references"].is_null(){s["referenceStatus"]=json!("not run");}
+            if !a["standard"].is_null() { s["standard"]=a["standard"].clone(); }
+            for (k,file) in a["files"].as_object().into_iter().flatten() { s["files"][k]=json!(dir.join(file.as_str().unwrap_or("")).display().to_string()); }
+            let c = if gb_core::file_access::is_file(dir.join("check.json")) { read(&dir.join("check.json"))? } else { Value::Null };
+            let request = if gb_core::file_access::is_file(dir.join("request.json")) { read(&dir.join("request.json"))? } else { Value::Null };
+            if !request.is_null() && (c.is_null() || c["request"] != request) {
+                status=(if running(dir)||starting(dir) {"pending"}else{"interrupted"}).into();
+            }
+            if !c.is_null() && c["glbSha256"]==a["sha256"]["glb"] && c["engine"]==ENGINE {
+                if let Some(problem)=damage(dir,&version,&c) {
+                    // Measured evidence was edited: do not disclose a verdict
+                    // from it. The separate export itself is still intact.
+                    s["problem"]=json!(problem); status="stale".into();
+                } else {
+                    if c["request"]==request { status=c["status"].as_str().unwrap_or("error").into(); }
+                    for k in ["against","changes","failures","reference","standard","error","seconds","checks","notRun","pass"] {
+                        if !c[k].is_null() { s[k]=c[k].clone(); }
+                    }
+                    if c["reference"].is_object(){s["referenceStatus"]=json!("compared");}
+                    for (k,file) in c["files"].as_object().into_iter().flatten() { s["files"][k]=json!(dir.join(file.as_str().unwrap_or("")).display().to_string()); }
+                    for w in s.pointer_mut("/reference/worse").and_then(Value::as_array_mut).into_iter().flatten() {
+                        if let Some(p)=w["overlay"].as_str() { w["overlay"]=json!(dir.join(p).display().to_string()); }
+                    }
+                }
+            } else if !c.is_null() { status="stale".into(); s["problem"]=json!("the saved diagnostic evidence is from another engine or file; request named checks again"); }
+        }
+    }
+    if matches!(status.as_str(),"pending"|"interrupted"|"error"|"stale") && s["pass"]!=false{s["pass"]=Value::Null;}
+    s["check"]=json!(status);
+    s["artifactReady"]=json!(ready);
+    s["finished"]=json!(ready && decided["is"]!="rejected");
     Ok(s)
 }
 
-/// The newest good version of the same recipe before `dir`, which its findings
-/// are read against, and whether another build of the engine checked it.
-fn baseline(dir: &Path) -> Result<Option<(PathBuf, bool)>> {
-    let root = dir.parent().unwrap_or(Path::new(""));
-    let source = read(&dir.join("version.json"))?["source"].as_str().unwrap_or("").to_string();
-    for v in versions(root, &source)?.into_iter().rev().filter(|v| v.file_name() < dir.file_name()) {
-        let s = state(&v)?;
-        let (stale, decided) = (s["check"] == "stale", &s["decision"]["is"]);
-        let good = stale && decided != "rejected" && (s["was"] == "passed" || decided == "overridden");
-        if s["finished"] == true || good { return Ok(Some((v, stale))); }
+/// Only previously measured, unmodified evidence can serve as a baseline.
+fn baseline(dir: &Path) -> Result<Option<PathBuf>> {
+    let root=dir.parent().unwrap_or(Path::new(""));
+    let source=read(&dir.join("version.json"))?["source"].as_str().unwrap_or("").to_string();
+    for v in versions(root,&source)?.into_iter().rev().filter(|v|v.file_name()<dir.file_name()) {
+        let s=state(&v)?;
+        if s["finished"]==true && (s["files"]["checkReport"].is_string() || s["files"]["comparison"].is_string()) && s["check"]!="stale" { return Ok(Some(v)); }
     }
     Ok(None)
 }
@@ -212,7 +244,7 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
         let same = old["recipeSha256"] == hash.as_str() && old["options"] == json!(options) && old["engine"] == ENGINE && bytes(&v, &old).is_ok() && locked(&v, &old).is_ok()
             && old["references"] == json!(lock_id) && old["standard"] == json!(standard)
             && old["standardUnavailable"] == json!(unavailable);
-        if same && state(&v)?["check"] != "stale" { return Ok((v, false)); }
+        if same && !matches!(state(&v)?["check"].as_str(),Some("damaged"|"incompatible")) { return Ok((v, false)); }
     }
     let mut n = gb_core::file_access::read_dir(&root)?.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
     // Creating the folder claims the number, so two versions never share one.
@@ -232,104 +264,179 @@ pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
     Ok((dir, true))
 }
 
-/// Export and check one fixed version, and write its result.
-pub fn check(dir: &Path) -> Result<()> {
-    let lock = gb_core::file_access::create(dir.join("check.lock"))?;
-    let mut tries = 0;
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            // Someone reading the status holds it for an instant. Longer than
-            // that, another process is checking this version.
-            Err(TryLockError::WouldBlock) if tries < 20 => { tries += 1; std::thread::sleep(Duration::from_millis(50)); }
-            Err(TryLockError::WouldBlock) => return Ok(()),
-            Err(TryLockError::Error(e)) => return Err(e.into()),
-        }
-    }
-    let done = dir.join("check.json");
-    if gb_core::file_access::is_file(&done) && !matches!(state(dir)?["check"].as_str(), Some("error" | "damaged")) { return Ok(()); }
-    let t = Instant::now();
-    let mut result = checked(dir).unwrap_or_else(|e| json!({"status": "error", "error": format!("{e:#}")}));
-    if let Some(message) = gb_core::file_access::denied() { result = json!({"status":"error","error":message}); }
-    // The process that checked it, which may be newer than the one that kept it.
-    result["engine"] = json!(ENGINE);
-    result["seconds"] = json!(t.elapsed().as_secs_f64().round());
-    write(&done, &result)
+fn settings(dir: &Path, version: &Value) -> Result<(Recipe, crate::BuildOptions)> {
+    let recipe=Recipe::from_value(serde_json::from_slice(&bytes(dir,version)?)?)?;
+    let options: Vec<String>=j::arr(version,"options").iter().filter_map(|v|v.as_str().map(String::from)).collect();
+    Ok((recipe,build_options(&Args::parse(&options))?))
 }
 
-fn checked(dir: &Path) -> Result<Value> {
-    let version = read(&dir.join("version.json"))?;
-    let recipe = Recipe::from_value(serde_json::from_slice(&bytes(dir, &version)?)?)?;
-    let options: Vec<String> = j::arr(&version, "options").iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    let export = dir.join("export");
-    let mut opts = build_options(&Args::parse(&options))?;
-    opts.checks = crate::checks::Plan::of(None, false)?;
-    let built = write_build(&recipe, &opts, &export, None, true, false)?;
-    let report = read(&delta::report_path(&export)?)?;
-    let mut failures = delta::failures(&report);
-    let inside = |p: &str| -> Result<String> { Ok(Path::new(p).strip_prefix(dir)?.display().to_string()) };
-    let glb = built["glb"].as_str().context("the build names no GLB")?;
-    let src = Source::from_glb(Path::new(glb), 0)?;
-    let ra = RenderArgs { width: 800, height: 533, ..Default::default() };
-    let tiles = ["side", "front", "three_quarter", "top"].iter().map(|v| Ok((v.to_string(), render_one(&src, v, None, 0.0, &ra)?))).collect::<Result<Vec<_>>>()?;
-    let sheet = dir.join("sheet.png");
-    contact_sheet(&tiles, 2, Some(&format!("{} {}", recipe.name(), version["id"].as_str().unwrap_or(""))))?.save(&sheet)?;
-    let mut files = json!({"glb": inside(glb)?, "report": inside(built["report"].as_str().unwrap_or(""))?, "sheet": inside(&sheet.display().to_string())?,
-        "sidecar": inside(&Path::new(glb).with_extension("asset.json").display().to_string())?});
-    let before = baseline(dir)?;
-    let mut held = Value::Null;
-    if let Some(lock) = locked(dir, &version)? {
-        let c = against_references(&lock, dir, &recipe, Path::new(glb), &report, before.as_ref().map(|b| b.0.as_path()))?;
-        // Only what the references ask for can fail a version. A view that got worse is shown:
-        // it may be a fair price for a better shape elsewhere.
-        if c["checks"]["pass"] != true { failures.push(crate::reference::gate(&c)); }
-        let worse: Vec<Value> = j::arr(&c, "findings").iter().filter(|f| ["reference.heldOutRegression", "reference.regression"].iter().any(|k| f["code"] == *k))
-            .map(|f| {
-                let overlay = j::arr(&c, "sources").iter().find(|s| s["id"] == f["source"])
-                    .and_then(|s| s["overlay"].as_str()).and_then(|p| Path::new(p).strip_prefix(dir.join("reference")).ok())
-                    .and_then(|p| p.file_name()).map(|n| format!("reference/{}", n.to_string_lossy()));
-                json!({"view": f["source"], "heldOut": f["code"] == "reference.heldOutRegression", "detail": f["detail"], "overlay": overlay})
-            }).collect();
-        held = json!({"pass": c["checks"]["pass"], "worse": worse, "lockId": c["lockId"], "against": c["against"]["subject"], "views": c["sources"].as_array().into_iter().flatten()
-            .map(|s| json!({"id": s["id"], "status": s["status"], "holdout": s["holdout"], "iou": s["metrics"]["iou"]})).collect::<Vec<_>>()});
-        files["references"] = json!(LOCK);
-        files["comparison"] = json!("reference/comparison.json");
-        if gb_core::file_access::is_file(dir.join("reference/sheet.png")) { files["comparisonSheet"] = json!("reference/sheet.png"); }
+/// Freeze a valid file and sheet exactly once, with no selected diagnostics.
+fn export(dir: &Path) -> Result<Value> {
+    let version=read(&dir.join("version.json"))?;
+    let (recipe,mut opts)=settings(dir,&version)?;
+    opts.checks=crate::checks::Plan::none();
+    let built=write_build(&recipe,&opts,&dir.join("export"),None,false,false)?;
+    let glb=Path::new(built["glb"].as_str().context("build names no GLB")?);
+    let report=read(Path::new(built["report"].as_str().unwrap()))?;
+    let data=gb_core::asset_io::read(glb,gb_core::asset_io::GLB_BYTES)?;
+    let validity=crate::gates::check_some(&data,&recipe,&report["validation"],None,&[])?;
+    ensure!(validity["pass"]==true,"invalid exported GLB: {}",validity["gates"]);
+    let src=Source::from_glb(glb,0)?;
+    let ra=RenderArgs{width:800,height:533,..Default::default()};
+    let tiles=["side","front","three_quarter","top"].iter().map(|v|Ok((v.to_string(),render_one(&src,v,None,0.,&ra)?))).collect::<Result<Vec<_>>>()?;
+    let sheet=dir.join("sheet.png");
+    contact_sheet(&tiles,2,Some(&format!("{} {}",recipe.name(),version["id"].as_str().unwrap_or(""))))?.save(&sheet)?;
+    let inside=|p:&Path|->Result<String>{Ok(p.strip_prefix(dir)?.display().to_string())};
+    let mut files=json!({"glb":inside(glb)?,"report":inside(Path::new(built["report"].as_str().unwrap()))?,
+        "sheet":"sheet.png","sidecar":inside(&glb.with_extension("asset.json"))?});
+    if locked(dir,&version)?.is_some() { files["references"]=json!(LOCK); }
+    let mut artifact=json!({"status":"ready","files":files,"checks":opts.checks.summary(|_|"not run"),
+        "notRun":crate::cmd::unmeasured_intent(&recipe,&report,&opts.checks,&src.clip_names()),"standard":if version["standardUnavailable"].is_null(){version["standard"].clone()}else{json!({"unavailable":version["standardUnavailable"]})}});
+    hash_files(dir,&mut artifact)?;
+    Ok(artifact)
+}
+fn hash_files(dir:&Path, out:&mut Value)->Result<()> {
+    for (k,file) in out["files"].as_object().cloned().unwrap_or_default() {
+        out["sha256"][&k]=json!(sha(&gb_core::asset_io::read(&dir.join(file.as_str().unwrap_or("")),artifact_limit(&k))?));
     }
-    let mut standard = version["standard"].clone();
-    if let Some(folder) = standard["folder"].as_str() {
-        // Only for looking at, so one that can't be drawn doesn't undo the check.
-        match crate::project::compare(Path::new(folder), standard["sha256"].as_str().unwrap_or(""), &src, dir, &src.clip_names()) {
-            Ok(_) => files["standard"] = json!("standard_comparison.png"),
-            Err(e) => standard["unavailable"] = json!(format!("{e:#}")),
+    Ok(())
+}
+
+fn acquire(dir:&Path,name:&str)->Result<std::fs::File> {
+    let lock=gb_core::file_access::create(dir.join(name))?;
+    loop {
+        match lock.try_lock() {
+            Ok(())=>return Ok(lock),
+            Err(TryLockError::WouldBlock)=>std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::Error(e))=>return Err(e.into()),
         }
     }
-    let mut out = json!({"status": if report["gates"]["pass"] == true && failures.is_empty() { "passed" } else { "failed" }, "failures": failures, "files": files});
-    if !held.is_null() { out["reference"] = held; }
-    if !version["standardUnavailable"].is_null() { standard = json!({"unavailable": version["standardUnavailable"]}); }
-    if !standard.is_null() { out["standard"] = standard; }
-    for (k, file) in files.as_object().unwrap() { out["sha256"][k] = json!(sha(&gb_core::asset_io::read(&dir.join(file.as_str().unwrap()), artifact_limit(k))?)); }
-    // The views that were compared with, even if someone changed the file since: then the version shows as damaged.
-    if !files["references"].is_null() { out["sha256"]["references"] = version["referencesSha256"].clone(); }
-    match before {
-        Some((b, stale)) => {
-            out["against"] = read(&b.join("version.json"))?["id"].clone();
-            // An older engine's report may not say that it is complete.
-            match delta::Checked::baseline(&b.join("export")) {
-                Ok(earlier) => out["changes"] = delta::compare(&earlier, &delta::Checked::load(&export)?)?,
-                Err(e) => out["changes"] = json!({"notCompared": format!("{e:#}")}),
+}
+
+/// Private worker: only named diagnostics requested for this exact artifact.
+pub fn check(dir:&Path)->Result<()> {
+    let _lock=acquire(dir,"check.lock")?;
+    check_locked(dir)
+}
+fn check_locked(dir:&Path)->Result<()> {
+    let version=read(&dir.join("version.json"))?;
+    let artifact=read(&dir.join("artifact.json"))?;
+    ensure!(artifact["status"]=="ready" && artifact_damage(dir,&version,&artifact).is_none(),"saved artifact is missing or damaged; keep the recipe again");
+    let request=read(&dir.join("request.json"))?;
+    ensure!(request["glbSha256"]==artifact["sha256"]["glb"],"check request is for another saved file");
+    let done=dir.join("check.json");
+    if let Ok(old)=read(&done) {
+        if old["request"]==request && old["engine"]==ENGINE && old["status"]!="error" && damage(dir,&version,&old).is_none() {return Ok(());}
+    }
+    let t=Instant::now();
+    let mut out=checked(dir,&version,&artifact,&request).unwrap_or_else(|e|json!({"status":"error","error":format!("{e:#}")}));
+    if let Some(message)=gb_core::file_access::denied(){out=json!({"status":"error","error":message});}
+    ensure!(artifact_damage(dir,&version,&artifact).is_none(),"saved artifact changed during checks");
+    out["request"]=request;
+    out["glbSha256"]=artifact["sha256"]["glb"].clone();
+    out["engine"]=json!(ENGINE);
+    out["seconds"]=json!(t.elapsed().as_secs_f64().round());
+    write(&done,&out)
+}
+
+fn checked(dir:&Path,version:&Value,artifact:&Value,request:&Value)->Result<Value>{
+    ensure!(version["engine"]==ENGINE,"saved export is from another engine; keep the recipe again for new diagnostics");
+    let (recipe,mut opts)=settings(dir,version)?;
+    let file=|k:&str|dir.join(artifact["files"][k].as_str().unwrap_or(""));
+    let glb=file("glb");
+    let data=gb_core::asset_io::read(&glb,gb_core::asset_io::GLB_BYTES)?;
+    ensure!(sha(&data)==artifact["sha256"]["glb"].as_str().unwrap_or(""),"saved GLB changed");
+    let mut report=read(&file("report"))?;
+    let src=Source::from_glb(&glb,0)?;
+    let names=src.clip_names();
+    let old=read(&dir.join("check.json")).ok().filter(|c|c["glbSha256"]==artifact["sha256"]["glb"]&&c["engine"]==ENGINE&&damage(dir,version,c).is_none());
+    let mut selected:Vec<_>=j::arr(request,"checks").iter().filter_map(|v|v.as_str().map(String::from)).collect();
+    let previously_built=old.as_ref().and_then(|c| {
+        if !selected.iter().any(|n|n=="rebuild"){return None;}
+        let report=read(&dir.join(c["files"]["checkReport"].as_str()?)).ok()?;
+        let gate=j::arr(&report["gates"],"gates").iter().find(|g|g["gate"]=="deterministic build")?.clone();
+        Some((gate,report["checks"]["rebuild"].clone()))
+    });
+    let before=baseline(dir)?;
+    let mut out=json!({"status":"not run","pass":null,"checks":artifact["checks"],"notRun":artifact["notRun"],"failures":[],"files":{}});
+    if !selected.is_empty() {
+        if previously_built.is_some(){selected.retain(|n|n!="rebuild");}
+        opts.checks=if selected.is_empty(){crate::checks::Plan::none()}else{crate::checks::Plan::of(Some(selected),false)?};
+        let dense=["overlap","stretch","bend"].iter().any(|n|opts.checks.wants(n));
+        let res=if dense {Some(crate::pipeline::saved_check_inputs(&recipe,&opts,data.clone(),report.clone())?)}else{None};
+        let mut summary=json!({});
+        crate::cmd::measure_checks(&recipe,&opts,&glb,&data,&names,res.as_ref(),&mut report,&mut summary)?;
+        if let Some((gate,mut result))=previously_built {
+            if gate["pass"]==false {report["gates"]["pass"]=json!(false);}
+            report["gates"]["gates"].as_array_mut().unwrap().push(gate);
+            result["reused"]=json!("1 of 1");result["seconds"]=json!(0.);
+            report["checks"]["rebuild"]=result;
+        }
+        report["glb"]=json!(glb.file_name().unwrap().to_string_lossy());
+        report["glbSha256"]=artifact["sha256"]["glb"].clone();
+        let evidence=format!("export/checks-{}.report.json",&sha(request.to_string().as_bytes())[..16]);
+        write(&dir.join(&evidence),&report)?;
+        out["files"]["checkReport"]=json!(evidence);
+        out["pass"]=report["gates"]["pass"].clone();
+        out["status"]=json!(if out["pass"]==false {"failed"}else if out["pass"]==true{"passed"}else{"partial"});
+        out["checks"]=report["checks"].clone();
+        out["notRun"]=report["notRun"].clone();
+        out["failures"]=json!(delta::failures(&report));
+        if let Some(b)=&before {
+            out["against"]=read(&b.join("version.json"))?["id"].clone();
+            let old=state(b)?;
+            out["changes"]=match old["files"]["checkReport"].as_str().map(|p|delta::Checked::baseline(Path::new(p))).transpose() {
+                Ok(Some(earlier))=>delta::compare(&earlier,&delta::Checked::load(&dir.join(&evidence))?)?,
+                Ok(None)=>json!({"notCompared":"earlier version has no recipe check evidence"}),
+                Err(e)=>json!({"notCompared":format!("{e:#}")}),
+            };
+            if read(&b.join("recipe.json"))?["anatomy"]["checks"]!=recipe.0["anatomy"]["checks"] {out["changes"]["anatomyChecksChanged"]=json!(true);}
+        } else {
+            let count=|s:&str|j::arr(&report,"flags").iter().filter(|f|f["severity"]==s).count();
+            out["changes"]=json!({"first":true,"flags":{"error":count("error"),"warning":count("warning"),"info":count("info")}});
+        }
+    }
+
+    if request["references"]==true {
+        if let Some(c)=old.as_ref().filter(|c|c["reference"].is_object()) {
+            out["reference"]=c["reference"].clone();
+            for k in ["comparison","comparisonSheet"] {if !c["files"][k].is_null(){out["files"][k]=c["files"][k].clone();}}
+            if c["reference"]["pass"]==false {
+                out["failures"].as_array_mut().unwrap().extend(j::arr(c,"failures").iter().filter(|g|g["gate"]=="reference").cloned());
+                out["pass"]=json!(false);out["status"]=json!("failed");
+            } else if out["status"]=="not run" {out["status"]=json!("partial");}
+        } else if let Some(lock)=locked(dir,version)? {
+            if out["status"]=="not run"{out["status"]=json!("partial");}
+            let c=against_references(&lock,dir,&recipe,&glb,&report,before.as_deref())?;
+            if c["checks"]["pass"]!=true {
+                out["failures"].as_array_mut().unwrap().push(crate::reference::gate(&c));
+                out["pass"]=json!(false); out["status"]=json!("failed");
             }
-            // Checks that were changed say nothing about whether the creature got better.
-            let asked = |r: &Value| r["anatomy"]["checks"].clone();
-            if asked(&read(&b.join("recipe.json"))?) != asked(&recipe.0) { out["changes"]["anatomyChecksChanged"] = json!(true); }
-            // Some of the difference may come from the engine, not the edit.
-            if stale { out["changes"]["engineChanged"] = json!(true); }
-        }
-        None => {
-            let count = |s: &str| j::arr(&report, "flags").iter().filter(|f| f["severity"] == s).count();
-            out["changes"] = json!({"first": true, "flags": {"error": count("error"), "warning": count("warning"), "info": count("info")}});
+            let worse:Vec<Value>=j::arr(&c,"findings").iter().filter(|f|["reference.heldOutRegression","reference.regression"].iter().any(|k|f["code"]==*k)).map(|f|{
+                let overlay=j::arr(&c,"sources").iter().find(|s|s["id"]==f["source"]).and_then(|s|s["overlay"].as_str())
+                    .and_then(|p|Path::new(p).strip_prefix(dir.join("reference")).ok()).and_then(|p|p.file_name()).map(|n|format!("reference/{}",n.to_string_lossy()));
+                json!({"view":f["source"],"heldOut":f["code"]=="reference.heldOutRegression","detail":f["detail"],"overlay":overlay})
+            }).collect();
+            out["reference"]=json!({"pass":c["checks"]["pass"],"worse":worse,"lockId":c["lockId"],"against":c["against"]["subject"],"views":j::arr(&c,"sources").iter().map(|s|json!({"id":s["id"],"status":s["status"],"holdout":s["holdout"],"iou":s["metrics"]["iou"]})).collect::<Vec<_>>()});
+            out["files"]["comparison"]=json!("reference/comparison.json");
+            if gb_core::file_access::is_file(dir.join("reference/sheet.png")){out["files"]["comparisonSheet"]=json!("reference/sheet.png");}
         }
     }
+    if request["standard"]==true {
+        if let Some(c)=old.as_ref().filter(|c|c["files"]["standard"].is_string()) {
+            out["standard"]=c["standard"].clone();out["files"]["standard"]=c["files"]["standard"].clone();
+        } else {
+        let mut standard=version["standard"].clone();
+        if let Some(folder)=standard["folder"].as_str() {
+            match crate::project::compare(Path::new(folder),standard["sha256"].as_str().unwrap_or(""),&src,dir,&names) {
+                Ok(_)=>out["files"]["standard"]=json!("standard_comparison.png"),
+                Err(e)=>standard["unavailable"]=json!(format!("{e:#}")),
+            }
+        }
+        out["standard"]=standard;
+        }
+    }
+    hash_files(dir,&mut out)?;
     Ok(out)
 }
 
@@ -347,11 +454,7 @@ fn against_references(lock: &Value, dir: &Path, recipe: &Recipe, glb: &Path, rep
         Some(b) => {
             let old = b.join("reference/comparison.json");
             let old = if gb_core::file_access::is_file(&old) { read(&old)? } else { Value::Null };
-            if old["lockId"] == lock_id(lock).as_str() { Some(old) } else {
-                let files = read(&b.join("check.json"))?["files"].take();
-                let file = |k: &str| b.join(files[k].as_str().unwrap_or(""));
-                Some(one(&file("glb"), &dir.join("reference_before"), measured(&read(&file("report"))?), None, None)?)
-            }
+            if old["lockId"] == lock_id(lock).as_str() { Some(old) } else { None }
         }
     };
     one(glb, &dir.join("reference"), measured(report), Some(Owners { recipe, asset: None, limits: Default::default() }), earlier.as_ref())
@@ -371,16 +474,42 @@ fn spawn(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `keep RECIPE`: fix this version, then check it here (`--wait`) or behind you.
-pub fn keep(recipe: &Path, a: &Args) -> Result<Value> {
-    let (dir, new) = fix(recipe, a)?;
-    let before = state(&dir)?;
-    if new || matches!(before["check"].as_str(), Some("interrupted" | "error" | "damaged")) {
-        if !new { let _ = gb_core::file_access::remove_file(dir.join("check.json")); }
-        if a.flag("wait") { check(&dir)?; } else { spawn(&dir)?; }
+/// Save the artifact now; only explicit named diagnostics may run later.
+pub fn keep(recipe:&Path,a:&Args)->Result<Value>{
+    let names=a.list("check").unwrap_or_default();
+    if a.get("check").is_some(){crate::checks::Plan::of(Some(names.clone()),false)?;}
+    let (dir,new)=fix(recipe,a)?;
+    let artifact_path=dir.join("artifact.json");
+    if !gb_core::file_access::is_file(&artifact_path) || read(&artifact_path)?["status"]=="error" {
+        let _lock=acquire(&dir,"artifact.lock")?;
+        if !gb_core::file_access::is_file(&artifact_path) || read(&artifact_path)?["status"]=="error" {
+            match export(&dir) {
+                Ok(artifact)=>write(&artifact_path,&artifact)?,
+                Err(e)=>{write(&artifact_path,&json!({"status":"error","error":format!("{e:#}")}))?; return Err(e);}
+            }
+        }
     }
-    let mut s = if a.flag("wait") { wait(&dir)? } else { state(&dir)? };
-    if !new { s["alreadyKept"] = json!(true); }
+    let artifact=read(&artifact_path)?;
+    let mut requested=false;
+    if artifact["status"]=="ready" && (!names.is_empty() || a.get("references").is_some_and(|x|x!="none") || a.get("standard").is_some_and(|x|x!="none")) {
+        let request_lock=acquire(&dir,"request.lock")?;
+        let at=dir.join("request.json");
+        let old=read(&at).unwrap_or(Value::Null);
+        let mut all:std::collections::BTreeSet<String>=j::arr(&old,"checks").iter().filter_map(|v|v.as_str().map(String::from)).collect();
+        all.extend(names.iter().cloned());
+        let request=json!({"checks":all,"references":old["references"]==true || a.get("references").is_some_and(|x|x!="none"),
+            "standard":old["standard"]==true || a.get("standard").is_some_and(|x|x!="none"),"glbSha256":artifact["sha256"]["glb"]});
+        if old!=request{write(&at,&request)?;}
+        let version=read(&dir.join("version.json"))?;
+        let known=read(&dir.join("check.json")).ok().is_some_and(|c|c["request"]==request && c["engine"]==ENGINE && c["status"]!="error" && damage(&dir,&version,&c).is_none());
+        drop(request_lock);
+        requested=true;
+        if !known {
+            if a.flag("wait") || names.is_empty(){check(&dir)?;}else{spawn(&dir)?;}
+        }
+    }
+    let mut s=if requested && a.flag("wait"){wait(&dir)?}else{state(&dir)?};
+    if !new{s["alreadyKept"]=json!(true);}
     Ok(s)
 }
 
@@ -408,11 +537,11 @@ pub fn kept(recipe: &Path, a: &Args) -> Result<Value> {
         for v in &all {
             let s = state(v)?;
             // An older engine's result says nothing about the recipe on this one.
-            if read(&v.join("version.json"))?["recipeSha256"] == live.as_str() && !matches!(s["check"].as_str(), Some("stale" | "damaged")) { at = s["id"].clone(); }
-            rows.push(json!({"id": s["id"], "note": s["note"], "check": s["check"], "finished": s["finished"], "decision": s["decision"]["is"], "problem": s["problem"],
+            if read(&v.join("version.json"))?["recipeSha256"] == live.as_str() && s["artifactReady"]==true { at = s["id"].clone(); }
+            rows.push(json!({"id": s["id"], "note": s["note"], "check": s["check"], "finished": s["finished"], "artifactReady":s["artifactReady"], "pass":s["pass"], "checks":s["checks"], "notRun":s["notRun"], "decision": s["decision"]["is"], "problem": s["problem"],
                 "failing": j::arr(&s, "failures").iter().map(|g| g["gate"].clone()).collect::<Vec<_>>()}));
         }
-        let live = if at.is_null() { json!({"status": "unchecked", "why": "no current check covers it"}) } else { json!({"status": "kept", "id": at}) };
+        let live = if at.is_null() { json!({"status": "unchecked", "why": "no saved artifact covers it"}) } else { json!({"status": "kept", "id": at}) };
         return Ok(json!({"live": live, "versions": rows}));
     }
     let id = a.get("id").ok_or_else(|| anyhow!("name the version with --id"))?;
@@ -450,10 +579,17 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     };
     let s = if a.flag("wait") { wait(&dir)? } else { state(&dir)? };
     let name = s["id"].as_str().unwrap_or("").to_string();
-    ensure!(s["finished"] == true, "version {name} isn't finished: its check is {}{}. See `kept {} --id {name}`", s["check"].as_str().unwrap_or(""),
-        if s["decision"]["is"] == "rejected" { " and it was rejected" } else { "" }, recipe.display());
+    ensure!(s["finished"] == true, "version {name} isn't ready to deliver: its artifact/check status is {}{}. See `kept {} --id {name}`", s["check"].as_str().unwrap_or(""),
+        if s["decision"]["is"] == "rejected" { " and it was rejected" } else { s["problem"].as_str().unwrap_or("") }, recipe.display());
     ensure!(!gb_core::file_access::exists(to) || gb_core::file_access::read_dir(to)?.next().is_none(), "{} already has something in it; choose a new folder", to.display());
-    let (version, check) = (read(&dir.join("version.json"))?, read(&dir.join("check.json"))?);
+    let (version, artifact) = (read(&dir.join("version.json"))?,read(&dir.join("artifact.json"))?);
+    let checked=read(&dir.join("check.json")).unwrap_or(Value::Null);
+    let mut check=artifact.clone();
+    // Only evidence verified by state is copied; a stale result is not trusted.
+    if s["check"]!="stale" && checked["glbSha256"]==artifact["sha256"]["glb"] && checked["engine"]==ENGINE && damage(&dir,&version,&checked).is_none() {
+        for (k,v) in checked["files"].as_object().into_iter().flatten(){check["files"][k]=v.clone();check["sha256"][k]=checked["sha256"][k].clone();}
+    }
+
     gb_core::file_access::create_dir_all(to)?;
     // The bytes that are hashed are the bytes that are written.
     let mut files = serde_json::Map::new();
@@ -466,7 +602,7 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     for (kind, file) in check["files"].as_object().into_iter().flatten() {
         let from = dir.join(file.as_str().unwrap_or(""));
         let b = gb_core::asset_io::read(&from, artifact_limit(kind))?;
-        ensure!(check["sha256"][kind] == sha(&b).as_str(), "{} was changed after it was checked", from.display());
+        ensure!(check["sha256"][kind] == sha(&b).as_str(), "{} was changed after it was saved", from.display());
         let name = match kind.as_str() { "references" => LOCK.into(), "comparison" => "reference.json".into(), "comparisonSheet" => "reference.png".into(), "standard" => "standard.png".into(), "sheet" => "sheet.png".into(),
             _ => from.file_name().unwrap().to_string_lossy().into_owned() };
         put(kind, name, &b)?;
@@ -475,11 +611,11 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     let src = Source::from_glb(&glb, 0)?;
     let clips = src.clip_names();
     let mut out = json!({"format": DELIVERY_FORMAT, "version": 1, "id": version["id"], "note": version["note"], "brief": a.get("brief"), "engine": version["engine"], "options": version["options"],
-        "check": s["check"], "decision": s["decision"], "failures": check["failures"], "reference": check["reference"], "standard": check["standard"], "clips": clips});
+        "artifactReady":s["artifactReady"],"check":s["check"],"pass":s["pass"],"checks":s["checks"],"notRun":s["notRun"],"decision":s["decision"],"failures":s["failures"],"reference":s["reference"],"referenceStatus":s["referenceStatus"],"standard":s["standard"],"clips":clips});
     if !clips.is_empty() && !a.flag("no-video") {
         let mp4 = to.join("review.mp4");
         render_video(&src, &mp4, &clips, a.get("view").unwrap_or("three_quarter"), a.num("seconds")?.unwrap_or(3.0), 30.0, 960, 540, true)
-            .context("the checked files are copied, but the video could not be made; use --no-video to deliver without it")?;
+            .context("the kept files are copied, but the video could not be made; use --no-video to deliver without it")?;
         let mut digest = Sha256::new();
         std::io::copy(&mut gb_core::file_access::open(&mp4)?, &mut digest)?;
         files.insert("video".into(), json!({"file": "review.mp4", "sha256": format!("{:x}",digest.finalize())}));

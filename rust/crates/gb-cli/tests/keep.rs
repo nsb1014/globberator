@@ -2,7 +2,6 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("globberator-keep-{name}-{}", std::process::id()));
@@ -24,6 +23,7 @@ fn text(bend: f64) -> String {
     r["motion"]["include"] = json!(["nod"]);
     format!("\n  {r}\n\n")
 }
+const ALL:&str="clips,ground,pieces,overlap,stretch,bend";
 const SMALL: [&str; 4] = ["--lods", "600,300", "--texture", "64"];
 fn keep(r: &Path, more: &[&str]) -> Value { ok(&[&["keep", r.to_str().unwrap()], more, &SMALL].concat()) }
 
@@ -34,21 +34,24 @@ fn a_check_belongs_to_the_version_it_was_asked_for_and_going_back_builds_nothing
     let r = path.to_str().unwrap();
     let good = text(8.0);
     std::fs::write(&path, &good).unwrap();
-    let first = keep(&path, &["--note", "start", "--wait"]);
+    let first = keep(&path, &["--note", "start", "--check",ALL,"--wait"]);
     assert_eq!((&first["check"], &first["finished"], &first["changes"]["first"]), (&json!("passed"), &json!(true), &json!(true)), "{first}");
 
     // Keep an edit, and edit again while its check runs behind us.
     std::fs::write(&path, text(20.0)).unwrap();
-    let t = Instant::now();
-    let second = keep(&path, &["--note", "nod further"]);
-    let returned = t.elapsed();
-    assert_eq!((&second["check"], &second["finished"]), (&json!("pending"), &json!(false)), "{second}");
+    let second = keep(&path, &["--note", "nod further","--check",ALL]);
+    assert!(matches!(second["check"].as_str(),Some("pending"|"passed")));
+    assert_eq!(second["finished"],true,"{second}");
     std::fs::write(&path, text(31.0)).unwrap();
     let during = ok(&["kept", r]);
     assert_eq!(during["live"]["status"], "unchecked", "{during}");
     let done = ok(&["kept", r, "--id", "0002", "--wait"]);
     assert_eq!((&done["check"], &done["against"]), (&json!("passed"), &first["id"]), "{done}");
-    assert!(returned.as_secs_f64() < 5.0, "keep held the editor for {returned:?}");
+    // Export is now synchronous by design; only the selected diagnostics
+    // use the worker. Readiness and the queued request prove that boundary.
+    assert!(Path::new(second["files"]["glb"].as_str().unwrap()).is_file());
+    let request:Value=serde_json::from_slice(&std::fs::read(Path::new(second["folder"].as_str().unwrap()).join("request.json")).unwrap()).unwrap();
+    assert_eq!(request["checks"].as_array().unwrap().len(),6);
     assert_eq!((&done["changes"]["clips"], &done["changes"]["meshes"]), (&json!({"changed": ["nod"]}), &json!({})), "{done}");
     assert_eq!(ok(&["kept", r])["live"]["status"], "unchecked", "the check marked the newer edit");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text(31.0), "keep touched the live recipe");
@@ -68,11 +71,11 @@ fn a_check_belongs_to_the_version_it_was_asked_for_and_going_back_builds_nothing
 
     // A rejected version is never what a later one is read against.
     std::fs::write(&path, text(12.0)).unwrap();
-    assert_eq!(keep(&path, &["--wait"])["against"], first["id"]);
+    assert_eq!(keep(&path, &["--wait","--check",ALL])["against"], first["id"]);
 }
 
 #[test]
-fn a_failed_check_stays_visible_and_only_a_reasoned_override_finishes_it() {
+fn a_failed_check_stays_visible_and_delivery_does_not_require_override() {
     let d = dir("fail");
     let path = d.join("r.json");
     let r = path.to_str().unwrap();
@@ -80,18 +83,24 @@ fn a_failed_check_stays_visible_and_only_a_reasoned_override_finishes_it() {
     // Asks for a clip that nothing makes.
     v["expectations"] = json!({"clips": ["nod", "moonwalk"]});
     std::fs::write(&path, v.to_string()).unwrap();
-    let s = keep(&path, &["--wait"]);
-    assert_eq!((&s["check"], &s["finished"]), (&json!("failed"), &json!(false)), "{s}");
-    assert_eq!(s["failures"][0]["gate"], "clips exist and loop");
+    let untouched=keep(&path,&[]);
+    assert_eq!((&untouched["check"],&untouched["pass"]),(&json!("not run"),&Value::Null));
+    assert!(untouched["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="clips" && r["detail"]=="moonwalk"));
+    let s=keep(&path,&["--wait","--check",ALL]);
+    assert_eq!(s["id"],untouched["id"]);
+    assert_eq!((&s["check"], &s["finished"]), (&json!("failed"), &json!(true)), "{s}");
+    let delivered=ok(&["kept",r,"--deliver",d.join("failed-delivery").to_str().unwrap(),"--no-video"]);
+    assert_eq!((&delivered["check"],&delivered["failures"]),(&s["check"],&s["failures"]));
+    assert_eq!(s["failures"][0]["gate"], "clips exist and loop endpoints match");
     assert!(run(&["kept", r, "--id", "0001", "--override"]).unwrap_err().contains("--note"));
     let o = ok(&["kept", r, "--id", "0001", "--override", "--note", "the clip comes later"]);
-    assert_eq!((&o["check"], &o["finished"], &o["failures"][0]["gate"]), (&json!("failed"), &json!(true), &json!("clips exist and loop")), "{o}");
+    assert_eq!((&o["check"], &o["finished"], &o["failures"][0]["gate"]), (&json!("failed"), &json!(true), &json!("clips exist and loop endpoints match")), "{o}");
     // The next version still says the failure is there.
     v["name"] = json!("Kept");
     std::fs::write(&path, v.to_string()).unwrap();
-    let next = keep(&path, &["--wait"]);
-    assert_eq!(next["changes"]["gates"], json!({"newlyFailing": [], "stillFailing": ["clips exist and loop"], "fixed": []}), "{next}");
-    assert_eq!(next["finished"], false);
+    let next = keep(&path, &["--wait","--check",ALL]);
+    assert_eq!(next["changes"]["gates"], json!({"newlyFailing": [], "stillFailing": ["clips exist and loop endpoints match"], "fixed": []}), "{next}");
+    assert_eq!(next["finished"], true);
     // A kept copy that someone edits is refused, not passed off as checked.
     let copy = d.join("kept/r/0001/recipe.json");
     std::fs::write(&copy, text(9.0)).unwrap();
@@ -103,15 +112,15 @@ fn a_check_that_died_says_so_and_can_be_asked_for_again() {
     let d = dir("died");
     let path = d.join("r.json");
     std::fs::write(&path, text(8.0)).unwrap();
-    keep(&path, &["--wait"]);
+    keep(&path, &["--wait","--check","clips"]);
     let v = d.join("kept/r/0001");
     // As a killed check leaves it: no result, nobody holding the lock, a while ago.
     std::fs::remove_file(v.join("check.json")).unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
-    for f in ["version.json", "check.log"] { if let Ok(f) = std::fs::File::options().write(true).open(v.join(f)) { f.set_modified(old).unwrap(); } }
+    for f in ["version.json", "check.log","request.json"] { if let Ok(f) = std::fs::File::options().write(true).open(v.join(f)) { f.set_modified(old).unwrap(); } }
     let s = ok(&["kept", path.to_str().unwrap(), "--id", "0001"]);
-    assert_eq!((&s["check"], &s["finished"]), (&json!("interrupted"), &json!(false)));
-    assert_eq!(keep(&path, &["--wait"])["check"], "passed");
+    assert_eq!((&s["check"], &s["finished"]), (&json!("interrupted"), &json!(true)));
+    assert_eq!(keep(&path, &["--wait","--check","clips"])["check"], "partial");
 }
 
 fn edit(path: &Path, f: impl Fn(&mut Value)) {
@@ -122,53 +131,88 @@ fn edit(path: &Path, f: impl Fn(&mut Value)) {
 
 /// A result vouches for one build of the engine and for the bytes it checked.
 #[test]
-fn a_passed_check_does_not_vouch_for_another_engine_or_other_bytes() {
-    let d = dir("vouch");
-    let path = d.join("r.json");
-    let r = path.to_str().unwrap();
-    std::fs::write(&path, text(8.0)).unwrap();
-    let first = keep(&path, &["--wait"]);
-    let v = d.join("kept/r/0001");
-    let glb = PathBuf::from(first["files"]["glb"].as_str().unwrap());
-    let good = std::fs::read(&glb).unwrap();
-    let see = || ok(&["kept", r, "--id", "0001"]);
-
-    // Other bytes in place of the export, then none.
-    let mut other = good.clone();
-    *other.last_mut().unwrap() ^= 1;
-    std::fs::write(&glb, &other).unwrap();
-    let s = see();
-    assert_eq!((&s["check"], &s["was"], &s["finished"]), (&json!("damaged"), &json!("passed"), &json!(false)), "{s}");
-    assert!(s["problem"].as_str().unwrap().contains("changed after it was checked"), "{s}");
-    assert_eq!(ok(&["kept", r])["live"]["status"], "unchecked");
+fn artifact_damage_and_stale_evidence_are_distinct() {
+    let d=dir("vouch");
+    let path=d.join("r.json"); let r=path.to_str().unwrap();
+    std::fs::write(&path,text(8.)).unwrap();
+    let first=keep(&path,&["--wait","--check","clips"]);
+    let folder=Path::new(first["folder"].as_str().unwrap());
+    let glb=PathBuf::from(first["files"]["glb"].as_str().unwrap());
+    let good=std::fs::read(&glb).unwrap();
+    edit(&folder.join("check.json"),|x|x["engine"]=json!("0".repeat(64)));
+    let stale=ok(&["kept",r,"--id",first["id"].as_str().unwrap()]);
+    assert_eq!((&stale["check"],&stale["finished"],&stale["pass"]),(&json!("stale"),&json!(true),&Value::Null));
+    let delivered=ok(&["kept",r,"--deliver",d.join("stale").to_str().unwrap(),"--no-video"]);
+    assert!(delivered["files"]["checkReport"].is_null());
+    assert_eq!(std::fs::read(delivered["files"]["glb"].as_str().unwrap()).unwrap(),good);
+    let again=keep(&path,&["--wait","--check","clips"]);
+    assert_eq!(again["id"],first["id"]);assert_eq!(again["check"],"partial");
+    let mut changed=good.clone(); *changed.last_mut().unwrap()^=1; std::fs::write(&glb,&changed).unwrap();
+    let s=ok(&["kept",r,"--id",first["id"].as_str().unwrap()]);
+    assert_eq!((&s["check"],&s["finished"]),(&json!("damaged"),&json!(false)));
+    assert!(run(&["kept",r,"--id",first["id"].as_str().unwrap(),"--deliver",d.join("bad").to_str().unwrap(),"--no-video"]).is_err());
     std::fs::remove_file(&glb).unwrap();
-    assert!(see()["problem"].as_str().unwrap().contains("missing"));
-    // Keeping the same recipe makes and checks the export again.
-    let again = keep(&path, &["--wait"]);
-    assert_eq!((&again["id"], &again["check"], std::fs::read(&glb).unwrap() == good), (&first["id"], &json!("passed"), true), "{again}");
+    assert!(ok(&["kept",r,"--id",first["id"].as_str().unwrap()])["problem"].as_str().unwrap().contains("missing"));
+    let new=keep(&path,&[]); assert_ne!(new["id"],first["id"]);
+    let folder=Path::new(new["folder"].as_str().unwrap());
+    std::fs::remove_file(folder.join("artifact.json")).unwrap();
+    assert!(run(&["kept",r,"--id",new["id"].as_str().unwrap(),"--deliver",d.join("unfinished").to_str().unwrap(),"--no-video"]).is_err());
+    std::fs::write(folder.join("check.json"),"{}").unwrap();
+    assert_eq!(ok(&["kept",r,"--id",new["id"].as_str().unwrap()])["check"],"incompatible");
+}
 
-    // The same package version, built from other code.
-    for f in ["version.json", "check.json"] { edit(&v.join(f), |x| x["engine"] = json!("0".repeat(64))); }
-    let s = see();
-    assert_eq!((&s["check"], &s["was"], &s["finished"]), (&json!("stale"), &json!("passed"), &json!(false)), "{s}");
-    assert_eq!(ok(&["kept", r])["live"]["status"], "unchecked");
-    let new = keep(&path, &["--wait"]);
-    assert_eq!((&new["alreadyKept"], &new["check"], &new["against"], &new["changes"]["engineChanged"]), (&Value::Null, &json!("passed"), &first["id"], &json!(true)), "{new}");
-    assert_eq!(new["changes"]["same"], true);
-    // It is still there to look at and to go back to.
-    std::fs::write(&path, text(20.0)).unwrap();
-    ok(&["kept", r, "--id", "0001", "--restore"]);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text(8.0));
+#[test]
+fn explicit_checks_enrich_one_frozen_export_and_never_run_on_delivery() {
+    let d=dir("opt-in"); let path=d.join("r.json");let r=path.to_str().unwrap();
+    std::fs::write(&path,text(8.)).unwrap();
+    let first=keep(&path,&[]);
+    assert_eq!((&first["check"],&first["finished"],&first["pass"]),(&json!("not run"),&json!(true),&Value::Null));
+    assert!(first["checks"].as_object().unwrap().values().all(|c|c["result"]=="not run"));
+    let folder=Path::new(first["folder"].as_str().unwrap());
+    assert!(!folder.join("check.log").exists() && !folder.join("request.json").exists());
+    let immutable:Vec<_>=["glb","report","sheet","sidecar"].iter().map(|k| {
+        let p=PathBuf::from(first["files"][k].as_str().unwrap());
+        let b=std::fs::read(&p).unwrap();let t=std::fs::metadata(&p).unwrap().modified().unwrap();(p,b,t)
+    }).collect();
+    let plain=ok(&["kept",r,"--deliver",d.join("plain").to_str().unwrap(),"--no-video"]);
+    assert_eq!(plain["check"],"not run");assert!(!folder.join("request.json").exists());
+    assert!(plain["checks"].as_object().unwrap().values().all(|c|c["result"]=="not run"));
+    let a=keep(&path,&["--check","ground","--wait"]);
+    assert_eq!(a["id"],first["id"]);assert_eq!(a["check"],"partial");
+    assert_ne!(a["checks"]["ground"]["result"],"not run");assert_eq!(a["checks"]["overlap"]["result"],"not run");
+    let b=keep(&path,&["--check","overlap","--wait"]);
+    assert_eq!(b["id"],first["id"]);assert_ne!(b["checks"]["ground"]["result"],"not run");
+    assert_ne!(b["checks"]["overlap"]["result"],"not run");assert_eq!(b["checks"]["clips"]["result"],"not run");
+    let c=keep(&path,&["--check","overlap","--wait"]);assert_eq!(c["id"],first["id"]);
+    assert_eq!(ok(&["kept",r])["versions"].as_array().unwrap().len(),1);
+    for (p,bytes,time) in immutable {assert_eq!(std::fs::read(&p).unwrap(),bytes);assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(),time);}
+    let saved:Value=serde_json::from_slice(&std::fs::read(b["files"]["checkReport"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(saved["glbSha256"],sha(&std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap()));
+    let delivered=ok(&["kept",r,"--deliver",d.join("reviewed").to_str().unwrap(),"--no-video"]);
+    assert_eq!(delivered["checks"],b["checks"]);
+    assert_eq!(std::fs::read(delivered["files"]["glb"].as_str().unwrap()).unwrap(),std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap());
+}
 
-    // Kept by one build and checked by the next: the result is the checker's.
-    edit(&d.join("kept/r/0002/version.json"), |x| x["engine"] = json!("0".repeat(64)));
-    assert_eq!(ok(&["kept", r, "--id", "0002"])["check"], "passed");
-
-    // An edited recipe copy is not the version that was checked.
-    std::fs::write(d.join("kept/r/0002/recipe.json"), text(9.0)).unwrap();
-    let s = ok(&["kept", r, "--id", "0002"]);
-    assert_eq!((&s["check"], &s["finished"]), (&json!("damaged"), &json!(false)), "{s}");
-    assert_eq!(keep(&path, &["--wait"])["id"].as_str().unwrap()[..4], *"0003");
+#[test]
+fn a_required_proportion_is_an_observation_until_pieces_is_requested() {
+    let d=dir("anatomy-opt-in");
+    let path=d.join("r.json");let r=path.to_str().unwrap();
+    let mut recipe:Value=serde_json::from_str(&text(8.)).unwrap();
+    recipe["anatomy"]=json!({"checks":[{"name":"trunk","metric":"distance","bones":["pelvis","chest"],"target":9.0,
+        "tolerance":0.1,"required":true,"source":"test","confidence":"design"}]});
+    std::fs::write(&path,recipe.to_string()).unwrap();
+    let first=keep(&path,&[]);
+    let saved:Value=serde_json::from_slice(&std::fs::read(first["files"]["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(saved["anatomy"]["pass"],Value::Null);
+    assert_eq!(saved["anatomy"]["status"],"not run");
+    assert_eq!(saved["anatomy"]["observedPass"],false);
+    assert!(first["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="pieces"&&r["detail"]=="trunk"));
+    let got=keep(&path,&["--check","pieces","--wait"]);
+    assert_eq!(got["id"],first["id"]);
+    assert_eq!((&got["pass"],&got["finished"]),(&json!(false),&json!(true)));
+    assert_eq!(got["checks"]["pieces"]["result"],"failed");
+    assert!(got["failures"].as_array().unwrap().iter().any(|r|r["gate"]=="required anatomy"&&r["pass"]==false));
+    assert_eq!(ok(&["kept",r,"--deliver",d.join("out").to_str().unwrap(),"--no-video"])["check"],"failed");
 }
 
 #[test]
@@ -177,13 +221,13 @@ fn recipes_side_by_side_keep_their_own_histories() {
     let (a, b) = (d.join("a.json"), d.join("b.json"));
     std::fs::write(&a, text(8.0)).unwrap();
     std::fs::write(&b, text(12.0)).unwrap();
-    let first = keep(&a, &["--wait"]);
-    let other = keep(&b, &["--wait"]);
+    let first = keep(&a, &["--wait","--check",ALL]);
+    let other = keep(&b, &["--wait","--check",ALL]);
     assert_eq!((&other["changes"]["first"], &other["against"]), (&json!(true), &Value::Null), "b was read against a: {other}");
     assert_eq!(ok(&["kept", a.to_str().unwrap()])["versions"].as_array().unwrap().len(), 1);
     // One folder for both, on request: numbered together, never mixed.
     let shared = d.join("shared");
-    let out = ["--out", shared.to_str().unwrap(), "--wait"];
+    let out = ["--out", shared.to_str().unwrap(), "--wait","--check",ALL];
     keep(&a, &out);
     // The same bytes as a: still b's own version.
     std::fs::write(&b, text(8.0)).unwrap();
@@ -213,7 +257,7 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
     let glb = std::fs::read(kept["files"]["glb"].as_str().unwrap()).unwrap();
 
     let out = ok(&["kept", r, "--deliver", &to("out"), "--brief", "a trunk that nods", "--seconds", "1"]);
-    assert_eq!((&out["id"], &out["check"], &out["clips"]), (&kept["id"], &json!("passed"), &json!(["nod"])), "{out}");
+    assert_eq!((&out["id"], &out["check"], &out["clips"]), (&kept["id"], &json!("not run"), &json!(["nod"])), "{out}");
     let made: Value = serde_json::from_slice(&std::fs::read(d.join("out/delivery.json")).unwrap()).unwrap();
     assert_eq!(made["brief"], "a trunk that nods");
     let named: Vec<&String> = made["files"].as_object().unwrap().keys().collect();
@@ -239,7 +283,10 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
 
     // Approved, it is what the next version is drawn beside, unless told otherwise.
     ok(&["reference", "promote", "v1", "--dir", &to("out"), "--project", &home]);
-    let next = keep(&path, &["--wait", "--project", &home]);
+    let recorded=keep(&path,&["--project",&home]);
+    assert!(recorded["files"]["standard"].is_null());
+    let next=keep(&path,&["--wait","--project",&home,"--standard","v1"]);
+    assert_eq!(recorded["id"],next["id"]);
     assert!(std::fs::metadata(next["files"]["standard"].as_str().unwrap()).unwrap().len() > 1000, "{next}");
     // It is only for looking at, so one that can't be drawn or is gone undoes nothing.
     let standard = d.join(".globberator/references/v1");
@@ -248,8 +295,8 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
         std::fs::write(standard.join(file), bytes).unwrap();
         if bytes.is_empty() { std::fs::remove_file(standard.join(file)).unwrap(); }
         let v = keep(&path, &["--wait", "--project", &home]);
-        assert_eq!((&v["check"], &v["finished"]), (&json!("passed"), &json!(true)), "{file}: {v}");
-        assert!(v["standard"]["unavailable"].as_str().is_some_and(|w| !w.is_empty()) && v["files"]["standard"].is_null(), "{file}: {v}");
+        assert_eq!((&v["check"], &v["finished"]), (&json!("not run"), &json!(true)), "{file}: {v}");
+        assert!(v["files"]["standard"].is_null(), "{file}: {v}");
     }
     // A version kept with no standard isn't handed back as if none was asked for.
     let none = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
@@ -261,7 +308,7 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
     assert!(run(&["keep", r, "--project", &home, "--standard", "v1"]).unwrap_err().contains("v1"), "one that is asked for by name must be there");
     std::fs::write(standard.join("asset.glb"), model).unwrap();
     std::fs::copy(d.join("out/delivery.json"), standard.join("standard.json")).unwrap();
-    let plain = keep(&path, &["--wait", "--project", &home, "--standard", "none"]);
+    let plain = keep(&path, &["--wait", "--project", &home, "--standard", "none","--check",ALL]);
     assert!(plain["files"]["standard"].is_null() && plain["id"] != next["id"], "{plain}");
 
     // Moving the target is not the same as meeting it.
@@ -269,7 +316,7 @@ fn what_is_delivered_is_what_was_checked_and_can_become_a_standard() {
     let mut looser: Value = serde_json::from_str(&text(20.0)).unwrap();
     looser["anatomy"] = json!({"checks": [{"name": "legs", "metric": "limb_count", "role": "leg", "target": 0, "tolerance": 0.1, "source": "none are asked for", "confidence": "design"}]});
     std::fs::write(&path, looser.to_string()).unwrap();
-    assert_eq!(keep(&path, &["--wait", "--project", &home])["changes"]["anatomyChecksChanged"], true);
+    assert_eq!(keep(&path, &["--wait", "--project", &home,"--check",ALL])["changes"]["anatomyChecksChanged"], true);
 }
 
 /// The digest another program makes of the same bytes.

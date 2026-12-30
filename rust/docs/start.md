@@ -30,15 +30,15 @@ without checks and saves the edited recipe; continue from the reported
 Continue variants from their recipe. Compare references and watch motion
 at normal speed; passing checks alone does not mean the brief is met.
 
-When a version looks right, keep it for background checking:
+When a version looks right, keep its export. Request only diagnostics that help answer a remaining question:
 
 ```sh
 globberator keep RECIPE
-globberator kept RECIPE --id 0001 --wait
+ # Optional: globberator keep RECIPE --check ground,overlap --wait
 globberator kept RECIPE --id 0001 --deliver DIR
 ```
 
-Use the actual kept ID and recipe path; deliver the exact fully checked export,
+Use the actual kept ID and recipe path; deliver the exact saved export,
 not a rebuild. See [keep](keep.md) and [review](review.md).
 
 Dense plain clay (`globberator keep RECIPE --dense`) retains the full mesh

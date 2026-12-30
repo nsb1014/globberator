@@ -23,7 +23,7 @@ pub struct Check { pub name: &'static str, pub asks: &'static str, pub again: &'
 
 /// Every check that can be chosen. The rest are read off the build and are free.
 pub const CHECKS: [Check; 7] = [
-    Check { name: "clips", asks: "Are the expected clips there, do loops close and do joints stay in their limits?", again: "anything in the file changes", always: true },
+    Check { name: "clips", asks: "Are expected clips there, do loop endpoints match and do joints stay in their limits? Play across the seam to review motion.", again: "anything in the file changes", always: true },
     Check { name: "ground", asks: "Do planted feet stay put, and does skin stay above the floor?", again: "anything in the file changes", always: true },
     Check { name: "pieces", asks: "Is anything missing, loose or torn off, at every detail level?", again: "anything in the file changes", always: true },
     Check { name: "overlap", asks: "Do body parts pass through each other or the floor in a clip?", again: "the shape or that clip changes", always: true },
@@ -194,7 +194,7 @@ fn prune(dir: &Path, kept: usize) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether every check that a delivery needs has an outcome in this summary,
+/// Whether every ordinary check has an outcome in this summary,
 /// however it came out. Being asked for is not enough.
 pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
 

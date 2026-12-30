@@ -202,7 +202,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Neutral-clay creature builder for game assets. Call find with what you want or what looks wrong to get the tool for it, help for what an action takes, and guide with topic start for the loop. In short: new -> try (look at the sheet, edit, repeat until nothing you can improve matters to the brief) -> keep (runs every check on that version) -> deliver the file keep exported. Edit again and you check again. Checks find broken files; they do not show that the creature fits the brief or looks good.",
+            "instructions": "Neutral-clay creature builder for game assets. Call find with what you want or what looks wrong to get the tool for it, help for what an action takes, and guide with topic start for the loop. In short: new -> try (look at the sheet, edit, repeat until nothing you can improve matters to the brief) -> keep (saves the exact export without checks) -> deliver the file keep exported. Choose check --only NAME or keep --check NAME,... if a diagnosis would help; deliver reports what was and was not tested. Checks find broken files; they do not show that the creature fits the brief or looks good.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -609,6 +609,7 @@ mod tests {
         assert_eq!(to_argv("study",&json!({"recipe":"r","spec":"s","out":"o","draft":true})),["study","r","--spec","s","--out","o","--draft"]);
         assert_eq!(to_argv("optimize",&json!({"recipe":"r","spec":"s","out":"o"})),["optimize","r","--spec","s","--out","o"]);
         assert_eq!(to_argv("surface", &json!({"recipe": "r.json", "x": 0, "y": 1.5, "z": -0.2})), ["surface", "r.json", "0", "1.5", "-0.2"]);
+        assert_eq!(to_argv("keep",&json!({"recipe":"r.json","check":"ground,overlap"})),["keep","r.json","--check","ground,overlap"]);
         assert_eq!(to_argv("kept", &json!({"recipe": "r.json", "deliver": "out", "no_video": true})), ["kept", "r.json", "--deliver", "out", "--no-video"]);
         assert_eq!(to_argv("build", &json!({"recipe": "r", "out": "o", "no_anim": true, "dense": false})), ["build", "r", "--out", "o", "--no-anim"]);
     }

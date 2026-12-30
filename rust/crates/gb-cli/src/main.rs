@@ -49,7 +49,7 @@ fn main() {
         if let Err(e) = gb_core::file_access::initialize_mcp(&argv[1..]).map_err(anyhow::Error::from).and_then(|_| mcp::serve()) { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
         return;
     }
-    if argv[0] == "keep" && argv.get(1).is_some_and(|x| x == "--check") {
+    if argv[0] == "keep" && argv.len()==3 && argv[1]=="--check" {
         if let Err(e) = gb_core::file_access::initialize_worker() { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
     }
     match gb_tools::cmd::dispatch(&argv) {

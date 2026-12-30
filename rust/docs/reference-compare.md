@@ -148,13 +148,12 @@ globberator keep RECIPE.json --references refs/manifest.json
 
 - `check` compares the exported file. `keep` locks the manifest on that
   recipe and compares its exported GLB; subsequent kept versions reuse
-  the same copied lock. You can give a lock instead.
+  the same copied lock without comparison unless explicitly requested. You can give a lock instead.
 - `checks.pass` is false when a required check fails or is unevaluated.
   Design `proportions` are measured during builds: `reference compare --glb`
   can't score them, but `check` and `keep` do.
-- A version is also compared with the last good one. If that one has no comparison
-  with this lock, it is compared first, in `reference_before/`.
-- A version fails when a required check fails or can't be evaluated. A view that only
+- A version is compared with earlier measured evidence for the same lock, if available. An earlier unmeasured version is not compared automatically.
+- A requested comparison fails when a required check fails or can't be evaluated. The failure is disclosed without blocking valid saved files. A view that only
   became worse, held out or not, is listed under `reference.worse`. See [keep](keep.md).
 - The overlays, the sheet and `comparison.json` are in the version's `reference/`.
 

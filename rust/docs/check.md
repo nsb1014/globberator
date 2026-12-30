@@ -14,7 +14,7 @@ ones and stopped checks untouched for a day. Named output folders aren't collect
 
 | Check | Asks | Worth running after |
 | --- | --- | --- |
-| `clips` | Are the expected clips there, do loops close, and do joints stay in their limits? | A motion edit |
+| `clips` | Are the expected clips there, do loop endpoints match, and do joints stay in their limits? | A motion edit |
 | `ground` | Do planted feet stay put, and does skin stay above the floor? | A gait, leg or foot edit |
 | `pieces` | Is anything missing, loose or torn off, at every detail level? | Adding or moving parts |
 | `overlap` | Do body parts pass through each other or the floor? | A motion edit, or a bulkier shape |
@@ -46,8 +46,7 @@ separated-ray fold limits retain their dense samplers. Ordinary overlap now
 uses exported contact, so some old ray-based warnings disappear and genuine
 buried skin can gain warnings. The saved report keeps the actual witnesses
 for each implicated detail level; printed check does not repeat these arrays.
-Every recipe check still builds and validates the export and reports rest/build findings
-and authored invariants (such as required anatomy, declared connections and holds).
+Every recipe check builds and validates the export. Declared requirements are judged only by the selected diagnostic: expected clips and joint limits by clips, support and holds by ground, required anatomy and connections by pieces, declared touch and folds by overlap, and stretch/compression by stretch. Otherwise they are not run. Build observations are not a completed review. Play each loop across its seam: equal endpoints do not certify smooth playback.
 `overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
 limits can also fail a check. For a quick visual edit without checks, use `try`.
 
@@ -55,11 +54,11 @@ limits can also fail a check. For a quick visual edit without checks, use `try`.
 
 A check gives the same answer for the same input, so it isn't run twice. Results
 stay in `.globberator/checks` in the project, and `check` and `keep`
-share them. When you deliver, only what you haven't checked yet runs.
+share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly requests all ordinary checks; `keep RECIPE` does not.
 
 | You changed | Runs again |
 | --- | --- |
-| Nothing | Cached selectable checks are reused; the export is still built |
+| Nothing | Cached requested checks are reused; recipe check builds the export, keep uses the saved file |
 | One clip | `clips`, `ground` and `pieces`, and `overlap` and `stretch` for that clip if the exported skin stays the same |
 | Contact intent in one clip | `overlap` for that clip (and any other checks whose input changes) |
 | The shape or rig | Everything |

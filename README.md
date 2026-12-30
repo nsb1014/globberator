@@ -93,7 +93,7 @@ globberator try base.json ops.json --views side,front
 ```
 
 `try` draws the edit and saves the edited recipe. Its report gives the file under `recipe`. Start the next edit from that one,
-and repeat until it looks right. Then keep that version using the `recipe` path printed by `try`, which checks it while you go on:
+and repeat until it looks right. Then keep that version using the `recipe` path printed by `try`, which freezes the export and contact sheet without automatically running diagnostics:
 
 ```sh
 globberator keep PATH_FROM_TRY_RECIPE

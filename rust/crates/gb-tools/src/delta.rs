@@ -203,6 +203,16 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
         if !untested.is_empty() { out["untestedRules"] = json!(untested); }
         return Ok(out);
     }
+    // Unmeasured non-deformation declarations may have been the source
+    // of a previously failing gate or finding. Do not say it was fixed
+    // merely because its clip or sampler is missing now.
+    let intent: Vec<_>=j::arr(&after.report,"notRun").iter().filter(|r|
+        r["path"].as_str().is_some_and(|p|!p.starts_with("/expectations/deformations/"))).cloned().collect();
+    if !intent.is_empty() {
+        let mut out=json!({"notCompared":"some authored intent was not measured; missing evidence cannot be called fixed","untestedIntent":intent});
+        if !untested.is_empty(){out["untestedRules"]=json!(untested);}
+        return Ok(out);
+    }
     let (old, new) = (failed(&before.report), failed(&after.report));
     let settled = |g: &&String| untested.is_empty() || g.as_str() != "declared deformations stay in their limits";
     let named=|c:&Checked|content(&c.glb).map_err(|e|anyhow::anyhow!("{}: {e:#}",c.report["glb"].as_str().unwrap_or("GLB")));

@@ -15,7 +15,7 @@ const PAGES: &[(&str, &[Page])] = &[
     }),
     ("Edit and look", pages! {
         "try": "See an edit in seconds, with no checks",
-        "keep": "Save a version and check it while you go on editing",
+        "keep": "Save a version and optionally request named diagnostics",
         "check": "Choose which checks to run, and reuse what still stands",
         "check-glb": "Check a file that has no recipe",
         "inspect": "Find where a clip clips, pinches or tears",

@@ -87,8 +87,7 @@ For a dense deformation finding (not exported ordinary overlap), copy the clip a
 | `stretch` | How many times its length the skin may reach, 1 or more |
 | `fold` | How deep the fold may go, in **metres** |
 
-- Within its limit the finding stays listed as `expected`. Past it, `check`, `keep` and
-  `build --check` fail.
+- Within its limit the finding stays listed as `expected`. Past it, the explicitly requested applicable diagnostic fails.
 - A rule is checked even where the ordinary limits would find nothing. Where rules
   overlap, the lowest limit counts.
 - A `fold` rule never excuses parts that really touch, or skin below the ground.

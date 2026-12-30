@@ -376,7 +376,7 @@ fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
 
 fn needs(action: &Action, taken: usize, a: &Args) -> Result<()> {
     // How a kept version checks itself.
-    if action.name == "keep" && a.get("check").is_some() { return Ok(()); }
+    if action.name == "keep" && a.pos.is_empty() && a.kv.len()==1 && a.flags.is_empty() && a.all("check").len()==1 { return Ok(()); }
     let given = a.pos.len() + 1 - taken;
     let has = |name: &str| a.get(name).is_some() || a.flag(name);
     let mut which = "";

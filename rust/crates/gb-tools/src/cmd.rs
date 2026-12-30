@@ -162,10 +162,28 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         let shape = crate::checks::shape_key(&res.asset, expanded);
         let keys: Vec<String> = res.clips.iter().map(|c| crate::checks::clip_key(&shape, c)).collect();
         let these = |at: &[usize]| at.iter().map(|&i| res.clips[i].clone()).collect::<Vec<_>>();
-        // Each clip is judged alone, so a change to one leaves the others' results standing.
-        let overlap = plan.results("overlap", &keys, |at| {
-            let v = crate::diag::clipping_with_rules(&res.asset, &these(at), 15.0, 6, voxel, &rules);
-            Ok(at.iter().map(|&i| v["clips"][&res.clips[i].name].clone()).collect())
+        // Evidence-only branch, never the ordinary check default.
+        let review = std::env::var_os("GB_OVERLAP_REVIEW_ONLY").is_some_and(|v| v == "1");
+        // Conservative cache identity: full actual file + recipe, separate from legacy and per clip.
+        let review_keys: Vec<_> = res.clips.iter().enumerate().map(|(i,_)| format!("review-{file}-{i}")).collect();
+        let overlap = plan.results("overlap", if review { &review_keys } else { &keys }, |at| {
+            if !review {
+                let v = crate::diag::clipping_with_rules(&res.asset, &these(at), 15.0, 6, voxel, &rules);
+                return Ok(at.iter().map(|&i| v["clips"][&res.clips[i].name].clone()).collect());
+            }
+            let clips = these(at);
+            let mut actual = crate::touches::overlap_review::run(&glb_path, recipe, &clips, voxel)?;
+            let old = crate::diag::clipping_declared_and_ground(&res.asset, &clips, 15.0, 6, voxel, &rules);
+            Ok(clips.iter().map(|c| {
+                let mut row = old["clips"][&c.name].clone();
+                let mut measured = actual.remove(&c.name).unwrap();
+                row["events"].as_array_mut().unwrap().append(measured["events"].as_array_mut().unwrap());
+                row["exportedReview"] = measured;
+                // These frames count only the old declared/ground sampler; actual exported coverage separate.
+                row["ordinaryMetric"] = json!("exported touch maximum; dense summary fields below describe only ground and declared fold");
+                row["collision"] = json!({"note":"see events and exportedReview; no ordinary dense ray score"});
+                row
+            }).collect())
         })?;
         let stretch = plan.results("stretch", &keys, |at| {
             let v = crate::diag::deformation(&res.asset, &these(at), 6);
@@ -255,9 +273,17 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["partFits"] = res.asset.report["partFits"].clone();
         diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
         report["gates"] = gates.clone();
-        let (coverage, detail) = crate::diag::review_coverage(&res.asset, &res.clips, &diag["clipping"], &diag["deformation"], false);
+        let (mut coverage, mut detail) = crate::diag::review_coverage(&res.asset, &res.clips, &diag["clipping"], &diag["deformation"], false);
+        if review && plan.wants("overlap") {
+            coverage = "EXPERIMENT: exported LOD0 keys and middles; lower LODs keys + LOD0 peaks only. Ground, strain and declared fold retain their dense grids if requested. Between sampled times unknown.".into();
+            detail["notExamined"] = json!(["between sampled times", "lower-tier non-key times not found as LOD0 peaks", "seat folds are not ordinary overlap findings"]);
+            detail["experimentalExportedOverlap"] = json!(res.clips.iter().map(|c| json!({"clip":c.name,"coverage":diag["clipping"]["clips"][&c.name]["exportedReview"]["coverage"]})).collect::<Vec<_>>());
+        }
         report["reviewCoverage"] = detail;
         summary["coverage"] = json!(coverage);
+        if review && std::env::var_os("GB_OVERLAP_REVIEW_IMAGES").is_some_and(|v| v == "1") {
+            crate::touches::overlap_review::pictures(&glb_path, &diag["clipping"], out)?;
+        }
         report["diagnostics"] = diag;
         for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
             if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }

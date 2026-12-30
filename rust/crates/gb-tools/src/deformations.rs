@@ -150,6 +150,10 @@ impl Rules {
         result
     }
 
+    pub fn has_fold(&self, clip: &str) -> bool {
+        self.rules.iter().any(|r| r.kind == "fold" && r.clip == clip)
+    }
+
     pub fn stricter(&self, clip: &str, kind: &str, default: f64) -> Vec<f64> {
         let mut limits: Vec<_> = self
             .rules

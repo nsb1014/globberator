@@ -666,7 +666,15 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
     clipping_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
 }
 
-pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>) -> Value {
+pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, visuals: Option<&mut PeakVisuals>) -> Value {
+    clipping_impl(asset, clips, rate, min_frames, voxel, rules, visuals, false)
+}
+
+pub(crate) fn clipping_declared_and_ground(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
+    clipping_impl(asset, clips, rate, min_frames, voxel, rules, None, true)
+}
+
+fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>, declared_only: bool) -> Value {
     let capture = visuals.is_some();
     let owner = dominant_bone(asset);
     let nb = asset.bones.len();
@@ -714,7 +722,9 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
     let tol = 0.01 * height;
     let mut contact = vec![false; nb];
     for v in 0..asset.vertex_count() { if (asset.positions[3 * v + 1] as f64) < ground + 2.0 * tol { contact[owner[v]] = true; } }
-    let rest_inside = inside_set(&Bvh::new(&asset.positions, &asset.indices), &asset.positions, &asset.normals, height);
+    let rest_inside = if !declared_only || clips.iter().any(|c| rules.has_fold(&c.name)) {
+        inside_set(&Bvh::new(&asset.positions, &asset.indices), &asset.positions, &asset.normals, height)
+    } else { vec![] };
 
     let mut out = BTreeMap::new();
     for c in clips {
@@ -726,11 +736,14 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
         // bone direction at that median for inspect's isolated view.
         let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
         for (t, represents_interval) in review_moments(c, frames) {
+            if declared_only && !rules.has_fold(&c.name) && !gb_core::json::on_ground(&c.report, t) { continue; }
             let (pos, nrm) = posed_skin(asset, Some(c), t);
-            let bvh = Bvh::new(&pos, &asset.indices);
-            let inside = inside_set(&bvh, &pos, &nrm, height);
-            let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
-            let depths: Vec<(usize, Option<(f64, usize)>)> = fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect();
+            let depths: Vec<(usize, Option<(f64, usize)>)> = if !declared_only || rules.has_fold(&c.name) {
+                let bvh = Bvh::new(&pos, &asset.indices);
+                let inside = inside_set(&bvh, &pos, &nrm, height);
+                let fresh: Vec<usize> = (0..inside.len()).filter(|&v| inside[v] && !rest_inside[v]).collect();
+                fresh.par_iter().map(|&v| (v, confirmed_hit(&bvh, &pos, &nrm, v, height))).collect()
+            } else { vec![] };
             // Depths per (kind, bone, into); the median is robust to a single
             // vertex wedged between two close surfaces.
             let mut frame: BTreeMap<(&str, usize, usize), Vec<(f64, usize)>> = BTreeMap::new();
@@ -763,6 +776,7 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
                             crate::inspect::patch_separation(&pos, &asset.indices, &owner, [a, b]).is_some()
                         })
                     } else { None };
+                    if declared_only && k == "collision" && rule.is_none() { continue; }
                     // A declared limit can be stricter than the ordinary voxel filter.
                     if k == "collision" && rule.is_none() {
                         for &(d,v) in ds.iter() {

@@ -211,6 +211,7 @@ pub struct Patch {
     tree: Arc<Bvh>,
     /// The edges only one of its triangles has.
     rim: HashSet<(u32, u32)>,
+    review_area: OnceLock<(f64, HashMap<u32, f64>)>,
 }
 
 impl Patch {
@@ -232,7 +233,7 @@ impl Patch {
         vertices.dedup();
         let own: Vec<u32> = own.iter().map(|v| vertices.binary_search(v).unwrap() as u32).collect();
         let bvh = Bvh::new(&vertices.iter().flat_map(|&v| [0, 1, 2].map(|k| mesh.rest[3 * v as usize + k])).collect::<Vec<_>>(), &own);
-        let mut out = Patch { faces, places, key, vertices, tree: Arc::new(bvh), sheet: false, rim: edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect() };
+        let mut out = Patch { faces, places, key, vertices, tree: Arc::new(bvh), sheet: false, rim: edges.into_iter().filter(|e| e.1 == 1).map(|e| e.0).collect(), review_area: OnceLock::new() };
         // Just under its skin, a surface with an inside is all around.
         let wraps = Winding::new(&out.tree);
         let mut under: Vec<f64> = out.faces.iter().step_by(out.faces.len().div_ceil(64).max(1)).filter_map(|&f| {
@@ -259,6 +260,19 @@ impl Patch {
     fn face_at(&self, mesh: &Mesh, v: u32) -> u32 { *mesh.around[v as usize].iter().find(|f| self.has(**f)).unwrap() }
 
     fn has(&self, f: u32) -> bool { self.faces.binary_search(&f).is_ok() }
+    fn review_area(&self, mesh: &Mesh) -> &(f64, HashMap<u32, f64>) {
+        self.review_area.get_or_init(|| {
+            let mut area = HashMap::new();
+            let mut total = 0.;
+            for &f in &self.faces {
+                let [a,b,c] = corners(&mesh.rest, &mesh.indices, f as usize);
+                let third = len(cross(sub(b,a),sub(c,a))) / 6.;
+                total += 3. * third;
+                for v in mesh.own(f) { *area.entry(v).or_insert(0.) += third; }
+            }
+            (total, area)
+        })
+    }
     pub fn is_empty(&self) -> bool { self.faces.is_empty() }
     pub fn triangles(&self) -> &[u32] { &self.faces }
 }
@@ -305,6 +319,8 @@ pub struct Reading {
     pub out: V3,
     /// How many places of either are in the other.
     pub inside: usize,
+    /// Review-only: largest share of either patch rest area, confirmed corner depth at the requested floor.
+    pub affected_share: f64,
     /// One is wholly in the other: 0 for the first, 1 for the second.
     pub within: Option<usize>,
     /// How deep they fold into each other in their seat, beyond the rest pose.
@@ -400,20 +416,25 @@ impl Pair {
     }
 
     /// Measure one pose. Less than `enough` is touching.
-    pub fn measure(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, true) }
+    pub fn measure(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, true, None) }
 
     /// The same, but parts that are clear of each other don't say how far.
-    pub fn measure_touch(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, false) }
+    pub fn measure_touch(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, false, None) }
 
-    fn look(&self, mesh: &Mesh, pose: &Posed, enough: f64, far: bool) -> Reading {
+    /// Evidence-only overlap review. Depth and contact classification are unchanged.
+    pub fn measure_review(&self, mesh: &Mesh, pose: &Posed, enough: f64, floor: f64) -> Reading {
+        self.look(mesh, pose, enough, false, Some(floor))
+    }
+
+    fn look(&self, mesh: &Mesh, pose: &Posed, enough: f64, far: bool, floor: Option<f64>) -> Reading {
         if let Some(sides) = &self.shared {
-            let mut r = self.folded(mesh, pose, sides, enough);
+            let mut r = self.folded(mesh, pose, sides, enough, floor);
             if let Some(b) = self.b.as_ref().filter(|_| far && r.depth <= 0.0) { self.apart(mesh, &pose.p, (&pose.tree(&self.a), &pose.tree(b)), enough, &mut r); }
             return r;
         }
         let b = self.other();
         let p = &pose.p[..];
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, affected_share: 0., within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
         if self.a.is_empty() || b.is_empty() { return r; }
         if !far {
             let ((al, ah), (bl, bh)) = (pose.bounds(&self.a), pose.bounds(b));
@@ -431,7 +452,9 @@ impl Pair {
             let (lo, hi) = pose.bounds(to);
             let boxed = |q: V3| (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k]);
             // `seated` is how deep it was set there, if it is in the seat: 0 if it was outside.
-            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>| -> bool {
+            let area = floor.map(|_| from.review_area(mesh));
+            let mut covered = 0.;
+            let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>, v: Option<u32>| -> bool {
                 if !boxed(q) { return false; }
                 let w = wraps.at(tree, q);
                 if w <= 0.5 { return false; }
@@ -444,6 +467,9 @@ impl Pair {
                         r.fold = Some(if side == 0 { ([spot(), there], [q, h.point]) } else { ([there, spot()], [h.point, q]) });
                     }
                     return false;
+                }
+                if let (Some(floor), Some((_, weight)), Some(v)) = (floor, area, v) {
+                    if h.t >= floor { covered += weight.get(&v).copied().unwrap_or(0.); }
                 }
                 if h.t > best.depth {
                     // Out through the nearest skin.
@@ -460,7 +486,7 @@ impl Pair {
                 let seated = self.sunk.get(&v).copied().or_else(|| self.seat.contains(&v).then_some(0.0));
                 let at = || { let f = from.face_at(mesh, v) as usize;
                     Spot { face: f, share: [0, 1, 2].map(|k| if mesh.place[mesh.indices[3 * f + k] as usize] == v { 1.0 } else { 0.0 }) } };
-                let hit = deep(vertex(p, v as usize), &at, seated);
+                let hit = deep(vertex(p, v as usize), &at, seated, Some(v));
                 if seated.is_none() { free += 1; held += hit as usize; }
             }
             r.inside += held;
@@ -474,9 +500,10 @@ impl Pair {
                     let share = [i as f64 / 4.0, j as f64 / 4.0, (4 - i - j) as f64 / 4.0];
                     if share.contains(&1.0) { continue; }
                     let s = Spot { face: f as usize, share };
-                    deep(mesh.at(p, s), &|| s, None);
+                    deep(mesh.at(p, s), &|| s, None, None);
                 } }
             }
+            if let Some((total,_)) = area { r.affected_share = r.affected_share.max(covered / total.max(1e-30)); }
         }
         if r.crosses && (self.a.sheet || b.sheet) {
             // Past a sheet there is no inside. What passes through comes out by
@@ -631,8 +658,8 @@ impl Pair {
     /// goes through. So this starts from those lines, leaves out the ones where a
     /// fold only meets what is next to it, and follows the buried skin from there.
     /// How deep it is, is how far back to the skin it went through.
-    fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64) -> Reading {
-        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
+    fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64, floor: Option<f64>) -> Reading {
+        let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, affected_share: 0., within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
         if self.a.is_empty() || self.other().is_empty() { return r; }
         if self.a.sheet || self.other().sheet { r.doubt = Some("a sheet can't be measured against skin it is part of"); return r; }
         let p = &pose.p[..];
@@ -707,12 +734,17 @@ impl Pair {
             len(off) > 2.0 * len(sub(q, middle(c))) && dot(off, normal(d)) > -0.25 * len(off)
         }).is_some();
         for (i, from) in [&self.a, self.other()].into_iter().enumerate() {
-            let mut keep = |q: V3, up: V3, was: V3, start: &[u32], spot: Spot| -> Option<bool> {
+            let area = floor.map(|_| from.review_area(mesh));
+            let mut covered = 0.;
+            let mut keep = |q: V3, up: V3, was: V3, start: &[u32], spot: Spot, v: Option<u32>| -> Option<bool> {
                 let Some(h) = through(q, up, was, start, if self.b.is_some() { 2 - i as u8 } else { 1 }) else { return Some(false) };
                 // In front of the other's skin, it is not in the other.
                 let front = dot(sub(q, h.point), normal(tree.corners(h.face))) > 1e-3 * h.t;
                 let other = match &trees { Some(t) => t[i].0.at(&t[i].1, q) < 0.4, None => elsewhere(q, was, h.t) };
                 if h.t > enough && (front || other) { return None; }
+                if let (Some(floor), Some((_, weight)), Some(v)) = (floor, area, v) {
+                    if h.t >= floor { covered += weight.get(&v).copied().unwrap_or(0.); }
+                }
                 if h.t > r.depth {
                     let there = mesh.on(h.face, p, h.point);
                     let way = scale(sub(h.point, q), 1.0 / h.t.max(1e-12));
@@ -738,7 +770,7 @@ impl Pair {
                 if !self.seat.contains(&v) {
                     let f = from.face_at(mesh, v) as usize;
                     let spot = Spot { face: f, share: own(f).map(|w| if w == v { 1.0 } else { 0.0 }) };
-                    let Some(deep) = keep(q, up, vertex(&mesh.rest, v as usize), &[v], spot) else { continue };
+                    let Some(deep) = keep(q, up, vertex(&mesh.rest, v as usize), &[v], spot, Some(v)) else { continue };
                     r.inside += deep as usize;
                 }
                 for &(w, _) in &mesh.next[v as usize] { if mine.contains(&w) && seen.insert(w) { todo.push(w); } }
@@ -750,10 +782,11 @@ impl Pair {
                         let s = Spot { face: f as usize, share: [a as f64 / 4.0, b as f64 / 4.0, (4 - a - b) as f64 / 4.0] };
                         let q = mesh.at(p, s);
                         let up = norm(mesh.at(&pose.n, s));
-                        if !s.share.contains(&1.0) && buried(q, up) { keep(q, up, mesh.at(&mesh.rest, s), &own(f as usize), s); }
+                        if !s.share.contains(&1.0) && buried(q, up) { keep(q, up, mesh.at(&mesh.rest, s), &own(f as usize), s, None); }
                     } }
                 }
             }
+            if let Some((total,_)) = area { r.affected_share = r.affected_share.max(covered / total.max(1e-30)); }
         }
         // In the seat, only how far the two sides of the fold go past each other.
         for (f, g) in folds {

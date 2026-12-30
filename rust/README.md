@@ -44,7 +44,7 @@ says why and only the structural check runs. For Blender editing, use the
 
 ## Package a release (maintainers only)
 
-When publishing a new prebuilt release, update the pinned version and archive names in the install commands in [README.md](../README.md#install); verify the new checksums and run those commands again on Linux and on Windows (including Windows PowerShell 5.1) before publishing.
+After publishing a new prebuilt release, update the pinned version and archive names in the install commands in [README.md](../README.md#install). Then run them on Linux and on Windows, including Windows PowerShell 5.1.
 
 From the repository root, generate the offline viewer, then build and
 package the exact release target. For portable Linux x64 (with a musl

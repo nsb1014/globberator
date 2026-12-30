@@ -179,9 +179,11 @@ fn budget_context(grid: &Grid, details: &[Detail], p: &Patch, w: &Work) -> Strin
         region = next;
     }
     let names = if names.is_empty() { "/clay/detail (nested grid)".into() } else { names.join(", ") };
+    // The grid grows with the rounds, not with the size of the mask, so a smaller mask only
+    // helps once it no longer touches the patch.
     let growth = if smooth.is_empty() { "no smoothing step enlarged this grid".into() }
-        else { format!("smoothing enlarged this grid: {} (see /sculpt/ops)", smooth.join(", ")) };
-    format!("Detail patch {names} (voxel {}): {growth}. Give that detail a larger voxel or smaller area; if smoothing enlarged it, reduce the named operation's iterations or narrow its selection", p.voxel)
+        else { format!("smoothing enlarged this grid: {} (see /sculpt/ops). Give that operation fewer iterations, or move its mask clear of the detail", smooth.join(", ")) };
+    format!("Detail patch {names} (voxel {}): {growth}", p.voxel)
 }
 
 /// Fill a finer grid for each place that asks for one. `ops` are the sculpt

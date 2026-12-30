@@ -87,8 +87,16 @@ fn depth_estimate(bvh: &Bvh, positions: &[f32], normals: &[f32], owner: &[usize]
     best
 }
 
-/// Interpenetration and stretch/pinch at `frames` evenly spaced times of
-/// each clip.
+/// The existing uniform grid represents the clip's intervals. One-shots
+/// also need their final pose, which is a moment, not another interval.
+/// A loop's endpoint is its duplicate seam; do not sample it twice.
+fn review_moments(c: &Clip, intervals: usize) -> impl Iterator<Item = (f64, bool)> + '_ {
+    (0..intervals).map(move |i| (c.duration * i as f64 / intervals as f64, true))
+        .chain((c.report["loop"] == false && c.duration > 0.).then_some((c.duration, false)))
+}
+
+/// Interpenetration and stretch/pinch on the regular grid, plus the
+/// final pose of each nonlooping clip.
 pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
     let owner = dominant_bone(asset);
     let name = |b: usize| asset.bones[b].name.clone();
@@ -104,8 +112,7 @@ pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
     let mut per_clip: BTreeMap<String, Value> = BTreeMap::new();
     for c in clips {
         let mut entry = json!({"maxStretch": {"ratio": 1.0}, "maxPinch": {"ratio": 1.0}, "interpenetration": {"vertices": 0}});
-        for i in 0..frames {
-            let t = c.duration * i as f64 / frames as f64;
+        for (t, _) in review_moments(c, frames) {
             let (pos, nrm) = posed_skin(asset, Some(c), t);
             let (mut smax, mut smin) = ((1.0f64, 0usize), (1.0f64, 0usize));
             for (k, &(a, b)) in es.iter().enumerate() {
@@ -138,10 +145,49 @@ pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
                     "worst": worst.iter().map(|((a, b), (d, n))| json!({"bone": name(*a), "into": name(*b), "vertices": n, "depthEstimate": r(*d)})).collect::<Vec<_>>()});
             }
         }
+        entry["frames"] = json!(review_moments(c, frames).count());
+        entry["sampleIntervals"] = json!(frames);
         per_clip.insert(c.name.clone(), entry);
     }
     json!({"framesPerClip": frames, "embeddedAtRest": embedded, "clips": per_clip,
-           "note": "Stretch/pinch: deformed/rest edge length (edges under a quarter of the median ignored). Interpenetration: vertices that move inside the surface during the clip (embedded-at-rest parts excluded); depth estimated as the nearest exit over six directions, in the asset's units (metres in a build)."})
+           "note": "Stretch/pinch: deformed/rest edge length (edges under a quarter of the median ignored). framesPerClip is the regular grid size; each nonlooping clip also samples its end. Interpenetration: vertices that move inside the surface during the clip (embedded-at-rest parts excluded); depth estimated as the nearest exit over six directions, in the asset's units (metres in a build)."})
+}
+
+/// The dense clip diagnostics are sampled measurements, not a proof of
+/// clearance on every exported tier. Keep full sample times in the saved
+/// report; callers can present the short line without another check.
+/// Inspect measures strain on baked keys without the six-moment summary.
+pub(crate) fn review_coverage(asset: &Asset, clips: &[Clip], clipping: &Value,
+                              deformation: &Value, inspect_strain: bool) -> (String, Value) {
+    let mut totals = [0usize; 3];
+    let mut rows = Vec::new();
+    for c in clips {
+        let times = |by: &Value| by["clips"][&c.name]["sampleIntervals"].as_u64()
+            .map(|n| review_moments(c, n as usize).map(|(t, _)| t).collect::<Vec<_>>());
+        let overlap = times(clipping);
+        let stretch = times(deformation);
+        let keys = (inspect_strain || stretch.is_some()).then(|| c.times.clone());
+        totals[0] += overlap.as_ref().map_or(0, Vec::len);
+        totals[1] += stretch.as_ref().map_or(0, Vec::len);
+        totals[2] += keys.as_ref().map_or(0, Vec::len);
+        rows.push(json!({"clip":c.name,"duration":c.duration,"loop":c.report["loop"],
+            "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys}));
+    }
+    let names = clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
+    let count = |n: usize| if n == 0 { "not sampled".to_string() } else { n.to_string() };
+    let line = if clips.is_empty() {
+        "Dense clip overlap/stretch: not applicable (no clips built); rest and exported LOD collision not measured here.".to_string()
+    } else {
+        format!("Dense pre-LOD clip diagnostics ({names}): overlap {}; stretch summary {}; strain keys {} (moments total); not rest/LOD collisions or between samples.",
+            count(totals[0]), count(totals[1]), count(totals[2]))
+    };
+    let detail = json!({"mesh":{"kind":"dense before LOD reduction","vertices":asset.vertex_count(),
+        "triangles":asset.indices.len()/3}, "clips":rows, "notExamined":[
+        "intersections on exported detail levels",
+        "independent intersections already present at rest or already-buried vertices worsening",
+        "joint/fused overlap is counted but not a collision event; ordinary collision needs three confirmed vertices and qualifying median depth",
+        "triangle crossings without qualifying vertices, and motion between sampled times"]});
+    (line, detail)
 }
 
 /// Orthographic coverage mask of a mesh on two axes, inside `lo..hi`.
@@ -589,7 +635,8 @@ fn pair_key(x:usize,y:usize,a:usize,b:usize) -> (usize,usize,Option<(usize,usize
 /// the deepest median of at least three vertices. Collision events
 /// use a height-relative depth floor capped by the clay voxel; ground retains
 /// its previous threshold. Undeclared collisions group by unordered source
-/// region pair; declared folds retain their bone-specific measurements. Samples `rate` times per second of clip (at least `min_frames`).
+/// region pair; declared folds retain their bone-specific measurements. Samples the regular grid at `rate` intervals per second (at least
+/// `min_frames`), and the final pose of each nonlooping clip.
 pub fn clipping(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64) -> Value {
     clipping_with_rules(asset, clips, rate, min_frames, voxel, &Rules::empty())
 }
@@ -652,8 +699,7 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         // Each region pair has its own combined median, and stores the actual
         // bone direction at that median for inspect's isolated view.
         let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
-        for i in 0..frames {
-            let t = c.duration * i as f64 / frames as f64;
+        for (t, represents_interval) in review_moments(c, frames) {
             let (pos, nrm) = posed_skin(asset, Some(c), t);
             let bvh = Bvh::new(&pos, &asset.indices);
             let inside = inside_set(&bvh, &pos, &nrm, height);
@@ -727,8 +773,10 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
                 }
                 let share = (shares[0]/area_x.max(1e-30)).max(shares[1]/area_y.max(1e-30));
                 row.0.affected_share = row.0.affected_share.max(share);
-                if share >= 0.10 { row.0.broad_samples += 1; }
-                if bones.is_none() && !region_joined.contains(&(*x,*y)) && share >= 0.005 {
+                // The nonlooping endpoint can be the worst measured pose,
+                // but represents no extra duration in a persistence estimate.
+                if represents_interval && share >= 0.10 { row.0.broad_samples += 1; }
+                if represents_interval && bones.is_none() && !region_joined.contains(&(*x,*y)) && share >= 0.005 {
                     row.0.separated_samples += 1;
                 }
             }
@@ -779,7 +827,8 @@ pub(crate) fn clipping_with_rules(asset: &Asset, clips: &[Clip], rate: f64, min_
         ev.sort_by(|x,y| crate::gates::ordinary_clip_warning(y).cmp(&crate::gates::ordinary_clip_warning(x))
             .then_with(|| y["depthOfHeight"].as_f64().unwrap().total_cmp(&x["depthOfHeight"].as_f64().unwrap())));
         entry.insert("events".into(), json!(ev));
-        entry.insert("frames".into(), json!(frames));
+        entry.insert("frames".into(), json!(review_moments(c, frames).count()));
+        entry.insert("sampleIntervals".into(), json!(frames));
         out.insert(c.name.clone(), Value::Object(entry));
     }
     json!({"clips": out, "note": "joint: folding into a part near the joint they share (expected at a bend). fused: folding into a farther part it shares skin with at rest (the rest pose fuses them: give clearance, or, for an upper limb enclosed in the body, rig its skin: describe --part chain). collision: entering a part it did not touch at rest (fix the motion). ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area; separatedSampleSeconds estimates time with at least 0.5% affected area on a distinct region pair with no mesh edge joining them at rest. Same-region collisions group by bone pair, and depth uses the deepest qualifying bone group when one exists."})

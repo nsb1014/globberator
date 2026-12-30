@@ -137,7 +137,8 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         let mut skipped=vec![json!({"check":"clips, ground contact and loose pieces","why":"the file is not valid; fix the errors under validation first"})];
         skipped.extend(NEEDS_RECIPE.iter().map(|(check,why)|json!({"check":check,"why":why})));
         Ok(json!({"glb":path.display().to_string(),"pass":false,"gates":gate["gates"],"findings":[],"jointLimitContract":gate["jointLimitContract"],
-            "clips":[],"undeclaredClips":[],"partlyDeclaredClips":[],"unplayedClips":[],"validation":validation,"skipped":skipped}))
+            "clips":[],"undeclaredClips":[],"partlyDeclaredClips":[],"unplayedClips":[],"validation":validation,"skipped":skipped,
+            "coverage":"Exported GLB invalid; no clip overlap/stretch moments sampled or further physical checks run."}))
     };
     let mut parsed=match Glb::parse(&bytes){Ok(g)=>g,Err(e)=>return report_invalid(e)};
     if let Err(e)=readable(&parsed){return report_invalid(e);}
@@ -220,5 +221,6 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         "jointLimitContract":result["jointLimitContract"],
         "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
         "skipped": skipped,
+        "coverage": "Exported GLB only; no body overlap/stretch moments sampled (rest, clip and detail-level intersections skipped); see skipped and gate details.",
     }))
 }

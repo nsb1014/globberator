@@ -22,6 +22,13 @@ ones and stopped checks untouched for a day. Named output folders aren't collect
 | `bend` | Does each joint bend well alone, through its whole range? | A shape or joint edit |
 
 `overlap` is usually the slowest, and its cost grows with the length of the clips.
+Overlap and stretch summaries measure sampled **dense clay**, not every exported
+detail level. They include the final pose of a one-shot (a loop's duplicate seam is
+not counted twice); overlap duration estimates still count only the regular
+interval samples. The coverage line names the clips and sampled moments; the saved
+report has exact times. It does not establish clearance between samples, at
+independent rest intersections, or on exported lower detail levels. For a named
+pair or actual exported skin, use `motion touch GLB --lod all`.
 Every recipe check still builds and validates the export and reports rest/build findings
 and authored invariants (such as required anatomy, declared connections and holds).
 `overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
@@ -45,7 +52,9 @@ share them. When you deliver, only what you haven't checked yet runs.
   current version; it does not run missing selectable checks. It still costs a build.
 - `--fresh` runs them again.
 - `pass` is `null` while some checks have not run, or `false` if one that ran failed.
-  `gates.complete` says whether all of them have a result. A partial check can't be
+  `gates.complete` says whether all applicable selectable checks have a result, not
+  whether the whole creature has been visually reviewed. With no built clips,
+  overlap and stretch are not applicable. A partial check can't be
   used with `--against`, passed or failed. If the new version is the one with results
   missing, `changes.notCompared` says so.
 

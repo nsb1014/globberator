@@ -225,7 +225,7 @@ pub fn shape_key(asset: &Asset, recipe: &Recipe) -> String {
 
 /// One clip on that shape.
 pub fn clip_key(shape: &str, clip: &Clip) -> String {
-    digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, (&clip.report["grounded"], &clip.report["groundTimes"])).as_bytes()])
+    digest(&[shape.as_bytes(), format!("{:?}{:?}{:?}{:?}{:?}{:?}", clip.name, clip.duration, clip.times, clip.tracks, clip.shapes, (&clip.report["grounded"], &clip.report["groundTimes"], &clip.report["loop"])).as_bytes()])
 }
 
 /// The exported file, and the recipe that says what it should hold.
@@ -262,6 +262,31 @@ mod tests {
         assert!(asset.regions.len() > 1);
         asset.region[0] = (asset.region[0] + 1) % asset.regions.len() as u32;
         assert_ne!(before, shape_key(&asset, &recipe));
+    }
+
+    #[test]
+    fn changing_only_loop_status_does_not_reuse_an_overlap_cache_entry() {
+        let dir = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let mut recipe = crate::bodies::walker("review cache");
+        recipe["motion"]["include"] = json!(["idle"]);
+        let recipe = Recipe::from_value(recipe).unwrap();
+        let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
+        let mut clip = gb_motion::build_clips(&asset, &recipe, Some(&["idle".into()])).unwrap().remove(0);
+        let shape = shape_key(&asset, &recipe);
+        clip.report["loop"] = json!(true);
+        let loop_key = clip_key(&shape, &clip);
+        clip.report["loop"] = json!(false);
+        let shot_key = clip_key(&shape, &clip);
+        assert_ne!(loop_key, shot_key);
+        let plan = Plan { store: Some(dir.path().to_path_buf()), ..Plan::default() };
+        let first = json!({"frames":15});
+        plan.keep("overlap", &loop_key, &first, 1.);
+        assert!(plan.file("overlap", &loop_key).unwrap().is_file());
+        assert_eq!(plan.known("overlap", &loop_key).unwrap().0, first);
+        assert!(plan.known("overlap", &shot_key).is_none());
+        let one_shot = json!({"frames":16});
+        assert_eq!(plan.result("overlap", &shot_key, || Ok(one_shot.clone())).unwrap(), Some(one_shot.clone()));
+        assert_eq!(plan.result("overlap", &shot_key, || panic!("one-shot cache should now be reused")).unwrap(), Some(one_shot));
     }
 
     #[test]

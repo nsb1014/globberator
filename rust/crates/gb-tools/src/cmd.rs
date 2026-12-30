@@ -234,6 +234,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         diag["partFits"] = res.asset.report["partFits"].clone();
         diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
         report["gates"] = gates.clone();
+        let (coverage, detail) = crate::diag::review_coverage(&res.asset, &res.clips, &diag["clipping"], &diag["deformation"], false);
+        report["reviewCoverage"] = detail;
+        summary["coverage"] = json!(coverage);
         report["diagnostics"] = diag;
         for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
             if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
@@ -244,6 +247,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         report["checks"] = plan.summary(|name| {
             let from = |f: &&Value| match name { "overlap" => f["source"] == "clipping", "stretch" => f["source"] == "deformation", "bend" => f["source"] == "rom", _ => false };
             if ["overlap", "stretch", "bend"].contains(&name) {
+                if ["overlap", "stretch"].contains(&name) && res.clips.is_empty() { return "not applicable"; }
                 let of: Vec<&Value> = flags.iter().filter(from).collect();
                 return if of.iter().any(|f| f["severity"] == "error") { "failed" } else if of.iter().any(|f| f["severity"] == "warning") { "warnings" } else { "passed" };
             }
@@ -912,7 +916,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                     let report: Value = read_json(v["report"].as_str().unwrap())?;
                     if let Some(earlier) = &earlier {
                         let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
-                        return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "glb": v["glb"], "report": v["report"]}));
+                        return Ok(json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]}));
                     }
                     if let Some(lock) = a.get("references") {
                         // The exported GLB's top LOD against the locked references.
@@ -928,9 +932,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         gates.push(crate::reference::gate(&c));
                         // Null when nothing failed but not every check ran.
                         let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
-                        return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"], "reference": {"report": c["report"], "findings": c["findings"]}}));
+                        return Ok(json!({"validation": v["validation"], "pass": pass, "checks": v["checks"], "gates": gates, "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": v["coverage"], "glb": v["glb"], "report": v["report"], "reference": {"report": c["report"], "findings": c["findings"]}}));
                     }
-                    return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "glb": v["glb"]}));
+                    return Ok(json!({"validation": v["validation"], "pass": report["gates"]["pass"], "checks": v["checks"], "gates": report["gates"]["gates"], "behavior": report["gates"]["behavior"], "deformedContacts":report["game"]["deformedContacts"], "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]}));
                 }
                 Ok(v)
             })();

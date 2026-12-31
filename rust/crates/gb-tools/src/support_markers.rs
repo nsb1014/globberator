@@ -2,6 +2,7 @@
 //! says nothing about a socket's purpose. On an older or external file, only
 //! clip footfall events with usable phases or a heel/toe pair identify a foot.
 use anyhow::{ensure, Context, Result};
+use gb_core::json as j;
 use gb_render::scene::GlbAsset;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -46,10 +47,33 @@ pub(crate) struct Supports {
     pub unresolved_events: Vec<String>,
 }
 
+pub(crate) const NO_FEET_NOTE: &str = "No feet are marked, so foot slide wasn't measured. If this creature has feet, mark them: globberator guide skeleton (heel/toe contacts).";
+
 impl Supports {
+    /// Native files omit grounded:true; their full clip metadata and frozen
+    /// support list distinguish that convention from unknown external intent.
+    pub fn missing_grounded_feet(&self, meta: &Value, duration: f64) -> bool {
+        if !self.feet.is_empty() || meta["grounded"] == false || meta["groundIntent"] == "unspecified" || meta["groundAssumed"] == true { return false; }
+        let known = meta["grounded"] == true || meta["groundTimes"].is_array()
+            || (self.source == "exported anatomical supports" && meta["type"].is_string() && meta["loop"].is_boolean());
+        known && (j::on_ground(meta, 0.) || j::on_ground(meta, duration)
+            || j::ground_moments(meta).into_iter().any(|t| (0. ..=duration).contains(&t) && j::on_ground(meta, t)))
+    }
+
     pub fn unmeasured(&self) -> Vec<Value> {
         self.feet.iter().filter(|f| !f.measured()).map(|f| json!({"key":f.key,"missingMarkers":f.missing_markers})).collect()
     }
+}
+
+/// Add one compact coverage line for all affected clips, without a new gate.
+pub(crate) fn foot_coverage(coverage: &str, gates: &Value) -> String {
+    let names: Vec<&str> = j::arr(gates, "gates").iter()
+        .find(|g| g["gate"] == "planted feet neither slide nor sink")
+        .and_then(|g| g["detail"]["supportClassification"].as_object())
+        .into_iter().flatten().filter(|(_, c)| c["status"] == "unmeasured")
+        .map(|(name, _)| name.as_str()).collect();
+    if names.is_empty() { coverage.to_owned() }
+    else { format!("{coverage} {NO_FEET_NOTE} (Clips: {}.)", names.join(", ")) }
 }
 
 pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) -> Result<Supports> {
@@ -107,4 +131,25 @@ pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) 
         }
     }
     Ok(Supports { source: "inferred from footfall events or paired heel/toe markers", feet, unresolved_events })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_ground_times_without_feet_are_unmeasured() {
+        let native = Supports { source: "exported anatomical supports", feet: vec![], unresolved_events: vec![] };
+        let external = Supports { source: "inferred from footfall events or paired heel/toe markers", feet: vec![], unresolved_events: vec![] };
+        let native_clip = json!({"type":"action","loop":false});
+        assert!(native.missing_grounded_feet(&native_clip, 1.));
+        assert!(!external.missing_grounded_feet(&native_clip, 1.));
+        assert!(!native.missing_grounded_feet(&json!({"type":"action","loop":false,"groundIntent":"unspecified"}), 1.));
+        assert!(!native.missing_grounded_feet(&json!({"grounded":true,"groundAssumed":true}), 1.));
+        assert!(external.missing_grounded_feet(&json!({"grounded":true}), 1.));
+        assert!(!external.missing_grounded_feet(&json!({"grounded":false}), 1.));
+        assert!(!external.missing_grounded_feet(&json!({"grounded":true,"groundTimes":[]}), 1.));
+        assert!(!external.missing_grounded_feet(&json!({"groundTimes":[[1.1,1.2]]}), 1.));
+        assert!(external.missing_grounded_feet(&json!({"groundTimes":[[0.421,0.422]]}), 1.));
+    }
 }

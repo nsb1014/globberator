@@ -210,6 +210,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let height = (hi[1] - lo[1]).max(1e-6);
     let chains = chains(asset,recipe)?;
     let mut missing_chains = Vec::new();
+    let mut unmeasured_support_clips = Vec::new();
     let chain_of = |bone: &str| chains.of.get(bone).cloned().unwrap_or_else(|| bone.to_owned());
     let names = clips.unwrap_or_else(|| glb.animation_names());
     let joint_names: Vec<String> = glb.joint_positions(None, 0.)?.into_iter().map(|(n, _)| n).collect();
@@ -246,6 +247,8 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         let grounded = m["grounded"].as_bool() != Some(false);
         let mut planted_speed = vec![];
         let resolved = crate::support_markers::resolve(glb, &joint_names, &events)?;
+        let missing_grounded_feet = resolved.missing_grounded_feet(m, d);
+        if missing_grounded_feet { unmeasured_support_clips.push(name.clone()); }
         for support in &resolved.feet {
             let foot = &support.key;
             let points = support.points();
@@ -495,8 +498,9 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         };
         // If the speed would rely on the incomplete contact patch and no
         // complete planted window was sampled, do not invent zero travel.
-        let speed_unmeasured = grounded && times.iter().any(|&t| j::on_ground(m, t)) && !root_motion && planted_speed.is_empty() && resolved.feet.iter().any(|f| !f.measured());
-        let entry = json!({"clip":name,"duration":d,"loop":looping,"rootMotion":root_motion,
+        let speed_unmeasured = !root_motion && planted_speed.is_empty() && (missing_grounded_feet
+            || (grounded && times.iter().any(|&t| j::on_ground(m, t)) && resolved.feet.iter().any(|f| !f.measured())));
+        let mut entry = json!({"clip":name,"duration":d,"loop":looping,"rootMotion":root_motion,
             "keys":keys.len(),"samples":times.len(),"frequencyHz":if looping && d > 0. {1. / d} else {0.},
             "stride":{"measured":(!speed_unmeasured).then(||round_dp(measured_speed * d, 5)),"measuredRecipeUnits":(!speed_unmeasured).then(||round_dp(measured_speed * d / mpu, 5)),
                 "declared":round_dp(declared_speed * d, 5),"source":if root_motion {"root translation"} else if speed_unmeasured {"unmeasured: missing support markers"} else {"planted contact speed"},"units":"m per cycle"},
@@ -507,6 +511,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                 "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") }
                     else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }},
             "findings":clip_findings.len()});
+        if missing_grounded_feet { entry["supportClassification"]["status"] = json!("unmeasured"); }
         findings.extend(clip_findings);
         out.push(entry);
     }
@@ -533,6 +538,11 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         // finding was emitted. Keep any actual findings alongside this.
         report["clean"]=Value::Null;
         report["unmeasuredRecipeChains"]=json!(missing_chains);
+    }
+    if !unmeasured_support_clips.is_empty() {
+        report["clean"] = Value::Null;
+        report["unmeasuredSupportClips"] = json!(unmeasured_support_clips);
+        report["coverage"] = json!(crate::support_markers::NO_FEET_NOTE);
     }
     Ok(report)
 }

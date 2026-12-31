@@ -27,8 +27,15 @@ globberator try RECIPE.json --watch --clip trot             # redraw on every sa
   --size, --views or --frames; a single 8000x6000 still fits.
   Video uses the picture limit per frame, not a fixed duration limit.
 - **Coarse clay first.** Clay is drawn at twice the recipe's voxel size and the
-  sheet says so. Coarse clay loses toes and other small forms. Use `--fine`, or
-  `--voxel V`, for close work.
+  sheet says so. Coarse clay loses toes and other small forms. If an entire
+  independent clay surface has no triangles, ordinary coarse try draws once
+  at normal size instead; `normalRetry` in the result names that surface and
+  the coarse base and finest sampled voxel sizes. Both versions of a comparison
+  stay at the same size, and watch does not redraw an already normal-size sheet.
+  An explicit `--voxel V`, `--fine`, or build does not retry. If normal clay also
+  misses the surface, the error says what size was sampled: make that piece
+  finer with clay.detail or a smaller voxel, or check its shapes. Use `--fine`
+  or `--voxel V` for close work.
 - **`changedPixels`** is the share of each compared view that differs. Zero means the edit
   is not visible there.
 - **Numbered saves.** Each try keeps its `recipe.json`, `sheet.png` and `try.json`

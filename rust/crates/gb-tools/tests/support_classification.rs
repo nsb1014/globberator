@@ -139,6 +139,8 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
     assert!(ground["clips"]["gesture"].get("hand_L").is_none());
 
     let audit = motion_audit::audit(&glb,None,None,&Tolerance::default()).unwrap();
+    assert!(audit.get("unmeasuredSupportClips").is_none(),"{audit}");
+    assert_eq!(audit["clean"],false,"{audit}");
     for clip in audit["clips"].as_array().unwrap() {
         let supports = clip["supports"].as_object().unwrap();
         assert_eq!(supports.len(),5,"{clip}");

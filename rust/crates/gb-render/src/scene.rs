@@ -322,6 +322,57 @@ impl GlbAsset {
         w
     }
 
+    /// Does a rendered mesh's carrier actually translate at the requested
+    /// poses? Native files name their root; for foreign skins the carrier is
+    /// the root of the joint tree (or an ancestor), not a swinging limb.
+    /// Use the same selected scene and animation evaluator as rendering.
+    pub fn root_travels(&self, anim: &str, times: &[f64]) -> Result<bool> {
+        let j = &self.glb.json;
+        let mut carriers = std::collections::BTreeSet::new();
+        if self.native_render() {
+            carriers.extend(self.names.iter().enumerate().filter_map(|(i,n)| (n == "root").then_some(i)));
+        } else {
+            let (meshes, _) = self.foreign_render_nodes()?;
+            let mut add_chain = |mut node: usize| {
+                loop {
+                    carriers.insert(node);
+                    let Some(parent) = self.parents.get(node).copied().flatten() else { break };
+                    node = parent;
+                }
+            };
+            for node in meshes {
+                add_chain(node);
+                let Some(skin) = j["nodes"][node]["skin"].as_u64() else { continue };
+                let joints: std::collections::BTreeSet<usize> = j["skins"][skin as usize]["joints"]
+                    .as_array().into_iter().flatten().filter_map(|v| v.as_u64().map(|i| i as usize)).collect();
+                for &joint in &joints {
+                    let mut parent = self.parents.get(joint).copied().flatten();
+                    let mut below_joint = false;
+                    while let Some(p) = parent {
+                        if joints.contains(&p) { below_joint = true; break; }
+                        parent = self.parents.get(p).copied().flatten();
+                    }
+                    if !below_joint { add_chain(joint); }
+                }
+            }
+        }
+        let a = j["animations"].as_array().into_iter().flatten().find(|a| a["name"] == anim)
+            .with_context(|| format!("no animation {anim}"))?;
+        // Without a translation channel on a carrier there is no translated
+        // root path to frame. Do not decode extra mesh data for in-place clips.
+        carriers.retain(|i| a["channels"].as_array().into_iter().flatten().any(|c|
+            c["target"]["path"] == "translation" && c["target"]["node"].as_u64() == Some(*i as u64)));
+        if carriers.is_empty() { return Ok(false); }
+        let rest = self.worlds(&self.locals(None, 0.)?);
+        for &t in times {
+            let world = self.worlds(&self.locals(Some(anim), t)?);
+            if carriers.iter().any(|&i| (12..15).any(|k| (world[i][k] - rest[i][k]).abs() > 1e-7)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// World positions of every named node at time t.
     pub fn joint_positions(&self, anim: Option<&str>, t: f64) -> Result<Vec<(String, V3)>> {
         let w = self.worlds(&self.locals(anim, t)?);

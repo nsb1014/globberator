@@ -325,6 +325,7 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
         report["reviewCoverage"] = detail;
         summary["coverage"] = json!(coverage);
     } else { summary["coverage"] = json!("Dense overlap and stretch not run; see selected checks."); }
+    summary["coverage"] = json!(crate::support_markers::foot_coverage(summary["coverage"].as_str().unwrap_or(""), &gates));
     report["diagnostics"] = diag;
     for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
         if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
@@ -1063,7 +1064,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
 
             }
             need(a.pos.len() == 1, "describe needs --part ID, --generators or RECIPE.json")?;
-            ops::describe_recipe(&Recipe::from_value(read_json(&a.pos[0])?)?)
+            let name = &a.pos[0];
+            let raw = read_json(name).map_err(|e| {
+                // Only an actual missing file with a known bare generator
+                // name merits a hint. Preserve all real file errors and never
+                // reinterpret the recipe argument as a part automatically.
+                if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    && ops::describe_part(name).is_ok() {
+                    e.context(format!("To describe the generator rather than a recipe file, use globberator describe --part {name}"))
+                } else { e }
+            })?;
+            ops::describe_recipe(&Recipe::from_value(raw)?)
         }
         "surface" => {
             need(a.pos.len() == 4, "surface needs RECIPE.json X Y Z")?;

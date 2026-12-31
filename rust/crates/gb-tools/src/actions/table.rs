@@ -386,6 +386,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("rig-controls#refine-the-weights", "skin.paint", "paint weights by hand stiffer softer joint blend influence"),
     ("rig-controls#override-a-joint-pivot", "rig.pivots", "joint pivot position override center of rotation"),
     ("skeleton", "skeleton", "extra bones branching joints fingers wing arm custom bone tree antenna jaw joint limits"),
+    ("skeleton#mark-a-foot", "skeleton.joints.contacts", "mark feet custom leg prims chain heel toe sole foot support missing markers no identified foot slide unmeasured ground"),
     ("skeleton#constraints", "articulation", "limit joint angle stop bending backwards hinge ball range"),
     ("skeleton#constraints", "rig.constraintGroups", "same joint range limits on many joints at once shorthand"),
     ("motion-controls", "motion.clips", "make an action attack jump look crouch squat stand sit lean nod keyframe pose bone rotation custom clip idle breathing"),

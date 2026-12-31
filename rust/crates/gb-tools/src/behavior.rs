@@ -521,6 +521,10 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
             mass_center,
             has_support_schedule(anim),
         );
+        if supports.missing_grounded_feet(meta, d) {
+            ground["status"] = json!("unmeasured");
+            ground["reason"] = json!("no identified support markers; foot slide and sink unmeasured");
+        }
         if meta["grounded"] != false && !missing.is_empty() {
             ground["unmeasuredSupports"] = json!(supports.unmeasured());
             ground["support"] = Value::Null;

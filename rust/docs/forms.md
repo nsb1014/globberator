@@ -15,6 +15,7 @@ Choose shapes for a `prims` part's `shapes` array. For example, an ellipsoid:
 | `plate` | Thin, stiff things with a sharp edge: a scale, a feather, a claw blade. See [rows](rows.md) |
 | `mesh` | A shape [made elsewhere](import.md) |
 
+- A loft's ring tangent must have a width direction perpendicular to `across` (default x). If a ring's tangent is zero or runs along `across`, move or remove the offending ring, or choose a different `across`. Curved lofts are fine; closely spaced rings along the path are not an error.
 - `blend` rounds the join to preceding shapes within the part, distinct from host blend. Use less for sharp edges.
 - `subtract` cuts the shell, e.g. a nostril or open mouth.
 - Clay features thinner than two voxels may disappear: use a `plate` or [finer clay](clay-detail.md).

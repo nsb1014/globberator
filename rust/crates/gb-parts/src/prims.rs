@@ -247,12 +247,31 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 if rows.len() < 2 { anyhow::bail!("part {uid} shape {si}: loft needs two or more rings"); }
                 let across = json::v3k(s, "across").unwrap_or([1.0, 0.0, 0.0]);
                 let cs: Vec<V3> = rows.iter().map(|r| world([r[0], r[1], r[2]])).collect();
-                let rings = (0..rows.len()).map(|i| {
-                    let n = norm(sub(cs[(i + 1).min(cs.len() - 1)], cs[i.saturating_sub(1)]));
-                    let a0 = wdir(across);
-                    let a = norm(sub(a0, scale(n, dot(a0, n))));
-                    Ring { c: cs[i], n, a, ra: rows[i][3].max(1e-4), b: cross(n, a), rb: rows[i][4].max(1e-4) }
-                }).collect();
+                let a0 = wdir(across);
+                let local_across = norm(across);
+                let mut rings = Vec::with_capacity(rows.len());
+                for i in 0..rows.len() {
+                    let lo = i.saturating_sub(1);
+                    let hi = (i + 1).min(rows.len() - 1);
+                    // Refuse a frame that cannot have width. Check the authored
+                    // direction as well as the placed one (which may round to zero).
+                    let local = sub([rows[hi][0], rows[hi][1], rows[hi][2]], [rows[lo][0], rows[lo][1], rows[lo][2]]);
+                    let tangent = sub(cs[hi], cs[lo]);
+                    let valid = |v: V3| { let l = len(v); l.is_finite() && l > 0.0 };
+                    if !valid(local) || !valid(tangent) {
+                        anyhow::bail!("part {uid} shape {si} ring {i}: loft has no tangent direction; move or remove this ring (or its neighbour)");
+                    }
+                    let n = norm(tangent);
+                    let ln = norm(local);
+                    let local_projected = sub(local_across, scale(ln, dot(local_across, ln)));
+                    let projected = sub(a0, scale(n, dot(a0, n)));
+                    let has_width = |v: V3| { let l = len(v); l.is_finite() && l > 1e-9 };
+                    if !has_width(local_projected) || !has_width(projected) {
+                        anyhow::bail!("part {uid} shape {si} ring {i}: loft tangent is parallel to across, or across has no direction; move or remove this ring, or choose another across");
+                    }
+                    let a = norm(projected);
+                    rings.push(Ring { c: cs[i], n, a, ra: rows[i][3].max(1e-4), b: cross(n, a), rb: rows[i][4].max(1e-4) });
+                }
                 Prim::loft(rings)
             }
             "sweep" => {

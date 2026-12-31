@@ -41,6 +41,22 @@ two or more exact bone names, root first. Its shapes are weighted along that
 chain and authored relative to the first joint. The joints place the part, so leave out
 `mount`, `on`, `onLimb` and `mirror`.
 
+### Mark a foot
+
+An authored branch of at least two `skeleton.joints` ending in a joint with
+both `contacts.heel` and `contacts.toe` is a support. Place these points on the
+actual sole in that joint's local frame; an optional `contacts.sole` marks its
+lowest point. For example, on the terminal joint:
+
+```json
+{"contacts":{"heel":[0,-0.03,-0.04],"sole":[0,-0.03,0],"toe":[0,-0.03,0.05]}}
+```
+
+Use the support's exact terminal joint name for `plant` and `release` in a
+[grounded clip](motion-controls.md#say-when-a-clip-is-on-the-ground). A `prims`
+part using `params.joints` can follow this chain. Plain `params.chain` parts and
+ordinary sockets do not by themselves establish foot support. See [motion audit](motion-audit.md).
+
 ### Station and parent
 
 With a `station`, `at` and `rotate` start from that station's centre and axes, and the

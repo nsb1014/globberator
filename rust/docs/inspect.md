@@ -119,7 +119,9 @@ joint fails when it passes its limit by more than 0.1°.
 
 Slipping is looked at twice. `gates.behavior.clips` warns when a foot that seems to be planted
 drifts, in any clip. A clip that [says it is on the ground](motion-controls.md#say-when-a-clip-is-on-the-ground)
-also fails if a foot it plants slides or sinks.
+also fails if a foot it plants slides or sinks. A known grounded clip with no
+identified foot markers reports foot slide and sink as unmeasured; it can
+still pass the independent floor check. For custom feet, see [mark a foot](skeleton.md#mark-a-foot).
 
 `detail.wholeMeshGround` measures all the skin at every detail level, on each key and halfway between
 keys. A dip at any other moment is missed, so watch the clip too.

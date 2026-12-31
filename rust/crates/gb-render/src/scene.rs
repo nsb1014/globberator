@@ -68,7 +68,7 @@ fn m_point(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1
 fn m_dir(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2]) }
 
 /// A loaded GLB: node hierarchy, skin, meshes and animations.
-pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, order: Vec<usize>, names: Vec<String>, strict_capture: bool, checked_clips: ClipChecks, source_path: Option<std::path::PathBuf>, tex_cache: std::sync::Mutex<std::collections::HashMap<u64, Option<Arc<Textures>>>> }
+pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, order: Vec<usize>, names: Vec<String>, strict_capture: bool, checked_clips: ClipChecks, source_path: Option<std::path::PathBuf>, tex_cache: std::sync::Mutex<std::collections::HashMap<(u64,bool,bool), Option<Arc<Textures>>>> }
 
 // The evaluator only consumes the selected clip. Merely inspecting a mesh at
 // rest must not parse the keys of unrequested clips, or fail on a foreign one.
@@ -142,6 +142,36 @@ impl GlbAsset {
         Self::from_glb(Glb::parse(bytes)?)
     }
     pub fn from_glb(mut glb:Glb)->Result<Self>{
+        // Required compression cannot be rendered by the conventional
+        // accessor reader. Optional compressed data may have a valid plain
+        // fallback; don't reject it merely because the extension is declared.
+        for name in ["KHR_draco_mesh_compression","EXT_meshopt_compression"] {
+            anyhow::ensure!(!glb.json["extensionsRequired"].as_array().is_some_and(|a| a.iter().any(|v| v == name)),
+                "unsupported required geometry compression {name}; export an uncompressed GLB for review");
+        }
+        let j = &glb.json;
+        for n in j["nodes"].as_array().into_iter().flatten() {
+            let Some(mi) = n["mesh"].as_u64().and_then(|m| usize::try_from(m).ok()) else { continue };
+            for (pi,p) in j["meshes"].get(mi).and_then(|m| m["primitives"].as_array()).into_iter().flatten().enumerate() {
+                let Some(draco) = p["extensions"].get("KHR_draco_mesh_compression") else { continue };
+                // A non-required Draco primitive is supposed to contain
+                // conventional data. Missing storage on a compressed mapped
+                // attribute is ambiguous (the ordinary accessor reader would
+                // silently invent zeros); refuse that placeholder.
+                let fallback = |v: &serde_json::Value| -> Result<()> {
+                    let id = v.as_u64().and_then(|k| usize::try_from(k).ok()).context("invalid Draco fallback accessor index")?;
+                    let a = j["accessors"].get(id).with_context(|| format!("Draco fallback accessor {id} does not exist"))?;
+                    anyhow::ensure!(a.get("bufferView").is_some() || a.get("sparse").is_some(),
+                        "mesh {mi} primitive {pi}: optional KHR_draco_mesh_compression accessor {id} has no stored conventional fallback; export an uncompressed GLB for review");
+                    glb.shape(id).with_context(|| format!("mesh {mi} primitive {pi}: optional KHR_draco_mesh_compression fallback accessor {id} is unavailable"))?;
+                    Ok(())
+                };
+                for key in draco["attributes"].as_object().into_iter().flat_map(|a| a.keys()) {
+                    fallback(&p["attributes"][key])?;
+                }
+                if let Some(idx) = p.get("indices") { fallback(idx)?; }
+            }
+        }
         glb.playback_geometry()?;
         gather(&mut glb)?;
         let nodes = glb.json["nodes"].as_array().cloned().unwrap_or_default();
@@ -325,7 +355,7 @@ impl GlbAsset {
         for (lod, (node, name)) in self.mesh_nodes().into_iter().enumerate() {
             let (Some(p), Some(q)) = (from.get(&node), to.get(&node)) else { continue };
             let Some((i, _)) = p.iter().zip(q).map(|(p, q)| (p - q).abs()).enumerate().max_by(|x, y| x.1.total_cmp(&y.1)).filter(|x| x.1 > 0.0) else { continue };
-            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false, false)?, self.scene_shaped(lod, Some(anim), a, b, false, false)?);
+            let (p, q) = (self.scene_shaped(lod, Some(anim), a, a, false, false, false)?, self.scene_shaped(lod, Some(anim), a, b, false, false, false)?);
             let moved = p.meshes.iter().zip(&q.meshes).flat_map(|(p, q)| p.positions.chunks_exact(3).zip(q.positions.chunks_exact(3)))
                 .map(|(p, q)| len([0, 1, 2].map(|k| (p[k] - q[k]) as f64))).fold(0.0, f64::max);
             if worst.as_ref().is_none_or(|w| moved > w.0) {
@@ -359,22 +389,220 @@ impl GlbAsset {
     }
 
     /// Skinned scene of one mesh node (by LOD index among mesh nodes) at time t.
-    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures, false) }
+    pub fn scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> { self.scene_shaped(lod, anim, t, t, textures, false, textures && self.native_render()) }
 
     /// The very same posed positions, normals and indices without unused
     /// appearance accessors. For geometric measurements, not rendering.
     pub fn geometry_scene(&self,lod:usize,anim:Option<&str>,t:f64)->Result<Scene>{
-        self.scene_shaped(lod,anim,t,t,false,true)
+        self.scene_shaped(lod,anim,t,t,false,true,false)
     }
 
     /// The bones at time `t` with the shapes they have at `shaped`.
-    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool, geometry_only:bool) -> Result<Scene> {
-        let j = &self.glb.json;
+    fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool, geometry_only:bool, native_paint:bool) -> Result<Scene> {
         let (locals, mut set) = self.pose(anim, t)?;
         if shaped != t { set = self.pose(anim, shaped)?.1; }
         let worlds = self.worlds(&locals);
         let mesh_nodes = self.mesh_nodes();
         let (node, _) = *mesh_nodes.get(lod).ok_or_else(|| anyhow!("GLB has {} mesh nodes; no LOD {lod}", mesh_nodes.len()))?;
+        let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
+        let meshes = self.node_meshes(node, &worlds, &morph, textures, geometry_only, false, native_paint)?;
+        let jp = self.names.iter().zip(&worlds).map(|(n, m)| (n.clone(), [m[12], m[13], m[14]])).collect();
+        Ok(Scene { meshes, joints: jp })
+    }
+
+    /// Rendering only: native files retain their existing LOD selection and
+    /// paint. Other files are a scene, not a list of alternate detail levels.
+    /// Geometry audits keep the old explicit mesh-node API.
+    pub fn render_scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> {
+        if self.native_render() { return self.scene_shaped(lod, anim, t, t, textures, false, true); }
+        anyhow::ensure!(lod == 0, "external GLB review draws the selected scene, not separate LODs; use --lod 0");
+        let (nodes, selected) = self.foreign_render_nodes()?;
+        let (locals, mut set) = self.pose(anim, t)?;
+        let worlds = self.worlds(&locals);
+        let mut meshes = vec![];
+        for node in nodes {
+            let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
+            meshes.extend(self.node_meshes(node, &worlds, &morph, textures, false, true, false)?);
+        }
+        let joints = self.names.iter().zip(&worlds).zip(selected).filter_map(|((n,m),on)| on.then(|| (n.clone(), [m[12],m[13],m[14]]))).collect();
+        Ok(Scene { meshes, joints })
+    }
+
+    fn native_render(&self) -> bool {
+        let j = &self.glb.json;
+        j["asset"]["generator"] == "globberator" ||
+            j["scenes"].as_array().into_iter().flatten().any(|s| s["extras"]["globberator"].is_object()) ||
+            j["nodes"].as_array().into_iter().flatten().any(|n| n["extras"]["globberator"]["lod"].is_u64())
+    }
+
+    fn foreign_render_nodes(&self) -> Result<(Vec<usize>, Vec<bool>)> {
+        let j = &self.glb.json;
+        if let Some(a) = j["extensionsRequired"].as_array() {
+            let unsupported: Vec<_> = a.iter().filter(|v| **v != "KHR_materials_pbrSpecularGlossiness").cloned().collect();
+            if !unsupported.is_empty() { bail!("external GLB review does not support required extensions: {}", serde_json::Value::Array(unsupported)); }
+        }
+        let all = j["nodes"].as_array().context("GLB nodes must be an array")?;
+        let mut selected = vec![false; all.len()];
+        if let Some(scenes) = j["scenes"].as_array().filter(|s| !s.is_empty()) {
+            let si = match j.get("scene") { Some(s) => s.as_u64().context("invalid default scene index")? as usize, None => 0 };
+            let scene = scenes.get(si).with_context(|| format!("no GLB scene {si}"))?;
+            let mut todo = vec![];
+            for n in scene["nodes"].as_array().into_iter().flatten() {
+                todo.push(n.as_u64().context("invalid scene node index")? as usize);
+            }
+            while let Some(i) = todo.pop() {
+                let node = all.get(i).with_context(|| format!("scene node {i} outside nodes"))?;
+                if std::mem::replace(&mut selected[i], true) { continue; }
+                for c in node["children"].as_array().into_iter().flatten() {
+                    todo.push(c.as_u64().context("invalid child node index")? as usize);
+                }
+            }
+        } else {
+            // glTF may omit scenes; in that case review all mesh nodes.
+            selected.fill(true);
+        }
+        let nodes: Vec<_> = self.mesh_nodes().into_iter().filter_map(|(i,_)| selected[i].then_some(i)).collect();
+        anyhow::ensure!(!nodes.is_empty(), "selected GLB scene has no mesh nodes");
+        Ok((nodes, selected))
+    }
+
+    /// Only limitations evidenced by the selected foreign scene. The full
+    /// capability list is in the review guide, not repeated on every picture.
+    pub fn render_limitations(&self) -> Option<Vec<String>> { self.render_limitations_for(&[]) }
+    pub fn render_limitations_for(&self, clips:&[&str]) -> Option<Vec<String>> {
+        use std::collections::BTreeSet;
+        use serde_json::Value;
+        if self.native_render() { return None; }
+        let (nodes, selected) = self.foreign_render_nodes().ok()?;
+        let j=&self.glb.json;
+        let mut notes=BTreeSet::<&str>::new();
+        let mut extensions=BTreeSet::<String>::new();
+        let mut relevant: BTreeSet<usize> = selected.iter().enumerate().filter_map(|(i,on)|on.then_some(i)).collect();
+        fn ext(v:&Value, out:&mut BTreeSet<String>) {
+            if let Some(e)=v["extensions"].as_object() {
+                out.extend(e.keys().filter(|k|k.as_str()!="KHR_materials_pbrSpecularGlossiness").cloned());
+            }
+        }
+        fn unequal(s:[f64;3])->bool {
+            let max=s.iter().copied().fold(0.,f64::max);
+            let min=s.iter().copied().fold(f64::INFINITY,f64::min);
+            max-min > 1e-6*max.max(1.)
+        }
+        // Some root extensions describe the selected character globally;
+        // a root library of lights or material variants alone is not usage.
+        if let Some(e)=j["extensions"].as_object() {
+            extensions.extend(e.keys().filter(|k|!matches!(k.as_str(),"KHR_lights_punctual"|"KHR_materials_variants"|"KHR_materials_pbrSpecularGlossiness")).cloned());
+        }
+        if let Some(si)=j["scene"].as_u64().or_else(|| j["scenes"].as_array().filter(|a|!a.is_empty()).map(|_|0)) {
+            ext(&j["scenes"][si as usize],&mut extensions);
+        }
+        for id in nodes {
+            let n=&j["nodes"][id];
+            ext(n,&mut extensions);
+            if let Some(skin)=n["skin"].as_u64().and_then(|i|j["skins"].get(i as usize)) {
+                ext(skin,&mut extensions);
+                for id in skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                    let mut k=Some(id as usize);
+                    while let Some(i)=k { relevant.insert(i); k=self.parents.get(i).copied().flatten(); }
+                }
+            }
+            let mesh=&j["meshes"][n["mesh"].as_u64().unwrap() as usize];
+            ext(mesh,&mut extensions);
+            for p in mesh["primitives"].as_array().into_iter().flatten() {
+                ext(p,&mut extensions);
+                if p["attributes"].get("JOINTS_1").is_some() || p["attributes"].get("WEIGHTS_1").is_some() {
+                    notes.insert("Only the first four skin weights per vertex are used");
+                }
+                // Only extensions on accessors actually referenced by this
+                // selected mesh (including optional compressed fallback).
+                for a in p["attributes"].as_object().into_iter().flat_map(|o|o.values())
+                    .chain(p.get("indices")).chain(p["targets"].as_array().into_iter().flatten().flat_map(|t|t.as_object().into_iter().flat_map(|o|o.values()))) {
+                    if let Some(a)=a.as_u64().and_then(|i|j["accessors"].get(i as usize)) {
+                        ext(a,&mut extensions);
+                        if let Some(v)=a["bufferView"].as_u64().and_then(|i|j["bufferViews"].get(i as usize)) {ext(v,&mut extensions);}
+                    }
+                }
+                let Some(m)=p["material"].as_u64().and_then(|i|j["materials"].get(i as usize)) else {continue};
+                ext(m,&mut extensions);
+                let (diffuse,factor)=Self::diffuse(m,true);
+                if factor=="diffuseFactor" {
+                    notes.insert("Legacy specular/glossiness: diffuse factor and texture only; gloss/specular response not interpreted");
+                } else {
+                    // Do not report generic implicit defaults on every
+                    // material. Report authored metallic/roughness inputs.
+                    if diffuse.get("metallicRoughnessTexture").is_some() || diffuse["metallicFactor"].as_f64().is_some_and(|v|v!=0.) ||
+                        diffuse["roughnessFactor"].as_f64().is_some_and(|v|v!=1.) {
+                        notes.insert("Metallic/roughness inputs are not used for preview shading");
+                    }
+                }
+                if m.get("emissiveTexture").is_some() || m["emissiveFactor"].as_array().is_some_and(|a|a.iter().any(|v|v.as_f64().is_some_and(|x|x!=0.))) {
+                    notes.insert("Emissive lighting is not rendered");
+                }
+                if matches!(m["alphaMode"].as_str(),Some("MASK"|"BLEND")) {notes.insert("Material transparency is not rendered");}
+                if m["doubleSided"]==true {notes.insert("Material double-sided setting is not interpreted");}
+                let base_key=if factor=="diffuseFactor" {"diffuseTexture"}else{"baseColorTexture"};
+                let base=&diffuse[base_key];
+                let uv=p["attributes"].get("TEXCOORD_0").is_some();
+                let base_supported=uv && self.render_image_bytes(base,true).ok().flatten().is_some();
+                if !base_supported && (m.get("normalTexture").is_some() || m.get("occlusionTexture").is_some()) {
+                    notes.insert("Normal/occlusion maps require a supported base texture");
+                }
+                if m["normalTexture"]["scale"].as_f64().is_some_and(|v|v!=1.) || m["occlusionTexture"]["strength"].as_f64().is_some_and(|v|v!=1.) {
+                    notes.insert("Per-map normal scale/occlusion strength is not interpreted");
+                }
+                if m.get("normalTexture").is_some() && base_supported && (p["attributes"].get("TANGENT").is_none() || p["attributes"].get("NORMAL").is_none()) {
+                    notes.insert("Normal map omitted: authored normals and tangents are required");
+                }
+                for info in [base,&m["normalTexture"],&m["occlusionTexture"]] {
+                    if info.is_null() {continue}
+                    ext(info,&mut extensions);
+                    if info["texCoord"].as_u64().unwrap_or(0)!=0 || !uv {
+                        notes.insert("A texture is omitted: preview requires TEXCOORD_0");
+                    }
+                    if info["extensions"].get("KHR_texture_transform").is_some() {
+                        notes.insert("A texture with KHR_texture_transform is omitted");
+                        extensions.remove("KHR_texture_transform");
+                    }
+                    if let Some(tex)=info["index"].as_u64().and_then(|i|j["textures"].get(i as usize)) {
+                        ext(tex,&mut extensions);
+                        if let Some(image)=tex["source"].as_u64().and_then(|i|j["images"].get(i as usize)) {
+                            ext(image,&mut extensions);
+                            if image.get("bufferView").is_none() { notes.insert("External image omitted; preview does not fetch resources"); }
+                        } else { notes.insert("Extension-only texture source omitted"); }
+                        if let Some(s)=tex["sampler"].as_u64().and_then(|i|j["samplers"].get(i as usize)) {
+                            ext(s,&mut extensions);
+                        }
+                    }
+                }
+            }
+        }
+        for i in &relevant {
+            let n=&j["nodes"][*i];
+            ext(n,&mut extensions);
+            let nonuniform = n["scale"].as_array().is_some_and(|a|a.len()==3 && unequal([0,1,2].map(|k|a[k].as_f64().unwrap_or(1.).abs()))) ||
+                n["matrix"].as_array().is_some_and(|a|a.len()==16 && unequal([0,1,2].map(|k| (0..3).map(|r|a[k*4+r].as_f64().unwrap_or(0.).powi(2)).sum::<f64>().sqrt())));
+            if nonuniform {notes.insert("Normals are approximate under nonuniform scaling");}
+        }
+        // Check only scale tracks in clips actually drawn. Uniform TRS
+        // animation is not itself a limitation and must not create a note.
+        for a in j["animations"].as_array().into_iter().flatten().filter(|a|a["name"].as_str().is_some_and(|n|clips.contains(&n))) {
+            for c in a["channels"].as_array().into_iter().flatten().filter(|c|c["target"]["path"]=="scale" && c["target"]["node"].as_u64().is_some_and(|i|relevant.contains(&(i as usize)))) {
+                if let Some(k)=c["sampler"].as_u64().and_then(|i|a["samplers"].get(i as usize)).and_then(|s|s["output"].as_u64()) {
+                    if let Ok((v,3))=self.glb.read(k as usize) {
+                        if v.chunks_exact(3).any(|v| unequal([v[0].abs(),v[1].abs(),v[2].abs()])) {
+                            notes.insert("Normals are approximate under nonuniform scaling");
+                        }
+                    }
+                }
+            }
+        }
+        let mut result:Vec<String>=notes.into_iter().map(str::to_owned).collect();
+        if !extensions.is_empty() {result.push(format!("Extensions not interpreted: {}",extensions.into_iter().collect::<Vec<_>>().join(", ")));}
+        (!result.is_empty()).then_some(result)
+    }
+
+    fn node_meshes(&self, node: usize, worlds: &[M4], morph: &[f64], textures: bool, geometry_only: bool, foreign: bool, native_paint: bool) -> Result<Vec<RenderMesh>> {
+        let j = &self.glb.json;
         let nd = &j["nodes"][node];
         let mesh = &j["meshes"][nd["mesh"].as_u64().unwrap() as usize];
         let skin = nd["skin"].as_u64().map(|s| &j["skins"][s as usize]);
@@ -386,9 +614,9 @@ impl GlbAsset {
             }
             None => vec![worlds[node]],
         };
-        let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
         let mut meshes = vec![];
         for prim in mesh["primitives"].as_array().into_iter().flatten() {
+            if foreign { anyhow::ensure!(prim.get("mode").is_none_or(|m| m == 4), "external GLB review requires triangle primitives (mode 4)"); }
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
             let pos = attr("POSITION")?.ok_or_else(|| anyhow!("primitive without POSITION"))?;
             let nrm = attr("NORMAL")?.unwrap_or_else(|| vec![0.0; pos.len()]);
@@ -397,7 +625,7 @@ impl GlbAsset {
             let nv = pos.len() / 3;
             // The shape the file stands in: its morph targets at their set weights.
             let (mut pos, mut nrm, mut tangents) = (pos, nrm, if geometry_only {None}else{attr("TANGENT")?});
-            for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(&morph) {
+            for (target, w) in prim["targets"].as_array().into_iter().flatten().zip(morph) {
                 let w = *w;
                 if w == 0.0 { continue; }
                 let moved = |n: &str| target[n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
@@ -433,17 +661,75 @@ impl GlbAsset {
                 n_out.extend(nn.map(|c| c as f32));
                 if let (Some(to), Some(t)) = (&mut t_out, &tangents) { let u = norm(tt); to.extend([u[0] as f32, u[1] as f32, u[2] as f32, t[4 * v + 3] as f32]); }
             }
-            let colors = if geometry_only {Vec::new()} else if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
+            let mut colors: Vec<f32> = if geometry_only {Vec::new()} else if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
                 let (values,width)=self.glb.read(id as usize)?;
                 values.chunks_exact(width).flat_map(|rgba|rgba[..3].iter().map(|&x|x as f32)).collect()
             }else{Vec::new()};
             let uvs = if geometry_only {None}else{attr("TEXCOORD_0")?.map(|u| u.iter().map(|&x| x as f32).collect::<Vec<f32>>())};
             let idx: Vec<u32> = match prim["indices"].as_u64() { Some(a) => self.glb.read(a as usize)?.0.iter().map(|&i| i as u32).collect(), None => (0..nv as u32).collect() };
-            let tex = if textures { self.textures(prim["material"].as_u64())? } else { None };
+            let material = prim["material"].as_u64();
+            if foreign {
+                anyhow::ensure!(prim.get("material").is_none() || material.is_some(), "invalid external material index");
+                let factor = self.base_factor(material, true)?.map(|v| v as f32);
+                if colors.is_empty() { colors = factor.repeat(nv); }
+                else { for c in colors.chunks_exact_mut(3) { for k in 0..3 { c[k] *= factor[k]; } } }
+            }
+            // Native unity is the ordinary exported file: no new color
+            // allocation or per-texel work. An edited RGB factor still tints
+            // that very same selected LOD, preserving its previous look.
+            let native_factor = if native_paint {
+                let f = self.base_factor(material, false)?;
+                (f != [1.;3]).then(|| f.map(|v| v as f32))
+            } else { None };
+            let tex = if textures { self.textures(material, foreign, native_factor)? } else { None };
+            if let Some(factor) = native_factor.filter(|_| tex.is_none() || uvs.is_none()) {
+                if colors.is_empty() { colors = factor.map(|v| v*0.26).repeat(nv); }
+                else { for c in colors.chunks_exact_mut(3) { for k in 0..3 { c[k] *= factor[k]; } } }
+            }
+            if foreign && prim["attributes"].get("NORMAL").is_none() {
+                // glTF's flat triangle normals need split vertices; compute
+                // after morphing and skinning so adjacent faces stay flat in
+                // the actual pose. Preserve the per-corner UVs and colors.
+                anyhow::ensure!(idx.len()%3 == 0, "triangle indices must occur in triples");
+                let count=u32::try_from(idx.len()).context("flat-normal mesh has too many triangle corners")?;
+                let pick = |a: &[f32], w: usize| idx.iter().flat_map(|&i| a[w*i as usize..][..w].iter().copied()).collect::<Vec<f32>>();
+                let p=pick(&p_out,3);
+                let normals=p.chunks_exact(9).flat_map(|t| {
+                    let at=|i:usize| [t[3*i] as f64,t[3*i+1] as f64,t[3*i+2] as f64];
+                    let n=norm(cross(sub(at(1),at(0)),sub(at(2),at(0)))).map(|c|c as f32);
+                    [n,n,n].into_iter().flatten()
+                }).collect();
+                meshes.push(RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None });
+                continue;
+            }
             meshes.push(RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None });
         }
-        let jp = self.names.iter().zip(&worlds).map(|(n, m)| (n.clone(), [m[12], m[13], m[14]])).collect();
-        Ok(Scene { meshes, joints: jp })
+        Ok(meshes)
+    }
+
+    fn base_factor(&self, material: Option<u64>, foreign: bool) -> Result<[f64;3]> {
+        let Some(mi) = material else { return Ok([1.;3]); };
+        let m = self.glb.json["materials"].get(mi as usize).with_context(|| format!("material {mi} does not exist"))?;
+        let (mat,name) = Self::diffuse(m,foreign);
+        let Some(f) = mat.get(name) else { return Ok([1.;3]); };
+        let a = f.as_array().filter(|a| a.len() == 4).with_context(|| format!("{name} must have four components"))?;
+        let mut rgb = [1.;3];
+        for (k,v) in a.iter().enumerate() {
+            let x = v.as_f64().filter(|x| (0.0..=1.0).contains(x)).with_context(|| format!("{name} components must be in 0..1"))?;
+            if k < 3 { rgb[k] = x; }
+        }
+        Ok(rgb)
+    }
+
+    // Legacy materials specify diffuse color instead of base color.
+    // For preview only, use their diffuse input rather than a core fallback.
+    fn diffuse(m: &serde_json::Value, foreign: bool) -> (&serde_json::Value, &'static str) {
+        if foreign {
+            if let Some(legacy) = m["extensions"].get("KHR_materials_pbrSpecularGlossiness") {
+                return (legacy,"diffuseFactor");
+            }
+        }
+        (&m["pbrMetallicRoughness"],"baseColorFactor")
     }
 
     fn image_bytes(&self, tex: &serde_json::Value) -> Result<Option<(usize,&[u8])>> {
@@ -461,25 +747,70 @@ impl GlbAsset {
         Ok(Some((src,self.glb.view_bytes(bv as usize)?)))
     }
 
-    fn textures(&self, material: Option<u64>) -> Result<Option<Arc<Textures>>> {
+    // Foreign images outside this supported subset are not substituted with
+    // the wrong UVs or interpreted as PNG. The result names these limitations.
+    fn render_image_bytes(&self, tex: &serde_json::Value, foreign: bool) -> Result<Option<(usize,&[u8])>> {
+        if !foreign || tex.is_null() { return self.image_bytes(tex); }
+        if tex["texCoord"].as_u64().unwrap_or(0) != 0 || tex["extensions"]["KHR_texture_transform"].is_object() { return Ok(None); }
+        let Some((id,bytes)) = self.image_bytes(tex)? else { return Ok(None); };
+        if let Some(mime) = self.glb.json["images"][id].get("mimeType") {
+            let mime = mime.as_str().with_context(|| format!("image {id}: declared mimeType must be a string"))?;
+            anyhow::ensure!(matches!(mime,"image/png"|"image/jpeg"),
+                "image {id}: unsupported embedded image MIME {mime}; use PNG or JPEG");
+        }
+        Ok(Some((id,bytes)))
+    }
+
+    fn textures(&self, material: Option<u64>, foreign: bool, native_factor: Option<[f32;3]>) -> Result<Option<Arc<Textures>>> {
         let Some(mi) = material else { return Ok(None) };
         // Decoded once per material (video renders hundreds of frames).
-        if let Some(t) = self.tex_cache.lock().unwrap().get(&mi) { return Ok(t.clone()); }
-        let t=self.decode_textures(mi).map_err(|e|self.file_error(&format!("{e:#}")))?;
-        self.tex_cache.lock().unwrap().insert(mi, t.clone());
+        if let Some(t) = self.tex_cache.lock().unwrap().get(&(mi,foreign,native_factor.is_some())) { return Ok(t.clone()); }
+        let t=self.decode_textures(mi,foreign,native_factor).map_err(|e|self.file_error(&format!("{e:#}")))?;
+        self.tex_cache.lock().unwrap().insert((mi,foreign,native_factor.is_some()), t.clone());
         Ok(t)
     }
 
-    fn decode_textures(&self, mi: u64) -> Result<Option<Arc<Textures>>> {
+    fn decode_textures(&self, mi: u64, foreign: bool, native_factor: Option<[f32;3]>) -> Result<Option<Arc<Textures>>> {
         let m = &self.glb.json["materials"][mi as usize];
-        let Some((base_id,base)) = self.image_bytes(&m["pbrMetallicRoughness"]["baseColorTexture"])? else { return Ok(None) };
-        let normal = self.image_bytes(&m["normalTexture"])?;
-        let orm = self.image_bytes(&m["occlusionTexture"])?;
-        let maps=Textures::from_png(base,normal.map(|(_,bytes)|bytes),orm.map(|(_,bytes)|bytes))
+        let (mat, factor_name) = Self::diffuse(m,foreign);
+        let key = if factor_name == "diffuseFactor" { "diffuseTexture" } else { "baseColorTexture" };
+        let Some((base_id,base)) = self.render_image_bytes(&mat[key],foreign)
+            .with_context(|| format!("material {mi}: base color image"))? else { return Ok(None) };
+        let normal = self.render_image_bytes(&m["normalTexture"],foreign)
+            .with_context(|| format!("material {mi}: normal image"))?;
+        let orm = self.render_image_bytes(&m["occlusionTexture"],foreign)
+            .with_context(|| format!("material {mi}: occlusion image"))?;
+        let mime = |id: usize| self.glb.json["images"][id]["mimeType"].as_str();
+        let maps=if foreign {
+            Textures::from_images((base,mime(base_id)),normal.map(|(id,bytes)|(bytes,mime(id))),orm.map(|(id,bytes)|(bytes,mime(id))))
+        } else {
+            Textures::from_png(base,normal.map(|(_,bytes)|bytes),orm.map(|(_,bytes)|bytes))
+        }
             .with_context(||format!("material {mi}: base color image {base_id}, normal image {}, occlusion image {}",
                 normal.map_or_else(||"none".into(),|(id,_)|id.to_string()),
                 orm.map_or_else(||"none".into(),|(id,_)|id.to_string())))?;
-        Ok(Some(Arc::new(maps)))
+        Ok(Some(Arc::new(if foreign {
+            let sampler = |tex: &serde_json::Value| -> Result<[u32;2]> {
+                let index = tex["index"].as_u64().context("material texture index is missing")? as usize;
+                let texture = &self.glb.json["textures"][index];
+                let Some(si)=texture.get("sampler") else { return Ok([10497;2]); };
+                let si=si.as_u64().context("texture sampler index must be an integer")? as usize;
+                let s=self.glb.json["samplers"].get(si).with_context(||format!("texture sampler {si} does not exist"))?;
+                let mut wrap=[10497;2];
+                for (i,key) in ["wrapS","wrapT"].iter().enumerate() {
+                    if let Some(v)=s.get(*key) {
+                        wrap[i]=v.as_u64().filter(|v|matches!(*v,33071|33648|10497))
+                            .with_context(||format!("sampler {si} {key}: invalid wrap mode"))? as u32;
+                    }
+                }
+                Ok(wrap)
+            };
+            maps.with_vertex_modulation().with_wrap([
+                sampler(&mat[key])?,
+                if normal.is_some(){sampler(&m["normalTexture"])?}else{[10497;2]},
+                if orm.is_some(){sampler(&m["occlusionTexture"])?}else{[10497;2]},
+            ])
+        } else if let Some(factor)=native_factor { maps.with_base_factor(factor) } else { maps })))
     }
 }
 

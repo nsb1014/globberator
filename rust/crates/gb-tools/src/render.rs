@@ -70,6 +70,11 @@ impl Source {
         let first=s.meshes.len()-self.scenery_count(clip);
         for m in &mut s.meshes[first..]{crate::environment::crop(m,cam);}
     }
+    fn render_limitations(&self, result: &mut Value, clips:&[&str]) {
+        if let Self::Glb { glb, .. } = self {
+            if let Some(notes) = glb.render_limitations_for(clips) { result["previewLimitations"] = json!(notes); }
+        }
+    }
     pub fn clip_names(&self) -> Vec<String> {
         match self { Source::Asset { clips, .. } => clips.iter().map(|c| c.name.clone()).collect(), Source::Glb { glb, .. } => glb.animation_names() }
     }
@@ -99,7 +104,7 @@ impl Source {
                 Ok(s)
             }
             Source::Glb { glb, lod, textures, scenes } => {
-                let mut s=glb.scene(*lod,clip,t,*textures)?;
+                let mut s=glb.render_scene(*lod,clip,t,*textures)?;
                 if let Some((c,e))=clip.and_then(|c|scenes.get(c).map(|e|(c,e))){
                     crate::environment::mpu(glb)?;
                     let m=crate::environment::meta(glb,c)?;
@@ -391,7 +396,9 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
     }
-    Ok(json!({"files": files, "contactSheet": sheet_file}))
+    let mut result = json!({"files": files, "contactSheet": sheet_file});
+    src.render_limitations(&mut result,&a.clip.as_deref().into_iter().collect::<Vec<_>>());
+    Ok(result)
 }
 
 // Scene one-shots retain the authored clock, then hold the endpoint. The
@@ -471,7 +478,9 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     }
     let nframes = enc.finish()?;
     let secs = nframes as f64 / fps;
-    Ok(json!({"video": out.display().to_string(), "frames": nframes, "seconds": secs, "clips": clips, "renderSeconds": t0.elapsed().as_secs_f64()}))
+    let mut result = json!({"video": out.display().to_string(), "frames": nframes, "seconds": secs, "clips": clips, "renderSeconds": t0.elapsed().as_secs_f64()});
+    src.render_limitations(&mut result,&clips.iter().map(String::as_str).collect::<Vec<_>>());
+    Ok(result)
 }
 
 #[cfg(test)]

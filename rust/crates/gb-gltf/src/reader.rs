@@ -75,6 +75,12 @@ impl Glb {
         let v=self.json["bufferViews"].get(view).ok_or_else(||bad(&loc,"missing buffer view"))?;
         let b=offset(v,"buffer",&loc)?;
         if b!=0 || self.json["buffers"][0].get("uri").is_some() {
+            // A conventional fallback may legally coexist with meshopt.
+            // Name missing embedded fallback only for the consumed view;
+            // do not refuse a usable buffer or inspect unused resources.
+            if v["extensions"].get("EXT_meshopt_compression").is_some() {
+                return Err(bad(&loc,format!("EXT_meshopt_compression conventional fallback buffer {b} is not embedded; compression decoding is unsupported; export an uncompressed self-contained GLB")));
+            }
             return Err(bad(&loc,format!("buffer {b} is stored outside the GLB's binary chunk; export one self-contained .glb file")));
         }
         let start=offset(v,"byteOffset",&loc)?;

@@ -34,6 +34,36 @@ edits no longer help, or when a measured problem matters to the brief. Don't ask
 
 Compare a finding with the reference before you act on it. Note the ones you leave.
 
+## Look at a GLB from another tool
+
+Run `globberator render --glb MODEL.glb --views side,front,three_quarter --out look`.
+An ordinary external GLB is drawn as one selected scene, with its mesh nodes
+together (use `--lod 0`); a Globberator export still uses its own detail levels.
+Play named animation clips with the same render/video commands. This is a
+diffuse-lit visual preview, not a full game-engine material renderer or import.
+
+- Embedded PNG and JPEG textures use the base/diffuse RGB factor and vertex RGB
+  in linear space; texture coordinates use the glTF sampler's repeat, mirrored
+  repeat or clamp settings. Filtering is nearest only (no linear/mipmaps).
+  JPEG limits are 8192 per axis, and 4096² pixels for progressive JPEG; RGB8
+  and grayscale8 are supported, not CMYK. No remote resources are fetched.
+- Only UV set `TEXCOORD_0` is sampled; texture transforms and unsupported
+  image sources are omitted. Normal and red-channel occlusion maps need a
+  supported base map. Normal maps need authored normals and tangents;
+  without normals, triangles are shaded flat. Per-map scale/strength is
+  ignored. Metallic/roughness, specular/gloss response, emissive,
+  alpha/transparency and material double-sided settings are not interpreted.
+  Legacy specular/glossiness materials show their diffuse texture and factor.
+- Triangle primitives, four skin weights, morphs and ordinary animation
+  tracks are supported; normals under nonuniform scale are approximate.
+  Required unsupported extensions (including required Draco/meshopt
+  compression) and unavailable conventional fallbacks are refused with a
+  reason. Optional unsupported extensions are not interpreted.
+
+The result lists applicable preview limitations only when the selected scene
+uses those features. Absence of a note does not promise full engine fidelity.
+Compare difficult materials and deformation with your target viewer.
+
 ## Record versions
 
 | Need | Command |
@@ -99,6 +129,6 @@ globberator lod review model.glb --clip walk --times 0,0.25,0.5 --views side,fro
 
 The pictures and `lod_review.json` use one orthographic camera per view, fitted to the union of all selected levels and times. All displayed meshes are evaluated from the loaded GLB (including skin and morph animation). Red mask pixels are missing projected coverage, blue excess, and gray shared. The pixel counts are not a quality score; look at the actual shaded surfaces as well.
 
-By default LOD0 is the baseline, **not** dense clay. `--reference DENSE.glb` explicitly nominates its LOD0 as the baseline; use an aligned export in the same units and pose. Named skin joints and sampled transforms must agree for posed comparisons; known scales must match. A static unskinned comparison relies on your explicit co-registration. There is no automatic alignment. `--levels 0,2` selects actual exported indices in the loaded GLB mesh-node order (the same convention as render; a multiple-mesh file must have matching Globberator LOD metadata or recognizable generated sequential LOD names; arbitrary foreign objects are refused, not compared as tiers. Combine the intended objects into one mesh, or use a generated game/dense export. A sole mesh may be reviewed as index 0 without inferring an LOD hierarchy); `--targets 14000,6000,2500` is optional known build provenance, never guessed. Exported vertex entries include splits. Named region counts come only from exported region labels; missing metadata is unknown, not a lost region. Without a clip, review rest; with a clip, default samples are at 0, 1/4, 1/2, 3/4 of its duration. `--times` gives seconds, not normalized phases.
+By default LOD0 is the baseline, **not** dense clay. `--reference DENSE.glb` explicitly nominates its LOD0 as the baseline; use an aligned export in the same units and pose. Named skin joints and sampled transforms must agree for posed comparisons; known scales must match. A static unskinned comparison relies on your explicit co-registration. There is no automatic alignment. `--levels 0,2` selects actual exported indices in the loaded GLB mesh-node order (the same native detail-level convention as render; a multiple-mesh file must have matching Globberator LOD metadata or recognizable generated sequential LOD names; arbitrary foreign objects are refused, not compared as tiers. Combine the intended objects into one mesh, or use a generated game/dense export. A sole mesh may be reviewed as index 0 without inferring an LOD hierarchy); `--targets 14000,6000,2500` is optional known build provenance, never guessed. Exported vertex entries include splits. Named region counts come only from exported region labels; missing metadata is unknown, not a lost region. Without a clip, review rest; with a clip, default samples are at 0, 1/4, 1/2, 3/4 of its duration. `--times` gives seconds, not normalized phases.
 
 The review limits are eight levels, eight times, three views and 128–1200 pixels per axis, with pixel-work limits per sample and overall. This is an optional visual diagnostic, not a required stage, rebuild, fidelity gate, or surface-distance test. It cannot by itself determine whether loss came from decimation, construction, skin weights or morph transfer.

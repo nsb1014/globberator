@@ -12,6 +12,15 @@ const MAX_TEXTURE_PIXELS:usize=8192*8192;
 
 struct TextureMap<T> { w: usize, h: usize, data: Vec<T> }
 
+/// glTF sampler wrapping. Repeat's exact integer seam starts the next tile.
+fn wrap_uv(x: f64, mode: u32) -> f64 {
+    match mode {
+        33071 => x, // texel() clamps; keep the native path unchanged
+        33648 => { let y = x.rem_euclid(2.0); if y > 1.0 { 2.0 - y } else { y } }
+        _ => x.rem_euclid(1.0),
+    }
+}
+
 impl<T: Copy> TextureMap<T> {
     fn from_png(bytes: &[u8], convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
         Self::from_png_limited(bytes,MAX_TEXTURE_PIXELS,convert)
@@ -23,6 +32,47 @@ impl<T: Copy> TextureMap<T> {
         let (w,h,rgba)=image.into_rgba()?;
         Ok(Self { w, h, data: rgba.chunks_exact(4).map(convert).collect() })
     }
+    fn from_image(bytes: &[u8], mime: Option<&str>, convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
+        use anyhow::{Context, ensure};
+        let jpeg = bytes.starts_with(&[0xff, 0xd8]);
+        let png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+        match mime {
+            Some("image/png") => ensure!(png, "image/png MIME does not match PNG signature"),
+            Some("image/jpeg") => ensure!(jpeg, "image/jpeg MIME does not match JPEG signature"),
+            Some(other) => anyhow::bail!("unsupported embedded image MIME {other}; use PNG or JPEG"),
+            None => ensure!(jpeg || png, "unknown embedded image signature; use PNG or JPEG"),
+        }
+        if !jpeg { return Self::from_png(bytes, convert).context("PNG decode"); }
+        let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+        // read_info stops before the first scan. The decoder's output-size
+        // limit alone does not bound progressive coefficient allocations.
+        decoder.read_info().context("JPEG header")?;
+        let info = decoder.info().context("JPEG header has no image info")?;
+        let (w, h) = (usize::from(info.width), usize::from(info.height));
+        ensure!(w > 0 && h > 0 && w <= 8192 && h <= 8192,
+            "JPEG dimensions {w}x{h} exceed the 8192-per-axis review limit");
+        let pixels = w * h;
+        if info.coding_process == jpeg_decoder::CodingProcess::DctProgressive {
+            // Progressive scans retain i16 coefficients for every component.
+            // Use a smaller pixel limit; this is not a total-memory guarantee.
+            ensure!(pixels <= 4096 * 4096,
+                "JPEG dimensions {w}x{h} exceed the progressive 4096 x 4096 pixel review limit");
+        }
+        use jpeg_decoder::PixelFormat;
+        let stride = match info.pixel_format {
+            PixelFormat::RGB24 => 3, PixelFormat::L8 => 1,
+            other => anyhow::bail!("unsupported JPEG pixel format {other:?}; use RGB or 8-bit grayscale"),
+        };
+        decoder.set_max_decoding_buffer_size(pixels * stride);
+        let raw = decoder.decode().context("JPEG decode")?;
+        ensure!(raw.len() == pixels * stride, "JPEG decoded pixel count differs from header");
+        let data = raw.chunks_exact(stride).map(|p| {
+            let rgb = if stride == 1 { [p[0];3] } else { [p[0],p[1],p[2]] };
+            convert(&rgb)
+        }).collect();
+        Ok(Self { w, h, data })
+    }
+    fn wrapped(&self, u: f64, v: f64, wrap: [u32;2]) -> T { self.texel(wrap_uv(u,wrap[0]),wrap_uv(v,wrap[1])) }
     fn texel(&self, u: f64, v: f64) -> T {
         let x = ((u.clamp(0.0, 1.0) * self.w as f64) as usize).min(self.w - 1);
         let y = ((v.clamp(0.0, 1.0) * self.h as f64) as usize).min(self.h - 1);
@@ -30,7 +80,7 @@ impl<T: Copy> TextureMap<T> {
     }
 }
 
-pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>> }
+pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool, wrap: [[u32;2];3] }
 
 impl Textures {
     pub fn from_png(base: &[u8], normal: Option<&[u8]>, orm: Option<&[u8]>) -> anyhow::Result<Self> {
@@ -38,7 +88,26 @@ impl Textures {
         let base = TextureMap::from_png(base, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color PNG")?;
         let normal = normal.map(|n| TextureMap::from_png(n, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal PNG")?;
         let occlusion = orm.map(|o| TextureMap::from_png(o, |p| p[0] as f32 / 255.0)).transpose().context("occlusion PNG")?;
-        Ok(Textures { base, normal, occlusion })
+        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+    }
+    pub(crate) fn from_images(base: (&[u8], Option<&str>), normal: Option<(&[u8], Option<&str>)>, orm: Option<(&[u8], Option<&str>)>) -> anyhow::Result<Self> {
+        use anyhow::Context;
+        let base = TextureMap::from_image(base.0, base.1, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color image")?;
+        let normal = normal.map(|(n,m)| TextureMap::from_image(n,m, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal image")?;
+        let occlusion = orm.map(|(o,m)| TextureMap::from_image(o,m, |p| p[0] as f32 / 255.0)).transpose().context("occlusion image")?;
+        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+    }
+    pub(crate) fn with_wrap(mut self, wrap: [[u32;2];3]) -> Self { self.wrap = wrap; self }
+    /// External glTF base color is texture × linear vertex/material RGB.
+    pub(crate) fn with_vertex_modulation(mut self) -> Self { self.modulate_vertices = true; self }
+    /// Native exported textures have always supplied the whole base color.
+    /// Tint them once at decode time, without changing their vertex treatment
+    /// or adding a branch to the pixel shader for normal native output.
+    pub(crate) fn with_base_factor(mut self, factor: [f32; 3]) -> Self {
+        for rgb in &mut self.base.data {
+            for k in 0..3 { rgb[k] *= factor[k]; }
+        }
+        self
     }
 }
 
@@ -420,10 +489,11 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
         let mut occ = 1.0;
         if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
             let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
-            albedo = tex.base.texel(u, v).map(|c| c as f64);
-            if let Some(o) = &tex.occlusion { occ = o.texel(u, v) as f64; }
+            let base = tex.base.wrapped(u, v, tex.wrap[0]).map(|c| c as f64);
+            albedo = if tex.modulate_vertices { [0,1,2].map(|k| base[k] * albedo[k]) } else { base };
+            if let Some(o) = &tex.occlusion { occ = o.wrapped(u, v, tex.wrap[2]) as f64; }
             if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
-                let tn = nm.texel(u, v);
+                let tn = nm.wrapped(u, v, tex.wrap[1]);
                 let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
                 let tt = norm(sub(t0, scale(n, dot(t0, n))));
                 let bt = scale(cross(n, tt), tg[4 * t[0] as usize + 3] as f64);
@@ -671,5 +741,53 @@ mod raster_working_set {
         let one_row = render_projection(&mesh,&cam,&opts,None,0,Backdrop::Still);
         assert!(full.px.iter().any(|p| *p != full.px[0]));
         assert_eq!(full.px,one_row.px);
+    }
+}
+
+#[cfg(test)]
+mod jpeg_review_tests {
+    use super::*;
+
+    #[test]
+    fn jpeg_channels_have_independent_expected_values() {
+        // Tiny generated 8x8 fixtures. Independently decoded reference RGB
+        // from Pillow/libjpeg: [127,192,64], [193,128,220], gray 128.
+        // Integer IDCT rounding may differ by a byte between implementations.
+        let base=include_bytes!("../../gb-tools/tests/fixtures/foreign-render-color.jpg");
+        let normal=include_bytes!("../../gb-tools/tests/fixtures/foreign-render-normal.jpg");
+        let gray=include_bytes!("../../gb-tools/tests/fixtures/foreign-render-grayscale.jpg");
+        let maps=Textures::from_images((base,Some("image/jpeg")),Some((normal,Some("image/jpeg"))),Some((gray,Some("image/jpeg")))).unwrap();
+        assert_eq!((maps.base.w,maps.base.h),(8,8));
+        for rgb in &maps.base.data {
+            for (&actual,expected) in rgb.iter().zip([127u8,192,64]) {
+                assert!(actual>=srgb_to_lin(expected-1) && actual<=srgb_to_lin(expected+1),"{actual}");
+            }
+        }
+        for rgb in &maps.normal.as_ref().unwrap().data {
+            for (&actual,expected) in rgb.iter().zip([193u8,128,220]) {
+                assert!((actual-(expected as f32/127.5-1.)).abs()<=1.01/127.5,"{actual}");
+            }
+        }
+        assert!(maps.occlusion.as_ref().unwrap().data.iter().all(|&x|(x-128./255.).abs()<=1.01/255.));
+    }
+}
+
+#[cfg(test)]
+mod sampler_review_tests {
+    use super::*;
+
+    #[test]
+    fn repeat_mirror_and_clamp_include_negative_coordinates_and_exact_seams() {
+        let map=TextureMap {w:2,h:2,data:vec![0,1,2,3]};
+        assert_eq!(map.wrapped(1.25,-0.75,[10497,10497]),0);
+        assert_eq!(map.wrapped(1.75,-0.25,[10497,10497]),3);
+        assert_eq!(map.wrapped(1.,-1.,[10497,10497]),0);
+        assert_eq!(map.wrapped(1.25,-0.75,[33648,33648]),3);
+        assert_eq!(map.wrapped(-0.25,1.75,[33648,33648]),0);
+        assert_eq!(map.wrapped(1.,-1.,[33648,33648]),3);
+        assert_eq!(map.wrapped(1.25,-0.75,[33071,33071]),1);
+        assert_eq!(map.wrapped(-0.25,1.75,[33071,33071]),2);
+        assert_eq!(map.wrapped(1.,1.,[33071,33071]),3);
+        assert_eq!(map.wrapped(1.25,-0.75,[10497,33071]),0);
     }
 }

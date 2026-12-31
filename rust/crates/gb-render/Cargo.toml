@@ -12,4 +12,5 @@ serde_json.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 png.workspace = true
+jpeg-decoder = { version = "0.3.2", default-features = false }
 gb-gltf.workspace = true

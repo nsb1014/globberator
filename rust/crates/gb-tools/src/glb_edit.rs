@@ -73,6 +73,13 @@ pub fn edit_base_color(src: &Path, material_index: usize, rgb: [f64; 3], out: &P
         );
     }
 
+    if fs::exists(out) {
+        bail!(
+            "--out {} already exists; choose a new output path so existing files and the source GLB stay untouched",
+            out.display()
+        );
+    }
+
     let src_bytes = asset_io::read(src, asset_io::GLB_BYTES)
         .with_context(|| format!("read {}", src.display()))?;
     let src_sha = sha256_hex(&src_bytes);
@@ -86,7 +93,7 @@ pub fn edit_base_color(src: &Path, material_index: usize, rgb: [f64; 3], out: &P
             fs::create_dir_all(d)?;
         }
     }
-    fs::write(out, &edited.bytes).with_context(|| format!("write {}", out.display()))?;
+    fs::write_new(out, &edited.bytes).with_context(|| format!("write new {}", out.display()))?;
 
     let out_sha = sha256_hex(&edited.bytes);
     let noop_byte_exact = !edited.changed && src_sha == out_sha;

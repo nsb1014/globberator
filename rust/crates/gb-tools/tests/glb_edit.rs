@@ -312,9 +312,28 @@ fn rejects_unsupported_and_invalid_inputs_actionably() {
     let base_path = dir.join("base.glb");
     std::fs::write(&base_path, &base).unwrap();
 
-    // Same-file overwrite rejected.
+    // Same-file overwrite rejected; source untouched.
+    let orig_sha = sha256(&base);
     let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &base_path).unwrap_err();
     assert!(err.to_string().contains("source GLB"), "{err}");
+    assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
+
+    // Unrelated existing destination file rejected; both source and destination untouched.
+    let existing = dir.join("existing.glb");
+    std::fs::write(&existing, b"do-not-overwrite").unwrap();
+    let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &existing).unwrap_err();
+    assert!(err.to_string().contains("already exists"), "{err}");
+    assert_eq!(std::fs::read(&existing).unwrap(), b"do-not-overwrite");
+    assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
+
+    // Hardlink alias to source rejected; source untouched.
+    let hardlink = dir.join("hardlink_alias.glb");
+    if std::fs::hard_link(&base_path, &hardlink).is_ok() {
+        let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &hardlink).unwrap_err();
+        assert!(err.to_string().contains("already exists"), "{err}");
+        assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
+        assert_eq!(sha256(&std::fs::read(&hardlink).unwrap()), orig_sha);
+    }
 
     // Out-of-range material index rejected.
     let err = gb_gltf::edit_material_base_color(&base, 9, [0.1, 0.2, 0.3]).unwrap_err();
@@ -323,6 +342,13 @@ fn rejects_unsupported_and_invalid_inputs_actionably() {
     // Out-of-range / NaN RGB rejected.
     assert!(gb_gltf::edit_material_base_color(&base, 0, [1.2, 0.0, 0.0]).is_err());
     assert!(gb_gltf::edit_material_base_color(&base, 0, [f64::NAN, 0.0, 0.0]).is_err());
+
+    // Invalid existing alpha (> 1.0) in source material rejected.
+    let mut bad_alpha = Glb::parse(&base).unwrap().json;
+    bad_alpha["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = json!([0.5, 0.5, 0.5, 1.5]);
+    let bad_alpha_bytes = pack_glb(&bad_alpha, chunks(&base).unwrap().bin.unwrap(), None);
+    let err = gb_gltf::edit_material_base_color(&bad_alpha_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
+    assert!(err.to_string().contains("0..=1"), "{err}");
 
     // Specular-glossiness material rejected.
     let mut sg = Glb::parse(&base).unwrap().json;
@@ -343,12 +369,23 @@ fn rejects_unsupported_and_invalid_inputs_actionably() {
     let err = gb_gltf::edit_material_base_color(&trailing_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
     assert!(err.to_string().contains("trailing"), "{err}");
 
-    // Required compressed extension rejected.
-    let mut draco = Glb::parse(&base).unwrap().json;
-    draco["extensionsRequired"] = json!(["KHR_draco_mesh_compression"]);
-    let draco_bytes = pack_glb(&draco, chunks(&base).unwrap().bin.unwrap(), None);
-    let err = gb_gltf::edit_material_base_color(&draco_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
-    assert!(err.to_string().contains("KHR_draco_mesh_compression"), "{err}");
+    // Required compressed extension AND unknown required extension both rejected.
+    for req_ext in ["KHR_draco_mesh_compression", "VENDOR_required_shader"] {
+        let mut req = Glb::parse(&base).unwrap().json;
+        req["extensionsRequired"] = json!([req_ext]);
+        let req_bytes = pack_glb(&req, chunks(&base).unwrap().bin.unwrap(), None);
+        let err = gb_gltf::edit_material_base_color(&req_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
+        assert!(err.to_string().contains(req_ext), "{req_ext}: {err}");
+    }
+
+    // inspect distinguishes selfContained from geometryValid/editSupported.
+    let mut bad_geom = Glb::parse(&base).unwrap().json;
+    bad_geom["meshes"][0]["primitives"][0]["attributes"]["POSITION"] = json!(999);
+    let bad_geom_bytes = pack_glb(&bad_geom, chunks(&base).unwrap().bin.unwrap(), None);
+    let info = gb_gltf::inspect_glb(&bad_geom_bytes).unwrap();
+    assert_eq!(info["selfContained"], true);
+    assert_eq!(info["geometryValid"], false);
+    assert_eq!(info["editSupported"], false);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

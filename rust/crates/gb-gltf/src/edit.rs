@@ -2,7 +2,7 @@
 //!
 //! Operates directly on the parsed GLB JSON and raw BIN chunk bytes so that
 //! untouched materials, skins, weights, morphs, animations, UVs, samplers,
-//! images, and unknown optional extensions survive byte-for-byte.
+//! images, and unknown optional extensions survive without silent data loss.
 use crate::{chunks, Glb};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
@@ -27,6 +27,7 @@ fn strings(v: &Value, key: &str) -> Vec<String> {
     arr(v, key).iter().filter_map(Value::as_str).map(String::from).collect()
 }
 
+/// Validate and read `pbrMetallicRoughness.baseColorFactor` (glTF 2.0: 4 finite numbers in 0..=1).
 fn base_color_factor(mat: &Value, idx: usize) -> Result<[f64; 4]> {
     let Some(pbr) = mat.get("pbrMetallicRoughness") else {
         return Ok([1.0, 1.0, 1.0, 1.0]);
@@ -43,15 +44,17 @@ fn base_color_factor(mat: &Value, idx: usize) -> Result<[f64; 4]> {
     for (k, v) in vals.iter().enumerate() {
         let x = v
             .as_f64()
-            .filter(|x| x.is_finite())
-            .with_context(|| format!("material {idx}: baseColorFactor[{k}] must be a finite number"))?;
+            .filter(|x| x.is_finite() && (0.0..=1.0).contains(x))
+            .with_context(|| {
+                format!("material {idx}: baseColorFactor[{k}]={v} must be a finite number in 0..=1")
+            })?;
         out[k] = x;
     }
     Ok(out)
 }
 
-/// Collect container-level unsupported features that prevent safe self-contained editing.
-fn container_issues(doc: &Value, trailing: bool) -> Vec<String> {
+/// Check container self-containedness separately from extension/geometry support.
+fn self_contained_issues(doc: &Value, trailing: bool) -> Vec<String> {
     let mut issues = Vec::new();
     if !doc.is_object() {
         issues.push("GLB JSON root is not an object".into());
@@ -78,12 +81,21 @@ fn container_issues(doc: &Value, trailing: bool) -> Vec<String> {
             issues.push(format!("image {i} uses an external/data URI; embed all images in the .glb"));
         }
     }
-    for ext in strings(doc, "extensionsRequired") {
-        if matches!(ext.as_str(), "KHR_draco_mesh_compression" | "EXT_meshopt_compression") {
-            issues.push(format!("required compressed extension {ext} is unsupported"));
-        }
-    }
     issues
+}
+
+/// Any required extension not explicitly supported by this editor is refused so we
+/// never mutate a material whose required extension changes its interpretation.
+/// Optional extensions in `extensionsUsed` (not required) are preserved untouched.
+fn unsupported_required_extensions(doc: &Value) -> Vec<String> {
+    // Small allowlist of required extensions whose semantics are genuinely unaffected
+    // and verified; currently empty so no unknown required extension can slip through.
+    const SUPPORTED_REQUIRED: &[&str] = &[];
+    strings(doc, "extensionsRequired")
+        .into_iter()
+        .filter(|ext| !SUPPORTED_REQUIRED.contains(&ext.as_str()))
+        .map(|ext| format!("required extension {ext} is unsupported for preserve-first editing"))
+        .collect()
 }
 
 fn material_block_reason(mat: &Value, idx: usize) -> Option<String> {
@@ -107,6 +119,7 @@ fn material_block_reason(mat: &Value, idx: usize) -> Option<String> {
 }
 
 /// Inspect a GLB for material indices, names, factors, clips, and explicit unsupported features.
+/// Distinguishes container self-containedness, required-extension support, and geometry/skin validity.
 pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
     let c = chunks(bytes)?;
     let trailing = c.trailing;
@@ -114,10 +127,18 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
     let glb = Glb::from_chunks(c)?;
     let doc = &glb.json;
 
-    let mut unsupported = container_issues(doc, trailing);
-    if let Err(e) = glb.playback_geometry() {
-        unsupported.push(format!("geometry/skin validation: {e}"));
+    let container_problems = self_contained_issues(doc, trailing);
+    let required_ext_problems = unsupported_required_extensions(doc);
+    let geometry_error = glb.playback_geometry().err().map(|e| e.to_string());
+
+    let self_contained = container_problems.is_empty();
+    let geometry_valid = geometry_error.is_none();
+    let mut unsupported = container_problems;
+    unsupported.extend(required_ext_problems);
+    if let Some(ref g) = geometry_error {
+        unsupported.push(format!("geometry/skin validation: {g}"));
     }
+    let edit_supported = unsupported.is_empty();
 
     let materials: Vec<Value> = arr(doc, "materials")
         .iter()
@@ -142,7 +163,7 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
                 "alphaMode": m.get("alphaMode").and_then(Value::as_str).unwrap_or("OPAQUE"),
                 "doubleSided": m.get("doubleSided").and_then(Value::as_bool).unwrap_or(false),
                 "extensions": exts,
-                "editableBaseColorFactor": unsupported.is_empty() && blocked.is_none(),
+                "editableBaseColorFactor": edit_supported && blocked.is_none(),
                 "editBlockedReason": blocked,
             })
         })
@@ -170,8 +191,11 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
         .sum();
 
     Ok(json!({
-        "selfContained": unsupported.is_empty(),
+        "selfContained": self_contained,
+        "geometryValid": geometry_valid,
+        "editSupported": edit_supported,
         "unsupported": unsupported,
+        "scopeNote": "glb inspect reports container/material/clip metadata only; use `render --glb` for actual preview shading and previewLimitations",
         "bytes": bytes.len(),
         "binBytes": bin_bytes,
         "extensionsUsed": strings(doc, "extensionsUsed"),
@@ -243,7 +267,8 @@ pub fn edit_material_base_color(bytes: &[u8], material_index: usize, rgb: [f64; 
     let raw_bin = c.bin;
     let mut glb = Glb::from_chunks(c)?;
 
-    let issues = container_issues(&glb.json, trailing);
+    let mut issues = self_contained_issues(&glb.json, trailing);
+    issues.extend(unsupported_required_extensions(&glb.json));
     if !issues.is_empty() {
         bail!("cannot safely edit GLB without data loss: {}", issues.join("; "));
     }

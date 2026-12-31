@@ -4,7 +4,6 @@ use super::m3::*;
 use gb_core::math::*;
 use gb_rig::joint_limits::Limit;
 use std::collections::HashMap;
-use std::f64::consts::{PI, TAU};
 
 impl Animator {
     pub fn rest_rel(&self, i: usize) -> V3 {
@@ -157,48 +156,15 @@ impl Animator {
         let n = self.rest.len();
         self.flag = vec![false; n];
         self.set(0, X::default());
-        let moving = clamp(self.speed.abs() / self.walk_speed.max(0.01), 0.0, 1.5);
         let spine = self.rig.spine.clone();
         let hub = self.rig.hub;
         let hub_bone = spine[hub];
         let mut off = ZERO;
-        let (mut pitch, mut roll, mut many) = (0.0, 0.0, 0.0);
+        let (mut pitch, mut roll, many) = (0.0, 0.0, 0.0);
         let legs = self.legs.clone();
         let crouch = self.track("crouch") * self.leg_len.max(self.rig.body_h);
         let jump = self.track("jump") * (self.leg_len * 0.6).max(self.rig.body_h * 0.8);
         let sole_lift = 0.85 * jump;
-        if !legs.is_empty() {
-            let (mut swinging, mut lateral) = (0, 0.0);
-            for &si in &legs {
-                if self.st[si].swinging { swinging += 1; lateral -= self.st[si].side * (PI * self.st[si].swing_t).sin(); }
-            }
-            let _ = swinging;
-            if legs.len() == 1 {
-                let s0 = &self.st[legs[0]];
-                if s0.swinging { off[1] += (PI * clamp(s0.swing_t, 0.0, 1.0)).sin() * self.leg_len * 0.25; }
-            } else if self.moving() {
-                off[1] += self.gait_bob();
-            }
-            if legs.len() == 2 {
-                let width = self.stance_half_width().unwrap_or(0.1 * self.leg_len);
-                let shift = lateral * (0.32 * width).min(2f64.to_radians().tan() * self.leg_len);
-                off[0] += shift;
-                roll += 0.75 * shift / self.leg_len.max(1e-6);
-            }
-            // With many legs down the load hardly shifts from step to step, but the
-            // body still rides over each set of feet and rocks from side to side.
-            if legs.len() >= 5 && !coordinated {
-                let (clock, k) = (TAU * self.gait_clock, self.rig.style.bob * moving.min(1.0));
-                off[1] += 0.03 * k * self.leg_len * (2.0 * clock).sin();
-                off[0] += 0.02 * k * self.leg_len * clock.sin();
-                roll += 0.02 * k * clock.cos();
-                many = 0.02 * k * (clock + 0.6).sin();
-            }
-            let pace = 0.05 * clamp(self.speed / self.walk_speed.max(0.01), -1.0, 2.0);
-            pitch += pace * self.move_dir[2];
-            roll -= pace * self.move_dir[0];
-            roll += -self.turn * 0.06;
-        }
         off[1] += -crouch + jump;
         let transfer = ZERO;
         let sway = transfer[0] / self.leg_len;
@@ -212,17 +178,7 @@ impl Animator {
         off[1] += self.track("body_lift") * self.leg_len.max(self.rig.body_h);
         let hb = euler(pitch, many + (0.25 * self.track("head_yaw")).to_radians(), roll);
         let pivot = self.rest[hub_bone];
-        if !legs.is_empty() && !self.authored_rest_pose {
-            let grounded = clamp(1.0 - jump / (0.1 * self.leg_len).max(1e-6), 0.0, 1.0);
-            let w = self.run_weight();
-            let walk = self.walk_settle * clamp(self.speed.abs() / self.walk_speed.max(1e-6), 0.0, 1.0);
-            let run = self.run_settle * clamp(self.speed.abs() / self.run_speed.max(1e-6), 0.0, 1.0);
-            let gait = (1.0 - w) * walk + w * run;
-            off[1] -= (if self.humanoid { 0.0 } else { self.walk_settle }).max(gait) * grounded;
-        }
         self.set(hub_bone, X::new(hb, add(pivot, off)));
-        self.bob_vel = off[1] - self.prev_bob;
-        self.prev_bob = off[1];
         // neck / head
         let ns = spine.len();
         let front = ns - 1 - hub;

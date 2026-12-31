@@ -1,4 +1,4 @@
-//! `check --glb`: every check that needs only a GLB, for files with no recipe,
+//! `check --glb`: explicitly chosen checks that need only a GLB, without a recipe,
 //! such as one edited in Blender or made by another tool.
 //!
 //! A gate fails only on what the file itself promises. Our exports say which
@@ -123,6 +123,22 @@ fn judge(doc: &Value, promised: bool) -> Value {
 
 /// Check a GLB on its own. `expected` names clips it must hold.
 pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
+    check_selected(path,expected,&["clips","ground","pieces"])
+}
+
+/// The same GLB measurements, selected before opening the file. Validity and
+/// read compatibility remain mandatory on any selected run.
+pub(crate) fn check_selected(path: &Path, expected: &[String], only: &[&str]) -> Result<Value> {
+    ensure!(!only.is_empty() && only.iter().all(|n|crate::checks::file_check(n)), "choose GLB checks clips, ground, pieces or all");
+    let clips_requested = only.contains(&"clips");
+    let ground_requested = only.contains(&"ground");
+    let checks = |gates: &Value| -> Value {
+        only.iter().map(|&name| {
+            let gate = match name { "clips" => "clips exist and loop endpoints match", "ground" => "planted feet neither slide nor sink", _ => "no detached or missing geometry" };
+            let status = list(gates,"gates").iter().find(|g|g["gate"]==gate).map_or("not run",|g|if g["pass"]==true{"passed"}else{"failed"});
+            (name.to_owned(),json!({"result":status}))
+        }).collect::<serde_json::Map<_,_>>().into()
+    };
     let bytes = gb_core::asset_io::read(path, gb_core::asset_io::GLB_BYTES).with_context(|| path.display().to_string())?;
     let file=path.file_name().and_then(|x|x.to_str()).unwrap_or("file.glb").to_string();
     let validation_name=crate::portable_name::names(&[file],"",210).remove(0);
@@ -136,7 +152,7 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         let gate=crate::gates::unreadable_file(&bytes,expected,&validation,e)?;
         let mut skipped=vec![json!({"check":"clips, ground contact and loose pieces","why":"the file is not valid; fix the errors under validation first"})];
         skipped.extend(NEEDS_RECIPE.iter().map(|(check,why)|json!({"check":check,"why":why})));
-        Ok(json!({"glb":path.display().to_string(),"pass":false,"gates":gate["gates"],"findings":[],"jointLimitContract":gate["jointLimitContract"],
+        Ok(json!({"glb":path.display().to_string(),"pass":false,"requestedChecks":only,"checks":checks(&gate),"gates":gate["gates"],"findings":[],"jointLimitContract":gate["jointLimitContract"],
             "clips":[],"undeclaredClips":[],"partlyDeclaredClips":[],"unplayedClips":[],"validation":validation,"skipped":skipped,
             "coverage":"Exported file invalid; body overlap, stretch and further physical checks were not run."}))
     };
@@ -145,6 +161,7 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     let mut findings = vec![];
     let mut doc=parsed.json.clone();
     name_all(&mut doc, &mut findings);
+    if !clips_requested { findings.clear(); }
     let name = |c: &Value| c["name"].as_str().unwrap_or("").to_string();
     let clips = list(&doc, "animations");
     let unplayed: Vec<Value> = clips.iter().filter_map(|c| Some(json!({"clip": c["name"], "why": unplayable(&doc,c).or_else(||parsed.playback_clip(c).err().map(|e|e.to_string()))?}))).collect();
@@ -165,10 +182,10 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     let present: Vec<String> = clips.iter().map(name).collect();
     let (wanted, absent): (Vec<String>, Vec<String>) = expected.iter().cloned().partition(|n| present.contains(n));
     let validation = crate::validate::validate_bytes(&bytes, &validation_name);
-    let limits=(validation["errors"]==0).then(||crate::behavior::limits::measure(&promised,None,None));
+    let limits=(clips_requested && validation["errors"]==0).then(||crate::behavior::limits::measure(&promised,None,None));
     promised.replace_clip_view(promises.clone());
     if let Some(a)=promised.glb.json["animations"].as_array_mut(){a.retain(is_promised);}
-    let mut result = crate::gates::check_file_with_limits(&bytes, &promised, &absent, &validation,limits.as_ref())?;
+    let mut result = crate::gates::check_file_selected_with_limits(&bytes, &promised, &absent, &validation,limits.as_ref(),only)?;
     let blocked: Vec<&String> = wanted.iter().filter(|n| unplayed.iter().any(|u| u["clip"] == json!(n))).collect();
     // An invalid file is judged on that alone, so it has no gate for clips.
     let fail = result["gates"].as_array_mut().into_iter().flatten().find(|g| g["gate"] == "clips exist and loop endpoints match").map(|g| {
@@ -183,7 +200,9 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         let loose: Vec<String> = clips.iter().filter(|c| played(c) && !unsaid(c).is_empty()).map(name).collect();
         promised.replace_clip_view(judge(&doc,false));
         if let Some(a)=promised.glb.json["animations"].as_array_mut(){a.retain(|c|c["name"].as_str().is_some_and(|n|loose.iter().any(|l|l==n)));}
-        let measured = crate::gates::export_clip_gates_with_limits(&promised, &loose,limits.as_ref().unwrap())?;
+        let measured = if clips_requested || ground_requested {
+            crate::gates::export_clip_gates_selected(&promised, &loose,limits.as_ref().unwrap_or(&Value::Null),only)?
+        } else { Value::Null };
         for n in &loose {
             for f in list(&measured["clips"][n], "failures") {
                 // Already represented exactly once in the aggregate
@@ -194,7 +213,9 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
                     Some("skin stays above the floor") => format!("{n} goes below the ground; that is a fault only if it should stand on it"),
                     _ => format!("{n}: {}", f["gate"].as_str().unwrap_or("could not be measured")),
                 };
-                findings.push(json!({"kind": f["gate"], "clip": n, "look": look, "detail": f["detail"]}));
+                let mut finding=json!({"kind": f["gate"], "clip": n, "look": look, "detail": f["detail"]});
+                if let Some(foot)=f.get("foot"){finding["foot"]=foot.clone();}
+                findings.push(finding);
             }
         }
         for g in list(&result, "gates").iter().filter(|g| g["detail"].get("judged").is_some()) {
@@ -208,8 +229,10 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         // the bone and time of each.
         promised.replace_clip_view(promises);
         if let Some(a)=promised.glb.json["animations"].as_array_mut(){a.retain(is_promised);}
-        let audit = crate::motion_audit::audit(&promised, None, None, &Default::default())?;
-        findings.extend(list(&audit, "findings").iter().cloned());
+        if ground_requested {
+            let audit = crate::motion_audit::audit(&promised, None, None, &Default::default())?;
+            findings.extend(list(&audit, "findings").iter().cloned());
+        }
     }
     let undeclared: Vec<String> = clips.iter().filter(|c| !declared(c)).map(name).collect();
     let partly: Vec<Value> = clips.iter().filter(|c| unsaid(c).len() == 1).map(|c| json!({"clip": c["name"], "unsaid": unsaid(c)[0]})).collect();
@@ -217,7 +240,7 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
     if result["jointLimitContract"]["status"]=="unmeasured"{skipped.push(json!({"check":"declared joint motion","why":"the file has no frozen actual joint contract"}));}
     if validation["errors"] != 0 { skipped.insert(0, json!({"check": "clips, ground contact and loose pieces", "why": "the file is not valid; fix the errors under validation first"})); }
     Ok(json!({
-        "glb": path.display().to_string(), "pass": result["pass"], "gates": result["gates"], "findings": findings,
+        "glb": path.display().to_string(), "pass": result["pass"], "requestedChecks":only, "checks": checks(&result), "gates": result["gates"], "findings": findings,
         "jointLimitContract":result["jointLimitContract"],
         "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
         "skipped": skipped,

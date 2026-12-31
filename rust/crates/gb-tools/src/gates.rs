@@ -429,6 +429,10 @@ pub fn export_clip_gates(glb: &GlbAsset, clips: &[String]) -> Result<Value> {
     export_clip_gates_with_limits(glb,clips,&limits)
 }
 pub(crate) fn export_clip_gates_with_limits(glb:&GlbAsset,clips:&[String],limits:&Value)->Result<Value>{
+    export_clip_gates_selected(glb,clips,limits,&["clips","ground"])
+}
+/// Advisory view of only the explicitly requested measurements.
+pub(crate) fn export_clip_gates_selected(glb:&GlbAsset,clips:&[String],limits:&Value,only:&[&str])->Result<Value>{
     let h = height(glb)?;
     let structure = socket_findings(glb);
     let names = glb.animation_names();
@@ -442,7 +446,7 @@ pub(crate) fn export_clip_gates_with_limits(glb:&GlbAsset,clips:&[String],limits
         if !names.contains(name) {
             failures.push(json!({"gate":"requested clip exists","class":"structural","detail":{"missing":name}}));
         } else {
-            match clips_gate_for(glb, &[], h * 1e-3, Some(name)) {
+            if only.contains(&"clips") { match clips_gate_for(glb, &[], h * 1e-3, Some(name)) {
                 Ok(loops) => {
                     let l = &loops["detail"]["clips"][name];
                     if l["pass"] == false {
@@ -450,8 +454,8 @@ pub(crate) fn export_clip_gates_with_limits(glb:&GlbAsset,clips:&[String],limits
                     }
                 }
                 Err(e) => failures.push(sampling_failure("loop closure", "structural", e)),
-            }
-            match feet_gate_for(glb, h * 0.01, h * 0.01, Some(name)) {
+            } }
+            if only.contains(&"ground") { match feet_gate_for(glb, h * 0.01, h * 0.01, Some(name)) {
                 Ok(feet) => {
                     support_classification = feet["detail"]["supportClassification"][name].clone();
                     for (foot, row) in feet["detail"]["clips"][name].as_object().into_iter().flatten() {
@@ -467,11 +471,11 @@ pub(crate) fn export_clip_gates_with_limits(glb:&GlbAsset,clips:&[String],limits
                     }
                 }
                 Err(e) => failures.push(sampling_failure("skin stays above the floor", "physical", e)),
-            }
+            } }
         }
         let checked=&limits["clips"][name];
         let violations:Vec<_>=j::arr(checked,"rows").iter().filter(|r|r["blocking"]==true).collect();
-        if limits["status"]=="malformed" || !violations.is_empty(){
+        if only.contains(&"clips") && (limits["status"]=="malformed" || !violations.is_empty()){
             failures.push(json!({"gate":"declared joint motion","class":"structural",
                 "detail":{"status":limits["status"],"reason":limits["reason"],"jointLimits":violations}}));
         }
@@ -498,7 +502,10 @@ pub fn check_file(bytes: &[u8], glb: GlbAsset, expected: &[String], validation: 
     check_file_with_limits(bytes,&glb,expected,validation,None)
 }
 pub(crate) fn check_file_with_limits(bytes:&[u8],glb:&GlbAsset,expected:&[String],validation:&Value,limits:Option<&Value>)->Result<Value>{
-    run(bytes, Ok(glb), None, expected, validation, None, &["clips", "ground", "pieces"],limits)
+    check_file_selected_with_limits(bytes,glb,expected,validation,limits,&["clips","ground","pieces"])
+}
+pub(crate) fn check_file_selected_with_limits(bytes:&[u8],glb:&GlbAsset,expected:&[String],validation:&Value,limits:Option<&Value>,only:&[&str])->Result<Value>{
+    run(bytes, Ok(glb), None, expected, validation, None, only,limits)
 }
 
 pub(crate) fn unreadable_file(bytes:&[u8],expected:&[String],validation:&Value,error:anyhow::Error)->Result<Value>{

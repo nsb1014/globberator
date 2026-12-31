@@ -527,6 +527,14 @@ pub fn keep(recipe:&Path,a:&Args)->Result<Value>{
     }
     let mut s=if requested && a.flag("wait"){wait(&dir)?}else{state(&dir)?};
     if !new{s["alreadyKept"]=json!(true);}
+    // Keep the full state and coverage in artifact/check files and in kept.
+    // This return is only the answer to the current keep request.
+    if let Some(o)=s.as_object_mut(){o.shift_remove("notRun");}
+    if names.is_empty() {
+        s["checks"]=json!("none requested");
+    } else if let Some(checks)=s["checks"].as_object_mut(){
+        checks.retain(|name,_|names.contains(name));
+    }
     Ok(s)
 }
 

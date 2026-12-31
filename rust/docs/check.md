@@ -44,29 +44,21 @@ use `motion touch GAME.glb --recipe RECIPE --lod all`.
 Stretch summaries, below-floor advisory findings and specifically declared
 separated-ray fold limits retain their dense samplers. Ordinary overlap now
 uses exported contact, so some old ray-based warnings disappear and genuine
-buried skin can gain warnings. The saved report keeps the actual witnesses
-for each implicated detail level. Printed check shows overlap findings once, in
-`flags` worst first, and keeps sampling coverage and event counts. The saved
-`report` retains the original detailed events and witnesses.
-Repeated nonblocking velocity-seam warnings share common fields in the printed
-`behavior` result: `worst` is the exact strongest row, and `occurrenceColumns`
-names the bone, rounded value (four significant digits) and varying time/frame
-of every other warning in `occurrences`. Full exact rows and thresholds remain
-in `report.gates.behavior.clips.*.findings`. Other warnings,
-failures and coverage remain visible. `observationsInReport` identifies
-condensed or omitted observations in the complete saved `report`, including
-rest proportions unless requested by required anatomy. `anatomy validate RECIPE`
-shows the full proportion measurements directly.
+buried skin can gain warnings. The saved report keeps the actual witnesses for each implicated detail level.
+The printed result gives the requested outcome, full report path and actionable
+findings worst first. When many findings exist, it shows the worst and at least
+one per failed gate; every exact measurement, finding, occurrence, coverage and
+witness remains in the report. Open the report for detailed measurements.
 Ordinary build measures authored connections only. Implied connections and pieces buried entirely inside other skin are measured when `pieces` is selected. `connectionCoverage` and `buriedCoverage` say whether they ran; `null` is not a clear result. The saved `connections.pass` refers only to measured authored connections (including membrane rails), not to broad clearance. Implied faults are advisory. The `connections` and `buried` timings name their build cost; `connectionInputs` is the time to seal the inputs for deferred pieces review. `assemble` and `lod` include their detailed sub-timings, and `other` is the remaining build time.
-Every recipe check builds and validates the export. Declared requirements are judged only by the selected diagnostic: expected clips and joint limits by clips, support and holds by ground, required anatomy and connections by pieces, declared touch and folds by overlap, and stretch/compression by stretch. Otherwise they are not run. Build observations are not a completed review. Play each loop across its seam: equal endpoints do not certify smooth playback.
+Every explicitly selected recipe check builds and validates the export. Declared requirements are judged only by the selected diagnostic: expected clips and joint limits by clips, support and holds by ground, required anatomy and connections by pieces, declared touch and folds by overlap, and stretch/compression by stretch. Otherwise they are not run. Build observations are not a completed review. Play each loop across its seam: equal endpoints do not certify smooth playback.
 `overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
 limits can also fail a check. For a quick visual edit without checks, use `try`.
 
 ## Results that still stand
 
-A check gives the same answer for the same input, so it isn't run twice. Results
+A cached check gives the same answer for the same input, so it isn't run twice. Results
 stay in `.globberator/checks` in the project, and `check` and `keep`
-share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly requests all ordinary checks; `keep RECIPE` does not.
+share them when asked. Delivery runs nothing. Plain `check` or `check RECIPE` lists what each check asks without building or running anything. Request names with `--only`; `--only all` explicitly runs all seven including the separate engine rebuild test. `keep RECIPE` requests no checks.
 
 | You changed | Runs again |
 | --- | --- |
@@ -80,8 +72,8 @@ share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly re
   check RECIPE --list` builds a temporary export to identify cached results for the
   current version; it does not run missing selectable checks. It still costs a build.
 - `--fresh` runs them again.
-- `pass` is `null` while some checks have not run, or `false` if one that ran failed.
-  `gates.complete` says whether all applicable selectable checks have a result, not
+- The saved report and compact response retain `pass`: `null` while some ordinary checks have not run, or `false` if one that ran failed.
+  The saved `gates.complete` says whether all applicable selectable checks have a result, not
   whether the whole creature has been visually reviewed. With no built clips,
   overlap and stretch are not applicable. Authored deformation limits still
   say `not tested` for an omitted clip or missing sampler; `pass`
@@ -94,4 +86,4 @@ share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly re
   missing, `changes.notCompared` says so.
 
 `rebuild` builds the recipe twice and compares the files. It tests the engine, not
-your creature, so it runs only when you name it.
+your creature, so it runs only when you name it or explicitly request all seven with `--only all`.

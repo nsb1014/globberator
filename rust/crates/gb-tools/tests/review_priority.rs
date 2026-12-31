@@ -130,23 +130,34 @@ fn visible_check_lists_fold_overlap_events_once_but_keeps_raw_evidence() {
     let out=dir.join("checked");
     let checked=cli(&["check",p.to_str().unwrap(),"--only","overlap","--fresh","--out",out.to_str().unwrap(),
         "--voxel",".025","--lods","3500,1500","--texture","128","--ao-rays","2"]).unwrap();
-    let flags:Vec<_>=checked["flags"].as_array().unwrap().iter().filter(|f| f["source"]=="clipping").collect();
+    let saved=read_json(Path::new(checked["report"].as_str().unwrap()));
+    let flags:Vec<_>=saved["flags"].as_array().unwrap().iter().filter(|f| f["source"]=="clipping").collect();
     assert_eq!(flags.len(),2,"{checked}");
     assert_eq!(flags[0]["between"],json!(["body","hind_L"]));
     assert_eq!(flags[1]["between"],json!(["fore_L","hind_L"]));
     assert!(n(&flags[0]["depth"])>n(&flags[1]["depth"]));
     assert!(flags.iter().all(|f| f["peakTime"]==0.5));
-    let clip=&checked["diagnostics"]["clipping"]["clips"]["fold"];
-    assert_eq!(clip["eventCount"],2);
-    assert!(clip.get("events").is_none());
+    // A concise answer lists actionable overlap evidence once, worst-first;
+    // the complete clip measurements and witnesses stay in the report.
+    assert!(checked.get("diagnostics").is_none() && checked.get("flags").is_none());
+    let findings=checked["findings"].as_array().unwrap();
+    let at=|other:&str| findings.iter().position(|f|{
+        let where_=f["where"].to_string();
+        where_.contains(other)&&where_.contains("hind_L")&&where_.contains("fold")
+    }).expect("actionable overlap location");
+    assert!(at("body")<at("fore_L"),"{findings:?}");
+    for f in [ &findings[at("body")], &findings[at("fore_L")] ] {
+        assert!(matches!(f["severity"].as_str(),Some("warning"|"error")));
+        for key in ["what","where","howBad","fix"] {assert!(f[key].as_str().is_some_and(|s|!s.is_empty()),"{f}");}
+    }
+    let clip=&saved["diagnostics"]["clipping"]["clips"]["fold"];
     assert!(clip["exportedReview"]["coverage"].is_array());
-    let saved=read_json(Path::new(checked["report"].as_str().unwrap()));
     let events=saved["diagnostics"]["clipping"]["clips"]["fold"]["events"].as_array().unwrap();
     assert_eq!(events.len(),2);
     for (event,flag) in events.iter().zip(flags) {
         for key in ["depth","between","peakTime","kind"] { assert_eq!(event[key],flag[key]); }
         assert!(event["witnesses"].is_array());
     }
-    assert_eq!(saved["checks"],checked["checks"]);
+    assert_ne!(saved["checks"]["overlap"]["result"],"not run");
     assert_eq!(saved["gates"]["pass"],checked["pass"]);
 }

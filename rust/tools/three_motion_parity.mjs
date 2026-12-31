@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { addNativeLodRoots } from './viewer_lods.js';
 
 const [threeDir, glbPath, samplesPath, outPath, tolArg] = process.argv.slice(2);
 if (!outPath) {
@@ -32,7 +33,9 @@ const samples = JSON.parse(readFileSync(samplesPath, 'utf8'));
 const loader = new GLTFLoader();
 loader.register((parser) => {
   parser.loadTexture = () => Promise.resolve(null);
-  return { name: 'positions_only' };
+  // This harness intentionally samples every native LOD. Attach declared
+  // alternatives in memory before animation binding, as the viewer does.
+  return { name: 'positions_only', beforeRoot() { addNativeLodRoots(parser.json); } };
 });
 const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject));
 const scene = gltf.scene;
@@ -41,6 +44,9 @@ const scene = gltf.scene;
 const lods = [];
 for (const lod of samples.lods) {
   const object = await gltf.parser.getDependency('node', lod.node);
+  let parent = object;
+  while (parent && parent !== scene) parent = parent.parent;
+  if (parent !== scene) throw new Error('sampled LOD node ' + lod.node + ' is outside playback scene');
   const meshes = [];
   if (object.isMesh) meshes.push(object);
   else object.children.filter((c) => c.isMesh).forEach((c) => meshes.push(c));

@@ -15,6 +15,7 @@ pub mod guide;
 pub mod actions;
 pub mod check_file;
 mod check_output;
+mod check_summary;
 pub mod checks;
 pub mod behavior;
 pub mod cmd;

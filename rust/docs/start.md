@@ -49,6 +49,16 @@ This is normally one skinned mesh; separately kept objects can remain.
 See [Blender handoff](blender.md) to import a supported single skinned GLB. Reduced detail tiers are useful for game
 exports, not a prerequisite to detailing.
 
+Multi-tier game GLBs have only the finest available mesh of each object in
+the default scene (normally LOD0). Their lower mesh nodes remain in the file,
+linked by optional `MSFT_lod` references, not drawn on top of the fine mesh.
+The bundled viewer and native review tools can select those levels, including
+from older all-levels-in-scene exports. A player without the extension should
+show the finest mesh; other engines may not import the alternate tiers
+automatically. Check your importer before relying on authored LOD switching.
+The exact Blender handoff still requires one skinned mesh; use dense or a
+single-tier game export, not the multi-tier file.
+
 Repeated textured builds reuse matching LOD/UV geometry and baked maps inside
 the project's private `.globberator/build-cache` folder (up to 512 MiB, least recently used
 entries evicted first). `buildCache` in the build summary (and

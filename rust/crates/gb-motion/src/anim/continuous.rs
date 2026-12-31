@@ -22,12 +22,9 @@ pub(super) fn sample<const N: usize, const M: usize>(path: &[[f64; N]], t: f64, 
         let next=if i==last {0} else {i};
         let a=secant(prev,k);
         let b=secant(next,k);
-        if a==0. || b==0. || a.signum()!=b.signum() { return 0.; }
         let h0=path[prev+1][0]-path[prev][0];
         let h1=path[next+1][0]-path[next][0];
-        let w0=(2.*h1+h0)/(3.*(h0+h1));
-        let w1=1.-w0;
-        1./(w0/a+w1/b)
+        joined_tangent(a,b,h0,h1)
     };
     let i=path.partition_point(|k|k[0]<=t).clamp(1,last)-1;
     let h=path[i+1][0]-path[i][0];
@@ -40,4 +37,12 @@ pub(super) fn sample<const N: usize, const M: usize>(path: &[[f64; N]], t: f64, 
         let eased=a+(b-a)*e;
         eased+h*(u*(1.-u)*(1.-u)*tangent(i,k)-u*u*(1.-u)*tangent(i+1,k))
     })
+}
+
+/// Same bounded harmonic tangent at an interior join or a periodic seam.
+pub(super) fn joined_tangent(a: f64, b: f64, h0: f64, h1: f64) -> f64 {
+    if a==0. || b==0. || a.signum()!=b.signum() { return 0.; }
+    let w0=(2.*h1+h0)/(3.*(h0+h1));
+    let w1=1.-w0;
+    1./(w0/a+w1/b)
 }

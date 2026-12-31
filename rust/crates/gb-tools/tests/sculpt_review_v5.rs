@@ -33,7 +33,7 @@ fn an_empty_selection_is_a_no_op_in_both_modes() {
     let path = write(&tmp, "empty", &r);
     let build = |p: &Path, out: &str, mode: &str| -> (PathBuf, Value) {
         let o = tmp.join(out);
-        let v = cli(&["check", &s(p), "--out", &s(&o), "--no-anim", "--voxel", "0.01", "--lods", "4000,1600,700", "--sculpt", mode]).unwrap();
+        let v = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(p), "--out", &s(&o), "--no-anim", "--voxel", "0.01", "--lods", "4000,1600,700", "--sculpt", mode]).unwrap();
         (o.join("swimmer.glb"), v)
     };
     let (want, _) = build(&base, "base", "bounded");
@@ -156,10 +156,10 @@ fn an_envelope_does_not_excuse_other_damage() {
     let envelope = json!({"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016, "iterations": 2});
     let pinch = json!({"id": "pinch", "op": "deflate", "mask": {"sphere": [0.37, 0.45, -0.13]}, "radius": 0.035, "falloff": 0.01, "strength": 0.05});
     r["sculpt"] = json!({"ops": [envelope]});
-    let alone = cli(&["check", &s(&write(&tmp, "alone", &r)), "--out", &s(&tmp.join("alone")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
+    let alone = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&write(&tmp, "alone", &r)), "--out", &s(&tmp.join("alone")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
     assert_eq!(alone["pass"], true, "{}", alone["gates"]);
     r["sculpt"]["ops"].as_array_mut().unwrap().push(pinch);
-    let both = cli(&["check", &s(&write(&tmp, "both", &r)), "--out", &s(&tmp.join("both")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
+    let both = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&write(&tmp, "both", &r)), "--out", &s(&tmp.join("both")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
     let gate = both["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
     assert_eq!(gate["pass"], false);
     let topo: Vec<&Value> = gate["detail"]["faults"].as_array().unwrap().iter().filter(|f| f["code"] == "sculpt.topologyChanged").collect();
@@ -182,7 +182,7 @@ fn a_seam_only_failure_is_not_promoted() {
     let mut r = start.clone();
     r["sculpt"] = json!({"ops": [{"id": "hollow", "op": "deflate", "target": "body", "mask": {"sphere": c}, "radius": 0.07, "falloff": 0.016, "strength": 0.04}]});
     let bad = write(&tmp, "hollow", &r);
-    let check = cli(&["check", &s(&bad), "--out", &s(&tmp.join("check")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
+    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&bad), "--out", &s(&tmp.join("check")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
     let gate = |n: &str| check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == n).cloned().unwrap();
     assert_eq!(gate("sculpt")["pass"], true, "the stack itself passes: {}", gate("sculpt"));
     assert_eq!(gate("connections")["pass"], false, "{}", gate("connections"));

@@ -85,7 +85,10 @@ fn a_failed_check_stays_visible_and_delivery_does_not_require_override() {
     std::fs::write(&path, v.to_string()).unwrap();
     let untouched=keep(&path,&[]);
     assert_eq!((&untouched["check"],&untouched["pass"]),(&json!("not run"),&Value::Null));
-    assert!(untouched["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="clips" && r["detail"]=="moonwalk" && r["action"]=="keep RECIPE --check clips"));
+    assert_eq!(untouched["checks"],"none requested");
+    assert!(untouched.get("notRun").is_none());
+    let artifact:Value=serde_json::from_slice(&std::fs::read(Path::new(untouched["folder"].as_str().unwrap()).join("artifact.json")).unwrap()).unwrap();
+    assert!(artifact["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="clips" && r["detail"]=="moonwalk" && r["action"]=="keep RECIPE --check clips"));
     let error=run(&["keep",r,"--check",""]).unwrap_err();
     assert!(error.contains("--check") && !error.contains("--only"),"{error}");
     let s=keep(&path,&["--wait","--check",ALL]);
@@ -169,8 +172,11 @@ fn explicit_checks_enrich_one_frozen_export_and_never_run_on_delivery() {
     std::fs::write(&path,text(8.)).unwrap();
     let first=keep(&path,&[]);
     assert_eq!((&first["check"],&first["finished"],&first["pass"]),(&json!("not run"),&json!(true),&Value::Null));
-    assert!(first["checks"].as_object().unwrap().values().all(|c|c["result"]=="not run"));
+    assert_eq!(first["checks"],"none requested");
+    assert!(first.get("notRun").is_none());
     let folder=Path::new(first["folder"].as_str().unwrap());
+    let artifact:Value=serde_json::from_slice(&std::fs::read(folder.join("artifact.json")).unwrap()).unwrap();
+    assert!(artifact["checks"].as_object().unwrap().values().all(|c|c["result"]=="not run"));
     assert!(!folder.join("check.log").exists() && !folder.join("request.json").exists());
     let immutable:Vec<_>=["glb","report","sheet","sidecar"].iter().map(|k| {
         let p=PathBuf::from(first["files"][k].as_str().unwrap());
@@ -181,17 +187,26 @@ fn explicit_checks_enrich_one_frozen_export_and_never_run_on_delivery() {
     assert!(plain["checks"].as_object().unwrap().values().all(|c|c["result"]=="not run"));
     let a=keep(&path,&["--check","ground","--wait"]);
     assert_eq!(a["id"],first["id"]);assert_eq!(a["check"],"partial");
-    assert_ne!(a["checks"]["ground"]["result"],"not run");assert_eq!(a["checks"]["overlap"]["result"],"not run");
+    assert_ne!(a["checks"]["ground"]["result"],"not run");
+    assert!(a["checks"].get("overlap").is_none());
+    let a_report:Value=serde_json::from_slice(&std::fs::read(a["files"]["checkReport"].as_str().unwrap()).unwrap()).unwrap();
+    assert_ne!(a_report["checks"]["ground"]["result"],"not run");
+    assert_eq!(a_report["checks"]["overlap"]["result"],"not run");
     let b=keep(&path,&["--check","overlap","--wait"]);
-    assert_eq!(b["id"],first["id"]);assert_ne!(b["checks"]["ground"]["result"],"not run");
-    assert_ne!(b["checks"]["overlap"]["result"],"not run");assert_eq!(b["checks"]["clips"]["result"],"not run");
+    assert_eq!(b["id"],first["id"]);
+    assert_ne!(b["checks"]["overlap"]["result"],"not run");
+    assert!(b["checks"].get("ground").is_none() && b["checks"].get("clips").is_none());
+    let b_report:Value=serde_json::from_slice(&std::fs::read(b["files"]["checkReport"].as_str().unwrap()).unwrap()).unwrap();
+    assert_ne!(b_report["checks"]["ground"]["result"],"not run");
+    assert_ne!(b_report["checks"]["overlap"]["result"],"not run");
+    assert_eq!(b_report["checks"]["clips"]["result"],"not run");
     let c=keep(&path,&["--check","overlap","--wait"]);assert_eq!(c["id"],first["id"]);
     assert_eq!(ok(&["kept",r])["versions"].as_array().unwrap().len(),1);
     for (p,bytes,time) in immutable {assert_eq!(std::fs::read(&p).unwrap(),bytes);assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(),time);}
     let saved:Value=serde_json::from_slice(&std::fs::read(b["files"]["checkReport"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!(saved["glbSha256"],sha(&std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap()));
     let delivered=ok(&["kept",r,"--deliver",d.join("reviewed").to_str().unwrap(),"--no-video"]);
-    assert_eq!(delivered["checks"],b["checks"]);
+    assert_eq!(delivered["checks"],saved["checks"]);
     assert_eq!(std::fs::read(delivered["files"]["glb"].as_str().unwrap()).unwrap(),std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap());
 }
 
@@ -208,7 +223,10 @@ fn a_required_proportion_is_an_observation_until_pieces_is_requested() {
     assert_eq!(saved["anatomy"]["pass"],Value::Null);
     assert_eq!(saved["anatomy"]["status"],"not run");
     assert_eq!(saved["anatomy"]["observedPass"],false);
-    assert!(first["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="pieces"&&r["detail"]=="trunk"));
+    assert_eq!(first["checks"],"none requested");
+    assert!(first.get("notRun").is_none());
+    let artifact:Value=serde_json::from_slice(&std::fs::read(Path::new(first["folder"].as_str().unwrap()).join("artifact.json")).unwrap()).unwrap();
+    assert!(artifact["notRun"].as_array().unwrap().iter().any(|r|r["check"]=="pieces"&&r["detail"]=="trunk"));
     let got=keep(&path,&["--check","pieces","--wait"]);
     assert_eq!(got["id"],first["id"]);
     assert_eq!((&got["pass"],&got["finished"]),(&json!(false),&json!(true)));

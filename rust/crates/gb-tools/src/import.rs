@@ -5,7 +5,7 @@ use anyhow::{bail, ensure, Context, Result};
 use gb_gltf::Glb;
 use gb_parts::mesh_shape::MeshShape;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 type M4 = [f64; 16]; // column-major, as in glTF
@@ -32,20 +32,47 @@ fn local(n: &Value) -> M4 {
 }
 pub(crate) fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().map_or(&[], Vec::as_slice) }
 
-/// World matrices of the nodes in the default scene.
+/// World matrices of the default scene and its explicitly declared native LOD alternatives.
 pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
     let (parents,_)=gb_gltf::hierarchy(doc,None)?;
     let nodes = list(doc, "nodes");
     let mut out = vec![None; nodes.len()];
     let index = |v: &Value| -> Result<usize> { v.as_u64().map(|i| i as usize).filter(|&i| i < nodes.len()).context("bad node index") };
     let scene = &doc["scenes"][doc["scene"].as_u64().unwrap_or(0) as usize];
-    let mut stack = vec![];
-    match scene["nodes"].as_array() {
-        Some(roots) => for r in roots { stack.push((index(r)?, IDENTITY)); },
-        None => {
-            stack.extend(parents.iter().enumerate().filter(|(_,p)|p.is_none()).map(|(i,_)|(i,IDENTITY)));
+    let native_lods = doc["asset"]["generator"] == "globberator" &&
+        list(doc, "extensionsUsed").iter().any(|e| e == "MSFT_lod");
+    let mut roots = match scene["nodes"].as_array() {
+        Some(roots) => roots.iter().map(|r| index(r)).collect::<Result<Vec<_>>>()?,
+        None if native_lods => bail!("MSFT_lod export has no default scene roots"),
+        None => parents.iter().enumerate().filter(|(_, p)| p.is_none()).map(|(i, _)| i).collect(),
+    };
+    if native_lods {
+        // Native alternatives are detached mesh roots of the same object and
+        // skin. Admit only declared alternatives of a selected root (not
+        // arbitrary nodes outside the scene), keeping their own local/world
+        // transforms and the common scene skeleton. This preserves named
+        // lower-LOD imports and the ordinary finest-per-piece selection.
+        let mut visited: HashSet<usize> = roots.iter().copied().collect();
+        ensure!(visited.len() == roots.len(), "a default scene root appears twice");
+        let mesh_root = |i: usize| parents[i].is_none() && list(&nodes[i], "children").is_empty() &&
+            nodes[i]["mesh"].as_u64().is_some_and(|m| (m as usize) < list(doc, "meshes").len());
+        for high in roots.clone() {
+            let Some(extension) = nodes[high]["extensions"].get("MSFT_lod") else { continue };
+            ensure!(mesh_root(high), "MSFT_lod node {high} is not a mesh root");
+            let (piece, mut level) = detail(nodes[high]["name"].as_str().context("MSFT_lod node has no name")?);
+            for id in extension["ids"].as_array().filter(|a| !a.is_empty()).context("MSFT_lod ids must be a nonempty array")? {
+                let i = index(id).context("MSFT_lod alternative index")?;
+                ensure!(visited.insert(i), "MSFT_lod alternative {i} appears twice in the scene");
+                ensure!(mesh_root(i) && nodes[i]["skin"] == nodes[high]["skin"] &&
+                    nodes[i]["extensions"].get("MSFT_lod").is_none(), "MSFT_lod alternative {i} is not a mesh root on the same skin");
+                let (other, lower) = detail(nodes[i]["name"].as_str().context("MSFT_lod alternative has no name")?);
+                ensure!(other == piece && lower > level, "MSFT_lod alternative {i} is not a lower detail level of the same object");
+                level = lower;
+                roots.push(i);
+            }
         }
     }
+    let mut stack: Vec<_> = roots.into_iter().map(|i| (i, IDENTITY)).collect();
     while let Some((i, parent)) = stack.pop() {
         ensure!(out[i].is_none(), "node {i} appears twice in the scene");
         let m = mul(&parent, &local(&nodes[i]));

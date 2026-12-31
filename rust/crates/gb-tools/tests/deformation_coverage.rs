@@ -19,7 +19,7 @@ fn a_real_compression_limit_is_not_passed_by_overlap() {
     write_json(&path,&r);
     let check = |only: &str| {
         let out = dir.join(only);
-        cli(&["check",path.to_str().unwrap(),"--only",only,"--fresh","--lods","6000,2500,1200",
+        common::check_saved(&["check",path.to_str().unwrap(),"--only",only,"--fresh","--lods","6000,2500,1200",
             "--texture","256","--out",out.to_str().unwrap()]).unwrap()
     };
     let other = check("overlap");

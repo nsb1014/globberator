@@ -88,7 +88,7 @@ See `keep`.
 | Which clips can this rig play, and how? | `globberator motion plan RECIPE` |
 | Does this edit break one thing, such as the feet? | `globberator check RECIPE --only ground --clips walk` |
 | What changed since the last check? | `globberator check RECIPE --against DIR` |
-| Is a file from Blender or another tool sound? | `globberator check --glb FILE` |
+| Is a file from Blender or another tool sound? | `globberator check --glb FILE --only all` |
 
 A failing gate means an export is invalid or misses a blocking requirement (for
 example, a declared contact, anatomical requirement, deformation limit or required

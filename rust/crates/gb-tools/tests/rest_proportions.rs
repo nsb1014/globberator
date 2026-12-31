@@ -141,13 +141,16 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
         same_measurements(&standalone["proportions"],&expected);
         for action in ["build","check"] {
             let out=tmp.join(format!("{name}-{action}"));
-            let res=cli(&[action,path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
+            let mut args=vec![action,path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"];
+            if action=="check" {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
+            let res=cli(&args).unwrap();
             let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
             assert_eq!(report["metersPerUnit"],json!(0.37));
             same_measurements(&report["restProportions"],&expected);
             if action=="check" {
-                assert!(res["diagnostics"].get("proportions").is_none());
-                assert!(res["observationsInReport"]["diagnostics.proportions"].is_string());
+                assert!(res.get("diagnostics").is_none());
+                assert!(res.get("observationsInReport").is_none());
+                assert!(res["report"].is_string());
                 same_measurements(&report["diagnostics"]["proportions"],&expected);
                 assert!(!report["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="required anatomy"));
             }
@@ -167,7 +170,7 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
             let obs=cli(&["anatomy","validate",path.to_str().unwrap()]).unwrap();
             same_measurements(&obs["proportions"],&expected);
             let out=tmp.join(format!("{name}-{label}"));
-            let res=cli(&["check",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
+            let res=cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
             let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
             same_measurements(&report["diagnostics"]["proportions"],&expected);
             let gate=report["gates"]["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="required anatomy").unwrap();

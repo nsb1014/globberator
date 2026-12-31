@@ -5,14 +5,16 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { AnimationMixer, LoopOnce, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { addNativeLodRoots } from './viewer_lods.js';
 
 const file = process.argv[2];
 const bytes = await readFile(file);
 const loader = new GLTFLoader();
 // Only substitute images. Keep the GLB nodes, accessors, inverse bind
 // matrices, skin normalization and animation tracks on the real loader path.
-loader.register(() => ({
+loader.register(parser => ({
   name: 'SkipTextureDecoding',
+  beforeRoot() { addNativeLodRoots(parser.json); },
   loadTexture: async () => new Texture(),
 }));
 const { scene, animations, parser } = await loader.parseAsync(

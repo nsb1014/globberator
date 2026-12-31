@@ -1,0 +1,25 @@
+{
+  "format": "globberator.recipe",
+  "version": 1,
+  "name": "hold_loop_four_planted",
+  "clay": {"voxel":0.02,"smoothing":2},
+  "spine": [{"id":"r0","y":0.3,"z":-0.35,"w":0.12,"h":0.1},{"id":"r1","y":0.3,"z":0.35,"w":0.12,"h":0.1}],
+  "rig": {"spine":[{"name":"pelvis","station":"r0"},{"name":"chest","station":"r1"}],"constraints":{"fore_0_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"fore_0_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"fore_1_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"fore_1_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"fore_end_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"fore_end_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_0_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_0_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_1_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_1_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_end_L":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"hind_end_R":{"type":"free","forward":[0,0,1],"up":[0,1,0]},"pelvis":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-1,1],[-1,1],[-1,1]]},"chest":{"type":"free","forward":[0,0,1],"up":[0,1,0],"translation":[[-1,1],[-1,1],[-1,1]]}}},
+  "body": {"part":"spine_body","params":{"caps":"taper"}},
+  "limbs": [{"uid":"fore","generator":"chain","role":"leg","mount":{"bind":["r0","r1",0.9],"theta":-15,"depth":0.8},"segments":[[0.2,-0.08,-0.03],[0.05,-0.2,0]],"radii":[0.06,0.045,0.035]},{"uid":"hind","generator":"chain","role":"leg","mount":{"bind":["r0","r1",0.1],"theta":-15,"depth":0.8},"segments":[[0.2,-0.08,0.03],[0.05,-0.2,0]],"radii":[0.06,0.045,0.035]}],
+  "parts": [],
+  "motion": {"fps": 30, "clips": {"walk": {
+    "from": "rest",
+    "ground": false,
+    "length": 1.16,
+    "loop": true,
+    "rootMotion": [[0,0,0,0,0],[1.16,0,0,0.34,0]],
+    "tracks": {"bone:pelvis.translation":{"interpolation":"continuous","keys":[[0,-0.025,-0.012,0],[0.29,0,-0.012,0],[0.58,0.025,-0.012,0],[0.8699999999999999,0,-0.012,0],[1.16,-0.025,-0.012,0]]}},
+    "ops": [
+      {"id":"hind_L","op":"hold","limb":"hind_L","to":"scene","turn":true,"end":1.16,"at":[[0,0.343,0.0305,-0.1225],[0.87,0.343,0.0305,-0.1225],[1.015,0.343,0.0955,0.0475],[1.16,0.343,0.0305,0.2175]]},
+      {"id":"fore_L","op":"hold","limb":"fore_L","to":"scene","turn":true,"end":1.16,"at":[[0,0.343,0.0305,0.1225],[0.145,0.343,0.0955,0.2925],[0.29,0.343,0.0305,0.4625],[1.16,0.343,0.0305,0.4625]]},
+      {"id":"hind_R","op":"hold","limb":"hind_R","to":"scene","turn":true,"end":1.16,"at":[[0,-0.343,0.0305,-0.2925],[0.29,-0.343,0.0305,-0.2925],[0.435,-0.343,0.0955,-0.1225],[0.58,-0.343,0.0305,0.0475],[1.16,-0.343,0.0305,0.0475]]},
+      {"id":"fore_R","op":"hold","limb":"fore_R","to":"scene","turn":true,"end":1.16,"at":[[0,-0.343,0.0305,0.2925],[0.58,-0.343,0.0305,0.2925],[0.725,-0.343,0.0955,0.4625],[0.87,-0.343,0.0305,0.6325],[1.16,-0.343,0.0305,0.6325]]}
+    ]
+  }}}
+}

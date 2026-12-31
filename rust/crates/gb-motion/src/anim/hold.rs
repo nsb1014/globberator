@@ -3,6 +3,7 @@
 //! grip afterward. Lengths never change: what is out of reach is reported.
 use gb_rig::asset::Felt;
 use super::ops::Compiled;
+use super::m3::ZERO;
 use gb_rig::joint_limits::{JointIntent, Limit, hinge_angle, project};
 use super::rig::AnimRig;
 use super::skin::{Patch, Posed, Spot};
@@ -30,26 +31,50 @@ pub struct Hold {
 }
 
 /// Where a grip is over time: one place, or several it slides between.
-pub struct Way { rows: Vec<[f64; 4]>, linear: bool, reshape: Option<gb_rig::cage::Reshape> }
+pub struct Way { rows: Vec<[f64; 4]>, linear: bool, reshape: Option<gb_rig::cage::Reshape>, periodic: bool, seam: V3 }
 
 impl Way {
     /// `reshape` is for a place on the creature, which moves with its cages.
-    pub fn new(v: &Value, linear: bool, full: f64, reshape: Option<gb_rig::cage::Reshape>) -> Result<Way> {
-        if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear, reshape }); }
+    pub fn new(v: &Value, linear: bool, full: f64, reshape: Option<gb_rig::cage::Reshape>, periodic: bool) -> Result<Way> {
+        if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear, reshape, periodic, seam: ZERO }); }
         let rows: Vec<[f64; 4]> = serde_json::from_value(v.clone()).ok().filter(|r: &Vec<_>| !r.is_empty())
             .with_context(|| "expected [x, y, z] in rest-frame recipe units, or [[time, x, y, z], ...] to slide")?;
         ensure!(rows.windows(2).all(|w| w[1][0] > w[0][0]), "the times must increase");
         ensure!(rows[0][0] >= 0. && rows[rows.len() - 1][0] <= full + 1e-9, "the times must be within 0..{full}");
-        Ok(Way { rows, linear, reshape })
+        Ok(Way { rows, linear, reshape, periodic, seam: ZERO })
     }
 
-    fn slides(&self) -> bool { self.rows.len() > 1 }
+    pub(super) fn slides(&self) -> bool { self.rows.len() > 1 }
+
+    /// Continue through the seam only when the authored path actually spans
+    /// the cycle and its ends agree in the target's frame. Use the same
+    /// bounded tangent as continuous numeric tracks, but preserve the old
+    /// interior arithmetic exactly (including planted-at-seam paths).
+    fn prepare_seam(&mut self, full: f64, lap: V3, limit: f64) {
+        self.seam = ZERO;
+        if !self.periodic || self.linear || !self.slides() { return; }
+        let r = &self.rows;
+        let last = r.len() - 1;
+        if r[0][0] != 0. || r[last][0] != full ||
+            !(self.seam_gap(full, lap) <= limit) { return; }
+        let h0 = r[last][0] - r[last-1][0];
+        let h1 = r[1][0] - r[0][0];
+        self.seam = [1,2,3].map(|k| super::continuous::joined_tangent(
+            (r[last][k] - r[last-1][k]) / h0, (r[1][k] - r[0][k]) / h1, h0, h1));
+    }
+
+    // End discrepancy in grounded recipe units, after any local cage
+    // reshape. Do not snap either authored endpoint; the finished hold is
+    // still measured against both, including any deformation/scale.
+    fn seam_gap(&self, full: f64, lap: V3) -> f64 {
+        len(sub(sub(self.at(full), self.at(0.)), lap))
+    }
 
     /// The place at `t`, on the creature as it is now.
     fn at(&self, t: f64) -> V3 { let p = self.written(t); self.reshape.as_ref().map_or(p, |r| r.carry(p)) }
 
-    /// The place as written. It eases out of the first row and into the last, and
-    /// passes the others without stopping or going past them.
+    /// The place as written. Outside a matching full loop, it eases out of
+    /// the first row and into the last, and passes the others without going past them.
     fn written(&self, t: f64) -> V3 {
         let r = &self.rows;
         let i = r.partition_point(|x| x[0] <= t);
@@ -60,13 +85,26 @@ impl Way {
             if self.linear { return a[c] + (b[c] - a[c]) * u; }
             let slope = |k: usize| (r[k + 1][c] - r[k][c]) / (r[k + 1][0] - r[k][0]);
             let pass = |k: usize| {
-                if k == 0 || k + 1 == r.len() { return 0.; }
+                if k == 0 || k + 1 == r.len() { return self.seam[c - 1]; }
                 let (x, y) = (slope(k - 1), slope(k));
                 if x * y <= 0. { 0. } else { 2. * x * y / (x + y) }
             };
             let (u2, u3) = (u * u, u * u * u);
             (2. * u3 - 3. * u2 + 1.) * a[c] + (u3 - 2. * u2 + u) * h * pass(i - 1) + (3. * u2 - 2. * u3) * b[c] + (u3 - u2) * h * pass(i)
         })
+    }
+}
+
+/// Scene paths are in the actual baked root frame; bone and skin paths
+/// are local, so they must return to the same written point. Prepare the
+/// same path once for solving, skin lookup and final hold measurement.
+pub(super) fn prepare_loop_paths(ops: &mut Compiled, rig: &AnimRig, lap: V3) {
+    for op in &mut ops.ops {
+        if let Some(h) = &mut op.hold {
+            let delta = h.loop_delta(lap);
+            let limit = OFF * h.length(rig);
+            if let Some(way) = &mut h.at { way.prepare_seam(ops.length, delta, limit); }
+        }
     }
 }
 
@@ -112,6 +150,13 @@ pub(super) struct Pose<'a> { pub q: &'a [Quat], pub t: &'a [V3], pub s: &'a [V3]
 pub(super) type World = ([V3; 3], Quat, V3);
 
 impl Hold {
+    fn length(&self, rig: &AnimRig) -> f64 {
+        self.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9)
+    }
+    fn loop_delta(&self, lap: V3) -> V3 {
+        if self.to.is_none() && self.skin.is_none() { lap } else { ZERO }
+    }
+
     /// The region of what holds.
     fn own<'a>(&self, rig: &'a AnimRig) -> &'a str { self.limb.map_or_else(|| rig.names[*self.bones.last().unwrap()].as_str(), |l| rig.limbs[l].key.as_str()) }
 
@@ -376,13 +421,11 @@ fn measure(rig: &AnimRig, h: &Hold, s: &Solved, parents: &[Option<usize>], durat
         for (sample, t) in times.into_iter().enumerate() {
             let (miss,angle,clear,x)=measure_at(rig,h,s,parents,duration,period,quats,trans,scales,shapes,t,compare_facing);
             if !clear && unsure.is_none() { unsure = Some(t); }
+            // The two span-end samples precede the regular key/midpoint
+            // lattice. Measure saved-key residual even in the public report.
+            if sample>=2 && (x-x.round()).abs()<1e-6 { key_off=key_off.max(miss); }
             if compare_facing {
-                // The two span-end samples precede the regular key/midpoint
-                // lattice. Count the lattice once for persistent drift.
-                if sample>=2 {
-                    sum_off+=miss; samples+=1;
-                    if (x-x.round()).abs()<1e-6 {key_off=key_off.max(miss);}
-                }
+                if sample>=2 { sum_off+=miss; samples+=1; }
                 angular = angular.max(angle);
             }
             if miss > off { (off, when) = (miss, t); }
@@ -797,7 +840,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
             } else { None };
             (place, quat_mul(quat_conj(held), facing), captured_target_gap)
         };
-        let length = h.limb.map_or(rig.body_len, |li| rig.limbs[li].joints.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).max(1e-9);
+        let length = h.length(rig);
         let intents: Vec<_> = h.bones.iter().map(|&b| &rig.joint_intents.rows[b].intent).collect();
         // A clip only has poses on its keys. A firm grip that starts or ends
         // between two needs the key on either side too, unless another hold
@@ -914,7 +957,7 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
     solved.iter().map(|s| {
         let op = &ops.ops[s.op];
         let h = op.hold.as_ref().unwrap();
-        let (off, when, keys, unsure, _, _, _) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()), false);
+        let (off, when, keys, unsure, _, key_off, _) = measure(rig, h, s, parents, duration, period, quats, trans, scales, &under(h, rig, shapes, felt, s.from.as_ref(), quats.len()), false);
         let mut row = json!({"id": op.id, "holds": h.target.as_ref().map(|t|t.name.as_str()).or(h.skin.as_deref()).unwrap_or(h.to.map_or("scene", |b| &rig.names[b])), "start": op.start, "end": op.end,
             "by": &rig.names[*h.bones.last().unwrap()], "keysHeld": keys});
         if ops.phase { row["phase"] = json!(true); }
@@ -961,10 +1004,12 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
             row["code"] = json!("motion.holdOutOfReach");
             let last = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64);
             let seam = last && !s.spans.iter().any(|s| s.0 < 1e-9);
-            let open = last && h.at.as_ref().is_some_and(|w| len(sub(w.at(0.), w.at(period))) > OFF * s.length);
+            let lap = sub(trans[trans.len()-1][0], trans[0][0]);
+            let open = last && h.at.as_ref().is_some_and(|w| w.slides() && w.seam_gap(period, h.loop_delta(lap)) > OFF * s.length);
             row["reason"] = json!(if h.bones.iter().any(|b| rig.links.moves(*b)) { "it moves a bar that a link places, and the link has the last word; hold or key the bar that drives it" }
                 else if open { "the clip loops, and the slide does not end where it began; bring it back, or set \"loop\": false" }
                 else if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
+                else if keys > 0 && key_off <= OFF * s.length { "the grip reaches within the limit at the saved frames, but misses between them; increase motion.fps to sample the motion more closely" }
                 else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
         }
         row
@@ -1317,6 +1362,53 @@ fn solve_inner_bounded(pose: &mut PoseMut, parents: &[Option<usize>], bones: &[u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn periodic_way_requires_matching_full_path_and_uses_only_seam_tangent() {
+        let make = |rows: Value, periodic, linear| Way::new(&rows, linear, 1., None, periodic).unwrap();
+        let rows = json!([[0,0,0,0],[0.2,0.2,0.1,0],[0.7,0.2,0.1,0],[1,0.5,0,0]]);
+        let mut scene = make(rows.clone(), true, false);
+        scene.prepare_seam(1., [0.5,0.,0.], 0.004);
+        assert!((scene.seam[0] - 1.).abs() < 1e-12 && scene.seam[1] == 0.);
+        let step = 1e-6;
+        let before = scale(sub(scene.written(1.), scene.written(1.-step)), 1./step);
+        let after = scale(sub(scene.written(step), scene.written(0.)), 1./step);
+        assert!(len(sub(before, after)) < 1e-4);
+        let old = make(rows.clone(), false, false);
+        for i in 2..=7 { let t=i as f64/10.; assert_eq!(scene.written(t),old.written(t)); }
+        // The same points in bone/skin space cannot use a scene displacement.
+        scene.prepare_seam(1., ZERO, 0.004);
+        for i in 0..=100 { let t=i as f64/100.; assert_eq!(scene.written(t),old.written(t)); }
+        let mut short = make(json!([[0.1,0,0,0],[0.3,0.2,0,0],[1,0.5,0,0]]), true, false);
+        short.prepare_seam(1., [0.5,0.,0.], 0.004);
+        assert_eq!(short.seam,ZERO);
+        // Explicit ease never gets an implicit seam.
+        let mut explicit = make(rows.clone(),false,true);
+        explicit.prepare_seam(1.,[0.5,0.,0.], 0.004);assert_eq!(explicit.seam,ZERO);
+        // Matching local loop with movement through the restart; a planted
+        // join has one zero adjacent secant and must retain exact old output.
+        let local = json!([[0,0,0,0],[0.25,0.2,0,0],[0.75,-0.2,0,0],[1,0,0,0]]);
+        let mut way = make(local, true, false);
+        way.prepare_seam(1., ZERO, 0.004);assert!((way.seam[0]-0.8).abs()<1e-12);
+        let planted = json!([[0,0,0,0],[0.6,0,0,0],[0.8,0.1,0,0],[1,0.2,0,0]]);
+        let mut way = make(planted.clone(),true,false);
+        way.prepare_seam(1.,[0.2,0.,0.], 0.004);assert_eq!(way.seam,ZERO);
+        let old=make(planted,false,false);
+        for i in 0..=100 {let t=i as f64/100.;assert_eq!(way.written(t),old.written(t));}
+
+        // A physical 1%-of-length tolerance accepts ordinary rounding but
+        // leaves even a small *authored* endpoint discrepancy intact.
+        let rounded = json!([[0,0,0,0],[0.2,0.2,0,0],[0.7,0.2,0,0],[1,0.500001,0,0]]);
+        let mut way=make(rounded,true,false);
+        way.prepare_seam(1.,[0.5,0.,0.],0.004);
+        assert!(way.seam[0]>0.9);
+        assert_eq!(way.written(1.),[0.500001,0.,0.]);
+        // Same physical error on a shorter limb is not eligible.
+        way.prepare_seam(1.,[0.5,0.,0.],0.0000005);
+        assert_eq!(way.seam,ZERO);
+        way.prepare_seam(1.,[0.49,0.,0.],0.004);
+        assert_eq!(way.seam,ZERO);
+    }
 
     #[test]
     fn full_swing_and_free_use_the_same_orthogonal_solver_basis(){

@@ -1,0 +1,181 @@
+{
+  "format": "globberator.recipe",
+  "version": 1,
+  "name": "radial",
+  "clay": {
+    "voxel": 0.02
+  },
+  "body": {
+    "part": "radial_body",
+    "params": {
+      "arms": 2,
+      "rigid": true,
+      "shapes": [
+        {
+          "type": "ellipsoid",
+          "center": [
+            0,
+            0.4,
+            0
+          ],
+          "radii": [
+            0.25,
+            0.2,
+            0.3
+          ]
+        }
+      ]
+    }
+  },
+  "parts": [
+    {
+      "uid": "tail",
+      "part": "prims",
+      "mirror": false,
+      "mount": {
+        "socket": "arm_0"
+      },
+      "params": {
+        "chain": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.15,
+            0,
+            0
+          ],
+          [
+            0.3,
+            0,
+            0
+          ],
+          [
+            0.45,
+            0,
+            0
+          ]
+        ],
+        "shapes": [
+          {
+            "type": "cone",
+            "a": [
+              0,
+              0,
+              0
+            ],
+            "b": [
+              0.45,
+              0,
+              0
+            ],
+            "r": [
+              0.07,
+              0.03
+            ]
+          }
+        ],
+        "dynamics": {
+          "freq": 2,
+          "damping": 0.3
+        }
+      }
+    }
+  ],
+  "rig": {
+    "constraints": {
+      "core": {
+        "type": "free",
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      },
+      "tail": {
+        "type": "free",
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      },
+      "tail_1": {
+        "type": "free",
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      },
+      "tail_2": {
+        "type": "free",
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      }
+    }
+  },
+  "motion": {
+    "clips": {
+      "c": {
+        "from": "rest",
+        "ground": false,
+        "loop": true,
+        "length": 1,
+        "tracks": {
+          "bone:core.rotation": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.25,
+              0,
+              0,
+              25
+            ],
+            [
+              0.75,
+              0,
+              0,
+              -25
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

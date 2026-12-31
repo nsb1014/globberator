@@ -169,7 +169,7 @@ fn an_option_that_is_not_there_is_named() {
         assert!(e.contains(&format!("no option {option}")) && e.contains(real), "{e}");
     }
     // The help gives these to the command, one of them through the options of a build.
-    for args in [&["try", "none.json", "--fine"][..], &["check", "none.json", "--lods", "500"], &["keep", "none.json", "--voxel", "0.03"], &["surface", "none.json", "0", "-1", "0"],
+    for args in [&["try", "none.json", "--fine"][..], &["check", "--only", "clips,ground,pieces,overlap,stretch,bend", "none.json", "--lods", "500"], &["keep", "none.json", "--voxel", "0.03"], &["surface", "none.json", "0", "-1", "0"],
         &["motion", "clear", "none.json", "--clip", "walk", "--gap", "0.1"], &["motion", "deform", "none.glb", "--diagnose", "none", "--lod", "1"], &["reference", "promote", "none", "--project", "none"],
         &["preset", "apply", "none.json", "none.json", "--project", "none"], &["reference", "render", "--glb", "none.glb", "--lod", "1"], &["reference", "compare", "none.json", "--voxel", "0.03"], &["video", "none.json", "--out", "none.mp4", "--voxel", "0.03"]] { assert!(!ask(args).contains("no option"), "{args:?}"); }
 }

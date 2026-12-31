@@ -153,9 +153,9 @@ fn part_offsets_follow_the_host_frame_once_on_both_sides() {
             let id=format!("{name}{suffix}");let host=format!("plate{suffix}");
             let expected=sub(bone(&edit,&id),bone(&base,&id));
             let diff=sub(sub(after[&id],after[&host]),sub(before[&id],before[&host]));
-            assert!(len(sub(diff,expected))<0.035,"bind {upright} {id}: {diff:?}, {expected:?}");
+            assert!(len(sub(diff,expected))<0.001,"bind {upright} {id}: {diff:?}, {expected:?}");
             let delta_mesh=sub(sub(meshes[1][&id].1,after[&host]),sub(meshes[0][&id].1,before[&host]));
-            assert!(len(sub(delta_mesh,expected))<0.04,"mesh {upright} {id}: {delta_mesh:?}, {expected:?}");
+            assert!(len(sub(delta_mesh,expected))<0.001,"mesh {upright} {id}: {delta_mesh:?}, {expected:?}");
         }}
         std::fs::remove_dir_all(tmp).unwrap();
     }

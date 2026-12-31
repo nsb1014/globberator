@@ -120,6 +120,9 @@ fn feet_gate_for(glb: &GlbAsset, tol_slide: f64, tol_sink: f64, only: Option<&st
             "unmeasuredSupports":resolved.unmeasured(),
             "note":if resolved.feet.is_empty() { Some("no identified support markers; foot slide and sink unmeasured") }
                 else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }}));
+        if resolved.missing_grounded_feet(meta, d) {
+            support_classification.get_mut(&name).unwrap()["status"] = json!("unmeasured");
+        }
         if meta["grounded"].as_bool() == Some(false) {
             per.insert(name, json!({"grounded": false}));
             continue;

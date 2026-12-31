@@ -325,6 +325,7 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
         report["reviewCoverage"] = detail;
         summary["coverage"] = json!(coverage);
     } else { summary["coverage"] = json!("Dense overlap and stretch not run; see selected checks."); }
+    summary["coverage"] = json!(crate::support_markers::foot_coverage(summary["coverage"].as_str().unwrap_or(""), &gates));
     report["diagnostics"] = diag;
     for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
         if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }

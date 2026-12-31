@@ -8,7 +8,7 @@ These measure actual exported GLB motion and skin; see [inspect](inspect.md) for
 globberator motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
 ```
 
-Both `check` and `motion audit` identify feet from the exported `groundSupports` metadata: generated leg roles and authored chains ending in a heel-to-toe patch, including central supports. A user socket on a hand or prop is not a foot. Older or external files can identify supports only from footfall events with usable timing or paired heel/toe markers; an unknown socket is not evidence of a planted foot. The report says when support motion is unmeasured, separately from the independent whole-mesh floor check.
+Both `check` and `motion audit` identify feet from the exported `groundSupports` metadata: generated leg roles and authored chains ending in a heel-to-toe patch, including central supports. A user socket on a hand or prop is not a foot. Older or external files can identify supports only from footfall events with usable timing or paired heel/toe markers; an unknown socket is not evidence of a planted foot. The report says when support motion is unmeasured, separately from the independent whole-mesh floor check. If a clip explicitly stands on the ground but no feet are marked, `clean` is null and `unmeasuredSupportClips` names it. In-place stride and speed are then unmeasured, not zero; actual root travel is still measured. For a custom foot, mark the terminal joint's [heel and toe contacts](skeleton.md#mark-a-foot). A legless body can still pass the whole-mesh floor check.
 
 With the matching recipe, audit resolves chain names and hinge intent from
 the exported bind and recipe skeleton without rebuilding the clay. Recipe

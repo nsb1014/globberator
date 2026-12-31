@@ -221,6 +221,6 @@ pub fn check(path: &Path, expected: &[String]) -> Result<Value> {
         "jointLimitContract":result["jointLimitContract"],
         "clips": present, "undeclaredClips": undeclared, "partlyDeclaredClips": partly, "unplayedClips": unplayed, "validation": validation,
         "skipped": skipped,
-        "coverage": "Exported file only. Body overlap and stretch were not sampled; rest, clip and detail-level intersections were not measured.",
+        "coverage": crate::support_markers::foot_coverage("Exported file only. Body overlap and stretch were not sampled; rest, clip and detail-level intersections were not measured.", &result),
     }))
 }

@@ -98,11 +98,13 @@ fn headings(text: &str) -> Vec<(usize, usize, String)> {
     }).collect()
 }
 
+const CORE_END: &str = "<!-- core-end -->\n\n";
+
 fn section(text: &str, name: &str) -> Option<String> {
     let all = headings(text);
     let at = all.iter().position(|h| h.2 == name)?;
     let end = all[at + 1..].iter().find(|h| h.1 <= all[at].1).map_or(usize::MAX, |h| h.0);
-    Some(text.lines().skip(all[at].0).take(end - all[at].0).collect::<Vec<_>>().join("\n") + "\n")
+    Some((text.lines().skip(all[at].0).take(end - all[at].0).collect::<Vec<_>>().join("\n") + "\n").replace(CORE_END, ""))
 }
 
 /// The sections that mention every word, those that name one in a heading first.
@@ -126,7 +128,7 @@ fn search(words: &str) -> Vec<String> {
 }
 
 fn index() -> String {
-    let mut out = String::from("globberator guide TOPIC            read a page\nglobberator guide TOPIC#SECTION    read one section\nglobberator guide WORDS            find sections that mention them\n");
+    let mut out = String::from("globberator guide TOPIC            read the core or short page\nglobberator guide TOPIC#SECTION    read one section\nglobberator guide TOPIC#full       read the entire page\nglobberator guide WORDS            find sections that mention them\n");
     for (group, pages) in PAGES {
         out += &format!("\n{group}\n");
         for (name, when, _) in *pages { out += &format!("  {name:<22} {when}\n"); }
@@ -157,13 +159,70 @@ pub fn goal(link: &str) -> String {
     match part.and_then(|p| section(text, p)) { Some(s) => s.lines().next().unwrap_or("").trim_start_matches('#').trim().into(), None => when.to_string() }
 }
 
-/// The index, a page, a section of one, or the sections that mention some words.
+/// A task or symptom, not another copy of the guide's instructions.
+fn when_to_read<'a>(name: &str, link: &str, title: &'a str) -> &'a str {
+    match (name, link) {
+        ("motion-fit", "noisy-observations-and-regularization") => "Fit noisy or weak observations",
+        ("motion-fit", "calibrated-image-observations-optional") => "Fit measured pixels from calibrated cameras",
+        ("motion-fit", "fit-segment-directions-without-forcing-source-proportions") => "Fit a differently proportioned source",
+        ("motion-fit", "explicit-planted-contacts-metric-grounded-clips") => "Fit measured planted feet or other ground supports",
+        ("motion-fit", "a-planted-support-across-a-periodic-seam") => "Keep a plant across the loop boundary",
+        ("motion-fit", "import-bvh-observations") => "Convert a BVH capture",
+        ("motion-fit", "import-c3d-markers") => "Convert C3D marker positions",
+        ("motion-fit", "import-animated-glb-pivots") => "Convert animated GLB node pivots",
+        ("motion-controls", "pose-the-whole-body") => "Move the body together",
+        ("motion-controls", "move-the-end-of-a-limb") => "Steer a limb endpoint or target facing",
+        ("motion-controls", "select-authored-clips") => "Choose clips for export",
+        ("motion-controls", "small-irregular-motion") => "Add natural motion variation",
+        ("motion-controls", "say-when-a-clip-is-on-the-ground") => "Declare ground intent or explicit support",
+        ("motion-controls", "reuse-a-clip") => "Copy, mirror or retime an action",
+        ("motion-controls", "checking-an-exported-joint-contract") => "Verify an exported joint contract",
+        ("motion-controls", "grade-between-two-authored-actions") => "Blend from one authored action to another",
+        ("rig-controls", "slide-a-part-along-a-line") => "Retract or telescope a part",
+        ("rig-controls", "keep-weights-within-connected-regions") => "Stop unrelated nearby bones influencing skin",
+        ("rig-controls", "refine-the-weights") => "Paint or exclude wrong skin influences",
+        ("rig-controls", "diffuse-skin-weights-over-the-surface") => "Stop pieces tugging on each other across a gap",
+        ("rig-controls", "override-a-joint-pivot") => "Move a pivot without moving skin",
+        ("rig-controls", "articulation") => "Set generated limb joint intent and signed bend range",
+        ("sculpting", "detailed-operations") => "Choose a specialized groove, fold or envelope",
+        ("sculpting", "mouth-lines-lids-wrinkles-and-seams") => "Draw a sharp groove or raised line",
+        ("sculpting", "folds-and-rolls") => "Shape broad rounded folds",
+        ("sculpting", "envelopes") => "Wrap an outer clay envelope over regions",
+        ("sculpting", "repair-checks") => "Diagnose unwanted clay movement or topology changes",
+        ("sculpting", "editing-the-stack") => "Add, disable, reorder or change sculpt operations",
+        ("sculpting", "fine-detail") => "Choose finer clay, baked textures or downstream detail",
+        _ => title,
+    }
+}
+
+/// Long pages have a short initial read and explicitly named deeper sections.
+fn core(name: &str, text: &str) -> String {
+    let Some((intro, rest)) = text.split_once(CORE_END) else { return text.to_owned() };
+    let mut out = intro.to_owned();
+    out.push_str("## More detail (read when relevant)\n\n");
+    let lines: Vec<_> = rest.lines().collect();
+    let mut parents = Vec::new();
+    for (line, depth, link) in headings(rest) {
+        while parents.last().is_some_and(|&p| p >= depth) { parents.pop(); }
+        let indent = "  ".repeat(parents.len());
+        let title = lines[line].trim_start_matches('#').trim();
+        let size = section(rest, &link).map_or(0, |s| s.chars().count());
+        out.push_str(&format!("{indent}- `{name}#{link}` ({size} chars): {}\n", when_to_read(name, &link, title)));
+        parents.push(depth);
+    }
+    out.push_str(&format!("\nRead a listed section with the guide command, or `globberator guide {name}#full` for the entire page.\n"));
+    out
+}
+
+/// The index, a core or whole page, a section, or sections that mention some words.
 pub fn guide(topic: Option<&str>) -> anyhow::Result<String> {
     let Some(topic) = topic.map(str::trim).filter(|t| !t.is_empty()) else { return Ok(index()) };
     let (name, part) = topic.split_once('#').map_or((topic, None), |(n, p)| (n, Some(p)));
     let name = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".md");
     if let Some((_, _, text)) = pages().find(|p| p.0 == name) {
-        let Some(part) = part else { return Ok(if name == "start" { format!("{text}{}", start_index()) } else { text.to_string() }) };
+        let whole = || if name == "start" { format!("{text}{}", start_index()) } else { text.replace(CORE_END, "") };
+        let Some(part) = part else { return Ok(if name == "start" { whole() } else { core(name, text) }) };
+        if part == "full" { return Ok(whole()) }
         return section(text, &slug(part)).ok_or_else(|| anyhow::anyhow!("{name} has no section {part:?}. It has: {}", headings(text).iter().skip(1).map(|h| h.2.as_str()).collect::<Vec<_>>().join(", ")));
     }
     let found = search(topic);
@@ -267,4 +326,47 @@ mod tests {
         assert!(guide(Some("rows#nothing")).unwrap_err().to_string().contains("keep-overlapping"));
         assert!(guide(Some("zzzz")).is_err());
     }
+
+    #[test]
+    fn progressive_pages_keep_sections_and_explicit_full_view() {
+        for name in ["motion-fit", "motion-controls", "rig-controls", "sculpting"] {
+            let (_, _, text) = pages().find(|p| p.0 == name).unwrap();
+            let (intro, rest) = text.split_once(CORE_END).unwrap();
+            let short = guide(Some(name)).unwrap();
+            let full = guide(Some(&format!("{name}#full"))).unwrap();
+            assert_eq!(full, text.replace(CORE_END, ""));
+            assert!(short.starts_with(intro));
+            assert!(short.len() < full.len());
+            assert!(!short.contains(CORE_END) && !full.contains(CORE_END));
+            for (_, _, link) in headings(rest) {
+                let query = format!("{name}#{link}");
+                let selected = guide(Some(&query)).unwrap();
+                assert!(short.contains(&format!("`{query}` ({} chars)", selected.chars().count())), "{query}");
+                assert_eq!(selected, section(text, &link).unwrap());
+                assert!(!selected.contains(CORE_END));
+                assert_eq!(guide(Some(&format!("rust/docs/{name}.md#{link}"))).unwrap(), selected);
+                assert!(full.contains(selected.trim_end()));
+            }
+        }
+        assert_eq!(guide(Some("rows#full")).unwrap(), guide(Some("rows")).unwrap());
+        assert_eq!(guide(Some("start#full")).unwrap(), guide(Some("start")).unwrap());
+        assert!(guide(None).unwrap().contains("TOPIC#full"));
+        assert!(guide(Some("tug")).unwrap().contains("rig-controls#diffuse-skin-weights-over-the-surface"));
+        for (name, parent, child) in [
+            ("sculpting", "detailed-operations", "folds-and-rolls"),
+            ("motion-fit", "explicit-planted-contacts-metric-grounded-clips", "a-planted-support-across-a-periodic-seam"),
+            ("motion-controls", "reuse-a-clip", "checking-an-exported-joint-contract"),
+        ] {
+            let short = guide(Some(name)).unwrap();
+            let parent = format!("- `{name}#{parent}`");
+            let child = format!("  - `{name}#{child}`");
+            let parent_at = short.lines().position(|line| line.starts_with(&parent)).unwrap();
+            let child_at = short.lines().position(|line| line.starts_with(&child)).unwrap();
+            assert!(parent_at < child_at);
+        }
+        // This subsection's parent is already in the core, not in the list.
+        assert!(guide(Some("motion-fit")).unwrap().lines()
+            .any(|line| line.starts_with("- `motion-fit#noisy-observations-and-regularization`")));
+    }
+
 }

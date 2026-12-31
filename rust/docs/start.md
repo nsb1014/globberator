@@ -65,8 +65,8 @@ rebuild check also bypasses both stages.
 `globberator find "shoulder goes flat"` returns tools, runnable examples,
 costs, side effects and the guide to read. `--kind measure` or `--reads glb`
 narrows it. `globberator help motion mend` gives command options.
-`globberator guide` lists every page with its purpose; use
-`globberator guide TOPIC#SECTION` or search literal words such as
+`globberator guide` lists every page with its purpose; long pages show a core and section links. Use
+`globberator guide TOPIC#SECTION` for a section, `globberator guide TOPIC#full` for the whole page, or search literal words such as
 `globberator guide feathers`. Markdown links in these pages name guide topics.
 To steer a hand or foot along a path and to any reachable facing, animate
 a helper joint and [hold](holds.md) the limb to it with `turn: true`.

@@ -18,7 +18,9 @@ Every creature starts from `new`. It writes a short trunk with two stations, `r0
 limbs, parts or clips. Optionally select clips with `motion.include`. If omitted, as below, the recipe exports only the clips named in `motion.clips`; if neither is given, it exports no animation.
 
 Stations can bend the trunk sideways, roll its section or give each side its
-own extent, as [trunk frames](trunk-frames.md) describes. A recipe can also
+own extent, as [trunk frames](trunk-frames.md) describes. For a standing biped,
+see [upright mount directions](trunk-frames.md#an-upright-body) before placing
+limbs and the face. A recipe can also
 declare its own branched, mirrored or station-bound joints with limits, as
 [joint trees](skeleton.md) describes.
 

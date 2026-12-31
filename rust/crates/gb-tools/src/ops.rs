@@ -125,7 +125,7 @@ fn generator_card(id: &str) -> Option<Value> {
         "prims" => json!({
             "id": "prims", "generator": "built-in",
             "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature (horns, crests, ears, antennae, fins, spikes, jaws).",
-            "frame": "Part frame at the mount: x outward (for the left instance; mirrored for the right), y up, z forward. All coordinates are creature units in this frame.",
+            "frame": "Part frame at the mount: x outward (for the left instance; mirrored for the right), y local up, z along the trunk. These axes turn with the trunk by default; on a straight upright trunk y points back and z up. Set mount.frame to world for world-axis offsets and shapes (with orient native). All coordinates are creature units in this frame. See guide trunk-frames.",
             "placement": placement,
             "params": {
                 "offset": "[x, y, z]: moves the part frame from the mount",
@@ -210,7 +210,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "clearance": "gap kept from the head (default 0.006; false to skip)", "foldScale, trailingCurl, billowScale": "fold shape multipliers", "tone": "albedo"},
             "placement": {"on": "the profile_head uid"}, "source": "crates/gb-parts/src/ear.rs"}),
         "chain" => json!({"id": "chain", "generator": "built-in", "summary": "A jointed limb (leg, arm, wing, fin, tail): one bone and one rounded cone per segment, plus a terminal bone and optional tip.",
-            "frame": "limb frame at the mount: x outward (mirrored for the right side), y up, z forward",
+            "frame": "limb frame at the mount: x outward (mirrored for the right side), y local up, z along the trunk; axes turn with the trunk. On a straight upright trunk y points back and z up; mount.frame world keeps world-axis segment and offset directions. See guide trunk-frames.",
             "params": {
                 "uid, role": "the limb's id and what it does (foreleg, hindleg, arm, wing, fin, tail ...)",
                 "mount": "{bind: [station, station, t], theta, depth} on the spine",

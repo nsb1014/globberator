@@ -366,7 +366,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("forms#blend-shapes-without-a-ring", "parts.params.shapes.blend", "rings where shapes blend shape blending order reverse circular seam sharp waist narrow wide blend radius smooth union join"),
     ("clay-detail", "clay.detail", "blurry face lumpy fingers melted together webbed toes fused digits narrow gap more resolution finer clay small features lost voxel"),
     ("clay-detail#keep-an-empty-gap-between-flexing-parts", "clay.joinFloor", "fused fingers digit gap close surfaces smooth union blend distal join fillet root web attached shapes fuse"),
-    ("trunk-frames", "spine", "bend trunk curve body roll asymmetric flat belly cross section spine shape torso hump back caps taper"),
+    ("trunk-frames", "spine", "bend trunk curve body roll asymmetric flat belly cross section spine shape torso hump back caps taper upright biped standing mount directions vertical body frame theta"),
     ("creature-assembly", "limbs, parts", "add legs limbs body put together mount seat join parts how many legs mirror symmetry symmetrical symmetric both sides same left right"),
     ("limb-shape", "limbs", "muscular thigh haunch shoulder calf leg looks like a tube cylinder sausage paddle profile limb thickness tapers fatter base radii sections"),
     ("limb-shape#let-a-limb-or-a-head-flow-into-the-body", "limbs.rootBlend", "stuck on glued separate pieces cap knob lump at the join seam where a part meets smooth continuous flow into blend neck organic"),

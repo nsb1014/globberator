@@ -75,6 +75,69 @@ own middle. `rootOffset` and `offset` use the same axes: x outward, y up, z forw
 
 `rig edit --delta` moves along the world's axes, wherever the limb faces.
 
+## An upright body
+
+For a straight, unrolled trunk whose stations run from the hips upward to the
+head, the local section turns with the trunk. Recipe/world coordinates are
+still +X left, +Y up and +Z forward.
+
+| Field or axis | On this upright trunk |
+| --- | --- |
+| `theta: 0` | Left side (right on the mirrored instance) |
+| `theta: 90` | Back (-Z) |
+| `theta: -90` | Front (+Z) |
+| `h`, `dorsal`, `ventral` | Front-to-back depth: half-depth, back extent, front extent |
+| Local mount X, Y, Z | Outward, backward, upward |
+
+These directions assume no roll or sideways bend; inspect the actual frame if
+the trunk is curved. To hang limbs down or build a face pointing forward on an
+upright body, it is usually easier to put `"frame": "world"` inside each mount.
+This keeps segment and offset coordinates in world directions (the right
+instance still mirrors X). On a procedural part, use `"orient": "native"` to
+keep its shape axes too; seating modes deliberately turn it. The world frame
+does not change where `theta` and `depth` place the root on the local section.
+
+Save this small rest-pose blockout as `upright.json`. The arm pair extends
+outward and down, the leg pair descends, and a simple face sits on the front
+of the head. No walking motion or joint ranges are implied.
+
+```json
+{
+  "format": "globberator.recipe", "version": 1, "name": "upright",
+  "clay": {"voxel": 0.02},
+  "spine": [
+    {"id":"hips", "y":0.65, "z":0, "w":0.13, "h":0.10},
+    {"id":"chest", "y":1.05, "z":0, "w":0.18, "h":0.12},
+    {"id":"neck", "y":1.23, "z":0, "w":0.075, "h":0.075},
+    {"id":"head", "y":1.37, "z":0, "w":0.10, "h":0.10}
+  ],
+  "rig": {"spine":[
+    {"name":"pelvis","station":"hips"}, {"name":"chest","station":"chest"},
+    {"name":"neck","station":"neck"}, {"name":"head","station":"head"}
+  ]},
+  "body": {"part":"spine_body","params":{"caps":"round"}},
+  "limbs": [
+    {"uid":"arm","role":"arm","generator":"chain","mirror":true,
+     "mount":{"bind":["chest","neck",0.1],"theta":0,"depth":0.8,"frame":"world"},
+     "segments":[[0.20,-0.10,0],[0.12,-0.15,0]],"radii":[0.055,0.04,0.03]},
+    {"uid":"leg","role":"leg","generator":"chain","mirror":true,
+     "mount":{"bind":["hips","chest",0.03],"theta":0,"depth":0.7,"frame":"world"},
+     "segments":[[0.025,-0.28,0.03],[0,-0.28,-0.03]],"radii":[0.07,0.045,0.035],
+     "tip":{"part":"foot","forward":[0,0,1],"up":[0,1,0]}}
+  ],
+  "parts": [
+    {"uid":"face","part":"prims","orient":"native",
+     "mount":{"bind":["head","head",0],"theta":-90,"depth":0.8,"frame":"world"},
+     "params":{"shapes":[{"type":"ellipsoid","center":[0,0,0.02],"radii":[0.085,0.065,0.045]}]}}
+  ]
+}
+```
+
+```sh
+globberator try upright.json --views side,front,three_quarter
+globberator rig inspect upright.json --out upright-frames
+```
+
 ## Inspect the frame
 
 `rig inspect RECIPE --out DIR` draws `spine.png`: the clay from the front, side and top, with the

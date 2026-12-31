@@ -357,11 +357,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
         "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
     let looped = spec["loop"] == true;
     let mut compiled_ops = super::ops::compile_checked(rig, parents, name, spec, false, authored_length, looped)?;
-    // Preserve the existing authored/rest IK configuration while the
-    // unreachable automatic gait internals are retired separately.
-    let mut rig2 = rig.clone();
-    rig2.style.whole_body = Some(false);
-    let mut an = Animator::new(rig2);
+    let mut an = Animator::new(rig.clone());
     let pose_controls = !controls.is_empty();
     // Evaluate scalar pose controls with an internal action key, never the clip name.
     if pose_controls {

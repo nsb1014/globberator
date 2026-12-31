@@ -567,7 +567,7 @@ fn compare_contact_screens_on_exported_controls() {
         };
         v["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&v,&feet,period,duty,[0.,0.,stride],0.062,-0.045,true);
         let recipe = Recipe::from_value(v).unwrap();
-        let mut build = pipeline::build_asset(
+        let build = pipeline::build_asset(
             &recipe,
             &BuildOptions {
                 dense: true,
@@ -576,12 +576,23 @@ fn compare_contact_screens_on_exported_controls() {
         )
         .unwrap();
         if brisk {
-            // An actual authored fast export, carrying the historical explicit
-            // diagnostic contract. New authored clips do not classify gaits.
+            // Exercise the old explicit diagnostic on real authored motion.
+            // A finite written journey is not extrapolated past its final
+            // key, even when the pose loops; its late horizon is unknown.
             let mut legacy=GlbAsset::load(&build.glb).unwrap();
             legacy.glb.json["animations"][0]["extras"]["globberator"]["stabilityCriterion"]=json!("predictedCaptureRegion");
-            build.glb=legacy_motion::glb_bytes(&legacy);
-            let observed = measure(&build.glb, &recipe);
+            let explicit=measure(&legacy_motion::glb_bytes(&legacy),&recipe);
+            let support=&explicit["ground"]["support"];
+            assert_eq!(support["criterion"],"predictedCaptureRegion");
+            let samples=support["samples"].as_array().unwrap();
+            assert!(samples.iter().any(|s|s["horizonComplete"]==true&&s["marginM"].is_number()),"{support}");
+            let last=samples.last().unwrap();
+            assert!(last["horizonComplete"]==false&&last["marginM"].is_null(),"{last}");
+            // The same linear journey, expressed as historical in-place
+            // playback with its measured forward speed, can borrow next-lap
+            // footfalls. Keep the traveling build for the seeded screens.
+            legacy_motion::legacy_in_place(&mut legacy);
+            let observed = measure(&legacy_motion::glb_bytes(&legacy), &recipe);
             let support = &observed["ground"]["support"];
             assert_eq!(support["criterion"], "predictedCaptureRegion");
             let samples = support["samples"].as_array().unwrap();

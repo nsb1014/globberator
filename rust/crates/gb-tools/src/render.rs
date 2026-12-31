@@ -776,22 +776,27 @@ mod tests {
 
     #[test]
     fn clip_strip_above_threshold_matches_individual_stills() {
-        let recipe=Recipe::from_value(crate::bodies::walker("strip")).unwrap();
-        let src=Source::from_recipe_selected(&recipe,None,true,Some(&["walk".into()])).unwrap();
+        // A traveling clip's strip intentionally has a shared moving-bounds
+        // camera, unlike its individual stills. Test the in-place path here.
+        let mut raw=crate::bodies::walker("strip");
+        raw["motion"]["clips"]["swing"]=json!({"from":"rest","length":1.1,"loop":true,"ground":false,
+            "tracks":{"bone:fore_upper_L.rotation":[[0,0,0,0],[0.55,18,0,0],[1.1,0,0,0]]}});
+        let recipe=Recipe::from_value(raw).unwrap();
+        let src=Source::from_recipe_selected(&recipe,None,true,Some(&["swing".into()])).unwrap();
         let a=RenderArgs {width:1025,height:1024,frames:3,views:vec!["side".into()],
-            clip:Some("walk".into()),heat_bone:Some("fore_upper_L".into()),..Default::default()};
+            clip:Some("swing".into()),heat_bone:Some("fore_upper_L".into()),..Default::default()};
         let out=std::env::temp_dir().join(format!("gb-clip-strip-{}",std::process::id()));
         let report=render_views(&src,&out,&a,"").unwrap();
         let files=report["files"].as_array().unwrap();
         assert_eq!(files.len(),4);
         let mut tiles=vec![];
         for (i,f) in files[..3].iter().enumerate() {
-            let t=src.duration("walk").unwrap()*i as f64/3.;
-            let img=render_one(&src,"side",Some("walk"),t,&a).unwrap();
+            let t=src.duration("swing").unwrap()*i as f64/3.;
+            let img=render_one(&src,"side",Some("swing"),t,&a).unwrap();
             assert_eq!(gb_core::file_access::read(f.as_str().unwrap()).unwrap(),img.png());
-            tiles.push((format!("walk {t:.2}s"),img.downsample(2)));
+            tiles.push((format!("swing {t:.2}s"),img.downsample(2)));
         }
-        let want=contact_sheet(&tiles,3,Some("side / walk")).unwrap();
+        let want=contact_sheet(&tiles,3,Some("side / swing")).unwrap();
         assert_eq!(gb_core::file_access::read(files[3].as_str().unwrap()).unwrap(),want.png());
         gb_core::file_access::remove_dir_all(out).unwrap();
     }

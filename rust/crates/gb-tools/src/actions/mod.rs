@@ -297,9 +297,11 @@ fn apart(a: &str, b: &str) -> usize {
 
 /// For the engine itself, and not in the help. In particular, build's
 /// public --check is a switch, while keep's worker must be given a directory.
-const QUIET: [Arg; 2] = [
+const QUIET: [Arg; 3] = [
     num("ao-rays", "N", "ambient occlusion samples"),
     opt("check", "DIR", "kept version for its own worker"),
+    // Read solely to emit the migration error, not allowed by quiet_arg.
+    flag("root-motion", "removed automatic gait option"),
 ];
 fn quiet_arg(a: &Action, name: &str) -> Option<&'static Arg> {
     QUIET.iter().find(|x| name == x.name && match x.name {
@@ -601,6 +603,17 @@ mod tests {
                 for s in code.split(by).skip(1) { let o = s.split('"').next().unwrap(); assert!(known.contains(o), "--{o} is read and in no row"); }
             }
         }
+    }
+
+    #[test]
+    fn retired_root_motion_is_only_recognized_for_its_migration_error() {
+        for run in ["build r --out d --root-motion", "build r --out d --root-motion true",
+            "keep r --root-motion", "check r --root-motion"] {
+            assert_eq!(accept(&argv(run)).unwrap_err().to_string(), REMOVED_ROOT_MOTION, "{run}");
+        }
+        let (build, _) = action(&["build"]).unwrap();
+        assert!(option_arg(build, "root-motion").is_none());
+        assert!(!help(&["build"]).unwrap().contains("--root-motion"));
     }
 
     #[test]

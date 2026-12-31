@@ -78,6 +78,33 @@ fn findings<'a>(report: &'a Value, clip: &str) -> Vec<&'a Value> {
 
 fn tripod()->[(&'static str,f64);6] {[("hind_L",0.),("middle_R",0.),("fore_L",0.),("hind_R",0.5),("middle_L",0.5),("fore_R",0.5)]}
 
+// Serialization may turn a JSON 0.0 into a JSON 0. Compare every key and
+// element, treating numbers as values rather than their lexical encoding.
+fn same_json_numbers(a: &Value, b: &Value, path: &str) {
+    match (a,b) {
+        (Value::Object(a),Value::Object(b)) => {
+            assert_eq!(a.len(),b.len(),"{path}: different object fields");
+            for (key,value) in a {
+                let other=b.get(key).unwrap_or_else(|| panic!("{path}: missing {key}"));
+                same_json_numbers(value,other,&format!("{path}/{key}"));
+            }
+        }
+        (Value::Array(a),Value::Array(b)) => {
+            assert_eq!(a.len(),b.len(),"{path}: different array lengths");
+            for (i,(a,b)) in a.iter().zip(b).enumerate() {
+                same_json_numbers(a,b,&format!("{path}/{i}"));
+            }
+        }
+        (Value::Number(a),Value::Number(b)) => {
+            if a.is_f64() || b.is_f64() {
+                let (a,b)=(a.as_f64().unwrap(),b.as_f64().unwrap());
+                assert!((a-b).abs() <= 4.*f64::EPSILON*a.abs().max(b.abs()),"{path}: {a} != {b}");
+            } else { assert_eq!(a,b,"{path}"); }
+        }
+        _ => assert_eq!(a,b,"{path}"),
+    }
+}
+
 #[test]
 fn plan_discovery_and_bake_share_one_route() {
     let tmp = scratch("v7-route");
@@ -108,7 +135,7 @@ fn plan_discovery_and_bake_share_one_route() {
     assert_eq!(baked["engine"], "animator");
     assert_eq!(baked["dispatch"]["reason"],"authored tracks");
     assert_eq!(baked["dispatch"]["underlay"],trot["underlay"]);
-    assert_eq!(baked["dispatch"]["ops"],trot["ops"]);
+    same_json_numbers(&baked["dispatch"]["ops"],&trot["ops"],"/dispatch/ops");
     assert!((baked["duration"].as_f64().unwrap()-trot["duration"].as_f64().unwrap()).abs()<1e-8);
     // Four and six legs have their explicit authored routes, no role fallback.
     for (name,mut v) in [("four",bodies::walker("Four")),("six",authored_bodies::six_legs("Six"))]{
@@ -448,13 +475,15 @@ fn seeded_faults_name_the_chain_and_interval() {
     assert_eq!(knee["bone"], "middle_lower_L");
     let rest = knee["restDeg"].as_f64().unwrap();
     let clean=v["motion"]["clips"]["stride_short"].clone();
-    intent(&mut v,"fore_paw_L",json!({"translation":[[0,0],[0,0],[0,0.08]]}));
+    // Translate the whole planted leg for the slip fault. Moving only the
+    // terminal changes the geometric pastern angle as a second fault.
+    intent(&mut v,"fore_upper_L",json!({"translation":[[0,0],[0,0],[0,0.08]]}));
     v["rig"]["constraints"]["pelvis"]["translation"][2][1]=json!(0.45);
     // Keep every control's actual authored contact events and local pose.
     // Inject the slip/double travel into the reimported GLB, since a valid
     // authored plant should reject a deliberately broken trajectory.
     let mut slip=clean.clone();
-    slip["tracks"]["bone:fore_paw_L.translation"]=json!([[0,0,0,0],[1./1.2,0,0,0]]);
+    slip["tracks"]["bone:fore_upper_L.translation"]=json!([[0,0,0,0],[1./1.2,0,0,0]]);
     v["motion"]["clips"]["slip"]=slip;
     v["motion"]["clips"]["doubled"]=clean.clone();
     // An explicit illegal hinge override is still refused.
@@ -475,7 +504,7 @@ fn seeded_faults_name_the_chain_and_interval() {
     let corrupt = |root_motion: bool, name: &str| {
         let clean=game(&r,&tmp.join(name),root_motion);
         let slip=tmp.join(format!("{name}-slip.glb"));
-        patch_channel(&clean,&slip,"slip","fore_paw_L","translation",|v,n,_|{
+        patch_channel(&clean,&slip,"slip","fore_upper_L","translation",|v,n,_|{
             for k in 0..n{
                 let p=k as f32/(n-1)as f32;
                 v[k*3+2]+=0.08*((std::f32::consts::PI*p).sin()).powi(2);
@@ -651,7 +680,9 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     let mut g=v["motion"]["clips"]["stride_short"].clone();
     g["tracks"]["bone:pelvis.translation"] = json!([[0,0,-0.08,0],[0.2,0.018,-0.08,0],[0.6,-0.018,-0.08,0],[1./1.2,0,-0.08,0]]);
     g["tracks"]["bone:spine1.rotation"] = json!([[0,0,0,0],[0.2,0,8,0],[0.6,0,-8,0],[1./1.2,0,0,0]]);
-    v["limbs"][2]["dynamics"]=json!({"freq":2.5,"damping":0.3});
+    // The former default tail spring cap was 10°, explicitly choose it now.
+    let tail_limb=v["limbs"].as_array_mut().unwrap().iter_mut().find(|l| l["uid"]=="tail").unwrap();
+    tail_limb["dynamics"]=json!({"freq":2.5,"damping":0.3,"maxDeg":10.});
     v["motion"]["clips"]["stride_short"]=g.clone();
     let ops=g["ops"].as_array_mut().unwrap();
     ops.push(json!({"op":"lock","chain":"tail"}));
@@ -665,19 +696,57 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     let out = cli(&["build", r.to_str().unwrap(), "--out", tmp.join("b").to_str().unwrap(), "--lods", "3000", "--texture", "128"]).unwrap();
     let report = read_json(Path::new(out["report"].as_str().unwrap()));
     let clip = |n: &str| report["clips"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
-    let tail = |n: &str| clip(n)["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "tail").unwrap().clone();
-    // Free tail: bounded follow-through with the binding limit named.
-    let free = tail("stride_short");
-    let blend = free["blend"].as_f64().unwrap();
-    assert!(blend > 0. && blend <= 1. && free["peakDeg"].as_f64().unwrap() <= 30., "{free}");
-    assert!(free["limit"].is_string(), "{free}");
-    // Locked and op-driven tails: every bone blocked, with its owner, and no spring.
+    // Direct dynamics reports the measured swing, not an automatic gait
+    // blend or its binding limit. Compare every exported local tail turn
+    // against the very same authored poses with only dynamics disabled.
+    let free = clip("stride_short")["secondary"].as_array().unwrap().iter().find(|c| c["chain"] == "tail").unwrap().clone();
+    let peak=free["peakDeg"].as_f64().unwrap();
+    assert!(peak>0. && peak<=10. && peak<=30., "{free}");
+    if let Some(residual)=free.get("stillInside") {
+        assert!(residual["by"].as_f64().unwrap()>0. && (0. ..=1./1.2).contains(&residual["time"].as_f64().unwrap()),"{free}");
+    }
+    let glb=PathBuf::from(out["glb"].as_str().unwrap());
+    let mut off=v.clone();
+    off["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="tail").unwrap()["dynamics"]=json!(false);
+    let off_recipe=tmp.join("no-spring.json");
+    write_json(&off_recipe,&off);
+    let off_out=cli(&["build",off_recipe.to_str().unwrap(),"--out",tmp.join("no-spring").to_str().unwrap(),"--lods","3000","--texture","128"]).unwrap();
+    assert_eq!(off_out["validation"]["errors"],0);
+    let bare=PathBuf::from(off_out["glb"].as_str().unwrap());
+    let parents=glb_parents(&glb);
+    let bones=["tail_0","tail_1","tail_2","tail_3"];
+    let local=|w:&std::collections::BTreeMap<String,WorldPose>,bone:&str| {
+        let parent=parents[bone].as_ref().unwrap();
+        let dot=gb_core::math::dot;
+        w[bone].1.map(|axis| w[parent].1.map(|p| dot(axis,p)))
+    };
+    let deviation=|name:&str| {
+        let times=glb_clip_times(&glb,name);
+        assert_eq!(times,glb_clip_times(&bare,name));
+        let mut largest=0f64;
+        for t in times {
+            let a=glb_world_at(&glb,Some(name),t);
+            let b=glb_world_at(&bare,Some(name),t);
+            for bone in bones {
+                let (a,b)=(local(&a,bone),local(&b,bone));
+                let trace=a.into_iter().zip(b).map(|(x,y)| gb_core::math::dot(x,y)).sum::<f64>();
+                largest=largest.max(((trace-1.)/2.).clamp(-1.,1.).acos().to_degrees());
+            }
+        }
+        largest
+    };
+    let moved=deviation("stride_short");
+    assert!(moved>0. && moved<=10.01 && moved<=30. && (moved-peak).abs()<0.02,"exported free swing {moved}°, {free}");
+    // Locked and op-driven tails: all four spring links blocked by the
+    // requested owner, with no spring row and the identical exported pose.
     for (name, owner) in [("locked", "lock"), ("waved", "typed op")] {
-        let t = tail(name);
-        let blocked = t["blocked"].as_array().unwrap();
+        let t=clip(name);
+        let blocked:Vec<_>=t["secondaryLocked"].as_array().unwrap().iter().filter(|b|b["chain"]=="tail").collect();
         assert_eq!(blocked.len(), 4, "{t}");
-        assert!(blocked.iter().all(|b| b["owner"] == owner), "{t}");
-        assert_eq!(t["peakDeg"], 0, "{t}");
+        assert!(bones.iter().all(|bone| blocked.iter().any(|b|b["bone"].as_str()==Some(*bone) && b["owner"]==owner)), "{t}");
+        assert!(t["secondary"].as_array().unwrap().iter().all(|s|s["chain"]!="tail"),"{t}");
+        let moved=deviation(name);
+        assert!(moved<0.01,"{name}: unexpected spring motion {moved}°");
     }
     assert!(clip("locked")["ops"]["ops"].as_array().unwrap().iter().any(|o|o["bones"]==json!(["tail_0","tail_1","tail_2","tail_3","tail_tip"])));
 
@@ -690,8 +759,13 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
 fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
     let tmp = scratch("v7-diagnose");
     let seed = json!({"op": "set", "bone": "middle_lower", "value": 1, "region": {"along": [-0.25, 0.3], "within": 0.6, "edge": 0.0}});
-    let mut seeded = hexapod();
-    seeded["skin"] = json!({"paint": [seed.clone()]});
+    // Start with a genuinely sound weight distribution on the same moving
+    // six-legged control. The former raw skin already had a steep knee
+    // boundary; a deliberate hard seam must be the fault being diagnosed.
+    let mut sound_body=hexapod();
+    sound_body["skin"]=json!({"paint":[{"op":"smooth","bone":"middle_lower","iterations":80,"strength":1.0,"region":{"within":0.9}}]});
+    let mut seeded = sound_body.clone();
+    seeded["skin"]["paint"].as_array_mut().unwrap().push(seed.clone());
     let rs = tmp.join("seeded.json");
     write_json(&rs, &seeded);
     let base = game(&rs, &tmp.join("base"), false);
@@ -732,7 +806,7 @@ fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
     assert_eq!(d["control"]["bone"], "middle_lower");
     // The same knees without the seam are not blamed on their weights.
     let sound = tmp.join("sound.json");
-    write_json(&sound, &hexapod());
+    write_json(&sound, &sound_body);
     let s = diag(&game(&sound, &tmp.join("sound"), false), &sound, "d-sound", None);
     assert_ne!(s["likely"], "weights", "{}", s["indicators"]);
     // One reversible edit: the suggested smoothing stroke, then its removal.
@@ -761,7 +835,14 @@ fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
 fn six_leg_body_transfer_views_share_one_timeline() {
     let tmp = scratch("v7-body");
     let r = tmp.join("hexapod.json");
-    write_json(&r, &hexapod());
+    let mut v=hexapod();
+    let d=v["motion"]["clips"]["trot"]["length"].as_f64().unwrap();
+    // This particular control deliberately authors the carrier's rise/fall.
+    // Other authored support fixtures retain their original constant crouch.
+    v["motion"]["clips"]["trot"]["tracks"]["bone:pelvis.translation"]=json!({
+        "interpolation":"continuous","keys":[[0.,0.,-0.08,0.],[d*0.25,0.,-0.095,0.],
+            [d*0.5,0.,-0.08,0.],[d*0.75,0.,-0.095,0.],[d,0.,-0.08,0.]]});
+    write_json(&r, &v);
     let glb = game(&r, &tmp.join("b"), false);
     let out = tmp.join("inspect");
     let rep = cli(&["inspect", r.to_str().unwrap(), "--glb", glb.to_str().unwrap(), "--clips", "trot", "--out", out.to_str().unwrap()]).unwrap();
@@ -974,14 +1055,30 @@ fn turned_hexapod(yaw: f64) -> Value {
             }
         }
     }
+    let turn_row=|row:&mut Value| {
+        let(x,z)=(row[1].as_f64().unwrap(),row[3].as_f64().unwrap());
+        row[1]=json!(x*c+z*s);
+        row[3]=json!(-x*s+z*c);
+    };
     for clip in v["motion"]["clips"].as_object_mut().unwrap().values_mut(){
-        if let Some(rows)=clip["rootMotion"].as_array_mut() {
-            for row in rows {let(x,z)=(row[1].as_f64().unwrap(),row[3].as_f64().unwrap());row[1]=json!(x*c+z*s);row[3]=json!(-x*s+z*c);}
+        // Missing fields (idle has no root path/ops) must remain absent.
+        if let Some(rows)=clip.get_mut("rootMotion").and_then(Value::as_array_mut) {
+            for row in rows { turn_row(row); }
         }
-        if let Some(ops)=clip["ops"].as_array_mut(){
-            for op in ops {if let Some(rows)=op["at"].as_array_mut(){
-                for row in rows {if row.is_array(){let(x,z)=(row[1].as_f64().unwrap(),row[3].as_f64().unwrap());row[1]=json!(x*c+z*s);row[3]=json!(-x*s+z*c);}}
-            }}
+        if let Some(track)=clip.get_mut("tracks").and_then(|t|t.get_mut("bone:pelvis.translation")) {
+            let keys=if track.is_array(){Some(track)}else{track.get_mut("keys")};
+            if let Some(rows)=keys.and_then(Value::as_array_mut) { for row in rows { turn_row(row); } }
+        }
+        if let Some(ops)=clip.get_mut("ops").and_then(Value::as_array_mut){
+            for op in ops {
+                if let Some(rows)=op.get_mut("at").and_then(Value::as_array_mut){
+                    for row in rows {if row.is_array(){turn_row(row);}}
+                }
+                if let Some(point)=op.get_mut("point") {
+                    let p=gb_core::json::v3(point).unwrap();
+                    *point=json!([p[0]*c+p[2]*s,p[1],-p[0]*s+p[2]*c]);
+                }
+            }
         }
     }
     v
@@ -1463,8 +1560,12 @@ fn explicit_root_trajectory_exports_once_and_plays_in_world() {
         "curve":{"from":"rest","rootMotion":[[0,0,0,0,0],[0.5,0.3,0,0.6,15],[1,0.8,0,1.1,40],[1.5,1.4,0,1.4,80]],"ground":false}
     }});
     write_json(&recipe,&v);
-    let a=game(&recipe,&tmp.join("a"),false);
+    // Both builds are ordinary native exports of the authored path. The
+    // separate historical in-place tests intentionally rewrite baked metadata;
+    // a legacy conversion cannot be a native explicit-root control.
+    let a=game(&recipe,&tmp.join("a"),true);
     let b=game(&recipe,&tmp.join("b"),true);
+    assert_eq!(std::fs::read(&a).unwrap(),std::fs::read(&b).unwrap());
     for glb in [&a,&b] {
         let j=glb_json(glb);
         let meta=|name:&str| &j["animations"].as_array().unwrap().iter().find(|a|a["name"]==name).unwrap()["extras"]["globberator"];

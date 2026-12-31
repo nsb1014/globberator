@@ -143,6 +143,15 @@ fn feet_stay_planted_for_explicit_timing_on_unlike_support_rigs() {
             })).collect();
             let feet:Vec<_>=names.iter().map(|(f,p)|(f.as_str(),*p)).collect();
             let clip=authored_bodies::authored_cycle(&r,&feet,1./hz,0.65,[0.,0.,0.08],0.035,-0.06,true);
+            // A planted hold is a rest-frame sole point, not an ankle target
+            // shifted by the height of an unrelated contact. Keep one hold
+            // for every support; the exported gate below checks the actual feet.
+            let holds:Vec<_>=clip["ops"].as_array().unwrap().iter().filter(|o|o["op"]=="hold").collect();
+            assert_eq!(holds.len(),feet.len(),"{name}: {clip}");
+            for (foot,_) in &feet {
+                let hold=holds.iter().find(|o|o["limb"].as_str()==Some(*foot)).unwrap();
+                assert!(gb_core::json::v3(&hold["point"]).is_some(),"{name} {foot}: {hold}");
+            }
             r["motion"]=json!({"include":["walk"],"clips":{"walk":clip}});
             let (c,feet)=stance(r);
             assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");

@@ -81,7 +81,7 @@ impl Blend {
         let d=[a.duration,b.duration];
         ensure!(a.report["loop"]==b.report["loop"], "{at}: loop and one-shot endpoints differ; author a transition clip");
         for c in clips {
-            ensure!(c.report["holds"].as_array().is_none_or(|x|x.is_empty()) && c.glides.is_empty() && c.settle_pressure.is_empty() &&
+            ensure!(c.report["holds"].as_array().is_none_or(|x|x.is_empty()) && c.report["sourceSceneHolds"].is_null() && c.glides.is_empty() && c.settle_pressure.is_empty() &&
                 c.report["secondary"].as_array().is_none_or(|x|x.is_empty()) && c.report["missingIkRotationRequests"].is_null(),
                 "{at}: source {} uses solved holds, glides, settle pressure or secondary motion; blend direct motion before authoring those corrections",c.name);
         }

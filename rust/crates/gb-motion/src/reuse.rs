@@ -180,8 +180,22 @@ impl Copy {
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
         let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };
-        ensure!(from.report["authoredRootMotion"] != true || !j::arr(&from.report,"holds").iter().any(|h| h["holds"] == "scene"),
-            "{at}: copying scene-fixed holds over an explicit root journey needs reauthoring their world anchors; author the destination clip's holds");
+        // A floor hold was solved in the source bake. Copy the baked motion and
+        // journey, not the old world-space targets or their measured errors.
+        let source_scene_holds = if from.report["authoredRootMotion"] == true {
+            let rows: Vec<&Value> = j::arr(&from.report, "holds").iter().filter(|h| h["holds"] == "scene").collect();
+            if !rows.is_empty() {
+                let spans: Vec<_> = rows.iter().map(|h| carried(&pairs(&h["firmKeys"]), &keys, lasts, source_loops)).collect();
+                Some(json!({"sourceClip":from.name,"holds":rows,"mappedSourceFirmSpans":spans}))
+            } else {
+                from.report.get("sourceSceneHolds").cloned().map(|mut source| {
+                    let spans: Vec<_> = j::arr(&source, "mappedSourceFirmSpans").iter()
+                        .map(|h| carried(&pairs(h), &keys, lasts, source_loops)).collect();
+                    source["mappedSourceFirmSpans"] = json!(spans);
+                    source
+                })
+            }
+        } else { None };
         let mut clip = match self.even(lasts) {
             Some(x) => {
                 let mut c = from.clone();
@@ -211,7 +225,17 @@ impl Copy {
         let rate = (last - first) / duration;
         let mut notes = vec![];
         self.retell(&mut clip.report, from, &keys, looped, rate, &mut notes);
+        if source_scene_holds.is_some() {
+            let report = clip.report.as_object_mut().unwrap();
+            if let Some(rows) = report.get_mut("holds").and_then(Value::as_array_mut) {
+                rows.retain(|h| h["holds"] != "scene");
+                if rows.is_empty() { report.shift_remove("holds"); }
+            }
+            // Keep the original source's measured rows out of mirror's remapping.
+            report.shift_remove("sourceSceneHolds");
+        }
         if self.mirror { mirror(asset, &mut clip, &mut notes); }
+        if let Some(source) = source_scene_holds { clip.report["sourceSceneHolds"] = source; }
         // Unlike the destination pose labels, failed source-authoring requests
         // identify the actual source bake's joint indices, clip and clock.
         if let Some(requests)=from.report.get("missingIkRotationRequests") {
@@ -356,6 +380,11 @@ fn laps(a: f64, b: f64, lasts: f64, loops: bool) -> std::ops::RangeInclusive<i64
 fn moments(from: &Clip) -> Vec<f64> {
     let mut m: Vec<f64> = j::arr(&from.report, "events").iter().filter_map(|e| e["time"].as_f64()).collect();
     for h in j::arr(&from.report, "holds") { for k in j::arr(h, "firmKeys") { m.extend(j::nums(k)); } }
+    // Preserve the retimed source hold boundaries as sampling markers for
+    // copies of copies, without treating them as newly measured holds.
+    for h in j::arr(&from.report["sourceSceneHolds"], "mappedSourceFirmSpans") {
+        for k in h.as_array().into_iter().flatten() { m.extend(j::nums(k)); }
+    }
     m.sort_by(f64::total_cmp);
     m.dedup_by(|a, b| *a - *b < 1e-7);
     m

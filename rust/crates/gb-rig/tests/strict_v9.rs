@@ -61,10 +61,16 @@ fn dynamic_ids_are_valid_and_retired_controls_are_refused() {
 #[test]
 fn retired_schedule_names_its_escaped_clip_and_authored_migration() {
     let name = "old/~walk";
-    let recipe = json!({"motion":{"include":["idle"],"clips":{
-        "idle":{"from":"rest","length":1,"tracks":{}},
-        (name):{"supportSchedule":{"groups":[["foot.L"],["foot.R"]],"touchdownPhases":[0,0.5],"duty":0.7,"period":1,"stride":0.2}}}}});
-    let error=refuse(&Recipe(recipe)).unwrap_err();
+    // Recipe::load (the CLI entry path) validates before the rig's unknown-field pass.
+    // The CLI/MCP integration test in recipe_motion_numeric_entry.rs covers the
+    // same diagnostic through actual commands and verifies no output is built.
+    let mut recipe = json!({"format":gb_core::recipe::FORMAT,"version":gb_core::recipe::VERSION,
+        "body":{"part":"spine_body"},
+        "spine":[{"id":"a","z":0,"y":0.2,"w":0.1,"h":0.1},{"id":"b","z":0.3,"y":0.2,"w":0.1,"h":0.1}],
+        "motion":{"include":["idle"],"clips":{"idle":{"from":"rest","length":1,"tracks":{}}}}});
+    Recipe::from_value(recipe.clone()).unwrap();
+    recipe["motion"]["clips"][name]=json!({"supportSchedule":{"groups":[["foot.L"],["foot.R"]],"touchdownPhases":[0,0.5],"duty":0.7,"period":1,"stride":0.2}});
+    let error=Recipe::from_value(recipe).unwrap_err();
     let d=error.downcast_ref::<Diagnostic>().unwrap();
     assert_eq!(d.code,"motion.removedSupportSchedule");
     assert_eq!(d.id,name);

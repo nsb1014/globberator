@@ -75,7 +75,20 @@ fn walker() -> Value {
         "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
     });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
-    let clip=authored_bodies::authored_cycle(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
+    let mut clip=authored_bodies::authored_cycle(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
+    // Author the middle feet closer to the trunk. The stance anchors are
+    // fixed laterally; both passing poses come closer still. That route
+    // puts the mid shins into the ball while the other four paths stay as
+    // written. Keep the helper's fitted sole point, height and travel.
+    for op in clip["ops"].as_array_mut().unwrap() {
+        let sign=match op["id"].as_str() { Some("path_mid_L")=>1., Some("path_mid_R")=>-1., _=>continue };
+        for key in op["at"].as_array_mut().unwrap() {
+            let t=key[0].as_f64().unwrap();
+            let passing=if sign>0. {0.3} else {0.8};
+            let x=if (t-passing).abs()<1e-9 {0.25} else {0.30};
+            key[1]=json!(sign*x);
+        }
+    }
     r["motion"] = json!({"include":["walk"],"clips":{"walk":clip}});
     r
 }
@@ -196,7 +209,7 @@ fn a_walk_keeps_its_feet_and_its_other_legs() {
     let file = save(&dir, "r.json", &source);
     let out = dir.join("out");
     let report = clear(&file, "walk", &["--between", "mid,ball", "--gap", "0.004", "--out", out.to_str().unwrap()]).unwrap();
-    assert!(report["cleared"] == true, "{report}");
+    assert!(report["cleared"] == true && report["changed"] == true, "{report}");
     let (a, b) = (File::export(&source, "walk"), File::export(&common::read_json(&out.join("recipe.json")), "walk"));
     for side in ["L", "R"] {
         let leg = format!("mid_{side}");

@@ -46,23 +46,55 @@ pub fn authored_cycle(
     authored_cycle_on_asset(&asset,feet,length,duty,travel,lift,crouch,marked)
 }
 
+/// Match the solved hold point to the same grounded rest-frame sole that
+/// contact validation uses. A custom support can declare just heel and toe;
+/// its sole is then their XZ midpoint at the lower marker height. Do not
+/// confuse a terminal-host mesh proxy with an anatomical heel or toe.
+fn contact_point(asset: &gb_rig::Asset, foot: &str, terminal: &str) -> Option<[f64; 3]> {
+    let find = |kind: &str| {
+        let key = format!("{foot}.{kind}");
+        asset.contacts.iter().find(|(k, _)| k == &key).map(|(_, p)| *p)
+    };
+    if let Some(sole) = find("sole") { return Some(sole); }
+    if let (Some(heel), Some(toe)) = (find("heel"), find("toe")) {
+        return Some([(heel[0] + toe[0]) * 0.5, heel[1].min(toe[1]), (heel[2] + toe[2]) * 0.5]);
+    }
+    // Bare terminal-host proxy: select an actual sampled vertex at the
+    // reported minimum, never an invented heel/toe coordinate.
+    let row = &asset.report["fittedContacts"][foot];
+    if row["state"] != "measured" || row["source"] != "terminalHostProxy" { return None; }
+    let low = row["minimumSurfaceY"].as_f64()?;
+    let (_, limb) = asset.layout.limbs.iter().find(|(name, _)| name == foot)?;
+    let origin = asset.bone(terminal)?.rest;
+    let (bones, _) = gb_rig::asset::contact_diagnostic_bones(limb, &asset.bones, &asset.bone_index);
+    gb_rig::asset::contact_diagnostic_vertices(&asset.skin_index, &asset.skin_weight, &bones)
+        .into_iter()
+        .map(|v| [asset.positions[3*v] as f64, asset.positions[3*v+1] as f64, asset.positions[3*v+2] as f64])
+        .filter(|p| (p[1] - low).abs() <= 1e-9)
+        .min_by(|a,b| ((a[0]-origin[0]).hypot(a[2]-origin[2])).total_cmp(&((b[0]-origin[0]).hypot(b[2]-origin[2]))))
+}
+
 #[allow(dead_code)]
 pub fn authored_cycle_on_asset(asset: &gb_rig::Asset, feet: &[(&str,f64)], length: f64,duty:f64,travel:[f64;3],lift:f64,crouch:f64,marked:bool)->Value {
     let mut ops=vec![];
     for &(foot,phase) in feet {
         let terminal=asset.layout.limbs.iter().find(|(key,_)|key==foot).map(|(_,l)|l.bones.last().unwrap().as_str()).unwrap_or(foot);
         let origin=asset.bone(terminal).unwrap().rest;
-        let low=asset.contacts.iter().filter(|(key,_)|key==&format!("{foot}.heel")||key==&format!("{foot}.toe")||key==&format!("{foot}.sole"))
-            .map(|(_,p)|p[1]).fold(f64::INFINITY,f64::min);
-        let floor=if low.is_finite(){low}else{0.};
+        let contact=contact_point(asset,foot,terminal);
+        if contact.is_none() {
+            assert!(!marked, "{foot}: no resolved contact point for the marked authored control");
+            eprintln!("{foot}: no resolved contact point; retaining unmarked terminal path");
+        }
+        let point=contact.unwrap_or(origin);
+        let floor=contact.map_or(0.,|p| p[1]);
         let at=|u:f64| {
             let lap=(u-phase+1e-10).floor();
             let p=(u-phase-lap).max(0.);
             let swing=((p-duty)/(1.-duty)).clamp(0.,1.);
             let distance=lap+phase+duty*0.5+swing;
-            [origin[0]+distance*travel[0],
-             origin[1]-floor+distance*travel[1]+lift*(std::f64::consts::PI*swing).sin(),
-             origin[2]+distance*travel[2]]
+            [point[0]+distance*travel[0],
+             point[1]-floor+distance*travel[1]+lift*(std::f64::consts::PI*swing).sin(),
+             point[2]+distance*travel[2]]
         };
         let mut times=vec![0.,1.];
         for k in [-1.,0.,1.] {
@@ -73,8 +105,10 @@ pub fn authored_cycle_on_asset(asset: &gb_rig::Asset, feet: &[(&str,f64)], lengt
         times.sort_by(f64::total_cmp);
         times.dedup_by(|a,b|(*a-*b).abs()<1e-10);
         let path:Vec<_>=times.into_iter().map(|u|{let [x,y,z]=at(u);[u*length,x,y,z]}).collect();
-        ops.push(json!({"id":format!("path_{foot}"),"op":"hold","limb":foot,"to":"scene",
-            "turn":true,"end":length,"at":path}));
+        let mut hold=json!({"id":format!("path_{foot}"),"op":"hold","limb":foot,"to":"scene",
+            "turn":true,"end":length,"at":path});
+        if let Some(p)=contact { hold["point"]=json!(p); }
+        ops.push(hold);
         if marked {
             let release=(phase+duty).rem_euclid(1.);
             ops.push(json!({"id":format!("down_{foot}"),"op":"plant","limb":foot,"at":phase*length}));

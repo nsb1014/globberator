@@ -379,7 +379,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
         length
     } else { 1. };
     let looped = !neutral || spec["loop"] == true;
-    let compiled_ops = super::ops::compile_checked(rig, parents, name, spec, !neutral, authored_length, looped)?;
+    let mut compiled_ops = super::ops::compile_checked(rig, parents, name, spec, !neutral, authored_length, looped)?;
     let mut an = Animator::new(rig2);
     let controls = parse_tracks(&spec["tracks"]);
     let pose_controls = neutral && !controls.is_empty();
@@ -584,7 +584,14 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     }).unwrap_or_default();
     // A limb that a grip puts somewhere else is meant to be there, and not where a glide found it.
     let ungripped = (!glided.is_empty()).then(|| quats.clone());
-    // Grips last, so that nothing above moves them again.
+    // Grips last, so that nothing above moves them again. Use the actual
+    // scene displacement carried by this clip's baked root, not a separate
+    // estimate of travel; the local hold paths use zero lap displacement.
+    if looped {
+        if let Some(ops) = &mut compiled_ops {
+            super::hold::prepare_loop_paths(ops, sub(trans[frames][0], trans[0][0]));
+        }
+    }
     let felt = an.rig.felt.get(name).map_or(&[][..], |f| f);
     let solved = match &compiled_ops {
         Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt).with_context(|| format!("clip {name}"))?,

@@ -154,8 +154,11 @@ Give `at` rows of `[time, x, y, z]`, in the op's own time:
 
 - **It works with any `to`.** On skin, the grip stays on the surface between the rows. On a bone or the
   scene it goes from row to row in a smooth line.
-- **It eases out of the first row and into the last,** and passes the others without stopping.
-  `"ease": "linear"` keeps an even pace between rows.
+- **It eases out of the first row and into the last.** A hold and its path that span a whole looping
+  clip at full weight, without a ramp or explicit `ease`, instead continue smoothly across the
+  restart when the last point is the first (plus the baked root travel for `scene`).
+  A planted grip has a zero path tangent at the restart; unmatched ends keep their endpoint easing.
+  Explicit `"ease": "smooth"` keeps the endpoint ease; `"ease": "linear"` keeps an even pace between rows.
 - **With `turn`, or a carried bone,** the grip turns with the surface as it goes round it.
 - **`jumps`** in the report gives a time when the nearest skin moved much further than the path did,
   as across a hollow or round a sharp edge. Add rows closer to the skin there.

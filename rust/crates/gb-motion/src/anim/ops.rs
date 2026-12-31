@@ -809,7 +809,9 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     ensure!(!phase,"{path}: author a direct timed scene hold");
                     crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit)
                 }).transpose()?;
-                let at = r.get("at").filter(|_|target.is_none()).map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()))).transpose().with_context(|| format!("{path}.at"))?;
+                let periodic = looped && start == 0. && end >= full && weight == 1.
+                    && ramp == 0. && r.get("ease").is_none();
+                let at = r.get("at").filter(|_|target.is_none()).map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()), periodic)).transpose().with_context(|| format!("{path}.at"))?;
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };

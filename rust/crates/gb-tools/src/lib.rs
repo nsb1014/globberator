@@ -72,3 +72,5 @@ pub mod components;
 pub mod preview;
 mod seams;
 pub mod environment;
+
+mod build_cache;

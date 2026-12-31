@@ -238,7 +238,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         if let Some(rom) = rom { report["rom"] = rom; }
         if opts.checks.measures("pieces") && (report["connections"]["coverage"]["implied"]["status"] == "not run" || report["buriedCoverage"] == "not run") {
             let t = std::time::Instant::now();
-            let lods = if opts.dense { vec![] } else { geometry_lods(&asset, recipe, &clips, opts)?.0 };
+            let lods = if opts.dense { vec![] } else { geometry_lods(&asset, recipe, &clips, opts, &mut Value::Null)?.0 };
             let views = connection_views(&asset, &lods, opts.dense);
             anyhow::ensure!(report["pieceInputsSha256"].as_str().is_some_and(|h| h == crate::connections::inputs_key(&asset, recipe, &views, &clips)),
                 "pieces check unavailable: cannot reproduce the exact kept geometry and motion inputs; run check RECIPE --only pieces on a fresh export. Saved files are unchanged");
@@ -260,6 +260,8 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     let mut textures = BTreeMap::new();
     let mut texture_files = BTreeMap::new();
     let mut game_report = Value::Null;
+    let mut lod_cache = json!({"state":"bypass","reason":"dense build"});
+    let mut bake_cache = json!({"state":"bypass","reason":"dense or review build"});
     let mut lods_out = vec![];
     let (meshes, material, lods_summary) = if opts.dense {
         let m = gl::MeshData { name: name.clone(), positions: asset.positions.clone(), normals: asset.normals.clone(), colors: Some(asset.colors.clone()),
@@ -269,7 +271,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
          json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
     } else {
         let tl = std::time::Instant::now();
-        let (mut lods, atlas) = geometry_lods(&asset, recipe, &clips, opts)?;
+        let (mut lods, atlas) = geometry_lods(&asset, recipe, &clips, opts, &mut lod_cache)?;
         let mut split = vec![];
         if !review_geometry {
             for l in &mut lods {
@@ -288,7 +290,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
             let tb = std::time::Instant::now();
             let surface = bake::surfaces(&asset);
             let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-            let maps = bake::bake_maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut());
+            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.checks.wants("rebuild"), &mut bake_cache);
             let t_bake = tb.elapsed().as_millis() as u64;
             let tex = |kind: &str| format!("{name}_{kind}");
             let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
@@ -443,6 +445,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());
     report["clips"] = json!(clips.iter().map(|c| { let mut v = c.report.clone(); v["speedMetersPerSecond"] = json!(r(j::f(&c.report, "speed", 0.0) * s, 4)); v }).collect::<Vec<_>>());
     report["game"] = game_report;
+    report["timings"]["buildCache"] = json!({"lod":lod_cache,"bake":bake_cache});
     report["validation"] = validation;
     // add_sockets appends the engine's contact_KEY_heel/toe/patch markers
     // after skinned_bones. Their legacy names are part of the exported support
@@ -521,7 +524,7 @@ fn regions_of(asset: &gb_rig::Asset, source: Option<&[u32]>) -> Option<Vec<u16>>
 
 /// The exact geometry inputs used for exported LODs. A later explicit
 /// pieces check of a kept file can recreate them without textures or export.
-fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOptions) -> Result<(Vec<lod::Lod>, lod::Atlas)> {
+fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOptions, cache: &mut Value) -> Result<(Vec<lod::Lod>, lod::Atlas)> {
     let mut locked = locked_vertices(asset);
     // Preserve only the exact triangle used by each measured fixed skin grip.
     // No extra geometry or global budget change; use the existing LOD locks.
@@ -539,7 +542,7 @@ fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOpt
     let mixed = mixes(asset, clips);
     let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
         locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-    lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)
+    crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.checks.wants("rebuild"), cache)
 }
 
 fn connection_views<'a>(asset: &'a Asset, lods: &'a [lod::Lod], dense: bool) -> Vec<crate::connections::View<'a>> {

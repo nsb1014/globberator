@@ -34,6 +34,7 @@ pub fn legacy_in_place(glb:&mut gb_render::scene::GlbAsset) {
         m["heading"]=json!(delta[0].atan2(delta[2]).to_degrees());
         m.as_object_mut().unwrap().shift_remove("travel");
         m.as_object_mut().unwrap().shift_remove("travelTimes");
+        if let Some(p)=m.get_mut("jointMotionProvenance").and_then(|v|v.as_object_mut()){p.shift_remove("rootJourney");}
     }
 }
 

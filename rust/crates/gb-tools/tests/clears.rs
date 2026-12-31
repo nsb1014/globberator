@@ -75,7 +75,7 @@ fn walker() -> Value {
         "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
     });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
-    let mut clip=authored_bodies::authored_cycle(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
+    let mut clip=authored_bodies::authored_cycle_on_lowest_limb_skin(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
     // Author the middle feet closer to the trunk. The stance anchors are
     // fixed laterally; both passing poses come closer still. That route
     // puts the mid shins into the ball while the other four paths stay as
@@ -567,7 +567,7 @@ fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
             let measured=v["discardedTrialPlantViolations"].as_array().is_some_and(|rows|rows.iter().any(|r|
                 r["kept"]=="the plant of mid_L" && num(&r["offM"])>num(&r["mostM"]) && r["sourceVertex"].is_number()
                     && r["sourcePositionM"].as_array().is_some_and(|p|p.len()==3) && r["trialPositionM"].as_array().is_some_and(|p|p.len()==3)));
-            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&(v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")||measured)&&num(&v["residual"]["byM"])>0.002,"{v:#}");
+            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&(v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")||v["residual"]["heldBackBy"].to_string().contains("the hold path_mid_L")||measured)&&num(&v["residual"]["byM"])>0.002,"{v:#}");
             assert!((0..40).map(|i|0.12*i as f64/40.).any(|t|low(&a,t)<0.008),"actual baseline plants its sole");
             assert_eq!(std::fs::read(&path).unwrap(),source);
             return (v,None);

@@ -38,12 +38,42 @@ pub fn authored_cycle(
     geometry: &Value, feet: &[(&str, f64)], length: f64, duty: f64,
     travel: [f64;3], lift: f64, crouch: f64, marked: bool,
 ) -> Value {
+    let asset=fixture_rest_asset(geometry);
+    authored_cycle_on_asset(&asset,feet,length,duty,travel,lift,crouch,marked)
+}
+
+fn fixture_rest_asset(geometry: &Value) -> gb_rig::Asset {
     let mut rest = geometry.clone();
     rest["motion"] = json!({"clips":{}});
     rest["expectations"] = json!({});
     let recipe=gb_core::Recipe::from_value(rest).unwrap();
-    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
-    authored_cycle_on_asset(&asset,feet,length,duty,travel,lift,crouch,marked)
+    gb_rig::assemble(&recipe,&Default::default()).unwrap()
+}
+
+/// For the clearance control, keep the actual limb skin, not the fallback
+/// skeletal point that plant/release validate on a leg without a marked foot.
+#[allow(dead_code)]
+pub fn authored_cycle_on_lowest_limb_skin(
+    geometry: &Value, feet: &[(&str, f64)], length: f64, duty: f64,
+    travel: [f64;3], lift: f64, crouch: f64, marked: bool,
+) -> Value {
+    let asset=fixture_rest_asset(geometry);
+    authored_cycle_with_points(&asset,feet,length,duty,travel,lift,crouch,marked,lowest_limb_skin)
+}
+
+/// The clearance control uses the lowest vertex dominated by any of the
+/// limb's bones when no foot marker or terminal contact could be fitted.
+/// This is the reviewer-tested skin selection, not the plant-point fallback.
+fn lowest_limb_skin(asset: &gb_rig::Asset, foot: &str, terminal: &str) -> Option<[f64; 3]> {
+    let marker = |kind: &str| asset.contacts.iter().any(|(k, _)| k == &format!("{foot}.{kind}"));
+    if asset.report["fittedContacts"][foot]["state"] != "unavailable"
+        || marker("sole") || (marker("heel") && marker("toe")) {
+        return contact_point(asset, foot, terminal);
+    }
+    let (_, limb) = asset.layout.limbs.iter().find(|(name, _)| name == foot)?;
+    let bones: Vec<usize> = limb.bones.iter().filter_map(|b| asset.bone_index.get(b).copied()).collect();
+    return gb_rig::asset::contact_diagnostic_vertices(&asset.skin_index, &asset.skin_weight, &bones).into_iter()
+        .map(|v| [0,1,2].map(|k| asset.positions[3*v+k] as f64)).min_by(|a,b| a[1].total_cmp(&b[1]));
 }
 
 /// Match the solved hold point to the same grounded rest-frame sole that
@@ -62,6 +92,11 @@ fn contact_point(asset: &gb_rig::Asset, foot: &str, terminal: &str) -> Option<[f
     // Bare terminal-host proxy: select an actual sampled vertex at the
     // reported minimum, never an invented heel/toe coordinate.
     let row = &asset.report["fittedContacts"][foot];
+    if row["state"] == "unavailable" {
+        // No foot is marked or measured: the point that plant and release check.
+        let (_, limb) = asset.layout.limbs.iter().find(|(name, _)| name == foot)?;
+        return Some(gb_core::math::add(asset.bone(terminal)?.rest, [0., -limb.resolved["radii"].as_array()?.last()?.as_f64()?, 0.]));
+    }
     if row["state"] != "measured" || row["source"] != "terminalHostProxy" { return None; }
     let low = row["minimumSurfaceY"].as_f64()?;
     let (_, limb) = asset.layout.limbs.iter().find(|(name, _)| name == foot)?;
@@ -76,11 +111,18 @@ fn contact_point(asset: &gb_rig::Asset, foot: &str, terminal: &str) -> Option<[f
 
 #[allow(dead_code)]
 pub fn authored_cycle_on_asset(asset: &gb_rig::Asset, feet: &[(&str,f64)], length: f64,duty:f64,travel:[f64;3],lift:f64,crouch:f64,marked:bool)->Value {
+    authored_cycle_with_points(asset,feet,length,duty,travel,lift,crouch,marked,contact_point)
+}
+
+fn authored_cycle_with_points(
+    asset: &gb_rig::Asset, feet: &[(&str,f64)], length: f64,duty:f64,travel:[f64;3],lift:f64,crouch:f64,marked:bool,
+    resolve_point: fn(&gb_rig::Asset, &str, &str)->Option<[f64;3]>,
+)->Value {
     let mut ops=vec![];
     for &(foot,phase) in feet {
         let terminal=asset.layout.limbs.iter().find(|(key,_)|key==foot).map(|(_,l)|l.bones.last().unwrap().as_str()).unwrap_or(foot);
         let origin=asset.bone(terminal).unwrap().rest;
-        let contact=contact_point(asset,foot,terminal);
+        let contact=resolve_point(asset,foot,terminal);
         if contact.is_none() {
             assert!(!marked, "{foot}: no resolved contact point for the marked authored control");
             eprintln!("{foot}: no resolved contact point; retaining unmarked terminal path");

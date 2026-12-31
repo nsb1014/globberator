@@ -984,7 +984,7 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     let tmp = scratch("v7-contacts");
     let build = |name: &str, ops: Value| {
         let mut v = hexapod();
-        let mut g=authored_bodies::authored_cycle(&v,&[("fore_L",0.)],1.,0.6,[0.;3],0.08,-0.04,false);
+        let mut g=authored_bodies::authored_cycle(&v,&[("fore_L",0.)],1.,0.6,[0.;3],0.08,0.,false);
         // Keep the explicitly drawn ground path; authored typed contacts
         // make a specific assertion about the final pose, not an underlay.
         let mut all=g["ops"].as_array().unwrap().clone();

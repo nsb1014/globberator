@@ -275,7 +275,7 @@ fn source_floor_holds(b: &Built, source: &str, copy: &str) {
         "{copy}: source goals masquerade as active destination holds: {row}");
     let saved = &row["sourceSceneHolds"];
     assert_eq!(saved["sourceClip"], source, "{copy}");
-    assert_eq!(saved["holds"], json!(original), "{copy}: source measurements changed");
+    assert_eq!(saved["holds"], json!(original.iter().map(|h| &h["id"]).collect::<Vec<_>>()), "{copy}: source holds");
     let spans = saved["mappedSourceFirmSpans"].as_array().unwrap();
     assert_eq!(spans.len(), original.len(), "{copy}");
     let lasts = row["duration"].as_f64().unwrap();

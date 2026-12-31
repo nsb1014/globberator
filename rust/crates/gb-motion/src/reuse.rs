@@ -186,6 +186,7 @@ impl Copy {
             let rows: Vec<&Value> = j::arr(&from.report, "holds").iter().filter(|h| h["holds"] == "scene").collect();
             if !rows.is_empty() {
                 let spans: Vec<_> = rows.iter().map(|h| carried(&pairs(&h["firmKeys"]), &keys, lasts, source_loops)).collect();
+                let rows: Vec<&Value> = rows.iter().map(|h| &h["id"]).collect();
                 Some(json!({"sourceClip":from.name,"holds":rows,"mappedSourceFirmSpans":spans}))
             } else {
                 from.report.get("sourceSceneHolds").cloned().map(|mut source| {
@@ -349,7 +350,10 @@ fn carried(firm: &[(f64, f64)], keys: &[(f64, f64)], lasts: f64, loops: bool) ->
     let mut spans: Vec<[f64; 2]> = vec![];
     for w in keys.windows(2) {
         let ((t0, a), (t1, b)) = (w[0], w[1]);
-        for l in laps(a, b, lasts, loops) {
+        // In the order that this step meets them: a later lap comes first when it runs backwards.
+        let mut round: Vec<i64> = laps(a, b, lasts, loops).collect();
+        if b < a { round.reverse(); }
+        for l in round {
             for f in firm {
                 let (lo, hi) = (f.0 + l as f64 * lasts, f.1 + l as f64 * lasts);
                 // The part of this step the grip is firm for.

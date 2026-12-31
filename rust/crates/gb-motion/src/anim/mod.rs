@@ -8,6 +8,7 @@ mod drivers;
 pub mod drift;
 pub(crate) mod clearance;
 pub mod gait;
+pub mod mass;
 pub mod glide;
 pub(crate) mod hold;
 pub(crate) mod skin;

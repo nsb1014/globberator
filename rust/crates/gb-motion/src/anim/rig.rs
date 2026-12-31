@@ -194,7 +194,7 @@ pub struct AnimRig {
     pub parts: Vec<PartInfo>,
     pub limbs: Vec<LimbInfo>,
     pub whole_body: bool,
-    pub mass: super::gait::MassEstimate,
+    pub mass: super::mass::MassEstimate,
     pub requested_walk_speed: Option<f64>,
     pub meters_per_unit: f64,
     /// Metres per unit when the recipe says how big the creature is.
@@ -461,7 +461,7 @@ impl AnimRig {
                 jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
+        let mass = super::mass::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
         let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
             .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
         // Physical scale is a property of this asset, not a property of the

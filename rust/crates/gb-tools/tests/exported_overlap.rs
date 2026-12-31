@@ -74,7 +74,7 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
     assert!(hit["look"].as_str().unwrap().contains("body and fore_R overlap"));
     assert!(hit["look"].as_str().unwrap().contains("LOD0"));
     let measured=&first["diagnostics"]["clipping"]["clips"]["crossed"]["exportedReview"]["coverage"][0];
-    assert_eq!(measured["moments"],31);
+    assert_eq!(measured["times"].as_array().unwrap().len(),31);
     let saved=common::read_json(Path::new(first["report"].as_str().unwrap()));
     let full=flags(&saved,"crossed")[0];
     for field in ["witnesses","places","out","mesh","metric","group","crosses"] {

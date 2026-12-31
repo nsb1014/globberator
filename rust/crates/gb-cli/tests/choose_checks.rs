@@ -145,7 +145,7 @@ fn building_twice_is_only_on_request_and_never_remembered() {
     let listed = p.run(&["check", "--list"]).unwrap();
     assert!(listed["checks"]["bend"].is_string() && listed["checks"]["rebuild"].is_string(), "{listed}");
     assert!(listed.get("report").is_none(), "{listed}");
-    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "--only needs a value (a,b)"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
+    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "--only needs a value (a,b|all)"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
         let e = p.run(&[&["check", "r.json"], &args[..]].concat()).unwrap_err();
         assert!(e.contains(says), "{args:?}: {e}");
     }

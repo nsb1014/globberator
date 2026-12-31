@@ -1,40 +1,32 @@
 # Estimate the loads of water and air
 
-Optional `motion fluid` estimates pressure, buoyancy and missing external force on an authored free-motion clip. It never moves the body or generates swimming/flying motion.
+Optional `motion fluid` estimates pressure, buoyancy and missing force for free motion. It does not generate motion. Only uniform, full immersion is supported. Any grounded interval, including between keys, is refused. There is no waterline, partial immersion, wake, shielding, added mass or circulation.
 
 ```sh
 globberator motion fluid RECIPE --clip swim --medium water --in-place --velocity 0,0,1 --out fluid.json
-globberator motion fluid RECIPE --clip fly --medium air --in-place --velocity 0,0,3
-globberator motion fluid RECIPE --clip swim --medium water --in-place --flow 0,0,-0.3 --from 0.4 --to 0.8
 ```
-
-The whole body is immersed in a uniform medium. Grounded intervals, including between keys, are refused; select a free interval. There is no partial immersion, wake, shielding, added mass, waterline or circulation.
 
 ## Set the medium and the journey
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--medium water\|air` | required | illustrative densities 1000/1.225 kg/m³ |
-| `--density` | by medium | kg/m³; 0 disables loads |
-| `--normal`, `--tangent` | 1, 0.01 | dimensionless pressure/resistance coefficients, not measured animal constants |
-| `--flow X,Y,Z` | 0,0,0 | world medium velocity, m/s |
-| `--in-place` | off | replace recorded external journey, retain local bone tracks including translations |
-| `--velocity X,Y,Z` | 0,0,0 | explicit external body velocity (m/s), with in-place |
-| `--columns` | 120 | rest-volume measurement (20–400) |
-| `--from`, `--to` | whole clip | selected time interval in seconds |
-| `--voxel` | recipe | clay size in recipe units |
+- `--medium water|air` is required. Illustrative `--density` values are 1000 and 1.225 kg/m³ respectively; 0 disables loads.
+- `--normal` defaults to 1 and `--tangent` to 0.01. Both are dimensionless, not measured constants.
+- `--flow` gives world medium velocity in m/s (default 0,0,0).
+- `--in-place` replaces travel and turns, retaining local tracks. With it, `--velocity` explicitly gives body velocity in m/s (default 0,0,0). Nominal speed without a path requires explicit velocity; it is never added implicitly.
+- `--columns` defaults to 120 for rest volume (range 20–400). `--from` and `--to` select seconds in the clip (default whole clip). `--voxel` uses recipe units. Scale converts units to metres.
 
-Recorded world travel and turns are used unless replaced. For nominal speed without a recorded path supply explicit in-place velocity; speed is never silently added. The recipe scale determines metres.
+The solver uses midpoint posed skin including morphs, and endpoint centroid velocities. For area A, normal n, relative velocity v and tangent v_t, force is:
 
-Each selected interval uses midpoint posed skin (including morphs), and actual endpoint centroid velocities. For triangle area A, normal n, medium-relative velocity v and tangential component v_t, approximate force is normal `-.5*density*normal*A*dot(v,n)*abs(dot(v,n))*n` plus tangent `-.5*density*tangent*A*length(v_t)*v_t`. It works on either triangle side but can overcount overlapping/back panels; transverse pressure is **not measured lift**. Small lateral forces may be triangulation noise; compare finer clay and higher fps for rapid movement.
+`-.5*density*normal*A*dot(v,n)*abs(dot(v,n))*n - .5*density*tangent*A*length(v_t)*v_t`.
 
-Buoyancy uses density × 9.81 × disjoint closed rest volume ([rig mass](mass.md)), at each bone's moving volume centre. Unknown volume/mass or animated scale can leave buoyancy unavailable even with panel loads. It does not measure changing displaced volume.
+Both triangle sides are considered. Overlap and back panels may overcount. Transverse force is not measured lift; small lateral noise may improve with finer clay or a higher frame rate.
+
+Buoyancy is density × 9.81 × disjoint closed rest volume, at moving bone volume centres ([rig mass](mass.md)). Unknown volume or mass, or animated scale, may prevent buoyancy even when panel loads are available. Displaced volume does not change.
 
 ## Read it
 
-- `pressure`, `buoyancy`: signed time-weighted mean and peak world forces (N), torques (Nm), times, vectors and power (W). Pressure separates drag/transverse force; relative pressure power dissipates, but a current can supply body power.
-- `bones` and `regions`: alternative shares of the same panel loads, not additive. Bone rows also carry rest-volume buoyancy. `mass` reports kg, volume, column spread and uncertainties.
-- `meanUpwardWeightShare`: upward fluid force / weight when reliable.
-- `unaccounted`: extra signed translational force needed after gravity and estimated fluid force; central differences of adjacent interval COM velocities. Absent for incomplete mass/volume or insufficient intervals (including ends), not zero. No torque balance. Torque is about estimated COM or labeled vertex-average point.
+- `pressure`, `buoyancy`: signed time-weighted means, peaks and times in world newtons, newton-metres and watts. Pressure distinguishes drag and transverse force. Relative power dissipates, but a current can supply power.
+- `bones`, `regions`: alternative shares of panel loads, not additive. Bone rows include buoyancy. `mass` reports kg, volume, column spread and uncertainty.
+- `meanUpwardWeightShare`: upward fluid force divided by weight, when reliable.
+- `unaccounted`: extra translational force after gravity and fluid, using central differences of adjacent centre-of-mass velocities. This is absent, not zero, at endpoints, with insufficient intervals or if mass or volume is unknown. There is no torque balance; torque is about the estimated centre of mass or labeled vertex average.
 
-`--out FILE` saves all intervals and groups. Work is bounded by geometry and intervals: shorten the range or use coarser `--voxel`. The optional [swing bake](swing.md#optional-water-or-air-loads) uses frozen reference loads; neither is coupled fluid simulation.
+`--out FILE` retains all intervals and groups. [Swing](swing.md#optional-water-or-air-loads) uses frozen reference loads, not coupled fluid dynamics.

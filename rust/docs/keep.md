@@ -1,92 +1,32 @@
 # Keep a version
 
-`keep` freezes the recipe and build settings, writes one valid export and its
-contact sheet, and returns when those files are saved. It runs no checks unless
-you ask for them. Review the art and motion first.
+`globberator keep RECIPE.json --check ground,overlap --wait` freezes the recipe, settings, valid export and contact sheet. **No checks run by default.** See `globberator help keep` and `globberator help kept` for options.
 
-```sh
-globberator keep RECIPE.json --note "longer ears"
-globberator keep RECIPE.json --check ground,overlap --wait
-globberator kept RECIPE.json
-globberator kept RECIPE.json --id 0002 --reject --note "ears too long"
-globberator kept RECIPE.json --id 0001 --restore
-globberator kept RECIPE.json --deliver out --brief "a shy fox"
-```
+- `artifactReady`: files are valid and hashes match. `finished`: ready and not rejected. Invalid, damaged or interrupted exports are refused.
+- `check` can be not run, pending, partial, passed, failed, error, interrupted or stale. Named checks may run asynchronously unless `--wait` is set. Their results belong to the saved hash, not the live recipe.
+- With the same recipe, settings and reference lock, an added diagnostic uses the same version without another export. Cached evidence may be reused. Omitted checks stay omitted. Pieces reconstructs exact geometry and motion inputs, verifies them against the kept report and does not bake, export or edit. It reports unavailable if reproduction fails.
+- `checks`, `notRun`, `failures` and `pass` disclose run, reused, inapplicable or omitted checks, including untested limits. Null pass is not a pass. Failed diagnostics do not block valid delivery. Only the user may `--override --note "why"`.
+- `files.report` is the immutable build report. `files.checkReport` holds evidence. `changes` compares complete checks only. Old engine evidence is stale.
+- Restore writes the exact saved recipe back, saving the replaced recipe in `kept/fox/replaced`, without building.
 
-- **`artifactReady`** means the saved files are valid and their hashes still
-  match. **`finished`** means ready to deliver and not rejected. A damaged,
-  interrupted or invalid export cannot be delivered.
-- **`check`** is `not run`, `pending`, `partial`, `passed`, `failed`,
-  `error`, `interrupted` or `stale`. Choose named diagnostics for a question;
-  they may run behind you unless you use `--wait`. Their result belongs to
-  the saved GLB's hash, not to the live recipe.
-- Asking for another diagnostic with the same recipe, build settings and
-  reference lock adds evidence to the same version, without another export.
-  Check results already known for that input may be reused. Nothing silently
-  fills in omitted checks. The optional `pieces` check reconstructs the exact
-  geometry and motion inputs for implied connections and fully hidden pieces,
-  verifies them against the kept report, and does not bake, export or change
-  the saved files. If those inputs cannot be reproduced, it reports that the
-  check is unavailable rather than judging a different geometry.
-- **`checks`**, **`notRun`**, **`failures`** and **`pass`** disclose which
-  checks ran, reused results, were not applicable or were not run, including
-  untested authored limits. `pass:null` is not a pass. Failed diagnostics do
-  not prevent delivery of valid files. User acceptance notes are optional;
-  only the user can use `--override --note "why"`.
-- **`files.report`** is the immutable build report. Named check evidence
-  is in `files.checkReport`; **`changes`** compares earlier evidence only
-  when both checks are complete. Old-engine evidence is stale, not trusted.
-- **`--restore`** writes the saved recipe back byte for byte and builds nothing.
-  The replaced recipe is saved in `kept/fox/replaced`.
-
-Versions of `fox.json` go in `kept/fox/0001`, `0002` and so on beside it, or in
-`--out DIR`. Pass the same `--out` and build settings when requesting another
-check. Each recipe has its own history. Moving the whole project keeps it.
-Versions kept before this immutable-export format must be kept again.
+For `fox.json`, versions are in `kept/fox/0001` and so on, or `--out DIR`. Use the same settings and output folder for extra checks. Recipe history moves with the project. Keep pre-immutable versions again.
 
 ## References and standards
 
-- **`--references FILE`** compares this saved export with a
-  [reference manifest or lock](reference-compare.md). The lock is remembered
-  in later versions, but those are not compared unless you request it again.
-  Give the saved lock explicitly to reuse its fit, or `none` to let go.
-  Required comparison failures are disclosed, not automatic delivery refusals.
-- **`--standard NAME`** draws an explicitly requested
-  [project standard](project-standards.md). A project's active choice can be
-  recorded without drawing it. `--standard none` leaves it out.
+`--references` accepts a [manifest or lock](reference-compare.md). The lock is remembered but compared only when requested. Give the saved lock to reuse its fit, or `none` to release it. Required comparison failures are disclosed, not refused delivery.
+
+`--standard NAME` draws an explicit [standard](project-standards.md). An active choice can be recorded without drawing; `none` omits it.
 
 ## Deliver
 
-`kept RECIPE --deliver DIR` copies the exact saved files into a new folder. It
-builds and checks nothing. It also records `review.mp4`, with each clip at its
-real speed. `delivery.json` lists the files and SHA-256 hashes, the version,
-brief, diagnostics and untested declarations. Check failures stay visible.
+`globberator kept RECIPE --deliver DIR` copies the exact valid, nonrejected version matching the live recipe or named by `--id` into a new folder. No build or check.
 
-- It delivers the version matching the live recipe, or the one named with
-  `--id`. It must be ready and not rejected.
-- `--seconds` sets minimum clip playback length (3 seconds by default).
-  `--view` picks the camera.
-- The film needs ffmpeg. `--no-video` leaves it out.
+`delivery.json` lists version, brief, files, SHA-256 hashes, diagnostics, untested items and failures. `review.mp4` plays clips at real speed, with minimum clip duration set by `--seconds` (default 3 seconds) and camera by `--view`. It needs ffmpeg; `--no-video` skips it.
 
 ## Compare any two checks
 
-```sh
-globberator check NEW.json --out new --against old
-```
+`globberator check NEW.json --out new --against old` (old is a folder or report JSON).
 
-`old` is the folder or `*.report.json` of an earlier `check`. The result has:
+`flags.new` and `flags.worse` are worst first; `was` is the earlier finding. `flags.cleared` lists gone findings. `gates` lists new, remaining or fixed failures. `meshes`, `clips` and `skeletonChanged` describe differences; `same` means unchanged.
 
-| Field | Holds |
-| --- | --- |
-| `flags.new` and `flags.worse` | Findings to look at, worst first. `was` gives the earlier one |
-| `flags.cleared` | Findings that are gone |
-| `gates` | Checks that newly fail, still fail or are fixed |
-| `meshes`, `clips` and `skeletonChanged` | Which exported parts differ |
-| `same` | True when nothing differs |
-
-A finding counts as worse when its severity rises or it grows by more than a
-tenth. A change to the skeleton can change every clip, because clips are stored
-relative to it. Bones are compared by name, so a new parent or skin binding shows
-up even when nothing has moved, and renumbered bones do not.
-
-`pieces` includes a proportion the recipe marks as required; a missed proportion fails that diagnostic.
+Worse means higher severity or an increase of more than 10%. Skeleton edits may change every relative clip. Bone names, parents and bindings are compared; renumbering is ignored. Pieces fails missed required proportions.

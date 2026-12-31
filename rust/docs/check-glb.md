@@ -1,65 +1,18 @@
 # Check a GLB without its recipe
 
-`check --glb` runs every check that needs only the file. Use it on an export
-edited in Blender, or on a model from another tool.
-
-```sh
-globberator check --glb creature.glb
-globberator check --glb creature.glb --clips idle,walk --out checks
-```
-
-`--clips` names clips the file must hold. `--out` also saves the result as
-`NAME.check.json`. The file is never changed.
+`globberator check --glb creature.glb --clips idle,walk --out checks` runs all file-only checks without editing the GLB. It requires the named clips and saves `NAME.check.json` when `--out` is set. See `globberator help check`.
 
 ## Read the result
 
-- **`pass` and `gates`** cover the file's structure, its loop endpoints (not smooth playback), planted feet and
-  ground contact, and pieces that have come loose.
-- **`findings`** are things to look at. They don't fail the check.
-- **`skipped`** lists what needs the recipe, such as clipping between body
-  parts and range-of-motion sweeps.
-- **`jointLimitContract`** checks exported local rotation, translation and
-  scale against frozen joint ranges at keys, midpoints and held endpoints.
-  Malformed contracts or out-of-range motion fail. An absent contract is
-  `unmeasured` and skipped, not proof of compliance; native surface coverage
-  may be `partial` (see clip rows).
-- **`undeclaredClips`, `partlyDeclaredClips` and `unplayedClips`** list clips the
-  checks could not fully judge.
-
-A file that isn't valid glTF fails on that alone. Its other checks are listed
-under `skipped` until you fix the errors under `validation`.
-
-For a file this engine exported, the shared checks give the same results as
-`check` on its recipe, when `--clips` names the clips the recipe expects.
+- `pass` and `gates` cover structure, loop endpoints, planted feet, floor contact and loose pieces. `findings` are advisory. `skipped` lists checks that need a recipe, such as part clipping and joint-range sweeps.
+- Invalid glTF fails. Other checks wait until the `validation` errors are fixed. Shared checks on native GLBs agree with recipe checks when the required clips match.
+- `jointLimitContract` compares local rotation, translation and scale against frozen ranges at keys, midpoints and held endpoints. Malformed contracts and out-of-range values fail. An absent contract is unmeasured and skipped. Native surface coverage may be partial.
+- `undeclaredClips`, `partlyDeclaredClips` and `unplayedClips` identify clips not fully judged.
 
 ## What counts as a failure
 
-Beyond structural validity, physical checks are held to what the file declares. Our exports record which clips
-loop, which stand on the ground and how coarse the clay was, so a clip that
-breaks its loop or sinks fails.
-
-Files from other tools rarely say any of that. A death clip should not loop, and
-a swimmer may go below zero. For those clips the same measurements appear under
-`findings`. The same goes for loose pieces when the file does not record its
-clay size, which includes exports made before this command existed.
-
-A clip that says only whether it loops, or only whether it stands on the ground,
-is held to that half. The other half appears under `findings`.
-
-Units are read as meters. Morph targets are measured at the weights the file sets.
-
-One of our own hand-made clips that never said whether it stands on the ground is marked
-`groundAssumed`. Its measurements are in the gate's detail and don't fail it.
+Checks enforce declared loop, ground and clay-size intent only. Unknown intent, including on older exports, is advisory. A partial declaration enforces only the declared half. Native `groundAssumed` measurements do not fail. Units are metres. Morphs use the file's weights.
 
 ## What is refused
 
-The check stops, and says how to export again, when it would misread the file:
-
-- compression, quantized positions or another required extension that changes
-  the shape
-- data stored outside the GLB
-- more than four bone weights per vertex
-- points, lines or triangle strips, or GPU instancing
-
-Morph targets are played. A clip that cannot be played, for example one that moves targets
-its mesh does not have, is listed under `unplayedClips` with the reason. If `--clips` names it, the check fails.
+Compression, quantized positions, required shape-changing extensions, external data, more than four weights per vertex, points, lines, strips and instancing are refused with re-export guidance. Morphs play. Unplayable clips (for example, absent animated mesh targets) have reasons listed and fail if required.

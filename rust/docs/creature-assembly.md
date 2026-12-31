@@ -1,12 +1,8 @@
 # Assemble and inspect a creature
 
-Choose an axial trunk, radial core or [custom joint tree](skeleton.md) for the intended anatomy.
-Compose its skin, joints and attachments; use sockets or trunk mounts to place limbs and parts.
-
 ## Choose a body and limbs
 
-An axial recipe uses a spine and optional `spine_body` or `profile_body`.
-For a star, jelly or disc, omit the spine and use `radial_body`. Author its shapes and arm count; the generator places arm-end sockets on the core.
+Axial recipes use a spine with optional `spine_body` or `profile_body`. `radial_body` omits the spine and creates arm-end sockets.
 
 ```json
 {"format":"globberator.recipe","name":"star",
@@ -20,52 +16,31 @@ For a star, jelly or disc, omit the spine and use `radial_body`. Author its shap
  "motion":{"clips":{"still":{"length":1,"tracks":{}}}}}
 ```
 
-- `arms` is 2 to 64, evenly spaced. Arm 0 faces forward. With two arms they
-  face left and right.
-- Sockets and bones are `arm_0`, `arm_1` and so on. `armName` renames them.
-- `rigid: true` keeps the body on one bone.
-- Declare motion on the actual core hierarchy. No action is inferred from its shape.
-
-Use `describe RECIPE` for positions and owners. Set `mount.socket` on an
-attached limb or part. Use `mirror:false` for a single site. Attached chains follow their declared hierarchy. Axial support coordination requires a spine.
-
-Limbs are joint chains: `segments`, `radii` and an optional
-[tip](tips-and-hinges.md). An explicit `tip:null` removes the tip.
+`arms` creates 2–64 evenly spaced arms. Arm 0 faces forward, except with two arms, which face left and right. Sockets and bones use names such as arm_0; `armName` overrides them. `rigid:true` keeps one bone. No action is inferred; axial supports need a spine. `describe RECIPE` reports positions and owners. `mount.socket` attaches a part or limb; `mirror:false` selects one site. A chain follows its hierarchy and has `segments`, `radii` and `tip`. A null [tip](tips-and-hinges.md) removes it.
 
 ## Try a change on both sides
 
-For an existing mirrored limb, a tip swap is one optional topology edit:
-
-```sh
-globberator rig resolve walker.json
-```
-
-Copy the returned `revision` into `REVISION`:
+`globberator rig resolve walker.json` → revision, then:
 
 ```sh
 globberator rig resolve walker.json --limb fore --tip hoof --revision REVISION --out hoof.json
 ```
 
-Omit `--out` to preview changes on both sides. `--tip` also takes a JSON file with
-[your own shapes](tips-and-hinges.md). Review changed bones, contacts and affected clips.
-See [topology edits](topology-edits.md) for larger changes or stale tracks and
-[explicit support coordination](walks.md#coordinate-a-walk-to-the-body) for support schedules.
+Omit `--out` to preview both sides. `--tip TIP.json` uses custom shapes. [Topology edits](topology-edits.md), [support schedules](walks.md#coordinate-a-walk-to-the-body).
 
 ## Seat a part on the surface
 
-Add `orient` to a `prims` part to stand it on the clay. Its y axis then grows
-out of the surface.
+For `orient` on a prims part, Y points outward and Z depends on the mode:
 
-| `orient` | Its z axis |
+| mode | z |
 | --- | --- |
-| `surface` | Along the body |
-| `face` | Kept up |
-| `forward` | Out of the surface |
-| `native` | The mount's own axes |
-| `flush` | Along the body, following the real slope of the clay |
+| surface | body direction |
+| face | up |
+| forward | outward |
+| native | mount axes |
+| flush | body direction following actual clay slope |
 
-`inset` sinks it by a depth in recipe units. `describe --examples` has a horn,
-an ear and a hinged jaw to start from.
+`inset` sets sink depth in recipe units. `describe --examples` provides horn, ear and hinged-jaw examples.
 
 ## See how a part sits in its host
 
@@ -73,16 +48,6 @@ an ear and a hinged jaw to start from.
 globberator mount review RECIPE UID[,UID...] --out DIR [--plane x=0.0] [--voxel V]
 ```
 
-It reports two things for each part:
-
-- **`seating`:** how much of the part is sunk in (`seatedAreaFraction`), and how deep. Only a part
-  with a shell of its own (`"surface": "independent"`) has these. Change it with `inset`.
-- **`tip`:** where the part points, as an angle from the host's surface, above the ground and
-  away from the middle, in degrees. Change it with `params.pitch`. For a part fused with the
-  clay the first angle is rough.
-
-`section_PLANE.png` is a cut through the seat, with the host in grey, the sunk part in blue and
-the rest in orange. Change one thing, run it again and compare.
-
-After an edit to the host, look at `changedAttachments` in the preview. It lists the parts whose
-seat moved.
+- `seating` reports seatedAreaFraction and depth for independent shells only; adjust inset.
+- `tip` reports angles to the surface, ground and midline in degrees; adjust params.pitch. The fused surface angle is approximate.
+- `section_PLANE.png` shows the host in grey, sunk part in blue and remainder in orange. Preview `changedAttachments` lists seats moved by a host edit.

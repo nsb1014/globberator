@@ -1,121 +1,53 @@
 # Typed motion ops
 
-Write a movement as a few named moves on limbs, chains and bones. For optional explicit support coordination, see
-[gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
-
-`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `tracks` or an explicitly authored `supportSchedule`.
-The time units depend on the clip:
-
-- On a clip with a `supportSchedule`, times are cycle phase from 0 to 1.
-- On a clip authored from tracks or ops, times are in seconds.
-
-Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
+A clip's `ops` list uses its length in seconds for direct-rest motion, or phase from 0 to 1 for a supportSchedule. Angles are degrees and rest positions use recipe coordinates: X lateral, Y up, Z forward. See [tracks](motion-controls.md).
 
 ## Common keys
 
-| Key | Meaning |
-| --- | --- |
-| `id` | A name for conflicts, dependencies and events. Defaults to `opN`. |
-| `start`, `end`, `ramp` | The active window and the fade-in and fade-out at its ends. |
-| `ease` | `smooth` (default) or `linear` ramps. |
-| `weight` | Scales the op (0–1). |
-| `blend` | `exclusive` (default), `add` or `override`. |
-| `priority` | Which override wins. |
-| `after` | Op ids that must end before this op starts. Cycles are rejected. |
+- `id` names an op for conflicts, dependencies and events (default opN).
+- `start` and `end` define its active window. `ramp` fades both ends. `ease` is smooth by default or linear.
+- `weight` is 0–1. `blend` is exclusive by default, add or override. `priority` chooses the winning override.
+- `after` names op IDs that must end first. Cycles are refused.
 
-How the blends combine:
-
-- Exclusive and add ops compose on top of the underlying authored pose's rotation.
-- An override replaces the underlying authored pose's rotation of the bone over its envelope, so its angles count from the rest pose.
-- Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. Raw `bone:NAME.rotation` tracks count too.
+Exclusive and add compose on underlying rotation. Override replaces it with rest-relative motion over the envelope. Overlapping writes, including raw rotation tracks, require add or a strictly higher-priority override.
 
 ## Axes and chains
 
-- `chain` takes:
-  - a limb key (`fore_L`) or uid (`fore`, both sides);
-  - `spine` or `tail`;
-  - `bone:NAME`.
-- `axis` takes:
-  - `x`, `y`, `z`, `pitch`, `yaw` or `roll`;
-  - `bend`, `side` or `twist`, which resolve per bone from the rig;
-  - a vector.
-- A uid mirrors world axes on the right side.
+`chain` accepts a limb key, UID (both sides), spine, tail or bone:NAME. `axis` accepts x, y, z, pitch, yaw, roll, a vector, or bend, side and twist resolved per bone. A UID mirrors world axes on the right.
 
 ## Op kinds
 
 | Op | Keys | Effect |
-| --- | --- | --- |
-| `oscillate` | `chain axis amp bias cycles\|period phase` | Sinusoidal rotation. Use a whole number of cycles on a loop, or `motion.loopSeam` warns. |
-| `wave` | `+ wavelength growth` | A travelling wave down the chain. `wavelength` is in chain lengths. `growth` scales the amplitude toward the tip. |
-| `twist` | `chain angle distribution` | Roll about each bone's length, spread `even`, toward the `root` or toward the `tip`; does not preserve world endpoint position or orientation by itself. |
-| `reach` | `limb target iterations` | Hinge-limited CCD toward a rest-frame point. The residual is reported as a clamp. |
-| `track` | `bone target aim maxDeg` | Aims a bone at a point. A request past `maxDeg` is clamped and reported. |
-| `grip`, `compress`, `extend` | `limb amount unlimitedDeg` | Drives each bend joint toward its limit: the far limit, the larger-magnitude limit, or straight. Joints with no limit use `unlimitedDeg` and are reported. |
-| `follow` | `chain source bone delay gain` | Delayed, damped copy of another op down a chain: bounded follow-through. |
-| `swing` | `limb lift` | Lifts a limb through its bend joints. Its `footup` and `footdown` appear in the op report; the clip's footfall events come from the measured stance. |
-| `plant`, `release` | `limb` | Contact checks, not a solver. Each limb's events must alternate. See [typed contacts](#typed-contacts). |
-| `balance` | `swings amount chain` | Leans the spine away from the lifted side during the named swings. |
-| `lock` | `chain` | Writes nothing. Keeps the chain, and the bones above it, free of secondary motion. |
-| `along` | `chain path` or `keys`, `repeat cycles` | Lays a chain on a drawn curve. See [follow a curve](#follow-a-curve). |
-| `hold` | `limb` or `bone`, `to at point turn` | Steers a grip, including a timed position and reachable facing via a [helper joint](holds.md#steer-position-and-facing-with-a-helper-joint). |
-| `settle` | `on press tilt` | Lowers the whole body until its pads rest on the ground. See [resting a body](pads.md). |
+|---|---|---|
+| oscillate | chain axis amp bias cycles\|period phase | Sinusoid; use whole cycles for a loop or motion.loopSeam warns. |
+| wave | + wavelength growth | Wavelength in chain lengths; growth scales tip amplitude. |
+| twist | chain angle distribution | Rolls along length, distribution even, root or tip. Does not preserve endpoints. |
+| reach | limb target iterations | Hinge-limited CCD to rest target; reports residual as clamp. |
+| track | bone target aim maxDeg | Points toward target; beyond maxDeg clamps and reports. |
+| grip/compress/extend | limb amount unlimitedDeg | Drives far bend limit, larger-magnitude limit or straight, respectively. Unbounded joints use unlimitedDeg and are reported. |
+| follow | chain source bone delay gain | Delayed, damped copy of an op down a chain. |
+| swing | limb lift | Lifts using bends; op reports footup/down, clip events use finished stance. |
+| plant/release | limb | Alternating contact checks ([below](#typed-contacts)). |
+| balance | swings amount chain | Spine leans away from lifted side during named swings. |
+| lock | chain | No writes; keeps chain and ancestors free of secondary motion. |
+| along | chain path or keys, repeat cycles | [Curve](#follow-a-curve). |
+| hold | limb or bone, to at point turn | [Grip and facing](holds.md). |
+| settle | on press tilt | Lowers body to [pads](pads.md). |
 
 ## Follow a curve
 
-`along` lays a tail, trunk, tentacle, neck or snake on a smooth curve through the points you
-give. Without it, the same pose takes one rotation for each bone.
+`{"op":"along","chain":"trunk","blend":"override","keys":[[0,[[0,0,0],[0,-0.35,0.28],[0,-0.95,0.28]]],[1,[[0,0,0],[0,0.2,0.42],[0,0.42,0.3],[0,0.3,0.12]]]]}`
 
-```json
-{"op": "along", "chain": "trunk", "blend": "override",
- "keys": [[0, [[0, 0, 0], [0, -0.35, 0.28], [0, -0.95, 0.28]]],
-          [1, [[0, 0, 0], [0, 0.2, 0.42], [0, 0.42, 0.3], [0, 0.3, 0.12]]]]}
-```
+`chain` needs at least two consecutive bones: spine, a limb or a list. `path` takes [x,y,z] points in recipe units. Alternatively, `keys` uses [time,points] with possibly different point counts; joints ease between bends. `repeat:true` repeats the path as needed. `cycles` is the number of times the shape travels from root to tip over the op; negative reverses travel and an integer closes a loop.
 
-| Key | Meaning |
-| --- | --- |
-| `chain` | Two or more bones in a row: `spine`, a limb, or a list of bones. |
-| `path` | The curve, as `[x, y, z]` points in recipe units. |
-| `keys` | Curves over time, as `[time, points]`, instead of one `path`. Each can have its own number of points. Between two keys, each joint eases from one bend to the next. |
-| `repeat` | `true` starts the path over from where it ends, for as long as the chain needs. |
-| `cycles` | With `repeat`, how many times the shape runs from the chain's root to its tip while the op lasts. Negative runs it the other way. A whole number closes a loop. |
+The curve translates to the first joint, keeping direction, and follows the body. Override replaces underlying bends, otherwise adds. A paired UID mirrors the right path; an explicit _R uses the drawn path. Bone lengths are fixed. A short path extends straight (`pastPathEnd)); tight bends cut across (`farthestFromPath`). Limits are reported only: `clamps` past bendLimits or constraint, and `limitsChecked` coverage. Too-short repeats are refused with required repeats.
 
-A slither is one wave that repeats:
-
-```json
-{"op": "along", "chain": "tail", "blend": "override", "repeat": true, "cycles": 1,
- "path": [[0, 0, 0], [0.22, 0, -0.25], [0, 0, -0.5], [-0.22, 0, -0.75], [0, 0, -1]]}
-```
-
-- **Placement.** The curve is moved to start at the chain's first joint, so draw it anywhere.
-  It keeps the direction you drew it in, and it moves and turns with the body.
-- **Use `"blend": "override"`** when the underlying authored pose also moves the chain. Otherwise the curve's bends are
-  added to that motion.
-- **Both sides.** A uid with two sides mirrors the path on the right. A key such as `trunk_R`
-  uses it as drawn.
-- **Bones keep their lengths.** A path shorter than the chain runs straight on, and
-  `pastPathEnd` gives how much of the chain that is.
-- **Curves need enough bones.** Bends tighter than one bone's length are cut across, and a running shape
-  can jerk there. `farthestFromPath` shows how far the bones stray.
-- **Limits are reported, not enforced.** A joint bent past its `bendLimits` or its authored
-  `constraint` is listed under `clamps`. `limitsChecked` names the joints that
-  have one. The rest weren't checked.
-- **A repeat needs some length.** One that barely moves on is refused, with the number of repeats
-  the chain would need.
-
-The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when. `globberator try --clip`
-returns the same rows as `curves`. They describe the op alone, before blending, holds and springs.
+`ops.paths` (try --clip reports `curves`) gives the sharpest bend, location and time of the op before blending, holds and springs.
 
 ## Typed contacts
 
-These assert contact rather than steer a foot; use [holds](holds.md) for placement. Footfall events come from the finished clip.
-
-`plant` says that a foot must stay down from `at` until that limb's next `release`, or for the whole cycle. The build is
-refused with `motion.typedContact` if the foot lifts, or drifts over 5% of the leg's length. The error names the time and
-what lifts it.
+A plant asserts contact from `at` until next release or across the whole cycle. It does not solve placement ([holds](holds.md)). The build refuses with `motion.typedContact` if the foot lifts or drifts more than 5% of leg length, giving time and cause. Footfalls come from the finished clip.
 
 ## Secondary motion and locks
 
-Springs run after the ops. They never move a bone that an op writes or locks, or a bone above one. The report's
-`secondary` lists those as `blocked`, and says how much of each spring was kept.
-
-To see where parts touch or go into each other, use [`motion touch`](touch.md). To move them apart, use [`motion clear`](clear.md).
+Springs run after ops and do not move written or locked bones or ancestors. The report gives `secondary.blocked` and the retained spring amount. [Motion touch](touch.md) measures contact, and [motion clear](clear.md) corrects overlap.

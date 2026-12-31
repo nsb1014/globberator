@@ -1,8 +1,6 @@
 # Editable project presets
 
-Use optional project presets to copy your own authored parts, limbs, components or clips.
-Derive writes `.globberator/presets/KIND-ID.json` in the current project; `--project DIR` chooses another project,
-`--out FILE` another path. Derive won't overwrite an existing file without `--replace`.
+Derive copies an editable fragment to `.globberator/presets/KIND-ID.json`. `--project DIR` or `--out FILE` overrides the location; `--replace` allows overwrite.
 
 ```sh
 globberator preset derive local-part ears --recipe finished.json
@@ -11,47 +9,24 @@ globberator preset derive clip prowl --recipe finished.json
 globberator preset apply next.json .globberator/presets/clip-prowl.json --uid stalk --out animated.json
 ```
 
-To retime or mirror a declared clip within a recipe, use [copy](motion-controls.md#reuse-a-clip).
-[`motion list`](gaits.md) lists the actual declared clips; there is no bundled motion catalog.
+[Copy](motion-controls.md#reuse-a-clip) mirrors or retimes clips. [Motion list](gaits.md) lists declared clips only; there is no catalog.
 
 ## What to derive
 
-| Kind | ID | Editable value |
-| --- | --- | --- |
-| `local-part` | Recipe part UID | Complete instance, including its mount and controls |
-| `limb` | Recipe limb UID | Chain with any custom shapes and tip |
-| `clip` | Authored clip name | The entry from `motion.clips` |
-| `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
+| kind | id/value |
+| --- | --- |
+| local-part | part UID, full mount/controls |
+| limb | limb UID, chain/shapes/tip |
+| clip | motion.clips name/value |
+| component | authored root joint, subtree/dependent features/inputs/dependencies |
 
-All of them need `--recipe FILE`. A promoted project's
-`references/NAME/recipe.json` can serve as the source. Copy host parts before
-their children. Extracting one fragment leaves global settings, skin paint
-and separately mounted children in the source.
+`--recipe FILE` is required; a promoted `references/NAME/recipe.json` is allowed. Copy hosts before children. Fragments exclude global settings, skin paint and separately mounted children.
 
 ## Editing and applying
 
-Edit `value` in the preset. `source` says where it came from. Applying a preset copies the edited definition into an
-ordinary recipe. The recipe builds without the preset file. A project's own presets can also
-[keep their copies up to date](#share-one-between-models).
-
-- A matching UID or clip name replaces that entry in the output. Use a
-  fresh `--uid` for a separate variant. For a tip, `--uid` identifies
-  the destination limb and replaces its tip.
-- For a limb-mounted part set `value.onLimb`. Set `value.mount.u` to a normalized spine
-  position in [0, 1] in place of `value.mount.bind` for a portable mount.
-- The optional top-level `remap` maps exact source names to destination
-  names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
-  It applies to host IDs, mount stations, bone references, limb channels,
-  support group keys, `bone:NAME` targets and each child in a bone track chain.
-  Remapping two channels to one destination is an error.
-- A clip follows the same authoring rules as any other declaration: tracks (including an intentional empty rest), ops, root motion, support schedule or a declared copy.
-- Applying a clip exercises it on the destination rig and appends its name
-  to an explicit `motion.include` if missing. Set `expectations.clips`
-  separately to require it at delivery.
+Edit `value`; source records provenance. The recipe builds without the preset. A matching UID or name replaces an entry. A new `--uid` creates a variant (for a tip, the UID is the destination limb). Use onLimb for limb-mounted parts; mount.u in [0,1] replaces bind. `remap` maps exact names: hosts, stations, bones, limb channels, support groups, bone:NAME and chain children. Duplicate destination channels are errors. Applying a clip validates the destination and appends it to explicit motion.include. expectations.clips is separate.
 
 ## Share one between models
-
-Optionally track local project copies and offer them preset improvements. Each model retains its editable copy.
 
 ```sh
 globberator preset derive local-part horn --recipe ram.json --summary "every beast in the herd has these"
@@ -61,31 +36,11 @@ globberator preset update goat2.json               # a preview
 globberator preset update goat2.json --out goat3.json
 ```
 
-- **What a copy remembers.** Applying a preset from the project's own `presets` folder adds a
-  row to the recipe's `presets` list: the file, the piece's name, its inputs and what the preset
-  gave it. A preset from anywhere else is a plain copy, and ends the tracking of a piece it
-  replaces. Delete the row to stop following. The
-  engine doesn't read it.
-- **What `update` does.** It takes what only the preset changed (`offered`) and leaves what only the
-  model changed (`own`). Where both changed, the model's value stays and `both` lists
-  the two, once. To use the preset's value there, set it with an ordinary edit. If a new
-  version adds a joint or part whose name the model already uses for something else, the
-  copy is `blocked` and left alone until you rename that.
-- **Placement stays with the model.** `mount`, `on`, `onLimb`, `bone`, `at` and `theta` are never offered.
-- **What varies.** Name it as an input, as [components](#local-components) do, and each
-  model keeps the value it was built with, even one it took by default. Parts, limbs and clips can have `inputs` too.
-- **Improve the preset** by editing its file. Or reshape one model's copy and give it back
-  with `preset derive ... --recipe goat3.json --replace`, which keeps the preset's name, placement,
-  inputs and summary, and lists the changes. It takes every change that model made, so
-  edit the file instead to share only some. The model must be up to date with the preset
-  first, so that two models can improve it in turn. Sampled input ranges are cleared.
-
-A copy is `gone` if its piece was removed or renamed, and has `no preset` if the file is missing.
+A local project copy tracks file, piece, inputs and supplied value in recipe presets, which the engine ignores. External copies stop tracking the replaced item; delete a row to stop tracking. Update accepts preset-only changes (offered), keeps model-only changes (own) and keeps the model's conflicting value (both, listed once). Apply offered conflicts manually. A collision with a new joint or part is blocked and leaves the copy unchanged. Placement fields mount/on/onLimb/bone/at/theta are never offered. Named inputs, including defaults, are retained for parts, limbs and clips. Derive `--replace` from an up-to-date model copies all edits, retains preset name, placement, inputs and summary, and clears sampled ranges. gone means a renamed or removed piece; no preset means a missing file.
 
 ## Local components
 
-A component carries a joint subtree and everything that hangs from
-it: membranes, volumes, and the parts on its sockets.
+A component includes a subtree and dependent membranes, volumes and socket parts.
 
 ```sh
 globberator preset derive component fin --recipe swimmer.json --out fin.json
@@ -95,37 +50,12 @@ globberator preset apply eel.json sampled.json --uid pec --inputs '{"forward": 0
 globberator preset search pectoral --socket claw --fits forward=0.15
 ```
 
-- `requires` lists everything the component names outside itself, each with
-  its pointer: the root's parent bone and station, anchor joints, parts and
-  limbs. Apply refuses with `preset.missingDependency` at `/requires/K` when
-  the destination lacks one. Map it in `remap`, for example
-  `{"bend": "flex", "mid": "waist"}`.
-- `--uid ROOT` copies the component under a new root. Joint IDs, export names
-  and socket labels that start with the old root take the new one. Other part
-  UIDs and socket labels are prefixed with it, so `web` becomes `pec_web`.
-  Rails, sockets, `on` and `connect.to` follow. Reusing a joint ID or UID
-  that the destination already has is refused.
-- `inputs` names numeric controls. Each one has `targets` (JSON Pointers into
-  `value`), `units` (`recipe`, `ratio`, `deg` or `count`), a supported
-  `range` and a `value`. For example:
+- requires lists outside references with pointers (parent, station, anchor, part or limb). A missing reference produces preset.missingDependency at /requires/K; map it in remap.
+- `--uid ROOT` renames root-prefixed joint, export and socket names; other UID/socket labels receive a prefix (web becomes pec_web). Rails, sockets, on and connect.to follow. Existing ID/UID collisions are refused.
+- inputs names numeric targets by JSON pointer in value, with units recipe/ratio/deg/count, range and value:
 
-  ```json
+```json
   "inputs": {"forward": {"targets": ["/joints/0/at/2"], "units": "recipe", "range": [0, 0.2], "value": 0.15}}
-  ```
+```
 
-  `apply --inputs` sets them. An unknown input fails with
-  `preset.unknownInput`, and a target outside `value` with
-  `preset.invalidInput`.
-- `preset sample` builds the destination with each input at the low, middle
-  and high ends of its range, holding the others at their values. Each sample
-  checks its membranes and authored connections on every LOD. The new preset
-  records `tested.range`: the run of passing samples around the input's own
-  value. A failing sample bounds it. `--renders DIR` writes one comparison
-  sheet per sample in the same views.
-- Apply warns with `preset.outsideTested` when an input is outside the tested
-  range, or outside the supported range before sampling. It still applies the
-  value. Inspect the result or sample the new range.
-- `preset search TERM` searches the project's presets by name, summary,
-  function and input names. `--socket LABEL` keeps components that provide
-  that joint socket. `--fits NAME=VALUE` keeps those whose tested range for
-  NAME covers VALUE.
+`--inputs` sets inputs. Unknown names produce preset.unknownInput; a target outside value produces preset.invalidInput. Sample tests low, middle and high values for each input, holding others fixed, and checks membranes and connections at every LOD. tested.range gives consecutive passes around the current value, bounded by failures. `--renders` gives aligned sheets. outsideTested warns outside the tested (or, before sampling, supported) range but still applies. Search TERM searches name, summary, function and inputs. `--socket LABEL` filters by socket; `--fits NAME=VALUE` filters by the tested range.

@@ -1,47 +1,25 @@
 # Weigh the body
 
-```sh
-globberator rig mass RECIPE
-```
-
-Estimate rest mass, center and turning loads per bone and overall.
+`globberator rig mass RECIPE` reports rest mass, center and torque per bone and overall.
 
 | Field | Meaning |
-| --- | --- |
-| `kg`, `withAllBelowKg` | Own mass, and mass including descendants (kg) |
+|---|---|
+| `kg`, `withAllBelowKg` | Own mass and mass including descendants (kg) |
 | `centre` | Center of mass, grounded recipe units |
-| `inertia` | Inertia about center (kg·m²): xx, yy, zz, xy, yz, zx |
+| `inertia` | About the center of mass (kg·m²): xx,yy,zz,xy,yz,zx |
 | `volumeM3`, `density` | m³, kg/m³ |
-| `weightTurnsNm` | Magnitude of descendant/self gravitational torque at joint (N·m), without support or direction |
+| `weightTurnsNm` | Gravitational torque magnitude at the joint for self and descendants (N·m), without support or direction |
 
-A static center within the support area is not proof of balance. Read
-`weightTurnsNm` for hanging parts (raised arm, neck, tail), not planted
-legs bearing weight from above. For actual clips see [motion balance](balance.md).
-
-`spread` compares halves of the measurement; for a thin part above ~0.05,
-try `--columns 480`. `weighNothing` lists bones without closed skin of their own.
+Torque describes hanging parts, not planted legs. A static center of mass within the support area does not prove balance ([motion balance](balance.md)). `spread` compares the two halves. For a thin part with `spread` above about 0.05, try `--columns 480`. `weighNothing` lists bones without closed skin of their own.
 
 ## Say what it is made of
 
-Default density 1000 kg/m³; override globally or by limb/bone:
-
 ```json
-"physics": {"density": 1000, "parts": [{"on": "tail", "density": 700}, {"on": "head", "mass": 4}]}
+"physics":{"density":1000,"parts":[{"on":"tail","density":700},{"on":"head","mass":4}]}
 ```
 
-Without `_L`/`_R`, `on` includes both sides; `mass` gives kg for all named
-parts together. Bone density is about 1900 kg/m³, fat 900; feather/air mixtures
-much lower. Double size means eight times the mass. Set
-`"scale": {"metersPerUnit": 0.5}` (default 1 m/unit).
-The mass and density declarations change nothing in the built file;
-[motion swing](swing.md) uses them.
+Default density is 1000 kg/m³. Unsuffixed `on` names both sides; `mass` gives total kilograms. Bone is about 1900 kg/m³, fat 900, feathers and air lower. Doubling size gives eight times the mass. `scale.metersPerUnit` defaults to 1. These settings affect [motion swing](swing.md), not export.
 
 ## What it counts
 
-- Closed skins (clay, plates, eyes, objects), overlapping space once.
-- Open skins excluded: `notCounted` lists their area.
-- Ambiguous shared edges without skin identity give approximate masses:
-  `unreliable` names bones and locations. Mere touching is fine.
-- Blended skin divides mass by its weights.
-- Geometry is assumed solid: lower effective density for hollow bones,
-  lungs or shells.
+Counts closed clay, plates, eyes and objects, with overlap counted once. Blended mass follows skin weights. `notCounted` reports open skin area. Shared edges without clear skin identity make mass approximate; `unreliable` names bones and locations. Touching is fine. Geometry is assumed solid; use lower effective density for hollow bones, lungs or shells.

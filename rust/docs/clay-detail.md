@@ -1,7 +1,6 @@
 # Give a face or a hand finer clay
 
-Use `clay.detail` for small features and gaps without refining the entire mesh.
-`clay.voxel` is the base cell size:
+`clay.voxel` is the base cell size. `clay.detail` subdivides local regions.
 
 ```json
 "clay": {
@@ -13,73 +12,37 @@ Use `clay.detail` for small features and gaps without refining the entire mesh.
 }
 ```
 
-- **`on`** is a limb or part, or a list of them. It takes both sides unless the name ends in
-  `_L` or `_R`.
-- **`voxel`** can be down to an eighth of `clay.voxel`. The cell is halved until it is at least this
-  small, so 0.012 with 0.004 gives 0.003. The build report's `finerClay` says what was used.
-- A part's place goes with its clay: pull a snout out with a grab, and it is fine to its new tip.
-  A `mask` stays where you put it.
-- **`margin`** is how far the finer clay goes on past the part, two cells by default.
-- To mark only a piece of a part, such as an eye, give a `mask` in place of `on`, with `radius`,
-  `frame` and `pair` as in [sculpting](sculpting.md):
+- `on` names a part, limb or list, covering both sides unless the name ends in `_L` or `_R`. Detail follows an edited part; a fixed mask does not.
+- `voxel` cannot be smaller than the base cell divided by eight. Cells halve until they are at most the requested size (0.012 becomes 0.003 for a request of 0.004). The report gives `finerClay`.
+- `margin` is extra distance beyond the part, default two cells.
+- `mask` replaces `on` and supports radius, frame and pair ([sculpt](sculpting.md)). The mesh remains closed and samples the same field.
 
-  ```json
+```json
   "eyes": {"mask": {"sphere": [0.08, 0.05, 0.1]}, "radius": 0.05, "frame": {"joint": "head"}, "pair": true, "voxel": 0.002}
-  ```
-
-The skin stays closed; detail samples the same shapes, blends and sculpted field.
+```
 
 ## When to use it
 
-`globberator try RECIPE --fine --views part:head` previews full resolution; otherwise try doubles every cell size.
-Aim for about three cells across the thinnest solid **or gap**. Broken or stair-stepped features may be under-resolved.
+`globberator try RECIPE --fine --views part:head` previews full resolution; ordinary try doubles cell sizes. Aim for at least three cells across a solid or gap. Stair-stepped or broken features may be undersampled. Halving cells costs about four times the triangles and eight times the memory locally. Excessive memory or smoothing work is refused with the requested size. Detail shares the triangle budget; raise `--lods` if the remainder becomes rough.
 
 ## Keep an empty gap between flexing parts
 
-Finer cells do not undo a clay bridge. If fingers, teeth, fins or other nearby forms have fused,
-first check their authored geometry and blend, then sampling, then the reduced game mesh.
+Fused fingers/teeth/fins: fine cells cannot undo a bridge.
 
-- **Geometry:** two overlapping solids fuse even with zero blend and arbitrarily fine cells.
-  Keep the intended overlap at the root, but leave a real positive gap farther out.
-- **Shape blend:** within a `prims` group, each shape's `blend` smooths it into the preceding
-  shapes; if two parallel equal-radius solids have gap `g`, a quadratic smooth union of radius
-  `k` fills the midpoint when `g <= k/2`. Set a small or zero per-shape `blend` on the forms
-  that need separation, and keep the intended root web as overlapping geometry. Do not thin
-  the entire form just to make a gap.
-- **Distal join fillet:** separately joined appendages have a root blend that fades to a fillet
-  of two base voxels (capped by the root blend). Local detail samples that same field. If the
-  fillet closes a real gap, opt in to a smaller physical fillet on the specific resolved join
-  root bones, without reducing the root blend:
+| Cause | Fix |
+| --- | --- |
+| intersecting solids | positive distal gap; intended overlap at root; fusion even at zero blend |
+| shape blend | incoming [blend](forms.md#blend-shapes-without-a-ring) within part; for equal parallel radii, quadratic smooth union radius k closes gap g≤k/2; lower local blend, don't thin anatomy |
+| distal join fillet | root blend fades to 2 base voxels (capped by root blend); local detail samples same field. Override `joinFloor` on exact resolved root bones, recipe units ≥0, 0 hard distal union; root radius/reach unchanged |
+| sampling | positive field gap needs several cells; grid alignment can erase narrow gaps |
+| LOD | lost gap → higher triangle allowance; `lod review FILE.glb --out DIR` |
 
-  ```json
+```json
   "clay": {
     "voxel": 0.016,
     "detail": {"tips": {"on": ["branchA", "branchB"], "voxel": 0.002}},
     "joinFloor": {"branchA": 0.004, "branchB": 0.004}
   }
-  ```
+```
 
-  `joinFloor` is a map from exact resolved clay join root bone names to nonnegative distances
-  in recipe units; use 0 for a hard distal union. The root radius and reach are unchanged.
-  Use exact names from `rig resolve` (e.g. `fore_0_L`) and explicitly list both mirrored joins
-  when wanted; an unknown name is an error with the available join roots. The explicit radius
-  stays fixed when the preview changes cell size. Parts within the
-  same enclosing appendage group still use their own shape blends. An omitted join keeps
-  the default. The build report lists the effective floors in `clayJoinFloors`.
-- **Sampling:** after the field has a gap, use local `clay.detail` fine enough to resolve it
-  and preview with `--fine`. A gap smaller than a few cells may disappear depending on the
-  grid alignment. Detail does not change root or shape blend.
-- **Reduction and motion:** inspect the dense clay and all exported detail levels (`lod review
-  FILE.glb --out DIR`), then bend each intended moving bone in a clip to check the gap and
-  joined root in motion. Raise a detail level's triangle allowance if it loses the gap.
-
-A deliberate web or overlapping volume may be correct; preserve the intended anatomy.
-
-Halving a place's cells takes about four times the triangles there, and eight times the memory, so mark
-the head and not the whole neck. A place that would take too much memory, or too long to smooth, is
-refused before it is built, and the error says how much it asked for. In a game file the detail levels share one triangle budget: they
-keep more triangles where the shape needs them. If the rest of the body comes out rough, raise `--lods`.
-
-The skin bends the same in a finer place: `skin.diffusion` and painted smoothing reach as far as they do
-in the rest. A [stretch](shapes.md) still blends by the average cell of the whole creature, so look at one
-that crosses the edge of a finer place.
+`rig resolve` gives join root names (for example, fore_0_L). List mirrored joins separately. Unknown names produce an error listing available roots. Explicit floors remain fixed across preview sizes. Enclosing groups still use per-shape blends; omitted joins keep the default. `clayJoinFloors` reports effective floors. Detail does not change blend, diffusion or painted smoothing reach. [Stretch](shapes.md) uses the average cell size of the whole model.

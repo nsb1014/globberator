@@ -225,7 +225,7 @@ impl Animator {
             let rest = add(*st.rest_j.last().unwrap(), point);
             let goal = if self.authored_ground_pose { add(rest, scale(UPV,sole_lift.max(0.))) } else { carried };
             if !swivel && len2(sub(carried,goal)) < 1e-14 { continue; }
-            self.solve(si, goal, true, false);
+            self.solve(si, goal, true);
         }
         // Unrelated limbs are carried in their actual bind frame. Only
         // explicit endpoint, swivel and pose controls request IK.
@@ -237,7 +237,7 @@ impl Animator {
             if !explicit { continue; }
             let mut t = self.arm_target(si, ai);
             if let Some((goal, w)) = self.authored_hand(si) { t = self.swing_toward(si, t, goal, w); }
-            self.solve(si, t, false, false);
+            self.solve(si, t, false);
         }
         let apps = self.apps.clone();
         for &si in &apps {
@@ -255,7 +255,7 @@ impl Animator {
                 if !explicit { continue; }
                 let mut t = self.rest_end(si);
                 if let Some((goal,w)) = self.authored_hand(si) { t=self.swing_toward(si,t,goal,w); }
-                self.solve(si,t,false,false);
+                self.solve(si,t,false);
             }
         }
         for pi in self.part_order.clone() { self.pose_part(pi); }

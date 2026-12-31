@@ -115,33 +115,6 @@ impl Animator {
         info
     }
 
-    fn clear_arm_spans(&mut self, si: usize, joints: Vec<V3>) -> Vec<V3> {
-        let trunk = self.trunk(true);
-        let root = joints[0];
-        let info = self.arm_info(si);
-        let mut joints = joints;
-        let length = self.st[si].length;
-        let pb = self.limb(si).parent_bone;
-        for _ in 0..4 {
-            let mut worst = 0.0001 * length;
-            let mut correction = None;
-            for &(k, fraction, required) in &info.span_clearance {
-                let point = lerp3(joints[k], joints[k + 1], fraction);
-                let (gap, out) = Self::trunk_gap(&trunk, point);
-                if required - gap <= worst { continue; }
-                let out = out.unwrap_or_else(|| self.g[pb].b.mv(info.out));
-                let axis = cross(sub(point, root), out);
-                if len(axis) > 0.001 * length {
-                    worst = required - gap;
-                    correction = Some(rot(axis, (worst / len(axis)).min(15f64.to_radians())));
-                }
-            }
-            let Some(c) = correction else { break };
-            joints = joints.iter().map(|p| add(root, c.mv(sub(*p, root)))).collect();
-        }
-        joints
-    }
-
     pub fn swing_toward(&self, si: usize, target: V3, goal: V3, weight: f64) -> V3 {
         let root = self.hip_now(si);
         let (a, b) = (sub(target, root), sub(goal, root));
@@ -163,27 +136,6 @@ impl Animator {
         if len2(tangent) < 1e-12 { tangent = sub(UPV, scale(out, dot(UPV, out))); }
         let direction = add(scale(out, least), scale(unit(tangent), (1.0 - least * least).sqrt()));
         add(root, scale(direction, len(offset)))
-    }
-
-    pub fn clear_hand(&mut self, si: usize, t: V3) -> V3 {
-        let info = self.arm_info(si);
-        let trunk = self.trunk(true);
-        let mut t = t;
-        for _ in 0..3 {
-            let (gap, out) = Self::trunk_gap(&trunk, t);
-            if gap >= info.hand - 1e-6 { break; }
-            let out = out.unwrap_or_else(|| unit(self.g[self.limb(si).parent_bone].b.mv(info.out)));
-            t = add(t, scale(out, info.hand - gap));
-        }
-        let mut world = self.world.apply(t);
-        let stand = info.floor;
-        let drop = self.ground_at(world)[1] + stand - world[1];
-        if drop > 0.0 && stand > 1e-6 {
-            let band = 0.25 * stand;
-            world[1] += drop - band * (1.0 - (-drop / band).exp());
-            t = self.world.inv().apply(world);
-        }
-        t
     }
 
     // ------------------------------------------------------------ arm chains
@@ -284,7 +236,7 @@ impl Animator {
         (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
 
-    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool,clear_flank:bool){
+    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool){
         self.follow_girdle(si, target);
         let pb = self.limb(si).parent_bone;
         let gp = self.g[pb];
@@ -373,7 +325,6 @@ impl Animator {
                 j = j.iter().map(|p| add(root, swing.mv(sub(*p, root)))).collect();
             }
         }
-        if clear_flank { j = self.clear_arm_spans(si, j); }
         // Authored swivel: turn the inner joints about the root-to-end line
         // (positive takes a joint that points forward outward and one that points back
         // inward, mirrored per side).

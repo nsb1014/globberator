@@ -3,7 +3,6 @@
 use super::animator::*;
 use super::m3::*;
 use gb_core::math::*;
-use std::f64::consts::PI;
 
 pub type Trunk = Vec<(V3, V3, f64, f64)>;
 
@@ -370,9 +369,6 @@ impl Animator {
                 let m = if side < 0.0 { -1.0 } else { 1.0 };
                 end_b = end_b.mul(&euler(-wp.unwrap_or(0.0).to_radians(), m * wy.unwrap_or(0.0).to_radians(), -m * wr.unwrap_or(0.0).to_radians()));
             }
-        } else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
-            let follow = (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin();
-            end_b = mix(&end_b, &prev, follow);
         }
         seed_world.push(end_b);
         // A geometric helper may choose a different bend for an already
@@ -482,21 +478,10 @@ impl Animator {
         let st = &self.st[si];
         let (rj, lens) = (&st.rest_j, &st.lengths);
         let (a, b, c) = (lens[0], lens[1], lens[2]);
-        let mut target = target;
-        let mut line = sub(target, root);
+        let line = sub(target, root);
         let lean = Self::lean(gp, rj, line);
         let rest_lower = unit(lean.mv(gp.b.mv(sub(rj[3], rj[2]))));
         let straight = if len2(line) > 1e-12 { unit(line) } else { rest_lower };
-        if st.swinging && len(sub(sub(target, scale(rest_lower, c)), root)) > a + b - 1e-4 {
-            let (mut near, mut far) = (0.0, len(line));
-            for _ in 0..30 {
-                let mid = (near + far) * 0.5;
-                if len(sub(add(root, scale(straight, mid)), add(scale(rest_lower, c), root))) > a + b - 1e-4 { far = mid; } else { near = mid; }
-            }
-            target = add(root, scale(straight, near));
-            line = sub(target, root);
-        }
-        let _ = line;
         let mut hock = sub(target, scale(rest_lower, c));
         let mut blend = 0.0;
         for _ in 0..24 {

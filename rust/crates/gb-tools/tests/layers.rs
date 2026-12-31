@@ -218,7 +218,7 @@ fn a_piece_that_something_holds_stays_put() {
 #[test]
 fn what_is_mounted_on_a_piece_goes_with_it() {
     let mut r = scales(json!({"joint": true, "pitch": 90}), json!({"next": "over"}));
-    r["parts"].as_array_mut().unwrap().push(json!({"uid": "cap", "part": "prims", "mirror": false, "on": "scale_5", "orient": "native", "at": [0, 0.02, -0.05], "layer": {"over": "scale_5"},
+    r["parts"].as_array_mut().unwrap().push(json!({"uid": "cap", "part": "prims", "mirror": false, "on": "scale_5", "orient": "native", "offset": [0, 0.02, -0.05], "layer": {"over": "scale_5"},
         "params": {"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": 0.05, "width": 0.05, "thickness": 0.004}]}}));
     let b = build(r).unwrap();
     assert_eq!(b.report["layers"]["cap"]["cutting"], 0, "{}", b.report["layers"]);

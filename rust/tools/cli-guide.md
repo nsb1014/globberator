@@ -44,8 +44,7 @@ it measures every LOD. `motion audit` uses LOD0 for ground and foot motion,
 not part-to-part clipping; omit the recipe only if you do not need its
 authored chains, hinge limits or conflicts. An audit with `clean: null` is
 incomplete; read its named missing chains and any measured findings.
-`inspect recipe.json --out problems
---clips walk` finds and draws problems on a rebuilt recipe, not the saved GLB.
+`inspect recipe.json --out problems --clips walk` finds and draws problems on a rebuilt recipe, not the saved GLB.
 Use the explicit `--glb` form above for playback/support review, not overlap.
 
 

@@ -40,7 +40,10 @@ fn broad_scan_prioritizes_real_motion_without_dropping_rest_or_estimated_pairs()
     let report=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--clips","slide","--lod","0","--out",out.to_str().unwrap()]).unwrap();
     let rows=report["pairs"].as_array().unwrap();
     assert_eq!(rows.len(),2,"{report}");
-    let estimates=report["estimates"].as_array().unwrap();
+    let saved=read_json(Path::new(report["report"].as_str().unwrap()));
+    let estimates=saved["estimates"].as_array().unwrap();
+    assert_eq!(report["reviewCounts"]["estimates"],1);
+    assert!(report.get("estimates").is_none());
     assert_eq!(estimates.len(),1,"{report}");
     for (row,(names,priority)) in rows.iter().chain(estimates).zip([
         (["move_a","move_b"],"newOrWorsened"),
@@ -62,12 +65,11 @@ fn broad_scan_prioritizes_real_motion_without_dropping_rest_or_estimated_pairs()
     assert!(report["estimateNote"].as_str().unwrap().contains("not verified inside"));
     assert_eq!(report["asMeant"],false);
     assert!(Path::new(report["sheet"].as_str().unwrap()).is_file());
-    let saved=read_json(Path::new(report["report"].as_str().unwrap()));
     // Saved JSON deliberately prints integral floats as integers. Compare the
     // exact same numeric values, row order and witnesses in that format.
     let normalized=gb_tools::jsfmt::normalize(report.clone());
     assert_eq!(saved["pairs"],normalized["pairs"]);
-    assert_eq!(saved["estimates"],normalized["estimates"]);
+    assert_eq!(saved["estimates"].as_array().unwrap().len(),1);
     assert_eq!(saved["lods"],normalized["lods"]);
     let like=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--like",report["report"].as_str().unwrap()]).unwrap();
     // A receipt remeasures both lists by name, retaining the existing named-pair
@@ -111,7 +113,8 @@ fn broad_scan_prioritizes_real_motion_without_dropping_rest_or_estimated_pairs()
         assert!(n(&first["worst"]["byM"])>n(&authored["pairs"][1]["worsenedByM"]));
         assert!(first.get("worsenedByM").is_none());
         assert_eq!(authored["pairs"].as_array().unwrap().len(),2);
-        assert_eq!(authored["estimates"][0]["reviewPriority"],"estimate");
+        assert_eq!(authored["reviewCounts"]["estimates"],1);
+        assert!(authored.get("estimates").is_none());
     }
 }
 

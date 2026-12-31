@@ -44,6 +44,10 @@ contact. Uncertain depths go into a separate `estimates` array, with the reason
 in each row's `worst.estimate`. Named-pair reports retain their original `pairs`
 format, including any estimate. The original measurements, worst moments, coverage
 and `asMeant` verdict stay intact.
+A broad scan prints the first 12 measured pairs in full and `reviewCounts` for
+all priorities and estimates. Use `--out DIR` for every measured row, estimate
+and unmeasured finding in `DIR/touch.json`; `--like` reads that complete report.
+Named pairs and receipt-selected pairs still print every row.
 
 | Key | What it says |
 | --- | --- |
@@ -64,6 +68,13 @@ and `asMeant` verdict stay intact.
 `asMeant` is null when nothing measured is wrong but intent remains unmeasured. Joint `degrees` is a linear estimate for one joint, ignoring limits, not a repair.
 
 `lods[].coverage` includes keys, midpoints and events, with adaptive samples near contact transitions for named pairs. `ranOut` means narrow `--from`/`--to`; no continuous guarantee between samples.
+
+For a broad native-GLB scan, deep overlaps of disconnected pieces wholly on
+one joint with no morphs may reuse three agreeing real samples across the clip
+(`rigidSamples` and `coverage.rigidPairs`); their sampled depths agree within
+0.00001 m. Clear, uncertain, shared/seat, authored and named pairs still use
+full sampling. The span describes constant relative geometry, not an exact
+measurement at every time; name the pair for full sampling.
 
 ## Say what is meant
 

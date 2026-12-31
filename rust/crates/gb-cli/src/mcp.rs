@@ -527,6 +527,9 @@ mod tests {
         let incompatible = call("motion",&json!({"action":"touch","recipe":at("walker.json"),"list":true,"between":["fore_L,body"]}));
         assert_eq!(incompatible["isError"],true,"{incompatible}");
         assert!(incompatible["content"][0]["text"].as_str().unwrap().contains("--list only discovers names"),"{incompatible}");
+        let broad=ok("motion",json!({"action":"touch","recipe":at("walker.json"),"clips":"walk","voxel":0.04})).0;
+        assert!(broad["reviewCounts"].is_object() && broad["pairs"].as_array().unwrap().len()<=12,"{broad}");
+        assert!(broad.get("estimates").is_none() && broad["reviewOutput"].as_str().unwrap().contains("--out DIR"),"{broad}");
         let measured = |args: Value| { let mut a = json!({"action": "touch", "recipe": at("walker.json"), "clips": "walk", "between": ["fore_L,body"]}); a.as_object_mut().unwrap().extend(args.as_object().unwrap().clone()); ok("motion", a).0 };
         let (small, large) = (measured(json!({"voxel": 0.04, "seat": 0.01})), measured(json!({"voxel": 0.04, "seat": 0.3})));
         assert_ne!(small["pairs"][0]["seatReachM"], large["pairs"][0]["seatReachM"], "{small}");

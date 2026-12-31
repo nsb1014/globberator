@@ -35,10 +35,28 @@ fn export(dir: &Path, name: &str, r: &Value) -> PathBuf {
     std::fs::write(&p, &b.glb).unwrap();
     p
 }
-fn touch(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
+fn touch_printed(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
     let mut args = vec!["motion", "touch", file.to_str().unwrap()];
     args.extend(more);
     cli(&args)
+}
+// Geometry regressions compare all measured rows, not the compact console
+// projection. Broad scans keep those exact rows in their saved report.
+fn touch(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
+    if more.iter().any(|s| matches!(*s, "--between" | "--like" | "--list")) {
+        return touch_printed(file,more);
+    }
+    let mut args=more.to_vec();
+    let automatic=!args.contains(&"--out");
+    let dir=file.with_extension("touch-review");
+    if automatic { args.extend(["--out",dir.to_str().unwrap()]); }
+    let shown=touch_printed(file,&args)?;
+    let mut full=common::read_json(Path::new(shown["report"].as_str().unwrap()));
+    full["seconds"]=shown["seconds"].clone();
+    if automatic {
+        for k in ["report","sheet"] { full.as_object_mut().unwrap().shift_remove(k); }
+    }
+    Ok(full)
 }
 fn findings(report: &Value) -> impl Iterator<Item = &Value> {
     report["pairs"].as_array().unwrap().iter().chain(report["estimates"].as_array().into_iter().flatten())
@@ -520,8 +538,18 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let dir = scratch("touch-many");
     let count = 40;
     let file = export(&dir, "a.glb", &studs(count));
-    let scan = touch(&file, &[]).unwrap();
+    let out=dir.join("review");
+    let shown=touch_printed(&file,&["--out",out.to_str().unwrap()]).unwrap();
+    let scan=common::read_json(&out.join("touch.json"));
     let rows = findings(&scan).count();
+    assert!(scan["pairs"].as_array().unwrap().len()>12,"not enough real pairs to exercise the limit");
+    assert_eq!(gb_tools::jsfmt::normalize(shown["pairs"].clone()),json!(&scan["pairs"].as_array().unwrap()[..12]));
+    assert_eq!(shown["pairCount"],scan["pairs"].as_array().unwrap().len());
+    assert_eq!(shown["reviewCounts"]["estimates"],scan["estimates"].as_array().unwrap().len());
+    assert!(shown.get("estimates").is_none());
+    assert_eq!(gb_tools::jsfmt::normalize(shown["lods"].clone()),scan["lods"]);
+    assert!(shown.to_string().len()<scan.to_string().len());
+    assert!(shown["reviewOutput"].as_str().unwrap().contains("touch.json"));
     let mut names: Vec<String> = (1..=count).map(|k| format!("stud_{k}")).collect();
     names.extend(["body", "arm_L", "arm_R"].map(String::from));
     let list=touch(&file,&["--list"]).unwrap();

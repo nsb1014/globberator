@@ -518,6 +518,105 @@ fn broad_touch_projection_keeps_only_first_twelve_and_counts_all_rows() {
     assert_eq!(printed_touch(named.clone()),named);
 }
 
+/// Keep every nonblocking seam warning, sharing its kind and units. The
+/// worst row stays exact; the other occurrences show bone and value rounded
+/// to four significant digits (and time/frame when those vary). Full source
+/// rows remain in the saved report. Unexpected schemas and all other
+/// warnings and failures are not grouped.
+fn compact_behavior_findings(findings: Vec<&Value>) -> Vec<Value> {
+    let mut grouped: std::collections::BTreeMap<usize,Value> = std::collections::BTreeMap::new();
+    let mut skip=std::collections::BTreeSet::new();
+    for code in ["motion.velocitySeam", "motion.angularVelocitySeam"] {
+        let indices:Vec<_>=findings.iter().enumerate().filter_map(|(i,f)|
+            (f["code"]==code && f["severity"]=="warning" && f["blocking"]==false).then_some(i)).collect();
+        if indices.len()<3 { continue; }
+        let Some(first)=findings[indices[0]].as_object() else { continue; };
+        let allowed=["code","class","blocking","bone","frame","phase","time","value","units","velocityGapLengthsPerCycle",
+            "normalizationLengthM","reference","interiorMean","view","screenDegps","interiorMeanDegps","clip","severity"];
+        if !first.keys().all(|k|allowed.contains(&k.as_str())) ||
+            !indices.iter().all(|&i| findings[i].as_object().is_some_and(|o| o.len()==first.len() && first.keys().all(|k|o.contains_key(k)))
+                && findings[i]["bone"].is_string() && findings[i]["value"].as_f64().is_some_and(f64::is_finite)
+                && findings[i]["units"]==findings[indices[0]]["units"] && findings[i]["clip"]==findings[indices[0]]["clip"]) { continue; }
+        let mut worst=indices.clone();
+        worst.sort_by(|&a,&b| findings[b]["value"].as_f64().unwrap().abs().total_cmp(&findings[a]["value"].as_f64().unwrap().abs()));
+        let most=worst[0];
+        let mut columns=vec!["bone","value"];
+        for key in ["time","frame"] {
+            if indices.iter().any(|&i| findings[i][key]!=findings[most][key]) { columns.push(key); }
+        }
+        let occurrences:Vec<_>=indices.iter().copied().filter(|&i|i!=most).map(|i| {
+            columns.iter().map(|&k| if k=="value" { json!(crate::jsfmt::to_precision(findings[i][k].as_f64().unwrap(),4)) }
+                else { findings[i][k].clone() }).collect::<Vec<_>>()
+        }).collect();
+        grouped.insert(indices[0],json!({"code":code,"severity":"warning","blocking":false,"units":findings[most]["units"],
+            "grouped":true,"count":indices.len(),"worst":findings[most],"occurrenceColumns":columns,"occurrences":occurrences}));
+        skip.extend(indices.iter().skip(1).copied());
+    }
+    findings.into_iter().enumerate().filter_map(|(i,f)| {
+        if skip.contains(&i) { None } else { Some(grouped.remove(&i).unwrap_or_else(||f.clone())) }
+    }).collect()
+}
+
+/// Drop only positive, nonrequested build observations from the console.
+/// Full observations and actual measured diagnostic rows remain in the saved
+/// report. Flags, gates, unmeasured rows and summary coverage are not filtered.
+fn compact_check_observations(out: &mut Value) {
+    let requested=|name:&str| out["checks"][name]["result"].as_str().is_some_and(|r|r!="not run");
+    let ground=requested("ground");
+    let pieces=requested("pieces");
+    let authored_proportions=pieces && out["diagnostics"]["anatomy"]["checks"].as_array().into_iter().flatten().any(|c|c["required"]==true);
+    let rom_warnings:std::collections::BTreeSet<String>=out["flags"].as_array().into_iter().flatten()
+        .filter(|f|f["source"]=="rom" && (f["severity"]=="warning"||f["severity"]=="error"||f["blocking"]==true))
+        .filter_map(|f|f["bone"].as_str().map(str::to_owned)).collect();
+    let mut omitted=serde_json::Map::new();
+    if out["behavior"]["clips"].as_object().into_iter().flat_map(|clips|clips.values())
+        .flat_map(|clip|clip["findings"].as_array().into_iter().flatten()).any(|f|f["grouped"]==true) {
+        omitted.insert("gates.behavior.clips.*.findings".into(),json!("Every seam warning is shown; values in grouped occurrences are rounded to 4 significant digits. Full exact rows and thresholds remain in the saved report."));
+    }
+    if let Some(diag)=out["diagnostics"].as_object_mut() {
+        if !authored_proportions && diag.get("proportions").is_some_and(|v|!v.is_null()) {
+            diag.shift_remove("proportions");
+            omitted.insert("diagnostics.proportions".into(),json!("Full rest measurements in report; also available from anatomy validate RECIPE."));
+        }
+        // ROM has its own check. Keep every warned joint and a few worst
+        // other joints in its already ranked order; the flags stay complete.
+        if let Some(rom)=diag.get_mut("rom") {
+            if let Some(joints)=rom.get_mut("joints").and_then(Value::as_array_mut) {
+                let count=joints.len();
+                let mut other=0;
+                joints.retain(|j| {
+                    if j["bone"].as_str().is_some_and(|b|rom_warnings.contains(b)) { true }
+                    else { other+=1; other<=3 }
+                });
+                let shown=joints.len();
+                if shown<count { omitted.insert("diagnostics.rom.joints".into(),json!({"rows":count,"shown":shown})); }
+            }
+        }
+        if !pieces {
+            // Mount notes and unavailable measurements are still actionable.
+            if let Some(rows)=diag.get_mut("partFits").and_then(Value::as_array_mut) {
+                let count=rows.len();
+                rows.retain(|r| r["spanOfHost"].is_null() || r["notes"].as_array().is_none_or(|n|!n.is_empty()));
+                if rows.len()<count { omitted.insert("diagnostics.partFits".into(),json!({"rows":count,"shown":rows.len()})); }
+            }
+        }
+    }
+    if !ground {
+        if let Some(rows)=out["deformedContacts"].as_array_mut() {
+            let count=rows.len();
+            let mut measured:Vec<_>=rows.iter().enumerate().filter(|(_,r)|r["state"]=="measured")
+                .map(|(i,r)|(i,r["maximumMarkerGapM"].as_f64().unwrap_or(0.))).collect();
+            measured.sort_by(|a,b|b.1.total_cmp(&a.1));
+            let worst:std::collections::BTreeSet<_>=measured.into_iter().take(3).map(|(i,_)|i).collect();
+            let mut i=0;
+            rows.retain(|r| { let keep=r["state"]!="measured" || worst.contains(&i)
+                || r["minimumSurfaceYM"].as_f64().is_some_and(|y|y < -0.003); i+=1; keep });
+            if rows.len()<count { omitted.insert("game.deformedContacts".into(),json!({"rows":count,"shown":rows.len(),"reason":"ground not selected; measured rows in report"})); }
+        }
+    }
+    if !omitted.is_empty() { out["observationsInReport"]=json!(omitted); }
+}
+
 fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
     let full = &report["gates"]["behavior"];
     let behavior = if full.is_object() {
@@ -525,7 +624,7 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
             let ground = &clip["ground"];
             let findings: Vec<_> = clip["findings"].as_array().into_iter().flatten()
                 .filter(|f| f["blocking"] == true || matches!(f["severity"].as_str(), Some("warning" | "error"))).collect();
-            let mut row = json!({"findings": findings, "jointLimitStatus": clip["jointLimitStatus"], "sampling": clip["sampling"]});
+            let mut row = json!({"findings": compact_behavior_findings(findings), "jointLimitStatus": clip["jointLimitStatus"], "sampling": clip["sampling"]});
             // An absent finding is not proof that the check was applicable.
             if ground.is_object() {
                 let mut summary = serde_json::Map::new();
@@ -559,9 +658,36 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
             out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
         }
     }
+    compact_check_observations(&mut out);
     without_duplicate_clipping(&mut out);
     without_witnesses(&mut out);
     out
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_seam_warnings_keep_every_occurrence_without_repeating_common_fields() {
+    let seam:Vec<_>=(0..60).map(|i|json!({"code":"motion.velocitySeam","severity":"warning","blocking":false,
+        "clip":"walk","bone":format!("bone_{}",i/2),"frame":60+i%2,"time":1.0,"units":"m/s","value":i as f64+0.512345,
+        "interiorMean":0.1,"reference":null})).collect();
+    let error=json!({"code":"motion.velocitySeam","blocking":true,"severity":"error","bone":"bad","value":100});
+    let warning=json!({"code":"anotherWarning","blocking":false,"severity":"warning","reason":"unmeasured"});
+    let mut refs:Vec<_>=seam.iter().collect();refs.extend([&error,&warning]);
+    let compact=compact_behavior_findings(refs);
+    assert_eq!(compact.len(),3);
+    let group=&compact[0];
+    assert_eq!(group["count"],60);
+    assert_eq!(group["occurrences"].as_array().unwrap().len(),59);
+    assert_eq!(group["occurrenceColumns"],json!(["bone","value","frame"]));
+    for (item,expected) in group["occurrences"].as_array().unwrap().iter().zip(&seam) {
+        assert_eq!(item[0],expected["bone"]);
+        assert_eq!(item[1].as_f64().unwrap(),crate::jsfmt::to_precision(expected["value"].as_f64().unwrap(),4));
+        assert_eq!(item[2],expected["frame"]);
+    }
+    assert_eq!(group["worst"],seam[59]);
+    assert_eq!(compact[1],error);
+    assert_eq!(compact[2],warning);
+    assert!(json!(compact).to_string().len()<json!(seam).to_string().len()/2);
 }
 
 #[cfg(test)]

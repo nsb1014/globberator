@@ -300,34 +300,17 @@ impl Animator {
             self.set(spine[i], x);
         }
         // limbs
-        let mut targets = if coordinated { vec![None; self.st.len()] } else { Vec::new() };
-        if coordinated {
-            for &si in &legs { targets[si] = Some(add(inv.apply(self.st[si].foot), scale(UPV, sole_lift.max(0.0)))); }
-        }
-        let shift = if coordinated { self.center_reachable_supports(&order, &targets) } else { ZERO };
         for &si in &legs {
-            let target = if coordinated { targets[si].unwrap() } else if self.authored_rest_pose {
-                let st = &self.st[si];
-                let point = st.knuckle_local.unwrap_or(st.sole_local);
-                let gp = self.g[self.limb(si).parent_bone];
-                let carried = add(self.rest_end(si), gp.b.mv(point));
-                let swivel = self.limb_track(si,"swivel").is_some_and(|v|v.abs()>1e-9);
-                // No hidden IK on an unchanged support or an airborne limb.
-                let rest = add(*st.rest_j.last().unwrap(), point);
-                let goal = if self.authored_ground_pose { add(rest, scale(UPV,sole_lift.max(0.))) } else { carried };
-                if !swivel && len2(sub(carried,goal)) < 1e-14 { continue; }
-                goal
-            } else {
-                let mut target = inv.apply(self.st[si].foot);
-                if sole_lift > 0.0 { target = add(target, scale(UPV, sole_lift)); }
-                target
-            };
-            self.solve(si, target, true, false);
-        }
-        if coordinated {
-            let height_adjustment = self.refine_planted_supports(&order, &targets, shift);
-            self.bob_vel += height_adjustment;
-            self.prev_bob += height_adjustment;
+            let st = &self.st[si];
+            let point = st.knuckle_local.unwrap_or(st.sole_local);
+            let gp = self.g[self.limb(si).parent_bone];
+            let carried = add(self.rest_end(si), gp.b.mv(point));
+            let swivel = self.limb_track(si,"swivel").is_some_and(|v|v.abs()>1e-9);
+            // No hidden IK on an unchanged support or an airborne limb.
+            let rest = add(*st.rest_j.last().unwrap(), point);
+            let goal = if self.authored_ground_pose { add(rest, scale(UPV,sole_lift.max(0.))) } else { carried };
+            if !swivel && len2(sub(carried,goal)) < 1e-14 { continue; }
+            self.solve(si, goal, true, false);
         }
         // Unrelated limbs are carried in their actual bind frame. Only
         // explicit endpoint, swivel and pose controls request IK.
@@ -359,14 +342,6 @@ impl Animator {
                 if let Some((goal,w)) = self.authored_hand(si) { t=self.swing_toward(si,t,goal,w); }
                 self.solve(si,t,false,false);
             }
-        }
-        if coordinated {
-            // Collision queries need actual carried transforms on every
-            // limb; after correcting supports re-carry incidental children.
-            let authored_flags = self.flag.clone();
-            self.carry_unposed();
-            self.avoid_limb_interference(&order, &targets, previous.as_deref());
-            for (flag, authored) in self.flag.iter_mut().zip(authored_flags) { *flag &= authored; }
         }
         for pi in self.part_order.clone() { self.pose_part(pi); }
         self.carry_unposed();

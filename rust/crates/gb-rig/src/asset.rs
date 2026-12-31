@@ -435,13 +435,29 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let recipe = &*recipe.expanded()?;
     let lay = layout(recipe)?;
     let layout_ms = t_layout.elapsed().as_millis() as u64;
-    let mut asset = assemble_layout(recipe, opts, lay)?;
+    let mut asset = assemble_layout_inner(recipe, opts, lay, true, None)?;
     asset.report["timings"]["layout"] = json!(layout_ms);
     Ok(asset)
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
-pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout) -> Result<Asset> {
+pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> Result<Asset> {
+    // A caller-supplied layout need not be identical to a fresh recipe layout.
+    assemble_layout_inner(recipe, opts, lay, false, None)
+}
+
+/// One independent field, before vertex offsets, grounding or any whole-skin
+/// edits. Only the unsculpted first pass of this build can hand one back.
+struct ClaySurface {
+    mesh: gb_clay::ClayMesh,
+    skin: crate::skin::Skin,
+    levels: Vec<u8>,
+    grid: [usize; 3],
+    finer: Vec<Value>,
+}
+
+fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout,
+    reuse_untouched: bool, mut keep: Option<&mut [Option<ClaySurface>]>) -> Result<Asset> {
     let recipe = &*recipe.expanded()?;
     let t0 = std::time::Instant::now();
     let clay = recipe.get("clay");
@@ -451,8 +467,21 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
 
     // Sculpting edits the clay, never the skeleton: joints are fitted to the
     // unsculpted build.
-    let unsculpted = if lay.sculpt.is_empty() || opts.sculpt == SculptMode::Off { None } else {
-        Some(Box::new(assemble_layout(recipe, &AssembleOptions { sculpt: SculptMode::Off, uncaged: true, ..opts.clone() }, crate::layout::layout(recipe)?)?))
+    let has_sculpt = !lay.sculpt.is_empty() && opts.sculpt != SculptMode::Off;
+    let mut retained: Vec<Option<ClaySurface>> = if reuse_untouched && has_sculpt && !lay.independent.is_empty() {
+        let changed: std::collections::HashSet<usize> = lay.sculpt.iter().map(|o| sculpt_field(&lay, o)).collect();
+        if lay.shells.iter().any(|id| !changed.contains(id)) {
+            std::iter::repeat_with(|| None).take(lay.independent.len() + 1).collect()
+        } else { vec![] }
+    } else { vec![] };
+    let unsculpted = if !has_sculpt { None } else {
+        // The canonical layout came straight from this recipe. Clone it for
+        // the first pass so even opaque primitive SDF/weight closures, field
+        // numbering, joins and bone order are exactly the same in both passes.
+        // The only later layout edit is grounding the sculpt masks.
+        let base_layout = if retained.is_empty() { crate::layout::layout(recipe)? } else { lay.clone() };
+        let keep = if retained.is_empty() { None } else { Some(retained.as_mut_slice()) };
+        Some(Box::new(assemble_layout_inner(recipe, &AssembleOptions { sculpt: SculptMode::Off, uncaged: true, ..opts.clone() }, base_layout, false, keep)?))
     };
     if let Some(base) = &unsculpted { lay_sculpt_paths(&mut lay, base, voxel)?; }
     let bone_index = index_bones(&lay);
@@ -531,58 +560,80 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": 0, "changed": 0,
                 "maxChange": 0.0, "changedBounds": null, "empty": true}));
         }
-        let detail = crate::detail::within(&lay.detail, prims, prim_regions, &ops.iter().map(|o| &o.op).collect::<Vec<_>>());
-        let mut bounds = primitive_bounds(prims, voxel);
-        // Room for finer clay out to the end of the body, on the same grid lines.
-        if let Some(n) = detail.iter().map(|d| d.levels).max() { let pad = (n + 1) as f64 * voxel; bounds = gb_clay::Bounds::padded(bounds.min, bounds.max, pad); }
-        let mut grid = if ops.is_empty() { Grid::new(bounds, voxel)? } else { Grid::new_dense(sculpt_bounds(bounds, &ops, voxel), voxel)? };
-        let mut list: Vec<gb_clay::sculpt::Op> = vec![];
-        grid.sample(prims, &joins)?;
-        if !ops.is_empty() {
-            list = ops.iter().map(|o| o.op.clone()).collect();
-            let s = std::time::Instant::now();
-            let done = gb_clay::sculpt::apply(&mut grid, prims, &list, opts.sculpt == SculptMode::Dense)?;
-            let ms = s.elapsed().as_secs_f64() * 1e3;
-            for (o, a) in ops.iter().zip(done) {
-                applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": a.visited, "changed": a.changed,
-                    "maxChange": a.max_change, "changedBounds": a.bounds.map(|b| json!({"min": b.min, "max": b.max}))}));
+        let saved = if ops.is_empty() { retained.get_mut(id).and_then(Option::take) } else { None };
+        let surface = if let Some(saved) = saved { saved } else {
+            let detail = crate::detail::within(&lay.detail, prims, prim_regions, &ops.iter().map(|o| &o.op).collect::<Vec<_>>());
+            let mut bounds = primitive_bounds(prims, voxel);
+            // Room for finer clay out to the end of the body, on the same grid lines.
+            if let Some(n) = detail.iter().map(|d| d.levels).max() { let pad = (n + 1) as f64 * voxel; bounds = gb_clay::Bounds::padded(bounds.min, bounds.max, pad); }
+            let mut grid = if ops.is_empty() { Grid::new(bounds, voxel)? } else { Grid::new_dense(sculpt_bounds(bounds, &ops, voxel), voxel)? };
+            let mut list: Vec<gb_clay::sculpt::Op> = vec![];
+            grid.sample(prims, &joins)?;
+            if !ops.is_empty() {
+                list = ops.iter().map(|o| o.op.clone()).collect();
+                let s = std::time::Instant::now();
+                let done = gb_clay::sculpt::apply(&mut grid, prims, &list, opts.sculpt == SculptMode::Dense)?;
+                let ms = s.elapsed().as_secs_f64() * 1e3;
+                for (o, a) in ops.iter().zip(done) {
+                    applied.push(json!({"name": o.name, "id": o.id, "index": o.index, "field": id, "visited": a.visited, "changed": a.changed,
+                        "maxChange": a.max_change, "changedBounds": a.bounds.map(|b| json!({"min": b.min, "max": b.max}))}));
+                }
+                sculpt_ms += ms;
             }
-            sculpt_ms += ms;
-        }
-        let place = |e: anyhow::Error| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name fewer or smaller places, or give them a larger voxel");
-        let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(place)? };
-        for p in &patches { finer.push(json!({"voxel": p.voxel, "grid": p.cells, "samples": p.cells.map(|c| c + 1).iter().product::<usize>(), "box": [p.bounds.min, p.bounds.max]})); }
-        field_time += start.elapsed();
-        let start = std::time::Instant::now();
-        let mesh = mesh_nested(&grid, &patches, smoothing).map_err(place)?;
-        mesh_time += start.elapsed();
-        if id == 0 {
-            dims = grid.dims;
-        } else {
-            let name = &lay.independent[id - 1];
-            if mesh.indices.is_empty() {
+            let place = |e: anyhow::Error| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name fewer or smaller places, or give them a larger voxel");
+            let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(place)? };
+            let finer = patches.iter().map(|p| json!({"voxel": p.voxel, "grid": p.cells, "samples": p.cells.map(|c| c + 1).iter().product::<usize>(), "box": [p.bounds.min, p.bounds.max]})).collect();
+            field_time += start.elapsed();
+            let start = std::time::Instant::now();
+            let mesh = mesh_nested(&grid, &patches, smoothing).map_err(place)?;
+            mesh_time += start.elapsed();
+            if id > 0 && mesh.indices.is_empty() {
+                let name = &lay.independent[id - 1];
                 let finest_voxel = patches.iter().map(|p| p.voxel).fold(voxel, f64::min);
                 return Err(EmptyIndependentSurface { name: name.clone(), voxel, finest_voxel }.into());
             }
-            shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
+            let start = std::time::Instant::now();
+            let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
+            let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
+            let own: Vec<u8> = if patches.is_empty() { vec![] } else { mesh.positions.chunks_exact(3).map(|p| gb_clay::nest::level(&patches, [p[0] as f64, p[1] as f64, p[2] as f64])).collect() };
+            if let Some(d) = &diffusion {
+                d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, &own, Some(&transfer))?;
+            }
+            skin_time += start.elapsed();
+            ClaySurface { mesh, skin, levels: own, grid: grid.dims, finer }
+        };
+        // The same concatenation and report ordering for rebuilt and reused
+        // fields. Local lost-weight vertex IDs must follow a changed earlier
+        // field's vertex count, and even untouched clay is grounded anew.
+        if id == 0 {
+            dims = surface.grid;
+        } else {
+            shells.push(json!({"name": &lay.independent[id - 1], "grid": surface.grid,
+                "vertices": surface.mesh.positions.len()/3, "triangles": surface.mesh.indices.len()/3}));
         }
-        let start = std::time::Instant::now();
-        let transfer = crate::skin::Transfer { regions: prim_regions, allowed: &graph, prune: connected };
-        let mut skin = skin_clay(&mesh.positions, prims, &joins, &bone_index, falloff, voxel, voxel * 0.2, Some(&transfer))?;
-        let own: Vec<u8> = if patches.is_empty() { vec![] } else { mesh.positions.chunks_exact(3).map(|p| gb_clay::nest::level(&patches, [p[0] as f64, p[1] as f64, p[2] as f64])).collect() };
-        if !own.is_empty() { levels.resize(positions.len() / 3, 0); levels.extend(&own); }
-        if let Some(d) = &diffusion {
-            d.apply(&mesh.positions, &mesh.indices, prims, &bone_index, &mut skin, &own, Some(&transfer))?;
-        }
-        skin_time += start.elapsed();
+        if !surface.levels.is_empty() { levels.resize(positions.len() / 3, 0); levels.extend_from_slice(&surface.levels); }
         let offset = (positions.len() / 3) as u32;
-        lost.extend(skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
-        positions.extend(mesh.positions);
-        indices.extend(mesh.indices.into_iter().map(|i| i + offset));
-        skin_index.extend(skin.index);
-        skin_weight.extend(skin.weight);
-        tones.extend(skin.tones);
-        region.extend(skin.nearest.iter().map(|&k| prim_regions.get(k as usize).copied().unwrap_or(0)));
+        lost.extend(surface.skin.lost.iter().map(|&(v, a, b, w)| (v + offset, a, b, w)));
+        region.extend(surface.skin.nearest.iter().map(|&k| prim_regions.get(k as usize).copied().unwrap_or(0)));
+        // Never retain a field targeted by an enabled sculpt op, even if
+        // its mask now appears empty. A path can change its bounds on the
+        // fitted surface; only the op's field assignment is stable.
+        if let Some(keep) = keep.as_deref_mut().filter(|_| !lay.sculpt.iter().any(|o| sculpt_field(&lay, o) == id)) {
+            positions.extend_from_slice(&surface.mesh.positions);
+            indices.extend(surface.mesh.indices.iter().map(|&i| i + offset));
+            skin_index.extend_from_slice(&surface.skin.index);
+            skin_weight.extend_from_slice(&surface.skin.weight);
+            tones.extend_from_slice(&surface.skin.tones);
+            finer.extend(surface.finer.iter().cloned());
+            keep[id] = Some(surface);
+        } else {
+            positions.extend(surface.mesh.positions);
+            indices.extend(surface.mesh.indices.into_iter().map(|i| i + offset));
+            skin_index.extend(surface.skin.index);
+            skin_weight.extend(surface.skin.weight);
+            tones.extend(surface.skin.tones);
+            finer.extend(surface.finer);
+        }
     }
     let start = std::time::Instant::now();
     // Joints are centred, and feet fitted, on the skin as it is without the spread: how widely
@@ -806,6 +857,43 @@ pub fn thin_features<'a>(prims: impl Iterator<Item = (&'a gb_clay::Prim, f64)>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_pass_keeps_only_fields_with_no_enabled_sculpt_target() {
+        let recipe=Recipe(json!({
+            "format":"globberator.recipe",
+            "spine":[{"id":"a","z":-0.4,"y":0.5,"w":0.15,"h":0.12},
+                     {"id":"b","z":0.0,"y":0.5,"w":0.2,"h":0.15},
+                     {"id":"c","z":0.4,"y":0.5,"w":0.13,"h":0.1}],
+            "body":{"part":"spine_body"},
+            "clay":{"voxel":0.03},
+            "parts":[{"uid":"kept","part":"blob","surface":"independent","mount":{"bind":["a","b",1]},
+                       "params":{"bone":true,"radii":[0.1,0.1,0.1]}},
+                     {"uid":"changed","part":"blob","mirror":true,"surface":"independent","mount":{"bind":["a","b",0.5]},
+                       "params":{"bone":true,"radii":[0.1,0.1,0.1]}}],
+            "sculpt":{"ops":[{"id":"body","op":"inflate","mask":{"sphere":[0,0.6,0]},
+                              "radius":0.2,"strength":0.02,"falloff":0.03},
+                             {"id":"pair","op":"inflate","mirror":"pair","target":"changed","frame":{"joint":"changed"},
+                              "mask":{"sphere":[0,0,0]},"radius":0.2,"strength":0.01,"falloff":0.03},
+                             {"id":"disabled","enabled":false,"op":"inflate","target":"kept","frame":{"joint":"kept"},
+                              "mask":{"sphere":[0,0,0]},"radius":0.2,"strength":0.01,"falloff":0.03}]}
+        }));
+        let lay=layout(&recipe).unwrap();
+        let names=lay.independent.clone();
+        let mut retained:Vec<Option<ClaySurface>>=std::iter::repeat_with(||None).take(names.len()+1).collect();
+        let opts=AssembleOptions{sculpt:SculptMode::Off,uncaged:true,..Default::default()};
+        let base=assemble_layout_inner(&recipe,&opts,lay,false,Some(&mut retained)).unwrap();
+        assert!(retained[0].is_none());
+        assert_eq!(names.len(),3);
+        for (name, surface) in names.iter().zip(retained.iter().skip(1)) {
+            assert_eq!(surface.is_some(),name=="kept","field {name}");
+            if let Some(surface)=surface {
+                let row=base.report["independentSurfaces"].as_array().unwrap().iter().find(|row|row["name"]==name.as_str()).unwrap();
+                assert_eq!(row["vertices"],json!(surface.mesh.positions.len()/3));
+                assert!(!surface.mesh.indices.is_empty());
+            }
+        }
+    }
 
     #[test]
     fn pivot_report_recipe_coordinates_are_exact_and_floor_independent() {

@@ -31,6 +31,8 @@ The audit samples each clip at every key and at every key midpoint, plus the pla
 | `betweenKeyCrossing` | Both keys around an interval are clear, but the surface passes below the ground at its midpoint. The chain comes from the dominant bone. |
 | `conflict` | With `--recipe`: the recipe's ambiguous op or track writes, even when the build refuses them. |
 
+Each floor finding also lists `affectedChains`: the deepest sampled vertex and dominant bone of each affected chain, with depth and worst key (or midpoint time) and number of affected keys (or one midpoint sample). Without a recipe the row uses the known bone name; unknown ownership is null. This adds localization, not another finding or proof of continuous clearance.
+
 `strides` reports each clip's measured travel per cycle in metres and in recipe units:
 
 - for root-motion clips, the root translation;

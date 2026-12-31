@@ -10,20 +10,16 @@ If a wrong neighbor pulls skin, use [connected transfer](#keep-weights-within-co
 | `independent` | A plate, ear or other piece that must move against its neighbour | Mesh a separate clay shell for each instance. Only primitives in that shell contribute automatic weights. |
 | `separate` | A thing that is not part of the animal: a hermit crab's shell, a saddle, a held stick | As `independent`, with a bone of its own and its own mesh in the exported file. See [separate objects](#separate-objects). |
 
-Tips and `on`/`onLimb` parts inherit the shell unless `independent`. Subtract
-shapes affect only that shell; direct meshes keep their connectivity. Embed
-independent shells and inspect extension gaps. A part without its own bone
-follows the host; give it a bone or chain for independent motion.
+Tips and `on`/`onLimb` parts inherit their shell unless independent. Subtraction is shell-local; direct meshes retain connectivity. Embed independent shells and inspect gaps. Parts without a bone follow their host.
 
 ## Separate objects
 
-Set `"surface": "separate"` on anything the creature wears, holds or lives in and could
-be without (replace the shape placeholder with the actual object shapes):
+For a worn, held or removable object, add a part like this to a recipe with stations `r0`, `r1` (adjust its mount and shape):
 
 ```json
 {"uid": "shell", "part": "prims", "surface": "separate",
  "mount": {"bind": ["r0", "r1", 0], "theta": 90, "depth": 0},
- "params": {"shapes": ["..."]}}
+ "params": {"shapes": [{"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.08,0.18]}]}}
 ```
 
 - The object is a separate solid: subtract shapes hollow only it, not the animal.
@@ -66,6 +62,8 @@ one shell, open shells have only distance/crossing. Inside or enclosing a
 
 A weld tears when an edge across the seam stretches over 4 times as much as the skin
 beside it, or under a quarter as much. Inspect skin influence on both sides of the seam.
+
+<!-- core-end -->
 
 ## Slide a part along a line
 
@@ -135,9 +133,7 @@ it. Use `transfer` for direct reassignment. Check `render --bone` or
 
 ## Diffuse skin weights over the surface
 
-Use `skin.diffusion` when pieces tug on one another across a gap. Weights then spread
-only along the skin, never through the air. Kept meshes don't change, and paint runs
-last.
+`skin.diffusion` spreads weights along skin edges, not through air. Kept meshes are unchanged; paint runs last.
 
 | Control | Default | Effect |
 | --- | --- | --- |

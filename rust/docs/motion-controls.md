@@ -1,7 +1,6 @@
 # Move a creature
 
-Author each action for the actual asset. Clip names have no mechanical meaning.
-Use joint tracks, [typed motion ops](motion-ops.md), [holds](holds.md), or optional [explicit support coordination](gaits.md).
+Clip names have no mechanical meaning. Use joint tracks, [typed ops](motion-ops.md), [holds](holds.md) or [explicit support coordination](gaits.md) as the motion needs. Preview the actual action with `globberator try RECIPE --clip CLIP --views side,front`.
 
 ## Move single bones
 
@@ -9,8 +8,7 @@ Use `globberator describe RECIPE.json` to find the exact bone names. A bone on
 a limb, an attached part or the spine can receive the same local offset on a
 ground, flight or swimming clip. Declare its [joint intent](skeleton.md#constraints) before requesting motion. Undeclared rotation/translation ranges are zero; use the scene root's separate root motion path for travel.
 
-For a named clip in `motion.clips`, use `tracks` to author a motion
-from rest. This fragment applies a traveling bend to explicitly declared spine joints.
+Put this direct-rest clip in `motion.clips`; adapt the named joints to the actual rig.
 
 ```json
 {
@@ -32,7 +30,7 @@ from rest. This fragment applies a traveling bend to explicitly declared spine j
 - Direct bone keys use `[t,x,y,z]` in strictly increasing time order. In
   `tracks`, time and delay are in seconds. For an explicitly authored support
   schedule, `overlay` uses fractions of the cycle (0 to 1).
-  `length` can trim or extend a direct clip. No unnamed or automatic motion is added.
+  `length` can trim or extend a direct clip.
 - Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
   recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
   keys under 180 degrees.
@@ -92,11 +90,6 @@ foot IK or spring is added. Author the local tracks, explicit ops and
 secondary motion; use `hold` for placement and declare actual ground intent.
 Without a scene journey the route is in place.
 
-```json
-"roll_head": {"from":"rest", "length":2, "loop":true,
-  "tracks":{"bone:head.rotation":[[0,0,0,0],[1,0,0,15],[2,0,0,0]]}}
-```
-
 Plant/release asserts contact; clearance is independently checked on
 declared ground intervals. No support timing is inferred.
 
@@ -136,12 +129,13 @@ destination anchors. Local pose/shape tracks remain root-relative; preview
 paths and GLB show actual travel. A cyclic root journey does not itself
 drive passive loop springs.
 
+<!-- core-end -->
+
 ## Pose the whole body
 
 On axial rigs, these explicitly keyed generic controls can coordinate
 several joints in one edit. Use `[t, value]` rows in `tracks` (seconds)
-or a support schedule's `overlay` (cycle fractions). Nothing is triggered
-by the clip name. On a direct clip with `ground:true`, body controls keep
+or a support schedule's `overlay` (cycle fractions). On a direct clip with `ground:true`, body controls keep
 the bind support contacts using IK, except explicit lifting actions. An
 off-ground pose carries the limbs with the body. Declare the joint ranges
 needed by every resulting motion, and check the actual pose and reach.

@@ -1,7 +1,6 @@
 # Sculpting the clay
 
-Use an ordered `sculpt` stack for ridges, grooves, smoothing and localized clay edits.
-Each named op can be disabled; joints stay fixed. Use a [cage](cages.md) to move proportions and joints together.
+Use an ordered `sculpt` stack for localized clay edits. Each named op can be disabled; joints stay fixed. Use a [cage](cages.md) to move proportions and joints together. Add the fields below to a recipe with matching station/joint names.
 
 ```json
 "sculpt": {
@@ -45,65 +44,6 @@ stack. Optional fields:
 
 `radius` and `falloff` default to two voxels. `crease`, `ridge` and `pinch` have a line's
 `radius` and a `falloff` of four voxels.
-
-### Mouth lines, lids, wrinkles and seams
-
-Draw a `crease` or a `ridge` along a `path`. Give a few points near the skin, and the
-build joins them with a smooth line laid on it:
-
-```json
-{"id": "mouth", "op": "crease", "strength": 0.02, "falloff": 0.035,
- "mask": {"path": [[-0.1, 1.03, 0.68], [0, 1.02, 0.84], [0.1, 1.03, 0.68]]}}
-```
-
-- `falloff` is the width on each side, and must be more than `strength`.
-- The line fades out at both ends over the length of `falloff`. A path that ends where it
-  starts has no ends.
-- `pinch` draws the skin on both sides toward the line, which tightens the edge. Use 0 for
-  a plain groove.
-- A line needs a `falloff` of about four voxels to look clean. For a finer one, use
-  [finer clay](clay-detail.md) there, or the Blender stage.
-- `crease`, `ridge` and `pinch` need a mask with a middle: a `path`, `curve`, `capsule`
-  or `sphere`. A union works
-  only when every member has one. Use `intersect` to cut the mark short.
-- In a [shape](shapes.md) they make a fold that comes and goes, such as a frown.
-
-### Folds and rolls
-
-`folds` raises rounded rolls with a valley between each, such as neck collars, a fat belly or a
-rhino's skirts. For fine wrinkles use `crease`.
-
-```json
-{"id": "collars", "op": "folds", "size": 0.09, "strength": 0.025, "uneven": 0.4, "seed": 2,
- "mask": {"capsule": [[0, 0.6, 0.35], [0, 0.75, 0.6]]}, "radius": 0.2}
-```
-
-- The rolls lie across a `capsule`, `curve` or `path` mask, from one end to the other. A capsule
-  through the middle of a neck, with a `radius` past the skin, makes full rings. A path on the skin
-  makes rolls as long as its `radius` and `falloff` are wide.
-- Keep a roll longer than it is wide, or a row of them looks like beads: `radius` and `falloff` together
-  at least as large as `size`.
-- **`size`** is how wide a roll is, default eight voxels. It is adjusted a little so that a whole number fits.
-- **`strength`** is the height, at most half of `size`.
-- **`uneven`**, 0–1 (default 0.3), varies the widths and heights and lets the rolls wander. Change
-  `seed` for another set.
-- In a [shape](shapes.md#folds-that-come-with-a-bend) they can appear only when a joint bends.
-
-### Envelopes
-
-An `envelope` takes `group`, a list of region names, instead of a mask.
-Its mask is the clay of those regions, and an optional `mask` narrows it.
-The op moves that surface out by `strength`, then relaxes it at half
-strength `iterations` times. Gaps and creases in the group narrower than
-about twice the offset close into one surface:
-
-```json
-{"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016}
-```
-
-With `mirror: "pair"` each name means that side's region. Otherwise a name such as
-`fin` covers both sides. An envelope may join the regions of its own group, but not
-anything outside it.
 
 ## Frames and masks
 
@@ -171,6 +111,66 @@ inside the mask, and not in the areas around it.
 
 `build`, `check` and `keep` take `--sculpt off` to isolate the unsculpted version.
 Ops may roughly double build time. The maintainer-only `--sculpt dense` uses a slower equivalent route.
+
+<!-- core-end -->
+
+## Detailed operations
+
+### Mouth lines, lids, wrinkles and seams
+
+Draw a `crease` or a `ridge` along a `path`. Give a few points near the skin, and the
+build joins them with a smooth line laid on it:
+
+```json
+{"id": "mouth", "op": "crease", "strength": 0.02, "falloff": 0.035,
+ "mask": {"path": [[-0.1, 1.03, 0.68], [0, 1.02, 0.84], [0.1, 1.03, 0.68]]}}
+```
+
+- `falloff` is the width on each side, and must be more than `strength`.
+- Ends fade over `falloff` (closed paths have none).
+- `pinch` tightens the edge; 0 gives a plain groove.
+- Allow about four voxels of falloff or use [finer clay](clay-detail.md)/Blender.
+- `crease`, `ridge` and `pinch` need a mask with a middle: a `path`, `curve`, `capsule`
+  or `sphere`. A union works
+  only when every member has one. Use `intersect` to cut the mark short.
+- In a [shape](shapes.md) they make a fold that comes and goes, such as a frown.
+
+### Folds and rolls
+
+`folds` raises rounded rolls with a valley between each, such as neck collars, a fat belly or a
+rhino's skirts. For fine wrinkles use `crease`.
+
+```json
+{"id": "collars", "op": "folds", "size": 0.09, "strength": 0.025, "uneven": 0.4, "seed": 2,
+ "mask": {"capsule": [[0, 0.6, 0.35], [0, 0.75, 0.6]]}, "radius": 0.2}
+```
+
+- The rolls lie across a `capsule`, `curve` or `path` mask, from one end to the other. A capsule
+  through the middle of a neck, with a `radius` past the skin, makes full rings. A path on the skin
+  makes rolls as long as its `radius` and `falloff` are wide.
+- Keep a roll longer than it is wide, or a row of them looks like beads: `radius` and `falloff` together
+  at least as large as `size`.
+- **`size`** is how wide a roll is, default eight voxels. It is adjusted a little so that a whole number fits.
+- **`strength`** is the height, at most half of `size`.
+- **`uneven`**, 0–1 (default 0.3), varies the widths and heights and lets the rolls wander. Change
+  `seed` for another set.
+- In a [shape](shapes.md#folds-that-come-with-a-bend) they can appear only when a joint bends.
+
+### Envelopes
+
+An `envelope` takes `group`, a list of region names, instead of a mask.
+Its mask is the clay of those regions, and an optional `mask` narrows it.
+The op moves that surface out by `strength`, then relaxes it at half
+strength `iterations` times. Gaps and creases in the group narrower than
+about twice the offset close into one surface:
+
+```json
+{"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016}
+```
+
+With `mirror: "pair"` each name means that side's region. Otherwise a name such as
+`fin` covers both sides. An envelope may join the regions of its own group, but not
+anything outside it.
 
 ## Repair checks
 

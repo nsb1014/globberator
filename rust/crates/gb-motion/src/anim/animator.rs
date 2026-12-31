@@ -17,7 +17,6 @@ const KNUCKLE_WRIST_TRAVEL: f64 = 15.0 * PI / 180.0;
 const CONTACT_SLIP: f64 = 0.02;
 pub const STANCE_SHARE: f64 = 0.3;
 
-pub fn step_rate_ease() -> f64 { SIDESTEP_CAP.ln() }
 
 pub struct Action { pub length: f64, pub tracks: HashMap<String, Vec<(f64, f64)>> }
 
@@ -338,95 +337,10 @@ impl Animator {
         if n == 2 { 0.6 } else if n == 4 { 0.75 } else if n <= 4 { 0.65 } else { 0.55 }
     }
 
-    pub fn freq(&self, p: &str) -> f64 {
-        if p == "walk" {
-            if let Some(plan) = &self.walk_plan { return plan.frequency; }
-        }
-        self.natural_freq(p) * self.rig.style.frequency * if p == "run" { 1.0 } else { self.walk_pace }
-    }
-
-    pub fn natural_freq(&self, p: &str) -> f64 {
-        if p == "crawl" { return 0.67 * self.natural_freq("walk"); }
-        // A leg swings like a pendulum, so a longer one steps less often. The
-        // recipe's unit counts as a metre unless it says how big the creature is.
-        let leg = self.leg_len * self.rig.sized.unwrap_or(1.0);
-        if self.humanoid { return 1.0 / ((if p == "run" { 0.77 } else { 1.1 }) * leg.sqrt()); }
-        let mut s = (if p == "walk" { 1.1 } else { 1.75 }) * self.step_boost;
-        if self.legs.len() == 1 { s *= 0.9; }
-        s / leg.sqrt()
-    }
-
     /// Seconds for one wingbeat, tail beat or paddle stroke.
     pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
 
     pub fn run_weight(&self) -> f64 { smooth(self.run_progress) }
-
-    fn transition_step(&mut self, dt: f64) {
-        let target = if self.profile == "run" { 1.0 } else { 0.0 };
-        if self.run_progress == target { return; }
-        let duration = (0.5 / self.freq("walk")).max((self.run_speed - self.walk_speed).abs() / (3.0 * self.walk_speed.max(0.3)));
-        self.run_progress = move_toward(self.run_progress, target, dt / duration);
-        let w = self.run_weight();
-        self.duty = (1.0 - w) * self.duty_of("walk") + w * self.duty_of("run");
-        for si in self.legs.clone() {
-            let st = &mut self.st[si];
-            let delta = (st.run_offset - st.walk_offset + 0.5).rem_euclid(1.0) - 0.5;
-            st.offset = (st.walk_offset + w * delta).rem_euclid(1.0);
-        }
-    }
-
-    fn lift_height(&self) -> f64 {
-        let lift = if self.profile == "crawl" { self.leg_len * 0.10 }
-            else if self.humanoid { self.leg_len * if self.profile == "walk" { 0.11 } else { 0.15 } }
-            else { self.leg_len * if self.profile == "walk" { 0.16 } else { 0.18 } };
-        let hips: Vec<f64> = self.legs.iter().map(|&si| { let s = &self.st[si]; s.rest_j[0][1] - add(*s.rest_j.last().unwrap(), s.sole_local)[1] }).collect();
-        let lift = if hips.is_empty() { lift } else { lift.min(0.35 * hips.iter().copied().fold(f64::INFINITY, f64::min)) };
-        lift * self.rig.style.lift
-    }
-
-    fn gait_reference(&self) -> (f64, f64) {
-        if self.profile == "crawl" { return (self.freq("crawl"), CRAWL_SPEED_FACTOR * self.walk_speed); }
-        let w = self.run_weight();
-        ((1.0 - w) * self.freq("walk") + w * self.freq("run"), (1.0 - w) * self.walk_speed + w * self.run_speed)
-    }
-
-    fn step_freq(&self) -> f64 {
-        if let Some(plan) = self.active_walk_plan() {
-            if self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8 {
-                return plan.frequency;
-            }
-        }
-        let (f, rf) = self.gait_reference();
-        let across = (self.speed * self.move_dir[0]).abs();
-        let along = (self.speed * self.move_dir[2]).abs();
-        let turning = self.turn.abs() * 0.5 * self.rig.body_len;
-        let sidestep = SIDESTEP * across.max(turning);
-        let pace = along.max(sidestep);
-        let cap = if sidestep > along { SIDESTEP_CAP } else { 1.6 };
-        let mut freq = (f * clamp(pace / rf.max(0.01), 0.0, cap)).max(0.6 * f);
-        if let Some(width) = self.stance_half_width() {
-            if across.max(turning) > 1e-6 {
-                let needed = across.max(turning) * self.duty / (2.0 * STANCE_SHARE * width);
-                freq = freq.max(needed.min(SIDESTEP_CAP * f));
-            }
-        }
-        freq
-    }
-
-    fn ease_step_rate(&mut self, dt: f64) {
-        let target = self.step_freq();
-        let most = step_rate_ease() * self.freq(&self.profile.clone()) * dt;
-        let change = (target.max(1e-6) / self.gait_freq.max(1e-6)).ln();
-        self.gait_freq = self.gait_freq.max(1e-6) * clamp(change, -most, most).exp();
-    }
-
-    fn turn_for_step_rate(&self, freq: f64) -> f64 {
-        let (f, rf) = self.gait_reference();
-        if freq >= SIDESTEP_CAP * f - 1e-9 { return f64::INFINITY; }
-        let mut turning = freq * rf / (f * SIDESTEP);
-        if let Some(width) = self.stance_half_width() { turning = turning.min(freq * 2.0 * STANCE_SHARE * width / self.duty.max(1e-6)); }
-        turning / (0.5 * self.rig.body_len).max(1e-6)
-    }
 
     pub fn stance_half_width(&self) -> Option<f64> {
         let width = self.legs.iter().filter(|&&si| self.st[si].side != 0.0).map(|&si| self.st[si].rest_j.last().unwrap()[0].abs()).fold(f64::INFINITY, f64::min);
@@ -440,12 +354,6 @@ impl Animator {
         self.speed.abs() > threshold || self.turn.abs() > 0.05
     }
 
-    fn out_of_reach(&self, si: usize, posed_world: Option<X>) -> bool {
-        let Some(pw) = posed_world else { return false };
-        let sole = pw.apply(self.contact(si));
-        len(sub(sole, self.st[si].plant)) > CONTACT_SLIP * self.st[si].length
-    }
-
     pub fn contact(&self, si: usize) -> V3 {
         let st = &self.st[si];
         let end = *st.bones.last().unwrap();
@@ -454,90 +362,6 @@ impl Animator {
             Some(p) if len2(p) > 0.0 => add(self.g[end].apply(p), sub(st.sole_local, p)),
             _ => self.g[end].apply(st.sole_local),
         }
-    }
-
-    fn gait(&mut self, dt: f64, posed_world: Option<X>) {
-        if self.legs.is_empty() { return; }
-        let previous_duty = self.duty;
-        self.transition_step(dt);
-        self.ease_step_rate(dt);
-        let mv = self.moving();
-        let planned = self.active_walk_plan().is_some_and(|plan| {
-            self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8
-        });
-        if mv { self.gait_clock += self.gait_freq * dt; }
-        let duty = self.duty;
-        let changing = mv && previous_duty != duty;
-        for si in self.legs.clone() {
-            let ph = (self.gait_clock + self.st[si].offset).rem_euclid(1.0);
-            let prev = self.st[si].prev_phase;
-            self.st[si].phase = ph; self.st[si].prev_phase = ph;
-            if changing && self.st[si].swinging && prev >= previous_duty {
-                let remaining = (1.0 - self.st[si].swing_t).max(1e-6);
-                self.st[si].swing_dur = (1.0 - prev) / (self.gait_freq * remaining);
-            }
-            let crossed = (prev < previous_duty && ph >= duty) || (ph < prev && (prev < previous_duty || ph >= duty));
-            if !self.st[si].swinging {
-                let home = self.rest_footprint(si, 0.0);
-                let drift = len(sub(self.st[si].plant, home));
-                let mut lift = (mv && crossed) || (!mv && drift > 0.12 * self.leg_len && !self.neighbor_swinging(si));
-                if mv && !planned && !lift && self.st[si].side != 0.0 && !self.neighbor_swinging(si) {
-                    let width = self.stance_half_width();
-                    let outward = scale(self.world.b.mv(self.local_lateral(si)), self.st[si].side);
-                    lift = width.map_or(false, |w| dot(sub(home, self.st[si].plant), outward) > 0.75 * STANCE_SHARE * w);
-                }
-                if mv && !planned && !lift && !self.neighbor_swinging(si) { lift = self.out_of_reach(si, posed_world); }
-                if lift {
-                    let lh = self.lift_height();
-                    let st = &mut self.st[si];
-                    st.swinging = true;
-                    st.swing_dur = if mv { (1.0 - duty) / self.gait_freq } else { 0.22 * self.leg_len.sqrt() };
-                    st.swing_t = if mv && crossed && ph >= duty { (ph - duty) / (1.0 - duty) - dt / st.swing_dur } else { 0.0 };
-                    st.lift = st.plant;
-                    st.lift_h = lh;
-                }
-            }
-            if self.st[si].swinging {
-                self.st[si].swing_t += dt / self.st[si].swing_dur;
-                let s = if self.st[si].swing_t >= 1.0 - 1e-8 { 1.0 } else { self.st[si].swing_t.max(0.0) };
-                let target = self.swing_foot(si, s, mv);
-                if s >= 1.0 {
-                    let st = &mut self.st[si];
-                    st.swinging = false; st.plant = target; st.foot = target;
-                }
-            } else {
-                self.st[si].foot = self.st[si].plant;
-            }
-            let freq = self.gait_freq;
-            let st = &mut self.st[si];
-            if st.swinging { st.stance_t = 0.0; }
-            else if changing && ph < duty {
-                if ph < prev || prev >= previous_duty { st.stance_t = ph / duty; }
-                else {
-                    let left = (duty - ph) / (previous_duty - prev).max(1e-6);
-                    st.stance_t = 1.0 - (1.0 - st.stance_t) * left.min(1.0);
-                }
-            } else if mv { st.stance_t += dt * freq / duty.max(1e-6); }
-        }
-    }
-
-    pub fn swing_foot(&mut self, si: usize, progress: f64, moving: bool) -> V3 {
-        let mut ahead = (1.0 - self.st[si].swing_t) * self.st[si].swing_dur;
-        if moving { ahead += 0.5 * self.duty / self.gait_freq; }
-        let target = self.rest_footprint(si, ahead);
-        let mut lift_phase = progress;
-        if self.st[si].pad_roll_surface.is_some() {
-            lift_phase = progress.powi(3) * (10.0 + progress * (-15.0 + 6.0 * progress));
-            if self.humanoid && self.st[si].lengths.len() == 2 && matches!(self.profile.as_str(), "walk" | "run") {
-                let pickup = (1.0 - self.run_weight()) * (1.0 - smooth((2.0 * progress).min(1.0)));
-                lift_phase += pickup * (progress - lift_phase);
-            }
-        }
-        let mut arc_height = (PI * lift_phase).sin();
-        if self.st[si].knuckle_level.is_some() { arc_height *= arc_height; }
-        let st = &mut self.st[si];
-        st.foot = add(lerp3(st.lift, target, smooth(progress)), scale(UPV, st.lift_h * arc_height));
-        target
     }
 
     pub fn gait_bob(&self) -> f64 {
@@ -554,57 +378,6 @@ impl Animator {
             return k * ((1.0 - w) * bob(self.duty_of("walk")) + w * bob(self.duty_of("run")));
         }
         k * bob(self.duty)
-    }
-
-    fn neighbor_swinging(&self, si: usize) -> bool {
-        let uid = &self.limb(si).uid;
-        if self.legs.iter().any(|&o| o != si && self.st[o].swinging && &self.limb(o).uid == uid) { return true; }
-        self.legs.iter().filter(|&&o| self.st[o].swinging).count() >= 1.max(self.legs.len() / 2)
-    }
-
-    pub fn rest_footprint(&self, si: usize, ahead: f64) -> V3 {
-        let fb = self.world.b.mul(&rot(UPV, self.turn * ahead));
-        let fo = add(self.world.o, scale(self.world.b.mv(self.move_dir), self.speed * ahead));
-        self.ground_at(add(fb.mv(self.home(si)), fo))
-    }
-
-    fn knuckle_wrist_z(st: &St, shoulder_y: f64, ang: f64) -> f64 {
-        let (shoulder, elbow, wrist) = (st.rest_j[0], st.rest_j[1], st.rest_j[2]);
-        let upper = sub(elbow, shoulder);
-        let fore = rot(RIGHTV, ang).mul(&st.knuckle_level.unwrap_or(I3)).mv(sub(wrist, elbow));
-        let rise = shoulder_y + st.sole_local[1] + fore[1];
-        let across = wrist[0] - shoulder[0] - fore[0];
-        let sweep = (len2(upper) - rise * rise - across * across).max(0.0).sqrt();
-        let chord = unit(sub(wrist, shoulder));
-        let bend = reject(upper, chord);
-        fore[2] + sweep.copysign(bend[2])
-    }
-
-    pub fn home(&self, si: usize) -> V3 {
-        let st = &self.st[si];
-        let rj = &st.rest_j;
-        let mut home = add(*rj.last().unwrap(), st.sole_local);
-        let mut speed = if self.setup_done { self.walk_speed } else { 0.0 };
-        let center_sole = st.stance_ankles.is_some() && matches!(self.profile.as_str(), "walk" | "run");
-        if center_sole && self.profile == "run" { speed = speed.min(self.run_speed); }
-        let weight = if speed != 0.0 { clamp(self.speed.abs() / speed.max(1e-6), 0.0, 1.0) } else { 0.0 };
-        let mut centered = rj.last().unwrap()[2] - rj[0][2];
-        if st.knuckle_level.is_some() && st.lengths.len() == 2 {
-            let settle = if self.profile == "run" { self.run_settle } else { self.walk_settle };
-            let hub = self.rest[self.rig.spine[self.rig.hub]];
-            let pitch = 0.05 * clamp(self.speed / speed.max(0.01), -1.0, 2.0) * self.move_dir[2];
-            let shoulder_y = rj[0][1] - settle - pitch * (rj[0][2] - hub[2]);
-            home[2] += Self::knuckle_wrist_z(st, shoulder_y, 0.0) - centered;
-            return home;
-        }
-        if center_sole {
-            let run_center = st.sole_local[2];
-            let walk_center = self.limb(si).walk_sole_z.unwrap_or(0.0);
-            centered += walk_center + self.run_weight() * (run_center - walk_center);
-        }
-        home[2] -= weight * centered;
-        home[2] += weight * st.footprint_shift;
-        home
     }
 
     // -------------------------------------------------------------- tracks

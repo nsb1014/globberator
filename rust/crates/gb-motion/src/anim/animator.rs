@@ -216,18 +216,11 @@ impl Animator {
             a.st.push(st);
         }
         a.humanoid = a.legs.len() == 2 && a.upright();
-        a.setup_gait();
-        if a.rig.style.whole_body.unwrap_or(a.rig.whole_body) && a.legs.len() >= 3 {
-            a.setup_adaptive_walk();
-        }
-        let extra = a.rig.style.settle * a.leg_len;
-        a.walk_settle = a.walk_plan.as_ref().map_or_else(
-            || a.standing_clearance("walk") + extra,
-            |plan| plan.body_drop,
-        );
-        a.run_settle = a.standing_clearance("run") + extra;
+        // An authored clip starts at bind. The author supplies all timed
+        // targets and travel; constructing a pose solver does not plan steps.
         a.setup_done = true;
-        a.reset();
+        a.g = a.rest.iter().map(|&r| X::new(I3,r)).collect();
+        a.flag.fill(true);
         a
     }
 

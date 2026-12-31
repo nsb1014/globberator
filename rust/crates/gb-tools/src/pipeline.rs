@@ -435,7 +435,14 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     report["clips"] = json!(clips.iter().map(|c| { let mut v = c.report.clone(); v["speedMetersPerSecond"] = json!(r(j::f(&c.report, "speed", 0.0) * s, 4)); v }).collect::<Vec<_>>());
     report["game"] = game_report;
     report["validation"] = validation;
-    report["namingIssues"] = json!(gb_game::check_bone_names(&bone_names));
+    // add_sockets appends the engine's contact_KEY_heel/toe/patch markers
+    // after skinned_bones. Their legacy names are part of the exported support
+    // contract, not names the author chose. Authored bones (even contact_*)
+    // and user sockets (always socket_*) still get the normal checks.
+    let checked_names: Vec<String> = bone_names.iter().enumerate()
+        .filter(|(i, n)| *i < skinned_bones || !n.starts_with("contact_"))
+        .map(|(_, n)| n.clone()).collect();
+    report["namingIssues"] = json!(gb_game::check_bone_names(&checked_names));
     report["exportChecks"] = json!({
         "missingClips": if opts.anim { expected.iter().filter(|n| !names.contains(n)).cloned().collect::<Vec<_>>() } else { vec![] },
         "unexpectedClips": if expected.is_empty() { vec![] } else { names.iter().filter(|n| !expected.contains(n)).cloned().collect::<Vec<_>>() },

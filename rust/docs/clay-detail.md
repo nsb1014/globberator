@@ -23,7 +23,7 @@
 
 ## When to use it
 
-`globberator try RECIPE --fine --views part:head` previews full resolution; ordinary try doubles cell sizes. Aim for at least three cells across a solid or gap. Stair-stepped or broken features may be undersampled. Halving cells costs about four times the triangles and eight times the memory locally. Excessive memory or smoothing work is refused with the requested size. Detail shares the triangle budget; raise `--lods` if the remainder becomes rough.
+`globberator try RECIPE --fine --views part:head` previews full resolution; ordinary try doubles cell sizes. A solid or gap spanning at least three cells is less sensitive to sampling alignment; stair-stepped or broken features may be undersampled. Halving cells costs about four times the triangles and eight times the memory locally. Excessive memory or smoothing work is refused with the requested size. Detail shares the triangle budget; higher `--lods` allowances can retain more triangles at higher export cost.
 
 ## Keep an empty gap between flexing parts
 
@@ -32,7 +32,7 @@ Fused fingers/teeth/fins: fine cells cannot undo a bridge.
 | Cause | Fix |
 | --- | --- |
 | intersecting solids | positive distal gap; intended overlap at root; fusion even at zero blend |
-| shape blend | incoming [blend](forms.md#blend-shapes-without-a-ring) within part; for equal parallel radii, quadratic smooth union radius k closes gap g≤k/2; lower local blend, don't thin anatomy |
+| shape blend | incoming [blend](forms.md#blend-shapes-without-a-ring) within part; for equal parallel radii, quadratic smooth union radius k closes gap g≤k/2; a smaller local blend can retain a gap without thinning the authored shapes |
 | distal join fillet | root blend fades to 2 base voxels (capped by root blend); local detail samples same field. Override `joinFloor` on exact resolved root bones, recipe units ≥0, 0 hard distal union; root radius/reach unchanged |
 | sampling | positive field gap needs several cells; grid alignment can erase narrow gaps |
 | LOD | lost gap → higher triangle allowance; `lod review FILE.glb --out DIR` |

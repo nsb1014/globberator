@@ -1,27 +1,12 @@
 ---
 name: globberator-match-reference
-description: Use when a Globberator 3D creature or rigged GLB must match visual or measured references, including observed motion. Not for generic builds without reference-matching requirements.
+description: Match a Globberator 3D creature or GLB to visual or measured references, including observed motion.
 ---
 
 # Match a reference
 
-- Choose evidence to answer the question. Use silhouettes for proportions,
-  anatomy for hidden pivots, and a full action cycle for timing. Follow the
-  brief and style. Flag proxy species, fictional choices and conflicting sources.
-  Keep source links, usage terms, view, crop, mirror and retiming information.
-  Separate visible landmarks from inferred joints. Leave uncertain measurements
-  out of numerical fits.
-- Fit the rest form from complementary views before adding fine detail.
-  Reserve a view from fitting. Use `globberator guide reference-measure` for
-  unscaled ratios and `guide reference-compare` for calibrated rest
-  comparisons and held-out views.
-- For motion, mark the same event on the same side twice, such as a footfall.
-  Observe support, reversals, reach, recovery and speed. In a gallop, follow
-  the trailing hock under the hip and the forepaws and shoulders.
-  Use `guide research`, `guide rig-fit` and `guide motion-fit` to choose a
-  draft study or numerical fit.
-- Use the actual rendered mesh and clip playback. Matching an outline or fitted
-  points, or passing checks, does not establish that the brief is met.
-  Inspect unobserved regions, transitions and alternate angles. Keep the
-  original evidence fixed, compare variants and disclose assumptions and
-  limitations. See `guide review` and `guide keep`.
+- Silhouettes constrain proportions, anatomy helps estimate hidden pivots, and a complete action cycle gives timing. A single image hides depth. Complementary and held-out views provide independent evidence; style and brief determine what should match. `guide reference-measure` measures unscaled ratios; `guide reference-compare` supports calibrated comparisons and held-out views.
+- Repeated motion events (such as successive contacts on the same side) measure cycle duration. Support, reversals, reach, recovery and speed vary by creature and action. `guide research` and `guide rig-fit` support studies and measured joint placement; `guide motion-fit` fits timed observations with explicit correspondence and limits. Numeric fits can be ambiguous or leave residuals.
+- A rendered mesh and actual clip playback reveal shape, unobserved regions, transitions and alternate angles beyond fitted points or checks. Fixed original evidence allows meaningful comparison after edits. See `guide review`, `guide keep`.
+
+Distinguish visible landmarks from inferred joints; omit uncertain measurements from numerical fits. Retain source links, usage terms, view/crop/mirror/retiming, and disclose proxy species, fictional choices, conflicting sources, assumptions and untested regions.

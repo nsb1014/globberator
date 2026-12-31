@@ -2,7 +2,7 @@
 
 ## Choose a body and limbs
 
-Axial recipes use a spine with optional `spine_body` or `profile_body`. `radial_body` omits the spine and creates arm-end sockets.
+Axial recipes use a spine with optional `spine_body` or `profile_body`; generated limbs follow mounts and can use axial support controls. `radial_body` omits the spine and creates arm-end sockets. Custom [joint trees](skeleton.md) can branch beside generated bones; attach parts via named sockets or `prims.params.joints`. These are alternatives or combinations. The [limb example](limb-shape.md) and [authored joint example](skeleton.md#station-and-parent) show other forms; this example is radial.
 
 ```json
 {"format":"globberator.recipe","name":"star",

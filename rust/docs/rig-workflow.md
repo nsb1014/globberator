@@ -4,8 +4,7 @@
 
 ## Build it in a clear pose
 
-Touching rest clay fuses. [Tracks/ops](motion-controls.md) set stance.
-`restFusion.joined` reports intended and actual joined length. `rootReach` controls embedded limbs; sliding shells use `independent`. For a crease, see [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) (about 0.7). For hollow or flat clay, see [mend --form](mend.md#keep-the-form-of-a-shoulder-or-hip).
+Touching rest clay in the same shell can fuse. [Tracks/ops](motion-controls.md) can set a different stance. `restFusion.joined` reports intended and actual joined length. A rest pose or shape change can create a gap; `rootReach` controls embedded limbs, `continuous` blends with the host throughout, and `independent` creates a separate shell without automatic weight sharing. [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) widens a shared bend band (0.7 is an illustrative setting); [mend --form](mend.md#keep-the-form-of-a-shoulder-or-hip) changes locally hollow or flattened skin.
 
 ## Inspect
 

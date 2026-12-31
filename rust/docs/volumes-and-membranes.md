@@ -47,7 +47,7 @@ A joint-anchored sweep gives a branch profile. A fusiform volume from station to
 
 ### Hollow a body out
 
-For a cavity, use subtract on prims. Authored joints and volumes laid out after the cut have their own moving skin; the wall stays with the body. Root the mass at the cavity back. Keep walls at least two to three voxels thick, with about one voxel clearance. [Touch](touch.md) detects broad shallow and deep local intrusion.
+Subtract on prims forms a cavity. Authored joints and volumes laid out after the cut have their own moving skin; the wall stays with the body. A root at the cavity back provides a pivot there; other placements change the moving mass's path. Walls two to three voxels thick and about one voxel clearance are sampling guidelines, not a guarantee of a gap. [Touch](touch.md) detects broad shallow and deep local intrusion.
 
 ## Membranes
 

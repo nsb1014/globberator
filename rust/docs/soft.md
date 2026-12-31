@@ -4,7 +4,7 @@
 
 ## Which tool
 
-Use soft for creature contact, [pads](pads.md) for ground, [loose](loose.md) for free springs, weights or [mend](mend.md) for joint folds, and a [shape](shapes.md) for a joint-following bulge. Repair deep body penetration with [clear](clear.md) or the pose, not soft.
+Soft models creature contact; [pads](pads.md) model ground compression; [loose](loose.md) adds free springs. Weights and [mend](mend.md) alter joint folds, and a [shape](shapes.md) can make a joint-following bulge. Soft has a bounded dent depth and does not resolve deep body penetration; [clear](clear.md) or authored pose changes alter the motion.
 
 ## Say what gives
 

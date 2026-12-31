@@ -30,7 +30,7 @@ Clip `glides` reports travel and:
 
 - `cutShort`: reduce or widen range. `endOff`: movement and time of an unreachable endpoint; use less glide, change pose or free the end.
 - `endPointError` is reported in recipe units, and `endTurnError` in degrees at baked keys before skin effects. These are not guarantees of the exported GLB.
-- `skinMovedAfter`: a pad, [soft skin](soft.md) or limb-following shape displaces or turns the host (turn reported in `degrees`); avoid placing it there.
+- `skinMovedAfter`: a pad, [soft skin](soft.md) or limb-following shape displaces or turns the host (turn reported in `degrees`); the glide is not recomputed against those later deformations.
 - `squeezedFlat`: flattened host and time; reduce the bend or shape.
 - `tooClose`: nearby glides exceed available skin span. Reduce simultaneous travel or separate mounts.
 - The build's `glides` reports effective `blend`, boundary `gap`, neighbours `beside`, and `crowded` (insufficient skin).

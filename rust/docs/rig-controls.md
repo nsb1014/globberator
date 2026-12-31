@@ -1,6 +1,6 @@
 # Surface relationships and skin weights
 
-`surface` beside `uid` controls meshing and automatic weights, not bone parents. For weight bleed, see [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) and [paint](#refine-the-weights). Fused surfaces need independent geometry or a [join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts). Masks select vertices, not weights. For folds, see [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) and [mend](mend.md).
+`surface` beside `uid` controls meshing and automatic weights, not bone parents. For weight bleed, see [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) and [paint](#refine-the-weights). Weights cannot separate fused surfaces. A rest pose or geometry change can create a gap; an independent shell prevents fusion; a [join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts) changes the distal fillet, not intersecting solids. Masks select vertices, not weights. For folds, see [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) and [mend](mend.md).
 
 | surface | Result |
 |---|---|

@@ -38,4 +38,4 @@ For a stuck-on join, `mount.depth` moves the pivot (0 center, 1 surface). A supe
 
 ## Paddles and other forms
 
-A paddle uses small out/in values and tapers back. For thin features see [clay detail](clay-detail.md). Use a [volume](volumes-and-membranes.md) or [sculpt](sculpting.md) for mass away from a bone. A limb takes sections or shapes, not both.
+Small out/in values and a tapered back describe a thin paddle profile; other profiles use different reaches. Thin clay depends on [resolution](clay-detail.md). A [volume](volumes-and-membranes.md) adds anchored mass away from a bone; [sculpt](sculpting.md) edits the surface. A limb takes sections or shapes, not both.

@@ -48,7 +48,7 @@ Loops must settle. A small `--most` can cause repeated hits and nonconvergence. 
 ## Read the answer
 
 - `pieces`: mass, peak departure and time, `atLimit` share, and animated descendants `takenAsFixed`.
-- `pull`: peak pull in newtons and multiples of weight. Held mode reports the simulated `most` and saved `savedMost`; prefer the saved result.
+- `pull`: peak pull in newtons and multiples of weight. Held mode reports the simulated `most` and saved `savedMost`; the latter describes the result after baking.
 - `held`, `bodyMoves`: position, orientation and skin errors, times, tolerance and body displacement.
 - `loop`, `body`, `roundsToRepeat`: convergence for held, hits or fluid modes; saved held seam, path and repeat rounds.
 - `insteadOf`: springs replaced.

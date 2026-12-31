@@ -126,4 +126,4 @@ sculptSet replaces a field; null removes it. Replace the whole mask to change it
 
 ## Fine detail
 
-Features under two voxels may disappear. Use [material](material.md) for fine patterns and color, and a normal map from a finer build or [Blender](blender.md) for pores and wrinkles. Blender edits do not change the recipe.
+Features under two voxels may disappear. [Material](material.md) represents fine patterns and color without changing silhouette; a normal map from a finer build or [Blender](blender.md) represents shading detail such as pores and wrinkles. Blender edits do not change the recipe.

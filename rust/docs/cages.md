@@ -27,4 +27,4 @@ Cages move skin, features and pivots together, unlike [sculpt](sculpting.md).
 
 ## What to know
 
-Cages run last in a build. Mounts, sculpt, shapes, loose, materials, pivots and other cages use uncaged positions. Remove the cage to locate them. A hold's `point` and skin, bone or limb `at` locations (including slides) move with the cage; scene targets do not. Pivots move without rotating axes. Clips rebuild, so fitted landmarks need assembled pivots. Cages stretch the existing mesh without adding detail. Use the trunk or [parts](creature-assembly.md) for large changes. `report.cages` gives movement and affected joints.
+Cages run last in a build. Mounts, sculpt, shapes, loose, materials, pivots and other cages use uncaged positions. Remove the cage to locate them. A hold's `point` and skin, bone or limb `at` locations (including slides) move with the cage; scene targets do not. Pivots move without rotating axes. Clips rebuild, so fitted landmarks need assembled pivots. Cages stretch the existing mesh without adding detail. Changes to the trunk or [parts](creature-assembly.md) rebuild the mesh instead. `report.cages` gives movement and affected joints.

@@ -15,7 +15,7 @@ Rigid seated pieces move as a whole unless more than three voxels away or attach
 
 ## Set how it swings
 
-- `freq` defaults to 3 swings per second. Heavy material swings more slowly, smaller animals faster. `damping` defaults to 0.3; 1 means no overshoot.
+- `freq` defaults to 3 swings per second. Lower frequency produces slower swings; weight and creature size do not select a frequency automatically. `damping` defaults to 0.3; 1 means no overshoot.
 - `inertia` and `gravity` default to 1 (physical values). Gravity makes skin hang when the body turns; the rest pose already hangs. Scale matters.
 - `max` defaults to half the falloff; at most 0.6 of falloff to prevent folding. The defaults are illustrative, not measured.
 

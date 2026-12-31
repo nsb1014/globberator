@@ -39,7 +39,7 @@ The result names limitations for the selected scene; absence of a note is not pr
 
 ## Export
 
-`globberator help build` describes game GLB with detail levels; `--no-anim` produces static output. [Keep](keep.md) saves exact output and video. [Blender](blender.md) gives an editable rig. For blurry markings on many separate surfaces, use `--texture 4096 --texture-padding 4` with build, check or keep. This gives more pixels per piece but may cause distant seam bleed.
+`globberator help build` describes game GLB with detail levels; `--no-anim` produces static output. [Keep](keep.md) saves exact output and video. [Blender](blender.md) gives an editable rig. For blurry markings on many separate surfaces, build, check or keep accept `--texture` and `--texture-padding`. For example, `--texture 4096 --texture-padding 4` gives more pixels per piece but may cause distant seam bleed. Larger maps cost more memory and baking time; more padding uses atlas space.
 
 ## Before you hand it over
 

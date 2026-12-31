@@ -154,6 +154,7 @@ impl Recipe {
         }
         self.validate_nested()?;
         crate::recipe_numeric::validate(&self.0, &name)?;
+        crate::motion_numeric::validate(&self.0, &name)?;
         for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("").to_string();
             if id.is_empty() {

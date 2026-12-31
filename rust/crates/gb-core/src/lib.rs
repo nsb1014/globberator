@@ -13,6 +13,7 @@ pub mod contour;
 pub mod json;
 pub mod numeric;
 mod recipe_numeric;
+mod motion_numeric;
 pub use recipe_numeric::{PRIMS_PARAM_KEYS, PRIMS_SHAPE_KEYS};
 pub mod diagnostic;
 pub mod identity;

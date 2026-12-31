@@ -231,7 +231,7 @@ impl Animator {
         if let Some(basis) = st.knuckle_level {
             return (sub(contact, basis.mv(st.knuckle_local.unwrap())), basis, None);
         }
-        let (pitch, pivot) = self.foot_roll(si, None, None);
+        let (pitch, pivot) = (0.0, ZERO);
         let basis = self.foot_basis(si, pitch);
         (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
@@ -476,54 +476,6 @@ impl Animator {
         let mut basis = rot(RIGHTV, pitch);
         if self.limb(si).socket { let f = self.st[si].tip_frame; basis = f.mul(&basis).mul(&f.inv()); }
         basis
-    }
-
-    pub fn foot_roll(&self, si: usize, stance_phase: Option<f64>, profile: Option<&str>) -> (f64, V3) {
-        let (pitch, mut pivot) = self.roll_profile(si, stance_phase, profile);
-        if let Some(surface) = &self.st[si].pad_roll_surface {
-            if pitch.abs() > 1e-5 {
-                let local_up = self.foot_basis(si, pitch).t().mv(UPV);
-                let response = sub(UPV, local_up);
-                if len2(response) > 1e-12 {
-                    let rise = self.st[si].sole_local[1] - surface.iter().map(|p| dot(*p, local_up)).fold(f64::INFINITY, f64::min);
-                    pivot = add(pivot, scale(response, (rise - dot(pivot, response)) / len2(response)));
-                }
-            }
-        }
-        (pitch, pivot)
-    }
-
-    fn roll_profile(&self, si: usize, stance_phase: Option<f64>, profile: Option<&str>) -> (f64, V3) {
-        let st = &self.st[si];
-        let contacts = st.contacts.as_ref();
-        let stance = self.limb(si).stance.as_deref();
-        let moving = stance_phase.is_some() || self.moving();
-        let strike = if stance == Some("plantigrade") { 12f64.to_radians() } else { 0.0 };
-        let toe_off_deg = match stance { Some("plantigrade") => 30.0, Some("digitigrade") => 22.0, Some("unguligrade") => 15.0, _ => 0.0 };
-        let mut roll_weight = if profile == Some("walk") { 0.6 } else { 1.0 };
-        if stance_phase.is_none() && matches!(self.profile.as_str(), "walk" | "run") { roll_weight = 0.6 + 0.4 * self.run_weight(); }
-        let strike = strike * self.rig.style.foot_roll;
-        let toe_off = (toe_off_deg as f64).to_radians() * roll_weight * self.rig.style.foot_roll;
-        let clearance = if self.humanoid { 0.20 } else { 0.35 };
-        if stance_phase.is_none() && st.swinging {
-            let s = clamp(st.swing_t, 0.0, 1.0);
-            let mut ang = -clearance * (PI * s).sin();
-            if let (Some(c), true) = (contacts, moving) {
-                let fade = 1.0 - smooth(clamp(s / 0.35, 0.0, 1.0));
-                let landing = if strike != 0.0 { smooth(clamp((s - 0.6) / 0.4, 0.0, 1.0)) } else { 0.0 };
-                ang += toe_off * fade - strike * landing;
-                let toe = add(sub(c.toe, c.sole), st.sole_local);
-                let heel = add(sub(c.heel, c.sole), st.sole_local);
-                return (ang, add(scale(toe, fade), scale(heel, landing)));
-            }
-            return (ang, ZERO);
-        }
-        let Some(c) = contacts else { return (0.0, ZERO) };
-        if !moving { return (0.0, ZERO); }
-        let t = stance_phase.unwrap_or_else(|| clamp(st.stance_t, 0.0, 1.0));
-        if t < 0.15 && strike != 0.0 { return (-strike * (1.0 - smooth(t / 0.15)), add(sub(c.heel, c.sole), st.sole_local)); }
-        if t > 0.6 && toe_off != 0.0 { return (toe_off * smooth((t - 0.6) / 0.4), add(sub(c.toe, c.sole), st.sole_local)); }
-        (0.0, ZERO)
     }
 
     fn hock_chain(&self, si: usize, gp: &X, root: V3, target: V3) -> Vec<V3> {

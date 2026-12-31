@@ -1,15 +1,23 @@
 ---
 name: globberator-shape
-description: Create or edit rest geometry and materials for Globberator 3D creatures, characters or props, including imported GLB/OBJ geometry.
+description: Build or change the shape, parts, surface detail or color of a 3D creature, character or prop with Globberator.
 ---
 
 # Shape in Globberator
 
-The installed `guide TOPIC#SECTION`, `find` and `describe` give exact controls. Choices can be mixed in one model.
+The installed `guide TOPIC#SECTION`, `find` and `describe` give exact controls. Different methods can coexist in one model. Where parts meet, their `surface` setting, not the kind of joint, determines whether skin can be shared.
 
-- **Structure:** an axial spine provides transported mounts and axial support controls; a radial core provides sockets without a spine. Custom joint trees branch freely, with explicit placement and limits. `limbs` generate chains and optional tips; custom joint-attached parts allow other shapes and branching, but their joints and skin relationships are authored. See `creature-assembly`, `limb-shape`, `skeleton`.
-- **Surface relationships:** `joined` (default) blends the root; `continuous` blends throughout, and either can fuse unintended skin at rest. `independent` gives each side its own shell and automatic weights; gaps and penetration can remain visible. `separate` adds an independently exported mesh and bone. Weld, overlap and clearance express measured connection intent, not a collision solver. See `rig-controls`.
-- **Representation:** clay blends and bends but small features can disappear at sampling or LOD. Plates keep thin rigid shapes; rows repeat detail with additional pieces and optional bones. Anchored volumes add mass without moving pivots; membranes follow rails but are not cloth. Imported GLB/OBJ geometry can fuse (closed surface needed; fine features may disappear) or remain triangle-for-triangle (no weld); geometry import does not bring its rig, clips or materials. See `forms`, `clay-detail`, `rows`, `volumes-and-membranes`, `import`.
-- **Edits and detail:** cages move both proportions and joints without adding triangles; sculpt alters the surface. Baked material detail changes shading, not silhouette; geometry changes silhouette but costs sampling and triangles. Clay previews omit baked color; exported GLB rendering shows it. See `cages`, `sculpting`, `material`.
+| What you want | Options | Tradeoffs |
+| --- | --- | --- |
+| Body structure | Axial spine, radial core, custom joint tree | Axial mounts and support controls follow a spine. Radial cores have sockets without a spine. Custom trees branch freely, with explicit placement and limits. |
+| A limb or appendage | Generated `limbs` or parts on authored joints | Generated chains provide sections and optional tips. Custom parts allow other shapes and branching; joint placement and skin relationships are explicit. Either can share skin with the body. |
+| Continuous or crisp joins | `joined` (default), `continuous`, `independent`, `separate` | Joined blends at the root; continuous blends along the embedded length. Both can fuse unintended skin at rest. Independent shells retain crisp separate surfaces with no shared skin, so an edge may open or cut through during a bend. Separate adds its own exported mesh and bone. |
+| Surface detail | Clay, rigid plates or repeated rows | Clay blends and bends; fine features can disappear at sampling or LOD. Plates retain thin rigid shapes. Rows repeat pieces and can add bones. |
+| Sheets or anchored mass | Membranes or volumes | Membranes follow rails, not cloth dynamics. Volumes add mass without moving pivots. |
+| Imported geometry | Fuse GLB/OBJ geometry or keep its triangles | Fusing needs a closed surface and can lose fine detail; kept meshes do not weld. Geometry import does not transfer rig, clips or materials. |
+| Shape or proportion edits | Sculpt or cages | Sculpt alters surface shape. Cages move proportions and joints without adding triangles. |
+| Fine appearance | Baked material detail or geometry | Material changes shading, not silhouette; geometry costs sampling and triangles. Clay previews omit baked color. |
+
+Weld, overlap and clearance describe connection intent; they do not solve collisions. See `creature-assembly`, `limb-shape`, `skeleton`, `rig-controls` for structures and joins; `forms`, `clay-detail`, `rows`, `volumes-and-membranes`, `import` for representations; `cages`, `sculpting`, `material` for edits.
 
 The intended silhouette, proportions, joins and material should read from complementary views and in relevant poses. `designing-a-creature`, `presets` and `topology-edits` cover editable starting points and structural changes.

@@ -325,28 +325,10 @@ impl Animator {
         rise > run
     }
 
-    pub fn duty_of(&self, p: &str) -> f64 {
-        if p == "crawl" { return 0.75f64.max(self.duty_of("walk")); }
-        if p == "walk" {
-            if let Some(plan) = &self.walk_plan { return plan.duty; }
-        }
-        match p { "walk" => if let Some(d) = self.rig.style.duty_walk { return d; }, "run" => if let Some(d) = self.rig.style.duty_run { return d; }, _ => {} }
-        let n = self.legs.len();
-        if n == 1 { return if p == "walk" { 0.45 } else { 0.35 }; }
-        if p == "run" { return if n == 2 { 0.38 } else if n <= 4 { 0.42 } else { 0.45 }; }
-        if n == 2 { 0.6 } else if n == 4 { 0.75 } else if n <= 4 { 0.65 } else { 0.55 }
-    }
-
     /// Seconds for one wingbeat, tail beat or paddle stroke.
     pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
 
     pub fn run_weight(&self) -> f64 { smooth(self.run_progress) }
-
-    pub fn stance_half_width(&self) -> Option<f64> {
-        let width = self.legs.iter().filter(|&&si| self.st[si].side != 0.0).map(|&si| self.st[si].rest_j.last().unwrap()[0].abs()).fold(f64::INFINITY, f64::min);
-        let width = if width.is_finite() { width } else { 0.0 };
-        if width > 0.02 * self.leg_len { Some(width) } else { None }
-    }
 
     // -------------------------------------------------------------- update
     pub fn moving(&self) -> bool {
@@ -362,22 +344,6 @@ impl Animator {
             Some(p) if len2(p) > 0.0 => add(self.g[end].apply(p), sub(st.sole_local, p)),
             _ => self.g[end].apply(st.sole_local),
         }
-    }
-
-    pub fn gait_bob(&self) -> f64 {
-        let planted: Vec<f64> = self.legs.iter().filter(|&&si| !self.st[si].swinging).map(|&si| (PI * clamp(self.st[si].stance_t, 0.0, 1.0)).sin()).collect();
-        let l = self.leg_len;
-        let bob = |duty: f64| -> f64 {
-            if duty >= 0.5 { return if planted.is_empty() { 0.0 } else { 0.05 * l * (planted.iter().sum::<f64>() / planted.len() as f64 - 2.0 / PI) }; }
-            if !planted.is_empty() { return -0.05 * l * planted.iter().sum::<f64>().min(1.0); }
-            0.05 * l * self.legs.iter().map(|&si| (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin()).fold(f64::INFINITY, f64::min)
-        };
-        let k = self.rig.style.bob;
-        if self.run_progress > 0.0 && self.run_progress < 1.0 {
-            let w = self.run_weight();
-            return k * ((1.0 - w) * bob(self.duty_of("walk")) + w * bob(self.duty_of("run")));
-        }
-        k * bob(self.duty)
     }
 
     // -------------------------------------------------------------- tracks

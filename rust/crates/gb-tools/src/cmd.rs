@@ -138,6 +138,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
         "missingClips": res.report["exportChecks"]["missingClips"],
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
+    if let Some(v) = report.get("buildCache") { summary["buildCache"] = v.clone(); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
     if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())

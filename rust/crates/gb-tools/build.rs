@@ -53,5 +53,11 @@ fn main() {
             hash.update(part);
         }
     }
+    let target=env::var("TARGET").unwrap_or_default();
+    let profile=env::var("PROFILE").unwrap_or_default();
+    let flags=env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default().replace('\u{1f}', " ");
+    let rustc=env::var_os("RUSTC").and_then(|r|std::process::Command::new(r).arg("--version").output().ok()).map(|o|String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    let features=env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    println!("cargo:rustc-env=GB_CACHE_BUILD={target}|{profile}|{flags}|{rustc}|{features}");
     println!("cargo:rustc-env=GB_ENGINE_DIGEST={:x}", hash.finalize());
 }

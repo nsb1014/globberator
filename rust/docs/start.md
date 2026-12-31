@@ -49,6 +49,17 @@ This is normally one skinned mesh; separately kept objects can remain.
 See [Blender handoff](blender.md) to import a supported single skinned GLB. Reduced detail tiers are useful for game
 exports, not a prerequisite to detailing.
 
+Repeated textured builds reuse matching LOD/UV geometry and baked maps inside
+the project's private `.globberator/build-cache` folder (up to 512 MiB, oldest
+entries evicted first). `buildCache` in the build summary and report explains
+hits, misses and bypasses. It uses resolved inputs, not recipe names or dates:
+changing color may reuse geometry but still bake new maps. Assembly, material
+validation, export and PNG encoding still run. Dense exports bypass both stages.
+An unavailable or corrupt cache is rebuilt as needed; deleting the cache
+while no builds are running is safe. Set `GLOBBERATOR_CACHE=off` in the
+process environment to benchmark a completely fresh build. The explicit
+rebuild check also bypasses both stages.
+
 ## Find the right tool
 
 `globberator find "shoulder goes flat"` returns tools, runnable examples,

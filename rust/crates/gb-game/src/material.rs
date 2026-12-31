@@ -252,6 +252,34 @@ impl<'a> Coat<'a> {
         Ok(Some(Coat { layers, surface, report: json!({"layers": rows, "ms": start.elapsed().as_millis() as u64}) }))
     }
 
+    /// Exact resolved shader inputs, after fresh mask fitting and tile placement.
+    /// The caller length-frames every byte slice. No opaque mask closures are used.
+    pub fn bake_identity(&self, mut put: impl FnMut(&[u8])) {
+        put(&(self.layers.len() as u64).to_le_bytes());
+        put(&self.surface.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>());
+        for l in &self.layers {
+            put(&l.weight.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>());
+            let c=l.cover;
+            put(&[match c.pattern { Pattern::Tint=>0,Pattern::Plain=>1,Pattern::Scales=>2,Pattern::Fur=>3,Pattern::Wrinkles=>4 }]);
+            for v in [c.color.map(|x|x.to_vec()),c.roughness.map(|x|vec![x]),c.ao_strength.map(|x|vec![x])] {
+                put(&[u8::from(v.is_some())]);if let Some(v)=v {put(&v.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>());}
+            }
+            put(&[c.vary,l.size,l.length,l.depth,l.cell].iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>());
+            let mut tiles=Vec::with_capacity(l.tiles.len()*108);
+            for t in &l.tiles {
+                tiles.extend([t.at,t.normal,t.along,t.across].iter().flatten().flat_map(|v|v.to_le_bytes()));
+                tiles.extend(t.luck.to_le_bytes());tiles.extend(t.surface.to_le_bytes());
+            }
+            put(&tiles);
+            let mut grid:Vec<_>=l.grid.iter().collect();grid.sort_by_key(|(k,_)|**k);
+            put(&(grid.len() as u64).to_le_bytes());
+            for (k,v) in grid {
+                put(&k.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>());
+                put(&v.iter().flat_map(|x|x.to_le_bytes()).collect::<Vec<_>>());
+            }
+        }
+    }
+
     /// Say which patterns are too fine for texels this wide, in the model's units.
     pub fn resolve(&mut self, texel: f64) {
         for (l, row) in self.layers.iter().zip(self.report["layers"].as_array_mut().unwrap()) {

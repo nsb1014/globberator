@@ -181,7 +181,7 @@ fn when_to_read<'a>(name: &str, link: &str, title: &'a str) -> &'a str {
         ("rig-controls", "slide-a-part-along-a-line") => "Retract or telescope a part",
         ("rig-controls", "keep-weights-within-connected-regions") => "Stop unrelated nearby bones influencing skin",
         ("rig-controls", "refine-the-weights") => "Paint or exclude wrong skin influences",
-        ("rig-controls", "diffuse-skin-weights-over-the-surface") => "Spread skin influence only along connected surfaces",
+        ("rig-controls", "diffuse-skin-weights-over-the-surface") => "Stop pieces tugging on each other across a gap",
         ("rig-controls", "override-a-joint-pivot") => "Move a pivot without moving skin",
         ("rig-controls", "articulation") => "Set generated limb joint intent and signed bend range",
         ("sculpting", "detailed-operations") => "Choose a specialized groove, fold or envelope",
@@ -201,10 +201,14 @@ fn core(name: &str, text: &str) -> String {
     let mut out = intro.to_owned();
     out.push_str("## More detail (read when relevant)\n\n");
     let lines: Vec<_> = rest.lines().collect();
-    for (line, _, link) in headings(rest) {
+    let mut parents = Vec::new();
+    for (line, depth, link) in headings(rest) {
+        while parents.last().is_some_and(|&p| p >= depth) { parents.pop(); }
+        let indent = "  ".repeat(parents.len());
         let title = lines[line].trim_start_matches('#').trim();
         let size = section(rest, &link).map_or(0, |s| s.chars().count());
-        out.push_str(&format!("- `{name}#{link}` ({size} chars): {}\n", when_to_read(name, &link, title)));
+        out.push_str(&format!("{indent}- `{name}#{link}` ({size} chars): {}\n", when_to_read(name, &link, title)));
+        parents.push(depth);
     }
     out.push_str(&format!("\nRead a listed section with the guide command, or `globberator guide {name}#full` for the entire page.\n"));
     out
@@ -347,6 +351,22 @@ mod tests {
         assert_eq!(guide(Some("rows#full")).unwrap(), guide(Some("rows")).unwrap());
         assert_eq!(guide(Some("start#full")).unwrap(), guide(Some("start")).unwrap());
         assert!(guide(None).unwrap().contains("TOPIC#full"));
+        assert!(guide(Some("tug")).unwrap().contains("rig-controls#diffuse-skin-weights-over-the-surface"));
+        for (name, parent, child) in [
+            ("sculpting", "detailed-operations", "folds-and-rolls"),
+            ("motion-fit", "explicit-planted-contacts-metric-grounded-clips", "a-planted-support-across-a-periodic-seam"),
+            ("motion-controls", "reuse-a-clip", "checking-an-exported-joint-contract"),
+        ] {
+            let short = guide(Some(name)).unwrap();
+            let parent = format!("- `{name}#{parent}`");
+            let child = format!("  - `{name}#{child}`");
+            let parent_at = short.lines().position(|line| line.starts_with(&parent)).unwrap();
+            let child_at = short.lines().position(|line| line.starts_with(&child)).unwrap();
+            assert!(parent_at < child_at);
+        }
+        // This subsection's parent is already in the core, not in the list.
+        assert!(guide(Some("motion-fit")).unwrap().lines()
+            .any(|line| line.starts_with("- `motion-fit#noisy-observations-and-regularization`")));
     }
 
 }

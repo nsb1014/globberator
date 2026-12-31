@@ -133,7 +133,7 @@ it. Use `transfer` for direct reassignment. Check `render --bone` or
 
 ## Diffuse skin weights over the surface
 
-`skin.diffusion` spreads weights along skin edges, not through air. Kept meshes are unchanged; paint runs last.
+Use `skin.diffusion` when pieces tug on one another across a gap. Weights spread along skin edges, not through air. Kept meshes are unchanged; paint runs last.
 
 | Control | Default | Effect |
 | --- | --- | --- |

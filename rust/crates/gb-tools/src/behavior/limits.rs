@@ -200,6 +200,17 @@ fn read_contract(glb:&GlbAsset,value:Value)->Result<Contract>{
     Ok(c)
 }
 
+/// The exact unit conversion of a matching exported bind. The rounded
+/// presentation value in scene extras is not sufficient for hinge references.
+pub(crate) fn audit_bind(glb:&GlbAsset, recipe:&Recipe)->Option<(f64, BTreeMap<String,V3>)>{
+    let meta=&glb.glb.json["scenes"][0]["extras"]["globberator"];
+    let c=read_contract(glb,meta.get(KEY)?.clone()).ok()?;
+    if fingerprint(recipe).ok()?!=c.source_fingerprint{return None;}
+    let positions=glb.joint_positions(None,0.).ok()?;
+    let bind=c.rows.into_iter().map(|r|(r.name,positions[r.node].1)).collect();
+    Some((c.meters_per_unit,bind))
+}
+
 struct Samples{times:Vec<f64>,values:Vec<f64>,comps:usize,step:bool}
 impl Samples{
     fn hash(&self)->String{digest(self.times.iter().map(|x|*x as f32),self.values.iter().map(|x|*x as f32),self.times.len(),self.comps)}

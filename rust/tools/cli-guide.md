@@ -17,7 +17,37 @@ globberator try base.json --views side,front
 ```
 
 Edit the recipe directly or pass an optional ops file to `try`. `describe --examples`
-shows small edits. `try` runs no checks; use `keep` when a version is ready to check.
+shows small edits. `try` runs no checks; `keep RECIPE` saves the actual export
+and sheet without checks. Request diagnostics only for a question you need
+answered, e.g. `keep RECIPE --check ground` with the same build settings.
+
+## Something looks wrong
+
+Start with the exported GLB you will deliver if you have it. Replace the example
+clip, part and bone names below with yours; use `help COMMAND` for options.
+
+| What looks wrong | Targeted command |
+| --- | --- |
+| Shape or motion looks wrong from one angle | `globberator render --glb model.glb --clip walk --frames 4 --views side,front,top --out look` |
+| Two parts clip through each other | `globberator motion touch model.glb --recipe recipe.json --between fore_L,body --clips walk --lod all --out contact` |
+| Skin pinches or stretches at a joint | `globberator motion deform model.glb --clips walk --bones fore_lower_L --diagnose strain` |
+| Feet slide or sink, or a knee bends backward | `globberator motion audit model.glb --recipe recipe.json --clips walk --out audit.json` |
+| Need to see the support and gait on an export | `globberator inspect recipe.json --glb model.glb --clips walk --out gait` |
+| Lower detail levels lose shape | `globberator lod review model.glb --clip walk --times 0,0.5 --out levels` |
+
+For contacts, name both sides and one clip first; `motion touch` without names
+can be slow and distant sheet-depth estimates are not confirmed collisions.
+With the recipe, it respects declared contact intent. Look at the witness and
+before/after frames; measurements are sampled, not a continuous clearance.
+`motion deform --diagnose` draws one LOD (0 by default); without `--diagnose`
+it measures every LOD. `motion audit` uses LOD0 for ground and foot motion,
+not part-to-part clipping; omit the recipe only if you do not need its
+authored chains, hinge limits or conflicts. An audit with `clean: null` is
+incomplete; read its named missing chains and any measured findings.
+`inspect recipe.json --out problems
+--clips walk` finds and draws problems on a rebuilt recipe, not the saved GLB.
+Use the explicit `--glb` form above for playback/support review, not overlap.
+
 
 ## Runtime and MCP
 

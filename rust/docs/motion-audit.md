@@ -10,6 +10,15 @@ globberator motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
 
 Both `check` and `motion audit` identify feet from the exported `groundSupports` metadata: generated leg roles and authored chains ending in a heel-to-toe patch, including central supports. A user socket on a hand or prop is not a foot. Older or external files can identify supports only from footfall events with usable timing or paired heel/toe markers; an unknown socket is not evidence of a planted foot. The report says when support motion is unmeasured, separately from the independent whole-mesh floor check.
 
+With the matching recipe, audit resolves chain names and hinge intent from
+the exported bind and recipe skeleton without rebuilding the clay. Recipe
+conflicts are still checked. The report names the dense fallback for a
+recipe without a matching verified bind or with a skin-directed hold whose
+dense target needs validation. If the supplied recipe asks for a hinge chain
+that the export lacks, `clean` is null; `unmeasuredRecipeChains` names the clip,
+chain, joint and missing joints. Any measured findings remain in the report.
+A null result is incomplete, not a clearance.
+
 The audit samples each clip at every key and at every key midpoint, plus the plant and release events. It reports findings with the clip, the chain and the interval in seconds:
 
 | Kind | Meaning |

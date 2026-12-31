@@ -129,6 +129,24 @@ pub fn vertex_normals(positions: &[f32], indices: &[u32]) -> Vec<f32> {
     acc.chunks_exact(3).flat_map(|n| { let u = norm([n[0], n[1], n[2]]); [u[0] as f32, u[1] as f32, u[2] as f32] }).collect()
 }
 
+/// A named independent clay shell that produced no surface at the sampled
+/// resolution. Kept distinct from malformed input, missing shapes and every
+/// other build failure so an ordinary coarse preview can retry once.
+#[derive(Debug)]
+pub struct EmptyIndependentSurface {
+    pub name: String,
+    pub voxel: f64,
+    pub finest_voxel: f64,
+}
+
+impl std::fmt::Display for EmptyIndependentSurface {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "independent surface {} has no triangles at voxel {} (finest sampled voxel {}); check its shapes or decrease the voxel size with clay.detail or --voxel. Thin clay needs roughly two or more cells across its thickness",
+            self.name, self.voxel, self.finest_voxel)
+    }
+}
+impl std::error::Error for EmptyIndependentSurface {}
+
 #[derive(Clone, Debug, Default)]
 pub struct AssembleOptions { pub voxel: Option<f64>, pub smoothing: Option<usize>, pub falloff: Option<f64>, pub sculpt: SculptMode,
     /// Leave the cages out.
@@ -542,7 +560,10 @@ pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layout)
             dims = grid.dims;
         } else {
             let name = &lay.independent[id - 1];
-            if mesh.indices.is_empty() { anyhow::bail!("independent surface {name} has no triangles, check its shapes or decrease the voxel size"); }
+            if mesh.indices.is_empty() {
+                let finest_voxel = patches.iter().map(|p| p.voxel).fold(voxel, f64::min);
+                return Err(EmptyIndependentSurface { name: name.clone(), voxel, finest_voxel }.into());
+            }
             shells.push(json!({"name": name, "grid": grid.dims, "vertices": mesh.positions.len()/3, "triangles": mesh.indices.len()/3}));
         }
         let start = std::time::Instant::now();

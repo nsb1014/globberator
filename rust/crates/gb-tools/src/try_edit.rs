@@ -5,6 +5,7 @@ use crate::paths::Paths;
 use crate::render::{render_at, shared_frame, strip_time, RenderArgs, Source};
 use anyhow::{Context, Result};
 use gb_core::{json as j, Recipe};
+use gb_rig::asset::EmptyIndependentSurface;
 use gb_render::{contact_sheet, Image};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -105,6 +106,27 @@ impl Bench {
     /// Draw `after`, under `before` when there is one, through one camera per
     /// view and at the same fractions of the clip.
     pub fn draw(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
+        let start = Instant::now();
+        match self.draw_at(before, after, a, fine) {
+            Err(e) if !fine && a.voxel.is_none() && e.downcast_ref::<EmptyIndependentSurface>().is_some() => {
+                let empty = e.downcast_ref::<EmptyIndependentSurface>().unwrap();
+                let coarse_elapsed = start.elapsed().as_secs_f64();
+                // Both versions use the same resolution. Do not conceal an
+                // empty shell, repeat a retry, or override an explicit voxel.
+                let mut d = self.draw_at(before, after, a, true)
+                    .with_context(|| format!("coarse clay missed independent surface {}; normal-size retry failed", empty.name))?;
+                d.report["normalRetry"] = json!({"surface":empty.name, "coarseVoxel":empty.voxel,
+                    "coarseFinestVoxel":empty.finest_voxel, "reason":"coarse independent surface had no triangles"});
+                let built = d.report["seconds"]["build"].as_f64().unwrap_or(0.0);
+                d.report["seconds"]["build"] = json!(built + coarse_elapsed);
+                d.report["seconds"]["total"] = json!(start.elapsed().as_secs_f64());
+                Ok(d)
+            }
+            result => result,
+        }
+    }
+
+    fn draw_at(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
         a.validate_views()?;
         gb_render::picture_size::raster(a.width,a.height,2)?;
         anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
@@ -124,7 +146,7 @@ impl Bench {
             Some(b) => match self.source(b, size, clip) {
                 Ok((s, _)) => Some((s, clip)),
                 // A clip the edit adds has no earlier version to draw.
-                Err(e) if clip.is_some() => { notes.push(format!("before is drawn at rest: {e:#}")); Some((self.source(b, size, None)?.0, None)) }
+                Err(e) if clip.is_some() && e.downcast_ref::<EmptyIndependentSurface>().is_none() => { notes.push(format!("before is drawn at rest: {e:#}")); Some((self.source(b, size, None)?.0, None)) }
                 Err(e) => return Err(e.context("the version before the edit")),
             },
         };
@@ -333,7 +355,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
                     let r = save(out, &v, &d, json!({}))?;
                     emit(&r)?;
                     before = now.replace(v);
-                    if !fine && a.voxel.is_none() {
+                    if !fine && a.voxel.is_none() && d.report["normalRetry"].is_null() {
                         let n = r["try"].as_u64().unwrap_or(0) as usize;
                         pending = Some((out.join(format!("{n:04}")), n, Instant::now()));
                     }

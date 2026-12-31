@@ -17,7 +17,7 @@ pub struct Action { pub length: f64, pub tracks: HashMap<String, Vec<(f64, f64)>
 pub struct CurlTable { pub v: Vec<V3>, pub bends: Vec<(V3, f64)>, pub frames: Vec<M3>, pub samples: Vec<(f64, f64)>, pub rest: f64 }
 
 #[derive(Clone, Debug)]
-pub struct ArmInfo { pub hand: f64, pub span_clearance: Vec<(usize, f64, f64)>, pub floor: f64, pub curl: Option<CurlTable>, pub out: V3 }
+pub struct ArmInfo { pub curl: Option<CurlTable>, pub out: V3 }
 
 /// Per-limb animation state (the Python `st` dict).
 #[derive(Clone, Debug)]

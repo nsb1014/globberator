@@ -85,28 +85,11 @@ impl Animator {
     pub fn arm_info(&mut self, si: usize) -> ArmInfo {
         if let Some(c) = &self.st[si].clear { return c.clone(); }
         let st = self.st[si].clone();
-        let l = self.limb(si).clone();
-        let (len_, rj) = (st.length, &st.rest_j);
-        let hand = l.radii.last().copied().unwrap_or(0.05 * len_);
+        let rj = &st.rest_j;
         let trunk = self.trunk(false);
-        let (rest_gap, _) = Self::trunk_gap(&trunk, *rj.last().unwrap());
-        let radii = if l.radii.is_empty() { vec![0.05 * len_; rj.len()] } else { l.radii.clone() };
-        let mut clearance = vec![];
-        for k in 0..rj.len() - 1 {
-            for fraction in [0.5, 1.0] {
-                let p = lerp3(rj[k], rj[k + 1], fraction);
-                let radius = (1.0 - fraction) * radii.get(k).copied().unwrap_or(0.0) + fraction * radii.get(k + 1).copied().unwrap_or(0.0);
-                let (gap, _) = Self::trunk_gap(&trunk, p);
-                clearance.push((k, fraction, radius.min(gap)));
-            }
-        }
         let (_, out) = Self::trunk_gap(&trunk, rj[0]);
         let out = out.unwrap_or(if st.side != 0.0 { [st.side, 0.0, 0.0] } else { UPV });
-        let stand = rj.last().unwrap()[1] - if self.humanoid { 0.0 } else { self.walk_settle };
         let info = ArmInfo {
-            hand: (hand + 0.15 * len_).min(rest_gap).max(0.0),
-            span_clearance: clearance,
-            floor: stand.min(0.5 * len_).max(0.0).max(l.hand_reach / 0.75),
             curl: Self::curl_table(rj),
             out,
         };

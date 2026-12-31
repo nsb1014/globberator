@@ -33,7 +33,6 @@ Choose travel from observed anatomy (scapula travel may be substantial; true hip
 - **In a clip**, key `bone:NAME.glide` with `[t, along]` or `[t, along, across]`. A key past the range is refused.
 - **With a [driver](drivers.md)**, use the same name and the driver's value in place of the time. One
   value can then turn the arm and bring its shoulder along.
-- **Over an explicit support schedule**, add the track with `overlay`. The planted feet stay planted.
 - **With [`motion clear`](clear.md)**, which can shift the root as well as turn joints to part two shapes.
 
 Stay-end compensation also runs when corrections move the root or body, not when the correction explicitly rotates the leg. Summed tracks and drivers clamp to range (`cutShort`). An automatically placed carrier bone (e.g. `fore_glide_L`) cannot be keyed; limb lengths remain, though stay-end compensation can change rotations.

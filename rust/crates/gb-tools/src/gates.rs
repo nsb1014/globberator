@@ -748,8 +748,7 @@ pub fn rest_flags(fusion: &Value) -> Vec<Value> {
 /// Diagnostics: numbers to help locate a problem already seen in a render.
 pub fn diagnostics(report: &Value) -> Value {
     let clips: Vec<Value> = report["clips"].as_array().cloned().unwrap_or_default().iter().map(|c| json!({
-        "name": c["name"], "type": c["type"], "speedMetersPerSecond": c["speedMetersPerSecond"], "drop": c["drop"],
-        "maxReach": c["maxReach"], "clamped": c["clamped"], "legs": c["legs"], "neckReach": c["neckReach"], "noseHeight": c["noseHeight"],
+        "name": c["name"], "type": c["type"], "speedMetersPerSecond": c["speedMetersPerSecond"],
     })).collect();
     json!({
         "clips": clips,

@@ -1,13 +1,8 @@
 # Typed motion ops
 
-Write a movement as a few named moves on limbs, chains and bones. For optional explicit support coordination, see
-[gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
+Write a movement as a few named moves on limbs, chains and bones. For raw keys on one bone, see [bone controls](motion-controls.md); for authored foot paths, see [walks](walks.md).
 
-`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `tracks` or an explicitly authored `supportSchedule`.
-The time units depend on the clip:
-
-- On a clip with a `supportSchedule`, times are cycle phase from 0 to 1.
-- On a clip authored from tracks or ops, times are in seconds.
+`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `tracks` and an authored `rootMotion`. Times are in seconds.
 
 Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
 

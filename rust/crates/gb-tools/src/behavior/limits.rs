@@ -89,12 +89,10 @@ fn digests(clip:&Clip,node:usize)->BTreeMap<String,String>{
         }
     }).collect()
 }
-pub(crate) fn clip_provenance(asset:&Asset,clip:&Clip,authored:bool,generated:bool)->Value{
+pub(crate) fn clip_provenance(asset:&Asset,clip:&Clip,authored:bool)->Value{
     let mut v=json!({});
-    if authored||generated{
-        let mut hashes=digests(clip,0);
-        if !authored{hashes.remove("rotation");}
-        v["rootJourney"]=json!({"source":if authored{"authored"}else{"generated"},"node":0,"channels":hashes});
+    if authored{
+        v["rootJourney"]=json!({"source":"authored","node":0,"channels":digests(clip,0)});
     }
     if !clip.glides.is_empty(){
         v["surfaceGlides"]=json!(asset.layout.glides.iter().zip(&clip.glides).map(|(g,keys)|{

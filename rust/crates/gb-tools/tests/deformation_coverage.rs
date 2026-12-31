@@ -10,6 +10,10 @@ fn a_real_compression_limit_is_not_passed_by_overlap() {
     let dir = scratch("deformation-coverage");
     let mut r = bodies::walker("compression rule coverage");
     r["motion"]["include"] = json!(["walk"]);
+    // Explicit deep shoulder fold seeds the same regional compression
+    // fault without depending on a generated locomotion posture.
+    r["motion"]["clips"]["walk"]=json!({"from":"rest","length":1.1,"loop":true,"ground":false,
+        "tracks":{"bone:fore_upper_L.rotation":[[0,0,0,0],[0.55,55,0,0],[1.1,0,0,0]]}});
     r["expectations"]["clips"] = json!(["walk"]);
     r["expectations"]["deformations"] = json!([{
         "clip":"walk","bone":"fore_upper_L","kind":"compression","region":{

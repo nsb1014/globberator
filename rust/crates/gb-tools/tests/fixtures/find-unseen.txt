@@ -7,7 +7,7 @@ does the outline agree with my sketch|reference compare
 which parts can I put on it|describe
 undo what I did an hour ago|kept
 send the finished creature to a colleague|kept,build
-the spine should ripple like a snake|motion-ops,drivers,walks,gaits
+the spine should ripple like a snake|motion-ops,drivers,walks
 file is too heavy for a phone|build
 where do its legs bend from|rig inspect,skeleton,rig edit
 grab a pole with its fingers|holds

@@ -106,7 +106,7 @@ impl Direct {
         if self.looped { quats[self.frames] = quats[0].clone(); trans[self.frames] = trans[0].clone(); }
         // Links use only the exported hierarchy, unlike limb IK/hold/glide/layer solvers.
         crate::links::Links::with_table(asset,&table).apply(&mut quats, &mut trans, &scales);
-        let tracks = baked_tracks(&poser, &self.bones, &quats, &trans, &scales, true, !shapes.is_empty());
+        let tracks = baked_tracks(&poser, &self.bones, &quats, &trans, &scales, !shapes.is_empty());
         let times: Vec<_> = (0..n).map(|i| (i as f64 * duration / self.frames as f64) as f32).collect();
         if let Some(path) = &self.path {
             report["travel"] = json!(sample_root_path(path, duration, self.frames, self.looped, &name)?);

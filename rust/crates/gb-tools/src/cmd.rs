@@ -64,7 +64,7 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     let mut o = BuildOptions::default();
     o.anim = !a.flag("no-anim");
     o.dense = a.flag("dense");
-    o.root_motion = a.flag("root-motion");
+    need(!a.flag("root-motion") && a.get("root-motion").is_none(), crate::actions::REMOVED_ROOT_MOTION)?;
     o.voxel = a.num("voxel")?;
     o.smoothing = a.num("smoothing")?.map(|v| v as usize);
     o.clips = a.list("clips");
@@ -378,7 +378,7 @@ pub(crate) fn unmeasured_intent(recipe: &Recipe, report: &Value, plan: &crate::c
     let include = &recipe.get("motion")["include"];
     let left_out = |clip: &Value| include.as_array().is_some_and(|all| !all.contains(clip)) && !names.iter().any(|n| clip == n);
     for (name, clip) in recipe.get("motion")["clips"].as_object().into_iter().flatten().filter(|(n, _)| !left_out(&json!(n))) {
-        if clip.get("ground").is_some_and(|g|g!=false) || clip.get("supportSchedule").is_some() { add("ground",format!("/motion/clips/{}",gb_core::diagnostic::pointer(name)),json!(name),!names.contains(name)); }
+        if clip.get("ground").is_some_and(|g|g!=false) { add("ground",format!("/motion/clips/{}",gb_core::diagnostic::pointer(name)),json!(name),!names.contains(name)); }
         for (i, op) in gb_core::json::arr(clip,"ops").iter().enumerate().filter(|(_,o)|o["op"]=="hold") {
             add("ground",format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(name)),op["id"].clone(),!names.contains(name));
         }
@@ -989,11 +989,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&asset,&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
             let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
             let mut plan = gb_motion::dispatch::plan(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
-            for clip in plan["clips"].as_array_mut().into_iter().flatten() {
-                if let Some(speed) = clip["schedule"]["speed"].as_f64() {
-                    clip["schedule"]["speedMetersPerSecond"] = json!(speed * scale);
-                }
-            }
             plan["metersPerUnit"] = json!(scale);
             Ok(plan)
         }
@@ -1606,7 +1601,7 @@ fn motion_authoring() -> Value {
         "rig": "Use the actual bones, their axes and allowed ranges, contacts and limb chains. Motion is authored per asset; clip names do not select any motion generator.",
         "include": "Declare every clip in motion.clips. motion.include or --clips selects a subset; omitted means all declarations. No declarations means a rigged mesh without animation. Use expectations.clips to require deliverable clips, and motion list to inspect authored declarations.",
         "action": "motion.clips.NAME = {length: 1.6, loop: false, tracks: {TRACK: [[seconds, value], ...]}} starts from rest. An empty tracks map deliberately produces a still clip. Use ops for typed moves. Declare ground: true, false or [[from,to],...] for actual contact intervals, and plant/release or holds for specific contacts.",
-        "coordination": "Optionally author an explicit supportSchedule with named groups of actual limbs, touchdownPhases, duty, frequencyHz or period, and stride. This uses shared support IK and feasibility diagnostics; it does not infer the animal's gait. See guide gaits.",
+        "coordination": "Author contact times, swing paths and body poses on the actual limbs and bones, with plant/release or holds for contacts and rootMotion for travel. See guide walks.",
         "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See guide motion-controls.",
         "body controls": "On an axial rig, explicitly key body_pitch, body_roll, body_lift, crouch, jump, spine_arch, spine_bend, spine_twist, head_pitch, head_yaw, head_tilt, tail_lift, mouth, arms_up, reach, grasp, finger_curl, hand_to_mouth. These are pose controls, not hidden motion. With ground:true the body helpers keep bind contacts; see guide motion-controls for units and limits.",
         "limb channels": "LIMB.hand [t,x,y,z] is a target from the limb root in whole-chain lengths (X outward, Y up, Z forward); weight [t,0..1] blends that authored target; swivel [t,degrees] turns bend direction. hand_pitch, hand_yaw and hand_roll rotate its terminal. Exact keys move one side; UID moves mirrored partners. Legs take swivel only; use holds or explicit bone tracks for contact targets.",

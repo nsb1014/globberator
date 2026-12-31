@@ -52,6 +52,7 @@ fn a_walk_is_carried_by_the_ground() {
         let mut r = bodies::walker("bal");
         r["motion"]["include"] = json!([clip]);
         if clip=="idle" { r["motion"]["clips"]["idle"]=json!({"from":"rest","length":1,"loop":true,"ground":true,"tracks":{}}); }
+        else {r["motion"]["clips"]["walk"]=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.25),("fore_R",0.5),("hind_L",0.75)],1.1,0.75,[0.,0.,0.16],0.04,-0.045,true);}
         let v = balance(&scratch(&format!("bal-{clip}")), &r, &["--clip", clip]).unwrap();
         near(n(&v["heldUpBy"]["ground"]), 1.0, 0.005, "ground");
         assert!(n(&v["footing"]["leastInsideM"]) > 0.0 && v["footing"]["pastItsFeet"] == json!([]) && v.get("missing").is_none(), "{v}");
@@ -224,11 +225,14 @@ fn what_is_held_carries_the_rest() {
     }
 }
 
-/// An explicit support schedule declares ground both here and for a part that swings.
+/// Explicit plant/release keys declare ground both here and for a part that swings.
 #[test]
 fn an_explicit_support_schedule_is_on_the_ground() {
     let mut r = bodies::walker("bal-trot");
     r["motion"]["include"] = json!(["trot"]);
+    let mut trot=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],0.8,0.62,[0.,0.,0.18],0.062,-0.045,true);
+    trot.as_object_mut().unwrap().shift_remove("ground");
+    r["motion"]["clips"]["trot"]=trot;
     let dir = scratch("bal-trot");
     let v = balance(&dir, &r, &["--clip", "trot"]).unwrap();
     near(n(&v["heldUpBy"]["ground"]), 1.0, 0.02, "ground");

@@ -24,8 +24,8 @@ impl Blend {
         }
         for source in &sources {
             let raw = &recipe.get("motion")["clips"][source];
-            ensure!(raw.is_object() && ["blend","copy","supportSchedule"].iter().all(|k| raw.get(k).is_none()),
-                "{at}.blend: {source:?} must be a directly authored rest clip, not another blend, copy or supportSchedule");
+            ensure!(raw.is_object() && ["blend","copy"].iter().all(|k| raw.get(k).is_none()),
+                "{at}.blend: {source:?} must be a directly authored rest clip, not another blend or copy");
             ensure!(!gb_core::json::arr(recipe.get("motion"),"corrections").iter().any(|r|r["clip"]==source.as_str()),
                 "{at}.blend: {source:?} has clip corrections; incorporate them in its authored tracks before blending");
             // Typed plant/release marks are useful here. Solved anchors and

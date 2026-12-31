@@ -6,7 +6,7 @@ use serde_json::json;
 fn nested_keys_are_refused_at_their_escaped_pointer() {
     for (recipe, path) in [
         (json!({"body":{"part":"spine_body","params":{"capz":true}}}), "/body/params/capz"),
-        (json!({"motion":{"clips":{"0/a~b":{"style":{"stepp":1}}}}}), "/motion/clips/0~1a~0b/style/stepp"),
+        (json!({"motion":{"clips":{"0/a~b":{"stepp":1}}}}), "/motion/clips/0~1a~0b/stepp"),
         (json!({"clay":{"voxel":0.01,"smoothing":3,"weightFaloff":0.02}}), "/clay/weightFaloff"),
         (json!({"scale":{"measure":"length","metres":2}}), "/scale/metres"),
         (json!({"limbs":[{"uid":"tail","dynamics":{"freq":2,"dampning":0.3}}]}), "/limbs/0/dynamics/dampning"),
@@ -31,15 +31,10 @@ fn dynamic_ids_are_valid_and_retired_controls_are_refused() {
         "motion": {
             "clips": {
                 "01": {
-                    "supportSchedule": {
-                        "groups": [["foot.R"], ["foot.L"]],
-                        "touchdownPhases": [0, 0.5],
-                        "duty": 0.75,
-                        "period": 1,
-                        "stride": 0.2
-                    },
-                    "overlay": {"bone:tail_1.rotation": [[0, 0, 0, 0]]},
-                    "style": {"offsets": {"foot.R": {"walk": 0.5}}}
+                    "from": "rest",
+                    "length": 1,
+                    "rootMotion": [[0, 0, 0, 0, 0], [1, 0, 0, 0.2, 0]],
+                    "tracks": {"bone:tail_1.rotation": [[0, 0, 0, 0]]}
                 }
             }
         }
@@ -60,4 +55,20 @@ fn dynamic_ids_are_valid_and_retired_controls_are_refused() {
     let err = refuse(&Recipe(old)).unwrap_err();
     let d = err.downcast_ref::<Diagnostic>().unwrap();
     assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", "/motion/clips/01/base"));
+}
+
+
+#[test]
+fn retired_schedule_names_its_escaped_clip_and_authored_migration() {
+    let name = "old/~walk";
+    let recipe = json!({"motion":{"include":["idle"],"clips":{
+        "idle":{"from":"rest","length":1,"tracks":{}},
+        (name):{"supportSchedule":{"groups":[["foot.L"],["foot.R"]],"touchdownPhases":[0,0.5],"duty":0.7,"period":1,"stride":0.2}}}}});
+    let error=refuse(&Recipe(recipe)).unwrap_err();
+    let d=error.downcast_ref::<Diagnostic>().unwrap();
+    assert_eq!(d.code,"motion.removedSupportSchedule");
+    assert_eq!(d.id,name);
+    assert_eq!(d.path,"/motion/clips/old~1~0walk/supportSchedule");
+    assert!(d.message.contains("motion.clips.old/~walk.supportSchedule was removed"),"{d:?}");
+    assert!(d.fix.contains("globberator guide walks"),"{d:?}");
 }

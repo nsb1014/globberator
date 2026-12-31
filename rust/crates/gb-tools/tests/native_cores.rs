@@ -227,8 +227,12 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
         let out=cli(&args).unwrap(); assert_eq!(out["validation"]["errors"],0,"{out}");
         PathBuf::from(out["glb"].as_str().unwrap())
     };
-    let p=build("a",false); let q=build("b",true);
-    assert_eq!(common::digest(&p),common::digest(&q),"root export option must not duplicate authored path");
+    let p=build("a",false); let q=build("b",false);
+    assert_eq!(common::digest(&p),common::digest(&q),"explicit root path must export once and repeat byte-identically");
+    let bad=tmp.join("refused");
+    let e=cli(&["build",recipe.to_str().unwrap(),"--out",bad.to_str().unwrap(),"--root-motion"]).unwrap_err().to_string();
+    assert!(e.contains("rootMotion") && e.contains("guide walks"),"{e}");
+    assert!(!bad.exists());
     let meta=common::glb_json(&p);
     let clip_meta=|name:&str| &meta["animations"].as_array().unwrap().iter().find(|a|a["name"]==name).unwrap()["extras"]["globberator"];
     assert_eq!(clip_meta("still")["groundTimes"],json!([[0.,0.4],[0.6,1.]]));

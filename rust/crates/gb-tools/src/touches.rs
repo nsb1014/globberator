@@ -354,8 +354,7 @@ fn held(recipe: &Recipe, clips: &[String]) -> (Vec<Meant>, Vec<Value>) {
             let by = o["limb"].as_str().or(o["bone"].as_str()).unwrap_or("");
             let ramp = j::f(o, "ramp", 0.0);
             let span = (j::f(o, "start", 0.0) + ramp, j::f(o, "end", j::f(c, "length", f64::INFINITY)) - ramp);
-            let why = if c["supportSchedule"].is_object() { Some("its times are fractions of the authored support cycle") }
-                else if o["gap"].as_f64().is_some_and(|g| g != 0.0) { Some("it keeps a gap at one place, which says nothing of the rest of the limb") }
+            let why = if o["gap"].as_f64().is_some_and(|g| g != 0.0) { Some("it keeps a gap at one place, which says nothing of the rest of the limb") }
                 else if o["limb"].is_null() || o.get("point").is_some() { Some("it holds one place and not a limb") }
                 else if j::f(o, "weight", 1.0) < 1.0 || span.0 >= span.1 { Some("it is never firm") } else { None };
             match why {

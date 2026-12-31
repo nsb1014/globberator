@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/legacy_motion.rs"]
+mod legacy_motion;
 mod common;
 
 /// A body with a pair of arms and a tail, and one arm that strikes. Nothing here is any one animal.
@@ -153,6 +155,7 @@ fn add_turn(r:&mut Value){
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
     let mut r = bodies::walker("walker");
+    r["motion"]["clips"]["walk"]=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     add_turn(&mut r);
     let new_clips = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
         "turn_R": {"copy": "turn_left_90", "mirror": true}, "return": {"copy": "turn_left_90", "speed": -1}});
@@ -163,8 +166,14 @@ fn a_walk_keeps_its_footing_when_it_is_copied() {
     let b = build(r).unwrap();
     let meta = |c: &str| b.glb.glb.json["animations"].as_array().unwrap().iter().find(|a| a["name"] == c).unwrap()["extras"]["globberator"].clone();
     let (w, s, m, l) = (meta("walk"), meta("stroll"), meta("mirrored"), meta("later"));
-    let speed = |v: &Value| v["speed"].as_f64().unwrap();
-    assert!(speed(&w) > 0.0 && (speed(&s) / speed(&w) - 0.7).abs() < 1e-3 && speed(&m) == speed(&w) && speed(&l) == speed(&w));
+    let speed = |name:&str| {
+        let length=b.lasts(name);
+        let a=b.pose(name,0.)["root"];let z=b.pose(name,length)["root"];
+        len(sub(z,a))/length
+    };
+    let ws=speed("walk");
+    assert!(ws>0.0 && (speed("stroll")/ws-0.7).abs()<1e-3 && (speed("mirrored")-ws).abs()<1e-6 && (speed("later")-ws).abs()<1e-6);
+    assert!(!w["events"].as_array().unwrap().is_empty());
     for v in [&s, &m, &l] { assert_eq!(v["loop"], true); assert_eq!(v["events"].as_array().unwrap().len(), w["events"].as_array().unwrap().len(), "{v}"); }
     // Each footfall lands where the walk has it: later in seconds, on the other foot, or earlier in the cycle.
     for e in w["events"].as_array().unwrap() {
@@ -275,18 +284,19 @@ fn a_turn_retimes_with_crowded_keys() {
 #[test]
 fn nonlinear_in_place_retime_reports_its_actual_stance_slip() {
     let mut r=bodies::walker("crowded support clock");
+    r["motion"]["clips"]["walk"]=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     let mut one=r.clone();one["motion"]["include"]=json!(["walk"]);
     let length=build(one).unwrap().lasts("walk");
     r["motion"]["clips"]["uneven"]=json!({"copy":"walk","timing":[[0,0],[0.3,0.2*length],[0.311,0.22*length],[0.317,0.22*length],[0.323,0.25*length],[0.35,0.27*length],[1.0+length,length]]});
     r["motion"]["include"]=json!(["walk","uneven"]);
-    let b=build(r).unwrap();
+    let mut b=build(r).unwrap();
+    legacy_motion::legacy_in_place(&mut b.glb);
     let names=["walk","uneven"].map(String::from);
     let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
     assert_eq!(gates["clips"]["walk"]["pass"],true);
     assert_eq!(gates["clips"]["uneven"]["pass"],false);
     assert!(gates["clips"]["uneven"]["failures"].as_array().unwrap().iter().any(|f|
         f["gate"]=="planted feet neither slide nor sink"&&f["detail"]["slide"].as_f64().is_some_and(|v|v>0.005)));
-    assert!(b.row("uneven")["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d|d["code"]=="motion.unevenPace"));
 }
 
 /// A known-answer scene journey: the root translates, the body carries an

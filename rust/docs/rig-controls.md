@@ -207,12 +207,9 @@ work on generated and authored joints.
   supply an explicit axis instead of guessing a plane from nearly straight
   geometry. Use a local `hinge`, `swing` or explicitly framed `free` when
   geometric bend is not the intended control.
-- In explicitly selected procedural motion, `poses` supplies inner-joint bends
-  (degrees from straight), `"rest"` or another pose name for `stand`, `move`,
-  `stowed`, `air`, `water`; `stowed` is used only when referenced. Wings can
-  specify `"flank"` for automatic fold; their `air` pose is `"rest"`.
-  `sweptFlight` preserves resting sweep during procedural flapping/gliding.
-  Neither the limb role nor this declaration selects an action; direct authored
-  tracks remain independent of the optional procedural behaviors.
+- Legacy named inner-joint pose definitions (`poses`) and the
+  `sweptFlight` declaration are still read and validated, but do not
+  generate motion. Use explicit joint tracks or drivers for an authored pose.
+  The limb's role or articulation declaration does not select an action.
 
 A field that does not fit the limb stops the build and names the limb and field.

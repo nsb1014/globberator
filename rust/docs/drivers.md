@@ -56,10 +56,8 @@ is mirrored. `driver:fold` moves both sides, and `driver:fold_L` or `driver:fold
   limb was doing, and other moves add to it.
 - Drivers run after the clip's own tracks and before typed ops, springs and holds.
 - The value eases between its keys. Moves follow the value in proportion.
-- A direct clip from rest has no automatic wing motion. When using an explicitly
-  requested procedural support route that folds a wing, set its
-  `articulation.poses` to `{"stand": "rest", "move": "rest", "air": "rest"}`
-  if the driver should handle folding.
+- A direct clip from rest has no automatic wing motion. Key the folding driver
+  explicitly in the authored clip.
 - The report lists each clip's drivers with their lowest and highest values.
 
 The driver pose is not a limit-constrained solve and does not keep a limb out

@@ -36,7 +36,7 @@ fn motion_numeric_validation_matches_cli_mcp_before_any_asset_output() {
     let edited = |at: &str, value: Value| { let mut v = good.clone(); *v.pointer_mut(at).unwrap() = value; v };
     let paths = [
         ("/motion/fps", json!("12")),
-        ("/motion/clips/walk/supportSchedule/duty", Value::Null),
+        ("/motion/clips/walk/rootMotion/1/3", Value::Null),
         ("/motion/clips/unused~1~0wave/ops/0/amp", json!(true)),
         ("/limbs/2/dynamics/maxDeg", json!([10])),
     ];
@@ -77,6 +77,43 @@ fn motion_numeric_validation_matches_cli_mcp_before_any_asset_output() {
             assert_eq!(error_path(r["content"][0]["text"].as_str().unwrap().as_bytes()),at,"{tool}");
             if let Some(o)=out { assert!(!p.0.join(o).exists()); }
         }
+    }
+    // A formerly legal supportSchedule must fail before any build or
+    // recipe-only output even when nobody selects the escaped legacy clip.
+    let name="legacy/~schedule";
+    let pointer="/motion/clips/legacy~1~0schedule/supportSchedule";
+    let mut removed=good.clone();
+    removed["motion"]["clips"][name]=json!({"supportSchedule":{"groups":[["fore_L"],["fore_R"]],"touchdownPhases":[0,0.5],"duty":0.7,"period":1,"stride":0.2}});
+    p.write("removed.json",&removed);
+    p.write("removed-edit.json",&json!([{"op":"set","path":"/motion/clips","value":removed["motion"]["clips"]}]));
+    let diagnostic=|v:&Value|{
+        let d=&v["diagnostic"];
+        assert_eq!(d["code"],"motion.removedSupportSchedule","{v}");
+        assert_eq!(d["id"],name,"{v}");
+        assert_eq!(d["path"],pointer,"{v}");
+        assert!(d["message"].as_str().unwrap().contains("motion.clips.legacy/~schedule.supportSchedule was removed"),"{v}");
+        assert!(d["fix"].as_str().unwrap().contains("globberator guide walks"),"{v}");
+    };
+    for (args,out) in [
+        (vec!["build","removed.json","--dense","--clips","idle","--out","removed-build"],Some("removed-build")),
+        (vec!["try","removed.json","--views","side","--size","160x120","--out","removed-try"],Some("removed-try")),
+        (vec!["describe","removed.json"],None),
+        (vec!["apply","good.json","removed-edit.json","--out","removed-apply.json"],Some("removed-apply.json"))
+    ] {
+        let result=Command::new(BIN).current_dir(&p.0).args(args).output().unwrap();
+        assert!(!result.status.success());
+        diagnostic(&serde_json::from_slice(&result.stderr).unwrap());
+        if let Some(o)=out {assert!(!p.0.join(o).exists());}
+    }
+    for (tool,args,out) in [
+        ("build",json!({"recipe":"removed.json","dense":true,"clips":"idle","out":"removed-mcp-build"}),Some("removed-mcp-build")),
+        ("try",json!({"recipe":"removed.json","views":"side","size":"160x120","out":"removed-mcp-try"}),Some("removed-mcp-try")),
+        ("describe",json!({"recipe":"removed.json"}),None),
+        ("apply",json!({"recipe":"good.json","ops":"removed-edit.json","out":"removed-mcp-apply.json"}),Some("removed-mcp-apply.json"))
+    ] {
+        let r=call(tool,args);assert_eq!(r["isError"],true,"{tool}: {r}");
+        diagnostic(&serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap());
+        if let Some(o)=out {assert!(!p.0.join(o).exists());}
     }
     let mut radial = gb_tools::ops::new_recipe("radial-numeric", "blank").unwrap();
     radial.as_object_mut().unwrap().shift_remove("spine"); radial["rig"] = json!({});

@@ -12,7 +12,7 @@ globberator preset apply next.json .globberator/presets/clip-prowl.json --uid st
 ```
 
 To retime or mirror a declared clip within a recipe, use [copy](motion-controls.md#reuse-a-clip).
-[`motion list`](gaits.md) lists the actual declared clips; there is no bundled motion catalog.
+[`motion list`](motion-controls.md#select-authored-clips) lists the actual declared clips; there is no bundled motion catalog.
 
 ## What to derive
 
@@ -42,9 +42,9 @@ ordinary recipe. The recipe builds without the preset file. A project's own pres
 - The optional top-level `remap` maps exact source names to destination
   names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
   It applies to host IDs, mount stations, bone references, limb channels,
-  support group keys, `bone:NAME` targets and each child in a bone track chain.
+  `bone:NAME` targets and each child in a bone track chain.
   Remapping two channels to one destination is an error.
-- A clip follows the same authoring rules as any other declaration: tracks (including an intentional empty rest), ops, root motion, support schedule or a declared copy.
+- A clip follows the same authoring rules as any other declaration: tracks (including an intentional empty rest), ops, root motion or a declared copy.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
   separately to require it at delivery.

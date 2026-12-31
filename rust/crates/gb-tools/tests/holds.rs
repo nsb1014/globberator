@@ -1021,16 +1021,11 @@ fn independent_foot_holds_keep_each_firm_repair() {
         "fore_paw_L","guide",Some([0.00025,5.]));
     separated_hold_control(r.clone(),&[[0.1,1.],[1.,1.9]],0.1,false,
         "fore_paw_L","guide",None);
+    // The former phase-based support underlay is now an explicitly displaced
+    // two-second loop. Preserve the same helper track and firm windows in seconds.
     let clip=&mut r["motion"]["clips"]["grip"];
-    let mut tracks=clip.as_object_mut().unwrap().shift_remove("tracks").unwrap();
-    for rows in tracks.as_object_mut().unwrap().values_mut() {
-        for row in rows.as_array_mut().unwrap() {row[0]=json!(row[0].as_f64().unwrap()/2.);}
-    }
-    for key in ["length","from","loop"] {clip.as_object_mut().unwrap().shift_remove(key);}
-    clip["overlay"]=tracks;
-    clip["supportSchedule"]=json!({"groups":[["fore_L"],["hind_R"],["fore_R"],["hind_L"]],
-        "touchdownPhases":[0.,0.25,0.5,0.75],"duty":0.75,"period":2.,"stride":0.14,"footRoll":0.});
-    separated_hold_control(r,&[[0.05,0.45],[0.55,0.95]],0.05,true,
+    clip["rootMotion"]=json!([[0,0,0,0,0],[2,0,0,0.14,0]]);
+    separated_hold_control(r,&[[0.1,0.9],[1.1,1.9]],0.1,false,
         "fore_paw_L","guide",None);
 }
 

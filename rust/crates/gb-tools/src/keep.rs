@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// How long a check may take to start before it counts as interrupted.
 const START: Duration = Duration::from_secs(15);
 /// Build settings a kept version may fix. Anything else is refused.
-const OPTIONS: [&str; 11] = ["no-anim", "dense", "root-motion", "voxel", "smoothing", "clips", "lods", "texture", "texture-padding", "ao-rays", "sculpt"];
+const OPTIONS: [&str; 10] = ["no-anim", "dense", "voxel", "smoothing", "clips", "lods", "texture", "texture-padding", "ao-rays", "sculpt"];
 
 /// The reference views a version is held to, copied into its folder.
 const LOCK: &str = "reference.lock.json";
@@ -213,6 +213,7 @@ fn references(recipe: &Recipe, path: &Path, before: Option<&PathBuf>, asked: Opt
 /// unless the references differ from the last version's: the next version takes over
 /// what the last one was held to, so a change of them has to be the last.
 pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
+    anyhow::ensure!(!a.flag("root-motion") && a.get("root-motion").is_none(), "{}", crate::actions::REMOVED_ROOT_MOTION);
     let text = gb_core::file_access::read_data(recipe).with_context(|| recipe.display().to_string())?;
     let value: Value = serde_json::from_slice(&text).with_context(|| format!("{} is not valid JSON", recipe.display()))?;
     let made = Recipe::from_value(value)?;

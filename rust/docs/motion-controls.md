@@ -1,6 +1,6 @@
 # Move a creature
 
-Clip names have no mechanical meaning. Use joint tracks, [typed ops](motion-ops.md), [holds](holds.md) or [explicit support coordination](gaits.md) as the motion needs. Preview the actual action with `globberator try RECIPE --clip CLIP --views side,front`.
+Clip names have no mechanical meaning. Use joint tracks, [typed ops](motion-ops.md), [holds](holds.md) or an [authored foot path](walks.md) as the motion needs. Preview the actual action with `globberator try RECIPE --clip CLIP --views side,front`.
 
 ## Move single bones
 
@@ -28,8 +28,7 @@ Put this direct-rest clip in `motion.clips`; adapt the named joints to the actua
 ```
 
 - Direct bone keys use `[t,x,y,z]` in strictly increasing time order. In
-  `tracks`, time and delay are in seconds. For an explicitly authored support
-  schedule, `overlay` uses fractions of the cycle (0 to 1).
+  `tracks`, time and delay are in seconds.
   `length` can trim or extend a direct clip.
 - Rotation is in degrees about the bone's own axes, applied Z, then X, then Y. Translation is in
   recipe units along the parent's axes. Motion eases between keys. Keep each turn between two
@@ -48,7 +47,7 @@ Put this direct-rest clip in `motion.clips`; adapt the named joints to the actua
 - `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
 - `chain` repeats the keys down the bones that follow, each `delay` later than the one before.
 - In a loop, make the last key match the first.
-- These offsets start from rest or layer on an explicitly scheduled support cycle. Requested springs run after them. They can lift a
+- These offsets start from rest. Requested springs run after them. They can lift a
   planted foot; baked joint ranges are verified, not a proxy for natural motion.
 
 
@@ -116,8 +115,7 @@ through keys (constant-speed cyclic keys stay constant speed), brake at
 holds/reversals and ease one-shot endpoints. Eased local bone keys need not
 cancel similar path keys; matching continuous translation keys without yaw
 can share the same curve. For fixed feet use scene holds. Path and local
-pose bake at clip fps. Explicit root paths export even without
-`--root-motion` (which selects scheduled-cycle root travel).
+pose bake at clip fps. Explicit root paths always export.
 
 ```json
 "step": {"from":"rest","loop":true,
@@ -129,10 +127,11 @@ A traveling loop closes its **local** pose, not root displacement: compose
 travel once per lap; a regular GLB mixer restarts its root track. A loop
 must end at the initial height and facing; a one-shot may turn or climb.
 Axial scene holds solve in the traveling frame; plant/release events only
-verify contact. Release a fixed scene anchor before translating over the
-seam; copies of a scene-fixed hold with root travel require reauthored
-destination anchors. Local pose/shape tracks remain root-relative; preview
-paths and GLB show actual travel. A cyclic root journey does not itself
+verify contact. Release a stationary scene anchor before translating over the
+seam, or author a full-cycle sliding hold whose final scene goal is the first
+plus the cycle's travel. Copies of a scene-fixed hold with root travel require
+reauthored destination anchors. Local pose/shape tracks remain root-relative;
+preview paths and GLB show actual travel. A cyclic root journey does not itself
 drive passive loop springs.
 
 <!-- core-end -->
@@ -140,8 +139,8 @@ drive passive loop springs.
 ## Pose the whole body
 
 On axial rigs, these explicitly keyed generic controls can coordinate
-several joints in one edit. Use `[t, value]` rows in `tracks` (seconds)
-or a support schedule's `overlay` (cycle fractions). On a direct clip with `ground:true`, body controls keep
+several joints in one edit. Use `[t, value]` rows in `tracks` (seconds).
+On a direct clip with `ground:true`, body controls keep
 the bind support contacts using IK, except explicit lifting actions. An
 off-ground pose carries the limbs with the body. Declare the joint ranges
 needed by every resulting motion, and check the actual pose and reach.
@@ -179,9 +178,9 @@ or [holds](holds.md) for a support that must stay at a specific point.
 The target is measured in lengths of the entire chain: X toward its own
 side, Y up, Z forward. A limb key such as `arm_L.hand` addresses one side;
 the UID `arm.hand` addresses both sides with mirroring. Legs accept swivel
-only as a limb channel; use explicit bone keys, IK holds or the support
-scheduler for foot placement. Positive swivel turns a forward-bending
-joint outward, a backward-bending joint inward.
+only as a limb channel; use explicit bone keys or IK holds for foot placement.
+Positive swivel turns a forward-bending joint outward, a backward-bending
+joint inward.
 
 For a precise end trajectory, author a [hold](holds.md) on the actual limb.
 A [moving helper joint](holds.md#steer-position-and-facing-with-a-helper-joint)
@@ -204,7 +203,16 @@ retain their unlifted meaning.
 `motion.include` selects declared clips for export (or use `--clips` for a
 one-off command). With no include list, all declarations in `motion.clips`
 are exported; if there are none, the output is a rigged mesh without animation.
-`motion list` lists the declared routes without baking them.
+`motion list RECIPE` lists declared clips without baking them. A `blocked`
+entry names the error; structural availability does not verify animation or
+joint ranges. `globberator motion plan RECIPE --clips ACTION` explains the
+route and diagnostics; `--strict` refuses an invalid plan. Its
+`capability` describes actual chains, effectors, contacts, bend axes and limits,
+spine and supports. The plan's clip rows identify the engine/reason, ops and
+diagnostics; the export report repeats dispatch under `dispatch`.
+Use `rig resolve` for resolved rig intent. Clips may be authored from rest
+with tracks, ops, drift or an authored root journey, or declared copies
+and blends. No action is inferred from a clip name.
 
 ## Small irregular motion
 
@@ -221,8 +229,8 @@ explicitly requested, deterministic irregular movement:
 
 - **`by`** is the furthest it goes from its middle, in the track's own units: degrees, recipe units, or a 0 to 1 value
   for a `shape:`, a `driver:` or a weight.
-- **`every`** is about how long it goes one way before it turns: seconds, or a share of the clip when it has an
-  explicit `supportSchedule`. It is at most half the clip.
+- **`every`** is about how long it goes one way before it turns, in seconds.
+  It is at most half the clip.
 - **`chain`** lets the bones listed after it follow a little late, each with some movement of its own.
 - **`seed`** picks another wander. The same recipe always gives the same motion.
 - A loop closes. An action starts and ends on its own poses.
@@ -244,8 +252,8 @@ Say so with `ground`:
 | --- | --- |
 | `true` | Fails if the skin goes below the ground, or a planted foot slides or sinks. |
 | `false` | Has no ground to check, for swimming and flying. |
-| `[[from, to], ...]` | Checks only those times. They are seconds, or cycle fractions in a clip with an explicit `supportSchedule`. |
-| left out | No ground intent inferred from the name; explicit contact operations and support schedules supply their intent. |
+| `[[from, to], ...]` | Checks only those times, in seconds. |
+| left out | No ground intent inferred from the name; explicit contact operations supply their intent. |
 
 - A copy follows its source, at the copy's own pace.
 - A belly or flank that should rest there needs a [pad](pads.md), which flattens it.
@@ -282,7 +290,7 @@ every copy follows.
 - **Travel has its own times.** When the keys are uneven, `travelTimes` in the clip's metadata gives the second of each `travel` row.
   Without it, the rows are evenly spaced.
 - **Events are told each time the clip reaches them.** A clip that waits on one tells it once, on arrival.
-- A copy takes no `overlay`, `tracks` or `ops`; edit its declared source or author an independent action.
+- A copy takes no `tracks` or `ops`; edit its declared source or author an independent action.
 
 ### Checking an exported joint contract
 
@@ -306,7 +314,7 @@ partially unmeasured. None of these checks establishes lifelike motion.
 
 ## Grade between two authored actions
 
-A blend is an ordinary named clip, not another gait solver. Author the
+A blend is an ordinary named clip, not a gait generator. Author the
 two endpoints on this rig, then reuse them at any weight and pace:
 
 ```json

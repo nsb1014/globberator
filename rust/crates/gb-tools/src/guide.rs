@@ -56,7 +56,6 @@ const PAGES: &[(&str, &[Page])] = &[
     ("Animate", pages! {
         "motion-fit": "Fit a direct action to timed 3D or calibrated image observations",
         "motion-controls": "Author motion from rest with joint tracks, explicit travel and reusable declared clips",
-        "gaits": "Inspect the actual rig and author an explicit support schedule",
         "walks": "Design and refine locomotion for the actual animal",
         "motion-ops": "Waves, twists, reaches, curves and other typed moves",
         "holds": "Keep a hand, foot or prop on a bar, a surface or another limb",

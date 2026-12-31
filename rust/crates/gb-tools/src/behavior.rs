@@ -447,8 +447,17 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
     let missing: Vec<_> = supports.feet.iter().filter(|f| !f.measured()).collect();
     feet.retain(|f| !missing.iter().any(|m| m.key == f.key));
     let animations = gb_core::json::arr(&glb.glb.json, "animations");
-    let has_support_schedule = |anim: &Value| anim["extras"]["globberator"]["supportSchedule"].is_object();
-    let mass_center = if on_ground && missing.is_empty() && !feet.is_empty() && animations.iter().any(has_support_schedule) {
+    // Historical exports may carry the old schedule. For authored motion
+    // require actual exported events for each known support, not a clip name.
+    let has_measured_support_timing = |anim: &Value| {
+        let meta = &anim["extras"]["globberator"];
+        meta["supportSchedule"].is_object() || (missing.is_empty() && !feet.is_empty() && feet.iter().all(|foot| {
+            gb_core::json::arr(meta, "events").iter().any(|e| e["foot"] == foot.key
+                && matches!(e["type"].as_str(), Some("footup" | "footdown"))
+                && e["phase"].as_f64().is_some_and(|p| (0.0..=1.0).contains(&p)))
+        }))
+    };
+    let mass_center = if on_ground && missing.is_empty() && !feet.is_empty() && animations.iter().any(has_measured_support_timing) {
         let carrier = names
             .iter()
             .position(|n| n == "pelvis")
@@ -488,7 +497,7 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
             })
             .collect();
         let flexible =
-            has_support_schedule(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
+            has_measured_support_timing(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
         let meta = &anim["extras"]["globberator"];
         let looping = meta["loop"] != false;
         let mut report = if motion { measure(&names, &frames, d, &spine, looping, length) } else { json!({"findings":[]}) };
@@ -519,7 +528,7 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
             d,
             &feet,
             mass_center,
-            has_support_schedule(anim),
+            has_measured_support_timing(anim),
         );
         if supports.missing_grounded_feet(meta, d) {
             ground["status"] = json!("unmeasured");

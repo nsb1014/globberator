@@ -1353,12 +1353,54 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("edit") {
                 need(
-                    a.pos.len() == 2 && a.get("material").is_some() && a.get("base-color").is_some() && a.get("out").is_some(),
-                    "glb edit FILE.glb --material INDEX --base-color R,G,B --out NEXT.glb",
+                    a.pos.len() == 2 && a.get("out").is_some(),
+                    "glb edit FILE.glb (--material INDEX [--base-color R,G,B] [--metallic M] [--roughness R] [--emissive R,G,B] | --spec EDITS.json) --out NEXT.glb",
                 )?;
-                let idx: usize = a.get("material").unwrap().parse().map_err(|_| anyhow!("--material needs a nonnegative material index"))?;
-                let rgb = crate::glb_edit::parse_rgb(a.get("base-color").unwrap())?;
-                return crate::glb_edit::edit_base_color(Path::new(&a.pos[1]), idx, rgb, Path::new(a.get("out").unwrap()));
+                let patches = if let Some(spec) = a.get("spec") {
+                    need(
+                        a.get("material").is_none()
+                            && a.get("base-color").is_none()
+                            && a.get("metallic").is_none()
+                            && a.get("roughness").is_none()
+                            && a.get("emissive").is_none(),
+                        "use either --spec EDITS.json or direct --material flags, not both",
+                    )?;
+                    crate::glb_edit::parse_spec(&read_json(spec)?)?
+                } else {
+                    need(
+                        a.get("material").is_some(),
+                        "glb edit requires --material INDEX or --spec EDITS.json",
+                    )?;
+                    let material: usize = a
+                        .get("material")
+                        .unwrap()
+                        .parse()
+                        .map_err(|_| anyhow!("--material needs a nonnegative material index"))?;
+                    let base_color_srgb = a
+                        .get("base-color")
+                        .map(|s| crate::glb_edit::parse_rgb(s, "base-color"))
+                        .transpose()?;
+                    let metallic = a
+                        .get("metallic")
+                        .map(|s| crate::glb_edit::parse_unit(s, "metallic"))
+                        .transpose()?;
+                    let roughness = a
+                        .get("roughness")
+                        .map(|s| crate::glb_edit::parse_unit(s, "roughness"))
+                        .transpose()?;
+                    let emissive_srgb = a
+                        .get("emissive")
+                        .map(|s| crate::glb_edit::parse_rgb(s, "emissive"))
+                        .transpose()?;
+                    vec![gb_gltf::MaterialPatch {
+                        material,
+                        base_color_srgb,
+                        metallic,
+                        roughness,
+                        emissive_srgb,
+                    }]
+                };
+                return crate::glb_edit::edit(Path::new(&a.pos[1]), &patches, Path::new(a.get("out").unwrap()));
             }
             bail!("glb inspect|edit FILE.glb ...")
         }

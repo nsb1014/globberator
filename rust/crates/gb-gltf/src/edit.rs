@@ -1,22 +1,82 @@
 //! Preserve-first GLB inspection and targeted material factor editing.
 //!
-//! Operates directly on the parsed GLB JSON and raw BIN chunk bytes so that
-//! untouched materials, skins, weights, morphs, animations, UVs, samplers,
-//! images, and unknown optional extensions survive without silent data loss.
+//! Replaces only the GLB JSON chunk and copies every byte after the JSON chunk
+//! verbatim (BIN, compressed buffers, trailing chunks, extra data), so untouched
+//! data cannot be lost. Accepts sRGB color inputs matching Globberator recipes
+//! and converts to/from glTF linear factors using IEC 61966-2-1.
 use crate::{chunks, Glb};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 
-/// Result of a targeted `baseColorFactor` RGB edit on a self-contained GLB.
+/// Extensions on a targeted material whose semantics are known not to replace
+/// the edited base/diffuse color (or are explicitly handled by this editor).
+const KNOWN_MATERIAL_EXTENSIONS: &[&str] = &[
+    "KHR_materials_unlit",
+    "KHR_materials_pbrSpecularGlossiness",
+    "KHR_materials_emissive_strength",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_materials_clearcoat",
+    "KHR_materials_sheen",
+    "KHR_materials_transmission",
+    "KHR_materials_volume",
+    "KHR_materials_iridescence",
+    "KHR_materials_anisotropy",
+    "KHR_materials_dispersion",
+];
+
+const NOOP_EPS: f64 = 1e-6;
+
+/// Exact IEC 61966-2-1 sRGB -> linear conversion, matching `gb_rig::asset::srgb_to_linear`.
+pub fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Exact IEC 61966-2-1 linear -> sRGB conversion, matching `gb_game::bake::linear_to_srgb`.
+pub fn linear_to_srgb(c: f64) -> f64 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn srgb3_to_linear(rgb: [f64; 3]) -> [f64; 3] {
+    [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])]
+}
+
+fn linear3_to_srgb(rgb: [f64; 3]) -> [f64; 3] {
+    [linear_to_srgb(rgb[0]), linear_to_srgb(rgb[1]), linear_to_srgb(rgb[2])]
+}
+
+fn near3(a: [f64; 3], b: [f64; 3]) -> bool {
+    (a[0] - b[0]).abs() <= NOOP_EPS && (a[1] - b[1]).abs() <= NOOP_EPS && (a[2] - b[2]).abs() <= NOOP_EPS
+}
+
+/// One material factor edit request (color inputs are sRGB in 0..=1, matching recipes).
 #[derive(Debug, Clone)]
-pub struct MaterialEdit {
+pub struct MaterialPatch {
+    pub material: usize,
+    pub base_color_srgb: Option<[f64; 3]>,
+    pub metallic: Option<f64>,
+    pub roughness: Option<f64>,
+    pub emissive_srgb: Option<[f64; 3]>,
+}
+
+/// Result of applying one or more material factor patches to a GLB.
+#[derive(Debug, Clone)]
+pub struct EditReport {
     pub bytes: Vec<u8>,
     pub changed: bool,
-    pub material_index: usize,
-    pub material_name: Option<String>,
-    pub before: [f64; 4],
-    pub after: [f64; 4],
-    pub bin_bytes_preserved: usize,
+    pub bytes_after_json_preserved: usize,
+    pub edits: Vec<Value>,
+    pub warnings: Vec<String>,
+    pub unreadable: Vec<String>,
 }
 
 fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
@@ -27,143 +87,190 @@ fn strings(v: &Value, key: &str) -> Vec<String> {
     arr(v, key).iter().filter_map(Value::as_str).map(String::from).collect()
 }
 
-/// Validate and read `pbrMetallicRoughness.baseColorFactor` (glTF 2.0: 4 finite numbers in 0..=1).
-fn base_color_factor(mat: &Value, idx: usize) -> Result<[f64; 4]> {
-    let Some(pbr) = mat.get("pbrMetallicRoughness") else {
-        return Ok([1.0, 1.0, 1.0, 1.0]);
-    };
-    ensure!(pbr.is_object(), "material {idx}: pbrMetallicRoughness must be a JSON object");
-    let Some(factor) = pbr.get("baseColorFactor") else {
+fn check_unit(v: f64, what: &str) -> Result<f64> {
+    ensure!(
+        v.is_finite() && (0.0..=1.0).contains(&v),
+        "{what}={v} must be a finite number in 0..=1"
+    );
+    Ok(v)
+}
+
+fn read_rgba_factor(obj: &Value, key: &str, loc: &str) -> Result<[f64; 4]> {
+    let Some(factor) = obj.get(key) else {
         return Ok([1.0, 1.0, 1.0, 1.0]);
     };
     let vals = factor
         .as_array()
         .filter(|a| a.len() == 4)
-        .with_context(|| format!("material {idx}: pbrMetallicRoughness.baseColorFactor must be a 4-element array"))?;
+        .with_context(|| format!("{loc}.{key} must be a 4-element array"))?;
     let mut out = [1.0; 4];
     for (k, v) in vals.iter().enumerate() {
         let x = v
             .as_f64()
             .filter(|x| x.is_finite() && (0.0..=1.0).contains(x))
-            .with_context(|| {
-                format!("material {idx}: baseColorFactor[{k}]={v} must be a finite number in 0..=1")
-            })?;
+            .with_context(|| format!("{loc}.{key}[{k}]={v} must be a finite number in 0..=1"))?;
         out[k] = x;
     }
     Ok(out)
 }
 
-/// Check container self-containedness separately from extension/geometry support.
-fn self_contained_issues(doc: &Value, trailing: bool) -> Vec<String> {
+fn read_rgb_factor(obj: &Value, key: &str, default: [f64; 3], loc: &str) -> Result<[f64; 3]> {
+    let Some(factor) = obj.get(key) else {
+        return Ok(default);
+    };
+    let vals = factor
+        .as_array()
+        .filter(|a| a.len() == 3)
+        .with_context(|| format!("{loc}.{key} must be a 3-element array"))?;
+    let mut out = default;
+    for (k, v) in vals.iter().enumerate() {
+        let x = v
+            .as_f64()
+            .filter(|x| x.is_finite() && (0.0..=1.0).contains(x))
+            .with_context(|| format!("{loc}.{key}[{k}]={v} must be a finite number in 0..=1"))?;
+        out[k] = x;
+    }
+    Ok(out)
+}
+
+fn read_unit_scalar(obj: &Value, key: &str, default: f64, loc: &str) -> Result<f64> {
+    let Some(v) = obj.get(key) else {
+        return Ok(default);
+    };
+    let x = v
+        .as_f64()
+        .filter(|x| x.is_finite() && (0.0..=1.0).contains(x))
+        .with_context(|| format!("{loc}.{key}={v} must be a finite number in 0..=1"))?;
+    Ok(x)
+}
+
+fn self_contained_issues(doc: &Value) -> Vec<String> {
     let mut issues = Vec::new();
-    if !doc.is_object() {
-        issues.push("GLB JSON root is not an object".into());
-        return issues;
-    }
-    if doc["asset"]["version"].as_str() != Some("2.0") {
-        issues.push(format!(
-            "unsupported glTF asset.version {:?}; expected \"2.0\"",
-            doc["asset"]["version"]
-        ));
-    }
-    if trailing {
-        issues.push("GLB contains trailing chunks after BIN that would be lost on repack".into());
-    }
     for (i, buf) in arr(doc, "buffers").iter().enumerate() {
         if buf.get("uri").is_some() {
-            issues.push(format!("buffer {i} uses an external/data URI; export a self-contained .glb"));
+            issues.push(format!("buffer {i} uses an external/data URI"));
         } else if i > 0 {
-            issues.push(format!("buffer {i} is outside the embedded BIN chunk; export one embedded buffer"));
+            issues.push(format!("buffer {i} is outside the embedded BIN chunk"));
         }
     }
     for (i, img) in arr(doc, "images").iter().enumerate() {
         if img.get("uri").is_some() {
-            issues.push(format!("image {i} uses an external/data URI; embed all images in the .glb"));
+            issues.push(format!("image {i} uses an external/data URI"));
         }
     }
     issues
 }
 
-/// Any required extension not explicitly supported by this editor is refused so we
-/// never mutate a material whose required extension changes its interpretation.
-/// Optional extensions in `extensionsUsed` (not required) are preserved untouched.
-fn unsupported_required_extensions(doc: &Value) -> Vec<String> {
-    // Small allowlist of required extensions whose semantics are genuinely unaffected
-    // and verified; currently empty so no unknown required extension can slip through.
-    const SUPPORTED_REQUIRED: &[&str] = &[];
-    strings(doc, "extensionsRequired")
-        .into_iter()
-        .filter(|ext| !SUPPORTED_REQUIRED.contains(&ext.as_str()))
-        .map(|ext| format!("required extension {ext} is unsupported for preserve-first editing"))
+/// Returns unknown required extensions attached to `mat` itself.
+fn unknown_required_on_material(doc: &Value, mat: &Value) -> Vec<String> {
+    let req = strings(doc, "extensionsRequired");
+    let Some(mat_exts) = mat.get("extensions").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    req.into_iter()
+        .filter(|ext| mat_exts.contains_key(ext) && !KNOWN_MATERIAL_EXTENSIONS.contains(&ext.as_str()))
         .collect()
 }
 
-fn material_block_reason(mat: &Value, idx: usize) -> Option<String> {
-    if !mat.is_object() {
-        return Some(format!("material {idx} is not a JSON object"));
+/// Check non-blocking read/draw limitations (compression, trailing chunks, external URIs, unreadable geometry).
+fn collect_unreadable(doc: &Value, glb: &Glb, trailing: bool) -> (bool, bool, Vec<String>) {
+    let sc_issues = self_contained_issues(doc);
+    let self_contained = sc_issues.is_empty();
+    let mut unreadable = sc_issues;
+    if trailing {
+        unreadable.push("GLB has trailing data after BIN (preserved verbatim on edit, not read by preview)".into());
     }
-    if mat
-        .get("extensions")
-        .and_then(|e| e.get("KHR_materials_pbrSpecularGlossiness"))
-        .is_some()
-    {
-        return Some(
-            "uses KHR_materials_pbrSpecularGlossiness where pbrMetallicRoughness.baseColorFactor is ignored; convert to metallic-roughness PBR first"
-                .into(),
-        );
+    for ext in strings(doc, "extensionsRequired") {
+        if !KNOWN_MATERIAL_EXTENSIONS.contains(&ext.as_str()) {
+            unreadable.push(format!("required extension {ext} is not decoded by Globberator preview/checks"));
+        }
     }
-    if let Err(e) = base_color_factor(mat, idx) {
-        return Some(e.to_string());
-    }
-    None
+    let geometry_valid = match glb.playback_geometry() {
+        Ok(()) => true,
+        Err(e) => {
+            unreadable.push(format!("geometry/skin could not be read for preview or checks: {e}"));
+            false
+        }
+    };
+    (self_contained, geometry_valid, unreadable)
 }
 
-/// Inspect a GLB for material indices, names, factors, clips, and explicit unsupported features.
-/// Distinguishes container self-containedness, required-extension support, and geometry/skin validity.
+/// Inspect a GLB for material indices, names, sRGB/linear factors, clips, and explicit read/edit status.
 pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
     let c = chunks(bytes)?;
     let trailing = c.trailing;
     let bin_bytes = c.bin.map_or(0, <[u8]>::len);
+    let after_json_bytes = bytes.len().saturating_sub(20 + c.json.len());
     let glb = Glb::from_chunks(c)?;
     let doc = &glb.json;
 
-    let container_problems = self_contained_issues(doc, trailing);
-    let required_ext_problems = unsupported_required_extensions(doc);
-    let geometry_error = glb.playback_geometry().err().map(|e| e.to_string());
+    ensure!(doc.is_object(), "GLB JSON root is not an object");
+    ensure!(
+        doc["asset"]["version"].as_str() == Some("2.0"),
+        "unsupported glTF asset.version {:?}; expected \"2.0\"",
+        doc["asset"]["version"]
+    );
 
-    let self_contained = container_problems.is_empty();
-    let geometry_valid = geometry_error.is_none();
-    let mut unsupported = container_problems;
-    unsupported.extend(required_ext_problems);
-    if let Some(ref g) = geometry_error {
-        unsupported.push(format!("geometry/skin validation: {g}"));
-    }
-    let edit_supported = unsupported.is_empty();
+    let (self_contained, geometry_valid, unreadable) = collect_unreadable(doc, &glb, trailing);
 
     let materials: Vec<Value> = arr(doc, "materials")
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let pbr = m.get("pbrMetallicRoughness");
-            let factor = base_color_factor(m, i).ok();
+            let pbr = m.get("pbrMetallicRoughness").filter(|v| v.is_object());
+            let sg = m
+                .get("extensions")
+                .and_then(|e| e.get("KHR_materials_pbrSpecularGlossiness"))
+                .filter(|v| v.is_object());
+            let has_pbr = pbr.is_some();
+            let has_sg = sg.is_some();
+            let base_lin = if has_pbr || !has_sg {
+                pbr.map_or(Ok([1.0; 4]), |p| read_rgba_factor(p, "baseColorFactor", &format!("material {i}.pbrMetallicRoughness"))).ok()
+            } else {
+                None
+            };
+            let diff_lin = sg
+                .and_then(|s| read_rgba_factor(s, "diffuseFactor", &format!("material {i}.KHR_materials_pbrSpecularGlossiness")).ok());
+            let emissive_lin = read_rgb_factor(m, "emissiveFactor", [0.0; 3], &format!("material {i}")).ok();
+            let unknown_req = unknown_required_on_material(doc, m);
+            let blocked = if !m.is_object() {
+                Some(format!("material {i} is not a JSON object"))
+            } else if !unknown_req.is_empty() {
+                Some(format!(
+                    "material {i} uses unknown required extension(s): {}",
+                    unknown_req.join(", ")
+                ))
+            } else {
+                None
+            };
             let exts: Vec<String> = m
                 .get("extensions")
                 .and_then(Value::as_object)
                 .map(|o| o.keys().cloned().collect())
                 .unwrap_or_default();
-            let blocked = material_block_reason(m, i);
             json!({
                 "index": i,
                 "name": m.get("name").and_then(Value::as_str),
-                "baseColorFactor": factor,
-                "alpha": factor.map(|f| f[3]),
+                "model": match (has_pbr, has_sg) {
+                    (true, true) => "both",
+                    (false, true) => "specularGlossiness",
+                    _ => "metallicRoughness",
+                },
+                "baseColorFactor": base_lin,
+                "baseColorSrgb": base_lin.map(|f| linear3_to_srgb([f[0], f[1], f[2]])),
+                "diffuseFactor": diff_lin,
+                "diffuseSrgb": diff_lin.map(|f| linear3_to_srgb([f[0], f[1], f[2]])),
+                "alpha": base_lin.or(diff_lin).map(|f| f[3]),
                 "hasBaseColorTexture": pbr.and_then(|p| p.get("baseColorTexture")).is_some(),
+                "hasDiffuseTexture": sg.and_then(|s| s.get("diffuseTexture")).is_some(),
                 "metallicFactor": pbr.and_then(|p| p.get("metallicFactor")).and_then(Value::as_f64).unwrap_or(1.0),
                 "roughnessFactor": pbr.and_then(|p| p.get("roughnessFactor")).and_then(Value::as_f64).unwrap_or(1.0),
+                "emissiveFactor": emissive_lin,
+                "emissiveSrgb": emissive_lin.map(linear3_to_srgb),
                 "alphaMode": m.get("alphaMode").and_then(Value::as_str).unwrap_or("OPAQUE"),
                 "doubleSided": m.get("doubleSided").and_then(Value::as_bool).unwrap_or(false),
                 "extensions": exts,
-                "editableBaseColorFactor": edit_supported && blocked.is_none(),
+                "editable": blocked.is_none(),
                 "editBlockedReason": blocked,
             })
         })
@@ -193,11 +300,11 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
     Ok(json!({
         "selfContained": self_contained,
         "geometryValid": geometry_valid,
-        "editSupported": edit_supported,
-        "unsupported": unsupported,
+        "unreadable": unreadable,
         "scopeNote": "glb inspect reports container/material/clip metadata only; use `render --glb` for actual preview shading and previewLimitations",
         "bytes": bytes.len(),
         "binBytes": bin_bytes,
+        "bytesAfterJson": after_json_bytes,
         "extensionsUsed": strings(doc, "extensionsUsed"),
         "extensionsRequired": strings(doc, "extensionsRequired"),
         "summary": {
@@ -215,22 +322,15 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
     }))
 }
 
-fn pack_preserving_bin(gltf: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>> {
+/// Replace only the JSON chunk and copy every byte after the original JSON chunk verbatim.
+fn replace_json_chunk(gltf: &Value, after_json: &[u8]) -> Result<Vec<u8>> {
     let mut js = serde_json::to_vec(gltf).context("serialize GLB JSON chunk")?;
     while js.len() % 4 != 0 {
         js.push(b' ');
     }
-    let bin_section = match bin {
-        Some(b) => {
-            ensure!(b.len() % 4 == 0, "source BIN chunk length {} is not 4-byte aligned", b.len());
-            8usize.checked_add(b.len()).context("BIN chunk size overflow")?
-        }
-        None => 0,
-    };
-    let total = 12usize
-        .checked_add(8)
-        .and_then(|n| n.checked_add(js.len()))
-        .and_then(|n| n.checked_add(bin_section))
+    let total = 20usize
+        .checked_add(js.len())
+        .and_then(|n| n.checked_add(after_json.len()))
         .context("GLB total byte size overflow")?;
     let total_u32 = u32::try_from(total).context("GLB exceeds 4 GiB header limit")?;
     let js_u32 = u32::try_from(js.len()).context("GLB JSON chunk exceeds 4 GiB limit")?;
@@ -242,89 +342,291 @@ fn pack_preserving_bin(gltf: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>> {
     out.extend_from_slice(&js_u32.to_le_bytes());
     out.extend_from_slice(b"JSON");
     out.extend_from_slice(&js);
-    if let Some(b) = bin {
-        let bin_u32 = u32::try_from(b.len()).context("GLB BIN chunk exceeds 4 GiB limit")?;
-        out.extend_from_slice(&bin_u32.to_le_bytes());
-        out.extend_from_slice(b"BIN\0");
-        out.extend_from_slice(b);
-    }
+    out.extend_from_slice(after_json);
     Ok(out)
 }
 
-/// Surgically edit `materials[material_index].pbrMetallicRoughness.baseColorFactor[0..3]`.
-/// Preserves alpha, raw BIN bytes, and all untouched JSON/extensions.
-/// Returns byte-exact input bytes when RGB is unchanged.
-pub fn edit_material_base_color(bytes: &[u8], material_index: usize, rgb: [f64; 3]) -> Result<MaterialEdit> {
-    for (k, &v) in rgb.iter().enumerate() {
-        ensure!(
-            v.is_finite() && (0.0..=1.0).contains(&v),
-            "baseColorFactor[{k}]={v} is out of range; each RGB component must be finite in 0..=1"
-        );
-    }
+/// Apply one or more material factor patches, replacing only the JSON chunk and copying
+/// all bytes after the JSON chunk verbatim. Returns byte-exact input when nothing changes.
+pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditReport> {
+    ensure!(!patches.is_empty(), "at least one material edit is required");
 
     let c = chunks(bytes)?;
     let trailing = c.trailing;
-    let raw_bin = c.bin;
+    let after_json = &bytes[20 + c.json.len()..];
     let mut glb = Glb::from_chunks(c)?;
 
-    let mut issues = self_contained_issues(&glb.json, trailing);
-    issues.extend(unsupported_required_extensions(&glb.json));
-    if !issues.is_empty() {
-        bail!("cannot safely edit GLB without data loss: {}", issues.join("; "));
-    }
-    glb.playback_geometry()
-        .context("GLB geometry/skin validation failed")?;
-
-    let mat_count = arr(&glb.json, "materials").len();
+    ensure!(glb.json.is_object(), "GLB JSON root is not an object");
     ensure!(
-        material_index < mat_count,
-        "material index {material_index} out of range (GLB has {mat_count} material(s); run `globberator glb inspect` to list indices)"
+        glb.json["asset"]["version"].as_str() == Some("2.0"),
+        "unsupported glTF asset.version {:?}; expected \"2.0\"",
+        glb.json["asset"]["version"]
     );
 
-    let mat = &glb.json["materials"][material_index];
-    if let Some(reason) = material_block_reason(mat, material_index) {
-        bail!("cannot edit material {material_index}: {reason}");
+    let (_, _, unreadable) = collect_unreadable(&glb.json, &glb, trailing);
+    let mat_count = arr(&glb.json, "materials").len();
+
+    let mut any_changed = false;
+    let mut edit_reports = Vec::with_capacity(patches.len());
+    let mut warnings = Vec::new();
+
+    for patch in patches {
+        ensure!(
+            patch.base_color_srgb.is_some()
+                || patch.metallic.is_some()
+                || patch.roughness.is_some()
+                || patch.emissive_srgb.is_some(),
+            "material {} edit specifies no factor; pass --base-color, --metallic, --roughness or --emissive",
+            patch.material
+        );
+        ensure!(
+            patch.material < mat_count,
+            "material index {} out of range (GLB has {mat_count} material(s); run `globberator glb inspect` to list indices)",
+            patch.material
+        );
+
+        let idx = patch.material;
+        let mat_snapshot = glb.json["materials"][idx].clone();
+        ensure!(mat_snapshot.is_object(), "material {idx} is not a JSON object");
+
+        let unknown_req = unknown_required_on_material(&glb.json, &mat_snapshot);
+        if !unknown_req.is_empty() {
+            bail!(
+                "cannot edit material {idx}: uses unknown required extension(s) {}",
+                unknown_req.join(", ")
+            );
+        }
+
+        let material_name = mat_snapshot.get("name").and_then(Value::as_str).map(String::from);
+        let has_pbr = mat_snapshot.get("pbrMetallicRoughness").is_some();
+        let has_sg = mat_snapshot
+            .get("extensions")
+            .and_then(|e| e.get("KHR_materials_pbrSpecularGlossiness"))
+            .is_some();
+        if has_pbr {
+            ensure!(
+                mat_snapshot["pbrMetallicRoughness"].is_object(),
+                "material {idx}: pbrMetallicRoughness must be a JSON object"
+            );
+        }
+        if has_sg {
+            ensure!(
+                mat_snapshot["extensions"]["KHR_materials_pbrSpecularGlossiness"].is_object(),
+                "material {idx}: KHR_materials_pbrSpecularGlossiness must be a JSON object"
+            );
+        }
+        let has_base_tex = has_pbr
+            && mat_snapshot["pbrMetallicRoughness"]
+                .get("baseColorTexture")
+                .is_some();
+        let has_diff_tex = has_sg
+            && mat_snapshot["extensions"]["KHR_materials_pbrSpecularGlossiness"]
+                .get("diffuseTexture")
+                .is_some();
+
+        let mut mat_changed = false;
+        let mut entry = Map::new();
+        entry.insert("materialIndex".into(), json!(idx));
+        entry.insert("materialName".into(), json!(material_name));
+
+        // 1. Base / diffuse color (sRGB input -> linear glTF factor, alpha preserved).
+        if let Some(srgb) = patch.base_color_srgb {
+            for (k, &v) in srgb.iter().enumerate() {
+                check_unit(v, &format!("baseColor[{k}]"))?;
+            }
+            let lin = srgb3_to_linear(srgb);
+            let edit_pbr = has_pbr || !has_sg;
+            let edit_sg = has_sg;
+            let mut updated_both = false;
+
+            if edit_pbr {
+                let before = if has_pbr {
+                    read_rgba_factor(
+                        &glb.json["materials"][idx]["pbrMetallicRoughness"],
+                        "baseColorFactor",
+                        &format!("material {idx}.pbrMetallicRoughness"),
+                    )?
+                } else {
+                    [1.0, 1.0, 1.0, 1.0]
+                };
+                let after = [lin[0], lin[1], lin[2], before[3]];
+                let changed = !near3([before[0], before[1], before[2]], lin);
+                if changed {
+                    let pbr = glb.json["materials"][idx]
+                        .as_object_mut()
+                        .unwrap()
+                        .entry("pbrMetallicRoughness")
+                        .or_insert_with(|| Value::Object(Map::new()))
+                        .as_object_mut()
+                        .unwrap();
+                    pbr.insert("baseColorFactor".into(), json!(after));
+                    mat_changed = true;
+                }
+                entry.insert(
+                    "baseColor".into(),
+                    json!({
+                        "beforeSrgb": linear3_to_srgb([before[0], before[1], before[2]]),
+                        "afterSrgb": srgb,
+                        "beforeLinear": before,
+                        "afterLinear": after,
+                        "alphaPreserved": true,
+                        "changed": changed,
+                    }),
+                );
+            }
+
+            if edit_sg {
+                let before = read_rgba_factor(
+                    &glb.json["materials"][idx]["extensions"]["KHR_materials_pbrSpecularGlossiness"],
+                    "diffuseFactor",
+                    &format!("material {idx}.KHR_materials_pbrSpecularGlossiness"),
+                )?;
+                let after = [lin[0], lin[1], lin[2], before[3]];
+                let changed = !near3([before[0], before[1], before[2]], lin);
+                if changed {
+                    let sg_obj = glb.json["materials"][idx]["extensions"]["KHR_materials_pbrSpecularGlossiness"]
+                        .as_object_mut()
+                        .unwrap();
+                    sg_obj.insert("diffuseFactor".into(), json!(after));
+                    mat_changed = true;
+                }
+                if edit_pbr {
+                    updated_both = true;
+                }
+                entry.insert(
+                    "diffuseColor".into(),
+                    json!({
+                        "beforeSrgb": linear3_to_srgb([before[0], before[1], before[2]]),
+                        "afterSrgb": srgb,
+                        "beforeLinear": before,
+                        "afterLinear": after,
+                        "alphaPreserved": true,
+                        "changed": changed,
+                    }),
+                );
+            }
+
+            if updated_both {
+                let note = format!(
+                    "material {idx} defines both pbrMetallicRoughness and KHR_materials_pbrSpecularGlossiness; updated both baseColorFactor and diffuseFactor"
+                );
+                entry.insert("updatedBothModels".into(), json!(true));
+                warnings.push(note);
+            }
+            if has_base_tex || has_diff_tex {
+                let note = format!(
+                    "material {idx} has a base/diffuse texture: color factor multiplies (tints) the texture, so dark texels cannot brighten past the texture"
+                );
+                entry.insert("tintNote".into(), json!(note));
+            }
+        }
+
+        // 2. metallicFactor
+        if let Some(m) = patch.metallic {
+            check_unit(m, "metallicFactor")?;
+            if has_sg && !has_pbr {
+                bail!("material {idx} uses KHR_materials_pbrSpecularGlossiness without pbrMetallicRoughness; --metallic only applies to metallic-roughness PBR");
+            }
+            let before = if has_pbr {
+                read_unit_scalar(
+                    &glb.json["materials"][idx]["pbrMetallicRoughness"],
+                    "metallicFactor",
+                    1.0,
+                    &format!("material {idx}.pbrMetallicRoughness"),
+                )?
+            } else {
+                1.0
+            };
+            let changed = (before - m).abs() > NOOP_EPS;
+            if changed {
+                let pbr = glb.json["materials"][idx]
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("pbrMetallicRoughness")
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .unwrap();
+                pbr.insert("metallicFactor".into(), json!(m));
+                mat_changed = true;
+            }
+            entry.insert("metallic".into(), json!({"before": before, "after": m, "changed": changed}));
+        }
+
+        // 3. roughnessFactor
+        if let Some(r) = patch.roughness {
+            check_unit(r, "roughnessFactor")?;
+            if has_sg && !has_pbr {
+                bail!("material {idx} uses KHR_materials_pbrSpecularGlossiness without pbrMetallicRoughness; --roughness only applies to metallic-roughness PBR");
+            }
+            let before = if has_pbr {
+                read_unit_scalar(
+                    &glb.json["materials"][idx]["pbrMetallicRoughness"],
+                    "roughnessFactor",
+                    1.0,
+                    &format!("material {idx}.pbrMetallicRoughness"),
+                )?
+            } else {
+                1.0
+            };
+            let changed = (before - r).abs() > NOOP_EPS;
+            if changed {
+                let pbr = glb.json["materials"][idx]
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("pbrMetallicRoughness")
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .unwrap();
+                pbr.insert("roughnessFactor".into(), json!(r));
+                mat_changed = true;
+            }
+            entry.insert("roughness".into(), json!({"before": before, "after": r, "changed": changed}));
+        }
+
+        // 4. emissiveFactor (sRGB input -> linear glTF factor)
+        if let Some(srgb) = patch.emissive_srgb {
+            for (k, &v) in srgb.iter().enumerate() {
+                check_unit(v, &format!("emissive[{k}]"))?;
+            }
+            let lin = srgb3_to_linear(srgb);
+            let before = read_rgb_factor(&glb.json["materials"][idx], "emissiveFactor", [0.0; 3], &format!("material {idx}"))?;
+            let changed = !near3(before, lin);
+            if changed {
+                glb.json["materials"][idx]
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("emissiveFactor".into(), json!(lin));
+                mat_changed = true;
+            }
+            entry.insert(
+                "emissive".into(),
+                json!({
+                    "beforeSrgb": linear3_to_srgb(before),
+                    "afterSrgb": srgb,
+                    "beforeLinear": before,
+                    "afterLinear": lin,
+                    "changed": changed,
+                }),
+            );
+        }
+
+        entry.insert("changed".into(), json!(mat_changed));
+        any_changed |= mat_changed;
+        edit_reports.push(Value::Object(entry));
     }
 
-    let material_name = mat.get("name").and_then(Value::as_str).map(String::from);
-    let before = base_color_factor(mat, material_index)?;
-    let after = [rgb[0], rgb[1], rgb[2], before[3]];
-    let bin_bytes_preserved = raw_bin.map_or(0, <[u8]>::len);
+    let out = if any_changed {
+        replace_json_chunk(&glb.json, after_json)?
+    } else {
+        bytes.to_vec()
+    };
 
-    // Byte-exact no-op copy when requested RGB matches existing RGB.
-    if before[0] == after[0] && before[1] == after[1] && before[2] == after[2] {
-        return Ok(MaterialEdit {
-            bytes: bytes.to_vec(),
-            changed: false,
-            material_index,
-            material_name,
-            before,
-            after,
-            bin_bytes_preserved,
-        });
-    }
-
-    let mat_obj = glb.json["materials"][material_index]
-        .as_object_mut()
-        .context("material entry is not a JSON object")?;
-    let pbr = mat_obj
-        .entry("pbrMetallicRoughness")
-        .or_insert_with(|| Value::Object(Map::new()))
-        .as_object_mut()
-        .context("pbrMetallicRoughness is not a JSON object")?;
-    pbr.insert(
-        "baseColorFactor".into(),
-        json!([after[0], after[1], after[2], after[3]]),
-    );
-
-    let out = pack_preserving_bin(&glb.json, raw_bin)?;
-    Ok(MaterialEdit {
+    Ok(EditReport {
         bytes: out,
-        changed: true,
-        material_index,
-        material_name,
-        before,
-        after,
-        bin_bytes_preserved,
+        changed: any_changed,
+        bytes_after_json_preserved: after_json.len(),
+        edits: edit_reports,
+        warnings,
+        unreadable,
     })
 }

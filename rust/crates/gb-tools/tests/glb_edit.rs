@@ -1,5 +1,5 @@
-//! Preserve-first GLB inspection and targeted material baseColorFactor editing tests (#275).
-use gb_gltf::{chunks, Glb};
+//! Preserve-first GLB inspection and targeted material factor editing tests (#275).
+use gb_gltf::{chunks, edit_materials, inspect_glb, linear_to_srgb, srgb_to_linear, Glb, MaterialPatch};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -13,6 +13,11 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+fn after_json(bytes: &[u8]) -> &[u8] {
+    let c = chunks(bytes).unwrap();
+    &bytes[20 + c.json.len()..]
 }
 
 fn solid_png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
@@ -164,7 +169,7 @@ fn make_rigged_multimat_glb() -> Vec<u8> {
                 "name": "ClothTrim",
                 "pbrMetallicRoughness": {
                     "baseColorTexture": {"index": 0},
-                    "baseColorFactor": [0.8, 0.25, 0.15, 0.65],
+                    "baseColorFactor": [0.6, 0.1, 0.05, 0.65],
                     "metallicFactor": 0.1,
                     "roughnessFactor": 0.7
                 },
@@ -204,7 +209,7 @@ fn make_rigged_multimat_glb() -> Vec<u8> {
             {"bufferView": v_i0,  "componentType": 5123, "count": idx0.len(), "type": "SCALAR"},
             {"bufferView": v_i1,  "componentType": 5123, "count": idx1.len(), "type": "SCALAR"},
             {"bufferView": v_mp,  "componentType": 5126, "count": 8, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [0.0, 0.15, 0.0]},
-            {"bufferView": v_ibm, "componentType": 5126, "count": 2, "type": "MAT4"}, // unused spare slot
+            {"bufferView": v_ibm, "componentType": 5126, "count": 2, "type": "MAT4"},
             {"bufferView": v_ibm, "componentType": 5126, "count": 2, "type": "MAT4"},
             {"bufferView": v_tim, "componentType": 5126, "count": 3, "type": "SCALAR", "min": [0.0], "max": [1.0]},
             {"bufferView": v_rot, "componentType": 5126, "count": 3, "type": "VEC4"},
@@ -220,12 +225,9 @@ fn make_rigged_multimat_glb() -> Vec<u8> {
 fn preserve_first_edit_on_two_unlike_rigged_glbs() {
     let dir = temp_dir("two-unlike");
 
-    // Fixture A: synthetic multi-material rigged/textured/animated/morph GLB.
     let src_a = dir.join("banner.glb");
-    let bytes_a = make_rigged_multimat_glb();
-    std::fs::write(&src_a, &bytes_a).unwrap();
+    std::fs::write(&src_a, make_rigged_multimat_glb()).unwrap();
 
-    // Fixture B: real exported Globberator quadruped GLB (textured, multi-LOD, 4 clips).
     let walker_val: Value = serde_json::from_str(include_str!("fixtures/bodies/walker.json")).unwrap();
     let recipe = gb_core::Recipe::from_value(walker_val).unwrap();
     let built = gb_tools::build_asset(&recipe, &gb_tools::BuildOptions {
@@ -237,68 +239,69 @@ fn preserve_first_edit_on_two_unlike_rigged_glbs() {
     let src_b = dir.join("walker.glb");
     std::fs::write(&src_b, &built.glb).unwrap();
 
-    for (label, src, mat_idx, noop_rgb, new_rgb, expected_alpha) in [
-        ("banner", &src_a, 0usize, [0.8, 0.25, 0.15], [0.1, 0.75, 0.9], 0.65),
-        ("walker", &src_b, 0usize, [1.0, 1.0, 1.0], [0.25, 0.6, 0.95], 1.0),
+    for (label, src, mat_idx, new_srgb, expected_alpha) in [
+        ("banner", &src_a, 0usize, [0.2, 0.8, 0.9], 0.65),
+        ("walker", &src_b, 0usize, [0.35, 0.7, 0.95], 1.0),
     ] {
         let orig_bytes = std::fs::read(src).unwrap();
         let orig_sha = sha256(&orig_bytes);
 
-        // 1. Inspect discovers materials, clips, and self-contained status.
         let info = gb_tools::glb_edit::inspect(src).unwrap();
-        assert_eq!(info["selfContained"], true, "{label} inspect");
-        assert!(info["materials"].as_array().unwrap().len() > mat_idx, "{label} materials");
-        assert_eq!(info["materials"][mat_idx]["editableBaseColorFactor"], true);
+        assert_eq!(info["selfContained"], true, "{label}");
+        assert_eq!(info["geometryValid"], true, "{label}");
+        assert_eq!(info["materials"][mat_idx]["editable"], true, "{label}");
 
-        // 2. No-op edit is byte-for-byte identical.
+        // Round-tripping the reported sRGB color back must be a byte-exact no-op.
+        let reported_srgb: [f64; 3] = std::array::from_fn(|k| info["materials"][mat_idx]["baseColorSrgb"][k].as_f64().unwrap());
         let noop_out = dir.join(format!("{label}_noop.glb"));
-        let noop_rep = gb_tools::glb_edit::edit_base_color(src, mat_idx, noop_rgb, &noop_out).unwrap();
+        let noop_rep = gb_tools::glb_edit::edit(
+            src,
+            &[MaterialPatch { material: mat_idx, base_color_srgb: Some(reported_srgb), metallic: None, roughness: None, emissive_srgb: None }],
+            &noop_out,
+        ).unwrap();
         assert_eq!(noop_rep["changed"], false, "{label} noop changed");
         assert_eq!(noop_rep["noopByteExact"], true, "{label} noop byte exact");
         assert_eq!(std::fs::read(&noop_out).unwrap(), orig_bytes, "{label} noop bytes differ");
 
-        // 3. Real edit changes ONLY materials[mat_idx].pbrMetallicRoughness.baseColorFactor[0..3].
+        // Real edit updates only baseColorFactor[0..3] with converted linear sRGB, preserving alpha & tint note.
         let edited_out = dir.join(format!("{label}_edited.glb"));
-        let edit_rep = gb_tools::glb_edit::edit_base_color(src, mat_idx, new_rgb, &edited_out).unwrap();
+        let edit_rep = gb_tools::glb_edit::edit(
+            src,
+            &[MaterialPatch { material: mat_idx, base_color_srgb: Some(new_srgb), metallic: None, roughness: None, emissive_srgb: None }],
+            &edited_out,
+        ).unwrap();
         assert_eq!(edit_rep["changed"], true, "{label} edit changed");
-        assert_eq!(edit_rep["alphaPreserved"], true, "{label} alpha preserved");
-        assert_eq!(edit_rep["after"][3].as_f64().unwrap(), expected_alpha, "{label} exact alpha");
-
-        // Source file untouched.
+        assert_eq!(edit_rep["edits"][0]["baseColor"]["alphaPreserved"], true, "{label} alpha");
+        assert!(edit_rep["edits"][0]["tintNote"].as_str().unwrap().contains("tints"), "{label} tintNote");
         assert_eq!(sha256(&std::fs::read(src).unwrap()), orig_sha, "{label} source modified");
 
-        // Raw BIN chunk bytes 100% identical.
+        // Every byte after JSON is 100% identical.
         let edited_bytes = std::fs::read(&edited_out).unwrap();
-        let c_orig = chunks(&orig_bytes).unwrap();
-        let c_edit = chunks(&edited_bytes).unwrap();
-        assert_eq!(c_orig.bin, c_edit.bin, "{label} raw BIN chunk changed");
+        assert_eq!(after_json(&orig_bytes), after_json(&edited_bytes), "{label} bytes after JSON changed");
 
-        // Semantic JSON diff: patching only the targeted factor on orig JSON equals edited JSON.
+        // Semantic JSON diff limited strictly to targeted baseColorFactor.
         let mut expected_json = Glb::parse(&orig_bytes).unwrap().json;
-        expected_json["materials"][mat_idx]["pbrMetallicRoughness"]["baseColorFactor"] =
-            json!([new_rgb[0], new_rgb[1], new_rgb[2], expected_alpha]);
-        let actual_json = Glb::parse(&edited_bytes).unwrap().json;
-        assert_eq!(actual_json, expected_json, "{label} unexpected JSON diff outside targeted material");
+        expected_json["materials"][mat_idx]["pbrMetallicRoughness"]["baseColorFactor"] = json!([
+            srgb_to_linear(new_srgb[0]),
+            srgb_to_linear(new_srgb[1]),
+            srgb_to_linear(new_srgb[2]),
+            expected_alpha
+        ]);
+        assert_eq!(Glb::parse(&edited_bytes).unwrap().json, expected_json, "{label} unexpected JSON diff");
 
-        // 4. Independent GLB check passes on edited output.
+        // Independent check passes and renders visibly change.
         let chk = gb_tools::check_file::check(&edited_out, &[]).unwrap();
-        assert_eq!(chk["pass"], true, "{label} check_file::check failed: {chk}");
+        assert_eq!(chk["pass"], true, "{label} check failed: {chk}");
 
-        // 5. Actual before/after multi-angle render differs visibly.
-        let r_before = dir.join(format!("{label}_render_before"));
-        let r_after = dir.join(format!("{label}_render_after"));
-        let ra = gb_tools::render::RenderArgs {
-            views: vec!["side".into(), "front".into()],
-            width: 240,
-            height: 180,
-            ..Default::default()
-        };
+        let r_before = dir.join(format!("{label}_before"));
+        let r_after = dir.join(format!("{label}_after"));
+        let ra = gb_tools::render::RenderArgs { views: vec!["side".into(), "front".into()], width: 240, height: 180, ..Default::default() };
         gb_tools::render::render_views(&gb_tools::render::Source::from_glb(src, 0).unwrap(), &r_before, &ra, "").unwrap();
         gb_tools::render::render_views(&gb_tools::render::Source::from_glb(&edited_out, 0).unwrap(), &r_after, &ra, "").unwrap();
         assert_ne!(
             std::fs::read(r_before.join("side.png")).unwrap(),
             std::fs::read(r_after.join("side.png")).unwrap(),
-            "{label} rendered side.png did not reflect material edit"
+            "{label} rendered side.png did not change"
         );
     }
 
@@ -306,86 +309,200 @@ fn preserve_first_edit_on_two_unlike_rigged_glbs() {
 }
 
 #[test]
-fn rejects_unsupported_and_invalid_inputs_actionably() {
+fn compressed_mesh_and_trailing_chunk_preserve_every_byte_after_json() {
+    let base = make_rigged_multimat_glb();
+    let bin = chunks(&base).unwrap().bin.unwrap();
+
+    // 1. Compressed mesh (KHR_draco_mesh_compression required on mesh, not on edited material).
+    let mut draco = Glb::parse(&base).unwrap().json;
+    draco["extensionsRequired"] = json!(["KHR_draco_mesh_compression"]);
+    draco["extensionsUsed"].as_array_mut().unwrap().push(json!("KHR_draco_mesh_compression"));
+    draco["meshes"][0]["primitives"][0]["extensions"] = json!({"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 0}}});
+    let draco_bytes = pack_glb(&draco, bin, None);
+
+    let rep = edit_materials(
+        &draco_bytes,
+        &[MaterialPatch { material: 0, base_color_srgb: Some([0.3, 0.6, 0.9]), metallic: None, roughness: None, emissive_srgb: None }],
+    ).unwrap();
+    assert!(rep.changed);
+    assert_eq!(after_json(&draco_bytes), after_json(&rep.bytes));
+    assert!(rep.unreadable.iter().any(|s| s.contains("KHR_draco_mesh_compression")), "{:?}", rep.unreadable);
+
+    // 2. Trailing extra chunk after BIN: every byte after JSON (BIN + XTRA chunk) is identical.
+    let trailing_payload = b"OPAQUE_EXTRA_PAYLOAD_123";
+    let trailing_bytes = pack_glb(&Glb::parse(&base).unwrap().json, bin, Some(trailing_payload));
+    let rep2 = edit_materials(
+        &trailing_bytes,
+        &[MaterialPatch { material: 1, base_color_srgb: Some([0.1, 0.9, 0.4]), metallic: None, roughness: None, emissive_srgb: None }],
+    ).unwrap();
+    assert!(rep2.changed);
+    assert_eq!(after_json(&trailing_bytes), after_json(&rep2.bytes));
+    assert!(rep2.bytes.ends_with(trailing_payload));
+    assert!(rep2.unreadable.iter().any(|s| s.contains("trailing")), "{:?}", rep2.unreadable);
+}
+
+#[test]
+fn specular_glossiness_and_dual_model_materials_edit_cleanly() {
+    let dir = temp_dir("specgloss");
+    let base = make_rigged_multimat_glb();
+    let bin = chunks(&base).unwrap().bin.unwrap();
+    let mut doc = Glb::parse(&base).unwrap().json;
+
+    // Material 0: specular-glossiness ONLY (with alpha 0.8 and diffuseTexture).
+    doc["extensionsUsed"].as_array_mut().unwrap().push(json!("KHR_materials_pbrSpecularGlossiness"));
+    doc["materials"][0] = json!({
+        "name": "SpecGlossOnly",
+        "extensions": {
+            "KHR_materials_pbrSpecularGlossiness": {
+                "diffuseFactor": [0.9, 0.2, 0.2, 0.8],
+                "diffuseTexture": {"index": 0},
+                "specularFactor": [0.2, 0.2, 0.2],
+                "glossinessFactor": 0.6
+            }
+        }
+    });
+    // Material 1: BOTH pbrMetallicRoughness and KHR_materials_pbrSpecularGlossiness.
+    doc["materials"][1]["extensions"]["KHR_materials_pbrSpecularGlossiness"] = json!({
+        "diffuseFactor": [0.5, 0.52, 0.55, 0.9],
+        "specularFactor": [0.3, 0.3, 0.3],
+        "glossinessFactor": 0.5
+    });
+
+    let sg_bytes = pack_glb(&doc, bin, None);
+    let src = dir.join("specgloss.glb");
+    std::fs::write(&src, &sg_bytes).unwrap();
+
+    // Edit both materials in a single batch call via MaterialPatch slice.
+    let edited_path = dir.join("specgloss_edited.glb");
+    let rep = gb_tools::glb_edit::edit(
+        &src,
+        &[
+            MaterialPatch { material: 0, base_color_srgb: Some([0.2, 0.85, 0.3]), metallic: None, roughness: None, emissive_srgb: None },
+            MaterialPatch { material: 1, base_color_srgb: Some([0.1, 0.4, 0.95]), metallic: Some(0.85), roughness: Some(0.25), emissive_srgb: Some([0.2, 0.6, 0.8]) },
+        ],
+        &edited_path,
+    ).unwrap();
+    assert_eq!(rep["changed"], true);
+    assert_eq!(rep["edits"][0]["diffuseColor"]["alphaPreserved"], true);
+    assert_eq!(rep["edits"][1]["updatedBothModels"], true);
+    assert!(rep["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("updated both")));
+
+    let out_bytes = std::fs::read(&edited_path).unwrap();
+    assert_eq!(after_json(&sg_bytes), after_json(&out_bytes));
+    let out_json = Glb::parse(&out_bytes).unwrap().json;
+    // Material 0: diffuseFactor updated, alpha 0.8 preserved, no pbrMetallicRoughness invented.
+    assert!(out_json["materials"][0].get("pbrMetallicRoughness").is_none());
+    assert!((out_json["materials"][0]["extensions"]["KHR_materials_pbrSpecularGlossiness"]["diffuseFactor"][3].as_f64().unwrap() - 0.8).abs() < 1e-12);
+    // Material 1: BOTH baseColorFactor and diffuseFactor updated, plus metallic/roughness/emissive.
+    let expected_lin = srgb_to_linear(0.95);
+    assert!((out_json["materials"][1]["pbrMetallicRoughness"]["baseColorFactor"][2].as_f64().unwrap() - expected_lin).abs() < 1e-12);
+    assert!((out_json["materials"][1]["extensions"]["KHR_materials_pbrSpecularGlossiness"]["diffuseFactor"][2].as_f64().unwrap() - expected_lin).abs() < 1e-12);
+    assert_eq!(out_json["materials"][1]["pbrMetallicRoughness"]["metallicFactor"], json!(0.85));
+    assert_eq!(out_json["materials"][1]["pbrMetallicRoughness"]["roughnessFactor"], json!(0.25));
+    assert!((out_json["materials"][1]["emissiveFactor"][1].as_f64().unwrap() - srgb_to_linear(0.6)).abs() < 1e-12);
+
+    // Spec-gloss-only material refuses --metallic cleanly.
+    let err = edit_materials(
+        &sg_bytes,
+        &[MaterialPatch { material: 0, base_color_srgb: None, metallic: Some(0.5), roughness: None, emissive_srgb: None }],
+    ).unwrap_err();
+    assert!(err.to_string().contains("metallic-roughness"), "{err}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recipe_srgb_and_glb_edit_produce_identical_linear_color() {
+    let srgb = [0.55, 0.32, 0.18];
+    for c in srgb {
+        assert!((srgb_to_linear(c) - gb_rig::asset::srgb_to_linear(c)).abs() < 1e-12);
+        assert!((linear_to_srgb(srgb_to_linear(c)) - c).abs() < 1e-12);
+    }
+
+    let base = make_rigged_multimat_glb();
+    let rep = edit_materials(
+        &base,
+        &[MaterialPatch { material: 1, base_color_srgb: Some(srgb), metallic: None, roughness: None, emissive_srgb: None }],
+    ).unwrap();
+    let out_json = Glb::parse(&rep.bytes).unwrap().json;
+    let factor = out_json["materials"][1]["pbrMetallicRoughness"]["baseColorFactor"].as_array().unwrap();
+    for k in 0..3 {
+        assert!(
+            (factor[k].as_f64().unwrap() - gb_rig::asset::srgb_to_linear(srgb[k])).abs() < 1e-12,
+            "channel {k} mismatch"
+        );
+    }
+}
+
+#[test]
+fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     let dir = temp_dir("reject");
     let base = make_rigged_multimat_glb();
+    let bin = chunks(&base).unwrap().bin.unwrap();
     let base_path = dir.join("base.glb");
     std::fs::write(&base_path, &base).unwrap();
+    let orig_sha = sha256(&base);
+
+    let patch0 = [MaterialPatch { material: 0, base_color_srgb: Some([0.1, 0.2, 0.3]), metallic: None, roughness: None, emissive_srgb: None }];
 
     // Same-file overwrite rejected; source untouched.
-    let orig_sha = sha256(&base);
-    let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &base_path).unwrap_err();
+    let err = gb_tools::glb_edit::edit(&base_path, &patch0, &base_path).unwrap_err();
     assert!(err.to_string().contains("source GLB"), "{err}");
     assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
 
-    // Unrelated existing destination file rejected; both source and destination untouched.
+    // Unrelated existing destination rejected; both untouched.
     let existing = dir.join("existing.glb");
     std::fs::write(&existing, b"do-not-overwrite").unwrap();
-    let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &existing).unwrap_err();
+    let err = gb_tools::glb_edit::edit(&base_path, &patch0, &existing).unwrap_err();
     assert!(err.to_string().contains("already exists"), "{err}");
     assert_eq!(std::fs::read(&existing).unwrap(), b"do-not-overwrite");
     assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
 
-    // Hardlink alias to source rejected; source untouched.
+    // Hardlink alias rejected; source untouched.
     let hardlink = dir.join("hardlink_alias.glb");
     if std::fs::hard_link(&base_path, &hardlink).is_ok() {
-        let err = gb_tools::glb_edit::edit_base_color(&base_path, 0, [0.1, 0.2, 0.3], &hardlink).unwrap_err();
+        let err = gb_tools::glb_edit::edit(&base_path, &patch0, &hardlink).unwrap_err();
         assert!(err.to_string().contains("already exists"), "{err}");
         assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
-        assert_eq!(sha256(&std::fs::read(&hardlink).unwrap()), orig_sha);
     }
 
-    // Out-of-range material index rejected.
-    let err = gb_gltf::edit_material_base_color(&base, 9, [0.1, 0.2, 0.3]).unwrap_err();
-    assert!(err.to_string().contains("out of range"), "{err}");
+    // Known required extension on targeted material (KHR_materials_unlit) is ALLOWED.
+    let mut unlit = Glb::parse(&base).unwrap().json;
+    unlit["extensionsRequired"] = json!(["KHR_materials_unlit"]);
+    unlit["materials"][0]["extensions"]["KHR_materials_unlit"] = json!({});
+    let unlit_bytes = pack_glb(&unlit, bin, None);
+    assert!(edit_materials(&unlit_bytes, &patch0).is_ok());
 
-    // Out-of-range / NaN RGB rejected.
-    assert!(gb_gltf::edit_material_base_color(&base, 0, [1.2, 0.0, 0.0]).is_err());
-    assert!(gb_gltf::edit_material_base_color(&base, 0, [f64::NAN, 0.0, 0.0]).is_err());
+    // Unknown required extension ON targeted material is REFUSED and named.
+    let mut unk_mat = Glb::parse(&base).unwrap().json;
+    unk_mat["extensionsRequired"] = json!(["VENDOR_required_shader"]);
+    unk_mat["materials"][0]["extensions"]["VENDOR_required_shader"] = json!({"mode": 1});
+    let unk_bytes = pack_glb(&unk_mat, bin, None);
+    let err = edit_materials(&unk_bytes, &patch0).unwrap_err();
+    assert!(err.to_string().contains("VENDOR_required_shader"), "{err}");
+    // Meanwhile editing material 1 (which does NOT have VENDOR_required_shader) still succeeds!
+    let patch1 = [MaterialPatch { material: 1, base_color_srgb: Some([0.1, 0.2, 0.3]), metallic: None, roughness: None, emissive_srgb: None }];
+    assert!(edit_materials(&unk_bytes, &patch1).is_ok());
 
-    // Invalid existing alpha (> 1.0) in source material rejected.
+    // Invalid existing alpha (> 1.0) rejected.
     let mut bad_alpha = Glb::parse(&base).unwrap().json;
     bad_alpha["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = json!([0.5, 0.5, 0.5, 1.5]);
-    let bad_alpha_bytes = pack_glb(&bad_alpha, chunks(&base).unwrap().bin.unwrap(), None);
-    let err = gb_gltf::edit_material_base_color(&bad_alpha_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
+    let bad_alpha_bytes = pack_glb(&bad_alpha, bin, None);
+    let err = edit_materials(&bad_alpha_bytes, &patch0).unwrap_err();
     assert!(err.to_string().contains("0..=1"), "{err}");
 
-    // Specular-glossiness material rejected.
-    let mut sg = Glb::parse(&base).unwrap().json;
-    sg["materials"][0]["extensions"]["KHR_materials_pbrSpecularGlossiness"] = json!({"diffuseFactor": [1, 1, 1, 1]});
-    let sg_bytes = pack_glb(&sg, chunks(&base).unwrap().bin.unwrap(), None);
-    let err = gb_gltf::edit_material_base_color(&sg_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
-    assert!(err.to_string().contains("KHR_materials_pbrSpecularGlossiness"), "{err}");
+    // Out-of-range material index & RGB rejected.
+    assert!(edit_materials(&base, &[MaterialPatch { material: 9, base_color_srgb: Some([0.1, 0.2, 0.3]), metallic: None, roughness: None, emissive_srgb: None }]).is_err());
+    assert!(edit_materials(&base, &[MaterialPatch { material: 0, base_color_srgb: Some([1.2, 0.0, 0.0]), metallic: None, roughness: None, emissive_srgb: None }]).is_err());
+    assert!(edit_materials(&base, &[MaterialPatch { material: 0, base_color_srgb: Some([f64::NAN, 0.0, 0.0]), metallic: None, roughness: None, emissive_srgb: None }]).is_err());
 
-    // External image URI rejected.
-    let mut ext_img = Glb::parse(&base).unwrap().json;
-    ext_img["images"][0] = json!({"uri": "albedo.png"});
-    let ext_bytes = pack_glb(&ext_img, chunks(&base).unwrap().bin.unwrap(), None);
-    let err = gb_gltf::edit_material_base_color(&ext_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
-    assert!(err.to_string().contains("URI"), "{err}");
-
-    // Trailing chunk rejected (no silent data loss).
-    let trailing_bytes = pack_glb(&Glb::parse(&base).unwrap().json, chunks(&base).unwrap().bin.unwrap(), Some(b"1234"));
-    let err = gb_gltf::edit_material_base_color(&trailing_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
-    assert!(err.to_string().contains("trailing"), "{err}");
-
-    // Required compressed extension AND unknown required extension both rejected.
-    for req_ext in ["KHR_draco_mesh_compression", "VENDOR_required_shader"] {
-        let mut req = Glb::parse(&base).unwrap().json;
-        req["extensionsRequired"] = json!([req_ext]);
-        let req_bytes = pack_glb(&req, chunks(&base).unwrap().bin.unwrap(), None);
-        let err = gb_gltf::edit_material_base_color(&req_bytes, 0, [0.2, 0.3, 0.4]).unwrap_err();
-        assert!(err.to_string().contains(req_ext), "{req_ext}: {err}");
-    }
-
-    // inspect distinguishes selfContained from geometryValid/editSupported.
+    // inspect separates selfContained from geometryValid.
     let mut bad_geom = Glb::parse(&base).unwrap().json;
     bad_geom["meshes"][0]["primitives"][0]["attributes"]["POSITION"] = json!(999);
-    let bad_geom_bytes = pack_glb(&bad_geom, chunks(&base).unwrap().bin.unwrap(), None);
-    let info = gb_gltf::inspect_glb(&bad_geom_bytes).unwrap();
+    let bad_geom_bytes = pack_glb(&bad_geom, bin, None);
+    let info = inspect_glb(&bad_geom_bytes).unwrap();
     assert_eq!(info["selfContained"], true);
     assert_eq!(info["geometryValid"], false);
-    assert_eq!(info["editSupported"], false);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

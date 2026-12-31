@@ -1,42 +1,20 @@
 # Set the anatomy before fitting
 
-`globberator anatomy validate RECIPE.json` measures actual resting geometry
-and pivots, without needing targets. Use exact region/bone names to inspect
-proportions; add checks only for project measurements you want to pin.
+`globberator anatomy validate RECIPE.json` measures rest geometry and pivots without targets.
 
 ## Observe without targets
 
-Validation returns `proportions.observations`; the same observations
-appear in build `restProportions` and check `diagnostics.proportions`.
-No new gate is implied.
+The same observations appear in `proportions.observations`, build `restProportions`, and check `diagnostics.proportions`. They do not impose a gate.
 
-- `observations.whole` and `observations.regions`: XYZ bounds and spans
-  of **actual dense rest vertices**, in recipe units before export scale.
-  Region keys are exact source region IDs; count zero means no surface
-  measurement, not zero size.
-- `observations.limbs`: full instance names, including sides (e.g.
-  `appendage_L`), regardless of role. Actual resolved rest joint heads,
-  segment lengths, end-to-end span and joint bounds. Separate tip bones
-  and girdles aren't counted as chain segments.
-- Upright, horizontal and spineless rigs need no normalization axis.
-  Observations use grounded XYZ recipe axes, Y up; spans are independent
-  of export scale.
+- `whole` and `regions` report XYZ spans and bounds of dense rest vertices using exact region IDs, in recipe units. A count of zero means unmeasured.
+- `limbs` reports exact instance names and sides, joint heads, segment lengths, end-to-end spans and joint bounds. Tip and girdle segments are excluded.
+- Measurements use grounded XYZ (+X left, +Y up, +Z forward), regardless of rig orientation, before export scaling.
 
-Legacy `bodyLength` and `ratios` normalize by trunk-dominated skin's Z
-extent, not longest-axis length. Named spans retain their definitions for
-existing locks. Without a measurable nonzero Z extent the ratio is
-unavailable/null. Repeated fore/hind/tail roles have no unique alias;
-`unavailableRatios` lists conflicting instances. Use exact joint pairs or
-per-instance observations instead of silently changing a lock.
+Legacy `bodyLength` and `ratios` use the trunk skin's Z span, not its longest axis. Zero or unmeasured Z produces null. Repeated fore, hind or tail roles are ambiguous and listed in `unavailableRatios`. Use exact joints or instances; existing normalized spans are unchanged.
 
 ## Pin a measurement
 
-[Measure a PNG](reference-measure.md) or use
-`anatomy validate RECIPE --views side,top,front` on a reference recipe.
-Distinguish visible landmarks from inferred pivots, document a proxy
-or design choice, and keep source evidence locally. For repeated
-comparison put a nonempty `anatomy.checks` array in the recipe and retain
-its targets across edits. Example:
+Use [PNG measurement](reference-measure.md) or `anatomy validate RECIPE --views side,top,front`. A nonempty `anatomy.checks` array pins targets.
 
 ```json
 {
@@ -59,40 +37,21 @@ its targets across edits. Example:
 
 ## Measurements
 
-Use unique names, a source and a positive absolute tolerance. Confidence is
-`measured`, `estimated` or `design`. Confidence describes the evidence.
-Use `required: false` for advisory observations. All checks contribute
-absolute error divided by tolerance to the summed cost. A check passes
-when that error is at most one. Validation reports `actual`, `target`,
-`tolerance` and `pass`. Missing landmarks or malformed checks
-are errors even for advisory observations.
+Provide a unique `name`, a `source` and a positive absolute `tolerance`. Set `confidence` to measured, estimated or design. `required:false` makes the check advisory. Cost is the sum of absolute error divided by tolerance. A check passes if its error is at most one tolerance. The report gives actual, target, tolerance and pass. Missing landmarks or malformed checks are errors even for advisory checks. Coordinates use grounded dense XYZ in recipe units, before scaling.
 
-The coordinate frame is the grounded dense rest mesh before export scaling.
-Use recipe units. X points left, Y up and Z forward.
-
-| Metric | Inputs and interpretation |
+| metric | Inputs |
 | --- | --- |
-| `distance` | Two `bones`, straight-line distance or absolute separation along optional `axis`. |
-| `offset` | Two `bones`, second minus first along `axis`. Uses actual rest pivots. |
-| `landmark_ratio` | Absolute separation of two `bones` along `axis` divided by `baseline`. Use `spine` for the first-to-last station Z span, `withers` for ground to trunk top, or `joints` with a second `reference` bone pair on the same axis. |
-| `ratio` | A `key` from `proportions.ratios`, normalized by the legacy measured trunk Z extent. Ambiguous or unavailable legacy aliases cannot be pinned. |
-| `aspect` | Two distinct `axes` such as `xz`, first whole-mesh span divided by second. |
-| `width_ratio` | For `side` L or R, compare maximum lateral reach in two Z intervals, `band` and `reference`, within the same Y `height` interval. Bounds include the low end only. |
-| `silhouette` | Copy `view` and the 64-value `profile` from a reference. Target zero. Mean absolute error in fractions of projected width. A missing strip costs one per coordinate. |
-| `coverage` | Fraction of 1–128 `points` covered by projected triangles on two distinct `axes`. For `xz` use [X,Z] recipe coordinates. Target one to protect a join, zero for empty space. |
-| `paired_part` | Number of lateral sides with additive primitive bounds centered on that side for the exact `tag`. Checks placement, not visibility. |
-| `limb_count` | Count instantiated chains with the exact `role`, including mirrored chains. |
+| distance | two `bones`, Euclidean or absolute separation along optional `axis` |
+| offset | two `bones`, second−first along `axis`, actual pivots |
+| landmark_ratio | absolute separation of two `bones` along `axis` / `baseline`: spine (first-last station Z), withers (ground-trunk top), joints (second `reference` pair on same axis) |
+| ratio | `key` in legacy ratios; ambiguous/unavailable forbidden |
+| aspect | two distinct `axes` e.g. xz, whole-mesh span first/second |
+| width_ratio | `side` L/R; max lateral reach in `band` and `reference` Z intervals, same Y `height`; lower-inclusive |
+| silhouette | reference `view`, 64-value `profile`, target 0; mean absolute error / projected width; missing strip costs 1 per coordinate |
+| coverage | 1–128 `points` on two distinct `axes`, fraction covered by projected triangles; xz=[X,Z] recipe; 1=join, 0=gap |
+| paired_part | number of lateral sides with additive primitive bounds centered there, exact `tag`; placement not visibility |
+| limb_count | instantiated chains including mirrors, exact `role` |
 
 ## Enforcement
 
-A required failure fails the requested pieces diagnostic. It stays disclosed in a kept version
-and delivery; without that diagnostic the requirement is not run. When a kept version has other anatomy checks than the earlier measured
-one, `changes.anatomyChecksChanged` says so: a looser target is not a better fit.
-Rig edits show the measurements too.
-
-Both optimizers check the starting model, skip trials that violate required
-constraints, and recheck the rebuilt result. To fit within the allowed
-range, add `{"metric":"anatomy"}` to generic optimization objectives.
-Geometry, weights and joint positions can be adjusted without rewriting the
-specification. A silhouette cannot detect hidden surfaces, and rest checks cannot
-establish realistic motion; see [visual review](review.md).
+Required failures fail only the selected pieces diagnostic and are disclosed in kept and delivered versions. `changes.anatomyChecksChanged` identifies changed locks. Rig edits report measurements. Both optimizers validate the start, skip trials that violate constraints and recheck the result. The optional objective is `{"metric":"anatomy"}`. Targets remain fixed when geometry, skin or pivots change. A silhouette hides depth. Rest checks do not establish motion quality.

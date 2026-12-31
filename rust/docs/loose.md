@@ -1,89 +1,55 @@
 # Loose skin
 
-Declare a loose skin patch for secondary spring motion (belly, dewlap, jowl, udder) driven by the authored body's motion and orientation, with sampled collision limits.
+A spring patch follows body motion and orientation, using sampled collisions.
 
 ```json
-"loose": {
-  "belly": {"frame": {"station": "mid"}, "mask": {"sphere": [0, -0.12, 0]},
-            "radius": 0.05, "falloff": 0.14, "freq": 2.5, "damping": 0.25},
-  "jowl": {"pair": true, "host": "head", "mask": {"sphere": [0.05, 1.02, 0.4]}, "falloff": 0.05}
-}
+"loose":{"belly":{"frame":{"station":"mid"},"mask":{"sphere":[0,-0.12,0]},
+ "radius":0.05,"falloff":0.14,"freq":2.5,"damping":0.25}}
 ```
-
-For something long that swings from one end, such as an ear, a trunk or a wattle, use a part
-with a `chain` and [`dynamics`](#ears-and-other-hanging-parts) instead.
 
 ## Choose the area
 
-Use [sculpt masks](sculpting.md): `mask`, `frame`, `radius`, `protect`. The mask must touch skin; only the largest connected patch is used. `falloff` fades looseness by distance along skin (not through air), `host` names the bone unless implied by `frame`, and `pair: true` mirrors the patch.
+The [mask](sculpting.md) fields `mask`, `frame`, `radius` and `protect` select skin. The mask must touch skin; only the largest connected patch is used. `falloff` fades along the skin, not through air. `host` names the bone unless implied by frame. `pair:true` mirrors the patch.
 
-Seated rigid pieces ride along whole, except pieces more than three voxels away or with their own bone. Sheets follow only where they share bones.
+Rigid seated pieces move as a whole unless more than three voxels away or attached to their own bone. Sheets follow only where bones are shared.
 
 ## Set how it swings
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `freq` | 3 | Swings per second. Heavier material is slower. |
-| `damping` | 0.3 | How fast the swing dies. At 1 it returns without passing its rest. |
-| `inertia` | 1 | How hard the body's motion throws it. |
-| `gravity` | 1 | How much it hangs when the body turns. The rest pose already hangs. |
-| `max` | half the falloff | The furthest the skin moves, up to 0.6 of the falloff. Past that, the skin would fold. |
-
-The defaults are a starting point, not measurements of any animal. `inertia` and `gravity`
-are physical at 1, so the recipe's `scale` matters: small animals
-need a higher `freq`.
+- `freq` defaults to 3 swings per second. Heavy material swings more slowly, smaller animals faster. `damping` defaults to 0.3; 1 means no overshoot.
+- `inertia` and `gravity` default to 1 (physical values). Gravity makes skin hang when the body turns; the rest pose already hangs. Scale matters.
+- `max` defaults to half the falloff; at most 0.6 of falloff to prevent folding. The defaults are illustrative, not measured.
 
 ## Let a wave run through it
 
-Link patches along a body to propagate a local jolt; a single patch moves as one piece.
-
 ```json
-"blubber": {"along": ["pelvis", "waist", "chest"], "links": 5, "mask": {"region": "body"},
-            "freq": 2, "damping": 0.2}
+"blubber":{"along":["pelvis","waist","chest"],"links":5,"mask":{"region":"body"},"freq":2,"damping":0.2}
 ```
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `along` | none | The bones it runs along, in order. They replace `host`. |
-| `links` | 5 | Patches, 2 to 12, evenly spaced from the first bone to the last. |
-| `speed` | the whole length in one swing | How fast a wave runs, in recipe units per second. Slower lets the patches swing on their own. |
+`along` lists ordered bones instead of host. `links` defaults to 5 evenly spaced patches (range 2–12). `speed` defaults to the whole length in one swing, in recipe units per second. Excessive values are refused with a usable speed.
 
-- Mask skin beside every `along` bone. Uniform body movement moves patches together; local motion makes waves.
-- `max` ≤ 0.6 of patch spacing. Excess wave speed is refused with a usable speed in the error.
-- Each patch reports separately (`blubber_1`, etc.); their times show propagation. A [held](holds.md) patch (e.g. `bone:loose_blubber_3`) stops transmission.
-- Ground compression uses [pads](pads.md); limb compression uses [soft](soft.md).
+Mask skin beside every bone. `max` is at most 0.6 of patch spacing. Uniform motion makes patches move together, while a local jolt propagates. Slow waves make the patches more independent. The report lists blubber_1 and so on. A [held](holds.md) patch such as `bone:loose_blubber_3` stops the wave. Compression uses [pads](pads.md) or [soft](soft.md).
 
 ## Read the result
 
-Each clip's `loose` rows report:
+Clip `loose` rows report:
+- `moves` and `time`: maximum movement and time.
+- `atLimit`: share of the clip at maximum travel.
+- `pushedOut`: share pushed back by other parts.
+- `stillInside`: overlap exceeding allowed voxel and its time; a clear pose was not found within range.
+- `held`: grip interval. `stillMoving`: a nonloop clip ended without settling.
 
-| Field | Meaning |
-| --- | --- |
-| `moves`, `time` | Maximum movement and time. |
-| `atLimit` | Clip share at `max`; consider higher frequency or wider falloff. |
-| `pushedOut` | Clip share where other parts pushed it back. |
-| `stillInside` | Residual overlap beyond allowed voxel, with time; no clear position within range. Revise pose/range. |
-| `held` | Grip interval. |
-| `stillMoving` | Nonloop ended before it settled; extend duration. |
-
-The build's `loose` list names affected parts; exclude unwanted parts with `protect`. Loops repeat; one-shots start at rest and settle after motion stops. A hold on `bone:loose_NAME` stops motion during grip. Key `bone:loose_NAME.translation` to shift the spring rest target; the bone has half skin weight and travels twice as far.
+The build reports affected parts; `protect` excludes them. Loops repeat. A one-shot starts at rest and settles. A hold on `bone:loose_NAME` stops the spring; `.translation` shifts the rest position with half skin weight and twice the travel.
 
 ## Ears and other hanging parts
 
-A `prims` part or limb with explicit `dynamics` swings bone by bone, including in one-shot clips. `secondary.stillMovingDeg` reports motion at the end; `stillInside` reports residual body overlap, including when multiple bones bend or reach `maxDeg`. A direct-rest clip has no automatic spring merely because it is named walk, idle or another action.
+Prims parts or limbs with explicit `chain` and `dynamics` swing bone by bone, including one-shots. `secondary.stillMovingDeg` reports end motion; `stillInside` reports residual overlap including combined bends and `maxDeg`. Names do not add springs.
 
-Use authored bone tracks/rails for motion of a skinned membrane or cape, loose patches for localized secondary motion, or [motion swing](swing.md) to bake selected physics-assisted movement. None is a general cloth solver.
+Membranes and capes use bone tracks or rails; [motion swing](swing.md) bakes selected physics. There is no general cloth solver.
 
 ## Limits
 
-- Without [`along`](#let-a-wave-run-through-it), an area moves as one lump. Neither kind folds. For that, let a
-  [shape](shapes.md) follow the bend.
-- Contact is tested on a sample of the moving skin at every frame. It allows one voxel more
-  than the pose itself. An area sees the clip's [shapes](shapes.md), a swinging part
-  sees neither those nor a clip's scale. Two loose areas don't push each other.
-- Skin of the same part is not tested, so a very loose dewlap can cross the chest it grows from.
+Without `along`, the patch moves as one lump. Neither method folds the skin; a [shape](shapes.md) follows bends. The solver samples skin at each frame, allowing one voxel beyond the rest pose. Loose areas see clip shapes but swinging parts do not see clip shapes or scale. Loose patches do not push each other. The same part is not tested, so a dewlap can cross its chest.
 
 ## In the exported file
 
-Each area is an ordinary bone, `loose_NAME`, or a row of them, `loose_NAME_1` and on, with baked keys, on every detail level. An engine
-that has its own jiggle physics can drive that bone instead.
+Ordinary baked bones `loose_NAME` or per-patch suffixes are present in every LOD. Runtime jiggle physics can drive them instead.

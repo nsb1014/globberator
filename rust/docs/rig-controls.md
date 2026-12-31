@@ -1,218 +1,90 @@
 # Surface relationships and skin weights
 
-Put `surface` beside the item's `uid` to control meshing and automatic weights; bone parents stay unchanged.
-If a wrong neighbor pulls skin, use [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) or targeted [paint](#refine-the-weights); if the surfaces have fused, first separate their geometry (use `surface: independent` on adjacent limbs that must move separately, or [local join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts)). A mask selects vertices; it is not a weight correction. For deep joint folds try [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) or [mend](mend.md).
+`surface` beside `uid` controls meshing and automatic weights, not bone parents. For weight bleed, see [connected transfer](#keep-weights-within-connected-regions), [diffusion](#diffuse-skin-weights-over-the-surface) and [paint](#refine-the-weights). Fused surfaces need independent geometry or a [join floor](clay-detail.md#keep-an-empty-gap-between-flexing-parts). Masks select vertices, not weights. For folds, see [skinSpread](limb-shape.md#let-the-skin-follow-a-deep-swing) and [mend](mend.md).
 
-| `surface` | When to use it | Result |
-| --- | --- | --- |
-| `joined` (default) | A limb growing from a joint | The usual root blend, limited by `rootReach` on a boned appendage. Intersecting shapes can still fuse farther along it. |
-| `continuous` | A feature embedded along its length | Blend with the host throughout using the primitives' regular blend radii and weight falloff. The joint stays at its authored mount. |
-| `independent` | A plate, ear or other piece that must move against its neighbour | Mesh a separate clay shell for each instance. Only primitives in that shell contribute automatic weights. |
-| `separate` | A thing that is not part of the animal: a hermit crab's shell, a saddle, a held stick | As `independent`, with a bone of its own and its own mesh in the exported file. See [separate objects](#separate-objects). |
+| surface | Result |
+|---|---|
+| joined (default) | Growing limb. `rootReach` restricts root blend for boned items. Intersections may fuse farther. |
+| continuous | Embedded length. Host blend throughout, using primitive radii and weight falloff. Mount unchanged. |
+| independent | Sliding plate or ear. Each instance has its own shell; only its primitives contribute automatic weights. |
+| separate | Removable, independent with its own bone and mesh ([objects](#separate-objects)) |
 
-Tips and `on`/`onLimb` parts inherit their shell unless independent. Subtraction is shell-local; direct meshes retain connectivity. Embed independent shells and inspect gaps. Parts without a bone follow their host.
+Tips and `on`/`onLimb` parts inherit the shell unless independent. Subtraction stays within the shell. Direct meshes retain connectivity. Parts without a bone follow the host.
 
 ## Separate objects
 
-For a worn, held or removable object, add a part like this to a recipe with stations `r0`, `r1` (adjust its mount and shape):
-
 ```json
-{"uid": "shell", "part": "prims", "surface": "separate",
- "mount": {"bind": ["r0", "r1", 0], "theta": 90, "depth": 0},
- "params": {"shapes": [{"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.08,0.18]}]}}
+{"uid":"shell","part":"prims","surface":"separate","mount":{"bind":["r0","r1",0],"theta":90,"depth":0},"params":{"shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.08,0.18]}]}}
 ```
-
-- The object is a separate solid: subtract shapes hollow only it, not the animal.
-- Its bone is named by UID (or `shell_L`, `shell_R`) and follows its mount.
-  Descendants follow it; animal skin stays with the animal. Use an authored
-  [hold](holds.md) to leave it at `scene` or transfer it to a hand.
-- Game export has one mesh per object per LOD (e.g. `shell_LOD0`), sharing
-  skeleton and texture. The sidecar lists `objects`. Dense and Blender
-  handoffs keep one mesh. External edits must retain the same skeleton and
-  shape keys or remove the `globberator` extras from the object node; a marked
-  mesh with incompatible LOD data is refused.
-- `check` assesses each object's connectivity independently, fails empty LODs
-  and warns of weights from animal bones on an object.
+Each object has its own solid and local subtraction. Its UID bone (with `_L`/`_R` when paired) follows the mount with descendants, not animal skin. [Hold](holds.md) it to a scene or hand.
+There is one object mesh per LOD (e.g. `shell_LOD0`), shared skeleton and texture, and sidecar `objects`. Dense and Blender exports use one mesh. External edits must preserve skeleton and shape keys or remove node `globberator` extras. Incompatible marked LODs are refused. `check` tests separate connectivity; empty LODs fail and animal bone weights on objects warn.
 
 ## Declare how each connection must hold
 
-`connect` says what must be true where a limb or part meets something else. `check`
-then fails when it isn't, at any detail level or in any clip. Give one or a list:
-
+`connect` accepts an object or list. `check` fails violations at sampled clips and LODs:
 ```json
-{"uid": "barbel_a", "connect": [
-  {"mode": "weld"},
-  {"mode": "clear", "to": "barbel_b", "gap": 0.02}
-]}
+{"uid":"barbel_a","connect":[{"mode":"weld"},{"mode":"clear","to":"barbel_b","gap":0.02}]}
 ```
 
-| `mode` | Holds when | Fails with |
-| --- | --- | --- |
-| `weld` | The item and its target share triangles on every LOD, and the seam between them does not tear in sampled clip poses. | `attachment.detached`, or `attachment.seamStretch` with the clip and time |
-| `overlap` | A separate shell stays within one voxel of its target's surface, or inside it, at rest and at sampled clip poses. | `attachment.detached`, with the clip and time of the worst frame |
-| `clear` | The two share no triangles and stay at least `gap` apart (default one voxel) at rest and at sampled clip poses. | `attachment.fused`, or `attachment.tooClose` with the clip and time |
+| mode | Requirement at rest/sampled poses, every LOD | Failure |
+|---|---|---|
+| weld | Shared triangles, seam intact | attachment.detached / attachment.seamStretch |
+| overlap | Separate shell within voxel of target/inside | attachment.detached |
+| clear | No shared triangles, gap ≥gap (one voxel default) | attachment.fused / attachment.tooClose |
 
-`to`: limb, part, authored joint tree or `body`; defaults to host
-(`on`/`onLimb`, joint socket tree, otherwise body). Paired items use their
-side, unpaired both. Without declaration, `check --only pieces` measures
-implied `connections` but never fails on them; ordinary build measures only
-explicit declarations. Only the named target's closed shell counts as inside; fused clay is
-one shell, open shells have only distance/crossing. Inside or enclosing a
-`clear` target has no gap.
-
-A weld tears when an edge across the seam stretches over 4 times as much as the skin
-beside it, or under a quarter as much. Inspect skin influence on both sides of the seam.
+Failures name clip and time (worst for overlap and clear). `to` names a limb, part, joint tree or body. The default is its host (`on`, `onLimb`, socket tree or body). Paired items use their own side; unpaired items use both. `check --only pieces` measures implied connections as advisory findings; build measures only explicit connections. Only the named closed target counts as inside. Fused clay is one shell. Open shells measure distance and crossing only; enclosing a target in `clear` does not count as a gap. Weld detects seam stretch greater than four times or less than one quarter of adjacent edge stretch.
 
 <!-- core-end -->
 
 ## Slide a part along a line
 
-`slide` in a `prims` part's `params` gives it a bone of its own and two limits:
-
+`params.slide` on `prims` adds its own bone:
 ```json
-{"uid": "blade", "part": "prims", "orient": "surface", "inset": 0.12,
- "connect": [{"mode": "overlap", "to": "body"}],
- "params": {"slide": {"axis": [0, 1, 0], "range": [0, 0.11]},
-            "shapes": [{"type": "plate", "length": 0.2, "width": 0.05}]}}
+{"uid":"blade","part":"prims","orient":"surface","inset":0.12,"connect":[{"mode":"overlap","to":"body"}],"params":{"slide":{"axis":[0,1,0],"range":[0,0.11]},"shapes":[{"type":"plate","length":0.2,"width":0.05}]}}
 ```
-
-- `axis` uses part axes (surface orientation: Y outward); right side mirrors.
-  `range` uses recipe-unit distances from rest and must contain zero.
-- Key with `"bone:blade_L.slide": [[0,0],[0.5,0.11],[1,0]]` (time, distance).
-  Out-of-range keys refused; inset farther than extension to stay seated.
-  Detachment warns; declared `overlap` makes it fail. Fully retracted parts
-  count as attached; always hidden ones report `buried`.
-- Telescope with `on`; a kept mesh on a `chain` can slide and bend, unlike
-  rigid `plate`. Use rigid or kept independent geometry: fused clay stretches.
-- Clip `slides` report excursions: `pastLimit` for hold/raw translation going
-  too far, `offLine` for sideways deviation (distance/time). Scene extras
-  store axis and range in meters.
-
-The line is straight and fixed to the host. Some things that look like slides aren't:
-a claw may pivot (hinge), and a retracting neck may fold rather than telescope. A shoulder blade or the root of a
-flipper follows the curve of the body under it: use a [glide](glides.md).
+`axis` uses part axes (Y outward for surface orientation; right mirrors). `range` uses recipe units from rest and includes 0.
+`"bone:blade_L.slide":[[0,0],[0.5,0.11],[1,0]]` uses seconds and distance in recipe units. Out-of-range keys are refused. Inset greater than extension keeps the part seated. Detachment warns or fails explicit overlap. Retracted parts remain attached; always hidden parts count as buried. `on` supports telescoping; kept meshes on a chain slide and bend, rigid plates cannot bend. Independent clay avoids stretching fusion. Clip `slides` reports `pastLimit` (hold or raw translation excess) and `offLine` (sideways distance and time). Extras record axis and range in metres.
+A slide follows a straight host-fixed line. For curved surfaces use a [glide](glides.md).
 
 ## Keep weights within connected regions
 
-Prevent nearby but unrelated bones influencing skin: use `skin.transfer:
-"connected"` (default `proximity`). Candidate bones are the item's, host's,
-and declared weld/overlap partners. Paint can override afterward.
-
-```json
-{"skin": {"transfer": "connected"}}
-```
-
-The report's `skinTransfer` lists what this removes, or would remove, and
-`beyondRoot` the body skin that follows a limb past its root.
+`skin.transfer:"connected"` (default `proximity`) limits candidate bones to the item, host and declared weld or overlap partners. Paint overrides it. `skinTransfer` reports what it removes or would remove. `beyondRoot` identifies body skin following a limb past its root.
 
 ## Refine the weights
 
-`describe --skin` lists brushes. Paint runs after automatic weights and can
-assign any bone, even across shells; smoothing follows triangle edges.
-`region.dominant` selects vertices by largest current influence, combined
-with `within`/`along` spatial filters. Omit side suffix for mirrored pair;
-`region.bone` selects smoothing's spatial frame.
-
-To prevent a shoulder from pulling skin on the trunk, an `exclude` stroke
-can follow any smoothing strokes. Replace the names with those from
-`describe RECIPE`.
-
+`describe --skin` lists brushes. Paint runs last and can affect any bone across shells. Smoothing follows edges. `region.dominant` selects largest current weight, with `within` or `along`; unsuffixed names mirror. `region.bone` supplies the smoothing frame.
 ```json
-{
-  "op": "exclude",
-  "bone": "fore_upper",
-  "to": "chest",
-  "region": {"dominant": "chest"}
-}
+{"op":"exclude","bone":"fore_upper","to":"chest","region":{"dominant":"chest"}}
 ```
-
-`exclude` redistributes removed influence proportionally, using required `to`
-for sole influences. Soft edges reduce removal; later strokes can reintroduce
-it. Use `transfer` for direct reassignment. Check `render --bone` or
-`rom --joints`.
+`describe RECIPE` lists names. `exclude` redistributes proportionally (`to` is required for sole influence). Soft edges reduce removal, and later strokes may restore influence. `transfer` reassigns directly. Verify with `render --bone` or `rom --joints`.
 
 ## Diffuse skin weights over the surface
 
-Use `skin.diffusion` when pieces tug on one another across a gap. Weights spread along skin edges, not through air. Kept meshes are unchanged; paint runs last.
+Use `skin.diffusion` when pieces tug on one another across a gap. Weights spread along skin edges, not through air. Kept meshes stay unchanged. Paint runs last.
 
 | Control | Default | Effect |
-| --- | --- | --- |
-| `iterations` | 8 | 1–256 passes. More passes spread influence over more edges. |
-| `anchor` | 0.15 | Fraction of the original primitive weights retained in each pass. At 1 the seed stays fixed, at 0 it diffuses freely. |
-| `strength` | 1 | Blend the resulting weights into the original proximity skin. At 0 the original weights are unchanged. Intermediate values retain some proximity influence across gaps. |
-| `regions` | empty | Per-bone overrides for `strength` and `anchor`. The largest initial primitive influence selects a vertex's region before diffusion. Use exact bone names, including side suffixes. |
+|---|---|---|
+| iterations | 8 | 1–256 passes. More passes spread farther. |
+| anchor | .15 | Fraction of original primitive weights retained each pass. 0 allows free diffusion, 1 fixes the seed. |
+| strength | 1 | Blend into original proximity weights. 0 leaves them unchanged; intermediate values retain cross-gap influence. |
+| regions | empty | Largest initial influence chooses the region. Override strength and anchor per exact bone, including suffix. |
 
-To apply diffusion locally, set the global strength to zero and raise it on
-the affected regions. Both `anchor` and `strength` range from 0 to 1.
-
+`anchor` and `strength` range from 0 to 1. For local diffusion set global strength to 0:
 ```json
-{
-  "skin": {
-    "diffusion": {
-      "iterations": 12,
-      "strength": 0,
-      "regions": [
-        {"bone": "fore_upper_L", "strength": 1, "anchor": 0.2},
-        {"bone": "fore_upper_R", "strength": 1, "anchor": 0.2}
-      ]
-    }
-  }
-}
+{"skin":{"diffusion":{"iterations":12,"strength":0,"regions":[{"bone":"fore_upper_L","strength":1,"anchor":0.2},{"bone":"fore_upper_R","strength":1,"anchor":0.2}]}}}
 ```
-
-Inspect a bent pose for a crease at the boundary of a strong override. If
-the surfaces have fused at rest, change their shape or `surface` setting
-first. Diffusion follows existing connectivity.
+Strong overrides may crease at boundaries. Diffusion cannot unfuse clay.
 
 ## Override a joint pivot
 
-`rig.pivots` puts a joint at `[x, y, z]`, in recipe units. The skin and the other joints
-stay. The bones beside it change length, so look at the motion again. `root` can't move.
-
-```json
-{"rig":{"pivots":{"fore_upper_L":[0.12,0.67,0.31]}}}
-```
-
-Copy exact ungrounded `toRecipe` from the current report's `pivots`, or
-non-root `rest` from uncaged `rig inspect`. `fromRecipe`/`toRecipe` are unrounded
-pre-cage coordinates. Legacy `from`/`to` are grounded displays (possibly from
-pre-sculpt fit), like `groundedRest`; don't paste them into the recipe. Caged
-inspection `rest` is post-cage ([cages](cages.md)), not a pivot override.
+`{"rig":{"pivots":{"fore_upper_L":[0.12,0.67,0.31]}}}`: uses recipe XYZ units. Skin and other joints stay unchanged; adjacent bone lengths change. Root cannot move.
+Use exact ungrounded `toRecipe` (report `pivots`) or non-root `rest` from uncaged `rig inspect`. `fromRecipe` and `toRecipe` are unrounded pre-cage coordinates. Legacy `from`, `to` and `groundedRest` are grounded display values, possibly before sculpting. Caged `rest` is post-cage ([cages](cages.md)), not an override coordinate.
 
 ## Articulation
 
-Use `articulation` to declare a generated limb's joint motion in the same
-frame as its authored segments. The declaration follows the mount and
-mirrors appropriately. Every undeclared joint has a zero allowed range;
-this is not a permanent lock. A declared loose-skin area has its own native
-radial movement bound (`loose.NAME.max`); its actual generated carrier may
-move the skin within that bound in the posed host frame, not rotate or scale
-independently. The same [joint types and ranges](skeleton.md#constraints)
-work on generated and authored joints.
-
+Generated `articulation` uses the mirrored segment or mount frame. Undeclared limits are zero but editable. `loose.NAME.max` bounds radial motion of a generated loose-skin carrier in its posed host frame; it has no independent rotation or scale. See [types and ranges](skeleton.md#constraints).
 ```json
-"articulation": {
-  "first": {"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":55,"twist":[-25,25]},
-  "joints": [{"bend":[10,115],"axis":[0.2,-0.98,0.08]}, {"bend":[0,115],"axis":[1,0,0]}],
-  "last": {"type":"hinge","axis":[1,0,0],"min":-25,"max":35}
-}
+"articulation":{"first":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":55,"twist":[-25,25]},"joints":[{"bend":[10,115],"axis":[0.2,-0.98,0.08]},{"bend":[0,115],"axis":[1,0,0]}],"last":{"type":"hinge","axis":[1,0,0],"min":-25,"max":35}}
 ```
-
-- `each` is an optional shared declaration for the chain. `first`, `last`,
-  and indexed inner `joints` override it; null inherits. A mirrored pair uses
-  the same declarations. Avoid duplicate declarations elsewhere.
-- An inner `bend: [min,max]` with explicit `axis` describes signed geometric
-  bend about the actual assembled spans, not a generic Euler range.
-  `bendLimits` can supply the geometric range only if it is not duplicated;
-  supply an explicit axis instead of guessing a plane from nearly straight
-  geometry. Use a local `hinge`, `swing` or explicitly framed `free` when
-  geometric bend is not the intended control.
-- In explicitly selected procedural motion, `poses` supplies inner-joint bends
-  (degrees from straight), `"rest"` or another pose name for `stand`, `move`,
-  `stowed`, `air`, `water`; `stowed` is used only when referenced. Wings can
-  specify `"flank"` for automatic fold; their `air` pose is `"rest"`.
-  `sweptFlight` preserves resting sweep during procedural flapping/gliding.
-  Neither the limb role nor this declaration selects an action; direct authored
-  tracks remain independent of the optional procedural behaviors.
-
-A field that does not fit the limb stops the build and names the limb and field.
+`each` is shared. `first`, `last` and indexed inner `joints` override it; null inherits. Paired limbs share declarations; duplicates are refused. Inner `bend:[min,max]` with `axis` defines signed geometric bend of assembled spans, not Euler angles. `bendLimits` supplies the range if not duplicated. Explicit axes resolve near-straight ambiguity. Otherwise use a local hinge, swing or framed free constraint.
+Procedural `poses` uses inner bend degrees from straight, `"rest"` or a pose name for `stand`, `move`, `stowed`, `air` and `water`. `stowed` applies only when referenced. Wing `"flank"` folds automatically; air `"rest"` holds rest. `sweptFlight` retains sweep. Role and articulation select no action; direct tracks are independent. An invalid field stops the build and names the limb and field.

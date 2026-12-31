@@ -1,7 +1,6 @@
 # Thin pieces and rows
 
-Use a `plate` for anything thin and stiff, such as a scale, armor plate, fin,
-spine or feather. Use a `row` to place many of any part from one entry.
+A plate is rigid. A row creates instances of a part.
 
 ```json
 {"uid": "scale", "part": "prims", "orient": "flush", "mirror": true, "inset": 0.008,
@@ -14,45 +13,24 @@ spine or feather. Use a `row` to place many of any part from one entry.
 
 ## Plates
 
-A plate keeps its own surface, so it can be thinner than the clay grid allows. It
-follows one bone and never bends.
+A plate has its own mesh, can be thinner than a voxel and follows one bone without bending.
 
-| Field | Meaning |
+| field | meaning/default |
 | --- | --- |
-| `length`, `width` | Along y and across x. Required |
-| `thickness` | Along z. The default is 0.06 of the width |
-| `outline` | Rows of `[along, share of the width]`, both from 0 to 1. The default is a blunt leaf. Add points for a smoother edge |
-| `bend`, `cup` | Degrees that the length and width curl toward z, without stretching |
-| `segments` | `[along, across]`, by default `[8, 4]`. Lower it for small pieces |
-| `center`, `pitch`, `yaw`, `roll`, `tone`, `bone`, `hinge` | As on other shapes |
+| length,width | required Y/X |
+| thickness | Z=.06 width |
+| outline | [along, width fraction] both [0,1]; blunt leaf; more points smoother |
+| bend,cup | curl length/width toward Z in degrees, no stretch |
+| segments | along/across [8,4] |
+| center,pitch,yaw,roll,tone,bone,hinge | ordinary shape fields |
 
-Add `"joint": true` to `params` to give the part one bone of its own, named after
-the part. A clip can then turn it. Every joint adds to the export and to the time
-`check` takes, so leave it off for pieces that only ride the body.
+params.joint:true gives a bone named after the part. Clips can animate it, with extra export and check cost.
 
 ## Rows
 
-The part as written is the first piece. `to` gives the last piece's numbers.
-Anything you leave out stays the same. For a size that peaks along the way, give
-`to` a list of stops with a `t` from 0 to 1. Each number moves in a straight line
-between the stops that name it.
-
-- **Along a limb,** change `at`. Each bone counts as an equal share, so on a limb
-  of three bones the second runs from 0.33 to 0.67.
-- **Along the body,** change the last number of `mount.bind`.
-- **Around the body,** change `mount.theta`.
-
-Only numbers can change, and the first piece must already have them. Write
-`"yaw": 0` on the part before you change `yaw` along the row.
-
-The recipe keeps one entry. The build makes ordinary parts named `scale_1`,
-`scale_2` and so on, up to 200 a row. Use those names in clips, `on` and
-`--views part:scale_4`. `--views part:scale` frames the whole row. In `connect`,
-the row's name means all of its pieces.
+The authored piece is first. Set `to` to the final numbers or stops with t in [0,1]. Interpolation is linear; omitted values remain unchanged. Numeric fields must exist in the first item (e.g. yaw:0). at moves along the limb in equal bone shares, mount.bind[2] along the trunk, and mount.theta around it. A row has at most 200 pieces named scale_1, etc. Clips, on and part:scale_4 address individuals; part:scale frames the whole row. connect by row UID covers all pieces.
 
 ## Make a row less even
-
-Vary spacing, dimensions, or swing. Add to the `row`:
 
 ```json
 {"uid": "whisker", "part": "prims", "at": 0.2,
@@ -61,29 +39,13 @@ Vary spacing, dimensions, or swing. Add to the `row`:
          "vary": {"params": {"yaw": 9, "shapes": [{"length": 0.03}], "dynamics": {"freq": 0.8}}}}}
 ```
 
-- **`vary`** is written like `to`. Each number is how far a piece's own may go either way, by chance. In a list,
-  use 0 for what stays.
-- **`clump`** groups pieces by `size`; `by` (0–0.9, default 0.5) gathers every interpolated field in `to`, including size, turn and `freq`. Spatial clumps need `at` or `mount` movement.
-- **`seed`** changes the deterministic variation.
-- **To swing out of step,** give the pieces a joint and [`dynamics`](loose.md#ears-and-other-hanging-parts), and vary `freq`. If `to`
-  gives the last piece another `freq`, the stiffer end answers a sudden move first. `freq` is how springy a piece is,
-  not when it starts, so they only swing if something moves them. For an exact order, key the joints in a clip.
-- Mirrored rows match left and right. For sides that differ, write two rows with `"mirror": false`.
+vary gives a random offset in either direction, using the same structure as to; 0 leaves it unchanged. clump.size sets group size. clump.by ranges from 0 to 0.9 (default 0.5) and gathers every interpolated to field. A spatial clump needs at or mount movement. seed makes variation deterministic. joint with dynamics.freq changes spring response, not timing (the stiffer end responds first). There is no motion without a stimulus; keys give exact timing. Mirrored rows share variation; separate mirror:false rows allow asymmetry.
 
 ## Seat them well
 
-- Use `flush` to follow clay slope (see [orient](creature-assembly.md#seat-a-part-on-the-surface)); `surface` can sink where the body narrows.
-- `inset` seats the root; for a piece centered on a bone try the limb radius there.
-- `native` tilts with the trunk.
-- Start a row where the limb has left the body. A piece wholly inside the model
-  costs triangles nobody sees, so `check --only pieces` lists it under `buried`. It
-  is a warning and never fails. A piece that comes out in a clip, such as a claw,
-  isn't listed.
+flush follows the clay slope; surface may sink as the body narrows. inset seats the root. native follows the trunk ([orient](creature-assembly.md#seat-a-part-on-the-surface)). `check --only pieces` reports a buried warning, never a failure, for entirely hidden pieces except those that emerge in clips.
 
 ## Keep overlapping pieces in order
-
-Feathers, scales and plates that overlap cut through each other unless you say
-which lies on top. Add `layer` to the row:
 
 ```json
 {"uid": "primary", "part": "prims", "row": {"count": 10, "to": {"at": 0.95}},
@@ -91,32 +53,6 @@ which lies on top. Add `layer` to the row:
  "params": {"joint": true, "pitch": 90, "shapes": [{"type": "plate", "length": 0.4, "width": 0.06}]}}
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `next` | `"over"` puts each piece over the one before it. `"under"` puts it beneath. |
-| `over` | The UID of a part, or a list of them, that this one lies on. |
-| `gap` | The space left between two pieces, in model units. The default is a tenth of the clay voxel. |
-| `tilt` | How far the row leans, from 0 to 60 degrees. It needs `next`. Leave it out and the least lean that stops the row piling up is worked out. |
+layer.next puts a piece over or under the previous piece; over names a UID or list. gap defaults to 0.1 voxel in model units. tilt ranges from 0 to 60 degrees and requires next; omission computes the minimum lean. Over means outward on the body, otherwise the facing side. At rest, side-by-side pieces lean about their length and sequential pieces lean across it; remaining touching pieces lift. Clips require joint:true. Sequential pieces open at their roots and others lift in advance. Pieces without a bone are ordered only at rest. Held pieces and those carrying grips stay fixed. The report lists held pieces and cuts. Only rigid plates or kept one-bone meshes are supported; use a [membrane](volumes-and-membranes.md#membranes) for flexibility.
 
-- **"Over" on the body means further out.** It doesn't matter which way up the
-  plate was laid. Elsewhere it is the side the plate faces.
-- **At rest,** the row leans like roof tiles: about each piece's length when they
-  lie side by side, or across it when each follows the last, like scales down a
-  back. Whatever still touches is lifted.
-- **In clips,** each piece needs its own bone, so set `joint: true`. Pieces that
-  follow each other open about their roots, and others lift with anticipatory motion.
-- **Pieces without a bone** are ordered at rest only.
-- **A piece that a [hold](holds.md) grips stays put,** so the grip doesn't
-  slip. So does one that carries the grip. The clip lists them under `held`, and
-  what they cut is reported.
-- **Only stiff pieces** can be layered: plates, or kept one-bone meshes. Use [membranes](volumes-and-membranes.md#membranes) for a flexible sheet.
-
-`build` and `check` report each row under `layers`: its `tilt`, its `restLift` and
-how many pairs are still `cutting`, with the `worst` clip, time and depth. Cuts
-shallower than a quarter of a voxel are not counted. `steep` counts pairs that cross
-at more than 60 degrees. Neither can lie on the other, so they have no depth and
-aren't moved apart. Each clip lists how far the
-row `opens` in degrees or `lifts`. A row that still cuts is a warning and never
-fails. A large lift means the pieces are crowded, so use fewer, narrower or
-flatter ones. Give each piece one plate. Put small covering feathers in a row of their
-own with `over`, because plates stacked in one piece push the whole row apart.
+The layers report gives tilt, restLift, cutting and the worst clip, time and depth. Cuts under a quarter voxel are ignored. steep counts crossings over 60 degrees, which have no measured depth or correction. Clips report opens in degrees and lifts. Cutting is advisory. Large lifts indicate crowding; use fewer, narrower or flatter pieces, one plate per piece. Stacked plates lift the whole row; covering feathers use a separate over row.

@@ -1,19 +1,6 @@
 # Bring in an outside model
 
-`import` turns a GLB or OBJ file into a shape you can attach to a recipe.
-Use it for a hard custom shape, prop or armor modeled in another tool, or a
-closed form intended to blend into the organic clay. The recipe still owns
-assembly, rigging and animation; importing is geometry exchange, not a
-round-trip of the other editor's rig or animation.
-
-Native asset file limits are 512 MiB for GLB and 64 MiB for OBJ, recipes,
-JSON reports, and encoded PNGs. The same byte limits apply to those outputs.
-If a file is too large, split the import or reduce the exported asset; picking
-a single node still requires reading the source file. Capture and calibrated
-reference tools retain their own, sometimes lower, limits. When reviewing
-GLBs, each decoded embedded texture is limited to 67,108,864 pixels
-(8192 × 8192, the largest supported export texture). Drawn pictures and
-reference tools retain their own limits. Reduce texture dimensions if needed.
+GLB/OBJ geometry is embedded in the recipe, which owns rig and motion. Input/output limits are 512 MiB for GLB and 64 MiB for OBJ, recipes, JSON and PNG. Node selection still reads the source. Split or reduce oversized inputs. Embedded texture decoding is limited to 67,108,864 pixels (8192², the largest export texture); capture, reference and picture tools may impose lower limits.
 
 ```sh
 globberator import horn.glb --out horn.json --size 0.35
@@ -21,56 +8,30 @@ globberator attach RECIPE.json horn.json --u 0.9 --theta 60 --out NEXT.json
 globberator render NEXT.json --views side,front --out views
 ```
 
-`--size` sets the longest side in recipe units. Without it, the model keeps its
-own units. `--node NAME` picks one mesh from a file with several. The model
-stands on its own origin: the center of its footprint, at its lowest point.
-
-The geometry is stored inside the recipe, so the recipe stays one file that
-rebuilds the same way anywhere.
+`--size` sets the longest side in recipe units; omission retains original units. `--node NAME` selects the mesh. The origin is at the footprint center at its lowest point.
 
 ## Fuse or keep
 
-| Mode | What you get | Use it for |
-| --- | --- | --- |
-| Fuse (default) | The model blends into the clay like any other shape | Horns, heads, limbs, body masses |
-| Keep (`--keep`) | Its own surface, triangle for triangle | Feathers, armor, teeth, hard edges |
+| mode | result |
+| --- | --- |
+| default fuse | clay blend, closed mesh required; thickness <2 voxels lost |
+| --keep | own surface triangle-for-triangle, no weld; thin feather/armor/teeth/hard edge |
 
-Fusing needs a closed mesh and loses anything thinner than about two clay
-voxels. `import` keeps an open mesh automatically, and warns when closed pieces
-are thin. A kept mesh is not welded to the body.
+Open meshes are automatically kept. Thin closed meshes produce a warning.
 
 ## Make it move
 
-An imported model follows the bone it is attached to. To bend it, add a `chain`
-of joints to its params, in the model's own coordinates:
-
+An imported shape follows its attached bone. Add params.chain in model coordinates for bends:
 ```json
 {"chain": [[0, 0, 0], [0, 0.2, 0], [0, 0.35, 0]]}
 ```
 
-All the usual [`prims` settings](rig-controls.md) apply, including mirroring,
-rotation, spring motion and contacts. See `globberator describe --part prims`.
+`describe --part prims` lists mirror, rotation, springs and contact settings.
 
 ## What is left behind
 
-Only geometry comes in. The report lists what does not: rigs, skin weights,
-clips, morph targets, materials and textures. A skinned model comes in standing
-as its file poses it.
-
-When a piece has several detail levels, such as `horn_LOD0` and `horn_LOD1`, the
-finest one in the file is used. A piece with only a coarse level is kept. The
-report lists every mesh read under `meshes` and every one skipped under
-`excluded`. Use `--node` to choose one yourself.
+Import transfers geometry only, not rigs, skin weights, clips, morphs, materials or textures. Skinned sources use their file pose. It imports the finest available named LOD (horn_LOD0 before horn_LOD1; a coarse-only mesh is retained). The report lists meshes and excluded parts. `--node` selects one.
 
 ## What is refused
 
-Import stops, and says how to export again, when it would otherwise read the
-wrong shape:
-
-- compressed or quantized files, and any other required extension that could
-  change geometry
-- a GLB whose data sits in another file
-- a mesh repeated with GPU instancing
-- an OBJ face that crosses itself; concave faces are fine
-
-The limit is 200,000 triangles.
+Import refuses compression, quantization and other required geometry extensions, external GLB buffers, GPU instancing and self-crossing OBJ faces (concave faces are valid). The limit is 200,000 triangles.

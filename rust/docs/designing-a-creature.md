@@ -1,49 +1,16 @@
 # Design a creature from a brief
 
-Start with the features someone would recognise in silhouette. Use the
-brief and any supplied views to decide how the animal carries its weight
-or propels itself. For a text-only brief, make reasonable assumptions and
-revise them when you see the blockout.
-
-A four-legged burrower might need wide shoulders, short forearms and a low
-head. Examine the available mounts and author digging claws. A generic
-limb chain can work if the joints reach the ground in the intended stance.
-Changing the feet alone would leave the shoulder height and stride unresolved.
-Start from `blank` and build the anatomy the brief calls for.
-
 ## The blank template
 
-Every creature starts from `new`. It writes a short trunk with two stations, `r0` at the rear and
-`r1` at the front, and the bones `pelvis` and `chest`. You can rename or replace them. There are no
-limbs, parts or clips. Optionally select clips with `motion.include`. If omitted, as below, the recipe exports only the clips named in `motion.clips`; if neither is given, it exports no animation.
-
-Stations can bend the trunk sideways, roll its section or give each side its
-own extent, as [trunk frames](trunk-frames.md) describes. For a standing biped,
-see [upright mount directions](trunk-frames.md#an-upright-body) before placing
-limbs and the face. A recipe can also
-declare its own branched, mirrored or station-bound joints with limits, as
-[joint trees](skeleton.md) describes.
-
-For a body with no trunk, such as a star or a jelly, preview `swapCore` with
-`rig resolve --ops OPS.json --revision SHA`, as
-[topology edits](topology-edits.md) describes. The swap removes the
-stations and the `pelvis` and `chest` bones.
+`new` creates rear r0 and front r1, pelvis and chest, with no limbs, parts or clips. Rename or replace them freely. [Trunk frames](trunk-frames.md), [upright mounts](trunk-frames.md#an-upright-body), [joint trees](skeleton.md), [clip selection](motion-controls.md#select-authored-clips). Trunkless `swapCore` removes stations/pelvis/chest ([topology edits](topology-edits.md)).
 
 ## Worked example — a reed swimmer
 
-The brief asks for a limbless swimmer with a broad, flat prow that slips
-under reeds and a thin tail that sweeps sideways. Give the front most of
-the width and leave several joints behind it for the travelling bend.
-A continuous body can carry this design without separate feet or fins.
+The broad, flat prow leads a tail that bends laterally through nose-to-tail joints. Save the edits as shape.json:
 
 ```sh
 globberator new --template blank --name Reed --out reed.json
 ```
-
-Save the following as `shape.json`. The geometry stations and spine hierarchy run from nose to tail so the
-tail can bend behind the front of the body.
-The widest station sits just behind the nose, where its width is four
-times its height. These proportions are design choices for this brief.
 
 ```json
 [
@@ -81,31 +48,13 @@ globberator apply reed.json shape.json --out swimmer.json
 globberator render swimmer.json --views side,top --out views
 ```
 
-Check the top view for the taper and the side view for clearance under
-the reeds. If the front looks bulbous, reduce the height of the front
-stations while preserving their width. Reapply the revised operations
-to the original recipe and render again before continuing.
-
 ```sh
 globberator motion plan swimmer.json --clips swim
 globberator build swimmer.json --out game
 ```
 
-Play the GLB from above. Check that the tail sweeps sideways and the wide
-front stays steady enough to enter a gap. If the bend starts too far
-forward, revisit joint placement and [motion controls](motion-controls.md).
-For a full delivery, see [review and deliver](review.md).
+If the prow is bulbous, lower the front station height without changing width. If the tail bends too far forward, revise joints or tracks.
 
 ### Remove a field without removing its part
 
-`apply` can delete a field with `{"op":"remove","uid":"skull","path":"mount.frame"}`
-or a root path such as `{"op":"remove","path":"/parts/0/mount/frame"}`.
-Use only `uid` (no path) to remove an entire part, limb or spine station.
-A path must already exist; an array element is removed, not replaced with null.
-For `set`, supply `value` explicitly, including null if that is what you mean.
-
-A part mounted `on` another part now honors its top-level `offset` in
-the host mount frame, even without an explicit orientation. Recipes that
-previously contained an ignored offset may move on rebuild; remove that
-offset if the original placement was intentional. Existing `params.offset`
-still works independently.
+For `apply`, use `{"op":"remove","uid":"skull","path":"mount.frame"}` or the root path `/parts/0/mount/frame`. A UID alone deletes the item or station. The path must exist. Removing from an array deletes the element rather than replacing it with null. Set requires a value, including explicit null. A part mounted `on` honors its top-level offset in the host frame even without orientation. Remove a previously ignored offset if its effect is unintended. params.offset is independent.

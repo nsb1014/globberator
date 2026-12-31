@@ -110,6 +110,18 @@ fn generator_card(id: &str) -> Option<Value> {
             "guide": "docs/trunk-frames.md",
             "source": "crates/gb-parts/src/body.rs"
         }),
+        "profile_body" => json!({
+            "id": "profile_body", "generator": "built-in",
+            "summary": "A trunk loft through a traced side profile and its half-breadths, skinned to the authored spine.",
+            "params": {
+                "profile": "rows [dorsalY, dorsalZ, ventralY, ventralZ, halfBreadth], rear to front, in recipe units; give at least two rows. Up is +y, front is +z. Each section connects the dorsal and ventral points, with symmetric breadth about x=0.",
+                "samples": "number of interpolated rings (default 82)",
+                "blend": "fillet radius into the clay before it (default 0)",
+            },
+            "placement": "Set body.part to profile_body and keep the spine and its rig; profile rows shape the clay, not the joints.",
+            "example": {"part": "profile_body", "params": {"samples": 36, "profile": [[0.58,-0.5,0.42,-0.5,0.06],[0.66,-0.12,0.34,-0.12,0.12],[0.65,0.14,0.35,0.14,0.14],[0.56,0.5,0.44,0.5,0.06]]}},
+            "source": "crates/gb-parts/src/body.rs"
+        }),
         "prims" => json!({
             "id": "prims", "generator": "built-in",
             "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature (horns, crests, ears, antennae, fins, spikes, jaws).",

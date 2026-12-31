@@ -1,4 +1,4 @@
-//! Regression coverage for the documented part root reach and blob roll #244–245.
+//! Regression coverage for the small documented generator mismatches #244–246.
 //! Test both layout semantics and actual exported geometry; not report-string-only.
 use gb_core::{diagnostic::Diagnostic, Recipe};
 use gb_tools::{build_asset, BuildOptions};
@@ -82,6 +82,16 @@ fn blob_roll_turns_anisotropic_geometry_and_mirrors() {
     r["parts"][0]["params"]["roll"] = json!(45);
     let after = build(r);
     assert_ne!(bin(&before), bin(&after), "nonzero roll changes the exported binary geometry");
+}
+
+#[test]
+fn profile_body_describe_example_builds() {
+    let card = gb_tools::cmd::dispatch(&["describe".into(), "--part".into(), "profile_body".into()]).unwrap();
+    assert_eq!(card["id"], "profile_body");
+    for key in ["profile", "samples", "blend"] { assert!(card["params"][key].is_string(), "{key}"); }
+    let mut r = blank("described-profile");
+    r["body"] = card["example"].clone();
+    assert!(!bin(&build(r)).is_empty());
     let blob = gb_tools::ops::describe_part("blob").unwrap();
     assert!(blob["params"]["pitch, yaw, roll"].is_string());
 }

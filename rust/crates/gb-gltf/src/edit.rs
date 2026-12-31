@@ -263,6 +263,8 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
                 "alpha": base_lin.or(diff_lin).map(|f| f[3]),
                 "hasBaseColorTexture": pbr.and_then(|p| p.get("baseColorTexture")).is_some(),
                 "hasDiffuseTexture": sg.and_then(|s| s.get("diffuseTexture")).is_some(),
+                "hasMetallicRoughnessTexture": pbr.and_then(|p| p.get("metallicRoughnessTexture")).is_some(),
+                "hasEmissiveTexture": m.get("emissiveTexture").is_some(),
                 "metallicFactor": pbr.and_then(|p| p.get("metallicFactor")).and_then(Value::as_f64).unwrap_or(1.0),
                 "roughnessFactor": pbr.and_then(|p| p.get("roughnessFactor")).and_then(Value::as_f64).unwrap_or(1.0),
                 "emissiveFactor": emissive_lin,
@@ -423,8 +425,14 @@ pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditRep
             && mat_snapshot["extensions"]["KHR_materials_pbrSpecularGlossiness"]
                 .get("diffuseTexture")
                 .is_some();
+        let has_mr_tex = has_pbr
+            && mat_snapshot["pbrMetallicRoughness"]
+                .get("metallicRoughnessTexture")
+                .is_some();
+        let has_emissive_tex = mat_snapshot.get("emissiveTexture").is_some();
 
         let mut mat_changed = false;
+        let mut pbr_preview_unshaded = false;
         let mut entry = Map::new();
         entry.insert("materialIndex".into(), json!(idx));
         entry.insert("materialName".into(), json!(material_name));
@@ -548,8 +556,17 @@ pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditRep
                     .unwrap();
                 pbr.insert("metallicFactor".into(), json!(m));
                 mat_changed = true;
+                pbr_preview_unshaded = true;
             }
             entry.insert("metallic".into(), json!({"before": before, "after": m, "changed": changed}));
+            if has_mr_tex {
+                entry.insert(
+                    "metallicTintNote".into(),
+                    json!(format!(
+                        "material {idx} has a metallicRoughnessTexture: metallicFactor multiplies its blue channel, so zero/dark texels stay non-metallic"
+                    )),
+                );
+            }
         }
 
         // 3. roughnessFactor
@@ -579,8 +596,17 @@ pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditRep
                     .unwrap();
                 pbr.insert("roughnessFactor".into(), json!(r));
                 mat_changed = true;
+                pbr_preview_unshaded = true;
             }
             entry.insert("roughness".into(), json!({"before": before, "after": r, "changed": changed}));
+            if has_mr_tex {
+                entry.insert(
+                    "roughnessTintNote".into(),
+                    json!(format!(
+                        "material {idx} has a metallicRoughnessTexture: roughnessFactor multiplies its green channel, so zero/dark texels stay smooth"
+                    )),
+                );
+            }
         }
 
         // 4. emissiveFactor (sRGB input -> linear glTF factor)
@@ -597,6 +623,7 @@ pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditRep
                     .unwrap()
                     .insert("emissiveFactor".into(), json!(lin));
                 mat_changed = true;
+                pbr_preview_unshaded = true;
             }
             entry.insert(
                 "emissive".into(),
@@ -608,11 +635,33 @@ pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditRep
                     "changed": changed,
                 }),
             );
+            if has_emissive_tex {
+                entry.insert(
+                    "emissiveTintNote".into(),
+                    json!(format!(
+                        "material {idx} has an emissiveTexture: emissiveFactor multiplies the texture, so black texels stay unlit"
+                    )),
+                );
+            }
+        }
+
+        if pbr_preview_unshaded {
+            entry.insert(
+                "previewNote".into(),
+                json!("render --glb does not shade metallic, roughness or emissive yet; verify these changes in an external glTF viewer or with glb inspect"),
+            );
         }
 
         entry.insert("changed".into(), json!(mat_changed));
         any_changed |= mat_changed;
         edit_reports.push(Value::Object(entry));
+    }
+
+    if edit_reports.iter().any(|e| e.get("previewNote").is_some()) {
+        warnings.push(
+            "render --glb does not shade metallic, roughness or emissive yet; verify these changes in an external glTF viewer or with glb inspect"
+                .into(),
+        );
     }
 
     let out = if any_changed {

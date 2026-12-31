@@ -504,5 +504,27 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     assert_eq!(info["selfContained"], true);
     assert_eq!(info["geometryValid"], false);
 
+    // Texture-multiply notes for metallicRoughnessTexture & emissiveTexture + previewNote + help --spec example.
+    let mut tex_mat = Glb::parse(&base).unwrap().json;
+    tex_mat["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"] = json!({"index": 0});
+    tex_mat["materials"][0]["emissiveTexture"] = json!({"index": 0});
+    let tex_bytes = pack_glb(&tex_mat, bin, None);
+    let tex_info = inspect_glb(&tex_bytes).unwrap();
+    assert_eq!(tex_info["materials"][0]["hasMetallicRoughnessTexture"], true);
+    assert_eq!(tex_info["materials"][0]["hasEmissiveTexture"], true);
+
+    let rep = edit_materials(
+        &tex_bytes,
+        &[MaterialPatch { material: 0, base_color_srgb: None, metallic: Some(0.9), roughness: Some(0.2), emissive_srgb: Some([0.4, 0.7, 0.9]) }],
+    ).unwrap();
+    assert!(rep.edits[0]["metallicTintNote"].as_str().unwrap().contains("metallicRoughnessTexture"));
+    assert!(rep.edits[0]["roughnessTintNote"].as_str().unwrap().contains("metallicRoughnessTexture"));
+    assert!(rep.edits[0]["emissiveTintNote"].as_str().unwrap().contains("emissiveTexture"));
+    assert!(rep.edits[0]["previewNote"].as_str().unwrap().contains("render --glb does not shade"));
+    assert!(rep.warnings.iter().any(|w| w.contains("render --glb does not shade")));
+
+    let help_txt = gb_tools::actions::help(&["glb", "edit"]).unwrap();
+    assert!(help_txt.contains("\"material\":0") && help_txt.contains("\"baseColor\""), "{help_txt}");
+
     let _ = std::fs::remove_dir_all(&dir);
 }

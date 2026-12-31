@@ -196,10 +196,6 @@ impl Animator {
         unit(self.g[l.spine_bone].b.mv(l.lateral))
     }
 
-    pub fn active_walk_plan(&self) -> Option<&WalkPlan> {
-        self.walk_plan.as_ref().filter(|_| self.clip == "walk" && self.run_progress == 0.)
-    }
-
     // ---------------------------------------------------------- gait setup
     pub fn bend_references(jj: &[V3], l: &LimbInfo) -> Vec<Option<V3>> {
         gb_rig::joint_limits::bend_references(jj,&l.joint_limits,&l.joint_any,&l.joint_axes,&l.hinges)
@@ -291,14 +287,6 @@ impl Animator {
 
     /// Seconds for one wingbeat, tail beat or paddle stroke.
     pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
-
-    pub fn run_weight(&self) -> f64 { smooth(self.run_progress) }
-
-    // -------------------------------------------------------------- update
-    pub fn moving(&self) -> bool {
-        let threshold = if self.active_walk_plan().is_some() { 0.00001 * self.leg_len } else { 0.02 };
-        self.speed.abs() > threshold || self.turn.abs() > 0.05
-    }
 
     pub fn contact(&self, si: usize) -> V3 {
         let st = &self.st[si];

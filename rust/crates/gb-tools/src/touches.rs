@@ -26,7 +26,7 @@ pub mod swing;
 #[path = "touches/overlap_review.rs"]
 pub(crate) mod overlap_review;
 
-pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]. For multiple pairs, repeat --between A,B --between C,D";
+pub const USAGE: &str = "motion touch GLB|RECIPE [--list | --between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]. For multiple pairs, repeat --between A,B --between C,D";
 
 /// No finer than this between two times, in seconds.
 const STEP: f64 = 1.0 / 480.0;
@@ -114,7 +114,9 @@ fn grouped(parts: &[String], rows: &BTreeMap<String, usize>) -> Vec<(String, Vec
 }
 
 impl Shown {
-    fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> {
+    fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> { Self::load_for(path, a, true) }
+
+    fn load_for(path: &Path, a: &Args, bake_clips: bool) -> Result<(Shown, Option<Recipe>)> {
         let bytes = gb_core::asset_io::asset_or_recipe(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
             let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
@@ -124,7 +126,7 @@ impl Shown {
         let recipe = Recipe::load(path)?;
         let whole = recipe.expanded()?.into_owned();
         let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
-        let clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
+        let clips = if bake_clips { gb_motion::build_clips(&asset, &whole, a.clips.as_deref())? } else { vec![] };
         Ok((Shown::clay(asset, clips, &whole, rows(&recipe))?, Some(recipe)))
     }
 
@@ -295,7 +297,8 @@ fn sides(l: &Level, name: &str) -> Result<Vec<Side>> {
     // Each piece that has two sides goes to its own.
     let sided = |side: &str| name.split('+').map(|p| if find(p).is_some() { p.to_string() } else { format!("{p}{side}") }).collect::<Vec<_>>().join("+");
     let both: Vec<Side> = ["_L", "_R"].iter().filter_map(|s| find(&sided(s))).collect();
-    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Its parts are {}. Write bone:NAME for the skin a bone moves", l.name, l.groups.iter().map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "));
+    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Showing {} of {} part groups: {}. Use motion touch INPUT --list --lod {} for all part, group and bone names. Write bone:NAME for the skin a bone moves",
+        l.name, l.groups.len().min(6), l.groups.len(), l.groups.iter().take(6).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "), l.index);
     Ok(both)
 }
 
@@ -610,6 +613,35 @@ fn covered(before: &Value) -> Vec<String> {
     c.sort();
     c.dedup();
     c
+}
+
+/// Discover exact accepted names from the same rest skin as measurement,
+/// without baking clips, building patches, or reading any posed moments.
+pub fn list(path: &Path, recipe: Option<Recipe>, a: &Args) -> Result<Value> {
+    let (mut shown, own) = Shown::load_for(path, a, false)?;
+    if let Some(recipe) = recipe.or(own) { if shown.built.rows.is_empty() { shown.built.rows = rows(&recipe); } }
+    let levels: Vec<_> = if a.every_lod { (0..shown.levels()).collect() } else { vec![a.lod.unwrap_or(0)] };
+    let mut lods = vec![];
+    for index in levels {
+        let l = shown.level(index)?;
+        let groups: Vec<_> = l.groups.iter().map(|(name, members)| json!({"name":name,
+            "parts":members.iter().map(|&i| &l.parts[i as usize]).collect::<Vec<_>>() })).collect();
+        let bones: Vec<_> = l.names.iter().map(|n| format!("bone:{n}")).collect();
+        let exact: HashSet<_> = l.groups.iter().map(|g| g.0.as_str()).chain(l.parts.iter().map(String::as_str)).chain(bones.iter().map(String::as_str)).collect();
+        let mut aliases = BTreeMap::new();
+        for name in &exact {
+            if let Some(base) = name.strip_suffix("_L").or_else(|| name.strip_suffix("_R")) {
+                if !exact.contains(base) && !aliases.contains_key(base) {
+                    if let Ok(resolved) = sides(&l, base) {
+                        aliases.insert(base.to_string(), resolved.into_iter().map(|s| s.name).collect::<Vec<_>>());
+                    }
+                }
+            }
+        }
+        lods.push(json!({"lod":index,"name":l.name,"groups":groups,"parts":l.parts,"bones":bones,"aliases":aliases}));
+    }
+    Ok(json!({"file":path.display().to_string(),"lods":lods,
+        "note":"Use two listed names in --between A,B. Join names with +; aliases select their resolved sides. No animation or contact was measured."}))
 }
 
 /// Measure a file or recipe. `like` is an earlier report to measure again.

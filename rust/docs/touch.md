@@ -12,6 +12,13 @@ Without `--between`, it scans overlapping pairs and pairs with declared contact 
 
 ## Name the two sides
 
+Use `globberator motion touch INPUT --list` for the full JSON list of exact
+part names, groups (including row members), `bone:NAME` names and mirrored
+aliases. Add `--lod N|all` for a GLB or `--recipe RECIPE` to restore row
+names if needed. Listing reads the rest skin (assembling clay for a recipe),
+but does not bake clips or measure contact. Use the returned names in
+`--between`; don't combine listing with measurement or output options.
+
 - A side is a part's `uid`: `body`, `hand_L`. Without `_L` or `_R`, a paired part is both.
 - `bone:NAME` is the skin that a bone moves most. Use it for a piece of a part, such as `bone:hand_L,bone:thigh_L`.
 - `+` joins several: `fore_L+paw_L,body`.

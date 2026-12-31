@@ -522,6 +522,11 @@ mod tests {
         let mut walker = crate::bodies::walker("sizes");
         walker["clay"]["voxel"] = json!(0.03);
         std::fs::write(at("walker.json"), walker.to_string()).unwrap();
+        let listed = ok("motion",json!({"action":"touch","recipe":at("walker.json"),"list":true,"voxel":0.04})).0;
+        assert!(listed["lods"][0]["parts"].as_array().unwrap().contains(&json!("body")),"{listed}");
+        let incompatible = call("motion",&json!({"action":"touch","recipe":at("walker.json"),"list":true,"between":["fore_L,body"]}));
+        assert_eq!(incompatible["isError"],true,"{incompatible}");
+        assert!(incompatible["content"][0]["text"].as_str().unwrap().contains("--list only discovers names"),"{incompatible}");
         let measured = |args: Value| { let mut a = json!({"action": "touch", "recipe": at("walker.json"), "clips": "walk", "between": ["fore_L,body"]}); a.as_object_mut().unwrap().extend(args.as_object().unwrap().clone()); ok("motion", a).0 };
         let (small, large) = (measured(json!({"voxel": 0.04, "seat": 0.01})), measured(json!({"voxel": 0.04, "seat": 0.3})));
         assert_ne!(small["pairs"][0]["seatReachM"], large["pairs"][0]["seatReachM"], "{small}");

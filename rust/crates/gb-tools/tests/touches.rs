@@ -486,6 +486,28 @@ fn a_number_in_a_name_is_not_a_row() {
     assert!(pair(&scan, "stud_1", "stud_2").is_some(), "two parts, each with its own name: {scan}");
     let e = touch(&file, &["--between", "stud,body"]).unwrap_err().to_string();
     assert!(e.contains("stud_1") && e.contains("bead") && !e.contains("bead_2"), "{e}");
+    assert!(e.contains("--list"),"{e}");
+    let listed = touch(&file, &["--list","--lod","all"]).unwrap();
+    assert!(listed.get("pairs").is_none() && listed.get("asMeant").is_none(),"{listed}");
+    assert_eq!(listed["lods"].as_array().unwrap().len(),3);
+    for lod in listed["lods"].as_array().unwrap() {
+        let row=lod["groups"].as_array().unwrap().iter().find(|g|g["name"]=="bead").unwrap();
+        assert_eq!(row["parts"],json!(["bead_1","bead_2","bead_3"]));
+        assert!(lod["parts"].as_array().unwrap().contains(&json!("bead_2")));
+        assert!(lod["bones"].as_array().unwrap().contains(&json!("bone:arm_1_L")));
+        assert_eq!(lod["aliases"]["arm"],json!(["arm_L","arm_R"]));
+        assert_eq!(lod["aliases"]["bone:arm_1"],json!(["bone:arm_1_L","bone:arm_1_R"]));
+    }
+    // Listing works before any motion exists, and rejects measurement options.
+    let mut static_recipe = r.clone();
+    static_recipe["motion"] = json!({"clips":{}});
+    let recipe = save(&dir,"static.json",&static_recipe);
+    assert_eq!(touch(&recipe,&["--list"]).unwrap()["lods"][0]["name"],"clay");
+    for args in [["--between","arm_L,body"],["--clips","press"],["--from","0"],["--to","1"],["--seat","0.1"],["--tolerance","0.1"],["--like","not-opened.json"],["--out","not-written"]] {
+        let error=touch(&recipe,&["--list",args[0],args[1]]).unwrap_err().to_string();
+        assert!(error.contains("--list only discovers names"),"{error}");
+    }
+    assert!(touch(&recipe,&["--list","--video"]).unwrap_err().to_string().contains("--list only discovers names"));
     // A row is one part, and each of its pieces can still be named.
     for (side, all) in [("bead", "bead"), ("bead_2", "bead_2"), ("bead_1+bead_2+bead_3", "bead")] {
         assert!(pair(&touch(&file, &["--between", &format!("{side},arm_L")]).unwrap(), all, "arm_L").is_some(), "{side}");
@@ -502,6 +524,14 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let rows = findings(&scan).count();
     let mut names: Vec<String> = (1..=count).map(|k| format!("stud_{k}")).collect();
     names.extend(["body", "arm_L", "arm_R"].map(String::from));
+    let list=touch(&file,&["--list"]).unwrap();
+    let groups=list["lods"][0]["groups"].as_array().unwrap();
+    assert_eq!(groups.len(),names.len());
+    assert!(names.iter().all(|n| groups.iter().any(|g|g["name"]==n.as_str())));
+    let e=touch(&file,&["--between","missing,body"]).unwrap_err().to_string();
+    assert!(e.contains("Showing 6 of 43") && e.contains("--list") && e.len()<500,"{e}");
+    // The error is bounded; all omitted names remain available in JSON.
+    assert!(groups.iter().skip(6).any(|g|!e.contains(g["name"].as_str().unwrap())),"{e}");
     assert_eq!(rows + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
     for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
     // Every pair by name, which keeps every moment of each.

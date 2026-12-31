@@ -726,6 +726,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let lod = if a.get("lod") == Some("all") { None } else { a.lod()? };
                 let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
                     seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
+                if a.flag("list") {
+                    need(t.between.is_empty() && t.clips.is_none() && t.from.is_none() && t.to.is_none()
+                        && t.seat.is_none() && t.tolerance.is_none() && !t.video
+                        && a.get("like").is_none() && a.get("out").is_none(),
+                        "--list only discovers names; use --lod, --recipe or --voxel with it, not contact measurement or output options")?;
+                    let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                    return crate::touches::list(Path::new(&a.pos[1]), recipe, &t);
+                }
                 need(!t.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
                 let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                 let like = a.get("like").map(read_json).transpose()?;

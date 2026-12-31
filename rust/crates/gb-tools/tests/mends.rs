@@ -213,16 +213,17 @@ fn it_adds_to_what_is_there_and_leaves_what_is_protected() {
         if len(sub(b.rest[w], a.rest[v])) < 0.003 { let far = len(sub(sub(a.now[v], a.was[v]), sub(b.now[w], b.was[w]))); assert!(far < 0.012, "{far} at {:?}", a.rest[v]); }
     }
     // One of your own that swells on the same bend is counted and not undone.
-    let j = build(&r).joint("fin_1_L");
+    let baseline = build(&r);
+    let j = baseline.joint("fin_1_L");
     r["shapes"] = json!({"own": {"pair": true, "follow": {"bones": ["fin_1"], "by": [0, 0, 90]}, "ops": [{"op": "inflate", "mask": {"sphere": [j[0], j[1] + 0.02, j[2]]}, "radius": 0.08, "falloff": 0.06, "strength": 0.02}]}});
     let (v, both) = mend("both", &r, &["--clip", "press", "--bone", "fin_1_L"]);
     let both = both.unwrap();
     assert!(both["shapes"]["own"] == r["shapes"]["own"] && v["after"]["volume"].as_f64().unwrap() > v["before"]["volume"].as_f64().unwrap());
     assert!(build(&both).targets().iter().any(|n| n == "own_L"));
     // Protected skin stays, also under a new shape.
-    let s = build(&plain).at("press", 0, 1.0);
+    let s = a;
     let far = (0..s.rest.len()).filter(|v| s.rest[*v][0] > 0.0).max_by(|a, b| len(sub(s.now[*a], s.was[*a])).total_cmp(&len(sub(s.now[*b], s.was[*b])))).unwrap();
-    let shift = 0.45 - build(&elbow()).joint("belly")[1];
+    let shift = 0.45 - baseline.joint("belly")[1];
     let p = s.rest[far];
     r = elbow();
     r["pads"] = json!({"rest": {"mask": {"sphere": [0, 0.2, 0]}, "radius": 0.05, "depth": 0.003, "protect": [{"mask": {"sphere": [p[0], p[1] + shift, p[2]]}, "radius": 0.03, "band": 0.02}]}});
@@ -370,8 +371,9 @@ fn it_says_when_a_shape_is_not_the_answer() {
 fn a_side_that_is_not_alike_gets_a_shape_of_its_own() {
     // Bone just under the skin of the right elbow, and none on the left.
     let mut r = elbow();
-    let shift = 0.45 - build(&r).joint("belly")[1];
-    let j = build(&r).joint("fin_1_R");
+    let baseline = build(&r);
+    let shift = 0.45 - baseline.joint("belly")[1];
+    let j = baseline.joint("fin_1_R");
     r["pads"] = json!({"rest": {"mask": {"sphere": [0, 0.2, 0]}, "radius": 0.05, "depth": 0.003, "protect": [{"mask": {"sphere": [j[0], j[1] + shift - 0.05, j[2]]}, "radius": 0.05, "band": 0.03}]}});
     let (v, one) = mend("alone", &r, &["--clip", "press", "--bone", "fin_1_L"]);
     let one = one.unwrap();

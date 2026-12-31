@@ -114,7 +114,11 @@ fn only_a_plant_says_it_stands_on_the_ground() {
 
 #[test]
 fn mistakes_are_named() {
-    for (ground, says) in [(json!("ice"), "expected true, false, or the times"), (json!([]), "use false"), (json!([[1, 3]]), "within the clip, from 0 to 2"), (json!([[1, 0.5]]), "must run forward"), (json!([[0, 1], [0.5, 2]]), "after the one before it ends")] {
+    let mut malformed = named(json!(false)).0;
+    malformed["motion"]["clips"]["haul"]["ground"] = json!("ice");
+    let e = Recipe::from_value(malformed).unwrap_err();
+    assert_eq!(e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().path, "/motion/clips/haul/ground");
+    for (ground, says) in [(json!([]), "use false"), (json!([[1, 3]]), "within the clip, from 0 to 2"), (json!([[1, 0.5]]), "must run forward"), (json!([[0, 1], [0.5, 2]]), "after the one before it ends")] {
         let e = format!("{:#}", judged(&named(ground.clone())).err().unwrap_or_else(|| panic!("{ground} built")));
         assert!(e.contains("motion.clips.haul.ground") && e.contains(says), "{e}");
     }

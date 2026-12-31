@@ -123,7 +123,10 @@ fn malformed_blend_fields_name_exact_path_and_discovery_points_to_fields() {
         let mut v=controls();v["motion"]["clips"]["middle"][field]=bad;
         write_json(&path,&v);
         let e=cli(&["motion","plan",path.to_str().unwrap()]).unwrap_err();
-        assert!(format!("{e:#}").contains(&format!("motion.clips.middle.{field}")),"{e:#}");
+        if field == "phasePairs" {
+            let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("authored numeric type diagnostic");
+            assert_eq!(d.path, "/motion/clips/middle/phasePairs");
+        } else { assert!(format!("{e:#}").contains(&format!("motion.clips.middle.{field}")),"{e:#}"); }
     }
     let found=cli(&["find","blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight"]).unwrap();
     assert!(found.to_string().contains("motion-controls#grade-between-two-authored-actions"),"{found}");

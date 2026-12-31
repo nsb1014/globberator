@@ -481,8 +481,9 @@ fn what_is_saved_is_what_was_measured_whatever_else_corrects_the_joint() {
     let next = common::read_json(&out.join("recipe.json"));
     let ids: Vec<&str> = next["motion"]["corrections"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     assert!(ids == ["second", "first"] && v["order"].is_string(), "{ids:?} {v}");
-    let deep = File::export(&next, "fold").depth(0, "arm_L", num(&v["pairs"][0]["after"]["time"]));
-    let told = num(&v["pairs"][0]["after"]["depthM"]) / File::export(&next, "fold").unit;
+    let exported = File::export(&next, "fold");
+    let deep = exported.depth(0, "arm_L", num(&v["pairs"][0]["after"]["time"]));
+    let told = num(&v["pairs"][0]["after"]["depthM"]) / exported.unit;
     assert!(v["cleared"] == true && (deep - told).abs() < 0.002, "{deep} {told} {v}");
 
     // The clip has changed and needs nothing now. The old row would only spoil it.

@@ -212,7 +212,9 @@ pub fn compile_support_schedule(an: &Animator, name: &str, spec: &Value) -> Resu
     ensure!(!an.legs.is_empty(), "motion.clips.{name}.supportSchedule: the rig has no ground supports");
     let (pattern, groups) = resolve_groups(an, &gait["groups"])?;
     let n = groups.len();
-    let duty = j::fo(gait, "duty").context("motion.supportSchedule.duty: declare the stance fraction")?;
+    let duty_path = format!("/motion/clips/{}/supportSchedule/duty", gb_core::diagnostic::pointer(name));
+    let raw_duty = gait.get("duty").with_context(|| format!("motion.clips.{name}.supportSchedule.duty: declare the stance fraction"))?;
+    let duty = gb_core::numeric::number(raw_duty, name, &duty_path)?;
     let (lo, hi) = crate::anim::gait::AUTHORED_DUTY;
     ensure!(
         (lo..=hi).contains(&duty),

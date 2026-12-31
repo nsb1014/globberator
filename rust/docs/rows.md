@@ -76,7 +76,7 @@ Vary spacing, dimensions, or swing. Add to the `row`:
 - `inset` seats the root; for a piece centered on a bone try the limb radius there.
 - `native` tilts with the trunk.
 - Start a row where the limb has left the body. A piece wholly inside the model
-  costs triangles nobody sees, so `build` and `check` list it under `buried`. It
+  costs triangles nobody sees, so `check --only pieces` lists it under `buried`. It
   is a warning and never fails. A piece that comes out in a clip, such as a claw,
   isn't listed.
 

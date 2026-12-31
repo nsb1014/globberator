@@ -373,8 +373,10 @@ fn checked(dir:&Path,version:&Value,artifact:&Value,request:&Value)->Result<Valu
     if !selected.is_empty() {
         if previously_built.is_some(){selected.retain(|n|n!="rebuild");}
         opts.checks=if selected.is_empty(){crate::checks::Plan::none()}else{crate::checks::Plan::of(Some(selected),false)?};
-        let dense=["overlap","stretch","bend"].iter().any(|n|opts.checks.wants(n));
+        let deferred_pieces=opts.checks.wants("pieces") && (report["connections"]["coverage"]["implied"]["status"]=="not run" || report["buriedCoverage"]=="not run");
+        let dense=deferred_pieces || ["overlap","stretch","bend"].iter().any(|n|opts.checks.wants(n));
         let res=if dense {Some(crate::pipeline::saved_check_inputs(&recipe,&opts,data.clone(),report.clone())?)}else{None};
+        if deferred_pieces { report=res.as_ref().expect("deferred pieces has inputs").report.clone(); }
         let mut summary=json!({});
         crate::cmd::measure_checks(&recipe,&opts,&glb,&data,&names,res.as_ref(),&mut report,&mut summary)?;
         if let Some((gate,mut result))=previously_built {

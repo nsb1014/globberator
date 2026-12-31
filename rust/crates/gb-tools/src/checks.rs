@@ -80,6 +80,9 @@ impl Plan {
 
     pub fn looking(mut self) -> Self { self.look = true; self }
 
+    /// An explicit request to measure now, rather than a cache-only listing.
+    pub(crate) fn measures(&self, name: &str) -> bool { !self.look && self.wants(name) }
+
     pub fn wants(&self, name: &str) -> bool {
         match &self.only { Some(o) => o.contains(name), None => CHECKS.iter().any(|c| c.name == name && c.always) }
     }

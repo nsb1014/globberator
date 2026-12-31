@@ -144,7 +144,9 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     });
     let scene_recipe=recipe;
     let recipe=stripped.as_ref().unwrap_or(recipe);
+    let t_assemble = std::time::Instant::now();
     let mut asset = gb_rig::assemble(recipe, &AssembleOptions { voxel: opts.voxel, smoothing: opts.smoothing, falloff: None, sculpt: opts.sculpt, uncaged: false })?;
+    let assemble_ms = t_assemble.elapsed().as_millis() as u64;
     if opts.anim {
         if let Some(problem) = crate::resolve::orphaned_bindings(recipe, &asset.layout).into_iter().next() {
             return Err(problem.into());
@@ -234,6 +236,24 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
 
     if let Some((glb, mut report)) = saved {
         if let Some(rom) = rom { report["rom"] = rom; }
+        if opts.checks.measures("pieces") && (report["connections"]["coverage"]["implied"]["status"] == "not run" || report["buriedCoverage"] == "not run") {
+            let t = std::time::Instant::now();
+            let lods = if opts.dense { vec![] } else { geometry_lods(&asset, recipe, &clips, opts)?.0 };
+            let views = connection_views(&asset, &lods, opts.dense);
+            anyhow::ensure!(report["pieceInputsSha256"].as_str().is_some_and(|h| h == crate::connections::inputs_key(&asset, recipe, &views, &clips)),
+                "pieces check unavailable: cannot reproduce the exact kept geometry and motion inputs; run check RECIPE --only pieces on a fresh export. Saved files are unchanged");
+            let reconstruct_ms = t.elapsed().as_millis() as u64;
+            let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
+            let t = std::time::Instant::now();
+            let mut connections = crate::connections::report(&asset, recipe, &views, &clips, &report["membranes"], seat);
+            if let Some(repair) = report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
+            let connections_ms = t.elapsed().as_millis() as u64;
+            let (buried, coverage, buried_ms) = buried_review(&asset, &views, &clips, true);
+            report["connections"] = connections;
+            report["buried"] = buried;
+            report["buriedCoverage"] = json!(coverage);
+            report["pieceCheckTimings"] = json!({"reconstructInputs": reconstruct_ms, "connections": connections_ms, "buried": buried_ms});
+        }
         return Ok(BuildResult { glb, report, sidecar: Value::Null, textures: BTreeMap::new(), asset, clips: out_clips, lods: vec![] });
     }
     let name = asset.name.clone();
@@ -249,25 +269,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
          json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
     } else {
         let tl = std::time::Instant::now();
-        // Normals of the scaled dense mesh (direction unchanged by uniform scale).
-        let mut locked = locked_vertices(&asset);
-        // Preserve only the exact triangle used by each measured fixed skin grip.
-        // No extra geometry or global budget change; use the existing LOD locks.
-        for tri in clips.iter().flat_map(|c| &c.skin_anchor_triangles) {
-            let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
-            for &v in tri { if let Some(pin) = l.get_mut(v) { *pin = true; } }
-        }
-        // Authored weld seams survive every LOD.
-        let seams = crate::connections::seam_vertices(&asset, recipe);
-        if !seams.is_empty() {
-            let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
-            for v in seams { l[v] = true; }
-        }
-        // Shapes that are on together are looked at together as well, as they play.
-        let mixed = mixes(&asset, &clips);
-        let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
-            locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-        let (mut lods, atlas) = lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)?;
+        let (mut lods, atlas) = geometry_lods(&asset, recipe, &clips, opts)?;
         let mut split = vec![];
         if !review_geometry {
             for l in &mut lods {
@@ -323,29 +325,34 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     };
 
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
-    let (layers, connections, buried) = if review_geometry {
-        (Value::Null, Value::Null, None)
+    let (mut layers_ms, mut connections_ms, mut buried_ms, mut connection_inputs_ms) = (0, 0, 0, 0);
+    let (layers, connections, buried, buried_coverage, piece_inputs) = if review_geometry {
+        (Value::Null, Value::Null, Value::Null, "not run", None)
     } else {
-        // Connections on the exported meshes (scaled units), every LOD.
-        let connection_views: Vec<crate::connections::View> = if opts.dense {
-            regions_of(&asset, None).map(|region| crate::connections::View { name: name.clone(), positions: &asset.positions, indices: &asset.indices,
-                skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
-        } else {
-            lods_out.iter().enumerate().filter_map(|(i, l)| regions_of(&asset, Some(&l.source)).map(|region| crate::connections::View {
-                name: format!("{name}_LOD{i}"), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index, skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
-        };
-        let layers = crate::connections::layers(&asset, &connection_views, &clips, seat);
-        let mut connections = crate::connections::report(&asset, recipe, &connection_views, &clips, &membranes, seat);
+        let views = connection_views(&asset, &lods_out, opts.dense);
+        let measure = opts.checks.measures("pieces");
+        let t = std::time::Instant::now();
+        let layers = crate::connections::layers(&asset, &views, &clips, seat);
+        layers_ms = t.elapsed().as_millis() as u64;
+        let t = std::time::Instant::now();
+        let mut connections = crate::connections::report_scope(&asset, recipe, &views, &clips, &membranes, seat, measure);
         if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
-        if let Some(v) = connection_views.first() {
+        connections_ms = t.elapsed().as_millis() as u64;
+        if let Some(v) = views.first() {
             for c in &mut clips {
                 let gaps: Vec<Option<f64>> = c.report["holds"].as_array().into_iter().flatten().map(|h| crate::connections::grip_gap(&asset, v, c, h)).collect();
                 for (i, g) in gaps.into_iter().enumerate() { if let Some(g) = g { c.report["holds"][i]["surfaceGapM"] = json!(r(g, 4)); } }
             }
         }
-        let buried = connection_views.first().filter(|_| !asset.layout.mesh_region.is_empty()).map(|v| crate::connections::buried(&asset, v, &clips));
-        drop(connection_views);
-        (layers, connections, buried)
+        let (buried, coverage, ms) = buried_review(&asset, &views, &clips, measure);
+        buried_ms = ms;
+        let piece_inputs = if connections["coverage"]["implied"]["status"] == "not run" || coverage == "not run" {
+            let t = std::time::Instant::now();
+            let key = crate::connections::inputs_key(&asset, recipe, &views, &clips);
+            connection_inputs_ms = t.elapsed().as_millis() as u64;
+            Some(key)
+        } else { None };
+        (layers, connections, buried, coverage, piece_inputs)
     };
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense || review_geometry { json!({"vertexColors": true}) } else {
@@ -408,9 +415,11 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     let mut report = asset.report.clone();
     if let Some(rom) = rom { report["rom"] = rom; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
-    if connections["connections"].as_array().is_some_and(|a| !a.is_empty()) { report["connections"] = connections; }
+    if connections.is_object() { report["connections"] = connections; }
     if !objects.is_null() { report["objects"] = objects; }
-    if let Some(b) = buried { report["buried"] = json!(b); }
+    report["buried"] = buried;
+    report["buriedCoverage"] = json!(buried_coverage);
+    if let Some(key) = piece_inputs { report["pieceInputsSha256"] = json!(key); }
     if layers.is_object() { report["layers"] = layers; }
     report["metersPerUnit"] = json!(s);
     // The soft solver works in recipe coordinates. Convert its prescribed-pressure
@@ -448,6 +457,11 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         "unexpectedClips": if expected.is_empty() { vec![] } else { names.iter().filter(|n| !expected.contains(n)).cloned().collect::<Vec<_>>() },
     });
     report["bytes"] = json!(glb.len());
+    report["timings"]["assemble"] = json!(assemble_ms);
+    report["timings"]["layers"] = json!(layers_ms);
+    report["timings"]["connections"] = json!(connections_ms);
+    report["timings"]["buried"] = json!(buried_ms);
+    report["timings"]["connectionInputs"] = json!(connection_inputs_ms);
     report["timings"]["sculptRepair"] = json!(sculpt_repair_ms);
     report["timings"]["rom"] = json!(rom_ms);
     report["timings"]["motion"] = json!(t_motion);
@@ -457,7 +471,13 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         }
     }
     report["timings"]["export"] = json!(export_ms);
-    report["timings"]["build"] = json!(t0.elapsed().as_millis() as u64);
+    let build_ms = t0.elapsed().as_millis() as u64;
+    report["timings"]["build"] = json!(build_ms);
+    // Assembly's field/mesh/skin and LOD's unwrap are nested timings; do
+    // not count them twice. The residual accounts for all other build work.
+    let explained: u64 = ["assemble", "sculptRepair", "rom", "motion", "lod", "bake", "layers", "connections", "buried", "connectionInputs", "export"]
+        .iter().map(|k| report["timings"][*k].as_u64().unwrap_or(0)).sum();
+    report["timings"]["other"] = json!(build_ms.saturating_sub(explained));
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
 }
 
@@ -497,6 +517,48 @@ fn regions_of(asset: &gb_rig::Asset, source: Option<&[u32]>) -> Option<Vec<u16>>
         None => asset.region.iter().map(|&r| r as u16).collect(),
         Some(s) => s.iter().map(|&v| asset.region[v as usize] as u16).collect(),
     })
+}
+
+/// The exact geometry inputs used for exported LODs. A later explicit
+/// pieces check of a kept file can recreate them without textures or export.
+fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOptions) -> Result<(Vec<lod::Lod>, lod::Atlas)> {
+    let mut locked = locked_vertices(asset);
+    // Preserve only the exact triangle used by each measured fixed skin grip.
+    // No extra geometry or global budget change; use the existing LOD locks.
+    for tri in clips.iter().flat_map(|c| &c.skin_anchor_triangles) {
+        let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
+        for &v in tri { if let Some(pin) = l.get_mut(v) { *pin = true; } }
+    }
+    // Authored weld seams survive every LOD.
+    let seams = crate::connections::seam_vertices(asset, recipe);
+    if !seams.is_empty() {
+        let l = locked.get_or_insert_with(|| vec![false; asset.vertex_count()]);
+        for v in seams { l[v] = true; }
+    }
+    // Shapes that are on together are looked at together as well, as they play.
+    let mixed = mixes(asset, clips);
+    let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
+        locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
+    lod::build_lods_with_padding(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding)
+}
+
+fn connection_views<'a>(asset: &'a Asset, lods: &'a [lod::Lod], dense: bool) -> Vec<crate::connections::View<'a>> {
+    if dense {
+        regions_of(asset, None).map(|region| crate::connections::View { name: asset.name.clone(), positions: &asset.positions, indices: &asset.indices,
+            skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
+    } else {
+        lods.iter().enumerate().filter_map(|(i, l)| regions_of(asset, Some(&l.source)).map(|region| crate::connections::View {
+            name: format!("{}_LOD{i}", asset.name), positions: &l.positions, indices: &l.indices, skin_index: &l.skin_index,
+            skin_weight: &l.skin_weight, region, source: Some(&l.source) })).collect()
+    }
+}
+
+fn buried_review(asset: &Asset, views: &[crate::connections::View<'_>], clips: &[Clip], measure: bool) -> (Value, &'static str, u64) {
+    if asset.layout.mesh_region.is_empty() { return (Value::Null, "not applicable", 0); }
+    let Some(v) = views.first() else { return (Value::Null, "unavailable", 0); };
+    if !measure { return (Value::Null, "not run", 0); }
+    let t = std::time::Instant::now();
+    (json!(crate::connections::buried(asset, v, clips)), "measured", t.elapsed().as_millis() as u64)
 }
 
 /// Dense vertices every LOD keeps: each membrane's rail anchors, on both

@@ -34,7 +34,17 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     let result = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
         "--dense","--texture","128","--ao-rays","4","--fresh","--out",out.to_str().unwrap()]).unwrap();
     assert!(result["pass"].is_null(),"partial check, not a clearance");
-    let clips = &result["diagnostics"]["clipping"]["clips"];
+    let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
+    let clips = &saved["diagnostics"]["clipping"]["clips"];
+    let printed = &result["diagnostics"]["clipping"]["clips"];
+    for clip in ["held","endpoint","loop","mild"] {
+        let count = clips[clip]["events"].as_array().unwrap().len();
+        if count > 0 {
+            assert_eq!(printed[clip]["eventCount"],count);
+            assert!(printed[clip].get("events").is_none());
+        }
+        assert_eq!(printed[clip]["frames"],clips[clip]["frames"]);
+    }
     assert_eq!(clips["held"]["frames"],31);
     assert_eq!(clips["endpoint"]["frames"],31);
     assert_eq!(clips["loop"]["frames"],30);
@@ -84,7 +94,6 @@ fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
     assert_eq!(stretch["clear"]["maxStretch"]["ratio"],1.0);
     assert!(result["coverage"].as_str().unwrap().contains("LOD0 154 moments"));
     assert!(result["coverage"].as_str().unwrap().contains("lower levels only LOD0 peaks"));
-    let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
     let coverage = saved["reviewCoverage"]["clips"].as_array().unwrap();
     let row = |n: &str| coverage.iter().find(|x| x["clip"]==n).unwrap();
     assert_eq!(row("endpoint")["overlapTimes"].as_array().unwrap().last().unwrap().as_f64(),Some(1.0));

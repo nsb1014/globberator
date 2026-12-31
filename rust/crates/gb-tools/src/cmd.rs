@@ -428,6 +428,30 @@ pub(crate) fn without_witnesses(v: &mut Value) {
     }
 }
 
+// The flags are the same clipping events, annotated and sorted worst first.
+// Omit only that duplicate copy from the visible result. If the copies ever
+// diverge, keep the raw events rather than hide something that was measured.
+fn without_duplicate_clipping(out: &mut Value) {
+    let same = {
+        let expected = crate::gates::clipping_flags(&out["diagnostics"]["clipping"]);
+        let flags: Vec<_> = out["flags"].as_array().into_iter().flatten().filter(|f| f["source"] == "clipping").collect();
+        !expected.is_empty() && expected.len() == flags.len() && expected.iter().zip(flags).all(|(e, f)| {
+            e.as_object().is_some_and(|e| e.iter().all(|(k, v)| f.get(k) == Some(v)))
+        })
+    };
+    if !same { return; }
+    if let Some(clips) = out["diagnostics"]["clipping"]["clips"].as_object_mut() {
+        for clip in clips.values_mut() {
+            if let Some(count) = clip["events"].as_array().map(Vec::len).filter(|n| *n > 0) {
+                let row = clip.as_object_mut().unwrap();
+                row.shift_remove("events");
+                row.insert("eventCount".into(), json!(count));
+            }
+        }
+        out["diagnostics"]["clipping"]["findings"] = json!("See flags with source clipping, in worst-first order. All raw events remain in the saved report.");
+    }
+}
+
 fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
     let full = &report["gates"]["behavior"];
     let behavior = if full.is_object() {
@@ -469,8 +493,36 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
             out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
         }
     }
+    without_duplicate_clipping(&mut out);
     without_witnesses(&mut out);
     out
+}
+
+#[cfg(test)]
+#[test]
+fn printed_check_only_omits_clipping_events_duplicated_in_flags() {
+    let collision = |depth| json!({"kind":"collision","depth":depth,"depthOfHeight":depth,"peakTime":0.5});
+    let clipping = json!({"clips":{"walk":{"events":[collision(0.09),collision(0.08)],"frames":11,
+        "exportedReview":{"coverage":[{"scope":"all keys","moments":11}]}},
+        "idle":{"events":[],"frames":7}}});
+    let flags = crate::gates::clipping_flags(&clipping);
+    let report = json!({"diagnostics":{"clipping":clipping,"deformation":{"events":[{"kind":"stretch"}]}},
+        "flags":flags});
+    let copy = report.clone();
+    let shown = printed_check(&report,&json!({"report":"saved.report.json"}),json!([]),Value::Null);
+    assert_eq!(shown["flags"],report["flags"]);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["eventCount"],2);
+    assert!(shown["diagnostics"]["clipping"]["clips"]["walk"].get("events").is_none());
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["frames"],11);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"],report["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"]);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["idle"]["events"],json!([]));
+    assert_eq!(shown["diagnostics"]["deformation"],report["diagnostics"]["deformation"]);
+    assert_eq!(report,copy);
+    // If a future caller has an event with no matching flag, retain all events.
+    let mut not_duplicated = report;
+    not_duplicated["flags"].as_array_mut().unwrap().pop();
+    let shown = printed_check(&not_duplicated,&Value::Null,json!([]),Value::Null);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["events"],not_duplicated["diagnostics"]["clipping"]["clips"]["walk"]["events"]);
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ pub mod swing;
 #[path = "touches/overlap_review.rs"]
 pub(crate) mod overlap_review;
 
-pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
+pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]. For multiple pairs, repeat --between A,B --between C,D";
 
 /// No finer than this between two times, in seconds.
 const STEP: f64 = 1.0 / 480.0;
@@ -504,7 +504,29 @@ fn next_step(clip: &str, names: [&str; 2], what: &str, built: bool) -> Value {
     })
 }
 
-struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, row: Value }
+/// Review ordering is not a measurement or a new verdict. In a wide scan,
+/// a confirmed new overlap or an actual authored violation merits attention
+/// before an overlap already there at rest. Uncertain depth estimates are
+/// kept together at the end, not compared against observed depths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReviewKind { NewOrWorsened, AuthoredViolation, Existing, AsMeant, Estimate }
+impl ReviewKind {
+    fn group(self) -> u8 { match self { Self::NewOrWorsened | Self::AuthoredViolation => 0, Self::Existing => 1, Self::AsMeant => 2, Self::Estimate => 3 } }
+    fn name(self) -> &'static str { match self { Self::NewOrWorsened => "newOrWorsened", Self::AuthoredViolation => "authoredViolation", Self::Existing => "existing", Self::AsMeant => "asMeant", Self::Estimate => "estimate" } }
+}
+struct ReviewRank { kind: ReviewKind, amount: f64, worsening: Option<f64> }
+fn review_rank(estimated: bool, wrong: Option<(&str, f64)>, authored: bool, depth: f64, at_rest: f64, tolerance: f64) -> ReviewRank {
+    let by = wrong.map_or(0., |w| w.1);
+    let worsening = (depth - at_rest).max(0.);
+    let (kind, amount) = if estimated { (ReviewKind::Estimate, by) }
+        else if wrong.is_none() { (ReviewKind::AsMeant, depth) }
+        else if authored { (ReviewKind::AuthoredViolation, by) }
+        else if worsening > tolerance { (ReviewKind::NewOrWorsened, worsening) }
+        else { (ReviewKind::Existing, by) };
+    ReviewRank { kind, amount, worsening: (!estimated && !authored && wrong.is_some()).then_some(worsening) }
+}
+
+struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, review: ReviewRank, row: Value }
 
 /// A stretch of time that two parts touch or are wrong, and its worst moment.
 struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static str, f64)>) }
@@ -576,6 +598,12 @@ fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -
     Ok(Pair::new(&l.mesh, a, (!own).then_some(b), seat, &|f, g| { let (p, q) = (l.part[f as usize], l.part[g as usize]); p == q || l.onto.contains(&(p, q)) }))
 }
 
+/// A broad scan separates uncertain estimates from measured pairs. Older
+/// reports and named-pair reports put both in pairs, so read both lists.
+fn receipt_pairs(before: &Value) -> impl Iterator<Item = &Value> {
+    j::arr(before, "pairs").iter().chain(j::arr(before, "estimates"))
+}
+
 /// Which of the clips and detail levels a report covers, to measure the same again.
 fn covered(before: &Value) -> Vec<String> {
     let mut c: Vec<String> = j::arr(before, "lods").iter().flat_map(|l| j::arr(l, "coverage")).filter_map(|c| j::s(c, "clip").map(String::from)).collect();
@@ -602,7 +630,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         let last: Vec<usize> = like.into_iter().flat_map(|l| j::arr(l, "lods")).filter_map(|l| l["lod"].as_u64()).map(|l| l as usize).filter(|l| *l < shown.levels()).collect();
         if last.is_empty() { vec![0] } else { last }
     };
-    let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(|l| j::arr(l, "pairs")).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
+    let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(receipt_pairs).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
         else { a.between.iter().map(|b| b.split_once(',').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).with_context(|| format!("--between is two parts, A,B: got {b:?}"))).collect::<Result<_>>()? };
     let scan = named.is_empty();
     let (mut found, mut lods, mut clear, mut cleared, mut enough) = (vec![], vec![], 0usize, vec![], 0.0);
@@ -688,12 +716,26 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
-    // What was not meant first, the worst of it first, then by depth.
-    found.sort_by(|x: &Found, y: &Found| y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0))));
+    // Named measurements retain their previous actual-violation ordering.
+    // For a scan, order the same measured rows/witnesses by review priority.
+    found.sort_by(|x: &Found, y: &Found| {
+        let actual = || y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0)));
+        if scan { x.review.kind.group().cmp(&y.review.kind.group()).then(y.review.amount.total_cmp(&x.review.amount)).then_with(actual) }
+        else { actual() }
+    });
+    if scan {
+        for f in &mut found {
+            f.row["reviewPriority"] = json!(f.review.kind.name());
+            if let Some(w) = f.review.worsening { f.row["worsenedByM"] = json!(r(w)); }
+            if f.review.kind == ReviewKind::NewOrWorsened && f.row.get("atRestM").is_some() {
+                f.row["next"] = json!(format!("They overlap at rest, and this clip makes it worse. Move one in the recipe if the rest pose is wrong, and look at the turns in motion.clips.{} to reduce the added overlap.", f.clip));
+            }
+        }
+    }
     let mut report = json!({"file": path.display().to_string(), "units": {"length": "m", "time": "s"}, "toleranceM": r(enough), "lods": lods,
         // Nobody knows while something that is meant wasn't measured.
         "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
-        "pairs": found.iter().map(|f| f.row.clone()).collect::<Vec<_>>(),
+        "pairs": found.iter().filter(|f| !scan || f.review.kind != ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>(),
         "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
     if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
@@ -703,12 +745,17 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             "note": "These fold deeper beside their join than at rest. A little is normal where a joint bends. They aren't counted as clear of it, or as wrong. If one looks bad, bend it less, share the bend among more joints, or change how the skin blends there (skin.paint)."});
     }
     if scan {
+        report["reviewOrder"] = json!("Observed new or worsened overlap (increase over rest greater than tolerance) and authored violations (actual byM) first; existing overlap and as-meant contact next.");
+        report["estimates"] = json!(found.iter().filter(|f| f.review.kind == ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>());
+        if !j::arr(&report, "estimates").is_empty() {
+            report["estimateNote"] = json!("These depths are estimates, not verified inside measurements. Each worst.estimate says why. They are not ranked against the measured pairs.");
+        }
         report["clear"] = json!(clear);
         report["next"] = json!("This looked for parts inside each other, at the keys and between them. Name two with --between A,B to see when they meet, how near they come and what moves them.");
         if found.iter().all(|f| f.level == levels[0]) && clear <= 12 { report["clearPairs"] = json!(cleared); }
     }
     if let Some(before) = like {
-        for p in j::arr(before, "pairs").iter().filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
+        for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
         report["comparison"] = json!(comparison);
     }
     if let Some(dir) = out {
@@ -743,15 +790,18 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }
     if worst.r.spots.is_none() { out["note"] = json!("Nothing past their seat comes near."); }
+    let mut at_rest = 0.;
     if let Some((what, _)) = wrong {
         // How they were built, which no clip changes.
         if still.get().is_none() { let _ = still.set(s.pose(l.index, None)?); }
         let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
+        at_rest = was.depth;
         let was = if worst.meant.is_some() { was.depth.max(was.set) } else { was.depth };
         if was > judge.enough { out["atRestM"] = json!(r(was)); }
         out["next"] = next_step(clip, names, what, was > judge.allowed(worst) + judge.enough);
     }
-    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, row: out })
+    let review = review_rank(worst.r.doubt.is_some(), wrong, worst.meant.is_some(), worst.r.depth, at_rest, judge.enough);
+    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, review, row: out })
 }
 
 /// Where the skin of two parts folds deepest beside their join, beyond the rest pose.
@@ -770,7 +820,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
     let intent = |w: &Value| w["meant"]["as"].as_str().map_or("nothing".to_string(), |k| format!("{k} {}", w["meant"]["limitM"]));
     let old = before["lods"].as_array().into_iter().flatten().find(|b| b["lod"] == l.index);
     let looked = |lod: Option<&Value>, clip: &str| lod.and_then(|b| j::arr(b, "coverage").iter().find(|c| c["clip"] == clip)).cloned().unwrap_or(Value::Null);
-    for p in j::arr(before, "pairs").iter().filter(|p| p["lod"] == l.index) {
+    for p in receipt_pairs(before).filter(|p| p["lod"] == l.index) {
         let (Some(x), Some(y), Some(clip), Some(t)) = (p["between"][0].as_str(), p["between"][1].as_str(), j::s(p, "clip"), p["worst"]["time"].as_f64()) else { continue };
         let mut v = json!({"between": [x, y], "clip": clip, "lod": l.index});
         if !s.clips().iter().any(|c| c == clip) { v["gone"] = json!("the clip is not in this file"); out.push(v); continue; }
@@ -900,7 +950,7 @@ fn draw(s: &Shown, l: &Level, f: &Found) -> Result<Image> {
         (format!("after {to:.2}s"), shot(to, &near.cam, &two, false)?),
     ];
     let depth = f.row["worst"]["depthM"].as_f64().unwrap_or(0.0);
-    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{:.1} mm deep", 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
+    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{}{:.1} mm deep", if f.row["reviewPriority"] == "estimate" {"estimated "} else {""}, 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
     contact_sheet(&tiles, 3, Some(&title))
 }
 
@@ -941,6 +991,33 @@ fn film(s: &Shown, l: &Level, f: &Found, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_priority_does_not_replace_an_authored_violation_with_rest_change() {
+        let rest = review_rank(false, Some(("overlap", 0.08)), false, 0.08, 0.08, 0.001);
+        let worse = review_rank(false, Some(("overlap", 0.06)), false, 0.06, 0.02, 0.001);
+        let new = review_rank(false, Some(("overlap", 0.03)), false, 0.03, 0., 0.001);
+        let estimate = review_rank(true, Some(("overlap", 0.3)), false, 0.3, 0.05, 0.001);
+        let tiny = review_rank(false, Some(("overlap", 0.0805)), false, 0.0805, 0.08, 0.001);
+        let permitted = review_rank(false, None, true, 0.03, 0., 0.001);
+        assert_eq!(rest.kind, ReviewKind::Existing);
+        assert_eq!(tiny.kind, ReviewKind::Existing);
+        assert_eq!(worse.kind, ReviewKind::NewOrWorsened);
+        assert_eq!(new.kind, ReviewKind::NewOrWorsened);
+        assert!((worse.amount - 0.04).abs() < 1e-12);
+        assert!(worse.amount > new.amount);
+        assert_eq!(estimate.kind, ReviewKind::Estimate);
+        assert_eq!(estimate.worsening, None);
+        assert_eq!(permitted.kind, ReviewKind::AsMeant);
+        assert!(worse.kind.group() < rest.kind.group() && rest.kind.group() < estimate.kind.group());
+        for what in ["too close", "too deep", "does not touch", "goes in"] {
+            let authored = review_rank(false, Some((what, 0.07)), true, 0.08, 0.08, 0.001);
+            assert_eq!(authored.kind, ReviewKind::AuthoredViolation);
+            assert_eq!(authored.amount, 0.07);
+            assert_eq!(authored.worsening, None);
+            assert_eq!(authored.kind.group(), worse.kind.group());
+        }
+    }
 
     #[test]
     fn only_pieces_of_a_row_are_one_part() {

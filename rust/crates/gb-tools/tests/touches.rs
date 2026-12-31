@@ -40,7 +40,10 @@ fn touch(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
     args.extend(more);
     cli(&args)
 }
-fn pair<'a>(report: &'a Value, a: &str, b: &str) -> Option<&'a Value> { report["pairs"].as_array().unwrap().iter().find(|p| p["between"] == json!([a, b])) }
+fn findings(report: &Value) -> impl Iterator<Item = &Value> {
+    report["pairs"].as_array().unwrap().iter().chain(report["estimates"].as_array().into_iter().flatten())
+}
+fn pair<'a>(report: &'a Value, a: &str, b: &str) -> Option<&'a Value> { findings(report).find(|p| p["between"] == json!([a, b])) }
 fn num(v: &Value) -> f64 { v.as_f64().unwrap_or_else(|| panic!("not a number: {v}")) }
 
 /// The triangles of one part at a time, in meters.
@@ -349,7 +352,7 @@ fn a_scan_does_not_leave_out_a_touch_that_is_missing_or_a_space_that_is_too_smal
         let [scan, named] = both(&meant(&r, json!([row])), &names.join(","));
         assert!(scan["asMeant"] == wrong.is_none() && named["asMeant"] == wrong.is_none(), "{row}: {scan}");
         let (one, two) = (pair(&scan, names[0], names[1]).or(pair(&scan, names[1], names[0])), pair(&named, names[0], names[1]).unwrap());
-        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); } None => assert!(one.is_none(), "{scan}") }
+        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); assert_eq!(one["reviewPriority"],"authoredViolation","{one}"); assert!(two.get("reviewPriority").is_none()); } None => assert!(one.is_none(), "{scan}") }
     }
     // Two that share skin can't be measured, so nobody knows.
     let [scan, _] = both(&meant(&r, json!([{"between": ["bone:arm_2_L", "arm_L"], "as": "rest"}])), "arm_L,body");
@@ -373,6 +376,7 @@ fn a_hold_counts_as_a_touch_only_where_it_says_so_of_the_whole_limb() {
     let firm = with(json!({}), json!({}));
     let row = pair(&firm, "arm_L", "body").or(pair(&firm, "body", "arm_L")).unwrap_or_else(|| panic!("{firm}"));
     assert!(firm["asMeant"] == false && row["worst"]["wrong"] == "does not touch", "{row}");
+    assert_eq!(row["reviewPriority"],"authoredViolation","{row}");
     for s in row["spans"].as_array().unwrap() { assert!(num(&s["from"]) >= 0.3 - 1e-6 && num(&s["to"]) <= 0.7 + 1e-6, "only while it is firm: {row}"); }
     for (more, why) in [(json!({"gap": 0.02}), "gap"), (json!({"ramp": 0.3}), "firm"), (json!({"weight": 0.5}), "firm")] {
         let v = with(more, json!({}));
@@ -400,7 +404,7 @@ fn an_overlap_that_was_there_from_the_start_is_wrong_unless_one_was_built_onto_t
     let scan = touch(&file, &["--lod", "all"]).unwrap();
     for lod in 0..3 { for side in ["L", "R"] {
         let row = |a: &str, b: &str| { let of = |n: &str| if n == "body" { n.to_string() } else { format!("{n}_{side}") };
-            scan["pairs"].as_array().unwrap().iter().find(|p| p["lod"] == lod && (p["between"] == json!([of(a), of(b)]) || p["between"] == json!([of(b), of(a)]))).cloned() };
+            findings(&scan).find(|p| p["lod"] == lod && (p["between"] == json!([of(a), of(b)]) || p["between"] == json!([of(b), of(a)]))).cloned() };
         assert!(row("host", "body").is_none(), "it is mounted there: {scan}");
         // How far two balls are into each other, and how deep one that is wholly in another is.
         for (a, b, deep) in [("host", "stray", 0.05 + 0.04 - 0.04f64.hypot(0.05)), ("host", "seed", 0.05)] {
@@ -433,7 +437,7 @@ fn a_thing_that_moves_by_itself_meets_the_body_at_every_level_and_again_with_lik
     let out = dir.join("before");
     let v = touch(&file, &["--lod", "all", "--out", out.to_str().unwrap()]).unwrap();
     assert_eq!(v["lods"].as_array().unwrap().len(), 3, "an object is no level of its own: {}", v["lods"]);
-    let rows: Vec<&Value> = v["pairs"].as_array().unwrap().iter().filter(|p| p["between"] == json!(["body", "ball"])).collect();
+    let rows: Vec<&Value> = findings(&v).filter(|p| p["between"] == json!(["body", "ball"])).collect();
     assert_eq!(rows.len(), 3, "{v}");
     for p in &rows { assert!((num(&p["worst"]["time"]) - 0.5).abs() < 0.02 && num(&p["worst"]["depthM"]) > 0.02 && p["joined"] == false, "{p}"); }
     let again = touch(&file, &["--like", out.join("touch.json").to_str().unwrap()]).unwrap();
@@ -495,10 +499,10 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let count = 40;
     let file = export(&dir, "a.glb", &studs(count));
     let scan = touch(&file, &[]).unwrap();
-    let rows = scan["pairs"].as_array().unwrap();
+    let rows = findings(&scan).count();
     let mut names: Vec<String> = (1..=count).map(|k| format!("stud_{k}")).collect();
     names.extend(["body", "arm_L", "arm_R"].map(String::from));
-    assert_eq!(rows.len() + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
+    assert_eq!(rows + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
     for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
     // Every pair by name, which keeps every moment of each.
     let all: Vec<String> = (0..names.len()).flat_map(|a| (a..names.len()).map(move |b| (a, b))).map(|(a, b)| format!("{},{}", names[a], names[b])).collect();

@@ -81,7 +81,8 @@ fn sub_voxel_clipping_is_reported_once_per_pair() {
         let glb=GlbAsset::load(&std::fs::read(report["glb"].as_str().unwrap()).unwrap()).unwrap();
         assert!(overlap(&glb,None) < -0.01);
         let depth=overlap(&glb,Some(0.5));
-        let events=report["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
+        let saved=common::read_json(std::path::Path::new(report["report"].as_str().unwrap()));
+        let events=saved["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
         println!("kept={kept}, travel={travel}: export overlap {depth}, events={events:?}");
         if travel==0. {assert!(depth<0.&&events.is_empty());continue;}
         assert!((0.005..0.025).contains(&depth),"{depth}");
@@ -91,6 +92,8 @@ fn sub_voxel_clipping_is_reported_once_per_pair() {
         assert_eq!(worst["crosses"],true);
         assert!((0.005..0.025).contains(&worst["depthM"].as_f64().unwrap()),"{worst}");
         assert_eq!(events.len(),1,"{events:?}");
+        assert_eq!(report["diagnostics"]["clipping"]["clips"]["press"]["eventCount"],1);
+        assert!(report["diagnostics"]["clipping"]["clips"]["press"].get("events").is_none());
         let e=&events[0];
         assert_eq!(e["between"],json!(["left","right"]));
         assert!(e["depth"].as_f64().unwrap()>0.&&e["depth"].as_f64().unwrap()<0.025,"{e}");
@@ -117,7 +120,8 @@ fn a_fold_declaration_cannot_excuse_real_sub_voxel_clipping() {
     let path=dir.join("r.json");write_json(&path,&r);
     let out=dir.join("out");
     let report=cli(&["check",path.to_str().unwrap(),"--only","overlap","--dense","--out",out.to_str().unwrap()]).unwrap();
-    let events=report["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
+    let saved=common::read_json(std::path::Path::new(report["report"].as_str().unwrap()));
+    let events=saved["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
     assert_eq!(events.len(),1,"{events:?}");
     assert!(events[0].get("declaration").is_none(),"{events:?}");
     let flag=report["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();

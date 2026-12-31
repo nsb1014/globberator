@@ -361,7 +361,7 @@ fn a_correction_is_a_row_that_can_be_dialled_renamed_and_taken_out() {
         let mut r = next.clone();
         r["motion"]["corrections"][0][path] = bad;
         let p = save(&dir, "bad.json", &r);
-        let said = cli(&["check", p.to_str().unwrap(), "--out", dir.join("check").to_str().unwrap()]).map_or_else(|e| format!("{e:#}"), |v| v.to_string());
+        let said = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", p.to_str().unwrap(), "--out", dir.join("check").to_str().unwrap()]).map_or_else(|e| format!("{e:#}"), |v| v.to_string());
         assert!(said.contains(want), "{path}: {said}");
     }
     let wrong = |more: &[&str]| clear(&file, "fold", more).unwrap_err().to_string();

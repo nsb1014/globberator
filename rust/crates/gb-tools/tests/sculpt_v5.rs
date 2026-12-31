@@ -59,7 +59,8 @@ fn built(dir: &Path, name: &str, r: &Value, extra: &[&str], check: bool) -> (Pat
     let out = dir.join(name);
     let mut args = vec![if check { "check" } else { "build" }, path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--no-anim", "--lods", LODS];
     args.extend_from_slice(extra);
-    let v = cli(&args).unwrap();
+    if check {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
+    let v = if check {common::check_saved(&args).unwrap()} else {cli(&args).unwrap()};
     (out.join("swimmer.glb"), read_json(&out.join("swimmer.report.json")), v)
 }
 

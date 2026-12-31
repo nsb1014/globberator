@@ -75,7 +75,10 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
             .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
     }
     crate::pipeline::validate_texture_padding(&o)?;
-    if let Some(r) = a.num("ao-rays")? { o.ao_rays = r as usize; }
+    if let Some(r) = a.num("ao-rays")? {
+        need(r.is_finite() && r >= 1.0, &format!("--ao-rays needs a finite number at least 1, got {r}"))?;
+        o.ao_rays = r as usize;
+    }
     o.sculpt = match a.get("sculpt") {
         None | Some("bounded") => gb_rig::SculptMode::Bounded,
         Some("dense") => gb_rig::SculptMode::Dense,
@@ -327,6 +330,8 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
         summary["coverage"] = json!(coverage);
     } else { summary["coverage"] = json!("Dense overlap and stretch not run; see selected checks."); }
     summary["coverage"] = json!(crate::support_markers::foot_coverage(summary["coverage"].as_str().unwrap_or(""), &gates));
+    report["coverage"] = summary["coverage"].clone();
+    report["requestedChecks"] = json!(crate::checks::CHECKS.iter().filter(|c| plan.wants(c.name)).map(|c|c.name).collect::<Vec<_>>());
     report["diagnostics"] = diag;
     for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
         if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
@@ -429,30 +434,6 @@ pub(crate) fn without_witnesses(v: &mut Value) {
     }
 }
 
-// The flags are the same clipping events, annotated and sorted worst first.
-// Omit only that duplicate copy from the visible result. If the copies ever
-// diverge, keep the raw events rather than hide something that was measured.
-fn without_duplicate_clipping(out: &mut Value) {
-    let same = {
-        let expected = crate::gates::clipping_flags(&out["diagnostics"]["clipping"]);
-        let flags: Vec<_> = out["flags"].as_array().into_iter().flatten().filter(|f| f["source"] == "clipping").collect();
-        !expected.is_empty() && expected.len() == flags.len() && expected.iter().zip(flags).all(|(e, f)| {
-            e.as_object().is_some_and(|e| e.iter().all(|(k, v)| f.get(k) == Some(v)))
-        })
-    };
-    if !same { return; }
-    if let Some(clips) = out["diagnostics"]["clipping"]["clips"].as_object_mut() {
-        for clip in clips.values_mut() {
-            if let Some(count) = clip["events"].as_array().map(Vec::len).filter(|n| *n > 0) {
-                let row = clip.as_object_mut().unwrap();
-                row.shift_remove("events");
-                row.insert("eventCount".into(), json!(count));
-            }
-        }
-        out["diagnostics"]["clipping"]["findings"] = json!("See flags with source clipping, in worst-first order. All raw events remain in the saved report.");
-    }
-}
-
 /// Keep broad contact review readable without changing the report on disk.
 fn printed_touch(mut report: Value) -> Value {
     const SHOW: usize = 12;
@@ -519,235 +500,6 @@ fn broad_touch_projection_keeps_only_first_twelve_and_counts_all_rows() {
     assert_eq!(printed_touch(named.clone()),named);
 }
 
-/// Keep every nonblocking seam warning, sharing its kind and units. The
-/// worst row stays exact; the other occurrences show bone and value rounded
-/// to four significant digits (and time/frame when those vary). Full source
-/// rows remain in the saved report. Unexpected schemas and all other
-/// warnings and failures are not grouped.
-fn compact_behavior_findings(findings: Vec<&Value>) -> Vec<Value> {
-    let mut grouped: std::collections::BTreeMap<usize,Value> = std::collections::BTreeMap::new();
-    let mut skip=std::collections::BTreeSet::new();
-    for code in ["motion.velocitySeam", "motion.angularVelocitySeam"] {
-        let indices:Vec<_>=findings.iter().enumerate().filter_map(|(i,f)|
-            (f["code"]==code && f["severity"]=="warning" && f["blocking"]==false).then_some(i)).collect();
-        if indices.len()<3 { continue; }
-        let Some(first)=findings[indices[0]].as_object() else { continue; };
-        let allowed=["code","class","blocking","bone","frame","phase","time","value","units","velocityGapLengthsPerCycle",
-            "normalizationLengthM","reference","interiorMean","view","screenDegps","interiorMeanDegps","clip","severity"];
-        if !first.keys().all(|k|allowed.contains(&k.as_str())) ||
-            !indices.iter().all(|&i| findings[i].as_object().is_some_and(|o| o.len()==first.len() && first.keys().all(|k|o.contains_key(k)))
-                && findings[i]["bone"].is_string() && findings[i]["value"].as_f64().is_some_and(f64::is_finite)
-                && findings[i]["units"]==findings[indices[0]]["units"] && findings[i]["clip"]==findings[indices[0]]["clip"]) { continue; }
-        let mut worst=indices.clone();
-        worst.sort_by(|&a,&b| findings[b]["value"].as_f64().unwrap().abs().total_cmp(&findings[a]["value"].as_f64().unwrap().abs()));
-        let most=worst[0];
-        let mut columns=vec!["bone","value"];
-        for key in ["time","frame"] {
-            if indices.iter().any(|&i| findings[i][key]!=findings[most][key]) { columns.push(key); }
-        }
-        let occurrences:Vec<_>=indices.iter().copied().filter(|&i|i!=most).map(|i| {
-            columns.iter().map(|&k| if k=="value" { json!(crate::jsfmt::to_precision(findings[i][k].as_f64().unwrap(),4)) }
-                else { findings[i][k].clone() }).collect::<Vec<_>>()
-        }).collect();
-        grouped.insert(indices[0],json!({"code":code,"severity":"warning","blocking":false,"units":findings[most]["units"],
-            "grouped":true,"count":indices.len(),"worst":findings[most],"occurrenceColumns":columns,"occurrences":occurrences}));
-        skip.extend(indices.iter().skip(1).copied());
-    }
-    findings.into_iter().enumerate().filter_map(|(i,f)| {
-        if skip.contains(&i) { None } else { Some(grouped.remove(&i).unwrap_or_else(||f.clone())) }
-    }).collect()
-}
-
-/// Drop only positive, nonrequested build observations from the console.
-/// Full observations and actual measured diagnostic rows remain in the saved
-/// report. Flags, gates, unmeasured rows and summary coverage are not filtered.
-fn compact_check_observations(out: &mut Value) {
-    let requested=|name:&str| out["checks"][name]["result"].as_str().is_some_and(|r|r!="not run");
-    let ground=requested("ground");
-    let pieces=requested("pieces");
-    let authored_proportions=pieces && out["diagnostics"]["anatomy"]["checks"].as_array().into_iter().flatten().any(|c|c["required"]==true);
-    let rom_warnings:std::collections::BTreeSet<String>=out["flags"].as_array().into_iter().flatten()
-        .filter(|f|f["source"]=="rom" && (f["severity"]=="warning"||f["severity"]=="error"||f["blocking"]==true))
-        .filter_map(|f|f["bone"].as_str().map(str::to_owned)).collect();
-    let mut omitted=serde_json::Map::new();
-    if out["behavior"]["clips"].as_object().into_iter().flat_map(|clips|clips.values())
-        .flat_map(|clip|clip["findings"].as_array().into_iter().flatten()).any(|f|f["grouped"]==true) {
-        omitted.insert("gates.behavior.clips.*.findings".into(),json!("Every seam warning is shown; values in grouped occurrences are rounded to 4 significant digits. Full exact rows and thresholds remain in the saved report."));
-    }
-    if let Some(diag)=out["diagnostics"].as_object_mut() {
-        if !authored_proportions && diag.get("proportions").is_some_and(|v|!v.is_null()) {
-            diag.shift_remove("proportions");
-            omitted.insert("diagnostics.proportions".into(),json!("Full rest measurements in report; also available from anatomy validate RECIPE."));
-        }
-        // ROM has its own check. Keep every warned joint and a few worst
-        // other joints in its already ranked order; the flags stay complete.
-        if let Some(rom)=diag.get_mut("rom") {
-            if let Some(joints)=rom.get_mut("joints").and_then(Value::as_array_mut) {
-                let count=joints.len();
-                let mut other=0;
-                joints.retain(|j| {
-                    if j["bone"].as_str().is_some_and(|b|rom_warnings.contains(b)) { true }
-                    else { other+=1; other<=3 }
-                });
-                let shown=joints.len();
-                if shown<count { omitted.insert("diagnostics.rom.joints".into(),json!({"rows":count,"shown":shown})); }
-            }
-        }
-        if !pieces {
-            // Mount notes and unavailable measurements are still actionable.
-            if let Some(rows)=diag.get_mut("partFits").and_then(Value::as_array_mut) {
-                let count=rows.len();
-                rows.retain(|r| r["spanOfHost"].is_null() || r["notes"].as_array().is_none_or(|n|!n.is_empty()));
-                if rows.len()<count { omitted.insert("diagnostics.partFits".into(),json!({"rows":count,"shown":rows.len()})); }
-            }
-        }
-    }
-    if !ground {
-        if let Some(rows)=out["deformedContacts"].as_array_mut() {
-            let count=rows.len();
-            let mut measured:Vec<_>=rows.iter().enumerate().filter(|(_,r)|r["state"]=="measured")
-                .map(|(i,r)|(i,r["maximumMarkerGapM"].as_f64().unwrap_or(0.))).collect();
-            measured.sort_by(|a,b|b.1.total_cmp(&a.1));
-            let worst:std::collections::BTreeSet<_>=measured.into_iter().take(3).map(|(i,_)|i).collect();
-            let mut i=0;
-            rows.retain(|r| { let keep=r["state"]!="measured" || worst.contains(&i)
-                || r["minimumSurfaceYM"].as_f64().is_some_and(|y|y < -0.003); i+=1; keep });
-            if rows.len()<count { omitted.insert("game.deformedContacts".into(),json!({"rows":count,"shown":rows.len(),"reason":"ground not selected; measured rows in report"})); }
-        }
-    }
-    if !omitted.is_empty() { out["observationsInReport"]=json!(omitted); }
-}
-
-fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
-    let full = &report["gates"]["behavior"];
-    let behavior = if full.is_object() {
-        let clips: serde_json::Map<String, Value> = full["clips"].as_object().into_iter().flatten().map(|(name, clip)| {
-            let ground = &clip["ground"];
-            let findings: Vec<_> = clip["findings"].as_array().into_iter().flatten()
-                .filter(|f| f["blocking"] == true || matches!(f["severity"].as_str(), Some("warning" | "error"))).collect();
-            let mut row = json!({"findings": compact_behavior_findings(findings), "jointLimitStatus": clip["jointLimitStatus"], "sampling": clip["sampling"]});
-            // An absent finding is not proof that the check was applicable.
-            if ground.is_object() {
-                let mut summary = serde_json::Map::new();
-                for key in ["status", "reason", "unmeasuredSupports", "supportNote"] {
-                    if let Some(v) = ground.get(key) { summary.insert(key.into(), v.clone()); }
-                }
-                if let Some(support) = ground["support"].as_object() {
-                    let coverage: serde_json::Map<String, Value> = support.iter()
-                        .filter(|(key, _)| ["status", "reason"].contains(&key.as_str()))
-                        .map(|(key, v)| (key.clone(), v.clone())).collect();
-                    summary.insert("support".into(), json!(coverage));
-                }
-                row["ground"] = json!(summary);
-            }
-            (name.clone(), row)
-        }).collect();
-        let contract: serde_json::Map<String, Value> = full["jointLimitContract"].as_object().into_iter().flatten()
-            .filter(|(key, _)| key.as_str() != "clips").map(|(key, v)| (key.clone(), v.clone())).collect();
-        json!({"clips": clips, "jointLimitContract": contract})
-    } else { Value::Null };
-    let mut out = json!({"validation": build["validation"], "pass": pass, "checks": build["checks"], "gates": gates, "notRun": report["notRun"],
-        "behavior": behavior, "deformedContacts": report["game"]["deformedContacts"],
-        "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": build["coverage"],
-        "connectionCoverage": report["connections"]["coverage"], "buriedCoverage": report["buriedCoverage"],
-        "glb": build["glb"], "report": build["report"]});
-    if let Some(rows) = out["deformedContacts"].as_array_mut() {
-        let before = rows.len();
-        rows.retain(|r| r["state"] != "notApplicable");
-        let skipped = before - rows.len();
-        if skipped > 0 {
-            out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
-        }
-    }
-    compact_check_observations(&mut out);
-    without_duplicate_clipping(&mut out);
-    without_witnesses(&mut out);
-    out
-}
-
-#[cfg(test)]
-#[test]
-fn repeated_seam_warnings_keep_every_occurrence_without_repeating_common_fields() {
-    let seam:Vec<_>=(0..60).map(|i|json!({"code":"motion.velocitySeam","severity":"warning","blocking":false,
-        "clip":"walk","bone":format!("bone_{}",i/2),"frame":60+i%2,"time":1.0,"units":"m/s","value":i as f64+0.512345,
-        "interiorMean":0.1,"reference":null})).collect();
-    let error=json!({"code":"motion.velocitySeam","blocking":true,"severity":"error","bone":"bad","value":100});
-    let warning=json!({"code":"anotherWarning","blocking":false,"severity":"warning","reason":"unmeasured"});
-    let mut refs:Vec<_>=seam.iter().collect();refs.extend([&error,&warning]);
-    let compact=compact_behavior_findings(refs);
-    assert_eq!(compact.len(),3);
-    let group=&compact[0];
-    assert_eq!(group["count"],60);
-    assert_eq!(group["occurrences"].as_array().unwrap().len(),59);
-    assert_eq!(group["occurrenceColumns"],json!(["bone","value","frame"]));
-    for (item,expected) in group["occurrences"].as_array().unwrap().iter().zip(&seam) {
-        assert_eq!(item[0],expected["bone"]);
-        assert_eq!(item[1].as_f64().unwrap(),crate::jsfmt::to_precision(expected["value"].as_f64().unwrap(),4));
-        assert_eq!(item[2],expected["frame"]);
-    }
-    assert_eq!(group["worst"],seam[59]);
-    assert_eq!(compact[1],error);
-    assert_eq!(compact[2],warning);
-    assert!(json!(compact).to_string().len()<json!(seam).to_string().len()/2);
-}
-
-#[cfg(test)]
-#[test]
-fn printed_check_only_omits_clipping_events_duplicated_in_flags() {
-    let collision = |depth| json!({"kind":"collision","depth":depth,"depthOfHeight":depth,"peakTime":0.5});
-    let clipping = json!({"clips":{"walk":{"events":[collision(0.09),collision(0.08)],"frames":11,
-        "exportedReview":{"coverage":[{"scope":"all keys","moments":11}]}},
-        "idle":{"events":[],"frames":7}}});
-    let flags = crate::gates::clipping_flags(&clipping);
-    let report = json!({"diagnostics":{"clipping":clipping,"deformation":{"events":[{"kind":"stretch"}]}},
-        "flags":flags});
-    let copy = report.clone();
-    let shown = printed_check(&report,&json!({"report":"saved.report.json"}),json!([]),Value::Null);
-    assert_eq!(shown["flags"],report["flags"]);
-    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["eventCount"],2);
-    assert!(shown["diagnostics"]["clipping"]["clips"]["walk"].get("events").is_none());
-    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["frames"],11);
-    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"],report["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"]);
-    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["idle"]["events"],json!([]));
-    assert_eq!(shown["diagnostics"]["deformation"],report["diagnostics"]["deformation"]);
-    assert_eq!(report,copy);
-    // If a future caller has an event with no matching flag, retain all events.
-    let mut not_duplicated = report;
-    not_duplicated["flags"].as_array_mut().unwrap().pop();
-    let shown = printed_check(&not_duplicated,&Value::Null,json!([]),Value::Null);
-    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["events"],not_duplicated["diagnostics"]["clipping"]["clips"]["walk"]["events"]);
-}
-
-#[cfg(test)]
-#[test]
-fn printed_check_retains_findings_and_unmeasured_status_without_mutating_report() {
-    let warning = json!({"severity":"warning","blocking":false,"clip":"walk","foot":"paw_L","time":0.5,"value":0.1});
-    let error = json!({"severity":"error","blocking":true,"clip":"walk","bone":"hip","time":1.0,"reason":"limit"});
-    let info = json!({"severity":"info","clip":"walk","bone":"hip","time":0.3});
-    let unavailable = json!({"state":"unavailable","limb":"paw_L","lod":0,"reason":"insufficientLodSupport"});
-    let skipped = json!({"state":"notApplicable","limb":"paw_R","lod":0,"reason":"noGroundedSamples"});
-    let report = json!({"gates":{"behavior":{"jointLimitContract":{"status":"partial","sourceMatch":false,
-        "sourceMismatchReason":"mismatch","clips":{"walk":{"rows":[error.clone(),info.clone()]}}},
-        "clips":{"walk":{"findings":[warning.clone(),error.clone(),info],"jointLimitStatus":"partial",
-            "sampling":{"keysBetweenSamples":1},"ground":{"status":"partial","unmeasuredSupports":[{"key":"paw_R"}],
-            "supportNote":"unmeasured","support":{"status":"unavailable","reason":"missing markers","samples":[1,2,3]}}}}}},
-        "game":{"deformedContacts":[unavailable.clone(),skipped]}});
-    let original = report.clone();
-    let shown = printed_check(&report,&json!({"report":"full.report.json"}),json!([]),json!(false));
-    assert_eq!(shown["behavior"]["clips"]["walk"]["findings"],json!([warning,error]));
-    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["status"],"partial");
-    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["support"]["reason"],"missing markers");
-    assert_eq!(shown["behavior"]["clips"]["walk"]["ground"]["unmeasuredSupports"],json!([{"key":"paw_R"}]));
-    assert_eq!(shown["behavior"]["clips"]["walk"]["sampling"]["keysBetweenSamples"],1);
-    assert_eq!(shown["behavior"]["jointLimitContract"]["sourceMatch"],false);
-    assert_eq!(shown["behavior"]["jointLimitContract"]["sourceMismatchReason"],"mismatch");
-    assert_eq!(shown["deformedContacts"],json!([unavailable]));
-    assert_eq!(shown["deformedContactsNotApplicable"]["rows"],1);
-    assert_eq!(shown["report"],"full.report.json");
-    assert_eq!(report,original);
-    assert!(printed_check(&Value::Null,&Value::Null,json!([]),Value::Null)["behavior"].is_null());
-}
-
 fn source(a: &Args, with_clips: bool) -> Result<Source> {
     match a.get("glb") {
         Some(g) => {
@@ -777,7 +529,8 @@ pub fn dispatch(argv: &[String]) -> Result<Value> {
 fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
     let first = a.pos.first().cloned();
     match cmd {
-        "build" | "check" => first,
+        "build" => first,
+        "check" if a.get("glb").is_none() && (a.flag("list") || a.get("only").is_some() || a.get("against").is_some() || a.get("references").is_some()) => first,
         "render" if a.get("glb").is_none() => first,
         "describe" if a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") && !a.flag("examples") => first.or_else(|| a.get("motion").map(String::from)),
         "rig" if a.pos.first().map(String::as_str) == Some("resolve") => a.pos.get(1).cloned(),
@@ -1419,54 +1172,81 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "check" if a.get("glb").is_some() => {
             need(a.pos.is_empty(), "check takes RECIPE.json or --glb FILE.glb, not both")?;
-            for k in ["against", "references", "texture-padding"] { need(a.get(k).is_none(), &format!("--{k} needs a recipe check, not --glb"))?; }
-            let glb = Path::new(a.get("glb").unwrap());
-            let mut v = crate::check_file::check(glb, &a.list("clips").unwrap_or_default())?;
-            if let Some(out) = a.get("out") {
-                gb_core::file_access::create_dir_all(out)?;
-                let stem = glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_owned();
-                let leaf = crate::portable_name::names(&[stem], ".check.json", 255).remove(0);
-                let at = Path::new(out).join(leaf);
-                gb_core::file_access::write_data(&at, serde_json::to_string_pretty(&v)?)?;
-                v["report"] = json!(at.display().to_string());
+            for k in ["against", "references", "fresh", "no-anim", "root-motion", "dense", "lods", "texture", "texture-padding", "voxel", "smoothing", "sculpt", "ao-rays", "name", "textures"] {
+                need(a.get(k).is_none() && !a.flag(k), &format!("--{k} needs a recipe check, not --glb"))?;
             }
-            Ok(v)
+            if a.flag("list") || a.get("only").is_none() {
+                need(a.get("only").is_none() && a.get("out").is_none() && a.get("clips").is_none(), "choose checks with --only NAME,... or --only all; --list is discovery only")?;
+                return Ok(crate::checks::discovery(true));
+            }
+            let selected=crate::checks::explicit(a.list("only").unwrap_or_default(),true)?;
+            need(a.get("clips").is_none() || selected.iter().any(|n|n=="clips"), "--clips declares required clip names; select the clips check")?;
+            let glb = Path::new(a.get("glb").unwrap());
+            let mut v = crate::check_file::check_selected(glb, &a.list("clips").unwrap_or_default(), &selected.iter().map(String::as_str).collect::<Vec<_>>())?;
+            let scratch = if a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
+            let out = a.get("out").map(PathBuf::from).unwrap_or_else(||scratch.as_ref().unwrap().path().to_path_buf());
+            gb_core::file_access::create_dir_all(&out)?;
+            let stem = glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_owned();
+            let leaf = crate::portable_name::names(&[stem], ".check.json", 255).remove(0);
+            let at = out.join(leaf);
+            v["report"] = json!(at.display().to_string());
+            gb_core::file_access::write_data(&at, crate::jsfmt::pretty(&v) + "\n")?;
+            let printed=crate::check_summary::file(&v);
+            if let Some(scratch)=scratch { scratch.persist(); }
+            Ok(printed)
         }
-        "check" if a.pos.is_empty() && a.flag("list") => {
-            need(a.get("texture-padding").is_none(), "--texture-padding needs a recipe check, not a check list")?;
-            Ok(crate::checks::list())
-        },
-        "check" if a.get("list").is_some() => bail!("write check RECIPE.json --list, with the recipe first"),
         "check" if a.flag("list") => {
-            // What is already known about this version, without checking it.
-            need(a.pos.len() == 1, "check --list takes one RECIPE.json, or nothing")?;
-            let scratch = gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir())?;
-            let mut opts = build_options(&a)?;
-            opts.checks = crate::checks::Plan::of(None, false)?.looking();
-            let v = write_build(&Recipe::load(Path::new(&a.pos[0]))?, &opts, scratch.path(), None, true, false)?;
-            Ok(json!({"checks": v["checks"]}))
+            need(a.get("only").is_none() && a.get("against").is_none() && a.get("references").is_none() && !a.flag("fresh"), "--list does not run selected checks or comparisons")?;
+            if a.pos.is_empty() {
+                need(a.kv.is_empty() && a.flags.iter().all(|s|s=="list"), "check --list with no recipe only lists check names")?;
+                return Ok(crate::checks::discovery(false));
+            }
+            // An explicitly requested recipe cache-status lookup: make the
+            // temporary export, but never work out missing diagnostic results.
+            need(a.pos.len()==1, "check --list takes one RECIPE.json, or nothing")?;
+            let scratch=gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir())?;
+            let mut opts=build_options(&a)?;
+            opts.checks=crate::checks::Plan::of(None,false)?.looking();
+            let v=write_build(&Recipe::load(Path::new(&a.pos[0]))?,&opts,scratch.path(),None,true,false)?;
+            Ok(json!({"checks":v["checks"]}))
+        }
+        "check" if a.get("only").is_none() && a.get("against").is_none() && a.get("references").is_none() => {
+            // No check names, no opening the file, building, or inspecting its cache.
+            need(a.pos.len()<=1 && a.kv.is_empty() && a.flags.is_empty(), "choose checks with --only NAME,... or --only all before supplying build/check options")?;
+            Ok(crate::checks::discovery(false))
         }
         "build" | "check" => {
             need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
+            let checking=cmd=="check" || a.flag("check");
+            need(a.get("only").is_none() || cmd=="check", "--only works with check")?;
+            let names=a.list("only").map(|names|crate::checks::explicit(names,false)).transpose()?;
+            need(!a.flag("fresh") || names.is_some() || a.get("against").is_some(), "--fresh needs explicitly selected diagnostics or --against")?;
+            if a.get("against").is_some() && names.is_some() {
+                need(a.list("only").is_some_and(|v|v.len()==1 && v[0]=="all"), "--against compares whole checks; choose a subset without --against, omit --only or request --only all")?;
+            }
+            need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
             let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
             let out = match (a.get("out"), &scratch) { (Some(o), _) => PathBuf::from(o), (None, Some(dir)) => dir.path().to_path_buf(), _ => bail!("build needs --out DIR") };
             let result = (|| -> Result<Value> {
                 let recipe = Recipe::load(Path::new(&a.pos[0]))?;
                 let mut opts = build_options(&a)?;
-                let checking = cmd == "check" || a.flag("check");
-                need(!a.flag("only"), "--only needs the names of checks; check --list shows them")?;
-                need(a.get("only").is_none() || checking && a.get("against").is_none(), "--only works with check, and without --against, which compares whole checks")?;
-                opts.checks = if checking { crate::checks::Plan::of(a.list("only"), a.flag("fresh"))? } else { crate::checks::Plan::none() };
-                need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
+                opts.checks = if checking {
+                    if cmd=="check" && names.is_none() && a.get("against").is_none() { crate::checks::Plan::none() }
+                    else { crate::checks::Plan::of(names, a.flag("fresh"))? }
+                } else { crate::checks::Plan::none() };
                 // Read first: the earlier check may be in the folder this one writes to.
                 let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
                 let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
                 if cmd == "check" {
-                    let report: Value = read_json(v["report"].as_str().unwrap())?;
+                    let mut report: Value = read_json(v["report"].as_str().unwrap())?;
+                    let report_path=Path::new(v["report"].as_str().unwrap());
                     if let Some(earlier) = &earlier {
                         let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
-                        let mut printed = json!({"pass": report["gates"]["pass"], "checks": v["checks"], "changes": changes, "failures": crate::delta::failures(&report), "coverage": v["coverage"], "glb": v["glb"], "report": v["report"]});
-                        without_witnesses(&mut printed);
+                        report["changes"]=changes;
+                        report["failures"]=json!(crate::delta::failures(&report));
+                        gb_core::file_access::write_data(report_path,crate::jsfmt::pretty(&report)+"\n")?;
+                        let mut printed=crate::check_summary::recipe(&report,&v);
+                        printed["changes"]=crate::check_summary::changes(&report["changes"]);
                         return Ok(printed);
                     }
                     if let Some(lock) = a.get("references") {
@@ -1483,11 +1263,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         gates.push(crate::reference::gate(&c));
                         // Null when nothing failed but not every check ran.
                         let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
-                        let mut printed = printed_check(&report, &v, json!(gates), pass);
-                        printed["reference"] = json!({"report": c["report"], "findings": c["findings"]});
+                        report["gates"]["gates"]=json!(gates);
+                        report["gates"]["pass"]=pass;
+                        report["reference"]=json!({"report":c["report"],"findings":c["findings"],"checks":c["checks"]});
+                        gb_core::file_access::write_data(report_path,crate::jsfmt::pretty(&report)+"\n")?;
+                        let mut printed=crate::check_summary::recipe(&report,&v);
+                        printed["reference"]=c["report"].clone();
                         return Ok(printed);
                     }
-                    return Ok(printed_check(&report, &v, report["gates"]["gates"].clone(), report["gates"]["pass"].clone()));
+                    return Ok(crate::check_summary::recipe(&report,&v));
                 }
                 Ok(v)
             })();

@@ -3,6 +3,8 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[path = "../../gb-tools/tests/common/check_evidence.rs"]
+mod evidence;
 
 struct Project(PathBuf);
 impl Drop for Project { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
@@ -19,8 +21,14 @@ impl Project {
         if o.status.success() { Ok(serde_json::from_slice(&o.stdout).unwrap()) } else { Err(String::from_utf8_lossy(&o.stderr).into()) }
     }
     fn check(&self, args: &[&str]) -> Value {
-        let all = [&["check", "r.json", "--lods", "600,300", "--texture", "64"], args].concat();
-        self.run(&all).unwrap_or_else(|e| panic!("{all:?}: {e}"))
+        let mut all = [&["check", "r.json", "--lods", "600,300", "--texture", "64"], args].concat();
+        if !args.contains(&"--only") && !args.contains(&"--list") && !args.contains(&"--against") {
+            // These pre-existing full-check fixtures mean the former six
+            // ordinary checks; rebuild has its own independent test.
+            all.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);
+        }
+        let result=self.run(&all).unwrap_or_else(|e| panic!("{all:?}: {e}"));
+        if args.contains(&"--list"){result}else{evidence::read_check(&self.0,&result)}
     }
     /// A trunk that nods and sways, `thick` at one end.
     fn write(&self, nod: f64, thick: f64) {
@@ -135,8 +143,9 @@ fn building_twice_is_only_on_request_and_never_remembered() {
         assert_eq!((v["checks"]["rebuild"]["result"].clone(), reused(&v, "rebuild")), (json!("passed"), "none".into()), "{v}");
     }
     let listed = p.run(&["check", "--list"]).unwrap();
-    assert_eq!((&listed["bend"]["default"], &listed["rebuild"]["default"]), (&json!(true), &json!(false)));
-    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "--only needs a value (a,b)"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
+    assert!(listed["checks"]["bend"].is_string() && listed["checks"]["rebuild"].is_string(), "{listed}");
+    assert!(listed.get("report").is_none(), "{listed}");
+    for (args, says) in [(vec!["--only", "bends"], "choose from clips"), (vec!["--only"], "--only needs a value (a,b|all)"), (vec!["--only", "bend", "--against", "a"], "without --against")] {
         let e = p.run(&[&["check", "r.json"], &args[..]].concat()).unwrap_err();
         assert!(e.contains(says), "{args:?}: {e}");
     }
@@ -317,7 +326,8 @@ fn simultaneous_checks_have_separate_outputs_and_share_results() {
         let args = [&["check", "r.json", "--lods", "600,300", "--texture", "64"], extra].concat();
         let out = run(&args);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+        let reply:Value=serde_json::from_slice(&out.stdout).unwrap();
+        if extra.contains(&"--list"){reply}else{evidence::read_check(&p.0,&reply)}
     };
     let (a, b) = std::thread::scope(|s| {
         let a = s.spawn(|| check(&["--only", "clips", "--fresh"]));
@@ -352,7 +362,7 @@ fn simultaneous_checks_have_separate_outputs_and_share_results() {
     assert_eq!(found(&glb(&c).with_extension("report.json")), found(&a_glb.with_extension("report.json")));
     assert_eq!(reused(&check(&["--list"]), "clips"), "1 of 1");
     // A failed invocation leaves the caller's prior outputs alone.
-    assert!(!run(&["check", "missing.json"]).status.success());
+    assert!(!run(&["check", "missing.json", "--only", "clips"]).status.success());
     assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 4);
     assert_eq!(std::fs::read(previous.join("note")).unwrap(), b"previous");
 }

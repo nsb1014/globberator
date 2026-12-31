@@ -217,7 +217,7 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     assert_eq!(m["clips"]["swim"]["faults"], json!([]), "{m}");
     // The connections report names the web, and only the web.
     assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]), "{}", report["connections"]);
-    let check = cli(&["check", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
+    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
     assert_eq!(check["pass"], false, "{check}");
     assert!(check.to_string().contains("membrane"), "{check}");
 }
@@ -313,7 +313,7 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
         eprintln!("evidence: membrane {} pulled off: rootGap {gap} at {} t={t} (allowed {})", m["name"], f["anchor"], f["allowed"]);
     }
     assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]));
-    let check = cli(&["check", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
+    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
     let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "membranes").unwrap();
     assert_eq!(gate["pass"], false, "{gate}");
 }

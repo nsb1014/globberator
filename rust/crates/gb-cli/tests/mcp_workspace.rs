@@ -229,8 +229,10 @@ fn simultaneous_servers_keep_separate_check_outputs() {
     assert!(a_glb.starts_with(&scratch));
     assert!(b_glb.starts_with(&scratch));
     assert_eq!(fs::read(&a_glb).unwrap(), fs::read(&b_glb).unwrap());
-    assert_eq!(a["checks"]["clips"]["result"], b["checks"]["clips"]["result"]);
-    assert_eq!(a["gates"], b["gates"]);
+    let read = |v:&Value| serde_json::from_slice::<Value>(&fs::read(p.join(v["report"].as_str().unwrap())).unwrap()).unwrap();
+    let (a_report,b_report)=(read(&a),read(&b));
+    assert_eq!(a_report["checks"]["clips"]["result"], b_report["checks"]["clips"]["result"]);
+    assert_eq!(a_report["gates"], b_report["gates"]);
     let cache = p.join(".globberator/checks");
     assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
     let mut list = args.clone();
@@ -246,7 +248,7 @@ fn simultaneous_servers_keep_separate_check_outputs() {
     let mut ordinary_args = args;
     ordinary_args.as_object_mut().unwrap().remove("fresh");
     let ordinary = data(&first.ok("check", ordinary_args));
-    assert!(ordinary["checks"]["clips"]["reused"].is_null());
+    assert!(read(&ordinary)["checks"]["clips"]["reused"].is_null());
     assert_eq!(fs::read(file(&ordinary)).unwrap(), fs::read(&a_glb).unwrap());
     assert_eq!(data(&second.ok("check", list))["checks"]["clips"]["reused"], "1 of 1");
     assert_eq!(fs::read_dir(p.join(".globberator/tmp")).unwrap().count(), 3);
@@ -440,4 +442,252 @@ fn audit_on_export_with_recipe_matches_cli_through_mcp() {
     assert_eq!(cli,mcp);
     assert!(cli["recipeRig"].is_null(),"verified matching native bind: {cli}");
     assert!(cli["clips"][0]["samples"].as_u64().unwrap()>cli["clips"][0]["keys"].as_u64().unwrap());
+}
+
+
+// Native CLI and MCP use the same public table. Keep these integration
+// cases on the real installed binary rather than testing an isolated parser.
+fn run_cli(p:&Path,args:&[&str])->std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_globberator")).current_dir(p)
+        .env_remove("GLOBBERATOR_PROJECT").env_remove("GLOBBERATOR_READ_ROOTS").args(args).output().unwrap()
+}
+fn cli_ok(p:&Path,args:&[&str])->Value {
+    let out=run_cli(p,args);
+    assert!(out.status.success(),"{args:?}: {}",String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+fn cli_error(p:&Path,args:&[&str])->String {
+    let out=run_cli(p,args);
+    assert!(!out.status.success(),"{args:?}: {}",String::from_utf8_lossy(&out.stdout));
+    String::from_utf8(out.stderr).unwrap()
+}
+fn mcp_error(s:&mut Server,tool:&str,args:Value)->String {
+    let v=s.call(tool,args);
+    assert_eq!(v["isError"],true,"{tool}: {v}");
+    v["content"][0]["text"].as_str().unwrap().to_owned()
+}
+fn exact_report(p:&Path,v:&Value)->Value {
+    serde_json::from_slice(&fs::read(p.join(v["report"].as_str().unwrap())).unwrap()).unwrap()
+}
+
+#[test]
+fn camera_typos_are_refused_before_cli_or_mcp_output() {
+    let d=Folders::new("camera-lookup");let p=d.project();
+    recipe(&p.join("model.json"));
+    let mut s=Server::run(&p,&[],None);
+    for (cmd,flag,out) in [("render","--views","bad-render"),("video","--view","bad-video.mp4")] {
+        let err=cli_error(&p,&[cmd,"model.json",flag,"sidee","--out",out]);
+        let msg:Value=serde_json::from_str(&err).unwrap();
+        let text=msg["error"].as_str().unwrap();
+        assert!(text.contains(&format!("unknown {cmd} view"))&&text.contains("sidee"),"{text}");
+        let mut args=json!({"recipe":"model.json","out":out});
+        args[flag.trim_start_matches("--")]=json!("sidee");
+        let mcp=mcp_error(&mut s,cmd,args);
+        for view in ["side","front","three_quarter","top","bottom","rear","head","paw","paw_side","low_side","part:UID","joint:BONE"] {
+            assert!(text.contains(view)&&mcp.contains(view),"{cmd}: {text}; {mcp}");
+        }
+        assert!(mcp.contains(&format!("unknown {cmd} view"))&&mcp.contains("sidee"),"{mcp}");
+        assert!(!p.join(out).exists(),"{cmd} created output on refusal");
+    }
+    // Multiple views are checked before any first picture is saved.
+    let err=cli_error(&p,&["render","model.json","--views","side,sidee","--out","mixed"]);
+    assert!(err.contains("sidee"));assert!(!p.join("mixed").exists());
+    let help=run_cli(&p,&["help"]);
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("top bottom rear"));
+    let bottom=cli_ok(&p,&["render","model.json","--views","bottom","--size","160x120","--out","bottom"]);
+    assert_eq!(bottom["files"].as_array().unwrap().len(),1);
+    assert!(p.join(bottom["files"][0].as_str().unwrap()).is_file());
+}
+
+#[test]
+fn scene_actions_require_their_actual_arguments_and_ao_rays_stays_private() {
+    let d=Folders::new("required-lookup");let p=d.project();
+    recipe(&p.join("model.json"));
+    let mut s=Server::run(&p,&[],None);
+    // The MCP schema's action-specific requirement text comes from the same
+    // table as CLI help; verify it on the actual stdio protocol.
+    s.count+=1;
+    writeln!(s.input,"{}",json!({"jsonrpc":"2.0","id":s.count,"method":"tools/list","params":{}})).unwrap();
+    s.input.flush().unwrap();
+    let mut line=String::new();
+    assert!(s.output.read_line(&mut line).unwrap()>0);
+    let reply:Value=serde_json::from_str(&line).unwrap();
+    let motion=reply["result"]["tools"].as_array().unwrap().iter().find(|t|t["name"]=="motion").unwrap();
+    let needs=motion["inputSchema"]["properties"]["action"]["description"].as_str().unwrap();
+    assert!(needs.contains("scene-query needs recipe, clip, object, face, point, time"),"{needs}");
+    assert!(needs.contains("scene-audit needs glb, recipe, clip"),"{needs}");
+    let help=run_cli(&p,&["help","motion","scene-query"]);
+    assert!(help.status.success());
+    let help=String::from_utf8_lossy(&help.stdout);
+    for required in ["--clip NAME","--object ID","--face FACE","--point U,V","--time SEC"] {
+        assert!(help.lines().any(|l|l.contains(required)&&l.contains("(needed)")),"{required}: {help}");
+    }
+    let required=[("clip","walk"),("object","deck"),("face","+y"),("point","0,0"),("time","0")];
+    for (missing,_) in required {
+        let mut args=vec!["motion","scene-query","model.json"];
+        let mut map=json!({"action":"scene-query","recipe":"model.json"});
+        let flags=["--clip","--object","--face","--point","--time"];
+        for ((key,value),flag) in required.iter().zip(flags) {
+            if *key!=missing {args.extend([flag,*value]);map[*key]=if *key=="time"{json!(0)}else{json!(*value)};}
+        }
+        let err=cli_error(&p,&args);
+        assert!(err.contains("motion scene-query needs")&&err.contains(&format!("--{missing}")),"{err}");
+        let err=mcp_error(&mut s,"motion",map);
+        assert!(err.contains("scene-query")&&err.contains(missing),"{err}");
+    }
+    // A real, valid GLB is reused below. Missing flags must be named before
+    // attempting scene or GLB processing, including output creation.
+    let built=cli_ok(&p,&["build","model.json","--lods","600,300","--texture","64","--no-anim","--ao-rays","1","--out","valid"]);
+    let glb=built["glb"].as_str().unwrap();
+    let help=run_cli(&p,&["help","motion","scene-audit"]);
+    assert!(help.status.success());
+    let help=String::from_utf8_lossy(&help.stdout);
+    for required in ["--recipe RECIPE","--clip NAME"] {
+        assert!(help.lines().any(|l|l.contains(required)&&l.contains("(needed)")),"{required}: {help}");
+    }
+    for (args,map,missing) in [
+        (vec!["motion","scene-audit",glb,"--clip","walk","--out","bad-audit.json"],json!({"action":"scene-audit","glb":glb,"clip":"walk","out":"bad-audit.json"}),"recipe"),
+        (vec!["motion","scene-audit",glb,"--recipe","model.json","--out","bad-audit.json"],json!({"action":"scene-audit","glb":glb,"recipe":"model.json","out":"bad-audit.json"}),"clip")
+    ] {
+        let err=cli_error(&p,&args);
+        assert!(err.contains("scene-audit needs")&&err.contains(&format!("--{missing}")),"{err}");
+        let err=mcp_error(&mut s,"motion",map);
+        assert!(err.contains("scene-audit")&&err.contains(missing),"{err}");
+        assert!(!p.join("bad-audit.json").exists());
+    }
+    for (cmd,extra) in [("build",vec![]),("check",vec!["--only","pieces"]),("keep",vec![])] {
+        let mut args=vec![cmd,"model.json","--ao-rays","0","--out","invalid-ao"];args.extend(extra);
+        let err=cli_error(&p,&args);
+        assert!(err.contains("--ao-rays")&&err.contains("at least 1"),"{err}");
+        assert!(!p.join("invalid-ao").exists());
+    }
+    // The legacy positive CLI value is still accepted but not an MCP knob.
+    let err=mcp_error(&mut s,"build",json!({"recipe":"model.json","ao_rays":1,"dense":true,"out":"mcp-ao"}));
+    assert!(err.contains("ao_rays"),"{err}");assert!(!p.join("mcp-ao").exists());
+    let help=run_cli(&p,&["help","build"]);
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("--ao-rays"));
+}
+
+#[test]
+fn check_discovery_runs_nothing_and_explicit_all_preserves_full_saved_measurements() {
+    let d=Folders::new("check-discovery");let p=d.project();
+    recipe(&p.join("model.json"));
+    let mut s=Server::run(&p,&[],None);
+    let verify_discovery=|v:&Value| {
+        for name in ["clips","ground","pieces","overlap","stretch","bend","rebuild"] {
+            assert!(v["checks"][name].as_str().is_some_and(|q|!q.is_empty()),"{name}: {v}");
+        }
+        assert!(v.get("report").is_none()&&v.get("glb").is_none()&&v.get("findings").is_none(),"{v}");
+    };
+    for args in [vec!["check"],vec!["check","model.json"],vec!["check","--list"]] {
+        verify_discovery(&cli_ok(&p,&args));
+    }
+    verify_discovery(&data(&s.ok("check",json!({"recipe":"model.json"}))));
+    // Build/output options cannot be mistaken for an actual selection.
+    let err=cli_error(&p,&["check","model.json","--out","should-not-exist"]);
+    assert!(err.contains("--only"),"{err}");
+    let err=mcp_error(&mut s,"check",json!({"recipe":"model.json","out":"should-not-exist"}));
+    assert!(err.contains("--only"),"{err}");
+    assert!(!p.join("should-not-exist").exists());
+    assert!(!p.join(".globberator/checks").exists(),"discovery populated the check cache");
+    // Use the actual binary, not a simulated report or direct Plan.
+    let one=cli_ok(&p,&["check","model.json","--only","ground","--dense","--no-anim","--out","one"]);
+    let one_saved=exact_report(&p,&one);
+    assert_eq!(one["pass"],Value::Null);
+    assert_ne!(one_saved["checks"]["ground"]["result"],"not run");
+    for name in ["clips","pieces","overlap","stretch","bend","rebuild"] {
+        assert_eq!(one_saved["checks"][name]["result"],"not run","{one_saved}");
+    }
+    assert!(one.get("gates").is_none()&&one.get("diagnostics").is_none());
+    let all=cli_ok(&p,&["check","model.json","--only","all","--dense","--no-anim","--fresh","--out","all"]);
+    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch,bend,rebuild","--dense","--no-anim","--fresh","--out","named"]);
+    let (all_saved,named_saved)=(exact_report(&p,&all),exact_report(&p,&named));
+    assert_eq!(all["pass"],true,"{all}");
+    assert_eq!(all["pass"],named["pass"]);
+    for name in ["clips","ground","pieces","overlap","stretch","bend","rebuild"] {
+        assert_ne!(all_saved["checks"][name]["result"],"not run");
+        assert_eq!(all_saved["checks"][name]["result"],named_saved["checks"][name]["result"]);
+    }
+    assert_eq!(all_saved["gates"],named_saved["gates"]);
+    fn without_timing(v:&Value)->Value{
+        let mut v=v.clone();
+        match &mut v {
+            Value::Object(m)=>{m.retain(|k,_|!["seconds","timings","timingsMs"].contains(&k.as_str()));
+                for x in m.values_mut(){*x=without_timing(x);}},
+            Value::Array(a)=>for x in a {*x=without_timing(x);},
+            _=>{}
+        }
+        v
+    }
+    assert_eq!(without_timing(&all_saved["diagnostics"]),without_timing(&named_saved["diagnostics"]));
+    assert_eq!(all_saved["flags"],named_saved["flags"]);
+    // No copies of successful gate/observation rows in a passing reply;
+    // its complete saved report remains independently readable.
+    for key in ["gates","flags","diagnostics","behavior","notRun"] {assert!(all.get(key).is_none(),"{all}");}
+    assert!(all["findings"].as_array().is_none_or(|a|a.is_empty()),"{all}");
+    assert!(serde_json::to_string(&all).unwrap().len()<1000,"{all}");
+}
+
+#[test]
+fn external_glb_checks_only_run_supported_explicit_selections() {
+    let d=Folders::new("check-external-select");let p=d.project();
+    let mut walker:Value=serde_json::from_str(include_str!("../../gb-tools/tests/fixtures/bodies/walker.json")).unwrap();
+    walker["clay"]["voxel"]=json!(0.024);
+    walker["motion"]=json!({"fps":12,"include":["stand"],"clips":{"stand":{"from":"rest","length":1,"loop":true,"ground":true,"tracks":{}}}});
+    walker["expectations"]["clips"]=json!(["stand"]);
+    fs::write(p.join("model.json"),walker.to_string()).unwrap();
+    let built=cli_ok(&p,&["build","model.json","--dense","--out","built"]);
+    let glb=built["glb"].as_str().unwrap();
+    let before=fs::read(p.join(glb)).unwrap();
+    let mut s=Server::run(&p,&[],None);
+    let discovery=|v:&Value| {
+        let checks=v["checks"].as_object().unwrap();
+        assert_eq!(checks.len(),3,"{v}");
+        for name in ["clips","ground","pieces"] {assert!(checks[name].as_str().is_some_and(|q|!q.is_empty()),"{v}");}
+        assert!(v.get("report").is_none()&&v.get("glb").is_none(),"{v}");
+    };
+    discovery(&cli_ok(&p,&["check","--glb",glb]));
+    discovery(&cli_ok(&p,&["check","--glb",glb,"--list"]));
+    discovery(&data(&s.ok("check",json!({"glb":glb}))));
+    let err=cli_error(&p,&["check","--glb",glb,"--out","discovery"]);
+    assert!(err.contains("--only"),"{err}");
+    let err=mcp_error(&mut s,"check",json!({"glb":glb,"out":"discovery"}));
+    assert!(err.contains("--only"),"{err}");
+    assert!(!p.join("discovery").exists());
+    let selected=cli_ok(&p,&["check","--glb",glb,"--only","ground","--out","ground"]);
+    let from_mcp=data(&s.ok("check",json!({"glb":glb,"only":"ground","out":"mcp-ground"})));
+    let (only,mcp)=(exact_report(&p,&selected),exact_report(&p,&from_mcp));
+    let gates=|r:&Value|r["gates"].as_array().unwrap().iter().map(|g|g["gate"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let ground_gates=gates(&only);
+    let measured=only["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="planted feet neither slide nor sink").expect("actual ground gate");
+    assert!(measured["detail"]["clips"]["stand"].is_object(),"{measured}");
+    assert!(!ground_gates.iter().any(|g|g=="clips exist and loop endpoints match"),"{only}");
+    assert_eq!(ground_gates,gates(&mcp));
+    let all=cli_ok(&p,&["check","--glb",glb,"--only","all","--out","all"]);
+    let all=exact_report(&p,&all);
+    assert!(gates(&all).iter().any(|g|g=="clips exist and loop endpoints match"),"{all}");
+    assert!(gates(&all).iter().all(|g|g!="deterministic build"),"{all}");
+    for g in ground_gates {assert!(gates(&all).contains(&g),"{g}: {all}");}
+    for unsupported in ["nonsense","overlap","stretch","bend","rebuild"] {
+        let err=cli_error(&p,&["check","--glb",glb,"--only",unsupported,"--out","refused"]);
+        assert!(err.contains(unsupported),"{err}");
+        for name in ["clips","ground","pieces"] {assert!(err.contains(name),"{err}");}
+        let err=mcp_error(&mut s,"check",json!({"glb":glb,"only":unsupported,"out":"refused"}));
+        assert!(err.contains(unsupported)&&err.contains("ground"),"{err}");
+        assert!(!p.join("refused").exists());
+    }
+    for extra in [vec!["--fresh"],vec!["--texture","64"],vec!["--lods","600"],vec!["--sculpt","bounded"],vec!["--voxel",".02"],vec!["--dense"],vec!["--no-anim"],vec!["--ao-rays","1"]] {
+        let mut args=vec!["check","--glb",glb,"--only","ground","--out","refused"];
+        args.extend(extra.iter().copied());
+        let err=cli_error(&p,&args);
+        assert!(err.contains(extra[0]),"{err}");
+        assert!(!p.join("refused").exists());
+    }
+    for (key,value) in [("fresh",json!(true)),("texture",json!(64)),("lods",json!("600")),("sculpt",json!("bounded"))] {
+        let mut args=json!({"glb":glb,"only":"ground","out":"refused"});args[key]=value;
+        let err=mcp_error(&mut s,"check",args);
+        assert!(err.contains(key),"{err}");assert!(!p.join("refused").exists());
+    }
+    assert_eq!(fs::read(p.join(glb)).unwrap(),before,"checks must never edit the source GLB");
 }

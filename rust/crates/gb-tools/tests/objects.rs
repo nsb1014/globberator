@@ -37,7 +37,7 @@ fn pieces(r: &Value, name: &str) -> Value {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("r.json");
     std::fs::write(&file, r.to_string()).unwrap();
-    let v = common::cli(&["check", file.to_str().unwrap(), "--only", "pieces", "--out", dir.to_str().unwrap()]).unwrap();
+    let v = common::check_saved(&["check", file.to_str().unwrap(), "--only", "pieces", "--out", dir.to_str().unwrap()]).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     v["checks"]["pieces"]["result"].clone()
 }

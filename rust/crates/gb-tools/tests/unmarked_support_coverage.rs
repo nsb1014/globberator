@@ -24,7 +24,7 @@ fn check(r:&Value, label:&str)->Value {
     let dir=common::scratch(label);
     let path=dir.join("recipe.json"); common::write_json(&path,r);
     let out=dir.join("out");
-    common::cli(&["check",path.to_str().unwrap(),"--only","ground","--fresh","--out",out.to_str().unwrap(),"--lods","3000","--texture","64"]).unwrap()
+    common::check_saved(&["check",path.to_str().unwrap(),"--only","ground","--fresh","--out",out.to_str().unwrap(),"--lods","3000","--texture","64"]).unwrap()
 }
 fn audit(glb:&str, clips:&str)->Value {
     common::cli(&["motion","audit",glb,"--clips",clips]).unwrap()
@@ -70,7 +70,7 @@ fn legless_ground_is_not_a_measured_foot_or_a_floor_failure() {
     assert!(clip("travel")["speed"]["measured"].as_f64().unwrap()>0.);
     assert_eq!(audit(glb,"air")["clean"],true);
     assert_eq!(audit(glb,"unsaid")["clean"],true);
-    let file=common::cli(&["check","--glb",glb]).unwrap();
+    let file=common::check_saved(&["check","--glb",glb,"--only","all"]).unwrap();
     assert_eq!(file["coverage"].as_str().unwrap().matches(NOTE).count(),1);
     // Outside files do not inherit native ground intent from an absent field.
     let mut external=gb_gltf::Glb::parse(&std::fs::read(glb).unwrap()).unwrap();

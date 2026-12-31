@@ -73,7 +73,6 @@ pub struct Animator {
     pub arms: Vec<usize>,
     pub apps: Vec<usize>,
     pub leg_len: f64,
-    pub gait_clock: f64,
     pub profile: String,
     pub run_progress: f64,
     pub humanoid: bool,
@@ -83,8 +82,6 @@ pub struct Animator {
     pub move_dir: V3,
     /// Recipe-authored actions (motion.clips with tracks).
     pub custom: HashMap<String, Action>,
-    /// Tracks added over each loop cycle (phase 0..1) by a custom clip's overlay.
-    pub overlay: Option<HashMap<String, Vec<(f64, f64)>>>,
 }
 
 fn signed_bend_correction(incoming: V3, outgoing: V3, reference: Option<V3>, minimum: f64, maximum: f64) -> Option<M3> {
@@ -148,12 +145,12 @@ impl Animator {
             world: X::default(), time: 0.0, speed: 0.0, turn: 0.0,
             clip: "idle".into(), action: String::new(), action_t: 0.0,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
-            gait_clock: 0.0, profile: "walk".into(), run_progress: 0.0,
+            profile: "walk".into(), run_progress: 0.0,
             humanoid: false, walk_speed: 0.0,
             walk_plan: None,
             walk_settle: 0.0, move_dir: BACKV,
 
-            custom: HashMap::new(), overlay: None,
+            custom: HashMap::new(),
             rest, parents, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
         };
         for li in 0..a.rig.limbs.len() {
@@ -300,16 +297,15 @@ impl Animator {
 
     // -------------------------------------------------------------- tracks
     pub fn track(&self, name: &str) -> f64 {
-        let overlay = self.overlay.as_ref().and_then(|o| o.get(name)).map(|k| Self::eval_keys(k, self.cycle_phase())).unwrap_or(0.0);
-        if self.action.is_empty() { return overlay; }
-        let Some(keys) = self.action_def(&self.action).tracks.get(name) else { return overlay };
-        overlay + Self::eval_keys(keys, self.action_t)
+        if self.action.is_empty() { return 0.0; }
+        let Some(keys) = self.action_def(&self.action).tracks.get(name) else { return 0.0 };
+        // Preserve the original scalar track's zero normalization.
+        0.0 + Self::eval_keys(keys, self.action_t)
     }
 
-    /// True when the current overlay or action authors this track.
+    /// True when the current action authors this track.
     pub fn has_track(&self, name: &str) -> bool {
-        self.overlay.as_ref().is_some_and(|o| o.contains_key(name))
-            || (!self.action.is_empty() && self.action_def(&self.action).tracks.contains_key(name))
+        !self.action.is_empty() && self.action_def(&self.action).tracks.contains_key(name)
     }
 
     /// A per-limb authored channel (`KEY.channel` for one limb, `UID.channel`
@@ -335,11 +331,6 @@ impl Animator {
 
     /// An explicit authored set of scalar keys.
     fn action_def(&self, name: &str) -> &Action { &self.custom[name] }
-
-    /// Phase 0..1 through the current loop (gait stride, slither wave or free cycle).
-    pub fn cycle_phase(&self) -> f64 {
-        self.gait_clock.rem_euclid(1.0)
-    }
 
     fn eval_keys(keys: &[(f64, f64)], t: f64) -> f64 {
         if keys.is_empty() { return 0.0; }

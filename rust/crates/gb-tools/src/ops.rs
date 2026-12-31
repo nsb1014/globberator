@@ -612,6 +612,71 @@ fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Val
     Ok(())
 }
 
+// These two edit operations must not silently ignore a supplied field.
+fn edit_fields<'a>(op: &'a Value, allowed: &[&str]) -> Result<Option<&'a str>> {
+    let obj = op.as_object().context("op must be an object")?;
+    for key in obj.keys() {
+        ensure!(allowed.contains(&key.as_str()), "unused field {key:?} on this op");
+    }
+    op.get("uid").map(|u| u.as_str().filter(|s| !s.is_empty()).context("uid must be a nonempty string")).transpose()
+}
+
+fn edit_path(raw: &Value) -> Result<(Vec<Seg>, bool)> {
+    if let Some(p) = raw.as_str() {
+        ensure!(p.starts_with('/') || !p.contains('/') || p.contains('.'),
+            "malformed path {p:?}: use a JSON Pointer such as /parts/0/offset or a dot path such as parts.0.offset (use a path array for literal keys)");
+        if !p.starts_with('/') {
+            // The legacy parser skips empty dot segments. On an edit that
+            // could silently address a different field from what was written.
+            let (mut present, mut escaped) = (false, false);
+            for c in p.chars() {
+                if escaped {
+                    present = true;
+                    escaped = false;
+                } else if c == '\\' {
+                    present = true;
+                    escaped = true;
+                } else if c == '.' {
+                    ensure!(present, "malformed dot path {p:?}: empty segment; use a JSON Pointer or path array");
+                    present = false;
+                } else {
+                    present = true;
+                }
+            }
+            ensure!(present, "malformed dot path {p:?}: empty segment; use a JSON Pointer or path array");
+        }
+    }
+    parse_path(raw)
+}
+
+fn unique_edit_item(next: &mut Value, uid: &str) -> Result<(&'static str, usize)> {
+    let count = ["limbs", "parts", "spine"].iter().map(|key|
+        j::arr(next, key).iter().filter(|item| j::s(item, if *key == "spine" { "id" } else { "uid" }) == Some(uid)).count()).sum::<usize>();
+    ensure!(count <= 1, "ambiguous uid {uid:?}: use a root path for a field edit, or make the identifier unique before removing the whole item");
+    find_item(next, uid)
+}
+
+/// Delete an existing value without creating any intermediate containers.
+fn remove_at(v: &mut Value, segs: &[Seg], pointer: &str) -> Result<Value> {
+    let (last, parents) = segs.split_last().context("remove needs a nonempty path")?;
+    let mut target = v;
+    for k in parents {
+        target = match (target, k) {
+            (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.get_mut(n),
+            (Value::Array(a), Seg::Index(i)) => a.get_mut(*i),
+            (Value::Array(a), Seg::Token(s)) => canonical_index(s).and_then(|i| a.get_mut(i)),
+            _ => None,
+        }.with_context(|| format!("cannot remove {pointer}: parent path does not exist"))?;
+    }
+    let removed = match (target, last) {
+        (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.shift_remove(n),
+        (Value::Array(a), Seg::Index(i)) if *i < a.len() => Some(a.remove(*i)),
+        (Value::Array(a), Seg::Token(s)) => canonical_index(s).filter(|i| *i < a.len()).map(|i| a.remove(i)),
+        _ => None,
+    };
+    removed.with_context(|| format!("cannot remove {pointer}: path does not exist"))
+}
+
 fn scale_value(v: &Value, f: f64) -> Value {
     match v {
         Value::Number(n) => json!(to_precision(n.as_f64().unwrap() * f, 10)),
@@ -638,10 +703,10 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
             match name {
                 "set" | "scale" => {
                     let raw_path = op.get("path").ok_or_else(|| anyhow!("needs a path"))?;
-                    let (keys, is_dot_path) = parse_path(raw_path)?;
-                    let uid = j::s(op, "uid");
+                    let (keys, is_dot_path) = if name == "set" { edit_path(raw_path)? } else { parse_path(raw_path)? };
+                    let uid = if name == "set" { edit_fields(op, &["op", "uid", "path", "value"])? } else { j::s(op, "uid") };
                     let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
-                        Some(u) => { let (k, i) = find_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
+                        Some(u) => { let (k, i) = if name == "set" { unique_edit_item(&mut next, u)? } else { find_item(&mut next, u)? }; (Some((k, i)), &mut next[k][i]) }
                         None => (None, &mut next),
                     };
                     if is_dot_path {
@@ -655,7 +720,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
                             _ => bail!("{pointer} is not numeric"),
                         }
-                    } else { op.get("value").cloned().unwrap_or(Value::Null) };
+                    } else { op.get("value").cloned().context("set needs a value (write null explicitly to set null)")? };
                     set_at(target, prefix, &keys, value.clone())?;
                     changes.push(json!({"op": name, "uid": uid, "path": raw_path, "pointer": pointer, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
@@ -723,8 +788,24 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     changes.push(json!({"op": name, "before": before, "after": body, "mounts": op["mounts"]}));
                 }
                 "remove" => {
-                    let uid = j::s(op, "uid").unwrap_or("");
-                    let (key, i) = find_item(&mut next, uid)?;
+                    let uid = edit_fields(op, &["op", "uid", "path"])?;
+                    if let Some(raw_path) = op.get("path") {
+                        let (keys, is_dot_path) = edit_path(raw_path)?;
+                        let root_list = matches!(keys.first().and_then(Seg::as_str), Some("parts" | "limbs" | "spine"));
+                        ensure!(!(uid.is_some() && root_list), "remove with uid needs a relative path, not a root parts/limbs/spine path; omit uid to use the root path");
+                        ensure!(!(uid.is_none() && root_list && keys.len() <= 2), "remove whole limbs, parts or spine stations by uid, without path");
+                        let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
+                            Some(u) => { let (k, i) = unique_edit_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
+                            None => (None, &mut next),
+                        };
+                        if is_dot_path { guard_dotted_key(target, prefix, &keys)?; }
+                        let pointer = format_pointer(prefix, &keys);
+                        let before = remove_at(target, &keys, &pointer)?;
+                        changes.push(json!({"op":"remove","uid":uid,"path":raw_path,"pointer":pointer,"before":before}));
+                        return Ok(());
+                    }
+                    let uid = uid.context("remove needs uid for a whole item or path for a field")?;
+                    let (key, i) = unique_edit_item(&mut next, uid)?;
                     let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid) || j::s(p, "onLimb") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
                     if !deps.is_empty() { bail!("parts {} are mounted on {uid}; remove or move them first", deps.join(", ")); }
                     let linked: Vec<String> = connect_referrers(&next, uid);
@@ -1039,3 +1120,34 @@ fn connect_referrers(recipe: &Value, uid: &str) -> Vec<String> {
     }).filter_map(|item| j::s(item, "uid").map(String::from)).collect()
 }
 
+
+#[cfg(test)]
+#[test]
+fn remove_is_not_set_null_and_array_remove_shifts_only_the_named_element() {
+    let r=json!({"motion":{"include":["walk","run","idle"]},"probe":true});
+    let (out,changes)=edit_ops(&r,&[
+        json!({"op":"set","path":"probe","value":null}),
+        json!({"op":"remove","path":["motion","include",1]})
+    ],false).unwrap();
+    assert_eq!(out["probe"],Value::Null);
+    assert!(out.get("probe").is_some());
+    assert_eq!(out["motion"]["include"],json!(["walk","idle"]));
+    assert_eq!(changes[1]["before"],"run");
+    let (removed,_)=edit_ops(&out,&[json!({"op":"remove","path":"probe"})],false).unwrap();
+    assert!(removed.get("probe").is_none());
+    assert_eq!(r["probe"],true);
+    let ambiguous=json!({"parts":[{"uid":"x","offset":[1,2,3]}],"spine":[{"id":"x","offset":[0,0,0]}]});
+    assert!(format!("{:#}",edit_ops(&ambiguous,&[json!({"op":"remove","uid":"x","path":"offset"})],false).unwrap_err()).contains("ambiguous uid"));
+    assert!(format!("{:#}",edit_ops(&ambiguous,&[json!({"op":"remove","uid":"x"})],false).unwrap_err()).contains("make the identifier unique"));
+    let (field,_)=edit_ops(&ambiguous,&[json!({"op":"remove","path":"/parts/0/offset"})],false).unwrap();
+    assert!(field["parts"][0].get("offset").is_none());
+    assert_eq!(field["spine"][0]["offset"],json!([0,0,0]));
+
+    let dotted=json!({"map":{"name.with.dot":1,"a/b":2,"":3}});
+    let (changed,_)=edit_ops(&dotted,&[
+        json!({"op":"remove","path":r"map.name\.with\.dot"}),
+        json!({"op":"remove","path":"/map/a~1b"}),
+        json!({"op":"remove","path":["map",""]})
+    ],false).unwrap();
+    assert_eq!(changed["map"],json!({}));
+}

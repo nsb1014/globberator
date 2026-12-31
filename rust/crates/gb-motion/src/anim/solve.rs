@@ -270,15 +270,6 @@ impl Animator {
         let flat = |v: V3| sub(v, scale(side, dot(v, side)));
         let (a, b) = (flat(rest_line), flat(line));
         let turn = if len2(a) > 1e-14 && len2(b) > 1e-14 { rot(side, follow * dot(cross(a, b), side).atan2(dot(a, b))) } else { I3 };
-        let turn = if self.correction.active && self.legs.contains(&si) {
-            let st = &self.st[si];
-            let phase = clamp(st.stance_t, 0.0, 1.0);
-            let pressure = if st.swinging { 0.0 } else { (PI * phase).sin().powi(2) };
-            let propulsion = pressure * (phase - 0.5);
-            let speed = clamp(self.speed / self.walk_speed.max(0.01), -1.0, 1.0);
-            let load_turn = pressure * 0.035 * speed.abs() + 0.075 * propulsion * speed * self.move_dir[2];
-            rot(side, load_turn).mul(&turn)
-        } else { turn };
         self.set(gb, X::new(turn.mul(&carried.b), carried.o));
     }
 

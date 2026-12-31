@@ -1064,7 +1064,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
 
             }
             need(a.pos.len() == 1, "describe needs --part ID, --generators or RECIPE.json")?;
-            ops::describe_recipe(&Recipe::from_value(read_json(&a.pos[0])?)?)
+            let name = &a.pos[0];
+            let raw = read_json(name).map_err(|e| {
+                // Only an actual missing file with a known bare generator
+                // name merits a hint. Preserve all real file errors and never
+                // reinterpret the recipe argument as a part automatically.
+                if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    && ops::describe_part(name).is_ok() {
+                    e.context(format!("To describe the generator rather than a recipe file, use globberator describe --part {name}"))
+                } else { e }
+            })?;
+            ops::describe_recipe(&Recipe::from_value(raw)?)
         }
         "surface" => {
             need(a.pos.len() == 4, "surface needs RECIPE.json X Y Z")?;

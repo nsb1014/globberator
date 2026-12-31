@@ -5,6 +5,8 @@
 mod common;
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use common::{cli, scratch, write_json};
 use gb_core::math::*;
 use gb_core::Recipe;
@@ -73,7 +75,7 @@ fn walker() -> Value {
         "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
     });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
-    let clip=bodies::authored_cycle(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
+    let clip=authored_bodies::authored_cycle(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
     r["motion"] = json!({"include":["walk"],"clips":{"walk":clip}});
     r
 }

@@ -1,6 +1,8 @@
 //! Authored clips: explicit timing, travel and contact across different rigs.
 mod common;
 #[path = "common/bodies.rs"] mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use gb_core::Recipe;
 use serde_json::{json, Value};
 
@@ -140,7 +142,7 @@ fn feet_stay_planted_for_explicit_timing_on_unlike_support_rigs() {
                 (if pairs==1 {format!("leg_{s}")}else{format!("leg{i}_{s}")},if (i+k)%2==0{0.}else{0.5})
             })).collect();
             let feet:Vec<_>=names.iter().map(|(f,p)|(f.as_str(),*p)).collect();
-            let clip=bodies::authored_cycle(&r,&feet,1./hz,0.65,[0.,0.,0.08],0.035,-0.06,true);
+            let clip=authored_bodies::authored_cycle(&r,&feet,1./hz,0.65,[0.,0.,0.08],0.035,-0.06,true);
             r["motion"]=json!({"include":["walk"],"clips":{"walk":clip}});
             let (c,feet)=stance(r);
             assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");

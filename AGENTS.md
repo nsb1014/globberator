@@ -48,7 +48,7 @@ Agents should read very little, and only when they need it.
 
 ## Prove it
 
-- Test the exported file at every relevant detail level and on both sides. Don't trust
+- Test the exported file at every detail level and on both sides. Don't trust
   the report of the code you're testing.
 - Passing tests don't mean it looks right. Look at it in motion: the body and limbs should
   move together, and joints should look grown, not assembled. The owner judges looks.

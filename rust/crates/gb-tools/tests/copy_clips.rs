@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 #[path = "common/legacy_motion.rs"]
 mod legacy_motion;
 mod common;
@@ -155,7 +157,7 @@ fn add_turn(r:&mut Value){
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
     let mut r = bodies::walker("walker");
-    r["motion"]["clips"]["walk"]=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
+    r["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     add_turn(&mut r);
     let new_clips = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
         "turn_R": {"copy": "turn_left_90", "mirror": true}, "return": {"copy": "turn_left_90", "speed": -1}});
@@ -284,7 +286,7 @@ fn a_turn_retimes_with_crowded_keys() {
 #[test]
 fn nonlinear_in_place_retime_reports_its_actual_stance_slip() {
     let mut r=bodies::walker("crowded support clock");
-    r["motion"]["clips"]["walk"]=bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
+    r["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     let mut one=r.clone();one["motion"]["include"]=json!(["walk"]);
     let length=build(one).unwrap().lasts("walk");
     r["motion"]["clips"]["uneven"]=json!({"copy":"walk","timing":[[0,0],[0.3,0.2*length],[0.311,0.22*length],[0.317,0.22*length],[0.323,0.25*length],[0.35,0.27*length],[1.0+length,length]]});

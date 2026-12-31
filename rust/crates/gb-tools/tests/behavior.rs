@@ -1,6 +1,8 @@
 //! Faults are introduced after baking and then exported through the GLB writer.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 #[path = "common/legacy_motion.rs"]
 mod legacy_motion;
 use gb_core::{math::*, Recipe};
@@ -17,7 +19,7 @@ fn walk() -> (Recipe, &'static BuildResult) {
         let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
         recipe.0["motion"]["trunkFlexibility"] = json!("flexible");
         let feet=[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)];
-        let mut clip=bodies::authored_cycle(&recipe.0,&feet,1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
+        let mut clip=authored_bodies::authored_cycle(&recipe.0,&feet,1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
         clip["tracks"]["bone:tail_0.rotation"]=json!([[0,0,0,0],[0.55,0,12,0],[1.1,0,0,0]]);
         clip["tracks"]["bone:spine2.rotation"]=json!([[0,0,0,0],[0.275,0,4,0],[0.825,0,-4,0],[1.1,0,0,0]]);
         recipe.0["motion"]["clips"]["walk"]=clip;
@@ -563,7 +565,7 @@ fn compare_contact_screens_on_exported_controls() {
         } else {
             (vec![("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,0.16)
         };
-        v["motion"]["clips"]["walk"]=bodies::authored_cycle(&v,&feet,period,duty,[0.,0.,stride],0.062,-0.045,true);
+        v["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&v,&feet,period,duty,[0.,0.,stride],0.062,-0.045,true);
         let recipe = Recipe::from_value(v).unwrap();
         let mut build = pipeline::build_asset(
             &recipe,

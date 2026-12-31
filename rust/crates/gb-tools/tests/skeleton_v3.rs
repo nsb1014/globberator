@@ -5,6 +5,8 @@
 //! the CLI and MCP.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 mod common;
 use common::*;
 use gb_core::math::*;
@@ -82,7 +84,7 @@ fn templates_bodies_and_examples_validate_strictly() {
     let mut sources: Vec<PathBuf> = vec![
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("templates/blank.json"),
     ];
-    for body in [bodies::walker("walker"), bodies::six_legs("six_legs"), bodies::flyer("flyer"), bodies::swimmer("swimmer")] {
+    for body in [bodies::walker("walker"), authored_bodies::six_legs("six_legs"), bodies::flyer("flyer"), bodies::swimmer("swimmer")] {
         sources.push(save(&tmp, &format!("{}.json", body["name"].as_str().unwrap()), &body));
     }
     let examples = cli(&["describe", "--examples"]).unwrap();

@@ -3,6 +3,8 @@
 //! independent Three.js playback.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 #[path = "common/legacy_motion.rs"]
 mod legacy_motion;
 mod common;
@@ -14,7 +16,7 @@ use std::path::{Path, PathBuf};
 fn hexapod() -> Value {
     static FIXTURE: std::sync::OnceLock<Value>=std::sync::OnceLock::new();
     FIXTURE.get_or_init(|| {
-    let mut v = bodies::six_legs("Hexapod");
+    let mut v = authored_bodies::six_legs("Hexapod");
     for limb in v["limbs"].as_array_mut().unwrap().iter_mut().filter(|l| l["uid"] != "tail") {
         // Each of these deliberately bent procedural spans has a known
         // positive bend plane in its authored mount frame. Give the signed
@@ -29,7 +31,7 @@ fn hexapod() -> Value {
     v["motion"]=json!({"fps":30,"clips":{}});
     let asset=gb_rig::assemble(&gb_core::Recipe::from_value(v.clone()).unwrap(),&Default::default()).unwrap();
     let cycle=|feet:&[(&str,f64)],length:f64,duty:f64,stride:f64|
-        bodies::authored_cycle_on_asset(&asset,feet,length,duty,[0.,0.,stride],0.075,-0.08,true);
+        authored_bodies::authored_cycle_on_asset(&asset,feet,length,duty,[0.,0.,stride],0.075,-0.08,true);
     let wave=[("fore_L",0.88),("fore_R",0.38),("hind_L",0.),("hind_R",0.5),("middle_L",0.44),("middle_R",0.94)];
     v["motion"]=json!({"fps":30,"include":["idle","walk","trot","stride_short","stride_long"],"clips":{
         "idle":{"from":"rest","ground":false,"length":1,"loop":true,"tracks":{}},
@@ -109,7 +111,7 @@ fn plan_discovery_and_bake_share_one_route() {
     assert_eq!(baked["dispatch"]["ops"],trot["ops"]);
     assert!((baked["duration"].as_f64().unwrap()-trot["duration"].as_f64().unwrap()).abs()<1e-8);
     // Four and six legs have their explicit authored routes, no role fallback.
-    for (name,mut v) in [("four",bodies::walker("Four")),("six",bodies::six_legs("Six"))]{
+    for (name,mut v) in [("four",bodies::walker("Four")),("six",authored_bodies::six_legs("Six"))]{
         v["motion"]["include"]=json!(["trot"]);
         let file=tmp.join(format!("{name}.json"));
         write_json(&file,&v);
@@ -136,7 +138,7 @@ fn explicit_six_leg_gallop_has_distinct_authored_support_timing(){
     let mut v=hexapod();
     v["motion"]["include"]=json!(["gallop"]);
     let feet=[("fore_L",0.),("fore_R",0.1),("middle_L",0.5),("middle_R",0.5),("hind_L",0.7),("hind_R",0.7)];
-    v["motion"]["clips"]["gallop"]=bodies::authored_cycle(&v,&feet,0.8,0.28,[0.,0.,0.55],0.07,-0.065,true);
+    v["motion"]["clips"]["gallop"]=authored_bodies::authored_cycle(&v,&feet,0.8,0.28,[0.,0.,0.55],0.07,-0.065,true);
     write_json(&file,&v);
     let p=plan(&file);
     let c=clip(&p,"gallop");
@@ -901,7 +903,7 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     let tmp = scratch("v7-contacts");
     let build = |name: &str, ops: Value| {
         let mut v = hexapod();
-        let mut g=bodies::authored_cycle(&v,&[("fore_L",0.)],1.,0.6,[0.;3],0.08,-0.04,false);
+        let mut g=authored_bodies::authored_cycle(&v,&[("fore_L",0.)],1.,0.6,[0.;3],0.08,-0.04,false);
         // Keep the explicitly drawn ground path; authored typed contacts
         // make a specific assertion about the final pose, not an underlay.
         let mut all=g["ops"].as_array().unwrap().clone();
@@ -1199,7 +1201,7 @@ fn authored_support_plants_on_a_turned_trunk() {
         st["x"] = json!(x * c + z * s);
         st["z"] = json!(-x * s + z * c);
     }
-    v["motion"]["clips"]["g"]=bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.3*s,0.,0.3*c],0.075,-0.08,true);
+    v["motion"]["clips"]["g"]=authored_bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.3*s,0.,0.3*c],0.075,-0.08,true);
     v["motion"]["include"] = json!(["idle", "g"]);
     let r = tmp.join("turned-patch.json");
     write_json(&r, &v);
@@ -1287,8 +1289,8 @@ fn prop_feet()->[(&'static str,f64);8] {
 fn authored_contact_patch_plants_in_a_support_group() {
     let tmp = scratch("v7-patch-deferred");
     let mut v = patch_hexapod();
-    v["motion"]["clips"]["g"]=bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.,0.,0.3],0.075,-0.08,true);
-    v["motion"]["clips"]["trot"]=bodies::authored_cycle(&v,&prop_feet(),1./2.6166483377362377,0.54,[0.,0.,2.1881385314725224/2.6166483377362377],0.075,-0.08,true);
+    v["motion"]["clips"]["g"]=authored_bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.,0.,0.3],0.075,-0.08,true);
+    v["motion"]["clips"]["trot"]=authored_bodies::authored_cycle(&v,&prop_feet(),1./2.6166483377362377,0.54,[0.,0.,2.1881385314725224/2.6166483377362377],0.075,-0.08,true);
     v["motion"]["include"] = json!(["idle", "g", "trot"]);
     let r = tmp.join("patch.json");
     write_json(&r, &v);
@@ -1340,7 +1342,7 @@ fn authored_contact_patch_plants_in_a_support_group() {
 fn authored_contact_patch_has_width_and_every_marker_plants() {
     let tmp = scratch("v7-patch-width");
     let mut v = patch_hexapod();
-    v["motion"]["clips"]["g"]=bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.,0.,0.3],0.075,-0.08,true);
+    v["motion"]["clips"]["g"]=authored_bodies::authored_cycle(&v,&prop_feet(),1./1.2,0.6,[0.,0.,0.3],0.075,-0.08,true);
     v["motion"]["include"] = json!(["idle", "g"]);
     let r = tmp.join("width.json");
     write_json(&r, &v);
@@ -1555,7 +1557,7 @@ fn explicit_touchdown_phases_plan_and_export_irregular_supports() {
     let mut v=hexapod();
     v["scale"]=json!({"metersPerUnit":0.5});
     v["motion"]["include"]=json!(["irregular"]);
-    v["motion"]["clips"]["irregular"]=bodies::authored_cycle(&v,&feet,0.8,0.75,[0.,0.,0.3],0.07,-0.08,true);
+    v["motion"]["clips"]["irregular"]=authored_bodies::authored_cycle(&v,&feet,0.8,0.75,[0.,0.,0.3],0.07,-0.08,true);
     write_json(&input,&v);
     let p=plan(&input);
     let c=clip(&p,"irregular");

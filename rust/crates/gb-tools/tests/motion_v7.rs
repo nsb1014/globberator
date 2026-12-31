@@ -1155,21 +1155,35 @@ fn turned_trunk_travels_along_its_heading() {
         let glb = game(&r, &tmp.join(if root_motion { "rm" } else { "ip" }), root_motion);
         let json = glb_json(&glb);
         let meta = &json["animations"].as_array().unwrap().iter().find(|a| a["name"] == "trot").unwrap()["extras"]["globberator"];
-        assert!((meta["heading"].as_f64().unwrap() - yaw).abs() < 0.5, "{meta}");
-        if root_motion {
+        assert_eq!(meta["rootMotion"], root_motion, "{meta}");
+        let traveled_speed = if root_motion {
+            // Authored travel is represented by actual root keys, not
+            // the retired scheduler's nominal heading/speed metadata.
             let d = *glb_clip_times(&glb, "trot").last().unwrap();
+            assert!((d - v["motion"]["clips"]["trot"]["length"].as_f64().unwrap()).abs() < 1e-5, "exported duration {d}");
             let (a, b) = (glb_world_at(&glb, Some("trot"), 0.)["root"].0, glb_world_at(&glb, Some("trot"), d)["root"].0);
             let go = [b[0] - a[0], b[2] - a[2]];
             let dist = go[0].hypot(go[1]);
             assert!(dist > 0.1, "{go:?}");
             assert!((go[0] / dist - s).abs() < 1e-3 && (go[1] / dist - c).abs() < 1e-3, "root travels {go:?}, heading ({s}, {c})");
-        }
+            Some(dist / d)
+        } else {
+            // Historical in-place files retain declared heading and speed.
+            assert!((meta["heading"].as_f64().unwrap() - yaw).abs() < 0.5, "{meta}");
+            None
+        };
         let report = audit(&glb, &r);
         let f = findings(&report, "trot");
         assert!(f.is_empty(), "{root_motion}: {f:?}");
         let clip = report["clips"].as_array().unwrap().iter().find(|c| c["clip"] == "trot").unwrap();
-        let (measured, declared) = (clip["speed"]["measured"].as_f64().unwrap(), clip["speed"]["declared"].as_f64().unwrap());
-        assert!(measured>0.1,"{root_motion}: measured {measured}"); if !root_motion{assert!((measured-declared).abs()<0.1*declared,"measured {measured}, declared {declared}");}
+        let measured = clip["speed"]["measured"].as_f64().unwrap();
+        assert!(measured > 0.1, "{root_motion}: measured {measured}");
+        if let Some(speed) = traveled_speed {
+            assert!((measured - speed).abs() < 0.1 * speed, "measured {measured}, exported root speed {speed}");
+        } else {
+            let declared = clip["speed"]["declared"].as_f64().unwrap();
+            assert!((measured - declared).abs() < 0.1 * declared, "measured {measured}, declared {declared}");
+        }
     }
 }
 

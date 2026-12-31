@@ -1,26 +1,9 @@
 //! Bounded, serial corrections for the opt-in ground walk.
-use super::{animator::Animator, m3::*};
+use super::m3::*;
 use gb_core::math::*;
 
 const SWEEP_STEPS: usize = 4;
 const SWEEP_REFINEMENTS: usize = 4;
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct CorrectionFrame {
-    pub active: bool,
-    pub passes: usize,
-    pub swivels: Vec<f64>,
-    pub time: f64,
-    pub elapsed: f64,
-    pub max_planted_error: f64,
-    pub max_reach_error: f64,
-    pub max_penetration: f64,
-    pub max_swept_penetration: f64,
-    pub closest_pair: Option<[String; 2]>,
-    pub max_body_shift: f64,
-    pub max_swing_shift: f64,
-    pub limiting_limb: Option<String>,
-}
 
 /// Closest points on two finite segments, including zero-length capsules.
 pub(crate) fn closest_segment_points(a: V3, b: V3, c: V3, d: V3) -> (V3, V3) {
@@ -192,14 +175,6 @@ fn probe_interval(
     let middle = (mid, sample(mid));
     probe_interval(sample, radius, rate, left, middle, remaining - 1);
     probe_interval(sample, radius, rate, middle, right, remaining - 1);
-}
-
-impl Animator {
-    pub(crate) fn clearance_order(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.st.len()).collect();
-        order.sort_by(|&a, &b| self.limb(a).key.cmp(&self.limb(b).key));
-        order
-    }
 }
 
 #[cfg(test)]

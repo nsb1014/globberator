@@ -101,14 +101,45 @@ struct Chains {
     hinges: Vec<Hinge>,
 }
 
-fn chains(recipe: Option<&Recipe>) -> Result<Chains> {
+/// Resolve authored chain metadata without meshing the recipe. For a native
+/// matching export, use its actual bind (including automatic skin pivots)
+/// instead of the approximate skeleton-only preview positions.
+fn audit_asset(glb: &GlbAsset, recipe: &Recipe) -> Result<(gb_rig::Asset, Option<&'static str>)> {
+    // The old conflict compiler also validates whether a skin hold has a
+    // permissible target patch. A simplified export cannot prove eligibility
+    // on the dense skin, especially for newly edited, not-yet-built clips.
+    // Do not silently replace this validation with a skeleton-only check.
+    let dense = |reason: &'static str| -> Result<_> { Ok((gb_rig::assemble(recipe,&Default::default())?,Some(reason))) };
+    let has_skin_hold = j::obj(recipe.get("motion"),"clips").as_object().into_iter().flat_map(|o|o.values()).any(|c|
+        j::arr(c,"ops").iter().any(|op|op["op"]=="hold" && op["to"].as_str().is_some_and(|t|t=="skin"||t.starts_with("skin:"))));
+    if has_skin_hold { return dense("authored skin hold targets require dense patch validation"); }
+    let Some((mpu,bind)) = crate::behavior::limits::audit_bind(glb, recipe) else {
+        return dense("no matching verified exported bind for the recipe");
+    };
+    let expanded = recipe.expanded()?;
+    let mut asset = gb_rig::asset::draft(&expanded)?;
+    if asset.bones.iter().any(|b| !bind.contains_key(&b.name)) {
+        return dense("export lacks a matching recipe bind joint");
+    }
+    // The trunk station's bind doesn't use skin-centred pivots. The common
+    // vertical offset between the draft and the shipped bind is the floor.
+    if let Some(b) = asset.layout.trunk.names.first().and_then(|n| asset.bone(n)) {
+        let shift = bind[&b.name][1]/mpu - b.rest[1];
+        asset.ground += shift;
+        for (_,p) in &mut asset.contacts { p[1] += shift; }
+    }
+    for b in &mut asset.bones { b.rest = scale(bind[&b.name],1./mpu); }
+    asset.report["auditMetersPerUnit"]=json!(mpu);
+    Ok((asset,None))
+}
+
+fn chains(asset: Option<&gb_rig::Asset>, recipe: Option<&Recipe>) -> Result<Chains> {
     let mut out = Chains { of: HashMap::new(), hinges: vec![] };
-    let Some(recipe) = recipe else { return Ok(out) };
-    let asset = gb_rig::assemble(recipe, &Default::default())?;
+    let (Some(asset),Some(recipe)) = (asset,recipe) else { return Ok(out) };
     if asset.layout.spine.is_none() {
         return Ok(out);
     }
-    let rig = gb_motion::anim::AnimRig::from_asset(&asset, recipe)?;
+    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
     for &b in &rig.spine {
         out.of.insert(rig.names[b].clone(), "spine".into());
     }
@@ -164,11 +195,21 @@ fn interval(a: f64, b: f64) -> Value {
 /// Audit the clips of a GLB. `recipe` adds chain names, joint axes and limits,
 /// and the recipe-level conflict check.
 pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>, tol: &Tolerance) -> Result<Value> {
+    let resolved = recipe.map(|r|audit_asset(glb,r)).transpose()?;
+    let mut report=audit_using(glb,recipe,resolved.as_ref().map(|(a,_)|a),clips,tol)?;
+    if let Some(reason)=resolved.as_ref().and_then(|(_,reason)|*reason) {
+        report["recipeRig"] = json!({"source":"dense recipe fallback","reason":reason});
+    }
+    Ok(report)
+}
+
+fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::Asset>, clips: Option<Vec<String>>, tol: &Tolerance) -> Result<Value> {
     let mpu = meters_per_unit(glb);
     let rest = glb.scene(0, None, 0., false)?;
     let (lo, hi) = rest.bounds();
     let height = (hi[1] - lo[1]).max(1e-6);
-    let chains = chains(recipe)?;
+    let chains = chains(asset,recipe)?;
+    let mut missing_chains = Vec::new();
     let chain_of = |bone: &str| chains.of.get(bone).cloned().unwrap_or_else(|| bone.to_owned());
     let names = clips.unwrap_or_else(|| glb.animation_names());
     let joint_names: Vec<String> = glb.joint_positions(None, 0.)?.into_iter().map(|(n, _)| n).collect();
@@ -345,7 +386,10 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         }
         // Joints bending against their axis or past their limits.
         for (limb, above, joint, below, axis, (low, high), authored) in &chains.hinges {
-            if !poses[0].contains_key(joint) {
+            let missing: Vec<_> = [above,joint,below].into_iter().filter(|n| !poses[0].contains_key(*n)).collect();
+            if !missing.is_empty() {
+                missing_chains.push(json!({"clip":name,"chain":limb,"joint":joint,"missingJoints":missing,
+                    "reason":"export lacks one or more chain joints"}));
                 continue;
             }
             let bend = |p: &HashMap<String, V3>, basis: Option<[[f64; 3]; 3]>| {
@@ -467,18 +511,30 @@ pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>
         out.push(entry);
     }
     // Recipe-level: ambiguous writes in authored clips.
-    if let Some(recipe) = recipe {
-        let asset = gb_rig::assemble(recipe, &Default::default())?;
+    if let (Some(recipe),Some(asset)) = (recipe,asset) {
         if asset.layout.spine.is_some() {
-            findings.extend(gb_motion::dispatch::conflicts(&asset, recipe)?);
+            let mut scaled;
+            let source = if let Some(mpu)=asset.report["auditMetersPerUnit"].as_f64() {
+                scaled=recipe.clone();
+                scaled.0["scale"]=json!({"metersPerUnit":mpu});
+                &scaled
+            } else { recipe };
+            findings.extend(gb_motion::dispatch::conflicts(asset, source)?);
         }
     }
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for f in &findings {
         *kinds.entry(f["kind"].as_str().unwrap_or("").to_owned()).or_default() += 1;
     }
-    Ok(json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
-        "clips":out,"findings":findings,"counts":kinds,"clean":findings.is_empty()}))
+    let mut report=json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
+        "clips":out,"findings":findings,"counts":kinds,"clean":findings.is_empty()});
+    if !missing_chains.is_empty() {
+        // The requested hinge audit is incomplete even if no measured
+        // finding was emitted. Keep any actual findings alongside this.
+        report["clean"]=Value::Null;
+        report["unmeasuredRecipeChains"]=json!(missing_chains);
+    }
+    Ok(report)
 }
 
 /// Engine samples of a serialized GLB for an independent player to match:
@@ -628,4 +684,103 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
             "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
             "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
             "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See the guide page mend."}}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::{build_asset, BuildOptions};
+
+    fn compare(recipe: &Recipe, glb: &GlbAsset) -> Value {
+        // The pre-change audit obtained its chain and compile information
+        // from a dense assembly. Keep that path in this test only.
+        let dense=gb_rig::assemble(recipe,&Default::default()).unwrap();
+        let old=audit_using(glb,Some(recipe),Some(&dense),None,&Tolerance::default()).unwrap();
+        let new=audit(glb,Some(recipe),None,&Tolerance::default()).unwrap();
+        assert_eq!(old,new,"same exported keys, findings and authored conflicts");
+        new
+    }
+
+    #[test]
+    fn exported_bind_audit_matches_dense_reference_without_building_skin() {
+        let mut hinged=crate::bodies::walker("hinged");
+        for limb in hinged["limbs"].as_array_mut().unwrap().iter_mut().filter(|l|l["uid"]!="tail") {
+            let spans:Vec<V3>=serde_json::from_value(limb["segments"].clone()).unwrap();
+            limb["articulation"]["joints"]=json!(spans.windows(2).map(|w|
+                json!({"axis":norm(cross(w[0],w[1])),"bend":[0,150]})).collect::<Vec<_>>());
+        }
+        hinged["expectations"]["clips"]=json!([]);
+        hinged["motion"]=json!({"include":["hinge"],"clips":{"hinge":{"from":"rest","ground":false,"length":1.,"ops":[{"op":"compress","limb":"fore_L","amount":0.2}]}}});
+        for (raw,clip) in [(crate::bodies::walker("walker"),"walk"),(crate::bodies::flyer("flyer"),"flap"),(crate::bodies::swimmer("swimmer"),"cruise"),(hinged,"hinge")] {
+            let recipe=Recipe::from_value(raw).unwrap();
+            let built=build_asset(&recipe,&BuildOptions{clips:Some(vec![clip.into()]),texture:128,triangles:vec![6000,2500],checks:crate::checks::Plan::none(),..Default::default()}).unwrap();
+            let mut glb=GlbAsset::load(&built.glb).unwrap();
+            let (draft,fallback)=audit_asset(&glb,&recipe).unwrap();
+            assert!(fallback.is_none(),"matching native bind for {clip}: {fallback:?}");
+            assert_eq!(draft.vertex_count(),0,"no skin build for hinge metadata");
+            compare(&recipe,&glb);
+            if clip!="hinge" {continue;}
+            // Seed a faulty emitted hinge rotation, not a faulty recipe. All
+            // measured findings must still match the dense reference path.
+            let animation=&glb.glb.json["animations"][0];
+            let node=glb.glb.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="fore_lower_L").unwrap();
+            let channel=animation["channels"].as_array().unwrap().iter().find(|c|c["target"]["node"]==node&&c["target"]["path"]=="rotation").unwrap();
+            let sampler=&animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+            let acc=&glb.glb.json["accessors"][sampler["output"].as_u64().unwrap() as usize];
+            let view=&glb.glb.json["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let start=view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let count=acc["count"].as_u64().unwrap() as usize;
+            let chain=chains(Some(&draft),Some(&recipe)).unwrap();
+            let axis=chain.hinges.iter().find(|h|h.2=="fore_lower_L").unwrap().4;
+            let q=quat_axis_angle(axis,(-130f64).to_radians()).map(|v|v as f32);
+            for frame in glb.glb.bin[start..start+count*16].chunks_exact_mut(16) {
+                for (to,v) in frame.chunks_exact_mut(4).zip(q){to.copy_from_slice(&v.to_le_bytes());}
+            }
+            let faulty=compare(&recipe,&glb);
+            assert!(faulty["findings"].as_array().unwrap().iter().any(|f|f["kind"]=="reversedAxis"||f["kind"]=="jointLimit"),"seeded emitted hinge fault: {faulty}");
+            // Conflicts belong to the recipe even when the mismatched clip
+            // could not have been built at all.
+            let mut conflict=recipe.clone();
+            conflict.0["motion"]["clips"]["clash"]=json!({"length":1.,"ops":[
+                {"id":"a","op":"compress","limb":"fore_L","amount":0.5,"start":0.2,"end":0.6},
+                {"id":"b","op":"oscillate","chain":"fore_L","axis":"bend","amp":10,"start":0.4,"end":0.9}
+            ]});
+            let report=compare(&conflict,&glb);
+            assert!(report["findings"].as_array().unwrap().iter().any(|f|f["kind"]=="conflict"&&f["clip"]=="clash"));
+            // A changed/unbuilt skin hold cannot establish dense target
+            // eligibility from a simplified GLB. Preserve error semantics.
+            let mut hold=recipe.clone();
+            hold.0["motion"]["clips"]["hold"]=json!({"length":1.,"ops":[
+                {"op":"hold","bone":"fore_paw_L","to":"skin:not_a_region"}
+            ]});
+            let dense=gb_rig::assemble(&hold,&Default::default()).unwrap();
+            let old=audit_using(&glb,Some(&hold),Some(&dense),None,&Tolerance::default()).unwrap_err();
+            let new=audit(&glb,Some(&hold),None,&Tolerance::default()).unwrap_err();
+            assert_eq!(format!("{old:#}"),format!("{new:#}"));
+            // An export lacking one of the named chain joints must not panic
+            // or silently certify the authored chain.
+            for missing_name in ["fore_upper_L","fore_lower_L","fore_pastern_L"] {
+                let mut missing=GlbAsset::load(&built.glb).unwrap();
+                let n=missing.glb.json["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n["name"]==missing_name).unwrap();
+                n["name"]=json!(format!("missing_{missing_name}"));
+                let missing=GlbAsset::from_glb(missing.glb).unwrap();
+                let report=audit(&missing,Some(&recipe),None,&Tolerance::default()).unwrap();
+                assert_eq!(report["recipeRig"]["source"],"dense recipe fallback");
+                assert!(report["clean"].is_null(),"incomplete requested chain: {report}");
+                assert!(report["findings"].as_array().unwrap().is_empty(),"clean measured control: {report}");
+                assert!(report["unmeasuredRecipeChains"].as_array().unwrap().iter().any(|r|
+                    r["clip"]=="hinge" && r["chain"]=="fore_L" && r["joint"]=="fore_lower_L" && r["missingJoints"]==json!([missing_name])));
+            }
+            // An actual measured fault still remains when a separate chain
+            // cannot be measured. Incomplete is not a blanket clearance.
+            let n=glb.glb.json["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n["name"]=="fore_upper_R").unwrap();
+            n["name"]=json!("missing_fore_upper_R");
+            let partial=GlbAsset::from_glb(glb.glb).unwrap();
+            let report=audit(&partial,Some(&recipe),None,&Tolerance::default()).unwrap();
+            assert!(report["clean"].is_null(),"incomplete with measured failure: {report}");
+            assert_eq!(report["findings"],faulty["findings"],"measured failure survives");
+            assert!(report["unmeasuredRecipeChains"].as_array().unwrap().iter().any(|r|
+                r["chain"]=="fore_R" && r["missingJoints"]==json!(["fore_upper_R"])));
+        }
+    }
 }

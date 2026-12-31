@@ -423,3 +423,21 @@ fn scale_requires_an_object_and_positive_numbers_through_cli_mcp_and_recipe_vali
         assert_eq!(glb["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64(), Some(meters));
     }
 }
+
+#[test]
+fn audit_on_export_with_recipe_matches_cli_through_mcp() {
+    let d=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let p=d.path();
+    fs::write(p.join("recipe.json"),include_str!("../../gb-tools/tests/fixtures/bodies/walker.json")).unwrap();
+    let mut s=Server::run(p,&[],None);
+    let built=data(&s.ok("build",json!({"recipe":"recipe.json","clips":"walk","texture":128,"lods":"6000,2500","out":"built"})));
+    let file=Path::new(built["glb"].as_str().unwrap());
+    let result=Command::new(env!("CARGO_BIN_EXE_globberator")).current_dir(p)
+        .args(["motion","audit",file.to_str().unwrap(),"--recipe","recipe.json","--clips","walk"]).output().unwrap();
+    assert!(result.status.success(),"{}",String::from_utf8_lossy(&result.stderr));
+    let cli:Value=serde_json::from_slice(&result.stdout).unwrap();
+    let mcp=data(&s.ok("motion",json!({"action":"audit","glb":file,"recipe":"recipe.json","clips":"walk"})));
+    assert_eq!(cli,mcp);
+    assert!(cli["recipeRig"].is_null(),"verified matching native bind: {cli}");
+    assert!(cli["clips"][0]["samples"].as_u64().unwrap()>cli["clips"][0]["keys"].as_u64().unwrap());
+}

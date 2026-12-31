@@ -50,7 +50,7 @@ See [Blender handoff](blender.md) to import a supported single skinned GLB. Redu
 exports, not a prerequisite to detailing.
 
 Repeated textured builds reuse matching LOD/UV geometry and baked maps inside
-the project's private `.globberator/build-cache` folder (up to 512 MiB, oldest
+the project's private `.globberator/build-cache` folder (up to 512 MiB, least recently used
 entries evicted first). `buildCache` in the build summary and report explains
 hits, misses and bypasses. It uses resolved inputs, not recipe names or dates:
 changing color may reuse geometry but still bake new maps. Assembly, material

@@ -4,7 +4,7 @@ use gb_game::{bake, lod, material::Coat};
 use gb_core::{asset_io, file_access as fs};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{io::{self, Write}, path::{Path, PathBuf}};
+use std::{io::{self, Read, Write}, path::{Path, PathBuf}};
 
 const QUOTA: u64 = 512 * 1024 * 1024;
 const ENTRY: u64 = 256 * 1024 * 1024;
@@ -57,14 +57,44 @@ fn dir() -> Option<PathBuf> {
 fn seal(key: &str, data: &[u8]) -> [u8;32] {
     let mut h=Sha256::new(); h.update(key.as_bytes()); h.update(data); h.finalize().into()
 }
-fn get(dir: &Path, key: &str) -> Option<Vec<u8>> {
+fn get<T>(dir: &Path, key: &str, decode: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
     let p=dir.join(format!("{key}.bin"));
+    let checked=std::fs::symlink_metadata(&p).ok()?;
+    if !checked.is_file() { return None; }
+    // Touch the same open file that supplied the verified bytes, not a path
+    // that a competing writer may already have replaced or removed.
+    #[cfg(not(windows))]
+    let file=fs::open(&p).ok()?;
+    #[cfg(windows)]
+    let file={
+        use std::os::windows::fs::OpenOptionsExt;
+        // SetFileTime needs write-attributes access; read-only cache entries
+        // can still be reused. Do not open a final-component reparse point.
+        let mut opts=std::fs::OpenOptions::new();
+        opts.read(true).write(true).custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+        let at=fs::path(&p,false).ok()?;
+        if at != fs::path(&p,true).ok()? { return None; }
+        opts.open(&p).or_else(|_|opts.write(false).open(&p)).ok()?
+    };
+    let actual=file.metadata().ok()?;
+    if !actual.is_file() { return None; }
+    #[cfg(unix)] {
+        use std::os::unix::fs::MetadataExt;
+        if checked.dev()!=actual.dev() || checked.ino()!=actual.ino() { return None; }
+    }
     if !regular(&p) { return None; }
-    let bytes=asset_io::read(&p,ENTRY).ok()?;
+    asset_io::check_size(&p,actual.len(),ENTRY).ok()?;
+    let mut bytes=Vec::new();
+    bytes.try_reserve_exact(actual.len() as usize).ok()?;
+    (&file).take(ENTRY+1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64>ENTRY { return None; }
     let (tag,payload)=bytes.split_at_checked(HEADER)?;
     if tag != seal(key,payload) { return None; }
-    // Return the original allocation (the caller consumes the header).
-    Some(bytes)
+    let value=decode(payload)?;
+    // A verified, usable hit counts as recent use. A read-only cache or a
+    // filesystem without timestamp support must still work.
+    let _=file.set_modified(std::time::SystemTime::now());
+    Some(value)
 }
 fn entry(p: &Path) -> bool {
     p.file_name().and_then(|n|n.to_str()).and_then(|n|n.strip_suffix(".bin"))
@@ -85,7 +115,7 @@ fn put(dir: &Path, key: &str, data: &[u8]) -> io::Result<()> {
     if regular(&temp) { fs::remove_file(&temp)?; } else if !absent(&temp) { return Err(io::Error::other("cache staging path is not a regular file")); }
     let dest=dir.join(format!("{key}.bin"));
     if !regular(&dest) && !absent(&dest) { return Err(io::Error::other("cache entry is not a regular file")); }
-    // Reclaim oldest completed entries first. Count stale/corrupt entries too.
+    // Reclaim least recently used completed entries first. Count stale/corrupt entries too.
     // Evict before staging so even concurrent processes cannot exceed the quota.
     let mut entries=vec![];
     let mut total=0u64;
@@ -204,7 +234,7 @@ pub(crate) fn lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<
     if let Some(p)=padding {lod::validate_padding(resolution as usize,p)?;}
     let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_lods_with_padding(d,targets,resolution,padding)};
     let key=lod_key(d,targets,resolution,padding);
-    if let Some(v)=get(&dir,&key).and_then(|b|decode_lods(&b[HEADER..],d,targets,resolution,padding)) {status(out,"hit","actual inputs match");return Ok(v)}
+    if let Some(v)=get(&dir,&key,|b|decode_lods(b,d,targets,resolution,padding)) {status(out,"hit","actual inputs match");return Ok(v)}
     let (l,a)=lod::build_lods_with_padding(d,targets,resolution,padding)?;
     if let Some(bytes)=encode_lods(&l,&a) {store(&dir,&key,&bytes,out);}
     else {status(out,"miss","entry too large");}
@@ -251,7 +281,7 @@ fn decode_maps(data:&[u8],size:usize,coat:Option<&mut Coat>)->Option<bake::Maps>
 pub(crate) fn maps(d:&bake::DenseRef,low:&lod::Lod,size:usize,rays:usize,roughness:f64,mut coat:Option<&mut Coat>,fresh:bool,out:&mut Value)->bake::Maps {
     let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return bake::bake_maps(d,low,size,rays,roughness,coat)};
     let key=bake_key(d,low,size,rays,roughness,coat.as_deref());
-    if let Some(m)=get(&dir,&key).and_then(|b|decode_maps(&b[HEADER..],size,coat.as_deref_mut())) {status(out,"hit","actual inputs match");return m}
+    if let Some(m)=get(&dir,&key,|b|decode_maps(b,size,coat.as_deref_mut())) {status(out,"hit","actual inputs match");return m}
     let m=bake::bake_maps(d,low,size,rays,roughness,coat.as_deref_mut());
     // Avoid allocating oversized entries the store would reject.
     if let Some(bytes)=encode_maps(&m,coat.as_deref()) {store(&dir,&key,&bytes,out);}

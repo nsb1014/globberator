@@ -108,3 +108,43 @@ fn cache_quota_and_parallel_builds_are_best_effort() {
     let (d,_)=receive(dir,command_size(dir,"locked-reference",true,"256").output().unwrap());
     same(dir,&c,&d);
 }
+
+
+#[test]
+fn frequently_reused_lod_survives_color_bakes_filling_the_cache() {
+    let tmp=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let dir=tmp.path();
+    let mut recipe=gb_tools::ops::new_recipe("lru","blank").unwrap();
+    recipe["clay"]["voxel"]=json!(0.025);
+    recipe["material"]=json!({"tint":{"color":[0.3,0.4,0.5]}});
+    fs::write(dir.join("r.json"),recipe.to_string()).unwrap();
+    let (_,r)=build(dir,"first",false);
+    assert_eq!(state(&r,"lod"),"miss");assert_eq!(state(&r,"bake"),"miss");
+    let mut old=entries(dir);
+    assert_eq!(old.len(),2);
+    // This blank fixture's two small LODs are smaller than the three
+    // uncompressed 128x128 RGBA maps. Make its LOD deliberately oldest.
+    old.sort_by_key(|p|fs::metadata(p).unwrap().len());
+    let (lod,maps)=(&old[0],&old[1]);
+    let age=|p:&Path,seconds|fs::OpenOptions::new().write(true).open(p).unwrap()
+        .set_modified(std::time::UNIX_EPOCH+std::time::Duration::from_secs(seconds)).unwrap();
+    age(lod,10);age(maps,20);
+    let cache=dir.join(".globberator/build-cache");
+    let room=512*1024*1024-old.iter().map(|p|fs::metadata(p).unwrap().len()).sum::<u64>();
+    // Fill exactly to quota with two sparse, unused, newer entries.
+    for (label,bytes) in [('a',room/2),('b',room-room/2)] {
+        let p=cache.join(format!("{}.bin",label.to_string().repeat(64)));
+        fs::File::create(&p).unwrap().set_len(bytes).unwrap();
+        age(&p,30);
+    }
+    recipe["material"]["tint"]["color"]=json!([0.6,0.5,0.4]);
+    fs::write(dir.join("r.json"),recipe.to_string()).unwrap();
+    let (changed,r)=build(dir,"new-color",false);
+    assert_eq!(state(&r,"lod"),"hit");assert_eq!(state(&r,"bake"),"miss");
+    assert!(lod.exists(),"reused LOD must outlive newer, unused entries");
+    assert!(!maps.exists(),"unused prior color maps should be evicted first");
+    assert!(entries(dir).iter().map(|p|fs::metadata(p).unwrap().len()).sum::<u64>()<=512*1024*1024);
+    let (again,r)=build(dir,"again",false);
+    assert_eq!(state(&r,"lod"),"hit");assert_eq!(state(&r,"bake"),"hit");
+    same(dir,&changed,&again);
+}

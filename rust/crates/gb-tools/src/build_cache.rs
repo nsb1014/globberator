@@ -4,7 +4,7 @@ use gb_game::{bake, lod, material::Coat};
 use gb_core::{asset_io, file_access as fs};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{io::{self, Read, Write}, path::{Path, PathBuf}};
+use std::{io::{self, Read as _, Write}, path::{Path, PathBuf}};
 
 const QUOTA: u64 = 512 * 1024 * 1024;
 const ENTRY: u64 = 256 * 1024 * 1024;

@@ -122,9 +122,10 @@ fn frequently_reused_lod_survives_color_bakes_filling_the_cache() {
     assert_eq!(state(&r,"lod"),"miss");assert_eq!(state(&r,"bake"),"miss");
     let mut old=entries(dir);
     assert_eq!(old.len(),2);
-    // This blank fixture's two small LODs are smaller than the three
-    // uncompressed 128x128 RGBA maps. Make its LOD deliberately oldest.
-    old.sort_by_key(|p|fs::metadata(p).unwrap().len());
+    // The LOD entry contains atlas charts metadata; the maps entry does not.
+    // Make the LOD deliberately oldest, regardless of either entry's size.
+    let charts=b"\"charts\"";
+    old.sort_by_key(|p|!fs::read(p).unwrap().windows(charts.len()).any(|w|w==charts));
     let (lod,maps)=(&old[0],&old[1]);
     let age=|p:&Path,seconds|fs::OpenOptions::new().write(true).open(p).unwrap()
         .set_modified(std::time::UNIX_EPOCH+std::time::Duration::from_secs(seconds)).unwrap();

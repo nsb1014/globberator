@@ -257,6 +257,26 @@ pub(crate) fn clip_camera(view: &str, lo: gb_core::V3, hi: gb_core::V3, aspect: 
     cam
 }
 
+/// Keep a named close-up on its joint throughout an ordinary traveling clip.
+fn close_clip_camera(src: &Source, view: &str, clip: &str, times: &[f64], a: &RenderArgs) -> Result<Option<gb_render::Camera>> {
+    use gb_core::math::*;
+    let name = match view { "head" => "head", "paw" | "paw_side" => "fore_paw_L", _ => return Ok(None) };
+    let Some(rest) = src.scene(None, 0.0, None)?.joint(name) else { return Ok(None) };
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for &t in times {
+        let Some(p) = src.scene(Some(clip), t, None)?.joint(name) else { return Ok(None) };
+        for k in 0..3 { lo[k] = lo[k].min(p[k] - rest[k]); hi[k] = hi[k].max(p[k] - rest[k]); }
+    }
+    let mut cam = frame_for(src, view, a.width, a.height)?;
+    let dir = sub(cam.eye, cam.target);
+    let half = (cam.fov_deg.to_radians() / 2.0).tan() * (a.width as f64 / a.height as f64).min(1.0);
+    let d = len(dir) + len(sub(hi, lo)) * 0.5 / half;
+    cam.target = add(cam.target, lerp3(lo, hi, 0.5));
+    cam.eye = add(cam.target, scale(norm(dir), d));
+    (cam.near, cam.far) = (d / 100.0, d * 10.0);
+    Ok(Some(cam))
+}
+
 /// Only a translating root changes ordinary render strip framing. Keep the
 /// old camera exactly for in-place motion, and measure the same poses the strip
 /// will draw (never an extra loop seam or an unsampled intermediate pose).
@@ -394,7 +414,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
         && a.views.iter().any(|v| !v.starts_with("part:") && !v.starts_with("joint:"))) {
         let d = src.duration(c)?;
         let times = (0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(c))).collect::<Vec<_>>();
-        traveling_bounds(src,c,&times)?
+        traveling_bounds(src,c,&times)?.map(|bounds| (bounds,times))
     } else { None };
     for view in &a.views {
         match &a.clip {
@@ -416,8 +436,9 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let scene_cam = if src.has_scene(Some(c)) {
                     let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>();
                     Some(frame_at(src,view,Some(c),&times,a.width,a.height)?)
-                } else { moving.filter(|_| !view.starts_with("part:") && !view.starts_with("joint:"))
-                    .map(|(lo,hi)| clip_camera(view,lo,hi,a.width as f64/a.height as f64,a.height)) };
+                } else if let Some(((lo,hi),times)) = moving.as_ref().filter(|_| !view.starts_with("part:") && !view.starts_with("joint:")) {
+                    Some(close_clip_camera(src,view,c,times,a)?.unwrap_or_else(|| clip_camera(view,*lo,*hi,a.width as f64/a.height as f64,a.height)))
+                } else { None };
                 let fixed = if a.frames > 1 {
                     gb_render::raster::FixedCameraRaster::for_strip(&opts, || match scene_cam {
                         Some(cam) => Ok(cam),
@@ -564,18 +585,22 @@ mod tests {
     #[test]
     fn translated_clip_strips_frame_every_requested_pose_in_all_standard_views() {
         use gb_core::math::*;
-        let mut raw = crate::ops::new_recipe("travel", "blank").unwrap();
-        raw["motion"]["clips"] = json!({
+        let mut raw = crate::bodies::walker("travel");
+        raw.as_object_mut().unwrap().remove("expectations");
+        raw["scale"] = json!({"metersPerUnit":1.});
+        raw["motion"] = json!({"fps":12,"clips":{
             "lift":{"from":"rest","length":1.,"loop":false,"ground":false,
                 "rootMotion":[[0,0,0,0,0],[1,0,1.2,0,0]],"tracks":{}},
             "walk":{"from":"rest","length":1.,"loop":true,"ground":true,
                 "rootMotion":[[0,0,0,0,0],[1,0,0,1.2,0]],"tracks":{}},
-            "still":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}}
-        });
+            "still":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}},
+            "bob":{"from":"rest","length":1.,"loop":false,"ground":false,
+                "rootMotion":[[0,0,0,0,0],[0.5,0,0.004,0,0],[1,0,0,0,0]],"tracks":{}}
+        }});
         let recipe=Recipe::from_value(raw).unwrap();
-        let source=Source::from_recipe(&recipe,Some(0.025),true).unwrap();
+        let source=Source::from_recipe(&recipe,Some(0.016),true).unwrap();
         let built=crate::pipeline::build_asset(&recipe,&crate::pipeline::BuildOptions {
-            voxel:Some(0.025), triangles:vec![1500], texture:64, ao_rays:1,
+            voxel:Some(0.016), triangles:vec![3000], texture:64, ao_rays:1,
             checks:crate::checks::Plan::none(), ..Default::default()
         }).unwrap();
         let native=Source::from_bytes(&built.glb,0).unwrap();
@@ -590,6 +615,9 @@ mod tests {
         for n in nodes.iter_mut() {
             n.as_object_mut().unwrap().remove("extras");
             if n["name"]=="root" { n["name"]=json!("travel_carrier"); }
+            if matches!(n["name"].as_str(), Some("head" | "fore_paw_L")) {
+                n["name"]=json!(format!("foreign_{}", n["name"].as_str().unwrap()));
+            }
         }
         let group=nodes.len();
         let si=g.json["scene"].as_u64().unwrap_or(0) as usize;
@@ -625,7 +653,8 @@ mod tests {
         let views=gb_render::VIEWS.iter().map(|s|s.to_string()).collect::<Vec<_>>();
         for (name,src) in [("recipe",&source),("native",&native),("outside",&foreign)] {
             assert!(traveling_bounds(src,"still",&[0.,0.5,1.]).unwrap().is_none(),"{name}");
-            for clip in ["lift","walk"] {
+            for clip in ["lift","walk","bob"] {
+                let views = if clip=="bob" { vec!["head".into(),"paw".into(),"paw_side".into()] } else { views.clone() };
                 let a=RenderArgs {width:240,height:160,frames:6,views:views.clone(),clip:Some(clip.into()),..Default::default()};
                 let d=src.duration(clip).unwrap();
                 let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(clip))).collect::<Vec<_>>();
@@ -635,18 +664,33 @@ mod tests {
                 assert_eq!(files.len(),views.len()*(a.frames+1));
                 for (view,rows) in views.iter().zip(files.chunks(a.frames+1)) {
                     let aspect=a.width as f64/a.height as f64;
-                    let cam=clip_camera(view,lo,hi,aspect,a.height);
+                    let joint=match view.as_str() { "head"=>Some("head"),"paw"|"paw_side"=>Some("fore_paw_L"),_=>None };
+                    let close=close_clip_camera(src,view,clip,&times,&a).unwrap();
+                    assert_eq!(close.is_some(),joint.is_some() && name!="outside","{name} {clip} {view}");
+                    let cam=close.unwrap_or_else(||clip_camera(view,lo,hi,aspect,a.height));
+                    if close.is_some() && clip=="bob" {
+                        let rest=frame_for(src,view,a.width,a.height).unwrap();
+                        let d=len(sub(cam.eye,cam.target));
+                        assert!(d < len(sub(rest.eye,rest.target))*1.25,"small root bob lost close-up {name} {view}");
+                        assert!(dot(norm(sub(cam.eye,cam.target)),norm(sub(rest.eye,rest.target)))>0.99999);
+                        let whole=clip_camera(view,lo,hi,aspect,a.height);
+                        assert!(d<len(sub(whole.eye,whole.target))*0.7,"{name} {view} became a whole-body view");
+                    }
                     let fwd=norm(sub(cam.target,cam.eye));
                     let right=norm(cross(fwd,[0.,1.,0.]));
                     let up=cross(right,fwd);
                     let ty=(cam.fov_deg.to_radians()/2.).tan();
                     for (i,(&t,file)) in times.iter().zip(rows).enumerate() {
-                        let (l,h)=src.frame_bounds(Some(clip),t).unwrap();
-                        for k in 0..8 {
-                            let corner=std::array::from_fn(|j| if k&(1<<j)==0 {l[j]} else {h[j]});
-                            let p=sub(corner,cam.eye);let z=dot(p,fwd);
+                        let inside = |point| {
+                            let p=sub(point,cam.eye);let z=dot(p,fwd);
                             assert!(z>cam.near && z<cam.far && dot(p,right).abs()<z*ty*aspect && dot(p,up).abs()<z*ty,
-                                "{name} {clip} {view} at {t}: {corner:?} outside camera");
+                                "{name} {clip} {view} at {t}: {point:?} outside camera");
+                        };
+                        if close.is_some() {
+                            inside(src.scene(Some(clip),t,None).unwrap().joint(joint.unwrap()).unwrap());
+                        } else {
+                            let (l,h)=src.frame_bounds(Some(clip),t).unwrap();
+                            for k in 0..8 { inside(std::array::from_fn(|j| if k&(1<<j)==0 {l[j]} else {h[j]})); }
                         }
                         let file=file.as_str().unwrap();
                         assert!(Path::new(file).file_name().unwrap().to_str().unwrap().contains(&format!("{view}_{clip}_{i:02}")));

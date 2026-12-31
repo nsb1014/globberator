@@ -691,3 +691,29 @@ fn external_glb_checks_only_run_supported_explicit_selections() {
     }
     assert_eq!(fs::read(p.join(glb)).unwrap(),before,"checks must never edit the source GLB");
 }
+
+
+#[path = "../../gb-fbx/tests/common/texture_fixture.rs"]
+mod fbx_texture_fixture;
+
+#[test]
+fn fbx_texture_directory_requires_explicit_mcp_read_authority() {
+    let d = Folders::new("fbx-textures");
+    let p = d.project();
+    let r = d.references();
+    let sentinel = fbx_texture_fixture::png();
+    fs::write(r.join("paint.png"), &sentinel).unwrap();
+    let source = fbx_texture_fixture::fbx("other/paint.png", "paint.png");
+    fs::write(p.join("source.fbx"), &source).unwrap();
+    let mut s = Server::run(&p, &[], None);
+    s.refused("glb", json!({"action":"convert", "file":"source.fbx", "out":"denied.glb", "textures": &r}));
+    assert!(!p.join("denied.glb").exists() && !p.join("denied.report.json").exists());
+    drop(s);
+    let mut s = Server::run(&p, &["--project",p.to_str().unwrap(),"--read-root",r.to_str().unwrap()], None);
+    let result = data(&s.ok("glb", json!({"action":"convert", "file":"source.fbx", "out":"allowed.glb", "textures": &r})));
+    assert_eq!(result["summary"]["resolvedExternalTextures"], 1);
+    assert_eq!(result["summary"]["missingTextures"], 0);
+    assert!(p.join("allowed.glb").is_file() && p.join("allowed.report.json").is_file());
+    assert_eq!(fs::read(p.join("source.fbx")).unwrap(), source.as_bytes());
+    assert_eq!(fs::read(r.join("paint.png")).unwrap(), sentinel);
+}

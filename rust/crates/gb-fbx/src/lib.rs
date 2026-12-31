@@ -8,6 +8,9 @@
 
 mod glb_out;
 mod report;
+mod textures;
+
+pub use textures::TextureLimits;
 
 use anyhow::{ensure, Context, Result};
 use glb_out::GlbBuilder;
@@ -46,6 +49,8 @@ pub struct Limits {
     pub max_morph_targets: usize,
     /// Maximum total texture objects in the scene.
     pub max_textures: usize,
+    /// Bounded emitted image decoding and opt-in external texture lookup.
+    pub texture_limits: TextureLimits,
     /// Maximum accepted native FBX frame rate in Hz. The file's rate is used.
     pub max_sample_rate_hz: f64,
 }
@@ -65,6 +70,7 @@ impl Default for Limits {
             max_node_depth: 128,
             max_morph_targets: 256,
             max_textures: 128,
+            texture_limits: TextureLimits::default(),
             max_sample_rate_hz: 1000.0,
         }
     }
@@ -79,14 +85,32 @@ pub struct FbxReadResult {
 
 /// Read an FBX file from disk under `gb_core::asset_io` byte limits.
 pub fn read_fbx_file(path: &Path, limits: &Limits) -> Result<FbxReadResult> {
+    read_fbx_file_with_textures(path, limits, None)
+}
+
+/// Read an FBX file, optionally resolving missing texture basenames only
+/// inside the explicitly supplied directory. Neither API opens the paths
+/// named in the FBX; ufbx external loading stays disabled.
+pub fn read_fbx_file_with_textures(path: &Path, limits: &Limits, textures: Option<&Path>) -> Result<FbxReadResult> {
     validate_limits(limits)?;
     let bytes = gb_core::asset_io::read(path, limits.max_file_bytes as u64)
         .with_context(|| format!("read FBX {}", path.display()))?;
-    read_fbx_bytes(&bytes, limits).with_context(|| format!("parse FBX {}", path.display()))
+    read_scene(&bytes, limits, textures).with_context(|| format!("parse FBX {}", path.display()))
 }
 
 /// Read an FBX scene from in-memory bytes with strict untrusted-input limits.
+/// No external lookup is performed.
 pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
+    read_scene(bytes, limits, None)
+}
+
+fn embedded_texture_bytes(tex: &ufbx::Texture) -> &[u8] {
+    if !tex.content.is_empty() { &tex.content }
+    else if let Some(video) = &tex.video { &video.content }
+    else { &[] }
+}
+
+fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Result<FbxReadResult> {
     ensure!(!bytes.is_empty(), "FBX input is empty");
     ensure!(
         bytes.len() <= limits.max_file_bytes,
@@ -121,7 +145,18 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
 
     let mut unsupported: Vec<Value> = Vec::new();
     let mut missing_textures: Vec<Value> = Vec::new();
+    let mut resolved_textures: Vec<Value> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
+
+    // Only an explicit caller argument authorizes this scan. Source FBX
+    // strings are used exclusively as bounded basename lookup keys.
+    let resolver = if let Some(dir) = textures_dir {
+        let wanted = scene.textures.iter().filter(|tex| embedded_texture_bytes(tex).is_empty())
+            .filter_map(|tex| textures::Reference::new(tex.filename.as_ref(), tex.relative_filename.as_ref()).key())
+            .collect::<HashSet<_>>();
+        Some(textures::Resolver::new(dir, &wanted, &limits.texture_limits)?)
+    } else { None };
+    let mut texture_budget = textures::Budget::new(limits);
 
     collect_scene_unsupported(&scene, &mut unsupported);
     let node_metadata = collect_node_metadata(&scene);
@@ -172,7 +207,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         .filter_map(|c| node_id_to_gltf.get(&c.element.element_id).copied())
         .collect();
 
-    // 2. Materials and embedded textures.
+    // 2. Materials and self-contained textures.
     let mut gltf_images: Vec<Value> = Vec::new();
     let mut gltf_textures: Vec<Value> = Vec::new();
     let mut gltf_samplers: Vec<Value> = Vec::new();
@@ -203,46 +238,66 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 "texture UV transform is not exported to glTF base texture slot",
             );
         }
-        let data: &[u8] = if !tex.content.is_empty() {
-            &tex.content
-        } else if let Some(v) = &tex.video {
-            &v.content
-        } else {
-            &[]
-        };
-        if data.is_empty() {
-            if seen_missing_tex.insert(tid) {
-                let filename = tex.filename.as_ref();
-                let rel = tex.relative_filename.as_ref();
-                missing_textures.push(json!({
-                    "material": mat_name,
-                    "slot": slot,
-                    "texture": tname,
-                    "filename": filename,
-                    "relativeFilename": rel,
-                }));
-                push_unsupported(
-                    unsupported,
-                    "missingTexture",
-                    format!("{tname} ({})", if !rel.is_empty() { rel } else { filename }),
-                    format!("external texture on {mat_name}.{slot} is not embedded in the FBX"),
-                );
+        let filename = tex.filename.as_ref();
+        let rel = tex.relative_filename.as_ref();
+        let reference = textures::Reference::new(filename, rel);
+        let embedded = embedded_texture_bytes(tex);
+        let missing_row = || json!({
+            "material": mat_name,
+            "slot": slot,
+            "texture": tname,
+            "filename": filename,
+            "relativeFilename": rel,
+        });
+        let external = if embedded.is_empty() {
+            if seen_missing_tex.contains(&tid) { return Ok(None); }
+            match textures::resolve(&reference, resolver.as_ref()) {
+                textures::Resolution::Found(candidate) => {
+                    let data = resolver.as_ref().unwrap().read(candidate, texture_budget.input_limit())
+                        .with_context(|| format!("texture {tname} on {mat_name}.{slot}"))?;
+                    Some((candidate, data))
+                }
+                textures::Resolution::Missing(reason, candidates) => {
+                    seen_missing_tex.insert(tid);
+                    let mut row = missing_row();
+                    reference.missing_fields(&mut row, reason, candidates);
+                    missing_textures.push(row);
+                    push_unsupported(
+                        unsupported, "missingTexture",
+                        format!("{tname} ({})", if !rel.is_empty() { rel } else { filename }),
+                        format!("external texture on {mat_name}.{slot}: {reason}"),
+                    );
+                    return Ok(None);
+                }
             }
-            return Ok(None);
-        }
-        let mime = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-            "image/png"
-        } else if data.starts_with(&[0xff, 0xd8]) {
-            "image/jpeg"
         } else {
+            None
+        };
+        let (data, hint) = match &external {
+            Some((candidate, bytes)) => (bytes.as_slice(), Some(candidate.name.as_str())),
+            None => (embedded, reference.basename.as_deref()),
+        };
+        let context = || match &external {
+            Some((candidate, _)) => format!("texture {tname} on {mat_name}.{slot} ({})", candidate.name),
+            None => format!("embedded texture {tname} on {mat_name}.{slot}"),
+        };
+        texture_budget.account_input(data.len()).with_context(|| context())?;
+        let Some(image) = textures::image(data, hint, &mut texture_budget)
+            .with_context(|| context())? else {
+            if let Some((candidate, _)) = &external {
+                seen_missing_tex.insert(tid);
+                let mut row = missing_row();
+                reference.missing_fields(&mut row, "unsupportedFormat", &[]);
+                row["path"] = json!(candidate.name);
+                missing_textures.push(row);
+            }
             push_unsupported(
-                unsupported,
-                "textureFormat",
-                format!("{mat_name}.{slot}:{tname}"),
-                "embedded texture is neither PNG nor JPEG",
+                unsupported, "textureFormat", format!("{mat_name}.{slot}:{tname}"),
+                "texture is neither PNG, JPEG nor supported TGA",
             );
             return Ok(None);
         };
+        texture_budget.account_output(image.bytes.len()).with_context(|| context())?;
         let wrap_s = wrap_mode_gltf(tex.wrap_u);
         let wrap_t = wrap_mode_gltf(tex.wrap_v);
         let sampler_idx = *sampler_map.entry((wrap_s, wrap_t)).or_insert_with(|| {
@@ -255,13 +310,21 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             }));
             i
         });
-        let view = builder.view(data, None)?;
+        let view = builder.view(image.bytes.as_ref(), None)?;
         let img_idx = gltf_images.len();
         gltf_images.push(json!({
             "name": tname,
-            "mimeType": mime,
+            "mimeType": image.mime,
             "bufferView": view,
         }));
+        if let Some((candidate, _)) = &external {
+            resolved_textures.push(json!({
+                "texture": tname, "material": mat_name, "slot": slot,
+                "basename": reference.basename, "path": candidate.name,
+                "sourceFormat": image.source_format, "width": image.width, "height": image.height,
+                "sourceBytes": data.len(), "bytes": image.bytes.len(),
+            }));
+        }
         let tex_idx = gltf_textures.len();
         gltf_textures.push(json!({
             "name": tname,
@@ -450,28 +513,26 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         let tid = tex.element.element_id;
         if !tex_id_to_gltf.contains_key(&tid) && !seen_missing_tex.contains(&tid) {
             let tname = elem_name(&tex.element, "texture");
-            let data: &[u8] = if !tex.content.is_empty() {
-                &tex.content
-            } else if let Some(v) = &tex.video {
-                &v.content
-            } else {
-                &[]
-            };
-            if data.is_empty() && tex.has_file {
+            if embedded_texture_bytes(tex).is_empty() && tex.has_file {
                 let filename = tex.filename.as_ref();
                 let rel = tex.relative_filename.as_ref();
-                missing_textures.push(json!({
+                let reference = textures::Reference::new(filename, rel);
+                let mut row = json!({
                     "material": Value::Null,
                     "slot": "unreferenced",
                     "texture": tname,
                     "filename": filename,
                     "relativeFilename": rel,
-                }));
+                });
+                // There is no exported material slot for this texture.
+                // Searching/reading its bytes could not change that fact.
+                reference.missing_fields(&mut row, "notExported", &[]);
+                missing_textures.push(row);
                 push_unsupported(
                     &mut unsupported,
                     "missingTexture",
                     format!("{tname} ({})", if !rel.is_empty() { rel } else { filename }),
-                    "external texture file is not embedded in the FBX",
+                    "external texture is not in an exported material slot",
                 );
             }
         }
@@ -1151,7 +1212,6 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             "maxVertexErrorM": null,
             "vertexErrorFrames": 0,
             "vertexErrorSamples": 0,
-            "vertexErrorSampling": "serialized GLB at up to 8 native whole frames (including endpoints), up to 512 unique source vertices per mesh instance; not an interpolation or all-vertex guarantee",
         }));
     }
     let num_clips = gltf_animations.len();
@@ -1224,6 +1284,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             "maxNodeDepth": limits.max_node_depth,
             "maxMorphTargets": limits.max_morph_targets,
             "maxTextures": limits.max_textures,
+            "textureLimits": limits.texture_limits.report(),
             "maxSampleRateHz": limits.max_sample_rate_hz,
         },
         "summary": {
@@ -1244,6 +1305,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             "morphTargets": scene.blend_channels.len(),
             "materials": scene.materials.len(),
             "embeddedTextures": num_embedded_textures,
+            "resolvedExternalTextures": resolved_textures.len(),
             "missingTextures": missing_textures.len(),
             "clips": num_clips,
             "sourceClips": clip_reports.len(),
@@ -1254,8 +1316,11 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         // index touched by the fallback once, even if a valid weighted source
         // point had exactly the same exported attributes.
         "skinWeightReport": skin_weight_report,
+        "vertexErrorSampling": "serialized GLB at up to 8 native whole frames (including endpoints), up to 512 unique source vertices per mesh instance; not an interpolation or all-vertex guarantee",
         "clips": clip_reports,
         "missingTextures": missing_textures,
+        "resolvedTextures": resolved_textures,
+        "textureBudget": texture_budget.report(),
         "unsupported": unsupported,
         "notes": notes,
     });
@@ -1328,6 +1393,7 @@ fn count_bones(scene: &ufbx::Scene) -> usize {
 }
 
 fn validate_limits(limits: &Limits) -> Result<()> {
+    limits.texture_limits.validate()?;
     for (name, value) in [
         ("max_file_bytes", limits.max_file_bytes),
         ("max_memory_bytes", limits.max_memory_bytes),

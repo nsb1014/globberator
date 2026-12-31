@@ -1259,3 +1259,72 @@ Connections:  {
     // Callers cannot raise the output limit past the native reader's hard cap.
     refuse(&quad,Limits{max_output_bytes:gb_core::asset_io::GLB_BYTES as usize+1,..Default::default()},"max_output_bytes");
 }
+
+
+#[path = "common/texture_fixture.rs"]
+mod texture_fixture;
+
+struct TextureProject(std::path::PathBuf);
+impl Drop for TextureProject { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+impl TextureProject {
+    fn new(tag: &str, name: &str, picture: &[u8]) -> Self {
+        let p = std::env::temp_dir().join(format!("gb-fbx-textures-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("textures/a/b")).unwrap();
+        std::fs::write(p.join("textures/a/b").join(name), picture).unwrap();
+        std::fs::write(p.join("source.fbx"), texture_fixture::fbx(name, name)).unwrap();
+        Self(p)
+    }
+    fn read(&self, limits: &Limits) -> anyhow::Result<gb_fbx::FbxReadResult> {
+        gb_fbx::read_fbx_file_with_textures(&self.0.join("source.fbx"), limits, Some(&self.0.join("textures")))
+    }
+}
+
+#[test]
+fn resolved_tga_preserves_asymmetric_pixels_and_alpha_in_emitted_png() {
+    let p = TextureProject::new("pixels", "paint.tga", &texture_fixture::tga());
+    let result = p.read(&Limits::default()).unwrap();
+    assert_eq!(result.report["summary"]["resolvedExternalTextures"], 1);
+    assert_eq!(result.report["summary"]["missingTextures"], 0);
+    let g = Glb::parse(&result.glb).unwrap();
+    let mat = g.json["materials"].as_array().unwrap().iter().find(|m| m["name"] == "HeroMat").unwrap();
+    let tex = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64().unwrap() as usize;
+    let img = g.json["textures"][tex]["source"].as_u64().unwrap() as usize;
+    let image = &g.json["images"][img];
+    assert_eq!(image["mimeType"], "image/png");
+    let bytes = g.view_bytes(image["bufferView"].as_u64().unwrap() as usize).unwrap();
+    let mut png = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+    let mut pixels = vec![0; png.output_buffer_size()];
+    let info = png.next_frame(&mut pixels).unwrap();
+    assert_eq!((info.width, info.height), (2, 2));
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    assert_eq!(info.bit_depth, png::BitDepth::Eight);
+    assert_eq!(&pixels[..info.buffer_size()], &texture_fixture::RGBA);
+}
+
+#[test]
+fn picture_and_directory_caps_refuse_tiny_inputs_before_oversized_work() {
+    use gb_fbx::TextureLimits;
+    let png = texture_fixture::png();
+    let p = TextureProject::new("caps", "paint.png", &png);
+    assert!(p.read(&Limits::default()).is_ok());
+    // Each limit is crossed by ordinary tiny data, not a giant allocation.
+    for (name, texture_limits) in [
+        ("max_file_bytes", TextureLimits { max_file_bytes: (png.len() - 1) as _, ..Default::default() }),
+        ("max_axis", TextureLimits { max_axis: 1, ..Default::default() }),
+        ("max_pixels", TextureLimits { max_pixels: 3, ..Default::default() }),
+        ("max_decoded_bytes", TextureLimits { max_decoded_bytes: 15, ..Default::default() }),
+        ("max_total_bytes", TextureLimits { max_total_bytes: (png.len() - 1) as _, ..Default::default() }),
+        ("max_dir_entries", TextureLimits { max_dir_entries: 2, ..Default::default() }),
+        ("max_dir_depth", TextureLimits { max_dir_depth: 1, ..Default::default() }),
+    ] {
+        let limits = Limits { texture_limits, ..Default::default() };
+        let err = p.read(&limits).expect_err(name);
+        let why = format!("{err:#}");
+        assert!(why.contains(name), "{name}: {why}");
+    }
+    std::fs::write(p.0.join("textures/paint.PNG"), &png).unwrap();
+    let limits = Limits { texture_limits: TextureLimits { max_candidates: 1, ..Default::default() }, ..Default::default() };
+    let why = format!("{:#}", p.read(&limits).expect_err("max_candidates"));
+    assert!(why.contains("max_candidates"), "{why}");
+}

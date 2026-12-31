@@ -519,7 +519,7 @@ pub fn check_mcp_paths(tool: &str, args: &Value) -> Result<()> {
         let write = match key.as_str() {
             "out" | "deliver" | "project" | "renders" | "diagnose" => true,
             "recipe" => action.name == "kept" && args["restore"] == true,
-            "glb" | "file" | "bvh" | "c3d" | "ops" | "against" | "shape" | "spec" | "map" | "observations" | "like" | "fit" | "image" | "manifest" | "lock" | "dir" | "preset" | "motion" | "reference" | "references" | "tip" => false,
+            "glb" | "file" | "textures" | "bvh" | "c3d" | "ops" | "against" | "shape" | "spec" | "map" | "observations" | "like" | "fit" | "image" | "manifest" | "lock" | "dir" | "preset" | "motion" | "reference" | "references" | "tip" => false,
             _ => continue,
         };
         // Some fields have a non-file alternative, or apply to file-free

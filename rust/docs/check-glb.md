@@ -1,5 +1,15 @@
 # Check a GLB without its recipe
 
+## Convert an FBX first
+
+```sh
+globberator glb convert IN.fbx --out OUT.glb [--textures DIR]
+globberator glb inspect OUT.glb
+globberator check --glb OUT.glb --only clips,ground
+```
+
+The FBX reader writes a new self-contained GLB and `OUT.report.json` (both paths must be unused). It reports converted counts, delivered clips, unresolved textures and unsupported features; the sidecar contains detailed source and sampling evidence. `--textures` searches the specified folder by file name only and reports missing or ambiguous matches. Without it, no external pictures are opened.
+
 `check --glb FILE` lists the three available checks without opening the file. Select clips, ground, pieces or all. Use a selected check on an export
 edited in Blender, or on a model from another tool.
 

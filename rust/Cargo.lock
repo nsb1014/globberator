@@ -247,6 +247,8 @@ dependencies = [
  "anyhow",
  "gb-core",
  "gb-gltf",
+ "jpeg-decoder",
+ "png",
  "serde_json",
  "ufbx",
 ]
@@ -341,6 +343,7 @@ dependencies = [
  "anyhow",
  "gb-clay",
  "gb-core",
+ "gb-fbx",
  "gb-game",
  "gb-gltf",
  "gb-motion",

@@ -1100,6 +1100,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             Ok(report)
         }
         "glb" => {
+            if a.pos.first().map(String::as_str) == Some("convert") {
+                need(a.pos.len() == 2 && a.get("out").is_some(),
+                    "glb convert IN.fbx --out OUT.glb [--textures DIR]")?;
+                return crate::glb_convert::convert(Path::new(&a.pos[1]), Path::new(a.get("out").unwrap()), a.get("textures").map(Path::new));
+            }
             if a.pos.first().map(String::as_str) == Some("inspect") {
                 need(a.pos.len() == 2, "glb inspect FILE.glb")?;
                 return crate::glb_edit::inspect(Path::new(&a.pos[1]));
@@ -1155,7 +1160,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 };
                 return crate::glb_edit::edit(Path::new(&a.pos[1]), &patches, Path::new(a.get("out").unwrap()));
             }
-            bail!("glb inspect|edit FILE.glb ...")
+            bail!("glb convert IN.fbx --out OUT.glb [--textures DIR] | glb inspect|edit FILE.glb ...")
         }
         "attach" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "attach needs RECIPE.json SHAPE.json --out NEXT.json")?;

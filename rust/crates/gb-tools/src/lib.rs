@@ -74,5 +74,6 @@ pub mod preview;
 mod seams;
 pub mod environment;
 pub mod glb_edit;
+mod glb_convert;
 
 mod build_cache;

@@ -9,7 +9,7 @@ The installed `guide TOPIC#SECTION`, `find` and `describe` give exact controls. 
 
 | What you want | Options | Tradeoffs |
 | --- | --- | --- |
-| Body structure | Axial spine, radial core, custom joint tree | Axial mounts and support controls follow a spine. Radial cores have sockets without a spine. Custom trees branch freely, with explicit placement and limits. |
+| Body structure | Axial spine, radial core, custom joint tree | Axial mounts and support controls follow a spine. Axial rigs can combine generated limbs and custom joints. A radial core has sockets without a spine. Spineless clips take direct bone/shape keys and a travel path, not holds, springs, drivers, glides or support schedules. Custom trees branch freely, with explicit placement and limits. See `motion-controls`. |
 | A limb or appendage | Generated `limbs` or parts on authored joints | Generated chains provide sections and optional tips. Custom parts allow other shapes and branching; joint placement and skin relationships are explicit. Either can share skin with the body. |
 | Continuous or crisp joins | `joined` (default), `continuous`, `independent`, `separate` | Joined blends at the root; continuous blends along the embedded length. Both can fuse unintended skin at rest. Independent shells retain crisp separate surfaces with no shared skin, so an edge may open or cut through during a bend. Separate adds its own exported mesh and bone. |
 | Surface detail | Clay, rigid plates or repeated rows | Clay blends and bends; fine features can disappear at sampling or LOD. Plates retain thin rigid shapes. Rows repeat pieces and can add bones. |

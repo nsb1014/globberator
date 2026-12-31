@@ -1,6 +1,6 @@
 //! Review renders and video, for a recipe or an exported GLB (any LOD).
 use rayon::prelude::*;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use gb_core::Recipe;
 use gb_motion::Clip;
 use gb_render::{camera_for, contact_sheet, render, scene::GlbAsset, video, Image, Options, Scene};
@@ -91,6 +91,23 @@ impl Source {
             Source::Glb { glb, .. } => glb.animation_loops(clip).unwrap_or(true),
         }
     }
+    fn root_travels(&self, clip: &str, times: &[f64]) -> Result<bool> {
+        match self {
+            Self::Asset { asset, clips, .. } => {
+                let c = clips.iter().find(|c| c.name == clip).with_context(|| format!("no clip {clip}"))?;
+                // Recipe rendering applies the authored root path after skinning.
+                // Match that exact path, without posing or reading the skin here.
+                Ok(times.iter().any(|&t| gb_motion::loose::authored_root_at(c, t)
+                    .is_some_and(|(_, shift)| gb_core::len(shift) > 1e-7)
+                    || asset.bone_index.get("root").is_some_and(|&i| {
+                        let (_, positions) = gb_motion::pose_at(asset, Some(c), t);
+                        gb_core::len(gb_core::sub(positions[i], asset.bones[i].rest)) > 1e-7
+                    })))
+            }
+            Self::Glb { glb, .. } => glb.root_travels(clip, times),
+        }
+    }
+
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
         match self {
             Source::Asset { asset, clips, scenes, mpu } => {
@@ -223,6 +240,37 @@ fn frame_at(src:&Source,view:&str,clip:Option<&str>,times:&[f64],w:usize,h:usize
     for &t in times{let(l,h)=src.frame_bounds(clip,t)?;for i in 0..3{lo[i]=lo[i].min(l[i]);hi[i]=hi[i].max(h[i]);}}
     Ok(camera_for(view,lo,hi,rest.joint("head"),rest.joint("fore_paw_L"),w as f64/h as f64))
 }
+/// Low side keeps its low target and direction, but for a clip strip it
+/// must stand far enough back to frame the same posed skin as other views.
+/// Leave room for the sheet's 22-pixel caption as well: on a small tile a
+/// pose can be inside the viewport yet entirely hidden behind its label.
+pub(crate) fn clip_camera(view: &str, lo: gb_core::V3, hi: gb_core::V3, aspect: f64, height: usize) -> gb_render::Camera {
+    let mut cam = gb_render::camera_for(view, lo, hi, None, None, aspect);
+    let fill = (1.0 - 48.0 / height as f64).clamp(0.05, 0.92);
+    if matches!(view, "low_side" | "head" | "paw" | "paw_side") || fill < 0.92 {
+        let dir = gb_core::norm(gb_core::sub(cam.eye, cam.target));
+        let d = gb_render::fit_box(lo, hi, cam.target, dir, cam.fov_deg, aspect, fill);
+        cam.eye = gb_core::add(cam.target, gb_core::scale(dir, d));
+        cam.near = d / 100.0;
+        cam.far = d * 10.0;
+    }
+    cam
+}
+
+/// Only a translating root changes ordinary render strip framing. Keep the
+/// old camera exactly for in-place motion, and measure the same poses the strip
+/// will draw (never an extra loop seam or an unsampled intermediate pose).
+fn traveling_bounds(src: &Source, clip: &str, times: &[f64]) -> Result<Option<(gb_core::V3, gb_core::V3)>> {
+    if !src.root_travels(clip, times)? { return Ok(None); }
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for &t in times {
+        let (l,h) = src.frame_bounds(Some(clip), t)?;
+        for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
+    }
+    let pad = gb_core::scale(gb_core::sub(hi,lo), 0.06);
+    Ok(Some((gb_core::sub(lo,pad), gb_core::add(hi,pad))))
+}
+
 /// One camera for two versions of a creature: close-ups follow the new one
 /// (or the old one, when an edit removes the part), and whole-body views fit both.
 pub fn shared_frame(new: &Source, old: Option<&Source>, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
@@ -340,6 +388,14 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     }
     let mut leaves = crate::portable_name::names(&stems, ".png", 255).into_iter();
     let sheet_leaf = if a.clip.is_none() { leaves.next() } else { None };
+    // Once per ordinary clip, independent of view count. Explicit part/joint
+    // close-ups retain their existing focus; scene strips keep their own path.
+    let moving = if let Some(c) = a.clip.as_deref().filter(|c| !src.has_scene(Some(c))
+        && a.views.iter().any(|v| !v.starts_with("part:") && !v.starts_with("joint:"))) {
+        let d = src.duration(c)?;
+        let times = (0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(c))).collect::<Vec<_>>();
+        traveling_bounds(src,c,&times)?
+    } else { None };
     for view in &a.views {
         match &a.clip {
             None => {
@@ -360,7 +416,8 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let scene_cam = if src.has_scene(Some(c)) {
                     let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>();
                     Some(frame_at(src,view,Some(c),&times,a.width,a.height)?)
-                } else { None };
+                } else { moving.filter(|_| !view.starts_with("part:") && !view.starts_with("joint:"))
+                    .map(|(lo,hi)| clip_camera(view,lo,hi,a.width as f64/a.height as f64,a.height)) };
                 let fixed = if a.frames > 1 {
                     gb_render::raster::FixedCameraRaster::for_strip(&opts, || match scene_cam {
                         Some(cam) => Ok(cam),
@@ -502,6 +559,104 @@ mod tests {
         assert_eq!((0..3).map(|i| strip_time(2.0, i, 3, true)).collect::<Vec<_>>(), [0., 1., 2.]);
         assert_eq!((0..4).map(|i| strip_time(2.0, i, 4, false)).collect::<Vec<_>>(), [0., 0.5, 1., 1.5]);
         assert_eq!(strip_time(1.1, 7, 8, true), 1.1);
+    }
+
+    #[test]
+    fn translated_clip_strips_frame_every_requested_pose_in_all_standard_views() {
+        use gb_core::math::*;
+        let mut raw = crate::ops::new_recipe("travel", "blank").unwrap();
+        raw["motion"]["clips"] = json!({
+            "lift":{"from":"rest","length":1.,"loop":false,"ground":false,
+                "rootMotion":[[0,0,0,0,0],[1,0,1.2,0,0]],"tracks":{}},
+            "walk":{"from":"rest","length":1.,"loop":true,"ground":true,
+                "rootMotion":[[0,0,0,0,0],[1,0,0,1.2,0]],"tracks":{}},
+            "still":{"from":"rest","length":1.,"loop":false,"ground":false,"tracks":{}}
+        });
+        let recipe=Recipe::from_value(raw).unwrap();
+        let source=Source::from_recipe(&recipe,Some(0.025),true).unwrap();
+        let built=crate::pipeline::build_asset(&recipe,&crate::pipeline::BuildOptions {
+            voxel:Some(0.025), triangles:vec![1500], texture:64, ao_rays:1,
+            checks:crate::checks::Plan::none(), ..Default::default()
+        }).unwrap();
+        let native=Source::from_bytes(&built.glb,0).unwrap();
+
+        // An external rig is not required to call a bone "root". Its animated
+        // skin carrier can be below a static scene group. Re-serialize so the
+        // actual external scene selection and hierarchy are used by the loader.
+        let mut g=gb_gltf::Glb::parse(&built.glb).unwrap();
+        g.json["asset"]["generator"]=json!("outside exporter");
+        for sc in g.json["scenes"].as_array_mut().unwrap() { sc.as_object_mut().unwrap().remove("extras"); }
+        let nodes=g.json["nodes"].as_array_mut().unwrap();
+        for n in nodes.iter_mut() {
+            n.as_object_mut().unwrap().remove("extras");
+            if n["name"]=="root" { n["name"]=json!("travel_carrier"); }
+        }
+        let group=nodes.len();
+        let si=g.json["scene"].as_u64().unwrap_or(0) as usize;
+        let roots=g.json["scenes"][si]["nodes"].clone();
+        g.json["nodes"].as_array_mut().unwrap().push(json!({"name":"stationary_group","children":roots}));
+        g.json["scenes"][si]["nodes"]=json!([group]);
+        let mut js=serde_json::to_vec(&g.json).unwrap(); while js.len()%4!=0 { js.push(b' '); }
+        let mut bytes=b"glTF".to_vec();
+        for n in [2u32,(28+js.len()+g.bin.len()) as u32,js.len() as u32] { bytes.extend(n.to_le_bytes()); }
+        bytes.extend(b"JSON");bytes.extend(js);bytes.extend((g.bin.len() as u32).to_le_bytes());
+        bytes.extend(b"BIN\0");bytes.extend(&g.bin);
+        let foreign=Source::from_bytes(&bytes,0).unwrap();
+        // Also translate the static ancestor rather than the skeleton root.
+        // The translated carrier is selected by the actual scene hierarchy.
+        let mut parent_animated=g.json.clone();
+        let root=parent_animated["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="travel_carrier").unwrap();
+        let walk=parent_animated["animations"].as_array_mut().unwrap().iter_mut().find(|a|a["name"]=="walk").unwrap();
+        for channel in walk["channels"].as_array_mut().unwrap() {
+            if channel["target"]["node"]==root && channel["target"]["path"]=="translation" {
+                channel["target"]["node"]=json!(group);
+            }
+        }
+        let mut js=serde_json::to_vec(&parent_animated).unwrap(); while js.len()%4!=0 { js.push(b' '); }
+        let mut bytes=b"glTF".to_vec();
+        for n in [2u32,(28+js.len()+g.bin.len()) as u32,js.len() as u32] { bytes.extend(n.to_le_bytes()); }
+        bytes.extend(b"JSON");bytes.extend(js);bytes.extend((g.bin.len() as u32).to_le_bytes());
+        bytes.extend(b"BIN\0");bytes.extend(&g.bin);
+        let ancestor=gb_render::scene::GlbAsset::load(&bytes).unwrap();
+        assert!(ancestor.root_travels("walk",&[0.,0.5]).unwrap());
+
+
+        let temp=gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir()).unwrap();
+        let views=gb_render::VIEWS.iter().map(|s|s.to_string()).collect::<Vec<_>>();
+        for (name,src) in [("recipe",&source),("native",&native),("outside",&foreign)] {
+            assert!(traveling_bounds(src,"still",&[0.,0.5,1.]).unwrap().is_none(),"{name}");
+            for clip in ["lift","walk"] {
+                let a=RenderArgs {width:240,height:160,frames:6,views:views.clone(),clip:Some(clip.into()),..Default::default()};
+                let d=src.duration(clip).unwrap();
+                let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(clip))).collect::<Vec<_>>();
+                let (lo,hi)=traveling_bounds(src,clip,&times).unwrap().expect("translated root");
+                let report=render_views(src,temp.path(),&a,&format!("{name}_")).unwrap();
+                let files=report["files"].as_array().unwrap();
+                assert_eq!(files.len(),views.len()*(a.frames+1));
+                for (view,rows) in views.iter().zip(files.chunks(a.frames+1)) {
+                    let aspect=a.width as f64/a.height as f64;
+                    let cam=clip_camera(view,lo,hi,aspect,a.height);
+                    let fwd=norm(sub(cam.target,cam.eye));
+                    let right=norm(cross(fwd,[0.,1.,0.]));
+                    let up=cross(right,fwd);
+                    let ty=(cam.fov_deg.to_radians()/2.).tan();
+                    for (i,(&t,file)) in times.iter().zip(rows).enumerate() {
+                        let (l,h)=src.frame_bounds(Some(clip),t).unwrap();
+                        for k in 0..8 {
+                            let corner=std::array::from_fn(|j| if k&(1<<j)==0 {l[j]} else {h[j]});
+                            let p=sub(corner,cam.eye);let z=dot(p,fwd);
+                            assert!(z>cam.near && z<cam.far && dot(p,right).abs()<z*ty*aspect && dot(p,up).abs()<z*ty,
+                                "{name} {clip} {view} at {t}: {corner:?} outside camera");
+                        }
+                        let file=file.as_str().unwrap();
+                        assert!(Path::new(file).file_name().unwrap().to_str().unwrap().contains(&format!("{view}_{clip}_{i:02}")));
+                        assert_eq!(gb_core::file_access::read(file).unwrap(),render_at(src,&cam,Some(clip),t,&a).unwrap().png(),
+                            "{name} {clip} {view} at {t}");
+                    }
+                    assert!(rows[a.frames].as_str().unwrap().ends_with(&format!("{view}_{clip}_strip.png")));
+                }
+            }
+        }
     }
 
     #[test]

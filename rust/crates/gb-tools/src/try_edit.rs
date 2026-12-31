@@ -2,7 +2,7 @@
 //! textures or detail levels. `Bench` keeps built creatures between draws, so a motion
 //! edit does not rebuild one.
 use crate::paths::Paths;
-use crate::render::{render_at, shared_frame, strip_time, RenderArgs, Source};
+use crate::render::{clip_camera, render_at, shared_frame, strip_time, RenderArgs, Source};
 use anyhow::{Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_rig::asset::EmptyIndependentSurface;
@@ -32,23 +32,6 @@ impl TryArgs {
         }
         Ok(())
     }
-}
-
-/// Low side keeps its low target and direction, but for a clip strip it
-/// must stand far enough back to frame the same posed skin as other views.
-/// Leave room for the sheet's 22-pixel caption as well: on a small tile a
-/// pose can be inside the viewport yet entirely hidden behind its label.
-fn clip_camera(view: &str, lo: gb_core::V3, hi: gb_core::V3, aspect: f64, height: usize) -> gb_render::Camera {
-    let mut cam = gb_render::camera_for(view, lo, hi, None, None, aspect);
-    let fill = (1.0 - 48.0 / height as f64).clamp(0.05, 0.92);
-    if view == "low_side" || fill < 0.92 {
-        let dir = gb_core::norm(gb_core::sub(cam.eye, cam.target));
-        let d = gb_render::fit_box(lo, hi, cam.target, dir, cam.fov_deg, aspect, fill);
-        cam.eye = gb_core::add(cam.target, gb_core::scale(dir, d));
-        cam.near = d / 100.0;
-        cam.far = d * 10.0;
-    }
-    cam
 }
 
 /// The clay size to draw at: `--voxel`, the recipe's own, or twice that.

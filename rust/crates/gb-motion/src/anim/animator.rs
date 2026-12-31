@@ -8,14 +8,7 @@ use gb_core::math::*;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-pub const CRAWL_SPEED_FACTOR: f64 = 0.48;
 pub const SPRAWL_LIMIT: f64 = 0.35;
-const SIDESTEP: f64 = 3.0;
-const SIDESTEP_CAP: f64 = 3.2;
-const MAX_PELVIS_DROP: f64 = 0.45;
-const KNUCKLE_WRIST_TRAVEL: f64 = 15.0 * PI / 180.0;
-const CONTACT_SLIP: f64 = 0.02;
-pub const STANCE_SHARE: f64 = 0.3;
 
 
 pub struct Action { pub length: f64, pub tracks: HashMap<String, Vec<(f64, f64)>> }
@@ -84,8 +77,6 @@ pub struct Animator {
     pub time: f64,
     pub speed: f64,
     pub turn: f64,
-    pub target_speed: f64,
-    pub target_turn: f64,
     pub clip: String,
     pub action: String,
     pub action_t: f64,
@@ -95,27 +86,13 @@ pub struct Animator {
     pub apps: Vec<usize>,
     pub leg_len: f64,
     pub gait_clock: f64,
-    pub gait_freq: f64,
-    pub duty: f64,
     pub profile: String,
     pub run_progress: f64,
-    pub bob_vel: f64,
-    pub prev_bob: f64,
     pub humanoid: bool,
     pub walk_speed: f64,
-    /// What kept the walk below the speed the recipe asks for: a limb that
-    /// would lose its footing, or the longest step the legs take.
-    pub walk_limit: Option<String>,
-    /// How the walk's step rate changes for a stated speed.
-    pub walk_pace: f64,
     pub walk_plan: Option<WalkPlan>,
-    pub(crate) correction: super::clearance::CorrectionFrame,
-    pub run_speed: f64,
-    pub step_boost: f64,
     pub walk_settle: f64,
-    pub run_settle: f64,
     pub move_dir: V3,
-    pub setup_done: bool,
     /// Recipe-authored actions (motion.clips with tracks).
     pub custom: HashMap<String, Action>,
     /// Tracks added over each loop cycle (phase 0..1) by a custom clip's overlay.
@@ -180,15 +157,15 @@ impl Animator {
         part_order.sort_by_key(|&i|rank[rig.parts[i].bone]);
         let mut a = Animator {
             authored_rest_pose: false, authored_ground_pose: false, g: vec![X::default(); n], flag: vec![false; n],
-            world: X::default(), time: 0.0, speed: 0.0, turn: 0.0, target_speed: 0.0, target_turn: 0.0,
+            world: X::default(), time: 0.0, speed: 0.0, turn: 0.0,
             clip: "idle".into(), action: String::new(), action_t: 0.0,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
-            gait_clock: 0.0, gait_freq: 1.0, duty: 0.6, profile: "walk".into(), run_progress: 0.0,
-            bob_vel: 0.0, prev_bob: 0.0, humanoid: false, walk_speed: 0.0, walk_limit: None, walk_pace: 1.0, run_speed: 0.0, step_boost: 1.0,
-            walk_plan: None, correction: Default::default(),
-            walk_settle: 0.0, run_settle: 0.0, move_dir: BACKV,
+            gait_clock: 0.0, profile: "walk".into(), run_progress: 0.0,
+            humanoid: false, walk_speed: 0.0,
+            walk_plan: None,
+            walk_settle: 0.0, move_dir: BACKV,
 
-            setup_done: false, custom: HashMap::new(), overlay: None,
+            custom: HashMap::new(), overlay: None,
             rest, parents, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
         };
         for li in 0..a.rig.limbs.len() {
@@ -217,7 +194,6 @@ impl Animator {
         a.humanoid = a.legs.len() == 2 && a.upright();
         // An authored clip starts at bind. The author supplies all timed
         // targets and travel; constructing a pose solver does not plan steps.
-        a.setup_done = true;
         a.g = a.rest.iter().map(|&r| X::new(I3,r)).collect();
         a.flag.fill(true);
         a

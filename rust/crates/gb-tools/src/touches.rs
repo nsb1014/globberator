@@ -536,7 +536,7 @@ struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static
 
 /// What a pair does in a clip, a moment at a time, so that the moments needn't be kept.
 #[derive(Default)]
-struct Track { spans: Vec<Span>, worst: Option<Moment>, fold: Option<Fold>, unsure: bool, count: usize, inside: bool, wrong: bool }
+struct Track { rigid_samples: usize, spans: Vec<Span>, worst: Option<Moment>, fold: Option<Fold>, unsure: bool, count: usize, inside: bool, wrong: bool }
 
 /// Skin that a pose buries beside the join of two parts, and where.
 struct Fold { t: f64, deep: f64, at: Option<([Spot; 2], [V3; 2])> }
@@ -599,6 +599,140 @@ fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -
     let (a, b) = (patches.get(l, x), patches.get(l, y));
     for (s, p) in [(x, &a), (y, &b)] { if p.is_empty() { return Err(format!("{} has no skin on {}", s.name, l.name)); } }
     Ok(Pair::new(&l.mesh, a, (!own).then_some(b), seat, &|f, g| { let (p, q) = (l.part[f as usize], l.part[g as usize]); p == q || l.onto.contains(&(p, q)) }))
+}
+
+fn rigid_joints(s: &Shown, l: &Level, clip: &str) -> Option<HashSet<usize>> {
+    let From::File(g) = &s.from else { return None };
+    let j = &g.glb.json;
+    if j["asset"]["generator"] != "globberator" { return None; }
+    let nodes = j["nodes"].as_array()?;
+    if nodes.iter().any(|n| n.get("matrix").is_some() ||
+        n.get("scale").is_some_and(|v| !v.as_array().is_some_and(|a| a.len() == 3 && a.iter().all(|c| c.as_f64() == Some(1.0))))) { return None; }
+    let node = g.mesh_nodes().get(l.index)?.0;
+    let nd = nodes.get(node)?;
+    let mesh = j["meshes"].as_array()?.get(nd["mesh"].as_u64()? as usize)?;
+    let skin = j["skins"].as_array()?.get(nd["skin"].as_u64()? as usize)?;
+    let joints = skin["joints"].as_array()?;
+    if joints.len() != l.names.len() { return None; }
+    let regions: Vec<_> = j::arr(&j["scenes"][0]["extras"]["globberator"], "regions").iter().map(Value::as_str).collect();
+    if regions.len() != l.parts.len() || regions.iter().zip(&l.parts).any(|(a,b)| *a != Some(b.as_str())) { return None; }
+    if nd.get("weights").is_some() || mesh.get("weights").is_some() { return None; }
+    let mut authored_regions = vec![];
+    for p in mesh["primitives"].as_array()? {
+        if p["targets"].as_array().is_some_and(|a| !a.is_empty()) { return None; }
+        for attr in ["POSITION","NORMAL","JOINTS_0","WEIGHTS_0","_REGION"] {
+            p["attributes"][attr].as_u64()?;
+        }
+        let (own, _) = g.glb.read(p["attributes"]["_REGION"].as_u64()? as usize).ok()?;
+        if own.iter().any(|r| !r.is_finite() || *r < 0.0 || r.fract() != 0.0 || *r as usize >= l.parts.len()) { return None; }
+        authored_regions.extend(own.into_iter().map(|r| r as u32));
+    }
+    if authored_regions != l.own { return None; }
+    // Native inverse binds are translations, not arbitrary affine matrices.
+    let (bind, _) = g.glb.read(skin["inverseBindMatrices"].as_u64()? as usize).ok()?;
+    if bind.len() != 16 * joints.len() || bind.chunks_exact(16).any(|m| {
+        m.iter().enumerate().any(|(k, v)| !v.is_finite() ||
+            (k < 12 || k == 15) && *v != if [0,5,10,15].contains(&k) { 1.0 } else { 0.0 })
+    }) { return None; }
+    let unit = |q: &[f64]| q.len() == 4 && q.iter().all(|v| v.is_finite()) &&
+        (q.iter().map(|v| v*v).sum::<f64>() - 1.0).abs() <= 1e-6;
+    for n in nodes {
+        if let Some(q) = n.get("rotation") {
+            let q: Vec<f64> = q.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
+            if !unit(&q) { return None; }
+        }
+    }
+    let a = j["animations"].as_array()?.iter().find(|a| a["name"].as_str() == Some(clip))?;
+    for ch in a["channels"].as_array()? {
+        let target = ch["target"]["node"].as_u64()? as usize;
+        let path = ch["target"]["path"].as_str()?;
+        if target >= nodes.len() || !matches!(path, "translation" | "rotation") { return None; }
+        let sampler = a["samplers"].as_array()?.get(ch["sampler"].as_u64()? as usize)?;
+        if sampler["interpolation"].as_str().unwrap_or("LINEAR") != "LINEAR" { return None; }
+        let (values, _) = g.glb.read(sampler["output"].as_u64()? as usize).ok()?;
+        if !values.iter().all(|v| v.is_finite()) || path == "rotation" &&
+            (values.len() % 4 != 0 || values.chunks_exact(4).any(|q| !unit(q))) { return None; }
+    }
+    Some((0..joints.len()).collect())
+}
+
+#[derive(Default)]
+struct RigidGroup { joint: Option<usize>, uncertain: bool, places: HashSet<u32> }
+impl RigidGroup {
+    fn vertex(&mut self, joint: Option<usize>, place: u32) {
+        self.places.insert(place);
+        if let Some(joint) = joint {
+            if self.joint.is_some_and(|j| j != joint) { self.uncertain = true; }
+            self.joint = Some(joint);
+        } else { self.uncertain = true; }
+    }
+    fn together(&self, other: &Self) -> bool {
+        !self.uncertain && !other.uncertain && self.joint.is_some() &&
+        self.joint == other.joint && self.places.is_disjoint(&other.places)
+    }
+}
+
+/// The default broad groups partition faces, but welded representatives
+/// can cross group boundaries. Test every triangle vertex AND its exact
+/// rest-bit representative, as used by Mesh::new. This deliberately
+/// leaves self/shared-skin folds measured (they also inspect the whole skin).
+fn rigid_groups(l: &Level, fixed: &HashSet<usize>) -> Option<Vec<RigidGroup>> {
+    if l.mesh.rest.len() / 3 != l.joints.len() || l.joints.len() != l.weights.len() { return None; }
+    let mut first: HashMap<[u32; 3], u32> = HashMap::new();
+    let places: Vec<u32> = l.mesh.rest.chunks_exact(3).enumerate().map(|(v, p)| {
+        *first.entry([p[0].to_bits(),p[1].to_bits(),p[2].to_bits()]).or_insert(v as u32)
+    }).collect();
+    let rigid = |v: usize| -> Option<usize> {
+        let w = l.weights.get(v)?;
+        let slot = w.iter().position(|w| *w == 1.0)?;
+        if w.iter().enumerate().any(|(i,w)| i != slot && *w != 0.0) { return None; }
+        let j = l.joints.get(v)?[slot];
+        fixed.contains(&j).then_some(j)
+    };
+    let mut of = vec![None; l.parts.len()];
+    for (i,(_,parts)) in l.groups.iter().enumerate() {
+        for &part in parts { *of.get_mut(part as usize)? = Some(i); }
+    }
+    let mut groups: Vec<RigidGroup> = l.groups.iter().map(|_| RigidGroup::default()).collect();
+    for (f, tri) in l.mesh.indices.chunks_exact(3).enumerate() {
+        let group = &mut groups[of.get(*l.part.get(f)? as usize).copied().flatten()?];
+        for &v in tri {
+            let place = *places.get(v as usize)?;
+            group.vertex(rigid(v as usize), place);
+            group.vertex(rigid(place as usize), place);
+        }
+    }
+    Some(groups)
+}
+
+/// A confirmed overlap of two disconnected, single-joint pieces cannot
+/// change geometrically under their shared rigid transform. The evaluator and
+/// winding approximation are numerical, so check actual posed samples and
+/// retain the ordinary full path near decision boundaries or any uncertainty.
+/// Never extrapolate a clear, estimated, seated, or authored result.
+fn rigid_track(l: &Level, b: &Two<'_>, clip: &str, samples: &[(f64, Posed)], rest: &Posed, end: f64, guard: f64) -> Option<Track> {
+    let mut track = Track::default();
+    let mut first: Option<Reading> = None;
+    // In metres. Small enough to preserve review decisions well away from
+    // their tolerance; scale the guard upward for large float coordinates.
+    let mut before = None;
+    for (i, (t, pose)) in samples.iter().enumerate() {
+        let m = look(l, &b.pair, &b.judge, clip, *t, pose, true);
+        let r = &m.r;
+        if r.doubt.is_some() || r.depth <= b.judge.enough + guard || r.spots.is_none() ||
+            r.seat != 0.0 || r.set != 0.0 ||
+            first.as_ref().is_some_and(|f| (r.depth - f.depth).abs() > 1e-5 ||
+                r.crosses != f.crosses || r.within != f.within || r.inside != f.inside) {
+            return None;
+        }
+        let before = before.get_or_insert_with(|| b.pair.measure_touch(&l.mesh, rest, b.judge.enough));
+        if before.doubt.is_some() || (r.depth - before.depth - b.judge.enough).abs() <= guard { return None; }
+        if first.is_none() { first = Some(r.clone()); }
+        track.add(&b.judge, i, m);
+    }
+    track.spans.last_mut()?.to = end;
+    track.rigid_samples = samples.len();
+    Some(track)
 }
 
 /// A broad scan separates uncertain estimates from measured pairs. Older
@@ -708,11 +842,38 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             let keep: Vec<bool> = built.iter().map(|b| !scan || b.judge.meant.iter().any(|m| m.clips.is_empty() || m.clips.contains(clip))).collect();
             let mut kept: Vec<Vec<Moment>> = built.iter().map(|_| vec![]).collect();
             let mut tracks: HashMap<usize, Track> = HashMap::new();
+            // Only default broad pairs: explicit pairs, receipts and any
+            // author intent keep the full original sampling.
+            if scan && like.is_none() && unmeasured.is_empty() && times.len() > 3 {
+                if let Some(groups) = rigid_joints(&shown, &l, clip).and_then(|j| rigid_groups(&l, &j)) {
+                    let by_name: HashMap<_,_> = l.groups.iter().enumerate().map(|(i,g)| (g.0.as_str(),i)).collect();
+                    let candidates: Vec<_> = built.iter().enumerate().filter(|(_, b)| {
+                        let default = |s: &Side| by_name.get(s.name.as_str()).copied()
+                            .filter(|&i| s.bones.is_empty() && s.parts == l.groups[i].1);
+                        !b.pair.one_skin() && !b.pair.joined && b.judge.meant.is_empty() &&
+                            default(&b.sides[0]).zip(default(&b.sides[1])).is_some_and(|(a,b)| a != b && groups[a].together(&groups[b]))
+                    }).collect();
+                    if !candidates.is_empty() {
+                        let samples: Vec<_> = [times[0], times[times.len()/2], *times.last().unwrap()].into_iter().map(|t| {
+                            let pose = shown.pose(index, Some((clip, t)))?;
+                            if built.len() > 2 { pose.cross_all(&l.mesh); }
+                            Ok((t, pose))
+                        }).collect::<Result<_>>()?;
+                        if still.get().is_none() { let _ = still.set(shown.pose(index, None)?); }
+                        let magnitude = samples.iter().flat_map(|(_, p)| &p.p).fold(l.mesh.height(), |m, x| m.max(x.abs() as f64));
+                        let guard = 1e-5_f64.max(64.0 * f32::EPSILON as f64 * magnitude);
+                        tracks.extend(candidates.par_iter().filter_map(|(i,b)| rigid_track(&l, b, clip, &samples, still.get().unwrap(), *times.last().unwrap(), guard).map(|t| (*i,t))).collect::<Vec<_>>());
+                    }
+                }
+            }
+            let rigid: Vec<bool> = (0..built.len()).map(|i| tracks.contains_key(&i)).collect();
+            let rigid_count = tracks.len();
             for (k, some) in times.chunks(32).enumerate() {
                 let seen: Vec<Vec<(usize, Moment)>> = some.par_iter().map(|&t| {
                     let pose = shown.pose(index, Some((clip, t)))?;
                     if built.len() > 2 { pose.cross_all(&l.mesh); }
                     Ok(built.iter().enumerate().filter_map(|(i, b)| {
+                        if rigid[i] { return None; }
                         let m = look(&l, &b.pair, &b.judge, clip, t, &pose, !keep[i]);
                         (keep[i] || b.judge.state(&m) != State::Apart || m.r.seat > enough).then_some((i, m))
                     }).collect())
@@ -728,7 +889,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                     let mut track = Track::default();
                     for (n, m) in all.into_iter().enumerate() { track.add(&b.judge, n, m); }
                     (Some(track), cover)
-                } else { (tracks.remove(&i).map(|t| Track { count: times.len(), ..t }), Cover::default()) };
+                } else { (tracks.remove(&i).map(|t| Track { count: if t.rigid_samples > 0 { t.rigid_samples } else { times.len() }, ..t }), Cover::default()) };
                 added += cover.added;
                 cut |= cover.cut;
                 if let Some(t) = track.as_ref().filter(|t| t.unsure) {
@@ -743,6 +904,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                 }
             }
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
+            if rigid_count > 0 { coverage.last_mut().unwrap()["rigidPairs"] = json!(rigid_count); }
         }
         lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "coverage": coverage}));
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
@@ -818,6 +980,7 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
     }).collect();
     let wrong = judge.wrong(worst);
     let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": track.count});
+    if track.rigid_samples > 0 { out["rigidSamples"] = json!(track.rigid_samples); }
     if let Some(f) = &track.fold { out["seatFold"] = fold_row(l, sides, clip, f); }
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }

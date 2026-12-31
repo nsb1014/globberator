@@ -94,3 +94,69 @@ fn invalid_pivot_modes_have_actionable_paths() {
     }
     std::fs::remove_dir_all(tmp).unwrap();
 }
+
+#[test]
+fn part_offsets_follow_the_host_frame_once_on_both_sides() {
+    let delta=[0.09,0.06,0.04];
+    let bone = |l:&gb_rig::Layout, name:&str| l.bones.iter().find(|b|b.name==name).unwrap().position;
+    for upright in [false,true] {
+        let mut r=probe();
+        if upright { for (i,s) in r["spine"].as_array_mut().unwrap().iter_mut().enumerate() {s["z"]=json!(0.);s["y"]=json!(0.3+0.5*i as f64);} }
+        r["scale"]=json!({"metersPerUnit":1});
+        let part=|name:&str,place:Value,params:Value| {
+            let mut v=json!({"uid":name,"part":"prims","mirror":true,"surface":"separate","pivot":"mount","offset":[0.3,0.2,0.0],"params":params});
+            v.as_object_mut().unwrap().extend(place.as_object().unwrap().clone());v
+        };
+        let params=json!({"joint":true,"blend":0.,"shapes":[{"type":"ellipsoid","center":[0.,0.,0.],"radii":[0.045,0.045,0.045]}]});
+        let mut b=part("bump_blob",json!({"on":"plate","part":"blob"}),json!({"bone":true,"blend":0.,"radii":[0.045,0.045,0.045]}));b["offset"]=json!([0.3,0.2,0.2]);
+        let mut ear=part("ear",json!({"on":"plate","part":"drop_ear"}),json!({"trace":{"scale":200,"origin":[40,20]},"levels":[[5,26,40,14,2],[20,27,45,13,1.8],[35,31,42,12,0.8]],"extraLevels":[12],"foldScale":0.7,"trailingCurl":0.6,"billowScale":0.5,"pivot":[34,8,14],"rest":{"splay":3,"swing":4},"clearance":false,"tone":0.2}));
+        ear.as_object_mut().unwrap().remove("pivot");
+        ear["offset"]=json!([0.3,0.2,0.4]);
+        r["parts"].as_array_mut().unwrap().extend([
+            part("bump",json!({"on":"plate"}),params.clone()),b,ear,
+            part("limb_bump",json!({"onLimb":"arm","at":0.5}),params.clone()),
+            part("trunk_bump",json!({"mount":{"bind":["b","c",0.2],"theta":48,"depth":0.8}}),params.clone()),
+            part("oriented",json!({"on":"plate","orient":"native","normal":[0.,1.,0.]}),params)
+        ]);
+        let base_r=Recipe::from_value(r.clone()).unwrap();
+        let base=gb_rig::layout(&base_r).unwrap();
+        let mut moved=r.clone();
+        for p in moved["parts"].as_array_mut().unwrap().iter_mut().skip(2) {
+            let o:V3=serde_json::from_value(p["offset"].clone()).unwrap();
+            p["offset"]=json!(add(o,delta));
+        }
+        let edit=gb_rig::layout(&Recipe::from_value(moved.clone()).unwrap()).unwrap();
+        for (name,host) in [("bump","plate"),("bump_blob","plate"),("ear","plate"),("limb_bump","arm"),("trunk_bump","plate"),("oriented","plate")] {
+            let axes=gb_rig::layout::host_axes(&base_r,base.spine.as_deref(),host).unwrap();
+            for (suffix,sign) in [("_L",1.),("_R",-1.)] {
+                let local=[delta[0]*sign,delta[1],delta[2]];
+                let expected=axes.map_or(local,|a|add(add(scale(a[0],local[0]),scale(a[1],local[1])),scale(a[2],local[2])));
+                let id=format!("{name}{suffix}");
+                assert!(len(sub(sub(bone(&edit,&id),bone(&base,&id)),expected))<1e-7,"{upright} {id}");
+            }
+        }
+        // Explicit orient has its own seating path. The test's authored
+        // points are far outside the host with fixed normal, so neither is
+        // re-seated; the exact delta assertion above also guards double-add.
+        for l in [&base,&edit] {
+            let fits:Vec<_>=l.fits.iter().filter(|f|f["uid"]=="oriented").collect();
+            assert_eq!(fits.len(),2,"{upright}: {fits:?}");
+            assert!(fits.iter().all(|f|f["seatShift"]==0.0),"{upright}: {fits:?}");
+        }
+        // Exported bind positions and mesh coordinates, independently read.
+        // Compare relative to the unchanged plate bone to cancel global grounding.
+        let tmp=scratch(if upright {"on-offset-upright"} else {"on-offset-level"});
+        let (before,_)=export(&tmp,"before",&r);
+        let (after,_)=export(&tmp,"after",&moved);
+        let meshes=[glb_skinned_vertices(&tmp.join("before/pivot_probe.glb")),glb_skinned_vertices(&tmp.join("after/pivot_probe.glb"))];
+        for name in ["bump","bump_blob"] { for suffix in ["_L","_R"] {
+            let id=format!("{name}{suffix}");let host=format!("plate{suffix}");
+            let expected=sub(bone(&edit,&id),bone(&base,&id));
+            let diff=sub(sub(after[&id],after[&host]),sub(before[&id],before[&host]));
+            assert!(len(sub(diff,expected))<0.035,"bind {upright} {id}: {diff:?}, {expected:?}");
+            let delta_mesh=sub(sub(meshes[1][&id].1,after[&host]),sub(meshes[0][&id].1,before[&host]));
+            assert!(len(sub(delta_mesh,expected))<0.04,"mesh {upright} {id}: {delta_mesh:?}, {expected:?}");
+        }}
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+}

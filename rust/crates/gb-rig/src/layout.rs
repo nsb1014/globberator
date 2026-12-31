@@ -828,6 +828,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 }
                 // Its shapes are authored in the host's mount frame.
                 turn_axes = host_axes(recipe, spine.as_deref(), on)?;
+                if let Some(off) = json::v3k(part, "offset") { h.origin = add(h.origin, Turn::offset(turn_axes, off, side)); }
                 (h.origin, h.bone.clone(), Some(h))
             } else if let Some(lu) = on_limb {
                 let (_, limb) = limbs.iter().find(|(_, l)| l.uid == lu && l.side == side)

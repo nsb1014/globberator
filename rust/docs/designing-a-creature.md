@@ -93,3 +93,17 @@ Play the GLB from above. Check that the tail sweeps sideways and the wide
 front stays steady enough to enter a gap. If the bend starts too far
 forward, revisit joint placement and [motion controls](motion-controls.md).
 For a full delivery, see [review and deliver](review.md).
+
+### Remove a field without removing its part
+
+`apply` can delete a field with `{"op":"remove","uid":"skull","path":"mount.frame"}`
+or a root path such as `{"op":"remove","path":"/parts/0/mount/frame"}`.
+Use only `uid` (no path) to remove an entire part, limb or spine station.
+A path must already exist; an array element is removed, not replaced with null.
+For `set`, supply `value` explicitly, including null if that is what you mean.
+
+A part mounted `on` another part now honors its top-level `offset` in
+the host mount frame, even without an explicit orientation. Recipes that
+previously contained an ignored offset may move on rebuild; remove that
+offset if the original placement was intentional. Existing `params.offset`
+still works independently.

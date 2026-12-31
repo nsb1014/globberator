@@ -30,7 +30,7 @@ def engine_path(explicit=None):
 
 # The keep options in Rust are a canonical argv list, not a command line.
 # Dense editing preserves the kept rig/pose/geometry inputs, not game LODs or maps.
-_PRESERVE_FLAGS = {"--no-anim", "--root-motion"}
+_PRESERVE_FLAGS = {"--no-anim"}
 _PRESERVE_VALUES = {"--voxel", "--smoothing", "--clips", "--sculpt"}
 _DENSE_FLAGS = {"--dense"}
 _GAME_VALUES = {"--lods", "--texture", "--ao-rays"}
@@ -46,6 +46,12 @@ def delivery_options(options):
         if key in seen:
             raise glb_import.Failure(f"Repeated delivery option: {key}")
         seen.add(key)
+        if key == "--root-motion":
+            raise glb_import.Failure(
+                "Delivery uses the removed --root-motion automatic gait option. "
+                "Use the original compatible Globberator checkout and engine for this delivery, "
+                "or author explicit motion.clips.NAME.rootMotion and create a new kept delivery."
+            )
         if key in _PRESERVE_FLAGS | _DENSE_FLAGS:
             tokens = [key]
         elif key in _PRESERVE_VALUES | _GAME_VALUES:

@@ -3,7 +3,6 @@
 //! supply choreography. All math uses recipe space (+Y up, +Z forward).
 use super::m3::*;
 use super::rig::*;
-use super::gait::WalkPlan;
 use gb_core::math::*;
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -30,8 +29,6 @@ pub struct St {
     pub side: f64,
     pub u: f64,
     pub sole_local: V3,
-    pub swinging: bool,
-    pub swing_t: f64,
     pub tip_frame: M3,
     pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
@@ -39,7 +36,6 @@ pub struct St {
     pub bend_ref: Vec<Option<V3>>,
     pub reach: f64,
     pub contacts: Option<Contacts>,
-    pub stance_t: f64,
     pub pivot: Option<V3>,
     /// Folded wing shapes by the pose they were asked for.
     pub clear: Option<ArmInfo>,
@@ -61,11 +57,7 @@ pub struct Animator {
     pub parents: Vec<isize>,
     pub g: Vec<X>,
     pub flag: Vec<bool>,
-    pub world: X,
     pub time: f64,
-    pub speed: f64,
-    pub turn: f64,
-    pub clip: String,
     pub action: String,
     pub action_t: f64,
     pub st: Vec<St>,
@@ -73,13 +65,6 @@ pub struct Animator {
     pub arms: Vec<usize>,
     pub apps: Vec<usize>,
     pub leg_len: f64,
-    pub profile: String,
-    pub run_progress: f64,
-    pub humanoid: bool,
-    pub walk_speed: f64,
-    pub walk_plan: Option<WalkPlan>,
-    pub walk_settle: f64,
-    pub move_dir: V3,
     /// Recipe-authored actions (motion.clips with tracks).
     pub custom: HashMap<String, Action>,
 }
@@ -142,13 +127,8 @@ impl Animator {
         part_order.sort_by_key(|&i|rank[rig.parts[i].bone]);
         let mut a = Animator {
             authored_rest_pose: false, authored_ground_pose: false, g: vec![X::default(); n], flag: vec![false; n],
-            world: X::default(), time: 0.0, speed: 0.0, turn: 0.0,
-            clip: "idle".into(), action: String::new(), action_t: 0.0,
+            time: 0.0, action: String::new(), action_t: 0.0,
             st: vec![], legs: vec![], arms: vec![], apps: vec![], leg_len: rig.leg_len.max(0.05),
-            profile: "walk".into(), run_progress: 0.0,
-            humanoid: false, walk_speed: 0.0,
-            walk_plan: None,
-            walk_settle: 0.0, move_dir: BACKV,
 
             custom: HashMap::new(),
             rest, parents, rig,joint_warm:HashMap::new(),joint_misses:HashMap::new(),missing_ik_rotation:Default::default(),seed_fallbacks:HashMap::new(),joint_order,part_order,
@@ -160,10 +140,9 @@ impl Animator {
             let length = lengths.iter().sum();
             let mut st = St {
                 l: li, bones: l.bones.clone(), rest_j: jj.clone(), lengths, length, side: l.side, u: l.u, sole_local: l.sole_local,
-                swinging: false, swing_t: 0.0,
                 tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
                 knuckle_local: l.knuckle_local, knuckle_level: None,  bend_ref: vec![], reach: 0.0,
-                contacts: l.contacts.clone(), stance_t: 0.0, pivot: None,
+                contacts: l.contacts.clone(), pivot: None,
                 clear: None,
             };
             if let Some(_k) = l.knuckle_local {
@@ -176,7 +155,6 @@ impl Animator {
             match l.role.as_str() { "leg" => a.legs.push(idx), "arm" => a.arms.push(idx), _ => a.apps.push(idx) }
             a.st.push(st);
         }
-        a.humanoid = a.legs.len() == 2 && a.upright();
         // An authored clip starts at bind. The author supplies all timed
         // targets and travel; constructing a pose solver does not plan steps.
         a.g = a.rest.iter().map(|&r| X::new(I3,r)).collect();
@@ -273,17 +251,6 @@ impl Animator {
         }
         j
     }
-
-    fn upright(&self) -> bool {
-        let pts: Vec<V3> = self.rig.spine.iter().map(|&b| self.rest[b]).collect();
-        if pts.len() < 2 { return false; }
-        let rise = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max) - pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-        let run = pts.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max) - pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
-        rise > run
-    }
-
-    /// Seconds for one wingbeat, tail beat or paddle stroke.
-    pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
 
     pub fn contact(&self, si: usize) -> V3 {
         let st = &self.st[si];

@@ -6,12 +6,13 @@ mod bodies;
 use common::{cli, scratch, write_json};
 use serde_json::{json, Value};
 
-fn check(label: &str, recipe: &Value) -> (Value, Value) {
+fn check(label: &str, recipe: &Value) -> (Value, Value) { check_selected(label,recipe,"clips,ground,pieces") }
+fn check_selected(label: &str, recipe: &Value, only:&str) -> (Value, Value) {
     let dir = scratch(label);
     let path = dir.join("walker.json");
     write_json(&path, recipe);
     let out = dir.join("checked");
-    let result = cli(&["check",path.to_str().unwrap(),"--only","clips,ground,pieces",
+    let result = cli(&["check",path.to_str().unwrap(),"--only",only,
         "--lods","7000,3000","--texture","128","--ao-rays","2","--fresh","--out",out.to_str().unwrap()]).unwrap();
     // As it is printed: the report has been written and read back the same way.
     let result: Value = serde_json::from_str(&gb_tools::jsfmt::pretty(&result)).unwrap();
@@ -19,18 +20,49 @@ fn check(label: &str, recipe: &Value) -> (Value, Value) {
     (result, saved)
 }
 
+// Reconstruct every grouped warning from the common fields and its exact
+// occurrence columns. Count/order of repeated warnings must not lose data.
+fn assert_same_findings(printed:&Value, expected:Vec<Value>) {
+    let mut actual=vec![];
+    for row in printed.as_array().unwrap() {
+        if row["grouped"]!=true { actual.push(row.clone()); continue; }
+        let mut common=row.as_object().unwrap().clone();
+        for k in ["grouped","count","worst","occurrenceColumns","occurrences"] { common.shift_remove(k); }
+        let cols=row["occurrenceColumns"].as_array().unwrap();
+        let items=row["occurrences"].as_array().unwrap();
+        assert_eq!(row["count"],items.len());
+        for item in items {
+            let mut occurrence=common.clone();
+            for (k,v) in cols.iter().zip(item.as_array().unwrap()) {
+                occurrence.insert(k.as_str().unwrap().into(),v.clone());
+            }
+            actual.push(Value::Object(occurrence));
+        }
+    }
+    for expected in expected {
+        let at=actual.iter().position(|v|v==&expected).unwrap_or_else(||panic!("missing warning {expected}"));
+        actual.swap_remove(at);
+    }
+    assert!(actual.is_empty(),"{actual:?}");
+}
+
 fn unchanged_evidence(printed: &Value, saved: &Value) {
     assert_eq!(printed["gates"],saved["gates"]["gates"]);
     assert_eq!(printed["pass"],saved["gates"]["pass"]);
     assert_eq!(printed["checks"],saved["checks"]);
     assert_eq!(printed["flags"],saved["flags"]);
-    assert_eq!(printed["diagnostics"],saved["diagnostics"]);
+    assert!(printed["diagnostics"].get("proportions").is_none());
+    assert!(printed["observationsInReport"]["diagnostics.proportions"].is_string());
+    assert!(!saved["diagnostics"]["proportions"].is_null());
+    let mut expected=saved["diagnostics"].clone();
+    expected.as_object_mut().unwrap().shift_remove("proportions");
+    assert_eq!(printed["diagnostics"],expected);
     let full = &saved["gates"]["behavior"];
     for (name, clip) in full["clips"].as_object().unwrap() {
         let row = &printed["behavior"]["clips"][name];
         let findings: Vec<_> = clip["findings"].as_array().unwrap().iter()
             .filter(|f| f["blocking"]==true || matches!(f["severity"].as_str(), Some("warning" | "error"))).collect();
-        assert_eq!(row["findings"],json!(findings));
+        assert_same_findings(&row["findings"], findings.into_iter().cloned().collect());
         assert_eq!(row["jointLimitStatus"],clip["jointLimitStatus"]);
         assert_eq!(row["ground"]["status"],clip["ground"]["status"]);
         assert_eq!(row["sampling"],clip["sampling"]);
@@ -82,4 +114,27 @@ fn grounded_defect_stays_visible_and_airborne_foot_rows_are_only_counted() {
     assert_eq!(printed["behavior"]["clips"]["air"]["ground"]["status"],"inapplicable");
     assert!(saved["game"]["deformedContacts"].as_array().unwrap().iter().any(|r|r["state"]=="notApplicable"));
     assert!(printed["deformedContacts"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn focused_clips_prints_every_warning_without_unrequested_observations() {
+    let (printed,saved)=check_selected("printed-clips-walker",&bodies::walker("compact clips"),"clips");
+    assert_eq!(printed["checks"],saved["checks"]);
+    assert_eq!(printed["gates"],saved["gates"]["gates"]);
+    assert_eq!(printed["flags"],saved["flags"]);
+    assert_eq!(printed["notRun"],saved["notRun"]);
+    assert!(printed["coverage"].is_string());
+    assert!(printed["diagnostics"].get("proportions").is_none());
+    assert!(!saved["diagnostics"]["proportions"].is_null());
+    assert!(printed["diagnostics"]["rom"].is_null());
+    assert!(printed["observationsInReport"]["diagnostics.proportions"].is_string());
+    for (name,clip) in saved["gates"]["behavior"]["clips"].as_object().unwrap() {
+        let expected=clip["findings"].as_array().unwrap().iter().filter(|f|
+            f["blocking"]==true || matches!(f["severity"].as_str(),Some("warning"|"error"))).cloned().collect();
+        assert_same_findings(&printed["behavior"]["clips"][name]["findings"],expected);
+        assert_eq!(printed["behavior"]["clips"][name]["sampling"],clip["sampling"]);
+    }
+    let printed_bytes=serde_json::to_string(&printed).unwrap().len();
+    eprintln!("stock walker clips compact JSON without whitespace: {printed_bytes} bytes");
+    assert!(printed_bytes<15000,"{printed_bytes} bytes; warning evidence must remain complete");
 }

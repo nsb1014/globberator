@@ -48,6 +48,13 @@ buried skin can gain warnings. The saved report keeps the actual witnesses
 for each implicated detail level. Printed check shows overlap findings once, in
 `flags` worst first, and keeps sampling coverage and event counts. The saved
 `report` retains the original detailed events and witnesses.
+Repeated nonblocking velocity-seam warnings share common fields in the printed
+`behavior` result: `occurrenceColumns` names the columns of every exact
+`occurrences` row and `worst` shows the two strongest examples. Other warnings,
+failures and coverage remain visible. `observationsInReport` identifies
+condensed or omitted observations in the complete saved `report`, including
+rest proportions unless requested by required anatomy. `anatomy validate RECIPE`
+shows the full proportion measurements directly.
 Ordinary build measures authored connections only. Implied connections and pieces buried entirely inside other skin are measured when `pieces` is selected. `connectionCoverage` and `buriedCoverage` say whether they ran; `null` is not a clear result. The saved `connections.pass` refers only to measured authored connections (including membrane rails), not to broad clearance. Implied faults are advisory. The `connections` and `buried` timings name their build cost; `connectionInputs` is the time to seal the inputs for deferred pieces review. `assemble` and `lod` include their detailed sub-timings, and `other` is the remaining build time.
 Every recipe check builds and validates the export. Declared requirements are judged only by the selected diagnostic: expected clips and joint limits by clips, support and holds by ground, required anatomy and connections by pieces, declared touch and folds by overlap, and stretch/compression by stretch. Otherwise they are not run. Build observations are not a completed review. Play each loop across its seam: equal endpoints do not certify smooth playback.
 `overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared

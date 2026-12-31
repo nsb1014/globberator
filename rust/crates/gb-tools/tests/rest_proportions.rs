@@ -146,7 +146,8 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
             assert_eq!(report["metersPerUnit"],json!(0.37));
             same_measurements(&report["restProportions"],&expected);
             if action=="check" {
-                same_measurements(&res["diagnostics"]["proportions"],&expected);
+                assert!(res["diagnostics"].get("proportions").is_none());
+                assert!(res["observationsInReport"]["diagnostics.proportions"].is_string());
                 same_measurements(&report["diagnostics"]["proportions"],&expected);
                 assert!(!report["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="required anatomy"));
             }

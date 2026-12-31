@@ -39,6 +39,12 @@ Put this direct-rest clip in `motion.clips`; adapt the named joints to the actua
 - `bone:NAME.glide` moves a limb's root over the body, if it has a [glide](glides.md). Its keys
   are `[t, along]` or `[t, along, across]`.
 - `driver:NAME` moves many bones from one 0 to 1 value. See [drivers](drivers.md).
+- Whole-body tracks move several joints together: `crouch`, `body_lift`, `jump`, `body_pitch`,
+  `body_roll`, `spine_arch`, `spine_bend`, `spine_twist`, `head_pitch`, `head_yaw`, `head_tilt`,
+  `tail_lift`, `mouth`, `arms_up`, `reach`, `grasp`, `finger_curl` and `hand_to_mouth`. See
+  [their units and directions](#pose-the-whole-body).
+- `LIMB.CHANNEL` steers a limb's end: `hand`, `weight`, `swivel`, `hand_pitch`, `hand_yaw` and
+  `hand_roll`. See [how each one works](#move-the-end-of-a-limb).
 - `shape:NAME` swells or reshapes the skin by a value from 0 to 1. See [shapes](shapes.md).
 - `chain` repeats the keys down the bones that follow, each `delay` later than the one before.
 - In a loop, make the last key match the first.

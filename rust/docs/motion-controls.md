@@ -129,10 +129,13 @@ must end at the initial height and facing; a one-shot may turn or climb.
 Axial scene holds solve in the traveling frame; plant/release events only
 verify contact. Release a stationary scene anchor before translating over the
 seam, or author a full-cycle sliding hold whose final scene goal is the first
-plus the cycle's travel. Copies of a scene-fixed hold with root travel require
-reauthored destination anchors. Local pose/shape tracks remain root-relative;
-preview paths and GLB show actual travel. A cyclic root journey does not itself
-drive passive loop springs.
+plus the cycle's travel. Copies of a floor hold with explicit root travel reuse
+the baked pose and journey. The copy report's `sourceSceneHolds` gives the original
+`sourceClip`, `holds` IDs, and `mappedSourceFirmSpans` in the copy's clock; these
+are provenance, not newly solved destination holds. Check exported contacts.
+Holds on named scene objects (`scene:NAME`) still require direct authoring.
+Local pose/shape tracks remain root-relative; preview paths and GLB show actual
+travel. A cyclic root journey does not itself drive passive loop springs.
 
 <!-- core-end -->
 
@@ -281,8 +284,8 @@ every copy follows.
 
 - **Pace changes everything.** Springs in the source speed up or slow down with it, instead of being worked out
   again. Loose skin is worked out for the copy itself.
-- **A walk keeps its footing** at an even pace, because its ground speed changes to match. `timing` that speeds up and
-  slows down makes planted feet slide, and the clip reports `motion.unevenPace`.
+- **Pace changes pose and travel together.** A copy retimes authored local motion and explicit `rootMotion` on the same
+  clock. Uneven timing can change interpolation; measure exported support contacts rather than assuming a hold is exact.
 - **Mirroring needs two like sides.** Partners end in `_L` and `_R`. Joints with no side in their names pair with the one
   that stands opposite. A joint with no partner stays still (`motion.mirrorNoPartner`). One placed
   differently from its partner turns by the same angles, so its grips and contacts may miss

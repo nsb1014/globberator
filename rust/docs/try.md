@@ -58,7 +58,8 @@ globberator try RECIPE.json OPS.json --clip trot --paths leg --compare
   or `:front` to follow a marker held off that point instead, for example `neck3:top`. Pick a
   direction across the bone.
 - **Against the body.** `--hold-still chest` draws everything as seen from that bone, so
-  a jerk in the neck is not hidden by the body's own motion.
+  a jerk in the neck is not hidden by the body's own motion. For a clip with finite scene
+  references, omit `--hold-still`: its paths use the shared world frame.
 - **Poses.** The first pose is solid and the later ones are ghosts. The large dots are the same
   poses, numbered in order. `--frames` sets how many, 6 by default.
 - **Speed.** Small dots are 1/30 s apart, so wide gaps are fast and crowded dots are slow.
@@ -67,8 +68,8 @@ globberator try RECIPE.json OPS.json --clip trot --paths leg --compare
 - **Numbers.** `paths` in the result gives each point's range in x, y and z, the length of its path,
   and when it is fastest. `pathsBefore` gives the same for the earlier version.
 
-The creature is drawn as the clip plays, in place. In a walk, a planted foot leaves a flat line
-that runs backward with evenly spaced dots.
+Paths include the clip's explicit `rootMotion`. A firmly planted point should stay in one
+place in the world; inspect ground-contact drift with `motion audit`.
 
 ## Compare timing
 

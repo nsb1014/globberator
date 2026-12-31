@@ -35,9 +35,10 @@ version and its exact export without checks, use [`keep`](docs/keep.md); optiona
 To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
 
 **Motion recipe migration (source-built versions):** the automatic support-schedule
-gait generator has been removed. A legacy `motion.clips.NAME.supportSchedule`
-is rejected with its clip path; author the trajectory and timing with explicit
-tracks, ops/holds and `rootMotion` where needed. See [locomotion migration](docs/walks.md#migrate-an-old-recipe).
+gait generator has been removed. Legacy `motion.clips.NAME.supportSchedule` and
+former gait controls such as `style` and `wholeBody` are rejected at their paths.
+Author the trajectory and timing with explicit tracks, ops/holds and `rootMotion`
+where needed. See [locomotion migration](docs/walks.md#migrate-an-old-recipe).
 Previously exported GLB animation remains playable; this change concerns recipe authoring.
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the

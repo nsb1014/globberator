@@ -6,15 +6,18 @@ For flight or swimming set `ground:false`.
 
 ## Migrate an old recipe
 
-`motion.clips.NAME.supportSchedule` is no longer accepted; the build names the
-clip path instead of silently substituting another motion. Existing exported GLBs
+`motion.clips.NAME.supportSchedule` is no longer accepted; `motion.removedSupportSchedule`
+names the clip path instead of silently substituting another motion. Existing exported GLBs
 still play. Keep the desired duration and travel, then author body and joint
 tracks, timed ops or holds, and explicit [`rootMotion`](motion-controls.md#travel-along-an-authored-path)
 if the clip should travel. Move former phase-based `overlay` keys into `tracks`
 and convert their times (phase × clip duration) to seconds. Do the same for
-phase-based ops and ground intervals. Generator-only style controls no longer
-produce motion; express the desired lift, settling, body transfer and facing in
-the authored keys. Contact events check support, not gait generation.
+phase-based ops and ground intervals. Legacy global `motion.style`, `motion.wholeBody`
+and `motion.walkSpeed`, and clip-local `style`, `overlay`, `wholeBody`, `walkSpeed`
+and `trunkFlexibility`, are rejected at their paths (`motion.removedGaitControl`).
+Global `motion.trunkFlexibility` remains diagnostic intent, not a motion generator.
+Express lift, settling, body transfer and facing in authored keys. Contact events
+check support, not gait generation.
 
 ## Draw foot paths and let the rig solve the angles
 

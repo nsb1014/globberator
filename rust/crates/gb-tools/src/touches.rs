@@ -26,7 +26,7 @@ pub mod swing;
 #[path = "touches/overlap_review.rs"]
 pub(crate) mod overlap_review;
 
-pub const USAGE: &str = "motion touch GLB|RECIPE [--between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]";
+pub const USAGE: &str = "motion touch GLB|RECIPE [--list | --between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]. For multiple pairs, repeat --between A,B --between C,D";
 
 /// No finer than this between two times, in seconds.
 const STEP: f64 = 1.0 / 480.0;
@@ -114,7 +114,9 @@ fn grouped(parts: &[String], rows: &BTreeMap<String, usize>) -> Vec<(String, Vec
 }
 
 impl Shown {
-    fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> {
+    fn load(path: &Path, a: &Args) -> Result<(Shown, Option<Recipe>)> { Self::load_for(path, a, true) }
+
+    fn load_for(path: &Path, a: &Args, bake_clips: bool) -> Result<(Shown, Option<Recipe>)> {
         let bytes = gb_core::asset_io::asset_or_recipe(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
             let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
@@ -124,7 +126,7 @@ impl Shown {
         let recipe = Recipe::load(path)?;
         let whole = recipe.expanded()?.into_owned();
         let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
-        let clips = gb_motion::build_clips(&asset, &whole, a.clips.as_deref())?;
+        let clips = if bake_clips { gb_motion::build_clips(&asset, &whole, a.clips.as_deref())? } else { vec![] };
         Ok((Shown::clay(asset, clips, &whole, rows(&recipe))?, Some(recipe)))
     }
 
@@ -295,7 +297,8 @@ fn sides(l: &Level, name: &str) -> Result<Vec<Side>> {
     // Each piece that has two sides goes to its own.
     let sided = |side: &str| name.split('+').map(|p| if find(p).is_some() { p.to_string() } else { format!("{p}{side}") }).collect::<Vec<_>>().join("+");
     let both: Vec<Side> = ["_L", "_R"].iter().filter_map(|s| find(&sided(s))).collect();
-    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Its parts are {}. Write bone:NAME for the skin a bone moves", l.name, l.groups.iter().map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "));
+    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Showing {} of {} part groups: {}. Use motion touch INPUT --list --lod {} for all part, group and bone names. Write bone:NAME for the skin a bone moves",
+        l.name, l.groups.len().min(6), l.groups.len(), l.groups.iter().take(6).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "), l.index);
     Ok(both)
 }
 
@@ -504,14 +507,36 @@ fn next_step(clip: &str, names: [&str; 2], what: &str, built: bool) -> Value {
     })
 }
 
-struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, row: Value }
+/// Review ordering is not a measurement or a new verdict. In a wide scan,
+/// a confirmed new overlap or an actual authored violation merits attention
+/// before an overlap already there at rest. Uncertain depth estimates are
+/// kept together at the end, not compared against observed depths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReviewKind { NewOrWorsened, AuthoredViolation, Existing, AsMeant, Estimate }
+impl ReviewKind {
+    fn group(self) -> u8 { match self { Self::NewOrWorsened | Self::AuthoredViolation => 0, Self::Existing => 1, Self::AsMeant => 2, Self::Estimate => 3 } }
+    fn name(self) -> &'static str { match self { Self::NewOrWorsened => "newOrWorsened", Self::AuthoredViolation => "authoredViolation", Self::Existing => "existing", Self::AsMeant => "asMeant", Self::Estimate => "estimate" } }
+}
+struct ReviewRank { kind: ReviewKind, amount: f64, worsening: Option<f64> }
+fn review_rank(estimated: bool, wrong: Option<(&str, f64)>, authored: bool, depth: f64, at_rest: f64, tolerance: f64) -> ReviewRank {
+    let by = wrong.map_or(0., |w| w.1);
+    let worsening = (depth - at_rest).max(0.);
+    let (kind, amount) = if estimated { (ReviewKind::Estimate, by) }
+        else if wrong.is_none() { (ReviewKind::AsMeant, depth) }
+        else if authored { (ReviewKind::AuthoredViolation, by) }
+        else if worsening > tolerance { (ReviewKind::NewOrWorsened, worsening) }
+        else { (ReviewKind::Existing, by) };
+    ReviewRank { kind, amount, worsening: (!estimated && !authored && wrong.is_some()).then_some(worsening) }
+}
+
+struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, review: ReviewRank, row: Value }
 
 /// A stretch of time that two parts touch or are wrong, and its worst moment.
 struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static str, f64)>) }
 
 /// What a pair does in a clip, a moment at a time, so that the moments needn't be kept.
 #[derive(Default)]
-struct Track { spans: Vec<Span>, worst: Option<Moment>, fold: Option<Fold>, unsure: bool, count: usize, inside: bool, wrong: bool }
+struct Track { rigid_samples: usize, spans: Vec<Span>, worst: Option<Moment>, fold: Option<Fold>, unsure: bool, count: usize, inside: bool, wrong: bool }
 
 /// Skin that a pose buries beside the join of two parts, and where.
 struct Fold { t: f64, deep: f64, at: Option<([Spot; 2], [V3; 2])> }
@@ -576,12 +601,181 @@ fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -
     Ok(Pair::new(&l.mesh, a, (!own).then_some(b), seat, &|f, g| { let (p, q) = (l.part[f as usize], l.part[g as usize]); p == q || l.onto.contains(&(p, q)) }))
 }
 
+fn rigid_joints(s: &Shown, l: &Level, clip: &str) -> Option<HashSet<usize>> {
+    let From::File(g) = &s.from else { return None };
+    let j = &g.glb.json;
+    if j["asset"]["generator"] != "globberator" { return None; }
+    let nodes = j["nodes"].as_array()?;
+    if nodes.iter().any(|n| n.get("matrix").is_some() ||
+        n.get("scale").is_some_and(|v| !v.as_array().is_some_and(|a| a.len() == 3 && a.iter().all(|c| c.as_f64() == Some(1.0))))) { return None; }
+    let node = g.mesh_nodes().get(l.index)?.0;
+    let nd = nodes.get(node)?;
+    let mesh = j["meshes"].as_array()?.get(nd["mesh"].as_u64()? as usize)?;
+    let skin = j["skins"].as_array()?.get(nd["skin"].as_u64()? as usize)?;
+    let joints = skin["joints"].as_array()?;
+    if joints.len() != l.names.len() { return None; }
+    let regions: Vec<_> = j::arr(&j["scenes"][0]["extras"]["globberator"], "regions").iter().map(Value::as_str).collect();
+    if regions.len() != l.parts.len() || regions.iter().zip(&l.parts).any(|(a,b)| *a != Some(b.as_str())) { return None; }
+    if nd.get("weights").is_some() || mesh.get("weights").is_some() { return None; }
+    let mut authored_regions = vec![];
+    for p in mesh["primitives"].as_array()? {
+        if p["targets"].as_array().is_some_and(|a| !a.is_empty()) { return None; }
+        for attr in ["POSITION","NORMAL","JOINTS_0","WEIGHTS_0","_REGION"] {
+            p["attributes"][attr].as_u64()?;
+        }
+        let (own, _) = g.glb.read(p["attributes"]["_REGION"].as_u64()? as usize).ok()?;
+        if own.iter().any(|r| !r.is_finite() || *r < 0.0 || r.fract() != 0.0 || *r as usize >= l.parts.len()) { return None; }
+        authored_regions.extend(own.into_iter().map(|r| r as u32));
+    }
+    if authored_regions != l.own { return None; }
+    // Native inverse binds are translations, not arbitrary affine matrices.
+    let (bind, _) = g.glb.read(skin["inverseBindMatrices"].as_u64()? as usize).ok()?;
+    if bind.len() != 16 * joints.len() || bind.chunks_exact(16).any(|m| {
+        m.iter().enumerate().any(|(k, v)| !v.is_finite() ||
+            (k < 12 || k == 15) && *v != if [0,5,10,15].contains(&k) { 1.0 } else { 0.0 })
+    }) { return None; }
+    let unit = |q: &[f64]| q.len() == 4 && q.iter().all(|v| v.is_finite()) &&
+        (q.iter().map(|v| v*v).sum::<f64>() - 1.0).abs() <= 1e-6;
+    for n in nodes {
+        if let Some(q) = n.get("rotation") {
+            let q: Vec<f64> = q.as_array()?.iter().map(Value::as_f64).collect::<Option<_>>()?;
+            if !unit(&q) { return None; }
+        }
+    }
+    let a = j["animations"].as_array()?.iter().find(|a| a["name"].as_str() == Some(clip))?;
+    for ch in a["channels"].as_array()? {
+        let target = ch["target"]["node"].as_u64()? as usize;
+        let path = ch["target"]["path"].as_str()?;
+        if target >= nodes.len() || !matches!(path, "translation" | "rotation") { return None; }
+        let sampler = a["samplers"].as_array()?.get(ch["sampler"].as_u64()? as usize)?;
+        if sampler["interpolation"].as_str().unwrap_or("LINEAR") != "LINEAR" { return None; }
+        let (values, _) = g.glb.read(sampler["output"].as_u64()? as usize).ok()?;
+        if !values.iter().all(|v| v.is_finite()) || path == "rotation" &&
+            (values.len() % 4 != 0 || values.chunks_exact(4).any(|q| !unit(q))) { return None; }
+    }
+    Some((0..joints.len()).collect())
+}
+
+#[derive(Default)]
+struct RigidGroup { joint: Option<usize>, uncertain: bool, places: HashSet<u32> }
+impl RigidGroup {
+    fn vertex(&mut self, joint: Option<usize>, place: u32) {
+        self.places.insert(place);
+        if let Some(joint) = joint {
+            if self.joint.is_some_and(|j| j != joint) { self.uncertain = true; }
+            self.joint = Some(joint);
+        } else { self.uncertain = true; }
+    }
+    fn together(&self, other: &Self) -> bool {
+        !self.uncertain && !other.uncertain && self.joint.is_some() &&
+        self.joint == other.joint && self.places.is_disjoint(&other.places)
+    }
+}
+
+/// The default broad groups partition faces, but welded representatives
+/// can cross group boundaries. Test every triangle vertex AND its exact
+/// rest-bit representative, as used by Mesh::new. This deliberately
+/// leaves self/shared-skin folds measured (they also inspect the whole skin).
+fn rigid_groups(l: &Level, fixed: &HashSet<usize>) -> Option<Vec<RigidGroup>> {
+    if l.mesh.rest.len() / 3 != l.joints.len() || l.joints.len() != l.weights.len() { return None; }
+    let mut first: HashMap<[u32; 3], u32> = HashMap::new();
+    let places: Vec<u32> = l.mesh.rest.chunks_exact(3).enumerate().map(|(v, p)| {
+        *first.entry([p[0].to_bits(),p[1].to_bits(),p[2].to_bits()]).or_insert(v as u32)
+    }).collect();
+    let rigid = |v: usize| -> Option<usize> {
+        let w = l.weights.get(v)?;
+        let slot = w.iter().position(|w| *w == 1.0)?;
+        if w.iter().enumerate().any(|(i,w)| i != slot && *w != 0.0) { return None; }
+        let j = l.joints.get(v)?[slot];
+        fixed.contains(&j).then_some(j)
+    };
+    let mut of = vec![None; l.parts.len()];
+    for (i,(_,parts)) in l.groups.iter().enumerate() {
+        for &part in parts { *of.get_mut(part as usize)? = Some(i); }
+    }
+    let mut groups: Vec<RigidGroup> = l.groups.iter().map(|_| RigidGroup::default()).collect();
+    for (f, tri) in l.mesh.indices.chunks_exact(3).enumerate() {
+        let group = &mut groups[of.get(*l.part.get(f)? as usize).copied().flatten()?];
+        for &v in tri {
+            let place = *places.get(v as usize)?;
+            group.vertex(rigid(v as usize), place);
+            group.vertex(rigid(place as usize), place);
+        }
+    }
+    Some(groups)
+}
+
+/// A confirmed overlap of two disconnected, single-joint pieces cannot
+/// change geometrically under their shared rigid transform. The evaluator and
+/// winding approximation are numerical, so check actual posed samples and
+/// retain the ordinary full path near decision boundaries or any uncertainty.
+/// Never extrapolate a clear, estimated, seated, or authored result.
+fn rigid_track(l: &Level, b: &Two<'_>, clip: &str, samples: &[(f64, Posed)], rest: &Posed, end: f64, guard: f64) -> Option<Track> {
+    let mut track = Track::default();
+    let mut first: Option<Reading> = None;
+    // In metres. Small enough to preserve review decisions well away from
+    // their tolerance; scale the guard upward for large float coordinates.
+    let mut before = None;
+    for (i, (t, pose)) in samples.iter().enumerate() {
+        let m = look(l, &b.pair, &b.judge, clip, *t, pose, true);
+        let r = &m.r;
+        if r.doubt.is_some() || r.depth <= b.judge.enough + guard || r.spots.is_none() ||
+            r.seat != 0.0 || r.set != 0.0 ||
+            first.as_ref().is_some_and(|f| (r.depth - f.depth).abs() > 1e-5 ||
+                r.crosses != f.crosses || r.within != f.within || r.inside != f.inside) {
+            return None;
+        }
+        let before = before.get_or_insert_with(|| b.pair.measure_touch(&l.mesh, rest, b.judge.enough));
+        if before.doubt.is_some() || (r.depth - before.depth - b.judge.enough).abs() <= guard { return None; }
+        if first.is_none() { first = Some(r.clone()); }
+        track.add(&b.judge, i, m);
+    }
+    track.spans.last_mut()?.to = end;
+    track.rigid_samples = samples.len();
+    Some(track)
+}
+
+/// A broad scan separates uncertain estimates from measured pairs. Older
+/// reports and named-pair reports put both in pairs, so read both lists.
+fn receipt_pairs(before: &Value) -> impl Iterator<Item = &Value> {
+    j::arr(before, "pairs").iter().chain(j::arr(before, "estimates"))
+}
+
 /// Which of the clips and detail levels a report covers, to measure the same again.
 fn covered(before: &Value) -> Vec<String> {
     let mut c: Vec<String> = j::arr(before, "lods").iter().flat_map(|l| j::arr(l, "coverage")).filter_map(|c| j::s(c, "clip").map(String::from)).collect();
     c.sort();
     c.dedup();
     c
+}
+
+/// Discover exact accepted names from the same rest skin as measurement,
+/// without baking clips, building patches, or reading any posed moments.
+pub fn list(path: &Path, recipe: Option<Recipe>, a: &Args) -> Result<Value> {
+    let (mut shown, own) = Shown::load_for(path, a, false)?;
+    if let Some(recipe) = recipe.or(own) { if shown.built.rows.is_empty() { shown.built.rows = rows(&recipe); } }
+    let levels: Vec<_> = if a.every_lod { (0..shown.levels()).collect() } else { vec![a.lod.unwrap_or(0)] };
+    let mut lods = vec![];
+    for index in levels {
+        let l = shown.level(index)?;
+        let groups: Vec<_> = l.groups.iter().map(|(name, members)| json!({"name":name,
+            "parts":members.iter().map(|&i| &l.parts[i as usize]).collect::<Vec<_>>() })).collect();
+        let bones: Vec<_> = l.names.iter().map(|n| format!("bone:{n}")).collect();
+        let exact: HashSet<_> = l.groups.iter().map(|g| g.0.as_str()).chain(l.parts.iter().map(String::as_str)).chain(bones.iter().map(String::as_str)).collect();
+        let mut aliases = BTreeMap::new();
+        for name in &exact {
+            if let Some(base) = name.strip_suffix("_L").or_else(|| name.strip_suffix("_R")) {
+                if !exact.contains(base) && !aliases.contains_key(base) {
+                    if let Ok(resolved) = sides(&l, base) {
+                        aliases.insert(base.to_string(), resolved.into_iter().map(|s| s.name).collect::<Vec<_>>());
+                    }
+                }
+            }
+        }
+        lods.push(json!({"lod":index,"name":l.name,"groups":groups,"parts":l.parts,"bones":bones,"aliases":aliases}));
+    }
+    Ok(json!({"file":path.display().to_string(),"lods":lods,
+        "note":"Use two listed names in --between A,B. Join names with +; aliases select their resolved sides. No animation or contact was measured."}))
 }
 
 /// Measure a file or recipe. `like` is an earlier report to measure again.
@@ -602,7 +796,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         let last: Vec<usize> = like.into_iter().flat_map(|l| j::arr(l, "lods")).filter_map(|l| l["lod"].as_u64()).map(|l| l as usize).filter(|l| *l < shown.levels()).collect();
         if last.is_empty() { vec![0] } else { last }
     };
-    let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(|l| j::arr(l, "pairs")).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
+    let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(receipt_pairs).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
         else { a.between.iter().map(|b| b.split_once(',').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).with_context(|| format!("--between is two parts, A,B: got {b:?}"))).collect::<Result<_>>()? };
     let scan = named.is_empty();
     let (mut found, mut lods, mut clear, mut cleared, mut enough) = (vec![], vec![], 0usize, vec![], 0.0);
@@ -648,11 +842,38 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             let keep: Vec<bool> = built.iter().map(|b| !scan || b.judge.meant.iter().any(|m| m.clips.is_empty() || m.clips.contains(clip))).collect();
             let mut kept: Vec<Vec<Moment>> = built.iter().map(|_| vec![]).collect();
             let mut tracks: HashMap<usize, Track> = HashMap::new();
+            // Only default broad pairs: explicit pairs, receipts and any
+            // author intent keep the full original sampling.
+            if scan && like.is_none() && unmeasured.is_empty() && times.len() > 3 {
+                if let Some(groups) = rigid_joints(&shown, &l, clip).and_then(|j| rigid_groups(&l, &j)) {
+                    let by_name: HashMap<_,_> = l.groups.iter().enumerate().map(|(i,g)| (g.0.as_str(),i)).collect();
+                    let candidates: Vec<_> = built.iter().enumerate().filter(|(_, b)| {
+                        let default = |s: &Side| by_name.get(s.name.as_str()).copied()
+                            .filter(|&i| s.bones.is_empty() && s.parts == l.groups[i].1);
+                        !b.pair.one_skin() && !b.pair.joined && b.judge.meant.is_empty() &&
+                            default(&b.sides[0]).zip(default(&b.sides[1])).is_some_and(|(a,b)| a != b && groups[a].together(&groups[b]))
+                    }).collect();
+                    if !candidates.is_empty() {
+                        let samples: Vec<_> = [times[0], times[times.len()/2], *times.last().unwrap()].into_iter().map(|t| {
+                            let pose = shown.pose(index, Some((clip, t)))?;
+                            if built.len() > 2 { pose.cross_all(&l.mesh); }
+                            Ok((t, pose))
+                        }).collect::<Result<_>>()?;
+                        if still.get().is_none() { let _ = still.set(shown.pose(index, None)?); }
+                        let magnitude = samples.iter().flat_map(|(_, p)| &p.p).fold(l.mesh.height(), |m, x| m.max(x.abs() as f64));
+                        let guard = 1e-5_f64.max(64.0 * f32::EPSILON as f64 * magnitude);
+                        tracks.extend(candidates.par_iter().filter_map(|(i,b)| rigid_track(&l, b, clip, &samples, still.get().unwrap(), *times.last().unwrap(), guard).map(|t| (*i,t))).collect::<Vec<_>>());
+                    }
+                }
+            }
+            let rigid: Vec<bool> = (0..built.len()).map(|i| tracks.contains_key(&i)).collect();
+            let rigid_count = tracks.len();
             for (k, some) in times.chunks(32).enumerate() {
                 let seen: Vec<Vec<(usize, Moment)>> = some.par_iter().map(|&t| {
                     let pose = shown.pose(index, Some((clip, t)))?;
                     if built.len() > 2 { pose.cross_all(&l.mesh); }
                     Ok(built.iter().enumerate().filter_map(|(i, b)| {
+                        if rigid[i] { return None; }
                         let m = look(&l, &b.pair, &b.judge, clip, t, &pose, !keep[i]);
                         (keep[i] || b.judge.state(&m) != State::Apart || m.r.seat > enough).then_some((i, m))
                     }).collect())
@@ -668,7 +889,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                     let mut track = Track::default();
                     for (n, m) in all.into_iter().enumerate() { track.add(&b.judge, n, m); }
                     (Some(track), cover)
-                } else { (tracks.remove(&i).map(|t| Track { count: times.len(), ..t }), Cover::default()) };
+                } else { (tracks.remove(&i).map(|t| Track { count: if t.rigid_samples > 0 { t.rigid_samples } else { times.len() }, ..t }), Cover::default()) };
                 added += cover.added;
                 cut |= cover.cut;
                 if let Some(t) = track.as_ref().filter(|t| t.unsure) {
@@ -683,17 +904,32 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                 }
             }
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
+            if rigid_count > 0 { coverage.last_mut().unwrap()["rigidPairs"] = json!(rigid_count); }
         }
         lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "coverage": coverage}));
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
-    // What was not meant first, the worst of it first, then by depth.
-    found.sort_by(|x: &Found, y: &Found| y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0))));
+    // Named measurements retain their previous actual-violation ordering.
+    // For a scan, order the same measured rows/witnesses by review priority.
+    found.sort_by(|x: &Found, y: &Found| {
+        let actual = || y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0)));
+        if scan { x.review.kind.group().cmp(&y.review.kind.group()).then(y.review.amount.total_cmp(&x.review.amount)).then_with(actual) }
+        else { actual() }
+    });
+    if scan {
+        for f in &mut found {
+            f.row["reviewPriority"] = json!(f.review.kind.name());
+            if let Some(w) = f.review.worsening { f.row["worsenedByM"] = json!(r(w)); }
+            if f.review.kind == ReviewKind::NewOrWorsened && f.row.get("atRestM").is_some() {
+                f.row["next"] = json!(format!("They overlap at rest, and this clip makes it worse. Move one in the recipe if the rest pose is wrong, and look at the turns in motion.clips.{} to reduce the added overlap.", f.clip));
+            }
+        }
+    }
     let mut report = json!({"file": path.display().to_string(), "units": {"length": "m", "time": "s"}, "toleranceM": r(enough), "lods": lods,
         // Nobody knows while something that is meant wasn't measured.
         "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
-        "pairs": found.iter().map(|f| f.row.clone()).collect::<Vec<_>>(),
+        "pairs": found.iter().filter(|f| !scan || f.review.kind != ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>(),
         "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
     if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
@@ -703,12 +939,17 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             "note": "These fold deeper beside their join than at rest. A little is normal where a joint bends. They aren't counted as clear of it, or as wrong. If one looks bad, bend it less, share the bend among more joints, or change how the skin blends there (skin.paint)."});
     }
     if scan {
+        report["reviewOrder"] = json!("Observed new or worsened overlap (increase over rest greater than tolerance) and authored violations (actual byM) first; existing overlap and as-meant contact next.");
+        report["estimates"] = json!(found.iter().filter(|f| f.review.kind == ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>());
+        if !j::arr(&report, "estimates").is_empty() {
+            report["estimateNote"] = json!("These depths are estimates, not verified inside measurements. Each worst.estimate says why. They are not ranked against the measured pairs.");
+        }
         report["clear"] = json!(clear);
         report["next"] = json!("This looked for parts inside each other, at the keys and between them. Name two with --between A,B to see when they meet, how near they come and what moves them.");
         if found.iter().all(|f| f.level == levels[0]) && clear <= 12 { report["clearPairs"] = json!(cleared); }
     }
     if let Some(before) = like {
-        for p in j::arr(before, "pairs").iter().filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
+        for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
         report["comparison"] = json!(comparison);
     }
     if let Some(dir) = out {
@@ -739,19 +980,23 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
     }).collect();
     let wrong = judge.wrong(worst);
     let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": track.count});
+    if track.rigid_samples > 0 { out["rigidSamples"] = json!(track.rigid_samples); }
     if let Some(f) = &track.fold { out["seatFold"] = fold_row(l, sides, clip, f); }
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }
     if worst.r.spots.is_none() { out["note"] = json!("Nothing past their seat comes near."); }
+    let mut at_rest = 0.;
     if let Some((what, _)) = wrong {
         // How they were built, which no clip changes.
         if still.get().is_none() { let _ = still.set(s.pose(l.index, None)?); }
         let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
+        at_rest = was.depth;
         let was = if worst.meant.is_some() { was.depth.max(was.set) } else { was.depth };
         if was > judge.enough { out["atRestM"] = json!(r(was)); }
         out["next"] = next_step(clip, names, what, was > judge.allowed(worst) + judge.enough);
     }
-    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, row: out })
+    let review = review_rank(worst.r.doubt.is_some(), wrong, worst.meant.is_some(), worst.r.depth, at_rest, judge.enough);
+    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, review, row: out })
 }
 
 /// Where the skin of two parts folds deepest beside their join, beyond the rest pose.
@@ -770,7 +1015,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
     let intent = |w: &Value| w["meant"]["as"].as_str().map_or("nothing".to_string(), |k| format!("{k} {}", w["meant"]["limitM"]));
     let old = before["lods"].as_array().into_iter().flatten().find(|b| b["lod"] == l.index);
     let looked = |lod: Option<&Value>, clip: &str| lod.and_then(|b| j::arr(b, "coverage").iter().find(|c| c["clip"] == clip)).cloned().unwrap_or(Value::Null);
-    for p in j::arr(before, "pairs").iter().filter(|p| p["lod"] == l.index) {
+    for p in receipt_pairs(before).filter(|p| p["lod"] == l.index) {
         let (Some(x), Some(y), Some(clip), Some(t)) = (p["between"][0].as_str(), p["between"][1].as_str(), j::s(p, "clip"), p["worst"]["time"].as_f64()) else { continue };
         let mut v = json!({"between": [x, y], "clip": clip, "lod": l.index});
         if !s.clips().iter().any(|c| c == clip) { v["gone"] = json!("the clip is not in this file"); out.push(v); continue; }
@@ -900,7 +1145,7 @@ fn draw(s: &Shown, l: &Level, f: &Found) -> Result<Image> {
         (format!("after {to:.2}s"), shot(to, &near.cam, &two, false)?),
     ];
     let depth = f.row["worst"]["depthM"].as_f64().unwrap_or(0.0);
-    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{:.1} mm deep", 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
+    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{}{:.1} mm deep", if f.row["reviewPriority"] == "estimate" {"estimated "} else {""}, 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
     contact_sheet(&tiles, 3, Some(&title))
 }
 
@@ -941,6 +1186,33 @@ fn film(s: &Shown, l: &Level, f: &Found, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_priority_does_not_replace_an_authored_violation_with_rest_change() {
+        let rest = review_rank(false, Some(("overlap", 0.08)), false, 0.08, 0.08, 0.001);
+        let worse = review_rank(false, Some(("overlap", 0.06)), false, 0.06, 0.02, 0.001);
+        let new = review_rank(false, Some(("overlap", 0.03)), false, 0.03, 0., 0.001);
+        let estimate = review_rank(true, Some(("overlap", 0.3)), false, 0.3, 0.05, 0.001);
+        let tiny = review_rank(false, Some(("overlap", 0.0805)), false, 0.0805, 0.08, 0.001);
+        let permitted = review_rank(false, None, true, 0.03, 0., 0.001);
+        assert_eq!(rest.kind, ReviewKind::Existing);
+        assert_eq!(tiny.kind, ReviewKind::Existing);
+        assert_eq!(worse.kind, ReviewKind::NewOrWorsened);
+        assert_eq!(new.kind, ReviewKind::NewOrWorsened);
+        assert!((worse.amount - 0.04).abs() < 1e-12);
+        assert!(worse.amount > new.amount);
+        assert_eq!(estimate.kind, ReviewKind::Estimate);
+        assert_eq!(estimate.worsening, None);
+        assert_eq!(permitted.kind, ReviewKind::AsMeant);
+        assert!(worse.kind.group() < rest.kind.group() && rest.kind.group() < estimate.kind.group());
+        for what in ["too close", "too deep", "does not touch", "goes in"] {
+            let authored = review_rank(false, Some((what, 0.07)), true, 0.08, 0.08, 0.001);
+            assert_eq!(authored.kind, ReviewKind::AuthoredViolation);
+            assert_eq!(authored.amount, 0.07);
+            assert_eq!(authored.worsening, None);
+            assert_eq!(authored.kind.group(), worse.kind.group());
+        }
+    }
 
     #[test]
     fn only_pieces_of_a_row_are_one_part() {

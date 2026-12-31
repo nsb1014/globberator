@@ -35,7 +35,10 @@ fn peak() -> Option<f64> {
 }
 
 fn scan(file: &Path) -> Vec<(Value, f64)> {
-    let v = cli(&["motion", "touch", file.to_str().unwrap()]).unwrap();
+    let out=file.with_extension("touch-review");
+    let shown=cli(&["motion", "touch", file.to_str().unwrap(), "--out", out.to_str().unwrap()]).unwrap();
+    // Compare every measured row, not only the first 12 in the printed review.
+    let v=common::read_json(Path::new(shown["report"].as_str().unwrap()));
     v["pairs"].as_array().unwrap().iter().map(|p| (p["between"].clone(), p["worst"]["depthM"].as_f64().unwrap_or(0.0))).collect()
 }
 

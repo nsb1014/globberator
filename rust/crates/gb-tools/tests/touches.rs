@@ -35,12 +35,33 @@ fn export(dir: &Path, name: &str, r: &Value) -> PathBuf {
     std::fs::write(&p, &b.glb).unwrap();
     p
 }
-fn touch(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
+fn touch_printed(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
     let mut args = vec!["motion", "touch", file.to_str().unwrap()];
     args.extend(more);
     cli(&args)
 }
-fn pair<'a>(report: &'a Value, a: &str, b: &str) -> Option<&'a Value> { report["pairs"].as_array().unwrap().iter().find(|p| p["between"] == json!([a, b])) }
+// Geometry regressions compare all measured rows, not the compact console
+// projection. Broad scans keep those exact rows in their saved report.
+fn touch(file: &Path, more: &[&str]) -> anyhow::Result<Value> {
+    if more.iter().any(|s| matches!(*s, "--between" | "--like" | "--list")) {
+        return touch_printed(file,more);
+    }
+    let mut args=more.to_vec();
+    let automatic=!args.contains(&"--out");
+    let dir=file.with_extension("touch-review");
+    if automatic { args.extend(["--out",dir.to_str().unwrap()]); }
+    let shown=touch_printed(file,&args)?;
+    let mut full=common::read_json(Path::new(shown["report"].as_str().unwrap()));
+    full["seconds"]=shown["seconds"].clone();
+    if automatic {
+        for k in ["report","sheet"] { full.as_object_mut().unwrap().shift_remove(k); }
+    }
+    Ok(full)
+}
+fn findings(report: &Value) -> impl Iterator<Item = &Value> {
+    report["pairs"].as_array().unwrap().iter().chain(report["estimates"].as_array().into_iter().flatten())
+}
+fn pair<'a>(report: &'a Value, a: &str, b: &str) -> Option<&'a Value> { findings(report).find(|p| p["between"] == json!([a, b])) }
 fn num(v: &Value) -> f64 { v.as_f64().unwrap_or_else(|| panic!("not a number: {v}")) }
 
 /// The triangles of one part at a time, in meters.
@@ -349,7 +370,7 @@ fn a_scan_does_not_leave_out_a_touch_that_is_missing_or_a_space_that_is_too_smal
         let [scan, named] = both(&meant(&r, json!([row])), &names.join(","));
         assert!(scan["asMeant"] == wrong.is_none() && named["asMeant"] == wrong.is_none(), "{row}: {scan}");
         let (one, two) = (pair(&scan, names[0], names[1]).or(pair(&scan, names[1], names[0])), pair(&named, names[0], names[1]).unwrap());
-        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); } None => assert!(one.is_none(), "{scan}") }
+        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); assert_eq!(one["reviewPriority"],"authoredViolation","{one}"); assert!(two.get("reviewPriority").is_none()); } None => assert!(one.is_none(), "{scan}") }
     }
     // Two that share skin can't be measured, so nobody knows.
     let [scan, _] = both(&meant(&r, json!([{"between": ["bone:arm_2_L", "arm_L"], "as": "rest"}])), "arm_L,body");
@@ -373,6 +394,7 @@ fn a_hold_counts_as_a_touch_only_where_it_says_so_of_the_whole_limb() {
     let firm = with(json!({}), json!({}));
     let row = pair(&firm, "arm_L", "body").or(pair(&firm, "body", "arm_L")).unwrap_or_else(|| panic!("{firm}"));
     assert!(firm["asMeant"] == false && row["worst"]["wrong"] == "does not touch", "{row}");
+    assert_eq!(row["reviewPriority"],"authoredViolation","{row}");
     for s in row["spans"].as_array().unwrap() { assert!(num(&s["from"]) >= 0.3 - 1e-6 && num(&s["to"]) <= 0.7 + 1e-6, "only while it is firm: {row}"); }
     for (more, why) in [(json!({"gap": 0.02}), "gap"), (json!({"ramp": 0.3}), "firm"), (json!({"weight": 0.5}), "firm")] {
         let v = with(more, json!({}));
@@ -400,7 +422,7 @@ fn an_overlap_that_was_there_from_the_start_is_wrong_unless_one_was_built_onto_t
     let scan = touch(&file, &["--lod", "all"]).unwrap();
     for lod in 0..3 { for side in ["L", "R"] {
         let row = |a: &str, b: &str| { let of = |n: &str| if n == "body" { n.to_string() } else { format!("{n}_{side}") };
-            scan["pairs"].as_array().unwrap().iter().find(|p| p["lod"] == lod && (p["between"] == json!([of(a), of(b)]) || p["between"] == json!([of(b), of(a)]))).cloned() };
+            findings(&scan).find(|p| p["lod"] == lod && (p["between"] == json!([of(a), of(b)]) || p["between"] == json!([of(b), of(a)]))).cloned() };
         assert!(row("host", "body").is_none(), "it is mounted there: {scan}");
         // How far two balls are into each other, and how deep one that is wholly in another is.
         for (a, b, deep) in [("host", "stray", 0.05 + 0.04 - 0.04f64.hypot(0.05)), ("host", "seed", 0.05)] {
@@ -433,7 +455,7 @@ fn a_thing_that_moves_by_itself_meets_the_body_at_every_level_and_again_with_lik
     let out = dir.join("before");
     let v = touch(&file, &["--lod", "all", "--out", out.to_str().unwrap()]).unwrap();
     assert_eq!(v["lods"].as_array().unwrap().len(), 3, "an object is no level of its own: {}", v["lods"]);
-    let rows: Vec<&Value> = v["pairs"].as_array().unwrap().iter().filter(|p| p["between"] == json!(["body", "ball"])).collect();
+    let rows: Vec<&Value> = findings(&v).filter(|p| p["between"] == json!(["body", "ball"])).collect();
     assert_eq!(rows.len(), 3, "{v}");
     for p in &rows { assert!((num(&p["worst"]["time"]) - 0.5).abs() < 0.02 && num(&p["worst"]["depthM"]) > 0.02 && p["joined"] == false, "{p}"); }
     let again = touch(&file, &["--like", out.join("touch.json").to_str().unwrap()]).unwrap();
@@ -482,6 +504,28 @@ fn a_number_in_a_name_is_not_a_row() {
     assert!(pair(&scan, "stud_1", "stud_2").is_some(), "two parts, each with its own name: {scan}");
     let e = touch(&file, &["--between", "stud,body"]).unwrap_err().to_string();
     assert!(e.contains("stud_1") && e.contains("bead") && !e.contains("bead_2"), "{e}");
+    assert!(e.contains("--list"),"{e}");
+    let listed = touch(&file, &["--list","--lod","all"]).unwrap();
+    assert!(listed.get("pairs").is_none() && listed.get("asMeant").is_none(),"{listed}");
+    assert_eq!(listed["lods"].as_array().unwrap().len(),3);
+    for lod in listed["lods"].as_array().unwrap() {
+        let row=lod["groups"].as_array().unwrap().iter().find(|g|g["name"]=="bead").unwrap();
+        assert_eq!(row["parts"],json!(["bead_1","bead_2","bead_3"]));
+        assert!(lod["parts"].as_array().unwrap().contains(&json!("bead_2")));
+        assert!(lod["bones"].as_array().unwrap().contains(&json!("bone:arm_1_L")));
+        assert_eq!(lod["aliases"]["arm"],json!(["arm_L","arm_R"]));
+        assert_eq!(lod["aliases"]["bone:arm_1"],json!(["bone:arm_1_L","bone:arm_1_R"]));
+    }
+    // Listing works before any motion exists, and rejects measurement options.
+    let mut static_recipe = r.clone();
+    static_recipe["motion"] = json!({"clips":{}});
+    let recipe = save(&dir,"static.json",&static_recipe);
+    assert_eq!(touch(&recipe,&["--list"]).unwrap()["lods"][0]["name"],"clay");
+    for args in [["--between","arm_L,body"],["--clips","press"],["--from","0"],["--to","1"],["--seat","0.1"],["--tolerance","0.1"],["--like","not-opened.json"],["--out","not-written"]] {
+        let error=touch(&recipe,&["--list",args[0],args[1]]).unwrap_err().to_string();
+        assert!(error.contains("--list only discovers names"),"{error}");
+    }
+    assert!(touch(&recipe,&["--list","--video"]).unwrap_err().to_string().contains("--list only discovers names"));
     // A row is one part, and each of its pieces can still be named.
     for (side, all) in [("bead", "bead"), ("bead_2", "bead_2"), ("bead_1+bead_2+bead_3", "bead")] {
         assert!(pair(&touch(&file, &["--between", &format!("{side},arm_L")]).unwrap(), all, "arm_L").is_some(), "{side}");
@@ -494,11 +538,29 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let dir = scratch("touch-many");
     let count = 40;
     let file = export(&dir, "a.glb", &studs(count));
-    let scan = touch(&file, &[]).unwrap();
-    let rows = scan["pairs"].as_array().unwrap();
+    let out=dir.join("review");
+    let shown=touch_printed(&file,&["--out",out.to_str().unwrap()]).unwrap();
+    let scan=common::read_json(&out.join("touch.json"));
+    let rows = findings(&scan).count();
+    assert!(scan["pairs"].as_array().unwrap().len()>12,"not enough real pairs to exercise the limit");
+    assert_eq!(gb_tools::jsfmt::normalize(shown["pairs"].clone()),json!(&scan["pairs"].as_array().unwrap()[..12]));
+    assert_eq!(shown["pairCount"],scan["pairs"].as_array().unwrap().len());
+    assert_eq!(shown["reviewCounts"]["estimates"],scan["estimates"].as_array().unwrap().len());
+    assert!(shown.get("estimates").is_none());
+    assert_eq!(gb_tools::jsfmt::normalize(shown["lods"].clone()),scan["lods"]);
+    assert!(shown.to_string().len()<scan.to_string().len());
+    assert!(shown["reviewOutput"].as_str().unwrap().contains("touch.json"));
     let mut names: Vec<String> = (1..=count).map(|k| format!("stud_{k}")).collect();
     names.extend(["body", "arm_L", "arm_R"].map(String::from));
-    assert_eq!(rows.len() + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
+    let list=touch(&file,&["--list"]).unwrap();
+    let groups=list["lods"][0]["groups"].as_array().unwrap();
+    assert_eq!(groups.len(),names.len());
+    assert!(names.iter().all(|n| groups.iter().any(|g|g["name"]==n.as_str())));
+    let e=touch(&file,&["--between","missing,body"]).unwrap_err().to_string();
+    assert!(e.contains("Showing 6 of 43") && e.contains("--list") && e.len()<500,"{e}");
+    // The error is bounded; all omitted names remain available in JSON.
+    assert!(groups.iter().skip(6).any(|g|!e.contains(g["name"].as_str().unwrap())),"{e}");
+    assert_eq!(rows + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
     for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
     // Every pair by name, which keeps every moment of each.
     let all: Vec<String> = (0..names.len()).flat_map(|a| (a..names.len()).map(move |b| (a, b))).map(|(a, b)| format!("{},{}", names[a], names[b])).collect();

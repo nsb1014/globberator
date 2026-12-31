@@ -428,6 +428,96 @@ pub(crate) fn without_witnesses(v: &mut Value) {
     }
 }
 
+// The flags are the same clipping events, annotated and sorted worst first.
+// Omit only that duplicate copy from the visible result. If the copies ever
+// diverge, keep the raw events rather than hide something that was measured.
+fn without_duplicate_clipping(out: &mut Value) {
+    let same = {
+        let expected = crate::gates::clipping_flags(&out["diagnostics"]["clipping"]);
+        let flags: Vec<_> = out["flags"].as_array().into_iter().flatten().filter(|f| f["source"] == "clipping").collect();
+        !expected.is_empty() && expected.len() == flags.len() && expected.iter().zip(flags).all(|(e, f)| {
+            e.as_object().is_some_and(|e| e.iter().all(|(k, v)| f.get(k) == Some(v)))
+        })
+    };
+    if !same { return; }
+    if let Some(clips) = out["diagnostics"]["clipping"]["clips"].as_object_mut() {
+        for clip in clips.values_mut() {
+            if let Some(count) = clip["events"].as_array().map(Vec::len).filter(|n| *n > 0) {
+                let row = clip.as_object_mut().unwrap();
+                row.shift_remove("events");
+                row.insert("eventCount".into(), json!(count));
+            }
+        }
+        out["diagnostics"]["clipping"]["findings"] = json!("See flags with source clipping, in worst-first order. All raw events remain in the saved report.");
+    }
+}
+
+/// Keep broad contact review readable without changing the report on disk.
+fn printed_touch(mut report: Value) -> Value {
+    const SHOW: usize = 12;
+    // Named and receipt-selected pairs retain their original full result.
+    if report.get("reviewOrder").is_none() { return report; }
+    let mut counts = serde_json::Map::new();
+    for priority in ["newOrWorsened", "authoredViolation", "existing", "asMeant", "estimates"] {
+        counts.insert(priority.into(), json!(0));
+    }
+    if let Some(rows) = report["pairs"].as_array_mut() {
+        for row in rows.iter() {
+            let priority = row["reviewPriority"].as_str().unwrap_or("unclassified");
+            let count = counts.entry(priority.to_owned()).or_insert(json!(0));
+            *count = json!(count.as_u64().unwrap_or(0)+1);
+        }
+    }
+    let pair_count = report["pairs"].as_array().map_or(0, Vec::len);
+    report["pairCount"] = json!(pair_count);
+    if let Some(pairs) = report["pairs"].as_array_mut() { pairs.truncate(SHOW); }
+    report["shownPairs"] = json!(pair_count.min(SHOW));
+    let estimates = report["estimates"].as_array().map_or(0, Vec::len);
+    counts.insert("estimates".into(),json!(estimates));
+    report.as_object_mut().unwrap().shift_remove("estimates");
+    report["reviewCounts"] = json!(counts);
+    // A broad scan can also encounter many unmeasurable folds. Preserve the
+    // coverage count and a few examples; the full rows stay in touch.json.
+    if let Some(rows) = report["unmeasured"].as_array_mut() {
+        let count = rows.len();
+        rows.truncate(SHOW);
+        report["unmeasuredCount"] = json!(count);
+    }
+    report["reviewOutput"] = json!(if let Some(path) = report["report"].as_str() {
+        format!("Showing up to {SHOW} measured pairs. Every measured row, estimate and unmeasured finding is in {path}.")
+    } else {
+        format!("Showing up to {SHOW} measured pairs. Rerun with --out DIR to save every row, estimate and unmeasured finding.")
+    });
+    report
+}
+
+#[cfg(test)]
+#[test]
+fn broad_touch_projection_keeps_only_first_twelve_and_counts_all_rows() {
+    let priorities = ["newOrWorsened","authoredViolation","existing","asMeant"];
+    let pairs: Vec<_> = (0..60).map(|i|json!({"between":[format!("part_{i}"),"body"],
+        "reviewPriority":priorities[i/15],"worst":{"evidence":"x".repeat(1000)}})).collect();
+    let estimates: Vec<_> = (0..100).map(|i|json!({"between":[format!("estimate_{i}"),"body"],"worst":{"evidence":"x".repeat(1000)}})).collect();
+    let unmeasured: Vec<_> = (0..30).map(|i|json!({"why":format!("unmeasured_{i}")})).collect();
+    let full=json!({"pairs":pairs,"estimates":estimates,"unmeasured":unmeasured,
+        "reviewOrder":"ranked","lods":[{"coverage":[{"clip":"walk","keysAndMiddles":73}]}],"asMeant":null});
+    let printed=printed_touch(full.clone());
+    assert_eq!(printed["pairs"],json!(&pairs[..12]));
+    assert_eq!(printed["pairCount"],60);
+    assert_eq!(printed["shownPairs"],12);
+    assert_eq!(printed["reviewCounts"],json!({"newOrWorsened":15,"authoredViolation":15,"existing":15,"asMeant":15,"estimates":100}));
+    assert!(printed.get("estimates").is_none());
+    assert_eq!(printed["unmeasured"],json!(&unmeasured[..12]));
+    assert_eq!(printed["unmeasuredCount"],30);
+    assert_eq!(printed["lods"],full["lods"]);
+    assert!(printed["reviewOutput"].as_str().unwrap().contains("Rerun with --out DIR"));
+    assert!(printed.to_string().len()<full.to_string().len()/5);
+    let mut saved=full.clone();saved["report"]=json!("review/touch.json");
+    assert!(printed_touch(saved)["reviewOutput"].as_str().unwrap().contains("review/touch.json"));
+    let named=json!({"pairs":pairs});
+    assert_eq!(printed_touch(named.clone()),named);
+}
+
 fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Value {
     let full = &report["gates"]["behavior"];
     let behavior = if full.is_object() {
@@ -469,8 +559,36 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
             out["deformedContactsNotApplicable"] = json!({"rows": skipped, "reason": "no grounded samples; full foot/detail-level rows are in the report"});
         }
     }
+    without_duplicate_clipping(&mut out);
     without_witnesses(&mut out);
     out
+}
+
+#[cfg(test)]
+#[test]
+fn printed_check_only_omits_clipping_events_duplicated_in_flags() {
+    let collision = |depth| json!({"kind":"collision","depth":depth,"depthOfHeight":depth,"peakTime":0.5});
+    let clipping = json!({"clips":{"walk":{"events":[collision(0.09),collision(0.08)],"frames":11,
+        "exportedReview":{"coverage":[{"scope":"all keys","moments":11}]}},
+        "idle":{"events":[],"frames":7}}});
+    let flags = crate::gates::clipping_flags(&clipping);
+    let report = json!({"diagnostics":{"clipping":clipping,"deformation":{"events":[{"kind":"stretch"}]}},
+        "flags":flags});
+    let copy = report.clone();
+    let shown = printed_check(&report,&json!({"report":"saved.report.json"}),json!([]),Value::Null);
+    assert_eq!(shown["flags"],report["flags"]);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["eventCount"],2);
+    assert!(shown["diagnostics"]["clipping"]["clips"]["walk"].get("events").is_none());
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["frames"],11);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"],report["diagnostics"]["clipping"]["clips"]["walk"]["exportedReview"]);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["idle"]["events"],json!([]));
+    assert_eq!(shown["diagnostics"]["deformation"],report["diagnostics"]["deformation"]);
+    assert_eq!(report,copy);
+    // If a future caller has an event with no matching flag, retain all events.
+    let mut not_duplicated = report;
+    not_duplicated["flags"].as_array_mut().unwrap().pop();
+    let shown = printed_check(&not_duplicated,&Value::Null,json!([]),Value::Null);
+    assert_eq!(shown["diagnostics"]["clipping"]["clips"]["walk"]["events"],not_duplicated["diagnostics"]["clipping"]["clips"]["walk"]["events"]);
 }
 
 #[cfg(test)]
@@ -674,10 +792,19 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let lod = if a.get("lod") == Some("all") { None } else { a.lod()? };
                 let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
                     seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
+                if a.flag("list") {
+                    need(t.between.is_empty() && t.clips.is_none() && t.from.is_none() && t.to.is_none()
+                        && t.seat.is_none() && t.tolerance.is_none() && !t.video
+                        && a.get("like").is_none() && a.get("out").is_none(),
+                        "--list only discovers names; use --lod, --recipe or --voxel with it, not contact measurement or output options")?;
+                    let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
+                    return crate::touches::list(Path::new(&a.pos[1]), recipe, &t);
+                }
                 need(!t.video || a.get("out").is_some(), "--video needs --out DIR to write to")?;
                 let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                 let like = a.get("like").map(read_json).transpose()?;
-                return command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new));
+                let report = command(Path::new(&a.pos[1]), recipe, &t, like.as_ref(), a.get("out").map(Path::new))?;
+                return Ok(if t.between.is_empty() && like.is_none() { printed_touch(report) } else { report });
             }
             if a.pos.first().map(String::as_str) == Some("swing") {
                 use crate::touches::swing::{command, Args as Swing};

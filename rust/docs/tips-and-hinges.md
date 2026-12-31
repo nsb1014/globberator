@@ -6,19 +6,11 @@ Author `limbs[].tip` with your own shapes:
 ```json
 {"part":"prims","params":{"shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.035,0.025,0.06]}]}}
 ```
-A tip can contain hinged pieces. For a more articulated digit hierarchy, use [authored joint trees](skeleton.md).
-Explicit `tip:null` removes it. Optional stock shapes sized to the limb end: `cap`, `hoof`,
-`foot`, `pad`, `claw`, `bird_foot`, or `paw_digitigrade` (toe-walking, with `size`, `dewclaw`).
+Tips support hinges; branched digits: [joint trees](skeleton.md). `tip:null` removes tip. Stock shapes sized to limb end: `cap`, `hoof`, `foot`, `pad`, `claw`, `bird_foot`, `paw_digitigrade` (toe-walking; `size`, `dewclaw`).
 
-Your own shapes use the fields in `describe --part prims`, with the origin at
-the limb's last joint, y up and z forward.
+Custom shapes: `describe --part prims`; origin last joint, Y up/Z forward.
 
-`tip.forward` and `tip.up` turn a stock shape or your own shapes. The z axis
-follows `forward` exactly, and the y axis stays as close to `up` as it can. They
-default to `[0, 0, 1]` and `[0, 1, 0]`. Shapes, hinges, contact points and
-`params.offset` all turn together, and any `pitch`, `yaw` or `roll` in `params` is
-applied inside the turned frame. Write both for the left side. The right side is
-mirrored.
+`tip.forward` (default `[0,0,1]`) aligns Z; `tip.up` (`[0,1,0]`) approximates Y. Shapes, hinges, contacts and `params.offset` turn together; `params.pitch/yaw/roll` inside turned frame. Author left, right mirrors.
 
 ## Move a piece on a hinge
 
@@ -33,13 +25,7 @@ mirrored.
     {"type": "cone", "hinge": "grip", "a": [0, 0.03, 0.02], "b": [0, 0.1, 0.03], "r": [0.015, 0.008]}]}}
 ```
 
-The `role` identifies the actuator's anatomical function (jaw, grip, digit,
-fin, gill, spine, lure or eye). Inspect the actual hinge in `rig resolve`;
-author its motion with a bone track or typed op within that joint's declared
-range. A hinge does not create a named animation. Mark a hinged jaw with
-`params.cap:"mouth"` only if an explicit `hand_to_mouth` control needs to
-identify that target. Use `params.joint:true`
-to give an unchained part a joint for direct motion.
+`role`: jaw, grip, digit, fin, gill, spine, lure or eye. `rig resolve` gives actual hinge; animate via track/op within declared range, no automatic clip. `params.cap:"mouth"` only for explicit `hand_to_mouth`; `params.joint:true` adds joint to unchained part.
 
 ## Choose where a foot touches
 

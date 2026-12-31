@@ -1,10 +1,6 @@
 # Bring in an outside model
 
-`import` turns a GLB or OBJ file into a shape you can attach to a recipe.
-Use it for a hard custom shape, prop or armor modeled in another tool, or a
-closed form intended to blend into the organic clay. The recipe still owns
-assembly, rigging and animation; importing is geometry exchange, not a
-round-trip of the other editor's rig or animation.
+`import` turns GLB/OBJ geometry into an attachable recipe shape. The recipe owns assembly, rig and animation; this is geometry exchange, not rig/animation round-trip.
 
 Native asset file limits are 512 MiB for GLB and 64 MiB for OBJ, recipes,
 JSON reports, and encoded PNGs. The same byte limits apply to those outputs.
@@ -25,8 +21,7 @@ globberator render NEXT.json --views side,front --out views
 own units. `--node NAME` picks one mesh from a file with several. The model
 stands on its own origin: the center of its footprint, at its lowest point.
 
-The geometry is stored inside the recipe, so the recipe stays one file that
-rebuilds the same way anywhere.
+Geometry is embedded in the portable recipe.
 
 ## Fuse or keep
 
@@ -64,8 +59,7 @@ report lists every mesh read under `meshes` and every one skipped under
 
 ## What is refused
 
-Import stops, and says how to export again, when it would otherwise read the
-wrong shape:
+Import refuses:
 
 - compressed or quantized files, and any other required extension that could
   change geometry

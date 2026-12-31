@@ -1,6 +1,6 @@
 # See what holds it up
 
-Use optional `motion balance` to diagnose why an authored pose tips, slips, or a jump feels weightless. It estimates external loads from the finished clip and [rig mass](mass.md); set the creature's scale and any `physics` mass overrides first. It changes nothing and is not a motion generator or pass/fail gate.
+Optional `motion balance` estimates external loads from a finished clip and [rig mass](mass.md). Set scale/`physics` mass overrides first. Diagnoses tipping, slipping and weightless jumps; read-only, not a generator or gate.
 
 ```sh
 globberator motion balance RECIPE --clip walk --out DIR
@@ -29,12 +29,12 @@ globberator motion balance RECIPE --clip climb --held arm_L,arm_R@0.4-1.2 --out 
 | `joints` | Peak joint torque (Nm); top 12 plus all in report.json. Missing external loads leave it unknown; `jointsAt` reports coverage. |
 | `next` | Suggestions, not prescribed fixes. |
 
-In `balance.png` (side/front/top), finite scene contacts are marked at their actual sampled points rather than a flat hull; black is COM and its floor projection, green is support, blue is force (half creature height for its whole weight), and red is required ground force location or a missing force line. Red outside green suggests imbalance within that window.
+`balance.png` (side/front/top): finite contacts use sampled points, not a flat hull. Black = COM/floor projection; green = support; blue = force (half creature height = body weight); red = required ground force location/missing force line. Red outside green suggests imbalance in the window.
 
 ## Put it right
 
-For a slow tipping pose, adjust body translation relative to the authored foot holds; for abrupt acceleration, adjust timing/lean. A running animal can briefly lean outside its support and catch itself with the next step. A ballistic jump with equal departure and landing heights and 0.4 s flight rises about 20 cm; without `riseTimes`, inspect timing and acceleration, not just height. A free swimmer/flyer correctly has no ground support; use [motion fluid](fluid.md) to estimate medium loads separately.
+Slow tip: adjust body translation relative to foot holds. Abrupt acceleration: adjust timing/lean. Running can briefly exceed support, caught by the next step. Equal-height ballistic jump: 0.4 s flight rises ~20 cm; without `riseTimes`, inspect timing/acceleration as well as height. Free swimmers/flyers lack ground support; estimate medium loads with [motion fluid](fluid.md).
 
 ## What it leaves out
 
-The proxy treats each bone's assigned flesh as rigid, counts skin within 1% of height as standing (finite [scene surfaces](motion-environment.md#balance-on-finite-terrain) use the same size-relative tolerance and reject deep penetration; check the reported gap rather than assuming exact contact), and averages impacts rather than resolving instantaneous forces. Feet can share weight many ways; the solution minimizes total push, not a unique measurement of load sharing. It does not model soft tissue, strength, or coupled dynamics.
+Rigid per-bone flesh proxy; skin within 1% of height counts as standing (same tolerance for finite [scene surfaces](motion-environment.md#balance-on-finite-terrain), deep penetration rejected; inspect actual gap). Averaged rather than instantaneous impacts. Minimizes total push, not unique load sharing. No soft tissue, strength or coupled dynamics.

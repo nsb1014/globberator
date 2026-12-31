@@ -1,19 +1,12 @@
 # Optimize a recipe against project measurements
 
-[Anatomy checks](anatomy.md) constrain assembled searches. Start with a
-passing recipe and inspect rejected trials before changing the design.
-
-Use this when you can name both a visible problem and a few continuous controls
-that could fix it. Measure ratios on an approved local project reference using
-the same landmarks as `diagnostics.proportions`. Keep any controls that define
-the design fixed by omitting them from `variables`.
+[Anatomy checks](anatomy.md) constrain assembled searches. Variables are selected continuous controls (omitted controls fixed); approved local reference ratios use `diagnostics.proportions` landmarks.
 
 ```sh
 globberator optimize work/recipe.json --spec work/search.json --out work/pass-1
 ```
 
-For a recipe with a first spine station of half-height 0.14, an articulated
-joint named `fore_upper_L` and a walk clip, a search file could contain
+Example: spine station half-height 0.14, `fore_upper_L` joint, walk clip:
 
 ```json
 {
@@ -29,57 +22,25 @@ joint named `fore_upper_L` and a walk clip, a search file could contain
 }
 ```
 
-Use JSON pointers into existing numeric fields. Array indices start at zero.
-Choose plausible bounds that include the current value. Avoid integer switches,
-counts and key times. Sampling controls such as voxel size, smoothing and fps
-are fixed. By default each probe reassembles the creature at recipe resolution and
-runs the requested measurements. ROM and clip measurements can be expensive.
+JSON pointers to existing numeric fields (0-based arrays); bounds include current value. Not integer switches, counts, key times; voxel/smoothing/fps fixed. Default probes reassemble at recipe resolution and measure; ROM/clip metrics costly.
 
-| Metric | Name | Measured value |
+| Metric | Name | Value |
 | --- | --- | --- |
-| `ratio` | Proportion name | Span divided by body length. Supply a positive reference `target`. |
-| `volume_loss` | Swept bone | Largest absolute ROM volume change as a fraction of the smaller side of the joint |
-| `surface_fold` | Swept bone | Largest folded fraction of the blended surface across ROM poses |
-| `collision` | Clip | Deepest qualifying median collision depth divided by body height |
-| `ground` | Grounded clip | Deepest qualifying median ground penetration divided by body height |
-| `rest_fusion` | Omit | Longest reported rest seam reach divided by body height |
-| `anatomy` | Omit | Cost of the recipe's embedded anatomy checks |
-| `study` | Relative study JSON path | Mean normalized distance between posed landmarks and observations at the reference phases |
+| `ratio` | Proportion | Span/body length; positive `target` |
+| `volume_loss` | Swept bone | Largest absolute ROM volume change / smaller side of joint |
+| `surface_fold` | Swept bone | Largest folded fraction of blended surface in ROM |
+| `collision` | Clip | Deepest qualifying median collision depth / body height |
+| `ground` | Grounded clip | Deepest qualifying median floor penetration / height |
+| `rest_fusion` | Omit | Longest reported rest seam reach / height |
+| `anatomy` | Omit | Embedded anatomy cost |
+| `study` | Relative JSON study path | Mean normalized landmark distance to observations at reference phases |
 
-Set `"draft": true` at the top level to fit a [starting skeleton](rig-fit.md) before any clay
-is made. It takes only `study` objectives. Then repeat without it, because a draft guesses the
-ground and doesn't check anatomy or contact.
+`"draft":true`: [starting skeleton](rig-fit.md) before clay, study only; guesses floor, no anatomy/contact. Repeat assembled to measure those.
 
-Each objective contributes `weight × abs(measurement − target)`. Weight
-defaults to one. All metrics except ratios target zero. A `max_error` is
-a hard upper bound on absolute error in these units. Set weight to zero for
-a constraint alone. An absent joint, clip or ratio makes a trial invalid.
+Objective = weight × abs(measurement − target); default weight 1, target 0 except ratios. `max_error` hard absolute-error bound; weight 0 constraint only. Missing joint/clip/ratio invalidates trial.
 
-To fit a locked reference view, add
-`{"metric":"reference","name":"refs.lock.json#side"}`, which is one minus
-the view's silhouette IoU. The lock path is relative to the spec. Keep a
-held-out view out of the objectives and check it afterwards; `reference
-propose` does both (see [reference comparison](reference-compare.md)).
+Locked silhouette: `{"metric":"reference","name":"refs.lock.json#side"}` = 1 − IoU; lock relative to spec. Held-out view outside objectives; [reference propose](reference-compare.md) fits and checks it.
 
-For motion fitting, add an objective such as
-`{"metric":"study","name":"references/walk.json","weight":2}`.
-With `--spec work/search.json` this reads `work/references/walk.json` once
-before the search. Keep observations in the game project. A study influences
-the weighted error only and cannot have `max_error`. Only observed points
-contribute to the distance. Choose a few relevant controls such as stride
-or lift and check intermediate frames for motion the reference leaves open.
+Motion: `{"metric":"study","name":"references/walk.json","weight":2}`; `--spec work/search.json` reads `work/references/walk.json` once. Keep observations in game project. Study only weighted error, no max_error; observed points only.
 
-The search visits 1–16 variables in order, trying both bounds in the first
-round, then steps of 1/2, 1/4 and so on of each range. It runs 1–12 rounds
-(default 3), at most `1 + 2 × variables × rounds` evaluations. It prefers
-lower total constraint violation, then lower weighted error. Ties retain the
-earlier candidate. A local search can miss improvements that require multiple
-controls to move together. If no feasible candidate is found, the command
-fails without emitting a recipe.
-
-It writes `candidate.json`, and `optimization.json` with every trial and what changed. The
-recipe you started with may win.
-
-Review the resulting candidate against your project references. A change
-that reduces clipping can also reduce motion or hide a feature. Inspect the
-affected joints and clips, then run whichever focused diagnostics help settle the remaining questions.
+Search: 1–16 variables in order; both bounds first round, then 1/2, 1/4… range steps. 1–12 rounds (default 3), ≤1 + 2 × variables × rounds evaluations. Min constraint violation then weighted error; ties retain earlier candidate. Local search can miss coordinated improvements. No feasible candidate → failure, no recipe. Writes `candidate.json`, `optimization.json` (all trials/changes); original may win.

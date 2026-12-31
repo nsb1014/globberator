@@ -1,15 +1,8 @@
 # Typed motion ops
 
-Write a movement as a few named moves on limbs, chains and bones. For optional explicit support coordination, see
-[gaits](gaits.md). For raw keys on one bone, see [bone controls](motion-controls.md).
+Named moves on limbs/chains/bones. Optional [support coordination](gaits.md); raw [bone keys](motion-controls.md).
 
-`ops` is a list on a clip. It can stand alone from rest, given a `length` in seconds, or sit beside `tracks` or an explicitly authored `supportSchedule`.
-The time units depend on the clip:
-
-- On a clip with a `supportSchedule`, times are cycle phase from 0 to 1.
-- On a clip authored from tracks or ops, times are in seconds.
-
-Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x lateral.
+Clip `ops` list: direct rest with `length` seconds, alongside `tracks` or `supportSchedule`. Times = seconds except support phases 0–1. Angles degrees; rest-frame recipe positions (Y up, Z forward, X lateral).
 
 ## Common keys
 
@@ -25,9 +18,8 @@ Angles are in degrees. Positions are rest-frame recipe units: y up, z forward, x
 
 How the blends combine:
 
-- Exclusive and add ops compose on top of the underlying authored pose's rotation.
-- An override replaces the underlying authored pose's rotation of the bone over its envelope, so its angles count from the rest pose.
-- Two writes to one bone in overlapping windows are rejected unless one is `add`, or one is an `override` with a strictly higher priority. Raw `bone:NAME.rotation` tracks count too.
+- Exclusive/add compose on underlying rotation; override replaces it over envelope (rest-relative angles).
+- Overlapping writes (including raw `bone:NAME.rotation`) require one `add` or a strictly higher-priority `override`.
 
 ## Axes and chains
 
@@ -62,8 +54,7 @@ How the blends combine:
 
 ## Follow a curve
 
-`along` lays a tail, trunk, tentacle, neck or snake on a smooth curve through the points you
-give. Without it, the same pose takes one rotation for each bone.
+`along` lays a chain (tail/trunk/tentacle/neck/snake) on a smooth authored curve.
 
 ```json
 {"op": "along", "chain": "trunk", "blend": "override",
@@ -86,24 +77,15 @@ A slither is one wave that repeats:
  "path": [[0, 0, 0], [0.22, 0, -0.25], [0, 0, -0.5], [-0.22, 0, -0.75], [0, 0, -1]]}
 ```
 
-- **Placement.** The curve is moved to start at the chain's first joint, so draw it anywhere.
-  It keeps the direction you drew it in, and it moves and turns with the body.
-- **Use `"blend": "override"`** when the underlying authored pose also moves the chain. Otherwise the curve's bends are
-  added to that motion.
-- **Both sides.** A uid with two sides mirrors the path on the right. A key such as `trunk_R`
-  uses it as drawn.
-- **Bones keep their lengths.** A path shorter than the chain runs straight on, and
-  `pastPathEnd` gives how much of the chain that is.
-- **Curves need enough bones.** Bends tighter than one bone's length are cut across, and a running shape
-  can jerk there. `farthestFromPath` shows how far the bones stray.
-- **Limits are reported, not enforced.** A joint bent past its `bendLimits` or its authored
-  `constraint` is listed under `clamps`. `limitsChecked` names the joints that
-  have one. The rest weren't checked.
-- **A repeat needs some length.** One that barely moves on is refused, with the number of repeats
-  the chain would need.
+- Translated to first joint, keeps authored direction, moves/turns with body.
+- `"blend":"override"` replaces underlying bends; otherwise adds.
+- Paired UID mirrors right path; explicit `trunk_R` uses drawn path.
+- Fixed bone lengths; short path extends straight (`pastPathEnd`).
+- Bends tighter than a bone are cut across, may jerk (`farthestFromPath`).
+- Limits reported only: `clamps` past `bendLimits`/`constraint`; `limitsChecked` tells which, rest unchecked.
+- Too-short repeated path refused, with required repeats.
 
-The clip report lists each chain under `ops.paths`, with its sharpest bend, where and when. `globberator try --clip`
-returns the same rows as `curves`. They describe the op alone, before blending, holds and springs.
+`ops.paths` (try `--clip`: `curves`) reports sharpest bend/location/time, op alone before blend/holds/springs.
 
 ## Typed contacts
 
@@ -115,7 +97,6 @@ what lifts it.
 
 ## Secondary motion and locks
 
-Springs run after the ops. They never move a bone that an op writes or locks, or a bone above one. The report's
-`secondary` lists those as `blocked`, and says how much of each spring was kept.
+Springs after ops; don't move written/locked bones or ancestors. `secondary.blocked` and retained spring amount.
 
 To see where parts touch or go into each other, use [`motion touch`](touch.md). To move them apart, use [`motion clear`](clear.md).

@@ -4,72 +4,38 @@
 globberator inspect RECIPE.json --out review [--clips walk,run] [--top 4]
 ```
 
-Look at `review/inspect.png`. Each row is one finding: the whole animal at
-that moment, and a close-up. `inspect.json` has the clip, `peakTime` in seconds,
-and the measured location. Ordinary overlap uses the delivered detail level
-and metres, with the actual witness pair, `lod` and mesh identity.
-Dense ground, strain and declared folds keep recipe-space locations.
-`--top` takes 1 to 12 picture rows; `overlapFindings` lists all ordinary
-overlap findings in the same order of importance as `check`.
+`review/inspect.png`: one finding per row, whole animal + close-up. `inspect.json`: clip, `peakTime` (s), measured location. Exported overlap: metres, witness pair, `lod`, mesh identity. Dense ground/strain/declared folds: recipe-space locations. `--top` 1–12 picture rows; `overlapFindings` lists all ordinary overlap findings in check priority order.
 
-| On the sheet | Means |
+| On sheet | Meaning |
 | --- | --- |
-| Ring | Selected measured location, even when foreground skin hides it |
-| Pink | The measured squeezed or stretched skin patch |
-| Orange / blue | The implicated parts, kept in whole-body context; a darker shade means dark skin on that part |
-| Magenta dots | Actual exported overlap witness locations, drawn see-through over the skin, not an intersection surface |
-| Red dots | Captured vertices below the floor; the horizontal reference is recipe y=0 |
+| Ring | Measured location, even behind foreground skin |
+| Pink | Squeezed/stretched patch |
+| Orange/blue | Implicated parts in context; darker shade = dark skin |
+| Magenta dots | See-through exported overlap witnesses, not intersection surface |
+| Red dots | Vertices below floor (horizontal recipe y=0) |
 
-A missing witness leaves no invented mark; a dense drawing sample may leave a ring without dots.
-The close-up uses local visibility to show the implicated parts while preserving
-intervening skin. A "not proof of a collision" title means a ray exited a
-separate patch, not that the two parts intersect. The colors indicate measured
-locations, not an extra collision test.
+No invented marks for missing witnesses; dense samples may show ring only. Close-up reveals parts locally, preserving intervening skin. "Not proof of a collision" = ray left a separate patch, not demonstrated intersection; second named bone may be unrelated. Colors mark measurements, not a new collision test.
 
-These are places to look at, not proof of a fault. A fold under a tucked paw can be
-right. Look at the frames before and after, then choose:
-
-| You see | Try |
+| Symptom | Tool/control |
 | --- | --- |
-| Skin pinched or thinned round a joint | [`motion mend`](mend.md), or the [limb's shape](limb-shape.md) |
-| Two parts that go into each other | [`motion touch`](touch.md) for how deep, then [`motion clear`](clear.md) |
-| Skin that should give way | [Soft skin](soft.md) or a [pad](pads.md) |
-| A tear along the edge of a limb | [Skin weights](rig-controls.md#refine-the-weights), or `motion deform --diagnose` in [motion audit](motion-audit.md#diagnose-one-fault-and-measure-one-edit) |
-| "not proof of a collision" (distant ray exit) | A local fold whose ray left the body far away. The bone named second may have nothing to do with it |
+| Pinched/thin joint | [mend](mend.md), [limb shape](limb-shape.md) |
+| Parts intersect | [touch](touch.md), [clear](clear.md) |
+| Intended compression | [soft](soft.md)/[pad](pads.md) |
+| Limb-edge tear | [weights](rig-controls.md#refine-the-weights), [deform --diagnose](motion-audit.md#diagnose-one-fault-and-measure-one-edit) |
+| Distant-ray exit | Local fold, not necessarily collision |
 
-`inspect` measures ordinary overlap on the same delivered mesh geometry as
-`check`. It draws each representative witness at its named LOD and time,
-without baking appearance textures. The other measurements (ground, strain,
-declared folds) retain their dense skin. A contact within the depth declared
-in [motion touches](touch.md) is not an ordinary overlap finding.
-For richer contact review, use `motion touch` on the exported GLB.
+Ordinary overlap shares delivered mesh geometry with [check](check.md); representative witnesses rendered at their LOD/time without appearance textures. Dense ground, strain and declared folds remain dense. Declared depth within [contact intent](touch.md) excluded; GLB `motion touch` offers richer contact review.
 
 ## What counts as a finding
 
-- **Squeezed or stretched skin:** a patch of at least four triangles, below half its area
-  at rest or stretched more than 1.7 times. It is a warning from 0.3 of the area or 2.5
-  times the length. Every key is looked at.
-- **Ordinary overlap:** newly buried skin in the exported file; the same
-  contact measurement, threshold, warnings and intended-contact limits as
-  `check`. LOD0 uses exported keys including the one-shot endpoint; lower
-  levels are examined only at LOD0 peaks, without inventing persistence.
-  Rest intersections and meant contact within its declared depth are excluded.
-- **Ground / declared fold:** the existing dense sampler (15 times a second,
-  at least six samples, plus one-shot endpoint); below-floor findings retain
-  their one-voxel threshold, and a [declared fold](#declare-intentional-deformations)
-  retains its own limit and separate-ray interpretation.
-- **Skin that is one with the body at rest** is found by `check`, and joints bent as far as
-  they go by [`rom`](rig-pose.md). Neither needs a clip.
+- Strain: ≥4 triangles, <0.5 rest area or >1.7× length; warning at 0.3 area or 2.5× length. Every key.
+- Ordinary overlap: newly buried exported skin, check thresholds/intent. LOD0 keys incl one-shot endpoint; lower LODs only at LOD0 peaks, no added persistence. Excludes rest intersections and intended depth.
+- Ground/declared fold: dense 15 Hz, ≥6 samples + one-shot endpoint; floor threshold one voxel; [Declared fold](#declare-intentional-deformations) separate-ray interpretation/own limit.
+- Rest fused skin: `check`; full isolated joint bends: [rom](rig-pose.md); no clip needed.
 
-The sheet shows up to `--top` findings across clips, prioritizing violated
-declarations and then advisory findings. The coverage line counts the sampled
-moments and the saved report has their times. No qualifying events yields a
-rest-pose picture, not visual evidence of every sampled frame. It is not a
-clearance of the rest, unmeasured intervals or unmeasured lower-LOD poses.
+`--top` prioritizes violated declarations then advisory findings across clips. Coverage counts moments; report holds times. No qualifying events → rest picture, not evidence of all samples. No clearance of rest, unsampled times or lower-LOD poses.
 
 ## Declare intentional deformations
-
-To accept one finding, and be told if it gets worse, write a rule for it:
 
 ```json
 "expectations": {"deformations": [
@@ -78,65 +44,29 @@ To accept one finding, and be told if it gets worse, write a rule for it:
 ]}
 ```
 
-For a dense deformation finding (not exported ordinary overlap), copy the clip and bone names, and `center` from its `restAt` in
-`inspect.json`. The report of a build has metres there, which don't fit.
+Dense findings only (not exported ordinary overlap): copy clip/bone and `center` from `inspect.json`'s `restAt` (recipe units; build report uses metres).
 
 | `kind` | `limit` |
 | --- | --- |
-| `compression` | Share of the area that may be lost, from 0 to below 1 |
-| `stretch` | How many times its length the skin may reach, 1 or more |
-| `fold` | How deep the fold may go, in **metres** |
+| `compression` | Area share lost, 0 to <1 |
+| `stretch` | Length multiplier ≥1 |
+| `fold` | Depth in metres |
 
-- Within its limit the finding stays listed as `expected`. Past it, the explicitly requested applicable diagnostic fails.
-- A rule is checked even where the ordinary limits would find nothing. Where rules
-  overlap, the lowest limit counts.
-- A `fold` rule never excuses parts that really touch, or skin below the ground.
-- `declaredDeformations.rules` lists each rule as passed, failed, or not tested.
-  Compression and stretch need the stretch check; folds need overlap. A missing
-  clip or sampler is not a pass, and leaves the declared-deformations gate null
-  unless another tested rule fails. Passing means no matching violating event
-  was found in the sampled poses, not proof of clearance between them or of
-  qualifying geometry in every declared region. The sample count is for the
-  whole clip. If a stricter (or earlier equal-limit) overlapping rule retains a
-  peak that cannot settle the other region, the latter is not tested rather
-  than passed. `evidenceEvent` points into the saved events array.
+Within limit: `expected`; past it explicitly requested diagnostic fails. Rules checked even below ordinary thresholds; lowest overlapping limit wins. Fold never excuses actual contact/floor penetration.
+
+`declaredDeformations.rules`: passed/failed/not tested. Compression/stretch need stretch; folds need overlap. Missing clip/sampler → not tested, gate null unless another fails. Passing = no matching violating event in sampled poses, not intersample clearance or qualifying geometry everywhere. Sample count is whole clip. If stricter (or earlier equal-limit) overlapping rule retains peak that cannot settle another region, latter not tested. `evidenceEvent` indexes saved events.
 
 ## What `check` measures in the file
 
-The printed result lists behavior findings with their clip, joint or foot, and time,
-plus coverage status. Open the saved JSON at `report` for the full joint, foot and
-other motion measurements.
+Printed behavior findings name clip, joint/foot, time, coverage; complete measurements in saved `report` JSON.
 
-| In the report | Says |
+| Report | Meaning |
 | --- | --- |
-| `gates.behavior.clips` | For each clip: slipping feet, joints past their `bendLimits`, jumps where a loop repeats, a trunk that stays stiff |
-| `detail.wholeMeshGround` | The deepest skin below the floor, at each detail level. It fails when three points are more than 3 mm under. A clip that is [off the ground](motion-controls.md#say-when-a-clip-is-on-the-ground) is skipped, and one that doesn't say gets a warning |
-| `game.deformedContacts` | Advisory lowest weighted-surface height and vertical marker gap for each foot at each detail level |
-| `diagnostics.deformation`, `diagnostics.clipping` | Dense strain and [exported ordinary overlap](check.md), plus dense ground/declared-fold findings, for the clips you built |
+| `gates.behavior.clips` | Slip, `bendLimits`, loop jumps, stiff trunk |
+| `detail.wholeMeshGround` | Deepest skin below floor per LOD; fails if 3 points >3 mm under. [Off-ground](motion-controls.md#say-when-a-clip-is-on-the-ground) skipped; unspecified warns |
+| `game.deformedContacts` | Advisory weighted-surface minimum height and vertical marker gap per foot/LOD |
+| `diagnostics.deformation`, `diagnostics.clipping` | Dense strain, [exported ordinary overlap](check.md), dense ground/declared folds for built clips |
 
-A loop fails when its ends differ by more than 0.1% of the creature's height or 0.1°. A
-joint fails when it passes its limit by more than 0.1°.
+Loop endpoint failure >0.1% height or 0.1°; joint limit failure >0.1°. Behavior warns of apparent planted-foot drift in any clip. Explicit grounded clip additionally fails planted slide/sink. Known grounded clip lacking foot markers: unmeasured slide/sink, independent floor still can pass ([custom markers](skeleton.md#mark-a-foot)). Whole-mesh floor samples all skin, all LODs, keys+midpoints only.
 
-Slipping is looked at twice. `gates.behavior.clips` warns when a foot that seems to be planted
-drifts, in any clip. A clip that [says it is on the ground](motion-controls.md#say-when-a-clip-is-on-the-ground)
-also fails if a foot it plants slides or sinks. A known grounded clip with no
-identified foot markers reports foot slide and sink as unmeasured; it can
-still pass the independent floor check. For custom feet, see [mark a foot](skeleton.md#mark-a-foot).
-
-`detail.wholeMeshGround` measures all the skin at every detail level, on each key and halfway between
-keys. A dip at any other moment is missed, so watch the clip too.
-
-`game.deformedContacts` measures sampled heights on the LOD skin, not horizontal slip.
-For an anatomical tip built directly on its terminal bone, `source: "terminalHostProxy"`
-means the sample can include ankle skin; it is not a separately fitted sole.
-The authored heel, sole and toe remain unchanged. Dedicated tips use their existing
-tip subtree. `denseVertices` counts candidates before simplification with the
-same >50% dominant-weight rule as `vertices` after simplification.
-If fewer than three remain, the nonblocking `unavailable` row says whether
-coverage was insufficient already on the dense skin or only after LOD simplification.
-With no grounded samples the row is `notApplicable`, not a warning. The printed
-result counts those rows under `deformedContactsNotApplicable`; the report keeps each
-foot and detail-level row.
-The LOD contact report does not apply to dense-only exports or foreign GLB checks
-without a recipe. None of these advisory states changes the marker or whole-mesh
-ground gates.
+Deformed contacts: sampled vertical heights, no horizontal slip. Tip on terminal bone uses `source:"terminalHostProxy"` (may include ankle, not fitted sole); authored heel/sole/toe unchanged; dedicated tips use their subtree. `denseVertices` counts pre-simplification candidates; `vertices` after, same >50% dominant weight. <3 → nonblocking `unavailable` (dense vs simplification loss). No grounded samples → `notApplicable`, not warning; printed `deformedContactsNotApplicable` count, report all rows. Not for dense-only exports or foreign GLB check without recipe. Advisory states do not alter marker/floor gates.

@@ -1,12 +1,10 @@
 # Assemble and inspect a creature
 
-Choose an axial trunk, radial core or [custom joint tree](skeleton.md) for the intended anatomy.
-Compose its skin, joints and attachments; use sockets or trunk mounts to place limbs and parts.
+Axial trunks, radial cores and [custom joint trees](skeleton.md) support limb and part attachments.
 
 ## Choose a body and limbs
 
-An axial recipe uses a spine and optional `spine_body` or `profile_body`.
-For a star, jelly or disc, omit the spine and use `radial_body`. Author its shapes and arm count; the generator places arm-end sockets on the core.
+Axial recipes use a spine and optional `spine_body`/`profile_body`; `radial_body` omits spine and generates arm-end sockets.
 
 ```json
 {"format":"globberator.recipe","name":"star",
@@ -26,15 +24,11 @@ For a star, jelly or disc, omit the spine and use `radial_body`. Author its shap
 - `rigid: true` keeps the body on one bone.
 - Declare motion on the actual core hierarchy. No action is inferred from its shape.
 
-Use `describe RECIPE` for positions and owners. Set `mount.socket` on an
-attached limb or part. Use `mirror:false` for a single site. Attached chains follow their declared hierarchy. Axial support coordination requires a spine.
-
-Limbs are joint chains: `segments`, `radii` and an optional
-[tip](tips-and-hinges.md). An explicit `tip:null` removes the tip.
+`describe RECIPE` gives positions/owners. Attach with `mount.socket`; `mirror:false` for a single site. Chains follow their hierarchy; axial supports require a spine. Limbs take `segments`, `radii`, optional [tip](tips-and-hinges.md); `tip:null` removes it.
 
 ## Try a change on both sides
 
-For an existing mirrored limb, a tip swap is one optional topology edit:
+Mirrored tip swap:
 
 ```sh
 globberator rig resolve walker.json
@@ -46,10 +40,7 @@ Copy the returned `revision` into `REVISION`:
 globberator rig resolve walker.json --limb fore --tip hoof --revision REVISION --out hoof.json
 ```
 
-Omit `--out` to preview changes on both sides. `--tip` also takes a JSON file with
-[your own shapes](tips-and-hinges.md). Review changed bones, contacts and affected clips.
-See [topology edits](topology-edits.md) for larger changes or stale tracks and
-[explicit support coordination](walks.md#coordinate-a-walk-to-the-body) for support schedules.
+Omit `--out` to preview both sides; `--tip TIP.json` uses custom [shapes](tips-and-hinges.md). See [topology edits](topology-edits.md) for stale tracks and [support schedules](walks.md#coordinate-a-walk-to-the-body).
 
 ## Seat a part on the surface
 
@@ -81,8 +72,4 @@ It reports two things for each part:
   away from the middle, in degrees. Change it with `params.pitch`. For a part fused with the
   clay the first angle is rough.
 
-`section_PLANE.png` is a cut through the seat, with the host in grey, the sunk part in blue and
-the rest in orange. Change one thing, run it again and compare.
-
-After an edit to the host, look at `changedAttachments` in the preview. It lists the parts whose
-seat moved.
+`section_PLANE.png`: grey host, blue sunk part, orange remainder. `changedAttachments` in the preview lists seats moved by a host edit.

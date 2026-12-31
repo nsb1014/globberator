@@ -1,19 +1,13 @@
 # Preview anatomy edits
 
-Run `globberator rig resolve RECIPE` to read the recipe revision, available
-actions, resolved instances and fitted contacts. A revision binds the recipe
-to the Rust engine source. Use the same source recipe
-and revision for both the preview and the final write.
+`globberator rig resolve RECIPE` returns revision, actions, instances and fitted contacts. Revision binds the recipe to engine source; preview and final write require the same source/revision.
 
 ```sh
 globberator rig resolve RECIPE --ops OPS.json --revision SHA
 globberator rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
 ```
 
-`OPS.json` contains an array of edits. The resolver also accepts the
-ordinary `apply` operations, such as `set` and `remove`, in the same
-transaction. MCP exposes this workflow through the `rig` tool with action
-`resolve`, the source recipe path, the `ops` file path and `revision`.
+`OPS.json` is an edit array, including ordinary `apply` operations (`set`, `remove`). MCP `rig` action `resolve` takes recipe, ops and revision.
 
 Use `swapTip` to change the tip of a limb or pair. The tip is a stock id
 (`cap`, `hoof`, `foot`, `pad`, `claw`, `bird_foot`), your own shapes, or
@@ -26,9 +20,7 @@ shortcuts. A part seated on a joint's socket takes your own shapes.
 ]
 ```
 
-Use `addPair` with a complete limb item to add both sides. This example
-uses existing spine stations from a four-legged recipe. Check the
-target recipe's stations, existing mounts and side clearance first.
+`addPair` adds both sides from a complete limb item; this example uses existing quadruped spine stations.
 
 ```json
 [
@@ -41,9 +33,7 @@ target recipe's stations, existing mounts and side clearance first.
 ]
 ```
 
-Use `swapCore` to replace the body and reassign direct mounts by UID.
-This example moves a mirrored appendage from one trunkless body to
-another with fewer arms.
+`swapCore` replaces the body and reassigns direct mounts by UID (here a mirrored appendage to a core with fewer arms).
 
 ```json
 [
@@ -59,16 +49,9 @@ for items carried by the core. A core swap can also invalidate the scale
 landmark, so use `set` to change `scale.measure` or `scale.metersPerUnit`
 when the preview reports a scale diagnostic.
 
-Inspect `applicable`, `diagnostics`, added, removed and changed bones,
-available and lost actions, and `validatedClips`. The resolver reports
-orphaned bindings with JSON Pointers into the candidate. Update an orphan
-in the same edit and rerun from the source revision. The output file is
-written only after the candidate resolves and its selected clips bake.
+Preview reports `applicable`, `diagnostics`, added/removed/changed bones, available/lost actions, `validatedClips`, and orphan bindings by JSON Pointer. Repair orphans in the same edit from the source revision. Output requires successful resolution and selected clip baking.
 
-`anatomy.instances` gives each physical instance a UID and side. Its
-feature keys map to exact exported bone names. Each instance also reports
-its anatomical host and the bone that owns its transform. Use the
-resolved contacts and fits to judge the new geometry; inspect affected authored clips.
+`anatomy.instances`: instance UID, side, feature keys mapped to exported bones, anatomical host and transform-owning bone.
 
 ## Edit the tree
 

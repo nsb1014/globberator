@@ -1,14 +1,10 @@
 # Volumes, membranes and anchors
 
-Use a volume for a mass along multiple joints, or a membrane for a thin sheet between moving rails.
-Both attach by anchors; each follows the chosen skeleton rather than moving the pivots.
-For a cape, membranes support skinned geometry and authored folding, while [loose parts](loose.md) and [swing](swing.md)
-support bone motion. Neither is a general cloth solver.
+Volumes carry mass along multiple joints; membranes span moving rails. Anchors follow joints without moving pivots. For capes, membranes support authored skin folding; [loose](loose.md)/[swing](swing.md) support bone motion, not general cloth simulation.
 
 ## Anchors
 
-An anchor is a point that a feature hangs from. Volumes and membranes take
-lists of anchors. Give each anchor one of four kinds:
+Volumes/membranes take anchor lists; each anchor has one kind:
 
 ```json
 {"joint": "fin_a", "at": [0, 0, 0.01]}
@@ -31,9 +27,7 @@ lists of anchors. Give each anchor one of four kinds:
   feature. It projects the `from` anchor onto that surface and takes the
   weights of the clay that owns the point.
 
-`side` (`L`, `R` or `center`) picks a side. Without it, a mirrored feature
-uses its own side's joint. A centred feature that names a paired joint
-fails with `rig.ambiguousAnchor`, because it must choose a side.
+`side` (`L`, `R`, `center`) selects the joint; mirrored features default to their own side. A centred feature naming a paired joint requires a side (`rig.ambiguousAnchor`).
 
 A [topology edit](topology-edits.md) lists the anchors it moves under `displacedAnchors`. To
 remove a joint that an anchor names, add a `remap`.
@@ -67,10 +61,7 @@ last:
 | `caps` | Same named modes and extents as [trunk caps](trunk-frames.md#the-ends-of-the-trunk), in first-to-last anchor order. E.g. `{"start":{"mode":"taper","extent":0.02},"end":"flat"}`. Extents are recipe units | `"taper"` |
 | `samples` | Sections along the path (4–256) | `24` |
 
-Use a joint-anchored swept volume for a **branch profile**: a sampled width
-and depth along an authored branch. Use a fusiform volume from a station
-anchor to the branch root for a **girdle**. Volumes never move a joint, so use them to make
-lean and heavy versions of one rig.
+A joint-anchored sweep gives a **branch profile** (width/depth along the branch); a fusiform station-to-root volume gives a **girdle**. Pivots stay fixed.
 
 `volume.belowResolution` warns of a section thinner than a voxel, which the mesh may lose.
 
@@ -83,9 +74,7 @@ ordinary `prims` part. Then build the moving piece inside from
 its own skin, and the wall stays with the body. Root it on a mass that touches the back
 of the cavity so that it is not a loose piece.
 
-Keep walls at least two or three voxels thick and allow about a voxel of room for the moving piece.
-[Clipping diagnostics](touch.md) report part-pair intrusion including broad persistent shallow clipping and deep local patches.
-Review actual motion and cavity geometry; don't widen sound anatomy just to suppress warnings.
+Keep walls ≥2–3 voxels thick, about one voxel clearance. [Touch](touch.md) measures broad shallow intrusion and deep local patches.
 
 ## Membranes
 
@@ -120,12 +109,7 @@ as the piece goes in.
 
 The skin follows both rails. Each anchor has its own column, so corners stay sharp.
 
-At rest the build refuses rails that cross, faces that turn over, and spans or anchors that
-fall together. In a clip, a sheet that crosses itself, turns over or closes is a fault,
-with its clip, time and grid cell in the report's `membranes`. Set `folds` when it is meant
-to close. Then `closesAt` says when it does and `folded` what happened. Look there if a fold
-looks mangled. `neverOpen` marks a clip that never shows it open. Model a wing open and fold
-it with a [driver](drivers.md), turning each finger from the wrist with a `bone:` move.
+Rest crossing rails, overturned faces or collapsed spans/anchors are refused. Clip self-crossing, overturning or closure faults report clip/time/cell in `membranes`. Intentional closure uses `folds`; `closesAt`, `folded`, `neverOpen` report timing, result and never-open clips. Model a wing open; fold with a [driver](drivers.md), rotating fingers from the wrist using `bone:` tracks.
 
 `membrane.rootGap` means that the sheet came off an anchor, usually because skin paint
 gave the rail to another bone. Its rails are its connection, so a membrane takes no

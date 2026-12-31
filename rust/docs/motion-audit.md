@@ -1,6 +1,6 @@
 # Audit an exported clip
 
-These measure actual exported GLB motion and skin; see [inspect](inspect.md) for visual review.
+Measures actual serialized GLB motion and skin; [inspect](inspect.md) draws findings.
 
 ## Feet, joints and the ground: `motion audit`
 
@@ -8,33 +8,23 @@ These measure actual exported GLB motion and skin; see [inspect](inspect.md) for
 globberator motion audit GAME.glb [--recipe RECIPE] [--clips a,b] [--out FILE]
 ```
 
-Both `check` and `motion audit` identify feet from the exported `groundSupports` metadata: generated leg roles and authored chains ending in a heel-to-toe patch, including central supports. A user socket on a hand or prop is not a foot. Older or external files can identify supports only from footfall events with usable timing or paired heel/toe markers; an unknown socket is not evidence of a planted foot. The report says when support motion is unmeasured, separately from the independent whole-mesh floor check. If a clip explicitly stands on the ground but no feet are marked, `clean` is null and `unmeasuredSupportClips` names it. In-place stride and speed are then unmeasured, not zero; actual root travel is still measured. For a custom foot, mark the terminal joint's [heel and toe contacts](skeleton.md#mark-a-foot). A legless body can still pass the whole-mesh floor check.
+`check`/audit identify feet via `groundSupports` (generated leg roles, authored terminal heel/toe patches, central supports). Older/external files: usable footfall events or paired heel/toe markers only; hand/prop/unknown socket not a foot. Explicit grounded clip with no marked feet: `clean:null`, `unmeasuredSupportClips`; in-place speed/stride unmeasured, root travel still measured. Separate whole-mesh floor check can pass even for legless body. [Mark custom feet](skeleton.md#mark-a-foot).
 
-With the matching recipe, audit resolves chain names and hinge intent from
-the exported bind and recipe skeleton without rebuilding the clay. Recipe
-conflicts are still checked. The report names the dense fallback for a
-recipe without a matching verified bind or with a skin-directed hold whose
-dense target needs validation. If the supplied recipe asks for a hinge chain
-that the export lacks, `clean` is null; `unmeasuredRecipeChains` names the clip,
-chain, joint and missing joints. Any measured findings remain in the report.
-A null result is incomplete, not a clearance.
+Matching recipe: chain names/hinge intent from exported bind + recipe skeleton, no clay rebuild; recipe conflicts still checked. Dense fallback (reported) for unmatched verified bind or skin hold requiring dense validation. Missing requested hinge chain: `clean:null`, `unmeasuredRecipeChains` gives clip/chain/joint/missing joints; measured findings kept. Null is incomplete, not clearance.
 
-The audit samples each clip at every key and at every key midpoint, plus the plant and release events. It reports findings with the clip, the chain and the interval in seconds:
+Keys, midpoints, plant/release events; findings name clip, chain, interval (s).
 
 | Kind | Meaning |
 | --- | --- |
-| `slip` | A planted contact drifts more than 2 % of body height during a stance window. Drift is measured in travel space: the in-place clips add speed × t, and root-motion clips use world space. Windows wrap the loop. |
-| `doubledRoot` | On a root-motion clip, two or more planted supports travel with the root in its direction (cosine above 0.9) and at 0.6–1.4 times its distance. The ratios, the smallest cosine and the pelvis's motion relative to the root over the same window are reported. A single support that does this stays a `slip`, with the comparison under `hypothesis`. Every world-space slip reports its ratio and direction against the root under `againstRoot`. |
-| `reversedAxis` | A bend joint bends past rest against its reference for longer than a sample. The peak and its interval are reported. |
-| `jointLimit` | A bend exceeds the authored limit by more than 8°. |
-| `keyPenetration` | The deformed LOD0 surface is below the ground at one or more keys. Each run of keys is one finding, with the deepest key, its depth and the dominant bone's chain. |
-| `betweenKeyCrossing` | Both keys around an interval are clear, but the surface passes below the ground at its midpoint. The chain comes from the dominant bone. |
-| `conflict` | With `--recipe`: the recipe's ambiguous op or track writes, even when the build refuses them. |
+| `slip` | Planted drift >2% body height in stance window, loop-wrap; travel space adds speed × t for in-place, world for root motion |
+| `doubledRoot` | ≥2 planted supports travel with root (cosine >0.9, 0.6–1.4× distance). Reports ratios/min cosine/pelvis relative motion in window. One support stays slip with `hypothesis`; world slips give ratio/direction under `againstRoot` |
+| `reversedAxis` | Bend past rest against reference for >1 sample; peak/interval |
+| `jointLimit` | Bend >8° past authored limit |
+| `keyPenetration` | LOD0 below floor at keys; one finding per run with deepest key/depth/dominant bone chain |
+| `betweenKeyCrossing` | Both keys clear, midpoint below floor; dominant bone chain |
+| `conflict` | Recipe ambiguous op/track writes, even if build refuses |
 
-`strides` reports each clip's measured travel per cycle in metres and in recipe units:
-
-- for root-motion clips, the root translation;
-- for in-place clips, the planted contact speed.
+`strides`: travel/cycle in metres and recipe units (root translation or in-place planted speed).
 
 ## Check deformation on every LOD: `motion deform`
 
@@ -42,19 +32,7 @@ The audit samples each clip at every key and at every key midpoint, plus the pla
 globberator motion deform GAME.glb [--clips a,b] [--bones a,b] [--against BEFORE.glb] [--out FILE]
 ```
 
-The command samples every key on every LOD. For each owning bone it measures the triangle area scale, √(A/A₀), and reports `p99Stretch`, `p01Compression`, the extremes, and the clip and time of the worst sample.
-
-With `--against`, it adds `weightChange`:
-
-- LOD vertices are matched by rest position, because simplification depends on the weights.
-- It reports the changed vertices and the summed weight change per bone.
-
-`corrections` lists what the engine can repair:
-
-- weight paint and diffusion, twist distribution, and [corrective shapes](mend.md): supported;
-- auxiliary bones: unsupported, with the reason.
-
-Simplification depends on weights; a repair on LOD0 can worsen coarser LODs.
+Each key/all LODs; owning bone's triangle area scale √(A/A₀), `p99Stretch`, `p01Compression`, extremes, worst clip/time. `--against`: `weightChange` matches vertices by rest position (simplification depends on weights), gives changed vertices and summed change/bone. `corrections`: paint/diffusion, twist distribution, [corrective shapes](mend.md) supported; auxiliary bones not supported (reason). LOD0 repair can worsen lower LOD.
 
 ## Diagnose one fault and measure one edit
 
@@ -63,34 +41,12 @@ globberator motion deform GAME.glb --diagnose DIR [--recipe RECIPE] [--clips a,b
 globberator motion deform EDITED.glb --diagnose DIR2 --recipe EDITED.json --like DIR/diagnosis.json
 ```
 
-`--diagnose` finds the clip, key and bone with the highest p99 stretch on its own triangles (LOD0 unless `--lod`). `DIR/diagnosis.json` reports:
+`--diagnose`: max p99 stretch on bone's triangles, LOD0 default. `DIR/diagnosis.json`: worst clip/key/time/LOD/bone/chain; surrounding keys where region p95 stays above half peak excess; rest-space sphere, triangle count/weight mix; previous/worst/next p95. Five same-camera crops: marked rest, weight overlay, previous/worst/next posed stretch heat + bone path.
 
-- the clip, the worst sample time, the LOD, the bone and its chain;
-- the interval: the keys around the worst one where the region's p95 stretch stays above half the peak's excess;
-- the region: a rest-space sphere, with its triangle count and weight mix;
-- the region's p95 stretch at the previous, worst and next keys.
+Heuristics: weights = median bone weight change over region edges vs rest; geometry = median rest triangle aspect vs whole LOD; motion = bone rotation from rest/max key-to-key step, reversedAxis/jointLimit on chain. `likely`: highest score; `control`: starting skin.paint stroke for weights or mend for far bend with sound weights. Advisory, not gate.
 
-It renders five crops with one camera on the region:
-
-- the rest surface, with the region marked;
-- the bone's weight overlay;
-- the previous, worst and next baked poses, as stretch heat with the bone's path over the clip.
-
-Three heuristic indicators distinguish likely causes:
-
-- **weights**: the median change of the bone's weight across the region's edges, against the rest of the bone;
-- **geometry**: the median rest triangle aspect in the region, against the whole LOD;
-- **motion**: the bone's rotation from rest, its largest step between neighbouring keys, and any `reversedAxis` or `jointLimit` finding on its chain in the clip.
-
-`likely` names the highest score, and `control` names what to edit. For weights, that is a starting `skin.paint` stroke. For a far bend with sound weights, it is [`motion mend`](mend.md). These are review heuristics, not a gate.
-
-`--like` repeats an earlier diagnosis on another export with the same clip, keys, LOD, region and camera. It reports the before, after and change in the region's stretch, plus `maxTimeShift` when the rebuild moved the keys. To verify recovery, run it again after an undo.
+`--like` repeats clip/keys/LOD/region/camera on new export; before/after/change of stretch, `maxTimeShift` if keys moved. Repeat after undo to verify recovery.
 
 ## Body transfer on a gait
 
-`globberator inspect RECIPE --glb GAME.glb --clips trot --out DIR` adds `body-N.png` for each clip:
-
-- front and side views with the pelvis and chest paths, drift removed and magnified ×5;
-- one timeline of the support intervals, with the paths' lateral, vertical and forward offsets in millimetres.
-
-`playback.json` reports each path's range in metres and the minimum and maximum support count. How much the body sways, and how, is the author's choice.
+`globberator inspect RECIPE --glb GAME.glb --clips trot --out DIR`: `body-N.png` per clip, front/side pelvis/chest paths drift-removed ×5, support timeline + lateral/vertical/forward offsets (mm). `playback.json`: path ranges (m), min/max support count. Sway is design choice.

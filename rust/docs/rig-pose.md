@@ -1,8 +1,6 @@
 # Test a rig before animating it
 
-Use `globberator rig resolve RECIPE.json` or [the quick map](rig-inspect.md#quick-map-for-declaring-motion) for exact names and intent. Put the
-controls you want to exercise in a local JSON file. On a four-legged
-rig, try the shoulder and elbow alone, then together.
+Names/intent: `globberator rig resolve RECIPE.json` or [quick map](rig-inspect.md#quick-map-for-declaring-motion). Pose spec:
 
 ```json
 {
@@ -25,14 +23,7 @@ rig, try the shoulder and elbow alone, then together.
 globberator rig pose RECIPE.json --spec poses.json --out out/manual
 ```
 
-Open `out/manual/pose.png`. Each column keeps one camera fixed across the
-rest row and every test pose. Look for volume loss, sharp creases or a
-neighbor moving with the joint. The combined row reveals interactions that
-the individual tests can miss. The command applies rotations directly from
-rest, without running clips, IK, joint limits or spring motion. It leaves the
-recipe unchanged. On an assembled recipe it still closes declared links and updates glide
-carriers at their rest coordinates; the GLB path applies the named rotations directly to the exported
-joints without re-solving these mechanisms.
+`pose.png`: fixed camera/column, rest and test rows. Direct rotations from rest, no clips/IK/limits/springs; recipe unchanged. Recipe mode closes links and updates glide carriers at rest coordinates; GLB mode rotates exported joints without re-solving.
 
 - Each pose needs a unique name and a nonempty map of bone names to local
   [X, Y, Z] angles in degrees. Rotations apply Z, then X, then Y, matching
@@ -45,31 +36,15 @@ joints without re-solving these mechanisms.
 - The default views are `side` and `three_quarter`. Also available are
   `front`, `rear` and `top`. Keep a sheet to 64 tiles including rest.
 
-For a wrist rolling across the chest or an ankle twisting on contact, isolate
-distal flex, upstream twist and proximal swing before testing the combined
-pose. Use the actual resolved axes: a local X rotation is not universally
-flexion. Declare an anatomical hinge or swing with independent twist
-bounds (or explicitly framed free rotation) as appropriate. If individual
-poses look good but the clip does not, inspect its authored tracks, IK and
-support orientation at the affected time before changing the anatomy.
-Spreading a legal twist along the forearm usually keeps more of the wrist's
-thickness when the required end orientation permits it. Review endpoint
-position and orientation, which may drift. [Mend](mend.md) can refine deformation while
-preserving authored transforms; it does not automatically redistribute twist.
+Use resolved axes (local X need not be flexion). Declare hinge/swing with independent twist bounds or framed free rotation. [Mend](mend.md) refines deformation without changing authored transforms or automatically redistributing twist.
 
 ## Check an exported LOD
 
-Add `"glb": "out/creature.glb", "lod": 1` to the top-level spec
-to pose a previously exported Globberator mesh directly. The path is
-relative to the working directory or absolute. LOD indices start at 0,
-the default. The GLB provides geometry, weights and skeleton; this route expects one primitive per LOD (not separate-object multi-mesh exports). Its
-asset name must match the supplied recipe. Choose the intended revision
-explicitly since two exports can have the same name. The file stays unchanged.
+Top-level `"glb":"out/creature.glb","lod":1` uses exported geometry/weights/skeleton (path cwd-relative or absolute; default LOD0). One primitive per LOD; no separate-object multi-mesh. Asset name must match recipe, not necessarily revision. File unchanged.
 
 ## Interpret the measurements
 
-`pose.json` records the expanded rotations and one-based sheet row of
-each test, along with measurements against the same mesh at rest.
+`pose.json`: expanded rotations, one-based sheet row, measurements vs same rest mesh.
 
 | Field | Interpretation |
 | --- | --- |
@@ -78,5 +53,4 @@ each test, along with measurements against the same mesh at rest.
 | `maxDisplacement` | Largest vertex movement in recipe units for dense clay or meters for a GLB. Zero can reveal a bone that moves no skin. |
 | `volumeChange` | Fractional change in the whole mesh's signed volume. A negative value indicates loss. Null for open or degenerate meshes, including LODs with split UV seams. |
 
-Vertex counts depend on topology. Compare ratios and renders across LODs,
-and use the same mesh when comparing counts.
+Compare counts only on same mesh; ratios/renders across LODs.

@@ -1,6 +1,6 @@
 # Move many bones with one value
 
-Author a reusable coordinated control (wing fold, grasp, crest raise) as a named 0–1 driver. Animate the value in clips rather than repeating its individual moves.
+Named 0–1 drivers coordinate reusable moves (wing fold, grasp, crest raise). Key their values in clips.
 
 ```json
 "motion": {
@@ -20,50 +20,29 @@ Author a reusable coordinated control (wing fold, grasp, crest raise) as a named
 }
 ```
 
-This fragment assumes a mirrored three-segment limb named `wing`, jointed
-paired row `quill`, and jointed row `crest`. Declare the intended ranges of
-every driven joint first (see [constraints](skeleton.md#constraints)). Use
-resolved exact joint names for the row pieces; the mirrored Y rotation has
-opposite signs on the two sides. The limb needs swing/twist or explicitly
-framed free constraints that cover the authored directions.
+Example: mirrored three-segment `wing`, jointed paired row `quill`, jointed row `crest`. Declare [constraints](skeleton.md#constraints) for every driven joint; use exact resolved row-piece joint names (mirrored Y rotation has opposite signs). Limb needs swing/twist or framed free constraints covering the directions.
 
 ## Moves
 
-- **`pose:LIMB`** turns each segment of a limb to a direction and never changes its
-  length. `aim` is where the segment points and `face` is where its top ends up (its
-  front, for a segment that stands upright at rest). Both are `[out, up, forward]`
-  against the bone that carries the limb. `out` is away from the body on either side. Use
-  `null` to leave a segment alone. The segments after it still find their aims while it moves.
-- **`from` and `to`** are the driver values at which a segment starts and ends its turn. Stagger
-  them so the shoulder leads and the wrist follows.
-- **`bone:NAME.rotation`**, `.translation`, `.slide` and [`.glide`](glides.md) are the usual
-  [bone tracks](motion-controls.md), with the driver's value in place of the time.
-- **`row:UID.rotation`** moves every piece of a [row](rows.md). Give the first piece's and the
-  last piece's keys, and the others fall evenly between. Key the ends at different values
-  to make one end lead. The pieces need `"joint": true`.
+- `pose:LIMB` turns each segment without changing length. `aim` = segment direction; `face` = top (front if upright at rest). Both `[out,up,forward]` in carrier bone frame; out means away from body on either side. `null` leaves a segment alone; later segments still find their aims.
+- `from`/`to`: driver values starting/ending a segment's turn; stagger for shoulder-led/wrist-following motion.
+- `bone:NAME.rotation`, `.translation`, `.slide`, [`.glide`](glides.md): [bone tracks](motion-controls.md) keyed by driver value, not time.
+- `row:UID.rotation`: [row](rows.md) pieces interpolate evenly between first/last keys. Different key values stagger motion. Requires `"joint":true`.
 - **`shape:NAME`** turns on a [shape](shapes.md) of the skin: `[[0, 0], [1, 1]]`.
 
 ## Pairs
 
-With `"pair": true`, write each move for the left side and leave out `_L`. The right side
-is mirrored. `driver:fold` moves both sides, and `driver:fold_L` or `driver:fold_R` moves one.
+`"pair":true`: author left moves without `_L`; right mirrors. `driver:fold` = both, `driver:fold_L`/`driver:fold_R` = one.
 
 ## How it combines
 
-- At 0 a driver changes nothing, so the clip shows through and springs keep their bones.
-  Every `bone:` and `row:` move has to start from 0. A `shape:` move may start on, so that
-  one shape gives way to another. At 1 a pose replaces what the
-  limb was doing, and other moves add to it.
+- At 0 the clip and springs show through; `bone:`/`row:` moves must start from 0. `shape:` may start on (crossfade). At 1 a pose replaces the limb's motion; other moves add.
 - Drivers run after the clip's own tracks and before typed ops, springs and holds.
 - The value eases between its keys. Moves follow the value in proportion.
-- A direct clip from rest has no automatic wing motion. When using an explicitly
-  requested procedural support route that folds a wing, set its
-  `articulation.poses` to `{"stand": "rest", "move": "rest", "air": "rest"}`
-  if the driver should handle folding.
+- Direct-rest clips have no automatic wing motion. For a support route whose driver should fold the wing, set `articulation.poses` to `{"stand":"rest","move":"rest","air":"rest"}`.
 - The report lists each clip's drivers with their lowest and highest values.
 
-The driver pose is not a limit-constrained solve and does not keep a limb out
-of the body. The baked result still has to respect the declared joint intent. Inspect intermediate poses for clipping, stretched skin or floor penetration as well as endpoints. For a limb dipping halfway through, an additional rotation can lift it while leaving the ends unchanged:
+Driver poses neither solve limits nor avoid overlap. Baked motion must respect declared joint intent; inspect intermediate clipping/stretch/floor penetration. Lift a dipping limb without changing endpoints:
 
 ```json
 "bone:wing_humerus.rotation": [[0, 0, 0, 0], [0.5, 0, 0, 28], [1, 0, 0, 0]]

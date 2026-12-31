@@ -1,7 +1,6 @@
 # Give a face or a hand finer clay
 
-Use `clay.detail` for small features and gaps without refining the entire mesh.
-`clay.voxel` is the base cell size:
+`clay.detail` refines locally; `clay.voxel` is the base cell size:
 
 ```json
 "clay": {
@@ -36,8 +35,7 @@ Aim for about three cells across the thinnest solid **or gap**. Broken or stair-
 
 ## Keep an empty gap between flexing parts
 
-Finer cells do not undo a clay bridge. If fingers, teeth, fins or other nearby forms have fused,
-first check their authored geometry and blend, then sampling, then the reduced game mesh.
+Fused fingers, teeth or fins? Finer cells do not undo a clay bridge.
 
 - **Geometry:** two overlapping solids fuse even with zero blend and arbitrarily fine cells.
   Keep the intended overlap at the root, but leave a real positive gap farther out.
@@ -69,17 +67,8 @@ first check their authored geometry and blend, then sampling, then the reduced g
 - **Sampling:** after the field has a gap, use local `clay.detail` fine enough to resolve it
   and preview with `--fine`. A gap smaller than a few cells may disappear depending on the
   grid alignment. Detail does not change root or shape blend.
-- **Reduction and motion:** inspect the dense clay and all exported detail levels (`lod review
-  FILE.glb --out DIR`), then bend each intended moving bone in a clip to check the gap and
-  joined root in motion. Raise a detail level's triangle allowance if it loses the gap.
+- **Reduction:** lost gaps in exported detail levels (`lod review FILE.glb --out DIR`) may need more triangles.
 
-A deliberate web or overlapping volume may be correct; preserve the intended anatomy.
+Halving local cells costs about 4× triangles and 8× memory. Oversized memory/smoothing work is refused with requested size. Detail shares the LOD triangle budget; raise `--lods` if the rest becomes rough.
 
-Halving a place's cells takes about four times the triangles there, and eight times the memory, so mark
-the head and not the whole neck. A place that would take too much memory, or too long to smooth, is
-refused before it is built, and the error says how much it asked for. In a game file the detail levels share one triangle budget: they
-keep more triangles where the shape needs them. If the rest of the body comes out rough, raise `--lods`.
-
-The skin bends the same in a finer place: `skin.diffusion` and painted smoothing reach as far as they do
-in the rest. A [stretch](shapes.md) still blends by the average cell of the whole creature, so look at one
-that crosses the edge of a finer place.
+Detail does not change `skin.diffusion` or painted smoothing reach. [Stretch](shapes.md) blends by the creature's average cell size.

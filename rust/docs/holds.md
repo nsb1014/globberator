@@ -1,7 +1,6 @@
 # Hold on to something
 
-`hold` is one of the [motion ops](motion-ops.md). It keeps a limb's end on a bar, a wall, another limb or anything else with a bone. It
-runs after other ops and springs; later refinement and copies can change the exported pose.
+`hold` ([motion op](motion-ops.md)) pins a limb end or carries a bone. Runs after ops/springs; later refinement/copies can change the export.
 
 ```json
 "ops": [
@@ -20,52 +19,23 @@ runs after other ops and springs; later refinement and copies can change the exp
 | `turn` | `true` keeps the end's direction on the thing held too, like a hand that can't roll on the bar. A carried bone always keeps it. For a leg on a finite scene object, `"sole"` additionally aligns the rest sole with the face on attachment, preserving the projected heading, within the same joint limits. That is also the default if both `turn` and `point` are omitted; explicit `true`, `false` or a custom `point` (without `turn`) keeps authored orientation intent. |
 | `gap` | With `skin`, how far out from the surface the grip stays, in recipe units. The default is 0. |
 
-A prop is a part with `"joint":true`. Animate it and let both hands
-follow; or lead with one hand, hold the prop to it, and the other hand to
-the prop. Holds run in dependency order; cycles are refused. After release,
-tracks resume: a prop stays at the released position only if its track
-puts it there. Use `ramp` to ease in/out.
+Prop = part with `"joint":true`. Animate prop → both hands, or lead hand → prop → other hand. Dependency order, no cycles. Tracks resume after release; retain released position via track. `ramp` eases in/out.
 
-Limbs never stretch; hinges stay within `bendLimits`. A positional grip
-more than 1% of limb length off is `missedHolds` and fails `holds`.
-The finished clip's position is measured at keys and between them.
-`firmAt` and `worstAt` are seconds even for phase-based ops. Weight <1,
-or ramps leaving no firm window, give `partialHolds` (unmeasured, no failure).
-At 30 fps (default), firm times between keys include the neighbouring key
-on either side; `firmKeys` lists actual seconds. Align boundaries to keys
-for exact timing. Loop-end holds must also be present at the start. To keep
-one hold inside a loop, author the clip starting in its free interval; for a
-planted foot, [plant and release events](motion-fit.md#a-planted-support-across-a-periodic-seam)
-can cross the restart.
-On an in-place walk, `scene` moves with the body.
+No limb stretching; hinges respect `bendLimits`. Position miss >1% limb length = `missedHolds`, fails `holds` at finished keys/midpoints. `firmAt`/`worstAt` seconds even for phase ops. Weight <1 or no firm ramp window → `partialHolds` (unmeasured, no failure). Firm boundaries between keys include adjacent keys (default 30 fps); `firmKeys` actual seconds. Align boundaries to keys. Loop-end holds must also be at start; an interior hold starts the loop in its free interval. [Plant/release](motion-fit.md#a-planted-support-across-a-periodic-seam) can cross restart. In-place walks: `scene` travels with body.
 
-`holdGapsM` measures skin-to-skin distance in metres (0 = touch or overlap),
-not a gate. No such surface gap is reported for scene or shape-free bones.
-For a bone or limb target without `at`, `capturedTargetGap` in the hold report
-is the distance from the grip to the target joint's origin in the captured
-starting pose, in recipe units. `build` prints the same captured gap in metres
-as `holdTargetGapsM`. It is not a miss, a surface gap or a measurement of all
-frames: `reached` means the captured point was reached, not the joint's origin.
-A hold doesn't detect or prevent clipping or close fingers; use `grip` or tracks
-to close digits.
+`holdGapsM`: skin distance (m; 0 touch/overlap), no gate or scene/shape-free values. Without `at`, bone/limb `capturedTargetGap` = starting grip-to-target-origin gap (recipe units); build `holdTargetGapsM` = same in metres. Not miss, surface gap or all-frame measurement. `reached` refers to captured point, not origin. No clipping detection/prevention or finger closure; use `grip`/tracks.
 
 ## Steer position and facing with a helper joint
 
-For a moving palm, wrist or sole, animate a **shape-free helper joint** and hold
-the real limb to it with `turn:true`. Without `at`, the hold captures the
-starting offset from the helper, instead of snapping the grip onto its origin.
-Even with explicit `at`, `turn:true` preserves the starting relative orientation:
-it does not infer a palm normal or force an arbitrary facing from a position
-alone. Match the starting facing first. The helper's translation and
-rotation are independent authored tracks; it carries no clay.
+Animate shape-free helper translation/rotation independently; hold real limb with `turn:true`. Omitted `at` captures initial offset, not origin snap. Even explicit `at` preserves initial relative facing; set starting orientation first (no inferred palm normal).
 
-Start a small arm rig with the installed CLI:
+Small arm rig:
 
 ```sh
 globberator new --out arm.json
 ```
 
-Set these three fields in `arm.json`, leaving the other fields as they are:
+Replace three fields in `arm.json`:
 
 ```json
 {
@@ -87,36 +57,13 @@ globberator build arm.json --clips facing --out facing
 globberator try arm.json --clip facing --paths arm_L
 ```
 
-For another rig, use the terminal joint's `rest` in `rig inspect`'s
-`rig.json` for the root-parented helper's construction `at`. This is recipe
-space **before** floor lift, not `groundedRest` or the `rest` in
-`rig resolve` or `joint-map.json`. With a cage, inspection `rest` is
-post-cage; use the uncaged coordinates for construction
-([pivot frames](rig-controls.md#override-a-joint-pivot)).
-The hold's own `at`, if needed, uses the **after-lift rest frame**. To put
-the grip at the helper origin, copy the helper's `rest` from `rig resolve`
-into the hold's `at`; omit it only when the grip already coincides or when
-you want to keep the starting offset. To maintain a flat
-planted sole while the body moves or roll the foot on purpose, choose the
-initial sole facing, use its measured sole as `point`, and animate the
-helper accordingly. A scene hold with `turn:true` instead keeps the initial
-scene-relative orientation. With a named finite object, `turn:"sole"` for a leg additionally aligns its sole to the chosen face at attachment (the default when neither `turn` nor `point` is supplied).
+Helper construction `at`: terminal `rest` in `rig inspect`'s `rig.json`, before floor lift (not `groundedRest` or resolved `rest`/`joint-map.json`). Cages make inspection `rest` post-cage; use uncaged coordinates ([pivot frames](rig-controls.md#override-a-joint-pivot)). Hold `at`: **after-lift rest**. Grip at helper origin = helper `rest` from `rig resolve`; omit for coincident grip or intended offset. Flat/rolling sole: initial facing + measured sole `point` + helper rotation. Scene `turn:true` preserves scene-relative initial facing; finite leg `turn:"sole"` aligns to chosen face at attachment (default without `turn`/`point`).
 
-Position and orientation can be incompatible with tight joint limits.
-Inspect actual reach, joint axes and the exported terminal orientation.
-`reached` covers position only. For a hold with `turn`, or a carried object,
-`finalTurnErrorDegrees` and `finalTurnWorstAt` give the largest facing miss
-in the finished clip and when it happens, and `facingReached` is true within
-about 0.57°. If position is reached but facing isn't, check the joint limits
-along the limb, or ask for less turn. `facingUnmeasured` says why facing
-couldn't be measured, such as a hold that slides over skin.
-For a spineless rig, use direct tracks
-([route limits](motion-controls.md#start-at-the-rigs-rest-pose)).
+Position and facing may conflict with limits. `reached` = position only; `turn`/carried object `finalTurnErrorDegrees`/`finalTurnWorstAt` = largest finished facing miss/time; `facingReached` within ~0.57°. Facing miss: check reach, joint axes/limits and terminal orientation or ask less turn. `facingUnmeasured` explains missing measurement (e.g. sliding skin hold). Spineless: direct tracks ([limits](motion-controls.md#start-at-the-rigs-rest-pose)).
 
 ## Hold onto skin
 
-`bone:NAME` follows one bone. A back that bends, a belly that breathes or a cheek that fills
-moves with several bones and with [shapes](shapes.md), so hold the skin itself:
+`bone:NAME` follows one bone; skin holds follow multiple bones and [shapes](shapes.md):
 
 ```json
 {"op": "hold", "limb": "hind_L", "to": "skin:log", "at": [0.1, 0.57, 0.68], "turn": true, "end": 2}
@@ -124,23 +71,13 @@ moves with several bones and with [shapes](shapes.md), so hold the skin itself:
 
 - **`skin:PART`** is the skin of one part or limb by its uid, with `_L` or `_R` for one of a pair.
   `skin:body` is the trunk, and `skin` is any skin that doesn't move with the limb.
-- **The grip goes to the point of the skin nearest `at`,** at rest, and stays on that point. `at`
-  only has to be close: `globberator surface` gives exact places. Without `at` it is the
-  point nearest the grip when the hold starts, before any other hold moves it. If another
-  hold brings that skin to the hand, give `at`.
+- Nearest rest skin point to `at` stays gripped; `globberator surface` gives exact locations. Without `at`, nearest grip at start before other holds; provide it if another hold moves that skin.
 - **Use `turn` for a foot,** so the sole tilts with the surface. Without it, the foot follows the leg except for a finite-scene leg hold with no explicit point, which defaults to sole alignment.
-- **`turn` and `gap` follow the skin itself,** also where a shape tilts it and no bone moves.
-  `noClearSide` in the report gives a time when the skin was squeezed flat or inside out there,
-  so the bones were used instead.
+- `turn`/`gap` follow even shape-only skin tilt. `noClearSide`: flat/inverted skin at time, so use bones instead.
 - **`rides`** in the report lists the bones that move that skin.
-- **The grip goes along with a dent.** Where another limb presses [soft skin](soft.md), a [pad](pads.md) goes flat or a
-  shape follows a bend, the clip is posed once more with that known. A limb that makes the dent itself isn't led by it, and
-  `pressesIn` says how far it presses the skin in at that place.
-- **A [copy](motion-controls.md) plays the grips of its source,** and is measured as itself. Skin gives way in seconds,
-  so a copy that is much faster can miss a dent. If it does, give the hold a clip of its own. A copy that
-  leaves out all of a firm grip doesn't list it. `unmeasured` says why a grip
-  can't be measured, such as a mirror image of a body whose sides differ there.
-- **`skinFollows`** in the report means that the skin still moves away, because the hold changes what moves it. Hold another place.
+- Follows dents: re-pose after other-limb [soft](soft.md), [pads](pads.md) or bend-following shape. Dent-maker isn't led by its own dent; `pressesIn` measures local pressing depth.
+- [Copies](motion-controls.md) play source grips, measured on copy. Skin gives in seconds: faster copy may miss dent; author separate hold. Omitted firm windows don't list grip. `unmeasured` gives reason (e.g. asymmetric mirror).
+- `skinFollows`: hold moves influencing skin, which still escapes; choose another location.
 - [Loose skin](loose.md) is held still where it is gripped.
 
 ## Slide a grip
@@ -152,10 +89,7 @@ Give `at` rows of `[time, x, y, z]`, in the op's own time:
  "at": [[0, 0.05, 0.55, 0.38], [0.8, 0.1, 0.55, 0.38], [2, 0.22, 0.55, 0.38]]}
 ```
 
-- **It works with any `to`.** On skin, the grip stays on the surface between the rows. On a bone or the
-  scene it goes from row to row in a smooth line.
-- **It eases out of the first row and into the last,** and passes the others without stopping.
-  `"ease": "linear"` keeps an even pace between rows.
+- Any `to`: skin followed between rows; bone/scene interpolates a smooth line.
+- Eases first/last, passes intermediate rows; `"ease":"linear"` even pace.
 - **With `turn`, or a carried bone,** the grip turns with the surface as it goes round it.
-- **`jumps`** in the report gives a time when the nearest skin moved much further than the path did,
-  as across a hollow or round a sharp edge. Add rows closer to the skin there.
+- `jumps`: nearest skin jumps beyond path travel (hollow/sharp edge); add rows closer to skin.

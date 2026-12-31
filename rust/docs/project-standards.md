@@ -1,43 +1,23 @@
 # Project reference outputs
 
-Optional project-local visual comparisons against an approved delivery,
-not calibrated [reference locks](reference-compare.md).
+Optional local visual comparison against approved delivery, not calibrated [reference locks](reference-compare.md).
 
-On the CLI, project directory precedence is explicit `--project DIR`, then
-`GLOBBERATOR_PROJECT`, then the current directory. For MCP, choose the writable
-project when the server starts (`globberator mcp --project DIR`, the
-`GLOBBERATOR_PROJECT` launch variable, or a project working directory). A tool
-call's project path cannot expand the launch scope. External files require
-an explicit read-only launch grant (`--read-root DIR`); outputs stay in the
-writable project. An unconfigured home or filesystem root allows discovery,
-not file tools. The first `keep`, `reference list`
-or `preset list` creates `.globberator/references/`,
-`.globberator/presets/` and a local Git ignore file. Standards start empty.
+CLI project precedence: `--project DIR`, `GLOBBERATOR_PROJECT`, cwd. MCP writable scope fixed at launch (`globberator mcp --project DIR`, launch variable or project cwd); tool path cannot enlarge it. External files require explicit read-only launch grant `--read-root DIR`; outputs within project. Unconfigured home/root permits discovery, not file tools. First `keep`, `reference list` or `preset list` creates `.globberator/references/`, `.globberator/presets/` and local Git ignore; standards initially empty.
 
 ## Establish a standard
 
-Deliver a kept version with `globberator kept RECIPE --deliver DIR`
-(see [keep](keep.md)). After approval of that asset:
+Approved [delivery](keep.md): `globberator kept RECIPE --deliver DIR`.
 
 ```sh
 globberator reference promote NAME --dir DIR
 ```
 
-Promotion copies all delivery files locally, refuses changed files or
-failed versions, and makes the snapshot active. Use a fresh name for a
-revision; `--project DIR` selects another project. No upload.
+Copies delivery locally, refuses changed files/failed versions, activates snapshot; fresh name for revision. `--project DIR` selects project. No upload.
 
 ## Review new work
 
-`reference list` shows snapshots and the active one; `reference use NAME`
-switches or `reference use none` disables comparison. `keep` fixes the
-active choice, or explicit `--standard NAME`, at keep time. Only the explicitly requested standard is drawn.
+`reference list`: snapshots/active; `reference use NAME` or `none` switches/disables. `keep` freezes active or explicit `--standard NAME`; only explicitly requested standard is drawn.
 
-In `kept`, `files.standard` compares approved (left) and new (right)
-LOD0, framed separately: check sizes in the sidecar. Its version folder
-also has `standard_clip_*.png` for common clips at matching moments.
-These visual comparisons cannot fail a version.
+`kept`'s `files.standard`: approved left/new right LOD0, separately framed (sizes in sidecar); `standard_clip_*.png`: common clips/matching moments. Visual comparison cannot fail version.
 
-Reuse fragments with `preset derive` from
-`.globberator/references/NAME/recipe.json`; `preset list` finds editable
-presets. See [presets](presets.md) and [optimization](optimize.md).
+`preset derive` from `.globberator/references/NAME/recipe.json`; `preset list` finds editable [presets](presets.md). See [optimization](optimize.md).

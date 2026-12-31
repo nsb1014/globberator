@@ -1,7 +1,6 @@
 # Shape a limb: haunches, shoulders and paddles
 
-Use `sections` for asymmetric flesh around a limb's bones, instead of the round tube from `radii`.
-For example, a deep haunch extends behind and above the hip.
+`sections` gives asymmetric flesh around bones instead of a round `radii` tube.
 
 ```json
 {"uid": "hind", "generator": "chain", "role": "leg",
@@ -30,44 +29,33 @@ Between two sections the shape flows smoothly and never swells past either. The 
 ## Make it look alive
 
 A section at -0.3 to -0.6 can cover a hip/shoulder, bound to the first bone.
-Put muscle mass where the anatomy needs it (e.g. behind the thigh and high on the shin),
-narrow around bony joints and keep inner thighs flat.
-`rom RECIPE --joints hind_0_L --out DIR` draws the bend both ways.
+`rom RECIPE --joints hind_0_L --out DIR` draws both bend directions.
 
 ## Let a limb or a head flow into the body
 
-A fused limb or head can still look stuck on. Keep anatomical pivots separate from skin shaping.
+A fused limb or head can still look stuck on.
 
-1. **Put the joint where the animal turns.** `mount.depth` places it on a line out from the middle of the body: 0 is the middle and 1 the
-   surface. This moves the joint, not just skin. A superficial pivot leaves a thick thigh protruding;
-   0.5–0.7 may suit a walker, but fit the actual hip or shoulder.
-2. **If the joint is right, change only the shape.** Carry the muscle over it with [`sections`](#make-it-look-alive) that start above it. A part
-   that stands on the surface sinks with [`inset`](creature-assembly.md#seat-a-part-on-the-surface).
-3. **Widen the blend.** `rootBlend` on a limb fills the crease at its root. It is 0.05 units unless you set it, which is narrow on a thick
-   limb. Try about the limb's first radius. On a head, a snout or another part, set `blend` in its `params`, or on each of its `shapes`.
-
-Too much blend swells the body round the join and washes out small forms such as a brow. A limb that is `joined` blends only near its root. For
-one that lies in the body along its length, set [`surface`](rig-controls.md) to `continuous`. `independent` and `separate` never blend.
-
-Judge it in plain clay, at rest and then in a clip that uses the joint:
+- `mount.depth`: pivot position, 0 body centre, 1 surface. A superficial pivot leaves a thick thigh protruding; 0.5–0.7 may suit a walker.
+- `sections` starting above the pivot carry muscle over it; [`inset`](creature-assembly.md#seat-a-part-on-the-surface) seats surface parts without moving the pivot.
+- `rootBlend` fills the root crease (default 0.05 units; about the first limb radius may suit a thick limb). Parts use `params.blend` or shape blends. Too much blend swells the join and erases details.
+- `joined` blends near the root; `continuous` throughout; `independent` and `separate` do not blend ([surface types](rig-controls.md)).
 
 ```sh
 globberator render RECIPE --views three_quarter,rear,top,head --out DIR
 globberator render RECIPE --clip walk --views joint:hind_0_L,three_quarter --frames 5 --out DIR
 ```
 
-Top/rear views expose caps. If a smooth rest join caves in during motion, inspect joint placement and skin weights, not more blend.
+A smooth rest join caving in during motion suggests wrong pivots/weights, not more blend.
 
 ## Let the skin follow a deep swing
 
-Skin far from a joint has a long way to go when the limb turns. If only a narrow band takes part, it tears open on
-one side and folds over itself on the other. `skinSpread` widens the band with the distance from the joint:
+`skinSpread` widens the bend band with distance from the joint to reduce tears and foldover:
 
 ```json
 {"uid": "hind", "skinSpread": 0.7}
 ```
 
-- **It is off until you set it.** Start at 0.7 for a haunch, a shoulder or a flipper, and look at both ends of the swing. The skin close to the joint stays crisp and the limb stays firm.
+- **It is off until you set it.** Try 0.7 for a haunch, shoulder or flipper. The skin close to the joint stays crisp and the limb stays firm.
 - **The price:** the skin that is squeezed gets a little tighter on a deep swing, and the limb sinks into the body a
   little as it turns. Use less where that shows more than the tearing did.
 - **Higher,** up to 1.5, is smoother still and costs more of both.
@@ -83,9 +71,7 @@ each joint, and `settled` is false if the solver ran out of rounds.
 
 ## Keep the form of a bend with fewer triangles
 
-The clay's triangles don't follow the joints, and a detail level keeps the ones that matter at rest. A shoulder or a knee
-that bends far then goes angular in the smaller levels. Modelers put loops of edges round such a joint. `rings` does that
-for the joints you name:
+Low LOD bends can turn angular because simplification favors rest geometry. `rings` adds edge loops around named joints:
 
 ```json
 {"skin": {"rings": ["arm_0", "hind_1"]}}
@@ -93,10 +79,7 @@ for the joints you name:
 
 - **Name the bone below the joint:** `hind_1` for the knee, `fore_0` for the shoulder. Without `_L` or `_R` it means both sides. A
   limb's `uid` means all its joints.
-- **Name only joints that bend far.** Rings take triangles from the rest of the body. A level has the same count as before and
-  keeps only as many rings as it has room for, so a list of every small joint does little for any of them. The most is 24
-  joints, counting both sides.
-- **Tradeoff:** preserving a coarse bend can reduce rest-mesh fidelity elsewhere.
+- Rings share existing triangle budgets; fewer deep-bending joints preserve more rest detail elsewhere. Max 24 joints including both sides.
 - **What it can't do:** it doesn't change how the skin bends. For a crease or a tear use `skinSpread`, or
   [mend the bend](mend.md).
 - **Look at it:** `build RECIPE.json --out DIR`, then `render --glb DIR/NAME.glb --lod 2 --clip CLIP --frames 8 --wire --out DIR`.

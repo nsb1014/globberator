@@ -1,6 +1,6 @@
 # Sculpting the clay
 
-Use an ordered `sculpt` stack for localized clay edits. Each named op can be disabled; joints stay fixed. Use a [cage](cages.md) to move proportions and joints together. Add the fields below to a recipe with matching station/joint names.
+An ordered `sculpt` stack edits clay without moving joints (use [cages](cages.md) for both). Adapt example station/joint names.
 
 ```json
 "sculpt": {
@@ -33,8 +33,7 @@ Use an ordered `sculpt` stack for localized clay edits. Each named op can be dis
 | `folds` | Broad, round rolls side by side along the mask's line | Height, default a quarter of `size` | `size`, `uneven`, `seed` |
 | `envelope` | A soft outer envelope over a group of regions: offsets their clay, then relaxes it | Offset, default two voxels | `group`, `iterations` (default 2) |
 
-Every op has an `id` made of letters, digits and `_`. Ids are unique in the
-stack. Optional fields:
+Unique `id`: letters, digits, `_`. Optional fields:
 
 - `enabled: false` keeps the op in the recipe but out of the build.
 - `note` is free text for review.
@@ -47,22 +46,13 @@ stack. Optional fields:
 
 ## Frames and masks
 
-`frame` is an anchor, as in [volumes and membranes](volumes-and-membranes.md):
-a `joint`, a `station` or a `socket`. A `surface` anchor is refused, because
-the mask already puts the edit on the surface. Mask points, vectors and
-normals are given in the frame's local axes. Without a frame they are in
-world rest space.
+`frame` is a [`joint`, `station` or `socket` anchor](volumes-and-membranes.md), not `surface`. Mask points, vectors and normals use local axes; omitted frame uses world rest space.
 
 A mask names exactly one of:
 
 - `sphere: [x, y, z]`, `capsule: [[a], [b]]` or `curve: [[a], [b], ...]`,
   each with an optional `radius`.
-- `path: [[a], [b], ...]`, a smooth line on the skin through the places nearest the points,
-  with an optional `radius`. A sculpt op reads the clay it edits, as it is before the stack.
-  Everything else reads the finished skin, plates and imported meshes included. The line
-  stays on one connected surface. If the points are nearest to different ones, name a part
-  of the one you want with `on: REGION`. The build stops with `sculpt.pathJumps` when it
-  can't tell, or when the line would jump a gap.
+- `path: [[a], [b], ...]`: smooth line through nearest skin points, optional `radius`. Sculpt reads pre-stack clay; other tools read finished skin including plates/imports. One connected surface only; use `on: REGION` to disambiguate. Ambiguity or a gap yields `sculpt.pathJumps`.
 - `plane: [x, y, z]` with a `normal`, the half-space behind the plane.
 - `region: NAME`, the clay nearer that region's primitives than any other.
 - `bone: NAME`, the clay nearer the primitives that bone owns.
@@ -75,15 +65,7 @@ An op works fully inside its mask and fades out over `falloff` outside it.
 
 ## Mirroring
 
-`mirror: "pair"` builds the op once per side as `ID_L` and `ID_R`. The right
-copy resolves its frame on the right side and mirrors local x, the same way
-an anchor's `at` mirrors. On a bent or rolled trunk the pair is the local
-mirror, not a world reflection. Names such as `fin_mid`, and regions such as
-`fin`, mean each side's copy. Keep the `size` of `noise` above four voxels, or the two
-sides won't match.
-
-Without `mirror` an op is on one side. To put it on the left, give the frame
-`"side": "L"`, as in `{"station": "r1", "side": "L"}`.
+`mirror:"pair"` creates `ID_L`/`ID_R`; right resolves its own frame and mirrors local X, not world X on bent/rolled trunks. Unqualified `fin_mid`/`fin` names select each side. `noise.size` must exceed four voxels for matching sides. Non-paired ops are one-sided; `{"station":"r1","side":"L"}` selects left.
 
 ## Protected zones
 
@@ -104,10 +86,7 @@ globberator sculpt list RECIPE
 globberator sculpt preview RECIPE --out DIR [--op ID] [--voxel V] [--size 800x600]
 ```
 
-`sculpt list` shows each op by side, with its frame and box. `sculpt preview` draws a
-sheet for each op, with the surface before and after, the mask, and how far the skin
-moved, and `displacement_*.png` for the whole creature. The skin should move only
-inside the mask, and not in the areas around it.
+`sculpt list` reports op sides, frames, boxes. `sculpt preview` draws before/after, mask, displacement per op and whole-creature `displacement_*.png`.
 
 `build`, `check` and `keep` take `--sculpt off` to isolate the unsculpted version.
 Ops may roughly double build time. The maintainer-only `--sculpt dense` uses a slower equivalent route.
@@ -174,9 +153,7 @@ anything outside it.
 
 ## Repair checks
 
-The build records repair observations against one with no sculpting. A requested pieces diagnostic fails on what
-is in this table, and `report.sculpt.repair` has the details. An op's reach is its mask,
-its falloff and three voxels more.
+`report.sculpt.repair` compares unsculpted geometry; requested pieces diagnostic fails on these faults. Reach = mask + falloff + three voxels.
 
 | Code | Meaning |
 | --- | --- |
@@ -189,8 +166,7 @@ its falloff and three voxels more.
 | `sculpt.contactChanged` | A named contact moved or changed height, or the ground shift moved |
 | `sculpt.weightsEscaped` | Skin weights changed outside every reach |
 
-Faults identify the op and offer a `suggest` (half strength, or half falloff for a leak).
-Consider that alongside correcting placement, mask bounds, geometry, protection or weights; reducing strength alone may not solve the cause.
+Faults name the op and `suggest` half strength (half falloff for leaks); placement, mask bounds, geometry, protection or weights may be the actual cause.
 
 - **`sculpt.noEffect`** is a warning: the op moved nothing. Its mask is usually inside the
   clay or off it. A station's `w` and `h` are half the width and height. Find the skin
@@ -218,8 +194,7 @@ the whole `mask`.
 
 ## Fine detail
 
-Clay detail needs at least two voxels; coarse exports may lose it. For small scale/fur patterns and color, use a
-[material](material.md) baked into game textures rather than clay geometry. For pores and fine wrinkles:
+Details under two voxels may disappear. Use baked [material](material.md) for fine patterns/color. For pores or wrinkles:
 
 - bake a normal map from a finer build, or
 - sculpt in Blender (see the [Blender stage](blender.md)).

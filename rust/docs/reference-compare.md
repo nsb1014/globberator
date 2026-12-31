@@ -1,21 +1,16 @@
 # Compare a version with its references
 
-Use `reference compare` to locate shape differences in outlines, gaps,
-marked regions and landmarks across iterations. It scores calibrated
-orthographic rest views: **side, front and top only**. Rear numerical
-comparison isn't supported; use visual
-`globberator render RECIPE --views rear --out views`, not a rear photo
-labeled as front.
-For timed 2D/3D landmarks, use [motion fit](motion-fit.md).
+Calibrated orthographic rest views only: side, front, top. Rear:
+`globberator render RECIPE --views rear --out views` (don't label rear as
+front). Timed 2D/3D landmarks: [motion fit](motion-fit.md).
 
 ```sh
 globberator reference render RECIPE.json --view side --scale 400 --out refs --id side
 ```
 
-The render writes a silhouette and region labels and prints **one source
-entry**, not a manifest. Save this UTF-8 JSON as `refs/manifest.json`,
-replacing the entire quoted placeholder with the printed JSON object.
-A rendered source isn't user-approved design evidence by default.
+Writes silhouette/region labels and prints one source entry, not a manifest.
+Save UTF-8 `refs/manifest.json`, replacing the entire quoted placeholder
+with that JSON object. Rendered source isn't user-approved evidence by default.
 
 ```json
 {"format": "globberator.references", "version": 1, "sources": ["REPLACE_WITH_RENDER_OUTPUT"]}
@@ -29,8 +24,7 @@ globberator reference compare NEXT.json --lock refs.lock.json --out work/cmp2 --
 
 ## The manifest
 
-For your own references, this is a complete example manifest (supply your
-own PNGs and measurements). Image paths are relative to the manifest.
+Complete example (supply PNGs/measurements; paths relative to manifest):
 
 ```json
 {
@@ -68,62 +62,50 @@ own PNGs and measurements). Image paths are relative to the manifest.
 
 | Field | Meaning |
 | --- | --- |
-| `role` | `design` is drawn or approved by the user, `generated` a generated view, `proxy` an anatomical stand-in (related animal, skeleton plate). Only an `approved` design source makes checks required; other roles are advisory. |
-| `camera` | `view` is `side`, `front` or `top`, in the [inspection convention](reference-measure.md#orientation-and-mask). `flipX` handles a mirrored image. A projection other than `orthographic` is unevaluated. |
-| `pose` | Only `"rest"` is compared, against the rest mesh. Any other pose is unevaluated with `reference.incompatiblePose`. |
-| `crop` | `[left, top, right, bottom]` in pixels. Only this rectangle is compared. |
-| `calibration` | `scale` in pixels per recipe unit; `origin` is the pixel projection of world origin. Optional `span` (recipe units) normalizes contour distances. Without calibration, two or more anchors fit scale and origin. |
-| `landmarks` | `at` is the pixel position. `model` is one of a `bone`, a `region` (the centroid of its vertices) or a fixed `point`. An `anchor` landmark calibrates the view. Other landmarks are measured. A landmark with `visible: false`, or one inside an ignored area, is not used. |
-| `mask`, `ignore` | [Mask modes](reference-measure.md#orientation-and-mask). Ignore rectangles or polygons for occluders, props and captions. |
-| `regions` | A label image the size of the reference. Each label's colour marks the pixels of the named engine regions. Changes inside the outline need labels to be located. |
-| `holdout` | The view is never used to fit. If it gets worse while the others improve, the change fits one angle only. |
-| `checks` | Declared design checks: `iou` (min), `contourP95` (max, as a fraction of the span), `landmark` (max, fraction of the span, with `landmark`), `regionIou` (min, with `region`). |
-| `design` | For a text-only project, the intended `proportions` (the keys of `restProportions` in a build report) and the `assumptions` behind them. `limits` bound any proposal by JSON pointer. |
+| `role` | `design`: user drawn/approved; `generated`: generated view; `proxy`: anatomical stand-in (related animal/skeleton plate). Only approved design checks are required; others advisory. |
+| `camera` | `view`: side/front/top in [inspection convention](reference-measure.md#orientation-and-mask); `flipX` mirrors. Non-orthographic projection unevaluated. |
+| `pose` | Only `"rest"` against rest mesh; otherwise unevaluated (`reference.incompatiblePose`). |
+| `crop` | [left, top, right, bottom] pixel rectangle evaluated. |
+| `calibration` | `scale` px/recipe unit; `origin` projected world origin in pixels; optional `span` (recipe units) normalizes contour distances. Without it ≥2 anchors fit scale/origin. |
+| `landmarks` | `at` pixel; `model`: `bone`, `region` (vertex centroid) or fixed `point`. `anchor` calibrates; other points measured. `visible: false` or ignored area excludes it. |
+| `mask`, `ignore` | [Mask modes](reference-measure.md#orientation-and-mask); ignore rectangles/polygons for occluders, props, captions. |
+| `regions` | Reference-sized label image; label color marks named engine regions. |
+| `holdout` | Never fitted. |
+| `checks` | `iou` (min); `contourP95` (max fraction of span); `landmark` (max fraction of span, with `landmark`); `regionIou` (min, with `region`). |
+| `design` | Text-only intended `proportions` (build report `restProportions` keys), `assumptions`; JSON-pointer `limits` bound proposals. |
 
 ## Calibration and the lock
 
-`reference lock` freezes scale and position for all candidate comparisons.
-Explicit calibration is checked against anchors (without anchors:
-`reference.unverifiedCalibration`). Without calibration, two or more anchors
-set scale and position. Anchors in ignored areas or outside crop aren't used.
-Anchor miss beyond 2% of span (at least 2 px) gives
-`reference.calibration` and an unevaluated view: check view, flip or points.
-Re-lock after image/manifest changes; comparisons with different locks
-can't be set against each other.
-
-Exported GLBs return to recipe units via recorded `metersPerUnit`; without
-it, scoring is unavailable (`reference.units`).
+Lock freezes scale/position. Explicit calibration checked against anchors
+(no anchors: `reference.unverifiedCalibration`); else ≥2 anchors fit.
+Anchors outside crop or ignored are excluded. Miss >2% span (at least 2 px):
+`reference.calibration`, unevaluated; verify view/flip/points. Re-lock after
+image/manifest changes; `--against` requires same lock. GLB scoring converts
+via recorded `metersPerUnit` (missing: `reference.units`, unavailable).
 
 ## What a comparison reports
 
-It writes `sheet.png`, an overlay for each view, `comparison.json` and `findings.json`, and
-for a recipe `rig_VIEW.png` with the bones.
+`sheet.png`, per-view overlays, `comparison.json`, `findings.json`; recipe
+also `rig_VIEW.png` bones. Grey agreement/red missing/blue extra; green
+reference and magenta model points linked by line; flagged region outlined
+in both colors; ignores hatched.
 
-In an overlay, grey is where both agree, red is missing from the model, and blue is
-extra. Reference points are green and the model's magenta, joined by a line. A region with
-a finding is outlined in the same two colors, so an eye that moved shows inside a perfect
-outline. Ignored areas are hatched.
-
-- **For each view:** `iou` (1 = complete overlap), contour distances and
-  landmark errors; `coverage` is the fraction of reference foreground evaluated after
-  crop/ignore.
-- **For each region:** what changed, such as `shorter along y by 0.0375, at the -y end`.
-  Without labels in the reference, a difference goes to the nearest region of the model.
-- **`reference.gapClosed` and `gapOpened`:** a hole that the model fills, or adds.
-- **`reference.contradiction`:** two views disagree on size (over 3%,
-  with pixel tolerance). Check the references.
-- Shape findings ignore differences within remeshing tolerance
-  (half a voxel when known, at least 1.5 pixels).
-
-A finding about shape has `owner`, the limb, part or sculpt op it belongs to, and may have
-`suggest`, fields to try with bounds from the brief's `limits`. They are places to start, not
-a diagnosis.
+- View: `iou` (1 = complete overlap), contour distances, landmark errors,
+  `coverage` fraction of reference foreground evaluated after crop/ignore.
+- Region: e.g. `shorter along y by 0.0375, at the -y end`; unlabeled
+  differences assigned nearest model region.
+- `reference.gapClosed`/`gapOpened`: model fills/adds hole.
+- `reference.contradiction`: sizes disagree >3% (with pixel tolerance).
+- Shape differences within remeshing tolerance ignored (half known voxel,
+  at least 1.5 px).
+- Shape finding `owner` = limb/part/sculpt op; optional bounded `suggest`
+  fields from brief `limits` are starting points, not diagnosis.
 
 ### Against an earlier comparison
 
-`--against PREVIOUS/comparison.json` lists what became better, worse or stayed, for each view
-and region. `reference.heldOutRegression` means that a held-out view got worse. When the other
-views improved at the same time, the change fits one angle only.
+`--against PREVIOUS/comparison.json`: better/worse/unchanged by view/region.
+`reference.heldOutRegression`: held-out view worsened; if others improved,
+the fit is specific to one angle.
 
 ## Proposals
 
@@ -131,33 +113,29 @@ views improved at the same time, the change fits one angle only.
 globberator reference propose CANDIDATE.json --lock refs.lock.json --out work/proposal
 ```
 
-This tries the suggested fields, or variables of `--spec`, with the
-[optimizer](optimize.md). It fits the views that are not held out, stays inside the brief's
-`limits`, and then compares every view. It writes `proposal.json` and leaves your recipe
-alone. A spec can name its own objectives as `{"metric": "reference", "name":
-"lock.json#SOURCE"}`. A held-out view can't be one.
+Tries suggested fields or `--spec` variables via [optimizer](optimize.md),
+inside brief `limits`, fits non-held-out views then compares all.
+Writes `proposal.json`, does not edit recipe. Spec objective:
+`{"metric": "reference", "name": "lock.json#SOURCE"}`; no held-out source.
 
 ## In checks and kept versions
-
-Optional exact-export comparisons:
 
 ```sh
 globberator check RECIPE.json --references refs.lock.json
 globberator keep RECIPE.json --references refs/manifest.json
 ```
 
-- `check` compares the exported file. `keep` locks the manifest on that
-  recipe and compares its exported GLB; subsequent kept versions reuse
-  the same copied lock without comparison unless explicitly requested. You can give a lock instead.
-- `checks.pass` is false when a required check fails or is unevaluated.
-  Design `proportions` are measured during builds: `reference compare --glb`
-  can't score them, but `check` and `keep` do.
-- A version is compared with earlier measured evidence for the same lock, if available. An earlier unmeasured version is not compared automatically.
-- A requested comparison fails when a required check fails or can't be evaluated. The failure is disclosed without blocking valid saved files. A view that only
-  became worse, held out or not, is listed under `reference.worse`. See [keep](keep.md).
-- The overlays, the sheet and `comparison.json` are in the version's `reference/`.
+`check` compares exact export; `keep` locks manifest on recipe (or accepts
+lock), compares saved GLB. Later keeps reuse copied lock but don't compare
+unless explicitly requested. Required failures/unevaluated checks fail the requested comparison and make
+`checks.pass` false; valid files remain saved, failure disclosed.
+Design `proportions` measured in builds, scored by check/keep, not
+`reference compare --glb`. Compare earlier measured version with same lock
+if available, not an unmeasured version automatically. Views that only worsen
+(held-out or not) listed as `reference.worse`. Kept overlays/sheet/comparison
+in `reference/`. See [keep](keep.md).
 
 ## Limits
 
-- Perspective photos, posed references and clips aren't scored.
-- A change inside the outline is found only with region labels, points or a gap.
+Perspective photos, posed references, clips not scored. Changes inside an
+outline need region labels, points or a gap.

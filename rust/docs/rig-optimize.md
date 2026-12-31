@@ -1,19 +1,14 @@
 # Optimize a rig while preserving the rest mesh
 
-Use this when the silhouette already matches the project standard but skin
-folds, stretches, or loses volume around a joint. Work in a new output
-directory. The command needs no animation clips.
+Shape-preserving search for joint fold/stretch/volume faults; no clips required.
 
 ```sh
 globberator rig optimize work/recipe.json --preserve-shape --out work/rig-1 --joints fore_upper_L --rounds 1
 ```
 
-This optional search takes minutes rather than seconds; for one pose use [rig pose](rig-pose.md). Declared [anatomy checks](anatomy.md) constrain trials. `--preserve-shape` is always on. Select swept bone names from `rom`. The optimizer includes matching `_L` and
-`_R` joints together and mirrors the displacement across X. Omit `--joints`
-to start with the joint with the highest measured cost and its mirror.
+Minutes, not seconds (single pose: [rig pose](rig-pose.md)); [anatomy checks](anatomy.md) constrain trials. `--preserve-shape` always on. `--joints` takes `rom` bone names; default highest cost. Matching `_L`/`_R` optimized together, X mirrored.
 
-It tries two strengths of `skin.diffusion`, then small moves of the pivot along each axis, halved in
-each of 1 to 4 `--rounds`. It changes only `skin.diffusion` and `rig.pivots`, never the shape.
+Tries two `skin.diffusion` strengths, then axis pivot moves halved each of 1–4 `--rounds`. Changes only diffusion/pivots, never shape.
 
 ## Read the results
 
@@ -36,6 +31,4 @@ If nothing helps, `changed` is false and you keep what you had.
   six poses at the same camera and original rotations, before above and after
   below.
 
-Check the strips against your project standard. Review affected clips, contacts and exported LODs as appropriate. Preserving
-the rest mesh does not guarantee good motion, valid contacts or a better
-silhouette under load.
+Rest mesh preservation does not certify motion, contacts or posed silhouette; verify clips/LODs.

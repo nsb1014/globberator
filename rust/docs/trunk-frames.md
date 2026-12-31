@@ -25,7 +25,7 @@ wider or the stations slimmer.
 
 ## The ends of the trunk
 
-The trunk goes on past its first and last station. `caps` in `body.params` says how. A single mode applies to both ends; an object sets them independently in authored spine order:
+`body.params.caps`: one mode for both trunk ends, or an object in authored spine order:
 
 | `caps` | The end |
 | --- | --- |
@@ -44,10 +44,7 @@ The trunk goes on past its first and last station. `caps` in `body.params` says 
 
 ## Closed section contours
 
-Give a station a `contour` to shape its section with a polygon instead of an
-ellipse. Each point is `[u, v]` in recipe units from the trunk curve, with
-`u` along the section's lateral axis (toward the left) and `v` along its up
-axis. The last point joins the first:
+A station `contour` replaces the ellipse with a closed polygon of `[u,v]` recipe-unit offsets from the trunk curve: lateral left, then up.
 
 ```json
 {"id": "mid", "x": 0.35, "y": 0.63, "z": 0,
@@ -63,9 +60,7 @@ for the values at a point.
 
 ## Which way is up
 
-Between stations the trunk follows a smooth curve, and "up" is carried along it without twisting. A
-bend that rises and turns at once can make the back lean. Set `roll` on the station to stand it up
-again.
+The smooth trunk transports up without twisting. A bend that rises and turns can lean; station `roll` corrects it.
 
 ## Mounts on a bent trunk
 
@@ -89,17 +84,9 @@ still +X left, +Y up and +Z forward.
 | `h`, `dorsal`, `ventral` | Front-to-back depth: half-depth, back extent, front extent |
 | Local mount X, Y, Z | Outward, backward, upward |
 
-These directions assume no roll or sideways bend; inspect the actual frame if
-the trunk is curved. To hang limbs down or build a face pointing forward on an
-upright body, it is usually easier to put `"frame": "world"` inside each mount.
-This keeps segment and offset coordinates in world directions (the right
-instance still mirrors X). On a procedural part, use `"orient": "native"` to
-keep its shape axes too; seating modes deliberately turn it. The world frame
-does not change where `theta` and `depth` place the root on the local section.
+Directions assume no roll/sideways bend. On upright limbs/faces, `"frame":"world"` keeps segments/offsets in world axes (right mirrors X); `"orient":"native"` preserves procedural shape axes, unlike seating modes. `theta` and `depth` still locate the root on the local section.
 
-Save this small rest-pose blockout as `upright.json`. The arm pair extends
-outward and down, the leg pair descends, and a simple face sits on the front
-of the head. No walking motion or joint ranges are implied.
+Save as `upright.json`: outward/down arms, descending legs, front face; no implied walk or joint ranges.
 
 ```json
 {
@@ -144,5 +131,4 @@ globberator rig inspect upright.json --out upright-frames
 centre line, the stations and their axes (orange sideways, teal up, dark along the trunk), each
 section, and which way each mount faces. `describe RECIPE` lists the same as `frames`.
 
-Compare a bent trunk with a reference by its `forwardSpan`, `lateralSpan` and `verticalSpan`, the
-sizes you can see. `axialLength` is measured along the bend.
+`forwardSpan`, `lateralSpan`, `verticalSpan` measure projected dimensions; `axialLength` measures along the bend.

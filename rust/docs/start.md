@@ -1,36 +1,28 @@
 # Build a creature
 
-Globberator builds continuous organic form, rigs and editable motion from a
-recipe. Author the silhouette, base geometry, rig and action together for fast
-iteration. Hard custom shapes, props and armor made elsewhere can join the
-recipe through native [GLB/OBJ import](import.md). Blender is an optional
-downstream [detail and clip editor](blender.md); do silhouette-changing work
-before finalizing motion, and add fine surface detail later.
+Recipes author organic form, rig and motion together. Import hard custom
+shapes/props/armor with [GLB/OBJ import](import.md); optional downstream
+[Blender](blender.md) detail/clip edits. Finish silhouette changes before
+final motion, fine surface detail later.
 
-Use the installed compiled `globberator` directly. From a source checkout,
-build once with
-`cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli`
-and use the resulting `rust/target/release/globberator` by absolute path or
-on PATH. Rebuild for engine changes, not recipe edits. Keep recipes, tries and exports
-in your project folder outside versioned source.
+Use installed `globberator`. Source checkout:
+`cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli`;
+run `rust/target/release/globberator` by absolute path or on PATH.
+Recompile only for engine changes, not recipe edits. Keep recipes, tries and exports in project folder outside versioned source.
 
 ## The loop
 
-Edit, look, edit. Choose tools as needed; there is no required order.
+No required order.
 
 ```sh
 globberator new --out base.json --template blank
 globberator try base.json --views side,front
 ```
 
-Edit the recipe directly or pass an optional ops file to `try`. It draws
-without checks and saves the edited recipe; continue from the reported
-`recipe` path. Use `globberator try base.json --watch` for live edits or
-`globberator describe --examples` for small worked edits. See [try](try.md).
-Continue variants from their recipe. Compare references and watch motion
-at normal speed; passing checks alone does not mean the brief is met.
-
-When a version looks right, keep its export. Request only diagnostics that help answer a remaining question:
+Edit recipe or pass ops file to `try`; draws without checks, saves edited
+recipe. Continue from reported `recipe` path. Live edits:
+`globberator try base.json --watch`. Worked edits: `globberator describe --examples`.
+See [try](try.md). Compare references and play motion at normal speed.
 
 ```sh
 globberator keep RECIPE
@@ -38,42 +30,36 @@ globberator keep RECIPE
 globberator kept RECIPE --id 0001 --deliver DIR
 ```
 
-Use the actual kept ID and recipe path; deliver the exact saved export,
-not a rebuild. See [keep](keep.md) and [review](review.md).
+Use actual kept ID/recipe path to deliver exact saved export, not a rebuild.
+Request diagnostics for remaining questions. See [keep](keep.md), [review](review.md).
 
-Dense plain clay (`globberator keep RECIPE --dense`) retains the full mesh
-without game UV textures; a downstream Blender detail pass can use this.
-For one textured game detail tier instead, export one triangle budget with
-`globberator build RECIPE --lods 39000 --texture 2048 --out DIR`.
-This is normally one skinned mesh; separately kept objects can remain.
-See [Blender handoff](blender.md) to import a supported single skinned GLB. Reduced detail tiers are useful for game
-exports, not a prerequisite to detailing.
+Full plain clay: `globberator keep RECIPE --dense` (no game UV textures).
+Single textured game tier:
+`globberator build RECIPE --lods 39000 --texture 2048 --out DIR` (normally
+one skinned mesh; separately kept objects can remain). [Blender handoff](blender.md)
+imports supported single skinned GLBs. Reduced LODs aren't required for detailing.
 
-Repeated textured builds reuse matching LOD/UV geometry and baked maps inside
-the project's private `.globberator/build-cache` folder (up to 512 MiB, least recently used
-entries evicted first). `buildCache` in the build summary (and
-`timings.buildCache` in the report) explains hits, misses and bypasses. It uses resolved inputs, not recipe names or dates:
-changing color may reuse geometry but still bake new maps. Assembly, material
-validation, export and PNG encoding still run. Dense exports bypass both stages.
-An unavailable or corrupt cache is rebuilt as needed; deleting the cache
-while no builds are running is safe. Set `GLOBBERATOR_CACHE=off` in the
-process environment to benchmark a completely fresh build. The explicit
-rebuild check also bypasses both stages.
+Textured builds reuse matching LOD/UV geometry/baked maps in private project
+`.globberator/build-cache` (512 MiB LRU). Summary `buildCache`, report
+`timings.buildCache` identify hits/misses/bypasses. Resolved inputs, not names
+or dates, govern reuse: color changes may reuse geometry but rebake maps.
+Assembly, material validation, export, PNG encoding still run. Dense and
+explicit rebuild-check bypass both stages. Missing/corrupt cache rebuilds;
+delete only with no builds running. `GLOBBERATOR_CACHE=off` benchmarks fresh.
 
 ## Find the right tool
 
-`globberator find "shoulder goes flat"` returns tools, runnable examples,
-costs, side effects and the guide to read. `--kind measure` or `--reads glb`
-narrows it. `globberator help motion mend` gives command options.
-`globberator guide` lists every page with its purpose; long pages show a core and section links. Use
-`globberator guide TOPIC#SECTION` for a section, `globberator guide TOPIC#full` for the whole page, or search literal words such as
-`globberator guide feathers`. Markdown links in these pages name guide topics.
-To steer a hand or foot along a path and to any reachable facing, animate
-a helper joint and [hold](holds.md) the limb to it with `turn: true`.
+`globberator find "shoulder goes flat"`: tools, runnable examples, costs,
+side effects, guide; filter `--kind measure` or `--reads glb`.
+`globberator help motion mend`: options.
+`globberator guide`: every page/purpose, long pages core/section links.
+`globberator guide TOPIC#SECTION` for section, `globberator guide TOPIC#full` for whole page;
+search literal words (`globberator guide feathers`). Markdown links name topics.
+For reachable hand/foot path and facing, animate helper joint and [hold](holds.md)
+limb with `turn: true`.
 
 ## Edit without breaking what is attached
 
-Use `globberator describe RECIPE` for stable part UIDs; keep a UID when
-revising a part so its attachments follow. Preview with `--views part:UID`.
-See [assembly](creature-assembly.md) for mirrored edits and [presets](presets.md)
-for reusing traits.
+`globberator describe RECIPE`: stable part UIDs; preserve UID during revision
+so attachments follow. Preview `--views part:UID`.
+[Assembly](creature-assembly.md): mirrored edits; [presets](presets.md): reuse traits.

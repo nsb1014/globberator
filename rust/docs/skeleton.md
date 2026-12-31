@@ -1,8 +1,6 @@
 # Author joint trees
 
-Declare custom joint trees in `skeleton.joints` beside generated bones.
-For actual names and legal axes use `globberator rig resolve RECIPE`; declare
-[constraints](#constraints) for each intended moving joint.
+`skeleton.joints`: custom trees beside generated bones. `globberator rig resolve RECIPE` gives names/axes; [constraints](#constraints) for moving joints.
 
 ## Joint fields
 
@@ -23,7 +21,7 @@ For actual names and legal axes use `globberator rig resolve RECIPE`; declare
 | `socket`, `role` | Labels kept with the placed joint | none |
 | `facing` | The direction a `socket` faces, in the joint's own axes. A right copy mirrors its x | `[0, 0, 1]` |
 
-In a joint's frame x is sideways, y up and z forward. The order of the list doesn't matter.
+Joint frame X sideways/Y up/Z forward; list order arbitrary.
 
 | Coordinate context | Frame |
 | --- | --- |
@@ -36,31 +34,21 @@ In a joint's frame x is sideways, y up and z forward. The order of the list does
 
 Use the resolved axes in [rig inspect](rig-inspect.md), not an assumed anatomical Euler axis.
 
-A `prims` part can follow a chain of joints with `params.joints`, a list of
-two or more exact bone names, root first. Its shapes are weighted along that
-chain and authored relative to the first joint. The joints place the part, so leave out
-`mount`, `on`, `onLimb` and `mirror`.
+`prims.params.joints`: ≥2 exact bone names root first; shapes relative to first joint, weighted along chain. Omit `mount,on,onLimb,mirror`.
 
 ### Mark a foot
 
-An authored branch of at least two `skeleton.joints` ending in a joint with
-both `contacts.heel` and `contacts.toe` is a support. Place these points on the
-actual sole in that joint's local frame; an optional `contacts.sole` marks its
-lowest point. For example, on the terminal joint:
+Support: authored branch ≥2 joints, terminal `contacts.heel` and `contacts.toe` on actual sole in local frame; optional `contacts.sole` lowest point.
 
 ```json
 {"contacts":{"heel":[0,-0.03,-0.04],"sole":[0,-0.03,0],"toe":[0,-0.03,0.05]}}
 ```
 
-Use the support's exact terminal joint name for `plant` and `release` in a
-[grounded clip](motion-controls.md#say-when-a-clip-is-on-the-ground). A `prims`
-part using `params.joints` can follow this chain. Plain `params.chain` parts and
-ordinary sockets do not by themselves establish foot support. See [motion audit](motion-audit.md).
+Exact terminal name for `plant`/`release` in [grounded clip](motion-controls.md#say-when-a-clip-is-on-the-ground). `prims.params.joints` follows chain; plain `params.chain`/ordinary sockets do not mark feet. [Motion audit](motion-audit.md).
 
 ### Station and parent
 
-With a `station`, `at` and `rotate` start from that station's centre and axes, and the
-joint moves with the station. `parent` then only says which bone it hangs from.
+`station`: `at`/`rotate` relative to station center/axes; joint follows station, `parent` controls hierarchy only.
 
 ```json
 {"skeleton": {"joints": [
@@ -71,36 +59,19 @@ joint moves with the station. `parent` then only says which bone it hangs from.
 ]}}
 ```
 
-This fin branches from the trunk bone `bend`, is placed on station `mid` and
-splits into two tips. Moving `mid` sideways moves both fins and all four tips
-by the station's displacement.
+Mirrored fin on `bend`, station `mid`; shifting `mid` moves both fins/four tips equally.
 
 ### Mirrors
 
-A mirrored joint is copied across the middle of whatever it hangs from, which on a bent
-trunk isn't the world's. Its limits are mirrored too, so the same angle poses both sides
-alike.
+Mirror across host's local middle (not world on bent trunk); mirrored limits give symmetrical angles.
 
-The exported file includes a frozen resolved joint motion contract in its scene
-extras (`globberator.jointMotionContract`), including the resolved frames and
-limits. These are not live glTF constraints. `rig inspect` and `rig reach` show
-the recipe's resolved axes and limits; [check --glb](check-glb.md) measures
-the file's actual motion against its frozen contract.
+Scene extras `globberator.jointMotionContract`: frozen frames/limits, not live glTF constraints. `rig inspect`/`rig reach` resolve recipe axes/limits; [check --glb](check-glb.md) verifies actual motion against contract.
 
 ## Constraints
 
-Every actual joint starts with zero allowed rotational and translational
-motion and a scale factor of 1. This is an editable default range, not
-a permanent fixed joint type. Geometry-only builds need no declarations.
-Declare the intended motion of joints that will move; static joints can
-remain undeclared. An animation outside its declared range names the joint
-and its source instead of silently freezing or widening it.
+Undeclared joints: zero rotation/translation, unit scale (editable default, not fixed type). Geometry/static needs no declaration. Out-of-range animation errors name joint/source, no silent freeze/widen.
 
-Use the same flat constraint object under an authored
-`skeleton.joints[].constraint`, or `rig.constraints["exactBoneName"]`
-for a generated or exact named joint. Skeleton-joint directions are in its
-placed local frame; exact-name directions are in recipe-world rest axes.
-Do not also declare the same joint through a limb's articulation.
+Flat object: `skeleton.joints[].constraint` placed local axes or `rig.constraints["exactBoneName"]` recipe-world rest axes. No duplicate limb articulation.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
@@ -109,22 +80,11 @@ Do not also declare the same joint through a limb's articulation.
 | `swing` | `axis`, `up`, `cone`, `twist: [min, max]` | Swing cone and signed twist bounds, with a non-collinear reference up direction |
 | `free` | `forward`, `up` | Unrestricted rotation with a stable non-collinear reference frame |
 
-Optional `translation: [[xmin,xmax],[ymin,ymax],[zmin,zmax]]` gives
-allowed displacement from bind in the declaration frame, in recipe units.
-Optional `scale` uses the same interval format for positive factors in the
-emitted local bind axes. Either may be declared without a rotation type.
-Separate scene journeys use `rootMotion`. Native part slides and surface
-glides authorize their own coordinates, not arbitrary joint motion. Explicit
-nonzero pose intervals need not contain the geometry bind pose, but omitted
-channels in an animation are still at bind and are checked.
+`translation:[[xmin,xmax],[ymin,ymax],[zmin,zmax]]`: recipe-unit bind displacement, declaration frame. `scale`: same intervals, positive factors in emitted local bind axes. Either without rotation type. Scene travel `rootMotion`; native slides/glides authorize own coordinates only. Explicit nonzero intervals needn't include bind; omitted animated channels at bind still checked.
 
-Use [articulation](rig-controls.md#articulation) to declare a generated
-limb's chain and mirror compactly. `globberator rig resolve RECIPE` reports
-the actual assembled `jointIntents` with their resolved frames and sources.
-A missing axis or reference frame does not imply a free joint.
+[Articulation](rig-controls.md#articulation) for generated mirrored chains. `rig resolve RECIPE`: assembled `jointIntents`, resolved frames/sources. Missing axes/frame ≠ free.
 
-For several exact resolved joints that intentionally use the same range in
-recipe-world rest axes, write it once:
+Shared exact joint range in recipe-world rest axes:
 
 ```json
 {"rig":{"constraintGroups":[
@@ -133,15 +93,7 @@ recipe-world rest axes, write it once:
 ]}}
 ```
 
-Use names from `rig resolve`; no wildcard, inferred descendants, shared
-anatomical axis, or default range is supplied. Each listed joint receives
-the same exact-name declaration, including any explicit translation/scale.
-An unlisted joint is unchanged. Duplicate names in one group, unknown
-joints, and competing declarations of the same rotation, translation or
-scale are errors (even if the values match). Separate channels may be
-declared independently; for a different range, leave that joint out of the
-group and declare it separately. Reports name each actual joint and the
-group constraint path.
+Exact names only: no wildcard/descendant inference/anatomical axis/default range. Listed joints share declaration incl. translation/scale, unlisted unchanged. Duplicate names, unknown joints or competing same-channel declarations error even if equal. Separate channels can be independent; different ranges separately. Reports name actual joint/group path.
 
 
 A tree cannot hold a closed loop such as a four-bar jaw. See
@@ -155,8 +107,7 @@ references before writing a new candidate.
 
 ## Pose and solve limits
 
-`globberator rig reach RECIPE --spec REACH.json` poses hinge joints at angles or
-at their limits, and solves reach targets inside every limit.
+`globberator rig reach RECIPE --spec REACH.json`: pose signed hinges or solve targets within limits.
 
 ```json
 {
@@ -168,19 +119,11 @@ at their limits, and solves reach targets inside every limit.
 }
 ```
 
-- `angles` maps a hinge joint to degrees in its own convention (rest is
-  `reference`), or to `min` or `max`. A value outside the limit is clamped
-  and reported.
-- A solve names its chain with `chain` or `from` and `to`, a `target` point
-  or bone, and an optional `pole`. `solver` is `auto` (the default),
-  `twoLink` or `iterative`. `auto` uses the closed form on a two-segment
-  chain and bounded damped least squares otherwise. `tolerance` defaults to
-  1e-5 recipe units and `iterations` to 200.
-- A solve whose target another one moves runs after it. Two solves can't drive one joint.
+- `angles`: hinge degrees in its convention (rest `reference`) or `min`/`max`; out-of-range clamped/reported.
+- `chain` or `from`/`to`, point/bone `target`, optional `pole`. `solver`: `auto` default (closed form two segments, bounded damped least squares otherwise), `twoLink`, `iterative`. `tolerance`: 1e-5 recipe units, `iterations`: 200.
+- Target dependencies ordered; no shared driven joint.
 
-Each solve gives the joint angles, the limits it met (`activeLimits`) and how far it
-missed (`residual`). A solve that falls short still gives the nearest pose inside the
-limits. `reachable` says whether the target can be reached at all:
+Solve: angles, `activeLimits`, `residual`; nearest legal pose if short. `reachable`:
 
 | `reachable` | Do |
 | --- | --- |
@@ -190,9 +133,7 @@ limits. `reachable` says whether the target can be reached at all:
 
 `reachRange` is the nearest and farthest the end can be from the root.
 
-The result's `tracks` are `bone:NAME.rotation` keys for
-[direct bone controls](motion-controls.md), so a solved pose can be keyed
-into a clip.
+Result `tracks`: `bone:NAME.rotation` keys for [direct bone controls](motion-controls.md).
 
 ## Inspect
 
@@ -207,8 +148,4 @@ world's.
 
 ## Hang shapes from the tree
 
-A joint's `socket` label makes it a target for `attach --socket` and
-`swapTip`. Volumes and membranes hang from joints, stations, sockets or
-surfaces through anchors: for example, a sampled profile along a branch, a
-girdle at its root or a web between two tips. See
-[volumes, membranes and anchors](volumes-and-membranes.md).
+`socket` label targets `attach --socket`/`swapTip`. [Volumes/membranes/anchors](volumes-and-membranes.md): joints, stations, sockets, surfaces (branch profile, girdle, web).

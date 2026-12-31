@@ -4,7 +4,7 @@
 globberator rig mass RECIPE
 ```
 
-Estimate rest mass, center and turning loads per bone and overall.
+Rest mass, center and torque per bone and overall.
 
 | Field | Meaning |
 | --- | --- |
@@ -14,9 +14,7 @@ Estimate rest mass, center and turning loads per bone and overall.
 | `volumeM3`, `density` | m³, kg/m³ |
 | `weightTurnsNm` | Magnitude of descendant/self gravitational torque at joint (N·m), without support or direction |
 
-A static center within the support area is not proof of balance. Read
-`weightTurnsNm` for hanging parts (raised arm, neck, tail), not planted
-legs bearing weight from above. For actual clips see [motion balance](balance.md).
+Static center within support area does not prove balance. `weightTurnsNm` applies to hanging parts, not planted load-bearing legs. Clips: [motion balance](balance.md).
 
 `spread` compares halves of the measurement; for a thin part above ~0.05,
 try `--columns 480`. `weighNothing` lists bones without closed skin of their own.
@@ -29,12 +27,7 @@ Default density 1000 kg/m³; override globally or by limb/bone:
 "physics": {"density": 1000, "parts": [{"on": "tail", "density": 700}, {"on": "head", "mass": 4}]}
 ```
 
-Without `_L`/`_R`, `on` includes both sides; `mass` gives kg for all named
-parts together. Bone density is about 1900 kg/m³, fat 900; feather/air mixtures
-much lower. Double size means eight times the mass. Set
-`"scale": {"metersPerUnit": 0.5}` (default 1 m/unit).
-The mass and density declarations change nothing in the built file;
-[motion swing](swing.md) uses them.
+Unsuffixed `on` includes both sides; `mass` totals kg for named parts. Bone ~1900, fat ~900 kg/m³; feather/air much lower. Double size = 8× mass. `"scale":{"metersPerUnit":0.5}` (default 1). Declarations affect [motion swing](swing.md), not export.
 
 ## What it counts
 

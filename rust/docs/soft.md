@@ -1,6 +1,6 @@
 # Let skin give way under a limb
 
-When a flipper presses a belly or a thigh folds against a flank, `soft` lets selected clay skin indent and redistribute volume beside the contact. It works across authored clips. It is a local tissue approximation, not a reason to widen anatomy or accept a wrong pose.
+`soft` indents selected clay skin and redistributes nearby volume under contact across authored clips. Local tissue approximation, not anatomy/pose repair.
 
 ```json
 "soft": {"belly": {"by": ["fin"], "depth": 0.05}}
@@ -38,11 +38,11 @@ All geometric lengths are recipe units; timing is seconds.
 | `pair` | false | Mirror mask. |
 | `physical`, `materials` | none | Optional prescribed material limits below. |
 
-For a visible ring around the dent, try wider `spread`, `falloff` and `edge`; compare residual overlap as well as appearance. A bounded protection has a nested mask, e.g. `"protect": [{"mask": {"sphere": [0.1, 0.3, 0.2]}, "radius": 0.04}]`. Use the [motion touch](touch.md) `restAt` point to place a mask: divide exported metres by `metersPerUnit` and subtract the build report's recipe-unit `groundShift` from Y.
+Dent ring: widen `spread`/`falloff`/`edge`, compare overlap and appearance. Bounded protection: `"protect":[{"mask":{"sphere":[0.1,0.3,0.2]},"radius":0.04}]`. Mask from [touch](touch.md) `restAt`: metres / `metersPerUnit`, subtract recipe-unit `groundShift` from Y.
 
 ## Prescribed-pressure material
 
-When normal pressure is known or estimated, cap local indentation using a material independent of visual [material](material.md). This reuses contact masks, protections, fades, volume redistribution and baked morphs.
+Prescribed normal pressure caps indentation independently of visual [material](material.md), using existing masks/protections/fades/volume redistribution/morphs.
 
 ```json
 "soft": {
@@ -73,15 +73,15 @@ Illustrative engineering presets, **not measured tissue data**:
 | elastic | 1,000,000 | 0.15 |
 | custom | supplied | 0.40 |
 
-Override modulus or max strain. The linear allowance is `thickness × min(pressurePa / modulusPa, maxStrain)`. Above, 20 kPa permits 0.04 units of indentation (0.02 m at 0.5 m/unit); rigid permits 0.000004 units. Actual depression can be smaller: contact, depth, geometry thickness, mask fades and protections still constrain it. Zero pressure permits none at full coverage.
+Modulus/max strain overridable. Allowance `thickness × min(pressurePa / modulusPa, maxStrain)`: example 20 kPa → 0.04 units (0.02 m at 0.5 m/unit), rigid → 0.000004. Contact/depth/local thickness/fades/protections may reduce depression. Zero pressure = none at full coverage.
 
-Overlapping soft areas share the most restrictive material allowance at each assigned point in rest-normal coordinates; cap-aware morph fitting reuses shapes rather than collapsing unrelated dents. Pads and authored shapes are separate layers. Build reports give pressure, strain, analytic and resolved allowance (and metres at export scale); clip reports give deformation and residual contact. A pressure cap leaving overlap is evidence, not grounds to silently increase pressure.
+Overlapping areas share strictest pointwise rest-normal allowance; cap-aware morph fitting reuses shapes without merging unrelated dents. Pads/authored shapes separate. Build: pressure, strain, analytic/resolved allowance incl. metres; clip: deformation/residual contact. Remaining overlap is evidence, not permission to raise pressure.
 
-This is a **one-way quasi-static cap**: it does not infer pressure from intersection, limb mass or contact area, or apply reaction force to bones. Shear, bending, muscle activation, tissue density and coupled stress are not simulated. Without physical limits the ordinary geometric behavior remains.
+One-way quasi-static cap; no inferred pressure (intersection/mass/area), bone reaction, shear/bend/muscle/density/coupled stress. Without physical limits, geometric behavior unchanged.
 
 #### Local pressure limits in one contact
 
-One broad contact can have different local static caps without adding dents or morphs:
+Local static caps within one contact; no extra dents/morphs:
 
 ```json
 "soft": {
@@ -97,17 +97,17 @@ One broad contact can have different local static caps without adding dents or m
 }
 ```
 
-Each assignment inherits frame, radius, falloff (overridable), uses the same static physical fields, and fades toward geometric allowance. The strongest shared cap wins regardless of map order, including overlapping other contacts. Reported named material coverage only counts movable skin; zero coverage means no effect. Local viscosity, or local assignments under a homogeneous viscous operation, are unsupported. Use static local materials or homogeneous causal material; different contact operations remain distinct.
+Assignments inherit overridable frame/radius/falloff, same static fields, fade toward geometric allowance. Strongest shared cap independent of map order, incl. other contacts. Coverage counts movable skin only; zero = no effect. No local viscosity or local assignments under homogeneous viscous op: static local or homogeneous causal; distinct contact ops remain separate.
 
 ## Causal loading and recovery
 
-Add `"viscosityPaS": 20000` in the physical object and omit `ease` and `release`. The time constant τ = viscosityPaS / modulusPa, seconds (0.2 s for the soft preset above). Free Kelvin–Voigt-like loading reaches ~63% of its pressure allowance after τ; unloaded recovery retains ~37%. A fleeting touch compresses less than sustained pressure.
+Physical `"viscosityPaS":20000`, omit `ease`/`release`. τ = viscosityPaS / modulusPa (s; example 0.2). Kelvin–Voigt-like free loading reaches ~63% after τ; unloaded recovery retains ~37%. Brief touch yields less.
 
-The required smoothed dent is a unilateral stop: loading stops as soon as the skin meets a shallow target; deeper retained depression recovers toward it, or zero when contact leaves. For fixed required depth d below free allowance D, time to reach d from unloaded is `-τ × ln(1-d/D)`. Even sustained pressure can leave deeper contacts unresolved.
+Required smoothed dent = unilateral stop; loading stops at shallow target, deeper depression recovers toward it (0 after release). For fixed d<D, unloaded time to d = `-τ × ln(1-d/D)`. Sustained pressure can still leave deeper contact unresolved.
 
-Moving stops and allowances interpolate between keys, with bounded substeps (up to 480/s, max 128/interval) and cap projection. Swelling follows actual depression. Loops solve a repeating response; one-shots begin unloaded even if already touching, without assumed history or extra settle time. Higher fps resolves faster target changes.
+Interpolated stops/allowances; cap projection, ≤480 substeps/s and 128/interval. Swelling follows actual depression. Loops repeat; one-shots start unloaded even in contact (no history/settle). Higher fps resolves faster changes.
 
-The clip `creep` row reports τ, moving-stop substep, initialization, raw start/end, final stop, peak lag/retained depression/cap projection with times, and loop pre-morph seam, period residual, root error bound and solve passes. `realizedPeakStartUnits`/`realizedPeakEndUnits` measure saved shapes and pads. Slow yielding may leave more penetration; the pressing part does not move in response. Without viscosity, geometric timing (even for static physical pressure) remains.
+`creep`: τ, substep, initialization, raw start/end, final stop, peak lag/retained depression/cap projection and times, pre-morph loop seam/period residual/root error bound/solve passes. `realizedPeakStartUnits`/`realizedPeakEndUnits`: saved shapes+pads. Slow yielding may leave penetration, no reaction motion. Without viscosity retain geometric timing (also static pressure).
 
 ## Read the result
 
@@ -131,4 +131,4 @@ Build `soft.area` is affected skin, `thin` fraction too thin for full depth.
 
 ## In the exported file
 
-Clay dents are baked morph targets `soft_NAME_1` onwards, aiming for error within about 1/20 of depth unless the shape budget is exhausted. Depth caps persist between keys. Runtime poses do not generate new dents. Each target costs file size/GPU work; a sweeping contact needs more targets than a resting one.
+Baked targets `soft_NAME_1` onward; error target ~depth/20 unless budget exhausted. Caps persist between keys; no runtime new dents. More targets/file/GPU cost for sweeping vs resting contact.

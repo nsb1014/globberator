@@ -1,7 +1,6 @@
 # Reshape a whole region
 
-Use a cage to change proportions and move skin, eyes, plates, horns, joints and feet together.
-Unlike [sculpting](sculpting.md), it moves pivots as well as skin. Example: lengthen and narrow a muzzle.
+A cage moves skin, attached features, joints and feet together, unlike [sculpting](sculpting.md).
 
 ```json
 "cages": {
@@ -17,8 +16,7 @@ Unlike [sculpting](sculpting.md), it moves pivots as well as skin. Example: leng
 }
 ```
 
-This makes the muzzle longer and narrower. Its last layer of points moves 0.15 forward and
-0.04 down and closes in, and the layer behind follows part of the way.
+This narrows the muzzle, moves its last layer 0.15 forward, 0.04 down, and moves the preceding layer 0.06 forward, 0.01 down.
 
 ## Write a cage
 
@@ -42,8 +40,7 @@ This makes the muzzle longer and narrower. Its last layer of points moves 0.15 f
 - **`mask`** limits a cage to an area inside the box.
 - **`"pair": true`** writes the left side and mirrors it.
 
-Rows run in order, so a later row starts from where the last one left the points. Several
-cages add up, and each reads the creature as it was before any of them.
+Point rows apply in order. Cages add up, each reading the original uncaged creature.
 
 ## What to know
 
@@ -53,8 +50,7 @@ cages add up, and each reads the creature as it was before any of them.
 - The same goes for places on the creature in clips: a hold's `point`, and its `at` on skin,
   a bone or a limb, each row of a slide included. They move with the cage. A place in the
   scene stays put.
-- A joint in the box moves but its axes do not rotate. Clips rebuild on the moved joints;
-  review actual contact and reach. Inspect assembled pivots when converting fitted landmarks.
+- A joint in the box moves but its axes do not rotate. Clips rebuild on moved joints; fitted landmarks need assembled pivots.
 - A cage stretches what is there and adds no detail. For a large change, edit the
   [parts](creature-assembly.md) or the trunk instead.
 - `report.json` lists each cage under `cages`, with how far it moves the skin and which

@@ -1,6 +1,6 @@
 # Rest a body on the ground
 
-Use pads to flatten and bulge clay skin where an authored clip presses it below flat ground: a crawling belly, a sleeping flank, or an underside. Use [soft skin](soft.md) for contact from the creature's own limbs. Pads are geometric response, not a ground-pressure or load solver.
+Pads flatten/bulge skin pressed below flat ground by authored motion. For limb contact use [soft skin](soft.md). Pads are geometric, not a pressure/load solver.
 
 ```json
 "rig": {"constraints": {"pelvis": {"type": "hinge", "axis": [1, 0, 0], "min": -30, "max": 30,

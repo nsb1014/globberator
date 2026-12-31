@@ -1,6 +1,6 @@
 # Change the shape of the skin
 
-Author reusable skin morphs for expressions, flexion and local deformation. A value of 0 is resting skin and 1 is the full shape; ordinary shapes need no new bones.
+Skin morphs use weight 0 for rest, 1 for full deformation; ordinary shapes add no bones.
 
 ```json
 "shapes": {
@@ -33,9 +33,7 @@ Author reusable skin morphs for expressions, flexion and local deformation. A va
 "shapes": {"elbow": {"moves": {"reach": 0.05, "at": [[0.4, 0.41, -0.1, 0, 0.02, 0], [0.4, 0.46, -0.1, 0, 0, 0]]}}}
 ```
 
-`moves` is for a form that no op makes. [`motion mend`](mend.md) writes it. Each row of `at` is a place on the resting
-skin and how far it goes: `x, y, z, dx, dy, dz`, at most 400 rows. The skin between goes by a mix of the places within
-`reach` that face the same way. A row of zeros holds the skin there. `ops` in the same shape are added to it.
+`moves` (also written by [motion mend](mend.md)) specifies up to 400 rest-skin `at` rows: `x,y,z,dx,dy,dz`. Skin blends nearby same-facing moves within `reach`; zero displacement pins it. `ops` add to these.
 
 For a round swelling, use a small `radius` with a wide `falloff`. A wide `radius` with a
 short `falloff` lifts a flat patch with steep sides.
@@ -60,8 +58,7 @@ Stretch shapes move skin and downstream joint translations, not bone scales. Imp
 
 ## Folds that come with a bend
 
-Skin bunches on the inside of a bend. Give the shape a `follow`, and it comes on as the joint
-turns, in every clip that turns it: tracks, drivers, explicit support schedules, springs and holds alike.
+`follow` activates a shape with joint turns from tracks, drivers, explicit support schedules, springs or holds, in every applicable clip.
 
 ```json
 "shapes": {
@@ -76,8 +73,7 @@ turns, in every clip that turns it: tracks, drivers, explicit support schedules,
 - `bones`: turns add across joints. With `pair`, right follows mirrored turn.
 - Adds to shape tracks; skin holds follow deformed skin, and `rom` shows follow shapes. Stretch cannot follow because it moves joints.
 
-[`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
-one line. If a bend thins or loses the form of an otherwise correct limb, try [`motion mend --bone BONE --form`](mend.md) first, then hand-author any visible muscle definition. Review the exported LODs and contact; the fit may saturate or refuse. To show the folds a little at rest, put a shallow copy in `sculpt`.
+[`folds`](sculpting.md#folds-and-rolls) creates rolls, `inflate` bulges, `crease` cuts a line. For collapse on an otherwise correct bend, [`motion mend --bone BONE --form`](mend.md) can restore form but may saturate or refuse. A shallow copy in `sculpt` creates rest folds.
 
 ## Flex a muscle and tense it
 
@@ -98,7 +94,7 @@ Build the resting mass with [volumes](volumes-and-membranes.md). For the moving 
   "shape:arm_effort": [[0, 0], [1, 1], [1.5, 0.7], [2, 0]]}}}}
 ```
 
-Separate effort from the bend so tension can persist at a straight joint, rather than saturating one shape at weight 1. To balance outward swelling, add a small opposing `deflate` within the same shape; compare sections and strain at the bend and release, on both sides and any exported LODs. This is authored deformation, not simulated muscle or tendon force.
+Separate effort from bend to retain straight-joint tension without saturating a shape at 1. An opposing `deflate` balances swelling. This is authored deformation, not simulated muscle/tendon force.
 
 ## Move it
 

@@ -1,8 +1,6 @@
 # Editable project presets
 
-Use optional project presets to copy your own authored parts, limbs, components or clips.
-Derive writes `.globberator/presets/KIND-ID.json` in the current project; `--project DIR` chooses another project,
-`--out FILE` another path. Derive won't overwrite an existing file without `--replace`.
+Project presets copy editable parts, limbs, components or clips. Derive writes `.globberator/presets/KIND-ID.json`; `--project DIR` or `--out FILE` chooses another location; overwrite requires `--replace`.
 
 ```sh
 globberator preset derive local-part ears --recipe finished.json
@@ -23,27 +21,18 @@ To retime or mirror a declared clip within a recipe, use [copy](motion-controls.
 | `clip` | Authored clip name | The entry from `motion.clips` |
 | `component` | Root joint of an authored tree | The joint subtree with the parts that depend on it, plus inputs and dependencies |
 
-All of them need `--recipe FILE`. A promoted project's
-`references/NAME/recipe.json` can serve as the source. Copy host parts before
-their children. Extracting one fragment leaves global settings, skin paint
-and separately mounted children in the source.
+All require `--recipe FILE` (including promoted `references/NAME/recipe.json`). Copy hosts before children; fragments exclude global settings, skin paint and separately mounted children.
 
 ## Editing and applying
 
-Edit `value` in the preset. `source` says where it came from. Applying a preset copies the edited definition into an
-ordinary recipe. The recipe builds without the preset file. A project's own presets can also
-[keep their copies up to date](#share-one-between-models).
+Edit `value`; `source` records provenance. Apply copies the definition into a self-contained recipe; project presets can [track copies](#share-one-between-models).
 
 - A matching UID or clip name replaces that entry in the output. Use a
   fresh `--uid` for a separate variant. For a tip, `--uid` identifies
   the destination limb and replaces its tip.
 - For a limb-mounted part set `value.onLimb`. Set `value.mount.u` to a normalized spine
   position in [0, 1] in place of `value.mount.bind` for a portable mount.
-- The optional top-level `remap` maps exact source names to destination
-  names, e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`.
-  It applies to host IDs, mount stations, bone references, limb channels,
-  support group keys, `bone:NAME` targets and each child in a bone track chain.
-  Remapping two channels to one destination is an error.
+- `remap` maps exact names (e.g. `{"fore_L":"arm_L","elbow_L":"wrist_L","r8":"nose"}`): hosts, mount stations, bones, limb channels, support groups, `bone:NAME` targets and chain children. Two channels cannot map to one destination.
 - A clip follows the same authoring rules as any other declaration: tracks (including an intentional empty rest), ops, root motion, support schedule or a declared copy.
 - Applying a clip exercises it on the destination rig and appends its name
   to an explicit `motion.include` if missing. Set `expectations.clips`
@@ -51,7 +40,7 @@ ordinary recipe. The recipe builds without the preset file. A project's own pres
 
 ## Share one between models
 
-Optionally track local project copies and offer them preset improvements. Each model retains its editable copy.
+Project-local copies can track improvements without losing editability.
 
 ```sh
 globberator preset derive local-part horn --recipe ram.json --summary "every beast in the herd has these"
@@ -61,24 +50,12 @@ globberator preset update goat2.json               # a preview
 globberator preset update goat2.json --out goat3.json
 ```
 
-- **What a copy remembers.** Applying a preset from the project's own `presets` folder adds a
-  row to the recipe's `presets` list: the file, the piece's name, its inputs and what the preset
-  gave it. A preset from anywhere else is a plain copy, and ends the tracking of a piece it
-  replaces. Delete the row to stop following. The
-  engine doesn't read it.
-- **What `update` does.** It takes what only the preset changed (`offered`) and leaves what only the
-  model changed (`own`). Where both changed, the model's value stays and `both` lists
-  the two, once. To use the preset's value there, set it with an ordinary edit. If a new
-  version adds a joint or part whose name the model already uses for something else, the
-  copy is `blocked` and left alone until you rename that.
+- Local presets add a recipe `presets` row (file, piece name, inputs, supplied definition). External presets make plain copies and stop tracking replaced pieces. Delete a row to stop tracking; the engine ignores it.
+- `update` takes preset-only changes (`offered`) and retains model-only (`own`) and conflicting (`both`, listed once) values. Apply conflicting preset values manually. Name collisions for added parts/joints mark the copy `blocked` and leave it unchanged until renamed.
 - **Placement stays with the model.** `mount`, `on`, `onLimb`, `bone`, `at` and `theta` are never offered.
 - **What varies.** Name it as an input, as [components](#local-components) do, and each
   model keeps the value it was built with, even one it took by default. Parts, limbs and clips can have `inputs` too.
-- **Improve the preset** by editing its file. Or reshape one model's copy and give it back
-  with `preset derive ... --recipe goat3.json --replace`, which keeps the preset's name, placement,
-  inputs and summary, and lists the changes. It takes every change that model made, so
-  edit the file instead to share only some. The model must be up to date with the preset
-  first, so that two models can improve it in turn. Sampled input ranges are cleared.
+- Edit the file for selective improvements; `preset derive ... --recipe goat3.json --replace` takes all edits from an up-to-date model copy, preserving preset name, placement, inputs and summary. It lists changes and clears sampled ranges.
 
 A copy is `gone` if its piece was removed or renamed, and has `no preset` if the file is missing.
 
@@ -116,15 +93,8 @@ globberator preset search pectoral --socket claw --fits forward=0.15
   `apply --inputs` sets them. An unknown input fails with
   `preset.unknownInput`, and a target outside `value` with
   `preset.invalidInput`.
-- `preset sample` builds the destination with each input at the low, middle
-  and high ends of its range, holding the others at their values. Each sample
-  checks its membranes and authored connections on every LOD. The new preset
-  records `tested.range`: the run of passing samples around the input's own
-  value. A failing sample bounds it. `--renders DIR` writes one comparison
-  sheet per sample in the same views.
-- Apply warns with `preset.outsideTested` when an input is outside the tested
-  range, or outside the supported range before sampling. It still applies the
-  value. Inspect the result or sample the new range.
+- `preset sample` builds low/mid/high values per input, holding others fixed; measures membranes/authored connections on every LOD. `tested.range` spans consecutive passes around the current value, bounded by failures. `--renders DIR`: aligned sheet per sample.
+- `preset.outsideTested` warns outside tested range (supported range before sampling); still applies input. Inspect/sample the new range.
 - `preset search TERM` searches the project's presets by name, summary,
   function and input names. `--socket LABEL` keeps components that provide
   that joint socket. `--fits NAME=VALUE` keeps those whose tested range for

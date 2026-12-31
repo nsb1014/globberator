@@ -13,39 +13,22 @@ Paste this field into an authored clip with an explicit length:
 }
 ```
 
-1. Look: `try RECIPE --clip walk` or `render RECIPE --clip walk --out DIR`.
+- Preview: `try RECIPE --clip walk` or `render RECIPE --clip walk --out DIR`.
    For the exact export, `render --glb FILE --scene-recipe RECIPE --clip walk --out DIR`.
    Film at normal speed: `video RECIPE --clips walk --out review.mp4`,
    or `video --glb FILE --scene-recipe RECIPE --clips walk --out review.mp4`.
-   A scene clip has a fixed camera per clip, framed from up to 33 samples along
-   the motion; a one-shot holds its final pose rather than repeating.
-   `try RECIPE --clip walk --paths leg,head` shows all ghosts in one
-   world frame. The scene is solid only at the first drawn time; subsequent
-   moving or turning references have numbered local-axis markers matching the
-   creature's poses. Each object is named once where its label fits.
-   `--hold-still` is unsupported. If only one version in a before/after
-   comparison has a scene, only the new paths are drawn and a note explains
-   why; leave out `--paths` to compare the two versions in ordinary strips.
-2. Find a point: `motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0`.
+   Fixed camera per clip (≤33 motion samples); one-shot holds final pose. `try RECIPE --clip walk --paths leg,head`: ghosts in one world frame; scene solid at first time only, later moving/turning references numbered local axes at matching poses. Each object named once if label fits. No `--hold-still`. Before/after with only one scene draws only new paths (note); omit `--paths` for ordinary strips.
+- Query: `motion scene-query RECIPE --clip walk --object ramp --face +y --point 0,0 --time 0`.
    Returns world metres, grounded recipe point, unit normal and tangent.
-3. Measure: `motion scene-audit FILE --recipe RECIPE --clip walk --out audit.json`.
-   The compact summary shows the most interior triangles per object/LOD and
-   sampled first/last positive times; the file keeps all sampled rows.
+- Audit: `motion scene-audit FILE --recipe RECIPE --clip walk --out audit.json`.
+   Summary: most interior triangles per object/LOD and first/last sampled positive times; file all rows.
 
-Positions and dimensions are metres, +Y up, +Z forward, after grounding.
-Rotation is [x,y,z] degrees (same YXZ turn order as clip tracks);
-omit it for no turn. Keys start at 0 seconds; interpolate position linearly
-and orientation by shortest arc, then hold. Looping object poses must close.
-Boxes are centered; a cylinder's `{"type":"cylinder","radius":0.05,"height":0.8}`
-is capped on local Y. Add keys for moving objects.
+Grounded world metres, +Y up/+Z forward. Rotation `[x,y,z]` degrees (YXZ as tracks), optional. Keys from 0s, position linear/orientation shortest arc, then hold; loops close. Centered box or capped local-Y cylinder `{"type":"cylinder","radius":0.05,"height":0.8}`. Additional keys move objects.
 
 Box face coordinates run cyclically (±x: y,z; ±y: z,x; ±z: x,y).
 Cylinder caps ±y use x,z; `side` uses angle radians and local height metres.
 
-The scene stays world-fixed with baked travel, or moves by inverse travel
-for in-place motion. It is only a review reference: no scene enters the GLB.
-Pictures hide the flat grid. For scene-only motion author `ground:false`;
-keep `ground:[[0,1]]` for the flat portion of a transition.
+World-fixed during baked travel; inverse travel in-place. Review reference only, not GLB geometry; hides flat grid. Scene-only `ground:false`; e.g. `ground:[[0,1]]` for flat transition interval.
 
 Optional scene `"probes":[{"joint":"contact_fore_L","object":"ramp","face":"+y","point":[0,0],"start":0,"end":1}]`
 associate exported joint markers with fixed local points, in seconds.
@@ -64,19 +47,9 @@ For a timed authored clip, use the same face and local coordinates as
  "at":{"face":"+y","point":[0,0]},"start":0.2,"end":0.8,"ramp":0.1,"turn":true}
 ```
 
-The existing hold solver follows the material point in metres as the object
-moves and turns. `turn:true` preserves relative grip orientation at attachment. For a leg, `turn:"sole"` aligns the rest sole to the named face at attachment, preserving its projected heading; the hold then follows that face. This is the default for a finite-scene leg hold without either `turn` or `point`; explicit `turn:true`, `turn:false` or a custom point alone keeps authored orientation intent. If limits prevent alignment, the final facing report shows the miss.
-`point:[x,y,z]` on the operation selects the grip in grounded rest recipe
-units (default: the sole for a leg, otherwise the end joint). Specify a point
-for another grip, such as the palm.
-The normal hold strength, ramp and reach limits still apply. The final hold
-report measures position and facing after refinements. Use a scene probe to
-measure signed surface gap and slip in exported playback.
+Follows moving/turning material point (m). `turn:true` preserves relative attachment facing. Leg `turn:"sole"` aligns rest sole to face, preserves projected heading then follows it; default without `turn`/`point`. Explicit true/false/custom point alone retains authored orientation. Final facing report catches limited alignment. `point:[x,y,z]`: grip in grounded rest recipe units (default leg sole, else end joint; e.g. palm custom point). Normal hold ramp/strength/reach limits; final position/facing after refinements. Scene probe measures signed gap/slip on export.
 
-Use a scene object instead of a helper joint when a perch or platform is
-only an external movement reference. A helper joint remains useful for a
-prop that belongs to the exported rig. The scene does not become skin, a
-bone, or a GLB mesh. No collision avoidance or motion is invented.
+External perch/platform: scene; exported prop: helper joint. Scene adds no skin/bone/mesh, collision avoidance or invented motion.
 
 Copy, mirror, blend, and retime of a scene clip are unsupported: author the
 destination scene and hold directly.
@@ -84,23 +57,4 @@ destination scene and hold directly.
 
 ## Balance on finite terrain
 
-`motion balance RECIPE --clip CLIP --friction 0.5` measures the authored
-movement against the scene, even when `ground:false` excludes the infinite
-floor. Feet do not need holds: posed skin within 1% of body height of a
-finite surface is inferred as possible support. This is not exact contact:
-check the reported gap, especially for a large creature. The solver uses
-actual surface heights and outward normals in the
-friction-limited, push-only force solve; explicit reached non-leg holds
-can grip. Strongly intersecting limb patches are not standing contacts.
-The uppermost possible support is not inferred beyond a finite edge.
-Unlike flat-ground footing, mixed heights and normals don't have a single
-level support polygon; inspect the missing force/twist instead. For a
-common normal, gripNeeded describes the friction needed along it. The
-sceneSupport report measures selected skin samples' signed-gap magnitude
-and tangent slip in the object's local frame, only where the same
-selected vertex is present in adjacent samples. It does not model dynamic
-sliding, frictional reaction during a solve, or every intervening instant.
-A finite scene is evaluated over its authored clip, not a translated
-repeat on an invented duplicate scene. The agent chooses the body pose,
-swing and contact timing; neither balance nor sole alignment moves the
-pelvis for you.
+`motion balance RECIPE --clip CLIP --friction 0.5`: finite terrain even with `ground:false`. No hold needed for possible support: skin within 1% height (inspect actual gap), excluding deep intersection or beyond finite edges. Actual surface height/normal, friction-limited push-only solve; reached non-leg holds can grip. Mixed normals/heights lack one support polygon; inspect missing force/twist. Common normal: `gripNeeded` friction required. `sceneSupport` measures selected vertices' signed gap magnitude/local tangent slip where same vertex sampled adjacently; no dynamic sliding/reaction or continuous measurement. Authored clip only, not invented translated repeat. Balance/sole alignment don't move pelvis; author pose, swing/contact timing.

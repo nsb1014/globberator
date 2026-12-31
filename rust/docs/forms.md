@@ -23,11 +23,7 @@ Choose shapes for a `prims` part's `shapes` array. For example, an ellipsoid:
 
 ## Blend shapes without a ring
 
-Positive shapes are combined in the order listed. Each incoming shape's own
-`blend` rounds it into the accumulated shapes, not an average of the two radii.
-The first positive shape has no earlier shape to blend into within that part.
-A narrow blend on a later shape can leave a visible ring even when the shape
-before it has a wide blend.
+Positive shapes combine in order; each incoming `blend` rounds into the accumulated form (not an average). First positive shape has no predecessor. A narrow later blend can leave rings despite a wide earlier blend.
 
 For example, in an independent `prims` part with `clay.voxel` set to 0.008,
 this `params.shapes` array leaves a sharp circular seam:
@@ -39,20 +35,7 @@ this `params.shapes` array leaves a sharp circular seam:
 ]
 ```
 
-Reverse just the order, keeping the shapes and blend values the same:
-
-```json
-"shapes": [
-  {"type": "ellipsoid", "center": [0,0,0.13], "radii": [0.14,0.14,0.14], "blend": 0.001},
-  {"type": "ellipsoid", "center": [0,0,-0.07], "radii": [0.14,0.14,0.14], "blend": 0.12}
-]
-```
-
-The incoming shape now has the wider blend, giving this pair a smoother waist.
-Compare your own shape in both orders with `try` or `render`, keeping everything
-else fixed. Neither widest-first nor widest-last is a rule for an entire stack:
-subtraction and intersection also depend on what came before. Keep the authored
-order; don't sort shapes by blend.
+Reverse only the two entries, retaining their fields: the wider incoming blend smooths the waist. Do not globally sort by blend: subtraction/intersection also depend on authored order.
 
 ## Sweep a shape along a line
 
@@ -68,10 +51,7 @@ A `sweep` makes one curved tube instead of a string of cones.
   the size of each turn next to the one before, and `r` shrinks with it. `rise` is how far
   the first turn climbs along x; a negative one climbs the other way, for a coil of the
   other hand. Turn it with `pitch`, `yaw` and `roll`.
-- A shorter coil is the start of a longer one. To hollow a shell, add the same coil
-  with fewer `turns`, a smaller `r` and `"subtract": true`.
-  With `[start, end]`, a taper runs over the turns given, so give the shorter coil the
-  radius the longer one has where it stops.
+- A shorter coil is the prefix of a longer one. Hollow with fewer `turns`, smaller `r`, `"subtract": true`. For `[start,end]` taper, set the shorter coil's end radius to the longer coil's radius at that turn.
 - `ridges` are rings around the tube. `height` is a share of the radius.
 - On a part with a `chain`, a sweep bends smoothly with the bones, as other shapes do.
 

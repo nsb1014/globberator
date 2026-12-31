@@ -1,97 +1,47 @@
 # Choose which checks to run
 
-`check` exports a recipe and looks for problems. While you work, ask only the
-questions your edit raises:
+`check` exports and validates a recipe; selectable diagnostics are optional unless requested by plain `check RECIPE` (all ordinary checks).
 
 ```sh
 globberator check RECIPE --only ground,overlap --clips walk
 ```
 
-Use `--out DIR` to keep a recipe check's files. Without it, each check returns
-its own temporary result. The newest eight finished checks and all results
-from the last hour stay available; a later successful check may clean up older
-ones and stopped checks untouched for a day. Named output folders aren't collected.
+`--out DIR` retains files. Otherwise temporary results retain the newest eight finished checks and all from the past hour; later successes may collect older results and stopped checks untouched for a day. Named folders are never collected.
 
-| Check | Asks | Worth running after |
-| --- | --- | --- |
-| `clips` | Are the expected clips there, do loop endpoints match, and do joints stay in their limits? | A motion edit |
-| `ground` | Do planted feet stay put, and does skin stay above the floor? | A gait, leg or foot edit |
-| `pieces` | Is anything missing, loose or torn off, at every detail level? | Adding or moving parts |
-| `overlap` | Do body parts pass through each other or the floor? | A motion edit, or a bulkier shape |
-| `stretch` | Does skin stretch, pinch or fold? | A motion or skin edit |
-| `bend` | Does each joint bend well alone, through its whole range? | A shape or joint edit |
+| Check | Measures |
+| --- | --- |
+| `clips` | Expected clips, loop endpoints, joint limits |
+| `ground` | Planted feet, skin above floor, holds |
+| `pieces` | Missing, loose or torn parts at all LODs; required anatomy/connections |
+| `overlap` | Part/floor overlap; declared touch/folds |
+| `stretch` | Stretch, pinch/fold; declared stretch/compression |
+| `bend` | Each joint alone through its range |
 
-`overlap` is usually the slowest, and its cost grows with the length of the clips.
-Ordinary overlap measures newly buried skin on the **exported GLB**, using
-the same contact geometry as [motion touch](touch.md). It looks at LOD0's
-animation keys, then at the worst LOD0 moments on lower detail levels. It
-includes the final pose of a one-shot (not an extra persistence interval);
-a loop's duplicate seam is not counted twice. Lower levels are not scanned
-over their whole clips. The coverage line and saved report identify exactly
-what was sampled; they do not establish clearance between moments, on lower
-levels outside those peaks, or for skin already intersecting at rest.
+`overlap` is usually slowest (clip length). Ordinary overlap uses [motion touch](touch.md)'s exported geometry: newly buried skin at LOD0 keys (including one-shot final pose without extra persistence; loop seam counted once), then lower LODs only at LOD0 peaks. Coverage and saved report identify samples, not clearance at other times/LODs or existing rest intersections.
 
-The depth is the deepest newly buried place, with a warning from 5% of body
-height, or shallower sustained/held-final overlap with enough affected rest
-area. Declared contact exceeding its permitted depth also warns. Use
-[motion.touches](touch.md#say-what-is-meant) to say that two parts are meant
-to press together, and how much. Firm skin holds count as rest contact.
-Within declared depth there is no ordinary overlap finding. An intended
-touch that fails to happen, or a rest intersection, can still be examined
-with motion touch. For a named pair or a full scan at every exported level,
-use `motion touch GAME.glb --recipe RECIPE --lod all`.
+Depth is the deepest newly buried place: warning at 5% body height, or shallower sustained/held-final overlap with enough rest area, or excess declared depth. [motion.touches](touch.md#say-what-is-meant) sets intended press; firm skin holds count as rest contact. Contact within depth is excluded; missing touch and rest intersection need `motion touch GAME.glb --recipe RECIPE --lod all` (optionally named pairs).
 
-Stretch summaries, below-floor advisory findings and specifically declared
-separated-ray fold limits retain their dense samplers. Ordinary overlap now
-uses exported contact, so some old ray-based warnings disappear and genuine
-buried skin can gain warnings. The saved report keeps the actual witnesses
-for each implicated detail level. Printed check shows overlap findings once, in
-`flags` worst first, and keeps sampling coverage and event counts. The saved
-`report` retains the original detailed events and witnesses.
-Repeated nonblocking velocity-seam warnings share common fields in the printed
-`behavior` result: `worst` is the exact strongest row, and `occurrenceColumns`
-names the bone, rounded value (four significant digits) and varying time/frame
-of every other warning in `occurrences`. Full exact rows and thresholds remain
-in `report.gates.behavior.clips.*.findings`. Other warnings,
-failures and coverage remain visible. `observationsInReport` identifies
-condensed or omitted observations in the complete saved `report`, including
-rest proportions unless requested by required anatomy. `anatomy validate RECIPE`
-shows the full proportion measurements directly.
-Ordinary build measures authored connections only. Implied connections and pieces buried entirely inside other skin are measured when `pieces` is selected. `connectionCoverage` and `buriedCoverage` say whether they ran; `null` is not a clear result. The saved `connections.pass` refers only to measured authored connections (including membrane rails), not to broad clearance. Implied faults are advisory. The `connections` and `buried` timings name their build cost; `connectionInputs` is the time to seal the inputs for deferred pieces review. `assemble` and `lod` include their detailed sub-timings, and `other` is the remaining build time.
-Every recipe check builds and validates the export. Declared requirements are judged only by the selected diagnostic: expected clips and joint limits by clips, support and holds by ground, required anatomy and connections by pieces, declared touch and folds by overlap, and stretch/compression by stretch. Otherwise they are not run. Build observations are not a completed review. Play each loop across its seam: equal endpoints do not certify smooth playback.
-`overlap`, `stretch` and `bend` primarily produce advisory quality findings; declared
-limits can also fail a check. For a quick visual edit without checks, use `try`.
+Stretch, below-floor advisory and declared separated-ray folds retain dense samplers. Exported ordinary overlap can remove old ray warnings or add real buried-skin warnings. Printed `flags` show overlap once, worst first; coverage/event counts remain; saved `report` contains full events/witnesses. Repeated nonblocking velocity-seam warnings in printed `behavior`: `worst` is exact strongest; `occurrenceColumns` names bone, value (4 significant digits), varying time/frame in `occurrences`. Full rows/thresholds: `report.gates.behavior.clips.*.findings`. Other warnings/failures/coverage stay visible. `observationsInReport` names condensed/omitted observations (including rest proportions unless required anatomy); `anatomy validate RECIPE` gives full proportions.
+
+Build measures authored connections only; `pieces` measures implied connections and wholly buried pieces. `connectionCoverage`/`buriedCoverage` tell if run; null ≠ clearance. Saved `connections.pass` covers measured authored connections (including membrane rails), not broad clearance. Implied faults are advisory. Timings: `connections`, `buried`; `connectionInputs` seals deferred-review inputs; `assemble`/`lod` include sub-timings; `other` is remaining build time.
+
+Requirements run only with their diagnostic (table above). Build observations aren't completed review. Matching loop endpoints don't certify smooth playback. Overlap/stretch/bend mostly advisory; declared limits can fail. `try` skips checks.
 
 ## Results that still stand
 
-A check gives the same answer for the same input, so it isn't run twice. Results
-stay in `.globberator/checks` in the project, and `check` and `keep`
-share them when asked. Delivery runs nothing. Plain `check RECIPE` explicitly requests all ordinary checks; `keep RECIPE` does not.
+`check` and `keep` share cached requested results in `.globberator/checks`; delivery runs nothing, plain keep runs none.
 
-| You changed | Runs again |
+| Changed | Runs again |
 | --- | --- |
-| Nothing | Cached requested checks are reused; recipe check builds the export, keep uses the saved file |
-| One clip | `clips`, `ground` and `pieces`, and `overlap` and `stretch` for that clip if the exported skin stays the same |
-| Contact intent in one clip | `overlap` for that clip (and any other checks whose input changes) |
-| The shape or rig | Everything |
-| The engine | Everything |
+| Nothing | Cached requested results reused; check builds export, keep uses saved file |
+| One clip | clips, ground, pieces; overlap/stretch for that clip if skin unchanged |
+| Contact intent in one clip | overlap for that clip and other changed inputs |
+| Shape, rig or engine | Everything |
 
-- `globberator check --list` lists available checks without building. `globberator
-  check RECIPE --list` builds a temporary export to identify cached results for the
-  current version; it does not run missing selectable checks. It still costs a build.
-- `--fresh` runs them again.
-- `pass` is `null` while some checks have not run, or `false` if one that ran failed.
-  `gates.complete` says whether all applicable selectable checks have a result, not
-  whether the whole creature has been visually reviewed. With no built clips,
-  overlap and stretch are not applicable. Authored deformation limits still
-  say `not tested` for an omitted clip or missing sampler; `pass`
-  is then `null`, `--against` still compares the rest, and `changes.untestedRules`
-  lists them. Clips left out by `motion.include` are outside this version; clips
-  left out by `--clips` or `--no-anim` are not measured and do not cancel a pass
-  on the built clips. Compared builds list removed clips without calling their
-  findings cleared. A partial check can't be
-  used with `--against`, passed or failed. If the new version is the one with results
-  missing, `changes.notCompared` says so.
+- `globberator check --list` lists checks without building. `globberator check RECIPE --list` builds temporary export to find cached results; runs no missing diagnostics. `--fresh` reruns.
+- `pass:null`: some checks not run; failed measured check makes it false. `gates.complete` covers applicable selectable results, not visual review.
+- With no built clips, overlap/stretch not applicable. Authored limits with omitted clip/sampler: `not tested`, `pass:null` unless other failure; `--against` compares rest, `changes.untestedRules` names them.
+- `motion.include` exclusions are outside version; `--clips`/`--no-anim` omissions unmeasured, don't cancel built-clip pass. Removed clips aren't cleared findings.
+- Partial check can't be baseline for `--against`, whether passed or failed; missing new results give `changes.notCompared`.
 
-`rebuild` builds the recipe twice and compares the files. It tests the engine, not
-your creature, so it runs only when you name it.
+`rebuild` builds twice and compares files (engine test, explicit only).

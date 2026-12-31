@@ -1,14 +1,10 @@
 # Set the anatomy before fitting
 
-`globberator anatomy validate RECIPE.json` measures actual resting geometry
-and pivots, without needing targets. Use exact region/bone names to inspect
-proportions; add checks only for project measurements you want to pin.
+`globberator anatomy validate RECIPE.json` measures actual rest geometry and pivots without targets.
 
 ## Observe without targets
 
-Validation returns `proportions.observations`; the same observations
-appear in build `restProportions` and check `diagnostics.proportions`.
-No new gate is implied.
+Observations appear in `proportions.observations`, build `restProportions` and check `diagnostics.proportions`; no new gate.
 
 - `observations.whole` and `observations.regions`: XYZ bounds and spans
   of **actual dense rest vertices**, in recipe units before export scale.
@@ -33,10 +29,7 @@ per-instance observations instead of silently changing a lock.
 
 [Measure a PNG](reference-measure.md) or use
 `anatomy validate RECIPE --views side,top,front` on a reference recipe.
-Distinguish visible landmarks from inferred pivots, document a proxy
-or design choice, and keep source evidence locally. For repeated
-comparison put a nonempty `anatomy.checks` array in the recipe and retain
-its targets across edits. Example:
+Pin targets in a nonempty `anatomy.checks` array:
 
 ```json
 {
@@ -60,8 +53,7 @@ its targets across edits. Example:
 ## Measurements
 
 Use unique names, a source and a positive absolute tolerance. Confidence is
-`measured`, `estimated` or `design`. Confidence describes the evidence.
-Use `required: false` for advisory observations. All checks contribute
+`measured`, `estimated` or `design`. Use `required: false` for advisory observations. All checks contribute
 absolute error divided by tolerance to the summed cost. A check passes
 when that error is at most one. Validation reports `actual`, `target`,
 `tolerance` and `pass`. Missing landmarks or malformed checks
@@ -93,6 +85,4 @@ Rig edits show the measurements too.
 Both optimizers check the starting model, skip trials that violate required
 constraints, and recheck the rebuilt result. To fit within the allowed
 range, add `{"metric":"anatomy"}` to generic optimization objectives.
-Geometry, weights and joint positions can be adjusted without rewriting the
-specification. A silhouette cannot detect hidden surfaces, and rest checks cannot
-establish realistic motion; see [visual review](review.md).
+Geometry, weights and pivots can change without changing targets. Silhouette cannot measure hidden surfaces; rest checks cannot verify motion.

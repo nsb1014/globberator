@@ -1,18 +1,10 @@
 # Build a starting rig from measured landmarks
 
-Choose the hierarchy first. Start with `globberator new --template blank` or an existing recipe
-with the right joints and parent relationships. Check the joint names in
-a [draft study](research.md). If a joint is missing or an extra hinge
-causes a bend, edit the chain before fitting. Moving points cannot fix
-the hierarchy.
+Fit requires correct hierarchy: `globberator new --template blank` or existing rig; names via [draft study](research.md). Fitting positions cannot add/remove joints.
 
 ## Map a rest reference
 
-Use a level, nearly orthographic image. [Measure the PNG](reference-measure.md)
-and save its JSON output. For example, label the hip and rib landmarks `pelvis` and `chest`
-(to match seed bones), plus `shoulder` and `elbow`. Use the baseline
-`["pelvis","chest"]`. For hidden centers, record the anatomical source or
-inference. Keep all working files in the project's local study folder.
+Use level near-orthographic PNG; [measure](reference-measure.md) `pelvis`, `chest`, `shoulder`, `elbow`; baseline `["pelvis","chest"]`. Record source/inference for hidden centers.
 
 ```sh
 cp RECIPE.json seed.json
@@ -20,8 +12,7 @@ globberator reference measure --spec side-points.json > side.json
 globberator rig fit seed.json --spec fit.json --out first
 ```
 
-Use this mapping in `fit.json`. Measurement and optional motion study
-paths resolve beside the mapping file.
+`fit.json`: measurement/study paths relative to mapping.
 
 ```json
 {
@@ -36,17 +27,9 @@ paths resolve beside the mapping file.
 }
 ```
 
-The first baseline point aligns with the same named seed bone; the projected
-seed span sets pixel scale. Calibration stays fixed to the original seed:
-choose a stable span independent of the target being fitted. Honor `flipX`
-for mirrored photos; correct perspective/tilt separately.
+First baseline point aligns to same named seed bone; projected seed span fixes pixel scale for all trials. Use independent stable baseline; honor `flipX`, correct perspective/tilt separately.
 
-Targets map **bone heads**, not tips: map the paw attachment rather than toe,
-neck center rather than head tip. Side measures Y/Z, front X/Y, top X/Z
-(+Z down in a PNG). A top motion-study plot uses +Z up: reflect image rows
-and origin. Add views with independent visible calibration spans to recover
-depth; repeated axis observations average equally, unobserved axes retain
-the layout. `mirror` adds the opposite paired bone with reflected X.
+Targets are **bone heads**, not toe/head tips. Side Y/Z, front X/Y, top X/Z (+Z down PNG, up study plot: reflect rows/origin). Independent calibrated views recover depth; repeated axes average equally, unseen axes retain layout. `mirror` adds opposite bone reflected in X.
 
 ## Review before adding detail
 
@@ -58,44 +41,22 @@ the layout. `mirror` adds the opposite paired bone with reflected X.
   asymmetric fits or existing pivot overrides. Draft fitting cannot estimate
   skin-based actual centers.
 
-In `first/fit.json`, compare per-view pixel errors; `target` is ungrounded
-recipe XYZ, null for unseen axes. Even zero error in one view cannot establish
-depth, placement inside clay or deformation. Use `first/candidate.json`
-and a fresh output directory per trial.
+`first/fit.json`: per-view pixel errors, ungrounded recipe `target` (null unseen axes). Zero single-view error proves neither depth, skin placement nor deformation. Candidate: `first/candidate.json`.
 
-Optional top-level `"assembled": true` builds the fitted candidate once at
-normal geometry settings. `afterAssembled`, `afterAssembledPixels` and
-`assemblyDelta` (actual minus draft, recipe units except pixels) expose
-automatic skin-based centering shifts without pinning/refitting or changing
-calibration/candidate. Use [pivot controls](rig-controls.md#override-a-joint-pivot)
-after examining actual skin if pinning is intentional. Cages can shift both
-draft calibration and actual pivots; fit uncaged for pre-cage recipe centers.
-This is not a gate.
+`"assembled":true` builds once at normal settings: `afterAssembled`, `afterAssembledPixels`, `assemblyDelta` (actual minus draft, recipe units except pixels) expose skin-based centering shifts without refitting/pinning or changing calibration/candidate. Not a gate. [Pivot controls](rig-controls.md#override-a-joint-pivot); cages shift calibration/pivots, fit uncaged for pre-cage centers.
 
-To compare a declared clip before and after fitting, add `"study": "motion.json"`
-to the mapping, using a [study spec](research.md) for that clip and the actual
-bones. Compare `before/motion-study.svg` and `after/motion-study.svg`.
-Run the assembled study to see the result after construction. A bounded
-[study search](optimize.md) can refine an observed motion draft, distinct from
-fitting rest centers.
+`"study":"motion.json"` ([study spec](research.md), existing clip/bones) produces `before/motion-study.svg` and `after/motion-study.svg`. Assembled study checks actual construction; [study search](optimize.md) refines motion, not rest centers.
 
 ## Review on the reference image
 
-Optional: draw the exact reported target, prior and evaluated candidate joint
-locations over the original PNG, without fitting again:
+Overlay exact reported target/prior/candidate joints without refitting:
 
 ```sh
 globberator reference overlay --fit first/fit.json --image side.png --view side --out annotated.png
 ```
 
-Use the original PNG at recorded dimensions; repeated view names use
-zero-based source index. Older measurements missing dimensions need fresh
-measurement and fit. The overlay reuses saved baseline, scale, origin and
-flip; image unscaled with legend below, named pixels and visible/outside/missing
-status. No image path in the report is opened. Blue marks the optional actual
-assembled pivot under frozen calibration, not a mesh or quality score.
+Original PNG dimensions required; repeated views use zero-based source index. Old measurements without dimensions need remeasure/refit. Frozen baseline/scale/origin/flip; unscaled image, legend below, named pixels and visible/outside/missing status. No image path from report opened. Blue = optional assembled pivot, not mesh/score.
 
 For [calibrated motion fit](motion-fit.md), use saved `landmark_fit.json`,
 camera name and exact sample time (e.g. `--view front --time 0.5`).
-No nearest-frame interpolation or invented missing observations. Two
-independent calibrated views help resolve depth.
+No nearest-frame interpolation or invented observations; two independent calibrated views help resolve depth.

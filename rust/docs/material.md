@@ -1,7 +1,6 @@
 # Color, scales and short fur
 
-Use `material` for color, roughness, baked ambient occlusion (AO) strength and fine texture in the game GLB.
-It does not change the silhouette or joints: coloring can be independent of motion authoring.
+`material` changes baked game-GLB color, roughness, AO and fine texture, not silhouette or joints.
 
 ```json
 "material": {
@@ -12,8 +11,7 @@ It does not change the silhouette or joints: coloring can be independent of moti
 }
 ```
 
-Layers lie in the order written, each over the ones before. Here the belly is paler
-fur, because it only tints. The horns are smooth, because `plain` covers the fur.
+Layers apply in order; a tint retains the fur below, `plain` covers it.
 
 ## What a layer does
 
@@ -56,19 +54,9 @@ add an AO-only layer, for example:
 }
 ```
 
-The named region covers both sides of the pair. Use the existing mask, falloff,
-protect, patches and strength controls to blend the effect. The layers blend in
-order just as for roughness; an omitted AO setting keeps what is below, and
-an explicit 1 restores full receiving strength where the layer shows. Values
-between 0 and 1 lighten the original AO toward white (0 is fully open).
+AO follows ordinary layer masks, strength and ordering. Omission retains the layer below; 1 restores original AO, 0 fully opens it (values between lighten toward white).
 
-This changes only the red (occlusion) channel of the baked ORM texture shared
-by all game LODs. It does not stop any part casting occlusion, change the normal
-map, change geometry or remove a viewer's real-time cast shadow.
-Globberator's own pictures also draw a sun shadow that isn't in the file.
-To see how much of a dark patch is AO, temporarily set `aoStrength` to 0 there
-and compare the two pictures. What stays dark is that shadow, the color or
-the shape.
+Only the shared ORM red channel changes, not occlusion casting, normal map, geometry or real-time shadows. Globberator draws a sun shadow not in the file. Set `aoStrength:0` to distinguish baked AO from remaining shadow, color or shape.
 
 ## Blotches, damp skin and streaks
 
@@ -104,8 +92,7 @@ globberator build RECIPE --no-anim --texture 2048 --out DIR
 globberator render --glb DIR/NAME.glb --views side,three_quarter --out DIR/look
 ```
 
-`try`, `render RECIPE`, a `--dense` build and the Blender handoff show plain clay, so
-they run as fast as before.
+`try`, recipe render, `--dense` and Blender handoff show plain clay.
 
 The build report lists each layer under `game.material`. `covers` is how much of the skin it
 touches at all, and `shows` how much of it you see once soft edges and `strength` count. With
@@ -114,7 +101,6 @@ below 4, where the pattern blurs away. Raise `size` or `--texture`.
 
 ## Limits
 
-- The outline stays unchanged. Use [rows](rows.md) for silhouette-defining scales/plates and Blender for long hair.
-  If geometry changes, review deformation in the existing clips.
+- Use [rows](rows.md) for silhouette-defining scales/plates and Blender for long hair.
 - The bumps bend and stretch with the skin.
 - Markings come from masks. Paint freehand ones in Blender.

@@ -1,49 +1,22 @@
 # Design a creature from a brief
 
-Start with the features someone would recognise in silhouette. Use the
-brief and any supplied views to decide how the animal carries its weight
-or propels itself. For a text-only brief, make reasonable assumptions and
-revise them when you see the blockout.
-
-A four-legged burrower might need wide shoulders, short forearms and a low
-head. Examine the available mounts and author digging claws. A generic
-limb chain can work if the joints reach the ground in the intended stance.
-Changing the feet alone would leave the shoulder height and stride unresolved.
-Start from `blank` and build the anatomy the brief calls for.
-
 ## The blank template
 
-Every creature starts from `new`. It writes a short trunk with two stations, `r0` at the rear and
-`r1` at the front, and the bones `pelvis` and `chest`. You can rename or replace them. There are no
-limbs, parts or clips. Optionally select clips with `motion.include`. If omitted, as below, the recipe exports only the clips named in `motion.clips`; if neither is given, it exports no animation.
+`new` writes a trunk with rear `r0`, front `r1`, bones `pelvis` and `chest`; no limbs, parts or clips. Rename or replace them. For clip selection see [motion controls](motion-controls.md#select-authored-clips).
 
-Stations can bend the trunk sideways, roll its section or give each side its
-own extent, as [trunk frames](trunk-frames.md) describes. For a standing biped,
-see [upright mount directions](trunk-frames.md#an-upright-body) before placing
-limbs and the face. A recipe can also
-declare its own branched, mirrored or station-bound joints with limits, as
-[joint trees](skeleton.md) describes.
+[Trunk frames](trunk-frames.md) define curves, roll, asymmetric sections and [upright mounts](trunk-frames.md#an-upright-body). [Joint trees](skeleton.md) support branched, mirrored and station-bound joints with limits.
 
-For a body with no trunk, such as a star or a jelly, preview `swapCore` with
-`rig resolve --ops OPS.json --revision SHA`, as
-[topology edits](topology-edits.md) describes. The swap removes the
-stations and the `pelvis` and `chest` bones.
+Preview a trunkless `swapCore` with `rig resolve --ops OPS.json --revision SHA`; it removes spine stations, `pelvis` and `chest`. See [topology edits](topology-edits.md).
 
 ## Worked example — a reed swimmer
 
-The brief asks for a limbless swimmer with a broad, flat prow that slips
-under reeds and a thin tail that sweeps sideways. Give the front most of
-the width and leave several joints behind it for the travelling bend.
-A continuous body can carry this design without separate feet or fins.
+This limbless swimmer uses a broad, flat prow and tapering tail with joints for a travelling bend.
 
 ```sh
 globberator new --template blank --name Reed --out reed.json
 ```
 
-Save the following as `shape.json`. The geometry stations and spine hierarchy run from nose to tail so the
-tail can bend behind the front of the body.
-The widest station sits just behind the nose, where its width is four
-times its height. These proportions are design choices for this brief.
+Save as `shape.json`: nose-to-tail stations/bones, broadest section width 4× height behind the nose.
 
 ```json
 [
@@ -81,20 +54,14 @@ globberator apply reed.json shape.json --out swimmer.json
 globberator render swimmer.json --views side,top --out views
 ```
 
-Check the top view for the taper and the side view for clearance under
-the reeds. If the front looks bulbous, reduce the height of the front
-stations while preserving their width. Reapply the revised operations
-to the original recipe and render again before continuing.
+A bulbous prow can be flattened by reducing front station height, retaining width.
 
 ```sh
 globberator motion plan swimmer.json --clips swim
 globberator build swimmer.json --out game
 ```
 
-Play the GLB from above. Check that the tail sweeps sideways and the wide
-front stays steady enough to enter a gap. If the bend starts too far
-forward, revisit joint placement and [motion controls](motion-controls.md).
-For a full delivery, see [review and deliver](review.md).
+Tail motion is lateral; the prow stays steady. Adjust joints/tracks if the bend starts too far forward.
 
 ### Remove a field without removing its part
 

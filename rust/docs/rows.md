@@ -1,7 +1,6 @@
 # Thin pieces and rows
 
-Use a `plate` for anything thin and stiff, such as a scale, armor plate, fin,
-spine or feather. Use a `row` to place many of any part from one entry.
+`plate` is a thin rigid shape; `row` instances one part along a path.
 
 ```json
 {"uid": "scale", "part": "prims", "orient": "flush", "mirror": true, "inset": 0.008,
@@ -32,10 +31,7 @@ the part. A clip can then turn it. Every joint adds to the export and to the tim
 
 ## Rows
 
-The part as written is the first piece. `to` gives the last piece's numbers.
-Anything you leave out stays the same. For a size that peaks along the way, give
-`to` a list of stops with a `t` from 0 to 1. Each number moves in a straight line
-between the stops that name it.
+The authored part is first. `to` sets final numbers; omitted fields stay fixed. A stop list with `t` in [0,1] linearly interpolates named numbers.
 
 - **Along a limb,** change `at`. Each bone counts as an equal share, so on a limb
   of three bones the second runs from 0.33 to 0.67.
@@ -45,10 +41,7 @@ between the stops that name it.
 Only numbers can change, and the first piece must already have them. Write
 `"yaw": 0` on the part before you change `yaw` along the row.
 
-The recipe keeps one entry. The build makes ordinary parts named `scale_1`,
-`scale_2` and so on, up to 200 a row. Use those names in clips, `on` and
-`--views part:scale_4`. `--views part:scale` frames the whole row. In `connect`,
-the row's name means all of its pieces.
+One recipe entry yields `scale_1`, `scale_2`, etc., max 200 per row. Names work in clips, `on`, `--views part:scale_4`; `part:scale` frames the row and `connect` on its UID covers every piece.
 
 ## Make a row less even
 
@@ -75,15 +68,11 @@ Vary spacing, dimensions, or swing. Add to the `row`:
 - Use `flush` to follow clay slope (see [orient](creature-assembly.md#seat-a-part-on-the-surface)); `surface` can sink where the body narrows.
 - `inset` seats the root; for a piece centered on a bone try the limb radius there.
 - `native` tilts with the trunk.
-- Start a row where the limb has left the body. A piece wholly inside the model
-  costs triangles nobody sees, so `check --only pieces` lists it under `buried`. It
-  is a warning and never fails. A piece that comes out in a clip, such as a claw,
-  isn't listed.
+- `check --only pieces` warns (`buried`, never fails) for wholly hidden parts, except pieces emerging during clips.
 
 ## Keep overlapping pieces in order
 
-Feathers, scales and plates that overlap cut through each other unless you say
-which lies on top. Add `layer` to the row:
+Overlapping rigid pieces can clip; `layer` orders them:
 
 ```json
 {"uid": "primary", "part": "prims", "row": {"count": 10, "to": {"at": 0.95}},

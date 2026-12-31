@@ -187,7 +187,7 @@ fn generator_card(id: &str) -> Option<Value> {
         }),
         "blob" => json!({"id": "blob", "generator": "built-in", "summary": "One ellipsoid at a mount or on a host part (blockout volume).",
             "frame": "x outward, y up, z forward at the mount", "placement": placement,
-            "params": {"offset": "[x,y,z]", "radii": "[rx, ry, rz]", "pitch, yaw": rotation, "blend": "default 0.04", "tone": "albedo 0..1", "tag": "label", "bone": "bone to bind to (default the host)"},
+            "params": {"offset": "[x,y,z]", "radii": "[rx, ry, rz]", "pitch, yaw, roll": rotation, "blend": "default 0.04", "tone": "albedo 0..1", "tag": "label", "bone": "bone to bind to (default the host)"},
             "source": "crates/gb-parts/src/blob.rs"}),
         "profile_head" => json!({"id": "profile_head", "generator": "built-in", "summary": "A head traced from side-view contours and a breadth function, with eyes and nose inset.",
             "params": {"trace": "contours in trace units (image x rearward, y downward); trace.scale pixels make one creature unit; trace.origin lands on the mount",

@@ -2,7 +2,7 @@
 use crate::Clip;
 use crate::anim::record::direct::Direct;
 use anyhow::{ensure, Context, Result};
-use gb_core::{json as j, Recipe};
+use gb_core::{diagnostic::Diagnostic, json as j, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 
@@ -12,6 +12,27 @@ pub fn actions(r: &Recipe) -> Vec<String> {
 pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
     let m = r.get("motion");
     let names = crate::dispatch::selected_names(r, only)?;
+    // A dynamics object opts a limb/part into spring motion; global settings
+    // only tune enabled chains. The direct spineless recorder cannot apply
+    // them. Declaring no selected clips (or exporting geometry only) is
+    // legitimate. Expanded rows keep their first instance at the source index.
+    if !names.is_empty() {
+        let refusal = |id: &Value, path: String| Diagnostic::error(
+            "motion.unsupportedDynamics", j::s(id, "uid").unwrap_or(""), path,
+            "spineless clips do not apply dynamics springs",
+            "Remove dynamics or set it to false for direct motion; author trailing movement with bone rotation/translation tracks, or use a spine-backed rig for springs",
+        );
+        for (i, limb) in r.limbs().iter().enumerate() {
+            if limb["dynamics"].is_object() {
+                return Err(refusal(limb, format!("/limbs/{i}/dynamics")).into());
+            }
+        }
+        for (i, part) in r.parts().iter().enumerate() {
+            if part["params"]["dynamics"].is_object() {
+                return Err(refusal(part, format!("/parts/{i}/params/dynamics")).into());
+            }
+        }
+    }
     let fps = j::f(m, "fps", 30.);
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
     names.iter().map(|name|{

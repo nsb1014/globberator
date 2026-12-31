@@ -58,8 +58,9 @@ then fails when it isn't, at any detail level or in any clip. Give one or a list
 
 `to`: limb, part, authored joint tree or `body`; defaults to host
 (`on`/`onLimb`, joint socket tree, otherwise body). Paired items use their
-side, unpaired both. Without declaration, `connections` measures but never
-fails. Only the named target's closed shell counts as inside; fused clay is
+side, unpaired both. Without declaration, `check --only pieces` measures
+implied `connections` but never fails on them; ordinary build measures only
+explicit declarations. Only the named target's closed shell counts as inside; fused clay is
 one shell, open shells have only distance/crossing. Inside or enclosing a
 `clear` target has no gap.
 

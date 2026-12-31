@@ -783,6 +783,9 @@ mod tests {
         assert_eq!(handoff["call"]["tool"], "guide");
         assert!(handoff["cliOnly"].as_str().unwrap().contains("Python/Blender"));
         assert!(handoff["needs"].as_str().unwrap().contains("compiled globberator"));
+        for q in ["upright body", "biped mount", "standing mount directions"] {
+            assert!(found(q).iter().take(3).any(|x|x=="trunk-frames"), "{q}: {:?}", found(q));
+        }
         // The recipe field is documented on both trunk and swept-volume guide pages.
         let f = found("caps taper");
         assert!(f.iter().take(3).any(|p| p == "trunk-frames") && f.iter().take(3).any(|p| p == "volumes-and-membranes"), "{f:?}");

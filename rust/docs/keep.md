@@ -23,7 +23,11 @@ globberator kept RECIPE.json --deliver out --brief "a shy fox"
 - Asking for another diagnostic with the same recipe, build settings and
   reference lock adds evidence to the same version, without another export.
   Check results already known for that input may be reused. Nothing silently
-  fills in omitted checks.
+  fills in omitted checks. The optional `pieces` check reconstructs the exact
+  geometry and motion inputs for implied connections and fully hidden pieces,
+  verifies them against the kept report, and does not bake, export or change
+  the saved files. If those inputs cannot be reproduced, it reports that the
+  check is unavailable rather than judging a different geometry.
 - **`checks`**, **`notRun`**, **`failures`** and **`pass`** disclose which
   checks ran, reused results, were not applicable or were not run, including
   untested authored limits. `pass:null` is not a pass. Failed diagnostics do

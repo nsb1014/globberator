@@ -30,17 +30,32 @@ fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
     }
 }
 
+/// CLI result output only: a reader closing its pipe is a normal stop.
+/// Flush explicitly so errors from buffered stdout are not lost.
+fn stdout_line(value: impl std::fmt::Display) {
+    use std::io::{self, Write};
+    let result = {
+        let mut out = io::stdout().lock();
+        writeln!(out, "{value}").and_then(|_| out.flush())
+    };
+    if let Err(e) = result {
+        if e.kind() == io::ErrorKind::BrokenPipe { std::process::exit(0); }
+        eprintln!("{}", error_json(&anyhow::Error::from(e).context("write stdout")));
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if matches!(argv.first().map(String::as_str), Some("--version" | "-V")) {
-        println!("globberator {}", env!("CARGO_PKG_VERSION"));
+        stdout_line(format_args!("globberator {}", env!("CARGO_PKG_VERSION")));
         return;
     }
-    if argv.is_empty() { println!("{}", gb_tools::actions::usage()); std::process::exit(2); }
+    if argv.is_empty() { stdout_line(gb_tools::actions::usage()); std::process::exit(2); }
     // To read, not a result to parse.
     if let Some(page) = page(&argv) {
         match page {
-            Ok(page) => println!("{}", page.trim_end()),
+            Ok(page) => stdout_line(page.trim_end()),
             Err(e) => { eprintln!("{}", error_json(&e)); std::process::exit(1); }
         }
         return;
@@ -53,7 +68,7 @@ fn main() {
         if let Err(e) = gb_core::file_access::initialize_worker() { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
     }
     match gb_tools::cmd::dispatch(&argv) {
-        Ok(v) => println!("{}", gb_tools::jsfmt::pretty(&v)),
+        Ok(v) => stdout_line(gb_tools::jsfmt::pretty(&v)),
         Err(e) => {
             eprintln!("{}", error_json(&e));
             std::process::exit(1);

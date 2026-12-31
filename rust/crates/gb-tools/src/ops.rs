@@ -110,10 +110,22 @@ fn generator_card(id: &str) -> Option<Value> {
             "guide": "docs/trunk-frames.md",
             "source": "crates/gb-parts/src/body.rs"
         }),
+        "profile_body" => json!({
+            "id": "profile_body", "generator": "built-in",
+            "summary": "A trunk loft through a traced side profile and its half-breadths, skinned to the authored spine.",
+            "params": {
+                "profile": "rows [dorsalY, dorsalZ, ventralY, ventralZ, halfBreadth], rear to front, in recipe units; give at least two rows. Up is +y, front is +z. Each section connects the dorsal and ventral points, with symmetric breadth about x=0.",
+                "samples": "number of interpolated rings (default 82)",
+                "blend": "fillet radius into the clay before it (default 0)",
+            },
+            "placement": "Set body.part to profile_body and keep the spine and its rig; profile rows shape the clay, not the joints.",
+            "example": {"part": "profile_body", "params": {"samples": 36, "profile": [[0.58,-0.5,0.42,-0.5,0.06],[0.66,-0.12,0.34,-0.12,0.12],[0.65,0.14,0.35,0.14,0.14],[0.56,0.5,0.44,0.5,0.06]]}},
+            "source": "crates/gb-parts/src/body.rs"
+        }),
         "prims" => json!({
             "id": "prims", "generator": "built-in",
             "summary": "A part built from shapes listed in the recipe, with an optional bone chain: any feature (horns, crests, ears, antennae, fins, spikes, jaws).",
-            "frame": "Part frame at the mount: x outward (for the left instance; mirrored for the right), y up, z forward. All coordinates are creature units in this frame.",
+            "frame": "Part frame at the mount: x outward (for the left instance; mirrored for the right), y local up, z along the trunk. These axes turn with the trunk by default; on a straight upright trunk y points back and z up. Set mount.frame to world for world-axis offsets and shapes (with orient native). All coordinates are creature units in this frame. See guide trunk-frames.",
             "placement": placement,
             "params": {
                 "offset": "[x, y, z]: moves the part frame from the mount",
@@ -187,7 +199,7 @@ fn generator_card(id: &str) -> Option<Value> {
         }),
         "blob" => json!({"id": "blob", "generator": "built-in", "summary": "One ellipsoid at a mount or on a host part (blockout volume).",
             "frame": "x outward, y up, z forward at the mount", "placement": placement,
-            "params": {"offset": "[x,y,z]", "radii": "[rx, ry, rz]", "pitch, yaw": rotation, "blend": "default 0.04", "tone": "albedo 0..1", "tag": "label", "bone": "bone to bind to (default the host)"},
+            "params": {"offset": "[x,y,z]", "radii": "[rx, ry, rz]", "pitch, yaw, roll": rotation, "blend": "default 0.04", "tone": "albedo 0..1", "tag": "label", "bone": "bone to bind to (default the host)"},
             "source": "crates/gb-parts/src/blob.rs"}),
         "profile_head" => json!({"id": "profile_head", "generator": "built-in", "summary": "A head traced from side-view contours and a breadth function, with eyes and nose inset.",
             "params": {"trace": "contours in trace units (image x rearward, y downward); trace.scale pixels make one creature unit; trace.origin lands on the mount",
@@ -198,7 +210,7 @@ fn generator_card(id: &str) -> Option<Value> {
                 "clearance": "gap kept from the head (default 0.006; false to skip)", "foldScale, trailingCurl, billowScale": "fold shape multipliers", "tone": "albedo"},
             "placement": {"on": "the profile_head uid"}, "source": "crates/gb-parts/src/ear.rs"}),
         "chain" => json!({"id": "chain", "generator": "built-in", "summary": "A jointed limb (leg, arm, wing, fin, tail): one bone and one rounded cone per segment, plus a terminal bone and optional tip.",
-            "frame": "limb frame at the mount: x outward (mirrored for the right side), y up, z forward",
+            "frame": "limb frame at the mount: x outward (mirrored for the right side), y local up, z along the trunk; axes turn with the trunk. On a straight upright trunk y points back and z up; mount.frame world keeps world-axis segment and offset directions. See guide trunk-frames.",
             "params": {
                 "uid, role": "the limb's id and what it does (foreleg, hindleg, arm, wing, fin, tail ...)",
                 "mount": "{bind: [station, station, t], theta, depth} on the spine",
@@ -612,7 +624,7 @@ fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Val
     Ok(())
 }
 
-// These two edit operations must not silently ignore a supplied field.
+// Field edit operations must not silently ignore a supplied field.
 fn edit_fields<'a>(op: &'a Value, allowed: &[&str]) -> Result<Option<&'a str>> {
     let obj = op.as_object().context("op must be an object")?;
     for key in obj.keys() {
@@ -703,10 +715,10 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
             match name {
                 "set" | "scale" => {
                     let raw_path = op.get("path").ok_or_else(|| anyhow!("needs a path"))?;
-                    let (keys, is_dot_path) = if name == "set" { edit_path(raw_path)? } else { parse_path(raw_path)? };
-                    let uid = if name == "set" { edit_fields(op, &["op", "uid", "path", "value"])? } else { j::s(op, "uid") };
+                    let (keys, is_dot_path) = edit_path(raw_path)?;
+                    let uid = if name == "set" { edit_fields(op, &["op", "uid", "path", "value"])? } else { edit_fields(op, &["op", "uid", "path", "factor"])? };
                     let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
-                        Some(u) => { let (k, i) = if name == "set" { unique_edit_item(&mut next, u)? } else { find_item(&mut next, u)? }; (Some((k, i)), &mut next[k][i]) }
+                        Some(u) => { let (k, i) = unique_edit_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
                         None => (None, &mut next),
                     };
                     if is_dot_path {
@@ -715,7 +727,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let pointer = format_pointer(prefix, &keys);
                     let before = get_at(target, &keys).cloned();
                     let value = if name == "scale" {
-                        let f = j::f(op, "factor", 1.0);
+                        let f = op.get("factor").map(|v| v.as_f64().filter(|f| f.is_finite()).context("scale factor must be a finite number")).transpose()?.unwrap_or(1.0);
                         match &before {
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
                             _ => bail!("{pointer} is not numeric"),

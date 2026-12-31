@@ -154,6 +154,8 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true || h["unmeasured"].is_string()).collect();
     if !partial.is_empty() { summary["partialHolds"] = json!(partial); }
     if report["buried"].as_array().is_some_and(|b| !b.is_empty()) { summary["buried"] = report["buried"].clone(); }
+    summary["connectionCoverage"] = report["connections"]["coverage"].clone();
+    summary["buriedCoverage"] = report["buriedCoverage"].clone();
     if check {
         let names: Vec<_> = res.clips.iter().map(|c| c.name.clone()).collect();
         measure_checks(recipe, opts, &glb_path, &res.glb, &names, Some(&res), &mut report, &mut summary)?;
@@ -456,6 +458,7 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
     let mut out = json!({"validation": build["validation"], "pass": pass, "checks": build["checks"], "gates": gates, "notRun": report["notRun"],
         "behavior": behavior, "deformedContacts": report["game"]["deformedContacts"],
         "flags": report["flags"], "diagnostics": report["diagnostics"], "coverage": build["coverage"],
+        "connectionCoverage": report["connections"]["coverage"], "buriedCoverage": report["buriedCoverage"],
         "glb": build["glb"], "report": build["report"]});
     if let Some(rows) = out["deformedContacts"].as_array_mut() {
         let before = rows.len();

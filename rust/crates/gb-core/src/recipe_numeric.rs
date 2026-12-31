@@ -12,13 +12,13 @@ const fn r(name: &'static str, members: usize) -> Field { Field::new(name, Rows(
 const LIMBS: [Field; 32] = [k("uid"), k("generator"), k("role"), k("mount"), k("mirror"), r("segments",3), a("radii"), k("sections"), Field::new("sectionsFront", AutomaticTuple(3)), k("skinSpread"), k("joints"),
     k("terminal"), k("tip"), n("scale"), v("rootOffset"), n("rootBlend"), n("rootReach"), a("girdle"), n("girdleFollow"), n("girdleWidth"),
     k("shapes"), n("shapeBlend"), n("tone"), n("blend"), k("dynamics"), k("motion"), k("bendLimits"), k("stance"), k("surface"), k("connect"), k("articulation"), k("pivot")];
-const PARTS: [Field; 19] = [k("uid"), k("part"), k("mount"), k("on"), k("onLimb"), n("at"), n("theta"), v("offset"), k("bone"), n("inset"),
-    k("mirror"), v("normal"), k("orient"), k("params"), k("surface"), k("connect"), k("row"), k("layer"), k("pivot")];
+const PARTS: [Field; 20] = [k("uid"), k("part"), k("mount"), k("on"), k("onLimb"), n("at"), n("theta"), v("offset"), k("bone"), n("inset"),
+    k("mirror"), v("normal"), k("orient"), k("params"), k("surface"), k("connect"), k("row"), k("layer"), k("pivot"), n("rootReach")];
 const MOUNTS: [Field; 5] = [Field::new("bind", Bind), n("theta"), n("depth"), k("frame"), k("socket")];
 const TIPS: [Field; 5] = [k("part"), k("params"), Field::new("forward", AutomaticTuple(3)), Field::new("up", AutomaticTuple(3)), k("contactMode")];
 const BLOB: [Field; 9] = [v("offset"), v("radii"), n("pitch"), n("yaw"), n("roll"), k("bone"), k("tag"), n("blend"), n("tone")];
 pub const LIMB_KEYS: [&str; 32] = numeric::names(&LIMBS);
-pub const PART_KEYS: [&str; 19] = numeric::names(&PARTS);
+pub const PART_KEYS: [&str; 20] = numeric::names(&PARTS);
 pub const MOUNT_KEYS: [&str; 5] = numeric::names(&MOUNTS);
 pub const TIP_KEYS: [&str; 5] = numeric::names(&TIPS);
 pub const BLOB_PARAM_KEYS: [&str; 9] = numeric::names(&BLOB);

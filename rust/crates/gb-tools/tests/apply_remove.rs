@@ -50,7 +50,14 @@ fn invalid_edits_never_write_a_partial_candidate() {
         (json!({"op":"remove"}),"needs uid"),
         (json!({"op":"set","path":"parts/0/offset","value":[0.,0.,0.]}),"JSON Pointer"),
         (json!({"op":"set","uid":"skull","path":"offset"}),"needs a value"),
-        (json!({"op":"set","uid":"skull","path":"offset","value":[0.,0.,0.],"factor":2}),"unused field")
+        (json!({"op":"set","uid":"skull","path":"offset","value":[0.,0.,0.],"factor":2}),"unused field"),
+        (json!({"op":"scale","path":"parts/0/offset","factor":2}),"JSON Pointer"),
+        (json!({"op":"scale","path":"parts..0.offset","factor":2}),"empty segment"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":2,"note":"ignored"}),"unused field"),
+        (json!({"op":"scale","uid":null,"path":"parts.0.offset","factor":2}),"nonempty string"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":"2"}),"finite number"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":null}),"finite number"),
+        (json!({"op":"scale","uid":"skull","path":"missing","factor":2}),"not numeric")
     ] {
         write_json(&ops,&json!([{"op":"set","path":"name","value":"changed"},bad]));
         let err=cli(&["apply",source.to_str().unwrap(),ops.to_str().unwrap(),"--out",out.to_str().unwrap()]).unwrap_err();
@@ -59,4 +66,26 @@ fn invalid_edits_never_write_a_partial_candidate() {
         assert_eq!(read_json(&source),r);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn scale_valid_paths_and_ambiguous_uid() {
+    let r=recipe();
+    for op in [
+        json!({"op":"scale","uid":"skull","path":"offset","factor":2}),
+        json!({"op":"scale","path":"/parts/0/offset","factor":2}),
+        json!({"op":"scale","path":"parts.0.offset","factor":2}),
+        json!({"op":"scale","path":["parts",0,"offset"],"factor":2}),
+    ] {
+        let (out,change)=gb_tools::ops::apply_ops(&r,&[op]).unwrap();
+        assert_eq!(out["parts"][0]["offset"],json!([0.1,0.04,0.02]));
+        assert_eq!(change[0]["pointer"],"/parts/0/offset");
+        assert_eq!(r["parts"][0]["offset"],json!([0.05,0.02,0.01]));
+    }
+    let (out,_)=gb_tools::ops::apply_ops(&r,&[json!({"op":"scale","uid":"skull","path":"offset"})]).unwrap();
+    assert_eq!(out["parts"][0]["offset"],r["parts"][0]["offset"]);
+    let mut ambiguous=r.clone();
+    ambiguous["spine"][0]["id"]=json!("skull");
+    let err=gb_tools::ops::apply_ops(&ambiguous,&[json!({"op":"scale","uid":"skull","path":"offset","factor":2})]).unwrap_err();
+    assert!(format!("{err:#}").contains("ambiguous uid"),"{err:#}");
 }

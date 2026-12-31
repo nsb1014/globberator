@@ -14,7 +14,11 @@ pub fn blob(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, par
     let radii = json::v3k(params, "radii").unwrap_or([0.1; 3]);
     let p = json::f_or(params, "pitch", 0.0) * D2R;
     let y = json::f_or(params, "yaw", 0.0) * D2R * side;
+    let r = json::f_or(params, "roll", 0.0) * D2R * side;
+    let (cr, sr) = (r.cos(), r.sin());
     let rot = |v: V3| {
+        // Roll first, as in prims; mirror roll and yaw for the right side.
+        let v = if r == 0.0 { v } else { [v[0] * cr - v[1] * sr, v[0] * sr + v[1] * cr, v[2]] };
         let a = [v[0], v[1] * p.cos() + v[2] * p.sin(), -v[1] * p.sin() + v[2] * p.cos()];
         [a[0] * y.cos() + a[2] * y.sin(), a[1], -a[0] * y.sin() + a[2] * y.cos()]
     };

@@ -20,30 +20,39 @@ fn check_selected(label: &str, recipe: &Value, only:&str) -> (Value, Value) {
     (result, saved)
 }
 
-// Reconstruct every grouped warning from the common fields and its exact
-// occurrence columns. Count/order of repeated warnings must not lose data.
-fn assert_same_findings(printed:&Value, expected:Vec<Value>) {
-    let mut actual=vec![];
+// Match each printed occurrence to a distinct saved warning. Only the
+// summarized measurement is rounded; the worst row and non-grouped rows
+// remain exactly the original evidence.
+fn assert_same_findings(printed:&Value, mut expected:Vec<Value>) {
     for row in printed.as_array().unwrap() {
-        if row["grouped"]!=true { actual.push(row.clone()); continue; }
-        let mut common=row.as_object().unwrap().clone();
-        for k in ["grouped","count","worst","occurrenceColumns","occurrences"] { common.shift_remove(k); }
+        if row["grouped"]!=true {
+            let i=expected.iter().position(|v|v==row).unwrap_or_else(||panic!("missing warning {row}"));
+            expected.remove(i);
+            continue;
+        }
+        let worst=&row["worst"];
+        let belongs=|v:&Value|v["code"]==row["code"] && v["severity"]==row["severity"]
+            && v["blocking"]==false && v["units"]==row["units"] && v["clip"]==worst["clip"];
+        let max=expected.iter().filter(|v|belongs(v)).map(|v|v["value"].as_f64().unwrap().abs()).fold(0.,f64::max);
+        assert_eq!(worst["value"].as_f64().unwrap().abs(),max);
+        let i=expected.iter().position(|v|v==worst).unwrap_or_else(||panic!("missing exact worst {worst}"));
+        expected.remove(i);
         let cols=row["occurrenceColumns"].as_array().unwrap();
         let items=row["occurrences"].as_array().unwrap();
-        assert_eq!(row["count"],items.len());
+        assert_eq!(row["count"],items.len()+1);
         for item in items {
-            let mut occurrence=common.clone();
-            for (k,v) in cols.iter().zip(item.as_array().unwrap()) {
-                occurrence.insert(k.as_str().unwrap().into(),v.clone());
-            }
-            actual.push(Value::Object(occurrence));
+            let values=item.as_array().unwrap();
+            assert_eq!(cols.len(),values.len());
+            let matches=|v:&Value| belongs(v) && cols.iter().zip(values).all(|(k,x)| {
+                let k=k.as_str().unwrap();
+                if k=="value" { x.as_f64()==Some(gb_tools::jsfmt::to_precision(v[k].as_f64().unwrap(),4)) }
+                else { &v[k]==x }
+            }) && ["time","frame"].iter().all(|&k|cols.iter().any(|c|c==k)||v[k]==worst[k]);
+            let i=expected.iter().position(matches).unwrap_or_else(||panic!("missing occurrence {item} in {expected:?}"));
+            expected.remove(i);
         }
     }
-    for expected in expected {
-        let at=actual.iter().position(|v|v==&expected).unwrap_or_else(||panic!("missing warning {expected}"));
-        actual.swap_remove(at);
-    }
-    assert!(actual.is_empty(),"{actual:?}");
+    assert!(expected.is_empty(),"missing warnings: {expected:?}");
 }
 
 fn unchanged_evidence(printed: &Value, saved: &Value) {
@@ -128,6 +137,7 @@ fn focused_clips_prints_every_warning_without_unrequested_observations() {
     assert!(!saved["diagnostics"]["proportions"].is_null());
     assert!(printed["diagnostics"]["rom"].is_null());
     assert!(printed["observationsInReport"]["diagnostics.proportions"].is_string());
+    assert!(printed["observationsInReport"]["gates.behavior.clips.*.findings"].as_str().unwrap().contains("4 significant digits"));
     for (name,clip) in saved["gates"]["behavior"]["clips"].as_object().unwrap() {
         let expected=clip["findings"].as_array().unwrap().iter().filter(|f|
             f["blocking"]==true || matches!(f["severity"].as_str(),Some("warning"|"error"))).cloned().collect();

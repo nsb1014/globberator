@@ -49,8 +49,10 @@ for each implicated detail level. Printed check shows overlap findings once, in
 `flags` worst first, and keeps sampling coverage and event counts. The saved
 `report` retains the original detailed events and witnesses.
 Repeated nonblocking velocity-seam warnings share common fields in the printed
-`behavior` result: `occurrenceColumns` names the columns of every exact
-`occurrences` row and `worst` shows the two strongest examples. Other warnings,
+`behavior` result: `worst` is the exact strongest row, and `occurrenceColumns`
+names the bone, rounded value (four significant digits) and varying time/frame
+of every other warning in `occurrences`. Full exact rows and thresholds remain
+in `report.gates.behavior.clips.*.findings`. Other warnings,
 failures and coverage remain visible. `observationsInReport` identifies
 condensed or omitted observations in the complete saved `report`, including
 rest proportions unless requested by required anatomy. `anatomy validate RECIPE`

@@ -518,10 +518,11 @@ fn broad_touch_projection_keeps_only_first_twelve_and_counts_all_rows() {
     assert_eq!(printed_touch(named.clone()),named);
 }
 
-/// Repeated seam warnings are still individual measurements. Share their
-/// common fields, list every varying field in each occurrence, and show the
-/// two worst rows in the familiar full format. Never aggregate failures or
-/// other warning kinds; an unexpected schema also stays verbatim.
+/// Keep every nonblocking seam warning, sharing its kind and units. The
+/// worst row stays exact; the other occurrences show bone and value rounded
+/// to four significant digits (and time/frame when those vary). Full source
+/// rows remain in the saved report. Unexpected schemas and all other
+/// warnings and failures are not grouped.
 fn compact_behavior_findings(findings: Vec<&Value>) -> Vec<Value> {
     let mut grouped: std::collections::BTreeMap<usize,Value> = std::collections::BTreeMap::new();
     let mut skip=std::collections::BTreeSet::new();
@@ -530,23 +531,26 @@ fn compact_behavior_findings(findings: Vec<&Value>) -> Vec<Value> {
             (f["code"]==code && f["severity"]=="warning" && f["blocking"]==false).then_some(i)).collect();
         if indices.len()<3 { continue; }
         let Some(first)=findings[indices[0]].as_object() else { continue; };
-        if !indices.iter().all(|&i| findings[i].as_object().is_some_and(|o| o.len()==first.len() && first.keys().all(|k|o.contains_key(k)))) { continue; }
-        let mut common=serde_json::Map::new();
-        let mut columns=vec![];
-        for (key,value) in first {
-            if indices.iter().all(|&i| findings[i].get(key)==Some(value)) { common.insert(key.clone(),value.clone()); }
-            else { columns.push(key.clone()); }
-        }
-        let occurrences:Vec<_>=indices.iter().map(|&i| columns.iter().map(|key| &findings[i][key]).collect::<Vec<_>>()).collect();
+        let allowed=["code","class","blocking","bone","frame","phase","time","value","units","velocityGapLengthsPerCycle",
+            "normalizationLengthM","reference","interiorMean","view","screenDegps","interiorMeanDegps","clip","severity"];
+        if !first.keys().all(|k|allowed.contains(&k.as_str())) ||
+            !indices.iter().all(|&i| findings[i].as_object().is_some_and(|o| o.len()==first.len() && first.keys().all(|k|o.contains_key(k)))
+                && findings[i]["bone"].is_string() && findings[i]["value"].as_f64().is_some_and(f64::is_finite)
+                && findings[i]["units"]==findings[indices[0]]["units"] && findings[i]["clip"]==findings[indices[0]]["clip"]) { continue; }
         let mut worst=indices.clone();
-        worst.sort_by(|&a,&b| findings[b]["value"].as_f64().unwrap_or(0.).abs().total_cmp(&findings[a]["value"].as_f64().unwrap_or(0.).abs()));
-        common.insert("occurrenceColumns".into(),json!(columns));
-        common.insert("occurrences".into(),json!(occurrences));
-        common.insert("count".into(),json!(indices.len()));
-        common.insert("worst".into(),json!(worst.iter().take(2).map(|&i|findings[i]).collect::<Vec<_>>()));
-        common.insert("grouped".into(),json!(true));
+        worst.sort_by(|&a,&b| findings[b]["value"].as_f64().unwrap().abs().total_cmp(&findings[a]["value"].as_f64().unwrap().abs()));
+        let most=worst[0];
+        let mut columns=vec!["bone","value"];
+        for key in ["time","frame"] {
+            if indices.iter().any(|&i| findings[i][key]!=findings[most][key]) { columns.push(key); }
+        }
+        let occurrences:Vec<_>=indices.iter().copied().filter(|&i|i!=most).map(|i| {
+            columns.iter().map(|&k| if k=="value" { json!(crate::jsfmt::to_precision(findings[i][k].as_f64().unwrap(),4)) }
+                else { findings[i][k].clone() }).collect::<Vec<_>>()
+        }).collect();
+        grouped.insert(indices[0],json!({"code":code,"severity":"warning","blocking":false,"units":findings[most]["units"],
+            "grouped":true,"count":indices.len(),"worst":findings[most],"occurrenceColumns":columns,"occurrences":occurrences}));
         skip.extend(indices.iter().skip(1).copied());
-        grouped.insert(indices[0],Value::Object(common));
     }
     findings.into_iter().enumerate().filter_map(|(i,f)| {
         if skip.contains(&i) { None } else { Some(grouped.remove(&i).unwrap_or_else(||f.clone())) }
@@ -565,6 +569,10 @@ fn compact_check_observations(out: &mut Value) {
         .filter(|f|f["source"]=="rom" && (f["severity"]=="warning"||f["severity"]=="error"||f["blocking"]==true))
         .filter_map(|f|f["bone"].as_str().map(str::to_owned)).collect();
     let mut omitted=serde_json::Map::new();
+    if out["behavior"]["clips"].as_object().into_iter().flat_map(|clips|clips.values())
+        .flat_map(|clip|clip["findings"].as_array().into_iter().flatten()).any(|f|f["grouped"]==true) {
+        omitted.insert("gates.behavior.clips.*.findings".into(),json!("Every seam warning is shown; values in grouped occurrences are rounded to 4 significant digits. Full exact rows and thresholds remain in the saved report."));
+    }
     if let Some(diag)=out["diagnostics"].as_object_mut() {
         if !authored_proportions && diag.get("proportions").is_some_and(|v|!v.is_null()) {
             diag.shift_remove("proportions");
@@ -660,7 +668,7 @@ fn printed_check(report: &Value, build: &Value, gates: Value, pass: Value) -> Va
 #[test]
 fn repeated_seam_warnings_keep_every_occurrence_without_repeating_common_fields() {
     let seam:Vec<_>=(0..60).map(|i|json!({"code":"motion.velocitySeam","severity":"warning","blocking":false,
-        "clip":"walk","bone":format!("bone_{i}"),"frame":60,"time":1.0,"units":"m/s","value":i as f64+0.5,
+        "clip":"walk","bone":format!("bone_{}",i/2),"frame":60+i%2,"time":1.0,"units":"m/s","value":i as f64+0.512345,
         "interiorMean":0.1,"reference":null})).collect();
     let error=json!({"code":"motion.velocitySeam","blocking":true,"severity":"error","bone":"bad","value":100});
     let warning=json!({"code":"anotherWarning","blocking":false,"severity":"warning","reason":"unmeasured"});
@@ -669,12 +677,14 @@ fn repeated_seam_warnings_keep_every_occurrence_without_repeating_common_fields(
     assert_eq!(compact.len(),3);
     let group=&compact[0];
     assert_eq!(group["count"],60);
-    assert_eq!(group["occurrences"].as_array().unwrap().len(),60);
-    let cols=group["occurrenceColumns"].as_array().unwrap();
+    assert_eq!(group["occurrences"].as_array().unwrap().len(),59);
+    assert_eq!(group["occurrenceColumns"],json!(["bone","value","frame"]));
     for (item,expected) in group["occurrences"].as_array().unwrap().iter().zip(&seam) {
-        for (k,v) in cols.iter().zip(item.as_array().unwrap()) { assert_eq!(v,&expected[k.as_str().unwrap()]); }
+        assert_eq!(item[0],expected["bone"]);
+        assert_eq!(item[1].as_f64().unwrap(),crate::jsfmt::to_precision(expected["value"].as_f64().unwrap(),4));
+        assert_eq!(item[2],expected["frame"]);
     }
-    assert_eq!(group["worst"][0],seam[59]);
+    assert_eq!(group["worst"],seam[59]);
     assert_eq!(compact[1],error);
     assert_eq!(compact[2],warning);
     assert!(json!(compact).to_string().len()<json!(seam).to_string().len()/2);

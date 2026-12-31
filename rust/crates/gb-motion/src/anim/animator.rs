@@ -579,35 +579,6 @@ impl Animator {
     /// Seconds for one wingbeat, tail beat or paddle stroke.
     pub fn ground_at(&self, p: V3) -> V3 { [p[0], 0.0, p[2]] }
 
-    fn reset(&mut self) {
-        self.time = 0.0; self.gait_clock = 0.0;
-        self.plant_feet();
-        self.g = self.rest.iter().map(|&r| X::new(I3,r)).collect();
-        self.flag.fill(true);
-    }
-
-    pub fn plant_feet(&mut self) {
-        for si in self.legs.clone() {
-            let home = if self.st[si].knuckle_level.is_some() { self.home(si) } else { add(*self.st[si].rest_j.last().unwrap(), self.st[si].sole_local) };
-            let p = self.ground_at(self.world.apply(home));
-            let st = &mut self.st[si];
-            st.plant = p; st.foot = p; st.swinging = false;
-            st.phase = st.offset; st.prev_phase = st.offset; st.stance_t = 0.0;
-        }
-    }
-
-    pub(crate) fn play(&mut self, name: &str) -> bool {
-        if name != "walk" || self.legs.is_empty() { return false; }
-        self.move_dir = BACKV;
-        self.clip = "walk".into();
-        self.profile = "walk".into();
-        self.speed = self.walk_speed;
-        self.target_speed = self.walk_speed;
-        self.apply_profile();
-        self.prime();
-        true
-    }
-
     pub fn run_weight(&self) -> f64 { smooth(self.run_progress) }
 
     fn transition_step(&mut self, dt: f64) {
@@ -622,13 +593,6 @@ impl Animator {
             let delta = (st.run_offset - st.walk_offset + 0.5).rem_euclid(1.0) - 0.5;
             st.offset = (st.walk_offset + w * delta).rem_euclid(1.0);
         }
-    }
-
-    fn apply_profile(&mut self) {
-        self.run_progress = if self.profile == "run" { 1.0 } else { 0.0 };
-        self.duty = self.duty_of(&self.profile.clone());
-        let run = self.profile == "run";
-        for si in self.legs.clone() { let st = &mut self.st[si]; st.offset = if run { st.run_offset } else { st.walk_offset }; }
     }
 
     fn lift_height(&self) -> f64 {
@@ -690,56 +654,10 @@ impl Animator {
         if width > 0.02 * self.leg_len { Some(width) } else { None }
     }
 
-    pub fn prime(&mut self) {
-        if self.legs.is_empty() { return; }
-        self.gait_freq = self.step_freq();
-        let stride = self.speed * self.duty / self.gait_freq;
-        let fwd = self.world.b.mv(self.move_dir);
-        for si in self.legs.clone() {
-            let p = (self.gait_clock + self.st[si].offset).rem_euclid(1.0);
-            self.st[si].phase = p; self.st[si].prev_phase = p;
-            let rest_fp = self.rest_footprint(si, 0.0);
-            self.st[si].stance_t = if p < self.duty { p / self.duty } else { 0.0 };
-            if p < self.duty {
-                self.st[si].swinging = false;
-                let plant = self.ground_at(add(rest_fp, scale(fwd, stride * (0.5 - p / self.duty))));
-                self.st[si].plant = plant; self.st[si].foot = plant;
-            } else {
-                let s = (p - self.duty) / (1.0 - self.duty);
-                self.st[si].swinging = true;
-                self.st[si].swing_dur = (1.0 - self.duty) / self.gait_freq;
-                self.st[si].swing_t = s;
-                self.st[si].lift_h = self.lift_height();
-                let lift = self.ground_at(add(rest_fp, scale(fwd, -0.5 * stride - self.speed * s * self.st[si].swing_dur)));
-                self.st[si].lift = lift; self.st[si].plant = lift;
-                self.swing_foot(si, s, true);
-            }
-        }
-        self.pose();
-    }
-
-    pub fn advance_to(&mut self, t: f64, dt: f64) { while self.time < t - 1e-6 { self.step(dt.min(t - self.time)); } }
-
     // -------------------------------------------------------------- update
     pub fn moving(&self) -> bool {
         let threshold = if self.active_walk_plan().is_some() { 0.00001 * self.leg_len } else { 0.02 };
         self.speed.abs() > threshold || self.turn.abs() > 0.05
-    }
-
-    pub fn step(&mut self, dt: f64) {
-        self.time += dt;
-        // Deceleration floor in leg lengths, not metres (the Python's 0.3 m/s stopped small bodies in a frame).
-        self.speed = move_toward(self.speed, self.target_speed, dt * self.walk_speed.max(0.3 * self.leg_len.min(1.0)) * 3.0);
-        self.turn = move_toward(self.turn, self.target_turn, dt * 4.0);
-        if !self.legs.is_empty() {
-            let most = self.turn_for_step_rate(self.gait_freq * (step_rate_ease() * self.freq(&self.profile.clone()) * dt).exp());
-            self.turn = clamp(self.turn, -most, most);
-        }
-        let posed_world = self.world;
-        self.world.b = self.world.b.mul(&rot(UPV, self.turn * dt));
-        self.world.o = add(self.world.o, scale(self.world.b.mv(self.move_dir), self.speed * dt));
-        self.gait(dt, Some(posed_world));
-        self.pose();
     }
 
     fn out_of_reach(&self, si: usize, posed_world: Option<X>) -> bool {

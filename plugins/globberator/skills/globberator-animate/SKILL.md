@@ -1,6 +1,6 @@
 ---
 name: globberator-animate
-description: Make a 3D creature move with Globberator: walks, flight, attacks, idles, grips and trailing parts.
+description: Make a 3D creature move with Globberator, including walks, flight, attacks, idles, grips and trailing parts.
 ---
 
 # Animate

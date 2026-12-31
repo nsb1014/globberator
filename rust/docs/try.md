@@ -30,4 +30,4 @@ One JSON line per drawing on save; compare draws the previous version. Normal cl
 
 ## What it skips
 
-No gates, flags, joint sweeps, textures or detail levels. It draws a recipe, not an exported GLB. [Keep](keep.md).
+No gates, flags, joint sweeps, textures or detail levels. Pictures from `try` show clay without baked color. To see baked color, render a saved export with `render --glb FILE --out DIR`; run `build` first if the export needs updating. [Keep](keep.md).

@@ -1,24 +1,13 @@
 # Preview anatomy edits
 
-Run `globberator rig resolve RECIPE` to read the recipe revision, available
-actions, resolved instances and fitted contacts. A revision binds the recipe
-to the Rust engine source. Use the same source recipe
-and revision for both the preview and the final write.
+`globberator rig resolve RECIPE`: revision (recipe+engine source), actions, instances, contacts. Same revision/source for preview/write; OPS array incl ordinary apply set/remove. MCP rig action resolve recipe/ops/revision.
 
 ```sh
 globberator rig resolve RECIPE --ops OPS.json --revision SHA
 globberator rig resolve RECIPE --ops OPS.json --revision SHA --out NEXT.json
 ```
 
-`OPS.json` contains an array of edits. The resolver also accepts the
-ordinary `apply` operations, such as `set` and `remove`, in the same
-transaction. MCP exposes this workflow through the `rig` tool with action
-`resolve`, the source recipe path, the `ops` file path and `revision`.
-
-Use `swapTip` to change the tip of a limb or pair. The tip is a stock id
-(`cap`, `hoof`, `foot`, `pad`, `claw`, `bird_foot`), your own shapes, or
-`null` for none. `--limb fore --tip hoof` and `--limb fore --tip TIP.json` are
-shortcuts. A part seated on a joint's socket takes your own shapes.
+swapTip: stock cap/hoof/foot/pad/claw/bird_foot, custom shapes or null. --limb fore --tip hoof/TIP.json shortcuts. Socket-seated part accepts custom shapes.
 
 ```json
 [
@@ -26,10 +15,7 @@ shortcuts. A part seated on a joint's socket takes your own shapes.
 ]
 ```
 
-Use `addPair` with a complete limb item to add both sides. This example
-uses existing spine stations from a four-legged recipe. Check the
-target recipe's stations, existing mounts and side clearance first.
-
+addPair complete limb both sides:
 ```json
 [
   {"op":"addPair","item":{
@@ -41,10 +27,7 @@ target recipe's stations, existing mounts and side clearance first.
 ]
 ```
 
-Use `swapCore` to replace the body and reassign direct mounts by UID.
-This example moves a mirrored appendage from one trunkless body to
-another with fewer arms.
-
+swapCore body + direct mounts by UID; axial needs spine, optional rigSpine; compatible mounts. Scale diagnostic → set scale.measure/metersPerUnit.
 ```json
 [
   {"op":"swapCore","body":{"part":"radial_body","params":{"arms":5,"shapes":[
@@ -53,53 +36,23 @@ another with fewer arms.
 ]
 ```
 
-When moving to an axial core, include its `spine` stations and, if needed,
-its `rigSpine` bone definitions in the edit. Supply compatible mounts
-for items carried by the core. A core swap can also invalidate the scale
-landmark, so use `set` to change `scale.measure` or `scale.metersPerUnit`
-when the preview reports a scale diagnostic.
-
-Inspect `applicable`, `diagnostics`, added, removed and changed bones,
-available and lost actions, and `validatedClips`. The resolver reports
-orphaned bindings with JSON Pointers into the candidate. Update an orphan
-in the same edit and rerun from the source revision. The output file is
-written only after the candidate resolves and its selected clips bake.
-
-`anatomy.instances` gives each physical instance a UID and side. Its
-feature keys map to exact exported bone names. Each instance also reports
-its anatomical host and the bone that owns its transform. Use the
-resolved contacts and fits to judge the new geometry; inspect affected authored clips.
+Preview applicable/diagnostics/added-removed-changed bones/available-lost actions/validatedClips; orphan JSON Pointers repair within edit, source revision. Write only resolved and selected clips baked. anatomy.instances: UID/side/export bone feature mapping/host/transform-owner.
 
 ## Edit the tree
 
-Use the same revision/preview workflow for these operations:
+| op | fields/effect |
+| --- | --- |
+| insertJoint | item, adopt? child list |
+| branch | from joint/bone, joints (default parent previous) |
+| splitJoint | joint,id,fraction=.5; insert along segment, mirror moves new top |
+| reparent | joint,parent,keep? subtree |
+| detachJoint | joint,to=root,keep? generated bone |
+| mirrorJoint | joint,value=true subtree toggle |
+| removeJoint | joint,subtree? true deletes descendants else children reparent |
 
-| Op | Fields | Effect |
-| --- | --- | --- |
-| `insertJoint` | `item`, optional `adopt` | Add one joint; `adopt` lists children to move under it |
-| `branch` | `from`, `joints` | Grow a chain from a joint or bone; each item defaults its parent to the previous one |
-| `splitJoint` | `joint`, `id`, optional `fraction` (0.5) | Insert `id` part-way along the segment into `joint`. A mirror moves to the new top |
-| `reparent` | `joint`, `parent`, optional `keep` | Move a joint and its subtree under another parent |
-| `detachJoint` | `joint`, optional `to` (`root`), optional `keep` | Move a joint onto a generated bone |
-| `mirrorJoint` | `joint`, optional `value` (true) | Turn the subtree's mirror on or off |
-| `removeJoint` | `joint`, optional `subtree` | Remove a joint. Its children move to its parent, or go with it when `subtree` is true |
-
-`keep` is `world` by default: `at` and `rotate` are recomputed from the placed
-joint so it and its subtree keep their world rest position and authoring
-axes. `keep: "local"` keeps the numbers and moves the subtree with its new
-parent.
-
-`rig.restMoved` means that a joint can't stay where it was, for example when a mirrored
-tree moves to a parent with another middle. Choose a parent with the same one, or add
-`"allowMove": true`. The preview then lists the joints under `moved`.
-
-The preview's `reach` lists everything that an edit touches. When you remove or rename a
-joint, say with `remap` which joint takes its place in clips, pivots, links, glides, skin
-paint, parts, anchors and declared deformations:
-
+keep=world (recompute at/rotate preserve rest/axes), local retains numbers/moves subtree. rig.restMoved unable to retain rest (e.g. mirror middle differs) → compatible parent or allowMove:true (report moved). reach all affected. Rename/remove references remap clips/pivots/links/glides/skin paint/parts/anchors/deformations:
 ```json
 [{"op": "removeJoint", "joint": "fin_mid", "remap": {"fin_mid_L": "fin_L", "fin_mid_R": "fin_R"}}]
 ```
 
-Without it the edit is refused, and the preview names what would be left over. If the new
-name already has a track or pivot, add `"replace": true` to overwrite it.
+Missing remap refused with leftovers; overlapping destination track/pivot needs replace:true.

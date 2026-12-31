@@ -1,6 +1,6 @@
 # Change the shape of the skin
 
-Author reusable skin morphs for expressions, flexion and local deformation. A value of 0 is resting skin and 1 is the full shape; ordinary shapes need no new bones.
+Morph weight 0 rest, 1 full; no added bones.
 
 ```json
 "shapes": {
@@ -23,9 +23,7 @@ Author reusable skin morphs for expressions, flexion and local deformation. A va
 
 ## Write a shape
 
-- `ops`: [sculpt operations](sculpting.md) `inflate`, `deflate`, `grab`, `flatten`, `bend`, `twist`, `taper`, `crease`, `ridge`, `pinch`, `folds`. Same masks, frames, falloff and protect; optional id. `smooth`, `noise`, `envelope` rework clay so are refused. Ops run in order; masks always read resting skin.
-- `pair: true` mirrors the left shape. `shape:smile` drives both; `shape:smile_L`/`_R` drive one.
-- Provide `ops`, `moves` or `stretch`; a shape moving nothing is an error.
+ops: [sculpt](sculpting.md) inflate/deflate/grab/flatten/bend/twist/taper/crease/ridge/pinch/folds; same masks/frame/falloff/protect, id optional. smooth/noise/envelope refused (rework clay). Ordered ops read rest masks. pair:true mirrors; shape:smile both, _L/_R one side. ops/moves/stretch required; zero movement error.
 
 ## Place by place
 
@@ -33,12 +31,7 @@ Author reusable skin morphs for expressions, flexion and local deformation. A va
 "shapes": {"elbow": {"moves": {"reach": 0.05, "at": [[0.4, 0.41, -0.1, 0, 0.02, 0], [0.4, 0.46, -0.1, 0, 0, 0]]}}}
 ```
 
-`moves` is for a form that no op makes. [`motion mend`](mend.md) writes it. Each row of `at` is a place on the resting
-skin and how far it goes: `x, y, z, dx, dy, dz`, at most 400 rows. The skin between goes by a mix of the places within
-`reach` that face the same way. A row of zeros holds the skin there. `ops` in the same shape are added to it.
-
-For a round swelling, use a small `radius` with a wide `falloff`. A wide `radius` with a
-short `falloff` lifts a flat patch with steep sides.
+moves.at ≤400 [x,y,z,dx,dy,dz] rest-skin rows; same-facing within reach blend, displacement zero pins; ops add. [mend](mend.md) writes moves. Small radius/wide falloff rounded bulge, reverse flat patch.
 
 ## Stretch and squash
 
@@ -49,19 +42,9 @@ short `falloff` lifts a flat patch with steep sides.
 }
 ```
 
-- `by`: length multiplier, 0.3–3 at full shape. Author separate shapes for shortening and lengthening.
-- `volume`: retained volume fraction (default 1); 0 changes length only. Thickness eases at adjoining skin, full at free tips.
-- Name all affected bones, including both ends of a trunk; `describe` lists names. Omit `_L` for pairs.
-- Attached bones move along at their own size; unjointed parts stretch with skin. Joint an eye/plate to preserve its form.
-- Simultaneous stretches add; a zero/negative resulting length is rejected with bone, shape and time.
-- Bone-point holds retain their point, not stretching skin; hold a nonstretching bone. For feet drifting as trunk length changes, hold them to the scene with crouch for reach.
-
-Stretch shapes move skin and downstream joint translations, not bone scales. Import translations as well as rotations. Thickness is exact at weights 0 and 1; intermediate error is under 2% of radius at `by: 1.5`, about 5% at 2 and 12% at 3.
+by .3–3 length multiplier; separate shorten/lengthen shapes. volume share=1 (0 length only); thickness fades at adjoining skin, full tips. All affected bones incl trunk ends, omit _L for pair; attached bones remain size, unjointed parts stretch. Combined stretches add; nonpositive length error names bone/shape/time. Bone-point hold not stretching skin; nonstretching bone/scene foot hold+crouch. Skin and downstream joint translations, not scale; import translations too. Thickness exact weights 0/1; intermediate error <2% radius by1.5, ~5% by2, 12% by3.
 
 ## Folds that come with a bend
-
-Skin bunches on the inside of a bend. Give the shape a `follow`, and it comes on as the joint
-turns, in every clip that turns it: tracks, drivers, explicit support schedules, springs and holds alike.
 
 ```json
 "shapes": {
@@ -71,17 +54,9 @@ turns, in every clip that turns it: tracks, drivers, explicit support schedules,
 }
 ```
 
-- `by`: rest-relative XYZ degrees in recipe axes (regardless of world facing). Half turn gives half shape; opposite turn gives none.
-- `from`: share of `by` where shape begins (0–0.95), useful for a second shape at deep bends.
-- `bones`: turns add across joints. With `pair`, right follows mirrored turn.
-- Adds to shape tracks; skin holds follow deformed skin, and `rom` shows follow shapes. Stretch cannot follow because it moves joints.
-
-[`folds`](sculpting.md#folds-and-rolls) makes a set of rolls. `inflate` makes one bulge, and `crease`
-one line. If a bend thins or loses the form of an otherwise correct limb, try [`motion mend --bone BONE --form`](mend.md) first, then hand-author any visible muscle definition. Review the exported LODs and contact; the fit may saturate or refuse. To show the folds a little at rest, put a shallow copy in `sculpt`.
+follow from tracks/drivers/support/springs/holds; every applicable clip. by rest-relative XYZ degrees in recipe axes (half turn half shape, opposite none), from onset fraction 0–.95, bones turns sum; pair mirrors. Adds to tracks; skin holds/rom see follow. No stretch follow (moves joints). Rest fold via shallow sculpt copy. Collapsed otherwise-correct bend: [mend --form](mend.md) may saturate/refuse.
 
 ## Flex a muscle and tense it
-
-Build the resting mass with [volumes](volumes-and-membranes.md). For the moving skin, place an elongated `path` along the muscle, not a round swelling. Example for paired arms with declared elbow ranges; fit the points to your resting surface:
 
 ```json
 "shapes": {
@@ -98,26 +73,16 @@ Build the resting mass with [volumes](volumes-and-membranes.md). For the moving 
   "shape:arm_effort": [[0, 0], [1, 1], [1.5, 0.7], [2, 0]]}}}}
 ```
 
-Separate effort from the bend so tension can persist at a straight joint, rather than saturating one shape at weight 1. To balance outward swelling, add a small opposing `deflate` within the same shape; compare sections and strain at the bend and release, on both sides and any exported LODs. This is authored deformation, not simulated muscle or tendon force.
+Effort separate from bend allows straight-joint tension; clamp at 1. Opposing deflate balances swelling. Authored deformation, not muscle/tendon simulation.
 
 ## Move it
 
-- `"shape:NAME": [[t, value], ...]` works in a clip's `tracks` or `overlay`, and as a move in a
-  [driver](drivers.md). One driver can open a jaw and fill a pouch together.
-- Everything that moves a shape adds up, held between 0 and 1. Shapes that are on together
-  add their movements.
-- The skin moves first, then bends with its bones, so a pouch follows the head.
-- The report lists each clip's `shapes` with their lowest and highest values.
+shape:NAME [[t,value],...] in tracks/overlay or [driver](drivers.md); contributions sum/clamp 0–1, simultaneous deformations add. Morph before skin bends. Clip report shapes min/max.
 
 ## Check it
 
-Morphs interpolate in straight lines, so a large turn (e.g. eyelid over an eye) cuts the corner. Use a bone or add an intermediate shape.
-
-Renders and the checks on clips use the changed skin. `rom` bends joints with only the
-shapes that `follow` them on, and baked shading keeps the resting form.
+Linear morph can clip corners (eyelid): bone/intermediate shape. Renders/clip checks use deformed skin, rom follow shapes only; baked shading rest.
 
 ## In the exported file
 
-Shapes are standard glTF morph targets, named in `mesh.extras.targetNames`, on every
-detail level. Only the vertices that move are stored. The Blender [handoff](../../docs/local-handoff.md)
-brings them in as shape keys with their animation, and the handoff checks both on the way back.
+glTF morphs mesh.extras.targetNames all LODs, moved vertices only. [Blender handoff](../../docs/local-handoff.md) animated shape keys, checked roundtrip.

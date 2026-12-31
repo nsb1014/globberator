@@ -1,387 +1,91 @@
 # Fit landmarks to motion
 
-`globberator motion fit RECIPE --observations landmarks.json --out fitted` is an
-optional numerical draft aid. It does not see images or infer anatomy. Fit one
-existing direct-rest clip with explicit length and `ground:false`; use
-`tracks:{ }` for a neutral prior. One-shots can fit selected rotations and
-root translation; `loop:true` fits periodic local rotations only, retaining
-the authored scene journey. Metric grounded one-shots and periodic clips can
-also fit explicit plant anchors (below). No inferred contacts, procedural/copy underlay,
-driven or chained overlapping rotations, or partial-clip edit yet. It never changes the rig or exports animation automatically.
-
-3D observations use **metres**, in `recipeWorld` (+X lateral, +Y up, +Z forward,
-before the automatic floor lift). Set explicit positive
-`scale.metersPerUnit` in the recipe. To use points from a game GLB, subtract
-the actual floor shift from Y first (`groundShift * metersPerUnit` from its build report). Fitting assembles the actual rig once under recipe/default build options,
-including automatic pivots and floor alignment, then reuses it for the
-fit and recorded candidate. This costs mesh assembly, not another GLB export.
-The report identifies this as assembled evaluation. Keep later build geometry options consistent. An offset is in metres in the
-bone's translation-only bind axes, not a surface pixel or an anatomical joint
-frame. Zero offset observes the joint pivot.
-
-Example (replace names and values with your rig and observations):
+`globberator motion fit RECIPE --observations landmarks.json --out fitted`: One existing direct-rest clip with explicit length and `ground:false` (`tracks:{}` neutral); one-shot selected rotations/root translation, loop periodic local rotations retains journey; metric grounded explicit plant anchors below. No inferred contact/image/anatomy, underlay/copy, overlapping driven/chained tracks, partial edits, rig change/export.
+3D **metres**, recipeWorld +X lateral/+Y up/+Z forward before floor lift; positive scale.metersPerUnit required. GLB points subtract Y groundShift × scale (build report). Assembled rig once incl auto pivots/floor, reused for fit/candidate; match geometry options. offsetM translation-only bind axes (not anatomical/pixels); zero pivot.
 
 ```json
-{
-  "units":"meters", "frame":"recipeWorld", "clip":"gesture",
-  "interval":[0,1], "rotations":["shoulder","elbow"],
-  "rootTranslation":true,
-  "landmarks":{"tip":{"bone":"wrist"},"outer":{"bone":"wrist","offsetM":[0.02,0,0]}},
-  "samples":[
-    {"time":0,"points":{"tip":{"position":[0.2,0.6,0.1]},"outer":null}},
-    {"time":0.65,"points":{"tip":{"position":[0.25,0.45,0.12],"confidence":0.8}}},
-    {"time":1,"points":{"tip":{"position":[0.22,0.55,0.18]}}}
-  ]
-}
+{"units":"meters","frame":"recipeWorld","clip":"gesture","interval":[0,1],
+ "rotations":["shoulder","elbow"],"rootTranslation":true,
+ "landmarks":{"tip":{"bone":"wrist"},"outer":{"bone":"wrist","offsetM":[0.02,0,0]}},
+ "samples":[{"time":0,"points":{"tip":{"position":[0.2,0.6,0.1]},"outer":null}},
+ {"time":0.65,"points":{"tip":{"position":[0.25,0.45,0.12],"confidence":0.8}}},
+ {"time":1,"points":{"tip":{"position":[0.22,0.55,0.18]}}}]}
 ```
 
 ## Shared fitting behavior
 
-Missing, null and zero-confidence landmarks carry no target. Confidence is
-0–1, default 1. Times are seconds, increasing and inside the clip;
-`interval` must currently equal its full duration. Select only rotations
-to change; root translation is optional in one-shots, starts at zero, and uses ordinary
-`rootMotion` rows (existing yaw travel is not editable by this route).
-Unselected direct tracks and other independent clips remain as authored.
-A source clip shared by another copy, contact intent, correction rows or
-unmodeled dynamic/attachment interactions are refused rather than overwritten.
-
-The deterministic damped fit uses visible points, joint constraints, pose/warm priors and robust residual weighting (`huberM`: 0.04 m default; `huberSigma` for images). It is not a global temporal optimizer. Bounds: 1–128 samples, 1–32 landmarks, 48 selected DOFs, 40 iterations per sample (`iterations`: 24 default), total skeleton and normal-equation work. For large rigs fit selected groups from successive editable candidates.
-
-The output directory contains `landmark_fit.json` and, if selected joint
-limit checks hold on the recorded keys and midpoints, ordinary
-`recipe.json`. The residuals are evaluated by reparsing and recording that
-candidate; midpoint targets are interpolated, not independently measured.
-Rank estimates and active limits show ambiguity, not proof of a unique
-solution. An infeasible landmark remains a residual, not a stretched bone.
-`selectedLimitCheck` names free (unconstrained) rotations and resolved
-limits, actual resolved axes and reference angles. For a generated hinge,
-its sampled geometric bend is reported separately from the local rotation
-check: retained translations can affect the physical span. A declared bend
-without a resolved axis is unverified, not a passed hinge. `withinTolerance`
-is not an anatomical assessment. Every selected rotation needs an explicit nonzero range and stable reference.
-Define signed [bend limits and planes](rig-controls.md#articulation)
-or [joint constraints](skeleton.md#constraints), and inspect the fitted
-bend direction in actual playback rather than relying on a pass.
-Inspect error per landmark and time. Confirm actual exported motion and skin,
-using ordinary preview, normal-speed playback and any targeted diagnostic that helps settle a remaining question.
-
-Selected rotations with no visible descendant or off-pivot landmark on that
-bone are explicitly listed as unobserved and their original tracks are kept
-as written. Root translation with observations only at time zero is likewise
-left unchanged. For a partially observed control, a time with no affected
-positive-confidence point in any calibrated view does not create an interior
-key: continuous interpolation spans the gap, with warm history from its last
-observation. Unobserved endpoints retain the authored boundary pose or root
-path value (root travel at zero stays locked). The report lists unobserved
-times per control; these interpolated gaps are not measured residuals. Null
-and zero confidence have the same effect.
-
-For `loop:true`, omit `rootTranslation` or set it false. Supply time 0 and/or
-the actual end of the clip in recipeWorld, including any authored horizontal
-lap displacement and yaw; do not wrap endpoint world positions to the start.
-The fitter solves a shared local endpoint pose against both sets of targets
-using their independent baked world transforms and camera projections. One
-missing endpoint uses the other; a control unobserved at both retains its
-authored boundary. Conflicting observations retain their residuals. The
-ordinary continuous quaternion track has identical endpoint rotations.
-`periodicBoundary` records endpoint coverage, actual baked local quaternion
-closure, incoming/outgoing parent-local adjacent-key angular velocity
-vectors, and the separate root lap. These finite-frame secants are advisory,
-not exact derivatives or a guarantee of natural movement. The root journey
-is unchanged, not fitted.
-
-Sparse positional evidence cannot recover hidden twist, long turns or camera motion.
+Missing/null/confidence0 no target, `confidence` 0–1, default 1; increasing seconds, interval whole clip. Selected tracks only; `rootTranslation` one-shot zero start, `rootMotion` yaw retained; other tracks/clips unchanged. Refuse source used by copy, unsupported contact/correction/dynamic/attachment interactions.
+Deterministic damped sample-local constraints/pose/warm priors/Huber (huberM=.04m or huberSigma image), not global temporal. 1–128 samples, 1–32 landmarks, 48 DOFs; `iterations` default 24, max 40/sample, skeleton/normal-equation work bound.
+Output landmark_fit.json, recipe.json if selected limits at saved keys/mids. Reparse candidate; mids interpolated not measured. Rank/active limits=ambiguity not uniqueness, no bone stretch. selectedLimitCheck free/resolved ranges/axes/reference; generated hinge geometric bend separately (translations alter span), no axis unverified. withinTolerance not anatomical. Explicit nonzero range/stable reference ([articulation](rig-controls.md#articulation), [constraints](skeleton.md#constraints)).
+No visible descendant/off-pivot for selected rotation → unobserved, original track retained. Root only observed at 0 unchanged. No affected positive-weight point means no interior key; interpolation spans gap, warm history last observed; unobserved endpoints authored boundary pose/path, root0 locked. Gaps unmeasured per control.
+loop:true rootTranslation absent/false; independent recipeWorld or camera transforms at 0/actual end incl lap/yaw (don't wrap points), shared local quaternion endpoint. Missing one uses other, both absent authored boundary, conflict residual. periodicBoundary coverage/local closure/adjacent incoming-outgoing parent-local angular velocity secants/separate retained lap; secants not exact derivative; root journey not fit. Hidden twist/long turns/camera motion not identifiable.
 
 <!-- core-end -->
 
 ### Noisy observations and regularization
 
-`poseWeight` and `warmWeight` weight the authored pose and preceding
-observed correction, respectively. Metre defaults are 0.0001 (range 0–1);
-image defaults are 4 (range 0–100). Increase them for noisy or weak evidence.
-They are sample-local priors, not a velocity penalty or global temporal solve.
-The report measures maximum change from prior and peak angular speeds on
-recorded keys and midpoints.
-
-Technical reference: rotations use radians; root shifts use multiples of
-the reported rig reference length (rest skeleton bounding-box diagonal
-excluding scene root, or twice the largest mapped offset if larger). Metric
-weights multiply its squared length, keeping scale-aware regularization
-against the confidence-weighted metre Huber residual. Image weights use
-dimensionless sigma-squared cost: 4 = 0.0001/0.005², a nominal uncertainty of
-0.005 reference lengths, not inferred camera noise. Sigma and confidence
-weight only data, not the priors. More reliable evidence has more influence.
-Active dynamics on the selected clip are refused, not ignored.
+`poseWeight`/`warmWeight`: authored/previous observed prior; metric default .0001 (0–1), image default 4 (0–100); sample-local, no global velocity penalty. Report max prior change and peak angular speed keys/mids. Rotation radians, root shift rig reference length (rest skeleton bbox diagonal excluding scene root or twice largest offset). Metric weights × length² against confidence-weighted metre Huber; image sigma² dimensionless 4=.0001/.005² for nominal .005 reference-length uncertainty (not measured camera noise). Sigma/confidence data only. Active dynamics refused.
 
 ## Calibrated image observations (optional)
 
-If fixed cameras are already calibrated, supply image landmarks instead of
-3D points. Do not mix the two modes or ask the fitter to estimate a camera.
-Camera origins and the skeleton are in the same `recipeWorld` metres. The
-explicit right/down/forward vectors are unit and mutually perpendicular;
-**right × down = forward** (camera looks along forward, image coordinates
-increase right and down). Intrinsics are pixels; use perspective `fx`, `fy`
-and `cx`, `cy`, or orthographic `pxPerM: [horizontal, vertical]` with
-`cx`, `cy`. Every camera declares `imageSize: [width, height]`. This route
-uses a fixed positive `nearM` (default 0.0001 m) for both projections.
-A visible target whose projected joint is at or behind that plane is
-invalid, not a target to silently omit. Supply a valid starting pose.
-
-For example, one camera viewing a known action:
+Fixed cameras, no 3D/2D mix or camera fit. Origins recipeWorld m; orthogonal unit right/down/forward, right × down = forward; increasing right/down. imageSize:[w,h]; perspective fx,fy,cx,cy or orthographic pxPerM:[horizontal,vertical],cx,cy. Fixed positive nearM default .0001m; observed at/behind near invalid, starting pose valid.
 
 ```json
-{
-  "units":"pixels", "frame":"recipeWorld", "clip":"gesture",
-  "interval":[0,1], "rotations":["shoulder","elbow"],
-  "landmarks":{"tip":{"bone":"wrist"}},
-  "cameras":{
-    "front":{"projection":"perspective","imageSize":[1280,720],
-      "originM":[0,0,3],"right":[1,0,0],"down":[0,-1,0],"forward":[0,0,-1],
-      "fx":900,"fy":900,"cx":640,"cy":360}
-  },
-  "samples":[
-    {"time":0,"views":{"front":{"tip":{"position":[680,180],"sigmaPx":2}}}},
-    {"time":0.65,"views":{"front":{"tip":{"position":[700,218],"sigmaPx":3,"confidence":0.8}}}},
-    {"time":1,"views":{"front":{"tip":null}}}
-  ]
-}
+{"units":"pixels","frame":"recipeWorld","clip":"gesture","interval":[0,1],
+ "rotations":["shoulder","elbow"],"landmarks":{"tip":{"bone":"wrist"}},
+ "cameras":{"front":{"projection":"perspective","imageSize":[1280,720],
+ "originM":[0,0,3],"right":[1,0,0],"down":[0,-1,0],"forward":[0,0,-1],
+ "fx":900,"fy":900,"cx":640,"cy":360}},
+ "samples":[{"time":0,"views":{"front":{"tip":{"position":[680,180],"sigmaPx":2}}}},
+ {"time":0.65,"views":{"front":{"tip":{"position":[700,218],"sigmaPx":3,"confidence":0.8}}}},
+ {"time":1,"views":{"front":{"tip":null}}}]}
 ```
 
-For `units:"normalized"`, positions are **u/width, v/height**, not NDC or
-coordinates centered at the principal point. Intrinsics and required
-`sigmaPx` remain pixels. Supply one or more named views at the same sample
-time when observed; absent views/landmarks or zero confidence are unmeasured.
-The objective is confidence-weighted pixel residual divided by `sigmaPx`,
-with Huber threshold `huberSigma` (default 3; not `huberM`).
-At most four cameras and 8192 camera-landmark-time slots are allowed, in
-addition to the existing total fitting work limits.
-
-The report gives raw confidence-weighted pixel RMS/max and normalized sigma
-RMS overall, by view and by landmark, plus the supplied/effective camera
-calibration. A local rank estimate is not a 3D reconstruction: a single
-view can leave depth and twist unobservable, and even two views can be
-degenerate. A low pixel residual in one view does not establish depth; when depth matters, use two independent calibrated views. Zero-weight observations do not count toward rank or error.
-Interpolated midpoint pixels are not independently measured targets; an
-unavailable before/after projection there is reported separately with null
-residual and measured counts/weights for each side. Observed-time invalid
-projections are still errors. There is no video decoder, tracking, camera fitting, or automatic anatomy.
+units:"normalized" = u/width,v/height (not NDC/principal-relative); intrinsics/required sigmaPx pixels. Named views common times, missing/zero confidence unmeasured. Confidence weighted residual/sigmaPx, huberSigma=3 not huberM. Max 4 cameras, 8192 camera-landmark-time slots plus work bound. Report confidence-weighted raw pixel RMS/max, normalized sigma RMS overall/view/landmark, supplied/effective calibration. Rank ≠ depth/twist reconstruction (even 2 views degenerate); zero weight excluded; interpolated mids not measured, unavailable projection null residual/count/weight, invalid observed projection error. No video decoding/tracking or anatomy.
 
 ## Fit segment directions without forcing source proportions
 
-For metric 3D targets whose proportions differ from the capture, explicitly
-map a source direction to two existing landmark mappings. Use
-`fitPosition:false` on landmarks that supply evidence for a direction but
-should not make the target chase their absolute source location. For example:
-
+Metric directions between mapped landmarks; fitPosition:false avoids absolute source length:
 ```json
-{
-  "landmarks": {
-    "chest": {"bone":"chest"},
-    "neck": {"bone":"neck","fitPosition":false},
-    "head": {"bone":"head","fitPosition":false}
-  },
-  "directions": {
-    "neck_axis": {"from":"chest","to":"neck"},
-    "head_axis": {"from":"neck","to":"head","weight":1}
-  }
-}
+"landmarks":{"chest":{"bone":"chest"},"neck":{"bone":"neck","fitPosition":false},"head":{"bone":"head","fitPosition":false}},
+"directions":{"neck_axis":{"from":"chest","to":"neck"},"head_axis":{"from":"neck","to":"head","weight":1}}
 ```
-
-This is an excerpt of an ordinary metre observation file. Include the named
-source points at each sample as usual. The chest still fits an actual world
-position; the other points can supply segment directions without imposing
-their source lengths on the target. Map the actual anatomical points on
-your rig: the placement, orientation and correspondence remain explicit.
-This does not change the skeleton, estimate a source scale, or invent a
-retargeted correspondence. Without `directions` and `fitPosition:false`,
-ordinary position fitting is unchanged.
-
-Each direction compares source and posed unit vectors; the chord difference
-times the target-rest separation (`targetRestLeverM`) is a metre residual.
-Its weight is the smaller endpoint confidence times `weight` (default 1,
-range 0.001–100). One axis cannot determine twist: use noncollinear direction
-pairs or multiple off-pivot points on the same rigid bone to constrain
-facing. Direction-only evidence does not move the root toward source
-positions. Preserve target proportions and use an authored prior for ambiguity.
-
-Up to 32 metric 3D directions (including captures) share the sample/solver
-bounds and work with periodic and grounded fitting; image directions are
-unsupported. Missing/null/zero-confidence or coincident source endpoints
-are unmeasured; zero target-rest/pose directions are refused.
-`directionConstraints` reports measured-time angle errors (degrees, no
-synthetic midway targets), lever/weights, source lengths relative to rest
-span, and adjacent observed speeds (m/s, degrees/s, median/peak interval).
-Gaps are not bridged for these input speeds. Articulated distances may vary;
-span mismatch alone is not infeasibility. Excluded positional points remain
-evidence, not zero positional residuals or automatic outlier rejection.
+Include sampled positions. No scale/correspondence/rig change; ordinary positions default. Residual m=unit-vector chord×targetRestLeverM; min endpoint confidence×`weight` default 1 (.001–100). Single axis no twist; noncollinear/off-pivot same bone constrains facing. Direction-only no root position, prior ambiguity.
+≤32 metric directions incl capture, periodic/grounded okay, no image. Missing/null/0/coincident source unmeasured, zero target refused. directionConstraints observed-only angles°, lever/weights, length/rest-span, adjacent observed m/s and °/s median/peak interval/no gap bridging. Articulated span mismatch not alone infeasible; excluded positions evidence not zero/outliers.
 
 ## Explicit planted contacts (metric grounded clips)
 
-Use `ground:true` on a direct-rest clip, with existing named
-`plant` and `release` ops on actual resolved ground supports. A plant/release
-specifies when a support must stay planted; it does not name a place or
-solve the pose. Supply the desired place in the observation file, keyed by
-that **plant op id**, not a guessed part name or by release id:
-
+Direct-rest ground:true, named plant/release on resolved supports; anchor key **plant op id**, not part/release. 
 ```json
-{
-  "contactAnchors": {
-    "left_down": {
-      "positionM": [0.12, 0.03, 0.24],
-      "heelM": [0.12, 0.03, 0.20],
-      "toeM": [0.12, 0.03, 0.28],
-      "weight": 100
-    }
-  }
-}
+"contactAnchors":{"left_down":{"positionM":[0.12,0.03,0.24],"heelM":[0.12,0.03,0.20],"toeM":[0.12,0.03,0.28],"weight":100}}
 ```
-
-The coordinates shown are illustrative. Supply `positionM` for the actual
-sole in **recipeWorld metres**, as with other observations. Its Y is normally
-the floor in that frame, `-groundShift * metersPerUnit` from the normal
-assembled build (not necessarily zero). If a capture needs a tiny positive
-contact clearance, supply that height explicitly in Y (for example
-10–100 micrometres above the floor), within the existing plant height bound.
-No default offset or independent floor tolerance is changed. The report
-shows requested and actual sampled heights and residuals; a requested offset
-does not guarantee that every skinned vertex clears the floor. `heelM` and `toeM`, if both supplied,
-add explicit heel and toe anchors at their intended measured heights (on
-or above the floor). Rounded feet may have raised heel/toe markers while
-their actual sole is on the floor; do not flatten these points by assumption.
-A sole-only anchor does not guarantee the whole patch stays flat or eliminate other contact/slip
-issues. Give an anchor for each actual plant event, ending at its release or
-the clip end. Choose physically reachable points and joint controls.
-For a one-shot, `rootTranslation:true` may also be used, with root still
-locked at time zero. For a periodic clip, omit it (or set false); the authored
-`rootMotion` journey is retained exactly.
-An anchor's weight (default 100, range 1–1000000) scales its squared metric
-residual relative to measured landmarks, but never uses Huber outlier
-discount. Camera-mode observations and metric contact anchors are not mixed
-in this route. Contacts-only fitting can set `landmarks:{},samples:[]`.
-
-Scope: actual axial heel/toe support patches, only plant/release ops on
-the selected clip, consistent build geometry options. Unresolved points or
-mismatched socket overrides are refused; active dynamics, stretch pulls,
-spineless typed plants and partial ground intervals are not handled here.
-
-Anchor solves include observed times, plant/release boundaries and baked
-keys within the combined 128-sample/work bounds. Anchor-only keys inherit
-neighboring fitted corrections as pose/warm priors (wrapped for loops);
-events/keys within a quarter frame can share an existing observed key.
-Distinct observations and independently checked exact boundaries remain.
-
-`contactConstraints` measures height, lateral anchor error and drift at
-keys, midpoints and boundaries (before/after). Bounds: plant height 1% of
-limb length and lateral drift 5%, also applied to anchor errors. A candidate
-requires selected limits and original typed contact checks to hold; optional
-anchors can still be unmet (`anchorsMet:false`, `candidateSatisfiesContactIntent:false`).
-An invalid initial plant can be measured internally without check-only ops;
-input and candidate retain all original ops, and errors remain in the report.
-No anchor is held past release. Point anchors do not guarantee sole-plane
-orientation, rolling dynamics or whole-mesh clearance. Use
-[motion audit](motion-audit.md) on the actual export.
+positionM sole recipeWorld metres; floor Y=-groundShift×metersPerUnit. Optional explicit tiny clearance (10–100µm) within bound, not automatic offset/tolerance. heelM+toeM optional pair on/above floor (round markers may rise), sole ≠ flatness/no slip. One anchor/plant until release/end. Optional one-shot rootTranslation true (0 locked), loop false retains path. `weight` default 100 (1–1000000) squared metre residual no Huber. No image+metric anchor mix; contacts-only landmarks:{},samples:[].
+Axial heel/toe patches, only plant/release, match geometry. Refuse unresolved/mismatched socket overrides/dynamics/stretch pulls/spineless plants/partial ground. Solve observations/boundaries/baked planted keys ≤128/work; anchor-only keys borrow neighbor corrections incl wrap. Within quarter frame share observed key; distinct/exact bounds retained.
+contactConstraints height/lateral anchor error/drift before/after keys/mids/bounds; height1% leg length, lateral5% incl anchor errors. Candidate needs selected limits/original contact tests; optional anchors fail anchorsMet:false/candidateSatisfiesContactIntent:false. Invalid plant measured internally without check-only ops; original ops retained and errors. No hold past release, sole plane/roll/whole-skin guarantee.
 
 ### A planted support across a periodic seam
 
-A loop's plant and release events must alternate around the lap, or declare
-one whole-lap plant. For example, a release at 0.2s followed by a plant at
-0.7s in a 1s loop holds the foot from 0.7 through 1.2s. Supply the anchor in
-recipeWorld at its **plant in the authored first lap** (0.7s here), not a
-phase-zero or root-relative point. At the beginning of that first lap, the
-wrapped stance is the previous lap's anchor: subtract the actual baked
-root lap translation. At the end, use the supplied anchor. Both actual
-world endpoints enter one shared local rotation solve. Intermediate root
-yaw is retained; the existing root journey rules require matching final
-height and physical orientation (unwrapped yaw may make whole turns).
-A traveling loop requires explicit authored `rootMotion`; in-place loops
-have zero world lap. A whole-lap stationary contact cannot remain fixed
-through a nonzero lap displacement: give it a genuine release interval.
-
-The existing plant check still verifies the original operations. The
-contact report's wrapped interval and worst times are unwrapped seconds
-(e.g. 0.7–1.2), and actual marker measurements in the second lap add the
-measured world lap, not a second root application. The periodic boundary
-report separates observed landmarks and contact constraints, measures
-local quaternion closure and finite adjacent-key velocity, and records
-the separate retained scene journey. No inferred gait or stationary foot
-is added. The tool does not solve periodic root travel; author that path.
+1s loop release .2, plant .7→.7–1.2s; alternate or whole lap plant. Anchor recipeWorld first-lap plant (.7), not phase zero/root-relative; start previous anchor minus baked lap translation, end supplied. Shared local world endpoint solve. Root yaw retained, height/physical orientation closes (unwrapped whole turns okay); explicit rootMotion travel else lap0; nonzero displacement impossible whole-lap fixed plant. Original checks retained; wrap/worst unwrapped seconds, second-lap markers add measured lap (not doubled root). Boundary landmarks/contacts/local quaternion closure/adjacent-key secant/retained journey separate. No inferred gait or periodic root fit.
 
 ## Import BVH observations
-
-BVH supplies a source hierarchy and moving positions, not correspondence. Inspect, map explicitly to the target (`rig inspect`), then fit.
 
 ```sh
 globberator motion bvh-inspect performance.bvh
 globberator motion bvh-observations performance.bvh --map map.json --out observations.json
 globberator motion fit RECIPE --observations observations.json --out fitted
 ```
-
-Inspection lists numbered nodes (including End Sites), names, parents, rest
-offsets in **unknown source units**, actual ordered channels, frame count and
-frame time. Sample span is (frames−1) × frame time, not frames × frame time.
-BVH does not declare units or axis conventions; find these out from the
-capture source, rather than assuming centimetres or a particular up axis.
-Joint and explicit End Site labels are bounded to 1024 bytes.
-
-Example mapping (adapt source IDs, axes, units and target names):
+Inspection numeric nodes incl End Sites, names/parents/rest offsets **unknown source units**, channel order, frames/time, span=(frames−1)×step. BVH declares neither units nor axes; source convention required. Labels ≤1024 bytes.
 
 ```json
-{
-  "source":{
-    "metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right",
-    "frame":"world","targetOriginM":[0,0,0]
-  },
-  "positionChannels":"relative",
-  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
-  "landmarks":{
-    "wrist":{"joint":7,"bone":"wrist"},
-    "tip":{"joint":8,"bone":"wrist","offsetM":[0.03,0,0]}
-  },
-  "frames":[0,60],"every":2
-}
+{"source":{"metersPerUnit":0.01,"up":"+Y","forward":"+Z","handedness":"right","frame":"world","targetOriginM":[0,0,0]},
+ "positionChannels":"relative","clip":"gesture","length":1,
+ "rotations":["shoulder","elbow"],"rootTranslation":true,
+ "landmarks":{"wrist":{"joint":7,"bone":"wrist"},"tip":{"joint":8,"bone":"wrist","offsetM":[0.03,0,0]}},
+ "frames":[0,60],"every":2}
 ```
-
-Use signed axes (+X, -X, +Y, -Y, +Z, -Z), orthogonal up and forward;
-handedness is `right` or `left` (including the corresponding rotation
-sign convention). The adapter performs the source's ordered intrinsic Euler
-and translation transforms, including non-root translations, then converts
-positions to the fitter's right-handed +Y up, +Z forward metre frame.
-Declare `positionChannels:"relative"` if the declared position values
-are offsets from rest, or `"absolute"` if they already include the joint
-OFFSET (as in the [Blender 4.5 BVH exporter](https://github.com/blender/blender/blob/v4.5.0/scripts/addons_core/io_anim_bvh/export_bvh.py)).
-For absolute values the corresponding OFFSET component is subtracted before
-applying each position channel in its declared order, preserving any
-untranslated axes. If any translated joint has a nonzero OFFSET, a
-convention is required; zero-offset translated joints make the two
-conventions equivalent. Inspection lists the first-frame channel values
-and channel-minus-offset evidence; a moving first frame is not proof of a
-convention. No automatic interpretation.
-Use inspected numeric joint/End Site IDs, even with duplicate names. `offsetM` is a target bind offset; source Euler angles are not copied.
-
-`world` retains the source's absolute translation and root travel;
-`targetOriginM` is an optional additive metre offset (default zero) for
-explicit alignment to the target's recipeWorld coordinates before the
-automatic floor lift. `rootRelative` removes the source root's translation
-each frame, **not its rotation**, before that same additive offset. Select
-`rootTranslation:false` with rootRelative; align target origin explicitly.
-It does not silently infer target rest height, scale, or initial pose.
-
-`frames` is an optional inclusive zero-based start/end (default all), at
-least two frames. `every` defaults to 1 and selects every Nth frame,
-always including the end, without estimating intervening source motion.
-The fitter accepts at most 128 samples and 32 landmarks; mapped position and
-target offset components must be finite, within ±10000 metres. Start is time zero;
-target `length` must match the selected sample span, allowing only a small
-clock-precision tolerance (1% of the raw frame step or justified accumulated
-printed-clock rounding, at most 10% of a raw step). Within tolerance only
-the final target time is snapped to length; the original source times and
-snap adjustment are reported. Otherwise require explicit `retime:true`,
-which scales all selected times to that length. Optional
-`iterations` and `huberM` pass through to the fitter. Capture and map are
-read-only and the adapter writes a new ordinary 3D observation JSON.
-Report includes selected frames and source root displacement.
-The canonical fitter retains the direct-rest, joint-limit, periodic and explicit contact scopes above (not automatic root yaw, contacts or correspondence). Residuals may reflect different proportions or unreachable targets.
+Orthogonal signed axes (+X,-X,+Y,-Y,+Z,-Z); right/left handedness incl rotation sign. Ordered intrinsic Euler/translation incl non-root, convert to right-handed +Y up/+Z forward metres. positionChannels:"relative" offsets from rest; "absolute" includes joint OFFSET ([Blender 4.5 exporter](https://github.com/blender/blender/blob/v4.5.0/scripts/addons_core/io_anim_bvh/export_bvh.py)); subtract matching OFFSET component before each ordered channel, preserve untranslated axes. Convention required if translated joint OFFSET nonzero, else equivalent. Inspection first-frame values and channel-minus-offset evidence, not proof. Numeric joint/End Site IDs incl duplicates; offsetM target bind, no source rotation copying.
+world retains absolute translation/travel; targetOriginM additive m default0 before floor lift. rootRelative removes source root translation **not its rotation**, then offset; rootTranslation:false; no inferred rest height/scale/initial pose.
+frames inclusive zero-based [start,end] default all ≥2; every default1 selects stride incl end (no interpolation). ≤128 samples/32 landmarks; finite mapped point/target offset ±10000m components. Target starts0, length must match sample span (1% raw step or justified accumulated printed rounding ≤10% step); snap final only and report original times/adjustment. Otherwise retime:true scales all times. iterations/huberM pass through. Read-only input, new ordinary 3D obs JSON; report frames/root displacement. Shared fit scopes, no automatic yaw/contact/correspondence.
 
 ## Import C3D markers
 
@@ -389,73 +93,18 @@ The canonical fitter retains the direct-rest, joint-limit, periodic and explicit
 globberator motion c3d-inspect markers.c3d
 globberator motion c3d-observations markers.c3d --map map.json --out observations.json
 ```
-Then fit the observation file as in [BVH](#import-bvh-observations).
-
-The native reader supports Intel/IEEE little-endian C3D marker
-records (positive scale: signed 16-bit coordinates; negative scale: already
-scaled 32-bit floats). It verifies the header, typed point parameters and
-interleaved analog stride. It does not decode the analog signals, force
-plates, events or vendor long-frame extensions. DEC/VAX, SGI/MIPS and
-segmented label layouts that would require guessing marker identity are
-unsupported. Declared nonposition data (angles, forces, moments, powers,
-scalars or unknown type-group labels) is reported as unsupported and cannot
-be mapped as marker coordinates; other positional markers in a mixed file
-remain available. A declared type group without its label parameter is
-refused rather than guessing which points are positions. No extra runtime dependency; source files are limited to 64 MiB.
-
-Inspection reports the actual `POINT:LABELS`, `POINT:UNITS`, sample rate,
-sample span, storage and per-marker valid/missing counts and residual ranges.
-The raw header's original frame range is provenance only. Stored frame count
-comes from `POINT:FRAMES` (integer or integral float), and the clock from
-`POINT:RATE` including fractional rates. Stored sample numbers are 1..N;
-the mapping uses zero-based stored indices, **not raw video frame numbers**.
-
-Example (replace marker IDs and bone names from inspection, set actual source
-convention and length from the selected sample span):
+Then fit as [BVH](#import-bvh-observations). Intel/IEEE little-endian C3D, positive scale signed int16 coordinates; negative already-scaled float32. Validates header/typed point params/interleaved analog stride. No analog/force plate/event/vendor long-frame, DEC/VAX, SGI/MIPS or ambiguous segmented labels. Nonposition groups (angles/forces/moments/powers/scalars/unknown label type) unsupported; mixed positional markers usable; type groups lacking label params refused. No runtime dependency; ≤64MiB.
+Inspection POINT:LABELS, POINT:UNITS, rate/span/storage/per-marker valid/missing/residual ranges. Header original range provenance only. Stored count from POINT:FRAMES int/integral float, clock POINT:RATE incl fractional. Stored samples 1..N; map zero-based stored indices **not raw video frame numbers**.
 
 ```json
-{
-  "source":{
-    "metersPerUnit":0.001,"up":"+Z","forward":"+Y","handedness":"right",
-    "frame":"world","targetOriginM":[0,0,0]
-  },
-  "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
-  "landmarks":{
-    "wrist":{"marker":7,"bone":"wrist"},
-    "outer":{"marker":8,"bone":"wrist","offsetM":[0.03,0,0]}
-  },
-  "frames":[0,60],"every":2
-}
+{"source":{"metersPerUnit":0.001,"up":"+Z","forward":"+Y","handedness":"right","frame":"world","targetOriginM":[0,0,0]},
+ "clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+ "landmarks":{"wrist":{"marker":7,"bone":"wrist"},"outer":{"marker":8,"bone":"wrist","offsetM":[0.03,0,0]}},
+ "frames":[0,60],"every":2}
 ```
-
-Use actual marker IDs even if labels repeat. Signed axes and handedness must
-be declared, never inferred. A recognized file unit (mm, cm, m, etc.) must
-agree with the explicitly supplied metres-per-unit conversion; unknown unit
-text is still reported and needs an explicit conversion. `targetOriginM`
-is an additive world alignment before the recipe's automatic floor lift.
-C3D markers do not define a source root or its orientation, so only
-`frame:"world"` is supported; `rootTranslation` chooses a **target fitter**
-control, not an inferred source-root track. No inferred correspondence.
-
-Frame selection, stride, length/retime and sample limits are as for [BVH](#import-bvh-observations). The report also gives original stored times and raw header range, not a per-sample raw-video frame mapping. No interpolation or gap filling.
-
-An invalid packed residual word leaves the observation `null`. A valid
-packed word with IEEE NaN coordinates is also missing; inspection and
-mapping count packed-word and NaN missingness separately. Infinity with a
-valid packed word is malformed and refused. Zero residual with finite
-coordinates is a valid (possibly processed) point. Valid markers receive
-confidence 1, not an inferred probability from residual or camera mask.
-Residual magnitudes in file units use the low unsigned byte times
-`abs(POINT:SCALE)`; the full signed packed word determines missingness.
-The selected marker report includes coverage and residual ranges in source
-units and metres. Missing or uncertain motion remains a fitter limitation.
-The adapter writes observations without changing inputs.
-
-Format details: [C3D parameter section](https://www.c3d.org/HTML/Documents/theparametersection.htm),
-[header](https://www.c3d.org/HTML/Documents/theheadersection.htm),
-[integer point records](https://www.c3d.org/HTML/Documents/notesforprogrammersinteger3ddata.htm),
-[floating point records](https://www.c3d.org/HTML/Documents/notesforprogrammersfloatingpoint3ddata1.htm),
-and [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).
+Marker IDs incl duplicate labels; signed axes/handedness explicit. Recognized POINT:UNITS must match conversion; unknown reported, explicit conversion. targetOriginM additive before lift. Only frame:"world" (no source root), rootTranslation target control only. No inferred correspondence. [BVH](#import-bvh-observations) frame selection/stride/retime/length/bounds. Report stored times/header range, no mapping to raw video frames; no interpolation/gap-fill.
+Invalid packed residual word = null; valid packed word + IEEE NaN missing, counts separately; infinity with valid word refused. Zero residual finite valid. Confidence1, not residual/camera-mask probability. Residual low unsigned byte × abs(POINT:SCALE), full signed packed word missingness. Report selected coverage/residual range source units/metres. Read-only input.
+[Format](https://www.c3d.org/HTML/Documents/theparametersection.htm), [header](https://www.c3d.org/HTML/Documents/theheadersection.htm), [int points](https://www.c3d.org/HTML/Documents/notesforprogrammersinteger3ddata.htm), [float points](https://www.c3d.org/HTML/Documents/notesforprogrammersfloatingpoint3ddata1.htm), [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).
 
 ## Import animated GLB pivots
 
@@ -463,77 +112,15 @@ and [POINT:FRAMES](https://www.c3d.org/HTML/Documents/pointframes1.htm).
 globberator motion glb-capture-inspect source.glb
 globberator motion glb-observations source.glb --map map.json --out observations.json
 ```
-Then fit the observation file as in [BVH](#import-bvh-observations).
-
-This optional adapter samples the existing GLB animation/world-transform
-evaluator without loading a renderable scene. Inspection lists **original
-zero-based node IDs**, optional names (not unique), parent IDs, skin
-membership and indexed source clips. Key spans come from actual sampler
-input values, not guessed frame rates or accessor min/max metadata.
-Inspection marks unsupported clips with their reason; conversion validates
-the explicitly selected one independently.
-
-Example mapping (replace IDs, clip names and source times from inspection):
+Then fit as [BVH](#import-bvh-observations). Existing animation/world evaluator, no renderable scene. Inspection original zero-based node IDs, optional duplicate/absent names, parent/skin membership, indexed clips, actual sampler key span (not FPS/accessor min/max); unsupported reasons, selected conversion independently validates.
 
 ```json
-{
-  "source":{
-    "metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right",
-    "frame":"world","targetOriginM":[0,0,0]
-  },
-  "animation":0,"clip":"gesture","length":1,
-  "rotations":["shoulder","elbow"],"rootTranslation":true,
-  "landmarks":{
-    "tip":{"node":7,"bone":"wrist"},
-    "center":{"node":8,"bone":"chest"}
-  },
-  "sourceInterval":[2,3],"sourceTimes":[2,2.25,2.5,3]
-}
+{"source":{"metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right","frame":"world","targetOriginM":[0,0,0]},
+ "animation":0,"clip":"gesture","length":1,"rotations":["shoulder","elbow"],"rootTranslation":true,
+ "landmarks":{"tip":{"node":7,"bone":"wrist"},"center":{"node":8,"bone":"chest"}},
+ "sourceInterval":[2,3],"sourceTimes":[2,2.25,2.5,3]}
 ```
-
-Use index identity for both source animations and nodes, including duplicate
-or absent names. Source GLB world positions are already **metres**; declare
-`metersPerUnit:1` and do not multiply a Globberator export's world positions
-by its design scale again. Use [explicit source alignment](#import-bvh-observations). Only `frame:"world"` is supported: source root and ancestor translations remain in the world observations. No inferred root, anatomy or correspondence. A source point is a node's
-world **pivot**, not a skinned vertex; optional `offsetM` is the existing
-target bone bind offset.
-
-By default select the union of the actual channel key times, including the
-earliest key and latest key (even if the first time is not zero). Optional
-`sourceInterval` trims within those bounds; its endpoints are included.
-`every` selects every Nth union key, always including the final endpoint.
-Alternatively give explicit increasing absolute `sourceTimes` including
-both selected endpoints, without stride. Use those to observe between keys.
-At most 128 samples and 32 landmarks; excessive key unions require
-explicit times, trim, or stride rather than silently downsampling. The
-target interval begins at zero and preserves the selected source span
-unless `retime:true` explicitly rescales times to target `length`.
-As with the frame-based formats, a small source-clock precision mismatch
-may snap only the final target time (bounded by 10% of the smallest relevant
-raw/sample interval); actual source times and the adjustment are reported.
-There is no hidden loop or inserted zero-time prefix. The report preserves
-source interval, actual source times, and chosen animation/node IDs.
-
-Supported source subset: embedded glTF 2.0 GLB, finite static TRS/affine
-matrix, single-parent acyclic node hierarchy, and ordinary FLOAT dense
-contiguous LINEAR, STEP and CUBICSPLINE animation samplers with valid finite
-strictly increasing nonnegative input times and output shapes. Static matrix
-parents and animated scales are supported; animated matrix nodes, sparse or
-strided animation accessors, external buffers, compression and unsupported
-transform/animation extensions are refused. File size (64 MiB), JSON size,
-node depth/count, key/value counts and selected sampling work are bounded.
-Geometry and textures are not decoded. Morph weight channels have their
-counts/values checked but are ignored when computing node pivots; this does
-not capture surface or morph motion. A zero or non-finite evaluated cubic
-rotation at a requested sample is refused, not silently replaced by an
-identity rotation; this is sampled validation, not proof of the entire
-continuous clip. The [shared fitting limits](#shared-fitting-behavior) apply. Inspect the actual candidate motion.
-
-See [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
-for standard node transforms and sampler conventions.
-
-
-To inspect saved calibrated image points on the actual source PNG, see
-[reference overlay](rig-fit.md#review-on-the-reference-image). It uses the
-recorded camera and exact measured time without re-fitting; it is optional
-and does not validate depth, skin or natural movement.
+Index identity animation/node. GLB world **metres**, metersPerUnit:1; no design-scale multiplication. [Explicit alignment](#import-bvh-observations), `frame:"world"` only (keep ancestors/root), no inferred root/anatomy/correspondence. Node world pivot not skinned vertex; offsetM target bind.
+Default union actual channel times incl earliest/latest even first nonzero; `sourceInterval` trims within bounds including endpoints; `every` selects stride including end OR increasing absolute `sourceTimes` including both bounds (intermediate samples allowed). ≤128 samples/32 landmarks; excessive union needs explicit selection, never silent downsample. Target starts0 preserves span unless retime:true scales to length. Clock mismatch snap final only ≤10% smallest relevant raw/sample interval, report actual times/adjustment, interval/animation/node IDs. No hidden looping/zero prefix.
+Embedded glTF2 GLB; finite static TRS/affine matrix, acyclic single-parent nodes, dense contiguous FLOAT LINEAR/STEP/CUBICSPLINE finite nonnegative strictly increasing input/valid output shapes. Static matrix parents/animated scales allowed. Refuse animated matrix nodes, sparse/strided animation, external buffers, compression/unsupported transform-animation extensions. Bounds 64MiB file, JSON/nodes/depth/key-value/sampling work. Geometry/textures not decoded. Morph weights validated counts/values but ignored for pivots, not surface capture. Zero/nonfinite evaluated cubic rotation at requested sample refused, not identity (not continuous validation). [Shared fit limits](#shared-fitting-behavior).
+[glTF2 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html). [Reference overlay](rig-fit.md#review-on-the-reference-image) saved calibrated points on PNG at recorded camera/time, no refit/depth/skin validation.

@@ -1,41 +1,16 @@
 # Optimize a rig while preserving the rest mesh
 
-Use this when the silhouette already matches the project standard but skin
-folds, stretches, or loses volume around a joint. Work in a new output
-directory. The command needs no animation clips.
-
-```sh
-globberator rig optimize work/recipe.json --preserve-shape --out work/rig-1 --joints fore_upper_L --rounds 1
-```
-
-This optional search takes minutes rather than seconds; for one pose use [rig pose](rig-pose.md). Declared [anatomy checks](anatomy.md) constrain trials. `--preserve-shape` is always on. Select swept bone names from `rom`. The optimizer includes matching `_L` and
-`_R` joints together and mirrors the displacement across X. Omit `--joints`
-to start with the joint with the highest measured cost and its mirror.
-
-It tries two strengths of `skin.diffusion`, then small moves of the pivot along each axis, halved in
-each of 1 to 4 `--rounds`. It changes only `skin.diffusion` and `rig.pivots`, never the shape.
+`globberator rig optimize RECIPE --preserve-shape --out DIR --joints fore_upper_L --rounds 1` (minutes; quick [pose](rig-pose.md)). Shape preservation always on, [anatomy checks](anatomy.md) constrain trials; rom names/default highest cost, paired _L/_R together/X mirrored. Two skin.diffusion strengths then axis pivot moves halved each round (1–4); no shape changes.
 
 ## Read the results
 
-The report records the worst value of each measurement across positive and
-negative bend, side bend and twist poses.
+Worst ±bend/side/twist metrics:
 
-| Field | Measurement |
-| --- | --- |
-| `volume` | Absolute volume change divided by the volume of the smaller side of the joint |
-| `fold` | Area fraction of blended triangles whose normals reverse relative to the expected rotation |
-| `stretch` | Area-weighted root mean square of relative edge-length changes across the blend |
+| Field | Metric |
+|---|---|
+| volume | Absolute volume change / smaller joint-side volume |
+| fold | Area fraction blended triangles reversing normals vs expected rotation |
+| stretch | Area-weighted RMS relative edge-length change across blend |
 
-A lower sum of `volume + 3 × fold + stretch` wins. The joints beside it may not get noticeably worse.
-If nothing helps, `changed` is false and you keep what you had.
-
-- `candidate.json` holds the editable recipe.
-- `rig-optimization.json` records the trial history, measurements before and
-  after the rebuild, and the paths to the renders.
-- `comparison.png` previews the first joint. Each entry in `strips` shows all
-  six poses at the same camera and original rotations, before above and after
-  below.
-
-Check the strips against your project standard. Review affected clips, contacts and exported LODs as appropriate. Preserving
-the rest mesh does not guarantee good motion, valid contacts or a better
-silhouette under load.
+Minimize volume+3×fold+stretch; adjacent joints mustn't noticeably worsen. `changed:false` no improvement.
+`candidate.json` recipe; `rig-optimization.json` trials/before/after rebuild metrics/render paths; `comparison.png` first joint, `strips` six poses same camera/rotations, before above. Does not measure clips/contacts/posed silhouette.

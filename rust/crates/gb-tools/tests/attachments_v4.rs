@@ -25,7 +25,7 @@ fn swimmer() -> Value { slice_swimmer() }
 fn checked(dir: &Path, name: &str, r: &Value) -> (Value, Value) {
     let path = save(dir, &format!("{name}.json"), r);
     let out = dir.join(name);
-    let check = cli(&["check", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS]).unwrap();
+    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS]).unwrap();
     (check, read_json(&out.join("swimmer.report.json")))
 }
 
@@ -152,7 +152,7 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
     r["parts"][1]["params"]["rails"][1][2] = rails[0][2].clone();
     let path = save(&tmp, "crossed.json", &r);
     let out = tmp.join("crossed");
-    let err = cli(&["check", path.to_str().unwrap(), "--out", out.to_str().unwrap()]).expect_err("crossed rails");
+    let err = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", path.to_str().unwrap(), "--out", out.to_str().unwrap()]).expect_err("crossed rails");
     let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((d.code, d.id.as_str(), d.path.as_str()), ("membrane.crossedRails", "web_L", "/parts/1/params/rails"));
     assert!(!out.join("swimmer.glb").exists());

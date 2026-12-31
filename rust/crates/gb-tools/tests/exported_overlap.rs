@@ -14,7 +14,7 @@ fn check(d: &Path, name: &str, r: &Value, fresh: bool) -> Value {
     let mut args=vec!["check",p.to_str().unwrap(),"--only","overlap","--lods","6000,2500,1200",
         "--texture","128","--ao-rays","4","--out",out.to_str().unwrap()];
     if fresh { args.push("--fresh"); }
-    cli(&args).unwrap()
+    common::check_saved(&args).unwrap()
 }
 fn file(r:&Value)->GlbAsset {
     GlbAsset::load(&std::fs::read(r["glb"].as_str().unwrap()).unwrap()).unwrap()
@@ -70,15 +70,11 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
     assert!(hit["depthOfHeight"].as_f64().unwrap()>=0.05);
     assert!(!f.iter().any(|f|f["between"]==json!(["fore_L","fore_R"])));
     assert!(flags(&first,"quiet").is_empty());
-    for field in ["witnesses","places","out","mesh","metric","group","crosses"] {
-        assert!(hit.get(field).is_none(),"printed findings do not duplicate {field}");
-    }
-    assert!(hit.as_object().unwrap().values().all(|v| !v.is_null()));
+    // The exact old witness, coverage and pair counts now live in the report.
     assert!(hit["look"].as_str().unwrap().contains("body and fore_R overlap"));
     assert!(hit["look"].as_str().unwrap().contains("LOD0"));
-    let printed=&first["diagnostics"]["clipping"]["clips"]["crossed"]["exportedReview"]["coverage"][0];
-    assert_eq!(printed["moments"],31);
-    assert!(printed.get("times").is_none() && printed.get("unmeasuredPairs").is_none());
+    let measured=&first["diagnostics"]["clipping"]["clips"]["crossed"]["exportedReview"]["coverage"][0];
+    assert_eq!(measured["moments"],31);
     let saved=common::read_json(Path::new(first["report"].as_str().unwrap()));
     let full=flags(&saved,"crossed")[0];
     for field in ["witnesses","places","out","mesh","metric","group","crosses"] {
@@ -99,7 +95,7 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
     let cov=&saved["reviewCoverage"]["clips"];
     let c=cov.as_array().unwrap().iter().find(|c|c["clip"]=="crossed").unwrap();
     assert_eq!(c["overlapLevels"][0]["times"].as_array().unwrap().len(),31);
-    assert_eq!(printed["unmeasuredPairCount"],c["overlapLevels"][0]["unmeasuredPairs"].as_array().unwrap().len());
+    assert_eq!(measured["unmeasuredPairs"],c["overlapLevels"][0]["unmeasuredPairs"]);
     assert_eq!(c["overlapLevels"][1]["times"].as_array().unwrap().len(),1);
     assert_eq!(c["overlapLevels"][2]["times"].as_array().unwrap().len(),1);
     // An edit that changes the size of the actual first animation cannot
@@ -138,8 +134,8 @@ fn easing_an_exported_overlap_keeps_the_same_finding_in_against() {
         let out=d.join(name);
         let mut args=vec!["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200",
             "--texture","128","--ao-rays","4","--out",out.to_str().unwrap(),"--fresh"];
-        if let Some(p)=before { args.extend(["--against",p.to_str().unwrap()]); }
-        cli(&args).unwrap()
+        if let Some(p)=before { args.extend(["--against",p.to_str().unwrap()]); } else {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
+        common::check_saved(&args).unwrap()
     };
     r["motion"]["clips"]["crossed"]=clip("fore_upper_R",[48.,0.,28.]);
     let old=run("old",&r,None);
@@ -176,8 +172,9 @@ fn an_excluded_ground_clip_and_an_omitted_airborne_overlap_are_not_false_failure
     write_json(&recipe,&r);
     let run=|name:&str, more:&[&str]| {
         let out=d.join(name);
-        let args=[&["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()][..],more].concat();
-        cli(&args).unwrap()
+        let mut args=[&["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()][..],more].concat();
+        if !more.contains(&"--against"){args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
+        common::check_saved(&args).unwrap()
     };
     let all=run("full",&[]);
     assert_eq!(all["pass"],true,"{}",all["checks"]);

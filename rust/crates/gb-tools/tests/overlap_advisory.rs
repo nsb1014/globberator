@@ -92,12 +92,13 @@ fn sub_voxel_clipping_is_reported_once_per_pair() {
         assert_eq!(worst["crosses"],true);
         assert!((0.005..0.025).contains(&worst["depthM"].as_f64().unwrap()),"{worst}");
         assert_eq!(events.len(),1,"{events:?}");
-        assert_eq!(report["diagnostics"]["clipping"]["clips"]["press"]["eventCount"],1);
-        assert!(report["diagnostics"]["clipping"]["clips"]["press"].get("events").is_none());
+        // The event count above is measured from the saved exact rows.
+        // The concise reply must not repeat the diagnostics object.
+        assert!(report.get("diagnostics").is_none());
         let e=&events[0];
         assert_eq!(e["between"],json!(["left","right"]));
         assert!(e["depth"].as_f64().unwrap()>0.&&e["depth"].as_f64().unwrap()<0.025,"{e}");
-        let flag=report["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
+        let flag=saved["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
         assert_eq!(flag["blocking"],false);
         assert!(e["affectedSurfaceShare"].as_f64().unwrap()>0.);
         let broad=e["broadSampleSeconds"].as_f64().unwrap()>=0.1 && e["broadSampleShare"].as_f64().unwrap()>=0.1;
@@ -124,7 +125,7 @@ fn a_fold_declaration_cannot_excuse_real_sub_voxel_clipping() {
     let events=saved["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
     assert_eq!(events.len(),1,"{events:?}");
     assert!(events[0].get("declaration").is_none(),"{events:?}");
-    let flag=report["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
+    let flag=saved["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
     assert_eq!(flag["severity"],"warning");
     assert_eq!(flag["blocking"],false);
 }

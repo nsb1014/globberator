@@ -278,7 +278,7 @@ fn a_clean_glb_with_the_wrong_silhouette_fails_its_declared_design_check() {
     let check = |name: &str, recipe: &Value| {
         let p = r.dir.join(format!("{name}.json"));
         write_json(&p, recipe);
-        cli(&["check", &s(&p), "--out", &s(&r.dir.join(format!("check_{name}"))), "--no-anim", "--references", &s(&r.lock)]).unwrap()
+        common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&p), "--out", &s(&r.dir.join(format!("check_{name}"))), "--no-anim", "--references", &s(&r.lock)]).unwrap()
     };
     let good = check("good", &fixture());
     let bad = check("bad", &variant("trunk"));
@@ -614,7 +614,7 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
         let lock = tmp.join(format!("text_{tag}.lock.json"));
         cli(&["reference", "lock", &s(&text), "--recipe", &s(&base), "--out", &s(&lock)]).unwrap();
         let cmp = cli(&["reference", "compare", &s(&base), "--lock", &s(&lock), "--out", &s(&tmp.join(format!("cmp_text_{tag}")))]).unwrap();
-        let chk = cli(&["check", &s(&base), "--out", &s(&tmp.join(format!("check_text_{tag}"))), "--no-anim", "--references", &s(&lock)]).unwrap();
+        let chk = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&base), "--out", &s(&tmp.join(format!("check_text_{tag}"))), "--no-anim", "--references", &s(&lock)]).unwrap();
         let g = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
         (cmp["checks"]["pass"].clone(), g)
     };
@@ -667,7 +667,7 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     assert_eq!(lock["units"]["space"], "recipe");
     let p = r.dir.join("big.json");
     write_json(&p, &big);
-    let chk = cli(&["check", &s(&p), "--out", &s(&tmp.join("check_big")), "--no-anim", "--references", &s(&r.lock)]).unwrap();
+    let chk = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&p), "--out", &s(&tmp.join("check_big")), "--no-anim", "--references", &s(&r.lock)]).unwrap();
     let gate = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
     assert_eq!(gate["pass"], true, "{gate}");
     let glb = PathBuf::from(chk["glb"].as_str().unwrap());

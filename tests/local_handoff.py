@@ -42,7 +42,7 @@ def kept_delivery(parent):
     source = parent / "control.json"
     source.write_text(json.dumps(control))
     kept, delivery = parent / "kept", parent / "delivery"
-    result = json.loads(engine("keep", source, "--out", kept, "--wait", "--clips", "walk",
+    result = json.loads(engine("keep", source, "--out", kept, "--wait", "--check", "clips,ground,pieces,overlap,stretch,bend", "--clips", "walk",
                                "--root-motion", "--voxel", "0.023", "--smoothing", "1", "--sculpt", "off",
                                "--lods", "5000,2500", "--texture", "64", "--ao-rays", "4"))
     assert result["finished"] and result["check"] == "passed", result

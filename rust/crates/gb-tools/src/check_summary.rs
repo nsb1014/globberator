@@ -19,7 +19,15 @@ fn place(r: &Value) -> String {
     if !nested.is_empty(){if !s.is_empty(){s.push_str(", ");}s.push_str(&nested);}
     let affected=j::arr(r,"affectedChains");
     if !affected.is_empty(){
-        let names=affected.iter().map(|a|a["chain"].as_str().unwrap_or("unknown ownership")).collect::<Vec<_>>();
+        // Keep one exact worst witness per affected chain. Do not truncate
+        // later chain measurements at the generic howBad text limit.
+        let names=affected.iter().map(|a|{
+            let mut label=a["chain"].as_str().unwrap_or("unknown ownership").to_owned();
+            if a["depth"].is_number(){label.push_str(&format!(": {} m",text(&a["depth"])));}
+            if a["worstKey"].is_number(){label.push_str(&format!(" at key {} s",text(&a["worstKey"])));}
+            else if a["worstTime"].is_number(){label.push_str(&format!(" at {} s",text(&a["worstTime"])));}
+            label
+        }).collect::<Vec<_>>();
         if !s.is_empty(){s.push_str(", ");}
         s.push_str(&format!("affected chains {}",names.join(", ")));
     }
@@ -315,6 +323,24 @@ mod tests {
         assert_eq!(j::arr(&r,"flags").len(),60);
         assert_eq!(r["diagnostics"]["clipping"]["clips"]["walk"]["events"],r["flags"]);
         assert!(rows.iter().all(|r|["what","where","howBad","fix"].iter().all(|k|r[*k].as_str().is_some_and(|s|!s.is_empty()))));
+    }
+    #[test]
+    fn floor_chain_witnesses_keep_their_individual_depth_and_time() {
+        let mut hit=json!({"kind":"keyPenetration","clip":"walk","chain":"left","depth":0.0255,
+            "depthUnits":"m","worstKey":0.4,"affectedChains":[
+                {"chain":"left","depth":0.0255,"worstKey":0.4,"keys":3},
+                {"chain":"right","depth":0.0113,"worstKey":0.6,"keys":2},
+                {"chain":null,"depth":0.001,"worstKey":0.2,"keys":1}]});
+        let old=hit.clone();
+        let location=place(&hit);
+        assert!(location.contains("left: 0.0255 m at key 0.4 s"));
+        assert!(location.contains("right: 0.0113 m at key 0.6 s"));
+        assert!(location.contains("unknown ownership: 0.001 m at key 0.2 s"));
+        assert!(!location.contains("keys"));
+        assert_eq!(hit,old);
+        hit["kind"]=json!("betweenKeyCrossing");
+        hit["affectedChains"]=json!([{"chain":"right","depth":0.014,"worstTime":0.55,"samples":1}]);
+        assert!(place(&hit).contains("right: 0.014 m at 0.55 s"));
     }
     #[test]
     fn actual_ground_failure_and_unmeasured_support_are_both_visible() {

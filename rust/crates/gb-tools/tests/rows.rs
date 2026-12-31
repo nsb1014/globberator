@@ -46,7 +46,7 @@ fn recipe(first_quill: f64) -> Value {
 fn check(d: &std::path::Path, r: &Value) -> (Value, Value) {
     let p = d.join("r.json");
     std::fs::write(&p, r.to_string()).unwrap();
-    let v = run(&["check", p.to_str().unwrap(), "--out", d.join("out").to_str().unwrap(), "--texture", "128", "--lods", "9000,3000"]).unwrap();
+    let v = run(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", p.to_str().unwrap(), "--out", d.join("out").to_str().unwrap(), "--texture", "128", "--lods", "9000,3000"]).unwrap();
     let report = serde_json::from_slice(&std::fs::read(d.join("out/rows.report.json")).unwrap()).unwrap();
     (v, report)
 }

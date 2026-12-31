@@ -51,7 +51,7 @@ fn no_misses(r: &Value) {
 fn check_foot_targets(path: &Path, r: &Value) {
     let c=&r["motion"]["clips"]["walk"];
     let keys=glb_clip_times(path,"walk");
-    assert_eq!(keys.len(),36); // round(1.16 s * 30 fps) + initial pose
+    assert_eq!(keys.len(),65); // minimum 64 intervals for looping sliding holds
     let lap=vec(&c["rootMotion"].as_array().unwrap().last().unwrap().as_array().unwrap()[1..]);
     let ops=c["ops"].as_array().unwrap();
     let mut ts=keys.clone();
@@ -95,21 +95,37 @@ fn check_foot_targets(path: &Path, r: &Value) {
     assert!(meshes.iter().all(|n|n["skin"]==meshes[0]["skin"]));
 }
 
+/// The reviewer's fast four-leg case is the exact same geometry and paths
+/// with every time scaled by 0.45 (1.16 s -> 0.522 s).
+fn fast(mut r: Value) -> Value {
+    let c=&mut r["motion"]["clips"]["walk"];
+    let time=|v:&mut Value| { *v=json!(v.as_f64().unwrap()*0.45); };
+    time(&mut c["length"]);
+    for row in c["rootMotion"].as_array_mut().unwrap() { time(&mut row[0]); }
+    for track in c["tracks"].as_object_mut().unwrap().values_mut() {
+        for row in track["keys"].as_array_mut().unwrap() { time(&mut row[0]); }
+    }
+    for op in c["ops"].as_array_mut().unwrap() {
+        time(&mut op["end"]);
+        for row in op["at"].as_array_mut().unwrap() { time(&mut row[0]); }
+    }
+    r
+}
+
 #[test]
 fn crossing_scene_holds_follow_the_path_without_stopping_at_the_loop() {
     let dir=scratch("hold-loop-cross");
     for (name,moving) in [("four_cross",vec!["fore_end_L"]),
+                         ("four_fast",vec!["fore_end_L"]),
                          ("six_cross",vec!["fore_end_L","mid_end_R","hind_end_L"])] {
-        let r=recipe(name);
-        let (old,old_report)=build(&dir,&format!("{name}_old"),&explicit(&r));
+        let r=if name=="four_fast" { fast(recipe("four_cross")) } else { recipe(name) };
+        let (old,_)=build(&dir,&format!("{name}_old"),&explicit(&r));
         let (new,report)=build(&dir,name,&r);
         no_misses(&report);
         check_foot_targets(&new,&r);
-        if name=="four_cross" {
-            // The exact reviewer repro used to miss the crossing fore_L by 8.461 mm.
-            let err=old_report["missedHolds"].as_array().unwrap().iter().find(|x|x["id"]=="fore_L").unwrap();
-            assert!(err["maxError"].as_f64().unwrap()>0.007,"{err}");
-        }
+        // Explicit endpoint ease also gets the denser sampling. Compare
+        // endpoint behavior at the same keys, not against the old 36-key file.
+        assert_eq!(glb_clip_times(&old,"walk"),glb_clip_times(&new,"walk"));
         for n in moving {
             let (a,b)=seam_velocity(&new,n);
             let (oa,ob)=seam_velocity(&old,n);
@@ -117,8 +133,9 @@ fn crossing_scene_holds_follow_the_path_without_stopping_at_the_loop() {
             // the seam; compare speeds across the adjacent frame intervals.
             // The four-leg repro had a 0.566 m/s speed jump; the six-leg
             // fixture slowed to 0.142 m/s before and after each crossing.
-            assert!((len(a)-len(b)).abs()<0.25,"{n}: {a:?} vs {b:?}");
-            if name=="four_cross" {
+            let cycle_scale=if name=="four_fast" {0.45} else {1.};
+            assert!(cycle_scale*(len(a)-len(b)).abs()<0.25,"{n}: {a:?} vs {b:?}");
+            if name.starts_with("four") {
                 assert!((len(a)-len(b)).abs()<(len(oa)-len(ob)).abs(),"four-leg seam not improved");
             } else {
                 assert!(len(a).min(len(b))>len(oa).max(len(ob))+0.1,"{n} still stops at seam: {a:?} {b:?}");
@@ -128,7 +145,7 @@ fn crossing_scene_holds_follow_the_path_without_stopping_at_the_loop() {
 }
 
 #[test]
-fn planted_and_deliberately_ineligible_holds_keep_the_original_export() {
+fn planted_and_deliberately_ineligible_holds_keep_endpoint_behavior_at_same_density() {
     let dir=scratch("hold-loop-controls");
     let planted=recipe("four_planted");
     let (new,r)=build(&dir,"planted",&planted);
@@ -159,5 +176,39 @@ fn planted_and_deliberately_ineligible_holds_keep_the_original_export() {
         let (new,_)=build(&dir,name,&r);
         let (old,_)=build(&dir,&format!("{name}_old"),&explicit(&r));
         assert!(same_binary(&new,&old),"{name}: ineligible interpolation changed binary output");
+        assert_eq!(glb_clip_times(&new,"walk").len(),if matches!(name,"oneshot"|"constant") {36} else {65});
     }
+}
+
+#[test]
+fn hold_miss_reason_distinguishes_between_frame_error_from_key_reach() {
+    let dir=scratch("hold-between-frames");
+    let mut r=recipe("four_cross");
+    // A raised target halfway between saved keys, with all three saved
+    // targets at the same feasible rest point. No loop sampling floor.
+    r["motion"]=json!({"fps":2,"clips":{"walk":{"from":"rest","ground":false,"length":1,"loop":false,
+        "ops":[{"id":"fore_L","op":"hold","limb":"fore_L","to":"scene","turn":true,"end":1,
+            "at":[[0,0.343,0.0305,0.276],[0.25,0.343,0.0605,0.276],[0.5,0.343,0.0305,0.276],[1,0.343,0.0305,0.276]]}]}}});
+    let (path,report)=build(&dir,"between",&r);
+    let row=&report["missedHolds"][0];
+    assert_eq!(row["code"],"motion.holdOutOfReach"); // preserve payload/code
+    assert!(row["reason"].as_str().unwrap().contains("between them") &&
+        row["reason"].as_str().unwrap().contains("motion.fps"),"{row}");
+    let keys=glb_clip_times(&path,"walk");
+    assert_eq!(keys.len(),3);
+    let rest=[0.343,0.0305,0.276];
+    for &t in &keys {
+        assert!(len(sub(glb_world_at(&path,Some("walk"),t)["fore_end_L"].0,rest))<0.0043);
+    }
+    let raised=[0.343,0.0605,0.276];
+    assert!(len(sub(glb_world_at(&path,Some("walk"),0.25)["fore_end_L"].0,raised))>0.02);
+
+    // A genuinely unreachable target, including at the saved frames, must
+    // not receive the suggestion that denser sampling will solve reach.
+    r["motion"]["clips"]["walk"]["ops"][0]["at"]=json!([3.0,0.05,0.276]);
+    let (path,report)=build(&dir,"reach",&r);
+    let row=&report["missedHolds"][0];
+    assert_eq!(row["code"],"motion.holdOutOfReach");
+    assert!(row["reason"].as_str().unwrap().contains("beyond the limb's reach"),"{row}");
+    assert!(len(sub(glb_world_at(&path,Some("walk"),0.5)["fore_end_L"].0,[3.,0.05,0.276]))>1.);
 }

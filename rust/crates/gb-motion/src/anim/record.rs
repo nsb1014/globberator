@@ -394,7 +394,11 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
 
     if let Some(o) = spec.get("overlay") { an.overlay = Some(parse_tracks(o)); }
     let (length, frames, dt) = if neutral {
-        let frames = ((authored_length * fps).round() as usize).max(2);
+        let sliding = looped && compiled_ops.as_ref().is_some_and(|c| c.ops.iter().any(|o| o.hold.as_ref().is_some_and(|h| h.at.as_ref().is_some_and(|w| w.slides()))));
+        let frames = ((authored_length * fps).round() as usize).max(if sliding { MIN_CYCLE_KEYS } else { 2 });
+        // Account for the floor in the existing authored sample budget.
+        if sliding { ensure!(frames.saturating_mul(rig.names.len()) <= 8_000_000,
+            "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps"); }
         (authored_length, frames, authored_length / frames as f64)
     } else {
         // Only the explicitly compiled support planner can enter this route.
@@ -589,7 +593,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     // estimate of travel; the local hold paths use zero lap displacement.
     if looped {
         if let Some(ops) = &mut compiled_ops {
-            super::hold::prepare_loop_paths(ops, sub(trans[frames][0], trans[0][0]));
+            super::hold::prepare_loop_paths(ops, &an.rig, sub(trans[frames][0], trans[0][0]));
         }
     }
     let felt = an.rig.felt.get(name).map_or(&[][..], |f| f);

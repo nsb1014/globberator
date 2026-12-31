@@ -75,7 +75,10 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
             .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
     }
     crate::pipeline::validate_texture_padding(&o)?;
-    if let Some(r) = a.num("ao-rays")? { o.ao_rays = r as usize; }
+    if let Some(r) = a.num("ao-rays")? {
+        need(r.is_finite() && r >= 1.0, &format!("--ao-rays needs a finite number at least 1, got {r}"))?;
+        o.ao_rays = r as usize;
+    }
     o.sculpt = match a.get("sculpt") {
         None | Some("bounded") => gb_rig::SculptMode::Bounded,
         Some("dense") => gb_rig::SculptMode::Dense,

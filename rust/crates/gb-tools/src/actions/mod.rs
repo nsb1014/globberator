@@ -54,6 +54,7 @@ impl Arg {
     fn value_problem(&self, s: &str) -> Option<&'static str> {
         match self.holds {
             Value_::Number if !s.parse::<f64>().is_ok_and(f64::is_finite) => Some("a number (finite)"),
+            Value_::Number if self.name == "ao-rays" && s.parse::<f64>().is_ok_and(|n| n < 1.0) => Some("a number at least 1"),
             Value_::Index if index_value(s).is_none() => Some("a nonnegative whole number"),
             Value_::IndexOrAll if s != "all" && index_value(s).is_none() => Some("a nonnegative whole number or all"),
             _ => None,
@@ -227,7 +228,7 @@ pub fn usage() -> String {
         out += &format!("\n{title}\n");
         for a in ACTIONS.iter().filter(|a| a.kind == kind) { out += &format!("  {}\n      {}\n", wrap(&a.synopsis(), 2, 8, 118), wrap(a.does, 6, 6, 118)); }
     }
-    out + "\nviews: side front three_quarter top rear head paw paw_side low_side part:UID joint:BONE"
+    out + &format!("\nviews: {} part:UID joint:BONE", gb_render::VIEWS.join(" "))
 }
 
 /// Help for the words after `help`: one action, a command with several, or everything.
@@ -365,6 +366,15 @@ fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
         for s in values {
             if let Some(problem) = x.value_problem(s) {
                 bail!("{}: --{name} needs {problem}, got {s:?}; supply a valid {}", action.name, x.val);
+            }
+            // Check every supplied spelling before loading a recipe/GLB or
+            // starting a renderer. Named close-ups use the same grammar as try.
+            match (action.name, name.as_str()) {
+                ("render", "views") => {
+                    for view in s.split(',').filter(|v| !v.is_empty()) { crate::render::validate_view(view, "render")?; }
+                }
+                ("video", "view") => crate::render::validate_view(s, "video")?,
+                _ => {}
             }
         }
     }

@@ -25,11 +25,7 @@ impl Default for TryArgs {
 impl TryArgs {
     fn validate_views(&self) -> Result<()> {
         anyhow::ensure!(!self.views.is_empty(), "--views needs at least one view");
-        for view in &self.views {
-            let named = ["part:", "joint:"].iter().any(|p| view.strip_prefix(*p).is_some_and(|n| !n.is_empty()));
-            anyhow::ensure!(gb_render::VIEWS.contains(&view.as_str()) || named,
-                "unknown try view {view:?}. Use {}, part:UID or joint:BONE (rear looks from behind)", gb_render::VIEWS.join(", "));
-        }
+        for view in &self.views { crate::render::validate_view(view, "try")?; }
         Ok(())
     }
 }

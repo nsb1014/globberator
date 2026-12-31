@@ -147,7 +147,7 @@ fn put(dir: &Path, key: &str, data: &[u8]) -> io::Result<()> {
 fn status(out: &mut Value, state: &str, reason: &str) { *out=json!({"state":state,"reason":reason}); }
 fn store(dir: &Path,key:&str,data:&[u8],out:&mut Value) {
     let replaced=regular(&dir.join(format!("{key}.bin")));
-    if put(dir,key,data).is_ok() { status(out,"miss",if replaced {"invalid or unreadable entry replaced"} else {"new inputs stored"}); }
+    if put(dir,key,data).is_ok() { status(out,"miss",if replaced {"stored, replacing an existing entry"} else {"new inputs stored"}); }
     else { status(out,"miss","not stored (unavailable, busy, full or entry too large)"); }
 }
 

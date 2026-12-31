@@ -25,7 +25,7 @@ fn same(dir:&Path,a:&Value,b:&Value) {
         assert!(fs::read(p(a)).unwrap()==fs::read(p(b)).unwrap(),"{file} differs");
     }
 }
-fn state(report:&Value,stage:&str)->String {report["buildCache"][stage]["state"].as_str().unwrap().into()}
+fn state(report:&Value,stage:&str)->String {report["timings"]["buildCache"][stage]["state"].as_str().unwrap().into()}
 fn entries(dir:&Path)->Vec<PathBuf> {
     let cache=dir.join(".globberator/build-cache");
     fs::read_dir(cache).unwrap().filter_map(|e|{let p=e.ok()?.path();(p.extension().and_then(|s|s.to_str())==Some("bin")).then_some(p)}).collect()

@@ -445,7 +445,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     report["contacts"] = Value::Object(asset.contacts.iter().map(|(k, p)| (k.clone(), json!(p))).collect());
     report["clips"] = json!(clips.iter().map(|c| { let mut v = c.report.clone(); v["speedMetersPerSecond"] = json!(r(j::f(&c.report, "speed", 0.0) * s, 4)); v }).collect::<Vec<_>>());
     report["game"] = game_report;
-    report["buildCache"] = json!({"lod":lod_cache,"bake":bake_cache});
+    report["timings"]["buildCache"] = json!({"lod":lod_cache,"bake":bake_cache});
     report["validation"] = validation;
     // add_sockets appends the engine's contact_KEY_heel/toe/patch markers
     // after skinned_bones. Their legacy names are part of the exported support

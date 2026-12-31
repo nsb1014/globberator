@@ -51,8 +51,8 @@ exports, not a prerequisite to detailing.
 
 Repeated textured builds reuse matching LOD/UV geometry and baked maps inside
 the project's private `.globberator/build-cache` folder (up to 512 MiB, least recently used
-entries evicted first). `buildCache` in the build summary and report explains
-hits, misses and bypasses. It uses resolved inputs, not recipe names or dates:
+entries evicted first). `buildCache` in the build summary (and
+`timings.buildCache` in the report) explains hits, misses and bypasses. It uses resolved inputs, not recipe names or dates:
 changing color may reuse geometry but still bake new maps. Assembly, material
 validation, export and PNG encoding still run. Dense exports bypass both stages.
 An unavailable or corrupt cache is rebuilt as needed; deleting the cache

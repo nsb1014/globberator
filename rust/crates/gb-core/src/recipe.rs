@@ -31,22 +31,10 @@ const OLD_FORMAT: &str = "globberator3js.recipe";
 pub const TOP_LEVEL_KEYS: [&str; 26] = ["format", "version", "name", "notes", "clay", "scale", "spine",
     "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"];
 
-/// Fields a limb may carry.
-pub const LIMB_KEYS: [&str; 32] = ["uid", "generator", "role", "mount", "mirror", "segments", "radii", "sections", "sectionsFront", "skinSpread", "joints",
-    "terminal", "tip", "scale", "rootOffset", "rootBlend", "rootReach", "girdle", "girdleFollow", "girdleWidth",
-    "shapes", "shapeBlend", "tone", "blend", "dynamics", "motion", "bendLimits", "stance", "surface", "connect", "articulation", "pivot"];
-/// Fields a part may carry.
-pub const PART_KEYS: [&str; 19] = ["uid", "part", "mount", "on", "onLimb", "at", "theta", "offset", "bone", "inset",
-    "mirror", "normal", "orient", "params", "surface", "connect", "row", "layer", "pivot"];
+// Numeric metadata shares these existing key inventories.
+pub use crate::recipe_numeric::{LIMB_KEYS, PART_KEYS, MOUNT_KEYS, TIP_KEYS, BLOB_PARAM_KEYS};
 /// Fields of a limb or part `connect`.
 pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
-/// Fields of a spine or core mount.
-pub const MOUNT_KEYS: [&str; 5] = ["bind", "theta", "depth", "frame", "socket"];
-/// Fields of a limb tip.
-pub const TIP_KEYS: [&str; 5] = ["part", "params", "forward", "up", "contactMode"];
-/// `params` of a `blob` part.
-pub const BLOB_PARAM_KEYS: [&str; 9] = ["offset", "radii", "pitch", "yaw", "roll", "bone", "tag", "blend", "tone"];
-
 /// Fields of a spine station.
 pub const STATION_KEYS: [&str; 13] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
 
@@ -165,6 +153,7 @@ impl Recipe {
             }
         }
         self.validate_nested()?;
+        crate::recipe_numeric::validate(&self.0, &name)?;
         for (i, s) in json::arr(&self.0, "spine").iter().enumerate() {
             let id = json::s(s, "id").unwrap_or("").to_string();
             if id.is_empty() {

@@ -106,6 +106,32 @@ fn vary(v: &mut Value, by: &Value, path: &str, chance: &dyn Fn(&str) -> f64) -> 
     Ok(())
 }
 
+// Check the original authored numeric leaves, including a stop no generated
+// piece visits, before the existing interpolation/variation logic.
+fn authored_numbers(base: &Value, edit: &Value, id: &str, path: &str, varying: bool) -> std::result::Result<(), Diagnostic> {
+    let structure = |expected: &str| Diagnostic::error("recipe.invalidField", id, path,
+        format!("expected {expected} matching the authored value, got {edit}"), "Use the same structure and edit its numeric members");
+    match base {
+        Value::Number(_) => crate::numeric::check(edit, id, path, crate::numeric::Kind::Number)?,
+        Value::Object(o) => {
+            let e = edit.as_object().ok_or_else(|| structure("an object"))?;
+            for (key, v) in e {
+                if let Some(b) = o.get(key) { authored_numbers(b, v, id, &format!("{path}/{}", crate::diagnostic::pointer(key)), varying)?; }
+            }
+        }
+        Value::Array(a) => {
+            let e = edit.as_array().ok_or_else(|| structure("an array"))?;
+            for (i, v) in e.iter().enumerate() {
+                // Vary arrays deliberately use null or zero to leave a member alone.
+                if varying && (v.is_null() || v.as_f64() == Some(0.0)) { continue; }
+                if let Some(b) = a.get(i) { authored_numbers(b, v, id, &format!("{path}/{i}"), varying)?; }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// The pieces of the row `part`, at `parts/index` of its recipe.
 fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     let uid = json::s(part, "uid").unwrap_or("");
@@ -116,6 +142,9 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     if let Some(k) = row.keys().find(|k| !ROW_KEYS.contains(&k.as_str())) {
         return Err(fail(format!("/{}", crate::diagnostic::pointer(k)), format!("row has no field {k:?}"), "Use count, to, vary, clump and seed"));
     }
+    let path = format!("/parts/{index}/row");
+    crate::numeric::numbers(&part["row"], uid, &path, &["count", "seed"])?;
+    crate::numeric::numbers(&part["row"]["clump"], uid, &format!("{path}/clump"), &["size", "by"])?;
     let n = count(part).filter(|n| (1..=MAX_PIECES).contains(n))
         .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {MAX_PIECES}"), "Use several rows for more"))?;
     if part["part"] != "prims" || part["params"].get("joints").is_some() {
@@ -123,6 +152,16 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     }
     let mut base = part.clone();
     base.as_object_mut().unwrap().remove("row");
+    if let Some(to) = row.get("to") {
+        if let Some(stops) = to.as_array() {
+            for (i, stop) in stops.iter().enumerate() {
+                let at = format!("{path}/to/{i}");
+                crate::numeric::field(stop, uid, &at, "t", crate::numeric::Kind::Number)?;
+                authored_numbers(&base, stop, uid, &at, false)?;
+            }
+        } else { authored_numbers(&base, to, uid, &format!("{path}/to"), false)?; }
+    }
+    if let Some(by) = row.get("vary") { authored_numbers(&base, by, uid, &format!("{path}/vary"), true)?; }
     let stops: Vec<(f64, Value)> = match row.get("to") {
         None => vec![],
         Some(Value::Array(a)) => a.iter().map(|s| {
@@ -231,6 +270,22 @@ mod tests {
             {"uid": "eye", "part": "prims"}]}))
     }
     fn why(row: Value) -> String { format!("{:#}", recipe(row).expanded().unwrap_err()) }
+
+    #[test]
+    fn numeric_row_errors_use_the_authored_pointer_even_for_unused_stops() {
+        let r = recipe(json!({"count":1,"to":[{"t":0.5,"at":0.5},{"t":1.0,"params":{"shapes":[{"length":"2"}]}}]}));
+        let d = r.expanded().unwrap_err();
+        assert_eq!(d.downcast_ref::<Diagnostic>().unwrap().path, "/parts/0/row/to/1/params/shapes/0/length");
+        let r = recipe(json!({"count":1,"to":[{"t":0.5,"at":0.5},{"t":1.0,"params":{"shapes":"not a list"}}]}));
+        let d = r.expanded().unwrap_err();
+        assert_eq!(d.downcast_ref::<Diagnostic>().unwrap().path, "/parts/0/row/to/1/params/shapes");
+        let r = recipe(json!({"count":2,"vary":{"params":{"yaw":true}}}));
+        let d = r.expanded().unwrap_err();
+        assert_eq!(d.downcast_ref::<Diagnostic>().unwrap().path, "/parts/0/row/vary/params/yaw");
+        let r = recipe(json!({"count":2,"to":{"params":{"yaw":null}}}));
+        let d = r.expanded().unwrap_err();
+        assert_eq!(d.downcast_ref::<Diagnostic>().unwrap().path, "/parts/0/row/to/params/yaw");
+    }
 
     #[test]
     fn numbers_blend_between_the_stops_that_name_them() {

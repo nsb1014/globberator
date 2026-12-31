@@ -591,7 +591,10 @@ fn a_dent_begins_when_it_is_told_to_at_any_rate() {
     assert!((0.08..=0.22).contains(&(exact.0 - fast.0)) && (0.08..=0.22).contains(&(fast.1 - exact.1)));
     assert!((slow.0 - fast.0).abs() < 0.04 && (slow.1 - fast.1).abs() < 0.04);
     // With neither, it is there only while something is in the skin.
-    let hard = |t: f64| { let mut r = seal(); r["motion"]["fps"] = json!(60); let f = build(&r).unwrap(); f.overlap("body", "fin_L", 0, t) };
+    let mut r = seal();
+    r["motion"]["fps"] = json!(60);
+    let hard_file = build(&r).unwrap();
+    let hard = |t: f64| hard_file.overlap("body", "fin_L", 0, t);
     assert!(hard(exact.0 + 0.02) > 0.0 && hard(exact.0 - 0.03) < 2e-3);
     // The ends of the loop meet, with a longer one too.
     let long = at(30.0, 0.07, 0.1, 4.0);
@@ -845,15 +848,16 @@ fn physical_creep_periodic_state_and_overlap_respect_the_cap() {
 /// Same review geometry/pressure, two degrees of contact and two relaxation times.
 #[test]
 fn review_pressure_probe() {
-    for eta in [20000.0,80000.0] {
-        for angle in [38.0,46.0] {
+    for angle in [38.0,46.0] {
+        let mut still=creep_recipe(20000.0,30,false);
+        still["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"]=press(0.0,angle,0.0);
+        still["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
+        still["soft"]["side"]["ease"]=json!(0.0); still["soft"]["side"]["release"]=json!(0.0);
+        let static_f=build(&still).unwrap();
+        for eta in [20000.0,80000.0] {
             let mut r=creep_recipe(eta,30,false);
             r["motion"]["clips"]["press"]["tracks"]["bone:fin_0_L.rotation"]=press(0.0,angle,0.0);
             let f=build(&r).unwrap();
-            let mut still=r.clone();
-            still["soft"]["side"]["physical"].as_object_mut().unwrap().remove("viscosityPaS");
-            still["soft"]["side"]["ease"]=json!(0.0); still["soft"]["side"]["release"]=json!(0.0);
-            let static_f=build(&still).unwrap();
             let d=|g:&File,t| g.at(0,t).deepest();
             println!("review_pressure eta {eta}, angle {angle}, over hold dynamic {:?}, static {:?}, row {}", [0.8,0.9,1.0,1.1,1.2].map(|t|d(&f,t)),[0.8,0.9,1.0,1.1,1.2].map(|t|d(&static_f,t)),f.row());
             for lod in 0..3 {

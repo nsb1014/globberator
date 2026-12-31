@@ -624,7 +624,7 @@ fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Val
     Ok(())
 }
 
-// These two edit operations must not silently ignore a supplied field.
+// Field edit operations must not silently ignore a supplied field.
 fn edit_fields<'a>(op: &'a Value, allowed: &[&str]) -> Result<Option<&'a str>> {
     let obj = op.as_object().context("op must be an object")?;
     for key in obj.keys() {
@@ -715,10 +715,10 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
             match name {
                 "set" | "scale" => {
                     let raw_path = op.get("path").ok_or_else(|| anyhow!("needs a path"))?;
-                    let (keys, is_dot_path) = if name == "set" { edit_path(raw_path)? } else { parse_path(raw_path)? };
-                    let uid = if name == "set" { edit_fields(op, &["op", "uid", "path", "value"])? } else { j::s(op, "uid") };
+                    let (keys, is_dot_path) = edit_path(raw_path)?;
+                    let uid = if name == "set" { edit_fields(op, &["op", "uid", "path", "value"])? } else { edit_fields(op, &["op", "uid", "path", "factor"])? };
                     let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
-                        Some(u) => { let (k, i) = if name == "set" { unique_edit_item(&mut next, u)? } else { find_item(&mut next, u)? }; (Some((k, i)), &mut next[k][i]) }
+                        Some(u) => { let (k, i) = unique_edit_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
                         None => (None, &mut next),
                     };
                     if is_dot_path {
@@ -727,7 +727,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let pointer = format_pointer(prefix, &keys);
                     let before = get_at(target, &keys).cloned();
                     let value = if name == "scale" {
-                        let f = j::f(op, "factor", 1.0);
+                        let f = op.get("factor").map(|v| v.as_f64().filter(|f| f.is_finite()).context("scale factor must be a finite number")).transpose()?.unwrap_or(1.0);
                         match &before {
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
                             _ => bail!("{pointer} is not numeric"),

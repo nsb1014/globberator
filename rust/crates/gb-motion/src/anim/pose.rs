@@ -151,50 +151,12 @@ impl Animator {
         }
     }
 
-    /// Load transfer in travel space. Stance pressure fades at contact
-    /// changes so changing support sets cannot step the root discontinuously.
-    fn support_transfer(&self, order: &[usize], inv: &X, moving: f64) -> V3 {
-        let Some(plan) = self.active_walk_plan() else { return ZERO; };
-        let predicted = plan.phase_transfer(self.gait_clock);
-        if self.move_dir == BACKV && self.turn.abs() < 1e-8 && (self.speed - plan.speed).abs() < 1e-8 {
-            return predicted;
-        }
-        let (mut total, mut support) = (0.0, ZERO);
-        for &i in order {
-            if !self.legs.contains(&i) { continue; }
-            let st = &self.st[i];
-            if st.swinging { continue; }
-            let weight = (PI * clamp(st.stance_t, 0.0, 1.0)).sin().powi(2);
-            support = add(support, scale(inv.apply(st.foot), weight));
-            total += weight;
-        }
-        let delta = sub(scale(support, 1.0 / total.max(1e-8)), plan.mass_center);
-        let stride_gain = clamp(self.speed / self.walk_speed.max(1e-6), -1.0, 1.0);
-        let fore_aft = predicted[2] * stride_gain;
-        let feedforward = add(scale(self.move_dir, fore_aft), scale(RIGHTV, predicted[0]));
-        let gain = smoothstep(0.0, 0.6, total) * moving.min(1.0);
-        let l = self.leg_len;
-        let shift = |d: f64, cap: f64| gain * cap * l * (d / (cap * l)).tanh();
-        [shift(0.25 * feedforward[0] + 0.13 * delta[0], 0.043), 0.0,
-         shift(0.16 * feedforward[2] + 0.045 * delta[2], 0.026)]
-    }
-
     pub fn pose(&mut self) {
         self.missing_ik_rotation.clear();
-        let coordinated = self.active_walk_plan().is_some() && self.legs.len() >= 3 && self.moving()
-            && self.action.is_empty() && self.track("jump") <= 0.0;
-        let previous = (coordinated && self.correction.active).then(|| self.g.clone());
-        self.correction = super::clearance::CorrectionFrame {
-            active: coordinated,
-            time: self.time,
-            elapsed: if previous.is_some() { self.time - self.correction.time } else { 0.1 },
-            swivels: if previous.is_some() { std::mem::take(&mut self.correction.swivels) } else { vec![] },
-            ..Default::default()
-        };
+        let coordinated = false;
         let n = self.rest.len();
         self.flag = vec![false; n];
         self.set(0, X::default());
-        let inv = self.world.inv();
         let moving = clamp(self.speed.abs() / self.walk_speed.max(0.01), 0.0, 1.5);
         let spine = self.rig.spine.clone();
         let hub = self.rig.hub;
@@ -202,7 +164,6 @@ impl Animator {
         let mut off = ZERO;
         let (mut pitch, mut roll, mut many) = (0.0, 0.0, 0.0);
         let legs = self.legs.clone();
-        let order = if coordinated { self.clearance_order() } else { Vec::new() };
         let crouch = self.track("crouch") * self.leg_len.max(self.rig.body_h);
         let jump = self.track("jump") * (self.leg_len * 0.6).max(self.rig.body_h * 0.8);
         let sole_lift = 0.85 * jump;
@@ -239,7 +200,7 @@ impl Animator {
             roll += -self.turn * 0.06;
         }
         off[1] += -crouch + jump;
-        let transfer = if coordinated { self.support_transfer(&order, &inv, moving) } else { ZERO };
+        let transfer = ZERO;
         let sway = transfer[0] / self.leg_len;
         let surge = transfer[2] / self.leg_len;
         off = add(off, transfer);

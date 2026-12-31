@@ -1,0 +1,11 @@
+{
+  "name": "globberator",
+  "displayName": "Globberator",
+  "description": "Portable agent skills for creating, rigging, animating, matching references and reviewing 3D creatures and GLB assets with the installed Globberator CLI.",
+  "version": "0.1.0",
+  "author": {
+    "name": "nsb1014"
+  },
+  "repository": "https://github.com/nsb1014/globberator",
+  "license": "MIT"
+}

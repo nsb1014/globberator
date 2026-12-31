@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "globberator": {
+      "type": "stdio",
+      "command": "globberator",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

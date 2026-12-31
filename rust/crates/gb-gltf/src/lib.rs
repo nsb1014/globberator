@@ -273,4 +273,6 @@ fn pack(gltf: &Value, bin: &[u8]) -> Vec<u8> {
 
 mod reader;
 mod playable;
+mod edit;
+pub use edit::{edit_material_base_color, inspect_glb, MaterialEdit};
 pub use reader::{chunks, Chunks, hierarchy, Glb, ReadError};

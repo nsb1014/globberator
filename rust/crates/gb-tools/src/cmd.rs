@@ -1346,6 +1346,22 @@ fn run_command(argv: &[String]) -> Result<Value> {
             report["shape"] = json!(out);
             Ok(report)
         }
+        "glb" => {
+            if a.pos.first().map(String::as_str) == Some("inspect") {
+                need(a.pos.len() == 2, "glb inspect FILE.glb")?;
+                return crate::glb_edit::inspect(Path::new(&a.pos[1]));
+            }
+            if a.pos.first().map(String::as_str) == Some("edit") {
+                need(
+                    a.pos.len() == 2 && a.get("material").is_some() && a.get("base-color").is_some() && a.get("out").is_some(),
+                    "glb edit FILE.glb --material INDEX --base-color R,G,B --out NEXT.glb",
+                )?;
+                let idx: usize = a.get("material").unwrap().parse().map_err(|_| anyhow!("--material needs a nonnegative material index"))?;
+                let rgb = crate::glb_edit::parse_rgb(a.get("base-color").unwrap())?;
+                return crate::glb_edit::edit_base_color(Path::new(&a.pos[1]), idx, rgb, Path::new(a.get("out").unwrap()));
+            }
+            bail!("glb inspect|edit FILE.glb ...")
+        }
         "attach" => {
             need(a.pos.len() == 2 && a.get("out").is_some(), "attach needs RECIPE.json SHAPE.json --out NEXT.json")?;
             let bind = a.get("bind").map(|b| { let p: Vec<&str> = b.split(',').collect(); json!([p[0], p.get(1).copied().unwrap_or(""), p.get(2).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0)]) });

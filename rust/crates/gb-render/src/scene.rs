@@ -571,9 +571,6 @@ impl GlbAsset {
                         } else { notes.insert("Extension-only texture source omitted"); }
                         if let Some(s)=tex["sampler"].as_u64().and_then(|i|j["samplers"].get(i as usize)) {
                             ext(s,&mut extensions);
-                            if s["magFilter"].as_u64().is_some_and(|v|v!=9728) || s["minFilter"].as_u64().is_some_and(|v|v!=9728) {
-                                notes.insert("Texture filtering is nearest only (no linear filtering or mipmaps)");
-                            }
                         }
                     }
                 }

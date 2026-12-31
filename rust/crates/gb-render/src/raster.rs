@@ -12,6 +12,15 @@ const MAX_TEXTURE_PIXELS:usize=8192*8192;
 
 struct TextureMap<T> { w: usize, h: usize, data: Vec<T> }
 
+/// glTF sampler wrapping. Repeat's exact integer seam starts the next tile.
+fn wrap_uv(x: f64, mode: u32) -> f64 {
+    match mode {
+        33071 => x, // texel() clamps; keep the native path unchanged
+        33648 => { let y = x.rem_euclid(2.0); if y > 1.0 { 2.0 - y } else { y } }
+        _ => x.rem_euclid(1.0),
+    }
+}
+
 impl<T: Copy> TextureMap<T> {
     fn from_png(bytes: &[u8], convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
         Self::from_png_limited(bytes,MAX_TEXTURE_PIXELS,convert)
@@ -63,6 +72,7 @@ impl<T: Copy> TextureMap<T> {
         }).collect();
         Ok(Self { w, h, data })
     }
+    fn wrapped(&self, u: f64, v: f64, wrap: [u32;2]) -> T { self.texel(wrap_uv(u,wrap[0]),wrap_uv(v,wrap[1])) }
     fn texel(&self, u: f64, v: f64) -> T {
         let x = ((u.clamp(0.0, 1.0) * self.w as f64) as usize).min(self.w - 1);
         let y = ((v.clamp(0.0, 1.0) * self.h as f64) as usize).min(self.h - 1);
@@ -70,7 +80,7 @@ impl<T: Copy> TextureMap<T> {
     }
 }
 
-pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool }
+pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool, wrap: [[u32;2];3] }
 
 impl Textures {
     pub fn from_png(base: &[u8], normal: Option<&[u8]>, orm: Option<&[u8]>) -> anyhow::Result<Self> {
@@ -78,15 +88,16 @@ impl Textures {
         let base = TextureMap::from_png(base, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color PNG")?;
         let normal = normal.map(|n| TextureMap::from_png(n, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal PNG")?;
         let occlusion = orm.map(|o| TextureMap::from_png(o, |p| p[0] as f32 / 255.0)).transpose().context("occlusion PNG")?;
-        Ok(Textures { base, normal, occlusion, modulate_vertices: false })
+        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
     }
     pub(crate) fn from_images(base: (&[u8], Option<&str>), normal: Option<(&[u8], Option<&str>)>, orm: Option<(&[u8], Option<&str>)>) -> anyhow::Result<Self> {
         use anyhow::Context;
         let base = TextureMap::from_image(base.0, base.1, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color image")?;
         let normal = normal.map(|(n,m)| TextureMap::from_image(n,m, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal image")?;
         let occlusion = orm.map(|(o,m)| TextureMap::from_image(o,m, |p| p[0] as f32 / 255.0)).transpose().context("occlusion image")?;
-        Ok(Textures { base, normal, occlusion, modulate_vertices: false })
+        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
     }
+    pub(crate) fn with_wrap(mut self, wrap: [[u32;2];3]) -> Self { self.wrap = wrap; self }
     /// External glTF base color is texture × linear vertex/material RGB.
     pub(crate) fn with_vertex_modulation(mut self) -> Self { self.modulate_vertices = true; self }
     /// Native exported textures have always supplied the whole base color.
@@ -478,11 +489,11 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
         let mut occ = 1.0;
         if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
             let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
-            let base = tex.base.texel(u, v).map(|c| c as f64);
+            let base = tex.base.wrapped(u, v, tex.wrap[0]).map(|c| c as f64);
             albedo = if tex.modulate_vertices { [0,1,2].map(|k| base[k] * albedo[k]) } else { base };
-            if let Some(o) = &tex.occlusion { occ = o.texel(u, v) as f64; }
+            if let Some(o) = &tex.occlusion { occ = o.wrapped(u, v, tex.wrap[2]) as f64; }
             if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
-                let tn = nm.texel(u, v);
+                let tn = nm.wrapped(u, v, tex.wrap[1]);
                 let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
                 let tt = norm(sub(t0, scale(n, dot(t0, n))));
                 let bt = scale(cross(n, tt), tg[4 * t[0] as usize + 3] as f64);
@@ -758,5 +769,25 @@ mod jpeg_review_tests {
             }
         }
         assert!(maps.occlusion.as_ref().unwrap().data.iter().all(|&x|(x-128./255.).abs()<=1.01/255.));
+    }
+}
+
+#[cfg(test)]
+mod sampler_review_tests {
+    use super::*;
+
+    #[test]
+    fn repeat_mirror_and_clamp_include_negative_coordinates_and_exact_seams() {
+        let map=TextureMap {w:2,h:2,data:vec![0,1,2,3]};
+        assert_eq!(map.wrapped(1.25,-0.75,[10497,10497]),0);
+        assert_eq!(map.wrapped(1.75,-0.25,[10497,10497]),3);
+        assert_eq!(map.wrapped(1.,-1.,[10497,10497]),0);
+        assert_eq!(map.wrapped(1.25,-0.75,[33648,33648]),3);
+        assert_eq!(map.wrapped(-0.25,1.75,[33648,33648]),0);
+        assert_eq!(map.wrapped(1.,-1.,[33648,33648]),3);
+        assert_eq!(map.wrapped(1.25,-0.75,[33071,33071]),1);
+        assert_eq!(map.wrapped(-0.25,1.75,[33071,33071]),2);
+        assert_eq!(map.wrapped(1.,1.,[33071,33071]),3);
+        assert_eq!(map.wrapped(1.25,-0.75,[10497,33071]),0);
     }
 }

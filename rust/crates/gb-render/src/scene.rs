@@ -466,24 +466,142 @@ impl GlbAsset {
         Ok((nodes, selected))
     }
 
-    /// Short, explicit bounds of foreign visual review. Not an import or a
-    /// full PBR renderer; no external resources are fetched.
-    pub fn render_limitations(&self) -> Option<Vec<String>> {
+    /// Only limitations evidenced by the selected foreign scene. The full
+    /// capability list is in the review guide, not repeated on every picture.
+    pub fn render_limitations(&self) -> Option<Vec<String>> { self.render_limitations_for(&[]) }
+    pub fn render_limitations_for(&self, clips:&[&str]) -> Option<Vec<String>> {
+        use std::collections::BTreeSet;
+        use serde_json::Value;
         if self.native_render() { return None; }
-        let mut notes = vec![
-            "Diffuse review lighting only: no metallic/roughness, emissive, transparency or double-sided rendering".into(),
-            "Only embedded PNG/JPEG, TEXCOORD_0, clamped nearest sampling; other UV sets, texture transforms and external maps are omitted".into(),
-            "Normal/occlusion maps require a supported base texture; no per-map strength or generated tangents/normals".into(),
-            "Only triangle meshes and existing four-weight skinning; no inverse-transpose normals for nonuniform scaling".into(),
-        ];
-        if let Some(a) = self.glb.json["extensionsUsed"].as_array().filter(|a| !a.is_empty()) {
-            let other: Vec<_> = a.iter().filter(|v| **v != "KHR_materials_pbrSpecularGlossiness").cloned().collect();
-            if a.iter().any(|v| v == "KHR_materials_pbrSpecularGlossiness") {
-                notes.push("Legacy specular/glossiness: diffuse factor and texture only; gloss/specular response not interpreted".into());
+        let (nodes, selected) = self.foreign_render_nodes().ok()?;
+        let j=&self.glb.json;
+        let mut notes=BTreeSet::<&str>::new();
+        let mut extensions=BTreeSet::<String>::new();
+        let mut relevant: BTreeSet<usize> = selected.iter().enumerate().filter_map(|(i,on)|on.then_some(i)).collect();
+        fn ext(v:&Value, out:&mut BTreeSet<String>) {
+            if let Some(e)=v["extensions"].as_object() {
+                out.extend(e.keys().filter(|k|k.as_str()!="KHR_materials_pbrSpecularGlossiness").cloned());
             }
-            if !other.is_empty() { notes.push(format!("Extensions not interpreted: {}", serde_json::Value::Array(other))); }
         }
-        Some(notes)
+        fn unequal(s:[f64;3])->bool {
+            let max=s.iter().copied().fold(0.,f64::max);
+            let min=s.iter().copied().fold(f64::INFINITY,f64::min);
+            max-min > 1e-6*max.max(1.)
+        }
+        // Some root extensions describe the selected character globally;
+        // a root library of lights or material variants alone is not usage.
+        if let Some(e)=j["extensions"].as_object() {
+            extensions.extend(e.keys().filter(|k|!matches!(k.as_str(),"KHR_lights_punctual"|"KHR_materials_variants"|"KHR_materials_pbrSpecularGlossiness")).cloned());
+        }
+        if let Some(si)=j["scene"].as_u64().or_else(|| j["scenes"].as_array().filter(|a|!a.is_empty()).map(|_|0)) {
+            ext(&j["scenes"][si as usize],&mut extensions);
+        }
+        for id in nodes {
+            let n=&j["nodes"][id];
+            ext(n,&mut extensions);
+            if let Some(skin)=n["skin"].as_u64().and_then(|i|j["skins"].get(i as usize)) {
+                ext(skin,&mut extensions);
+                for id in skin["joints"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                    let mut k=Some(id as usize);
+                    while let Some(i)=k { relevant.insert(i); k=self.parents.get(i).copied().flatten(); }
+                }
+            }
+            let mesh=&j["meshes"][n["mesh"].as_u64().unwrap() as usize];
+            ext(mesh,&mut extensions);
+            for p in mesh["primitives"].as_array().into_iter().flatten() {
+                ext(p,&mut extensions);
+                if p["attributes"].get("JOINTS_1").is_some() || p["attributes"].get("WEIGHTS_1").is_some() {
+                    notes.insert("Only the first four skin weights per vertex are used");
+                }
+                // Only extensions on accessors actually referenced by this
+                // selected mesh (including optional compressed fallback).
+                for a in p["attributes"].as_object().into_iter().flat_map(|o|o.values())
+                    .chain(p.get("indices")).chain(p["targets"].as_array().into_iter().flatten().flat_map(|t|t.as_object().into_iter().flat_map(|o|o.values()))) {
+                    if let Some(a)=a.as_u64().and_then(|i|j["accessors"].get(i as usize)) {
+                        ext(a,&mut extensions);
+                        if let Some(v)=a["bufferView"].as_u64().and_then(|i|j["bufferViews"].get(i as usize)) {ext(v,&mut extensions);}
+                    }
+                }
+                let Some(m)=p["material"].as_u64().and_then(|i|j["materials"].get(i as usize)) else {continue};
+                ext(m,&mut extensions);
+                let (diffuse,factor)=Self::diffuse(m,true);
+                if factor=="diffuseFactor" {
+                    notes.insert("Legacy specular/glossiness: diffuse factor and texture only; gloss/specular response not interpreted");
+                } else {
+                    // Do not report generic implicit defaults on every
+                    // material. Report authored metallic/roughness inputs.
+                    if diffuse.get("metallicRoughnessTexture").is_some() || diffuse["metallicFactor"].as_f64().is_some_and(|v|v!=0.) ||
+                        diffuse["roughnessFactor"].as_f64().is_some_and(|v|v!=1.) {
+                        notes.insert("Metallic/roughness inputs are not used for preview shading");
+                    }
+                }
+                if m.get("emissiveTexture").is_some() || m["emissiveFactor"].as_array().is_some_and(|a|a.iter().any(|v|v.as_f64().is_some_and(|x|x!=0.))) {
+                    notes.insert("Emissive lighting is not rendered");
+                }
+                if matches!(m["alphaMode"].as_str(),Some("MASK"|"BLEND")) {notes.insert("Material transparency is not rendered");}
+                if m["doubleSided"]==true {notes.insert("Material double-sided setting is not interpreted");}
+                let base_key=if factor=="diffuseFactor" {"diffuseTexture"}else{"baseColorTexture"};
+                let base=&diffuse[base_key];
+                let uv=p["attributes"].get("TEXCOORD_0").is_some();
+                let base_supported=uv && self.render_image_bytes(base,true).ok().flatten().is_some();
+                if !base_supported && (m.get("normalTexture").is_some() || m.get("occlusionTexture").is_some()) {
+                    notes.insert("Normal/occlusion maps require a supported base texture");
+                }
+                if m["normalTexture"]["scale"].as_f64().is_some_and(|v|v!=1.) || m["occlusionTexture"]["strength"].as_f64().is_some_and(|v|v!=1.) {
+                    notes.insert("Per-map normal scale/occlusion strength is not interpreted");
+                }
+                if m.get("normalTexture").is_some() && base_supported && (p["attributes"].get("TANGENT").is_none() || p["attributes"].get("NORMAL").is_none()) {
+                    notes.insert("Normal map omitted: authored normals and tangents are required");
+                }
+                for info in [base,&m["normalTexture"],&m["occlusionTexture"]] {
+                    if info.is_null() {continue}
+                    ext(info,&mut extensions);
+                    if info["texCoord"].as_u64().unwrap_or(0)!=0 || !uv {
+                        notes.insert("A texture is omitted: preview requires TEXCOORD_0");
+                    }
+                    if info["extensions"].get("KHR_texture_transform").is_some() {
+                        notes.insert("A texture with KHR_texture_transform is omitted");
+                        extensions.remove("KHR_texture_transform");
+                    }
+                    if let Some(tex)=info["index"].as_u64().and_then(|i|j["textures"].get(i as usize)) {
+                        ext(tex,&mut extensions);
+                        if let Some(image)=tex["source"].as_u64().and_then(|i|j["images"].get(i as usize)) {
+                            ext(image,&mut extensions);
+                            if image.get("bufferView").is_none() { notes.insert("External image omitted; preview does not fetch resources"); }
+                        } else { notes.insert("Extension-only texture source omitted"); }
+                        if let Some(s)=tex["sampler"].as_u64().and_then(|i|j["samplers"].get(i as usize)) {
+                            ext(s,&mut extensions);
+                            if s["magFilter"].as_u64().is_some_and(|v|v!=9728) || s["minFilter"].as_u64().is_some_and(|v|v!=9728) {
+                                notes.insert("Texture filtering is nearest only (no linear filtering or mipmaps)");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for i in &relevant {
+            let n=&j["nodes"][*i];
+            ext(n,&mut extensions);
+            let nonuniform = n["scale"].as_array().is_some_and(|a|a.len()==3 && unequal([0,1,2].map(|k|a[k].as_f64().unwrap_or(1.).abs()))) ||
+                n["matrix"].as_array().is_some_and(|a|a.len()==16 && unequal([0,1,2].map(|k| (0..3).map(|r|a[k*4+r].as_f64().unwrap_or(0.).powi(2)).sum::<f64>().sqrt())));
+            if nonuniform {notes.insert("Normals are approximate under nonuniform scaling");}
+        }
+        // Check only scale tracks in clips actually drawn. Uniform TRS
+        // animation is not itself a limitation and must not create a note.
+        for a in j["animations"].as_array().into_iter().flatten().filter(|a|a["name"].as_str().is_some_and(|n|clips.contains(&n))) {
+            for c in a["channels"].as_array().into_iter().flatten().filter(|c|c["target"]["path"]=="scale" && c["target"]["node"].as_u64().is_some_and(|i|relevant.contains(&(i as usize)))) {
+                if let Some(k)=c["sampler"].as_u64().and_then(|i|a["samplers"].get(i as usize)).and_then(|s|s["output"].as_u64()) {
+                    if let Ok((v,3))=self.glb.read(k as usize) {
+                        if v.chunks_exact(3).any(|v| unequal([v[0].abs(),v[1].abs(),v[2].abs()])) {
+                            notes.insert("Normals are approximate under nonuniform scaling");
+                        }
+                    }
+                }
+            }
+        }
+        let mut result:Vec<String>=notes.into_iter().map(str::to_owned).collect();
+        if !extensions.is_empty() {result.push(format!("Extensions not interpreted: {}",extensions.into_iter().collect::<Vec<_>>().join(", ")));}
+        (!result.is_empty()).then_some(result)
     }
 
     fn node_meshes(&self, node: usize, worlds: &[M4], morph: &[f64], textures: bool, geometry_only: bool, foreign: bool, native_paint: bool) -> Result<Vec<RenderMesh>> {
@@ -570,6 +688,22 @@ impl GlbAsset {
             if let Some(factor) = native_factor.filter(|_| tex.is_none() || uvs.is_none()) {
                 if colors.is_empty() { colors = factor.map(|v| v*0.26).repeat(nv); }
                 else { for c in colors.chunks_exact_mut(3) { for k in 0..3 { c[k] *= factor[k]; } } }
+            }
+            if foreign && prim["attributes"].get("NORMAL").is_none() {
+                // glTF's flat triangle normals need split vertices; compute
+                // after morphing and skinning so adjacent faces stay flat in
+                // the actual pose. Preserve the per-corner UVs and colors.
+                anyhow::ensure!(idx.len()%3 == 0, "triangle indices must occur in triples");
+                let count=u32::try_from(idx.len()).context("flat-normal mesh has too many triangle corners")?;
+                let pick = |a: &[f32], w: usize| idx.iter().flat_map(|&i| a[w*i as usize..][..w].iter().copied()).collect::<Vec<f32>>();
+                let p=pick(&p_out,3);
+                let normals=p.chunks_exact(9).flat_map(|t| {
+                    let at=|i:usize| [t[3*i] as f64,t[3*i+1] as f64,t[3*i+2] as f64];
+                    let n=norm(cross(sub(at(1),at(0)),sub(at(2),at(0)))).map(|c|c as f32);
+                    [n,n,n].into_iter().flatten()
+                }).collect();
+                meshes.push(RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None });
+                continue;
             }
             meshes.push(RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None });
         }
@@ -658,7 +792,28 @@ impl GlbAsset {
             .with_context(||format!("material {mi}: base color image {base_id}, normal image {}, occlusion image {}",
                 normal.map_or_else(||"none".into(),|(id,_)|id.to_string()),
                 orm.map_or_else(||"none".into(),|(id,_)|id.to_string())))?;
-        Ok(Some(Arc::new(if foreign { maps.with_vertex_modulation() } else if let Some(factor) = native_factor { maps.with_base_factor(factor) } else { maps })))
+        Ok(Some(Arc::new(if foreign {
+            let sampler = |tex: &serde_json::Value| -> Result<[u32;2]> {
+                let index = tex["index"].as_u64().context("material texture index is missing")? as usize;
+                let texture = &self.glb.json["textures"][index];
+                let Some(si)=texture.get("sampler") else { return Ok([10497;2]); };
+                let si=si.as_u64().context("texture sampler index must be an integer")? as usize;
+                let s=self.glb.json["samplers"].get(si).with_context(||format!("texture sampler {si} does not exist"))?;
+                let mut wrap=[10497;2];
+                for (i,key) in ["wrapS","wrapT"].iter().enumerate() {
+                    if let Some(v)=s.get(*key) {
+                        wrap[i]=v.as_u64().filter(|v|matches!(*v,33071|33648|10497))
+                            .with_context(||format!("sampler {si} {key}: invalid wrap mode"))? as u32;
+                    }
+                }
+                Ok(wrap)
+            };
+            maps.with_vertex_modulation().with_wrap([
+                sampler(&mat[key])?,
+                if normal.is_some(){sampler(&m["normalTexture"])?}else{[10497;2]},
+                if orm.is_some(){sampler(&m["occlusionTexture"])?}else{[10497;2]},
+            ])
+        } else if let Some(factor)=native_factor { maps.with_base_factor(factor) } else { maps })))
     }
 }
 

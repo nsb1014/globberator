@@ -70,9 +70,9 @@ impl Source {
         let first=s.meshes.len()-self.scenery_count(clip);
         for m in &mut s.meshes[first..]{crate::environment::crop(m,cam);}
     }
-    fn render_limitations(&self, result: &mut Value) {
+    fn render_limitations(&self, result: &mut Value, clips:&[&str]) {
         if let Self::Glb { glb, .. } = self {
-            if let Some(notes) = glb.render_limitations() { result["previewLimitations"] = json!(notes); }
+            if let Some(notes) = glb.render_limitations_for(clips) { result["previewLimitations"] = json!(notes); }
         }
     }
     pub fn clip_names(&self) -> Vec<String> {
@@ -397,7 +397,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
         sheet_file = json!(f.display().to_string());
     }
     let mut result = json!({"files": files, "contactSheet": sheet_file});
-    src.render_limitations(&mut result);
+    src.render_limitations(&mut result,&a.clip.as_deref().into_iter().collect::<Vec<_>>());
     Ok(result)
 }
 
@@ -479,7 +479,7 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
     let nframes = enc.finish()?;
     let secs = nframes as f64 / fps;
     let mut result = json!({"video": out.display().to_string(), "frames": nframes, "seconds": secs, "clips": clips, "renderSeconds": t0.elapsed().as_secs_f64()});
-    src.render_limitations(&mut result);
+    src.render_limitations(&mut result,&clips.iter().map(String::as_str).collect::<Vec<_>>());
     Ok(result)
 }
 

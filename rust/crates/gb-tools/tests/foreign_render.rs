@@ -182,7 +182,8 @@ fn native_nonunity_factor_tints_each_lod_without_changing_geometry() {
 
 #[test]
 fn cli_mcp_handler_draws_foreign_scene_and_reports_preview_limitations() {
-    let (j,bin)=fixture();
+    let (mut j,bin)=fixture();
+    j["materials"][0]["alphaMode"]=json!("BLEND");
     let dir=std::env::temp_dir().join(format!("gb-foreign-render-{}",std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f=dir.join("outside.glb"); std::fs::write(&f,bytes(&j,&bin)).unwrap();
@@ -397,4 +398,111 @@ fn jpeg_bindings_independently_match_known_png_pixels() {
         assert!(g.render_scene(0,None,0.,true).unwrap().meshes[0].textures.is_none(),"{key} only");
         assert!(g.render_limitations().unwrap().iter().any(|s|s.contains("require a supported base texture")));
     }
+}
+
+fn set_constant_uv(j:&mut Value,bin:&mut Vec<u8>, uv:[f32;2]) {
+    while bin.len()%4!=0 {bin.push(0);}
+    let offset=bin.len();
+    for v in uv.repeat(3) {bin.extend(v.to_le_bytes());}
+    let view=j["bufferViews"].as_array().unwrap().len();
+    j["bufferViews"].as_array_mut().unwrap().push(json!({"buffer":0,"byteOffset":offset,"byteLength":24}));
+    let acc=j["accessors"].as_array().unwrap().len();
+    j["accessors"].as_array_mut().unwrap().push(json!({"bufferView":view,"componentType":5126,"type":"VEC2","count":3}));
+    j["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"]=json!(acc);
+    j["buffers"][0]["byteLength"]=json!(bin.len());
+}
+
+#[test]
+fn scene_sampler_wraps_real_pixels_and_native_stays_clamped() {
+    let (mut j,mut bin)=fixture();
+    let mut image=Image::new(2,2,[0,0,0]);
+    image.set(0,0,[250,20,20]);image.set(1,0,[20,250,20]);image.set(0,1,[20,20,250]);image.set(1,1,[240,240,20]);
+    append_image(&mut j,&mut bin,0,"image/png",&image.png());
+    for key in ["normalTexture","occlusionTexture"] { j["materials"][0].as_object_mut().unwrap().remove(key); }
+    let texture=j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64().unwrap() as usize;
+    let opts=Options{width:96,height:64,ground:false,shadows:false,..Default::default()};
+    let picture=|uv:[f32;2], wraps:Option<[u32;2]>, native:bool| {
+        let (mut j,mut b)=(j.clone(),bin.clone());
+        set_constant_uv(&mut j,&mut b,uv);
+        if let Some([s,t])=wraps {
+            j["samplers"]=json!([{"wrapS":s,"wrapT":t}]);j["textures"][texture]["sampler"]=json!(0);
+        }else{j["textures"][texture].as_object_mut().unwrap().remove("sampler");}
+        if native {j["asset"]["generator"]=json!("globberator");}
+        let s=GlbAsset::load(&bytes(&j,&b)).unwrap().render_scene(0,None,0.,true).unwrap();
+        let (lo,hi)=s.bounds();let cam=camera_for("front",lo,hi,None,None,1.5);
+        render(&s.meshes,&cam,&opts).px
+    };
+    let repeat=Some([10497,10497]);let mirror=Some([33648,33648]);let clamp=Some([33071,33071]);
+    let first=picture([0.25,0.25],None,false);
+    let last=picture([0.75,0.75],None,false);
+    assert_ne!(first,last,"four-color map must be visible");
+    assert_eq!(first,picture([1.25,-0.75],None,false),"default repeat");
+    assert_eq!(last,picture([1.75,-0.25],repeat,false));
+    // Exact integer seam is verified at the sampler directly; interpolated
+    // screen-space barycentric coordinates can round to either side.
+    assert_eq!(last,picture([1.25,-0.75],mirror,false));
+    assert_eq!(first,picture([-0.25,1.75],mirror,false));
+    assert_eq!(picture([0.75,0.25],clamp,false),picture([1.25,-0.75],clamp,false));
+    assert_eq!(first,picture([1.25,-0.75],Some([10497,33071]),false));
+    assert_eq!(picture([0.75,0.25],repeat,true),picture([1.25,-0.75],repeat,true),"native clamp unchanged");
+}
+
+#[test]
+fn missing_normals_flatten_faces_and_preserve_corner_uvs_and_colors() {
+    let positions=vec![0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.];
+    let colors=vec![1.,0.,0.,0.,1.,0.,0.,0.,1.,1.,1.,0.];
+    let uv=vec![0.,0.,1.,0.,0.,1.,1.,1.];
+    let mesh=MeshData{name:"two faces".into(),positions:positions.clone(),normals:[0.,0.,1.].repeat(4),colors:Some(colors.clone()),uvs:Some(uv.clone()),
+        tangents:Some([1.,0.,0.,1.].repeat(4)),indices:vec![0,1,2,0,2,3],joints:vec![0;16],weights:[1.,0.,0.,0.].repeat(4),..Default::default()};
+    let file=Document{scene_name:"flat".into(),joints:vec![Joint{name:"root".into(),parent:None,rest:[0.;3]}],meshes:vec![mesh],
+        material:Material::Clay{name:"clay".into(),roughness:1.},animations:vec![],scene_extras:None}.to_glb().unwrap();
+    let g=Glb::parse(&file).unwrap();let (mut j,bin)=(g.json,g.bin);
+    j["asset"]["generator"]=json!("external");
+    j["nodes"]=json!([{"name":"faces","mesh":0}]);j["scenes"]=json!([{"nodes":[0]}]);j["scene"]=json!(0);
+    j["meshes"][0]["primitives"][0]["attributes"].as_object_mut().unwrap().remove("NORMAL");
+    let s=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    let m=&s.meshes[0];let ids=[0,1,2,0,2,3];
+    let pick=|v:&[f32],w:usize|ids.iter().flat_map(|&i|v[i*w..][..w].iter().copied()).collect::<Vec<_>>();
+    assert_eq!(m.positions,pick(&positions,3));assert_eq!(m.colors,pick(&colors,3));assert_eq!(m.uvs.as_ref().unwrap(),&pick(&uv,2));
+    assert_eq!(m.indices,[0,1,2,3,4,5]);assert_eq!(m.normals,[[0.,0.,1.].repeat(3),[1.,0.,0.].repeat(3)].concat());
+    assert!(m.tangents.is_none());
+    let opts=Options{width:96,height:64,ground:false,shadows:false,..Default::default()};
+    let (lo,hi)=s.bounds();let cam=camera_for("three_quarter",lo,hi,None,None,1.5);
+    let mut unlit=s.meshes.clone();unlit[0].normals.fill(0.);
+    assert_ne!(render(&s.meshes,&cam,&opts).px,render(&unlit,&cam,&opts).px);
+    j["asset"]["generator"]=json!("globberator");
+    let native=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    assert_eq!(native.meshes[0].indices,[0,1,2,0,2,3]);assert_eq!(native.meshes[0].positions,positions);
+}
+
+#[test]
+fn preview_notes_only_for_selected_used_features() {
+    let (mut j,bin)=fixture();
+    // Remove unsupported authored material inputs from the selected scene.
+    let p=j["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap();
+    p.remove("metallicRoughnessTexture");p.insert("metallicFactor".into(),json!(0));
+    for key in ["normalTexture","occlusionTexture"] {j["materials"][0].as_object_mut().unwrap().remove(key);}
+    // An unsupported material belongs only to another scene; declaration of
+    // its extension is not evidence of usage by the selected scene.
+    let mi=j["materials"].as_array().unwrap().len();
+    j["materials"].as_array_mut().unwrap().push(json!({"alphaMode":"MASK","extensions":{"KHR_materials_clearcoat":{}}}));
+    let other=j["meshes"].as_array().unwrap().len();
+    let mut mesh=j["meshes"][1].clone();mesh["primitives"][0]["material"]=json!(mi);
+    j["meshes"].as_array_mut().unwrap().push(mesh);j["nodes"][3]["mesh"]=json!(other);
+    j["extensionsUsed"]=json!(["KHR_materials_clearcoat"]);
+    let packed=bytes(&j,&bin);
+    let g=GlbAsset::load(&packed).unwrap();
+    assert!(g.render_limitations().is_none());
+    let dir=std::env::temp_dir().join(format!("gb-foreign-no-notes-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f=dir.join("outside.glb");std::fs::write(&f,&packed).unwrap();
+    let out=dir.join("pictures");
+    let receipt=common::cli(&["render","--glb",f.to_str().unwrap(),"--out",out.to_str().unwrap(),"--views","front","--size","128x128"]).unwrap();
+    assert!(receipt.get("previewLimitations").is_none(),"unused limitations must not produce a field");
+    std::fs::remove_dir_all(dir).unwrap();
+    j["scene"]=json!(0);
+    let notes=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_limitations().unwrap();
+    assert!(notes.iter().any(|x|x.contains("transparency")));
+    assert!(notes.iter().any(|x|x.contains("KHR_materials_clearcoat")));
+    assert!(!notes.iter().any(|x|x.contains("TEXCOORD_0")||x.contains("nonuniform")));
 }

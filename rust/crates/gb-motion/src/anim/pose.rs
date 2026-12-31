@@ -152,7 +152,6 @@ impl Animator {
 
     pub fn pose(&mut self) {
         self.missing_ik_rotation.clear();
-        let coordinated = false;
         let n = self.rest.len();
         self.flag = vec![false; n];
         self.set(0, X::default());
@@ -202,10 +201,9 @@ impl Animator {
             let axis = unit(sub(a.rest[spine[i]], a.rest[spine[i - 1]]));
             if i == ns - 1 && ns - 1 > hub + 1 { rot(axis, -twist) } else { rot(axis, twist / trunk_n) }
         };
-        let head_only = coordinated && self.rig.rigid_trunk;
         for i in hub + 1..ns {
-            let share = if head_only { f64::from(u8::from(i == ns - 1)) } else { 1.0 / fm };
-            let look_share = if head_only { share } else { look_weights[i - hub - 1] / look_total };
+            let share = 1.0 / fm;
+            let look_share = look_weights[i - hub - 1] / look_total;
             let head = (head_pitch * share, tilt * share);
             let q = twist_at(self, i).mul(&shape(true)).mul(&euler(head.0, look_yaw * look_share, head.1));
             let x = self.carry(spine[i], Some(q));

@@ -30,18 +30,8 @@ pub struct St {
     pub side: f64,
     pub u: f64,
     pub sole_local: V3,
-    pub plant: V3,
     pub swinging: bool,
     pub swing_t: f64,
-    pub swing_dur: f64,
-    pub lift: V3,
-    pub phase: f64,
-    pub prev_phase: f64,
-    pub offset: f64,
-    pub walk_offset: f64,
-    pub run_offset: f64,
-    pub foot: V3,
-    pub lift_h: f64,
     pub tip_frame: M3,
     pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
@@ -49,8 +39,6 @@ pub struct St {
     pub bend_ref: Vec<Option<V3>>,
     pub reach: f64,
     pub contacts: Option<Contacts>,
-    pub stance_ankles: Option<HashMap<&'static str, Vec<(f64, V3)>>>,
-    pub footprint_shift: f64,
     pub stance_t: f64,
     pub pivot: Option<V3>,
     /// Folded wing shapes by the pose they were asked for.
@@ -175,10 +163,10 @@ impl Animator {
             let length = lengths.iter().sum();
             let mut st = St {
                 l: li, bones: l.bones.clone(), rest_j: jj.clone(), lengths, length, side: l.side, u: l.u, sole_local: l.sole_local,
-                plant: ZERO, swinging: false, swing_t: 0.0, swing_dur: 0.3, lift: ZERO, phase: 0.0, prev_phase: 0.0, offset: 0.0,
-                walk_offset: 0.0, run_offset: 0.0, foot: ZERO, lift_h: 0.1, tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
+                swinging: false, swing_t: 0.0,
+                tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
                 knuckle_local: l.knuckle_local, knuckle_level: None,  bend_ref: vec![], reach: 0.0,
-                contacts: l.contacts.clone(), stance_ankles: None, footprint_shift: 0.0, stance_t: 0.0, pivot: None,
+                contacts: l.contacts.clone(), stance_t: 0.0, pivot: None,
                 clear: None,
             };
             if let Some(_k) = l.knuckle_local {

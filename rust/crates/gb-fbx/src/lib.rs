@@ -21,10 +21,21 @@ use std::path::Path;
 pub struct Limits {
     /// Maximum raw input byte length (default: 512 MiB, matching `gb_core::asset_io::GLB_BYTES`).
     pub max_file_bytes: usize,
-    /// Maximum memory bytes for each `ufbx` allocator (temp + result).
+    /// Per-`ufbx` allocator ceiling (temp and result), also used for a
+    /// conservative Rust conversion-array preflight. Not a process RSS cap.
     pub max_memory_bytes: usize,
-    /// Maximum total vertices across all meshes in the scene.
+    /// Maximum total unique-source mesh control points.
     pub max_vertices: usize,
+    /// Maximum aggregate triangle corners after expanding every mesh instance,
+    /// before any identical-corner sharing.
+    pub max_expanded_vertices: usize,
+    /// Maximum aggregate instantiated triangle corners times active morph targets.
+    pub max_morph_vertices: usize,
+    /// Maximum aggregate native frame samples times nodes and active morph channels.
+    pub max_animation_samples: usize,
+    /// Maximum complete output GLB bytes, including headers, JSON and padding.
+    /// Cannot exceed Globberator's own GLB reader limit.
+    pub max_output_bytes: usize,
     /// Maximum skeleton / joint nodes (FBX bones + skin cluster targets).
     pub max_bones: usize,
     /// Maximum duration in seconds for any single animation clip (`AnimStack`).
@@ -35,8 +46,8 @@ pub struct Limits {
     pub max_morph_targets: usize,
     /// Maximum total texture objects in the scene.
     pub max_textures: usize,
-    /// Sampling rate in Hz for converting FBX animation curves into sampled glTF frames.
-    pub sample_rate_hz: f64,
+    /// Maximum accepted native FBX frame rate in Hz. The file's rate is used.
+    pub max_sample_rate_hz: f64,
 }
 
 impl Default for Limits {
@@ -45,12 +56,16 @@ impl Default for Limits {
             max_file_bytes: gb_core::asset_io::GLB_BYTES as usize,
             max_memory_bytes: 512 * 1024 * 1024,
             max_vertices: 500_000,
+            max_expanded_vertices: 2_000_000,
+            max_morph_vertices: 8_000_000,
+            max_animation_samples: 10_000_000,
+            max_output_bytes: gb_core::asset_io::GLB_BYTES as usize,
             max_bones: 512,
             max_clip_seconds: 300.0,
             max_node_depth: 128,
             max_morph_targets: 256,
             max_textures: 128,
-            sample_rate_hz: 30.0,
+            max_sample_rate_hz: 1000.0,
         }
     }
 }
@@ -64,6 +79,7 @@ pub struct FbxReadResult {
 
 /// Read an FBX file from disk under `gb_core::asset_io` byte limits.
 pub fn read_fbx_file(path: &Path, limits: &Limits) -> Result<FbxReadResult> {
+    validate_limits(limits)?;
     let bytes = gb_core::asset_io::read(path, limits.max_file_bytes as u64)
         .with_context(|| format!("read FBX {}", path.display()))?;
     read_fbx_bytes(&bytes, limits).with_context(|| format!("parse FBX {}", path.display()))
@@ -78,11 +94,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         bytes.len(),
         limits.max_file_bytes
     );
-    ensure!(
-        limits.sample_rate_hz.is_finite() && limits.sample_rate_hz > 0.0,
-        "sample_rate_hz must be finite and positive, got {}",
-        limits.sample_rate_hz
-    );
+    validate_limits(limits)?;
 
     let mut opts = ufbx::LoadOpts::default();
     opts.temp_allocator.memory_limit = limits.max_memory_bytes;
@@ -114,7 +126,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
     collect_scene_unsupported(&scene, &mut unsupported);
     let node_metadata = collect_node_metadata(&scene);
 
-    let mut builder = GlbBuilder::new();
+    let mut builder = GlbBuilder::new(limits.max_output_bytes);
 
     // 1. Map non-root FBX nodes to glTF node indices (0..N).
     let mut node_id_to_gltf: HashMap<u32, usize> = HashMap::new();
@@ -177,10 +189,10 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                              gltf_samplers: &mut Vec<Value>,
                              missing_textures: &mut Vec<Value>,
                              unsupported: &mut Vec<Value>|
-     -> Option<usize> {
+     -> Result<Option<usize>> {
         let tid = tex.element.element_id;
         if let Some(&idx) = tex_id_to_gltf.get(&tid) {
-            return Some(idx);
+            return Ok(Some(idx));
         }
         let tname = elem_name(&tex.element, "texture");
         if tex.has_uv_transform {
@@ -216,7 +228,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                     format!("external texture on {mat_name}.{slot} is not embedded in the FBX"),
                 );
             }
-            return None;
+            return Ok(None);
         }
         let mime = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
             "image/png"
@@ -229,7 +241,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 format!("{mat_name}.{slot}:{tname}"),
                 "embedded texture is neither PNG nor JPEG",
             );
-            return None;
+            return Ok(None);
         };
         let wrap_s = wrap_mode_gltf(tex.wrap_u);
         let wrap_t = wrap_mode_gltf(tex.wrap_v);
@@ -243,7 +255,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             }));
             i
         });
-        let view = builder.view(data, None);
+        let view = builder.view(data, None)?;
         let img_idx = gltf_images.len();
         gltf_images.push(json!({
             "name": tname,
@@ -257,7 +269,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             "sampler": sampler_idx,
         }));
         tex_id_to_gltf.insert(tid, tex_idx);
-        Some(tex_idx)
+        Ok(Some(tex_idx))
     };
 
     let mut mat_id_to_gltf: HashMap<u32, usize> = HashMap::new();
@@ -324,7 +336,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 &mut gltf_samplers,
                 &mut missing_textures,
                 &mut unsupported,
-            ) {
+            )? {
                 pbr.insert("baseColorTexture".into(), json!({"index": ti}));
             }
         }
@@ -353,7 +365,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 &mut gltf_samplers,
                 &mut missing_textures,
                 &mut unsupported,
-            ) {
+            )? {
                 mobj.insert("normalTexture".into(), json!({"index": ti}));
             }
         }
@@ -369,7 +381,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 &mut gltf_samplers,
                 &mut missing_textures,
                 &mut unsupported,
-            ) {
+            )? {
                 mobj.insert("occlusionTexture".into(), json!({"index": ti}));
             }
         }
@@ -399,7 +411,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 &mut gltf_samplers,
                 &mut missing_textures,
                 &mut unsupported,
-            ) {
+            )? {
                 mobj.insert("emissiveTexture".into(), json!({"index": ti}));
             }
         }
@@ -477,6 +489,14 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
     let mut total_triangles = 0usize;
     let mut total_exported_verts = 0usize;
     let mut triangulated_ngons = 0usize;
+    let mut total_unweighted_vertices = 0usize;
+    let mut total_unweighted_corners = 0usize;
+    let mut total_unweighted_points = 0usize;
+    let mut total_unresolved_corners = 0usize;
+    let mut total_unresolved_points = 0usize;
+    let mut total_unskinned_corners = 0usize;
+    let mut total_unskinned_points = 0usize;
+    let mut skin_weight_report = Vec::new();
 
     for (gltf_node_idx, node) in ordered_nodes.iter().enumerate() {
         let Some(mesh) = node.mesh.as_deref() else {
@@ -537,7 +557,6 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         // Primary skin deformer (if any).
         let mut skin_idx_opt: Option<usize> = None;
         let mut skin_joints: Vec<usize> = Vec::new();
-        let mut skin_ibms: Vec<[f64; 16]> = Vec::new();
         let mut cluster_to_joint: Vec<Option<u16>> = Vec::new();
 
         let primary_skin = mesh.skin_deformers.first().map(|s| s.as_ref());
@@ -560,9 +579,9 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                         let local_j = skin_joints.len();
                         skin_joints.push(j_idx);
                         let m64 = matrix_to_col_major_f64(&cluster.geometry_to_bone);
-                        skin_ibms.push(m64);
                         ibm_f32.extend(m64.iter().map(|&v| v as f32));
-                        cluster_to_joint.push(Some(local_j as u16));
+                        cluster_to_joint.push(Some(u16::try_from(local_j)
+                            .context("FBX skin joint slot exceeds glTF u16")?));
                     } else {
                         cluster_to_joint.push(None);
                     }
@@ -571,7 +590,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 }
             }
             if !skin_joints.is_empty() {
-                let ibm_acc = builder.accessor_f32(&ibm_f32, 16, "MAT4", None, false);
+                let ibm_acc = builder.accessor_f32(&ibm_f32, 16, "MAT4", None, false)?;
                 let s_idx = gltf_skins.len();
                 gltf_skins.push(json!({
                     "name": elem_name(&skin.element, "skin"),
@@ -665,13 +684,20 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         let mut tri_buf = vec![0u32; mesh.max_face_triangles.max(1) * 3];
         let mut truncated_skin_verts = 0usize;
         let mut max_dropped_weight = 0.0f64;
+        // Count affected source control IDs per mesh instance, before corner
+        // expansion, as well as expanded corners and actual emitted vertices.
+        let mut unweighted_points = HashSet::new();
+        let mut unweighted_corners = 0usize;
+        let mut unweighted_vertices = 0usize;
+        let mut unresolved_points = HashSet::new();
+        let mut unresolved_corners = 0usize;
+        let mut unskinned_points = HashSet::new();
+        let mut unskinned_corners = 0usize;
 
-        // Collect a compact vertex sample for clip midpoint vertex error measurement.
+        // One sample per used source control point, with the corresponding
+        // serialized primitive-local vertex even if another control shared it.
         let mut sample_fbx_verts: Vec<usize> = Vec::new();
-        let mut sample_rest_pos: Vec<[f64; 3]> = Vec::new();
-        let mut sample_skin_joints: Vec<[usize; 4]> = Vec::new();
-        let mut sample_skin_weights: Vec<[f64; 4]> = Vec::new();
-        let mut sample_morph_deltas: Vec<Vec<[f64; 3]>> = vec![Vec::new(); blend_channels.len()];
+        let mut sample_glb_verts: Vec<(usize, usize)> = Vec::new();
         let mut seen_sample_v: HashSet<usize> = HashSet::new();
 
         let has_uv = mesh.vertex_uv.exists;
@@ -689,6 +715,8 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             let mut indices: Vec<u32> = Vec::new();
             let mut morph_pos: Vec<Vec<f32>> = vec![Vec::new(); blend_channels.len()];
             let mut morph_nrm: Vec<Vec<f32>> = vec![Vec::new(); blend_channels.len()];
+            let mut shared = CornerIndex::default();
+            let mut unweighted_indices = HashSet::new();
 
             for &fi in &face_indices {
                 let face = mesh.faces[fi as usize];
@@ -704,9 +732,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                     for k in 0..3 {
                         let corner = tri_buf[t * 3 + k] as usize;
                         let fbx_v = mesh.vertex_indices[corner];
-                        let out_v = (positions.len() / 3) as u32;
-                        indices.push(out_v);
-
+                        let new_v = positions.len() / 3;
                         let p = mesh.vertex_position[corner];
                         positions.extend_from_slice(&[p.x as f32, p.y as f32, p.z as f32]);
 
@@ -741,19 +767,30 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                             ]);
                         }
 
-                        let (mut j4, mut w4) = ([0u16; 4], [0.0f32; 4]);
+                        let mut forced_first_joint = false;
                         if let Some(skin) = primary_skin {
-                            if skin_idx_opt.is_some() && (fbx_v as usize) < skin.vertices.len() {
-                                let sv = skin.vertices[fbx_v as usize];
+                            let mut unresolved = false;
+                            let mut pairs: Vec<(u16, f64)> = if let Some(sv) = skin.vertices.get(fbx_v as usize) {
                                 let begin = sv.weight_begin as usize;
-                                let end = begin + sv.num_weights as usize;
-                                let mut pairs: Vec<(u16, f64)> = skin.weights.as_ref()[begin..end]
-                                    .iter()
-                                    .filter_map(|sw| {
-                                        let j = cluster_to_joint.get(sw.cluster_index as usize).copied().flatten()?;
-                                        if sw.weight > 0.0 { Some((j, sw.weight)) } else { None }
-                                    })
-                                    .collect();
+                                let end = begin.checked_add(sv.num_weights as usize).context("FBX skin weight range overflow")?;
+                                let skin_weights = skin.weights.as_ref().get(begin..end).context("FBX skin weight range out of bounds")?;
+                                skin_weights.iter().filter_map(|sw| {
+                                    if sw.weight > 0.0 {
+                                        if let Some(j) = cluster_to_joint.get(sw.cluster_index as usize).copied().flatten() {
+                                            Some((j, sw.weight))
+                                        } else {
+                                            unresolved = true;
+                                            None
+                                        }
+                                    } else { None }
+                                }).collect()
+                            } else { Vec::new() };
+                            if unresolved {
+                                unresolved_points.insert(fbx_v);
+                                unresolved_corners += 1;
+                            }
+                            if skin_idx_opt.is_some() {
+                                let (mut j4, mut w4) = ([0u16; 4], [0.0f32; 4]);
                                 pairs.sort_by(|a, b| b.1.total_cmp(&a.1));
                                 if pairs.len() > 4 {
                                     truncated_skin_verts += 1;
@@ -768,13 +805,20 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                                         w4[slot] = (w / sum) as f32;
                                     }
                                 } else {
+                                    // Preserve the previous fallback, but say it happened.
                                     w4[0] = 1.0;
+                                    forced_first_joint = true;
+                                    unweighted_points.insert(fbx_v);
+                                    unweighted_corners += 1;
                                 }
+                                joints.extend_from_slice(&j4);
+                                weights.extend_from_slice(&w4);
                             } else {
-                                w4[0] = 1.0;
+                                // No mapped joint means no skin/weight accessors are emitted.
+                                // This is not a first-joint fallback.
+                                unskinned_points.insert(fbx_v);
+                                unskinned_corners += 1;
                             }
-                            joints.extend_from_slice(&j4);
-                            weights.extend_from_slice(&w4);
                         }
 
                         for (ti, (pm, nm)) in target_vert_pos.iter().zip(&target_vert_nrm).enumerate() {
@@ -784,16 +828,40 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                             morph_nrm[ti].extend_from_slice(&dn);
                         }
 
-                        // Record unique vertices (up to 512 per mesh) for fast clip error checks.
+                        // Compare the values that the writer emits, not just the
+                        // FBX control point (corner normals, UVs, color, tangent,
+                        // skin and every morph can differ). Keep the first index
+                        // in this material primitive and the original triangle order.
+                        let fields = [
+                            (positions.as_slice(), 3), (normals.as_slice(), 3),
+                            (uvs.as_slice(), 2), (tangents.as_slice(), 4),
+                            (colors.as_slice(), 4), (weights.as_slice(), 4),
+                        ].into_iter()
+                            .chain(morph_pos.iter().map(|v| (v.as_slice(), 3)))
+                            .chain(morph_nrm.iter().map(|v| (v.as_slice(), 3)));
+                        let out_v = shared.intern(fields, &joints).with_context(|| format!("FBX mesh {mesh_name}, control point {fbx_v}"))?;
+                        if out_v as usize != new_v {
+                            // Discard only the just-appended duplicate candidate.
+                            positions.truncate(new_v * 3);
+                            normals.truncate(new_v * 3);
+                            uvs.truncate(new_v * 2);
+                            tangents.truncate(new_v * 4);
+                            colors.truncate(new_v * 4);
+                            joints.truncate(new_v * 4);
+                            weights.truncate(new_v * 4);
+                            for v in morph_pos.iter_mut().chain(morph_nrm.iter_mut()) {
+                                v.truncate(new_v * 3);
+                            }
+                        }
+                        indices.push(out_v);
+                        if forced_first_joint { unweighted_indices.insert(out_v); }
+
+                        // The source identity is not part of vertex equality:
+                        // sample each distinct used FBX control even if it
+                        // maps to exactly the same output vertex as another.
                         if sample_fbx_verts.len() < 512 && seen_sample_v.insert(fbx_v as usize) {
                             sample_fbx_verts.push(fbx_v as usize);
-                            sample_rest_pos.push([p.x, p.y, p.z]);
-                            sample_skin_joints.push([j4[0] as usize, j4[1] as usize, j4[2] as usize, j4[3] as usize]);
-                            sample_skin_weights.push([w4[0] as f64, w4[1] as f64, w4[2] as f64, w4[3] as f64]);
-                            for (ti, pm) in target_vert_pos.iter().enumerate() {
-                                let dp = pm.get(&fbx_v).copied().unwrap_or([0.0; 3]);
-                                sample_morph_deltas[ti].push([dp[0] as f64, dp[1] as f64, dp[2] as f64]);
-                            }
+                            sample_glb_verts.push((primitives.len(), out_v as usize));
                         }
                     }
                 }
@@ -804,6 +872,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             }
             let vcount = positions.len() / 3;
             total_exported_verts += vcount;
+            unweighted_vertices += unweighted_indices.len();
 
             let mat_idx = match mat_gltf_opt {
                 Some(i) => i,
@@ -822,22 +891,22 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             };
 
             let mut attrs = Map::new();
-            attrs.insert("POSITION".into(), json!(builder.accessor_f32(&positions, 3, "VEC3", Some(34962), true)));
-            attrs.insert("NORMAL".into(), json!(builder.accessor_f32(&normals, 3, "VEC3", Some(34962), false)));
+            attrs.insert("POSITION".into(), json!(builder.accessor_f32(&positions, 3, "VEC3", Some(34962), true)?));
+            attrs.insert("NORMAL".into(), json!(builder.accessor_f32(&normals, 3, "VEC3", Some(34962), false)?));
             if has_uv {
-                attrs.insert("TEXCOORD_0".into(), json!(builder.accessor_f32(&uvs, 2, "VEC2", Some(34962), false)));
+                attrs.insert("TEXCOORD_0".into(), json!(builder.accessor_f32(&uvs, 2, "VEC2", Some(34962), false)?));
             }
             if has_tangent {
-                attrs.insert("TANGENT".into(), json!(builder.accessor_f32(&tangents, 4, "VEC4", Some(34962), false)));
+                attrs.insert("TANGENT".into(), json!(builder.accessor_f32(&tangents, 4, "VEC4", Some(34962), false)?));
             }
             if has_color {
-                attrs.insert("COLOR_0".into(), json!(builder.accessor_f32(&colors, 4, "VEC4", Some(34962), false)));
+                attrs.insert("COLOR_0".into(), json!(builder.accessor_f32(&colors, 4, "VEC4", Some(34962), false)?));
             }
             if skin_idx_opt.is_some() {
-                attrs.insert("JOINTS_0".into(), json!(builder.accessor_u16(&joints, 4, "VEC4", Some(34962))));
-                attrs.insert("WEIGHTS_0".into(), json!(builder.accessor_f32(&weights, 4, "VEC4", Some(34962), false)));
+                attrs.insert("JOINTS_0".into(), json!(builder.accessor_u16(&joints, 4, "VEC4", Some(34962))?));
+                attrs.insert("WEIGHTS_0".into(), json!(builder.accessor_f32(&weights, 4, "VEC4", Some(34962), false)?));
             }
-            let idx_acc = builder.indices(&indices, vcount);
+            let idx_acc = builder.indices(&indices, vcount)?;
             let mut prim = json!({
                 "attributes": attrs,
                 "indices": idx_acc,
@@ -850,12 +919,12 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                     let mut tobj = Map::new();
                     tobj.insert(
                         "POSITION".into(),
-                        json!(builder.accessor_f32(&morph_pos[ti], 3, "VEC3", None, true)),
+                        json!(builder.accessor_f32(&morph_pos[ti], 3, "VEC3", None, true)?),
                     );
                     if morph_nrm[ti].iter().any(|&v| v.abs() > 1e-7) {
                         tobj.insert(
                             "NORMAL".into(),
-                            json!(builder.accessor_f32(&morph_nrm[ti], 3, "VEC3", None, false)),
+                            json!(builder.accessor_f32(&morph_nrm[ti], 3, "VEC3", None, false)?),
                         );
                     }
                     targets.push(Value::Object(tobj));
@@ -877,6 +946,39 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             );
         }
 
+        total_unweighted_vertices += unweighted_vertices;
+        total_unweighted_corners += unweighted_corners;
+        total_unweighted_points += unweighted_points.len();
+        total_unresolved_corners += unresolved_corners;
+        total_unresolved_points += unresolved_points.len();
+        total_unskinned_corners += unskinned_corners;
+        total_unskinned_points += unskinned_points.len();
+        if unweighted_corners > 0 {
+            push_unsupported(&mut unsupported, "unweightedSkinVertices", mesh_name.clone(), format!(
+                "{} used control point(s), {} triangle corner(s), {} emitted vertex indices affected by missing usable weights; assigned to the first exported joint",
+                unweighted_points.len(), unweighted_corners, unweighted_vertices));
+        }
+        if unresolved_corners > 0 {
+            push_unsupported(&mut unsupported, "unresolvedSkinWeights", mesh_name.clone(), format!(
+                "{} used control point(s), {} triangle corner(s) had positive weights with no mapped joint after FBX weight cleaning; those influences were dropped",
+                unresolved_points.len(), unresolved_corners));
+        }
+        let skin_without_usable_joints = primary_skin.is_some() && skin_idx_opt.is_none();
+        if skin_without_usable_joints {
+            push_unsupported(&mut unsupported, "skinNoUsableJoints", mesh_name.clone(),
+                "skin has no mapped joint; no skin was exported");
+        }
+        if unweighted_corners > 0 || unresolved_corners > 0 || skin_without_usable_joints {
+            skin_weight_report.push(json!({
+                "mesh": mesh_name, "node": elem_name(&node.element, "node"), "nodeId": node.element.element_id,
+                "unweightedVertices": unweighted_vertices, "unweightedControlPoints": unweighted_points.len(),
+                "unweightedVertexCorners": unweighted_corners,
+                "unresolvedWeightControlPoints": unresolved_points.len(), "unresolvedWeightVertexCorners": unresolved_corners,
+                "skinWithoutUsableJoints": skin_without_usable_joints,
+                "unskinnedControlPoints": unskinned_points.len(), "unskinnedVertexCorners": unskinned_corners,
+            }));
+        }
+
         if !primitives.is_empty() {
             let m_idx = gltf_meshes.len();
             let mut mobj = Map::new();
@@ -896,13 +998,8 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             eval_meshes.push(EvalMeshData {
                 gltf_node_idx,
                 fbx_node_id: node.element.element_id,
-                skin_joints,
-                skin_ibms,
                 sample_fbx_verts,
-                sample_rest_pos,
-                sample_skin_joints,
-                sample_skin_weights,
-                sample_morph_deltas,
+                sample_glb_verts,
             });
             mesh_blend_channels.push(blend_channels);
         }
@@ -912,41 +1009,22 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         notes.push(format!("triangulated {triangulated_ngons} non-triangle polygon face(s)"));
     }
 
-    // 4. Sample animation clips and measure midpoint vertex error.
+    // 4. Bake the source's own whole-frame clock. Sampling between FBX
+    // Euler keys can invent spins (equal poses written 360 degrees apart).
+    // Keep a fractional source tail explicit rather than sample it off-frame.
     let mut gltf_animations: Vec<Value> = Vec::new();
     let mut clip_reports: Vec<Value> = Vec::new();
-
-    // Parent index lookup for forward kinematics during clip midpoint evaluation.
-    let node_parents: Vec<Option<usize>> = ordered_nodes
-        .iter()
-        .map(|n| {
-            n.parent
-                .as_deref()
-                .filter(|p| !p.is_root)
-                .and_then(|p| node_id_to_gltf.get(&p.element.element_id).copied())
-        })
-        .collect();
-
+    let hz = native_sample_rate(&scene)?;
     for stack in &scene.anim_stacks {
         let cname = elem_name(&stack.element, "clip");
         let t0 = stack.time_begin;
-        let t1 = stack.time_end.max(t0);
+        let t1 = stack.time_end;
         let dur = t1 - t0;
-        let hz = limits.sample_rate_hz;
-        let n_frames: usize = if dur <= 1e-9 {
-            1
-        } else {
-            ((dur * hz).ceil() as usize).max(1) + 1
-        };
-
+        let n_frames = native_frame_count(t0, t1, hz)?;
         let mut times_f32 = Vec::with_capacity(n_frames);
         let mut src_times = Vec::with_capacity(n_frames);
         for k in 0..n_frames {
-            let rel = if n_frames == 1 {
-                0.0
-            } else {
-                (k as f64 / (n_frames - 1) as f64) * dur
-            };
+            let rel = k as f64 / hz;
             times_f32.push(rel as f32);
             src_times.push(t0 + rel);
         }
@@ -987,7 +1065,7 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
 
         let mut samplers: Vec<Value> = Vec::new();
         let mut channels: Vec<Value> = Vec::new();
-        let time_acc = builder.accessor_f32(&times_f32, 1, "SCALAR", None, true);
+        let time_acc = builder.accessor_f32(&times_f32, 1, "SCALAR", None, true)?;
 
         for (ni, node) in ordered_nodes.iter().enumerate() {
             let rest = node.local_transform;
@@ -997,21 +1075,21 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
 
             if varies3(&sampled_t[ni], rt) {
                 let flat: Vec<f32> = sampled_t[ni].iter().flatten().map(|&v| v as f32).collect();
-                let out = builder.accessor_f32(&flat, 3, "VEC3", None, false);
+                let out = builder.accessor_f32(&flat, 3, "VEC3", None, false)?;
                 let si = samplers.len();
                 samplers.push(json!({"input": time_acc, "output": out, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": si, "target": {"node": ni, "path": "translation"}}));
             }
             if varies_quat(&sampled_r[ni], rr) {
                 let flat: Vec<f32> = sampled_r[ni].iter().flatten().map(|&v| v as f32).collect();
-                let out = builder.accessor_f32(&flat, 4, "VEC4", None, false);
+                let out = builder.accessor_f32(&flat, 4, "VEC4", None, false)?;
                 let si = samplers.len();
                 samplers.push(json!({"input": time_acc, "output": out, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": si, "target": {"node": ni, "path": "rotation"}}));
             }
             if varies3(&sampled_s[ni], rs) {
                 let flat: Vec<f32> = sampled_s[ni].iter().flatten().map(|&v| v as f32).collect();
-                let out = builder.accessor_f32(&flat, 3, "VEC3", None, false);
+                let out = builder.accessor_f32(&flat, 3, "VEC3", None, false)?;
                 let si = samplers.len();
                 samplers.push(json!({"input": time_acc, "output": out, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": si, "target": {"node": ni, "path": "scale"}}));
@@ -1028,45 +1106,55 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
                 .any(|fw| fw.iter().zip(&defaults).any(|(a, b)| (a - b).abs() > 1e-6));
             if varies {
                 let flat: Vec<f32> = sampled_w[mi].iter().flatten().map(|&v| v as f32).collect();
-                let out = builder.accessor_f32(&flat, 1, "SCALAR", None, false);
+                let out = builder.accessor_f32(&flat, 1, "SCALAR", None, false)?;
                 let si = samplers.len();
                 samplers.push(json!({"input": time_acc, "output": out, "interpolation": "LINEAR"}));
                 channels.push(json!({"sampler": si, "target": {"node": em.gltf_node_idx, "path": "weights"}}));
             }
         }
 
-        // Measure largest vertex error between sampled frames against exact ufbx evaluation.
-        let max_vertex_error_m = measure_clip_midpoint_error(
-            &scene,
-            stack,
-            &src_times,
-            &node_parents,
-            &sampled_t,
-            &sampled_r,
-            &sampled_s,
-            &sampled_w,
-            &eval_meshes,
-            limits,
-        )?;
-
-        if !channels.is_empty() {
+        // A named still pose is still a clip. Preserve its clock with one
+        // constant channel rather than silently dropping the animation stack.
+        if channels.is_empty() && !ordered_nodes.is_empty() {
+            let t = ordered_nodes[0].local_transform.translation;
+            let flat = [t.x as f32, t.y as f32, t.z as f32].repeat(n_frames);
+            let out = builder.accessor_f32(&flat, 3, "VEC3", None, false)?;
+            samplers.push(json!({"input": time_acc, "output": out, "interpolation": "LINEAR"}));
+            channels.push(json!({"sampler": 0, "target": {"node": 0, "path": "translation"}}));
+        }
+        let delivered = !channels.is_empty();
+        let animation_index = delivered.then_some(gltf_animations.len());
+        let channel_count = channels.len();
+        if delivered {
             gltf_animations.push(json!({
                 "name": cname,
                 "samplers": samplers,
                 "channels": channels,
             }));
+        } else {
+            push_unsupported(&mut unsupported, "emptyAnimation", cname.clone(),
+                "no non-root node can carry a constant animation channel");
         }
+        let last_rel = (n_frames - 1) as f64 / hz;
         clip_reports.push(json!({
             "name": cname,
-            "durationSeconds": dur,
+            "durationSeconds": delivered.then_some(*times_f32.last().unwrap() as f64),
+            "sourceDurationSeconds": dur,
             "sourceTimeBegin": t0,
             "sourceTimeEnd": t1,
+            "unsampledTailSeconds": (dur - last_rel).max(0.0),
             "sampleRateHz": hz,
             "frames": n_frames,
-            "channels": channels.len(),
-            "maxVertexErrorM": max_vertex_error_m,
+            "channels": channel_count,
+            "delivered": delivered,
+            "animationIndex": animation_index,
+            "maxVertexErrorM": null,
+            "vertexErrorFrames": 0,
+            "vertexErrorSamples": 0,
+            "vertexErrorSampling": "serialized GLB at up to 8 native whole frames (including endpoints), up to 512 unique source vertices per mesh instance; not an interpolation or all-vertex guarantee",
         }));
     }
+    let num_clips = gltf_animations.len();
 
     let num_skins = gltf_skins.len();
     let num_embedded_textures = gltf_textures.len();
@@ -1094,10 +1182,23 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
         root.insert("animations".into(), Value::Array(gltf_animations));
     }
 
-    let glb = builder.finish(root);
+    let glb = builder.finish(root)?;
 
-    // Self-verify that Globberator's own GLB parser accepts what we emitted.
-    gb_gltf::Glb::parse(&glb).context("internal error: emitted GLB failed gb_gltf::Glb::parse")?;
+    // Measure the serialized artifact, not the pre-write f64 transforms or
+    // a hypothetical interpolated mesh. The reader sees actual f32 accessors
+    // and the mesh/skin/target mapping that a GLB player receives.
+    let parsed = gb_gltf::Glb::parse(&glb).context("internal error: emitted GLB failed gb_gltf::Glb::parse")?;
+    if num_clips > 0 && !eval_meshes.is_empty() {
+        let meshes = emitted_mesh_samples(&parsed, &eval_meshes)?;
+        for (stack, row) in scene.anim_stacks.iter().zip(&mut clip_reports) {
+            let Some(index) = row["animationIndex"].as_u64() else { continue };
+            let anim = &parsed.json["animations"][index as usize];
+            let measured = measure_emitted_clip(&parsed, &scene, stack, anim, &meshes, hz, limits)?;
+            row["maxVertexErrorM"] = json!(measured.max);
+            row["vertexErrorFrames"] = json!(measured.frames);
+            row["vertexErrorSamples"] = json!(measured.samples);
+        }
+    }
 
     let bone_count = count_bones(&scene);
     let report = json!({
@@ -1114,27 +1215,45 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
             "maxFileBytes": limits.max_file_bytes,
             "maxMemoryBytes": limits.max_memory_bytes,
             "maxVertices": limits.max_vertices,
+            "maxExpandedVertices": limits.max_expanded_vertices,
+            "maxMorphVertices": limits.max_morph_vertices,
+            "maxAnimationSamples": limits.max_animation_samples,
+            "maxOutputBytes": limits.max_output_bytes,
             "maxBones": limits.max_bones,
             "maxClipSeconds": limits.max_clip_seconds,
             "maxNodeDepth": limits.max_node_depth,
             "maxMorphTargets": limits.max_morph_targets,
             "maxTextures": limits.max_textures,
-            "sampleRateHz": limits.sample_rate_hz,
+            "maxSampleRateHz": limits.max_sample_rate_hz,
         },
         "summary": {
             "nodes": ordered_nodes.len(),
             "bones": bone_count,
             "meshes": eval_meshes.len(),
             "vertices": total_exported_verts,
+            "vertexCorners": total_triangles * 3,
             "triangles": total_triangles,
+            "unweightedVertices": total_unweighted_vertices,
+            "unweightedControlPoints": total_unweighted_points,
+            "unweightedVertexCorners": total_unweighted_corners,
+            "unresolvedWeightControlPoints": total_unresolved_points,
+            "unresolvedWeightVertexCorners": total_unresolved_corners,
+            "unskinnedControlPoints": total_unskinned_points,
+            "unskinnedVertexCorners": total_unskinned_corners,
             "skins": num_skins,
             "morphTargets": scene.blend_channels.len(),
             "materials": scene.materials.len(),
             "embeddedTextures": num_embedded_textures,
             "missingTextures": missing_textures.len(),
-            "clips": clip_reports.len(),
+            "clips": num_clips,
+            "sourceClips": clip_reports.len(),
         },
         "nodeMetadata": node_metadata,
+        // Counts are per mesh instance, used source IDs vs triangulated
+        // corners; unweightedVertices counts each emitted primitive-local
+        // index touched by the fallback once, even if a valid weighted source
+        // point had exactly the same exported attributes.
+        "skinWeightReport": skin_weight_report,
         "clips": clip_reports,
         "missingTextures": missing_textures,
         "unsupported": unsupported,
@@ -1142,6 +1261,55 @@ pub fn read_fbx_bytes(bytes: &[u8], limits: &Limits) -> Result<FbxReadResult> {
     });
 
     Ok(FbxReadResult { glb, report })
+}
+
+/// One table per primitive. A randomized fingerprint is only a lookup hint:
+/// a match must compare every actual f32 bit pattern and joint index. Collision
+/// links use one u32 per emitted vertex, not a copy of every morph target's
+/// attributes in the key. Insertion order is the original triangle order.
+#[derive(Default)]
+struct CornerIndex {
+    state: std::collections::hash_map::RandomState,
+    heads: HashMap<u64, u32>,
+    previous: Vec<u32>,
+}
+
+impl CornerIndex {
+    fn intern<'a>(
+        &mut self, fields: impl Iterator<Item = (&'a [f32], usize)> + Clone, joints: &[u16],
+    ) -> Result<u32> {
+        use std::hash::{BuildHasher, Hasher};
+        const NONE: u32 = u32::MAX;
+        let next = u32::try_from(self.previous.len()).context("FBX primitive vertex index overflow")?;
+        ensure!(next != NONE, "FBX primitive vertex index overflow");
+        let mut hash = self.state.build_hasher();
+        for (data, width) in fields.clone().filter(|(data, _)| !data.is_empty()) {
+            for v in &data[data.len() - width..] {
+                ensure!(v.is_finite(), "FBX mesh has a nonfinite converted vertex attribute");
+                hash.write_u32(v.to_bits());
+            }
+        }
+        if !joints.is_empty() {
+            for &j in &joints[joints.len() - 4..] { hash.write_u16(j); }
+        }
+        let key = hash.finish();
+        let head = self.heads.get(&key).copied().unwrap_or(NONE);
+        let mut candidate = head;
+        while candidate != NONE {
+            let i = candidate as usize;
+            let same = fields.clone().all(|(data, width)| {
+                data.is_empty() || data[i * width..(i + 1) * width].iter()
+                    .zip(&data[data.len() - width..]).all(|(a, b)| a.to_bits() == b.to_bits())
+            });
+            if same && (joints.is_empty() || joints[i * 4..i * 4 + 4] == joints[joints.len() - 4..]) {
+                return Ok(candidate);
+            }
+            candidate = self.previous[i];
+        }
+        self.previous.push(head);
+        self.heads.insert(key, next);
+        Ok(next)
+    }
 }
 
 fn count_bones(scene: &ufbx::Scene) -> usize {
@@ -1159,8 +1327,44 @@ fn count_bones(scene: &ufbx::Scene) -> usize {
     ids.len()
 }
 
+fn validate_limits(limits: &Limits) -> Result<()> {
+    for (name, value) in [
+        ("max_file_bytes", limits.max_file_bytes),
+        ("max_memory_bytes", limits.max_memory_bytes),
+        ("max_vertices", limits.max_vertices),
+        ("max_expanded_vertices", limits.max_expanded_vertices),
+        ("max_morph_vertices", limits.max_morph_vertices),
+        ("max_animation_samples", limits.max_animation_samples),
+        ("max_bones", limits.max_bones),
+        ("max_node_depth", limits.max_node_depth as usize),
+        ("max_morph_targets", limits.max_morph_targets),
+        ("max_textures", limits.max_textures),
+    ] {
+        ensure!(value > 0, "{name} must be positive");
+    }
+    ensure!((28..=gb_core::asset_io::GLB_BYTES as usize).contains(&limits.max_output_bytes),
+        "max_output_bytes must be between 28 and {} (the GLB reader limit)", gb_core::asset_io::GLB_BYTES);
+    ensure!(limits.max_clip_seconds.is_finite() && limits.max_clip_seconds > 0.,
+        "max_clip_seconds must be finite and positive");
+    ensure!(limits.max_sample_rate_hz.is_finite() && limits.max_sample_rate_hz > 0.,
+        "max_sample_rate_hz must be finite and positive");
+    Ok(())
+}
+
+fn bounded_add(total: &mut usize, count: usize, name: &str) -> Result<()> {
+    *total = total.checked_add(count).with_context(|| format!("FBX {name} count overflow"))?;
+    Ok(())
+}
+
+fn bounded_mul(a: usize, b: usize, name: &str) -> Result<usize> {
+    a.checked_mul(b).with_context(|| format!("FBX {name} count overflow"))
+}
+
 fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
-    let total_verts: usize = scene.meshes.iter().map(|m| m.num_vertices).sum();
+    let mut total_verts = 0usize;
+    for mesh in &scene.meshes {
+        bounded_add(&mut total_verts, mesh.num_vertices, "source mesh vertices")?;
+    }
     ensure!(
         total_verts <= limits.max_vertices,
         "FBX has {total_verts} vertices, exceeding max_vertices limit of {}",
@@ -1190,6 +1394,107 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
         scene.textures.len(),
         limits.max_textures
     );
+
+    // Account the actual conversion traversal, not just unique FBX meshes.
+    // Every node instance can emit another mesh. Count before identical-corner
+    // sharing and include both dense position and normal morph arrays.
+    let nodes = scene.nodes.iter().filter(|n| !n.is_root).count();
+    ensure!(nodes <= u32::MAX as usize, "FBX node index exceeds glTF u32");
+    let mut expanded = 0usize;
+    let mut morph_vertices = 0usize;
+    let mut morph_channels = 0usize;
+    let mut mesh_instances = 0usize;
+    let mut conversion_bytes = bounded_mul(nodes, 512, "node conversion bytes")?;
+    ensure!(conversion_bytes <= limits.max_memory_bytes, "FBX node conversion arrays need a conservative {conversion_bytes} bytes, exceeding max_memory_bytes limit of {}", limits.max_memory_bytes);
+    for node in scene.nodes.iter().filter(|n| !n.is_root) {
+        let tr = node.local_transform;
+        ensure!([tr.translation.x, tr.translation.y, tr.translation.z,
+            tr.rotation.x, tr.rotation.y, tr.rotation.z, tr.rotation.w,
+            tr.scale.x, tr.scale.y, tr.scale.z].iter().all(|v| (*v as f32).is_finite()),
+            "FBX node {:?} has a non-finite glTF transform", elem_name(&node.element, "node"));
+        let Some(mesh) = node.mesh.as_deref() else { continue };
+        ensure!(mesh.num_faces <= u32::MAX as usize, "FBX mesh face index exceeds u32");
+        bounded_add(&mut mesh_instances, 1, "mesh instances")?;
+        let mut corners = 0usize;
+        let mut face_refs = 0usize;
+        let mut groups = 0usize;
+        // Match the material-part loop exactly; n-2 triangles per polygon is
+        // a safe upper bound even if triangulation omits degenerate faces.
+        if mesh.material_parts.is_empty() {
+            for face in &mesh.faces {
+                bounded_add(&mut corners, bounded_mul((face.num_indices as usize).saturating_sub(2), 3, "triangle corners")?, "triangle corners")?;
+            }
+            face_refs = mesh.num_faces;
+            groups = usize::from(corners > 0);
+        } else {
+            for part in mesh.material_parts.iter().filter(|p| p.num_triangles > 0) {
+                bounded_add(&mut groups, 1, "material groups")?;
+                bounded_add(&mut face_refs, part.face_indices.len(), "material face references")?;
+                for &fi in part.face_indices.iter() {
+                    let face = mesh.faces.get(fi as usize).context("FBX material face index out of range")?;
+                    bounded_add(&mut corners, bounded_mul((face.num_indices as usize).saturating_sub(2), 3, "triangle corners")?, "triangle corners")?;
+                }
+            }
+        }
+        bounded_add(&mut expanded, corners, "expanded triangle corners")?;
+        ensure!(expanded <= limits.max_expanded_vertices && expanded <= u32::MAX as usize,
+            "FBX has {expanded} expanded triangle corners, exceeding max_expanded_vertices limit of {} or glTF u32",
+            limits.max_expanded_vertices);
+
+        let mut targets = 0usize;
+        let mut offsets = 0usize;
+        for deformer in &mesh.blend_deformers {
+            for ch in &deformer.channels {
+                if let Some(shape) = ch.target_shape.as_deref().or_else(|| ch.keyframes.last().map(|k| k.shape.as_ref())) {
+                    bounded_add(&mut targets, 1, "instantiated morph channels")?;
+                    bounded_add(&mut offsets, shape.num_offsets, "morph offset map")?;
+                }
+            }
+        }
+        if corners > 0 { bounded_add(&mut morph_channels, targets, "instantiated morph channels")?; }
+        let dense = bounded_mul(corners, targets, "expanded morph vertices")?;
+        bounded_add(&mut morph_vertices, dense, "expanded morph vertices")?;
+        ensure!(morph_vertices <= limits.max_morph_vertices,
+            "FBX has {morph_vertices} expanded morph vertices, exceeding max_morph_vertices limit of {}",
+            limits.max_morph_vertices);
+
+        let mut bytes_per_corner = 24 + 4; // position, normal, u32 index
+        if mesh.vertex_uv.exists { bytes_per_corner += 8; }
+        if mesh.vertex_tangent.exists && mesh.vertex_bitangent.exists { bytes_per_corner += 16; }
+        if mesh.vertex_color.exists { bytes_per_corner += 16; }
+        if let Some(skin) = mesh.skin_deformers.first() {
+            bytes_per_corner += 24; // four u16 joints and four f32 weights
+            let slots = skin.clusters.iter().filter(|c| c.bone_node.as_deref().is_some_and(|b| !b.is_root)).count();
+            ensure!(slots <= u16::MAX as usize + 1, "FBX skin joint slot exceeds glTF u16");
+            bounded_add(&mut conversion_bytes, bounded_mul(skin.clusters.len(), 256, "skin conversion bytes")?, "conversion bytes")?;
+        }
+        // Conservative aggregate working-array estimate: actual vertex and
+        // index buffers; up to f64 decoding during final error measurement;
+        // upper allowance for the corner dedup table/links; dense morph data,
+        // sparse offset maps, triangulation workspace and retained probes.
+        bounded_add(&mut conversion_bytes, bounded_mul(corners, bytes_per_corner * 3 + 96, "corner conversion bytes")?, "conversion bytes")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(dense, 72, "morph conversion bytes")?, "conversion bytes")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(offsets, 128, "morph offset maps")?, "conversion bytes")?;
+        let group_bytes = 4096usize.checked_add(bounded_mul(targets, 1024, "morph accessor metadata")?).context("FBX primitive metadata overflow")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(groups, group_bytes, "primitive metadata")?, "conversion bytes")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(face_refs, 4, "material face references")?, "conversion bytes")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(mesh.max_face_triangles.max(1), 12, "triangulation workspace")?, "conversion bytes")?;
+        let probe_stride = 96usize.checked_add(bounded_mul(targets, 24, "probe morph bytes")?).context("FBX probe stride overflow")?;
+        bounded_add(&mut conversion_bytes, bounded_mul(mesh.num_vertices.min(512), probe_stride, "retained probe bytes")?, "conversion bytes")?;
+        ensure!(conversion_bytes <= limits.max_memory_bytes,
+            "FBX conversion arrays need a conservative {conversion_bytes} bytes, exceeding max_memory_bytes limit of {}", limits.max_memory_bytes);
+    }
+
+    let hz = native_sample_rate(scene)?;
+    ensure!(hz <= limits.max_sample_rate_hz,
+        "FBX native sample rate {hz} Hz exceeds max_sample_rate_hz limit of {}", limits.max_sample_rate_hz);
+    let lanes = nodes.checked_add(morph_channels).context("FBX animation channels overflow")?.max(1);
+    let frame_bytes = bounded_mul(nodes, 80, "sampled TRS bytes")?
+        .checked_add(bounded_mul(morph_channels, 8, "sampled weight bytes")?)
+        .and_then(|n| n.checked_add(mesh_instances.checked_mul(std::mem::size_of::<Vec<f64>>())?))
+        .and_then(|n| n.checked_add(16)).context("FBX animation frame bytes overflow")?;
+    let mut samples = 0usize;
+    let mut peak_sample_bytes = 0usize;
     for stack in &scene.anim_stacks {
         let dur = stack.time_end - stack.time_begin;
         ensure!(
@@ -1206,8 +1511,55 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
             dur,
             limits.max_clip_seconds
         );
+        // The same native frame lattice as the actual exporter, including
+        // one sample for a still clip.
+        let frames = native_frame_count(stack.time_begin, stack.time_end, hz)?;
+        bounded_add(&mut samples, bounded_mul(frames, lanes, "animation samples")?, "animation samples")?;
+        ensure!(samples <= limits.max_animation_samples,
+            "FBX has {samples} animation samples, exceeding max_animation_samples limit of {}", limits.max_animation_samples);
+        // Animation metadata accumulates; the sampled TRS/weight arrays are
+        // per clip and only their peak remains relevant.
+        bounded_add(&mut conversion_bytes, bounded_mul(lanes, 3072, "animation channel metadata")?, "conversion bytes")?;
+        peak_sample_bytes = peak_sample_bytes.max(bounded_mul(frames, frame_bytes, "clip sample bytes")?);
+        let bytes = conversion_bytes.checked_add(peak_sample_bytes).context("FBX conversion bytes overflow")?;
+        ensure!(bytes <= limits.max_memory_bytes,
+            "FBX clip {:?} conversion arrays need a conservative {bytes} bytes, exceeding max_memory_bytes limit of {}",
+            elem_name(&stack.element, "clip"), limits.max_memory_bytes);
     }
     Ok(())
+}
+
+/// The source rate is part of FBX's authored clock, not a resampling knob.
+pub(crate) fn native_sample_rate(scene: &ufbx::Scene) -> Result<f64> {
+    let hz = scene.settings.frames_per_second;
+    ensure!(hz.is_finite() && hz > 0.0, "invalid source FBX frame rate {hz}");
+    Ok(hz)
+}
+
+/// Whole-frame lattice starting at the source stack's first time. Use exactly
+/// the same count in output preflight and baking. A small frame-space epsilon
+/// handles the representation of an exactly aligned FBX endpoint.
+pub(crate) fn native_frame_count(t0: f64, t1: f64, hz: f64) -> Result<usize> {
+    let duration = t1 - t0;
+    ensure!(t0.is_finite() && duration.is_finite() && duration >= 0.0 && hz.is_finite() && hz > 0.0,
+        "invalid FBX clip clock {t0}..{t1} at {hz} Hz");
+    let span = duration * hz;
+    let nearest = span.round();
+    let intervals = if (span - nearest).abs() <= 1e-6 { nearest } else { span.floor() };
+    // This conservative bound guarantees consecutive f32 clock steps remain
+    // distinct (and avoids saturating float-to-integer conversion/overflow).
+    ensure!(intervals.is_finite() && intervals >= 0.0 && intervals <= (1u32 << 23) as f64,
+        "FBX clip too many native frame keys for a distinct f32 clock");
+    let count = intervals as usize + 1;
+    if count > 1 {
+        let step = 1.0 / hz;
+        let last = intervals / hz;
+        let prior = (intervals - 1.0) / hz;
+        ensure!((step as f32) > 0.0 && (last as f32).is_finite() && (last as f32) > (prior as f32)
+            && t0 + step > t0 && t0 + last > t0 + prior,
+            "FBX native frame clock cannot be represented distinctly");
+    }
+    Ok(count)
 }
 
 fn wrap_mode_gltf(w: ufbx::WrapMode) -> u32 {
@@ -1289,201 +1641,241 @@ fn mat_point(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-#[allow(clippy::too_many_arguments)]
-fn measure_clip_midpoint_error(
-    scene: &ufbx::Scene,
-    stack: &ufbx::AnimStack,
-    src_times: &[f64],
-    node_parents: &[Option<usize>],
-    sampled_t: &[Vec<[f64; 3]>],
-    sampled_r: &[Vec<[f64; 4]>],
-    sampled_s: &[Vec<[f64; 3]>],
-    sampled_w: &[Vec<Vec<f64>>],
-    eval_meshes: &[impl EvalMeshRef],
-    limits: &Limits,
-) -> Result<f64> {
-    if src_times.len() < 2 || eval_meshes.is_empty() {
-        return Ok(0.0);
+// Mapping from source control points to their actual serialized, deduplicated
+// primitive/vertex pair. One sample per source point, not per UV seam corner.
+struct EvalMeshData {
+    gltf_node_idx: usize,
+    fbx_node_id: u32,
+    sample_fbx_verts: Vec<usize>,
+    sample_glb_verts: Vec<(usize, usize)>,
+}
+
+struct VertexSample {
+    fbx_vertex: usize,
+    position: [f64; 3],
+    joints: [usize; 4],
+    weights: [f64; 4],
+    morphs: Vec<[f64; 3]>,
+}
+struct MeshSamples {
+    node: usize,
+    source: u32,
+    joints: Vec<usize>,
+    ibms: Vec<[f64; 16]>,
+    vertices: Vec<VertexSample>,
+}
+
+fn index(value: &Value) -> Result<usize> {
+    value.as_u64().and_then(|x| usize::try_from(x).ok()).context("invalid emitted GLB index")
+}
+fn accessor(glb: &gb_gltf::Glb, value: &Value, width: usize) -> Result<Vec<f64>> {
+    let (data, comps) = glb.read(index(value)?)?;
+    ensure!(comps == width && data.iter().all(|x| x.is_finite()), "invalid emitted GLB accessor");
+    Ok(data)
+}
+fn sample<const N: usize>(data: &[f64], i: usize) -> Result<[f64; N]> {
+    let at = i.checked_mul(N).context("sample index overflow")?;
+    Ok(data.get(at..).and_then(|p| p.get(..N)).context("emitted vertex/key index out of bounds")?.try_into()?)
+}
+
+// Decode only the relevant serialized mesh primitives once. Do not retain
+// the full accessor arrays; sample storage is bounded by the geometry budget.
+fn emitted_mesh_samples(glb: &gb_gltf::Glb, meshes: &[EvalMeshData]) -> Result<Vec<MeshSamples>> {
+    let mut out = Vec::with_capacity(meshes.len());
+    for map in meshes {
+        ensure!(map.sample_glb_verts.len() == map.sample_fbx_verts.len(), "incomplete FBX vertex mapping");
+        let node = &glb.json["nodes"][map.gltf_node_idx];
+        let mesh = &glb.json["meshes"][index(&node["mesh"])?];
+        let (joints, ibms) = if let Some(skin) = node.get("skin") {
+            let skin = &glb.json["skins"][index(skin)?];
+            let joints = skin["joints"].as_array().context("missing emitted skin joints")?
+                .iter().map(index).collect::<Result<Vec<_>>>()?;
+            let raw = accessor(glb, &skin["inverseBindMatrices"], 16)?;
+            ensure!(raw.len() / 16 == joints.len(), "incomplete emitted skin matrices");
+            let ibms = raw.chunks_exact(16).map(|m| m.try_into().unwrap()).collect();
+            (joints, ibms)
+        } else { (vec![], vec![]) };
+        let mut vertices = Vec::with_capacity(map.sample_fbx_verts.len());
+        for (pi, prim) in mesh["primitives"].as_array().context("missing emitted primitives")?.iter().enumerate() {
+            let selected: Vec<_> = map.sample_fbx_verts.iter().copied().zip(map.sample_glb_verts.iter().copied())
+                .filter_map(|(fbx, (p, v))| (p == pi).then_some((fbx, v))).collect();
+            if selected.is_empty() { continue; }
+            let attrs = &prim["attributes"];
+            let pos = accessor(glb, &attrs["POSITION"], 3)?;
+            let (js, ws) = if joints.is_empty() { (vec![], vec![]) } else {
+                (accessor(glb, &attrs["JOINTS_0"], 4)?, accessor(glb, &attrs["WEIGHTS_0"], 4)?)
+            };
+            // Copy just these vertices' morph offsets, one accessor at a time.
+            let first = vertices.len();
+            for &(fbx_vertex, vi) in &selected {
+                let (j4, w4) = if joints.is_empty() { ([0; 4], [0.; 4]) } else {
+                    let j4 = sample::<4>(&js, vi)?.map(|x| x as usize);
+                    let w4 = sample::<4>(&ws, vi)?;
+                    ensure!(j4.iter().all(|&j| j < joints.len()), "emitted skin joint out of range");
+                    (j4, w4)
+                };
+                vertices.push(VertexSample { fbx_vertex, position: sample::<3>(&pos, vi)?, joints: j4, weights: w4, morphs: vec![] });
+            }
+            for target in prim["targets"].as_array().into_iter().flatten() {
+                let delta = accessor(glb, &target["POSITION"], 3)?;
+                for (v, &(_, vi)) in vertices[first..].iter_mut().zip(&selected) {
+                    v.morphs.push(sample::<3>(&delta, vi)?);
+                }
+            }
+        }
+        ensure!(vertices.len() == map.sample_glb_verts.len(), "unmeasured emitted FBX sample vertex");
+        out.push(MeshSamples { node: map.gltf_node_idx, source: map.fbx_node_id, joints, ibms, vertices });
     }
-    let intervals = src_times.len() - 1;
-    let probe_count = intervals.min(8);
-    let mut max_err = 0.0f64;
+    Ok(out)
+}
 
-    for p in 0..probe_count {
-        let k = if probe_count == 1 {
-            0
-        } else {
-            p * (intervals - 1) / (probe_count - 1)
-        };
-        let t_mid = 0.5 * (src_times[k] + src_times[k + 1]);
+#[derive(Clone)]
+struct KeyPose {
+    translation: Vec<[f64; 3]>,
+    rotation: Vec<[f64; 4]>,
+    scale: Vec<[f64; 3]>,
+    weights: Vec<Vec<f64>>,
+}
+fn json_vec<const N: usize>(v: &Value) -> Result<[f64; N]> {
+    let a = v.as_array().context("missing emitted node TRS")?;
+    ensure!(a.len() == N, "wrong emitted node TRS size");
+    let mut out = [0.; N];
+    for (i, v) in a.iter().enumerate() { out[i] = v.as_f64().context("invalid emitted node TRS")?; }
+    Ok(out)
+}
+fn rest_key_pose(glb: &gb_gltf::Glb) -> Result<(Vec<Option<usize>>, KeyPose)> {
+    let nodes = glb.json["nodes"].as_array().context("missing emitted nodes")?;
+    let mut parents = vec![None; nodes.len()];
+    let mut pose = KeyPose { translation: vec![], rotation: vec![], scale: vec![], weights: vec![] };
+    for (i, node) in nodes.iter().enumerate() {
+        for child in node["children"].as_array().into_iter().flatten() {
+            let child = index(child)?;
+            let p = parents.get_mut(child).context("invalid emitted node parent")?;
+            ensure!(p.is_none(), "duplicate emitted node parent");
+            *p = Some(i);
+        }
+        pose.translation.push(json_vec(&node["translation"])?);
+        pose.rotation.push(json_vec(&node["rotation"])?);
+        pose.scale.push(json_vec(&node["scale"])?);
+        let weights = if let Some(m) = node.get("mesh") {
+            node.get("weights").or(glb.json["meshes"][index(m)?].get("weights"))
+                .and_then(Value::as_array).into_iter().flatten()
+                .map(|w| w.as_f64().context("invalid emitted morph weight")).collect::<Result<Vec<_>>>()?
+        } else { vec![] };
+        pose.weights.push(weights);
+    }
+    Ok((parents, pose))
+}
 
+fn resolve_world(i: usize, parents: &[Option<usize>], locals: &[[f64; 16]], worlds: &mut [Option<[f64; 16]>]) -> [f64; 16] {
+    if let Some(w) = worlds[i] { return w; }
+    let w = parents[i].map_or_else(|| locals[i], |p| mat_mul(&resolve_world(p, parents, locals, worlds), &locals[i]));
+    worlds[i] = Some(w);
+    w
+}
+
+#[derive(Default)]
+struct VertexError {
+    max: Option<f64>,
+    frames: usize,
+    samples: usize,
+}
+
+fn measure_emitted_clip(
+    glb: &gb_gltf::Glb, scene: &ufbx::Scene, stack: &ufbx::AnimStack,
+    anim: &Value, meshes: &[MeshSamples], hz: f64, limits: &Limits,
+) -> Result<VertexError> {
+    let mut result = VertexError::default();
+    if !meshes.iter().any(|m| !m.vertices.is_empty()) { return Ok(result); }
+    let count = native_frame_count(stack.time_begin, stack.time_end, hz)?;
+    let probes = count.min(8);
+    let keys: Vec<usize> = (0..probes).map(|i| if probes == 1 { 0 } else { i * (count - 1) / (probes - 1) }).collect();
+    let samplers = anim["samplers"].as_array().context("missing emitted animation samplers")?;
+    let first = samplers.first().context("empty emitted animation samplers")?;
+    let clock = accessor(glb, &first["input"], 1)?;
+    ensure!(clock.len() == count && clock.windows(2).all(|w| w[0] < w[1]), "emitted FBX clock differs from native frames");
+    let (parents, rest) = rest_key_pose(glb)?;
+    let mut poses = vec![rest; probes];
+    // Decode emitted f32 channels exactly at their keys, not a hypothetical
+    // interpolated f64 pose. Every generated sampler has the same clock.
+    for channel in anim["channels"].as_array().context("missing emitted clip channels")? {
+        let sampler = &samplers[index(&channel["sampler"])?];
+        ensure!(sampler["input"] == first["input"], "emitted FBX sampler clock mismatch");
+        let node = index(&channel["target"]["node"])?;
+        let path = channel["target"]["path"].as_str().context("missing emitted channel path")?;
+        let width = match path { "rotation" => 4, "weights" => 1, "translation" | "scale" => 3, _ => anyhow::bail!("unsupported emitted channel {path}") };
+        let data = accessor(glb, &sampler["output"], width)?;
+        for (key, pose) in keys.iter().copied().zip(&mut poses) {
+            match path {
+                "translation" => pose.translation[node] = sample::<3>(&data, key)?,
+                "rotation" => pose.rotation[node] = sample::<4>(&data, key)?,
+                "scale" => pose.scale[node] = sample::<3>(&data, key)?,
+                "weights" => {
+                    let n = pose.weights[node].len();
+                    let at = key.checked_mul(n).context("emitted weight index overflow")?;
+                    pose.weights[node].copy_from_slice(data.get(at..).and_then(|d| d.get(..n)).context("missing emitted morph key")?);
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    for (key, pose) in keys.into_iter().zip(poses) {
+        let rel = key as f64 / hz;
+        ensure!(clock[key] == (rel as f32) as f64, "emitted FBX key does not match native clock");
+        let time = stack.time_begin + rel;
         let mut eopts = ufbx::EvaluateOpts::default();
         eopts.temp_allocator.memory_limit = limits.max_memory_bytes;
         eopts.result_allocator.memory_limit = limits.max_memory_bytes;
         eopts.evaluate_skinning = true;
         eopts.load_external_files = false;
-        let eval = ufbx::evaluate_scene(scene, &stack.anim, t_mid, eopts)
-            .map_err(|e| anyhow::anyhow!("ufbx evaluate_scene failed at t={t_mid}: {}", e.description))?;
-
-        // Compute interpolated world transforms at midpoint (t=0.5 between frame k and k+1).
-        let n_nodes = node_parents.len();
-        let locals: Vec<[f64; 16]> = (0..n_nodes)
-            .map(|ni| {
-                let t = [
-                    0.5 * (sampled_t[ni][k][0] + sampled_t[ni][k + 1][0]),
-                    0.5 * (sampled_t[ni][k][1] + sampled_t[ni][k + 1][1]),
-                    0.5 * (sampled_t[ni][k][2] + sampled_t[ni][k + 1][2]),
-                ];
-                let q = norm_quat([
-                    0.5 * (sampled_r[ni][k][0] + sampled_r[ni][k + 1][0]),
-                    0.5 * (sampled_r[ni][k][1] + sampled_r[ni][k + 1][1]),
-                    0.5 * (sampled_r[ni][k][2] + sampled_r[ni][k + 1][2]),
-                    0.5 * (sampled_r[ni][k][3] + sampled_r[ni][k + 1][3]),
-                ]);
-                let s = [
-                    0.5 * (sampled_s[ni][k][0] + sampled_s[ni][k + 1][0]),
-                    0.5 * (sampled_s[ni][k][1] + sampled_s[ni][k + 1][1]),
-                    0.5 * (sampled_s[ni][k][2] + sampled_s[ni][k + 1][2]),
-                ];
-                trs_to_mat(t, q, s)
-            })
-            .collect();
-
-        let mut worlds: Vec<Option<[f64; 16]>> = vec![None; n_nodes];
-        fn resolve_world(
-            i: usize,
-            parents: &[Option<usize>],
-            locals: &[[f64; 16]],
-            worlds: &mut [Option<[f64; 16]>],
-        ) -> [f64; 16] {
-            if let Some(w) = worlds[i] {
-                return w;
-            }
-            let w = match parents[i] {
-                Some(p) => mat_mul(&resolve_world(p, parents, locals, worlds), &locals[i]),
-                None => locals[i],
-            };
-            worlds[i] = Some(w);
-            w
-        }
-        for i in 0..n_nodes {
-            resolve_world(i, node_parents, &locals, &mut worlds);
-        }
-
-        // Compare each sampled vertex against ufbx exact evaluated world position.
-        for (mi, em) in eval_meshes.iter().enumerate() {
-            let Some(eval_node) = eval
-                .nodes
-                .iter()
-                .find(|n| n.element.element_id == em.fbx_node_id())
-            else {
-                continue;
-            };
-            let Some(eval_mesh) = eval_node.mesh.as_deref() else {
-                continue;
-            };
-            let eval_g2w = matrix_to_col_major_f64(&eval_node.geometry_to_world);
-            let skin_mats: Vec<[f64; 16]> = em
-                .skin_joints()
-                .iter()
-                .zip(em.skin_ibms())
-                .map(|(&ji, ibm)| mat_mul(&worlds[ji].unwrap(), ibm))
-                .collect();
-            let mesh_world = worlds[em.gltf_node_idx()].unwrap();
-
-            for (si, &fbx_v) in em.sample_fbx_verts().iter().enumerate() {
-                if fbx_v >= eval_mesh.vertices.len() {
-                    continue;
-                }
-                // Exact ufbx position in world space (skinned_position if skinned, else vertex).
-                let exact_world = if !eval_mesh.skin_deformers.is_empty() && eval_mesh.skinned_position.exists {
-                    let c = eval_mesh.vertex_first_index[fbx_v] as usize;
-                    let p = eval_mesh.skinned_position[c];
-                    if eval_mesh.skinned_is_local {
-                        mat_point(&eval_g2w, [p.x, p.y, p.z])
-                    } else {
-                        [p.x, p.y, p.z]
-                    }
+        let eval = ufbx::evaluate_scene(scene, &stack.anim, time, eopts)
+            .map_err(|e| anyhow::anyhow!("ufbx evaluate_scene failed at t={time}: {}", e.description))?;
+        let locals: Vec<_> = pose.translation.iter().zip(&pose.rotation).zip(&pose.scale)
+            .map(|((&t, &r), &s)| trs_to_mat(t, r, s)).collect();
+        let mut worlds = vec![None; parents.len()];
+        for i in 0..parents.len() { resolve_world(i, &parents, &locals, &mut worlds); }
+        let before = result.samples;
+        for mesh in meshes {
+            if mesh.vertices.is_empty() { continue; }
+            let node = eval.nodes.iter().find(|n| n.element.element_id == mesh.source)
+                .context("missing evaluated FBX source node")?;
+            let source = node.mesh.as_deref().context("missing evaluated FBX source mesh")?;
+            let geometry_world = matrix_to_col_major_f64(&node.geometry_to_world);
+            let skin_mats: Vec<_> = mesh.joints.iter().zip(&mesh.ibms).map(|(&j, m)| mat_mul(&worlds[j].unwrap(), m)).collect();
+            for v in &mesh.vertices {
+                ensure!(v.fbx_vertex < source.vertices.len(), "missing evaluated FBX source vertex");
+                // ufbx's evaluated positions include the active deformations
+                // where present, even on a mesh with no skeletal skin.
+                let expected = if source.skinned_position.exists {
+                    let c = source.vertex_first_index[v.fbx_vertex] as usize;
+                    let p = source.skinned_position[c];
+                    if source.skinned_is_local { mat_point(&geometry_world, [p.x, p.y, p.z]) } else { [p.x,p.y,p.z] }
                 } else {
-                    let p = eval_mesh.vertices[fbx_v];
-                    mat_point(&eval_g2w, [p.x, p.y, p.z])
+                    let p = source.vertices[v.fbx_vertex];
+                    mat_point(&geometry_world, [p.x,p.y,p.z])
                 };
-
-                // Sampled glTF position at midpoint: rest + morphed -> skinned or node-transformed.
-                let mut p_local = em.sample_rest_pos()[si];
-                for (ti, deltas) in em.sample_morph_deltas().iter().enumerate() {
-                    let w = 0.5 * (sampled_w[mi][k][ti] + sampled_w[mi][k + 1][ti]);
-                    if w.abs() > 1e-9 {
-                        p_local[0] += w * deltas[si][0];
-                        p_local[1] += w * deltas[si][1];
-                        p_local[2] += w * deltas[si][2];
-                    }
+                let mut local = v.position;
+                ensure!(v.morphs.len() == pose.weights[mesh.node].len(), "emitted FBX morph target count mismatch");
+                for (delta, w) in v.morphs.iter().zip(&pose.weights[mesh.node]) {
+                    for k in 0..3 { local[k] += delta[k] * w; }
                 }
-                let sampled_world = if !skin_mats.is_empty() {
-                    let j4 = em.sample_skin_joints()[si];
-                    let w4 = em.sample_skin_weights()[si];
-                    let mut acc = [0.0; 3];
-                    for slot in 0..4 {
-                        if w4[slot] == 0.0 {
-                            continue;
-                        }
-                        let q = mat_point(&skin_mats[j4[slot]], p_local);
-                        acc[0] += w4[slot] * q[0];
-                        acc[1] += w4[slot] * q[1];
-                        acc[2] += w4[slot] * q[2];
+                let actual = if skin_mats.is_empty() { mat_point(&worlds[mesh.node].unwrap(), local) }
+                else {
+                    let mut p = [0.; 3];
+                    for (j, w) in v.joints.iter().zip(v.weights) {
+                        if w == 0.0 { continue; }
+                        let q = mat_point(&skin_mats[*j], local);
+                        for k in 0..3 { p[k] += w * q[k]; }
                     }
-                    acc
-                } else {
-                    mat_point(&mesh_world, p_local)
+                    p
                 };
-
-                let dx = exact_world[0] - sampled_world[0];
-                let dy = exact_world[1] - sampled_world[1];
-                let dz = exact_world[2] - sampled_world[2];
-                let err = (dx * dx + dy * dy + dz * dz).sqrt();
-                if err.is_finite() {
-                    max_err = max_err.max(err);
-                }
+                let error = (0..3).map(|k| (expected[k] - actual[k]).powi(2)).sum::<f64>().sqrt();
+                ensure!(error.is_finite(), "non-finite emitted FBX vertex error");
+                result.max = Some(result.max.map_or(error, |e| e.max(error)));
+                result.samples += 1;
             }
         }
+        result.frames += usize::from(result.samples > before);
     }
-
-    Ok(max_err)
-}
-
-trait EvalMeshRef {
-    fn gltf_node_idx(&self) -> usize;
-    fn fbx_node_id(&self) -> u32;
-    fn skin_joints(&self) -> &[usize];
-    fn skin_ibms(&self) -> &[[f64; 16]];
-    fn sample_fbx_verts(&self) -> &[usize];
-    fn sample_rest_pos(&self) -> &[[f64; 3]];
-    fn sample_skin_joints(&self) -> &[[usize; 4]];
-    fn sample_skin_weights(&self) -> &[[f64; 4]];
-    fn sample_morph_deltas(&self) -> &[Vec<[f64; 3]>];
-}
-
-// Implement helper trait for the local MeshNodeEval struct via a thin wrapper.
-struct EvalMeshData {
-    gltf_node_idx: usize,
-    fbx_node_id: u32,
-    skin_joints: Vec<usize>,
-    skin_ibms: Vec<[f64; 16]>,
-    sample_fbx_verts: Vec<usize>,
-    sample_rest_pos: Vec<[f64; 3]>,
-    sample_skin_joints: Vec<[usize; 4]>,
-    sample_skin_weights: Vec<[f64; 4]>,
-    sample_morph_deltas: Vec<Vec<[f64; 3]>>,
-}
-
-impl EvalMeshRef for EvalMeshData {
-    fn gltf_node_idx(&self) -> usize { self.gltf_node_idx }
-    fn fbx_node_id(&self) -> u32 { self.fbx_node_id }
-    fn skin_joints(&self) -> &[usize] { &self.skin_joints }
-    fn skin_ibms(&self) -> &[[f64; 16]] { &self.skin_ibms }
-    fn sample_fbx_verts(&self) -> &[usize] { &self.sample_fbx_verts }
-    fn sample_rest_pos(&self) -> &[[f64; 3]] { &self.sample_rest_pos }
-    fn sample_skin_joints(&self) -> &[[usize; 4]] { &self.sample_skin_joints }
-    fn sample_skin_weights(&self) -> &[[f64; 4]] { &self.sample_skin_weights }
-    fn sample_morph_deltas(&self) -> &[Vec<[f64; 3]>] { &self.sample_morph_deltas }
+    Ok(result)
 }

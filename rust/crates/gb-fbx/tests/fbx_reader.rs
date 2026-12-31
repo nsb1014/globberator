@@ -685,3 +685,577 @@ fn resource_limits_are_enforced() {
     lim.max_node_depth = 1;
     assert!(read_fbx_bytes(bytes, &lim).is_err());
 }
+
+/// Modify only a single intended location in a public synthetic fixture.
+fn replace_one(s: &mut String, old: &str, new: &str) {
+    assert_eq!(s.matches(old).count(), 1, "fixture anchor {old:?}");
+    *s = s.replacen(old, new, 1);
+}
+
+fn time_mode_24(s: &mut String) {
+    replace_one(s, r#"P: "TimeMode", "enum", "", "",6"#,
+        r#"P: "TimeMode", "enum", "", "",11"#);
+}
+
+fn add_t_pose(s: &mut String, start: i64, stop: i64) {
+    let objects = format!(r#"
+    AnimationStack: 410, "AnimStack::T-Pose", "" {{
+        Properties70: {{
+            P: "LocalStart", "KTime", "Time", "",{start}
+            P: "LocalStop", "KTime", "Time", "",{stop}
+        }}
+    }}
+    AnimationLayer: 411, "AnimLayer::Still", "" {{}}
+    AnimationCurveNode: 412, "AnimCurveNode::R", "" {{
+        Properties70: {{
+            P: "d|X", "Number", "", "A",0
+            P: "d|Y", "Number", "", "A",0
+            P: "d|Z", "Number", "", "A",0
+        }}
+    }}
+    AnimationCurve: 413, "AnimCurve::RZ", "" {{
+        Default: 0
+        KeyVer: 4008
+        KeyTime: *2 {{ a: {start},{stop} }}
+        KeyValueFloat: *2 {{ a: 0,0 }}
+        KeyAttrFlags: *1 {{ a: 24836 }}
+        KeyAttrDataFloat: *4 {{ a: 0,0,0,0 }}
+        KeyAttrRefCount: *1 {{ a: 2 }}
+    }}
+}}
+Connections:  {{
+    C: "OO",411,410
+    C: "OO",412,411
+    C: "OP",412,220, "Lcl Rotation"
+    C: "OP",413,412, "d|Z""#);
+    replace_one(s, "}\nConnections:  {", &objects);
+}
+
+fn wrapped_24fps_fbx() -> String {
+    let mut s = skinned_clip_fbx();
+    time_mode_24(&mut s);
+    let step = FBX_TICK / 24;
+    let start = 5 * step; // deliberately not t=0, and not on a 30 fps clock
+    let stop = start + FBX_TICK;
+    replace_one(&mut s, r#"P: "LocalStart", "KTime", "Time", "",0"#,
+        &format!(r#"P: "LocalStart", "KTime", "Time", "",{start}"#));
+    replace_one(&mut s, &format!(r#"P: "LocalStop", "KTime", "Time", "",{FBX_TICK}"#),
+        &format!(r#"P: "LocalStop", "KTime", "Time", "",{stop}"#));
+    replace_one(&mut s, &format!("KeyTime: *2 {{\n            a: 0,{FBX_TICK}"),
+        &format!("KeyTime: *3 {{\n            a: {start},{},{stop}", start + step));
+    replace_one(&mut s, "KeyValueFloat: *2 {\n            a: 0,90",
+        "KeyValueFloat: *3 {\n            a: 0,360,360");
+    replace_one(&mut s, "KeyAttrRefCount: *1 {\n            a: 2",
+        "KeyAttrRefCount: *1 {\n            a: 3");
+    add_t_pose(&mut s, start, stop);
+    s
+}
+
+fn animation<'a>(g: &'a Glb, name: &str) -> &'a serde_json::Value {
+    g.json["animations"].as_array().unwrap().iter()
+        .find(|a| a["name"] == name).unwrap_or_else(|| panic!("missing GLB clip {name}"))
+}
+
+fn clip_report<'a>(r: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    r["clips"].as_array().unwrap().iter()
+        .find(|a| a["name"] == name).unwrap_or_else(|| panic!("missing reported clip {name}"))
+}
+
+fn accessor(g: &Glb, index: &serde_json::Value) -> (Vec<f64>, usize) {
+    g.read(index.as_u64().unwrap() as usize).unwrap()
+}
+
+/// The actual emitted f32 time accessor, not a clock inferred from the report.
+fn native_clock(g: &Glb, a: &serde_json::Value, fps: f64, frames: usize) {
+    assert!(!a["samplers"].as_array().unwrap().is_empty());
+    for sampler in a["samplers"].as_array().unwrap() {
+        let (times, n) = accessor(g, &sampler["input"]);
+        assert_eq!(n, 1);
+        assert_eq!(times.len(), frames, "{}", a["name"]);
+        for (k, t) in times.iter().enumerate() {
+            assert_eq!(*t, (k as f64 / fps) as f32 as f64, "native key {k}");
+        }
+    }
+}
+
+/// Independent read-back of base TRS and the serialized channel key, used
+/// only on these tiny synthetic fixtures. No ufbx or reader error routine.
+fn glb_key(g: &Glb, a: &serde_json::Value, node: usize, path: &str, frame: usize) -> Vec<f64> {
+    if let Some(ch) = a["channels"].as_array().unwrap().iter().find(|ch|
+        ch["target"]["node"].as_u64() == Some(node as u64) && ch["target"]["path"] == path)
+    {
+        let samp = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+        let (values, n) = accessor(g, &samp["output"]);
+        return values[frame*n..(frame+1)*n].to_vec();
+    }
+    g.json["nodes"][node][path].as_array().unwrap().iter()
+        .map(|v| v.as_f64().unwrap()).collect()
+}
+
+fn near(a: &[f64], b: &[f64], tol: f64) {
+    assert_eq!(a.len(), b.len());
+    assert!(a.iter().zip(b).all(|(x,y)| (x-y).abs() <= tol), "{a:?} vs {b:?}");
+}
+
+/// Pose a point through the actual serialized TRS chain. The fixture's
+/// joint parentage, weights and inverse binds are all read from the GLB.
+fn node_world(g: &Glb, a: &serde_json::Value, mut node: usize, frame: usize, mut p: [f64;3]) -> [f64;3] {
+    let nodes = g.json["nodes"].as_array().unwrap();
+    loop {
+        let s = glb_key(g,a,node,"scale",frame);
+        let r = glb_key(g,a,node,"rotation",frame);
+        let t = glb_key(g,a,node,"translation",frame);
+        let [x,y,z,w] = [r[0],r[1],r[2],r[3]];
+        let [px,py,pz] = [p[0]*s[0],p[1]*s[1],p[2]*s[2]];
+        p = [
+            t[0]+(1.-2.*(y*y+z*z))*px+2.*(x*y-z*w)*py+2.*(x*z+y*w)*pz,
+            t[1]+2.*(x*y+z*w)*px+(1.-2.*(x*x+z*z))*py+2.*(y*z-x*w)*pz,
+            t[2]+2.*(x*z-y*w)*px+2.*(y*z+x*w)*py+(1.-2.*(x*x+y*y))*pz,
+        ];
+        let Some(parent) = nodes.iter().position(|n| n["children"].as_array().is_some_and(|cs|
+            cs.iter().any(|c| c.as_u64()==Some(node as u64)))) else { return p; };
+        node = parent;
+    }
+}
+
+fn still_skinned_vertices(g: &Glb, a: &serde_json::Value, frames: usize) {
+    let prim = &g.json["meshes"][0]["primitives"][0];
+    let attr = &prim["attributes"];
+    let (positions, p_n) = accessor(g,&attr["POSITION"]);
+    let (joints, j_n) = accessor(g,&attr["JOINTS_0"]);
+    let (weights, w_n) = accessor(g,&attr["WEIGHTS_0"]);
+    let skin = &g.json["skins"][0];
+    let (ibms, m_n) = accessor(g,&skin["inverseBindMatrices"]);
+    assert_eq!((p_n,j_n,w_n,m_n),(3,4,4,16));
+    let map = skin["joints"].as_array().unwrap();
+    for frame in 0..frames {
+        for (i, p) in positions.chunks_exact(3).enumerate() {
+            let mut world = [0.;3];
+            for k in 0..4 {
+                let weight = weights[4*i+k];
+                if weight == 0. { continue; }
+                let j = joints[4*i+k] as usize;
+                let m = &ibms[16*j..16*j+16];
+                let local = std::array::from_fn(|r| m[r]*p[0]+m[4+r]*p[1]+m[8+r]*p[2]+m[12+r]);
+                let q = node_world(g,a,map[j].as_u64().unwrap() as usize,frame,local);
+                for r in 0..3 { world[r] += q[r]*weight; }
+            }
+            near(&world,p,1e-5);
+        }
+    }
+}
+
+#[test]
+fn native_24fps_wrap_stays_still_and_constant_t_pose_is_delivered() {
+    let text = wrapped_24fps_fbx();
+    let res = read_fbx_bytes(text.as_bytes(), &Limits::default()).unwrap();
+    let g = Glb::parse(&res.glb).unwrap();
+    assert_eq!(res.report["summary"]["sourceClips"], 2);
+    assert_eq!(res.report["summary"]["clips"], 2);
+    assert_eq!(g.json["animations"].as_array().unwrap().len(), 2);
+    for name in ["Wave","T-Pose"] {
+        let report = clip_report(&res.report,name);
+        assert_eq!(report["sampleRateHz"],24.0);
+        assert_eq!(report["frames"],25);
+        assert_eq!(report["delivered"],true);
+        near(&[report["sourceTimeBegin"].as_f64().unwrap(),report["sourceTimeEnd"].as_f64().unwrap(),
+              report["durationSeconds"].as_f64().unwrap()], &[5./24.,29./24.,1.],1e-10);
+        let a = animation(&g,name);
+        native_clock(&g,a,24.,25);
+        if name == "T-Pose" {
+            let channels = a["channels"].as_array().unwrap();
+            assert_eq!(channels.len(),1,"constant stack must have a playable channel");
+            assert_eq!(report["channels"],1);
+            let ch = &channels[0];
+            assert_eq!(ch["target"]["path"],"translation");
+            let sampler = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+            let (vals,n) = accessor(&g,&sampler["output"]);
+            assert_eq!(n,3);
+            assert_eq!(vals.len(),75);
+            for v in vals.chunks_exact(n) { near(v,&vals[..n],0.); }
+        }
+        // The 360° change occupies one source frame. Every *exported*
+        // native pose must remain the rest pose, not take a spurious spin.
+        still_skinned_vertices(&g,a,25);
+        assert!(report["maxVertexErrorM"].as_f64().unwrap() < 1e-5,"{report}");
+    }
+}
+
+/// A one-frame clip with a translated triangle. FBX has exact f64 authored
+/// values here, deliberately not representable as f32 GLB channel values.
+/// An animation-only FBX has the same authored clock but no measurable points.
+fn frame_translation_fbx(mesh: bool) -> String {
+    let mut s = header(1,100.);
+    time_mode_24(&mut s);
+    let step = FBX_TICK / 24;
+    let start = 9 * step;
+    let stop = start + step;
+    let geometry = if mesh { r#"
+    Geometry: 100, "Geometry::Triangle", "Mesh" {
+        Vertices: *9 { a: 0,0,0, 1,0,0, 0,1,0 }
+        PolygonVertexIndex: *3 { a: 0,1,-3 }
+    }"# } else { "" };
+    let ty = if mesh { "Mesh" } else { "Null" };
+    let geo_conn = if mesh { r#"C: "OO",100,200"# } else { "" };
+    s.push_str(&format!(r#"
+Objects: {{
+    {geometry}
+    Model: 200, "Model::Moving", "{ty}" {{
+        Version: 232
+        Properties70: {{
+            P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0
+        }}
+    }}
+    AnimationStack: 400, "AnimStack::Frame", "" {{
+        Properties70: {{
+            P: "LocalStart", "KTime", "Time", "",{start}
+            P: "LocalStop", "KTime", "Time", "",{stop}
+        }}
+    }}
+    AnimationLayer: 401, "AnimLayer::Base", "" {{}}
+    AnimationCurveNode: 402, "AnimCurveNode::T", "" {{
+        Properties70: {{
+            P: "d|X", "Number", "", "A",0
+            P: "d|Y", "Number", "", "A",0
+            P: "d|Z", "Number", "", "A",0
+        }}
+    }}
+    AnimationCurve: 403, "AnimCurve::TX", "" {{
+        Default: 0
+        KeyVer: 4008
+        KeyTime: *2 {{ a: {start},{stop} }}
+        KeyValueFloat: *2 {{ a: 100000.003125,100000.01171875 }}
+        KeyAttrFlags: *1 {{ a: 24836 }}
+        KeyAttrDataFloat: *4 {{ a: 0,0,0,0 }}
+        KeyAttrRefCount: *1 {{ a: 2 }}
+    }}
+}}
+Connections: {{
+    {geo_conn}
+    C: "OO",200,0
+    C: "OO",401,400
+    C: "OO",402,401
+    C: "OP",402,200, "Lcl Translation"
+    C: "OP",403,402, "d|X"
+}}
+"#));
+    s
+}
+
+#[test]
+fn whole_frame_error_matches_emitted_f32_vertices_and_is_null_without_probes() {
+    let text = frame_translation_fbx(true);
+    let res = read_fbx_bytes(text.as_bytes(), &Limits::default()).unwrap();
+    let g = Glb::parse(&res.glb).unwrap();
+    let a = animation(&g,"Frame");
+    let report = clip_report(&res.report,"Frame");
+    native_clock(&g,a,24.,2);
+    assert_eq!(report["frames"],2);
+    assert_eq!(report["sampleRateHz"],24.0);
+    near(&[report["sourceTimeBegin"].as_f64().unwrap()],&[9./24.],1e-10);
+    assert_eq!(report["durationSeconds"],serde_json::json!((1./24.) as f32 as f64));
+    assert!(report["vertexErrorSampling"].as_str().unwrap().contains("whole frames"));
+    let node = g.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="Moving").unwrap();
+    let (pos,n) = accessor(&g,&g.json["meshes"][0]["primitives"][0]["attributes"]["POSITION"]);
+    assert_eq!((pos.len(),n),(9,3));
+    let mut actual: Vec<_> = pos.chunks_exact(3).map(|p| [p[0] as i32,p[1] as i32,p[2] as i32]).collect();
+    assert!(pos.iter().all(|x| x.fract()==0.));
+    actual.sort();
+    assert_eq!(actual,vec![[0,0,0],[0,1,0],[1,0,0]]);
+    let mut max: f64 = 0.;
+    for (frame,x) in [100000.003125,100000.01171875].into_iter().enumerate() {
+        for p in pos.chunks_exact(3) {
+            // Actual output positions are f32 accessor data and animation
+            // values. The analytical FBX whole-frame position is f64.
+            let world = node_world(&g,a,node,frame,[p[0],p[1],p[2]]);
+            let want = [p[0]+x,p[1],p[2]];
+            let error = world.iter().zip(want).map(|(a,b)|(a-b).powi(2)).sum::<f64>().sqrt();
+            max = max.max(error);
+        }
+    }
+    assert!(max > 0.001,"fixture must distinguish real f32 error from zero");
+    near(&[report["maxVertexErrorM"].as_f64().unwrap()],&[max],1e-7);
+    assert_eq!(report["vertexErrorFrames"],2);
+    assert_eq!(report["vertexErrorSamples"],6);
+
+    let no_mesh = frame_translation_fbx(false);
+    let res = read_fbx_bytes(no_mesh.as_bytes(), &Limits::default()).unwrap();
+    let g = Glb::parse(&res.glb).unwrap();
+    native_clock(&g,animation(&g,"Frame"),24.,2);
+    let row = clip_report(&res.report,"Frame");
+    assert_eq!(row["delivered"],true);
+    assert_eq!(row["maxVertexErrorM"],serde_json::Value::Null);
+    assert_eq!(row["vertexErrorFrames"],0);
+    assert_eq!(row["vertexErrorSamples"],0);
+}
+
+/// Two authored triangles with two equal-position *distinct* control pairs.
+/// Vary one exported attribute at just the second copy of the first corner.
+/// Every other value is the same; the second shared corner must still merge.
+fn dedup_fbx(change: &str) -> String {
+    let mut s = skinned_clip_fbx();
+    replace_one(&mut s,"Vertices: *12 {\n            a: -0.1,0,0, 0.1,0,0, 0.1,2,0, -0.1,2,0",
+        "Vertices: *18 {\n            a: -0.1,0,0, 0.1,0,0, 0.1,2,0, -0.1,0,0, 0.1,2,0, -0.1,2,0");
+    replace_one(&mut s,"PolygonVertexIndex: *4 {\n            a: 0,1,2,-4",
+        "PolygonVertexIndex: *6 {\n            a: 0,1,-3,3,4,-6");
+    let normal = if change=="normal" { "0,1,0" } else { "0,0,1" };
+    replace_one(&mut s,"Normals: *12 {\n                a: 0,0,1, 0,0,1, 0,0,1, 0,0,1",
+        &format!("Normals: *18 {{\n                a: 0,0,1, 0,0,1, 0,0,1, {normal}, 0,0,1, 0,0,1"));
+    let u = if change=="uv" { 0.25 } else { 0. };
+    replace_one(&mut s,"UV: *8 {\n                a: 0,0, 1,0, 1,1, 0,1",
+        &format!("UV: *12 {{\n                a: 0,0, 1,0, 1,1, {u},0, 1,1, 0,1"));
+    let color = match change { "color"=>"0.25,0.5,1,1", "alpha"=>"1,0.5,0.25,0.5", _=>"1,0.5,0.25,1" };
+    let tangent = if change=="tangent" { "0,1,0" } else { "1,0,0" };
+    let binormal = match change { "tangent"=>"-1,0,0", "handedness"=>"0,-1,0", _=>"0,1,0" };
+    let m = if change=="material" { 1 } else { 0 };
+    let layers = format!(r#"        LayerElementColor: 0 {{
+            Version: 101
+            Name: "Paint"
+            MappingInformationType: "ByVertice"
+            ReferenceInformationType: "Direct"
+            Colors: *24 {{ a: 1,0.5,0.25,1, 1,0.5,0.25,1, 1,0.5,0.25,1, {color}, 1,0.5,0.25,1, 1,0.5,0.25,1 }}
+        }}
+        LayerElementTangent: 0 {{
+            Version: 101
+            Name: "UVMap"
+            MappingInformationType: "ByPolygonVertex"
+            ReferenceInformationType: "Direct"
+            Tangents: *18 {{ a: 1,0,0, 1,0,0, 1,0,0, {tangent}, 1,0,0, 1,0,0 }}
+            TangentsW: *6 {{ a: 1,1,1,1,1,1 }}
+        }}
+        LayerElementBinormal: 0 {{
+            Version: 101
+            Name: "UVMap"
+            MappingInformationType: "ByPolygonVertex"
+            ReferenceInformationType: "Direct"
+            Binormals: *18 {{ a: 0,1,0, 0,1,0, 0,1,0, {binormal}, 0,1,0, 0,1,0 }}
+            BinormalsW: *6 {{ a: 1,1,1,1,1,1 }}
+        }}
+        LayerElementMaterial: 0 {{
+            Version: 101
+            Name: ""
+            MappingInformationType: "ByPolygon"
+            ReferenceInformationType: "IndexToDirect"
+            Materials: *2 {{ a: 0,{m} }}
+        }}
+        Layer: 0 {{
+            Version: 100
+            LayerElement: {{
+                Type: "LayerElementColor"
+                TypedIndex: 0
+            }}
+            LayerElement: {{
+                Type: "LayerElementTangent"
+                TypedIndex: 0
+            }}
+            LayerElement: {{
+                Type: "LayerElementBinormal"
+                TypedIndex: 0
+            }}
+            LayerElement: {{
+                Type: "LayerElementMaterial"
+                TypedIndex: 0
+            }}"#);
+    replace_one(&mut s,"        Layer: 0 {\n            Version: 100",&layers);
+    let (root_indices,root_weights,root_n) = match change {
+        "joint" => ("0,1","1,1",2),
+        "weight" => ("0,1,3","1,1,0.5",3),
+        "unweighted" => ("1","1",1),
+        _ => ("0,1,3","1,1,1",3),
+    };
+    let (arm_indices,arm_weights,arm_n) = match change {
+        "joint" => ("2,3,4,5","1,1,1,1",4),
+        "weight" => ("2,3,4,5","1,0.5,1,1",4),
+        _ => ("2,4,5","1,1,1",3),
+    };
+    for (old_idx,idx,w,n) in [("0,1",root_indices,root_weights,root_n),("2,3",arm_indices,arm_weights,arm_n)] {
+        replace_one(&mut s,&format!("Indexes: *2 {{\n            a: {old_idx}\n        }}\n        Weights: *2 {{\n            a: 1,1"),
+            &format!("Indexes: *{n} {{\n            a: {idx}\n        }}\n        Weights: *{n} {{\n            a: {w}"));
+    }
+    let dp = if change=="morph_position" { 0.25 } else { 0.125 };
+    let dn = if change=="morph_normal" { 0.2 } else { 0.05 };
+    let extra = format!(r#"
+    Material: 310, "Material::First", "" {{
+        Version: 102
+        ShadingModel: "phong"
+    }}
+    Material: 311, "Material::Second", "" {{
+        Version: 102
+        ShadingModel: "phong"
+    }}
+    Deformer: 320, "Deformer::Blend", "BlendShape" {{ Version: 100 }}
+    Deformer: 321, "SubDeformer::Lift", "BlendShapeChannel" {{
+        Version: 100
+        DeformPercent: 0
+        FullWeights: *1 {{ a: 100 }}
+    }}
+    Geometry: 322, "Geometry::LiftShape", "Shape" {{
+        Version: 100
+        Indexes: *4 {{ a: 0,2,3,4 }}
+        Vertices: *12 {{ a: 0,0.125,0, 0,0.5,0, 0,{dp},0, 0,0.5,0 }}
+        Normals: *12 {{ a: 0,0.05,0, 0,0.2,0, 0,{dn},0, 0,0.2,0 }}
+    }}
+}}
+Connections:  {{
+    C: "OO",310,200
+    C: "OO",311,200
+    C: "OO",320,100
+    C: "OO",321,320
+    C: "OO",322,321"#);
+    replace_one(&mut s,"}\nConnections:  {",&extra);
+    s
+}
+
+fn point_label(p: &[f64]) -> usize {
+    [[-0.1,0.,0.],[0.1,0.,0.],[0.1,2.,0.],[-0.1,2.,0.]].iter()
+        .position(|v| v.iter().zip(p).all(|(a,b)|(a-b).abs()<1e-5))
+        .unwrap_or_else(|| panic!("unexpected exported point {p:?}"))
+}
+
+/// Read every attribute by actual triangle index: a vertex count alone
+/// cannot tell whether an unwanted merge altered a corner's attributes.
+fn check_dedup_export(g: &Glb, report: &serde_json::Value, change: &str) {
+    let mesh = &g.json["meshes"][0];
+    assert_eq!(g.json["meshes"].as_array().unwrap().len(),1);
+    assert_eq!(g.json["skins"].as_array().unwrap().len(),1);
+    assert_eq!(mesh["extras"]["targetNames"],serde_json::json!(["Lift"]));
+    let prims = mesh["primitives"].as_array().unwrap();
+    assert_eq!(prims.len(),if change=="material" {2} else {1},"{change}");
+    let skin = &g.json["skins"][0];
+    let names: Vec<&str> = skin["joints"].as_array().unwrap().iter().map(|j|
+        g.json["nodes"][j.as_u64().unwrap() as usize]["name"].as_str().unwrap()).collect();
+    let mut vertices = 0;
+    let mut faces = Vec::new();
+    for prim in prims {
+        assert_eq!(prim["mode"],4);
+        let attrs = &prim["attributes"];
+        let (pos,n) = accessor(g,&attrs["POSITION"]);
+        assert_eq!(n,3);
+        let count = pos.len()/3;
+        vertices += count;
+        let rows = |name: &str, width: usize| {
+            let (v,n) = accessor(g,&attrs[name]);
+            assert_eq!(n,width,"{change} {name}");
+            assert_eq!(v.len(),count*width,"{change} {name}");
+            v
+        };
+        let normals=rows("NORMAL",3);
+        let uv=rows("TEXCOORD_0",2);
+        let colors=rows("COLOR_0",4);
+        let tangents=rows("TANGENT",4);
+        let joints=rows("JOINTS_0",4);
+        let weights=rows("WEIGHTS_0",4);
+        let (dp,np)=accessor(g,&prim["targets"][0]["POSITION"]);
+        let (dn,nn)=accessor(g,&prim["targets"][0]["NORMAL"]);
+        assert_eq!((dp.len(),np,dn.len(),nn),(3*count,3,3*count,3),"{change}");
+        let (indices,w)=accessor(g,&prim["indices"]);
+        assert_eq!(w,1);
+        assert!(indices.iter().all(|i| *i>=0. && i.fract()==0. && (*i as usize)<count));
+        assert_eq!(indices.len()%3,0);
+        let material = g.json["materials"][prim["material"].as_u64().unwrap() as usize]["name"].as_str().unwrap();
+        for tri in indices.chunks_exact(3) {
+            let labels = tri.iter().map(|v|point_label(&pos[3*(*v as usize)..3*(*v as usize)+3])).collect::<Vec<_>>();
+            let mut sorted=labels.clone(); sorted.sort_unstable();
+            let second = sorted == vec![0,2,3];
+            assert!(second || sorted==vec![0,1,2],"{change}: wrong face {labels:?}");
+            assert_eq!(material,if change=="material" && second {"Second"} else {"First"});
+            faces.push(second);
+            for (&v,&label) in tri.iter().zip(&labels) {
+                let i=v as usize;
+                let variant=second && label==0;
+                let split=|kind| variant && change==kind;
+                let normal=if split("normal"){[0.,1.,0.]}else{[0.,0.,1.]};
+                near(&normals[3*i..3*i+3],&normal,1e-5);
+                let tex=match label {0=>[if split("uv"){0.25}else{0.},1.],1=>[1.,1.],2=>[1.,0.],_=>[0.,0.]};
+                near(&uv[2*i..2*i+2],&tex,1e-5);
+                near(&colors[4*i..4*i+4],&if split("color"){[0.25,0.5,1.,1.]}else if split("alpha"){[1.,0.5,0.25,0.5]}else{[1.,0.5,0.25,1.]},1e-5);
+                near(&tangents[4*i..4*i+3],&if split("tangent"){[0.,1.,0.]}else{[1.,0.,0.]},1e-5);
+                assert_eq!(tangents[4*i+3],if split("handedness"){-1.}else{1.});
+                let mut on = (0..4).filter(|k|weights[4*i+k]>0.).map(|k|
+                    (names[joints[4*i+k] as usize],weights[4*i+k])).collect::<Vec<_>>();
+                on.sort_by_key(|row|row.0);
+                let mut expected = if split("weight"){vec![("Root",0.5),("Arm",0.5)]}
+                    else if label==0 && change=="unweighted"{vec![(names[0],1.)]}
+                    else if split("joint")||label>=2{vec![("Arm",1.)]}else{vec![("Root",1.)]};
+                expected.sort_by_key(|row|row.0);
+                assert_eq!(on,expected,"{change} {labels:?} vertex {i}");
+                let dy = if label==0{if split("morph_position"){0.25}else{0.125}}else if label==2{0.5}else{0.};
+                let ny = if label==0{if split("morph_normal"){0.2}else{0.05}}else if label==2{0.2}else{0.};
+                near(&dp[3*i..3*i+3],&[0.,dy,0.],1e-5);
+                near(&dn[3*i..3*i+3],&[0.,ny,0.],1e-5);
+            }
+        }
+    }
+    // The two faces survive, and all fully identical entries share storage.
+    faces.sort(); assert_eq!(faces,vec![false,true]);
+    let want=match change {"same"|"unweighted"=>4,"material"=>6,_=>5};
+    assert_eq!(vertices,want,"{change}: dedup must compare all emitted attributes");
+    assert_eq!(report["summary"]["vertices"],vertices);
+    assert_eq!(report["summary"]["vertexCorners"],6);
+    assert_eq!(report["summary"]["triangles"],2);
+    if change=="unweighted" {
+        assert_eq!(report["summary"]["unweightedVertices"],1);
+        assert_eq!(report["summary"]["unweightedControlPoints"],2);
+        assert_eq!(report["summary"]["unweightedVertexCorners"],2);
+    } else {
+        assert_eq!(report["summary"]["unweightedVertices"],0);
+    }
+}
+
+#[test]
+fn exact_triangle_dedup_respects_every_corner_value_and_reports_unweighted() {
+    for change in ["same","uv","normal","color","alpha","tangent","handedness","joint","weight","morph_position","morph_normal","material","unweighted"] {
+        let fbx=dedup_fbx(change);
+        let res=read_fbx_bytes(fbx.as_bytes(),&Limits::default()).unwrap_or_else(|e|panic!("{change}: {e:#}"));
+        let g=Glb::parse(&res.glb).unwrap();
+        // A deliberately unweighted control is preserved by the documented
+        // first-joint fallback, not dropped. No topology/material is lost.
+        check_dedup_export(&g,&res.report,change);
+        assert_eq!(inspect_glb(&res.glb).unwrap()["geometryValid"],true,"{change}");
+    }
+}
+
+#[test]
+fn small_caps_refuse_expanded_geometry_morphs_animation_and_output() {
+    let quad=skinned_clip_fbx();
+    let refuse=|text: &str, limits: Limits, field: &str| {
+        let err=format!("{:#}",read_fbx_bytes(text.as_bytes(),&limits).unwrap_err());
+        assert!(err.contains(field),"{field}: {err}");
+    };
+    // 4 original control points, 6 triangle corners even after dedup.
+    refuse(&quad,Limits{max_expanded_vertices:5,..Default::default()},"max_expanded_vertices");
+    let one=read_fbx_bytes(quad.as_bytes(),&Limits{max_expanded_vertices:6,..Default::default()}).unwrap();
+    assert_eq!(one.report["summary"]["vertexCorners"],6);
+
+    // A second instance of the same source quad counts before any vertex
+    // sharing. No large malicious allocation is needed to test this.
+    let mut two=textures_and_unsupported_fbx();
+    replace_one(&mut two,"}\nConnections:  {",r#"
+    Model: 201, "Model::Copy", "Mesh" { Version: 232 }
+}
+Connections:  {
+    C: "OO",100,201
+    C: "OO",201,0
+    C: "OO",300,201"#);
+    refuse(&two,Limits{max_expanded_vertices:6,..Default::default()},"max_expanded_vertices");
+
+    // A triangle with one morph target needs 3 expanded vertices for it.
+    let morph=blend_shape_fbx();
+    refuse(&morph,Limits{max_morph_vertices:2,..Default::default()},"max_morph_vertices");
+    // 31 native frame samples x 3 nodes, then an additional static stack.
+    let mut two_clips=quad.clone();
+    add_t_pose(&mut two_clips,0,FBX_TICK);
+    let lim=Limits{max_animation_samples:93,..Default::default()};
+    assert!(read_fbx_bytes(quad.as_bytes(),&lim).is_ok());
+    refuse(&two_clips,lim,"max_animation_samples");
+    // Morph animation values also consume the work cap.
+    refuse(&morph,Limits{max_animation_samples:31,..Default::default()},"max_animation_samples");
+    // Role of sample cap is to refuse a file rate, never silently resample.
+    refuse(&quad,Limits{max_sample_rate_hz:24.,..Default::default()},"max_sample_rate_hz");
+    // The limit covers the actual serialized GLB, not input byte length or
+    // only the BIN buffers. A tiny cap exercises its refusal safely.
+    refuse(&quad,Limits{max_output_bytes:256,..Default::default()},"max_output_bytes");
+    refuse(&quad,Limits{max_output_bytes:one.glb.len()-1,..Default::default()},"max_output_bytes");
+    // Callers cannot raise the output limit past the native reader's hard cap.
+    refuse(&quad,Limits{max_output_bytes:gb_core::asset_io::GLB_BYTES as usize+1,..Default::default()},"max_output_bytes");
+}

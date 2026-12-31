@@ -302,3 +302,82 @@ fn spineless_rest_refuses_unknown_or_unsupported_authoring() {
         assert!(gb_motion::build_clips(&asset,&r,Some(&["bad".into()])).is_err());
     }
 }
+
+/// #284: the same opted-in springy tail on a radial and spine-backed body.
+/// The underlying spineless recorder must not advertise/build motion that
+/// silently discards an explicit spring. Geometry-only and tuning-only
+/// inputs still work, and the real axial GLB contains the spring channels.
+#[test]
+fn spineless_dynamics_refusal_is_selected_and_precise() {
+    use common::{cli, glb_json, scratch, write_json};
+    use serde_json::Value;
+    let tmp = scratch("spineless-dynamics");
+    let radial: Value = serde_json::from_str(include_str!("fixtures/spineless_dynamics_radial.json")).unwrap();
+    let axial: Value = serde_json::from_str(include_str!("fixtures/spineless_dynamics_axial.json")).unwrap();
+    let put = |name: &str, r: &Value| {
+        let p = tmp.join(format!("{name}.json")); write_json(&p, r); p
+    };
+    let rad = put("radial", &radial);
+    let spine = put("axial", &axial);
+    let build = |r: &std::path::Path, name: &str, extra: &[&str]| {
+        let out = tmp.join(name);
+        let mut args = vec!["build", r.to_str().unwrap(), "--out", out.to_str().unwrap(), "--dense"];
+        args.extend_from_slice(extra);
+        cli(&args)
+    };
+    let err = build(&rad, "bad", &[]).unwrap_err();
+    let e = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed unsupported dynamics");
+    assert_eq!(e.code, "motion.unsupportedDynamics");
+    assert_eq!(e.path, "/parts/0/params/dynamics");
+    assert!(e.fix.contains("direct motion") && e.message.contains("spineless"));
+    let plan = cli(&["motion", "plan", rad.to_str().unwrap()]).unwrap_err();
+    assert!(format!("{plan:#}").contains("/parts/0/params/dynamics"));
+    let list = cli(&["motion", "list", rad.to_str().unwrap()]).unwrap();
+    assert!(list["blocked"]["c"].as_str().unwrap().contains("/parts/0/params/dynamics"));
+
+    let mesh = build(&rad, "geometry", &["--no-anim"]).unwrap();
+    let mesh_json = glb_json(std::path::Path::new(mesh["glb"].as_str().unwrap()));
+    assert!(mesh_json["animations"].as_array().is_none_or(|a| a.is_empty()));
+    let mut no_clips = radial.clone();
+    no_clips["motion"]["include"] = json!([]);
+    let no_clips = put("no-clips", &no_clips);
+    build(&no_clips, "empty-selection", &[]).unwrap();
+
+    // Tuning the global spring without opting in cannot invalidate direct
+    // authored motion. Explicit false and null are not opt-ins either.
+    let mut direct = radial.clone();
+    direct["parts"][0]["params"]["dynamics"] = json!(false);
+    direct["motion"]["dynamics"] = json!({"appendage":{"freq":2}});
+    direct["motion"]["clips"]["c"]["tracks"]["bone:tail.rotation"] =
+        json!([[0,0,0,0],[0.5,0,12,0],[1,0,0,0]]);
+    let direct_file = put("direct", &direct);
+    let direct_glb = build(&direct_file, "ok", &[]).unwrap();
+    direct["parts"][0]["params"]["dynamics"] = Value::Null;
+    build(&put("null", &direct), "null", &[]).unwrap();
+
+    let rotation_nodes = |p: &str| {
+        let g = glb_json(std::path::Path::new(p));
+        g["animations"][0]["channels"].as_array().unwrap().iter()
+            .filter(|ch| ch["target"]["path"] == "rotation")
+            .map(|ch| g["nodes"][ch["target"]["node"].as_u64().unwrap() as usize]["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let direct_names = rotation_nodes(direct_glb["glb"].as_str().unwrap());
+    assert!(direct_names.contains(&"core".into()) && direct_names.contains(&"tail".into()));
+    assert!(!direct_names.contains(&"tail_1".into()) && !direct_names.contains(&"tail_2".into()));
+    let axial_glb = build(&spine, "axial", &[]).unwrap();
+    let axial_names = rotation_nodes(axial_glb["glb"].as_str().unwrap());
+    for name in ["pelvis", "tail", "tail_1", "tail_2"] {
+        assert!(axial_names.contains(&name.to_string()), "missing axial spring channel {name}: {axial_names:?}");
+    }
+
+    // Limbs have their own opt-in field; report that source path instead.
+    let mut limb = radial.clone();
+    limb["parts"][0]["params"]["dynamics"] = json!(false);
+    limb["limbs"] = json!([{"uid":"spring","generator":"chain","role":"arm","mirror":false,
+        "mount":{"socket":"arm_1"},"segments":[[0.12,0.02,0.0]],"radii":[0.03,0.02],"dynamics":{}}]);
+    let limb = Recipe::from_value(limb).unwrap();
+    let asset = gb_rig::assemble(&limb, &Default::default()).unwrap();
+    let err = gb_motion::core_body::plan(&asset, &limb, None, false).unwrap_err();
+    assert_eq!(err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().path, "/limbs/0/dynamics");
+}

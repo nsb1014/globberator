@@ -400,7 +400,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         scene_name: name.clone(), joints: joints(&asset), meshes, material,
         animations: gl_animations(&asset, &out_clips, &clip_meta), scene_extras: Some(sidecar.clone()),
     };
-    let glb = doc.to_glb()?;
+    let glb = if opts.dense { doc.to_glb()? } else { doc.to_glb_with_lods()? };
     if review_geometry {
         // The shared overlap loader preflights geometry itself. Do not run a
         // second independent validation or write a delivery report for this

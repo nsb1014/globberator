@@ -22,7 +22,7 @@ fn built(dir: &Path, name: &str, r: &Value) -> (PathBuf, Value) {
     let path = dir.join(format!("{name}.json"));
     write_json(&path, r);
     let out = dir.join(name);
-    let check = cli(&["check", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS]).unwrap();
+    let check = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS]).unwrap();
     assert_eq!(check["pass"], true, "{name}: {}", check["gates"]);
     (out.join("swimmer.glb"), read_json(&out.join("swimmer.report.json")))
 }

@@ -201,7 +201,32 @@ fn prune(dir: &Path, kept: usize) -> std::io::Result<()> {
 /// however it came out. Being asked for is not enough.
 pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
 
-/// `check --list`: the checks themselves.
+/// Select explicit command-level names. Keep Plan::of(None) and Plan::all()
+/// as the six ordinary diagnostics for internal and legacy explicit callers;
+/// --only all really requests every offered check, including rebuild.
+pub(crate) fn explicit(names: Vec<String>, glb: bool) -> Result<Vec<String>> {
+    let offered: Vec<_> = CHECKS.iter().filter(|c| !glb || file_check(c.name)).map(|c| c.name).collect();
+    let available = offered.join(", ");
+    ensure!(!names.is_empty(), "--only needs check names: {available}, or all");
+    if names.iter().any(|n| n == "all") {
+        ensure!(names.len() == 1, "--only all is a selection on its own; choose all or names: {available}");
+        return Ok(offered.iter().map(|n| n.to_string()).collect());
+    }
+    for n in &names {
+        ensure!(offered.contains(&n.as_str()), "check {n:?} is unavailable{}; choose from {available}, or all", if glb { " on a GLB without a recipe" } else { "" });
+    }
+    Ok(names)
+}
+pub(crate) fn file_check(name: &str) -> bool { matches!(name, "clips" | "ground" | "pieces") }
+
+/// Discovery does not open or build the named asset.
+pub(crate) fn discovery(glb: bool) -> Value {
+    let checks: serde_json::Map<String, Value> = CHECKS.iter().filter(|c| !glb || file_check(c.name))
+        .map(|c| (c.name.to_string(), json!(c.asks))).collect();
+    json!({"checks": checks, "question": "Which checks should run? Use --only NAME,... or --only all."})
+}
+
+/// The checks themselves (legacy programmatic metadata).
 pub fn list() -> Value {
     CHECKS.iter().map(|c| (c.name.to_string(), json!({"asks": c.asks, "runsAgainWhen": c.again, "default": c.always}))).collect::<serde_json::Map<_, _>>().into()
 }

@@ -139,6 +139,15 @@ impl Default for RenderArgs {
     fn default() -> Self { RenderArgs { views: ["side", "front", "three_quarter", "top", "head"].map(String::from).to_vec(), width: 1200, height: 800, clip: None, frames: 8, heat_bone: None, wire: false } }
 }
 
+/// The camera names are shared by try, stills and video; resolve named
+/// parts/joints against the actual source only after accepting the spelling.
+pub(crate) fn validate_view(view: &str, action: &str) -> Result<()> {
+    let named = ["part:", "joint:"].iter().any(|p| view.strip_prefix(*p).is_some_and(|n| !n.is_empty()));
+    anyhow::ensure!(gb_render::VIEWS.contains(&view) || named,
+        "unknown {action} view {view:?}. Use {}, part:UID or joint:BONE (rear looks from behind)", gb_render::VIEWS.join(", "));
+    Ok(())
+}
+
 impl RenderArgs {
     /// All stills, frames and downsampled sheet dimensions are known before
     /// drawing. In particular downsample(2) needs a nonempty resulting tile.
@@ -146,6 +155,7 @@ impl RenderArgs {
         use gb_render::picture_size::{raster,sheet};
         raster(self.width,self.height,2)?;
         anyhow::ensure!(!self.views.is_empty(),"--views requested 0 views; supply at least one");
+        for view in &self.views { validate_view(view, "render")?; }
         anyhow::ensure!(self.frames>0,"--frames requested 0 frames; supply at least one");
         let count = if self.clip.is_some() {self.frames} else {self.views.len()};
         let columns = count.min(if self.clip.is_some(){4}else{3});
@@ -488,6 +498,7 @@ fn scene_video_time(d:f64,fps:f64,i:usize,ends:bool)->f64{
 
 /// MP4 of clips played back to back, each for at least `seconds` (whole loops), labelled.
 pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seconds: f64, fps: f64, w: usize, h: usize, label: bool) -> Result<Value> {
+    validate_view(view, "video")?;
     gb_render::picture_size::raster(w,h,2)?;
     anyhow::ensure!(w>=2 && h>=2,"video --size {w}x{h}; minimum 2x2 pixels due to even encoder dimensions");
     anyhow::ensure!(seconds.is_finite() && seconds>=0.0,"--seconds requested {seconds}; supply a finite nonnegative duration (0 plays at least one loop)");

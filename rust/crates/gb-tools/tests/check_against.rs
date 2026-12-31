@@ -2,6 +2,8 @@
 use gb_tools::cmd::dispatch;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+#[path = "common/check_evidence.rs"]
+mod evidence;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("globberator-against-{name}-{}", std::process::id()));
@@ -27,8 +29,10 @@ fn check(d: &Path, name: &str, r: &Value, more: &[&str]) -> anyhow::Result<Value
     let p = d.join(format!("{name}.json"));
     std::fs::write(&p, r.to_string()).unwrap();
     let out = d.join(name);
-    let argv = [&["check", p.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "600,300", "--texture", "64"], more].concat();
-    dispatch(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    let mut argv = [&["check", p.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "600,300", "--texture", "64"], more].concat();
+    if !more.contains(&"--against") {argv.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
+    let reply = dispatch(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>())?;
+    Ok(evidence::read_check(Path::new("."),&reply))
 }
 
 #[test]

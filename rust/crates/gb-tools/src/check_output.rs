@@ -1,4 +1,4 @@
-//! Only unnamed recipe checks own retained results. A validator, a cache
+//! Only unnamed check runs own retained results. A validator, a cache
 //! publisher, and an explicit output folder never make this ownership marker.
 use gb_core::file_access::{self as access, ScratchDir};
 use std::{fs::{self, File}, io::{self, Read, Seek, Write}, path::Path, time::Duration};

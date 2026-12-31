@@ -100,7 +100,7 @@ fn thin_pieces_are_flagged_only_when_fused() {
 
 /// A hand-written GLB: a glTF document and its binary chunk.
 fn pack(mut doc: Value, bin: &[u8]) -> Vec<u8> {
-    doc["asset"] = json!({"version": "2.0"});
+    doc["asset"]["version"] = json!("2.0");
     if doc.get("buffers").is_none() { doc["buffers"] = json!([{"byteLength": bin.len()}]); }
     let mut js = serde_json::to_vec(&doc).unwrap();
     while js.len() % 4 != 0 { js.push(b' '); }
@@ -202,6 +202,57 @@ fn only_a_coarser_copy_of_the_same_piece_is_left_out() {
     assert_eq!(names(&["horn", "horn_LOD1", "melodic"]), is("horn melodic", "horn_LOD1"));
     assert_eq!(names(&["horn_LOD0.001", "horn_LOD1.001", "horn_LOD1"]), is("horn_LOD0.001 horn_LOD1", "horn_LOD1.001"));
     assert_eq!(names(&["lod0", "lod1"]), is("lod0", "lod1"));
+}
+
+#[test]
+fn explicit_native_alternates_import_like_legacy_mesh_roots() {
+    use gb_gltf::{Document, Glb, Joint, Material, MeshData};
+    let make = |name: &str, span: f32| MeshData {
+        name: name.into(), positions: BOX.iter().flat_map(|p| [span*p[0], p[1], p[2]]).collect(),
+        normals: [0., 1., 0.].repeat(8), joints: vec![1,0,0,0].repeat(8),
+        weights: [1.,0.,0.,0.].repeat(8), indices: FACES.iter().map(|i| *i as u32).collect(),
+        ..Default::default()
+    };
+    let d = Document {
+        scene_name: "body".into(),
+        joints: vec![Joint { name: "root".into(), parent: None, rest: [2.,0.,0.] },
+            Joint { name: "child".into(), parent: Some(0), rest: [2.,1.,0.] }],
+        meshes: vec![make("body_LOD0", 2.), make("body_LOD1", 1.)],
+        material: Material::Clay { name:"coat".into(), roughness:0.5 },
+        animations: vec![], scene_extras: None,
+    };
+    let legacy = Glb::parse(&d.to_glb().unwrap()).unwrap();
+    let new = Glb::parse(&d.to_glb_with_lods().unwrap()).unwrap();
+    assert_eq!(new.json["scenes"][0]["nodes"], json!([0,2]));
+    let path = dir("native-alternates").join("native.glb");
+    let do_import = |doc: &Value, bin: &[u8], node: Option<&str>| {
+        std::fs::write(&path, pack(doc.clone(), bin)).unwrap();
+        import(&path, &Options { node, size: None, ..options() })
+    };
+    for node in [None, Some("body_LOD1")] {
+        let old = do_import(&legacy.json, &legacy.bin, node).unwrap();
+        let got = do_import(&new.json, &new.bin, node).unwrap();
+        assert_eq!(got, old, "selected {node:?} must retain exact rest skin and excluded report");
+        assert_eq!(size(&got.1), if node.is_some() { [1.,1.,1.] } else { [2.,1.,1.] });
+    }
+    let mut extra = new.json.clone();
+    extra["nodes"].as_array_mut().unwrap().push(json!({"mesh":0, "skin":0, "name":"unrelated"}));
+    assert!(do_import(&extra, &new.bin, Some("unrelated")).is_err());
+    assert_eq!(do_import(&extra, &new.bin, None).unwrap(), do_import(&new.json, &new.bin, None).unwrap());
+    // Foreign files still follow their declared default scene; this is not a
+    // general off-scene import facility.
+    extra["asset"]["generator"] = json!("foreign");
+    assert!(do_import(&extra, &new.bin, Some("body_LOD1")).is_err());
+    // Malformed native alternate references are not silently instantiated.
+    for ids in [json!([3,3]), json!([2]), json!([999]), json!([1]), json!([3,4])] {
+        let mut bad = new.json.clone();
+        bad["nodes"][2]["extensions"]["MSFT_lod"]["ids"] = ids;
+        let error = do_import(&bad, &new.bin, None).unwrap_err().to_string();
+        assert!(error.contains("MSFT_lod"), "{error}");
+    }
+    let mut attached = new.json.clone();
+    attached["nodes"][0]["children"].as_array_mut().unwrap().push(json!(3));
+    assert!(do_import(&attached, &new.bin, None).unwrap_err().to_string().contains("MSFT_lod"));
 }
 
 #[test]

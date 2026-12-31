@@ -1,21 +1,22 @@
 # Check a GLB without its recipe
 
-`check --glb` runs every check that needs only the file. Use it on an export
+`check --glb FILE` lists the three available checks without opening the file. Select clips, ground, pieces or all. Use a selected check on an export
 edited in Blender, or on a model from another tool.
 
 ```sh
-globberator check --glb creature.glb
-globberator check --glb creature.glb --clips idle,walk --out checks
+globberator check --glb creature.glb --only all
+globberator check --glb creature.glb --only clips --clips idle,walk --out checks
 ```
 
-`--clips` names clips the file must hold. `--out` also saves the result as
-`NAME.check.json`. The file is never changed.
+`--clips` names clips the file must hold when clips is selected. Every selected run saves `NAME.check.json`; without `--out` this is retained in a temporary result folder. The response gives its path, selected status and concise findings. The file is never changed. Recipe-only checks, build options and `--fresh` are refused.
 
 ## Read the result
 
+The saved report keeps all measured rows; the console shows the selected result and worst actionable findings.
+
 - **`pass` and `gates`** cover the file's structure, its loop endpoints (not smooth playback), planted feet and
   ground contact, and pieces that have come loose.
-- **`findings`** are things to look at. They don't fail the check.
+- **`findings` in the saved report** are advisory things to look at; they do not fail the check. The compact console also shows failed gates as errors.
 - **`skipped`** lists what needs the recipe, such as clipping between body
   parts and range-of-motion sweeps.
 - **`jointLimitContract`** checks exported local rotation, translation and
@@ -30,7 +31,7 @@ A file that isn't valid glTF fails on that alone. Its other checks are listed
 under `skipped` until you fix the errors under `validation`.
 
 For a file this engine exported, the shared checks give the same results as
-`check` on its recipe, when `--clips` names the clips the recipe expects.
+the same selected checks on its recipe, when `--clips` names the clips the recipe expects.
 
 ## What counts as a failure
 

@@ -1,11 +1,13 @@
 //! Minimal glTF 2.0 binary writer and reader for skinned, animated creatures.
 //!
 //! Layout written: one skeleton (joint node hierarchy with world-aligned rest
-//! frames), one or more skinned meshes at the scene root sharing that skin,
+//! frames), one or more skinned meshes sharing that skin (only the finest
+//! game LOD of each object is a scene root),
 //! one material, optional embedded PNG textures, and animations of joint
 //! rotations/translations with linear interpolation.
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Joint { pub name: String, pub parent: Option<usize>, pub rest: [f64; 3] }
 
@@ -125,7 +127,16 @@ impl Builder {
 }
 
 impl Document {
-    pub fn to_glb(&self) -> Result<Vec<u8>> {
+    /// Generic document writer: each mesh is an object in the scene.
+    pub fn to_glb(&self) -> Result<Vec<u8>> { self.write_glb(false) }
+
+    /// Game export: the untagged meshes are successive detail levels, and
+    /// each tagged separate object has its own levels. Ordinary readers see
+    /// the finest available mesh of each object; LOD-aware ones can select
+    /// the alternatives without changing skin, morphs or other data.
+    pub fn to_glb_with_lods(&self) -> Result<Vec<u8>> { self.write_glb(true) }
+
+    fn write_glb(&self, lods: bool) -> Result<Vec<u8>> {
         let mut b = Builder { bin: vec![], views: vec![], accessors: vec![] };
         let nj = self.joints.len();
         // Nodes: joints first (0..nj), then one node per mesh.
@@ -204,6 +215,8 @@ impl Document {
             scene_nodes.push(nodes.len() - 1);
         }
 
+        let has_lods = lods && lod_alternates(&self.meshes, nj, &mut nodes, &mut scene_nodes)?;
+
         let mut animations = vec![];
         for a in &self.animations {
             let mut samplers = vec![];
@@ -244,6 +257,7 @@ impl Document {
             "bufferViews": b.views,
             "buffers": [{"byteLength": b.bin.len()}],
         });
+        if has_lods { gltf["extensionsUsed"] = json!(["MSFT_lod"]); }
         if !animations.is_empty() { gltf["animations"] = json!(animations); }
         if !images.is_empty() {
             gltf["images"] = json!(images);
@@ -252,6 +266,32 @@ impl Document {
         }
         Ok(pack(&gltf, &b.bin))
     }
+}
+
+/// Only the graph changes. Keep node/mesh/accessor order (animation channels
+/// and application metadata use those indices), and never group an object by
+/// a name suffix alone. An object may have no triangles at a particular tier.
+fn lod_alternates(meshes: &[MeshData], nj: usize, nodes: &mut [Value], scene: &mut Vec<usize>) -> Result<bool> {
+    let mut body = Vec::new();
+    let mut objects: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
+    for (i, mesh) in meshes.iter().enumerate() {
+        if let Some((name, level)) = &mesh.object {
+            objects.entry(name.as_str()).or_default().push((*level, nj + i));
+        } else {
+            body.push((body.len(), nj + i));
+        }
+    }
+    let mut lower = BTreeSet::new();
+    for mut levels in std::iter::once(body).chain(objects.into_values()) {
+        levels.sort_unstable();
+        if levels.windows(2).any(|p| p[0].0 == p[1].0) { bail!("an object has two meshes at one detail level"); }
+        if levels.len() < 2 { continue; }
+        let ids: Vec<usize> = levels[1..].iter().map(|&(_, node)| node).collect();
+        lower.extend(ids.iter().copied());
+        nodes[levels[0].1]["extensions"]["MSFT_lod"] = json!({"ids": ids});
+    }
+    scene.retain(|n| !lower.contains(n));
+    Ok(!lower.is_empty())
 }
 
 fn pack(gltf: &Value, bin: &[u8]) -> Vec<u8> {

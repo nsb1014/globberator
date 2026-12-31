@@ -30,7 +30,7 @@ fn generated_texture_paths_and_explicit_names_preserve_labels_and_bytes() {
     assert_eq!(leaf(&glb), "Café 2.glb");
     let side = read_json(&out.join("Café 2.asset.json"));
     let checked = tmp.join("checked");
-    let check = cli(&["check", "--glb", p(&glb), "--out", p(&checked)]).unwrap();
+    let check = cli(&["check", "--glb", p(&glb), "--only", "all", "--out", p(&checked)]).unwrap();
     assert_eq!(Path::new(check["report"].as_str().unwrap()), checked.join("Café 2.check.json"));
     assert!(checked.join("Café 2.check.json").is_file());
     assert_eq!(side["name"], "Élan 東京");
@@ -90,9 +90,24 @@ fn generated_texture_paths_and_explicit_names_preserve_labels_and_bytes() {
 fn render_results_are_unique_and_match_their_single_view_bytes() {
     let tmp = scratch("portable-render-names");
     let recipe = tmp.join("base.json");
-    let r = gb_tools::ops::new_recipe("Render", "blank").unwrap();
+    let mut r = gb_tools::ops::new_recipe("Render", "blank").unwrap();
+    // Actual named joints retain case/Unicode normalization and reserved
+    // labels, instead of exercising the now-refused unknown-camera fallback.
+    let first = r["spine"][0].clone();
+    let last = r["spine"][1].clone();
+    for (i, name) in ["Café", "CAFE\u{301}", "東京", "犬", "contact_sheet"].iter().enumerate() {
+        let id = format!("view_{i}");
+        let at = (i+1) as f64 / 6.;
+        let mut station = first.clone();
+        station["id"] = json!(id);
+        for key in ["x","y","z","w","h"] {
+            if let (Some(a),Some(b)) = (first[key].as_f64(),last[key].as_f64()) {station[key]=json!(a*(1.-at)+b*at);}
+        }
+        r["spine"].as_array_mut().unwrap().insert(i+1,station);
+        r["rig"]["spine"].as_array_mut().unwrap().insert(i+1,json!({"name":name,"station":id}));
+    }
     write_json(&recipe, &r);
-    let views = ["side", "SIDE", "Café", "Cafe\u{301}", "東京", "犬", "contact_sheet", "joint:chest"];
+    let views = ["side", "side", "joint:Café", "joint:CAFE\u{301}", "joint:東京", "joint:犬", "joint:contact_sheet", "joint:chest"];
     let out = tmp.join("render");
     let render = |dir: &Path, views: &str| cli(&["render", p(&recipe), "--out", p(dir), "--views", views, "--size", "160x120"]).unwrap();
     let result = render(&out, &views.join(","));

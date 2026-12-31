@@ -1264,7 +1264,7 @@ fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
     assert_eq!(p["changes"][0]["remapped"], json!(["/expectations/deformations/0/bone"]));
     assert_eq!(read_json(&out)["expectations"]["deformations"][0]["bone"], "crest");
-    let checked = cli(&["check", out.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap(), "--voxel", "0.016", "--lods", "3000", "--no-anim"])
+    let checked = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", out.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap(), "--voxel", "0.016", "--lods", "3000", "--no-anim"])
         .unwrap_or_else(|e| panic!("remapped recipe: {e:#}"));
     assert!(checked.get("pass").is_some(), "{checked}");
 }

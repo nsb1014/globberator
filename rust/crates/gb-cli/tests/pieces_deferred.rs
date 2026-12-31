@@ -78,7 +78,7 @@ fn build_declared_only_then_pieces_rechecks_exact_frozen_export() {
     assert!(c["buried"].as_array().unwrap().iter().any(|v|v=="hidden"),"{}",c["buried"]);
     assert_eq!(c["connections"]["gated"],b["connections"]["gated"]);
     assert_eq!(checked["pass"],false);
-    assert!(checked["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="connections"&&g["pass"]==false));
+    assert!(c["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="connections"&&g["pass"]==false));
 
     let first=run(&d,&[&["keep","r.json"][..],&OPTIONS].concat());
     let before_glb=file(&d,&first["files"]["glb"]);
@@ -105,5 +105,5 @@ fn stock_build_and_only_pieces_export_the_same_glb() {
     let reviewed=run(&d,&[&["check","r.json","--only","pieces","--fresh","--out","check"][..],&OPTIONS].concat());
     assert_eq!(file(&d,&plain["glb"]),file(&d,&reviewed["glb"]));
     assert_eq!(plain["connectionCoverage"]["implied"]["status"],"not run");
-    assert_eq!(reviewed["connectionCoverage"]["implied"]["status"],"measured");
+    assert_eq!(report(&d,&reviewed["report"])["connections"]["coverage"]["implied"]["status"],"measured");
 }

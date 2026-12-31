@@ -37,7 +37,7 @@ fn pieces(r: &Value, name: &str) -> Value {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("r.json");
     std::fs::write(&file, r.to_string()).unwrap();
-    let v = common::cli(&["check", file.to_str().unwrap(), "--only", "pieces", "--out", dir.to_str().unwrap()]).unwrap();
+    let v = common::check_saved(&["check", file.to_str().unwrap(), "--only", "pieces", "--out", dir.to_str().unwrap()]).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     v["checks"]["pieces"]["result"].clone()
 }
@@ -49,6 +49,20 @@ fn an_object_is_exported_as_its_own_mesh_and_can_be_left_behind() {
     let meshes: Vec<&Value> = file.json["nodes"].as_array().unwrap().iter().filter(|n| n.get("mesh").is_some()).collect();
     assert_eq!(meshes.iter().map(|n| n["name"].as_str().unwrap()).collect::<Vec<_>>(), ["worm_LOD0", "worm_LOD1", "worm_LOD2", "shell_LOD0", "shell_LOD1", "shell_LOD2"]);
     assert_eq!(file.json["scenes"][0]["extras"]["globberator"]["objects"], json!([{"name": "shell", "bone": "shell"}]));
+    // A standard viewer follows only the scene roots. Each native object
+    // advertises just its own alternate node indices on its finest mesh.
+    let nodes = file.json["nodes"].as_array().unwrap();
+    let index = |name: &str| nodes.iter().position(|n| n["name"] == name).unwrap();
+    let root = file.json["skins"][0]["skeleton"].as_u64().unwrap() as usize;
+    assert_eq!(file.json["scenes"][0]["nodes"], json!([root, index("worm_LOD0"), index("shell_LOD0")]));
+    assert_eq!(file.json["extensionsUsed"], json!(["MSFT_lod"]));
+    assert!(file.json.get("extensionsRequired").is_none());
+    for piece in ["worm", "shell"] {
+        let high = index(&format!("{piece}_LOD0"));
+        let ids = [index(&format!("{piece}_LOD1")), index(&format!("{piece}_LOD2"))];
+        assert_eq!(nodes[high]["extensions"]["MSFT_lod"]["ids"], json!(ids));
+        assert!(nodes.iter().all(|n| !n["children"].as_array().is_some_and(|c| ids.iter().any(|i| c.contains(&json!(i))))));
+    }
     // The object's mesh follows its bone alone, and no other mesh does.
     let bone = file.json["skins"][0]["joints"].as_array().unwrap().iter().position(|j| file.json["nodes"][j.as_u64().unwrap() as usize]["name"] == "shell").unwrap();
     for n in &meshes {

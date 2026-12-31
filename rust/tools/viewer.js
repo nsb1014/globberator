@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { addNativeLodRoots } from './viewer_lods.js'
 
 const $ = id => document.getElementById(id)
 const main = document.querySelector('main')
@@ -171,7 +172,12 @@ function start() {
         if (!/^(data|blob):/.test(url)) throw Error('External resources are disabled. Embed all textures and buffers.')
         return url
       })
-      const gltf = await new GLTFLoader(manager).parseAsync(bytes, '')
+      const loader = new GLTFLoader(manager)
+      loader.register(parser => ({
+        name: 'GlobberatorNativeLods',
+        beforeRoot() { addNativeLodRoots(parser.json) }
+      }))
+      const gltf = await loader.parseAsync(bytes, '')
       if (id !== generation) return release(gltf.scene)
       display(renderer, gltf)
     } catch (err) {

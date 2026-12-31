@@ -588,3 +588,11 @@ pub fn sitter() -> Value {
     r
 }
 
+
+// Measurement tests explicitly read the preserved report of an opted-in check.
+mod check_evidence;
+#[allow(dead_code)]
+pub fn check_saved(args: &[&str]) -> anyhow::Result<serde_json::Value> {
+    let reply = cli(args)?;
+    Ok(check_evidence::read_check(std::path::Path::new("."), &reply))
+}

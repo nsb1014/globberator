@@ -92,6 +92,77 @@ pub fn lod_skin(glb: &GlbAsset, lod: usize) -> Result<Skin> {
     Ok((names, joints, weights))
 }
 
+/// The floor witness keeps the old global minimum. For the additional rows,
+/// intern the chain of each dominant skin joint once, then use integer indices
+/// during the posed-vertex scan. Zero denotes unknown ownership.
+struct FloorOwners {
+    vertex_bone: Vec<Option<usize>>,
+    bone_chain: Vec<usize>,
+    chains: Vec<Option<String>>,
+}
+
+impl FloorOwners {
+    fn new(glb: &GlbAsset, chains: &Chains, names: &[String], joints: &[[usize; 4]], weights: &[[f64; 4]]) -> Self {
+        let mut chain_ids = BTreeMap::new();
+        let mut labels = vec![None];
+        let bone_chain = names.iter().map(|bone| {
+            if bone.is_empty() { return 0; }
+            let chain = chains.of.get(bone).unwrap_or(bone);
+            *chain_ids.entry(chain.clone()).or_insert_with(|| {
+                labels.push(Some(chain.clone()));
+                labels.len() - 1
+            })
+        }).collect();
+        let mut vertex_bone = vec![None; joints.len()];
+        // lod_skin supplies joint 0 and weight 1 for missing skin attributes.
+        // That remains the legacy witness, but is not evidence of ownership.
+        let j = &glb.glb.json;
+        let (node, _) = glb.mesh_nodes()[0].clone();
+        let mesh = &j["meshes"][j["nodes"][node]["mesh"].as_u64().unwrap() as usize];
+        let mut base = 0;
+        for prim in mesh["primitives"].as_array().into_iter().flatten() {
+            let attrs = &prim["attributes"];
+            let n = j["accessors"][attrs["POSITION"].as_u64().unwrap() as usize]["count"].as_u64().unwrap() as usize;
+            if attrs["JOINTS_0"].is_u64() && attrs["WEIGHTS_0"].is_u64() {
+                for v in base..base + n {
+                    let (js, ws) = (&joints[v], &weights[v]);
+                    let k = (0..4).max_by(|&a, &b| ws[a].total_cmp(&ws[b])).unwrap();
+                    if ws[k].is_finite() && ws[k] > 0. && names.get(js[k]).is_some_and(|b| !b.is_empty()) {
+                        vertex_bone[v] = Some(js[k]);
+                    }
+                }
+            }
+            base += n;
+        }
+        Self { vertex_bone, bone_chain, chains: labels }
+    }
+
+    fn chain(&self, vertex: usize) -> usize {
+        self.vertex_bone.get(vertex).copied().flatten().map_or(0, |b| self.bone_chain[b])
+    }
+
+    fn rows(&self, hits: &BTreeMap<usize, FloorHit>, bones: &[String], midpoint: bool) -> Value {
+        let mut rows: Vec<_> = hits.iter().collect();
+        rows.sort_by(|(a, x), (b, y)| x.y.total_cmp(&y.y).then_with(|| self.chains[**a].cmp(&self.chains[**b])));
+        json!(rows.into_iter().map(|(&chain, hit)| {
+            let bone = self.vertex_bone.get(hit.vertex).copied().flatten().map(|b| &bones[b]);
+            let mut row = json!({"chain":self.chains[chain],"bone":bone,"depth":round_dp(-hit.y,5),"vertex":hit.vertex});
+            if midpoint {
+                row["worstTime"] = json!(round_dp(hit.time,4));
+                row["samples"] = json!(1);
+            } else {
+                row["worstKey"] = json!(round_dp(hit.time,4));
+                row["keys"] = json!(hit.keys);
+            }
+            row
+        }).collect::<Vec<_>>())
+    }
+}
+
+/// One minimum per chain per sampled key, folded immediately into the run.
+/// Affected key counts never count multiple vertices at the same key.
+struct FloorHit { y: f64, vertex: usize, time: f64, keys: usize }
+
 /// (limb key, bone above, joint bone, bone below, rest bend axis, limits)
 type Hinge = (String, String, String, String, V3, (f64, f64), bool);
 
@@ -215,6 +286,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let names = clips.unwrap_or_else(|| glb.animation_names());
     let joint_names: Vec<String> = glb.joint_positions(None, 0.)?.into_iter().map(|(n, _)| n).collect();
     let (skin_names, skin_joints, skin_weights) = lod_skin(glb, 0)?;
+    let mut floor_owners = None;
     let rest_joints: HashMap<String, V3> = glb.joint_positions(None, 0.)?.into_iter().collect();
     let mut out = vec![];
     let mut findings = vec![];
@@ -431,58 +503,79 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         }
         // Crossings between keys: the whole LOD0 surface below the ground at a
         // midpoint, clear at both keys around it.
-        let lowest = |t: f64| -> Result<(f64, usize)> {
-            let s = glb.scene(0, Some(name), t, false)?;
-            let mut best = (f64::INFINITY, 0);
-            let mut base = 0;
-            for mesh in &s.meshes {
-                for (v, y) in mesh.positions.chunks(3).map(|p| p[1] as f64).enumerate() {
-                    if y < best.0 {
-                        best = (y, base + v);
-                    }
-                }
-                base += mesh.positions.len() / 3;
-            }
-            Ok(best)
-        };
         if grounded {
-            let key_low: Vec<(f64, usize)> = keys.iter().map(|&t| lowest(t)).collect::<Result<_>>()?;
+            let owners = floor_owners.get_or_insert_with(|| FloorOwners::new(glb, &chains, &skin_names, &skin_joints, &skin_weights));
+            let threshold = -tol.crossing * height;
+            let lowest = |t: f64, collect: bool| -> Result<((f64, usize), BTreeMap<usize, FloorHit>)> {
+                let s = glb.scene(0, Some(name), t, false)?;
+                let mut best = (f64::INFINITY, 0);
+                let mut hits = BTreeMap::<usize, FloorHit>::new();
+                let mut base = 0;
+                for mesh in &s.meshes {
+                    for (v, y) in mesh.positions.chunks(3).map(|p| p[1] as f64).enumerate() {
+                        if y < best.0 { best = (y, base + v); }
+                        if collect && y < threshold {
+                            let vertex = base + v;
+                            let hit = hits.entry(owners.chain(vertex)).or_insert(FloorHit { y, vertex, time: t, keys: 1 });
+                            if y < hit.y { hit.y = y; hit.vertex = vertex; }
+                        }
+                    }
+                    base += mesh.positions.len() / 3;
+                }
+                Ok((best, hits))
+            };
             let bone_of = |vertex: usize| skin_joints.get(vertex).zip(skin_weights.get(vertex)).map(|(js, ws)| {
                 let k = (0..4).max_by(|&a, &b| ws[a].total_cmp(&ws[b])).unwrap();
                 skin_names.get(js[k]).cloned().unwrap_or_default()
             }).unwrap_or_default();
-            // Penetration already present at keys: runs of keys below the ground.
-            let below: Vec<bool> = key_low.iter().zip(&keys).map(|(k, &t)| j::on_ground(m, t) && k.0 < -tol.crossing * height).collect();
-            let mut i = 0;
-            while i < keys.len() {
-                if !below[i] {
-                    i += 1;
-                    continue;
-                }
-                let a = i;
-                while i < keys.len() && below[i] {
-                    i += 1;
-                }
-                let deepest = (a..i).min_by(|&x, &y| key_low[x].0.total_cmp(&key_low[y].0)).unwrap();
+            let finish_run = |a: usize, end: usize, key_low: &[(f64, usize)], hits: &BTreeMap<usize, FloorHit>| {
+                let deepest = (a..end).min_by(|&x, &y| key_low[x].0.total_cmp(&key_low[y].0)).unwrap();
                 let bone = bone_of(key_low[deepest].1);
-                clip_findings.push(json!({"kind":"keyPenetration","clip":name,"chain":chain_of(&bone),"bone":bone,
-                    "interval":interval(keys[a], keys[i - 1]),"units":"s","keys":i - a,"depth":round_dp(-key_low[deepest].0, 5),"depthUnits":"m",
-                    "worstKey":round_dp(keys[deepest], 4),"vertex":key_low[deepest].1,"lod":0}));
+                json!({"kind":"keyPenetration","clip":name,"chain":chain_of(&bone),"bone":bone,
+                    "interval":interval(keys[a], keys[end - 1]),"units":"s","keys":end - a,"depth":round_dp(-key_low[deepest].0, 5),"depthUnits":"m",
+                    "worstKey":round_dp(keys[deepest], 4),"vertex":key_low[deepest].1,"lod":0,
+                    "affectedChains":owners.rows(hits,&skin_names,false)})
+            };
+            // Same runs of keys and same global witness, with each chain's
+            // minimum folded into the current run rather than retained per key.
+            let mut key_low = Vec::with_capacity(keys.len());
+            let mut below = Vec::with_capacity(keys.len());
+            let mut start = None;
+            let mut run = BTreeMap::<usize, FloorHit>::new();
+            for (i, &t) in keys.iter().enumerate() {
+                let active = j::on_ground(m, t);
+                let (best, hits) = lowest(t, active)?;
+                key_low.push(best);
+                let down = active && best.0 < threshold;
+                below.push(down);
+                if down {
+                    start.get_or_insert(i);
+                    for (chain, hit) in hits {
+                        let entry = run.entry(chain).or_insert(FloorHit { y: hit.y, vertex: hit.vertex, time: t, keys: 0 });
+                        entry.keys += 1;
+                        if hit.y < entry.y { entry.y = hit.y; entry.vertex = hit.vertex; entry.time = t; }
+                    }
+                } else if let Some(a) = start.take() {
+                    clip_findings.push(finish_run(a, i, &key_low, &run));
+                    run.clear();
+                }
             }
+            if let Some(a) = start { clip_findings.push(finish_run(a, keys.len(), &key_low, &run)); }
             // Crossings between keys: below the ground at a midpoint while
-            // both keys around it are clear.
+            // both keys around it are clear. Keep the original global gate.
             let mut crossings: Vec<Value> = vec![];
             for (k, w) in keys.windows(2).enumerate() {
                 if below[k] || below[k + 1] || [w[0], 0.5 * (w[0] + w[1]), w[1]].iter().any(|&t| !j::on_ground(m, t)) {
                     continue;
                 }
-                let (mid, vertex) = lowest(0.5 * (w[0] + w[1]))?;
+                let ((mid, vertex), hits) = lowest(0.5 * (w[0] + w[1]), true)?;
                 let clear = key_low[k].0.min(key_low[k + 1].0);
-                if mid < -tol.crossing * height {
+                if mid < threshold {
                     let bone = bone_of(vertex);
                     crossings.push(json!({"kind":"betweenKeyCrossing","clip":name,"chain":chain_of(&bone),"bone":bone,
                         "interval":interval(w[0], w[1]),"units":"s","depth":round_dp(-mid, 5),"depthUnits":"m",
-                        "clearAtKeys":round_dp(clear, 5),"vertex":vertex,"lod":0}));
+                        "clearAtKeys":round_dp(clear, 5),"vertex":vertex,"lod":0,
+                        "affectedChains":owners.rows(&hits,&skin_names,true)}));
                 }
             }
             clip_findings.extend(crossings);

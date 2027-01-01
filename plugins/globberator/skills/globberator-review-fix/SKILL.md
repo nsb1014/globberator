@@ -1,18 +1,19 @@
 ---
 name: globberator-review-fix
-description: Diagnose and repair a visible fault in an existing Globberator creature or GLB, such as legs clipping the body, sinking or sliding feet, distorted joints, missing detail or playback/export problems. Not routine creation or a simple syntax lookup.
+description: Use when an existing asset has legs clipping the body, sinking or sliding feet, distorted joints, or playback or LOD faults.
 ---
 
 # Review and fix
 
-The requested result is the standard, not the number of flags. The actual export may differ from a recipe preview. Comparable before/after views, times and detail levels help separate a real improvement from a favorable angle or a change in sampling.
+Choose evidence that addresses the reported fault; the following are optional, targeted routes. Preserve the actual brief, rig and unaffected assets.
 
-Different evidence answers different questions:
-- Colored views, close-ups and `lod review` reveal silhouette, joins and disappearing detail.
-- `motion touch` localizes part-to-part contact; `motion audit` measures support drift, ground crossings and hinge behavior. One is not a substitute for the other.
-- `motion deform` and poses can reveal weight bleed, compression or stretch. A rest fusion may need a shape fix instead.
-- Playback and paths expose timing and seam problems that isolated poses can miss.
+1. **See the actual output.** `globberator render --glb FILE.glb --clip NAME --frames 4 --views side,front,top --out DIR` shows comparable color frames (omit clip for rest). Use revealing intermediate poses and close-up views as appropriate.
+2. **Localize part contact.** `globberator motion touch FILE.glb --recipe RECIPE --between A,B --clips NAME --lod all --out DIR` measures a named pair and gives witness pictures. `globberator motion touch FILE.glb --list` helps identify parts. Other angles distinguish an intended seat from clipping.
+3. **Choose the appropriate diagnostic.** `globberator motion audit FILE.glb --recipe RECIPE --clips NAME` measures support drift, ground crossings and hinges, not part-to-part clipping. `globberator motion deform FILE.glb --clips NAME --bones BONE --recipe RECIPE --diagnose DIR` examines a skin problem. `globberator lod review FILE.glb --out DIR` compares lost detail. Run the tools that answer the question, not every optional check.
+4. **Make a cause-directed edit.** `globberator help apply` explains exact edit operations; `globberator try RECIPE --clip NAME --views side,front,top` previews a local revision. Rest fusion may require shape work instead of paint; a moving overlap may need a rig or path change.
+5. **Compare and deliver the reviewed artifact.** `globberator keep RECIPE` saves the exact export. Repeat the comparable views/times/LODs and relevant diagnosis on that file. `globberator video --glb FILE.glb --clips NAME --out review.mp4` reveals problems during real-speed motion. Say what remains unresolved.
 
-Use the precise commands from `help`; name actual parts, clips and detail levels when narrowing a diagnosis. Diagnostic measurements are sampled; an incomplete result is not evidence of clearance.
-
-Choose a local change that addresses the cause while preserving intended dimensions, construction, unaffected rig, textures and motion. Don't hide an overlap by shrinking an unrelated part or degrade the brief to make a number pass. Optional checks are for specific questions. Review the exact artifact delivered from revealing angles and relevant motion; acknowledge any remaining fault or unmeasured region.
+**Mistakes to avoid**
+- A favorable angle or smaller diagnostic number is not the requested improvement; compare equivalent actual views.
+- Treating sampled or incomplete measurements as continuous clearance. Optional checks are not a substitute for review.
+- Hiding an overlap by shrinking an unrelated part, relaxing authority, or degrading detail/texture/motion. Fix the actual cause or disclose limitations.

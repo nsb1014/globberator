@@ -13,7 +13,7 @@ pub mod spine_report;
 pub mod render;
 pub mod gates;
 pub mod guide;
-mod skills;
+pub mod skills;
 pub mod actions;
 pub mod check_file;
 mod check_output;

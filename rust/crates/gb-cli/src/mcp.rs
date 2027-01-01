@@ -202,7 +202,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Globberator tools for modeling, rigging and animation. Use find for discovering a tool, help for command arguments, and describe with field for exact recipe facts. The skills tool lists optional guidance by name and description; read only a relevant skill if useful. Guide pages remain available. Keep saves the exact export without checks; deliver reports what was and was not tested. Optional checks are explicit, not a substitute for reviewing the actual asset against the brief.",
+            "instructions": format!("Globberator tools for modeling, rigging and animation. Use find for discovering a tool, help for command arguments, and describe with field for exact recipe facts. One useful loop for new work: new -> try (look, edit, repeat) -> keep (saves the exact export without checks). Existing assets may start with their recipe or GLB. Guide pages remain available. Deliver reports what was and was not tested; optional checks do not replace review of the actual asset. Optional skills: choose only a relevant skill, using the skills tool with its exact name if useful.\n{}", gb_tools::skills::mcp_descriptions()),
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),

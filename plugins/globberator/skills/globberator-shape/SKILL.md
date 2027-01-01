@@ -1,17 +1,19 @@
 ---
 name: globberator-shape
-description: Build or refine 3D geometry, silhouette, proportions, attachments, surface detail and materials with Globberator. Use for modeling creatures, characters, wings, props or imported geometry, not diagnosing a motion fault.
+description: Use when modeling or refining geometry, proportions, wings, attachments or surface detail, not diagnosing motion.
 ---
 
 # Shape
 
-The intended silhouette and how forms meet matter more than the generator used. A body, limbs and parts can combine representations:
+Pick the steps that fit this asset; these are available routes, not a required sequence. Keep the brief, silhouette and chosen representation central.
 
-- Generated chains or sections give related cross-sections and articulated structure; independently placed parts on authored joints give freer shapes and explicit relationships.
-- Continuous clay can blend forms into an organic join, but nearby surfaces may fuse or lose contrast. Separate surfaces preserve boundaries and layers, but their seams, gaps and overlaps become visible as they move.
-- A kept mesh or thin plate can preserve crisp geometry or fine detail; locally finer clay can retain carved or blended details at a cost. Baked material detail improves appearance, not silhouette.
-- Local sculpting can alter a surface without changing the whole design; a cage can alter larger proportions and may also change where attachments and joints land.
+1. **Establish the form.** `globberator new --out base.json` is an option for a new asset; `globberator describe RECIPE` reveals an existing recipe's structure. Choose the large forms and proportions.
+2. **Choose representations.** `globberator describe --generators` and `globberator describe --part ID` show available geometry. Chains/sections give related cross-sections; parts on authored joints give freer shapes. `globberator describe --field limbs.surface` explains joined and separate surfaces. Joined clay can blend organically or fuse; separate pieces preserve boundaries but may open or overlap.
+3. **Place and preview.** Author the actual geometry and mounts, using `globberator describe --field parts.params` or `globberator help apply` for precise fields and edit syntax. `globberator try RECIPE --views side,front,top` draws edits from complementary angles; pass an ops file if useful.
+4. **Resolve detail selectively.** `globberator describe --field clay.detail` and `globberator describe --field material` explain local resolution and baked appearance. A kept mesh or thin plate can preserve crisp geometry; finer clay can preserve carved details at a cost. `globberator try RECIPE --fine --views side,front` shows whether the actual detail survives.
+5. **Review the intended output.** `globberator keep RECIPE` saves an exact export; `globberator lod review FILE.glb --out DIR` compares its detail levels. Bent poses and other colored views can reveal seams a rest silhouette hides.
 
-For representation and exact fields, use `describe --generators`, `describe --part ID` or `describe --field PATH` (e.g. `limbs.surface`, `parts.params`, `clay.detail`, `material`). Geometry-only import and preserving an outside asset's rig/motion are different tasks; `help import` and `help glb convert` clarify the options.
-
-Choose seams, detail and material based on the brief. Complementary colored views reveal whether the forms read well; bent poses and lower detail levels expose joins and small features that a rest silhouette can hide.
+**Mistakes to avoid**
+- Treating baked material detail as geometry, or a good fine-resolution silhouette as proof that smaller features survive lower LODs.
+- Blending away a deliberate boundary or separating a form without considering its moving seam.
+- Expecting geometry-only import to preserve external rigging/motion; `globberator help import` and `globberator help glb convert` distinguish these tasks.

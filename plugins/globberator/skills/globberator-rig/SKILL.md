@@ -1,14 +1,19 @@
 ---
 name: globberator-rig
-description: Build or refine Globberator bones, custom joint chains, joint limits, contact markers and skin weights. Use for articulation, pivot placement, weight bleed, and rigging appendages, not for a simple syntax lookup.
+description: Use when building or refining bones, joint limits, contact markers, pivots or skin weights for an actual rig.
 ---
 
 # Rig
 
-Joint placement, motion authority and surface attachment are distinct choices. Put pivots and axes where the intended parts should really bend; declare ranges that express the rig's intended authority, not just angles that make one pose pass. Moving a construction joint may change the shape; moving a pivot can preserve the rest form.
+Choose the useful steps for the actual joints, shape and intended motion; do not change an unrelated rig just to follow this route.
 
-A joined surface can deform continuously through a joint, while separate rigid pieces can retain their shape and reveal an opening or overlap. A fused rest surface and unintended influence from another bone can look similar in a bent pose; weight changes alone cannot separate fused clay. Transfer, diffusion and local weight painting are different ways to redistribute influence; keep the intended attachment stable while testing the motion it needs.
+1. **Identify the rig.** `globberator describe --motion RECIPE` lists actual bones, ranges, limbs and contacts. `globberator rig inspect RECIPE --out DIR --map-only` locates joints and resolved range status on the asset.
+2. **Place joints and declare authority.** `globberator help rig edit` distinguishes moving construction geometry from moving only a pivot. `globberator describe --field rig.constraints` and `globberator describe --field limbs.articulation` give exact limits. Use the axes and ranges the anatomy needs; construction edits may alter proportions, pivot edits can preserve them.
+3. **Consider real contacts and reach.** `globberator describe --field skeleton.joints.contacts` gives explicit markers for custom support chains. `globberator help rig reach` explains the target file; `globberator rig reach RECIPE --spec TARGETS.json` measures what a selected chain can reach.
+4. **Check bends and attachment.** `globberator help rig pose`, then `globberator rig pose RECIPE --spec POSES.json --out DIR` displays intended bends and skin behavior. `globberator describe --skin` and `globberator describe --field skin.paint` explain weight controls. Choose transfer, diffusion or local painting according to which actual influences need changing.
+5. **Observe the relevant movement.** `globberator try RECIPE --clip NAME --views side,front,top` helps reveal moving attachment and skin behavior. On the export, `globberator motion audit FILE.glb --recipe RECIPE --clips NAME` can check support and hinge behavior, and `globberator motion deform FILE.glb --clips NAME` measures deformation.
 
-A custom support needs an actual chain and declared contact points. An ordinary socket or bone name is not evidence of a planted sole. A reach result within limits is useful evidence, not proof of natural movement or clean skin.
-
-Use `describe --motion RECIPE`, `help rig inspect`, `help rig pose` and exact fields such as `rig.constraints`, `skeleton.joints.contacts`, `limbs.articulation` and `skin.paint` as needed. Look at binds and intended bends, including other sides and attachments. The right rig lets related forms move together without unexplained stretching, sliding pivots or rigid-looking seams.
+**Mistakes to avoid**
+- Widening authentic joint limits merely to reach a target instead of addressing the pose or path.
+- Treating fused rest clay as a skin-weight problem: weights alone cannot separate it. Joined and separate surfaces have different moving seams.
+- Assuming a socket or bone name proves foot contact; declare and measure actual markers. A reachable pose is not automatically natural or clean.

@@ -39,6 +39,19 @@ fn skills_are_discoverable_without_loading_all_bodies_over_cli_and_mcp() {
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
+    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{}})).unwrap();
+    input.flush().unwrap();
+    let mut line = String::new();
+    assert!(output.read_line(&mut line).unwrap() > 0);
+    let init: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(init["id"], 0);
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    let descriptions = skills.iter().map(|s| format!("{}: {}", s["name"].as_str().unwrap(), s["description"].as_str().unwrap())).collect::<Vec<_>>().join("\n");
+    assert!(instructions.ends_with(&descriptions), "{instructions}");
+    assert!(instructions.contains("new -> try (look, edit, repeat) -> keep"), "{instructions}");
+    assert_eq!(descriptions.lines().count(), NAMES.len());
+    assert!(descriptions.chars().count() <= 800 && !instructions.contains("# Animate"), "{instructions}");
+
     let mut call = |id, args: Value| -> Value {
         writeln!(input, "{}", json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
             "params":{"name":"skills","arguments":args}})).unwrap();

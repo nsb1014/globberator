@@ -1,14 +1,19 @@
 ---
 name: globberator-match-reference
-description: Match a Globberator creature or GLB to supplied photos, drawings, measured landmarks, calibrated views or captured motion. Use for explicit reference matching or fitting, not an unconstrained original design.
+description: Use when matching a creature or clip to supplied photos, measurements, calibrated views or captured motion.
 ---
 
 # Match reference
 
-A silhouette from one view does not uniquely determine depth, joint position or anatomy. Complementary views, measured landmarks or observed motion reduce that ambiguity. Distinguish features visible in the reference from inferred structures, and keep the intended style and proportions separate from measurement uncertainty. Use a held-out view or sample when available to discover a fit that only works from one camera.
+Use the steps relevant to the evidence supplied; do not force an unseen shape or camera to match an invented reference.
 
-For shape comparisons, reference measurement and a calibrated lock give repeatable evidence; changing the camera to make an edit score better defeats that comparison. For rigs and motion, measured landmarks or calibrated observations can constrain selected points, while other joints and unobserved directions remain author choices. Small fitting residuals can coexist with poor surface shape or unnatural movement.
+1. **Identify what is measurable.** `globberator help reference measure` explains image input; `globberator reference measure --spec MEASURE.json` measures projected proportions and landmarks. Complementary views and measured scale constrain depth; one silhouette cannot.
+2. **Lock comparable views when available.** `globberator help reference lock manifest` and `globberator help reference lock calibration` describe the manifest. `globberator reference lock MANIFEST.json --recipe RECIPE --out LOCK.json` establishes calibration once (use `--glb FILE.glb` for an existing export).
+3. **Find discrepancies.** `globberator reference compare RECIPE --lock LOCK.json --out DIR` compares outline, landmarks and regions. Match the visible proportions and style; leave unobserved anatomy as an author choice.
+4. **Choose the suitable fit.** For skeletal landmarks, `globberator help rig fit` and `globberator rig fit RECIPE --spec FIT.json --out DIR`; for observed joint motion, `globberator help motion fit` and `globberator motion fit RECIPE --observations OBS.json --out DIR`. The capture adapters have their own help. These constrain selected coordinates, not every artistic choice.
+5. **Compare the actual candidate.** `globberator reference compare --glb FILE.glb --lock LOCK.json --against BEFORE_COMPARISON.json --out DIR` reuses the calibration. `globberator reference overlay --fit FIT_REPORT.json --image VIEW.png --view NAME --out annotated.png` can show saved fit landmarks against their source image. Compare a held-out view or sample when available and use colored actual views or playback too.
 
-Consult the actual input formats with `help reference measure`, `help reference lock manifest`, `help reference compare`, `help rig fit`, or `help motion fit`; capture adapters have their own command help. Choose the measurements that answer the question rather than maximizing an arbitrary score.
-
-Compare the actual colored asset or exported movement with the relevant references under comparable views and timing. Report where evidence is missing or conflicting rather than inventing accuracy.
+**Mistakes to avoid**
+- Inferring exact hidden depth from a single image, or inventing missing observations.
+- Changing the camera between candidates to improve a score. Keep calibration and reference intent fixed.
+- Treating low landmark residuals as proof of visual likeness or natural motion. Report missing or conflicting evidence.

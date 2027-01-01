@@ -9,13 +9,27 @@
 //! ```
 use crate::{sculpt::err, Asset};
 use anyhow::Result;
-use gb_core::{bvh::Bvh, json as j, math::*, Recipe};
+use gb_core::{bvh::Bvh, field_fact::{FieldFact, FieldGroup}, json as j, math::*, Recipe};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
 /// About that of water, and of a body.
 const DENSITY: f64 = 1000.0;
+
+pub const PHYSICS_FIELDS: [FieldFact; 2] = [
+    FieldFact::with_example("density", "Default mass density in kg/m³, >0 and <=1e9; omitted or null uses 1000. Closed skin volume uses the recipe's metre scale; overlapping volumes count once.", "1000"),
+    FieldFact::with_example("parts", "Array of disjoint bone/limb mass overrides. Each selects bones with measured closed skin and exactly one of density or mass. Omitted or null means no overrides.", r#"[{"on":"head","mass":4}]"#),
+];
+pub const PHYSICS_PART_FIELDS: [FieldFact; 3] = [
+    FieldFact::with_example("on", "Required resolved bone or limb name; omit _L/_R for both sides. A selected bone cannot occur in another override. At least one selected bone must have measured closed skin.", r#""tail""#),
+    FieldFact::with_example("density", "Override density in kg/m³, >0 and <=1e9; mutually exclusive with mass. Applied to selected bones' measured closed volume.", "700"),
+    FieldFact::with_example("mass", "Total override mass in kg, >0 and <=1e9; mutually exclusive with density. Divided by selected measured volume to obtain common density, distributing mass proportionally by closed volume. No measured volume is an error.", "4"),
+];
+
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("physics", &PHYSICS_FIELDS), FieldGroup::new("physics.parts", &PHYSICS_PART_FIELDS).rows()]
+}
 /// Columns across the longest side of the creature. A thin limb then still has several.
 pub const COLUMNS: usize = 240;
 /// The most work: columns looked at for a triangle, crossings kept in memory, and pieces of columns.

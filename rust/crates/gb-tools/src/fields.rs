@@ -1,6 +1,6 @@
 //! Exact, standalone lookup of the parser-owned field facts. No recipe I/O.
 use anyhow::{anyhow, bail, ensure, Context, Result};
-use gb_core::field_fact::{FieldFact, FieldGroup};
+use gb_core::field_fact::{FieldAlias, FieldFact, FieldGroup};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -9,6 +9,15 @@ use std::sync::OnceLock;
 struct Registry {
     facts: BTreeMap<String, FieldFact>,
     children: BTreeMap<&'static str, BTreeMap<&'static str, FieldFact>>,
+    aliases: BTreeMap<&'static str, &'static str>,
+    rows: BTreeMap<&'static str, u8>,
+    optional_rows: BTreeSet<&'static str>,
+    maps: BTreeSet<&'static str>,
+    variants: BTreeMap<&'static str, BTreeSet<&'static str>>,
+}
+
+fn field_path(parent: &str, key: &str) -> String {
+    if parent.is_empty() { key.to_owned() } else { format!("{parent}.{key}") }
 }
 
 // Written paths carry actual object keys and explicit array brackets. Keep
@@ -104,29 +113,70 @@ enum Written {
 }
 
 impl Registry {
+    #[cfg(test)]
     fn new(groups: impl IntoIterator<Item = FieldGroup>) -> Result<Self> {
+        Self::with_aliases(groups, std::iter::empty())
+    }
+
+    fn with_aliases(groups: impl IntoIterator<Item = FieldGroup>,
+        aliases: impl IntoIterator<Item = FieldAlias>) -> Result<Self> {
         let mut out = Self::default();
         for group in groups {
-            ensure!(!group.parent.is_empty(), "field group has no path");
+            ensure!(!group.parent.starts_with('.') && !group.parent.ends_with('.'),
+                "invalid field group path {:?}", group.parent);
+            if group.rows > 0 {
+                ensure!(group.rows <= 4, "invalid array depth at {}", group.parent);
+                if let Some(previous) = out.rows.insert(group.parent, group.rows) {
+                    ensure!(previous == group.rows, "conflicting array depths at {}", group.parent);
+                }
+            }
+            if group.optional_rows { out.optional_rows.insert(group.parent); }
+            if group.named { out.maps.insert(group.parent); }
             let children = out.children.entry(group.parent).or_default();
             for &fact in group.fields {
+                let path = field_path(group.parent, fact.key);
                 ensure!(!fact.key.is_empty() && !fact.fact.trim().is_empty()
                     && !fact.fact.contains('\n') && !fact.fact.contains('\r'),
-                    "{}.{} needs a single factual description", group.parent, fact.key);
-                let path = format!("{}.{}", group.parent, fact.key);
+                    "{path} needs a single factual description");
                 ensure!(!out.facts.contains_key(&path), "duplicate field lookup {path}");
                 if let Some(example) = fact.example {
                     let _: Value = serde_json::from_str(example).with_context(|| format!("{path}: invalid field example JSON"))?;
                 }
+                if group.variants { out.variants.entry(group.parent).or_default().insert(fact.key); }
                 out.facts.insert(path, fact);
                 children.insert(fact.key, fact);
             }
         }
+        let root = out.children.contains_key("");
         for &parent in out.children.keys() {
-            ensure!(!parent.contains('.') || out.facts.contains_key(parent), "no parent fact for {parent}");
+            ensure!(parent.is_empty() || (!root && !parent.contains('.')) || out.facts.contains_key(parent),
+                "no parent fact for {parent}");
         }
+        for alias in aliases {
+            ensure!(out.facts.contains_key(alias.path), "no source fact for alias {}", alias.path);
+            ensure!(!out.children.contains_key(alias.path), "alias {} also declares children", alias.path);
+            ensure!(!alias.target.is_empty() && out.children.contains_key(alias.target),
+                "alias {} has no canonical group {}", alias.path, alias.target);
+            ensure!(out.aliases.insert(alias.path, alias.target).is_none(), "duplicate field alias {}", alias.path);
+            if alias.rows > 0 {
+                ensure!(alias.rows <= 4, "invalid array depth at {}", alias.path);
+                out.rows.insert(alias.path, alias.rows);
+            }
+            if alias.optional_rows { out.optional_rows.insert(alias.path); }
+            if alias.named { out.maps.insert(alias.path); }
+        }
+        ensure!(out.rows.keys().all(|p| !out.maps.contains(p)), "field container cannot be both a row array and named map");
         Ok(out)
     }
+
+    fn schema_at<'a>(&self, path: &'a str) -> &'a str {
+        self.aliases.get(path).copied().unwrap_or(path)
+    }
+
+    fn row_depth(&self, path: &str) -> u8 {
+        self.rows.get(path).copied().unwrap_or_else(|| u8::from(row_array(path)))
+    }
+    fn is_named(&self, path: &str) -> bool { named_map(path) || self.maps.contains(path) }
 
     fn known(&self, path: &str) -> bool {
         self.facts.contains_key(path) || self.children.contains_key(path)
@@ -136,6 +186,7 @@ impl Registry {
     // dotted path a channel may occupy two words. Prefer the longest actual
     // key and exact over template at equal length; refuse competing templates.
     fn next(&self, at: &str, words: &[Word], pointer: bool) -> Option<(String, usize)> {
+        let at = self.schema_at(at);
         let mut candidates = Vec::new();
         for &key in self.children.get(at)?.keys() {
             let count = if pointer { 1 } else { key.split('.').count() };
@@ -151,7 +202,7 @@ impl Registry {
         if candidates.get(1).is_some_and(|other| (other.0, other.1) == (count, exact)) {
             return None;
         }
-        Some((format!("{at}.{key}"), count))
+        Some((field_path(at, key), count))
     }
 
     /// Normalize a recipe or diagnostic path to the registered schema path.
@@ -186,16 +237,20 @@ impl Registry {
     fn walk_written(&self, words: &[Word], pointer: bool, mut at: String, mut i: usize,
         alternatives: &mut Vec<(String, usize)>) -> Option<Written> {
         while i < words.len() {
-            if row_array(&at) {
+            let depth = self.row_depth(&at);
+            if depth > 0 {
                 if words[i].index() {
-                    i += 1;
+                    for _ in 0..depth {
+                        if !words.get(i).is_some_and(Word::index) { return None; }
+                        i += 1;
+                    }
                     if i == words.len() { break; }
-                } else if pointer {
+                } else if pointer && !self.optional_rows.contains(at.as_str()) {
                     return None;
                 }
             }
             let through_name = || {
-                if named_map(&at) && words[i].key().is_some() && i+1 < words.len() {
+                if self.is_named(&at) && words[i].key().is_some() && i+1 < words.len() {
                     self.next(&at, &words[i+1..], pointer).map(|(key, n)| (key, n+1))
                 } else { None }
             };
@@ -203,7 +258,21 @@ impl Registry {
             // it happens to be named "copy" or "shape". On a dot path prefer
             // the direct child; remember a competing map-entry interpretation
             // for the case where the full direct path cannot be resolved.
-            let found = if pointer && named_map(&at) {
+            // A concrete diagnostic path lacks the discriminator value.
+            // Explore only parser-declared variant children, and only after
+            // the complete ordinary path fails. The common/direct fact wins.
+            let schema = self.schema_at(&at);
+            if words[i].key().is_some() {
+                if let Some(kinds) = self.variants.get(schema) {
+                    for &kind in kinds {
+                        let variant = field_path(schema, kind);
+                        if self.children.contains_key(self.schema_at(&variant)) {
+                            alternatives.push((variant, i));
+                        }
+                    }
+                }
+            }
+            let found = if pointer && self.is_named(&at) {
                 through_name()
             } else {
                 match (self.next(&at, &words[i..], pointer), through_name()) {
@@ -250,7 +319,7 @@ impl Registry {
             _ => path,
         };
         let fact = self.facts.get(canonical);
-        let children = self.children.get(canonical);
+        let children = self.children.get(self.schema_at(canonical));
         if fact.is_none() && children.is_none() {
             let mut tried = path.to_owned();
             if let Some(Written::Missing { at, tail }) = &written {
@@ -263,7 +332,7 @@ impl Registry {
             let suggestions = self.suggestions(&tried);
             let hint = if suggestions.is_empty() { String::new() }
                 else { format!("; try {}", suggestions.join(", ")) };
-            bail!("no exact field lookup for {path:?}{hint}. Field lookup currently covers motion fields; other fields still have their existing descriptions.");
+            bail!("no exact field lookup for {path:?}{hint}. Other descriptions remain available through describe --part and help.");
         }
         let mut value = json!({"field": canonical});
         if let Some(f) = fact {
@@ -283,6 +352,7 @@ impl Registry {
     /// a typo in the parent itself uses the closest complete paths.
     fn suggestions(&self, path: &str) -> Vec<String> {
         if let Some((parent, key)) = path.rsplit_once('.') {
+            let parent = self.schema_at(parent);
             let prefix = format!("{parent}.");
             let variants: Vec<_> = self.children.iter()
                 .filter(|(group, fields)| group.starts_with(&prefix) && fields.contains_key(key))
@@ -294,7 +364,7 @@ impl Registry {
                 if !siblings.is_empty() { return siblings.into_iter().take(3).map(|(_,p)|p).collect(); }
             }
         }
-        let paths: BTreeSet<&str> = self.facts.keys().map(String::as_str).chain(self.children.keys().copied()).collect();
+        let paths: BTreeSet<&str> = self.facts.keys().map(String::as_str).chain(self.children.keys().copied()).filter(|p| !p.is_empty()).collect();
         let suffix = format!(".{path}");
         let mut ends: Vec<_> = paths.iter().filter(|p| p.ends_with(&suffix)).copied().collect();
         if !ends.is_empty() {
@@ -304,7 +374,18 @@ impl Registry {
         // A short exact suffix may give a useful suggestion, but unrelated
         // recipe roots have no migrated facts yet. Do not rank motion fields
         // just because they happen to share a few letters.
-        if !self.children.contains_key(path.split('.').next().unwrap_or("")) {
+        let first = path.split('.').next().unwrap_or("");
+        if !self.known(first) {
+            // One mistyped root key can suggest actual root siblings, not
+            // unrelated deep fields. An unknown external path stays unknown.
+            if !path.contains('.') && !path.starts_with('/') {
+                if let Some(root) = self.children.get("") {
+                    let mut roots: Vec<_> = root.keys().map(|k| (distance(path, k), *k))
+                        .filter(|(n,_)| *n <= 2).collect();
+                    roots.sort_unstable();
+                    return roots.into_iter().take(3).map(|(_,k)| k.to_owned()).collect();
+                }
+            }
             return Vec::new();
         }
         let mut ranked: Vec<_> = paths.into_iter().map(|p| (distance(path,p),p)).collect();
@@ -330,13 +411,31 @@ fn distance(a: &str, b: &str) -> usize {
 fn registry() -> Result<&'static Registry> {
     static REGISTRY: OnceLock<Result<Registry,String>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
-        let mut groups = gb_rig::params::motion_field_groups();
+        let mut groups = gb_core::recipe::root_field_groups();
+        groups.extend(gb_core::recipe::structural_field_groups());
+        groups.extend(gb_core::joint_intent::field_groups());
+        groups.extend(gb_parts::field_groups());
+        groups.extend(gb_rig::structural_field_groups());
+        groups.extend(gb_rig::params::motion_field_groups());
         groups.extend(gb_motion::field_groups());
-        Registry::new(groups).map_err(|e| format!("{e:#}"))
+        groups.extend(crate::anatomy::field_groups());
+        groups.extend(crate::deformations::field_groups());
+        groups.extend(crate::updates::field_groups());
+        let mut aliases=gb_core::recipe::structural_field_aliases();
+        aliases.extend(gb_parts::field_aliases());
+        aliases.extend(gb_rig::structural_field_aliases());
+        Registry::with_aliases(groups, aliases).map_err(|e| format!("{e:#}"))
     }).as_ref().map_err(|e| anyhow!("field lookup: {e}"))
 }
 
-pub(crate) fn known(path: &str) -> Result<bool> { Ok(registry()?.known(path)) }
+pub(crate) fn canonical(path: &str) -> Result<Option<String>> {
+    if path.is_empty() || path.len() > 256 || path.chars().any(char::is_whitespace) { return Ok(None); }
+    let r=registry()?;
+    if r.known(path) { return Ok(Some(path.to_owned())); }
+    Ok(match r.written(path) { Some(Written::Known(at)) => Some(at), _ => None })
+}
+
+pub(crate) fn known(path: &str) -> Result<bool> { Ok(canonical(path)?.is_some()) }
 
 pub(crate) fn describe(path: &str) -> Result<Value> {
     ensure!(!path.is_empty() && path.len() <= 256 && !path.chars().any(char::is_whitespace),
@@ -351,6 +450,13 @@ mod tests {
     fn parser_owned_groups_are_unique_and_every_exact_path_resolves() {
         let r = registry().unwrap();
         assert!(r.known("motion"));
+        let root = &r.children[""];
+        assert_eq!(root.len(), gb_core::recipe::TOP_LEVEL_KEYS.len());
+        for key in gb_core::recipe::TOP_LEVEL_KEYS {
+            assert!(root.contains_key(key), "{key}");
+        }
+        assert_eq!(r.describe("/format").unwrap()["field"], "format");
+        assert!(!r.known(".format"));
         for (path, fact) in &r.facts {
             let result = r.describe(path).unwrap();
             assert_eq!(result["field"], *path);
@@ -363,7 +469,7 @@ mod tests {
             // Published child rows are single lines, and the same key can
             // always be looked up without knowing a recipe or map name.
             for key in children.keys() {
-                assert!(r.known(&format!("{path}.{key}")));
+                assert!(r.known(&field_path(path, key)));
             }
         }
         for path in ["motion.clips.supportSchedule","motion.clips.style","motion.clips.overlay","motion.wholeBody","motion.walkSpeed"] {
@@ -438,7 +544,8 @@ mod tests {
         assert!(short.contains("motion.clips.ops.hold.at"), "{short}");
         let typo=r.describe("motion.clips.rootMoton").unwrap_err().to_string();
         assert!(typo.contains("motion.clips.rootMotion"), "{typo}");
-        let outside=r.describe("limbs.radii").unwrap_err().to_string();
+        let outside=r.describe("unmigrated.radii").unwrap_err().to_string();
+        assert_eq!(r.describe("limbs.radii").unwrap()["field"], "limbs.radii");
         assert!(!outside.contains("; try ") && !outside.contains("motion.clips"), "{outside}");
         for invalid in [
             "motion.0.clips.rootMotion",
@@ -484,6 +591,90 @@ mod tests {
         assert!(e.contains("ambiguous written path"),"{e}");
         for p in ["motion.clips.scene.objects.keys","motion.clips.objects.shape.keys"] {
             assert!(e.contains(p),"{e}");
+        }
+    }
+
+    #[test]
+    fn shared_aliases_keep_actual_context_and_follow_recursive_children() {
+        const ROOT: &[FieldFact] = &[FieldFact::new("a","object")];
+        const A: &[FieldFact] = &[FieldFact::new("mask","object"),FieldFact::new("alias","rows"),FieldFact::new("rails","nested rows"),FieldFact::new("maybe","object or rows")];
+        const MASK: &[FieldFact] = &[FieldFact::new("name","string"),FieldFact::new("union","rows")];
+        let r=Registry::with_aliases([
+            FieldGroup::new("",ROOT), FieldGroup::new("a",A), FieldGroup::new("a.mask",MASK)
+        ],[
+            FieldAlias::new("a.alias","a.mask").rows(),
+            FieldAlias::new("a.mask.union","a.mask").rows(),
+            FieldAlias::new("a.rails","a.mask").row_depth(2),
+            FieldAlias::new("a.maybe","a.mask").optional_rows(),
+        ]).unwrap();
+        assert_eq!(r.describe("a.alias").unwrap()["fact"], "rows");
+        assert_eq!(r.describe("a.alias").unwrap()["children"].as_array().unwrap().len(), 2);
+        for path in ["/a/alias/0/union/1/name","a.alias[0].union[1].name","a.alias.union.name",
+            "/a/rails/0/1/name","a.rails[0][1].name","a.rails.name","/a/maybe/name","/a/maybe/0/name"] {
+            assert_eq!(r.describe(path).unwrap()["field"], "a.mask.name", "{path}");
+        }
+        for path in ["/a/alias/name","a.mask[0].name","a.alias[0][1].name","/a/rails/0/name","a.rails[0][1][2].name","/a/maybe/0/1/name"] {
+            assert!(r.describe(path).is_err(), "{path}");
+        }
+        assert!(Registry::with_aliases([FieldGroup::new("a",A)],
+            [FieldAlias::new("a.alias","a.missing")]).is_err());
+    }
+
+    #[test]
+    fn omitted_variant_resolves_only_one_exact_registered_field() {
+        const ROOT: &[FieldFact] = &[FieldFact::new("a","object")];
+        const A: &[FieldFact] = &[FieldFact::new("items","rows")];
+        const COMMON: &[FieldFact] = &[FieldFact::new("type","selector")];
+        const VARIANTS: &[FieldFact] = &[FieldFact::new("one","variant"),FieldFact::new("two","variant")];
+        const ONE: &[FieldFact] = &[FieldFact::new("radius","number"),FieldFact::new("height","number")];
+        const TWO: &[FieldFact] = &[FieldFact::new("radius","number")];
+        let r=Registry::new([
+            FieldGroup::new("",ROOT), FieldGroup::new("a",A),
+            FieldGroup::new("a.items",COMMON).rows(), FieldGroup::new("a.items",VARIANTS).variants(),
+            FieldGroup::new("a.items.one",ONE), FieldGroup::new("a.items.two",TWO),
+        ]).unwrap();
+        assert_eq!(r.describe("/a/items/0/height").unwrap()["field"], "a.items.one.height");
+        assert_eq!(r.describe("a.items.two.radius").unwrap()["field"], "a.items.two.radius");
+        let e=r.describe("/a/items/0/radius").unwrap_err().to_string();
+        assert!(e.contains("ambiguous written path") && e.contains("a.items.one.radius") && e.contains("a.items.two.radius"),"{e}");
+        assert!(r.describe("/a/items/0/1/height").is_err());
+        assert!(r.describe("a.items.unknown").is_err());
+    }
+
+    #[test]
+    fn actual_structural_paths_keep_variant_and_alias_context() {
+        let r=registry().unwrap();
+        for (written, exact) in [
+            ("limbs[2].radii","limbs.radii"),
+            ("/limbs/2/connect/mode","limbs.connect.mode"),
+            ("/parts/0/connect/1/gap","limbs.connect.gap"),
+            ("/parts/0/params/shapes/2/rings","parts.params.prims.shapes.loft.rings"),
+            ("/parts/0/params/shapes/2/mesh/vertices","parts.params.prims.shapes.mesh.mesh.vertices"),
+            ("/parts/0/params/rails/0/1/from/joint","parts.params.volume.anchors.joint"),
+            ("/rig/constraints/knee/axis","rig.constraints.NAME.axis"),
+            ("sculpt.ops[0].mask.union[0].invert.sphere","sculpt.ops.mask.sphere"),
+            ("material.shell.mask.union[0].sphere","sculpt.ops.mask.sphere"),
+        ] {
+            assert_eq!(r.describe(written).unwrap_or_else(|e|panic!("{written}: {e}"))["field"], exact, "{written}");
+        }
+        for field in ["sculpt.ops.pinch","shapes.ops.pinch"] {
+            let v=r.describe(field).unwrap();
+            assert!(v["fact"].as_str().unwrap().contains("Crease/ridge"), "{field}: {v}");
+            assert!(v.get("children").is_none(), "{field}: {v}");
+        }
+        for field in ["sculpt.ops.op.pinch.strength","shapes.ops.op.pinch.strength"] {
+            assert!(r.describe(field).unwrap()["fact"].is_string(), "{field}");
+        }
+        assert_eq!(r.describe("/sculpt/ops/0/pinch").unwrap()["field"], "sculpt.ops.pinch");
+        assert!(r.describe("/sculpt/ops/0/op/strength").is_err());
+        let e=r.describe("/parts/0/params/shapes/2/r").unwrap_err().to_string();
+        for p in ["parts.params.prims.shapes.cone.r","parts.params.prims.shapes.sweep.r"] {
+            assert!(e.contains(p),"{e}");
+        }
+        assert!(e.contains("ambiguous written path"),"{e}");
+        for path in ["/parts/0/params/rails/0/from/joint","/limbs/2/connect/0/1/mode",
+            "body.params.radial_body.shapes.plate.length"] {
+            assert!(r.describe(path).is_err(), "{path}");
         }
     }
 

@@ -4,8 +4,29 @@
 //! (ops, finWave, paint, anatomy metrics, diffusion, deformation rules).
 use super::pointer;
 use anyhow::Result;
-use gb_core::{diagnostic::Diagnostic, field_fact::{FieldFact, FieldGroup}, json, DYNAMICS_FIELDS};
+use gb_core::{diagnostic::Diagnostic, field_fact::{FieldFact, FieldGroup, keys}, json, DYNAMICS_FIELDS};
+use gb_core::recipe::{BODY_FIELDS, SPINE_BODY_FIELDS, PROFILE_BODY_FIELDS, RADIAL_BODY_FIELDS, CLAY_FIELDS, SCALE_FIELDS};
+use crate::{layout::{RIG_FIELDS, RIG_SPINE_FIELDS}, paint::SKIN_FIELDS,
+    diffusion::{DIFFUSION_FIELDS, DIFFUSION_REGION_FIELDS}, mass::{PHYSICS_FIELDS, PHYSICS_PART_FIELDS}};
 use serde_json::Value;
+
+// Tool-side readers cannot be a dependency of gb-rig. Their field coverage
+// tests compare these exact existing validation inventories to the facts.
+pub const ANATOMY_KEYS: [&str; 1] = ["checks"];
+pub const EXPECTATION_KEYS: [&str; 3] = ["clips", "views", "deformations"];
+pub const DEFORMATION_KEYS: [&str; 5] = ["clip", "bone", "region", "kind", "limit"];
+pub const DEFORMATION_REGION_KEYS: [&str; 2] = ["center", "radius"];
+
+// The game metadata reader resolves these to zero-weight socket bones.
+const SOCKET_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("name", "Socket name string; default socket, and socket_ is prepended unless already present. May replace an existing socket location without changing anatomical support identity."),
+    FieldFact::new("bone", "Exact existing parent bone name; missing or unknown parent is rejected when sockets are added."),
+    FieldFact::with_example("at", "Absolute ungrounded rest [x,y,z] in recipe units, default [0,0,0]; export applies grounding and scale.", "[0,0.2,0.1]"),
+];
+
+pub(super) fn structural_field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("sockets", &SOCKET_FIELDS).rows()]
+}
 
 struct NestedUnknown {
     id: String,
@@ -114,40 +135,40 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
 
 fn collect_unknown(r: &Value) -> Vec<NestedUnknown> {
     let mut out = vec![];
-    collect_fields(&mut out, &r["clay"], "/clay", &["voxel", "smoothing", "weightFalloff", "detail", "joinFloor"]);
-    collect_fields(&mut out, &r["scale"], "/scale", &["measure", "meters", "metersPerUnit"]);
+    collect_fields(&mut out, &r["clay"], "/clay", &keys(&CLAY_FIELDS));
+    collect_fields(&mut out, &r["scale"], "/scale", &keys(&SCALE_FIELDS));
     for (i, row) in json::arr(r, "sockets").iter().enumerate() {
-        collect_fields(&mut out, row, &format!("/sockets/{i}"), &["name", "bone", "at"]);
+        collect_fields(&mut out, row, &format!("/sockets/{i}"), &keys(&SOCKET_FIELDS));
     }
     let body = &r["body"];
-    collect_fields(&mut out, body, "/body", &["part", "params"]);
+    collect_fields(&mut out, body, "/body", &keys(&BODY_FIELDS));
     let params = &body["params"];
     match body["part"].as_str() {
-        Some("spine_body") => collect_fields(&mut out, params, "/body/params", &["samples", "caps", "blend"]),
-        Some("profile_body") => collect_fields(&mut out, params, "/body/params", &["samples", "profile", "blend"]),
-        Some("radial_body") => collect_fields(&mut out, params, "/body/params", &["arms", "armName", "rigid", "shapes", "blend", "tone", "offset", "pitch", "yaw", "roll"]),
+        Some("spine_body") => collect_fields(&mut out, params, "/body/params", &keys(&SPINE_BODY_FIELDS)),
+        Some("profile_body") => collect_fields(&mut out, params, "/body/params", &keys(&PROFILE_BODY_FIELDS)),
+        Some("radial_body") => collect_fields(&mut out, params, "/body/params", &keys(&RADIAL_BODY_FIELDS)),
         Some(_) => {}
         None => {}
     }
-    collect_fields(&mut out, &r["rig"], "/rig", &["spine", "pivots", "links", "glides", "constraints", "constraintGroups", "exportMetadata"]);
+    collect_fields(&mut out, &r["rig"], "/rig", &keys(&RIG_FIELDS));
     for (i, row) in json::arr(&r["rig"], "spine").iter().enumerate() {
-        collect_fields(&mut out, row, &format!("/rig/spine/{i}"), &["station", "name"]);
+        collect_fields(&mut out, row, &format!("/rig/spine/{i}"), &keys(&RIG_SPINE_FIELDS));
     }
-    collect_fields(&mut out, &r["skin"], "/skin", &["paint", "diffusion", "transfer", "rings"]);
-    collect_fields(&mut out, &r["anatomy"], "/anatomy", &["checks"]);
-    collect_fields(&mut out, &r["physics"], "/physics", &["density", "parts"]);
+    collect_fields(&mut out, &r["skin"], "/skin", &keys(&SKIN_FIELDS));
+    collect_fields(&mut out, &r["anatomy"], "/anatomy", &ANATOMY_KEYS);
+    collect_fields(&mut out, &r["physics"], "/physics", &keys(&PHYSICS_FIELDS));
     for (i, row) in json::arr(&r["physics"], "parts").iter().enumerate() {
-        collect_fields(&mut out, row, &format!("/physics/parts/{i}"), &["on", "density", "mass"]);
+        collect_fields(&mut out, row, &format!("/physics/parts/{i}"), &keys(&PHYSICS_PART_FIELDS));
     }
-    collect_fields(&mut out, &r["expectations"], "/expectations", &["clips", "views", "deformations"]);
+    collect_fields(&mut out, &r["expectations"], "/expectations", &EXPECTATION_KEYS);
     for (i, rule) in json::arr(&r["expectations"], "deformations").iter().enumerate() {
         let path = format!("/expectations/deformations/{i}");
-        collect_fields(&mut out, rule, &path, &["clip", "bone", "region", "kind", "limit"]);
-        collect_fields(&mut out, &rule["region"], &format!("{path}/region"), &["center", "radius"]);
+        collect_fields(&mut out, rule, &path, &DEFORMATION_KEYS);
+        collect_fields(&mut out, &rule["region"], &format!("{path}/region"), &DEFORMATION_REGION_KEYS);
     }
-    collect_fields(&mut out, &r["skin"]["diffusion"], "/skin/diffusion", &["iterations", "strength", "anchor", "regions"]);
+    collect_fields(&mut out, &r["skin"]["diffusion"], "/skin/diffusion", &keys(&DIFFUSION_FIELDS));
     for (i, region) in json::arr(&r["skin"]["diffusion"], "regions").iter().enumerate() {
-        collect_fields(&mut out, region, &format!("/skin/diffusion/regions/{i}"), &["bone", "strength", "anchor"]);
+        collect_fields(&mut out, region, &format!("/skin/diffusion/regions/{i}"), &keys(&DIFFUSION_REGION_FIELDS));
     }
     collect_motion(&mut out, &r["motion"]);
     for (i, limb) in json::arr(r, "limbs").iter().enumerate() {

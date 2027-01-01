@@ -65,7 +65,27 @@ fn seg_dist(p: V3, a: V3, b: V3) -> f64 {
 
 pub use gb_core::{PRIMS_PARAM_KEYS as PARAM_KEYS, PRIMS_SHAPE_KEYS as SHAPE_KEYS};
 
-pub const HINGE_KEYS: &[&str] = &["pivot", "axis", "angle", "role"];
+use gb_core::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
+const HINGE_FIELDS: [FieldFact; 4] = [
+    FieldFact::new("pivot", "Local [x,y,z] pivot, recipe units."),
+    FieldFact::new("axis", "Nonzero local rotation axis [x,y,z], normalized."),
+    FieldFact::new("angle", "Signed open angle in degrees, absolute value up to 180."),
+    FieldFact::new("role", "jaw, grip, digit, fin, gill, spine, lure or eye; identifies function, does not animate by itself."),
+];
+pub const HINGE_KEYS: &[&str] = &fact_keys(&HINGE_FIELDS);
+const SLIDE_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("axis", "Nonzero local [x,y,z] translation direction, normalized."),
+    FieldFact::with_example("range", "[least,most] recipe-unit distances, least < most, containing 0 (bind).", r#"[-0.01,0.12]"#),
+];
+const SLIDE_KEYS: [&str; 2] = fact_keys(&SLIDE_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.params.prims.hinges", &HINGE_FIELDS).named(),
+         FieldGroup::new("parts.params.prims.slide", &SLIDE_FIELDS)]
+}
+pub fn field_aliases() -> Vec<FieldAlias> {
+    vec![FieldAlias::new("limbs.tip.params.prims.hinges", "parts.params.prims.hinges").named(),
+         FieldAlias::new("limbs.tip.params.prims.slide", "parts.params.prims.slide")]
+}
 /// What drives a hinge: the clips' mouth (jaw), hand (grip, digit), stroke
 /// (fin), breathing (gill), run (spine) and idle (lure, eye) signals.
 pub const HINGE_ROLES: &[&str] = &["jaw", "grip", "digit", "fin", "gill", "spine", "lure", "eye"];
@@ -95,7 +115,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
     }
     if let Some(s) = o.get("slide") {
         let fields = s.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: slide must be {{axis, range}}"))?;
-        for k in fields.keys() { if !["axis", "range"].contains(&k.as_str()) { anyhow::bail!("part {uid}: slide has unknown key \"{k}\" (valid: axis, range)"); } }
+        for k in fields.keys() { if !SLIDE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid}: slide has unknown key \"{k}\" (valid: axis, range)"); } }
         vec3(&s["axis"], "slide.axis")?;
         if len(json::v3k(s, "axis").unwrap()) < 1e-9 { anyhow::bail!("part {uid}: slide.axis has no direction"); }
         let r = json::nums(&s["range"]);

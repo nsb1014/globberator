@@ -23,6 +23,23 @@ impl Trunk {
     }
 }
 
+use gb_core::field_fact::{FieldFact,FieldGroup};
+pub(crate) const RIG_FIELDS: [FieldFact;7] = [
+    FieldFact::new("spine","Array of named spine bone/station bindings; omitted or empty generates pelvis, chest, head at first/middle/last stations."),
+    FieldFact::new("pivots","Map exact resolved bone names to absolute ungrounded recipe-unit [x,y,z] pivot overrides; scene root refused."),
+    FieldFact::new("links","Named mechanical closing links of followers and pins."),
+    FieldFact::new("glides","Named native clay-surface glide carriers; spineless motion unsupported."),
+    FieldFact::new("constraints","Map exact resolved bone names to flat explicit joint declarations in recipe-world rest axes."),
+    FieldFact::new("constraintGroups","List shorthand for exact-name declarations; no inferred axes or matches."),
+    FieldFact::new("exportMetadata","Boolean true embeds detailed rigJson metadata in normal export; dense also embeds it. Joint authority independent of this."),
+];
+pub(crate) const RIG_SPINE_FIELDS: [FieldFact;2] = [
+    FieldFact::new("station","Required existing spine station id."),
+    FieldFact::new("name","Required bone name at station; chain follows row order."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
+    FieldGroup::new("rig",&RIG_FIELDS),FieldGroup::new("rig.spine",&RIG_SPINE_FIELDS).rows(),
+] }
 fn spine_rig(spine: &Arc<Spine>, rig: &Value) -> Result<Trunk> {
     let chain: Vec<(String, String)> = match rig.get("spine").and_then(Value::as_array) {
         Some(a) if !a.is_empty() => a.iter().map(|c| (json::s(c, "name").unwrap_or("").to_string(), json::s(c, "station").unwrap_or("").to_string())).collect(),

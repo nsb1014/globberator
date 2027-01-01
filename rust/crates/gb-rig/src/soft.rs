@@ -16,7 +16,50 @@ use gb_core::{bvh::Bvh, json, math::*};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub const KEYS: [&str; 17] = ["by", "depth", "mask", "frame", "radius", "falloff", "protect", "edge", "spread", "bulge", "ease", "release", "shapes", "pair", "note", "physical", "materials"];
+use gb_core::field_fact::{keys, FieldFact, FieldGroup};
+
+const FIELDS: [FieldFact; 17] = [
+    FieldFact::with_example("by", "Required nonempty string array of pressing region/part names; an unsuffixed uid includes both sides. Those regions are excluded from the soft skin.", "[\"fin\"]"),
+    FieldFact::new("depth", "Required maximum compression, recipe units 1e-6..10; actual safe depth also depends on measured thickness."),
+    FieldFact::new("mask", "Optional spatial mask; default {region:body}. Must cover at least three core clay vertices outside the pressing regions."),
+    FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
+    FieldFact::new("radius", "Fallback mask radius, recipe units 1e-6..10; default 2 voxels."),
+    FieldFact::new("falloff", "Mask fade distance, recipe units 1e-6..10; default max(6 voxels,2*depth)."),
+    FieldFact::new("protect", "Optional protected zones; firm zones from all soft areas apply to every soft area."),
+    FieldFact::new("edge", "Dent margin, recipe units 1e-6..10 and >=0.75*depth. Default 3*depth, limited by measured thickness to max(0.4*thickness,1.5*depth) if available."),
+    FieldFact::new("spread", "Outward skin spread, recipe units 1e-6..10; default twice resolved edge."),
+    FieldFact::new("bulge", "Unitless outward displacement fraction, 0..1; default 1."),
+    FieldFact::new("ease", "Seconds before contact dent may begin, 0..1; default 0.07. Cannot supply with viscosityPaS."),
+    FieldFact::new("release", "Seconds for most dent to fill again, 0..10; default 0.1. Cannot supply with viscosityPaS."),
+    FieldFact::new("shapes", "Maximum baked morph shapes over built clips, numeric 1..128 cast to integer; default 24."),
+    FieldFact::new("pair", "Literal true resolves paired _L/_R copies with mirrored frame; otherwise one."),
+    FieldFact::new("note", "Optional metadata, unused."),
+    FieldFact::new("physical", "Optional prescribed-pressure compression material, not measured-force simulation. Local physical layer limits combine with geometric limits."),
+    FieldFact::new("materials", "Optional named map of local static prescribed-pressure material layers. Names nonempty letters/digits/_. Incompatible with homogeneous viscosity if nonempty."),
+];
+pub const KEYS: [&str; 17] = keys(&FIELDS);
+const PHYSICAL_FIELDS: [FieldFact; 6] = [
+    FieldFact::new("preset", "rigid (modulus 1e9 Pa,maxStrain .001), soft (1e5,.3), elastic (1e6,.15), custom requires modulusPa. Omitted infers custom only if modulus supplied."),
+    FieldFact::new("pressurePa", "Required prescribed compressive pressure in pascals, 0..1e12; not inferred from contact."),
+    FieldFact::new("modulusPa", "Compressive modulus in pascals, 1..1e12; defaults from preset, required custom."),
+    FieldFact::new("thickness", "Required recipe-unit layer thickness, 1e-9..1e6."),
+    FieldFact::new("maxStrain", "Dimensionless cap 0..0.4; default preset or 0.4 custom. Compression limit = thickness*min(pressurePa/modulusPa,maxStrain)."),
+    FieldFact::new("viscosityPaS", "Optional 1e-12..1e16 pascal-seconds; causal retardation time viscosityPaS/modulusPa in seconds. Homogeneous area only; excludes explicit ease/release and nonempty local materials."),
+];
+const LAYER_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("mask", "Required shared spatial mask in enclosing area's frame; uses its fallback radius."),
+    FieldFact::new("falloff", "Recipe-unit fade, 1e-6..10; defaults to enclosing soft falloff."),
+    FieldFact::new("physical", "Required static prescribed-pressure material; viscosityPaS forbidden."),
+];
+const LOCAL_PHYSICAL_FIELDS: &[FieldFact] = &[
+    PHYSICAL_FIELDS[0], PHYSICAL_FIELDS[1], PHYSICAL_FIELDS[2], PHYSICAL_FIELDS[3], PHYSICAL_FIELDS[4],
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("soft", &FIELDS).named(),
+        FieldGroup::new("soft.physical", &PHYSICAL_FIELDS),
+        FieldGroup::new("soft.materials", &LAYER_FIELDS).named(),
+        FieldGroup::new("soft.materials.physical", LOCAL_PHYSICAL_FIELDS)]
+}
 /// More than this share of the way through to the other side would fold the skin.
 const MOST: f64 = 0.4;
 #[derive(Clone)]
@@ -99,7 +142,7 @@ impl Physical {
     fn read(v: &Value, root: &str, name: &str) -> Result<Self> {
         let bad = |key: &str, what: &str, fix: &str| err("recipe.invalidField", name, format!("{root}{key}"), what.into(), fix);
         if !v.is_object() { return Err(bad("", "physical is an object", "Give preset, pressurePa and thickness")); }
-        unknown(v, &["preset", "pressurePa", "modulusPa", "thickness", "maxStrain", "viscosityPaS"], root, name, "prescribed-pressure material")?;
+        unknown(v, &keys(&PHYSICAL_FIELDS), root, name, "prescribed-pressure material")?;
         let preset = match v.get("preset") {
             None if v.get("modulusPa").is_some() => "custom",
             Some(p) => p.as_str().unwrap_or(""),
@@ -198,7 +241,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
                         return Err(bad(path, "its name is letters, digits and _", "Rename it"));
                     }
                     if !layer.is_object() { return Err(bad(path, "each material is an object", "Give mask and physical")); }
-                    unknown(layer, &["mask", "falloff", "physical"], &path, name, "local prescribed-pressure material")?;
+                    unknown(layer, &keys(&LAYER_FIELDS), &path, name, "local prescribed-pressure material")?;
                     let physical = Physical::read(&layer["physical"], &format!("{path}/physical"), name)?;
                     if physical.retardation().is_some() {
                         return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", "Use one homogeneous viscous physical material, or omit viscosityPaS"));

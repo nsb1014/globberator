@@ -6,6 +6,14 @@ use gb_clay::{Prim, Ring};
 use gb_core::{json, math::*};
 use serde_json::Value;
 
+use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+pub const PAW_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("size", "Uniform paw size factor; default 1 (actual geometry multiplied by 1.15 and limb scale)."),
+    FieldFact::new("dewclaw", "Optional bool or number (>=0.5 enables); default false."),
+];
+pub const PAW_KEYS: [&str; 2] = fact_keys(&PAW_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("limbs.tip.params.paw_digitigrade", &PAW_FIELDS)] }
+
 const SOLE: f64 = -0.06;
 const PAD_TONE: f64 = 0.36;
 const BODY: [([f64; 3], [f64; 2]); 4] = [

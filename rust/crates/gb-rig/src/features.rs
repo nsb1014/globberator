@@ -15,12 +15,50 @@ use serde_json::Value;
 pub const LATE: [&str; 2] = ["membrane", "volume"];
 
 /// Params a volume takes.
-pub const VOLUME_KEYS: [&str; 13] = ["anchors", "shape", "width", "depth", "taper", "bulge", "blend", "order",
-    "region", "tone", "subtract", "samples", "caps"];
-const BULGE_KEYS: [&str; 4] = ["at", "spread", "amount", "toward"];
+use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+const VOLUME_FIELDS: [FieldFact; 13] = [
+    FieldFact::new("anchors", "At least two ordered anchors from end to end; consecutive resolved positions distinct. Exactly one of joint, station, socket, surface per anchor."),
+    FieldFact::new("shape", "swept (default), or fusiform (spindle)."),
+    FieldFact::with_example("width", "Positive half-width, number or increasing [[t,radius],...] with t in 0..1, recipe units; default 0.03.", r#"[[0,0.03],[1,0.02]]"#),
+    FieldFact::new("depth", "Positive half-depth, same scalar/profile format as width; defaults to width."),
+    FieldFact::new("taper", "Far-end radius multiplier 0..4; default 1."),
+    FieldFact::new("bulge", "Array of local volume swelling entries at/spread/amount/toward."),
+    FieldFact::new("blend", "Fillet radius 0..1 recipe units; default 0."),
+    FieldFact::new("order", "Late feature operation order, lower first where dependencies allow; default 0."),
+    FieldFact::new("region", "Optional nonempty export region name; defaults to UID; side suffix appended for mirrored part."),
+    FieldFact::new("tone", "Optional albedo tone 0..1."),
+    FieldFact::new("subtract", "Boolean default false; true carves a volume out."),
+    FieldFact::new("samples", "Path subdivisions, 4..256 rounded; default 24. Raised to at least twice anchor count; includes endpoint rings."),
+    FieldFact::new("caps", "End caps in path order, same format as spine_body.caps."),
+];
+pub const VOLUME_KEYS: [&str; 13] = fact_keys(&VOLUME_FIELDS);
+const BULGE_FIELDS: [FieldFact; 4] = [
+    FieldFact::new("at", "Path fraction 0..1; default 0.5."),
+    FieldFact::new("spread", "Path-fraction width 0.01..1; default 0.25."),
+    FieldFact::new("amount", "Signed radius change, -1..1 recipe units; default 0."),
+    FieldFact::new("toward", "up (default), down, out or in."),
+];
+const BULGE_KEYS: [&str; 4] = fact_keys(&BULGE_FIELDS);
 
 /// Params a membrane takes.
-pub const MEMBRANE_KEYS: [&str; 10] = ["closed", "folds", "rails", "thickness", "edge", "columns", "rows", "billow", "tone", "support"];
+const MEMBRANE_FIELDS: [FieldFact; 10] = [
+    FieldFact::new("closed", "Boolean default false; true closes each rail back to first anchor, requires >=3 anchors per rail."),
+    FieldFact::new("folds", "Boolean default false; declares a sheet that closes in motion. Does not waive detached-rail faults."),
+    FieldFact::new("rails", "Exactly two arrays of >=2 root-to-tip anchors each (>=3 if closed). Consecutive resolved anchors must be distinct."),
+    FieldFact::new("thickness", "Thickness 1e-5..1 recipe units; default 0.004."),
+    FieldFact::new("edge", "Free-edge thickness between thickness and 1 recipe units; default thickness."),
+    FieldFact::new("columns", "Grid columns 1..96, rounded; default 12. Increased to retain rail anchors, up to 96."),
+    FieldFact::new("rows", "Grid rows 1..48, rounded; default 6."),
+    FieldFact::new("billow", "Signed middle bow as fraction of span, -0.5..0.5; default 0."),
+    FieldFact::new("tone", "Optional albedo tone 0..1."),
+    FieldFact::new("support", "Common-ancestor skin weight share at middle, fading to rails, 0..1; default 0.75, or 0 with folds."),
+];
+pub const MEMBRANE_KEYS: [&str; 10] = fact_keys(&MEMBRANE_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.params.volume", &VOLUME_FIELDS),
+         FieldGroup::new("parts.params.volume.bulge", &BULGE_FIELDS).rows(),
+         FieldGroup::new("parts.params.membrane", &MEMBRANE_FIELDS)]
+}
 
 /// A membrane as built: its rails' anchors, its grid and where its mesh sits
 /// in the layout's direct meshes.

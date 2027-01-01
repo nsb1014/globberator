@@ -32,10 +32,58 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-const OPS: [&str; 7] = ["exclude", "set", "add", "scale", "transfer", "limit", "smooth"];
-const OP_KEYS: [&str; 7] = ["op", "bone", "to", "value", "region", "iterations", "strength"];
-const REGION_KEYS: [&str; 6] = ["dominant", "bone", "along", "within", "side", "edge"];
-const SIDES: [&str; 6] = ["in", "out", "front", "back", "up", "down"];
+use gb_core::field_fact::{FieldFact,FieldGroup,keys};
+pub(crate) const SKIN_FIELDS: [FieldFact;4] = [
+    FieldFact::new("paint","Ordered brush strokes after automatic weights; four normalized influences max."),
+    FieldFact::new("diffusion","Optional ownership-anchored diffusion over mesh edges; no weights cross disconnected surfaces; kept meshes unchanged."),
+    FieldFact::new("transfer","proximity (default) reports disconnected influence loss only; connected explicitly restricts transfers by connected region graph."),
+    FieldFact::new("rings","Optional list of bone/limb names expanded to joints. Dedupe, at most 24 actual joints, scene root refused. At most 200000 added vertices, nine candidate rings per joint."),
+];
+const PAINT_KINDS: [FieldFact;7] = [
+    FieldFact::new("exclude","Remove selected influence, redistribute to existing weights or required fallback to."),
+    FieldFact::new("set","Blend selected bone toward value, clamped 0..1."),
+    FieldFact::new("add","Add value to selected weight; negative removes; result clamped 0..1."),
+    FieldFact::new("scale","Multiply selected weight by value; result clamped 0..1."),
+    FieldFact::new("transfer","Move influence to to; optional fraction value, defaults all."),
+    FieldFact::new("limit","Retain selected bone influence inside region only."),
+    FieldFact::new("smooth","Average all weights with neighbors on surface, iterations and strength control blend."),
+];
+const PAINT_FIELDS: [FieldFact;7] = [
+    FieldFact::new("op","Required exclude, set, add, scale, transfer, limit or smooth."),
+    FieldFact::new("bone","Required except smooth; exact bone name or unsuffixed pair."),
+    FieldFact::new("to","Required target transfer bone or exclude fallback; exact or paired name."),
+    FieldFact::new("value","Number required set/add/scale; optional transfer fraction, default 1."),
+    FieldFact::new("region","Optional mask in reference bone frame; omitted acts everywhere."),
+    FieldFact::new("iterations","Smooth only: nonnegative integer, default 4."),
+    FieldFact::new("strength","Smooth only: blend 0..1, default 0.5."),
+];
+const REGION_FIELDS: [FieldFact;6] = [
+    FieldFact::new("dominant","Restrict to skin currently led by named bone, before stroke."),
+    FieldFact::new("bone","Reference frame bone, default stroke bone; spatial smooth needs explicit reference if no stroke bone."),
+    FieldFact::new("along","[from,to] in bone lengths, 0 at head and 1 at tail; omitted unbounded."),
+    FieldFact::new("within","Distance from bone segment in bone lengths; omitted unbounded."),
+    FieldFact::new("side","in,out,front,back,up,down restrict half-space around bone."),
+    FieldFact::new("edge","Soft edge width in bone lengths, default 0.1."),
+];
+const SIDES: [&str;6] = ["in","out","front","back","up","down"];
+const OPS: [&str;7] = keys(&PAINT_KINDS);
+const OP_KEYS: [&str;7] = keys(&PAINT_FIELDS);
+const REGION_KEYS: [&str;6] = keys(&REGION_FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
+    FieldGroup::new("skin",&SKIN_FIELDS),FieldGroup::new("skin.paint",&PAINT_FIELDS).rows(),
+    FieldGroup::new("skin.paint.op",&PAINT_KINDS).variants(),FieldGroup::new("skin.paint.region",&REGION_FIELDS),
+] }
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    #[test]
+    fn paint_fact_keys_are_parser_keys() {
+        assert!(check(&json!({"op":"transfer","bone":"a","to":"b","value":0.5,"region":{"dominant":"a","bone":"b","along":[0,1],"within":1,"side":"in","edge":0.1}}),0).is_ok());
+        assert!(check(&json!({"op":"smooth","iterations":2,"strength":0.5}),0).is_ok());
+        assert!(check(&json!({"op":"smooth","region":{"mystery":3}}),0).is_err());
+        for group in field_groups() { assert!(group.fields.iter().all(|f|!f.fact.is_empty())); }
+    }
+}
 
 struct Frame { head: V3, axis: V3, length: f64 }
 

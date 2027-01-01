@@ -36,6 +36,11 @@ fn describe_field_is_exact_short_and_discoverable() {
         assert!(error.contains(p),"{error}");
     }
     for (written, canonical) in [
+        ("format", "format"),
+        ("limbs[2].radii", "limbs.radii"),
+        ("/limbs/0/radii", "limbs.radii"),
+        ("/parts/0/params/shapes/2/rings", "parts.params.prims.shapes.loft.rings"),
+        ("/parts/0/params/shapes/2/mesh/vertices", "parts.params.prims.shapes.mesh.mesh.vertices"),
         ("motion.clips.walk.rootMotion", "motion.clips.rootMotion"),
         ("motion.clips.length.rootMotion", "motion.clips.rootMotion"),
         ("motion.clips.copy.rootMotion", "motion.clips.rootMotion"),
@@ -49,6 +54,7 @@ fn describe_field_is_exact_short_and_discoverable() {
         assert_eq!(fact["field"],canonical);
     }
     for (written, hint) in [
+        ("/parts/0/params/shapes/2/r","parts.params.prims.shapes.cone.r"),
         ("hold.at","motion.clips.ops.hold.at"),
         ("motion.clips.rootMoton","motion.clips.rootMotion"),
         ("motion.clips.sway.ops[0].limb","motion.clips.ops.KIND.limb"),
@@ -57,7 +63,7 @@ fn describe_field_is_exact_short_and_discoverable() {
         assert!(!o.status.success(),"{written}");
         assert!(String::from_utf8_lossy(&o.stderr).contains(hint),"{written}: {}",String::from_utf8_lossy(&o.stderr));
     }
-    let unrelated=run(&["describe","--field","limbs.radii"]);
+    let unrelated=run(&["describe","--field","unmigrated.radii"]);
     assert!(!unrelated.status.success());
     assert!(!String::from_utf8_lossy(&unrelated.stderr).contains("; try "));
     for args in [
@@ -77,6 +83,10 @@ fn describe_field_is_exact_short_and_discoverable() {
     assert_eq!(f["found"].as_array().unwrap().len(),1);
     assert_eq!(f["found"][0]["run"],format!("globberator describe --field {leaf}"));
     assert_eq!(f["found"][0]["call"],json!({"tool":"describe","arguments":{"field":leaf}}));
+    let structural=run(&["find","/limbs/2/radii","--json"]);
+    assert!(structural.status.success(),"{}",String::from_utf8_lossy(&structural.stderr));
+    let v:Value=serde_json::from_slice(&structural.stdout).unwrap();
+    assert_eq!(v["found"][0]["run"],"globberator describe --field limbs.radii");
     assert!(run(&["describe","--part","prims"]).status.success());
     assert!(run(&["guide","holds"]).status.success());
     assert_eq!(entries(),before,"lookup did not write a recipe");

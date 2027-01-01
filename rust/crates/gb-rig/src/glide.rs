@@ -138,6 +138,26 @@ impl Host {
 /// What `glides` needs of a layout that is otherwise done.
 pub struct Scene<'a> { pub bones: &'a mut Vec<BoneSpec>, pub prims: &'a [Prim], pub prim_region: &'a [u32], pub regions: &'a [String], pub voxel: f64, pub falloff: f64 }
 
+use gb_core::field_fact::{FieldFact,FieldGroup,keys};
+const GLIDES: &[FieldFact] = &[FieldFact::new("NAME","Named clay surface glide; adds carrier bone, requires supported axial motion and valid patch; not a direct translation.")];
+const GLIDE_FIELDS: [FieldFact;8] = [
+    FieldFact::new("bone","Required exact first bone of limb/part attached to body, not scene root; only one glide per bone."),
+    FieldFact::new("on","Clay region hosting root, default body; cannot move with gliding chain."),
+    FieldFact::with_example("along","Required direction and recipe-unit range along surface.",r#"{"way":[0,0,1],"range":[-0.1,0.1]}"#),
+    FieldFact::new("across","Optional transverse direction/range; omitted across range zero."),
+    FieldFact::new("blend","Positive recipe-unit skin blend distance, default 3*far; minimum 1.6*far (far is hypot of max absolute coordinate ranges)."),
+    FieldFact::new("end","stay keeps authored end in place, free follows carrier. Default stay on leg, otherwise free."),
+    FieldFact::new("pair","Boolean default false; true resolves both sides and reflects direction in actual pair plane."),
+    FieldFact::new("note","Optional annotation; not evaluated."),
+];
+const LANE: [FieldFact;2] = [
+    FieldFact::new("way","Required nonzero recipe-space [x,y,z], normalized; along projection tangent length >=0.2, across needs transverse component abs>=0.2."),
+    FieldFact::new("range","Required finite ordered [least,most] recipe-unit distance, includes zero, span >1e-9; actual patch must permit travel."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
+    FieldGroup::new("rig.glides",GLIDES),FieldGroup::new("rig.glides.NAME",&GLIDE_FIELDS),
+    FieldGroup::new("rig.glides.NAME.along",&LANE),FieldGroup::new("rig.glides.NAME.across",&LANE),
+] }
 /// `rig.glides`, in the order they are solved. Gives each its extra bone.
 pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     let Some(all) = recipe["rig"].get("glides") else { return Ok(vec![]) };
@@ -153,11 +173,11 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     for (name, v) in all {
         let root = format!("/rig/glides/{name}");
         if !v.is_object() { return Err(bad(root, "a glide is an object".into(), "Write {\"bone\": BONE, \"along\": {\"way\": [x, y, z], \"range\": [least, most]}}")); }
-        unknown(v, &["bone", "on", "along", "across", "blend", "end", "pair", "note"], &root, rid, "a glide")?;
+        unknown(v, &keys(&GLIDE_FIELDS), &root, rid, "a glide")?;
         let lane = |key: &str| -> Result<Option<(V3, [f64; 2])>> {
             let Some(l) = v.get(key) else { return Ok(None) };
             let path = format!("{root}/{key}");
-            unknown(l, &["way", "range"], &path, rid, key)?;
+            unknown(l, &keys(&LANE), &path, rid, key)?;
             let way = j::v3(&l["way"]).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{path}/way"), "way is the direction it goes, [x, y, z]".into(), "Write it in the recipe's space, such as [0, 0, 1] for forwards"))?;
             let r: Vec<f64> = j::nums(&l["range"]);
             if r.len() != 2 || !(r[0] <= 0.0 && r[1] >= 0.0 && r[1] - r[0] > 1e-9 && r.iter().all(|x| x.is_finite())) {

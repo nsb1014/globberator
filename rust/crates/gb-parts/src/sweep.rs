@@ -5,8 +5,24 @@ use gb_core::{json, math::*};
 use serde_json::Value;
 use std::f64::consts::TAU;
 
-pub const SWEEP_KEYS: &[&str] = &["path", "coil", "ridges"];
-const COIL_KEYS: &[&str] = &["turns", "radius", "shrink", "rise"];
+use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+pub const SWEEP_KEYS: &[&str] = &gb_core::recipe::PRIMS_SWEEP_KEYS;
+const COIL_FIELDS: [FieldFact; 4] = [
+    FieldFact::new("turns", "Positive number of coil turns, at most 102.4."),
+    FieldFact::new("radius", "Positive coil radius in recipe units."),
+    FieldFact::new("shrink", "Successive turn radius multiplier, >0..1; default 1."),
+    FieldFact::new("rise", "First turn climb along local X in recipe units; default 0."),
+];
+const COIL_KEYS: &[&str] = &fact_keys(&COIL_FIELDS);
+const RIDGE_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("count", "Required whole number 1..256 ridges along sweep."),
+    FieldFact::new("height", "Required ridge height as share of radius, >0..1."),
+];
+const RIDGE_KEYS: [&str; 2] = fact_keys(&RIDGE_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.params.prims.shapes.sweep.coil", &COIL_FIELDS),
+         FieldGroup::new("parts.params.prims.shapes.sweep.ridges", &RIDGE_FIELDS)]
+}
 /// Steps between path points, around one turn of a coil, and along one ridge.
 const SPAN: usize = 12;
 const TURN: usize = 40;
@@ -93,7 +109,7 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
     }
     if let Some(r) = s.get("ridges") {
         let o = r.as_object().ok_or("ridges must be {count, height}")?;
-        if let Some(k) = o.keys().find(|k| !["count", "height"].contains(&k.as_str())) { return Err(format!("ridges has unknown key \"{k}\" (valid: count, height)")); }
+        if let Some(k) = o.keys().find(|k| !RIDGE_KEYS.contains(&k.as_str())) { return Err(format!("ridges has unknown key \"{k}\" (valid: count, height)")); }
         let Some(count) = r["count"].as_u64().filter(|c| (1..=256).contains(c)) else { return Err("ridges.count must be a whole number from 1 to 256".into()) };
         let height = number(&r["height"], "ridges.height")?;
         if !(height > 0.0 && height <= 1.0) { return Err("ridges.height is a share of the radius, above 0 and at most 1".into()); }

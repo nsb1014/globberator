@@ -161,12 +161,15 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
     // An exact schema path is not a fuzzy search. Keep ordinary word searches
     // (including "motion") and the remaining task guides unchanged.
     let path=query.trim();
-    if path.contains('.') && kind.is_none_or(|k|k=="look") && reads.is_none_or(|r|r=="recipe") && crate::fields::known(path)? {
-        let mut hit=field_route(path);
-        hit["action"]=json!("describe"); hit["recipeField"]=json!(path);
-        hit["goal"]=json!("Look up one exact recipe field"); hit["kind"]=json!("look");
-        hit["gives"]=json!("what it takes, units, defaults and limits"); hit["writes"]=json!("nothing"); hit["time"]=json!("instant");
-        return Ok(json!({"query":query,"found":[hit],"next":"Run the exact field lookup."}));
+    if (path.contains('.') || path.starts_with('/') || path.contains('['))
+        && kind.is_none_or(|k|k=="look") && reads.is_none_or(|r|r=="recipe") {
+        if let Some(field)=crate::fields::canonical(path)? {
+            let mut hit=field_route(&field);
+            hit["action"]=json!("describe"); hit["recipeField"]=json!(field);
+            hit["goal"]=json!("Look up one exact recipe field"); hit["kind"]=json!("look");
+            hit["gives"]=json!("what it takes, units, defaults and limits"); hit["writes"]=json!("nothing"); hit["time"]=json!("instant");
+            return Ok(json!({"query":query,"found":[hit],"next":"Run the exact field lookup."}));
+        }
     }
     let found = rows(query, most, kind, reads);
     let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes." };

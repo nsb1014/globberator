@@ -12,9 +12,11 @@
 //!
 //! Every unknown key is refused.
 mod strict;
+pub use strict::{ANATOMY_KEYS, EXPECTATION_KEYS, DEFORMATION_KEYS, DEFORMATION_REGION_KEYS};
 
 /// Parser-owned field facts for the motion and clip objects.
 pub fn motion_field_groups() -> Vec<gb_core::field_fact::FieldGroup> { strict::motion_field_groups() }
+pub(crate) fn structural_field_groups() -> Vec<gb_core::field_fact::FieldGroup> { strict::structural_field_groups() }
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
 use gb_parts as parts;
@@ -36,7 +38,7 @@ impl Unknown {
     }
 }
 
-const PAW_KEYS: [&str; 2] = ["size", "dewclaw"];
+use gb_parts::paw::PAW_KEYS;
 
 fn check(out: &mut Vec<Unknown>, params: &Value, known: &[String], path: &str, id: &str, owner: &str) {
     for key in params.as_object().into_iter().flat_map(|o| o.keys()) {
@@ -77,7 +79,7 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         let Some(id) = json::s(part, "part") else { continue };
         let path = format!("/parts/{i}/params");
         if id == "prims" {
-            prims(&mut out, &part["params"], &["joints"], &path, uid, "prims");
+            prims(&mut out, &part["params"], &gb_core::recipe::PRIMS_PART_EXTRA_KEYS, &path, uid, "prims");
         } else if id == "membrane" {
             check(&mut out, &part["params"], &strings(&crate::features::MEMBRANE_KEYS), &path, uid, "membrane");
             for (r, rail) in part["params"]["rails"].as_array().into_iter().flatten().enumerate() {

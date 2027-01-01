@@ -16,6 +16,22 @@ use gb_core::{json, math::*};
 use gb_parts::BoneSpec;
 use serde_json::Value;
 
+use gb_core::field_fact::{FieldFact,FieldGroup,keys};
+const LINKS: &[FieldFact] = &[FieldFact::new("NAME","Named mechanical closing link, requires nonempty follow and pins; actual joint authority still applies.")];
+const LINK_FIELDS: [FieldFact;5] = [
+    FieldFact::new("axis","Optional nonzero recipe-space rotation direction; omitted uses declared hinge; native slide uses own axis."),
+    FieldFact::with_example("follow","Nonempty list of exact follower bones; no repeats or reuse in other links; each must move a pin side.",r#"["coupler","beak"]"#),
+    FieldFact::with_example("pins","Nonempty list of rest pin points with two joined bones.",r#"[{"at":[0,0.5,0.9],"joins":["coupler","beak"]}]"#),
+    FieldFact::new("pair","Boolean default false; true resolves _L/_R links and mirrored directions."),
+    FieldFact::new("note","Optional annotation; not evaluated."),
+];
+const PIN_FIELDS: [FieldFact;2] = [
+    FieldFact::new("at","Required [x,y,z] point in recipe-space units or exact bone name at its rest pivot."),
+    FieldFact::new("joins","Exactly two distinct bone names sharing the pin."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("rig.links",LINKS),FieldGroup::new("rig.links.NAME",&LINK_FIELDS),FieldGroup::new("rig.links.NAME.pins",&PIN_FIELDS).rows()]
+}
 /// A bar that is turned about one axis, or slid along one, to keep the pins together.
 #[derive(Clone, Debug)]
 pub struct Follow {
@@ -44,7 +60,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option
     for (name, v) in all {
         let root = format!("/rig/links/{name}");
         if !v.is_object() { return Err(bad(root, "a link is an object".into(), "Write {\"follow\": [...], \"pins\": [...]}")); }
-        unknown(v, &["axis", "follow", "pins", "pair", "note"], &root, rid, "a link")?;
+        unknown(v, &keys(&LINK_FIELDS), &root, rid, "a link")?;
         let authored = match v.get("axis") {
             None => None,
             Some(a) => Some(json::v3(a).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{root}/axis"), "an axis is [x, y, z]".into(), "Give the direction the bars turn about, such as [1, 0, 0]"))?),
@@ -74,7 +90,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option
             let mut pins = vec![];
             for (i, p) in json::arr(v, "pins").iter().enumerate() {
                 let path = format!("{root}/pins/{i}");
-                unknown(p, &["at", "joins"], &path, rid, "a pin")?;
+                unknown(p, &keys(&PIN_FIELDS), &path, rid, "a pin")?;
                 let at = match &p["at"] {
                     Value::String(_) => { let b = bone(&p["at"], format!("{path}/at"))?; bones.iter().find(|x| x.name == b).unwrap().position }
                     a => json::v3(a).map(|p| if right { [-p[0], p[1], p[2]] } else { p }).ok_or_else(|| bad(format!("{path}/at"), "a pin is at [x, y, z] or a bone".into(), "Give the point where the two bars meet at rest"))?,

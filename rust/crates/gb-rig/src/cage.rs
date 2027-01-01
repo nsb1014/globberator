@@ -17,8 +17,32 @@ use gb_core::math::*;
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-const KEYS: [&str; 7] = ["frame", "box", "grid", "points", "falloff", "mask", "pair"];
-const POINT_KEYS: [&str; 6] = ["x", "y", "z", "by", "scale", "turn"];
+use gb_core::field_fact::{keys, FieldFact, FieldGroup};
+
+const FIELDS: [FieldFact; 7] = [
+    FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
+    FieldFact::with_example("box", "Required opposite corners in cage frame, recipe units: [[x,y,z],[x,y,z]]; each axis span >=1e-6.", "[[-0.1,-0.1,0],[0.1,0.1,0.3]]"),
+    FieldFact::with_example("grid", "Three integer control-point counts [nx,ny,nz], each 2..8; default [2,2,2].", "[2,2,3]"),
+    FieldFact::new("points", "Required nonempty ordered edits of selected lattice points. Each row needs by, scale or turn."),
+    FieldFact::new("falloff", "Recipe-unit fade outside the box, 0..10; default max(2*largest point displacement,2 voxels)."),
+    FieldFact::new("mask", "Optional shared spatial mask limiting the cage. Fallback radius 2 voxels; cage box bounds its effect."),
+    FieldFact::new("pair", "Boolean default false; true resolves mirrored left/right cages."),
+];
+const POINT_FIELDS: [FieldFact; 6] = [
+    FieldFact::new("x", "Integer or nonempty list of x-layer indices, from -nx to nx-1. Negative counts from end; omitted means all."),
+    FieldFact::new("y", "Integer or nonempty list of y-layer indices, from -ny to ny-1. Negative counts from end; omitted means all."),
+    FieldFact::new("z", "Integer or nonempty list of z-layer indices, from -nz to nz-1. Negative counts from end; omitted means all."),
+    FieldFact::with_example("by", "Finite [x,y,z] translation in recipe units in cage frame; default [0,0,0].", "[0,0,0.05]"),
+    FieldFact::new("scale", "Positive scalar or finite positive [x,y,z] scale about selected points' current mean; default 1."),
+    FieldFact::new("turn", "Finite [x,y,z] Euler degrees about selected points' current mean in cage frame (Rz*Ry*Rx); default [0,0,0]."),
+];
+const NOTE: FieldFact = FieldFact::new("note", "Optional metadata, unused.");
+const KEYS: [&str; 7] = keys(&FIELDS);
+const POINT_KEYS: [&str; 6] = keys(&POINT_FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("cages", &FIELDS).named(), FieldGroup::new("cages", &[NOTE]),
+        FieldGroup::new("cages.points", &POINT_FIELDS).rows()]
+}
 /// Points along one side of a cage. More is a sculpt, not a proportion.
 const MOST: usize = 8;
 
@@ -48,7 +72,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Cage>> {
         let path = format!("/cages/{}", gb_core::diagnostic::pointer(id));
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(invalid(id, path, "a cage's name is letters, digits and _", "Rename it")); }
         if !v.is_object() { return Err(invalid(id, path, "a cage is an object", "Write {\"box\": [[x, y, z], [x, y, z]], \"points\": [...]}")); }
-        unknown(v, &[&KEYS[..], &["note"]].concat(), &path, id, "a cage")?;
+        unknown(v, &[&KEYS[..], &[NOTE.key]].concat(), &path, id, "a cage")?;
         let [a, b]: [V3; 2] = serde_json::from_value(v["box"].clone()).map_err(|_| invalid(id, format!("{path}/box"), "box is two opposite corners in the cage's frame", "Write [[x, y, z], [x, y, z]]"))?;
         let (lo, hi) = ([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])));
         if (0..3).any(|k| hi[k] - lo[k] < 1e-6) { return Err(invalid(id, format!("{path}/box"), "the box is flat", "Move its corners apart on every axis")); }

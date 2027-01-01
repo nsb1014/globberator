@@ -248,6 +248,9 @@ pub fn volume_pivot(positions: &[f32], indices: &[u32], w: &[f64], head: V3, a: 
 /// the weights stay as built; only the point the appendage turns about
 /// moves, and never by more than the root's own reach. `"pivot": "mount"` on
 /// a limb or part keeps the authored joint. Returns what moved.
+use gb_core::field_fact::{FieldFact,FieldGroup};
+const PIVOTS: &[FieldFact] = &[FieldFact::with_example("NAME","Exact resolved nonroot bone name. Absolute [x,y,z] before grounding, in recipe units; finite exported f32 position.", "[0,0.2,0.1]")];
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("rig.pivots",PIVOTS)] }
 fn centre_pivots(recipe: &Recipe, lay: &Layout, bones: &mut [Bone], positions: &[f32], indices: &[u32], skin_index: &[u16], skin_weight: &[f32]) -> Vec<Value> {
     let keep: Vec<&str> = recipe.limbs().iter().chain(recipe.parts().iter())
         .filter(|x| json::s(x, "pivot") == Some("mount")).filter_map(|x| json::s(x, "uid")).collect();

@@ -471,7 +471,7 @@ impl JointTable {
                 let path=format!("/rig/constraintGroups/{g}");
                 let object=group.as_object().with_context(||format!("{path}: expected an object"))?;
                 for key in object.keys(){
-                    ensure!(matches!(key.as_str(),"joints"|"constraint"),"{path}/{}: unknown field; use joints and constraint",gb_core::diagnostic::pointer(key));
+                    ensure!(GROUP_FIELDS.iter().any(|f| f.key == key.as_str()),"{path}/{}: unknown field; use joints and constraint",gb_core::diagnostic::pointer(key));
                 }
                 let joints=group["joints"].as_array().with_context(||format!("{path}/joints: expected an array of exact resolved bone names"))?;
                 ensure!(!joints.is_empty(),"{path}/joints: name at least one actual joint");
@@ -642,3 +642,13 @@ mod tests {
         assert_eq!(bend_references(&jj,&ranges,&[false],&[],&[]),vec![None]);
     }
 }
+
+use gb_core::field_fact::{FieldFact,FieldGroup};
+const CONSTRAINTS: &[FieldFact] = &[FieldFact::new("NAME","Exact resolved bone name; flat explicit declaration in recipe-world rest frame; incomplete, empty or conflicting authority rejected.")];
+const GROUP_FIELDS: &[FieldFact] = &[
+    FieldFact::new("joints","Nonempty array of unique exact resolved bone names; unknown names rejected."),
+    FieldFact::new("constraint","Complete nonempty flat joint declaration, applied separately in recipe-world rest frame; duplicate authority rejected."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
+    FieldGroup::new("rig.constraints",CONSTRAINTS),FieldGroup::new("rig.constraintGroups",GROUP_FIELDS).rows(),
+] }

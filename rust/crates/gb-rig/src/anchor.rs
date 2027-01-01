@@ -39,8 +39,25 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// The keys an anchor object may carry.
-pub const KEYS: &[&str] = &["joint", "station", "socket", "surface", "at", "side", "from"];
-const KINDS: [&str; 4] = ["joint", "station", "socket", "surface"];
+use gb_core::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
+pub const JOINT_FIELD: FieldFact = FieldFact::new("joint", "Authored joint ID or bone name; local axes of the resolved joint.");
+pub const STATION_FIELD: FieldFact = FieldFact::new("station", "Axial spine station name; transported local axes.");
+pub const SOCKET_FIELD: FieldFact = FieldFact::new("socket", "Resolved socket name; local socket axes.");
+const SURFACE_FIELD: FieldFact = FieldFact::new("surface", "Earlier resolved clay region UID or body; projects from another anchor. Requires from.");
+pub const AT_FIELD: FieldFact = FieldFact::new("at", "Finite local [x,y,z] offset in recipe units; default zero.");
+pub const SIDE_FIELD: FieldFact = FieldFact::new("side", "L, R or center; omitted uses context side where applicable. Ambiguous unsided pairs are refused.");
+const FROM_FIELD: FieldFact = FieldFact::new("from", "Source anchor for surface projection; required for surface and refused otherwise.");
+const ANCHOR_FIELDS: [FieldFact; 7] = [JOINT_FIELD, STATION_FIELD, SOCKET_FIELD, SURFACE_FIELD, AT_FIELD, SIDE_FIELD, FROM_FIELD];
+pub const FRAME_FIELDS: [FieldFact; 5] = [JOINT_FIELD, STATION_FIELD, SOCKET_FIELD, AT_FIELD, SIDE_FIELD];
+pub const KEYS: &[&str] = &fact_keys(&ANCHOR_FIELDS);
+const KINDS: [&str; 4] = [JOINT_FIELD.key, STATION_FIELD.key, SOCKET_FIELD.key, SURFACE_FIELD.key];
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.params.volume.anchors", &ANCHOR_FIELDS).rows()]
+}
+pub fn field_aliases() -> Vec<FieldAlias> {
+    vec![FieldAlias::new("parts.params.membrane.rails", "parts.params.volume.anchors").row_depth(2),
+         FieldAlias::new("parts.params.volume.anchors.from", "parts.params.volume.anchors")]
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Anchor {

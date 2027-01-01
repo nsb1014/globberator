@@ -7,10 +7,24 @@
 //! the preset's is listed.
 use crate::presets::{placed, FORMAT};
 use anyhow::{ensure, Context, Result};
-use gb_core::{json as j, Recipe};
+use gb_core::{field_fact::{FieldFact, FieldGroup}, json as j, Recipe};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
+
+// Tool-managed input provenance consumed by compare/current; not modeling controls.
+const PRESET_FIELDS: [FieldFact; 7] = [
+    FieldFact::new("preset", "Tool-generated basename of tracked preset file in project's presets folder (one path component, not dot-prefixed); used by preset status/update."),
+    FieldFact::new("kind", "Tool-generated tracked kind: part, limb, clip or component. Compared against currently loaded preset kind."),
+    FieldFact::new("as", "Tool-generated applied copy name (part/limb UID, clip name or component copy name)."),
+    FieldFact::new("base", "Tool-generated applied-value snapshot without placement fields for part/limb. Three-way preset update compares snapshot, current model copy and current preset. Not a free modeling field."),
+    FieldFact::new("renamed", "Tool-generated true for component applied with explicit new UID; absent otherwise. Update uses saved name to reproduce renamed component."),
+    FieldFact::new("inputs", "Tool-generated map of recorded preset numeric inputs, defaults included; omitted if empty. Update drops keys no longer offered by preset. Not independent recipe parameters."),
+    FieldFact::new("remap", "Tool-generated map of source-to-destination names from preset placement, omitted if empty; update restores this mapping when fitting the new preset."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("presets", &PRESET_FIELDS).rows()]
+}
 
 /// Where a piece sits belongs to the model, never to the preset.
 pub const PLACEMENT: &[&str] = &["uid", "mount", "on", "onLimb", "bone", "at", "theta"];

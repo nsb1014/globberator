@@ -8,7 +8,7 @@ use anyhow::{ensure, Result};
 use gb_core::{json, math::*};
 use serde_json::Value;
 
-pub const PLATE_KEYS: &[&str] = &["length", "width", "thickness", "outline", "bend", "cup", "segments"];
+pub const PLATE_KEYS: &[&str] = &gb_core::recipe::PRIMS_PLATE_KEYS;
 /// A blunt leaf: rows of `[along, share of the width]`.
 const LEAF: [[f64; 2]; 6] = [[0.0, 0.35], [0.2, 0.8], [0.5, 1.0], [0.8, 0.8], [0.95, 0.4], [1.0, 0.0]];
 

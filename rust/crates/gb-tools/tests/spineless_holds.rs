@@ -36,6 +36,9 @@ fn radial() -> Value {
     v
 }
 
+/// A whole number is written without its point, so compare numbers, not JSON.
+fn numbers(v: &Value) -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() }
+
 fn marker(asset: &gb_rig::Asset, foot: &str, name: &str) -> V3 {
     let label = format!("{foot}.{name}");
     asset.contacts.iter().find(|(k,_)| k == &label).unwrap().1
@@ -137,10 +140,10 @@ fn radial_holds_plant_real_patches_and_close_a_traveling_loop() {
     }
     let contacts = clip["typedContacts"].as_array().unwrap();
     assert_eq!(contacts.len(),4,"{contacts:?}");
-    for (id, hold) in [("down_l",json!([0.,0.5])),("down_r",json!([0.75,1.25]))] {
+    for (id, hold) in [("down_l",[0.,0.5]),("down_r",[0.75,1.25])] {
         let row = contacts.iter().find(|c|c["op"]==id).unwrap();
         assert_eq!(row["verified"],true,"{row}");
-        assert_eq!(row["hold"],hold,"{row}");
+        assert_eq!(numbers(&row["hold"]),hold,"{row}");
         assert!(row["maxDrift"].as_f64().unwrap()<0.003,"{row}");
         assert!(row["maxHeight"].as_f64().unwrap().abs()<0.003,"{row}");
     }
@@ -149,7 +152,7 @@ fn radial_holds_plant_real_patches_and_close_a_traveling_loop() {
     assert_eq!(anim["name"],"stride");
     let extras=&anim["extras"]["globberator"];
     assert_eq!(extras["rootMotion"],true,"{extras}");
-    assert_eq!(extras["travel"].as_array().unwrap().last().unwrap(),&json!([0.,0.,LAP[2],0.]));
+    assert_eq!(numbers(extras["travel"].as_array().unwrap().last().unwrap()),[0.,0.,LAP[2],0.]);
     let events=extras["events"].as_array().unwrap();
     assert_eq!(events.len(),4,"{events:?}");
     for (foot,kind,t,source) in [(FEET[0],"footdown",0.,"down_l"),(FEET[0],"footup",0.5,"up_l"),

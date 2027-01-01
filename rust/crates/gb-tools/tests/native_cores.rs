@@ -294,7 +294,7 @@ fn spineless_rest_refuses_unknown_or_unsupported_authoring() {
         (json!({"from":"rest","tracks":{"bone:root.translation":[[0,0,0,0]]}}),"scene root is reserved"),
         (json!({"from":"rest","tracks":{"bone:arm_0.rotation":{"keys":[[0,0,0,0]],"chain":["arm_1"]}}}),"direct child"),
         (json!({"from":"rest","tracks":{"body_lift":[[0,1]]}}),"spineless rest clips use"),
-        (json!({"from":"rest","ops":[]}),"typed ops are not supported"),
+        (json!({"from":"rest","ops":[{"op":"settle"}]}),"motion.clips.bad.ops[0].op"),
         (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.2,90]],"loop":true}),"matching start/end"),
         (json!({"from":"idle","tracks":{}}),"from"),
         (json!({"from":"rest","tracks":{"shape:no_such":[[0,0]]}}),"no shape"),

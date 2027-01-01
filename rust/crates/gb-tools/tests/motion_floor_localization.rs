@@ -226,3 +226,101 @@ fn midpoint_rows_do_not_create_crossings_at_already_failed_keys() {
         }
     }
 }
+
+
+#[test]
+fn spineless_floor_and_hinge_findings_use_declared_chain_not_guessed_bones() {
+    // A custom support is identified by actual heel/toe contacts on the tip
+    // of its joint tree. A separate ornament with clay is not a support.
+    let mut raw = json!({"format":"globberator.recipe","name":"spineless-audit",
+        "body":star(4,false),"clay":{"voxel":0.018},"scale":{"metersPerUnit":1.0},
+        "skeleton":{"joints":[
+            {"id":"pedicle","parent":"core","at":[0.12,-0.035,0.10],"radius":0.052},
+            {"id":"knee","parent":"pedicle","at":[0.035,-0.135,0],"radius":0.047},
+            {"id":"shoe","parent":"knee","at":[-0.025,-0.12,0.015],"radius":0.048,
+                "contacts":{"heel":[0,-0.048,-0.025],"sole":[0,-0.048,0],"toe":[0,-0.048,0.025]}},
+            {"id":"ornament","parent":"core","at":[-0.25,0.10,0],"radius":0.075}
+        ]},
+        "rig":{"constraints":{
+            "pedicle":{"translation":[[0,0],[-0.7,0],[0,0]]},
+            "ornament":{"translation":[[0,0],[-0.8,0],[0,0]]},
+            "knee":{"type":"hinge","axis":[0,0,1],"min":-60,"max":0}
+        }}});
+    let sink = |bone: &str, y: f64| json!({"from":"rest","length":1,"ground":true,
+        "tracks":{(format!("bone:{bone}.translation")):[[0,0,0,0],[0.5,0,y,0],[1,0,0,0]]}});
+    raw["motion"] = json!({"fps":4,"clips":{
+        "support_sink":sink("pedicle",-0.7), "ornament_sink":sink("ornament",-0.8),
+        "stand":{"from":"rest","length":1,"ground":true,"tracks":{}},
+        "bend":{"from":"rest","length":1,"ground":false,
+            "tracks":{"bone:knee.rotation":[[0,0,0,0],[0.5,0,0,-5],[1,0,0,0]]}}
+    }});
+    let recipe = gb_core::Recipe::from_value(raw).unwrap();
+    let built = gb_tools::build_asset(&recipe,&gb_tools::BuildOptions{
+        triangles:vec![6000],texture:64,ao_rays:4,checks:gb_tools::checks::Plan::none(),..Default::default()
+    }).unwrap();
+    assert!(built.asset.layout.spine.is_none());
+    assert!(built.asset.layout.limbs.is_empty());
+    let declared = built.asset.layout.skeleton.support_chains();
+    assert_eq!(declared.len(),1);
+    assert_eq!(declared[0].iter().map(|j|j.name.as_str()).collect::<Vec<_>>(),["pedicle","knee","shoe"]);
+
+    let dir = scratch("floor-spineless-chain");
+    let path = dir.join("core.glb");
+    std::fs::write(&path,&built.glb).unwrap();
+    let glb = gb_render::scene::GlbAsset::load(&built.glb).unwrap();
+    let report = gb_tools::motion_audit::audit(&glb,Some(&recipe),None,&Default::default()).unwrap();
+    let bare = gb_tools::motion_audit::audit(&glb,None,Some(vec!["support_sink".into(),"ornament_sink".into()]),&Default::default()).unwrap();
+    assert!(floor(&report,"stand").is_empty());
+    assert!(!report["findings"].as_array().unwrap().iter().any(|f|
+        f["clip"]=="bend" && (f["kind"]=="jointLimit" || f["kind"]=="reversedAxis")),"clean authored hinge: {report}");
+    let threshold = report["tolerance"]["crossing"].as_f64().unwrap();
+
+    // Independently evaluate the real exported skin at the deliberately low
+    // key; require witnesses owned by an interior chain bone and the ornament.
+    let skin = glb_skinned(&path);
+    let lod = &skin.meshes[0];
+    let below = |clip: &str| {
+        let pose = glb_world_at(&path,Some(clip),0.5);
+        lod.joints.iter().zip(&lod.weights).enumerate().filter_map(|(v,(js,ws))| {
+            if skin.posed(lod,v,&pose)[1] >= -threshold { return None; }
+            let k=(0..4).max_by(|&a,&b|ws[a].total_cmp(&ws[b])).unwrap();
+            Some(skin.joints[js[k]].clone())
+        }).collect::<std::collections::BTreeSet<_>>()
+    };
+    let owned = below("support_sink");
+    assert!(owned.contains("pedicle") || owned.contains("knee"),"interior skin witnesses: {owned:?}");
+    assert!(below("ornament_sink").contains("ornament"));
+
+    let affected = |report: &Value, clip: &str, chain: &str| floor(report,clip).iter()
+        .any(|f|f["affectedChains"].as_array().unwrap().iter().any(|r|r["chain"]==chain));
+    assert!(affected(&report,"support_sink","shoe"),"{report}");
+    assert!(!affected(&report,"support_sink","pedicle") && !affected(&report,"support_sink","knee"),"{report}");
+    assert!(affected(&bare,"support_sink","pedicle") || affected(&bare,"support_sink","knee"),"{bare}");
+    let ornament = floor(&report,"ornament_sink");
+    assert!(ornament.iter().any(|f|f["affectedChains"].as_array().unwrap().iter()
+        .any(|r|r["chain"]=="ornament" && r["bone"]=="ornament")),"{report}");
+    assert!(affected(&bare,"ornament_sink","ornament"));
+    for clip in report["clips"].as_array().unwrap() {
+        assert!(clip["supports"].get("ornament").is_none(),"decorative bone is not a foot: {clip}");
+    }
+
+    // Also seed a wrong emitted rotation on the declared interior hinge.
+    // This changes playback, not the recipe's joint authority or bind pose.
+    let mut faulty = gb_render::scene::GlbAsset::load(&built.glb).unwrap();
+    let node = faulty.glb.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="knee").unwrap();
+    let animation = faulty.glb.json["animations"].as_array().unwrap().iter().find(|a|a["name"]=="bend").unwrap();
+    let channel = animation["channels"].as_array().unwrap().iter().find(|c|c["target"]["node"]==node && c["target"]["path"]=="rotation").unwrap();
+    let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+    let acc = &faulty.glb.json["accessors"][sampler["output"].as_u64().unwrap() as usize];
+    let view = &faulty.glb.json["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let count = acc["count"].as_u64().unwrap() as usize;
+    let q = gb_core::quat_axis_angle([0.,0.,1.],130f64.to_radians()).map(|x|x as f32);
+    for frame in faulty.glb.bin[start..start+count*16].chunks_exact_mut(16) {
+        for (to,v) in frame.chunks_exact_mut(4).zip(q) { to.copy_from_slice(&v.to_le_bytes()); }
+    }
+    let hinge = gb_tools::motion_audit::audit(&faulty,Some(&recipe),Some(vec!["bend".into()]),&Default::default()).unwrap();
+    assert!(hinge["findings"].as_array().unwrap().iter().any(|f|
+        (f["kind"]=="jointLimit" || f["kind"]=="reversedAxis") && f["chain"]=="shoe" && f["joint"]=="knee"),"{hinge}");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -121,6 +121,11 @@ fn membrane_violations(report:&Value)->Vec<&Value> {
         .filter(|v|v["code"]=="membrane.declared").collect()
 }
 
+fn membrane_misses(reply:&Value)->Vec<&Value> {
+    reply["authoredMisses"].as_array().unwrap().iter()
+        .filter(|v|v["code"]=="membrane.declared").collect()
+}
+
 fn nearest(p: V3, points: &[V3]) -> f64 {
     points.iter().map(|q| len(sub(*q, p))).fold(f64::INFINITY, f64::min)
 }
@@ -246,7 +251,7 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     let built=cli(&["build",path.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
     assert_eq!(built["validation"]["errors"],0);
     assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
-    assert!(!membrane_violations(&built).is_empty(),"the explicit fold observation survives valid publication");
+    assert!(!membrane_misses(&built).is_empty(),"the explicit fold observation survives valid publication");
 }
 
 /// The same fold passes once the recipe says the sheet closes there, and only
@@ -346,7 +351,7 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
     let built=cli(&["build",recipe.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
     assert_eq!(built["validation"]["errors"],0);
     assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
-    assert!(membrane_violations(&built).iter().any(|v|v.to_string().contains("membrane.rootGap")));
+    assert!(membrane_misses(&built).iter().any(|v|v.to_string().contains("membrane.rootGap")));
 }
 
 /// The code and pointer of a failing build, and proof it wrote nothing.

@@ -179,24 +179,38 @@ impl AnimRig {
         Self::from_asset_with_table(asset,recipe,table)
     }
     pub(crate) fn from_asset_with_table(asset:&Asset,recipe:&gb_core::Recipe,resolved_limits:gb_rig::joint_limits::JointTable)->Result<AnimRig>{
+        anyhow::ensure!(asset.layout.spine.is_some(), "axial animator requires spine");
+        Self::authored_context(asset, recipe, resolved_limits)
+    }
+
+    /// Actual declared operation/chain descriptors on any authored body.
+    /// Spineless descriptors are not valid inputs to the axial Animator.
+    pub fn authored_for_asset(asset: &Asset, recipe: &gb_core::Recipe) -> Result<AnimRig> {
+        let table = gb_rig::joint_limits::JointTable::new(asset, recipe)?;
+        Self::authored_context(asset, recipe, table)
+    }
+
+    /// Operation descriptors on the exported hierarchy, not a posed Animator.
+    pub(crate) fn authored_context(asset:&Asset,recipe:&gb_core::Recipe,resolved_limits:gb_rig::joint_limits::JointTable)->Result<AnimRig>{
         anyhow::ensure!(resolved_limits.rows.len()==asset.bones.len()&&resolved_limits.rows.iter().zip(&asset.bones).all(|(r,b)|r.name==b.name),
             "joint intent table does not match actual animator skeleton");
         let bi = |n: &str| asset.bone_index.get(n).copied().ok_or_else(|| anyhow!("missing bone {n}"));
         let rest: Vec<V3> = asset.bones.iter().map(|b| b.rest).collect();
         let names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
         let lay = &asset.layout;
-        let spine_names = &lay.trunk.names;
+        let sp = lay.spine.as_deref();
+        let spine_names = if sp.is_some() { lay.trunk.names.as_slice() } else { &[] };
         let spine: Vec<usize> = spine_names.iter().map(|n| bi(n)).collect::<Result<_>>()?;
-        let sp = lay.spine.as_ref().ok_or_else(||anyhow!("axial animator requires spine"))?;
         let ground = asset.ground;
         let at = |p: V3| [p[0], p[1] - ground, p[2]];
         let station_of = |name: &str| -> usize {
             let st = j::arr(recipe.get("rig"), "spine").iter().find(|s| j::s(s, "name") == Some(name)).and_then(|s| j::s(s, "station")).unwrap_or("");
-            sp.station(st).unwrap_or(0)
+            sp.and_then(|s| s.station(st).ok()).unwrap_or(0)
         };
-        let spine_radii: Vec<(f64, f64)> = spine_names.iter().map(|n| { let s = &sp.stations[station_of(n)]; (s.w, s.h) }).collect();
-        let body_len = sp.length();
-        let body_w = sp.stations.iter().map(|s| s.w).fold(0.0, f64::max);
+        let spine_radii: Vec<(f64, f64)> = spine_names.iter().map(|n| { let s = &sp.unwrap().stations[station_of(n)]; (s.w, s.h) }).collect();
+        let extent = || { let (lo, hi) = asset.bounds(); sub(hi, lo) };
+        let body_len = sp.map_or_else(|| len(extent()).max(1e-9), |s| s.length());
+        let body_w = sp.map_or_else(|| extent()[0], |s| s.stations.iter().map(|s| s.w).fold(0.0, f64::max));
 
         let motion = recipe.get("motion");
         let mut limbs = vec![];
@@ -209,12 +223,16 @@ impl AnimRig {
             let length: f64 = lengths.iter().sum();
             let radii = j::nums(limb.get("radii").unwrap_or(&Value::Null)).iter().map(|r| r * j::fo(&limb, "scale").unwrap_or(1.0)).collect::<Vec<_>>();
             let end = *joints.last().unwrap();
-            let s0 = sp.project(at(joints[0]));
-            // An unpaired limb's side, along the transported lateral axis.
-            let f = sp.frame_at_arc(s0);
-            let lateral_offset = dot(sub(at(joints[0]), f.center), f.lateral);
-            let side = if e.suffix.is_empty() { if lateral_offset > 1e-5 { 1.0 } else if lateral_offset < -1e-5 { -1.0 } else { 0.0 } } else { e.side };
-            let u = s0 / body_len.max(1e-9);
+            let (side, u) = if let Some(sp) = sp {
+                let s0 = sp.project(at(joints[0]));
+                // An unpaired limb's side, along the transported lateral axis.
+                let f = sp.frame_at_arc(s0);
+                let lateral_offset = dot(sub(at(joints[0]), f.center), f.lateral);
+                let side = if e.suffix.is_empty() { if lateral_offset > 1e-5 { 1.0 } else if lateral_offset < -1e-5 { -1.0 } else { 0.0 } } else { e.side };
+                (side, s0 / body_len.max(1e-9))
+            } else {
+                (if e.suffix.is_empty() { 0.0 } else { e.side }, 0.0)
+            };
             let tip = limb.get("tip").and_then(|t| j::s(t, "part")).unwrap_or("");
             let find = |c: &str| asset.contacts.iter().find(|(k, _)| *k == format!("{key}.{c}")).map(|(_, p)| *p);
             let contacts = match (find("heel"), find("toe")) {
@@ -234,7 +252,7 @@ impl AnimRig {
             // Old root steering magnitude did not declare a signed joint axis.
             // Actual root intent is checked in its local rotation frame.
             let root_range=None;
-            let turn = gb_rig::layout::mount_axes(Some(sp), limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
+            let turn = gb_rig::layout::mount_axes(sp, limb.get("mount").unwrap_or(&Value::Null)).ok().flatten();
             let mut states = HashMap::new();
             let mut flank = vec![];
             let authored_poses = limb["articulation"]["poses"].is_object();
@@ -300,8 +318,15 @@ impl AnimRig {
             let parent_bone = bi(&e.parent_bone)?;
             let girdle = gb_parts::limb::is_girdle(&e.parent_bone).then(|| (parent_bone, j::f(&limb, "girdleFollow", 0.3)));
             let mut spine_bone = parent_bone;
-            while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
-            let lateral = turn.map_or(RIGHTV, |a| a[0]);
+            if sp.is_some() {
+                while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+            }
+            let lateral = turn.map_or_else(|| {
+                if sp.is_some() { RIGHTV } else {
+                    // The placed root chain gives its actual outward direction.
+                    joints.get(1).map_or(RIGHTV, |p| norm(sub(*p, joints[0])))
+                }
+            }, |a| a[0]);
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
@@ -311,19 +336,21 @@ impl AnimRig {
             });
         }
         for chain in lay.skeleton.support_chains() {
-            limbs.push(authored_support(asset,&resolved_limits, &chain, &spine, &|p| sp.project(at(p)) / body_len.max(1e-9))?);
+            limbs.push(authored_support(asset,&resolved_limits, &chain, &spine, &|p| sp.map_or(0.0, |s| s.project(at(p)) / body_len.max(1e-9)))?);
         }
         let legs: Vec<&LimbInfo> = limbs.iter().filter(|l| l.role == "leg").collect();
         let n = spine.len();
-        let hub = if legs.is_empty() { n / 2 } else {
+        let hub = if n == 0 || legs.is_empty() { n / 2 } else {
             let avg = legs.iter().map(|l| spine.iter().position(|&b| b == l.spine_bone).unwrap_or(0) as f64).sum::<f64>() / legs.len() as f64;
             (avg.round() as usize).min(n - 1)
         };
         let leg_len = if legs.is_empty() { 0.0 } else { legs.iter().map(|l| l.length).sum::<f64>() / legs.len() as f64 };
         let mut parents: Vec<isize> = asset.bones.iter().map(|b| b.parent.map(|p| p as isize).unwrap_or(-1)).collect();
-        parents[spine[hub]] = 0;
-        for i in hub + 1..n { parents[spine[i]] = spine[i - 1] as isize; }
-        for i in (0..hub).rev() { parents[spine[i]] = spine[i + 1] as isize; }
+        if n != 0 {
+            parents[spine[hub]] = 0;
+            for i in hub + 1..n { parents[spine[i]] = spine[i - 1] as isize; }
+            for i in (0..hub).rev() { parents[spine[i]] = spine[i + 1] as isize; }
+        }
 
         // Parts with their own bone (chained prims) animate by capability.
         let mut parts = vec![];
@@ -337,7 +364,7 @@ impl AnimRig {
             let cap = j::s(&params, "cap").unwrap_or("").to_string();
             // On a turned trunk the capability axes turn with the
             // mount on both sides; the right side mirrors through `mirrored`.
-            let axes = gb_rig::layout::host_axes(recipe, Some(sp), uid)?;
+            let axes = gb_rig::layout::host_axes(recipe, sp, uid)?;
             for (suffix, mirrored) in [("", false), ("_L", false), ("_R", true)] {
                 let Some(&bone) = asset.bone_index.get(&format!("{uid}{suffix}")) else { continue };
                 let parent = asset.bones[bone].parent.unwrap_or(0);
@@ -345,7 +372,7 @@ impl AnimRig {
                 let frame = axes.map(|a| M3::from_cols(a[0], a[1], a[2])).unwrap_or(I3);
                 parts.push(PartInfo {
                     uid: uid.into(), part: "prims".into(), cap: cap.clone(), bone, parent, frame, frame_inv: frame.inv(), mirrored,
-                    jaws: vec![], u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![], slide: None,
+                    jaws: vec![], u: sp.map_or(0.0, |s| s.project(at(p)) / body_len.max(1e-9)), span: None, stows: vec![], slide: None,
                 });
             }
         }
@@ -359,10 +386,10 @@ impl AnimRig {
                 uid: e.uid.clone(), part: j::s(a, "part").unwrap_or("").into(), cap: j::s(a, "cap").unwrap_or("").into(), bone,
                 parent: asset.bones[bone].parent.unwrap_or(0), frame, frame_inv: frame.inv(), mirrored: a["mirrored"].as_bool() == Some(true),
                 slide: j::v3k(&a["slide"], "axis").map(|x| { let r = j::nums(&a["slide"]["range"]); (frame.mv(x), [r[0], r[1]]) }),
-                jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
+                jaws, u: sp.map_or(0.0, |s| s.project(at(p)) / body_len.max(1e-9)), span: None, stows: vec![],
             });
         }
-        let mass = super::mass::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
+        let mass = super::mass::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), spine.get(hub).map_or_else(|| { let (lo,hi) = asset.bounds(); scale(add(lo,hi),0.5) }, |&b| rest[b]));
         let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
             .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
         // Physical scale belongs to the asset; authored scene and skin holds
@@ -438,7 +465,9 @@ fn authored_support(asset:&Asset,table:&gb_rig::joint_limits::JointTable,chain: 
     let (joint_limits,joint_any,joint_axes,hinges)=signed_limb_view(table,&bones,&joints);
     let parent_bone = bi(&chain[0].parent)?;
     let mut spine_bone = parent_bone;
-    while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+    if !spine.is_empty() {
+        while !spine.contains(&spine_bone) { match asset.bones[spine_bone].parent { Some(p) => spine_bone = p, None => break } }
+    }
     // The patch is every authored point but the sole; its radius is the
     // farthest of them from the sole point (heel to toe alone when no more).
     let own = format!("{}.", tip.name);

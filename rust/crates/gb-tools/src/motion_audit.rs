@@ -207,16 +207,30 @@ fn audit_asset(glb: &GlbAsset, recipe: &Recipe) -> Result<(gb_rig::Asset, Option
 fn chains(asset: Option<&gb_rig::Asset>, recipe: Option<&Recipe>) -> Result<Chains> {
     let mut out = Chains { of: HashMap::new(), hinges: vec![] };
     let (Some(asset),Some(recipe)) = (asset,recipe) else { return Ok(out) };
-    if asset.layout.spine.is_none() {
-        return Ok(out);
-    }
-    let rig = gb_motion::anim::AnimRig::from_asset(asset, recipe)?;
+    let spineless = asset.layout.spine.is_none();
+    let rig = if spineless {
+        // The authored descriptor knows the actual declared support chains
+        // without creating an axial Animator or inventing arbitrary supports.
+        gb_motion::anim::AnimRig::authored_for_asset(asset, recipe)?
+    } else {
+        gb_motion::anim::AnimRig::from_asset(asset, recipe)?
+    };
     for &b in &rig.spine {
         out.of.insert(rig.names[b].clone(), "spine".into());
     }
+    // A custom support tree can fork. A proximal bone that belongs to
+    // distinct declared chains has no unique chain; retain the bone fallback.
+    // None stays ambiguous even if a later chain repeats an earlier label.
+    let mut core_labels = HashMap::<String, Option<String>>::new();
     for l in &rig.limbs {
         for &b in &l.bones {
-            out.of.insert(rig.names[b].clone(), l.key.clone());
+            if spineless {
+                core_labels.entry(rig.names[b].clone()).and_modify(|label| {
+                    if label.as_deref() != Some(l.key.as_str()) { *label = None; }
+                }).or_insert_with(|| Some(l.key.clone()));
+            } else {
+                out.of.insert(rig.names[b].clone(), l.key.clone());
+            }
         }
         let refs = gb_motion::anim::Animator::bend_references(&l.joints, l);
         for k in 1..l.joints.len().saturating_sub(1) {
@@ -227,6 +241,9 @@ fn chains(asset: Option<&gb_rig::Asset>, recipe: Option<&Recipe>) -> Result<Chai
             out.hinges.push((l.key.clone(), rig.names[l.bones[k - 1]].clone(), rig.names[l.bones[k]].clone(),
                 rig.names[l.bones[k + 1]].clone(), *axis, *lim, l.hinges.get(k - 1).is_some_and(Option::is_some)));
         }
+    }
+    if spineless {
+        out.of.extend(core_labels.into_iter().filter_map(|(bone, label)| label.map(|key| (bone, key))));
     }
     Ok(out)
 }
@@ -802,6 +819,47 @@ mod tests {
         let new=audit(glb,Some(recipe),None,&Tolerance::default()).unwrap();
         assert_eq!(old,new,"same exported keys, findings and authored conflicts");
         new
+    }
+
+    #[test]
+    fn spineless_forked_supports_keep_unique_labels_and_shared_bone_fallback() {
+        // Three actual authored supports share one proximal joint. The third
+        // branch must not restore an arbitrary label after the first conflict.
+        let mut raw = json!({"format":"globberator.recipe",
+            "body":{"part":"radial_body","params":{"arms":2,"rigid":true,"shapes":[
+                {"type":"ellipsoid","center":[0,0,0],"radii":[0.16,0.09,0.16]},
+                {"type":"cone","blend":0.05,"a":[0,0,0],"b":[0.36,0,0],"r":[0.08,0.035]},
+                {"type":"cone","blend":0.05,"a":[0,0,0],"b":[-0.36,0,0],"r":[0.08,0.035]}
+            ]}},
+            "scale":{"metersPerUnit":1.0},
+            "skeleton":{"joints":[
+                {"id":"shared","parent":"core","at":[0,-0.07,0],"radius":0.04},
+                {"id":"ornament","parent":"core","at":[0,0.12,0],"radius":0.04}
+            ]}});
+        let joints = raw["skeleton"]["joints"].as_array_mut().unwrap();
+        for (suffix, x) in [("a",-0.08),("b",0.),("c",0.08)] {
+            let branch = format!("branch_{suffix}");
+            let foot = format!("foot_{suffix}");
+            joints.push(json!({"id":branch,"parent":"shared","at":[x,-0.08,0.03],"radius":0.04}));
+            joints.push(json!({"id":foot,"parent":branch,"at":[0,-0.08,0.02],"radius":0.04,
+                "contacts":{"heel":[0,-0.04,-0.02],"sole":[0,-0.04,0],"toe":[0,-0.04,0.02]}}));
+        }
+        let recipe = Recipe::from_value(raw).unwrap();
+        let draft = gb_rig::asset::draft(&recipe.expanded().unwrap()).unwrap();
+        assert!(draft.layout.spine.is_none());
+        assert_eq!(draft.vertex_count(),0);
+        let declared = draft.layout.skeleton.support_chains();
+        assert_eq!(declared.len(),3);
+        assert!(declared.iter().all(|c|c[0].name=="shared" && c.len()==3));
+        let found = chains(Some(&draft),Some(&recipe)).unwrap();
+        assert!(!found.of.contains_key("shared"), "shared joint must fall back to its actual bone name");
+        assert!(!found.of.contains_key("ornament"), "an arbitrary joint is not a support");
+        for suffix in ["a","b","c"] {
+            let branch = format!("branch_{suffix}");
+            let foot = format!("foot_{suffix}");
+            assert_eq!(found.of.get(&branch), Some(&foot));
+            assert_eq!(found.of.get(&foot), Some(&foot));
+        }
     }
 
     #[test]

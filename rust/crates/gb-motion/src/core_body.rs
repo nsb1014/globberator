@@ -51,7 +51,7 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
             row["duration"]=json!(row["duration"].as_f64().map(|t|copy.duration(t)));
             return Ok(row);
         }
-        Ok(Direct::read(asset,name,raw,fps)?.report(name,fps,false))
+        Ok(Direct::read(asset,r,name,raw,fps)?.report(name,fps,false))
     }).collect()
 }
 pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {
@@ -79,7 +79,7 @@ pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<
                 return Ok(clip);
             }
             let fps = dispatch["fps"].as_f64().unwrap();
-            let mut clip = Direct::read(asset, &name, raw, fps)?.bake(asset,r,name,fps,false)?;
+            let mut clip = Direct::read(asset,r, &name, raw, fps)?.bake(asset,r,name,fps,false)?;
             clip.report["dispatch"] = dispatch;
             Ok(clip)
         })

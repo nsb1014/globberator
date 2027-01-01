@@ -410,6 +410,17 @@ fn plain_ratio(v:f64)->String {
     if v>=1000.{return "OVER 1000".into()}
     format!("{v:.1}")
 }
+// Use the same absolute log-ratio comparison as the face measurement.
+fn triangle_ratio_label(lo:f64,hi:f64)->String {
+    let ratio=if hi.log2().abs()>=lo.log2().abs(){hi}else{lo};
+    if ratio<1. {
+        format!("WORST TRIANGLE: SQUEEZED TO {}X",plain_ratio(ratio))
+    }else if ratio>1. {
+        format!("WORST TRIANGLE: STRETCHED TO {}X",plain_ratio(ratio))
+    }else{
+        "WORST TRIANGLE: 1.0X (UNCHANGED LENGTH)".into()
+    }
+}
 fn label_panels(panels:Vec<Panel>,meta:&[String],palette:&Palette,peak:Option<f64>)->Result<Vec<(String,Image)>> {
     let w=panels[0].image.w;let h=panels[0].image.h;
     let scale=if w>=480 {2}else{1};let line_h=8*scale+2;let cols=(w.saturating_sub(12)/(6*scale)).max(1);
@@ -565,12 +576,11 @@ pub(crate) fn draw(src:&Source,a:&RenderArgs,show:&ShowArgs)->Result<Drawing> {
     }
     if show.mode=="stretch"&&has_peak.is_some() {
         if let Some(mean)=m.summary["patchSelection"]["averageAbsLog2Ratio"].as_f64() {
-            meta.push(format!("AREA AROUND IT: ABOUT {}X CHANGE",plain_ratio(2f64.powf(mean))));
+            meta.push(format!("PATCH: ABOUT {}X CHANGE MAGNITUDE",plain_ratio(2f64.powf(mean))));
         }
         let r=&m.summary["worstSingleTriangle"]["rawRatios"];
         if let (Some(lo),Some(hi))=(r["minimumPrincipalRatio"].as_f64(),r["maximumPrincipalRatio"].as_f64()) {
-            let ratio=if hi.log2().abs()>=lo.log2().abs(){hi}else{lo};
-            meta.push(format!("WORST TRIANGLE: {}X",plain_ratio(ratio)));
+            meta.push(triangle_ratio_label(lo,hi));
         }
     }
     if floor{meta.push("depth below world Y=0; dashed floor line in auto context".into());}
@@ -690,6 +700,15 @@ mod tests {
             if r as i16-g as i16>40&&r as i16-b as i16>40{red+=1;}
         }}
         assert!(red>80,"selected posed neighboring faces should be visible inside the ring");
+    }
+
+    #[test]
+    fn extreme_triangle_label_distinguishes_squeeze_and_stretch() {
+        assert_eq!(triangle_ratio_label(0.08,6.6),"WORST TRIANGLE: SQUEEZED TO LESS THAN 0.1X");
+        assert_eq!(triangle_ratio_label(0.2,10.),"WORST TRIANGLE: STRETCHED TO 10.0X");
+        assert_eq!(triangle_ratio_label(0.,20.),"WORST TRIANGLE: SQUEEZED TO 0X");
+        assert_eq!(triangle_ratio_label(0.5,2.),"WORST TRIANGLE: STRETCHED TO 2.0X");
+        assert_eq!(triangle_ratio_label(1.,1.),"WORST TRIANGLE: 1.0X (UNCHANGED LENGTH)");
     }
 
     #[test]

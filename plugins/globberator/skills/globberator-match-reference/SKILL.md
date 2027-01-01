@@ -1,6 +1,6 @@
 ---
 name: globberator-match-reference
-description: Compare geometry, material appearance, movement, proportions or landmarks with supplied views, photos or captured motion. Use when matching an asset or clip to photos, measured proportions, calibrated views or captured motion.
+description: Compare to supplied evidence. Use when matching photos, measurements, calibrated views or captured motion.
 ---
 
 # Match reference

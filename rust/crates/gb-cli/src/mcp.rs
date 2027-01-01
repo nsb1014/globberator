@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(to_argv("preset",&json!({"action":"apply","preset":"p","recipe":"r","inputs":{"length":0.1}})),["preset","apply","r","p","--inputs","{\"length\":0.1}"]);
         assert_eq!(to_argv("reference",&json!({"action":"promote","name":"v1","dir":"out"})),["reference","promote","v1","--dir","out"]);
         assert!(super::to_argv("inspect",&json!({"recipe":"r","out":"o"})).unwrap_err().to_string().contains("--show"));
-        assert_eq!(to_argv("render",&json!({"recipe":"r","show":"overlap","between":"arm,body","out":"o"})),["render","r","--out","o","--show","overlap","--between","arm,body"]);
+        assert_eq!(to_argv("render",&json!({"recipe":"r","show":"overlap","between":"arm,body","out":"o"})),["render","r","--show","overlap","--between","arm,body","--out","o"]);
         assert_eq!(to_argv("study",&json!({"recipe":"r","spec":"s","out":"o","draft":true})),["study","r","--spec","s","--out","o","--draft"]);
         assert_eq!(to_argv("optimize",&json!({"recipe":"r","spec":"s","out":"o"})),["optimize","r","--spec","s","--out","o"]);
         assert_eq!(to_argv("surface", &json!({"recipe": "r.json", "x": 0, "y": 1.5, "z": -0.2})), ["surface", "r.json", "0", "1.5", "-0.2"]);

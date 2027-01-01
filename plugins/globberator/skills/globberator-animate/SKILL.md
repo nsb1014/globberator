@@ -1,6 +1,6 @@
 ---
 name: globberator-animate
-description: Author or edit movement, poses, tracks, timing, secondary motion, traversal and contacts. Use when making or changing walks, flight, swimming, gestures, grips, footfall timing or secondary movement.
+description: Edit motion and poses. Use when authoring walks, flight, swimming, gestures, grips, timing or secondary movement.
 ---
 
 # Animate

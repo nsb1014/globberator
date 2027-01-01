@@ -150,6 +150,12 @@ fn a_missed_required_proportion_is_reported_on_valid_publication(){
     let exported=dispatch(&["build".to_owned(),p.display().to_string(),"--out".into(),out.display().to_string(),"--lods".into(),"600,300".into(),"--texture".into(),"64".into()]).unwrap();
     assert_eq!(exported["validation"]["errors"],0);
     assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
-    assert!(exported["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0"));
-    assert_eq!(exported["anatomy"]["checks"][0]["pass"],false);
+    assert!(exported.get("authoredContracts").is_none(),"{exported}");
+    let miss=exported["authoredMisses"].as_array().unwrap().iter().find(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0").unwrap();
+    assert_eq!(miss["detail"]["name"],"trunk");
+    assert_eq!(miss["detail"]["pass"],false);
+    let saved:Value=serde_json::from_slice(&std::fs::read(exported["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(saved["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0"));
+    assert_eq!(saved["anatomy"]["checks"][0]["name"],"trunk");
+    assert_eq!(saved["anatomy"]["checks"][0]["pass"],false);
 }

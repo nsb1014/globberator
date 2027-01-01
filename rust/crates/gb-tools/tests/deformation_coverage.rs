@@ -44,12 +44,22 @@ fn authored_compression_is_reported_but_overlap_view_does_not_claim_it() {
         "--out",out.to_str().unwrap()]).unwrap();
     assert_eq!(exported["validation"]["errors"],0);
     assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
-    let printed=&exported["authoredContracts"]["deformations"];
-    assert_eq!(printed["rules"][0]["status"],"failed");
-    assert!(printed["events"].as_array().unwrap().iter().any(|e|e["declaration"]["index"]==0&&
-        e["declaration"]["measured"].as_f64().unwrap()>0.25));
+    assert!(exported.get("authoredContracts").is_none(),"{exported}");
+    let miss=exported["authoredMisses"].as_array().unwrap().iter().find(|v|
+        v["code"]=="deformation.declared"&&v["path"]=="/expectations/deformations/0").unwrap();
+    assert_eq!(miss["detail"]["rule"]["status"],"failed");
+    assert_eq!(miss["detail"]["rule"]["pass"],false);
+    assert!(miss["detail"]["event"]["declaration"]["measured"].as_f64().unwrap()>0.25,"{miss}");
     let full=common::read_json(std::path::Path::new(exported["report"].as_str().unwrap()));
-    assert_eq!(printed, &full["authoredContracts"]["deformations"]);
+    let saved=&full["authoredContracts"]["deformations"];
+    assert_eq!(saved["rules"][0]["status"],"failed");
+    assert_eq!(saved["rules"][0]["pass"],false);
+    assert_eq!(saved["rules"][0]["clip"],"walk");
+    assert_eq!(saved["rules"][0]["bone"],"fore_upper_L");
+    assert!(saved["events"].as_array().unwrap().iter().any(|e|e["declaration"]["index"]==0&&
+        e["declaration"]["measured"].as_f64().unwrap()>0.25),"{saved}");
+    assert!(full["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|
+        v["code"]=="deformation.declared"&&v["path"]=="/expectations/deformations/0"));
     // Omitted clip measurements remain explicitly untested in the authored
     // report; a requested different clip cannot resolve this rule.
     r["motion"]["include"]=json!(["walk","idle"]);

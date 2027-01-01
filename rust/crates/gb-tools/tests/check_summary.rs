@@ -19,15 +19,18 @@ fn build(label:&str,recipe:&Value)->(PathBuf,Value,Value) {
 }
 
 fn ordinary_report(printed:&Value,saved:&Value) {
-    assert_eq!(printed["validation"]["errors"],0);
-    assert_eq!(printed["validation"]["errors"],saved["validation"]["errors"]);
+    assert_eq!(printed["validation"]["errors"].as_f64(),Some(0.0));
+    assert_eq!(saved["validation"]["errors"].as_f64(),Some(0.0));
     for key in ["gates","flags","diagnostics","behavior","checks","notRun","pass","deformedContacts"] {
         assert!(printed.get(key).is_none(),"ordinary summary should not contain {key}: {printed}");
         assert!(saved.get(key).is_none(),"ordinary report should not contain {key}");
     }
     assert!(saved["restProportions"].is_object(),"{saved}");
     assert!(saved["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{saved}");
-    assert_eq!(printed["authoredContracts"],saved["authoredContracts"],"authored observations remain visible in the reply");
+    assert!(printed.get("authoredContracts").is_none(),"full observations belong in the report file");
+    assert!(printed.get("authoredMisses").is_none(),"no missed declared requirement in this fixture: {printed}");
+    assert!(printed.get("missedHolds").is_none(),"{printed}");
+    assert!(printed["missingClips"].as_array().is_none_or(|a|a.is_empty()),"{printed}");
 }
 
 fn floor_picture(file:&Path,dir:&Path,clip:&str)->Value{
@@ -36,7 +39,7 @@ fn floor_picture(file:&Path,dir:&Path,clip:&str)->Value{
     assert!(Path::new(image["contactSheet"].as_str().unwrap()).is_file(),"{image}");
     assert_eq!(image["show"]["clip"],clip);
     assert_eq!(image["show"]["time"],0.5);
-    assert_eq!(image["show"]["sampling"]["sampledCount"],1);
+    assert_eq!(image["show"]["sampling"]["sampledCount"].as_f64(),Some(1.0));
     assert!(image.get("pass").is_none()&&image["show"].get("pass").is_none());
     image
 }
@@ -97,10 +100,17 @@ fn ordinary_summary_stays_compact_and_declared_clip_evidence_is_preserved() {
     let contract=gb_tools::behavior::declared_joint_motion(&glb,Some(&r),Some(&names));
     assert_eq!(contract["sourceMatch"],true,"{contract}");
     assert_eq!(contract["blocking"],false,"{contract}");
+    let saved_joints=&saved["authoredContracts"]["jointMotion"];
+    assert!(saved_joints.is_object(),"saved report retains joint observations");
+    // Native validation reads the frozen contract without a supplied recipe.
+    assert!(saved_joints["sourceMatch"].is_null());
+    assert_eq!(saved_joints["blocking"],false);
     for name in names {
         assert!(contract["clips"][&name]["status"].is_string(),"{contract}");
         assert!(contract["clips"][&name]["rows"].is_array(),"{contract}");
+        assert!(saved_joints["clips"][&name]["rows"].is_array(),"saved report must retain all measured rows");
     }
-    let printed_bytes=serde_json::to_string(&printed).unwrap().len();
-    assert!(printed_bytes<15000,"{printed_bytes} bytes; ordinary summary contains no aggregate diagnostics");
+    // Measure the same JSON formatting the CLI writes, not a compacted proxy.
+    let printed_chars=gb_tools::jsfmt::pretty(&printed).chars().count()+1;
+    assert!(printed_chars<2000,"{printed_chars} characters; clean walker summary must stay concise");
 }

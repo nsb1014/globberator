@@ -853,9 +853,10 @@ fn six_leg_body_transfer_views_share_one_timeline() {
             [d*0.5,0.,-0.08,0.],[d*0.75,0.,-0.095,0.],[d,0.,-0.08,0.]]});
     write_json(&r, &v);
     let glb = game(&r, &tmp.join("b"), false);
-    let out = tmp.join("inspect");
-    let rep = cli(&["inspect", r.to_str().unwrap(), "--glb", glb.to_str().unwrap(), "--clips", "trot", "--out", out.to_str().unwrap()]).unwrap();
-    let b = &rep["playback"][0]["bodyTransfer"];
+    let glb = gb_render::scene::GlbAsset::load(&std::fs::read(&glb).unwrap()).unwrap();
+    let recipe=gb_core::Recipe::from_value(v).unwrap();
+    let out=tmp.join("body-transfer.png");
+    let b=gb_tools::playback::body_transfer_clip(&glb,&recipe,"trot",&out).unwrap();
     assert!(Path::new(b["image"].as_str().unwrap()).is_file());
     assert_eq!((b["pelvis"].as_str(), b["chest"].as_str()), (Some("pelvis"), Some("chest")));
     assert!(b["supportCount"]["min"].as_u64().unwrap() >= 3, "{b}");

@@ -133,11 +133,24 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
             let pic=cli(&["render","--glb",raw.to_str().unwrap(),"--lod","0","--show","pieces","--size","320x240","--out",tmp.join("piece-view").to_str().unwrap()]).unwrap();
             assert!(pic["show"]["measurement"]["components"].as_u64().unwrap()>1,"{pic}");
             assert!(Path::new(pic["contactSheet"].as_str().unwrap()).is_file());
-            // Publishing the same nonconforming authored overlap must refuse
-            // it before creating the output folder.
-            let refused=tmp.join("lifted-plate-public");
-            assert!(cli(&["build",tmp.join("lifted-plate.json").to_str().unwrap(),"--lods",LODS,"--out",refused.to_str().unwrap()]).is_err());
-            assert!(!refused.exists());
+            // A valid model exports even when a declared overlap misses; the
+            // saved report keeps the measured connection and affected LODs.
+            let published=tmp.join("lifted-plate-public");
+            let reply=cli(&["build",tmp.join("lifted-plate.json").to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
+            assert!(Path::new(reply["glb"].as_str().unwrap()).is_file());
+            let saved=read_json(Path::new(reply["report"].as_str().unwrap()));
+            let violations=connection_violations(&saved);
+            assert_eq!(violations.len(),1,"{saved}");
+            let actual=&violations[0]["detail"];
+            assert_eq!(actual["name"],"plate");
+            assert_eq!(actual["path"],"/parts/3/connect");
+            let at:Vec<_>=actual["faults"].as_array().unwrap().iter().map(|f|{
+                assert_eq!(f["code"],"attachment.detached","{f}");
+                f["lod"].as_str().unwrap()
+            }).collect();
+            assert_eq!(at,lods,"{actual}");
+            let posed=&actual["faults"][0];
+            assert!(posed["clip"].is_string()&&posed["time"].is_number(),"{posed}");
         }
         if name == "detached tip" {
             // The offset is in the socket joint's axes: the two claws move

@@ -69,7 +69,7 @@ fn static_build_reports_unbuilt_authored_deformation_rules_as_not_tested() {
     assert!(report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{report}");
     recipe.0["expectations"]["deformations"] = json!([]);
     let control = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static-control"), true).unwrap();
-    let control_report=serde_json::from_slice(&std::fs::read(control["report"].as_str().unwrap()).unwrap()).unwrap();
+    let control_report: serde_json::Value=serde_json::from_slice(&std::fs::read(control["report"].as_str().unwrap()).unwrap()).unwrap();
     assert!(control_report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{control_report}");
     let _ = std::fs::remove_dir_all(out);
 }

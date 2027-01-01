@@ -1009,11 +1009,12 @@ mod tests {
                 include_str!("../../../gb-rig/src/rings.rs"),
                 include_str!("../cmd.rs"),
                 include_str!("../connections.rs"),
+                include_str!("../deformations.rs"),
                 include_str!("../membranes.rs"),
                 include_str!("../pipeline.rs"),
                 include_str!("../reference.rs"),
             ],
-            "keep" | "kept" => &[include_str!("../keep.rs")],
+            "keep" | "kept" => &[include_str!("../keep.rs"), include_str!("../deformations.rs")],
             "motion audit" => &[
                 include_str!("../motion_audit.rs"),
                 include_str!("../pipeline.rs"),

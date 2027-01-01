@@ -150,6 +150,34 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     publish_build(res, out, base, textures)
 }
 
+/// Only measured misses of explicitly authored targets in the short reply.
+/// The complete measurements (including every passing row) remain in report.json.
+fn authored_misses(report: &Value) -> Vec<Value> {
+    gb_core::json::arr(&report["authoredContracts"], "violations").iter().filter_map(|v| {
+        let code = v["code"].as_str()?;
+        let detail = &v["detail"];
+        let compact = match code {
+            // Already displayed individually in missingClips and missedHolds.
+            "clip.required" | "hold.unreached" => return None,
+            "joint.motionContract" => {
+                let rows: Vec<_> = detail["clips"].as_object().into_iter().flatten()
+                    .flat_map(|(_, c)| gb_core::json::arr(c, "rows").iter())
+                    .filter(|r| r["blocking"] == true).collect();
+                let mut missed = json!({"rows": rows});
+                for key in ["reason", "sourceMismatchReason"] {
+                    if detail[key].is_string() { missed[key] = detail[key].clone(); }
+                }
+                missed
+            }
+            "connection.declared" => json!({
+                "name": detail["name"], "uid": detail["uid"], "faults": detail["faults"],
+            }),
+            _ => detail.clone(),
+        };
+        Some(json!({"code": code, "path": v["path"], "detail": compact}))
+    }).collect()
+}
+
 /// Validate structural file integrity before creating any output.
 fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool) -> Result<Value> {
     crate::validate::ensure_valid(&res.report["validation"])?;
@@ -170,7 +198,8 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     if let Some(v) = report["timings"].get("buildCache") { summary["buildCache"] = v.clone(); }
-    if let Some(v) = report.get("authoredContracts") { summary["authoredContracts"] = v.clone(); }
+    let misses = authored_misses(&report);
+    if !misses.is_empty() { summary["authoredMisses"] = json!(misses); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
     if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
@@ -212,6 +241,30 @@ fn malformed_export_is_refused_before_any_publication() {
     gb_core::file_access::create_dir_all(&out).unwrap();
     assert!(publish_build(res, &out, "bad", true).is_err());
     assert_eq!(gb_core::file_access::read_dir(&out).unwrap().count(), 0);
+}
+
+
+#[cfg(test)]
+#[test]
+fn short_reply_contains_only_measured_authored_misses() {
+    let report = json!({"authoredContracts":{"violations":[
+        {"code":"hold.unreached","path":"/motion/clips/a/ops","detail":{"reached":false}},
+        {"code":"clip.required","path":"/expectations/clips","detail":{"missing":"b"}},
+        {"code":"joint.motionContract","path":"/rig/constraints","detail":{"clips":{"a":{"rows":[
+            {"bone":"passing", "blocking":false,"maxExcess":0},
+            {"clip":"a","bone":"missed","blocking":true,"maxExcess":1.5,"tolerance":0.1}
+        ]}}}},
+        {"code":"connection.declared","path":"/parts/0/connect","detail":{
+            "name":"arm","uid":"arm","faults":[{"code":"attachment.detached","value":0.05}],
+            "lods":[{"passing":true}]}}
+    ]}});
+    let misses = authored_misses(&report);
+    assert_eq!(misses.len(), 2);
+    assert_eq!(misses[0]["detail"]["rows"], json!([{"clip":"a","bone":"missed","blocking":true,"maxExcess":1.5,"tolerance":0.1}]));
+    assert_eq!(misses[1]["detail"]["faults"], json!([{"code":"attachment.detached","value":0.05}]));
+    assert!(misses[1]["detail"].get("lods").is_none());
+    assert!(authored_misses(&json!({"authoredContracts":{"violations":[]}})).is_empty());
+    assert!(authored_misses(&json!({})).is_empty());
 }
 
 /// Bound the displayed rows from a broad contact measurement; the saved

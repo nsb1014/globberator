@@ -151,9 +151,21 @@ fn declared_deformation_rules_are_measured_in_scope_and_visible_on_export() {
     assert!(!measured[3]["samples"].is_null());
     let observed=p.build("observed",&[]);
     let report=p.report(&observed);
-    assert_eq!(rules(&report),measured);
-    assert!(report["authoredContracts"]["violations"].as_array().unwrap().iter()
-        .any(|v|v.to_string().contains("stretch")));
+    // Persisted JSON uses the public writer's normalization (integral floats
+    // print as integers). Compare every measured fact after that same numeric
+    // normalization, without relaxing the values or omitting any fields.
+    let native: Value = serde_json::from_str(&gb_tools::jsfmt::pretty(&json!(measured))).unwrap();
+    assert_eq!(&report["authoredContracts"]["deformations"]["rules"],&native);
+    let violations=report["authoredContracts"]["violations"].as_array().unwrap();
+    assert!(violations.iter().any(|v|v.to_string().contains("stretch")));
+    let misses:Vec<_>=violations.iter().filter(|v|v["code"]=="deformation.declared").cloned().collect();
+    assert!(!misses.is_empty());
+    let printed_misses:Vec<_>=observed["authoredMisses"].as_array().unwrap().iter()
+        .filter(|v|v["code"]=="deformation.declared").cloned().collect();
+    assert_eq!(printed_misses,misses,"the reply contains the raw declared deformation misses");
+    assert!(observed["authoredMisses"].as_array().unwrap().iter().all(|v|
+        v["code"]!="hold.unreached"&&v["code"]!="clip.required"));
+    assert!(observed.get("authoredContracts").is_none());
     let declared=r["expectations"]["deformations"].as_array_mut().unwrap();
     for rule in &mut declared[..2] {rule["limit"]=json!(100.0);}
     declared.push(json!({"clip":"sway","bone":"chest","kind":"compression","region":{"center":[0,0,0],"radius":50},"limit":0.99}));
@@ -163,6 +175,7 @@ fn declared_deformation_rules_are_measured_in_scope_and_visible_on_export() {
     assert_eq!(subset[4]["status"],"not tested");assert_eq!(subset[4]["reason"],"clip not built");
     assert!(subset[..4].iter().all(|r|r["status"]=="passed"));
     let both=p.build("both",&[]);assert!(rules(&p.report(&both)).iter().all(|r|r["status"]=="passed"));
+    assert!(both.get("authoredMisses").is_none(),"{both}");
     r["motion"]["include"]=json!(["nod"]);std::fs::write(&at,r.to_string()).unwrap();
     let included=p.build("include",&[]);
     assert_eq!(rules(&p.report(&included))[4]["reason"],"clip not built");

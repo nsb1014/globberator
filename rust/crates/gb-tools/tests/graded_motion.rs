@@ -1,6 +1,8 @@
 //! Blends must play in the actual GLB, not only agree in the planning report.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 mod common;
 use common::*;
 use gb_core::{Recipe,math::*};
@@ -67,7 +69,7 @@ fn actual_travel_and_action_variants_use_blended_clock() {
 
 #[test]
 fn compatible_support_landmarks_preserve_world_contact() {
-    let mut v=bodies::six_legs("Graded support control");
+    let mut v=authored_bodies::six_legs("Graded support control");
     v["clay"]["voxel"]=json!(0.025);
     v["scale"]=json!({"metersPerUnit":1.});
     let initial=Recipe::from_value(v.clone()).unwrap();
@@ -134,7 +136,7 @@ fn malformed_blend_fields_name_exact_path_and_discovery_points_to_fields() {
 
 #[test]
 fn rejects_same_support_events_in_different_order() {
-    let mut v=bodies::six_legs("Reordered support control");
+    let mut v=authored_bodies::six_legs("Reordered support control");
     v["clay"]["voxel"]=json!(0.025);
     v["scale"]=json!({"metersPerUnit":1.});
     let initial=Recipe::from_value(v.clone()).unwrap();

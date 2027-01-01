@@ -7,7 +7,7 @@ use gb_core::json as j;
 use gb_core::math::{len,sub};
 use gb_rig::Asset;
 use rayon::prelude::*;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 /// Spring follow-through is explicitly opted into with a `dynamics` object.
 /// Global tail/appendage parameters tune an opted-in chain, but do not enable it.
@@ -212,41 +212,10 @@ fn raw_clips(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&
     if asset.layout.spine.is_none(){return crate::core_body::record(asset,recipe,only);}
     let names=crate::dispatch::selected_names(recipe,only)?;
     if names.is_empty(){return Ok(vec![]);}
-    // Canonical heading is a procedural planning aid. Authored local
-    // tracks and typed inputs must keep their original rest-world frame;
-    // converting eased Euler keys would not preserve their physical curve.
-    fn authored<'a>(recipe:&'a gb_core::Recipe,name:&'a str)->bool{
-        let mut at=name;
-        for _ in 0..32{
-            let raw=&recipe.get("motion")["clips"][at];
-            if let Some(source)=crate::reuse::source(raw){at=source;continue;}
-            return raw.get("supportSchedule").is_none();
-        }
-        true
-    }
-    let (authored_names,procedural):(Vec<_>,Vec<_>)=names.iter().cloned().partition(|name|authored(recipe,name));
-    if !procedural.is_empty(){
-        if let Ok(Some(c))=crate::heading::canonical(asset,recipe){
-            if let Ok(turned)=table.turned_yaw(-c.yaw){
-                let mut clips=build_clips_facing_z(&c.asset,&c.recipe,Some(&procedural),&turned)?;
-                let restored=clips.iter_mut().try_for_each(|clip|c.restore(clip));
-                if restored.is_ok(){
-                    if !authored_names.is_empty(){
-                        let mut direct=build_clips_facing_z(asset,recipe,Some(&authored_names),&table)?;
-                        for clip in &mut direct{clip.report["headingPreservedForAuthoredMotion"]=json!(true);}
-                        clips.extend(direct);
-                    }
-                    let ordered=names.iter().map(|name|clips.iter().position(|c|&c.name==name)
-                        .map(|i|clips.remove(i)).ok_or_else(||anyhow::anyhow!("missing selected clip {name}"))).collect::<Result<Vec<_>>>()?;
-                    return Ok(ordered);
-                }
-            }
-        }
-    }
-    build_clips_facing_z(asset,recipe,Some(&names),&table)
+    build_authored_clips(asset,recipe,Some(&names),&table)
 }
 
-fn build_clips_facing_z(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&gb_rig::joint_limits::JointTable)->Result<Vec<Clip>>{
+fn build_authored_clips(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&gb_rig::joint_limits::JointTable)->Result<Vec<Clip>>{
     let (rig,selections)=crate::dispatch::select_with_table(asset,recipe,only,false,table)?;
     let fps = j::f_or(recipe.get("motion"), "fps", 30.0);
     let poser = Poser::new(asset);
@@ -256,26 +225,18 @@ fn build_clips_facing_z(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[Strin
     for selection in selections {
         let name = &selection.name;
         let mut told = vec![];
-        let mut report = selection.report;
+        let report = selection.report;
         let mut clip = if let Some(blend) = &selection.blend {
-            let a=build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),table)?.remove(0);
-            let b=build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),table)?.remove(0);
+            let a=build_authored_clips(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),table)?.remove(0);
+            let b=build_authored_clips(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),table)?.remove(0);
             crate::intent::require_baked_table(asset,table,&[a.clone(),b.clone()])?;
             blend.make(asset,name,[&a,&b],fps)?
         } else if let Some(copy) = &selection.copy {
             let own;
             let from = match clips.iter().find(|c| c.name == copy.of) {
                 Some(c) => c,
-                None => { own = build_clips_facing_z(asset,recipe,Some(std::slice::from_ref(&copy.of)),table)?.remove(0); &own }
+                None => { own = build_authored_clips(asset,recipe,Some(std::slice::from_ref(&copy.of)),table)?.remove(0); &own }
             };
-            // Plan uses nominal resolved duration. On actual baking, retime
-            // the exact exported source clock and speed instead.
-            let mut actual = from.report["dispatch"].clone();
-            copy.retime_support_schedule(asset,&mut actual,Some(from.duration),from.report["speed"].as_f64());
-            for k in ["supportSchedule","sourceSupportSchedule","supportTiming","stabilityCriterion","stabilityFroude","stabilityDynamicThreshold"] {
-                report.as_object_mut().unwrap().shift_remove(k);
-                if let Some(value)=actual.get(k).filter(|v|!v.is_null()) { report[k]=value.clone(); }
-            }
             let (c, notes) = copy.make(asset, name, from, fps)?;
             told = notes;
             c

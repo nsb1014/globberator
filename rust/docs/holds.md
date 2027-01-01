@@ -32,7 +32,7 @@ The finished clip's position is measured at saved keys and between them.
 If the grip reaches within the limit on saved frames but misses between them,
 higher `motion.fps` can reduce the interpolation error. Looping clips with a
 sliding hold save at least 65 keys (64 intervals), or more at higher fps.
-`firmAt` and `worstAt` are seconds even for phase-based ops. Weight <1,
+`firmAt` and `worstAt` are seconds. Weight <1,
 or ramps leaving no firm window, give `partialHolds` (unmeasured, no failure).
 At 30 fps (default), firm times between keys include the neighbouring key
 on either side; `firmKeys` lists actual seconds. Align boundaries to keys

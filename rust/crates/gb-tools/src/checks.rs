@@ -327,7 +327,7 @@ pub(crate) fn overlap_keys(bytes: &[u8], asset: &Asset, clips: &[Clip], recipe: 
         let legacy = clip_key(&dense,c);
         Ok(digest(&[ENGINE.as_bytes(), mesh.as_bytes(), actual.as_bytes(), legacy.as_bytes(),
             json!(intents).to_string().as_bytes(), json!(holds).to_string().as_bytes(),
-            authored["length"].to_string().as_bytes(), authored["supportSchedule"].to_string().as_bytes()]))
+            authored["length"].to_string().as_bytes()]))
     }).collect()
 }
 

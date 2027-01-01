@@ -31,7 +31,7 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
     let motion = recipe.get("motion");
     let mut names: Vec<_> = motion["clips"].as_object().into_iter().flatten().map(|c| c.0.clone()).collect();
     names.sort();
-    let (mut available, mut provisional, mut blocked) = (vec![], json!({}), json!({}));
+    let (mut available, mut blocked) = (vec![], json!({}));
     for name in names {
         let one = Some(std::slice::from_ref(&name));
         // One malformed declaration does not advertise any invented alternatives.
@@ -43,16 +43,13 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
         };
         match plan {
             Err(e) => blocked[&name] = json!(format!("{e:#}")),
-            Ok(p) if p["diagnostics"].as_array().into_iter().flatten().any(|d| d["code"] == "motion.infeasible") => {
-                provisional[&name] = json!("Support schedule is infeasible. Inspect motion plan.");
-            }
             Ok(_) => available.push(json!(name)),
         }
     }
     Ok(json!({
-        "available": available, "provisional": provisional, "blocked": blocked,
-        "verification": {"state":"notBaked","scope":"Declared clips and structural planner routes, not verified joint ranges or playback. An available/provisional clip may need explicit joint intent or target adjustments."},
-        "next": "Author a named motion.clips entry using tracks, ops, explicit supportSchedule or a declared copy or blend. Select declared names with motion.include or --clips. rig resolve shows joint intent; motion plan explains the route. See motion-controls."
+        "available": available, "provisional": json!({}), "blocked": blocked,
+        "verification": {"state":"notBaked","scope":"Declared clips and structural planner routes, not verified joint ranges or playback. An available clip may need explicit joint intent or target adjustments."},
+        "next": "Author a named motion.clips entry using tracks, ops (including holds), explicit rootMotion or a declared copy or blend. Select declared names with motion.include or --clips. rig resolve shows joint intent; motion plan explains the route. See motion-controls."
     }))
 }
 

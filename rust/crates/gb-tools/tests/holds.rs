@@ -1021,16 +1021,11 @@ fn independent_foot_holds_keep_each_firm_repair() {
         "fore_paw_L","guide",Some([0.00025,5.]));
     separated_hold_control(r.clone(),&[[0.1,1.],[1.,1.9]],0.1,false,
         "fore_paw_L","guide",None);
+    // The former phase-based support underlay is now an explicitly displaced
+    // two-second loop. Preserve the same helper track and firm windows in seconds.
     let clip=&mut r["motion"]["clips"]["grip"];
-    let mut tracks=clip.as_object_mut().unwrap().shift_remove("tracks").unwrap();
-    for rows in tracks.as_object_mut().unwrap().values_mut() {
-        for row in rows.as_array_mut().unwrap() {row[0]=json!(row[0].as_f64().unwrap()/2.);}
-    }
-    for key in ["length","from","loop"] {clip.as_object_mut().unwrap().shift_remove(key);}
-    clip["overlay"]=tracks;
-    clip["supportSchedule"]=json!({"groups":[["fore_L"],["hind_R"],["fore_R"],["hind_L"]],
-        "touchdownPhases":[0.,0.25,0.5,0.75],"duty":0.75,"period":2.,"stride":0.14,"footRoll":0.});
-    separated_hold_control(r,&[[0.05,0.45],[0.55,0.95]],0.05,true,
+    clip["rootMotion"]=json!([[0,0,0,0,0],[2,0,0,0.14,0]]);
+    separated_hold_control(r,&[[0.1,0.9],[1.1,1.9]],0.1,false,
         "fore_paw_L","guide",None);
 }
 
@@ -1191,7 +1186,7 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     // centimetres, far beyond the measured tolerance.
     let journey_recipe=Recipe::from_value(r.clone()).unwrap();
     let journey_asset=gb_rig::assemble(&journey_recipe,&Default::default()).unwrap();
-    let journey=gb_motion::quadruped::build_clips(&journey_asset,&journey_recipe,None).unwrap();
+    let journey=gb_motion::bake::build_clips(&journey_asset,&journey_recipe,None).unwrap();
     let keys:Vec<Value>=(0..=60).map(|i|{
         let t=i as f64/30.;
         let (q,p)=gb_motion::loose::authored_root_at(&journey[0],t).unwrap();
@@ -1214,7 +1209,7 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     let perch=&scene["grip"].objects["perch"];
     let parsed=Recipe::from_value(r.clone()).unwrap();
     let asset=gb_rig::assemble(&parsed,&Default::default()).unwrap();
-    let raw=gb_motion::quadruped::build_clips(&asset,&parsed,None).unwrap();
+    let raw=gb_motion::bake::build_clips(&asset,&parsed,None).unwrap();
     let local_clip=&raw[0];
     let result=build(r.clone()).unwrap();
     assert_eq!(result.glb.glb.json["meshes"].as_array().unwrap().len(),3);

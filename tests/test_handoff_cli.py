@@ -108,7 +108,7 @@ class HandoffCliTests(unittest.TestCase):
     def test_delivery_forwards_only_dense_pose_and_geometry_inputs(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             root = Path(tmp)
-            options = ["--no-anim", "--dense", "--root-motion", "--voxel", "0.012",
+            options = ["--no-anim", "--dense", "--voxel", "0.012",
                        "--smoothing", "3", "--clips", "walk", "--lods", "4000,2000",
                        "--texture", "512", "--ao-rays", "8", "--sculpt", "off"]
             delivery, manifest = self.delivery(root / "kept", options)
@@ -123,7 +123,7 @@ class HandoffCliTests(unittest.TestCase):
                     patch.object(handoff_cli.glb_import, "import_glb", return_value={"blend": "test.blend"}) as importing:
                 run.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(summary))
                 self.assertEqual(handoff_cli.main(["handoff", "--delivery", str(delivery), "--out", str(out)]), 0)
-                kept = ["--no-anim", "--root-motion", "--voxel", "0.012", "--smoothing", "3",
+                kept = ["--no-anim", "--voxel", "0.012", "--smoothing", "3",
                         "--clips", "walk", "--sculpt", "off"]
                 run.assert_called_once_with([binary, "build", out / "recipe.json", "--dense", "--name",
                                              "creature", "--out", out / "dense", *kept],
@@ -145,8 +145,9 @@ class HandoffCliTests(unittest.TestCase):
             ("unknown", lambda m, d: m.update(options=["--surprise"]), "Unknown delivery option"),
             ("output override", lambda m, d: m.update(options=["--out", "other"]), "Unknown delivery option"),
             ("name override", lambda m, d: m.update(options=["--name", "other"]), "Unknown delivery option"),
-            ("extra flag", lambda m, d: m.update(options=["--root-motion", "true"]), "Unknown delivery option"),
-            ("missing value", lambda m, d: m.update(options=["--clips", "--root-motion"]), "Missing delivery option"),
+            ("extra flag", lambda m, d: m.update(options=["--no-anim", "true"]), "Unknown delivery option"),
+            ("retired root motion", lambda m, d: m.update(options=["--root-motion"]), "author explicit motion.clips.NAME.rootMotion and create a new kept delivery"),
+            ("missing value", lambda m, d: m.update(options=["--clips", "--no-anim"]), "Missing delivery option"),
             ("invalid ignored value", lambda m, d: m.update(options=["--lods", "wrong"]), "Invalid delivery option value"),
             ("invalid forwarded value", lambda m, d: m.update(options=["--voxel", "NaN"]), "Invalid delivery option value"),
             ("duplicate", lambda m, d: m.update(options=["--voxel", "0.1", "--voxel", "0.2"]), "Repeated delivery option"),

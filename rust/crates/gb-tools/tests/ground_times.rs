@@ -2,6 +2,8 @@
 //! `check` makes of one that never says.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use gb_core::Recipe;
 use serde_json::{json, Value};
 
@@ -78,7 +80,7 @@ fn a_copy_is_on_the_ground_when_its_source_is() {
 #[test]
 fn only_a_plant_says_it_stands_on_the_ground() {
     let said = |ops: Value, ground: Value, lift: f64| -> anyhow::Result<Value> {
-        let mut r = bodies::six_legs("Six");
+        let mut r = authored_bodies::six_legs("Six");
         r["clay"]["voxel"] = json!(0.03);
         // Author the actual fore support at the measured floor. A rest
         // clip does not inherit a crouch or silently settle its feet.
@@ -128,7 +130,7 @@ fn mistakes_are_named() {
 /// foot surfaces measured, inside that time.
 #[test]
 fn a_short_time_on_the_ground_keeps_its_contact_report() {
-    let mut r = bodies::six_legs("Six");
+    let mut r = authored_bodies::six_legs("Six");
     r["clay"]["voxel"] = json!(0.03);
     r["motion"]["include"] = json!(["act"]);
     r["motion"]["clips"] = json!({"act": {"from":"rest","length": 2, "ground": [[0.803, 0.809]], "tracks": {"head_pitch": [[0, 0], [1, 5], [2, 0]]}}});

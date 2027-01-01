@@ -2,6 +2,8 @@
 mod common;
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use common::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -177,7 +179,7 @@ fn floor_findings_localize_both_feet_without_changing_global_runs() {
 #[test]
 fn midpoint_rows_do_not_create_crossings_at_already_failed_keys() {
     // Same known authored kick as the existing motion_v7 audit regression.
-    let mut r=bodies::six_legs("Floor midpoint control");
+    let mut r=authored_bodies::six_legs("Floor midpoint control");
     for limb in r["limbs"].as_array_mut().unwrap().iter_mut().filter(|l|l["uid"]!="tail") {
         let spans:Vec<gb_core::math::V3>=serde_json::from_value(limb["segments"].clone()).unwrap();
         limb["articulation"]["joints"]=json!(spans.windows(2).map(|w| {

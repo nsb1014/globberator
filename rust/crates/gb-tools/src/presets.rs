@@ -89,10 +89,7 @@ fn remap(target: &mut Value, names: &Value) {
 }
 
 fn remap_clip(clip: &mut Value, names: &Value) -> Result<()> {
-    for group in clip.pointer_mut("/supportSchedule/groups").and_then(Value::as_array_mut).into_iter().flatten() {
-        for limb in group.as_array_mut().into_iter().flatten() { remap(limb, names); }
-    }
-    for path in ["/tracks", "/overlay", "/drift"] {
+    for path in ["/tracks", "/drift"] {
         let Some(map) = clip.pointer_mut(path) else {
             continue;
         };
@@ -306,12 +303,11 @@ mod tests {
 
     #[test]
     fn clip_remapping_preserves_channels_and_detects_collisions() -> Result<()> {
-        let mut clip = json!({"supportSchedule":{"groups":[["leg"]]},
-            "overlay":{"leg.swivel":[],"bone:shoulder.rotation":{"chain":["elbow"]}}});
+        let mut clip = json!({"tracks":{"leg.swivel":[[0,0]],"bone:shoulder.rotation":{"chain":["elbow"]}}});
         remap_clip(&mut clip, &json!({"leg":"fore","shoulder":"a","elbow":"b"}))?;
-        assert_eq!(clip["supportSchedule"]["groups"], json!([["fore"]]));
-        assert_eq!(clip["overlay"]["bone:a.rotation"]["chain"], json!(["b"]));
-        clip["overlay"]["hind.swivel"] = json!([]);
+        assert_eq!(clip["tracks"]["fore.swivel"], json!([[0,0]]));
+        assert_eq!(clip["tracks"]["bone:a.rotation"]["chain"], json!(["b"]));
+        clip["tracks"]["hind.swivel"] = json!([]);
         assert!(remap_clip(&mut clip, &json!({"hind":"fore"})).is_err());
         Ok(())
     }

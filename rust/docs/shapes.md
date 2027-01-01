@@ -61,7 +61,7 @@ Stretch shapes move skin and downstream joint translations, not bone scales. Imp
 ## Folds that come with a bend
 
 Skin bunches on the inside of a bend. Give the shape a `follow`, and it comes on as the joint
-turns, in every clip that turns it: tracks, drivers, explicit support schedules, springs and holds alike.
+turns, in every clip that turns it: tracks, drivers, springs and holds alike.
 
 ```json
 "shapes": {
@@ -102,7 +102,7 @@ Separate effort from the bend so tension can persist at a straight joint, rather
 
 ## Move it
 
-- `"shape:NAME": [[t, value], ...]` works in a clip's `tracks` or `overlay`, and as a move in a
+- `"shape:NAME": [[t, value], ...]` works in a clip's `tracks`, and as a move in a
   [driver](drivers.md). One driver can open a jaw and fill a pouch together.
 - Everything that moves a shape adds up, held between 0 and 1. Shapes that are on together
   add their movements.

@@ -24,8 +24,8 @@ impl Blend {
         }
         for source in &sources {
             let raw = &recipe.get("motion")["clips"][source];
-            ensure!(raw.is_object() && ["blend","copy","supportSchedule"].iter().all(|k| raw.get(k).is_none()),
-                "{at}.blend: {source:?} must be a directly authored rest clip, not another blend, copy or supportSchedule");
+            ensure!(raw.is_object() && ["blend","copy"].iter().all(|k| raw.get(k).is_none()),
+                "{at}.blend: {source:?} must be a directly authored rest clip, not another blend or copy");
             ensure!(!gb_core::json::arr(recipe.get("motion"),"corrections").iter().any(|r|r["clip"]==source.as_str()),
                 "{at}.blend: {source:?} has clip corrections; incorporate them in its authored tracks before blending");
             // Typed plant/release marks are useful here. Solved anchors and
@@ -81,7 +81,7 @@ impl Blend {
         let d=[a.duration,b.duration];
         ensure!(a.report["loop"]==b.report["loop"], "{at}: loop and one-shot endpoints differ; author a transition clip");
         for c in clips {
-            ensure!(c.report["holds"].as_array().is_none_or(|x|x.is_empty()) && c.glides.is_empty() && c.settle_pressure.is_empty() &&
+            ensure!(c.report["holds"].as_array().is_none_or(|x|x.is_empty()) && c.report["sourceSceneHolds"].is_null() && c.glides.is_empty() && c.settle_pressure.is_empty() &&
                 c.report["secondary"].as_array().is_none_or(|x|x.is_empty()) && c.report["missingIkRotationRequests"].is_null(),
                 "{at}: source {} uses solved holds, glides, settle pressure or secondary motion; blend direct motion before authoring those corrections",c.name);
         }

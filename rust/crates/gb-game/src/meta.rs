@@ -25,22 +25,6 @@ pub fn scale_asset(asset: &mut Asset, clips: &mut [Clip], s: f64) {
     asset.ground *= s;
 }
 
-/// Root-motion variant: the root joint travels at `speed` along the clip's
-/// heading, `heading_deg` from +Z toward +X (0 for a trunk facing +Z).
-pub fn with_root_motion(clip: &Clip, speed: f64, heading_deg: f64) -> Clip {
-    let (s, c) = heading_deg.to_radians().sin_cos();
-    let mut out = clip.clone();
-    out.tracks.retain(|t| t.bone != 0 || !matches!(t.channel, Channel::Translation(_)));
-    let n = clip.times.len();
-    let end = clip.times[n - 1] as f64;
-    let vals: Vec<[f32; 3]> = clip.times.iter().map(|&t| {
-        let d = speed * t as f64 * clip.duration / end.max(1e-12);
-        [(d * s) as f32, 0.0, (d * c) as f32]
-    }).collect();
-    out.tracks.push(Track { bone: 0, channel: Channel::Translation(vals) });
-    out
-}
-
 /// Bake the explicit recipe-space journey once, after local track scaling.
 /// The same travel rows place the root for scene-space holds in the recorder.
 pub fn with_authored_root_motion(clip: &Clip, s: f64) -> Result<Clip> {

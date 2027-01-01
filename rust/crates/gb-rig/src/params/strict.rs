@@ -36,35 +36,6 @@ fn collect_fields(out: &mut Vec<NestedUnknown>, v: &Value, path: &str, keys: &[&
     }
 }
 
-fn collect_style(out: &mut Vec<NestedUnknown>, v: &Value, path: &str) {
-    collect_fields(
-        out,
-        v,
-        path,
-        &[
-            "stride",
-            "lift",
-            "frequency",
-            "bob",
-            "settle",
-            "footRoll",
-            "wholeBody",
-            "speed",
-            "duty",
-            "offsets",
-        ],
-    );
-    collect_fields(out, &v["duty"], &format!("{path}/duty"), &["walk", "run"]);
-    for (name, phase) in v["offsets"].as_object().into_iter().flatten() {
-        collect_fields(
-            out,
-            phase,
-            &format!("{path}/offsets/{}", pointer(name)),
-            &["walk", "run"],
-        );
-    }
-}
-
 /// What a hanging chain takes, wherever it is written.
 const DYNAMICS: [&str; 7] = ["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"];
 
@@ -77,18 +48,14 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             "fps",
             "include",
             "clips",
-            "style",
             "drivers",
             "massCenter",
-            "walkSpeed",
-            "wholeBody",
             "trunkFlexibility",
             "touches",
             "corrections",
             "dynamics",
         ],
     );
-    collect_style(out, &v["style"], "/motion/style");
     collect_fields(out, &v["dynamics"], "/motion/dynamics", &["tail", "appendage"]);
     for k in ["tail", "appendage"] {
         collect_fields(
@@ -104,12 +71,9 @@ fn collect_motion(out: &mut Vec<NestedUnknown>, v: &Value) {
             out,
             clip,
             &p,
-            &["drift","tracks","from","rootMotion","loop","length","style","ground","ops","copy","mirror","speed","timing",
-                "supportSchedule","overlay","blend","weight","phasePairs","scene"],
+            &["drift","tracks","from","rootMotion","loop","length","ground","ops","copy","mirror","speed","timing",
+                "blend","weight","phasePairs","scene"],
         );
-        collect_style(out, &clip["style"], &format!("{p}/style"));
-        collect_fields(out, &clip["supportSchedule"], &format!("{p}/supportSchedule"),
-            &["groups","touchdownPhases","duty","frequencyHz","period","stride","footRoll","aerial"]);
 
     }
 }

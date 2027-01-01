@@ -35,6 +35,31 @@ fn describe_field_is_exact_short_and_discoverable() {
     for p in ["motion.clips.ops.hold.at","motion.clips.ops.plant.at","motion.clips.ops.release.at"] {
         assert!(error.contains(p),"{error}");
     }
+    for (written, canonical) in [
+        ("motion.clips.walk.rootMotion", "motion.clips.rootMotion"),
+        ("motion.clips.length.rootMotion", "motion.clips.rootMotion"),
+        ("motion.clips.copy.rootMotion", "motion.clips.rootMotion"),
+        ("motion.clips.copy.speed", "motion.clips.copy.speed"),
+        ("/motion/clips/a/scene/objects/rock/keys/0/time", "motion.clips.scene.objects.keys.time"),
+        ("motion.clips.walk.tracks.bone:core.rotation", "motion.clips.tracks.bone:NAME.rotation"),
+    ] {
+        let o=run(&["describe","--field",written]);
+        assert!(o.status.success(),"{written}: {}",String::from_utf8_lossy(&o.stderr));
+        let fact:Value=serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(fact["field"],canonical);
+    }
+    for (written, hint) in [
+        ("hold.at","motion.clips.ops.hold.at"),
+        ("motion.clips.rootMoton","motion.clips.rootMotion"),
+        ("motion.clips.sway.ops[0].limb","motion.clips.ops.KIND.limb"),
+    ] {
+        let o=run(&["describe","--field",written]);
+        assert!(!o.status.success(),"{written}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains(hint),"{written}: {}",String::from_utf8_lossy(&o.stderr));
+    }
+    let unrelated=run(&["describe","--field","limbs.radii"]);
+    assert!(!unrelated.status.success());
+    assert!(!String::from_utf8_lossy(&unrelated.stderr).contains("; try "));
     for args in [
         vec!["describe","missing.json","--field",leaf],
         vec!["describe","--field",leaf,"--part","prims"],
@@ -89,6 +114,13 @@ fn field_mcp_matches_cli_and_refuses_mixed_modes_before_path_checks() {
     let mixed=call(3,json!({"field":leaf,"recipe":"../not-authorized.json"}));
     assert_eq!(mixed["isError"],true);
     assert!(mixed["content"][0]["text"].as_str().unwrap().contains("--field PATH on its own"),"{mixed}");
+    let concrete=call(4,json!({"field":"/motion/clips/a/rootMotion"}));
+    assert_eq!(concrete["isError"],false,"{concrete}");
+    let value:Value=serde_json::from_str(concrete["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(value,expected);
+    let indexed=call(5,json!({"field":"motion.clips.sway.ops[0].limb"}));
+    assert_eq!(indexed["isError"],true);
+    assert!(indexed["content"][0]["text"].as_str().unwrap().contains("motion.clips.ops.KIND.limb"),"{indexed}");
     drop(call);
     drop(input); child.kill().ok(); child.wait().unwrap();
 }

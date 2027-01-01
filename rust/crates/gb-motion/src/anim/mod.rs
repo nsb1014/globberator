@@ -27,5 +27,6 @@ pub use rig::AnimRig;
 pub(crate) fn field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
     let mut groups=ops::field_groups();
     groups.extend(track_fields::groups());
+    groups.extend(drift::field_groups());
     groups
 }

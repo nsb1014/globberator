@@ -8,7 +8,7 @@
 use crate::contact::Contact;
 use crate::pose::Poser;
 use crate::skinning::posed_point;
-use gb_core::{json as j, math::*};
+use gb_core::{json as j, math::*, DYNAMICS_FIELDS};
 use serde_json::{json, Value};
 use std::f64::consts::TAU;
 
@@ -35,10 +35,11 @@ impl DynParams {
     pub fn appendage() -> Self { DynParams { freq: 3.5, damping: 0.5, inertia: 0.8, drag: 0.4, stiffen: 1.0, max_deg: 15.0, gravity: 0.0 } }
     /// Defaults overridden by a recipe object ({freq, damping, inertia, drag, stiffen, maxDeg, gravity}).
     pub fn from(base: DynParams, v: &Value) -> Self {
+        let [freq, damping, inertia, drag, stiffen, max_deg, gravity] = DYNAMICS_FIELDS.map(|f| f.key);
         DynParams {
-            freq: j::f(v, "freq", base.freq).max(0.05), damping: j::f(v, "damping", base.damping).max(0.0),
-            inertia: j::f(v, "inertia", base.inertia), drag: j::f(v, "drag", base.drag).max(0.0),
-            stiffen: j::f(v, "stiffen", base.stiffen).max(0.0), max_deg: j::f(v, "maxDeg", base.max_deg), gravity: j::f(v, "gravity", base.gravity),
+            freq: j::f(v, freq, base.freq).max(0.05), damping: j::f(v, damping, base.damping).max(0.0),
+            inertia: j::f(v, inertia, base.inertia), drag: j::f(v, drag, base.drag).max(0.0),
+            stiffen: j::f(v, stiffen, base.stiffen).max(0.0), max_deg: j::f(v, max_deg, base.max_deg), gravity: j::f(v, gravity, base.gravity),
         }
     }
     pub fn to_json(&self) -> Value {
@@ -225,4 +226,40 @@ pub fn simulate_frames(poser: &Poser, quats: &mut [Vec<Quat>], trans: &[Vec<V3>]
         peaks.push(Swing { chain: ch.name.clone(), peak, inside });
     }
     peaks
+}
+
+#[cfg(test)]
+mod field_fact_tests {
+    use super::*;
+
+    #[test]
+    fn shared_spring_facts_match_reading_defaults_and_overrides() {
+        let tail = json!({"freq":1.2,"damping":0.75,"inertia":0.6,"drag":1.0,"stiffen":1.0,"maxDeg":10.0,"gravity":0.0});
+        let appendage = json!({"freq":3.5,"damping":0.5,"inertia":0.8,"drag":0.4,"stiffen":1.0,"maxDeg":15.0,"gravity":0.0});
+        assert_eq!(DynParams::tail().to_json(), tail);
+        assert_eq!(DynParams::appendage().to_json(), appendage);
+        for base in [DynParams::tail(), DynParams::appendage()] {
+            let examples = Value::Object(DYNAMICS_FIELDS.iter().map(|f| (
+                f.key.to_owned(), serde_json::from_str::<Value>(f.example.unwrap()).unwrap()
+            )).collect());
+            let read = DynParams::from(base.clone(), &examples).to_json();
+            for f in DYNAMICS_FIELDS {
+                assert_eq!(read[f.key].as_f64(), examples[f.key].as_f64(), "{}", f.key);
+            }
+            let global = DynParams::from(base.clone(), &json!({"freq":8.0,"drag":2.0}));
+            let local = DynParams::from(global, &json!({"drag":0.1})).to_json();
+            assert_eq!(local["freq"], json!(8.0));
+            assert_eq!(local["drag"], json!(0.1));
+            assert_eq!(local["maxDeg"], base.to_json()["maxDeg"]);
+            for disabled in [Value::Null, json!(false), json!({})] {
+                assert_eq!(DynParams::from(base.clone(), &disabled).to_json(), base.to_json());
+            }
+        }
+        let actual = DynParams::from(DynParams::tail(), &json!({
+            "freq":-1.0, "damping":-2.0, "inertia":-3.0, "drag":-4.0,
+            "stiffen":-5.0, "maxDeg":-6.0, "gravity":-7.0
+        })).to_json();
+        assert_eq!(actual, json!({"freq":0.05,"damping":0.0,"inertia":-3.0,
+            "drag":0.0,"stiffen":0.0,"maxDeg":-6.0,"gravity":-7.0}));
+    }
 }

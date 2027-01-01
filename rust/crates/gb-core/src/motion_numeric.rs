@@ -3,9 +3,21 @@
 //! ranges and rig applicability; this pass does not bake or alter a motion.
 use crate::{diagnostic::{pointer, Diagnostic}, numeric::{self, Kind}};
 use serde_json::Value;
+use crate::field_fact::FieldFact;
 
-// These are numeric leaves only, not a second grammar/unknown-key table.
-const DYNAMICS: &[&str] = &["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"];
+/// The same seven spring parameters for global defaults and local overrides.
+/// Numeric validation, nested-key validation and the spring reader share these names.
+pub const DYNAMICS_FIELDS: [FieldFact; 7] = [
+    FieldFact::with_example("freq", "Natural frequency in Hz at the tip simulated bone. Tail default 1.2, appendage 3.5. Values below 0.05 clamp to 0.05.", "2"),
+    FieldFact::with_example("damping", "Dimensionless damping ratio; 1 is critical damping. Tail default 0.75, appendage 0.5. Negative values clamp to 0.", "0.6"),
+    FieldFact::with_example("inertia", "Dimensionless multiplier of joint acceleration in the opposite direction; 1 uses the full acceleration. Tail default 0.6, appendage 0.8. No clamp.", "0.7"),
+    FieldFact::with_example("drag", "Drag coefficient per second against velocity in world space. Tail default 1, appendage 0.4. Negative values clamp to 0.", "0.5"),
+    FieldFact::with_example("stiffen", "Dimensionless root stiffness increase: root frequency = freq*(1+stiffen), falling linearly to freq at the tip; a single simulated bone uses freq. Default 1 for both. Negative values clamp to 0.", "0.5"),
+    FieldFact::with_example("maxDeg", "Angular deviation cap in degrees from the authored pose. Tail default 10, appendage 15. Passed directly to the cap; parser does not clamp its lower bound.", "12"),
+    FieldFact::with_example("gravity", "Signed constant downward (-Y) acceleration in recipe units per second squared; negative acts upward. Default 0 for both. No clamp.", "0.2"),
+];
+
+// The remaining numeric leaves are not a second grammar/unknown-key table.
 const OP_COMMON: &[&str] = &["start", "end", "ramp", "weight", "priority"];
 
 fn field(v: &Value, id: &str, path: &str, key: &str, kind: Kind) -> Result<(), Diagnostic> { numeric::field(v, id, path, key, kind) }
@@ -181,7 +193,7 @@ pub(crate) fn validate(recipe: &Value, id: &str) -> Result<(), Diagnostic> {
     }
     numeric::numbers(motion, id, "/motion", &["fps"])?;
     list(motion, id, "/motion", "massCenter")?;
-    for key in ["tail", "appendage"] { numeric::numbers(&motion["dynamics"][key], id, &format!("/motion/dynamics/{key}"), DYNAMICS)?; }
+    for key in ["tail", "appendage"] { numeric::numbers(&motion["dynamics"][key], id, &format!("/motion/dynamics/{key}"), &DYNAMICS_FIELDS.map(|f| f.key))?; }
     for (name, spec) in motion["clips"].as_object().into_iter().flatten() { clip(spec, name, &format!("/motion/clips/{}", pointer(name)))?; }
     drivers(&motion["drivers"], id, "/motion/drivers")?;
     for (i, corr) in motion["corrections"].as_array().into_iter().flatten().enumerate() {
@@ -195,13 +207,13 @@ pub(crate) fn validate(recipe: &Value, id: &str) -> Result<(), Diagnostic> {
     for (i, limb) in recipe["limbs"].as_array().into_iter().flatten().enumerate() {
         let id = limb["uid"].as_str().unwrap_or(id);
         let p = format!("/limbs/{i}");
-        numeric::numbers(&limb["dynamics"], id, &format!("{p}/dynamics"), DYNAMICS)?;
+        numeric::numbers(&limb["dynamics"], id, &format!("{p}/dynamics"), &DYNAMICS_FIELDS.map(|f| f.key))?;
         articulation(limb, id, &p)?;
     }
     for (i, part) in recipe["parts"].as_array().into_iter().flatten().enumerate() {
         if part["part"] == "prims" {
             let id = part["uid"].as_str().unwrap_or(id);
-            numeric::numbers(&part["params"]["dynamics"], id, &format!("/parts/{i}/params/dynamics"), DYNAMICS)?;
+            numeric::numbers(&part["params"]["dynamics"], id, &format!("/parts/{i}/params/dynamics"), &DYNAMICS_FIELDS.map(|f| f.key))?;
         }
     }
     Ok(())

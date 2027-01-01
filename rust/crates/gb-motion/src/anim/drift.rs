@@ -5,10 +5,73 @@
 use super::m3::smooth;
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::json as j;
+use gb_core::field_fact::{FieldFact, FieldGroup};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 
-const FIELDS: [&str; 4] = ["by", "every", "seed", "chain"];
+// One shared grammar for the drift object, with value shape resolved by
+// channel. Key validation below uses the same names as these facts.
+const BY_SCALAR: FieldFact = FieldFact::with_example("by",
+    "Required finite number (or one-element array) in the track's value units; signed amplitude about zero. All-zero amplitude leaves the original track unchanged.", "0.05");
+const BY_VECTOR: FieldFact = FieldFact::with_example("by",
+    "Required finite [x,y,z] amplitudes in the track's own units (degrees, recipe units or limb lengths); each wanders about zero. All-zero vector leaves the original track unchanged.", "[2,3,1]");
+const BY_WEIGHT: FieldFact = FieldFact::with_example("by",
+    "Required finite number (or one-element array), unitless. For nonnegative by, drift ranges from 0 to by; with existing plain keys the sum caps at 1. Shape/driver results must still be 0..1; hand weight is clamped at use. Zero leaves keys unchanged.", "0.1");
+const EVERY: FieldFact = FieldFact::with_example("every",
+    "Required positive seconds, at most half the clip length (+1e-9). At least 8*length/steps, where steps=ceil(120*length) clamped to 24..20000. Number of wander cells is max(2, round(length/every)).", "0.2");
+const SEED: FieldFact = FieldFact::new("seed",
+    "Unsigned whole number (u64), default 0. Combined with clip and track names to make the same wander on repeat builds.");
+const CHAIN: FieldFact = FieldFact::with_example("chain",
+    "Optional array of exact bone names, same channel for each. Repeats related wander with a 0.2-cell delay per successive entry, not a direct-child constraint. All generated tracks must be valid for their bones.", r#"["tail_1","tail_2"]"#);
+const FIELDS: &[FieldFact] = &[BY_SCALAR, EVERY, SEED, CHAIN];
+const SCALAR: &[FieldFact] = &[BY_SCALAR, EVERY, SEED];
+const VECTOR: &[FieldFact] = &[BY_VECTOR, EVERY, SEED];
+const WEIGHT: &[FieldFact] = &[BY_WEIGHT, EVERY, SEED];
+const BONE_VECTOR: &[FieldFact] = &[BY_VECTOR, EVERY, SEED, CHAIN];
+
+// The selector and its exact registered parent share a declaration, rather
+// than a second path list. The test compares selectors with track readers.
+macro_rules! drift_facts {
+    ($(($key:literal, $fact:literal, $fields:ident)),+ $(,)?) => {
+        const TRACKS: &[FieldFact] = &[$(FieldFact::new($key, $fact)),+];
+        pub(super) fn field_groups() -> Vec<FieldGroup> {
+            vec![FieldGroup::new("motion.clips.drift", TRACKS),
+                $(FieldGroup::new(concat!("motion.clips.drift.", $key), $fields)),+]
+        }
+    };
+}
+drift_facts![
+    ("body_pitch", "Wander added to hub pitch, degrees.", SCALAR),
+    ("body_roll", "Wander added to hub roll, degrees.", SCALAR),
+    ("body_lift", "Wander added to body_lift, unitless factor of max(leg length,body height).", SCALAR),
+    ("spine_arch", "Wander added to total spine arch, degrees.", SCALAR),
+    ("spine_bend", "Wander added to total spine bend, degrees.", SCALAR),
+    ("spine_twist", "Wander added to total spine twist, degrees.", SCALAR),
+    ("tail_lift", "Wander added to tail lift, degrees.", SCALAR),
+    ("crouch", "Wander added to crouch, unitless factor of max(leg length,body height).", SCALAR),
+    ("jump", "Wander added to jump, unitless factor of max(0.6*leg length,0.8*body height).", SCALAR),
+    ("head_pitch", "Wander added to head pitch, degrees.", SCALAR),
+    ("head_yaw", "Wander added to head yaw, degrees.", SCALAR),
+    ("head_tilt", "Wander added to head tilt, degrees.", SCALAR),
+    ("mouth", "Wander added to jaw hinge multiplier.", SCALAR),
+    ("arms_up", "Wander added to raised arm endpoint blend.", SCALAR),
+    ("reach", "Wander added to extended arm endpoint blend.", SCALAR),
+    ("grasp", "Wander added to grip-role hinge multiplier.", SCALAR),
+    ("finger_curl", "Wander added to digit-role hinge multiplier.", SCALAR),
+    ("hand_to_mouth", "Wander added to first arm endpoint blend toward mouth.", SCALAR),
+    ("LIMB.hand", "Vector wander added to a hand target in whole limb lengths from limb root, parent's axes; non-leg limbs.", VECTOR),
+    ("LIMB.weight", "Unitless wander added to a hand target's blend; requires a hand track, non-leg limbs.", WEIGHT),
+    ("LIMB.swivel", "Wander added to swivel, degrees; at least 3 joints, including legs.", SCALAR),
+    ("LIMB.hand_pitch", "Wander added to terminal pitch, degrees; non-leg limbs.", SCALAR),
+    ("LIMB.hand_yaw", "Wander added to terminal yaw, degrees; non-leg limbs.", SCALAR),
+    ("LIMB.hand_roll", "Wander added to terminal roll, degrees; non-leg limbs.", SCALAR),
+    ("bone:NAME.rotation", "Vector wander added to local Euler XYZ degrees; existing plain rows only, no track-object interpolation.", BONE_VECTOR),
+    ("bone:NAME.translation", "Vector wander added to parent-local recipe-unit offsets; existing plain rows only.", BONE_VECTOR),
+    ("bone:NAME.slide", "Scalar wander along the declared slide axis in recipe units; resulting keys must be within its range.", FIELDS),
+    ("bone:NAME.glide", "Scalar wander over along direction only, in recipe units; no across value. Existing glide rows must have [seconds,along] width.", FIELDS),
+    ("shape:NAME", "Unitless wander of shape weight; output keys must be in 0..1. Existing plain rows only.", WEIGHT),
+    ("driver:NAME", "Unitless wander of driver value; output keys must be in 0..1.", WEIGHT),
+];
 /// Keys a second. Dense, as a track eases to a stop at every key.
 const RATE: f64 = 120.0;
 
@@ -82,7 +145,7 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
     let tracks = out[field].as_object_mut().unwrap();
     for (name, d) in all {
         let at = || format!("{root}.{name}");
-        for k in d.as_object().with_context(|| format!("{}: expected {{by, every, seed, chain}}", at()))?.keys() { ensure!(FIELDS.contains(&k.as_str()), "{}: unknown field {k:?} (valid: {})", at(), FIELDS.join(", ")); }
+        for k in d.as_object().with_context(|| format!("{}: expected {{by, every, seed, chain}}", at()))?.keys() { ensure!(FIELDS.iter().any(|f| f.key == k.as_str()), "{}: unknown field {k:?} (valid: {})", at(), FIELDS.iter().map(|f| f.key).collect::<Vec<_>>().join(", ")); }
         let by: Vec<f64> = match &d["by"] { Value::Number(n) => n.as_f64().into_iter().collect(), v => serde_json::from_value(v.clone()).unwrap_or_default() };
         let bone = name.strip_prefix("bone:").and_then(|n| n.rsplit_once('.'));
         let wide = match bone { Some((_, "rotation" | "translation")) => 3, _ if name.ends_with(".hand") => 3, _ => 1 };
@@ -125,4 +188,61 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
 /// What drifts in a clip, for its report.
 pub fn report(spec: &Value) -> Option<Value> {
     spec.get("drift").and_then(Value::as_object).map(|d| json!(d.iter().map(|(k, v)| (k.clone(), json!({"by": v["by"], "every": v["every"], "chain": j::arr(v, "chain").len() + 1}))).collect::<Map<_, _>>()))
+}
+
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use super::super::{bone_tracks, record};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn drift_fields_cover_authored_track_selectors_and_exact_options() {
+        let keys: BTreeSet<_> = TRACKS.iter().map(|f| f.key).collect();
+        let expected: BTreeSet<_> = record::BODY_TRACKS.iter().map(|n| (*n).to_string())
+            .chain(record::LIMB_CHANNELS.iter().map(|n| format!("LIMB.{n}")))
+            .chain(bone_tracks::channel_names().map(|n| format!("bone:NAME.{n}")))
+            .chain(["shape:NAME".to_owned(),"driver:NAME".to_owned()]).collect();
+        assert_eq!(keys, expected.iter().map(String::as_str).collect::<BTreeSet<_>>());
+        let groups = field_groups();
+        for &key in &keys {
+            let path = format!("motion.clips.drift.{key}");
+            let g = groups.iter().find(|g| g.parent == path).unwrap();
+            let expected: BTreeSet<_> = FIELDS.iter().filter(|f| f.key != "chain" || key.starts_with("bone:")).map(|f| f.key).collect();
+            assert_eq!(g.fields.iter().map(|f| f.key).collect::<BTreeSet<_>>(), expected);
+            for f in g.fields {
+                if let Some(example) = f.example { serde_json::from_str::<Value>(example).unwrap(); }
+            }
+        }
+    }
+
+    #[test]
+    fn drift_scalar_vector_chain_and_existing_row_facts_match_reader() {
+        let spec=json!({"length":1.0,"loop":true,"tracks":{"shape:blink":[[0,0.9],[1,0.9]]},
+            "drift":{"body_pitch":{"by":[2],"every":0.2},"bone:tail.rotation":{"by":[2,3,1],"every":0.2,
+                "chain":["other"],"seed":17},"shape:blink":{"by":0.4,"every":0.2},
+                "bone:scapula.glide":{"by":0.01,"every":0.2}}});
+        let a=laid("test",&spec).unwrap();
+        assert_eq!(a,laid("test",&spec).unwrap());
+        for (key,width) in [("body_pitch",2),("bone:tail.rotation",4),("bone:other.rotation",4),
+            ("shape:blink",2),("bone:scapula.glide",2)] {
+            let rows=a["tracks"][key].as_array().unwrap();
+            assert_eq!(rows.len(),121);
+            assert!(rows.iter().all(|r|r.as_array().unwrap().len()==width));
+            assert_eq!(rows[0].as_array().unwrap()[1..],rows[120].as_array().unwrap()[1..]);
+        }
+        assert!(a["tracks"]["shape:blink"].as_array().unwrap().iter().all(|r|(0.0..=1.0).contains(&r[1].as_f64().unwrap())));
+        let mut bad=spec.clone();
+        bad["drift"]["body_pitch"]["every"]=json!(0.06);
+        assert!(laid("test",&bad).unwrap_err().to_string().contains("too short"));
+        bad=spec.clone();
+        bad["drift"]["body_pitch"]["chain"]=json!(["other"]);
+        assert!(laid("test",&bad).unwrap_err().to_string().contains("chain is for bone tracks"));
+        bad=spec.clone();
+        bad["tracks"]["bone:tail.rotation"]=json!({"keys":[[0,0,0,0],[1,0,0,0]],"interpolation":"continuous"});
+        assert!(laid("test",&bad).unwrap_err().to_string().contains("other than plain keys"));
+        bad["drift"]["bone:tail.rotation"]["by"]=json!([0,0,0]);
+        assert_eq!(laid("test",&bad).unwrap()["tracks"]["bone:tail.rotation"],bad["tracks"]["bone:tail.rotation"]);
+    }
 }

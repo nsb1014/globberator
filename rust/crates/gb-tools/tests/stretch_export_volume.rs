@@ -240,6 +240,8 @@ fn replies_measure_stretch_joined_to_a_closed_body(){
     // using actual vertices rather than the production estimator.
     let mut r=bodies::walker("joined tail volume regression");
     r["parts"]=json!([]);
+    // Without legs there are no withers to scale by.
+    r["scale"]["measure"]=json!("length");
     r["limbs"].as_array_mut().unwrap().retain(|p|p["uid"]=="tail");
     r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":2,"loop":false,"ground":false,"tracks":{}}}});
     r["expectations"]["clips"]=json!(["act"]);

@@ -54,6 +54,7 @@ impl Arg {
     fn value_problem(&self, s: &str) -> Option<&'static str> {
         match self.holds {
             Value_::Number if !s.parse::<f64>().is_ok_and(f64::is_finite) => Some("a number (finite)"),
+            Value_::Number if self.name == "ao-rays" && s.parse::<f64>().is_ok_and(|n| n < 1.0) => Some("a number at least 1"),
             Value_::Index if index_value(s).is_none() => Some("a nonnegative whole number"),
             Value_::IndexOrAll if s != "all" && index_value(s).is_none() => Some("a nonnegative whole number or all"),
             _ => None,
@@ -440,12 +441,20 @@ fn apart(a: &str, b: &str) -> usize {
     row[b.chars().count()]
 }
 
-// The retired option is recognized only for its explicit migration error.
-#[cfg(test)]
-const QUIET: [Arg; 1] = [flag("root-motion", "removed automatic gait option")];
-
+/// For the engine itself, and not in the help.
+const QUIET: [Arg; 2] = [
+    num("ao-rays", "N", "ambient occlusion samples"),
+    // Read solely to emit the migration error, not allowed by quiet_arg.
+    flag("root-motion", "removed automatic gait option"),
+];
+fn quiet_arg(a: &Action, name: &str) -> Option<&'static Arg> {
+    QUIET.iter().find(|x| name == x.name && match x.name {
+        "ao-rays" => matches!(a.name, "build" | "keep"),
+        _ => false,
+    })
+}
 fn option_arg(a: &Action, name: &str) -> Option<&'static Arg> {
-    a.args().find(|x| !x.placed() && x.name == name)
+    a.args().find(|x| !x.placed() && x.name == name).or_else(|| quiet_arg(a, name))
 }
 
 /// Refuse an action that isn't there, an option it doesn't take, malformed

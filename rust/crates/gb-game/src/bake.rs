@@ -40,7 +40,7 @@ pub const MAX_AO_EVALUATIONS: u128 = 256_000_000;
 
 pub fn validate_ao_rays(rays: usize) -> anyhow::Result<()> {
     anyhow::ensure!((1..=MAX_AO_RAYS).contains(&rays),
-        "--ao-rays requested {rays} rays per vertex; limit is {MAX_AO_RAYS} (minimum 1)");
+        "--ao-rays requested {rays} rays per vertex; limit is {MAX_AO_RAYS} (at least 1)");
     Ok(())
 }
 

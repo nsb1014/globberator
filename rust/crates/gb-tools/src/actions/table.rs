@@ -25,7 +25,6 @@ const BUILD: &[Arg] = &[
     flag("dense", "all of the clay, with no smaller detail levels"),
     opt("lods", "N,N,...", "triangles in each detail level (default 20000,8000,3000)"),
     num("texture", "PX", "texture size in pixels per side, 1–8192 (1024)"),
-    num("ao-rays", "N", "textured builds: AO rays per dense vertex, 1–1024 (32); max 256000000 evaluations"),
     index("texture-padding", "PX", "optional chart margin, 1–128 pixels; smaller gives sharper detail up close but may bleed at a distance"),
     VOXEL,
     num("smoothing", "N", "whole rounds of smoothing on the clay, 0–100"),

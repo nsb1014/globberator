@@ -15,9 +15,11 @@ fn numeric_boundaries_are_checked_before_library_build() {
     assert_eq!(opts.smoothing,Some(100));
     assert_eq!(opts.ao_rays,1024);
     for tool in ["build","keep"] {
+        // Accepted on the command line, never offered by the server.
         let args=json!({"recipe":"model.json","out":"built","ao_rays":1024});
-        let argv=gb_tools::actions::to_argv(tool,&args).unwrap();
-        assert!(argv.windows(2).any(|pair|pair[0]=="--ao-rays"&&pair[1]=="1024"));
+        assert!(gb_tools::actions::to_argv(tool,&args).unwrap_err().to_string().contains("ao_rays"));
+        let mut argv=gb_tools::actions::to_argv(tool,&json!({"recipe":"model.json","out":"built"})).unwrap();
+        argv.extend(["--ao-rays".into(),"1024".into()]);
         assert!(gb_tools::actions::accept(&argv).is_ok(),"{argv:?}");
     }
     assert!(gb_game::bake::validate_ao_work(250_000,1024).is_ok());

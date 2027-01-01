@@ -42,7 +42,9 @@ fn refuses_output_resource_requests_before_writing() {
         let reply: Value=serde_json::from_str(&line).unwrap();
         assert_eq!(reply["result"]["isError"],true,"{reply}");
         let error=reply["result"]["content"][0]["text"].as_str().unwrap();
-        for key in expected { assert!(error.contains(key),"{key}: {error}"); }
+        // AO rays is a CLI-only setting, so the server refuses the key itself.
+        if expected[0]=="--ao-rays" { assert!(error.contains("ao_rays"),"{error}"); }
+        else { for key in expected { assert!(error.contains(key),"{key}: {error}"); } }
         assert!(!p.join(file).exists(),"MCP created output for unsafe request");
     }
     drop(stdin);

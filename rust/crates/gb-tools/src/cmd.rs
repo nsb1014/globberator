@@ -109,7 +109,7 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     if let Some(l) = a.list("lods") { o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?; }
     if let Some(t) = a.num("texture")? {
         need(t.is_finite() && t.fract()==0.0 && t >= 1.0 && t <= gb_game::lod::MAX_TEXTURE_SIZE as f64,
-            &format!("--texture requested {t} px per side; limit is {} whole px per side (minimum 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
+            &format!("--texture requested {t} px per side; limit is {} whole px per side (at least 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
         o.texture = t as usize;
     }
     if let Some(p) = a.get("texture-padding") {
@@ -119,7 +119,7 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? {
         need(r.is_finite() && r.fract()==0.0 && r >= 1.0 && r <= gb_game::bake::MAX_AO_RAYS as f64,
-            &format!("--ao-rays requested {r} rays per vertex; limit is {} whole rays (minimum 1)", gb_game::bake::MAX_AO_RAYS))?;
+            &format!("--ao-rays requested {r} rays per vertex; limit is {} whole rays (at least 1)", gb_game::bake::MAX_AO_RAYS))?;
         o.ao_rays = r as usize;
     }
     o.sculpt = match a.get("sculpt") {

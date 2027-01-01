@@ -148,7 +148,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     } else { scene_recipe };
     let tm = std::time::Instant::now();
     let joint_table=gb_rig::joint_limits::JointTable::new(&asset,plan_recipe)?;
-    let mut clips = if opts.anim { gb_motion::quadruped::build_clips_with_table(&asset, plan_recipe, opts.clips.as_deref(), &joint_table)? } else { vec![] };
+    let mut clips = if opts.anim { gb_motion::bake::build_clips_with_table(&asset, plan_recipe, opts.clips.as_deref(), &joint_table)? } else { vec![] };
     gb_motion::soft::adopt(&mut asset, &mut clips);
     let t_motion = tm.elapsed().as_millis() as u64;
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;

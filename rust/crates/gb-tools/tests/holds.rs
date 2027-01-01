@@ -1186,7 +1186,7 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     // centimetres, far beyond the measured tolerance.
     let journey_recipe=Recipe::from_value(r.clone()).unwrap();
     let journey_asset=gb_rig::assemble(&journey_recipe,&Default::default()).unwrap();
-    let journey=gb_motion::quadruped::build_clips(&journey_asset,&journey_recipe,None).unwrap();
+    let journey=gb_motion::bake::build_clips(&journey_asset,&journey_recipe,None).unwrap();
     let keys:Vec<Value>=(0..=60).map(|i|{
         let t=i as f64/30.;
         let (q,p)=gb_motion::loose::authored_root_at(&journey[0],t).unwrap();
@@ -1209,7 +1209,7 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     let perch=&scene["grip"].objects["perch"];
     let parsed=Recipe::from_value(r.clone()).unwrap();
     let asset=gb_rig::assemble(&parsed,&Default::default()).unwrap();
-    let raw=gb_motion::quadruped::build_clips(&asset,&parsed,None).unwrap();
+    let raw=gb_motion::bake::build_clips(&asset,&parsed,None).unwrap();
     let local_clip=&raw[0];
     let result=build(r.clone()).unwrap();
     assert_eq!(result.glb.glb.json["meshes"].as_array().unwrap().len(),3);

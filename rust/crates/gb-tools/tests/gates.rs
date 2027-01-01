@@ -118,7 +118,11 @@ fn small_bodies_pass_the_hard_gates() {
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 4 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
         let gates = report["gates"]["gates"].as_array().expect("gates");
-        assert_eq!(gates.len(), 5, "{name}: expected four export gates and the required proportions");
+        // The walker's feet follow held paths, so its holds are checked too.
+        let mut want = vec!["valid GLB", "clips exist and loop endpoints match", "planted feet neither slide nor sink",
+            "no detached or missing geometry", "required anatomy"];
+        if name == "walker" { want.push("holds"); }
+        assert_eq!(gates.iter().map(|g| g["gate"].as_str().unwrap()).collect::<Vec<_>>(), want, "{name}");
         assert!(gates.iter().any(|g| g["gate"] == "required anatomy" && g["blocking"] == true), "{name}: {gates:?}");
         for gate in gates {
             assert_eq!(gate["pass"], true, "{name}: {}", serde_json::to_string_pretty(gate).unwrap());

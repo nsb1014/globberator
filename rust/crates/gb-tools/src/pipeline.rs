@@ -68,6 +68,8 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 }
 
 pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
+    gb_game::lod::validate_texture_size(opts.texture)?;
+    gb_game::bake::validate_ao_rays(opts.ao_rays)?;
     if let Some(padding) = opts.texture_padding {
         anyhow::ensure!(!opts.dense, "--texture-padding requires a textured build, not --dense; omit the padding or --dense");
         gb_game::lod::validate_padding(opts.texture, padding)?;
@@ -219,7 +221,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             let tb = std::time::Instant::now();
             let surface = bake::surfaces(&asset);
             let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache);
+            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache)?;
             let t_bake = tb.elapsed().as_millis() as u64;
             let tex = |kind: &str| format!("{name}_{kind}");
             let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));

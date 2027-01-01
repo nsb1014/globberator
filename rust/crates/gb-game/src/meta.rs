@@ -148,6 +148,10 @@ pub fn socket_layout(asset: &Asset, recipe: &Recipe, s: f64, ground_units: f64) 
 /// Zero-weight socket bones appended to the skeleton (head, mouth, paws, tail tip, recipe.sockets).
 pub fn add_sockets(asset: &mut Asset, recipe: &Recipe, s: f64, ground_units: f64) -> Result<SocketMetadata> {
     let (wanted,ground_supports)=socket_layout(asset,recipe,s,ground_units);
+    // wanted is already deduplicated by name; charge exactly the rows that
+    // will be appended to the exported skin, not every authored marker.
+    let total=asset.bones.len().checked_add(wanted.len()).ok_or_else(|| anyhow!("/sockets: estimated skin joints exceed integer range; limit {}",gb_rig::skeleton::MAX_SKIN_JOINTS))?;
+    gb_rig::skeleton::ensure_skin_joint_count("/sockets",total)?;
     let mut out = vec![];
     for (name, bone, at) in wanted {
         let parent = *asset.bone_index.get(&bone).ok_or_else(|| anyhow!("socket {name}: no bone {bone}"))?;

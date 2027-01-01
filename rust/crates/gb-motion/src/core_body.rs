@@ -10,6 +10,9 @@ pub fn actions(r: &Recipe) -> Vec<String> {
     r.get("motion")["clips"].as_object().into_iter().flatten().map(|(name,_)|name.clone()).collect()
 }
 pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) -> Result<Vec<Value>> {
+    Ok(planned(asset,r,only,strict)?.into_iter().map(|(report,_)|report).collect())
+}
+fn planned(asset:&Asset,r:&Recipe,only:Option<&[String]>,strict:bool)->Result<Vec<(Value,crate::budget::Footprint)>> {
     let m = r.get("motion");
     let names = crate::dispatch::selected_names(r, only)?;
     // A dynamics object opts a limb/part into spring motion; global settings
@@ -35,23 +38,36 @@ pub fn plan(asset: &Asset, r: &Recipe, only: Option<&[String]>, strict: bool) ->
     }
     let fps = j::f(m, "fps", 30.);
     ensure!((1.0..=240.).contains(&fps), "invalid motion.fps");
+    let cost=crate::budget::Cost::new(asset)?;
+    let mut budget=crate::budget::Budget::default();
     names.iter().map(|name|{
         let raw=&m["clips"][name];
         if raw.get("blend").is_some() {
             let blend=crate::graded::Blend::read(r,name,raw)?;
-            let a=plan(asset,r,Some(std::slice::from_ref(&blend.sources[0])),strict)?.remove(0);
-            let b=plan(asset,r,Some(std::slice::from_ref(&blend.sources[1])),strict)?.remove(0);
-            return blend.plan(name,r,[a,b],fps);
+            let (a,ac)=planned(asset,r,Some(std::slice::from_ref(&blend.sources[0])),strict)?.remove(0);
+            let (b,bc)=planned(asset,r,Some(std::slice::from_ref(&blend.sources[1])),strict)?.remove(0);
+            let report=blend.plan(name,r,[a,b],fps)?;
+            let footprint=crate::budget::blend(cost,name,report["duration"].as_f64().unwrap(),fps,ac,bc,raw)?;
+            budget.add(name,footprint)?;
+            return Ok((report,footprint));
         }
         if raw.get("copy").is_some() {
             crate::reuse::check_chain(r,name)?;
             let copy=crate::reuse::Copy::read(name,raw)?;
-            let mut row=plan(asset,r,Some(std::slice::from_ref(&copy.of)),strict).with_context(||format!("motion.clips.{name}.copy"))?.remove(0);
+            let (mut row,source)=planned(asset,r,Some(std::slice::from_ref(&copy.of)),strict).with_context(||format!("motion.clips.{name}.copy"))?.remove(0);
             row["name"]=json!(name); row["unused"]=json!([]); row["reason"]=json!(format!("copy of {}",copy.of));
             row["duration"]=json!(row["duration"].as_f64().map(|t|copy.duration(t)));
-            return Ok(row);
+            let (keys,marks)=copy.budget_keys(source,fps,name)?;
+            let footprint=cost.footprint(name,row["duration"].as_f64().context("copy duration unresolved")?,keys,marks,source.peak()?)?;
+            budget.add(name,footprint)?;
+            return Ok((row,footprint));
         }
-        Ok(Direct::read(asset,r,name,raw,fps)?.report(name,fps,false))
+        let direct=Direct::read(asset,r,name,raw,fps)?;
+        let report=direct.report(name,fps,false);
+        let keys=direct.key_count();
+        let footprint=cost.footprint(name,report["duration"].as_f64().unwrap(),keys,crate::budget::marks(raw,keys)?,0)?;
+        budget.add(name,footprint)?;
+        Ok((report,footprint))
     }).collect()
 }
 pub fn record(asset: &Asset, r: &Recipe, only: Option<&[String]>) -> Result<Vec<Clip>> {

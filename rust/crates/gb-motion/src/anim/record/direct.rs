@@ -93,6 +93,8 @@ impl Direct {
         Ok(Self { bones, names, shape_names, duration, frames: frames as usize, looped, ground, path, ops })
     }
 
+    pub(crate) fn key_count(&self)->u64 { self.frames as u64+1 }
+
     pub(crate) fn report(&self, name: &str, fps: f64, default_grounded: bool) -> Value {
         let mut out = json!({"engine":"core","name":name,"grounded": default_grounded,"fps":fps,
             "unused":[],"duration":self.duration,"reason":"authored rest on core hierarchy",
@@ -126,8 +128,8 @@ impl Direct {
         for track in &self.bones{track.apply(duration,self.looped,&mut quats,&mut trans,&table,&name)?;}
         if let Some((_, ops)) = &self.ops { ops.apply_checked(duration, &mut quats, &table, &name)?; }
         let gains: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect();
-        let pulls: Vec<_> = asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect();
-        let shapes = blend_shapes(&name, &self.names, &self.shape_names, &gains, &pulls, &self.bones, duration, self.looped, &mut trans)?;
+        let (pulls,thickness)=super::super::rig::stretch_channels(asset)?;
+        let shapes = blend_shapes(&name, &self.names, &self.shape_names, &gains, &pulls, &thickness, &self.bones, duration, self.looped, &mut trans)?;
         if self.looped { quats[self.frames] = quats[0].clone(); trans[self.frames] = trans[0].clone(); }
         // The no-ops path keeps the exact existing direct link solve.
         if self.ops.is_none() {

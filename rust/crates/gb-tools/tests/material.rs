@@ -154,7 +154,9 @@ fn a_texel_that_misses_the_clay_is_painted_too() {
     for p in l.positions.chunks_exact_mut(3) { p[0] += 100.0; }
     let surface = gb_game::bake::surfaces(&asset);
     let mut coat = gb_game::material::Coat::new(&asset, &surface, asset.bones.len(), 1.0, asset.ground).unwrap();
-    let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut());
+    let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut()).unwrap();
+    let invalid = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 1025, 0.85, coat.as_mut()).err().expect("unsafe direct bake allocation was accepted").to_string();
+    assert!(invalid.contains("--ao-rays") && invalid.contains("1025") && invalid.contains("1024"), "{invalid}");
     assert!(maps.stats["missRate"] == 1.0 && maps.stats["unmappedTexels"].as_u64().unwrap() > 1000, "{}", maps.stats);
     assert!(maps.color.chunks_exact(4).all(|c| c[0] < 5 && c[1] > 250 && c[2] < 5));
     assert!(maps.orm.chunks_exact(4).all(|o| o[0]==255), "fallback AO did not receive the layer");

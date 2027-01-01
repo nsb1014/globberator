@@ -414,8 +414,45 @@ fn limb_site(limb: &LimbEntry, at: f64, theta: f64, axes: Option<[V3; 3]>) -> (V
     (lerp3(pa, pb, at - k as f64), n, d, limb.bones[k].clone())
 }
 
+// Expanded rows now contain actual interpolated plate dimensions. Charge
+// their generated triangle upper bounds and authored encoded meshes before
+// any generator allocates vertices. Clay's voxel budget remains separate.
+fn preflight_authored_triangles(recipe:&Recipe, limit:usize) -> Result<()> {
+    let mut total=0usize;
+    let mut charge=|path:&str, shapes:&[Value], sides:usize| -> Result<()> {
+        for (i,shape) in shapes.iter().enumerate() {
+            let n=match shape["type"].as_str() {
+                Some("plate")=>parts::plate::triangle_upper_bound(shape).unwrap_or(0),
+                Some("mesh")=>shape["mesh"]["triangles"].as_str().map_or(0,|s|s.len().div_ceil(16)),
+                _=>0,
+            };
+            let path=format!("{path}/{i}");
+            total=n.checked_mul(sides).and_then(|n|total.checked_add(n))
+                .ok_or_else(||anyhow!("{path}: estimated authored mesh/plate triangles exceed integer range; limit {limit}"))?;
+            ensure!(total<=limit,"{path}: estimated {total} authored mesh/plate triangles; limit {limit}");
+        }
+        Ok(())
+    };
+    charge("/body/params/shapes",json::arr(&recipe.get("body")["params"],"shapes"),1)?;
+    for (group,items) in [("limbs",recipe.limbs()),("parts",recipe.parts())] {
+        for (i,item) in items.iter().enumerate() {
+            let sides=gb_core::row::max_instance_sides(recipe,group,item);
+            for (prefix,shapes) in [
+                ("params/shapes",json::arr(&item["params"],"shapes")),
+                ("shapes",json::arr(item,"shapes")),
+                ("tip/params/shapes",json::arr(&item["tip"]["params"],"shapes")),
+            ] {
+                charge(&format!("/{group}/{i}/{prefix}"),shapes,sides)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn layout(recipe: &Recipe) -> Result<Layout> {
+    crate::skeleton::preflight(recipe)?;
     let recipe = &*recipe.expanded()?;
+    preflight_authored_triangles(recipe,gb_core::row::MAX_AUTHORED_MESH_TRIANGLES)?;
     recipe.validate()?;
     crate::params::refuse(recipe)?;
     crate::connect::validate(recipe)?;
@@ -953,6 +990,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         }
     }
 
+    crate::skeleton::ensure_skin_joint_count("/rig",bones.len())?;
     // A part seated on an authored socket was placed before its joint.
     if socketed { bones = parents_first(bones); anatomy.parents_first(); }
     let mut names = HashSet::new();
@@ -1023,6 +1061,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let glides = crate::glide::glides(&recipe.0, &mut crate::glide::Scene { bones: &mut bones, prims: &primitives, prim_region: &prim_region, regions: &regions,
         voxel: json::f(recipe.get("clay"), "voxel", 0.008), falloff: json::f(recipe.get("clay"), "weightFalloff", 0.012) })?;
     if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Take the cages out, or make their change in the shapes themselves")); }
+    crate::skeleton::ensure_skin_joint_count("/rig",bones.len())?;
     let links = crate::links::links(&recipe.0, &bones, |bone| {
         let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
         let c: Vec<V3> = anim["frame"].as_array()?.iter().filter_map(json::v3).collect();
@@ -1229,4 +1268,20 @@ fn parents_first(bones: Vec<BoneSpec>) -> Vec<BoneSpec> {
         pending = rest;
     }
     out
+}
+
+#[cfg(test)]
+mod expanded_triangle_budget_tests {
+    use super::*;
+    #[test]
+    fn authored_plate_budget_counts_selected_row_pieces_and_mirrors() {
+        let recipe=Recipe(serde_json::json!({"parts":[{"uid":"plate","part":"prims","mirror":true,
+            "row":{"count":3},"params":{"shapes":[{"type":"plate","length":1,"width":1,"segments":[2,2],"outline":[[0,1],[1,1]]}]}}]}));
+        let expanded=recipe.expanded().unwrap();
+        let one=parts::plate::triangle_upper_bound(&expanded.parts()[0]["params"]["shapes"][0]).unwrap();
+        let exact_upper=one*6;
+        assert!(preflight_authored_triangles(&expanded,exact_upper).is_ok());
+        let error=preflight_authored_triangles(&expanded,exact_upper-1).unwrap_err().to_string();
+        assert!(error.contains("/parts/2/params/shapes/0") && error.contains(&format!("estimated {exact_upper}")), "{error}");
+    }
 }

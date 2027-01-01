@@ -496,13 +496,32 @@ fn scene_video_time(d:f64,fps:f64,i:usize,ends:bool)->f64{
     if ends {(i as f64/fps).min(d)} else {(i as f64/fps)%d}
 }
 
+/// Total encoded frames across all clips, including whole-loop rounding.
+pub const MAX_VIDEO_FRAMES: usize = 18_000;
+
+/// A cheap lower-bound check before opening a recipe or allocating images.
+pub(crate) fn validate_video_request(seconds: f64, fps: f64) -> Result<()> {
+    anyhow::ensure!(seconds.is_finite() && seconds>=0.0,"--seconds requested {seconds}; supply a finite nonnegative duration (0 plays at least one loop)");
+    anyhow::ensure!(fps.is_finite() && fps>0.0,"--fps requested {fps}; supply a finite positive frame rate");
+    let minimum=(seconds*fps).floor();
+    anyhow::ensure!(minimum.is_finite() && minimum <= MAX_VIDEO_FRAMES as f64,
+        "video --seconds {seconds} / --fps {fps}: requested at least {minimum} frames; limit is {MAX_VIDEO_FRAMES} total frames");
+    Ok(())
+}
+
+fn add_video_frames(total: usize, n: f64, clip: &str, seconds: f64, fps: f64) -> Result<usize> {
+    let requested=total as f64+n;
+    anyhow::ensure!(n.is_finite() && n >= 1.0 && requested <= MAX_VIDEO_FRAMES as f64,
+        "video clip {clip}: requested {n} frames at --seconds {seconds} / --fps {fps}, at least {requested} total frames; limit is {MAX_VIDEO_FRAMES} total frames (minimum 1 per clip)");
+    Ok(requested as usize)
+}
+
 /// MP4 of clips played back to back, each for at least `seconds` (whole loops), labelled.
 pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seconds: f64, fps: f64, w: usize, h: usize, label: bool) -> Result<Value> {
     validate_view(view, "video")?;
     gb_render::picture_size::raster(w,h,2)?;
     anyhow::ensure!(w>=2 && h>=2,"video --size {w}x{h}; minimum 2x2 pixels due to even encoder dimensions");
-    anyhow::ensure!(seconds.is_finite() && seconds>=0.0,"--seconds requested {seconds}; supply a finite nonnegative duration (0 plays at least one loop)");
-    anyhow::ensure!(fps.is_finite() && fps>0.0,"--fps requested {fps}; supply a finite positive frame rate");
+    validate_video_request(seconds, fps)?;
     anyhow::ensure!(!clips.is_empty(),"--clips requested 0 clips; supply at least one");
     let mut total=0usize;
     let mut plan=Vec::new();
@@ -511,11 +530,8 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
         anyhow::ensure!(d.is_finite()&&d>0.0,"clip {c} duration {d}; supply a finite positive clip duration");
         let scene_once=src.has_scene(Some(c))&&!src.loops(c);
         let n=if scene_once {(seconds.max(d)*fps).ceil()+1.} else {((seconds/d).ceil().max(1.0)*d*fps).round()};
-        anyhow::ensure!(n.is_finite()&&n>=1.0&&n<(usize::MAX as f64),
-            "video clip {c}: requested {n} frames at --seconds {seconds} / --fps {fps}; limit is {} addressable frames; lower duration or frame rate",usize::MAX);
-        let n=n as usize;
-        total=total.checked_add(n).ok_or_else(||anyhow!("video frame count for {c} exceeds {} addressable frames; lower --seconds or --fps",usize::MAX))?;
-        plan.push((c,d,n));
+        total=add_video_frames(total, n, c, seconds, fps)?;
+        plan.push((c,d,n as usize));
     }
     let t0=std::time::Instant::now();
     let scene=clips.iter().any(|c|src.has_scene(Some(c)));
@@ -574,6 +590,19 @@ pub fn render_video(src: &Source, out: &Path, clips: &[String], view: &str, seco
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn video_frame_budget_checked_without_rendering() {
+        assert!(super::validate_video_request(600.0, 30.0).is_ok());
+        let error = super::validate_video_request(1_000_000.0, 30.0).unwrap_err().to_string();
+        assert!(error.contains("30000000") && error.contains("18000"), "{error}");
+        // Whole cycles and the extra frame at a non-looping scene endpoint
+        // are already reflected in each planned count; accumulate them exactly.
+        assert_eq!(super::add_video_frames(12_000, 6_000.0, "second", 200.0, 30.0).unwrap(), 18_000);
+        let error = super::add_video_frames(12_000, 6_001.0, "second", 200.0, 30.0).unwrap_err().to_string();
+        assert!(error.contains("18001") && error.contains("18000") && error.contains("second"), "{error}");
+        assert!(super::add_video_frames(0, f64::INFINITY, "huge", 1.0, 30.0).is_err());
+    }
+
     use super::*;
 
     #[test]

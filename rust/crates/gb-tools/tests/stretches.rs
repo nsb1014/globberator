@@ -32,11 +32,14 @@ fn declare_stretches(r: &mut Recipe, asset: &gb_rig::Asset) -> anyhow::Result<()
     let mut bounds = std::collections::BTreeMap::<String,[[f64;2];3]>::new();
     for shape in &asset.layout.shapes {
         let Some(stretch) = &shape.stretch else { continue };
-        for (b, by) in gb_rig::stretch::pulls(&asset.bones,stretch)? {
+        for (b,l,t) in gb_rig::stretch::pull_components(&asset.bones,stretch)? {
             let row = bounds.entry(asset.bones[b].name.clone()).or_insert([[0.;2];3]);
             for k in 0..3 {
-                row[k][0] = row[k][0].min(by[k]);
-                row[k][1] = row[k][1].max(by[k]);
+                // A single stretch has two coupled bounded weights in [0,1].
+                // The enclosing component box also covers opposing deltas
+                // that cancel at full strength; not simultaneous other shapes.
+                row[k][0]=row[k][0].min(l[k].min(0.)+t[k].min(0.));
+                row[k][1]=row[k][1].max(l[k].max(0.)+t[k].max(0.));
             }
         }
     }
@@ -109,6 +112,32 @@ fn it_grows_longer_and_thinner_and_scales_no_bone() {
     }
 }
 
+#[test]
+fn one_authored_weight_bakes_nonlinear_thickness_on_each_exported_lod() {
+    for (by,volume) in [(2.0f64,1.0f64),(0.4,1.),(2.,0.5),(2.,0.)] {
+        let mut r=recipe(json!({"long":{"stretch":{"bones":nose(),"by":by,"volume":volume}}}), turn_on("long"));
+        r["motion"]["fps"]=json!(32);
+        let b=build(r).unwrap();
+        let hidden=gb_rig::stretch::thickness_name("long");
+        for lod in 0..3 {
+            for t in [0.,0.25,0.5,0.75,1.] {
+                let shapes=b.glb.shapes_at(lod,"act",t,[0,1,2]).unwrap();
+                let length=shapes.iter().find(|s|s.0=="long").unwrap().1;
+                let expected=if t==0.25||t==0.75{0.5}else if t==0.5{1.}else{0.};
+                assert!((length-expected).abs()<1e-5,"{by} {volume} LOD {lod} time {t}: {length}");
+                let radial=shapes.iter().find(|s|s.0==hidden);
+                if volume==0. {assert!(radial.is_none());continue;}
+                let radial=radial.unwrap().1;
+                let full=by.powf(-0.5*volume);
+                let thick=1.+radial*(full-1.);
+                let want=(1.+length*(by-1.)).powf(-0.5*volume);
+                assert!((thick-want).abs()<1e-5,"{by} {volume} LOD {lod} time {t}: {thick} != {want}");
+                if length==0.5 {assert!((radial-length).abs()>0.01,"must not share linear length weight");}
+            }
+        }
+    }
+}
+
 /// A trunk's stretch carries what hangs from it, and leaves that its own size.
 #[test]
 fn what_hangs_from_it_is_carried_whole() {
@@ -144,16 +173,17 @@ fn its_shading_matches_its_surface() {
     let a = gb_rig::assemble(&Recipe::from_value(r).unwrap(), &Default::default()).unwrap();
     let pulls = gb_rig::stretch::pulls(&a.bones, a.layout.shapes[0].stretch.as_ref().unwrap()).unwrap();
     let carried: Vec<V3> = (0..a.bones.len()).map(|mut b| { let mut s = [0.0; 3]; loop { if let Some(p) = pulls.iter().find(|p| p.0 == b) { s = add(s, p.1); } match a.bones[b].parent { Some(p) => b = p, None => return s } } }).collect();
+    let radial=a.shapes.iter().find(|s|s.name==gb_rig::stretch::thickness_name("long")).unwrap();
     let there: Vec<f32> = (0..a.vertex_count()).flat_map(|v| {
         let c = (0..4).fold([0.0; 3], |s, k| add(s, scale(carried[a.skin_index[4 * v + k] as usize], a.skin_weight[4 * v + k] as f64)));
-        [0, 1, 2].map(|k| a.positions[3 * v + k] + a.shapes[0].moves[v][k] + c[k] as f32)
+        [0, 1, 2].map(|k| a.positions[3 * v + k] + a.shapes[0].moves[v][k] + radial.moves[v][k] + c[k] as f32)
     }).collect();
     let mut own = vec![[0.0; 3]; a.vertex_count()];
     for t in a.indices.chunks_exact(3) {
         let p = [t[0], t[1], t[2]].map(|v| [0, 1, 2].map(|k| there[3 * v as usize + k] as f64));
         for &v in t { own[v as usize] = add(own[v as usize], cross(sub(p[1], p[0]), sub(p[2], p[0]))); }
     }
-    let worst = (0..a.vertex_count()).map(|v| dot(norm(own[v]), norm([0, 1, 2].map(|k| (a.normals[3 * v + k] + a.shapes[0].normals[v][k]) as f64)))).fold(1.0, f64::min);
+    let worst = (0..a.vertex_count()).map(|v| dot(norm(own[v]), norm([0, 1, 2].map(|k| (a.normals[3 * v + k] + a.shapes[0].normals[v][k] + radial.normals[v][k]) as f64)))).fold(1.0, f64::min);
     assert!(worst > 0.8, "{worst}");
 }
 
@@ -216,7 +246,7 @@ fn stretches_together_may_not_turn_a_bone_inside_out() {
 fn the_order_bones_are_named_in_changes_nothing() {
     let moves = |bones: Value| {
         let a = gb_rig::assemble(&Recipe::from_value(recipe(json!({"long": {"stretch": {"bones": bones, "by": 1.5}}}), json!({}))).unwrap(), &Default::default()).unwrap();
-        a.shapes[0].moves.clone()
+        a.shapes.iter().flat_map(|s|s.moves.iter().copied()).collect::<Vec<_>>()
     };
     let (a, b) = (moves(json!(["nose", "nose_1", "nose_2", "nose_3", "wart_L", "wart_1_L"])), moves(json!(["wart_1_L", "wart_L", "nose_3", "nose_1", "nose", "nose_2"])));
     assert!(a.iter().zip(&b).all(|(x, y)| (0..3).all(|k| (x[k] - y[k]).abs() < 1e-5)));

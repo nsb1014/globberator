@@ -237,7 +237,7 @@ pub(super) fn close_local(quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>]) {
 }
 
 /// Blend authored shapes and their bone pulls, shared by all direct motion routes.
-fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[Vec<(usize, [f64; 2])>], pulls: &[Vec<(usize, V3)>], bone_tracks: &[BoneTrack], duration: f64, looped: bool, trans: &mut [Vec<V3>]) -> Result<Vec<(usize, Vec<f32>)>> {
+fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[Vec<(usize, [f64; 2])>], pulls: &[Vec<(usize, V3)>], radial:&[Option<super::rig::StretchThickness>], bone_tracks: &[BoneTrack], duration: f64, looped: bool, trans: &mut [Vec<V3>]) -> Result<Vec<(usize, Vec<f32>)>> {
     let frames = trans.len() - 1;
     // Shapes from several tracks add up, and none goes past full.
     let mut on = std::collections::BTreeMap::new();
@@ -246,22 +246,36 @@ fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[V
         for x in w.iter_mut() { *x = x.clamp(0., 1.); }
         if looped { w[frames] = w[0]; }
     }
-    let shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    let mut shapes: Vec<(usize, Vec<f32>)> = on.into_iter().collect();
+    // Blend author/driver contributions first, then derive one physical
+    // radial channel from that combined weight at each baked sample.
+    let radial_weights:std::collections::BTreeMap<usize,Vec<f32>>=shapes.iter().filter_map(|(s,w)|{
+        let r=radial.get(*s)?.as_ref()?;
+        Some((*s,w.iter().map(|x|gb_rig::stretch::thickness_weight(r.by,r.volume,*x as f64) as f32).collect()))
+    }).collect();
     // Stretches that are on together add up, and can turn a bone inside out.
     let stretched: std::collections::BTreeSet<usize> = shapes.iter().flat_map(|(s, _)| gains[*s].iter().map(|g| g.0)).collect();
     for b in stretched {
-        let on: Vec<(&str, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s, w)| gains[*s].iter().filter(|g| g.0 == b).map(move |g| (g.1, w)).map(|(g, w)| (shape_names[*s].as_str(), g, w))).collect();
+        let on: Vec<(usize, [f64; 2], &Vec<f32>)> = shapes.iter().flat_map(|(s,w)|gains[*s].iter().filter(|g|g.0==b).map(move |g|(*s,g.1,w))).collect();
         if on.len() < 2 { continue; }
         for i in 0..=frames {
-            let [long, thick] = [0, 1].map(|k| 1.0 + on.iter().map(|(_, g, w)| g[k] * w[i] as f64).sum::<f64>());
+            let [long,thick]=[0,1].map(|k|1.+on.iter().map(|(s,g,w)|
+                g[k]*(if k==1 {radial_weights.get(s).unwrap_or(*w)[i] as f64}else{w[i] as f64})).sum::<f64>());
             if long < LEAST_STRETCH || thick < LEAST_STRETCH {
-                let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| o.0).collect();
+                let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| shape_names[o.0].as_str()).collect();
                 bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
             }
         }
     }
     for (s, w) in &shapes {
         for &(b, by) in &pulls[*s] { for (t, w) in trans.iter_mut().zip(w) { t[b] = add(t[b], scale(by, *w as f64)); } }
+    }
+    for (s,w) in radial_weights {
+        let r=radial[s].as_ref().expect("radial weights have a physical channel");
+        for &(b,by) in &r.pulls {
+            for (t,w) in trans.iter_mut().zip(&w) { t[b]=add(t[b],scale(by,*w as f64)); }
+        }
+        shapes.push((r.shape,w));
     }
     Ok(shapes)
 }
@@ -426,7 +440,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     let (base_quats, base_trans) = if edited { (quats.clone(), trans.clone()) } else { (vec![], vec![]) };
     for track in &bone_tracks { track.apply(duration,looped,&mut quats,&mut trans,&an.rig.joint_intents,name)?; }
     if let Some(ops) = &compiled_ops { ops.apply_checked(duration,&mut quats,&an.rig.joint_intents,name)?; }
-    let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &bone_tracks, duration, looped, &mut trans)?;
+    let shapes = blend_shapes(name, &an.rig.names, &an.rig.shapes, &an.rig.gains, &an.rig.pulls, &an.rig.thickness, &bone_tracks, duration, looped, &mut trans)?;
     if looped {
         quats[frames] = quats[0].clone();
         trans[frames] = trans[0].clone();
@@ -616,7 +630,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
         if lo < least - 1e-6 || hi > most + 1e-6 { row["pastLimit"] = json!(true); }
         Some((an.rig.names[p.bone].clone(), row))
     }).collect();
-    if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
+    if !shapes.is_empty() { report["shapes"] = json!(shapes.iter().filter(|(s,_)|*s<an.rig.shapes.len()).map(|(s, w)| (an.rig.shapes[*s].clone(), json!(w.iter().fold([1f32, 0.], |[a, b], x| [a.min(*x), b.max(*x)])))).collect::<serde_json::Map<_, _>>()); }
     let drivers = custom.map(super::drivers::used).unwrap_or_default();
     if !drivers.is_empty() { report["drivers"] = json!(drivers); }
     if let Some(d) = drifts { report["drift"] = d; }

@@ -119,7 +119,7 @@ const FOLLOW_FIELDS: [FieldFact; 3] = [
 const STRETCH_FIELDS: [FieldFact; 3] = [
     FieldFact::new("bones", "Required nonempty bone-name list; not scene root. Each needs a usable longitudinal axis; ambiguous opposing child directions refused."),
     FieldFact::new("by", "Required length ratio 0.3..3, not 1. Adds morph moves to skin and shifts child joints; not bone scale."),
-    FieldFact::new("volume", "Fraction of volume retained, 0..1; default 1. Cross-section linear thickness ratio = by^(-0.5*volume)."),
+    FieldFact::new("volume", "Volume compensation amount, 0..1; default 1. At authored weight w, length ratio L=1+w*(by-1); unfaded cross-section linear thickness ratio=L^(-0.5*volume). The radial change eases near the root and any joined end, so actual whole-mesh volume is not constant. The export bakes an internal thickness morph alongside the authored shape; between baked samples or crossfading baked poses, interpolation is linear rather than a new thickness solve."),
 ];
 const MEND_FIELDS: [FieldFact; 1] = [
     FieldFact::new("bone", "Joint named by motion mend for its corrective follow; metadata, optional."),

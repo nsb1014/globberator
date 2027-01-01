@@ -34,8 +34,30 @@ fn diagonal(p: &[f32]) -> f64 {
     len(sub(hi, lo))
 }
 
+/// Resource caps on the work of the AO pass; defaults use 32 rays per vertex.
+pub const MAX_AO_RAYS: usize = 1024;
+pub const MAX_AO_EVALUATIONS: u128 = 256_000_000;
+
+pub fn validate_ao_rays(rays: usize) -> anyhow::Result<()> {
+    anyhow::ensure!((1..=MAX_AO_RAYS).contains(&rays),
+        "--ao-rays requested {rays} rays per vertex; limit is {MAX_AO_RAYS} (minimum 1)");
+    Ok(())
+}
+
+/// Count before allocating directions, the BVH, or starting raycasts.
+pub fn validate_ao_work(vertices: usize, rays: usize) -> anyhow::Result<()> {
+    validate_ao_rays(rays)?;
+    // Widen first: the multiplication cannot overflow for usize inputs
+    // (rays is bounded above even on a 64-bit host).
+    let evaluations = vertices as u128 * rays as u128;
+    anyhow::ensure!(evaluations <= MAX_AO_EVALUATIONS,
+        "--ao-rays {rays} on {vertices} dense vertices requests {evaluations} ray evaluations; limit is {MAX_AO_EVALUATIONS} total");
+    Ok(())
+}
+
 /// Hemisphere AO per dense vertex (1 = open), cosine-weighted Fibonacci rays.
-pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> Vec<f32> {
+pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> anyhow::Result<Vec<f32>> {
+    validate_ao_work(d.positions.len() / 3, rays)?;
     let dist = diagonal(d.positions) * 0.08;
     let eps = dist * 1e-3;
     let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
@@ -44,7 +66,7 @@ pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> Vec<f32> {
         let phi = i as f64 * golden;
         [r * phi.cos(), r * phi.sin(), (1.0 - r * r).sqrt()]
     }).collect();
-    (0..d.positions.len() / 3).into_par_iter().map(|v| {
+    Ok((0..d.positions.len() / 3).into_par_iter().map(|v| {
         let n = norm([d.normals[3 * v] as f64, d.normals[3 * v + 1] as f64, d.normals[3 * v + 2] as f64]);
         let base = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let t1 = norm(cross(base, n));
@@ -59,7 +81,7 @@ pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> Vec<f32> {
             open += match bvh.raycast(o, dir, eps, dist) { Some(h) => h.t / dist, None => 1.0 };
         }
         (open / rays as f64) as f32
-    }).collect()
+    }).collect())
 }
 
 fn bary3(p: V3, pos: &[f32], f: [u32; 3]) -> V3 {
@@ -79,12 +101,14 @@ fn linear_to_srgb(c: f64) -> f64 { if c <= 0.0031308 { 12.92 * c } else { 1.055 
 /// What is kept for each texel: a normal, a color, openness and roughness.
 const WIDE: usize = 8;
 
-pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, roughness: f64, mut coat: Option<&mut crate::material::Coat>) -> Maps {
+pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, roughness: f64, mut coat: Option<&mut crate::material::Coat>) -> anyhow::Result<Maps> {
+    crate::lod::validate_texture_size(size)?;
+    validate_ao_work(dense.positions.len() / 3, ao_rays)?;
     let begin = std::time::Instant::now();
     let cage = diagonal(dense.positions) * 0.03;
     let bvh = Bvh::new(dense.positions, dense.indices);
     let bvh_done = std::time::Instant::now();
-    let ao = vertex_ao(dense, &bvh, ao_rays);
+    let ao = vertex_ao(dense, &bvh, ao_rays)?;
     let ao_done = std::time::Instant::now();
     let texels = size * size;
     // Rasterize: owner triangle per texel (first triangle wins, as the reference does).
@@ -320,13 +344,13 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
             orm.copy_from_slice(&[q(o), q(dd[7] as f64), 0, 255]);
         });
     let encode_done = std::time::Instant::now();
-    Maps {
+    Ok(Maps {
         size,
         normal,
         color,
         orm,
         stats: json!({"texels": covered, "coverage": covered as f64 / texels as f64, "primaryRayMisses": misses + recovered, "closestPointRecoveries": recovered, "unmappedTexels": misses, "missRate": if covered > 0 { misses as f64 / covered as f64 } else { 0.0 }, "cage": cage, "timingsMs": {"bvh": (bvh_done-begin).as_millis() as u64, "ao": (ao_done-bvh_done).as_millis() as u64, "bin": (raster_done-ao_done).as_millis() as u64, "rasterAndShade": (shade_done-raster_done).as_millis() as u64,"dilate": (dilate_done-shade_done).as_millis() as u64, "pack": (encode_done-dilate_done).as_millis() as u64}}),
-    }
+    })
 }
 
 /// Grow identical 8-neighbour rings without cloning or scanning the entire

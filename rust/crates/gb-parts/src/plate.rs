@@ -12,6 +12,23 @@ pub const PLATE_KEYS: &[&str] = &gb_core::recipe::PRIMS_PLATE_KEYS;
 /// A blunt leaf: rows of `[along, share of the width]`.
 const LEAF: [[f64; 2]; 6] = [[0.0, 0.35], [0.2, 0.8], [0.5, 1.0], [0.8, 0.8], [0.95, 0.4], [1.0, 0.0]];
 
+/// Upper bound before generating rings or vertices. Each outline interval
+/// adds ceil(delta*along) rings (at most along + interval count); each ring
+/// pair emits 4*across triangles, and the ends add at most 4*across total.
+/// Invalid segments/outlines are left for plate's precise field validation.
+pub fn triangle_upper_bound(s: &Value) -> Option<usize> {
+    let (along, across) = if s["segments"].is_null() { (8usize,4usize) } else {
+        let seg=s["segments"].as_array()?;
+        if seg.len()!=2 {return None}
+        let read=|v:&Value| v.as_f64().filter(|n| n.fract()==0. && (1.0..=64.).contains(n)).map(|n|n as usize);
+        (read(&seg[0])?,read(&seg[1])?)
+    };
+    let corners = if s["outline"].is_null() { LEAF.len() } else { s["outline"].as_array()?.len() };
+    if corners<2 || across<2 {return None}
+    // Saturation makes an impossible count fail the aggregate budget.
+    Some(along.saturating_add(corners).saturating_mul(4).saturating_mul(across))
+}
+
 pub fn plate(s: &Value) -> Result<MeshShape> {
     let size = |k: &str| -> Result<f64> {
         let v = json::f(s, k, f64::NAN);
@@ -96,6 +113,7 @@ mod tests {
             j!({"length": 0.2, "width": 0.4, "outline": [[0, 1], [1, 1]], "segments": [1, 2]}), j!({"length": 1, "width": 0.4, "outline": [[0, 0], [0.5, 1], [1, 0]]})] {
             let m = plate(&s).unwrap();
             m.validate().unwrap();
+            assert!(m.tris.len() <= triangle_upper_bound(&s).unwrap());
             assert_eq!(m.open_edges(), 0, "{s}");
             assert!(volume(&m) > 0.0, "{s}");
         }

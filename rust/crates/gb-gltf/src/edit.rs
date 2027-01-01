@@ -326,24 +326,25 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
 
 /// Replace only the JSON chunk and copy every byte after the original JSON chunk verbatim.
 fn replace_json_chunk(gltf: &Value, after_json: &[u8]) -> Result<Vec<u8>> {
-    let mut js = serde_json::to_vec(gltf).context("serialize GLB JSON chunk")?;
-    while js.len() % 4 != 0 {
-        js.push(b' ');
-    }
-    let total = 20usize
-        .checked_add(js.len())
-        .and_then(|n| n.checked_add(after_json.len()))
+    let remaining=crate::MAX_GLB_BYTES.checked_sub(20).and_then(|n|n.checked_sub(after_json.len()))
+        .context("GLB data exceeds the file size limit")?;
+    let mut js=crate::JsonSize{len:0,limit:remaining};
+    serde_json::to_writer(&mut js,gltf).context("count GLB JSON chunk")?;
+    let js_len=crate::aligned(js.len)?;
+    let total=20usize.checked_add(js_len).and_then(|n|n.checked_add(after_json.len()))
         .context("GLB total byte size overflow")?;
-    let total_u32 = u32::try_from(total).context("GLB exceeds 4 GiB header limit")?;
-    let js_u32 = u32::try_from(js.len()).context("GLB JSON chunk exceeds 4 GiB limit")?;
-
-    let mut out = Vec::with_capacity(total);
+    ensure!(total<=crate::MAX_GLB_BYTES,"GLB requires {total} bytes; limit is {} bytes",crate::MAX_GLB_BYTES);
+    let total_u32=u32::try_from(total).context("GLB exceeds 4 GiB header limit")?;
+    let js_u32=u32::try_from(js_len).context("GLB JSON chunk exceeds 4 GiB limit")?;
+    let mut out=Vec::new();
+    out.try_reserve_exact(total).context("cannot allocate bounded GLB file")?;
     out.extend_from_slice(b"glTF");
     out.extend_from_slice(&2u32.to_le_bytes());
     out.extend_from_slice(&total_u32.to_le_bytes());
     out.extend_from_slice(&js_u32.to_le_bytes());
     out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&js);
+    serde_json::to_writer(&mut out,gltf).context("serialize GLB JSON chunk")?;
+    out.resize(20+js_len,b' ');
     out.extend_from_slice(after_json);
     Ok(out)
 }
@@ -352,6 +353,7 @@ fn replace_json_chunk(gltf: &Value, after_json: &[u8]) -> Result<Vec<u8>> {
 /// all bytes after the JSON chunk verbatim. Returns byte-exact input when nothing changes.
 pub fn edit_materials(bytes: &[u8], patches: &[MaterialPatch]) -> Result<EditReport> {
     ensure!(!patches.is_empty(), "at least one material edit is required");
+    ensure!(bytes.len()<=crate::MAX_GLB_BYTES,"GLB input is {} bytes; limit is {} bytes",bytes.len(),crate::MAX_GLB_BYTES);
 
     let c = chunks(bytes)?;
     let trailing = c.trailing;

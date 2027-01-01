@@ -31,7 +31,7 @@ impl Rests {
             (lift != [0.0; 3] && pad.share(asset, v) > gb_rig::pads::BEARS).then(|| Spot { vertex: v, rest: [0, 1, 2].map(|k| asset.positions[3 * v + k] as f64), lift,
                 on: [0, 1, 2, 3].map(|k| (asset.skin_index[4 * v + k] as usize, asset.skin_weight[4 * v + k] as f64)) })
         }).collect())).collect();
-        Some(Arc::new(Rests { all, shapes: asset.shapes[..asset.layout.shapes.len()].iter().map(|s| s.moves.clone()).collect() }))
+        Some(Arc::new(Rests { all, shapes: asset.shapes[..gb_rig::stretch::authored_target_count(asset)].iter().map(|s| s.moves.clone()).collect() }))
     }
 }
 

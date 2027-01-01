@@ -61,22 +61,46 @@ pub struct Document {
     pub scene_extras: Option<Value>,
 }
 
+/// Existing interchange file-size limit, including headers and chunk padding.
+pub const MAX_GLB_BYTES: usize = 512 * 1024 * 1024;
+const GLB_OVERHEAD: usize = 28;
+
+fn aligned(n:usize)->Result<usize>{
+    n.checked_add(3).map(|v|v & !3).context("GLB chunk padding overflow")
+}
+fn byte_count(count:usize,width:usize)->Result<usize>{
+    count.checked_mul(width).context("GLB byte count overflow")
+}
+fn add_view(total:&mut usize,bytes:usize,limit:usize)->Result<()> {
+    let next=aligned(*total)?.checked_add(bytes).context("GLB BIN byte count overflow")?;
+    if next>limit {bail!("GLB BIN requires at least {next} bytes; limit is {limit} bytes");}
+    *total=next; Ok(())
+}
+fn moving_rows(data:&[f32])->usize{
+    data.chunks_exact(3).filter(|r|r.iter().any(|x|*x!=0.0)).count()
+}
+
 struct Builder { bin: Vec<u8>, views: Vec<Value>, accessors: Vec<Value> }
 
 impl Builder {
     fn align(&mut self) { while self.bin.len() % 4 != 0 { self.bin.push(0); } }
+    fn finish_view(&mut self, off:usize,target:Option<u32>)->usize{
+        let mut v=json!({"buffer":0,"byteOffset":off,"byteLength":self.bin.len()-off});
+        if let Some(t)=target{v["target"]=json!(t);}
+        self.views.push(v);
+        self.views.len()-1
+    }
     fn view(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
         self.align();
-        let off = self.bin.len();
+        let off=self.bin.len();
         self.bin.extend_from_slice(bytes);
-        let mut v = json!({"buffer": 0, "byteOffset": off, "byteLength": bytes.len()});
-        if let Some(t) = target { v["target"] = json!(t); }
-        self.views.push(v);
-        self.views.len() - 1
+        self.finish_view(off,target)
     }
     fn accessor_f32(&mut self, data: &[f32], comps: usize, ty: &str, target: Option<u32>, minmax: bool) -> usize {
-        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let view = self.view(&bytes, target);
+        self.align();
+        let off=self.bin.len();
+        for v in data {self.bin.extend_from_slice(&v.to_le_bytes());}
+        let view=self.finish_view(off,target);
         let count = data.len() / comps;
         let mut a = json!({"bufferView": view, "componentType": 5126, "count": count, "type": ty});
         if minmax && count > 0 {
@@ -92,13 +116,20 @@ impl Builder {
     /// Offsets of a morph target. Most of a mesh does not move, so only the
     /// rows that do are written when that is smaller.
     fn accessor_moves(&mut self, data: &[f32], minmax: bool) -> usize {
-        let rows: Vec<u32> = data.chunks_exact(3).enumerate().filter(|(_, r)| r.iter().any(|x| *x != 0.0)).map(|(i, _)| i as u32).collect();
-        if rows.is_empty() || rows.len() * 16 >= data.len() * 4 { return self.accessor_f32(data, 3, "VEC3", None, minmax); }
-        let at: Vec<u8> = rows.iter().flat_map(|i| i.to_le_bytes()).collect();
-        let to: Vec<u8> = rows.iter().flat_map(|&i| &data[3 * i as usize..3 * i as usize + 3]).flat_map(|x| x.to_le_bytes()).collect();
-        let (at, to) = (self.view(&at, None), self.view(&to, None));
+        let count=moving_rows(data);
+        if count==0 || count*16>=data.len()*4 {return self.accessor_f32(data,3,"VEC3",None,minmax);}
+        self.align();let off=self.bin.len();
+        for (i,_) in data.chunks_exact(3).enumerate().filter(|(_,r)|r.iter().any(|x|*x!=0.0)) {
+            self.bin.extend_from_slice(&(i as u32).to_le_bytes());
+        }
+        let at=self.finish_view(off,None);
+        self.align();let off=self.bin.len();
+        for r in data.chunks_exact(3).filter(|r|r.iter().any(|x|*x!=0.0)) {
+            for v in r {self.bin.extend_from_slice(&v.to_le_bytes());}
+        }
+        let to=self.finish_view(off,None);
         let mut a = json!({"componentType": 5126, "count": data.len() / 3, "type": "VEC3",
-            "sparse": {"count": rows.len(), "indices": {"bufferView": at, "componentType": 5125}, "values": {"bufferView": to}}});
+            "sparse": {"count": count, "indices": {"bufferView": at, "componentType": 5125}, "values": {"bufferView": to}}});
         if minmax {
             let ends = |f: fn(f32, f32) -> f32| [0, 1, 2].map(|k| data.chunks_exact(3).map(|r| r[k]).fold(0.0, f));
             a["min"] = json!(ends(f32::min));
@@ -108,21 +139,24 @@ impl Builder {
         self.accessors.len() - 1
     }
     fn accessor_u16(&mut self, data: &[u16], comps: usize, ty: &str, target: Option<u32>) -> usize {
-        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let view = self.view(&bytes, target);
+        self.align();let off=self.bin.len();
+        for v in data {self.bin.extend_from_slice(&v.to_le_bytes());}
+        let view=self.finish_view(off,target);
         self.accessors.push(json!({"bufferView": view, "componentType": 5123, "count": data.len() / comps, "type": ty}));
         self.accessors.len() - 1
     }
     fn indices(&mut self, data: &[u32], vertex_count: usize) -> usize {
-        if vertex_count <= 65535 {
-            let d: Vec<u16> = data.iter().map(|&i| i as u16).collect();
-            self.accessor_u16(&d, 1, "SCALAR", Some(34963))
-        } else {
-            let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let view = self.view(&bytes, Some(34963));
-            self.accessors.push(json!({"bufferView": view, "componentType": 5125, "count": data.len(), "type": "SCALAR"}));
-            self.accessors.len() - 1
-        }
+        self.align();let off=self.bin.len();
+        let ct=if vertex_count<=65535 {
+            for &v in data {self.bin.extend_from_slice(&(v as u16).to_le_bytes());}
+            5123
+        }else{
+            for v in data {self.bin.extend_from_slice(&v.to_le_bytes());}
+            5125
+        };
+        let view=self.finish_view(off,Some(34963));
+        self.accessors.push(json!({"bufferView":view,"componentType":ct,"count":data.len(),"type":"SCALAR"}));
+        self.accessors.len()-1
     }
 }
 
@@ -136,8 +170,63 @@ impl Document {
     /// the alternatives without changing skin, morphs or other data.
     pub fn to_glb_with_lods(&self) -> Result<Vec<u8>> { self.write_glb(true) }
 
+    // Count the actual encoded views, not the dense logical morph size.
+    // This runs before the writer copies any mesh, animation or texture bytes.
+    fn bin_size(&self,limit:usize)->Result<usize>{
+        if self.joints.len()>usize::from(u16::MAX)+1 {bail!("GLB skin has {} joints; unsigned 16-bit joint indices address at most 65536",self.joints.len());}
+        let mut total=0usize;
+        let mut view=|count:usize,width:usize|add_view(&mut total,byte_count(count,width)?,limit);
+        view(self.joints.len(),64)?;
+        if let Material::Textured{base_color,normal,orm,..}=&self.material {
+            for (_,png) in [base_color,normal,orm] {view(png.len(),1)?;}
+        }
+        for m in &self.meshes {
+            let n=m.positions.len()/3;
+            for d in [&m.positions,&m.normals] {view(d.len(),4)?;}
+            for d in [&m.tangents,&m.uvs,&m.colors].into_iter().flatten() {view(d.len(),4)?;}
+            view(m.joints.len(),2)?;view(m.weights.len(),4)?;
+            if let Some(r)=&m.regions {view(r.len(),4)?;}
+            if m.indices.iter().any(|&i|i as usize>=n) {bail!("mesh {} has an index outside its vertices",m.name);}
+            view(m.indices.len(),if n<=65535{2}else{4})?;
+            for t in &m.targets {
+                for d in [&t.positions,&t.normals] {
+                    let rows=moving_rows(d);
+                    let dense=byte_count(d.len(),4)?;
+                    let sparse=byte_count(rows,16)?;
+                    if rows==0 || sparse>=dense {view(d.len(),4)?;}
+                    else{
+                        if d.len()/3>u32::MAX as usize {bail!("mesh {} morph target index exceeds the GLB unsigned index range",m.name);}
+                        view(rows,4)?;view(rows,12)?;
+                    }
+                }
+            }
+        }
+        for a in &self.animations {
+            for t in &a.tracks {
+                view(t.times.len(),4)?;
+                match &t.channel {
+                    Channel::Rotation(q)=>view(q.len(),16)?,
+                    Channel::Translation(p)|Channel::Scale(p)=>view(p.len(),12)?,
+                }
+            }
+            if let Some((times,on))=&a.weights {view(times.len(),4)?;view(on.len(),4)?;}
+        }
+        let total=aligned(total)?;
+        if total>limit {bail!("padded GLB BIN requires {total} bytes; limit is {limit} bytes");}
+        Ok(total)
+    }
+
     fn write_glb(&self, lods: bool) -> Result<Vec<u8>> {
-        let mut b = Builder { bin: vec![], views: vec![], accessors: vec![] };
+        let size=self.bin_size(MAX_GLB_BYTES-GLB_OVERHEAD)?;
+        // Extras are already supplied as JSON values, but cloning very large
+        // extras into the document must not evade the combined file limit.
+        let mut extras=JsonSize{len:0,limit:MAX_GLB_BYTES-GLB_OVERHEAD-size};
+        for e in self.scene_extras.iter().chain(self.animations.iter().filter_map(|a|a.extras.as_ref())){
+            serde_json::to_writer(&mut extras,e).context("count GLB extras")?;
+        }
+        let mut bin=Vec::new();
+        bin.try_reserve_exact(size).context("cannot allocate bounded GLB BIN")?;
+        let mut b = Builder { bin, views: vec![], accessors: vec![] };
         let nj = self.joints.len();
         // Nodes: joints first (0..nj), then one node per mesh.
         let mut nodes: Vec<Value> = self.joints.iter().map(|j| {
@@ -264,7 +353,8 @@ impl Document {
             gltf["textures"] = json!(textures);
             gltf["samplers"] = json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]);
         }
-        Ok(pack(&gltf, &b.bin))
+        debug_assert_eq!(b.bin.len(),size);
+        pack(&gltf, &b.bin)
     }
 }
 
@@ -294,25 +384,72 @@ fn lod_alternates(meshes: &[MeshData], nj: usize, nodes: &mut [Value], scene: &m
     Ok(!lower.is_empty())
 }
 
-fn pack(gltf: &Value, bin: &[u8]) -> Vec<u8> {
-    let mut js = serde_json::to_vec(gltf).unwrap();
-    while js.len() % 4 != 0 { js.push(b' '); }
-    let total = 12 + 8 + js.len() + 8 + bin.len();
-    let mut out = Vec::with_capacity(total);
+/// Count serialized bytes with an upper bound, then serialize directly
+/// into the final output. No unbounded JSON Vec or unchecked u32 cast.
+struct JsonSize { len:usize, limit:usize }
+impl std::io::Write for JsonSize{
+    fn write(&mut self,b:&[u8])->std::io::Result<usize>{
+        let next=self.len.checked_add(b.len()).ok_or_else(||std::io::Error::other("GLB JSON byte count overflow"))?;
+        if next>self.limit {return Err(std::io::Error::other(format!("GLB JSON requires at least {next} bytes; remaining limit is {} bytes",self.limit)));}
+        self.len=next;Ok(b.len())
+    }
+    fn flush(&mut self)->std::io::Result<()>{Ok(())}
+}
+fn pack_bounded(gltf:&Value,bin:&[u8],limit:usize)->Result<Vec<u8>> {
+    // The private writer historically permits an unaligned BIN in test
+    // fixtures; the actual Document builder always aligns it.
+    let remaining=limit.checked_sub(GLB_OVERHEAD).and_then(|n|n.checked_sub(bin.len()))
+        .context("GLB BIN and headers exceed the file size limit")?;
+    let mut js=JsonSize{len:0,limit:remaining};
+    serde_json::to_writer(&mut js,gltf).context("count GLB JSON chunk")?;
+    let js_len=aligned(js.len)?;
+    let total=GLB_OVERHEAD.checked_add(js_len).and_then(|n|n.checked_add(bin.len())).context("GLB file byte count overflow")?;
+    if total>limit {bail!("GLB requires {total} bytes including padding; limit is {limit} bytes");}
+    let total_u32=u32::try_from(total).context("GLB file length exceeds u32")?;
+    let js_u32=u32::try_from(js_len).context("GLB JSON length exceeds u32")?;
+    let bin_u32=u32::try_from(bin.len()).context("GLB BIN length exceeds u32")?;
+    let mut out=Vec::new();
+    out.try_reserve_exact(total).context("cannot allocate bounded GLB file")?;
     out.extend_from_slice(b"glTF");
     out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(js.len() as u32).to_le_bytes());
+    out.extend_from_slice(&total_u32.to_le_bytes());
+    out.extend_from_slice(&js_u32.to_le_bytes());
     out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&js);
-    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    serde_json::to_writer(&mut out,gltf).context("serialize GLB JSON chunk")?;
+    out.resize(20+js_len,b' ');
+    out.extend_from_slice(&bin_u32.to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(bin);
-    out
+    Ok(out)
+}
+fn pack(gltf:&Value,bin:&[u8])->Result<Vec<u8>> {pack_bounded(gltf,bin,MAX_GLB_BYTES)}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    #[test]
+    fn binary_counts_and_padding_fail_before_allocating() {
+        let mut n=0;
+        add_view(&mut n,3,7).unwrap();
+        add_view(&mut n,3,7).unwrap();
+        assert_eq!(n,7);
+        assert!(add_view(&mut n,1,7).is_err());
+        assert!(byte_count(usize::MAX,16).is_err());
+    }
+    #[test]
+    fn json_and_bin_share_the_exact_file_limit() {
+        let j=json!({"a":1});
+        let full=pack_bounded(&j,&[1,2,3,4],40).unwrap();
+        assert_eq!(full.len(),40);
+        assert!(pack_bounded(&j,&[1,2,3,4],39).is_err());
+        assert!(pack_bounded(&json!({"long":"abc".repeat(20)}),&[],40).is_err());
+        assert_eq!(&full[20..28],b"{\"a\":1} ");
+        assert_eq!(&full[36..],[1,2,3,4]);
+    }
 }
 
 mod reader;
 mod playable;
 mod edit;
 pub use edit::{edit_materials, inspect_glb, linear_to_srgb, srgb_to_linear, EditReport, MaterialPatch};
-pub use reader::{chunks, Chunks, hierarchy, Glb, ReadError};
+pub use reader::{chunks, Chunks, hierarchy, Glb, ReadError, MAX_DECODED_BYTES};

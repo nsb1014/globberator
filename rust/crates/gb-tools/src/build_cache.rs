@@ -231,6 +231,7 @@ fn decode_lods(data:&[u8],d:&lod::Dense,targets:&[usize],resolution:u32,padding:
     r.0.is_empty().then_some((lods,lod::Atlas{info,unwrap_ms:0}))
 }
 pub(crate) fn lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,fresh:bool,out:&mut Value)->anyhow::Result<(Vec<lod::Lod>,lod::Atlas)> {
+    lod::validate_texture_size(resolution as usize)?;
     if let Some(p)=padding {lod::validate_padding(resolution as usize,p)?;}
     let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_lods_with_padding(d,targets,resolution,padding)};
     let key=lod_key(d,targets,resolution,padding);
@@ -278,13 +279,15 @@ fn decode_maps(data:&[u8],size:usize,coat:Option<&mut Coat>)->Option<bake::Maps>
     stats["timingsMs"]=json!({"bvh":0,"ao":0,"bin":0,"rasterAndShade":0,"dilate":0,"pack":0});
     Some(bake::Maps{size,normal:normal.to_vec(),color:color.to_vec(),orm:orm.to_vec(),stats})
 }
-pub(crate) fn maps(d:&bake::DenseRef,low:&lod::Lod,size:usize,rays:usize,roughness:f64,mut coat:Option<&mut Coat>,fresh:bool,out:&mut Value)->bake::Maps {
+pub(crate) fn maps(d:&bake::DenseRef,low:&lod::Lod,size:usize,rays:usize,roughness:f64,mut coat:Option<&mut Coat>,fresh:bool,out:&mut Value)->anyhow::Result<bake::Maps> {
+    lod::validate_texture_size(size)?;
+    bake::validate_ao_work(d.positions.len()/3, rays)?;
     let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return bake::bake_maps(d,low,size,rays,roughness,coat)};
     let key=bake_key(d,low,size,rays,roughness,coat.as_deref());
-    if let Some(m)=get(&dir,&key,|b|decode_maps(b,size,coat.as_deref_mut())) {status(out,"hit","actual inputs match");return m}
-    let m=bake::bake_maps(d,low,size,rays,roughness,coat.as_deref_mut());
+    if let Some(m)=get(&dir,&key,|b|decode_maps(b,size,coat.as_deref_mut())) {status(out,"hit","actual inputs match");return Ok(m)}
+    let m=bake::bake_maps(d,low,size,rays,roughness,coat.as_deref_mut())?;
     // Avoid allocating oversized entries the store would reject.
     if let Some(bytes)=encode_maps(&m,coat.as_deref()) {store(&dir,&key,&bytes,out);}
     else {status(out,"miss","entry too large");}
-    m
+    Ok(m)
 }

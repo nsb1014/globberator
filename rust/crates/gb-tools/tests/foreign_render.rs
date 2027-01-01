@@ -564,3 +564,26 @@ fn imported_alpha_products_and_emissive_only_appear_in_real_pixels() {
     assert_eq!(actual,draw(&matte));
     assert_ne!(actual,matte_px);
 }
+
+#[test]
+fn imported_opaque_double_sided_card_draws_from_behind() {
+    let (mut j,bin)=fixture();
+    j["nodes"]=json!([{"name":"card","mesh":0}]);
+    j["scenes"]=json!([{"nodes":[0]}]); j["scene"]=json!(0);
+    j["meshes"][0]["primitives"].as_array_mut().unwrap().truncate(1);
+    j["materials"][0]["alphaMode"]=json!("OPAQUE");
+    j["materials"][0]["doubleSided"]=json!(false);
+    let get=|j:&Value|GlbAsset::load(&bytes(j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    let single=get(&j);
+    let opts=Options{width:96,height:64,supersample:1,ground:false,shadows:false,..Default::default()};
+    let cam=gb_render::Camera{eye:[0.35,0.4,-3.],target:[0.35,0.4,0.],
+        fov_deg:35.,near:0.01,far:10.};
+    let bg=render(&[],&cam,&opts);
+    assert_eq!(render(&single.meshes,&cam,&opts).px,bg.px);
+    j["materials"][0]["doubleSided"]=json!(true);
+    let double=get(&j);
+    assert!(double.meshes[0].double_sided);
+    assert_ne!(render(&double.meshes,&cam,&opts).px,bg.px);
+    assert!(!GlbAsset::load(&bytes(&j,&bin)).unwrap().render_limitations().unwrap_or_default()
+        .iter().any(|n|n.contains("double-sided")));
+}

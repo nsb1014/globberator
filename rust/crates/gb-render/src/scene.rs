@@ -651,7 +651,6 @@ impl GlbAsset {
                         notes.insert("Metallic/roughness inputs are not used for preview shading");
                     }
                 }
-                if m["doubleSided"]==true && !matches!(m["alphaMode"].as_str(),Some("MASK"|"BLEND")) {notes.insert("Opaque material double-sided setting is not interpreted");}
                 if m["alphaMode"]=="BLEND" {notes.insert("BLEND material transparency is rendered with ordered sample coverage (approximation, not sorted compositing)");}
                 if m.get("emissiveTexture").is_some() || m["emissiveFactor"].as_array().is_some_and(|a|a.iter().any(|v|v.as_f64().is_some_and(|x|x!=0.))) {
                     notes.insert("Emissive appearance is rendered on the surface only; no bloom or cast light");
@@ -906,7 +905,7 @@ impl GlbAsset {
             let a=v.as_array().filter(|a|a.len()==3).context("emissiveFactor must have three components")?;
             for (i,v) in a.iter().enumerate(){emission[i]=unit(v,"emissiveFactor")?;}
         }
-        Ok((alpha_mode,alpha_factor,emission,m["doubleSided"]==true && !matches!(alpha_mode,AlphaMode::Opaque)))
+        Ok((alpha_mode,alpha_factor,emission,m["doubleSided"]==true))
     }
 
     fn base_factor(&self, material: Option<u64>, foreign: bool) -> Result<[f64;3]> {

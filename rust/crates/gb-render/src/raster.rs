@@ -159,7 +159,7 @@ pub struct RenderMesh {
 impl RenderMesh {
     // The rasterizer is bounded: Blend uses ordered coverage, not a sorted
     // list of fragments. Every sample keeps at most its existing nearest hit.
-    fn covered(&self, t:&[u32], w:[f64;3], x:usize, y:usize) -> bool {
+    fn covered(&self, layer:u32, t:&[u32], w:[f64;3], x:usize, y:usize) -> bool {
         if matches!(self.alpha_mode, AlphaMode::Opaque) { return true; }
         let at=|a:&[f32], stride:usize, k:usize| { let q=|i:usize|a[stride*t[i] as usize+k] as f64; q(2)+w[0]*(q(0)-q(2))+w[1]*(q(1)-q(2)) };
         let mut alpha=self.alpha_factor as f64;
@@ -172,7 +172,10 @@ impl RenderMesh {
             AlphaMode::Mask(c)=>alpha>=c as f64,
             AlphaMode::Blend=>{
                 const B:[[u8;4];4]=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
-                alpha>(B[y%4][x%4] as f64+0.5)/16.
+                // Each triangle shifts the thresholds, so layers hide each
+                // other's gaps instead of all leaving the same samples open.
+                let shift=layer.wrapping_mul(0x9E37_79B1)>>28;
+                alpha>(((B[y%4][x%4] as u32+shift)%16) as f64+0.5)/16.
             }
         }
     }
@@ -251,7 +254,7 @@ impl ShadowMap {
                     raster_tri(a, b, c, rw, rh, r0, r1, |x, y, w| {
                         let z = (w[0] * a[2] + w[1] * b[2] + w[2] * c[2]) as f32;
                         let i = (y - r0) * rw + x;
-                        if z < rows[i] && meshes[mi as usize].covered(t,w,x+x0 as usize,y+y0 as usize) { rows[i] = z; }
+                        if z < rows[i] && meshes[mi as usize].covered(ti ^ ((mi as u32)<<20),t,w,x+x0 as usize,y+y0 as usize) { rows[i] = z; }
                     });
                 }
             });
@@ -641,7 +644,7 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
                     (1.0 / sum, [p0 / sum, p1 / sum])
                 };
                 let px = &mut g[(y - y0) * w + x];
-                if (z as f32) < px.depth && (DIAGNOSTIC || m.covered(t,[weights[0],weights[1],1.-weights[0]-weights[1]],x,y)) {
+                if (z as f32) < px.depth && (DIAGNOSTIC || m.covered(ti ^ ((mi as u32)<<20),t,[weights[0],weights[1],1.-weights[0]-weights[1]],x,y)) {
                     *px = GPix { depth: z as f32, mesh: mi as u16, tri: ti, b: weights.map(|v| v as f32) };
                 }
             });
@@ -904,6 +907,29 @@ mod face_color_tests {
 #[cfg(test)]
 mod imported_alpha_tests {
     use super::*;
+
+    #[test]
+    fn stacked_half_transparent_cards_cover_more_samples() {
+        let card=RenderMesh{positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],
+            normals:[0.,0.,1.].repeat(3), colors:[0.05,0.05,0.05].repeat(3),
+            indices:vec![0,1,2], alpha_mode:AlphaMode::Blend, alpha_factor:0.5,
+            ..Default::default()};
+        let cam=Camera{eye:[0.,0.,4.],target:[0.,0.,0.],fov_deg:35.,near:0.01,far:10.};
+        let opts=Options{width:64,height:64,supersample:1,ground:false,shadows:false,..Default::default()};
+        let background=render_orthographic(&[],&cam,&opts,3.);
+        let coverage=|count:usize| {
+            let meshes:Vec<_>=(0..count).map(|i|{
+                let mut m=card.clone();
+                for p in m.positions.chunks_exact_mut(3) { p[2]=-(i as f32)*0.1; }
+                m
+            }).collect();
+            let picture=render_orthographic(&meshes,&cam,&opts,3.);
+            picture.px.iter().zip(&background.px).filter(|(a,b)|a!=b).count()
+        };
+        let (one,two,four)=(coverage(1),coverage(2),coverage(4));
+        assert!(one>0&&one<two&&two<four,"covered samples: {one}, {two}, {four}");
+    }
+
     #[test]
     fn hidden_cutouts_do_not_write_camera_or_shadow_depth() {
         let card=RenderMesh {positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],

@@ -502,7 +502,65 @@ fn preview_notes_only_for_selected_used_features() {
     std::fs::remove_dir_all(dir).unwrap();
     j["scene"]=json!(0);
     let notes=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_limitations().unwrap();
-    assert!(notes.iter().any(|x|x.contains("transparency")));
+    assert!(!notes.iter().any(|x|x.contains("transparency")),"MASK is supported");
     assert!(notes.iter().any(|x|x.contains("KHR_materials_clearcoat")));
     assert!(!notes.iter().any(|x|x.contains("TEXCOORD_0")||x.contains("nonuniform")));
+}
+
+#[test]
+fn imported_alpha_products_and_emissive_only_appear_in_real_pixels() {
+    let (mut j,mut bin)=fixture();
+    let mut png=Vec::new();
+    { let mut enc=png::Encoder::new(&mut png,1,1);
+      enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
+      enc.write_header().unwrap().write_image_data(&[128,192,64,128]).unwrap();
+    }
+    append_image(&mut j,&mut bin,0,"image/png",&png);
+    for key in ["normalTexture","occlusionTexture"] {j["materials"][0].as_object_mut().unwrap().remove(key);}
+    while bin.len()%4!=0 {bin.push(0);}
+    let offset=bin.len();
+    bin.extend([255u8,255,255,128].repeat(3));
+    let views=j["bufferViews"].as_array_mut().unwrap();
+    let view=views.len();views.push(json!({"buffer":0,"byteOffset":offset,"byteLength":12}));
+    let accessors=j["accessors"].as_array_mut().unwrap();
+    let color=accessors.len();accessors.push(json!({"bufferView":view,"componentType":5121,"type":"VEC4","count":3,"normalized":true}));
+    j["buffers"][0]["byteLength"]=json!(bin.len());
+    j["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"]=json!(color);
+    j["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]=json!([1.,1.,1.,0.5]);
+    let get=|j:&Value|GlbAsset::load(&bytes(j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    let opaque=get(&j);
+    let (lo,hi)=opaque.bounds();let cam=camera_for("front",lo,hi,None,None,1.5);
+    let opts=Options{width:160,height:100,ground:false,shadows:false,..Default::default()};
+    let draw=|s:&gb_render::Scene|render(&s.meshes,&cam,&opts).px;
+    let control=draw(&opaque);
+    let mut removed=get(&j);removed.meshes.remove(0);let hidden=draw(&removed);
+    assert_ne!(control,hidden);
+    j["materials"][0]["alphaMode"]=json!("MASK");
+    // .5 material x (128/255) vertex x (128/255) texture = .126.
+    j["materials"][0]["alphaCutoff"]=json!(0.13);
+    assert_eq!(draw(&get(&j)),hidden);
+    j["materials"][0]["alphaCutoff"]=json!(0.12);
+    assert_eq!(draw(&get(&j)),control);
+    j["materials"][0]["alphaMode"]=json!("BLEND");
+    let blend=draw(&get(&j));
+    assert_ne!(blend,control);assert_ne!(blend,hidden);
+    j["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"][3]=json!(0.);
+    assert_eq!(draw(&get(&j)),hidden);
+    j["materials"][0]["alphaMode"]=json!("OPAQUE");
+    assert_eq!(draw(&get(&j)),control,"opaque ignores factor, vertex and texture alpha");
+
+    // Independent emissive RGB product oracle with no base texture, no
+    // normals/AO maps. Emission is added after lighting in linear RGB.
+    j["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap().remove("baseColorTexture");
+    j["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]=json!([0.,0.,0.,1.]);
+    let mut matte=get(&j);
+    let matte_px=draw(&matte);
+    j["materials"][0]["emissiveTexture"]=json!({"index":0});
+    j["materials"][0]["emissiveFactor"]=json!([0.25,0.5,0.75]);
+    let emissive=get(&j);
+    let actual=draw(&emissive);
+    matte.meshes[0].emissive_factor=[128,192,64].map(gb_render::image::srgb_to_lin);
+    for (v,factor) in matte.meshes[0].emissive_factor.iter_mut().zip([0.25,0.5,0.75]){*v*=factor;}
+    assert_eq!(actual,draw(&matte));
+    assert_ne!(actual,matte_px);
 }

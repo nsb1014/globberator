@@ -89,7 +89,8 @@ fn a_seated_shoulder_swells_from_the_ribs_and_swings_whole() {
         }
     }
     // Bent every way it can go, neither shoulder loses or folds enough to be warned about.
-    let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4, ..Default::default() };
+    let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4,
+        checks: gb_tools::checks::Plan::of(Some(vec!["bend".into()]), false).unwrap(), ..Default::default() };
     let built = gb_tools::build_asset(&gb_core::Recipe::from_value(seated()).unwrap(), &opts).unwrap();
     for bone in ["fore_0_L", "fore_0_R"] {
         let row = built.report["rom"]["joints"].as_array().unwrap().iter().find(|j| j["bone"] == bone).unwrap().clone();

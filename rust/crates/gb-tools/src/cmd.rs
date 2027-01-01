@@ -212,7 +212,7 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
     let mut declared = crate::deformations::Rules::unmeasured(recipe, names);
     let mut strain = vec![];
     if let Some(res) = res {
-    if plan.wants("bend") { diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0)); }
+    if plan.measures("bend") { diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0)); }
     let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
     let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
     // Static builds deliberately omit all clips, just like a clip subset
@@ -1226,8 +1226,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.get("only").is_none() || cmd=="check", "--only works with check")?;
             let names=a.list("only").map(|names|crate::checks::explicit(names,false)).transpose()?;
             need(!a.flag("fresh") || names.is_some() || a.get("against").is_some(), "--fresh needs explicitly selected diagnostics or --against")?;
-            if a.get("against").is_some() && names.is_some() {
-                need(a.list("only").is_some_and(|v|v.len()==1 && v[0]=="all"), "--against compares whole checks; choose a subset without --against, omit --only or request --only all")?;
+            if let Some(names) = names.as_ref().filter(|_| a.get("against").is_some()) {
+                need(crate::checks::CHECKS.iter().filter(|c| c.always).all(|c| names.iter().any(|n| n == c.name)),
+                    "--against needs all five ordinary checks; choose a subset without --against, omit --only, request --only all, or name clips,ground,pieces,overlap,stretch plus optional bend/rebuild")?;
             }
             need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
             let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };

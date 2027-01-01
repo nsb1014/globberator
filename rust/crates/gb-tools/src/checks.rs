@@ -28,7 +28,7 @@ pub const CHECKS: [Check; 7] = [
     Check { name: "pieces", asks: "Is anything missing, loose or torn off, at every detail level?", again: "anything in the file changes", always: true },
     Check { name: "overlap", asks: "Do body parts pass through each other or the floor in a clip?", again: "the shape or that clip changes", always: true },
     Check { name: "stretch", asks: "Does skin stretch, pinch or fold in a clip?", again: "the shape or that clip changes", always: true },
-    Check { name: "bend", asks: "Does each joint bend well alone, through its whole range?", again: "the shape or rig changes", always: true },
+    Check { name: "bend", asks: "Does each joint bend well alone, through its whole range?", again: "the shape or rig changes", always: false },
     Check { name: "rebuild", asks: "Does the recipe build the same file twice? For work on the engine itself", again: "always", always: false },
 ];
 
@@ -61,7 +61,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Every check, with nothing stored.
+    /// Every ordinary check, with nothing stored.
     pub fn all() -> Self { Plan::default() }
 
     /// The checks an agent asked for by name. Results are kept with the project.
@@ -78,7 +78,15 @@ impl Plan {
     /// None: a build that only builds.
     pub fn none() -> Self { Plan { only: Some(BTreeSet::new()), ..Plan::default() } }
 
-    pub fn looking(mut self) -> Self { self.look = true; self }
+    pub fn looking(mut self) -> Self {
+        self.look = true;
+        // Cache-status lookup is not the ordinary execution selection.
+        // Include named-only cached bend evidence, never a new sweep.
+        if self.only.is_none() {
+            self.only = Some(CHECKS.iter().filter(|c| c.name != "rebuild").map(|c| c.name.to_string()).collect());
+        }
+        self
+    }
 
     /// An explicit request to measure now, rather than a cache-only listing.
     pub(crate) fn measures(&self, name: &str) -> bool { !self.look && self.wants(name) }
@@ -201,16 +209,16 @@ fn prune(dir: &Path, kept: usize) -> std::io::Result<()> {
 /// however it came out. Being asked for is not enough.
 pub fn complete(summary: &Value) -> bool { CHECKS.iter().all(|c| !c.always || summary[c.name]["result"].as_str().is_some_and(|r| r != "not run")) }
 
-/// Select explicit command-level names. Keep Plan::of(None) and Plan::all()
-/// as the six ordinary diagnostics for internal and legacy explicit callers;
-/// --only all really requests every offered check, including rebuild.
+/// Select explicit command-level names. The ordinary set is the same as
+/// Plan::of(None) and Plan::all(). Bend and rebuild remain available by name,
+/// but are deliberately omitted from --only all.
 pub(crate) fn explicit(names: Vec<String>, glb: bool) -> Result<Vec<String>> {
     let offered: Vec<_> = CHECKS.iter().filter(|c| !glb || file_check(c.name)).map(|c| c.name).collect();
     let available = offered.join(", ");
     ensure!(!names.is_empty(), "--only needs check names: {available}, or all");
     if names.iter().any(|n| n == "all") {
         ensure!(names.len() == 1, "--only all is a selection on its own; choose all or names: {available}");
-        return Ok(offered.iter().map(|n| n.to_string()).collect());
+        return Ok(CHECKS.iter().filter(|c| c.always && (!glb || file_check(c.name))).map(|c| c.name.to_string()).collect());
     }
     for n in &names {
         ensure!(offered.contains(&n.as_str()), "check {n:?} is unavailable{}; choose from {available}, or all", if glb { " on a GLB without a recipe" } else { "" });
@@ -223,7 +231,8 @@ pub(crate) fn file_check(name: &str) -> bool { matches!(name, "clips" | "ground"
 pub(crate) fn discovery(glb: bool) -> Value {
     let checks: serde_json::Map<String, Value> = CHECKS.iter().filter(|c| !glb || file_check(c.name))
         .map(|c| (c.name.to_string(), json!(c.asks))).collect();
-    json!({"checks": checks, "question": "Which checks should run? Use --only NAME,... or --only all."})
+    json!({"checks": checks, "question": if glb { "Which checks should run? Use --only NAME,... or --only all." }
+        else { "Which checks should run? Use --only NAME,... or --only all. Bend and rebuild run only when named." }})
 }
 
 /// The checks themselves (legacy programmatic metadata).
@@ -390,6 +399,21 @@ mod tests {
         let one_shot = json!({"frames":16});
         assert_eq!(plan.result("overlap", &shot_key, || Ok(one_shot.clone())).unwrap(), Some(one_shot.clone()));
         assert_eq!(plan.result("overlap", &shot_key, || panic!("one-shot cache should now be reused")).unwrap(), Some(one_shot));
+    }
+
+    #[test]
+    fn ordinary_all_excludes_named_only_diagnostics() {
+        let names = |list: &[&str], glb| explicit(list.iter().map(|n| n.to_string()).collect(), glb).unwrap();
+        assert_eq!(names(&["all"], false), ["clips","ground","pieces","overlap","stretch"]);
+        assert_eq!(names(&["all"], true), ["clips","ground","pieces"]);
+        assert_eq!(names(&["bend","rebuild"], false), ["bend","rebuild"]);
+        let plan = Plan::all();
+        assert!(!plan.wants("bend") && !plan.wants("rebuild"));
+        assert!(complete(&plan.summary(|_| "passed")));
+        let lookup = plan.looking();
+        assert!(lookup.wants("bend") && !lookup.measures("bend"));
+        assert!(!lookup.wants("rebuild"));
+        assert_eq!(discovery(false)["checks"].as_object().unwrap().len(), 7);
     }
 
     #[test]

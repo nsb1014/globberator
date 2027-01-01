@@ -44,9 +44,12 @@ fn recipe(first_quill: f64) -> Value {
 }
 
 fn check(d: &std::path::Path, r: &Value) -> (Value, Value) {
+    check_selected(d,r,"clips,ground,pieces,overlap,stretch,bend")
+}
+fn check_selected(d: &std::path::Path, r: &Value, selected:&str) -> (Value, Value) {
     let p = d.join("r.json");
     std::fs::write(&p, r.to_string()).unwrap();
-    let v = run(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", p.to_str().unwrap(), "--out", d.join("out").to_str().unwrap(), "--texture", "128", "--lods", "9000,3000"]).unwrap();
+    let v = run(&["check", "--only", selected, p.to_str().unwrap(), "--out", d.join("out").to_str().unwrap(), "--texture", "128", "--lods", "9000,3000"]).unwrap();
     let report = serde_json::from_slice(&std::fs::read(d.join("out/rows.report.json")).unwrap()).unwrap();
     (v, report)
 }
@@ -87,13 +90,24 @@ fn pieces_stay_stiff_on_their_own_joint_through_every_detail_level() {
 fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
     // The first quill starts so near the shoulder that the trunk swallows it.
     // It touches the next one, so it is not loose.
-    let (v, report) = check(&dir("among"), &recipe(0.12));
+    let among=dir("among");
+    let (v, report) = check(&among, &recipe(0.12));
     assert_eq!(report["buried"], json!(["quill_1_L", "quill_1_R"]));
     assert_eq!(v["pass"], true, "{v}");
     let flags: Vec<&Value> = report["flags"].as_array().unwrap().iter().filter(|f| f["source"] == "buried").collect();
     assert_eq!(flags.iter().map(|f| (&f["piece"], &f["blocking"])).collect::<Vec<_>>(), [(&json!("quill_1_L"), &json!(false)), (&json!("quill_1_R"), &json!(false))]);
     // Clear of the shoulder, all of them show.
-    assert_eq!(check(&dir("clear"), &recipe(0.4)).1["buried"], json!([]));
+    let clear=dir("clear");
+    assert_eq!(check_selected(&clear, &recipe(0.4),"all").1["buried"], json!([]));
+    // Ordinary pieces findings really cleared, even though this version
+    // did not request the older named-only joint sweep.
+    let before=gb_tools::delta::Checked::baseline(&among.join("out")).unwrap();
+    let after=gb_tools::delta::Checked::baseline(&clear.join("out")).unwrap();
+    let compared=gb_tools::delta::compare(&before,&after).unwrap();
+    assert_eq!(compared["uncomparedChecks"],json!(["bend"]));
+    for f in flags {
+        assert!(compared["flags"]["cleared"].as_array().unwrap().contains(&f["look"]),"{compared}");
+    }
     // A pin inside the trunk, still, then slid out of its back in a clip.
     let pin = |y: f64| {
         let mut r = recipe(0.4);

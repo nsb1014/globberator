@@ -479,14 +479,23 @@ pub(crate) fn file(report:&Value)->Value {
 }
 pub(crate) fn changes(c:&Value)->Value {
     // The comparison was explicitly requested. Its exact rows are saved.
-    json!({"same":c["same"],"newlyFailing":c["gates"]["newlyFailing"],"stillFailing":c["gates"]["stillFailing"],
+    let mut out=json!({"same":c["same"],"newlyFailing":c["gates"]["newlyFailing"],"stillFailing":c["gates"]["stillFailing"],
         "fixed":c["gates"]["fixed"],"newFindings":j::arr(&c["flags"],"new").len(),"worseFindings":j::arr(&c["flags"],"worse").len(),
-        "clearedFindings":j::arr(&c["flags"],"cleared").len(),"skeletonChanged":c["skeletonChanged"]})
+        "clearedFindings":j::arr(&c["flags"],"cleared").len(),"skeletonChanged":c["skeletonChanged"]});
+    if c["uncomparedChecks"].as_array().is_some_and(|a| !a.is_empty()) { out["uncomparedChecks"]=c["uncomparedChecks"].clone(); }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparison_keeps_only_names_of_uncompared_checks() {
+        assert!(changes(&json!({"same":true})).get("uncomparedChecks").is_none());
+        assert!(changes(&json!({"same":true,"uncomparedChecks":[]})).get("uncomparedChecks").is_none());
+        assert_eq!(changes(&json!({"same":true,"uncomparedChecks":["bend","rebuild"]}))["uncomparedChecks"],json!(["bend","rebuild"]));
+    }
 
     #[test]
     fn clean_check_stdout_is_small_and_original_report_is_unchanged() {

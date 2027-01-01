@@ -58,7 +58,7 @@ limits can also fail a check. For a quick visual edit without checks, use `try`.
 
 A cached check gives the same answer for the same input, so it isn't run twice. Results
 stay in `.globberator/checks` in the project, and `check` and `keep`
-share them when asked. Delivery runs nothing. Plain `check` or `check RECIPE` lists what each check asks without building or running anything. Request names with `--only`; `--only all` explicitly runs all seven including the separate engine rebuild test. `keep RECIPE` requests no checks.
+share them when asked. Delivery runs nothing. Plain `check` or `check RECIPE` lists what each check asks without building or running anything. Request names with `--only`; `--only all` runs `clips,ground,pieces,overlap,stretch`. Request `bend` and `rebuild` by name when needed. `keep RECIPE` requests no checks.
 
 | You changed | Runs again |
 | --- | --- |
@@ -73,7 +73,7 @@ share them when asked. Delivery runs nothing. Plain `check` or `check RECIPE` li
   current version; it does not run missing selectable checks. It still costs a build.
 - `--fresh` runs them again.
 - The saved report and compact response retain `pass`: `null` while some ordinary checks have not run, or `false` if one that ran failed.
-  The saved `gates.complete` says whether all applicable selectable checks have a result, not
+  The saved `gates.complete` says whether all ordinary checks have a result, not
   whether the whole creature has been visually reviewed. With no built clips,
   overlap and stretch are not applicable. Authored deformation limits still
   say `not tested` for an omitted clip or missing sampler; `pass`
@@ -81,9 +81,11 @@ share them when asked. Delivery runs nothing. Plain `check` or `check RECIPE` li
   lists them. Clips left out by `motion.include` are outside this version; clips
   left out by `--clips` or `--no-anim` are not measured and do not cancel a pass
   on the built clips. Compared builds list removed clips without calling their
-  findings cleared. A partial check can't be
-  used with `--against`, passed or failed. If the new version is the one with results
+  findings cleared. Optional checks measured in only one report are listed under
+  `changes.uncomparedChecks`; their findings are not called new or fixed. A partial check can't be
+  used with `--against`, passed or failed. For comparison, name all five ordinary
+  checks to also request `bend` or `rebuild`. If the new version is the one with results
   missing, `changes.notCompared` says so.
 
 `rebuild` builds the recipe twice and compares the files. It tests the engine, not
-your creature, so it runs only when you name it or explicitly request all seven with `--only all`.
+your creature, so it runs only when you name it. The isolated joint sweep (`bend`) is also named-only.

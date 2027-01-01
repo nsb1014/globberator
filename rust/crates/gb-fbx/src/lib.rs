@@ -478,6 +478,7 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         // Distinct transparency sources remain explicit unsupported slots.
         let mut opacity_ids = HashSet::new();
         let mut blend = alpha < 0.999;
+        let mut handled_cutout = false;
         for (slot, map) in [
             ("opacityTexture", &mat.pbr.opacity),
             ("opacityTexture", &mat.fbx.transparency_color),
@@ -493,6 +494,7 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             });
             if handled {
                 blend = true;
+                handled_cutout = true;
             } else {
                 unsupported_material_texture(&mut unsupported, &mname, slot, tex);
             }
@@ -604,7 +606,17 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             ("reflection", &mat.fbx.reflection_color),
         ] {
             if let Some(tex) = map.texture.as_deref() {
-                material_tex_ids.insert(tex.element.element_id);
+                let tid = tex.element.element_id;
+                material_tex_ids.insert(tid);
+                // ufbx can also expose the handled TransparentColor picture
+                // as transmission_color. Omit only that redundant cutout
+                // alias, not a distinct or otherwise unhandled transmission.
+                if slot == "transmission" && handled_cutout && base_tex_ref.is_some_and(|base| {
+                    let key = (base.element.element_id, tid);
+                    *same_image_cache.entry(key).or_insert_with(|| same_image(base, tex, resolver.as_ref()))
+                }) {
+                    continue;
+                }
                 unsupported_material_texture(&mut unsupported, &mname, slot, tex);
             }
         }

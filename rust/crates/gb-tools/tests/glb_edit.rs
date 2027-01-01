@@ -682,6 +682,11 @@ fn fbx_shared_diffuse_and_transparency_picture_retains_cutout_alpha() {
     assert_eq!((w,h), (2,2));
     assert_eq!(pixels.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>(), [255,137,0,199]);
     assert!(!opacity_unsupported(&result.report), "{}", result.report);
+    // ufbx also maps this Phong TransparentColor connection to transmission.
+    // It is the same handled cutout picture, not a lost transmission image.
+    let transmission_unsupported = |report: &Value| report["unsupported"].as_array().unwrap().iter().any(|r|
+        r["kind"] == "materialTextureSlot" && r["material"] == "HeroMat" && r["slot"] == "transmission");
+    assert!(!transmission_unsupported(&result.report), "{}", result.report);
 
     // A separate source cannot silently be treated as the alpha in the base.
     std::fs::write(dir.join("other.png"), solid_png(2,2,[255,255,255,0])).unwrap();
@@ -689,12 +694,14 @@ fn fbx_shared_diffuse_and_transparency_picture_retains_cutout_alpha() {
     let gd = Glb::parse(&different.glb).unwrap();
     assert_ne!(hero_material(&gd).1["alphaMode"], "BLEND");
     assert!(opacity_unsupported(&different.report), "{}", different.report);
+    assert!(transmission_unsupported(&different.report), "{}", different.report);
 
     // No alpha channel in the JPEG: two connections do not create cutouts.
     std::fs::write(dir.join("paint.jpg"), fbx_material_fixture::jpeg()).unwrap();
     let jpeg = convert_material_fixture(&dir, &fbx_transparent_picture("paint.jpg", "paint.jpg"), true);
     let gj = Glb::parse(&jpeg.glb).unwrap();
     assert_ne!(hero_material(&gj).1["alphaMode"], "BLEND");
+    assert!(transmission_unsupported(&jpeg.report), "{}", jpeg.report);
     let _ = std::fs::remove_dir_all(dir);
 }
 

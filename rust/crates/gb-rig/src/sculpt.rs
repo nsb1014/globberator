@@ -27,12 +27,362 @@ use gb_core::{json, math::*};
 use serde::Serialize;
 use serde_json::Value;
 
-pub const KEYS: [&str; 2] = ["protect", "ops"];
-pub const OP_KEYS: [&str; 21] = ["id", "op", "stage", "target", "frame", "mask", "falloff", "radius", "strength", "mirror",
-    "seed", "enabled", "vector", "normal", "length", "iterations", "size", "note", "group", "pinch", "uneven"];
-pub const OPS: [&str; 14] = ["inflate", "deflate", "smooth", "grab", "flatten", "bend", "twist", "taper", "noise", "envelope", "crease", "ridge", "pinch", "folds"];
-const MASK_KINDS: [&str; 10] = ["sphere", "capsule", "curve", "path", "plane", "region", "bone", "union", "intersect", "invert"];
-const PROTECT_KEYS: [&str; 6] = ["membrane", "region", "mask", "frame", "radius", "band"];
+use gb_core::field_fact::{keys, FieldAlias, FieldFact, FieldGroup};
+
+const STACK_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("protect", "Optional array of protected zones; preserve the skin and clay under each mask, with a band at its boundary."),
+    FieldFact::new("ops", "Ordered array of field edits; omitted means none."),
+];
+const OP_FIELDS: [FieldFact; 21] = [
+    FieldFact::new("id", "Required unique nonempty letters/digits/_ id for this sculpt op."),
+    FieldFact::new("op", "Required discriminator: inflate,deflate,smooth,grab,flatten,bend,twist,taper,noise,envelope,crease,ridge,pinch,folds."),
+    FieldFact::new("stage", "String field (default); mesh explicitly unsupported."),
+    FieldFact::new("target", "Optional named region with owned clay, confines the mask to that region."),
+    FieldFact::new("frame", "Optional joint/station/socket anchor frame; omitted world axes, origin zero. A pair reflects local X on the right."),
+    FieldFact::new("mask", "Required spatial mask except envelope (whose group supplies it); final mask after group/target intersection must be bounded. Crease/ridge/pinch need a sphere, capsule, curve or path, a union whose members all provide a center, or intersect containing one."),
+    FieldFact::new("falloff", "Fade distance, recipe units; default 2 voxels, 4 voxels for crease/ridge/pinch. Range 0..10 (line ops 1e-6..10)."),
+    FieldFact::new("radius", "Fallback mask radius in recipe units; default 2 voxels, 1e-6 for crease/ridge/pinch; range 1e-6..10."),
+    FieldFact::new("strength", "Number, units/default/range depend on op kind; see sculpt.ops.KIND.strength; pinch uses sculpt.ops.op.pinch.strength."),
+    FieldFact::new("mirror", "String none (default) or pair (left/right copies)."),
+    FieldFact::new("seed", "Unsigned whole integer, default 0; used by noise/folds."),
+    FieldFact::new("enabled", "Boolean, default true. False still parses and resolves, but does not apply."),
+    FieldFact::with_example("vector", "Required for grab: finite [x,y,z] displacement in op frame, recipe units.", "[0,0,0.01]"),
+    FieldFact::new("normal", "Flatten plane normal, finite nonzero [x,y,z], normalized in op frame; default [0,1,0]."),
+    FieldFact::new("length", "Recipe units, default radius, 1e-6..10; bend/twist/taper region span."),
+    FieldFact::new("iterations", "Smooth iterations 1..50, envelope 0..50; default 2, numeric cast to integer."),
+    FieldFact::new("size", "Noise scale (default 2 voxels) or folds wavelength (8 voxels), recipe units 1e-6..10."),
+    FieldFact::new("note", "Optional metadata, unused by the parser."),
+    FieldFact::with_example("group", "Envelope only: required nonempty array of region names; their clay supplies its mask, intersected with an optional mask.", "[\"body\",\"part\"]"),
+    FieldFact::new("pinch", "Crease/ridge only: unitless pull toward line, default 0.5, range 0..0.9."),
+    FieldFact::new("uneven", "Folds only: unevenness fraction, default 0.3, range 0..1."),
+];
+const OP_VARIANTS: [FieldFact; 14] = [
+    FieldFact::new("inflate", "Push skin outward by a recipe-unit distance."),
+    FieldFact::new("deflate", "Pull skin inward by a recipe-unit distance."),
+    FieldFact::new("smooth", "Neighborhood smoothing of the clay field; not available for a morph shape."),
+    FieldFact::new("grab", "Translate the masked field by vector * strength."),
+    FieldFact::new("flatten", "Move toward a plane through the op frame origin."),
+    FieldFact::new("bend", "Turn about the op frame X axis, with angle growing along +Z up to length."),
+    FieldFact::new("twist", "Turn about the op frame Z axis, with angle growing along +Z up to length."),
+    FieldFact::new("taper", "Scale perpendicular to frame Z, reaching the requested scale along +Z at length."),
+    FieldFact::new("noise", "Apply seeded field detail; not available for a morph shape."),
+    FieldFact::new("envelope", "Join/enclose named clay regions; not available for a morph shape."),
+    FieldFact::new("crease", "Draw in a point/line and depress its center."),
+    FieldFact::new("ridge", "Draw in a point/line and raise its center."),
+    FieldFact::new("pinch", "Draw skin toward a point/line without depth."),
+    FieldFact::new("folds", "Repeated folds along a finite nonzero capsule, curve or path (or intersect containing one)."),
+];
+const MASK_KIND_FIELDS: [FieldFact; 10] = [
+    FieldFact::with_example("sphere", "Finite [x,y,z] center in frame; radius optional, defaults to consumer's fallback.", "[0,0,0]"),
+    FieldFact::with_example("capsule", "Exactly two finite [x,y,z] endpoints in frame; radius optional.", "[[0,0,0],[0,0.1,0]]"),
+    FieldFact::with_example("curve", "At least two finite [x,y,z] points in frame; radius optional.", "[[0,0,0],[0,0.1,0]]"),
+    FieldFact::with_example("path", "At least two finite [x,y,z] points projected onto one connected skin; radius and on optional. Sculpt reads its target clay before the whole stack; other projected paths read finished skin including direct meshes. Refuses jumps or over 50000 steps.", "[[0,0,0],[0,0.1,0]]"),
+    FieldFact::with_example("plane", "Finite [x,y,z] point in frame; takes the half-space behind normal. Normal optional. Unbounded alone; intersect where a bounded mask is required.", "[0,0,0]"),
+    FieldFact::new("region", "String region with clay primitives; exact name or side-suffixed fallback. Selects owned clay, not skin weights."),
+    FieldFact::new("bone", "String bone that owns clay; exact or side-suffixed fallback."),
+    FieldFact::with_example("union", "Nonempty array of mask objects, same grammar recursively.", "[{\"sphere\":[0,0,0]},{\"sphere\":[0.1,0,0]}]"),
+    FieldFact::with_example("intersect", "Nonempty array of mask objects, same grammar recursively.", "[{\"sphere\":[0,0,0]},{\"plane\":[0,0,0]}]"),
+    FieldFact::with_example("invert", "One mask object, same grammar recursively. Unbounded alone.", "{\"sphere\":[0,0,0]}"),
+];
+const MASK_OPTIONS: [FieldFact; 3] = [
+    FieldFact::new("radius", "Sphere/capsule/curve/path only: recipe units 1e-6..10. Default supplied by the consuming edit."),
+    FieldFact::new("on", "Path only: optional named region to restrict projection to its connected skin."),
+    FieldFact::new("normal", "Plane only: finite nonzero [x,y,z] direction in frame, normalized. Default [0,1,0]."),
+];
+const PROTECT_FIELDS: [FieldFact; 6] = [
+    FieldFact::new("membrane", "Membrane uid; protect its built rail zones on every resolved copy. Takes precedence over region/mask. Radius defaults to 2*membrane thickness + voxel."),
+    FieldFact::new("region", "Named clay region; an unsuffixed name includes its sides. Used when membrane omitted; takes precedence over mask."),
+    FieldFact::new("mask", "Bounded spatial mask when membrane and region omitted; without frame, one world mask; with frame, resolve both sides."),
+    FieldFact::new("frame", "Optional joint/station/socket frame for mask protection; world if omitted."),
+    FieldFact::new("radius", "Recipe-unit fallback radius for membrane rails or explicit mask; 1e-6..10. Default 2*membrane thickness + voxel or voxel for mask."),
+    FieldFact::new("band", "Recipe-unit protection fade band, 0..10. Default 2 voxels."),
+];
+const SHAPE_FIELDS: [FieldFact; 8] = [
+    FieldFact::new("ops", "Ordered morph surface edits, shared sculpt grammar except smooth/noise/envelope. Can omit when stretch or moves supplied; at least one effective edit, stretch or moves required."),
+    FieldFact::new("moves", "Optional explicit rest-place skin displacements."),
+    FieldFact::new("stretch", "Optional length/volume morph moves skin and downstream joints; mutually exclusive with follow."),
+    FieldFact::new("follow", "Optional turn-driven corrective shape, incompatible with stretch."),
+    FieldFact::new("protect", "Optional protected zones, shared sculpt protection grammar."),
+    FieldFact::new("pair", "True generates _L/_R names and paired ops; otherwise one shape. Right move coordinates reflect x."),
+    FieldFact::new("note", "Optional metadata, unused."),
+    FieldFact::new("mend", "Optional object carrying motion mend provenance, not a shape operation. Arbitrary metadata; bone is read."),
+];
+const MOVE_FIELDS: [FieldFact; 2] = [
+    FieldFact::with_example("at", "Required 1..400 rows of six finite numbers [x,y,z,dx,dy,dz]: ungrounded rest place and recipe-unit displacement. Paired right reflects X.", "[[0,0,0,0,0.01,0]]"),
+    FieldFact::new("reach", "Required recipe-unit radius 1e-6..10. Blends each displacement by distance and matching facing."),
+];
+const FOLLOW_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("bones", "Required nonempty array of exact names; paired shapes try sided name, then exact."),
+    FieldFact::with_example("by", "Required finite [x,y,z] rotation vector in degrees; magnitude 1..180 at full influence, not Euler components.", "[30,0,0]"),
+    FieldFact::new("from", "Fraction of by where influence begins, 0..0.95; default 0."),
+];
+const STRETCH_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("bones", "Required nonempty bone-name list; not scene root. Each needs a usable longitudinal axis; ambiguous opposing child directions refused."),
+    FieldFact::new("by", "Required length ratio 0.3..3, not 1. Adds morph moves to skin and shifts child joints; not bone scale."),
+    FieldFact::new("volume", "Fraction of volume retained, 0..1; default 1. Cross-section linear thickness ratio = by^(-0.5*volume)."),
+];
+const MEND_FIELDS: [FieldFact; 1] = [
+    FieldFact::new("bone", "Joint named by motion mend for its corrective follow; metadata, optional."),
+];
+
+// Shape edits share the op grammar, except differing defaults and unsupported group/envelope.
+const SHAPE_OP_FIELDS: &[FieldFact] = &[
+    FieldFact::new("id", "Optional letters/digits/_ id, unique in the shape; omitted op plus zero-based index."),
+    FieldFact::new("op", "Required sculpt kind except smooth, noise and envelope."),
+    OP_FIELDS[2], OP_FIELDS[3], OP_FIELDS[4],
+    FieldFact::new("mask", "Required spatial mask; final mask after target intersection must be bounded. Crease/ridge/pinch need a sphere, capsule, curve or path, a union whose members all provide a center, or intersect containing one."),
+    OP_FIELDS[6], OP_FIELDS[7],
+    FieldFact::new("strength", "Number; units/default/range depend on kind, see shapes.ops.KIND.strength; pinch uses shapes.ops.op.pinch.strength."),
+    FieldFact::new("mirror", "none or pair, default none; shape pair:true forces pair."),
+    FieldFact::new("seed","Unsigned whole integer, default 0; used by folds (noise is refused)."),
+    OP_FIELDS[11], OP_FIELDS[12], OP_FIELDS[13], OP_FIELDS[14],
+    FieldFact::new("iterations","Accepted but unused by morph ops; smooth and envelope are refused."),
+    FieldFact::new("size","Folds wavelength in recipe units, 1e-6..10; default 8 voxels."),
+    OP_FIELDS[17], OP_FIELDS[19], OP_FIELDS[20],
+];
+const SHAPE_OP_VARIANTS: &[FieldFact] = &[
+    OP_VARIANTS[0], OP_VARIANTS[1], OP_VARIANTS[3], OP_VARIANTS[4], OP_VARIANTS[5],
+    OP_VARIANTS[6], OP_VARIANTS[7], OP_VARIANTS[10], OP_VARIANTS[11], OP_VARIANTS[12], OP_VARIANTS[13],
+];
+// The scalar pinch field (crease/ridge only) collides with the operation
+// selector of the same name. Keep the scalar at ops.pinch and the explicit
+// operation at ops.op.pinch; parser OP_FIELDS and OP_VARIANTS stay unchanged.
+const SCULPT_PATH_VARIANTS: &[FieldFact] = &[
+    OP_VARIANTS[0], OP_VARIANTS[1], OP_VARIANTS[2], OP_VARIANTS[3],
+    OP_VARIANTS[4], OP_VARIANTS[5], OP_VARIANTS[6], OP_VARIANTS[7],
+    OP_VARIANTS[8], OP_VARIANTS[9], OP_VARIANTS[10], OP_VARIANTS[11], OP_VARIANTS[13],
+];
+const SHAPE_PATH_VARIANTS: &[FieldFact] = &[
+    SHAPE_OP_VARIANTS[0], SHAPE_OP_VARIANTS[1], SHAPE_OP_VARIANTS[2], SHAPE_OP_VARIANTS[3],
+    SHAPE_OP_VARIANTS[4], SHAPE_OP_VARIANTS[5], SHAPE_OP_VARIANTS[6],
+    SHAPE_OP_VARIANTS[7], SHAPE_OP_VARIANTS[8], SHAPE_OP_VARIANTS[10],
+];
+pub const KEYS: [&str; 2] = keys(&STACK_FIELDS);
+pub const OP_KEYS: [&str; 21] = keys(&OP_FIELDS);
+pub const OPS: [&str; 14] = keys(&OP_VARIANTS);
+const MASK_KINDS: [&str; 10] = keys(&MASK_KIND_FIELDS);
+const PROTECT_KEYS: [&str; 6] = keys(&PROTECT_FIELDS);
+
+const INFLATE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Outward recipe-unit offset, 0..1; default one voxel."),
+];
+const DEFLATE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Inward recipe-unit offset, 0..1; default one voxel."),
+];
+const SMOOTH_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Unitless smoothing share, 0..1; default 0.5."),
+    FieldFact::new("iterations", "Number 1..50, cast to integer; default 2."),
+];
+const GRAB_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Unitless multiplier of vector, 0..10; default 1."),
+    OP_FIELDS[12],
+];
+const FLATTEN_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Share toward plane, 0..1; default 1."),
+    OP_FIELDS[13],
+];
+const BEND_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Bend angle in degrees, -180..180; default 15. Right mirror flips sign."),
+    OP_FIELDS[14],
+];
+const TWIST_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Twist angle in degrees, -180..180; default 15. Right mirror flips sign."),
+    OP_FIELDS[14],
+];
+const TAPER_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Width scale, 0.05..20; default 0.8."),
+    OP_FIELDS[14],
+];
+const NOISE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Noise amplitude, recipe units 0..1; default half voxel."),
+    FieldFact::new("size", "Noise size, recipe units 1e-6..10; default 2 voxels."),
+    OP_FIELDS[10],
+];
+const ENVELOPE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Envelope offset, recipe units 0..1; default 2 voxels."),
+    FieldFact::new("iterations", "Number 0..50, cast to integer; default 2."),
+    OP_FIELDS[18],
+];
+const CREASE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Depression depth, recipe units 0..1 and strictly less than falloff; default 2 voxels."),
+    OP_FIELDS[19],
+];
+const RIDGE_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Raised height, recipe units 0..1 and strictly less than falloff; default 2 voxels."),
+    OP_FIELDS[19],
+];
+const PINCH_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Unitless skin draw toward point/line, 0..0.9; default 0.5."),
+];
+const FOLDS_OP: &[FieldFact] = &[
+    FieldFact::new("strength", "Fold height, recipe units 0..10 and <=0.5*size; default 0.25*size."),
+    FieldFact::new("size", "Wavelength in recipe units, 1e-6..10; default 8 voxels."),
+    OP_FIELDS[10],
+    OP_FIELDS[20],
+];
+
+const SCULPT_COMMON: &[FieldFact] = &[
+    OP_FIELDS[0], OP_FIELDS[1], OP_FIELDS[2], OP_FIELDS[3], OP_FIELDS[4], OP_FIELDS[5],
+    OP_FIELDS[6], OP_FIELDS[7], OP_FIELDS[9], OP_FIELDS[11], OP_FIELDS[17],
+];
+const SHAPE_COMMON: &[FieldFact] = &[
+    SHAPE_OP_FIELDS[0], SHAPE_OP_FIELDS[1], SHAPE_OP_FIELDS[2], SHAPE_OP_FIELDS[3],
+    SHAPE_OP_FIELDS[4], SHAPE_OP_FIELDS[5], SHAPE_OP_FIELDS[6], SHAPE_OP_FIELDS[7],
+    SHAPE_OP_FIELDS[9], SHAPE_OP_FIELDS[11], SHAPE_OP_FIELDS[17],
+];
+
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    let mut groups = vec![
+        FieldGroup::new("sculpt", &STACK_FIELDS),
+        FieldGroup::new("sculpt.ops", &OP_FIELDS).rows(),
+        FieldGroup::new("sculpt.ops", SCULPT_PATH_VARIANTS).variants(),
+        FieldGroup::new("sculpt.ops.op", &OP_VARIANTS),
+        FieldGroup::new("sculpt.ops.mask", &MASK_KIND_FIELDS),
+        FieldGroup::new("sculpt.ops.mask", &MASK_OPTIONS),
+        FieldGroup::new("sculpt.ops.frame", &anchor::FRAME_FIELDS),
+        FieldGroup::new("sculpt.protect", &PROTECT_FIELDS).rows(),
+        FieldGroup::new("shapes", &SHAPE_FIELDS).named(),
+        FieldGroup::new("shapes.ops", SHAPE_OP_FIELDS).rows(),
+        FieldGroup::new("shapes.ops", SHAPE_PATH_VARIANTS).variants(),
+        FieldGroup::new("shapes.ops.op", SHAPE_OP_VARIANTS),
+        FieldGroup::new("shapes.moves", &MOVE_FIELDS),
+        FieldGroup::new("shapes.follow", &FOLLOW_FIELDS),
+        FieldGroup::new("shapes.stretch", &STRETCH_FIELDS),
+        FieldGroup::new("shapes.mend", &MEND_FIELDS),
+    ];
+    groups.push(FieldGroup::new("sculpt.ops.inflate", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.inflate", INFLATE_OP));
+    groups.push(FieldGroup::new("shapes.ops.inflate", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.inflate", INFLATE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.deflate", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.deflate", DEFLATE_OP));
+    groups.push(FieldGroup::new("shapes.ops.deflate", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.deflate", DEFLATE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.smooth", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.smooth", SMOOTH_OP));
+    groups.push(FieldGroup::new("sculpt.ops.grab", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.grab", GRAB_OP));
+    groups.push(FieldGroup::new("shapes.ops.grab", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.grab", GRAB_OP));
+    groups.push(FieldGroup::new("sculpt.ops.flatten", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.flatten", FLATTEN_OP));
+    groups.push(FieldGroup::new("shapes.ops.flatten", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.flatten", FLATTEN_OP));
+    groups.push(FieldGroup::new("sculpt.ops.bend", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.bend", BEND_OP));
+    groups.push(FieldGroup::new("shapes.ops.bend", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.bend", BEND_OP));
+    groups.push(FieldGroup::new("sculpt.ops.twist", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.twist", TWIST_OP));
+    groups.push(FieldGroup::new("shapes.ops.twist", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.twist", TWIST_OP));
+    groups.push(FieldGroup::new("sculpt.ops.taper", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.taper", TAPER_OP));
+    groups.push(FieldGroup::new("shapes.ops.taper", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.taper", TAPER_OP));
+    groups.push(FieldGroup::new("sculpt.ops.noise", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.noise", NOISE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.envelope", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.envelope", ENVELOPE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.crease", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.crease", CREASE_OP));
+    groups.push(FieldGroup::new("shapes.ops.crease", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.crease", CREASE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.ridge", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.ridge", RIDGE_OP));
+    groups.push(FieldGroup::new("shapes.ops.ridge", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.ridge", RIDGE_OP));
+    groups.push(FieldGroup::new("sculpt.ops.op.pinch", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.op.pinch", PINCH_OP));
+    groups.push(FieldGroup::new("shapes.ops.op.pinch", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.op.pinch", PINCH_OP));
+    groups.push(FieldGroup::new("sculpt.ops.folds", SCULPT_COMMON));
+    groups.push(FieldGroup::new("sculpt.ops.folds", FOLDS_OP));
+    groups.push(FieldGroup::new("shapes.ops.folds", SHAPE_COMMON));
+    groups.push(FieldGroup::new("shapes.ops.folds", FOLDS_OP));
+    groups
+}
+
+/// The same finite mask, frame and protect schemas at their actual consumers.
+pub(crate) fn field_aliases() -> Vec<FieldAlias> {
+    vec![
+        FieldAlias::new("sculpt.ops.mask.union", "sculpt.ops.mask").rows(),
+        FieldAlias::new("sculpt.ops.mask.intersect", "sculpt.ops.mask").rows(),
+        FieldAlias::new("sculpt.ops.mask.invert", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.protect.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.protect.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.protect", "sculpt.protect").rows(),
+        FieldAlias::new("clay.detail.mask", "sculpt.ops.mask"),
+        FieldAlias::new("clay.detail.frame", "sculpt.ops.frame"),
+        FieldAlias::new("cages.mask", "sculpt.ops.mask"),
+        FieldAlias::new("cages.frame", "sculpt.ops.frame"),
+        FieldAlias::new("pads.mask", "sculpt.ops.mask"),
+        FieldAlias::new("pads.frame", "sculpt.ops.frame"),
+        FieldAlias::new("pads.protect", "sculpt.protect").rows(),
+        FieldAlias::new("loose.mask", "sculpt.ops.mask"),
+        FieldAlias::new("loose.frame", "sculpt.ops.frame"),
+        FieldAlias::new("loose.protect", "sculpt.protect").rows(),
+        FieldAlias::new("soft.mask", "sculpt.ops.mask"),
+        FieldAlias::new("soft.frame", "sculpt.ops.frame"),
+        FieldAlias::new("soft.protect", "sculpt.protect").rows(),
+        FieldAlias::new("soft.materials.mask", "sculpt.ops.mask"),
+        FieldAlias::new("material.mask", "sculpt.ops.mask"),
+        FieldAlias::new("material.frame", "sculpt.ops.frame"),
+        FieldAlias::new("material.protect", "sculpt.protect").rows(),
+        FieldAlias::new("sculpt.ops.inflate.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.inflate.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.inflate.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.inflate.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.deflate.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.deflate.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.deflate.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.deflate.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.smooth.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.smooth.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.grab.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.grab.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.grab.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.grab.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.flatten.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.flatten.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.flatten.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.flatten.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.bend.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.bend.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.bend.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.bend.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.twist.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.twist.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.twist.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.twist.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.taper.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.taper.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.taper.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.taper.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.noise.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.noise.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.envelope.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.envelope.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.crease.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.crease.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.crease.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.crease.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.ridge.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.ridge.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.ridge.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.ridge.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.op.pinch.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.op.pinch.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.op.pinch.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.op.pinch.frame", "sculpt.ops.frame"),
+        FieldAlias::new("sculpt.ops.folds.mask", "sculpt.ops.mask"),
+        FieldAlias::new("sculpt.ops.folds.frame", "sculpt.ops.frame"),
+        FieldAlias::new("shapes.ops.folds.mask", "sculpt.ops.mask"),
+        FieldAlias::new("shapes.ops.folds.frame", "sculpt.ops.frame"),
+    ]
+}
 
 /// A resolved operation, by side.
 #[derive(Clone)]
@@ -152,7 +502,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
             if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), "Write e.g. {\"sphere\": [x, y, z], \"radius\": r}"));
     }
     let kind = kinds[0];
-    let allowed: &[&str] = match kind { "plane" => &["plane", "normal"], "path" => &["path", "radius", "on"], "sphere" | "capsule" | "curve" => &[kind, "radius"], _ => &[kind] };
+    let allowed: &[&str] = match kind { "plane" => &["plane", MASK_OPTIONS[2].key], "path" => &["path", MASK_OPTIONS[0].key, MASK_OPTIONS[1].key], "sphere" | "capsule" | "curve" => &[kind, MASK_OPTIONS[0].key], _ => &[kind] };
     unknown(v, allowed, path, id, &format!("a {kind} mask"))?;
     let r = number(v, "radius", path, id, radius, 1e-6, 10.0)?;
     let points = |key: &str, min: usize| -> Result<Vec<V3>> {
@@ -434,7 +784,7 @@ fn moves(v: &Value, scene: &Scene, root: &str, rid: &str, right: bool) -> Result
     let write = "Write {\"reach\": 0.05, \"at\": [[x, y, z, dx, dy, dz], ...]}, or let motion mend write it";
     let bad = |path: String, what: String| err("recipe.invalidField", rid, path, what, write);
     if !m.is_object() { return Err(bad(path, "moves is an object".into())); }
-    unknown(m, &["at", "reach"], &path, rid, "moves")?;
+    unknown(m, &keys(&MOVE_FIELDS), &path, rid, "moves")?;
     if m.get("reach").is_none() { return Err(bad(format!("{path}/reach"), "moves needs a reach: how far each place takes the skin round it along".into())); }
     let reach = number(m, "reach", &path, rid, 0.0, 1e-6, 10.0)?;
     let rows = m["at"].as_array().filter(|a| !a.is_empty()).ok_or_else(|| bad(format!("{path}/at"), "at is a list of places".into()))?;
@@ -458,7 +808,7 @@ fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
     let Some(f) = v.get("follow") else { return Ok(None) };
     let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
     if !f.is_object() { return Err(bad("follow is an object")); }
-    unknown(f, &["bones", "by", "from"], &format!("{root}/follow"), rid, "a follow")?;
+    unknown(f, &keys(&FOLLOW_FIELDS), &format!("{root}/follow"), rid, "a follow")?;
     if v.get("stretch").is_some() { return Err(err("recipe.invalidField", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "Put the ops that follow in a shape of their own")); }
     let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
@@ -477,7 +827,7 @@ fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
     let Some(v) = v.get("stretch") else { return Ok(None) };
     let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/stretch"), what.into(), "Write {\"bones\": [\"neck_1\", \"neck_2\"], \"by\": 1.4}");
     if !v.is_object() { return Err(bad("stretch is an object")); }
-    unknown(v, &["bones", "by", "volume"], &format!("{root}/stretch"), rid, "a stretch")?;
+    unknown(v, &keys(&STRETCH_FIELDS), &format!("{root}/stretch"), rid, "a stretch")?;
     let names: Vec<String> = v["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
     let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("by is how many times as long the skin gets, from 0.3 to 3"))?;
@@ -498,7 +848,7 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
         }
         if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
-        unknown(v, &["ops", "moves", "stretch", "follow", "protect", "pair", "note", "mend"], &root, rid, "a shape")?;
+        unknown(v, &keys(&SHAPE_FIELDS), &root, rid, "a shape")?;
         // What `motion mend` was asked when it wrote this. It says which shapes are its own.
         if v.get("mend").is_some_and(|m| !m.is_object()) { return Err(err("recipe.invalidField", rid, format!("{root}/mend"), "mend says what motion mend was asked, as an object".into(), "Leave it out in a shape of your own")); }
         let pair = v["pair"] == true;
@@ -665,4 +1015,66 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         }
     }
     Ok((out, entries))
+}
+
+
+#[cfg(test)]
+mod field_fact_tests {
+    use super::*;
+    use gb_parts::BoneSpec;
+    use serde_json::json;
+    use std::{collections::BTreeSet, sync::Arc};
+
+    #[test]
+    fn sculpt_facts_match_parser_tables_and_morph_kind_exclusions() {
+        assert_eq!(KEYS, keys(&STACK_FIELDS));
+        assert_eq!(OP_KEYS, keys(&OP_FIELDS));
+        assert_eq!(OPS, keys(&OP_VARIANTS));
+        assert_eq!(MASK_KINDS, keys(&MASK_KIND_FIELDS));
+        assert_eq!(PROTECT_KEYS, keys(&PROTECT_FIELDS));
+        let shape_kinds: BTreeSet<_> = SHAPE_OP_VARIANTS.iter().map(|f| f.key).collect();
+        assert_eq!(shape_kinds, OPS.into_iter().filter(|k| !["smooth","noise","envelope"].contains(k)).collect::<BTreeSet<_>>());
+        let mut seen = BTreeSet::new();
+        for g in field_groups() {
+            for f in g.fields {
+                assert!(seen.insert(format!("{}.{}",g.parent,f.key)));
+                if let Some(example)=f.example { serde_json::from_str::<Value>(example).unwrap(); }
+            }
+        }
+    }
+
+    #[test]
+    fn shared_mask_and_structural_field_examples_reach_real_readers() {
+        // These are parser/resolver controls, not generated-mesh tests.
+        let bones=vec![BoneSpec::new("root",None,[0.;3]),BoneSpec::new("pelvis",Some("root"),[0.;3])];
+        let sk=crate::skeleton::Skeleton::default();
+        let trunk=crate::layout::Trunk { bones:vec![],weights:Arc::new(|_|vec![]),arcs:vec![],names:vec![] };
+        let surface=|_: &str,_: &str| None;
+        let ctx=Ctx{bones:&bones,skeleton:&sk,spine:None,trunk:&trunk,sockets:&[],surface:&surface};
+        let regions=vec!["body".to_string(),"limb".to_string()];
+        let scene=Scene{ctx:&ctx,primitives:&[],prim_region:&[],regions:&regions,membranes:&[],voxel:0.01};
+        let sphere=json!({"sphere":[0,0,0],"radius":0.1});
+        let nested=json!({"intersect":[sphere.clone(),{"invert":{"sphere":[0.3,0,0],"radius":0.1}}]});
+        let r=json!({"sculpt":{"protect":[{"mask":nested.clone(),"band":0.01}],
+            "ops":[{"id":"a","op":"inflate","mask":sphere.clone(),"strength":0.01}]}});
+        assert_eq!(resolve(&r,&scene).unwrap().0.len(),1);
+        let mut bad=r.clone();bad["sculpt"]["ops"][0]["mask"]["on"]=json!("body");
+        assert!(resolve(&bad,&scene).is_err());
+        let shape=json!({"shapes":{"morph":{"ops":[{"op":"inflate","mask":sphere.clone()}]}}});
+        assert_eq!(shapes(&shape,&scene).unwrap().len(),1);
+        let mut bad=shape.clone();bad["shapes"]["morph"]["ops"][0]["op"]=json!("smooth");
+        assert!(shapes(&bad,&scene).is_err());
+        let cage=json!({"cages":{"c":{"box":[[-0.1,-0.1,0],[0.1,0.1,0.3]],"points":[{"z":-1,"by":[0,0,0.01]}],"mask":nested.clone()}}});
+        assert_eq!(crate::cage::resolve(&cage,&scene).unwrap().len(),1);
+        let pads=json!({"pads":{"p":{"depth":0.02,"mask":sphere.clone(),"count":2}}});
+        assert_eq!(crate::pads::resolve(&pads,&scene).unwrap().len(),1);
+        let loose=json!({"loose":{"l":{"host":"pelvis","mask":sphere.clone()}}});
+        assert_eq!(crate::loose::areas(&loose,&scene,&bones).unwrap().0.len(),1);
+        let soft=json!({"soft":{"s":{"by":["limb"],"depth":0.02,"mask":sphere,
+            "physical":{"preset":"soft","pressurePa":1000,"thickness":0.05},
+            "materials":{"patch":{"mask":nested,"physical":{"preset":"rigid","pressurePa":1000,"thickness":0.05}}}}}});
+        assert_eq!(crate::soft::resolve(&soft,&scene).unwrap().len(),1);
+        let mut bad=soft;bad["soft"]["s"]["materials"]["patch"]["physical"]["viscosityPaS"]=json!(1);
+        assert!(crate::soft::resolve(&bad,&scene).is_err());
+    }
 }

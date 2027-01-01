@@ -166,9 +166,9 @@ fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
 }
 
 #[test]
-fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
+fn anatomy_ops_fixtures_each_apply_to_a_fresh_blank_and_build() {
     let tmp = scratch("blank-examples");
-    let examples = cli(&["describe", "--examples"]).unwrap();
+    let examples: Value = serde_json::from_str(include_str!("fixtures/anatomy_ops.json")).unwrap();
     let list = examples["examples"].as_array().unwrap();
     let ids: Vec<&str> = list.iter().map(|e| e["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["limb_chain", "haunch", "primitive_chain", "spine_mount", "horn", "ear", "jaw"]);
@@ -187,6 +187,23 @@ fn describe_examples_each_apply_to_a_fresh_blank_and_build() {
         assert_eq!(bones, want, "{id}");
         let glb = build(&next, &tmp.join(id));
         assert_eq!(glb_animations(&glb), Vec::<String>::new(), "{id}: an example added clips");
+    }
+}
+
+#[test]
+fn removed_examples_have_exact_field_paths_and_no_public_route() {
+    assert!(cli(&["describe", "--examples"]).is_err());
+    for path in [
+        "limbs.mirror", "limbs.segments", "limbs.radii", "limbs.sections.at",
+        "limbs.sections.front", "limbs.sections.back", "limbs.sections.out",
+        "limbs.skinSpread", "parts.mount.bind", "parts.mount.theta", "parts.mount.depth",
+        "parts.params.prims.chain", "parts.params.prims.shapes.loft.rings",
+        "parts.params.prims.hinges.pivot", "parts.params.prims.hinges.axis",
+        "parts.params.prims.hinges.angle", "parts.params.prims.hinges.role",
+        "parts.params.prims.shapes.hinge", "parts.orient", "parts.inset",
+    ] {
+        let value = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), path.into()]).unwrap();
+        assert!(value["fact"].as_str().is_some_and(|s| !s.is_empty()), "{path}: {value}");
     }
 }
 

@@ -13,8 +13,8 @@ use serde_json::{json, Map, Value};
 pub enum Kind { Start, Look, Measure, Edit, Repair, Check, Share }
 impl Kind {
     pub const ALL: [(Kind, &'static str, &'static str); 7] = [
-        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure what is wrong"), (Kind::Edit, "edit", "Edit"),
-        (Kind::Repair, "repair", "Repair or search, after measuring"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
+        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure"), (Kind::Edit, "edit", "Edit"),
+        (Kind::Repair, "repair", "Repair or search"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
     pub fn name(self) -> &'static str { Self::ALL.iter().find(|k| k.0 == self).unwrap().1 }
 }
 
@@ -148,14 +148,11 @@ pub struct Action {
     pub limits: &'static str,
     /// What has to be installed.
     pub needs: &'static str,
-    pub guide: &'static str,
     args: &'static [&'static [Arg]],
     /// One of these is needed.
     either: &'static [&'static str],
     /// How to choose between them, for whoever named none.
     which: &'static str,
-    /// What to measure with before it.
-    pub first: &'static [&'static str],
     /// Why it isn't an MCP tool.
     pub user_only: &'static str,
     pub ways: &'static [Way],
@@ -223,7 +220,7 @@ fn wrap(text: &str, first: usize, at: usize, wide: usize) -> String {
 
 /// Every command, by what it is for.
 pub fn usage() -> String {
-    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND        what one command takes\n  globberator guide               a page on each task\n");
+    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          discover commands and fields\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator describe --field PATH  exact recipe field facts\n  globberator skills              optional skills\n");
     for (kind, _, title) in Kind::ALL {
         out += &format!("\n{title}\n");
         for a in ACTIONS.iter().filter(|a| a.kind == kind) { out += &format!("  {}\n      {}\n", wrap(&a.synopsis(), 2, 8, 118), wrap(a.does, 6, 6, 118)); }
@@ -234,12 +231,134 @@ pub fn usage() -> String {
 /// Help for the words after `help`: one action, a command with several, or everything.
 pub fn help(words: &[&str]) -> Result<String> {
     if words.is_empty() { return Ok(usage()); }
-    if let Some((a, _)) = action(words) { return Ok(help_one(a)); }
+    if let Some((a, n)) = action(words) {
+        let mut sections = file_help(a.name);
+        if let Some(text) = result_help(a.name) { sections.push(("results", text)); }
+        return help_action(a, &words[n..], sections);
+    }
     let all = of(words[0]);
     if all.is_empty() || words.len() > 1 { bail!("{}", unknown(words)); }
     let mut out = format!("globberator {} ACTION\n\n", words[0]);
     for a in &all { out += &format!("  {:<20} {}\n", a.name, a.does); }
     Ok(out + &format!("\nglobberator help {} says what one takes\n", all[0].name))
+}
+
+/// A parser can supply concise file fields and (if needed) additional sections.
+/// This is still the ordinary command help; no files are opened.
+fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    // Parser-owned accessors, joined here rather than a second field schema.
+    type Reader = fn(&str) -> Vec<(&'static str, String)>;
+    let readers: &[Reader] = &[
+        crate::capture_observations::file_help,
+        crate::rig_pose::file_help,
+        crate::reach::file_help,
+        crate::rig_fit::file_help,
+        crate::optimize::file_help,
+        crate::resolve::file_help,
+        crate::study::file_help,
+        crate::silhouette::file_help,
+        crate::reference::file_help,
+        crate::ops::file_help,
+    ];
+    readers.iter().flat_map(|read| read(command)).collect()
+}
+
+// Report meanings belong to their producer modules; help joins the selected command's facts.
+type ResultFact = (&'static str, &'static str);
+type ResultReader = fn(&str) -> &'static [ResultFact];
+const RESULT_READERS: &[ResultReader] = &[
+    crate::check_file::result_facts,
+    crate::pipeline::result_facts,
+    crate::inspect::result_facts,
+    crate::deformations::result_facts,
+    crate::keep::result_facts,
+    crate::delta::result_facts,
+    crate::try_edit::result_facts,
+    crate::connections::result_facts,
+    gb_rig::mass::result_facts,
+    crate::rig_inspect::result_facts,
+    crate::rig_pose::result_facts,
+    crate::rig_fit::result_facts,
+    crate::reach::result_facts,
+    crate::resolve::result_facts,
+    crate::reference::result_facts,
+    crate::silhouette::result_facts,
+    crate::landmark_fit::result_facts,
+    crate::study::result_facts,
+    crate::touches::result_facts,
+    crate::touches::balance::result_facts,
+    crate::motion_audit::result_facts,
+    crate::touches::clear::result_facts,
+    crate::touches::fluid::result_facts,
+    crate::touches::mend::result_facts,
+    crate::touches::swing::result_facts,
+];
+
+fn result_facts(command: &str) -> Vec<ResultFact> {
+    let mut facts: Vec<_> = RESULT_READERS.iter().flat_map(|read| read(command).iter().copied()).collect();
+    facts.sort_by_key(|f| f.0);
+    facts
+}
+
+fn result_help(command: &str) -> Option<String> {
+    let facts = result_facts(command);
+    if facts.is_empty() { return None; }
+    let mut out = format!("{command} report fields and units:\n");
+    for (name, meaning) in facts { out += &format!("{name}: {meaning}\n"); }
+    Some(out)
+}
+
+/// Additional command contracts that describe what the tool actually measures or writes.
+fn technical_help(command: &str) -> &'static str {
+    match command {
+        "try" => "Coarse preview uses twice the base voxel size. Comparison views use a shared camera; one-shot clips include the endpoint, loops omit a duplicate end frame. Paths follow bones, not skin (up to six names; dots every 1/30 s). An ordinary coarse try may retry at normal resolution if independent clay is empty; explicit --fine or --voxel does not retry. --watch reuses geometry on motion-only saves. Image/contact sheet limit: 50,331,648 pixels.",
+        "render" | "video" => "Picture limit: 50,331,648 pixels per image/frame (render contact sheet also bounded).",
+        "lod review" => "Difference images mark absent silhouette red, excess blue and shared gray. Up to eight levels and eight times, distinct side/front/top views, 128–1200 pixels per axis. No automatic cross-file alignment; named joint transforms provide authored pose alignment.",
+        "anatomy validate" => "Measures grounded dense rest geometry in recipe units, before export scale. Legacy ratios use trunk Z span; null or ambiguous evidence is not zero. Limb spans use measured joint heads/lengths without tips or girdles.",
+        "rig optimize" => "Volume normalized by smaller side joint volume; folds are reversed-normal area fraction; stretch is area-weighted RMS relative edge length.",
+        "study" => "Viewer angles are measured downward toward the right. Draft is an approximation.",
+        "reference compare" => "Region labels are optional.",
+        "motion balance" => "Standing support is within 1% of height. Forces (N) and moments (Nm) are averaged estimates; effective support can include feet down during the averaging window.",
+        "rig mass" => "Own and descendant mass are distinct; inertia order xx yy zz xy yz zx. Open surfaces are excluded, overlaps counted once. Material declarations affect mass estimates, not the build.",
+        "motion clear" => "Candidate measurement uses sampled full clay, not continuous clearance. First/last pose preserved unless --ends free; ease may extend outside from/to. Input unchanged; null clearance is unmeasured, not success.",
+        "motion mend" => "Named bone form uses follow shapes; between-parts mode uses a clip shape. Same id replaces its earlier shape. Measurements sample times/levels, not continuous clearance.",
+        "check" => "For a recipe, ordinary checks are clips,ground,pieces,overlap,stretch. Overlap and stretch need built clips. For --against, omit --only, use --only all alone, or name all five plus optional bend/rebuild.",
+        "kept" => "Same inputs reuse the saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
+        "preset derive" => "A user-authored reusable fragment, not a bundled preset: local-part, limb, clip or component. Project-local copies record provenance.",
+        "preset apply" => "Copies into a self-contained recipe; matching --uid replaces. Explicit remapping uses exact IDs.",
+        "preset update" => "Three-way comparison: own, offered and both; model wins conflicts. Placement is not offered.",
+        "preset sample" => "Component inputs specify target JSON pointers, units (recipe|ratio|deg|count), range and value. Samples low/middle/high; membrane and authored connections checked at all levels. Tested range is advisory.",
+        _ => "",
+    }
+}
+
+fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>) -> Result<String> {
+    if !tail.is_empty() {
+        if tail.len() == 1 {
+            if let Some((_, text)) = sections.iter().find(|s| !s.0.is_empty() && s.0 == tail[0]) {
+                return Ok(text.clone());
+            }
+        }
+        let topics = sections.iter().filter_map(|(name, _)| (!name.is_empty()).then_some(*name)).collect::<Vec<_>>();
+        if topics.is_empty() { bail!("no help section {:?} for {}. Try globberator help {}", tail.join(" "), a.name, a.name); }
+        bail!("no help section {:?} for {}. Sections: {}. Try globberator help {} {}", tail.join(" "), a.name, topics.join(", "), a.name, topics[0]);
+    }
+    let mut out = help_one(a);
+    let facts = technical_help(a.name);
+    if !facts.is_empty() { out += &format!("\n{facts}\n"); }
+    if let Some((_, text)) = sections.iter().find(|s| s.0.is_empty()) {
+        out += "\n";
+        out += text.trim_end();
+        out.push('\n');
+    }
+    for (name, _) in sections.iter().filter(|s| !s.0.is_empty()) {
+        if *name == "results" {
+            out += &format!("  globberator help {} results  (report fields and units)\n", a.name);
+        } else {
+            out += &format!("  globberator help {} {}\n", a.name, name);
+        }
+    }
+    Ok(out)
 }
 
 fn help_one(a: &Action) -> String {
@@ -256,18 +375,17 @@ fn help_one(a: &Action) -> String {
     out += &format!("\nTakes {}. Gives {}. It {}. Time: {}.\n", a.reads, a.gives, a.writes.says(), a.time);
     if !a.limits.is_empty() { out += &format!("Limits: {}.\n", a.limits); }
     if !a.needs.is_empty() { out += &format!("Needs {} installed.\n", a.needs); }
-    if !a.first.is_empty() { out += &format!("Measure first with {}.\n", a.first.join(" or ")); }
     if !a.user_only.is_empty() { out += &format!("Not an MCP tool: {}.\n", a.user_only); }
-    out += "\nFor example\n";
+    // Operation-specific effects are facts, not filled input examples.
     for w in a.ways {
-        // Said where it is not as above.
-        let mut also = String::new();
-        if a.way_writes(w) != a.writes { also += &format!(". It {}", a.way_writes(w).says()); }
-        if a.way_time(w) != a.time { also += &format!(". Time: {}", a.way_time(w)); }
-        if a.way_needs(w) != a.needs { also += &format!(". Needs {}", a.way_needs(w)); }
-        out += &format!("  globberator {}\n      {}{also}\n", w.run, w.does);
+        if a.way_writes(w) == a.writes && a.way_time(w) == a.time && a.way_needs(w) == a.needs { continue; }
+        out += &format!("\n{}:", way_syntax(a, w.run));
+        if a.way_writes(w) != a.writes { out += &format!(" It {}.", a.way_writes(w).says()); }
+        if a.way_time(w) != a.time { out += &format!(" Time: {}.", a.way_time(w)); }
+        if a.way_needs(w) != a.needs { out += &format!(" Needs {}.", a.way_needs(w)); }
+        out.push('\n');
     }
-    out + &format!("\nMore: globberator guide {}\n", a.guide)
+    out
 }
 
 /// What to say about a command or an action that isn't there.
@@ -324,7 +442,18 @@ pub fn accept(argv: &[String]) -> Result<()> {
     let (action, taken) = command_action(argv[0].as_str(), &a)?;
     known_args(action, &a)?;
     typed_args(action, taken, &a)?;
+    field_mode(action, &a)?;
     needs(action, taken, &a)
+}
+
+/// Field lookup is a standalone choice, including on the MCP route before
+/// explicitly supplied paths are checked.
+fn field_mode(action: &Action, a: &Args) -> Result<()> {
+    if action.name == "describe" && a.get("field").is_some()
+        && !(a.pos.is_empty() && a.kv.len()==1 && a.all("field").len()==1 && a.flags.is_empty()) {
+        bail!("describe --field PATH on its own; do not combine it with a recipe or another describe option");
+    }
+    Ok(())
 }
 
 fn command_action(cmd: &str, a: &Args) -> Result<(&'static Action, usize)> {
@@ -341,7 +470,7 @@ pub(crate) fn known(argv: &[String]) -> Result<()> {
     known_args(action, &a)
 }
 
-pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the automatic gait generator; author /motion/clips/NAME/rootMotion (globberator guide walks). Explicit rootMotion is always exported.";
+pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the automatic gait generator; author /motion/clips/NAME/rootMotion (globberator describe --field motion.clips.rootMotion). Explicit rootMotion is always exported.";
 
 fn known_args(action: &Action, a: &Args) -> Result<()> {
     if a.flag("root-motion") || a.get("root-motion").is_some() { bail!("{REMOVED_ROOT_MOTION}"); }
@@ -512,6 +641,7 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     // What will be read back is what was asked, whatever the values hold.
     let read = Args::parse(&argv[1..]);
     if read.flags != flags || read.kv.keys().any(|k| a.args().any(|x| x.name == k && !x.cli_only.is_empty()) || !given.contains_key(&under(k))) { bail!("{}: these arguments can't be told apart from options", a.name); }
+    field_mode(a, &read)?;
     Ok(argv)
 }
 
@@ -541,14 +671,34 @@ pub fn check_mcp_paths(tool: &str, args: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Why an example can't be asked for over MCP.
+/// Show the named input positions and options for a discoverable operation,
+/// never the concrete input values in its internal regression command.
+fn way_syntax(a: &Action, run: &str) -> String {
+    let argv = words(run);
+    let given = Args::parse(&argv[a.name.split_whitespace().count()..]);
+    let mut syntax = a.name.to_owned();
+    for x in a.args().filter(|x| x.placed()).take(given.pos.len()) {
+        syntax.push(' ');
+        syntax.push_str(&x.shown());
+    }
+    for x in a.args().filter(|x| !x.placed()) {
+        if given.flag(x.name) || given.get(x.name).is_some() {
+            syntax.push(' ');
+            syntax.push_str(&x.shown());
+        }
+    }
+    syntax
+}
+
+/// Why the selected operation is command-line only.
 fn cli_only(a: &Action, run: &str) -> Option<&'static str> {
     if !a.user_only.is_empty() { return Some(a.user_only); }
     let given = Args::parse(&words(run));
     a.args().find(|x| !x.cli_only.is_empty() && (given.flag(x.name) || given.get(x.name).is_some())).map(|x| x.cli_only)
 }
 
-/// A command line as an MCP call, for the examples.
+/// Validate the internal regression command against the MCP schema.
+#[cfg(test)]
 fn as_call(run: &str) -> Option<Value> {
     let argv = words(run);
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -627,11 +777,40 @@ mod tests {
     }
 
     #[test]
-    fn every_example_runs_and_every_link_leads_somewhere() {
+    fn retired_example_surface_is_not_a_command_option() {
+        assert!(accept(&argv("describe --examples")).is_err());
+        assert!(!help(&["describe"]).unwrap().contains("--examples"));
+        assert!(to_argv("describe", &json!({"examples": true})).is_err());
+        let schema = tools().into_iter().find(|t| t["name"] == "describe").unwrap();
+        assert!(schema["inputSchema"]["properties"].get("examples").is_none());
+    }
+
+    #[test]
+    fn public_action_syntax_and_lookup_do_not_publish_filled_inputs() {
+        let (a, _) = action(&["build"]).unwrap();
+        let syntax = way_syntax(a, "build RECIPE --texture 4096 --texture-padding 4 --out DIR");
+        assert_eq!(syntax, "build RECIPE --out DIR --texture PX --texture-padding PX");
+        let help = help(&["build"]).unwrap();
+        assert!(help.contains("default 20000,8000,3000"));
+        assert!(!help.contains("For example") && !help.contains("--texture 4096") && !help.contains("--lods 39000"));
+        for (query, name, opt) in [("uv atlas padding gutter packing", "build", "--texture-padding PX"),
+            ("push the limb out of the body", "motion clear", "--between A,B")] {
+            let found = find(query, 5, None, None).unwrap();
+            let row = found["found"].as_array().unwrap().iter().find(|v| v["action"] == name).unwrap_or_else(|| panic!("{query}: {found}"));
+            assert_eq!(row["lookup"], "command help");
+            assert_eq!(row["run"], format!("globberator help {name}"));
+            assert_eq!(row["call"], json!({"tool":"help","arguments":{"command":name}}));
+            assert!(row["syntax"].as_str().unwrap().contains(opt), "{row}");
+            let argv = to_argv("help", &row["call"]["arguments"]).unwrap();
+            assert_eq!(format!("globberator {}", argv.join(" ")), row["run"].as_str().unwrap());
+            let text = find_text(&found);
+            assert!(text.contains(&format!("Help: globberator help {name}")) && text.contains("Syntax:"), "{text}");
+        }
+    }
+
+    #[test]
+    fn every_example_runs_and_every_lookup_resolves() {
         for a in ACTIONS {
-            let page = crate::guide::guide(Some(a.guide)).unwrap_or_else(|e| panic!("{}: {e}", a.name));
-            assert!(page.starts_with('#'), "{} leads to {}", a.name, a.guide);
-            for f in a.first { assert!(ACTIONS.iter().any(|b| b.name == *f && b.kind == Kind::Measure || b.name == *f && b.kind == Kind::Check), "{} {f}", a.name); }
             for e in a.either { assert!(a.args().any(|x| x.name == *e), "{} {e}", a.name); }
             assert!(!a.ways.is_empty() && !a.reads.is_empty() && !a.gives.is_empty() && !a.time.is_empty(), "{}", a.name);
             for w in a.ways {
@@ -645,14 +824,15 @@ mod tests {
                 assert_eq!((x.pos.join(" "), &x.kv, BTreeSet::from_iter(&x.flags)), (y.pos.join(" "), &y.kv, BTreeSet::from_iter(&y.flags)), "{}", w.run);
             }
         }
-        // Every page can be found, and names a field that a recipe has.
-        let mut pages: BTreeSet<&str> = ACTIONS.iter().map(|a| a.guide).chain(FIELDS.iter().map(|f| f.0)).map(|p| p.split('#').next().unwrap()).collect();
-        for (page, field, _) in FIELDS {
-            assert!(crate::guide::guide(Some(page)).unwrap().starts_with('#') && !crate::guide::goal(page).is_empty(), "{page}");
-            for f in field.split(", ").filter(|f| !f.is_empty()) { assert!(gb_core::recipe::TOP_LEVEL_KEYS.contains(&f.split('.').next().unwrap()) || f == "articulation", "{page}: {f}"); }
+        // Every discovery row names an actionable technical lookup.
+        for (target, _, _) in FIELDS {
+            if target.starts_with("help") {
+                let words = target.split_whitespace().skip(1).collect::<Vec<_>>();
+                assert!(help(&words).is_ok(), "{target}");
+            } else {
+                assert!(crate::fields::known(target).unwrap(), "{target}");
+            }
         }
-        for line in crate::guide::guide(None).unwrap().lines().filter(|l| l.starts_with("  ")) { let p = line.split_whitespace().next().unwrap(); assert!(pages.remove(p), "nothing finds the page {p}"); }
-        assert!(pages.is_empty(), "{pages:?}");
     }
 
     #[test]
@@ -665,6 +845,225 @@ mod tests {
         }
         assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
         assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
+        let check = help(&["check"]).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+        for fact in ["clips,ground,pieces,overlap,stretch", "bend and rebuild by name", "help check results"] { assert!(check.contains(fact), "{fact}"); }
+        let results = help(&["check", "results"]).unwrap();
+        for fact in ["changes.uncomparedChecks", "changes.notCompared"] { assert!(results.contains(fact) && !check.contains(fact), "{fact}"); }
+    }
+
+    #[test]
+    fn help_sections_are_exact_and_never_hide_command_arguments() {
+        let (a, _) = action(&["motion", "fit"]).unwrap();
+        let sections = || vec![("", "Observation fields".to_owned()), ("points", "Point fields".to_owned())];
+        let root = help_action(a, &[], sections()).unwrap();
+        assert!(root.contains("--observations") && root.contains("Observation fields"));
+        assert!(root.contains("globberator help motion fit points") && !root.contains("globberator guide"));
+        assert!(!root.contains("Point fields"));
+        assert_eq!(help_action(a, &["points"], sections()).unwrap(), "Point fields");
+        for wrong in [&["point"][..], &["points", "extra"][..]] {
+            let e = help_action(a, wrong, sections()).unwrap_err().to_string();
+            assert!(e.contains("Sections: points"), "{e}");
+        }
+        assert!(help(&["motion", "mend", "not-a-section"]).is_err());
+    }
+
+    // Report names must still exist as exact string literals in a producer for
+    // this command, excluding all newly added result-help tables themselves.
+    fn result_sources(command: &str) -> &'static [&'static str] {
+        match command {
+            "build" => &[
+                include_str!("../../../gb-game/src/contacts.rs"),
+                include_str!("../../../gb-game/src/material.rs"),
+                include_str!("../../../gb-game/src/meta.rs"),
+                include_str!("../../../gb-motion/src/anim/glide.rs"),
+                include_str!("../../../gb-motion/src/anim/grip.rs"),
+                include_str!("../../../gb-motion/src/anim/hold.rs"),
+                include_str!("../../../gb-motion/src/anim/layer.rs"),
+                include_str!("../../../gb-motion/src/anim/ops.rs"),
+                include_str!("../../../gb-motion/src/anim/record.rs"),
+                include_str!("../../../gb-motion/src/anim/settle.rs"),
+                include_str!("../../../gb-motion/src/bake.rs"),
+                include_str!("../../../gb-motion/src/dynamics.rs"),
+                include_str!("../../../gb-motion/src/glides.rs"),
+                include_str!("../../../gb-motion/src/graded.rs"),
+                include_str!("../../../gb-motion/src/links.rs"),
+                include_str!("../../../gb-motion/src/loose.rs"),
+                include_str!("../../../gb-motion/src/pads.rs"),
+                include_str!("../../../gb-motion/src/reuse.rs"),
+                include_str!("../../../gb-motion/src/soft.rs"),
+                include_str!("../../../gb-rig/src/asset.rs"),
+                include_str!("../../../gb-rig/src/glide.rs"),
+                include_str!("../../../gb-rig/src/rings.rs"),
+                include_str!("../cmd.rs"),
+                include_str!("../connections.rs"),
+                include_str!("../membranes.rs"),
+                include_str!("../pipeline.rs"),
+                include_str!("../reference.rs"),
+            ],
+            "check" => &[
+                include_str!("../../../gb-game/src/contacts.rs"),
+                include_str!("../../../gb-rig/src/asset.rs"),
+                include_str!("../check_file.rs"),
+                include_str!("../cmd.rs"),
+                include_str!("../deformations.rs"),
+                include_str!("../delta.rs"),
+                include_str!("../gates.rs"),
+                include_str!("../pipeline.rs"),
+            ],
+            "inspect" => &[
+                include_str!("../deformations.rs"),
+                include_str!("../inspect.rs"),
+            ],
+            "keep" => &[
+                include_str!("../delta.rs"),
+                include_str!("../keep.rs"),
+            ],
+            "kept" => &[
+                include_str!("../delta.rs"),
+                include_str!("../keep.rs"),
+            ],
+            "motion audit" => &[
+                include_str!("../motion_audit.rs"),
+                include_str!("../pipeline.rs"),
+            ],
+            "motion balance" => &[
+                include_str!("../touches/balance.rs"),
+            ],
+            "motion clear" => &[
+                include_str!("../touches/clear.rs"),
+            ],
+            "motion deform" => &[
+                include_str!("../motion_audit.rs"),
+                include_str!("../motion_diagnose.rs"),
+            ],
+            "motion fit" => &[
+                include_str!("../landmark_fit.rs"),
+                include_str!("../landmark_fit/direction.rs"),
+            ],
+            "motion fluid" => &[
+                include_str!("../touches/fluid.rs"),
+            ],
+            "motion mend" => &[
+                include_str!("../touches/mend.rs"),
+            ],
+            "motion plan" => &[
+                include_str!("../../../gb-motion/src/capability.rs"),
+            ],
+            "motion swing" => &[
+                include_str!("../touches/swing.rs"),
+                include_str!("../touches/swing/hits.rs"),
+            ],
+            "motion touch" => &[
+                include_str!("../cmd.rs"),
+                include_str!("../touches.rs"),
+            ],
+            "mount review" => &[
+                include_str!("../mount_review.rs"),
+            ],
+            "reference compare" => &[
+                include_str!("../reference.rs"),
+            ],
+            "reference measure" => &[
+                include_str!("../silhouette.rs"),
+            ],
+            "reference propose" => &[
+                include_str!("../reference.rs"),
+            ],
+            "rig fit" => &[
+                include_str!("../rig_fit.rs"),
+            ],
+            "rig inspect" => &[
+                include_str!("../rig_inspect.rs"),
+                include_str!("../spine_report.rs"),
+            ],
+            "rig mass" => &[
+                include_str!("../../../gb-rig/src/mass.rs"),
+            ],
+            "rig pose" => &[
+                include_str!("../rig_pose.rs"),
+            ],
+            "rig reach" => &[
+                include_str!("../reach.rs"),
+            ],
+            "rig resolve" => &[
+                include_str!("../resolve.rs"),
+            ],
+            "sculpt preview" => &[
+                include_str!("../reference.rs"),
+            ],
+            "study" => &[
+                include_str!("../study.rs"),
+            ],
+            "try" => &[
+                include_str!("../try_edit.rs"),
+            ],
+            _ => &[],
+        }
+    }
+
+    fn without_result_facts(source: &str) -> String {
+        let mut parts = source.split("// BEGIN RESULT FACTS");
+        let mut out = parts.next().unwrap_or("").to_owned();
+        for part in parts {
+            let (_, original) = part.split_once("// END RESULT FACTS").expect("unclosed result facts");
+            out.push_str(original);
+        }
+        out
+    }
+
+    #[test]
+    fn result_sections_are_reachable_and_names_come_from_actual_writers() {
+        let mut sections = 0;
+        for a in ACTIONS {
+            let facts = result_facts(a.name);
+            let root_words: Vec<_> = a.name.split_whitespace().collect();
+            let mut words = root_words.clone();
+            words.push("results");
+            if facts.is_empty() {
+                assert!(help(&words).is_err(), "{}", a.name);
+                continue;
+            }
+            sections += 1;
+            let sources: Vec<_> = result_sources(a.name).iter().map(|s| without_result_facts(s)).collect();
+            assert!(!sources.is_empty(), "missing writer sources: {}", a.name);
+            let root = help(&root_words).unwrap();
+            let pointer = format!("  globberator help {} results  (report fields and units)", a.name);
+            assert_eq!(root.lines().filter(|line| *line == pointer.as_str()).count(), 1, "{}", a.name);
+            let output = help(&words).unwrap();
+            assert_eq!(output, result_help(a.name).unwrap());
+            let mut seen = BTreeSet::new();
+            for (name, meaning) in facts {
+                assert!(seen.insert(name) && !meaning.is_empty() && !meaning.contains('\n'), "{} {name}", a.name);
+                assert!(output.lines().any(|line| line.starts_with(&format!("{name}: "))), "{} {name}", a.name);
+                let literal = format!("\"{name}\"");
+                assert!(sources.iter().any(|source| source.contains(&literal)), "{}: {name} no longer occurs in its report writer", a.name);
+            }
+        }
+        assert!(sections > 0);
+    }
+
+    #[test]
+    fn parser_file_sections_are_short_unique_and_reachable() {
+        for a in ACTIONS {
+            let sections = file_help(a.name);
+            if sections.is_empty() { continue; }
+            assert_eq!(sections.iter().filter(|s| s.0.is_empty()).count(), 1, "{}", a.name);
+            let mut names = BTreeSet::new();
+            let words: Vec<_> = a.name.split_whitespace().collect();
+            let root = help(&words).unwrap();
+            for (name, text) in sections {
+                assert!(names.insert(name) && !name.chars().any(char::is_whitespace), "{} {name}", a.name);
+                assert!(!text.trim().is_empty() && text.chars().count() <= 4000, "{} {name}: {} characters", a.name, text.chars().count());
+                if name.is_empty() {
+                    assert!(root.contains(text.trim_end()), "{}: missing root fields", a.name);
+                } else {
+                    assert!(root.contains(&format!("globberator help {} {name}", a.name)));
+                    let mut full = words.clone();
+                    full.push(name);
+                    assert_eq!(help(&full).unwrap(), text, "{} {name}", a.name);
+                }
+            }
+        }
     }
 
     #[test]
@@ -791,38 +1190,44 @@ mod tests {
         assert!(to_argv("surface", &json!({"recipe": "r", "x": -1.5, "y": 0, "z": "1e-4"})).is_ok());
     }
 
-    fn found(q: &str) -> Vec<String> { find(q, 5, None, None).unwrap()["found"].as_array().unwrap().iter().map(|r| r["action"].as_str().or(r["page"].as_str()).unwrap().to_string()).collect() }
+    fn found(q: &str) -> Vec<String> { find(q, 5, None, None).unwrap()["found"].as_array().unwrap().iter().map(|r| r["action"].as_str().or(r["recipeField"].as_str()).or(r["run"].as_str()).unwrap().to_string()).collect() }
 
     #[test]
     fn a_problem_leads_to_its_tool() {
         for (q, tool) in [("shoulder goes flat", "rig pose"), ("feet drift in stance", "motion audit"), ("flipper intersects body", "motion touch"), ("silhouette differs from the photo", "reference compare"), ("mesh tears", "motion deform"),
             ("need to inspect a joint", "rig inspect"), ("recover a kept version", "kept"), ("the horn is buried in the head", "mount review"), ("loop pops at the seam", "inspect"), ("preview is too slow", "try"), ("too many triangles", "build"),
-            ("make the belly jiggle", "loose"), ("fit landmarks from a photo", "rig fit"), ("see which clips it can play", "motion list"), ("list generators", "describe"), ("sculpt fur in blender", "blender"), ("record an mp4", "video")] {
+            ("make the belly jiggle", "loose"), ("fit landmarks from a photo", "rig fit"), ("see which clips it can play", "motion list"), ("list generators", "describe"), ("sculpt fur in blender", "globberator help build"), ("record an mp4", "video")] {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");
         }
         for q in ["scene","branch","floor","uneven ground","climbing","stairs","slope"] {
-            assert!(found(q).iter().take(3).any(|x|x=="motion-environment"),"{q}: {:?}",found(q));
+            assert!(found(q).iter().take(3).any(|x|x=="motion.clips.scene"),"{q}: {:?}",found(q));
         }
         let blender = find("sculpt fur in blender", 5, None, None).unwrap();
-        let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["page"] == "blender").unwrap();
+        let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["alsoRun"].is_string()).unwrap();
         assert_eq!(handoff["alsoRun"], "python3 blender_tools.py handoff RECIPE --out DIR");
-        assert_eq!(handoff["call"]["tool"], "guide");
+        assert_eq!(handoff["call"]["tool"], "help");
         assert!(handoff["cliOnly"].as_str().unwrap().contains("Python/Blender"));
         assert!(handoff["needs"].as_str().unwrap().contains("compiled globberator"));
         for q in ["upright body", "biped mount", "standing mount directions"] {
-            assert!(found(q).iter().take(3).any(|x|x=="trunk-frames"), "{q}: {:?}", found(q));
+            assert!(found(q).iter().take(3).any(|x|x=="spine"), "{q}: {:?}", found(q));
         }
-        // The recipe field is documented on both trunk and swept-volume guide pages.
+        // The query discovers both trunk and swept-volume fields.
         let f = found("caps taper");
-        assert!(f.iter().take(3).any(|p| p == "trunk-frames") && f.iter().take(3).any(|p| p == "volumes-and-membranes"), "{f:?}");
-        // Named, it comes first. What measures comes ahead of what repairs.
+        assert!(f.iter().take(3).any(|p| p == "spine") && f.iter().take(3).any(|p| p == "parts.params.prims.shapes"), "{f:?}");
+        // A named command comes first, and action rankings have no prerequisite insertion.
         for a in ACTIONS { assert_eq!(found(a.name)[0], a.name); }
         let f = found("collapsed shoulder");
         let at = |n: &str| f.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n} in {f:?}"));
         assert!(at("rig pose") < at("motion mend") && at("motion deform") < at("motion mend"));
         let f = found("push the limb out of the body");
-        assert!(f.iter().position(|x| x == "motion touch") < f.iter().position(|x| x == "motion clear"), "{f:?}");
+        assert_eq!(f.first().map(String::as_str), Some("motion clear"), "{f:?}");
+        assert!(f.iter().any(|x| x == "motion touch"), "{f:?}");
+        for (q, repair) in [("collapsed shoulder", "motion mend"), ("push the limb out of the body", "motion clear")] {
+            let v = find(q, 5, None, None).unwrap();
+            assert!(v["found"].as_array().unwrap().iter().all(|r| r.get("measureFirst").is_none()), "{v}");
+            assert!(!help(&repair.split_whitespace().collect::<Vec<_>>()).unwrap().contains("Measure first"));
+        }
         // Nothing fits, or too little is said.
         let v = find("zebra quantum", 5, None, None).unwrap();
         assert!(v["found"].as_array().unwrap().is_empty() && v["next"].as_str().unwrap().contains("Nothing fits"));
@@ -839,22 +1244,22 @@ mod tests {
     #[test]
     fn find_shape_and_contact_from_everyday_words() {
         for (q,want) in [
-            ("robe draped over the shoulders","volumes-and-membranes"),
+            ("robe draped over the shoulders","parts.params.prims.shapes"),
             ("thigh pokes through the stomach when sitting","motion touch"),
             ("shoulder looks hollow with the arm down","motion mend"),
-            ("fatter tail base without moving the joints","limb-shape"),
-            ("rings where shapes blend","forms#blend-shapes-without-a-ring"),
-            ("shape blend order","forms#blend-shapes-without-a-ring")
+            ("fatter tail base without moving the joints","limbs"),
+            ("rings where shapes blend","parts.params.prims.shapes.blend"),
+            ("shape blend order","parts.params.prims.shapes.blend")
         ] {
             let f=found(q);
             assert!(f.iter().take(3).any(|n|n==want),"{q}: {f:?}");
         }
         let cheeks=found("hollow cheeks");
-        assert_eq!(cheeks.first().map(String::as_str),Some("sculpting"),"{cheeks:?}");
+        assert_eq!(cheeks.first().map(String::as_str),Some("sculpt"),"{cheeks:?}");
         let body=found("hollow body");
-        assert_eq!(body.first().map(String::as_str),Some("volumes-and-membranes"),"{body:?}");
+        assert_eq!(body.first().map(String::as_str),Some("parts.params.prims.shapes"),"{body:?}");
         let f=find("shoulder looks hollow with the arm down",5,None,None).unwrap();
-        assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
+        assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["syntax"].as_str().unwrap().contains("--form")));
     }
 
     #[test]
@@ -866,7 +1271,7 @@ mod tests {
         assert_eq!(found("flab").first().map(String::as_str), Some("loose"));
         // Building the resting mass is different from changing the animated skin.
         let f = found("static muscle belly");
-        assert_eq!(f.first().map(String::as_str), Some("volumes-and-membranes"), "{f:?}");
+        assert_eq!(f.first().map(String::as_str), Some("parts.params.prims.shapes"), "{f:?}");
     }
 
     /// A value can't become an option, and one of another type is refused before anything runs.
@@ -919,12 +1324,12 @@ mod tests {
         // The three that do more than their command are said to, in both answers.
         for (q, run, writes) in [("restore an earlier version", "--restore", "recipe"), ("hand over the finished files", "--deliver", "files")] {
             let v = find(q, 5, None, None).unwrap();
-            let r = v["found"].as_array().unwrap().iter().find(|r| r["run"].as_str().unwrap().contains(run)).unwrap_or_else(|| panic!("{q}: {v}"));
+            let r = v["found"].as_array().unwrap().iter().find(|r| r["syntax"].as_str().is_some_and(|s| s.contains(run))).unwrap_or_else(|| panic!("{q}: {v}"));
             assert!(r["writes"] == writes, "{r}");
             assert!(find_text(&v).contains(if writes == "recipe" { "replaces the recipe" } else { "Needs ffmpeg" }), "{}", find_text(&v));
         }
         let v = find("live automatic reload watch file", 5, None, None).unwrap();
-        assert!(v["found"][0]["cliOnly"].as_str().unwrap().contains("never returns") && v["found"][0].get("call").is_none() && find_text(&v).contains("Only in the command line"), "{v}");
+        assert!(v["found"][0]["cliOnly"].as_str().unwrap().contains("never returns") && v["found"][0]["call"] == json!({"tool":"help","arguments":{"command":"try"}}) && find_text(&v).contains("Only in the command line"), "{v}");
     }
 
     /// Questions written before the search was scored on them, and not used to choose its words.

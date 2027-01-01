@@ -281,8 +281,11 @@ fn geometry_gate(glb: &GlbAsset, recipe: Option<&Recipe>, touch: f64) -> Result<
             let (a, b, c) = (find(&mut parent, id[t[0] as usize]), find(&mut parent, id[t[1] as usize]), find(&mut parent, id[t[2] as usize]));
             parent[b] = a; let c2 = find(&mut parent, c); parent[c2] = a;
         }
+        // A vertex no triangle uses draws nothing, so it is not a piece.
+        let mut used = vec![false; n];
+        for &i in &m.indices { used[i as usize] = true; }
         let mut comp: HashMap<usize, Vec<usize>> = HashMap::new();
-        for v in 0..n { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
+        for v in (0..n).filter(|&v| used[v]) { let r = find(&mut parent, id[v]); comp.entry(r).or_default().push(v); }
         let mut comps: Vec<Vec<usize>> = comp.into_values().collect();
         comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
         let team: Vec<usize> = comps.iter().map(|c| group[c[0]]).collect();

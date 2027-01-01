@@ -212,7 +212,7 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
     let mut declared = crate::deformations::Rules::unmeasured(recipe, names);
     let mut strain = vec![];
     if let Some(res) = res {
-    if plan.wants("bend") { diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0)); }
+    if plan.measures("bend") { diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0)); }
     let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
     let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
     // Static builds deliberately omit all clips, just like a clip subset
@@ -334,7 +334,24 @@ pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Pa
     report["requestedChecks"] = json!(crate::checks::CHECKS.iter().filter(|c| plan.wants(c.name)).map(|c|c.name).collect::<Vec<_>>());
     report["diagnostics"] = diag;
     for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
-        if let Some(topic) = crate::guide::for_warning(f) { f["guide"] = json!(topic); }
+        let next = match f["source"].as_str().unwrap_or("") {
+            "buried" => "describe --field parts.row",
+            "material" => "describe --field material",
+            "object" => "describe --field parts.surface",
+            "layer" => "describe --field parts.row",
+            "slide" => "describe --field parts.params.prims.slide",
+            "link" => "describe --field rig.links",
+            "glide" => "describe --field rig.glides",
+            "soft" => "describe --field soft",
+            "clipping" if f["metric"] == "exported touch maximum" => "help motion touch",
+            "clipping" => "help motion touch",
+            "deformation" => "help motion deform",
+            "rom" => "help rig pose",
+            "restFusion" => "describe --field limbs.surface",
+            "lock" | "design" => "help reference compare",
+            _ => continue,
+        };
+        f["help"] = json!(format!("globberator {next}"));
     }
     report["flags"] = json!(flags);
     // Which check a gate or a warning came from.
@@ -532,7 +549,7 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
         "build" => first,
         "check" if a.get("glb").is_none() && (a.flag("list") || a.get("only").is_some() || a.get("against").is_some() || a.get("references").is_some()) => first,
         "render" if a.get("glb").is_none() => first,
-        "describe" if a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") && !a.flag("examples") => first.or_else(|| a.get("motion").map(String::from)),
+        "describe" if a.get("field").is_none() && a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") => first.or_else(|| a.get("motion").map(String::from)),
         "rig" if a.pos.first().map(String::as_str) == Some("resolve") => a.pos.get(1).cloned(),
         "apply" => a.get("out").map(String::from),
         _ => None,
@@ -1050,9 +1067,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             Ok(res)
         }
         "describe" => {
+            if let Some(path) = a.get("field") { return crate::fields::describe(path); }
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
-            if a.flag("examples") { return Ok(ops::describe_examples()); }
             if let Some(p) = a.get("part") { return ops::describe_part(p); }
             if let Some(r) = a.get("motion") {
                 let recipe = Recipe::load(Path::new(r))?;
@@ -1226,8 +1243,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.get("only").is_none() || cmd=="check", "--only works with check")?;
             let names=a.list("only").map(|names|crate::checks::explicit(names,false)).transpose()?;
             need(!a.flag("fresh") || names.is_some() || a.get("against").is_some(), "--fresh needs explicitly selected diagnostics or --against")?;
-            if a.get("against").is_some() && names.is_some() {
-                need(a.list("only").is_some_and(|v|v.len()==1 && v[0]=="all"), "--against compares whole checks; choose a subset without --against, omit --only or request --only all")?;
+            if let Some(names) = names.as_ref().filter(|_| a.get("against").is_some()) {
+                need(crate::checks::CHECKS.iter().filter(|c| c.always).all(|c| names.iter().any(|n| n == c.name)),
+                    "--against needs all five ordinary checks; choose a subset without --against, omit --only, request --only all, or name clips,ground,pieces,overlap,stretch plus optional bend/rebuild")?;
             }
             need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
             let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
@@ -1377,7 +1395,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (w, h) = a.size((960, 540))?;
             render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), a.num("seconds")?.unwrap_or(3.0), a.num("fps")?.unwrap_or(30.0), w, h, !a.flag("no-label"))
         }
-        "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
+        "skills" => match a.pos.as_slice() {
+            [] => crate::skills::lookup(None),
+            [name] => crate::skills::lookup(Some(name.as_str())),
+            _ => bail!("skills takes no name or exactly one listed name"),
+        },
         "help" => Ok(json!({"help": crate::actions::help(&a.pos.iter().flat_map(|p| p.split_whitespace()).collect::<Vec<_>>())?})),
         "find" => crate::actions::find(&a.pos.join(" "), a.num("most")?.map_or(5, |n| n as usize), a.get("kind"), a.get("reads")),
         other => bail!("unknown command {other:?}"),
@@ -1387,15 +1409,15 @@ fn run_command(argv: &[String]) -> Result<Value> {
 /// Motion authoring help, shown alongside the actual rig.
 fn motion_authoring() -> Value {
     json!({
-        "rig": "Use the actual bones, their axes and allowed ranges, contacts and limb chains. Motion is authored per asset; clip names do not select any motion generator.",
-        "include": "Declare every clip in motion.clips. motion.include or --clips selects a subset; omitted means all declarations. No declarations means a rigged mesh without animation. Use expectations.clips to require deliverable clips, and motion list to inspect authored declarations.",
-        "action": "motion.clips.NAME = {length: 1.6, loop: false, tracks: {TRACK: [[seconds, value], ...]}} starts from rest. An empty tracks map deliberately produces a still clip. Use ops for typed moves. Declare ground: true, false or [[from,to],...] for actual contact intervals, and plant/release or holds for specific contacts.",
-        "coordination": "Author contact times, swing paths and body poses on the actual limbs and bones, with plant/release or holds for contacts and rootMotion for travel. See guide walks.",
-        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See guide motion-controls.",
-        "body controls": "On an axial rig, explicitly key body_pitch, body_roll, body_lift, crouch, jump, spine_arch, spine_bend, spine_twist, head_pitch, head_yaw, head_tilt, tail_lift, mouth, arms_up, reach, grasp, finger_curl, hand_to_mouth. These are pose controls, not hidden motion. With ground:true the body helpers keep bind contacts; see guide motion-controls for units and limits.",
-        "limb channels": "LIMB.hand [t,x,y,z] is a target from the limb root in whole-chain lengths (X outward, Y up, Z forward); weight [t,0..1] blends that authored target; swivel [t,degrees] turns bend direction. hand_pitch, hand_yaw and hand_roll rotate its terminal. Exact keys move one side; UID moves mirrored partners. Legs take swivel only; use holds or explicit bone tracks for contact targets.",
-        "targets": "Use motion ops to reach, track, hold or place limbs, and rootMotion for explicit travel. Joint ranges and bend axes are declarations, not inferred from role names. Explicitly request secondary chains; there is no automatic idle or tail movement.",
-        "review": "Use motion plan, try, motion audit, and rig pose to inspect and improve the actual motion. A passing check verifies selected constraints, not naturalness. Look at the playback and compare with the brief before delivery."
+        "rig": "Resolved bones specify axes, ranges, contacts and limb chains. Motion is authored per asset; clip names do not select a motion generator.",
+        "include": "motion.clips holds declared clips. motion.include or --clips selects a subset; omitted means all declarations. No declarations means a rigged mesh without animation. expectations.clips names required deliverable clips; motion list reports declarations.",
+        "action": "Direct clips in motion.clips start from rest; length is in seconds, loop is a Boolean (default false), and tracks is a map of named timed channels. Exact channel row forms are in describe --field motion.clips.tracks. An empty tracks map produces a still clip. ops are typed moves. ground is true, false or [[from,to],...] for actual contact intervals; plant/release and holds specify contacts.",
+        "coordination": "Contact times, swing paths and body poses are authored on resolved limbs and bones; plant/release and holds describe contacts, rootMotion specifies travel. Fields: describe --field motion.clips.ops and motion.clips.rootMotion.",
+        "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See globberator describe --field motion.clips.tracks.",
+        "body controls": "Axial rig pose channels: body_pitch, body_roll, body_lift, crouch, jump, spine_arch, spine_bend, spine_twist, head_pitch, head_yaw, head_tilt, tail_lift, mouth, arms_up, reach, grasp, finger_curl, hand_to_mouth. These are pose controls, not hidden motion. With ground:true the body helpers keep bind contacts; see globberator describe --field motion.clips.tracks for units and limits.",
+        "limb channels": "LIMB.hand [t,x,y,z] is a target from the limb root in whole-chain lengths (X outward, Y up, Z forward); weight [t,0..1] blends that authored target; swivel [t,degrees] turns bend direction. hand_pitch, hand_yaw and hand_roll rotate its terminal. Exact keys move one side; UID moves mirrored partners. Legs take swivel only; holds or explicit bone tracks encode contact targets.",
+        "targets": "Motion ops encode reach, track, hold or placement; rootMotion specifies explicit travel. Joint ranges and bend axes are declarations, not inferred from role names. Secondary chains require explicit requests; idle or tail motion is authored.",
+        "review": "motion plan reports clip dispatch; try previews poses and paths; motion audit measures exported motion evidence; rig pose measures selected poses. A passing check verifies selected constraints, not naturalness."
     })
 }
 

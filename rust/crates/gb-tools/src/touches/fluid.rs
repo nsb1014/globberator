@@ -396,3 +396,15 @@ mod tests {
         assert!(affordable(usize::MAX,usize::MAX,usize::MAX).is_err());
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion fluid" => &[
+            ("meanUpwardWeightShare", "Estimated mean upward fluid force divided by gravity weight, dimensionless; null without reliable mass/volume."),
+            ("unaccounted", "Extra signed translational force (N) needed after gravity and estimated fluid force; derived from adjacent-interval COM velocities, absent if mass/volume or interval evidence incomplete; not torque balance."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

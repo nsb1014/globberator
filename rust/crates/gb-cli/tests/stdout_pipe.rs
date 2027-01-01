@@ -9,7 +9,7 @@ fn closed_stdout_pipe_is_quiet_for_text_and_json() {
     let recipe = gb_tools::ops::new_recipe("pipe", "blank").unwrap();
     fs::write(dir.join("model.json"), serde_json::to_vec(&recipe).unwrap()).unwrap();
     for args in [
-        &["guide", "forms"][..], &["help"][..], &["find", "feet", "slide"][..],
+        &["help", "motion", "fit"][..], &["help"][..], &["find", "feet", "slide"][..],
         &["describe", "model.json"][..], &["--version"][..], &[][..],
     ] {
         // Close the reading end before spawning: no race with short output.

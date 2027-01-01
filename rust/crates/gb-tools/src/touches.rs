@@ -905,7 +905,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
             if rigid_count > 0 { coverage.last_mut().unwrap()["rigidPairs"] = json!(rigid_count); }
         }
-        lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "coverage": coverage}));
+        lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "toleranceM": r(enough), "coverage": coverage}));
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
@@ -929,7 +929,10 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         // Nobody knows while something that is meant wasn't measured.
         "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
         "pairs": found.iter().filter(|f| !scan || f.review.kind != ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>(),
-        "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
+        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is the intent violation, atRestM is existing overlap, setInM is mounting seat depth. asMeant:null means incomplete. Joint degrees are linear single-joint estimates ignoring limits; >45 degrees omitted."});
+    if j::arr(&report, "lods").iter().any(|l| j::arr(l, "coverage").iter().any(|c| c.get("rigidPairs").is_some())) {
+        report["rigidNote"] = json!("rigidSamples/rigidPairs: three agreeing real samples on constant relative rigid geometry; each depth agrees with the first within 0.00001 m. Not a separate measurement at every frame; named pairs use full sampling.");
+    }
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
     if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
     if !folds.is_empty() {
@@ -950,6 +953,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
     if let Some(before) = like {
         for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
         report["comparison"] = json!(comparison);
+        report["comparisonNote"] = json!("sameTime/changeM compares the old worst time; worstNow/worstChangeM compares each run's worst. Negative change is better. Changed intent/coverage makes readings incomparable as-is; samePlaces is stale if the mesh changed.");
     }
     if let Some(dir) = out {
         gb_core::file_access::create_dir_all(dir)?;
@@ -1223,3 +1227,34 @@ mod tests {
         assert_eq!(row, want.map(|(n, k)| (n.to_string(), k)));
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion touch" => &[
+            ("asMeant", "True when sampled declared/implicit intent is met; false if measured violation; null if remaining intent is unmeasured and no measured violation."),
+            ("atRestM", "At-rest overlap depth in metres; includes full mount set-in when intent is declared."),
+            ("byM", "Magnitude of disagreement with contact intent, in metres."),
+            ("changeM", "Change in byM at the earlier report's worst time, new minus old (m)."),
+            ("coverageChanged", "Earlier and current sampling interval/key-and-midpoint count differ; not equivalent comparisons."),
+            ("gapM", "Separation of surfaces in metres, excluding the join seat for joined parts."),
+            ("intentChanged", "Earlier and current declared contact intent differ."),
+            ("ranOut", "Adaptive close-pass sampling budget exhausted; coverage is incomplete."),
+            ("reviewCounts", "Count of all measured review-priority groups and uncertain estimates, including omitted console rows."),
+            ("reviewPriority", "Broad measured pair classification: newOrWorsened, authoredViolation, existing or asMeant; uncertain estimates separately. New/worsened means depth increased beyond tolerance."),
+            ("rigidSamples", "Number of actual samples reused for a pair with constant relative rigid geometry, not every posed time measured individually."),
+            ("samePlaces", "Earlier witness locations are stale when mesh changed, rather than valid correspondence."),
+            ("samePlacesApartM", "Distance between identical earlier mesh witness locations now, in metres."),
+            ("sameTime", "Current contact measure at earlier report's worst time (seconds)."),
+            ("seatFold", "Deepened overlap beside the joined seat beyond rest; witness and time, depth in metres."),
+            ("seatFolds", "Count and worst rows of overlaps confined to joined seats; deep fused skin can remain unmeasured."),
+            ("seatM", "Measured overlap confined to a join seat (m); inside seatFold the reported depth is increase beyond rest."),
+            ("worsenedByM", "Increase in new overlap depth over rest, in metres."),
+            ("worstChangeM", "New worst byM minus earlier worst byM (m), which may occur at another time."),
+            ("worstNow", "Current worst contact measurement (time in seconds, depth/gap/violation in metres)."),
+            ("restAt", "Rest coordinates of the same surface witness, in metres; not the current posed point."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

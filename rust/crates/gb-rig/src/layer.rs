@@ -10,7 +10,15 @@ use gb_parts::DirectMesh;
 use serde_json::Value;
 use std::sync::Arc;
 
-pub const LAYER_KEYS: [&str; 4] = ["next", "over", "gap", "tilt"];
+use gb_core::field_fact::{FieldFact,FieldGroup,keys};
+const LAYER_FIELDS: [FieldFact;4] = [
+    FieldFact::new("next","over or under; orders stiff pieces of a row only."),
+    FieldFact::new("over","Part or row UID or array of UIDs to lie over; must be stiff thin one-bone meshes."),
+    FieldFact::new("gap","Nonnegative clearance in recipe units; default 0.1*voxel."),
+    FieldFact::new("tilt","0..60 degrees fixed row lean; requires next; omitted calculated automatically."),
+];
+pub const LAYER_KEYS: [&str;4] = keys(&LAYER_FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("parts.layer",&LAYER_FIELDS)] }
 
 /// A stiff piece: its triangles and the side it faces.
 #[derive(Clone, Debug)]

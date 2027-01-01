@@ -547,7 +547,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 }
                 report["plays"] = json!("nowhere");
                 if harm.is_none() { report["because"] = json!(because); }
-                report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator guide shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
+                report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator describe --field shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
                 report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
                 return Ok(report);
             }
@@ -786,7 +786,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
             let far = len(bent(good)).to_degrees();
             let because = report["stopped"]["because"].as_array().map_or("unknown".into(), |w| w.iter().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(", and "));
-            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator guide shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
+            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator describe --field shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
             return Ok(None);
         }
         if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "look": "the bones all but flatten some of this skin, so a small move at rest is a large one here. A wider weight blend is a better cure"}); }
@@ -927,3 +927,36 @@ fn thin(rows: &[[f64; 2]]) -> Vec<[f64; 2]> {
     out.extend(thin(&rows[k..]));
     out
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion mend" => &[
+            ("because", "Rejection/stop explanation; no acceptable correction for measured criteria, not proof no authored solution exists."),
+            ("betweenM", "Maximum fit error between authored corrective-shape knots (m)."),
+            ("deepestM", "Deepest single measured penetration (m), including held skin."),
+            ("elsewhereM", "Maximum unintended movement outside selected repair region (m)."),
+            ("flattened", "Remaining movement authority fraction: combined weights nearly flatten mapped skin, so small rest edits can become large posed changes."),
+            ("foldsDeeper", "Worsened folds next to joins after candidate repair."),
+            ("formToo", "Corrective result has improved deformation measures but visible contour remains off reconstructed clay (offClay)."),
+            ("heldBack", "Some skin was excluded from correction to preserve contact or avoid new penetration."),
+            ("holdsTo", "Bend magnitude where correction saturates, and maximum requested bend, in degrees; clip field may show held angular interval."),
+            ("intoM", "Measured penetration depth (m); --form excludes worst hundredth and held skin."),
+            ("narrowed", "Scope restricted from all clips or both sides because wider application harms another case."),
+            ("offClay", "Distances from reconstructed clay before/after fit (m), pose angle (degrees), facing evidence."),
+            ("offM", "Fit approximation error for generated corrective shape (m)."),
+            ("otherSide", "Opposite bone lacks matching mirrored skin, no mirrored correction generated; point is recipe coordinates."),
+            ("pastIt", "Worst sampled bend beyond saturation, with time (s) and before/after deformation measures."),
+            ("pressedTo", "Area fraction retained by most compressed skin, dimensionless; 1 unchanged."),
+            ("pulledTo", "Maximum relative stretch, dimensionless; 1 unchanged."),
+            ("stillInto", "Remaining overlap after corrective shape, measured depth (m) and time (s)."),
+            ("stopped", "First bend with no acceptable fit, degrees and rejection/deformation measurements."),
+            ("turnedAway", "Fraction of skin facing into crease relative to reconstructed contour."),
+            ("turnedOver", "Fraction of skin folded over, dimensionless."),
+            ("unevenDeg", "Worst tenth of local normal-angle variation, degrees."),
+            ("worseAt", "Sampled case where candidate produces harmful deformation, reason for rejection."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

@@ -900,3 +900,47 @@ fn a_weld_is_found_whether_or_not_the_limb_glides() {
         for glides in [false, true] { assert!(of(&welds(clear.clone(), glides)).is_empty(), "{name}, glides {glides}: {:?}", of(&welds(clear.clone(), glides))); }
     }
 }
+
+
+#[test]
+fn an_unmeasured_named_bend_is_not_compared_as_a_change() {
+    let mut r=stalker();
+    // Same welded foreleg geometry as the rest-fusion regression above.
+    r["limbs"][0]["segments"]=json!([[-0.02,-0.2,-0.08],[0.0,-0.22,0.056],[0.0,-0.1,0.02],[0.,-0.02,0.06]]);
+    r["rig"].as_object_mut().unwrap().remove("glides");
+    let recipe=Recipe::from_value(r).unwrap();
+    let scratch=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let build=|with_bend:bool| {
+        let names=if with_bend {vec!["clips","ground","pieces","overlap","stretch","bend"]}
+            else {vec!["clips","ground","pieces","overlap","stretch"]};
+        let opts=gb_tools::BuildOptions { anim:false,triangles:vec![3000],texture:64,ao_rays:4,
+            checks:gb_tools::checks::Plan::of(Some(names.into_iter().map(String::from).collect()),true).unwrap(),
+            ..Default::default() };
+        let out=scratch.path().join(if with_bend {"six"} else {"five"});
+        let v=gb_tools::cmd::write_build(&recipe,&opts,&out,Some("stalker"),true,false).unwrap();
+        let report:Value=serde_json::from_slice(&std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
+        assert_eq!(report["gates"]["complete"],true,"{report}");
+        (gb_tools::delta::Checked::baseline(&out).unwrap(),report)
+    };
+    let (six,old)=build(true);
+    let (five,new)=build(false);
+    let flags=old["flags"].as_array().unwrap();
+    for source in ["rom","restFusion"] {
+        assert!(flags.iter().any(|f|f["source"]==source),"real measured {source} flag is required");
+        assert!(!new["flags"].as_array().unwrap().iter().any(|f|f["source"]==source));
+    }
+    for (a,b) in [(&six,&five),(&five,&six)] {
+        let delta=gb_tools::delta::compare(a,b).unwrap();
+        assert_eq!(delta["uncomparedChecks"],json!(["bend"]),"{delta}");
+        for kind in ["new","worse"] {
+            assert!(delta["flags"][kind].as_array().unwrap().iter().all(|f|
+                !matches!(f["source"].as_str(),Some("rom"|"restFusion"))),"{delta}");
+        }
+        for f in flags.iter().filter(|f|matches!(f["source"].as_str(),Some("rom"|"restFusion"))) {
+            assert!(!delta["flags"]["cleared"].as_array().unwrap().contains(&f["look"]),"{delta}");
+        }
+    }
+    let delta=gb_tools::delta::compare(&six,&six).unwrap();
+    assert!(delta.get("uncomparedChecks").is_none() && delta["same"]==true,"{delta}");
+    assert_eq!(delta["flags"]["unchanged"],flags.len(),"{delta}");
+}

@@ -1,7 +1,7 @@
 //! Reference comparison: a manifest of reference views, a calibration locked
 //! once per run, and per-candidate masks, contours, landmarks, regions and
 //! findings in the orthographic frame of `silhouette::projection`.
-//! See docs/reference-compare.md.
+//! See globberator help reference compare.
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use gb_render::Image;
@@ -193,6 +193,44 @@ pub struct DesignCheck {
     pub landmark: Option<String>,
     #[serde(default = "yes")]
     pub required: bool,
+}
+
+#[cfg(test)]
+const MANIFEST_EXAMPLE: &str = r#"{"format":"globberator.references","version":1,"sources":[{"id":"side","role":"design","approved":false,"provenance":"artist sketch","confidence":"design","image":"side.png","camera":{"view":"side"},"calibration":{"scale":200,"origin":[320,240]}}]}"#;
+
+const MANIFEST_SCHEMA: &str = r#"Reference manifest (strict objects; paths relative to manifest folder).
+format = "globberator.references", version = 1 required. brief optional string; design optional object; sources optional array (default []). Text-only design is valid.
+design: proportions map measurement name -> {target:number,tolerance:number,required?:bool=false}; abs(actual-target)<=tolerance passes; unknown/unmeasured ratio unevaluated. assumptions optional string array. limits map recipe JSON Pointer -> [min,max] number bounds for proposals.
+sources[]: id (unique nonempty string), role (design/generated/proxy), approved (bool default false; only design may be true), provenance (nonempty text), confidence (measured/estimated/design), camera (required object, see calibration). image optional PNG. pose defaults "rest"; other poses unscored. crop optional [left,top,right,bottom] pixels. mask optional {mode,threshold?}, alpha/dark/light, threshold byte default 128; omitted alpha if any alpha<128 else dark. Alpha needs transparency. Ignore outside crop and ignore[] zones.
+ignore[]: exactly one of rect:[left,top,right,bottom] or polygon:[[x,y],...] (>=3 points), optional note. All are pixel coordinates.
+regions optional {image,labels}; image PNG same dimensions as source, labels map NAME->{color:[r,g,b] bytes,regions:[exact engine region names,...]}. Pixel matches first label within 8 per RGB channel.
+landmarks optional map NAME->{at?:[x,y],model?:{bone|region|point},visible?:bool=true,anchor?:bool=false}. See calibration for details.
+holdout optional bool=false excludes source from proposal fit, still compares it. checks optional array (see checks). note optional string."#;
+
+const CALIBRATION_SCHEMA: &str = r#"Source camera and calibration/landmarks fields:
+camera required {view, projection?, flipX?}, view side/front/top. projection default "orthographic"; other projections are unscored, not estimated. flipX default false. Screen right/down axes: side [-Z,-Y], front [X,-Y], top [X,Z], then invert right if flipX.
+calibration optional {scale,origin,span?}: scale finite positive pixels per recipe unit; origin [px,py] world origin in full image; span optional reference distance in recipe units, used to normalize errors. pixel = projected*scale+origin. Source crop and ignores use original image coordinates.
+landmarks map NAME -> {at?:[px,py],model?:{bone:string OR region:string OR point:[x,y,z]},visible?:bool=true,anchor?:bool=false}. model must specify exactly one: exact bone rest point, centroid of vertices in exact region, or explicit recipe-unit point. anchor=true requires at and model. Invisible, ignored/out-of-crop or missing model points aren't anchor evidence.
+Without explicit calibration, need >=2 usable distinct projected anchor points. Fit a single positive scale and translation by least squares; never fit rotation, mirror, perspective or nonuniform scaling. Nonpositive fit is unevaluated; coincident projected anchors error. Span uses explicit span*scale, else max distance between anchors, else subject's projected image width. Allowed RMS residual max(2 px,2% spanPx); beyond it unscored. Explicit calibration without usable anchors is unverified.
+Locks use assembled recipe units; exported GLB must record metersPerUnit for conversion. Only rest orthographic references with image and calibrated transform are scored. No refitting per candidate."#;
+
+const CHECKS_SCHEMA: &str = r#"sources[].checks[] strict object: {name:NAME,metric:METRIC,min?:NUMBER,max?:NUMBER,region?:NAME,landmark?:NAME,required?:BOOLEAN}. name unique in source; exactly one of min or max; required default true.
+iou: min (foreground intersection/union fraction); regionIou: min plus region naming one label in source.regions. contourP95: max (95th percentile contour distance / locked span). landmark: max plus landmark naming a source landmark (distance / span). Other metrics refused; iou/regionIou take only min, contourP95/landmark only max. No threshold is guessed.
+Required source checks are enforced only for approved design sources; generated/proxy/unapproved checks remain advisory. A declared required check with unavailable measurement is unevaluated, not passed. Design proportions use a separately declared required flag (default false)."#;
+
+/// Commands that read the strict manifest or its derived lock.
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    match command {
+        "reference lock" => vec![
+            ("", "MANIFEST.json uses format globberator.references, version 1; optional brief, design and sources. Lock on recipe (--recipe) or GLB (--glb, recorded recipe scale); the generated globberator.referenceLock stores a manifest hash, source transforms/status/span and lockId. It is not an authored recipe. Only rest orthographic images are scored. Sections below describe the input fields.".into()),
+            ("manifest", MANIFEST_SCHEMA.into()),
+            ("calibration", CALIBRATION_SCHEMA.into()),
+            ("checks", CHECKS_SCHEMA.into()),
+        ],
+        "reference compare" => vec![("", "--lock LOCK.json is generated by reference lock (manifest and calibration frozen), not a recipe or image spec. Changed manifest/images or edited calibration are rejected. --against COMPARISON.json must have the same manifestSha256 and lockId. Units must match; otherwise unscored. See help reference lock manifest, help reference lock calibration and help reference lock checks for input fields.".into())],
+        "reference propose" => vec![("", r#"--spec SEARCH.json uses the same variables/objectives/rounds grammar as help optimize. Reference objectives use metric "reference" and name "LOCK.json#SOURCE" (this run copies the supplied lock); only calibrated, non-holdout source IDs allowed. If no reference objective, adds all calibrated non-holdout sources. Without spec, uses up to six distinct suggested variables from the baseline comparison and --rounds or 2. Variable min/max must stay inside matching design.limits JSON Pointer bounds from the manifest. No held-out source is used to fit; compares candidate with old version on all sources. See help reference lock manifest for the source fields."#.into())],
+        _ => vec![],
+    }
 }
 
 /// Read and check a manifest. Returns it, its folder and a digest of the
@@ -1648,3 +1686,46 @@ mod tests {
         assert_eq!(t.world_delta([10.0, -10.0]), BTreeMap::from([("y", 1.0), ("z", 1.0)]));
     }
 }
+
+#[cfg(test)]
+mod manifest_file_help_tests {
+    use super::*;
+
+    #[test]
+    fn documented_manifest_example_is_accepted_by_actual_manifest_reader() -> Result<()> {
+        let folder=gb_core::file_access::ScratchDir::new(&std::env::temp_dir())?;
+        let path=folder.path().join("manifest.json");
+        gb_core::file_access::write_data(&path, MANIFEST_EXAMPLE)?;
+        let (m,_,_)=load_manifest(&path)?;
+        assert_eq!(m.sources.len(),1);
+        assert_eq!(m.sources[0].camera.projection,"orthographic");
+        assert_eq!(m.sources[0].pose,json!("rest"));
+        assert_eq!(m.sources[0].calibration.as_ref().unwrap().scale,200.);
+        let mut invalid: Value=serde_json::from_str(MANIFEST_EXAMPLE)?;
+        invalid["sources"][0]["role"]=json!("proxy");
+        invalid["sources"][0]["approved"]=json!(true);
+        gb_core::file_access::write_data(&path, serde_json::to_vec(&invalid)?)?;
+        assert!(load_manifest(&path).is_err());
+        for (name,section) in file_help("reference lock") {
+            assert!(section.len()<4000,"{name}");
+        }
+        assert!(file_help("unrelated").is_empty());
+        Ok(())
+    }
+}
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "reference compare" | "reference propose" => &[
+            ("iou", "Foreground intersection/union fraction; 1 is complete overlap, null without a union."),
+            ("contourP95", "Contour 95th percentile distance normalized by locked span; saved under contour.p95 for the comparison."),
+            ("gapOpened", "A model silhouette hole of at least 12 pixels, entirely within valid comparison area and at least 50% filled by reference foreground. Includes areaPx (pixels), covered fraction, bounds, center in pixels and nearby region."),
+            ("owner", "Attributed model regions, recipe-instance JSON Pointers, up to eight matching bone names and mapped sculpt-operation IDs/paths. With GLB-only input, recipe pointers are unavailable."),
+            ("suggest", "Numeric recipe controls associated with a shape or gap discrepancy: JSON Pointer, current value and search bounds (same units as field). Uses declared design limits or default ±25% of nonzero value, ±0.05 at zero. Candidate variables, not a validated correction."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

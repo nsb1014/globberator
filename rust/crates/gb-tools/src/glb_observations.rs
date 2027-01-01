@@ -328,3 +328,32 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
         "scope":"world node pivots only; verified morph weight channels ignored; no inferred source root or surface motion"});
     capture::write_observations(path,map,out,obs,report)
 }
+
+const MAP_EXTRA_FIELDS: &[capture::FileField] = &[
+    ("animation", "Zero-based source animation index."),
+    ("sourceInterval", "[start,end] seconds within actual key span; default full selected source clip."),
+    ("sourceTimes", "Optional 2–128 increasing finite seconds including interval endpoints; requires every=1; otherwise union of keys sampled."),
+];
+const SOURCE_ID_FIELD: &[capture::FileField] = &[
+    ("node", "Zero-based node ID from inspect; world pivot, not skinned surface."),
+];
+
+pub(crate) fn file_help() -> String {
+    capture::map_help(
+        "Animated glTF 2.0 GLB node pivots only (64 MiB; one embedded BIN, no URI, sparse/normalized animation or compressed assets). LINEAR/STEP/CUBICSPLINE FLOAT transform channels; verified morph weights ignored. Inspect numeric node/clip IDs with motion glb-capture-inspect.",
+        MAP_EXTRA_FIELDS,
+        SOURCE_ID_FIELD,
+    )
+}
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_mapping_parser() {
+        capture::assert_file_fields::<Map>(&[capture::MAP_FIELDS, MAP_EXTRA_FIELDS]);
+        capture::assert_file_fields::<Mapping>(&[capture::MAPPING_FIELDS, SOURCE_ID_FIELD]);
+        assert!(file_help().len() < 4000);
+    }
+}

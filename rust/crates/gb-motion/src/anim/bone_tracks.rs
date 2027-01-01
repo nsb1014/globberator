@@ -3,8 +3,35 @@
 use super::m3::{euler, smooth};
 use super::rotation_curve::RotationKeys;
 use anyhow::{ensure, Context, Result};
+use gb_core::field_fact::FieldFact;
 use gb_core::math::{add, lerp3, quat_conj, quat_mul, quat_slerp, Quat, QID, V3};
 use serde_json::Value;
+
+
+/// The object fields accepted by the direct bone and shape track readers.
+const INTERPOLATION: FieldFact = FieldFact::new("interpolation",
+    "String: eased (default; smoothstep per segment) or continuous (shape-preserving numeric curve, quaternion curve for rotations). Continuous keys must be finite and f32-distinguishable; a local loop must close its values or physical orientations.");
+pub(super) const BONE_OPTIONS: &[FieldFact] = &[
+    FieldFact::with_example("keys", "Required nonempty [[seconds,x,y,z],...] as for the bare channel; finite f32 values, strictly increasing times >=0. Outside keyed span holds nearest endpoint.", "[[0,0,0,0],[1,10,0,0]]"),
+    FieldFact::new("chain", "Optional array of successive direct-child bone names after the bone in the track key; each repeats its local track. Default: no children."),
+    FieldFact::new("delay", "Seconds per successive child, >=0, finite f32; requires at least one child in chain. Default 0; loops wrap the delayed clock."),
+    INTERPOLATION,
+];
+pub(super) const SHAPE_OPTIONS: &[FieldFact] = &[
+    FieldFact::with_example("keys", "Required nonempty [[seconds,weight],...], strictly increasing times >=0, weights 0..1. Outside keyed span holds nearest endpoint.", "[[0,0],[0.2,1]]"),
+    INTERPOLATION,
+];
+
+/// The same object grammar for driver moves, except interpolation is forbidden
+/// and the first coordinate (and delay) is a driver value, not seconds.
+pub(super) const DRIVER_BONE_OPTIONS: &[FieldFact] = &[
+    FieldFact::with_example("keys", "Required nonempty [[value,x,y,z],...], finite f32 values; key values strictly increasing in 0..1. First displacement must be zero.", "[[0,0,0,0],[1,10,0,0]]"),
+    FieldFact::new("chain", "Optional array of successive direct-child bones after the named bone. Default: no children. Paired right moves replace child name suffix _L with _R."),
+    FieldFact::new("delay", "Nonnegative finite f32 driver-value delay per successive child; requires at least one child in chain. Default 0; not seconds."),
+];
+pub(super) const DRIVER_SHAPE_OPTIONS: &[FieldFact] = &[
+    FieldFact::with_example("keys", "Required nonempty [[value,weight],...], strictly increasing driver values in 0..1, weights 0..1.", "[[0,0],[1,1]]"),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Channel {
@@ -19,6 +46,20 @@ enum Channel {
     Shape,
     /// `bones` are the asset's glides, and a key is how far along and across.
     Glide,
+}
+
+
+/// Literal channels accepted after a bone name (driver moves use these too).
+const BONE_CHANNELS: &[(&str, Channel)] = &[
+    ("rotation", Channel::Rotation),
+    ("translation", Channel::Translation),
+    ("slide", Channel::Slide),
+    ("glide", Channel::Glide),
+];
+
+#[cfg(test)]
+pub(super) fn channel_names() -> impl Iterator<Item = &'static str> {
+    BONE_CHANNELS.iter().map(|(key, _)| *key)
 }
 
 /// The ways a bone can go that its part laid down.
@@ -54,7 +95,9 @@ impl BoneTrack {
         if let Some(w) = ways.glides.ways.iter().find(|w| names[w.carrier] == bone) {
             anyhow::bail!("{bone} is placed by a glide; move it with bone:{}.glide", names[w.bone]);
         }
-        if channel == "glide" {
+        let channel = BONE_CHANNELS.iter().find_map(|(key, ch)| (*key == channel).then_some(*ch))
+            .with_context(|| format!("unknown bone channel {channel:?}; use rotation, translation, slide or glide"))?;
+        if channel == Channel::Glide {
             let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
             let (glide, range) = ways.glides.of(b).with_context(|| format!("{bone} does not glide; add it to the recipe's rig.glides"))?;
             let rows: Vec<Vec<f64>> = serde_json::from_value(value.clone()).context("expected [[t, along], ...] or [[t, along, across], ...]")?;
@@ -65,7 +108,7 @@ impl BoneTrack {
             } }
             return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None, rotation: None });
         }
-        if channel == "slide" {
+        if channel == Channel::Slide {
             let b = names.iter().position(|s| s == bone).with_context(|| format!("unknown bone {bone:?}"))?;
             let (_, axis, [least, most]) = ways.slides.iter().find(|s| s.0 == b)
                 .with_context(|| format!("{bone} does not slide; give its part params.slide {{axis, range}}"))?;
@@ -78,11 +121,6 @@ impl BoneTrack {
             track.channel=Channel::Slide;
             return Ok(track);
         }
-        let channel = match channel {
-            "rotation" => Channel::Rotation,
-            "translation" => Channel::Translation,
-            _ => anyhow::bail!("unknown bone channel {channel:?}; use rotation, translation, slide or glide"),
-        };
         let index = |n: &str| -> Result<usize> {
             let i = names
                 .iter()
@@ -97,7 +135,7 @@ impl BoneTrack {
         let rows = if let Some(obj) = value.as_object() {
             for field in obj.keys() {
                 ensure!(
-                    matches!(field.as_str(), "keys" | "chain" | "delay" | "interpolation"),
+                    BONE_OPTIONS.iter().any(|f| f.key == field.as_str()),
                     "unknown bone track option {field:?}"
                 );
             }
@@ -174,7 +212,7 @@ impl BoneTrack {
         ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes)".into() } else { shapes.join(", ") });
         let mut continuous=None;
         let values=if let Some(obj)=value.as_object() {
-            for k in obj.keys() { ensure!(matches!(k.as_str(),"keys"|"interpolation"), "unknown shape track option {k:?}"); }
+            for k in obj.keys() { ensure!(SHAPE_OPTIONS.iter().any(|f| f.key == k.as_str()), "unknown shape track option {k:?}"); }
             if continuous_mode(value)? { continuous=Some(format!("shape:{name}")); }
             obj.get("keys").context("missing shape keys")?
         } else { value };

@@ -198,7 +198,7 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
     // A limit this build didn't test is not fixed, and neither is its finding.
     let untested: Vec<Value> = j::arr(&after.report["diagnostics"]["declaredDeformations"], "rules").iter().filter(|r| r["pass"].is_null()).cloned().collect();
     if after.report["gates"]["complete"] != true {
-        let without: Vec<&String> = after.report["checks"].as_object().into_iter().flatten().filter(|(n, c)| c["result"] == "not run" && *n != "rebuild").map(|(n, _)| n).collect();
+        let without: Vec<&str> = crate::checks::CHECKS.iter().filter(|c| c.always && after.report["checks"][c.name]["result"] == "not run").map(|c| c.name).collect();
         let mut out = json!({"notCompared": "this version doesn't have a result for every check, so what is missing can't be called fixed; see failures", "without": without});
         if !untested.is_empty() { out["untestedRules"] = json!(untested); }
         return Ok(out);
@@ -213,7 +213,16 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
     // an airborne clip can have overlap or strain findings too.
     let unbuilt = |clip: &Value| clip.as_str().is_some_and(|c| a.clips.contains_key(c) && !b.clips.contains_key(c));
     let omitted = a.clips.keys().any(|c| !b.clips.contains_key(c));
-    let (old, new) = (failed(&before.report), failed(&after.report));
+    // Named-only diagnostics can be present in either complete report.
+    // Their absence on the other side is not evidence of a new or fixed fault.
+    let measured = |r: &Value, n: &str| r["checks"][n]["result"].as_str().is_some_and(|s| s != "not run");
+    let uncompared: Vec<&str> = ["bend", "rebuild"].into_iter().filter(|&n|
+        measured(&before.report,n) != measured(&after.report,n)).collect();
+    let (mut old, mut new) = (failed(&before.report), failed(&after.report));
+    if uncompared.contains(&"rebuild") {
+        old.remove("deterministic build");
+        new.remove("deterministic build");
+    }
     let settled = |g: &&String| match g.as_str() {
         "declared deformations stay in their limits" => untested.is_empty(),
         "reference" => after.report["reference"].is_object(),
@@ -226,8 +235,12 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
     let nothing = |v: &Value| v.as_object().is_some_and(Map::is_empty);
     let (meshes, clips) = (changed(&a.meshes, &b.meshes), changed(&a.clips, &b.clips));
     let mut earlier = json!({"flags": before.report["flags"]});
-    if let Some(f) = earlier["flags"].as_array_mut() { f.retain(|f| !unbuilt(&f["clip"])); }
-    let flags = flags(&earlier, &after.report, &untested);
+    let mut later = json!({"flags": after.report["flags"]});
+    let comparable = |f: &Value| !uncompared.contains(&"bend") ||
+        !matches!(f["source"].as_str(), Some("rom" | "restFusion"));
+    if let Some(f) = earlier["flags"].as_array_mut() { f.retain(|f| !unbuilt(&f["clip"]) && comparable(f)); }
+    if let Some(f) = later["flags"].as_array_mut() { f.retain(comparable); }
+    let flags = flags(&earlier, &later, &untested);
     let quiet = ["new", "worse", "cleared"].iter().all(|k| flags[*k].as_array().is_some_and(Vec::is_empty));
     let skeleton = a.skeleton != b.skeleton;
     let same = old == new && quiet && !skeleton && nothing(&meshes) && nothing(&clips);
@@ -236,6 +249,7 @@ pub fn compare(before: &Checked, after: &Checked) -> Result<Value> {
         "flags": flags, "meshes": meshes, "clips": clips, "skeletonChanged": skeleton});
     if !untested.is_empty() { out["untestedRules"] = json!(untested); }
     if !intent.is_empty() { out["untestedIntent"] = json!(intent); }
+    if !uncompared.is_empty() { out["uncomparedChecks"] = json!(uncompared); }
     Ok(out)
 }
 
@@ -353,6 +367,36 @@ mod tests {
     }
 
     #[test]
+    fn rebuild_without_a_measurement_is_neither_fixed_nor_new() {
+        use gb_gltf::{Document, Joint, Material, MeshData};
+        let glb = Document { scene_name: "comparison".into(),
+            joints: vec![Joint { name:"root".into(), rest:[0.;3], parent:None }],
+            meshes: vec![MeshData { name:"skin".into(), positions:vec![0.,0.,0.,1.,0.,0.,0.,1.,0.],
+                normals:[0.,0.,1.].repeat(3), indices:vec![0,1,2], joints:vec![0;12], weights:[1.,0.,0.,0.].repeat(3),
+                ..Default::default() }], animations: vec![], scene_extras: None,
+            material: Material::Clay { name:"plain".into(), roughness:0.5 } }.to_glb().unwrap();
+        let checked = |result: &str| {
+            let mut report = json!({"checks":{"rebuild":{"result":result}},
+                "gates":{"complete":true,"gates":[{"gate":"valid GLB","pass":true}]}});
+            if result != "not run" {
+                report["gates"]["gates"].as_array_mut().unwrap().push(json!({"gate":"deterministic build","pass": result=="passed"}));
+            }
+            Checked { report, glb: glb.clone() }
+        };
+        let failed=checked("failed");let absent=checked("not run");let passed=checked("passed");
+        for (a,b) in [(&failed,&absent),(&absent,&failed)] {
+            let d=compare(a,b).unwrap();
+            assert_eq!(d["uncomparedChecks"],json!(["rebuild"]));
+            assert_eq!(d["gates"]["fixed"],json!([]));assert_eq!(d["gates"]["newlyFailing"],json!([]));
+        }
+        let d=compare(&failed,&passed).unwrap();
+        assert!(d.get("uncomparedChecks").is_none());assert_eq!(d["gates"]["fixed"],json!(["deterministic build"]));
+        let d=compare(&passed,&failed).unwrap();
+        assert_eq!(d["gates"]["newlyFailing"],json!(["deterministic build"]));
+        assert_eq!(compare(&failed,&failed).unwrap()["gates"]["stillFailing"],json!(["deterministic build"]));
+    }
+
+    #[test]
     fn a_different_buried_piece_is_a_new_finding() {
         let r = |names: &[&str]| json!({"flags": crate::gates::buried_flags(&json!(names))});
         let d = flags(&r(&["a", "both"]), &r(&["b", "both"]), &[]);
@@ -360,3 +404,16 @@ mod tests {
         assert!(d["cleared"].as_array().unwrap().len() == 1 && d["cleared"][0].as_str().unwrap().starts_with("a is"));
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "check" | "keep" | "kept" => &[
+            ("notCompared", "changes.notCompared indicates the new report is incomplete, so absent evidence cannot count as fixed."),
+            ("uncomparedChecks", "changes.uncomparedChecks lists optional bend/rebuild measured on only one side; their findings are not new or fixed. Omitted clips do not clear earlier findings."),
+            ("skeletonChanged", "Compared skeletons differ by named bones, parents or skin binding; renumbered bones alone do not count. Local clips can change when the skeleton changes."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

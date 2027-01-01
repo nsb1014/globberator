@@ -1163,6 +1163,60 @@ pub fn lever(joint: V3, point: V3, way: V3) -> (f64, V3) {
     (len(turn).to_radians(), norm(turn))
 }
 
+use gb_core::field_fact::{FieldFact, FieldGroup};
+
+const TOUCH_FIELDS: &[FieldFact] = &[
+    FieldFact::with_example("between", "Required two part/region/group names, or bone:NAME for skin carried by a bone. + joins several on one side; an unsuffixed name may resolve separate mirrored sides. Repeating the same paired name measures between its two sides.", r#"["hand_L","body"]"#),
+    FieldFact::new("as", "Required clear (stay apart), rest (touch or slide on surface), or press (soft contact up to depth). Review intent, not a movement constraint; last applicable row wins."),
+    FieldFact::new("gap", "Nonnegative minimum separation in recipe units, default 0; only as clear."),
+    FieldFact::new("depth", "Positive maximum allowed penetration in recipe units; required for as press, forbidden otherwise."),
+    FieldFact::with_example("clips", "Optional nonempty array of declared clip names; omitted means every clip.", r#"["walk","turn"]"#),
+    FieldFact::new("start", "Nonnegative seconds, default 0; must precede end."),
+    FieldFact::new("end", "Seconds strictly after start; omitted means unbounded, evaluated at sampled clip times."),
+    FieldFact::new("note", "Optional annotation; accepted and not evaluated."),
+];
+const TOUCH_KINDS: &[FieldFact] = &[
+    FieldFact::new("clear", "Keep parts apart, optionally by gap in recipe units."),
+    FieldFact::new("rest", "Expect touching or sliding on surface; report separation or excess penetration."),
+    FieldFact::new("press", "Expect contact; permit penetration up to positive depth in recipe units, without generating deformation."),
+];
+
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("motion.touches", TOUCH_FIELDS),
+        FieldGroup::new("motion.touches.as", TOUCH_KINDS)]
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use serde_json::{json, Value};
+    #[test]
+    fn touch_lookup_matches_accepted_keys_and_kinds() {
+        assert_eq!(TOUCH_KINDS.iter().map(|f| f.key).collect::<Vec<_>>(),
+            vec![Kind::Clear.name(), Kind::Rest.name(), Kind::Press.name()]);
+        let recipe = gb_core::Recipe(json!({"motion":{"touches":[
+            {"between":["hand_L","body"],"as":"clear","gap":0.02,"clips":["walk"],"start":0.1,"end":0.5,"note":"test"},
+            {"between":["hand_R","body"],"as":"press","depth":0.01},
+            {"between":["tail","body"],"as":"rest"}
+        ]}}));
+        let rows = recipe.0["motion"]["touches"].as_array().unwrap();
+        let fields: std::collections::BTreeSet<_> = rows.iter().flat_map(|r| r.as_object().unwrap().keys().map(String::as_str)).collect();
+        assert_eq!(fields, TOUCH_FIELDS.iter().map(|f| f.key).collect::<std::collections::BTreeSet<_>>());
+        let read = Meant::read(&recipe).unwrap();
+        assert_eq!(read[0].gap, 0.02);
+        assert!(read[0].on("walk", 0.3) && !read[0].on("turn", 0.3));
+        assert_eq!(read[1].depth, 0.01);
+        assert!(read[2].on("walk", 10.));
+        let mut invalid=recipe.clone();
+        invalid.0["motion"]["touches"][0]["unknown"] = json!(true);
+        assert!(Meant::read(&invalid).unwrap_err().to_string().contains("a touch has no such field"));
+        for group in field_groups() { for field in group.fields {
+            assert!(!field.fact.is_empty());
+            if let Some(example) = field.example { serde_json::from_str::<Value>(example).unwrap(); }
+        } }
+    }
+}
+
 /// How two parts are meant to meet: a row of a recipe's `motion.touches`.
 #[derive(Clone, Debug)]
 pub struct Meant {
@@ -1200,7 +1254,7 @@ impl Meant {
         rows.iter().enumerate().map(|(i, v)| {
             let path = format!("/motion/touches/{i}");
             let o = v.as_object().ok_or_else(|| bad(&path, "a touch is an object", "Write {\"between\": [\"hand_L\", \"body\"], \"as\": \"rest\"}"))?;
-            if let Some(k) = o.keys().find(|k| !["between", "as", "gap", "depth", "clips", "start", "end", "note"].contains(&k.as_str())) {
+            if let Some(k) = o.keys().find(|k| !TOUCH_FIELDS.iter().any(|f| f.key == k.as_str())) {
                 return Err(bad(&format!("{path}/{}", gb_core::diagnostic::pointer(k)), "a touch has no such field", "Use between, as, gap, depth, clips, start, end or note"));
             }
             let two: Vec<String> = v["between"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();

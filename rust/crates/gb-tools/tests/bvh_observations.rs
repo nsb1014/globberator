@@ -100,8 +100,8 @@ fn time_selection_and_malformed_inputs() {
     gb_tools::actions::complete("motion",&args).unwrap();
     let argv=gb_tools::actions::to_argv("motion",&args).unwrap();
     assert_eq!(gb_tools::cmd::dispatch(&argv).unwrap()["frames"],3);
-    let guide=gb_tools::guide::guide(Some("motion-fit#import-bvh-observations")).unwrap();
-    assert!(guide.contains("rootRelative") && guide.contains("targetOriginM"));
+    let help=gb_tools::actions::help(&["motion","bvh-observations"]).unwrap();
+    assert!(help.contains("rootRelative") && help.contains("targetOriginM"));
     // A prior output is protected even if path is otherwise valid.
     let _=call(&d,BVH,&mapping(),"world").unwrap();assert!(call(&d,BVH,&mapping(),"world").is_err());
 }

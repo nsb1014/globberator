@@ -44,6 +44,27 @@ pub fn spine_body(spine: &Spine, weights: BoneWeights, params: &Value, n: usize,
     Prim::section_loft(round_section_ends(rings, caps)).tag("body").blend(blend).weights(weights)
 }
 
+use gb_core::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
+const CAP_SPEC_FIELDS: [FieldFact; 2] = [
+    FieldFact::with_example("mode", "taper (default), round or flat; booleans rejected.", r#""taper""#),
+    FieldFact::new("extent", "Finite nonnegative extension in recipe units; 0 adds no cap; omitted chooses automatic extent. Flat cannot specify positive extent."),
+];
+const CAP_END_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("start", "Start cap, named mode or {mode,extent}; omitted taper."),
+    FieldFact::new("end", "End cap, named mode or {mode,extent}; omitted taper."),
+];
+const CAP_SPEC_KEYS: [&str; 2] = fact_keys(&CAP_SPEC_FIELDS);
+const CAP_END_KEYS: [&str; 2] = fact_keys(&CAP_END_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("body.params.spine_body.caps", &CAP_SPEC_FIELDS),
+         FieldGroup::new("body.params.spine_body.caps", &CAP_END_FIELDS),
+         FieldGroup::new("body.params.spine_body.caps.start", &CAP_SPEC_FIELDS),
+         FieldGroup::new("body.params.spine_body.caps.end", &CAP_SPEC_FIELDS)]
+}
+pub fn field_aliases() -> Vec<FieldAlias> {
+    vec![FieldAlias::new("parts.params.volume.caps", "body.params.spine_body.caps")]
+}
+
 /// Parse named modes, optional explicit extent, or separate start/end specifications
 /// in authored path order. An omitted mode or end keeps taper.
 pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Diagnostic> {
@@ -60,7 +81,7 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Dia
     fn one(v: Option<&Value>, id: &str, path: &str) -> Result<CapSpec, Diagnostic> {
         let Some(obj) = v.and_then(Value::as_object) else { return Ok(mode(v, id, path)?.into()); };
         for key in obj.keys() {
-            if !["mode", "extent"].contains(&key.as_str()) {
+            if !CAP_SPEC_KEYS.contains(&key.as_str()) {
                 return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "cap specification has only mode and extent", "Write {mode: \"taper\", extent: 0.035} in recipe units"));
             }
         }
@@ -74,7 +95,7 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Dia
     }
     if let Some(obj) = v.and_then(Value::as_object).filter(|o| !o.contains_key("mode") && !o.contains_key("extent")) {
         for key in obj.keys() {
-            if !["start", "end"].contains(&key.as_str()) {
+            if !CAP_END_KEYS.contains(&key.as_str()) {
                 return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end, or mode and extent", "Use the authored path order, e.g. {\"start\": \"flat\", \"end\": \"taper\"}"));
             }
         }

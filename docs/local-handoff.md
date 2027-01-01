@@ -3,7 +3,7 @@
 The [Rust engine](../rust/README.md) builds the creature. Hand its output to
 Blender for detail work and animation cleanup. The two exchange meshes and
 baked animations as GLB. To bring a model the other way, into a recipe, use
-[model import](../rust/docs/import.md).
+`globberator help import`.
 
 ## Set up the local engine
 

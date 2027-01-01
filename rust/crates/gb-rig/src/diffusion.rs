@@ -4,11 +4,42 @@ use crate::skin::{write_influences, Skin};
 use anyhow::{ensure, Context, Result};
 use gb_clay::{Owner, Prim};
 use rayon::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Deserialize, Default)]
+use gb_core::field_fact::{FieldFact,FieldGroup};
+pub(crate) const DIFFUSION_FIELDS: [FieldFact;4] = [
+    FieldFact::new("iterations","Integer 1..256, default 8."),
+    FieldFact::new("strength","Blend neighbor weights 0..1, default 1."),
+    FieldFact::new("anchor","Retain automatic ownership weight 0..1, default 0.15."),
+    FieldFact::new("regions","Optional list of per-bone overrides, no duplicate names."),
+];
+pub(crate) const DIFFUSION_REGION_FIELDS: [FieldFact;3] = [
+    FieldFact::new("bone","Exact existing bone name; unique in list."),
+    FieldFact::new("strength","0..1, defaults global diffusion strength."),
+    FieldFact::new("anchor","0..1, defaults global diffusion anchor."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
+    FieldGroup::new("skin.diffusion",&DIFFUSION_FIELDS),
+    FieldGroup::new("skin.diffusion.regions",&DIFFUSION_REGION_FIELDS).rows(),
+] }
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    #[test]
+    fn diffusion_facts_match_strict_serde_fields() {
+        let s: Settings = serde_json::from_value(serde_json::json!({"regions":[{"bone":"tail"}]})).unwrap();
+        let v = serde_json::to_value(s).unwrap();
+        for (row, facts) in [(&v, DIFFUSION_FIELDS.as_slice()), (&v["regions"][0], DIFFUSION_REGION_FIELDS.as_slice())] {
+            let names: std::collections::BTreeSet<_> = row.as_object().unwrap().keys().map(String::as_str).collect();
+            assert_eq!(names, facts.iter().map(|f|f.key).collect::<std::collections::BTreeSet<_>>());
+        }
+        assert!(serde_json::from_value::<Settings>(serde_json::json!({"mystery":true})).is_err());
+    }
+}
+
+#[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Settings {
     iterations: Option<usize>,
@@ -18,7 +49,7 @@ struct Settings {
     regions: Vec<Region>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Region {
     bone: String,

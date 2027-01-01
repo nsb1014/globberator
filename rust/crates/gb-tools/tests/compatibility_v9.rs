@@ -266,11 +266,25 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
     std::fs::copy(real_rust.join("tools/cli-guide.md"), fake_rust.join("tools/cli-guide.md")).unwrap();
     std::fs::write(fake_rust.join("viewer.html"), "<!doctype html><script id=\"asset\" type=\"application/octet-stream\"></script>").unwrap();
     copy_dir(&real_rust.join("crates"), &fake_rust.join("crates"));
+    let skill_files = [
+        "plugins/globberator/.claude-plugin/plugin.json",
+        "plugins/globberator/skills/globberator-shape/SKILL.md",
+        "plugins/globberator/skills/globberator-rig/SKILL.md",
+        "plugins/globberator/skills/globberator-animate/SKILL.md",
+        "plugins/globberator/skills/globberator-match-reference/SKILL.md",
+        "plugins/globberator/skills/globberator-review-fix/SKILL.md",
+    ];
+    for rel in skill_files {
+        let dest = dir.join(rel);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(repo_root().join(rel), dest).unwrap();
+    }
 
     // Plant files that nobody listed for the package.
     std::fs::create_dir_all(fake_rust.join("temporary-run")).unwrap();
     std::fs::write(fake_rust.join("temporary-run/untracked-test.glb"), b"untracked-secret-glb").unwrap();
     std::fs::write(fake_rust.join("tools/untracked.json"), b"{}").unwrap();
+    std::fs::write(dir.join("plugins/globberator/skills/globberator-rig/unlisted-skill-note.md"), b"private").unwrap();
 
     // Seed exact-target binaries for both Linux GNU (.tar.gz) and Windows GNU (.zip).
     let target_dir = dir.join("target");
@@ -304,9 +318,21 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
         for approved in ["AGENTS.md", "LICENSE", "viewer.html"] {
             assert!(names.contains(approved), "{target} missing {approved}:\n{names}");
         }
+        assert!(!names.contains("unlisted-skill-note.md"), "{target} leaked an unlisted skill file");
+        let read_py = if is_zip {
+            "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.stdout.buffer.write(z.read(next(n for n in z.namelist() if n.endswith('/'+sys.argv[2]))))"
+        } else {
+            "import sys,tarfile; t=tarfile.open(sys.argv[1],'r:gz'); sys.stdout.buffer.write(t.extractfile(next(m for m in t.getmembers() if m.isfile() and m.name.endswith('/'+sys.argv[2]))).read())"
+        };
+        for rel in skill_files {
+            assert_eq!(names.lines().filter(|n| n.ends_with(&format!("/{rel}"))).count(), 1, "{target}: {rel}");
+            let read = std::process::Command::new("python3").args(["-c", read_py, &archive, rel]).output().unwrap();
+            assert!(read.status.success(), "{target} cannot read {rel}");
+            assert_eq!(read.stdout, std::fs::read(repo_root().join(rel)).unwrap(), "{target} changed {rel}");
+        }
     }
 
-    // Negative control: a symlink pointing outside `rust/` must be rejected.
+    // Negative control: external symlinks in the exact allowlist must be rejected.
     #[cfg(unix)]
     {
         let outside = dir.join("outside-secret.json");
@@ -324,6 +350,19 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
         assert!(!out.status.success(), "package_cli.py must reject symlinks");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains("symlink"), "{stderr}");
+        std::fs::remove_file(&victim).unwrap();
+        std::fs::write(&victim, b"viewer").unwrap();
+        let skill = dir.join("plugins/globberator/skills/globberator-rig/SKILL.md");
+        std::fs::remove_file(&skill).unwrap();
+        std::os::unix::fs::symlink(&outside, &skill).unwrap();
+        let out = std::process::Command::new("python3")
+            .arg("tools/package_cli.py")
+            .arg("x86_64-unknown-linux-gnu")
+            .current_dir(&fake_rust)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .output().unwrap();
+        assert!(!out.status.success(), "package_cli.py must reject a linked skill file");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("symlink"), "{out:?}");
     }
 }
 

@@ -641,8 +641,24 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     for f in &findings {
         *kinds.entry(f["kind"].as_str().unwrap_or("").to_owned()).or_default() += 1;
     }
+    // Explain each measured finding kind once, rather than repeat its rule on
+    // every witness. This describes existing measurements, not new gates.
+    let meanings: BTreeMap<_,_> = kinds.keys().filter_map(|kind| {
+        let text = match kind.as_str() {
+            "slip" => "Horizontal support drift during planted intervals (exclude first/last 3% of each window). Travel space is world for root motion; recorded travel/yaw or declared forward speed times time for in-place clips.",
+            "doubledRoot" => "At least two planted supports travel with the root (direction cosine >0.9, root-distance ratio >=0.6 and <1.4, clip root travel greater than slip tolerance). A single such support is a slip with a hypothesis, not proof of a root error.",
+            "reversedAxis" => "One-sided signed hinge bends opposite its declared direction by more than limitDeg.",
+            "jointLimit" => "Measured signed geometric hinge bend outside its authored interval by more than limitDeg.",
+            "keyPenetration" => "Run of grounded LOD0 keys deeper than crossing tolerance. affectedChains gives the deepest vertex of each affected chain and number of affected keys, not a vertex count.",
+            "betweenKeyCrossing" => "Grounded LOD0 midpoint deeper than crossing tolerance while both bounding keys are clear. affectedChains gives each chain's deepest vertex at that midpoint.",
+            _ => return None,
+        };
+        Some((kind.clone(), text))
+    }).collect();
     let mut report=json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
-        "clips":out,"findings":findings,"counts":kinds,"clean":findings.is_empty()});
+        "clips":out,"findings":findings,"counts":kinds,"clean":findings.is_empty(),
+        "note":"Sampled GLB keys, midpoints and contact events; floor uses LOD0 in grounded intervals. Slip/crossing tolerances are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). clean:null means incomplete, not clearance. No continuous guarantee between samples."});
+    if !meanings.is_empty() { report["findingMeaning"] = json!(meanings); }
     if !missing_chains.is_empty() {
         // The requested hinge audit is incomplete even if no measured
         // finding was emitted. Keep any actual findings alongside this.
@@ -797,13 +813,15 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
         }
         lods_out.push(entry);
     }
-    Ok(json!({"lods":lods_out,"clips":names,"bones":bones,"units":"triangle area scale sqrt(A / A_rest) at every key (1 = unchanged); p99 and p01 per owning bone",
+    let mut report = json!({"lods":lods_out,"clips":names,"bones":bones,"units":"Triangle area scale sqrt(A / A_rest) at every GLB key (1 unchanged, >1 stretch, <1 compression). p99/p01 and extremes per owning bone; clip/time identifies the p99 sample.",
         "corrections":{
             "weights":{"supported":true,"paths":["game GLB, every LOD (LODs keep the dense vertices' weights)","handoff dense GLB and Blender scene"],
                 "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
             "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
             "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
-            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See the guide page mend."}}}))
+            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See globberator help motion mend."}}});
+    if before.is_some() { report["weightChangeNote"] = json!("Vertices matched by rest position rounded to 0.00001 m, not LOD index. changedVertices counts summed absolute weight changes >0.001; bones sums each absolute per-vertex change >0.001."); }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -899,6 +917,10 @@ mod tests {
             }
             let faulty=compare(&recipe,&glb);
             assert!(faulty["findings"].as_array().unwrap().iter().any(|f|f["kind"]=="reversedAxis"||f["kind"]=="jointLimit"),"seeded emitted hinge fault: {faulty}");
+            for finding in faulty["findings"].as_array().unwrap().iter().filter(|f| f["kind"]=="reversedAxis" || f["kind"]=="jointLimit") {
+                assert!(faulty["findingMeaning"][finding["kind"].as_str().unwrap()].as_str().unwrap().contains("limitDeg"));
+            }
+            assert!(faulty["note"].as_str().unwrap().contains("clean:null"));
             // Conflicts belong to the recipe even when the mismatched clip
             // could not have been built at all.
             let mut conflict=recipe.clone();
@@ -945,3 +967,34 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion audit" => &[
+            ("affectedChains", "Per floor finding, deepest sampled vertex and dominant bone per affected chain, depth and worst time; count affected keys (or one midpoint), not vertices."),
+            ("againstRoot", "World-space slip distance relative to root travel (dimensionless ratio and direction cosine)."),
+            ("betweenKeyCrossing", "Grounded LOD0 midpoint below crossing tolerance while both bounding keys are clear; not continuous clearance."),
+            ("clean", "True only when no measured findings; false with findings; null when requested support/chain evidence is unmeasured, including with other findings."),
+            ("conflict", "Multiple ambiguous recipe operation/track writes reported from recipe analysis, even if build refuses them."),
+            ("doubledRoot", "At least two planted supports travel with root, direction cosine >0.9 and ratio >=0.6 and <1.4, beyond slip tolerance. This is evidence, not proof of cause."),
+            ("groundSupports", "Exported support metadata identifies actual leg/heel-toe chains and points; older/external files can infer from usable timed footfall or paired heel/toe evidence, not arbitrary sockets."),
+            ("hypothesis", "Possible cause from a single support showing root-like slip; not confirmed doubled-root classification."),
+            ("jointLimit", "Signed hinge bend outside authored range by more than limitDeg (degrees)."),
+            ("keyPenetration", "Run of grounded LOD0 animation keys deeper than floor crossing tolerance (depth m, time s)."),
+            ("reversedAxis", "One-sided signed hinge bends opposite declared direction beyond limitDeg degrees."),
+            ("unmeasuredRecipeChains", "Recipe declares chain absent from export; coverage missing, not clear."),
+            ("unmeasuredSupportClips", "Ground-support clips lack usable support-marker evidence; root travel still measured, stride/speed unmeasured."),
+            ("markerDrift", "Per-marker maximum measured support drift (m) during firm support; null without measured coverage."),
+        ],
+        "motion deform" => &[
+            ("p01Compression", "First percentile of sqrt(posed triangle area/rest area) by owning bone at GLB keys, dimensionless; 1 unchanged, <1 compression."),
+            ("p99Stretch", "99th percentile of sqrt(posed triangle area/rest area) by owning bone at keys, dimensionless; 1 unchanged, >1 stretch (not directional edge strain)."),
+            ("weightChange", "With --against, rest-position matching of LOD vertices; changed count if sum of absolute bone-weight differences >0.001; bone totals of differences >0.001."),
+            ("likely", "With --diagnose, strongest heuristic indicator among geometry, weights, motion; not proven causal or a gate."),
+            ("maxTimeShift", "With --like, largest absolute time difference (seconds) between earlier diagnosis keys and matched current samples."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

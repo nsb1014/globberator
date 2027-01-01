@@ -12,7 +12,19 @@ use gb_clay::{nest::{Detail, MOST_LEVELS}, Bounds, Prim};
 use gb_core::json;
 use serde_json::Value;
 
-pub const KEYS: [&str; 8] = ["on", "voxel", "mask", "frame", "radius", "margin", "pair", "note"];
+use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+const DETAIL_FIELDS: [FieldFact; 8] = [
+    FieldFact::new("on", "Clay region name or array; unsuffixed selects both sides. Region bounds follow sculpted clay; exclusive with mask, whose bounds stay fixed."),
+    FieldFact::with_example("voxel", "Required smaller cell size, 1e-6..10 recipe units. At most eight times finer than base (within 0.1% tolerance); base halves until the requested size is reached or smaller.", r#"0.002"#),
+    FieldFact::new("mask", "Finite bounded sculpt mask, exclusive with on."),
+    FieldFact::new("frame", "Mask-only local frame; see shared sculpt frame fields."),
+    FieldFact::new("radius", "Mask-only radius fallback, default two base cells; 1e-6..10 recipe units."),
+    FieldFact::new("margin", "Extra bounds margin, 0..10 recipe units; default two base cells."),
+    FieldFact::new("pair", "Mask-only boolean; true mirrors both sides."),
+    FieldFact::new("note", "Optional metadata; does not change clay."),
+];
+pub const KEYS: [&str; 8] = fact_keys(&DETAIL_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("clay.detail", &DETAIL_FIELDS).named()] }
 
 #[derive(Clone, Debug)]
 pub struct Place {

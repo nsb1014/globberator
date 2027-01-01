@@ -349,3 +349,20 @@ mod clock_tests {
         assert_eq!(clock.window,clip.times.windows(2).map(|w|w[1] as f64-w[0] as f64).reduce(f64::min).unwrap()*0.25);
     }
 }
+
+pub(super) const ANCHOR_FIELDS: &[super::FileField] = &[
+    ("positionM", "Required finite sole vec3 metres ±10000, at actual unshifted floor Y=-asset.ground × scale or within 1% support length above."),
+    ("heelM", "Optional finite heel metre vec3 at/above actual floor; must pair with toeM."),
+    ("toeM", "Optional finite toe metre vec3, same bound as heelM; paired."),
+    ("weight", "1–1e6, default 100; quadratic contact weight."),
+];
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_strict_parser() {
+        crate::capture_observations::assert_file_fields::<AnchorSpec>(&[ANCHOR_FIELDS]);
+    }
+}

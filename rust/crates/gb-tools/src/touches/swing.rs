@@ -558,7 +558,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
     let no_range: Vec<_> = heavy.iter().filter(|&&b| matches!(&joint_table.rows[b].intent.rotation, RotationIntent::Undeclared | RotationIntent::Unresolved { .. })).map(|&b| name(b)).collect();
     if !no_range.is_empty() {
-        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. See guide skeleton#constraints before swinging those joints.", no_range.join(", ")));
+        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. Per-bone rotation ranges are declared in rig.constraints.BONE; see globberator describe --field rig.constraints.", no_range.join(", ")));
     }
     if curves.is_empty() {
         if no_range.is_empty() { next.push("The clip doesn't throw it, so there is nothing to change.".into()); }
@@ -647,3 +647,32 @@ fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
     let next = (!next.is_empty()).then(|| if x.hangs { "It goes below the ground, which doesn't push back on a body that is held. Hold it higher, or raise --freq.".into() } else { format!("{} Name what it goes into with --hits, raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")) });
     (out, next)
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion swing" => &[
+            ("apartWhilePushedM", "Min/max actual skin gap while proxy applies push (m)."),
+            ("appliedSelectedImpulseNs", "Prescribed fluid impulse applied to selected rigid links (N·s), vector."),
+            ("atLimit", "Fraction of simulated samples at joint departure/authority cap."),
+            ("bodyMoves", "Maximum displacement of carrier bone versus authored clip (m), time (s)."),
+            ("closedByDeg", "Loop closure correction magnitude in degrees after last simulated lap; not proof of periodic equilibrium."),
+            ("insteadOf", "Existing selected springs replaced by this clip's baked correction."),
+            ("itsOwn", "Same-part selected and other bone pieces in a measured skin pair."),
+            ("met", "False when no proxy hit/push occurred."),
+            ("mostFrameN", "Peak frame-averaged normal contact force (N), excludes friction."),
+            ("passThroughAsBuried", "Proxy separation unavailable because pieces begin deeply overlapped."),
+            ("passThroughAsJoined", "Pair is joined at rest and does not get separate contact proxy."),
+            ("passThroughAsThin", "Contact proxy unavailable for thin/small geometry."),
+            ("roundsToRepeat", "Number of simulated repetition rounds used for loop convergence."),
+            ("savedMost", "Peak held-body pull estimated from rebuilt saved key trajectory (N), distinct from simulator peak."),
+            ("savedSkin", "Maximum dense posed skin displacement between original and rebuilt clip (m) at frame/midpoint samples, no LOD clearance/strain verdict."),
+            ("skinMovesM", "Maximum local skin movement near pinned joint (m), not held bone drift."),
+            ("solverPutBackDeg", "Largest simulated joint movement removed by the authored limit solver, degrees."),
+            ("takenAsFixed", "Animated descendants modeled as fixed masses; lists bones, relative movement as fraction of reach, and time (s)."),
+            ("trackingBuoyancy", "Powered reference tracking uses effective gravity weight adjusted by buoyancy (N) at distinct centers (local m); limp has zero feed-forward; prescribed fluid wrench applied once."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

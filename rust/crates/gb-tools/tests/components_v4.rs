@@ -180,6 +180,10 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
     assert_eq!(forward["range"], json!([0.1, 0.2]), "the failing low end bounds the tested range");
     let failed = res["samples"].as_array().unwrap().iter().find(|s| s["input"] == "forward" && s["pass"] == false).unwrap();
     assert!(failed["failed"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().starts_with("pec_")), "{failed}");
+    assert_eq!(failed["connections"], false, "sampling still measures implied connections: {failed}");
+    for row in res["samples"].as_array().unwrap().iter().filter(|s| s["input"] == "forward" && s["pass"] == true) {
+        assert_eq!((&row["connections"], &row["membranes"]), (&json!(true), &json!(true)), "{row}");
+    }
     assert_eq!(res["inputs"]["spread"]["tested"]["range"], json!([0.03, 0.08]), "{res}");
 
     // Inside the tested range: no warning. Outside: a warning naming it.

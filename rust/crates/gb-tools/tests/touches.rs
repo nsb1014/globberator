@@ -115,6 +115,10 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
     let glb = GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap();
     let unit = root(&glb, "L").1;
     let report = touch(&file, &["--between", "arm,body", "--lod", "all"]).unwrap();
+    let levels = report["lods"].as_array().unwrap();
+    assert!(levels.iter().all(|l| num(&l["toleranceM"]) > 0.0));
+    assert_eq!(levels.last().unwrap()["toleranceM"], report["toleranceM"]);
+    assert!(report["note"].as_str().unwrap().contains("byM is the intent violation"));
     let rows = report["pairs"].as_array().unwrap();
     assert_eq!(rows.len(), 6, "each side at each level: {report}");
     for row in rows {

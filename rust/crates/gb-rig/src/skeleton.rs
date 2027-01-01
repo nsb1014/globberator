@@ -22,10 +22,41 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// Fields an authored joint may carry.
-pub const JOINT_KEYS: [&str; 15] = ["id", "parent", "at", "rotate", "station", "name", "mirror", "repeat",
-    "constraint", "radius", "contacts", "socket", "facing", "role", "blend"];
-const REPEAT_KEYS: [&str; 3] = ["count", "at", "rotate"];
+use gb_core::field_fact::{FieldFact, FieldGroup, keys};
+pub(crate) const SKELETON_FIELDS: [FieldFact;1] = [
+    FieldFact::new("joints", "Array of authored joints, tree parented to actual generated bones or authored ids."),
+];
+const JOINT_FIELDS: [FieldFact;15] = [
+    FieldFact::new("id", "Required nonempty unique authored joint id; must not collide with generated bones."),
+    FieldFact::new("parent", "Authored parent id or generated bone, default root; no cycles."),
+    FieldFact::new("at", "Local parent or station-frame [x,y,z] recipe-unit translation; default [0,0,0]."),
+    FieldFact::new("rotate", "Local degrees about x then y then z, default [0,0,0]. Orients descendants and intent frame, exported rest rotation remains identity."),
+    FieldFact::new("station", "Optional existing spine station id; place in its transported frame. No station on spineless bodies."),
+    FieldFact::new("name", "Export bone name; defaults id; repeated and mirrored names get suffixes."),
+    FieldFact::new("mirror", "Boolean default false; only top authored joint of a tree can mirror subtree in parent lateral plane."),
+    FieldFact::with_example("repeat", "Optional repeated subtree, step translation/rotation in local frame.", r#"{"count":3,"at":[0,0,0.1]}"#),
+    FieldFact::new("constraint", "Flat local joint declaration; uses authored joint frame. No implicit rotation authority."),
+    FieldFact::new("radius", "Optional positive finite clay radius in recipe units; omitted makes only a bone."),
+    FieldFact::with_example("contacts", "Map named markers to local [x,y,z] recipe-unit points; heel/toe at a tip of at least two contiguous authored joints declares a leg support. For declared floor support, the marker represents the lowest contacting skin in its grounded pose. Measured markers, not automatic movement.", r#"{"heel":[0,0,-0.03],"toe":[0,0,0.05]}"#),
+    FieldFact::new("socket", "Optional socket label for attachments at joint."),
+    FieldFact::new("facing", "Nonzero local socket direction normalized; default [0,0,1]."),
+    FieldFact::new("role", "Optional anatomical role text metadata."),
+    FieldFact::new("blend", "Clay blending distance in recipe units, default 0.02."),
+];
+const REPEAT_FIELDS: [FieldFact;3] = [
+    FieldFact::new("count", "Required integer 1..64."),
+    FieldFact::new("at", "Per-copy local [x,y,z] recipe-unit step, default zero."),
+    FieldFact::new("rotate", "Per-copy local [x,y,z] degree step, default zero."),
+];
+pub const JOINT_KEYS: [&str;15] = keys(&JOINT_FIELDS);
+const REPEAT_KEYS: [&str;3] = keys(&REPEAT_FIELDS);
+const CONTACT_FIELDS: &[FieldFact] = &[FieldFact::new("NAME", "Marker name and [x,y,z] in joint-local recipe units; transformed with actual joint frame.")];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("skeleton", &SKELETON_FIELDS),
+        FieldGroup::new("skeleton.joints", &JOINT_FIELDS).rows(),
+        FieldGroup::new("skeleton.joints.repeat", &REPEAT_FIELDS),
+        FieldGroup::new("skeleton.joints.contacts", CONTACT_FIELDS)]
+}
 pub use gb_core::joint_intent::{Declaration,Rotation as Constraint};
 
 /// A placed joint, in recipe space.
@@ -185,7 +216,7 @@ pub fn constraint(v:&Value,id:&str,path:&str)->Result<Declaration>{
 fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
     let sk = recipe.get("skeleton");
     if sk.is_null() { return Ok(vec![]); }
-    unknown(sk, &["joints"], "skeleton", "/skeleton")?;
+    unknown(sk, &keys(&SKELETON_FIELDS), "skeleton", "/skeleton")?;
     let mut out = vec![];
     let mut ids = HashSet::new();
     for (i, j) in json::arr(sk, "joints").iter().enumerate() {

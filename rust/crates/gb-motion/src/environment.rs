@@ -4,6 +4,84 @@ use gb_core::{math::*, Recipe};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use gb_core::field_fact::{FieldFact, FieldGroup};
+
+// These facts describe the strict serde structs below. The coverage test
+// compares them to the serialized types, so adding a field needs a fact.
+const SCENE: &[FieldFact] = &[
+    FieldFact::new("objects", "Required map of 1..32 finite reference objects; nonempty names up to 128 bytes. Direct timed clip with explicit positive length only; cannot copy, mirror, blend or retime a scene clip. Not exported nodes."),
+    FieldFact::new("probes", "Optional array of at most 32 measurement probes; defaults empty."),
+];
+const OBJECT: &[FieldFact] = &[
+    FieldFact::with_example("shape", "Required tagged box (centered) or cylinder (capped on local Y); dimensions in metres, 0.00001..10000.", r#"{"type":"box","size":[1,0.1,1]}"#),
+    FieldFact::with_example("keys", "Required 1..128 object poses in strictly increasing seconds from 0 to clip length; for a multi-key loop, last at length and same pose as first. Linear position, shortest quaternion rotation; final pose holds after last key.", r#"[{"time":0,"position":[0,0,0]}]"#),
+];
+const SHAPE: &[FieldFact] = &[
+    FieldFact::new("type", "Required box or cylinder."),
+    FieldFact::new("size", "Required for box only: full [x,y,z] size in metres; each 0.00001..10000."),
+    FieldFact::new("radius", "Required for cylinder only: radius metres 0.00001..10000."),
+    FieldFact::new("height", "Required for cylinder only: full height metres 0.00001..10000."),
+];
+const KEYS: &[FieldFact] = &[
+    FieldFact::new("time", "Required seconds 0..clip length; first key at 0, strictly increasing."),
+    FieldFact::new("position", "Required [x,y,z] world metres after grounding, +Y up and +Z forward; finite components with absolute value <=10000."),
+    FieldFact::new("rotation", "Optional Euler [x,y,z] degrees, applied Z then X then Y; default [0,0,0], finite components with absolute value <=10000."),
+];
+const FACE: FieldFact = FieldFact::new("face", "Required box +x,-x,+y,-y,+z,-z or cylinder side,+y,-y.");
+const POINT: FieldFact = FieldFact::new("point", "Required fixed local point [u,v]: box ±x uses [y,z], ±y [z,x], ±z [x,y], in metres within half-size. Cylinder cap [x,z] within radius; side [angle radians,height metres] with |angle|<=2π and |height|<=half-height. Follows the object pose.");
+const ANCHOR: &[FieldFact] = &[FACE, POINT];
+const PROBE: &[FieldFact] = &[
+    FieldFact::new("joint", "Required nonempty joint name to measure."),
+    FieldFact::new("object", "Required name of a declared scene object."),
+    FACE, POINT,
+    FieldFact::new("start", "Required start seconds, 0..end."),
+    FieldFact::new("end", "Required end seconds, start..clip length."),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![
+        FieldGroup::new("motion.clips.scene", SCENE),
+        FieldGroup::new("motion.clips.scene.objects", OBJECT),
+        FieldGroup::new("motion.clips.scene.objects.shape", SHAPE),
+        FieldGroup::new("motion.clips.scene.objects.keys", KEYS),
+        FieldGroup::new("motion.clips.scene.probes", PROBE),
+        FieldGroup::new("motion.clips.ops.hold.at", ANCHOR),
+    ]
+}
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use serde_json::json;
+    fn keys(v: Value) -> std::collections::BTreeSet<String> {
+        v.as_object().unwrap().keys().cloned().collect()
+    }
+    fn fact_keys(facts: &[FieldFact]) -> std::collections::BTreeSet<String> {
+        facts.iter().map(|f| f.key.to_owned()).collect()
+    }
+    #[test]
+    fn declared_scene_fields_match_serde_types() {
+        let raw = json!({"length":1,"scene":{"objects":{
+            "floor":{"shape":{"type":"box","size":[1,0.1,1]},"keys":[{"time":0,"position":[0,0,0]}]},
+            "post":{"shape":{"type":"cylinder","radius":0.1,"height":1},"keys":[{"time":0,"position":[0,0,0]}]}
+        },"probes":[{"joint":"foot","object":"floor","face":"+y","point":[0,0],"start":0,"end":1}]}});
+        let scene = Environment::new("test",&raw).unwrap().unwrap();
+        let encoded = serde_json::to_value(&scene).unwrap();
+        assert_eq!(keys(encoded.clone()), fact_keys(SCENE));
+        assert_eq!(keys(encoded["objects"]["floor"].clone()), fact_keys(OBJECT));
+        let mut shape = keys(encoded["objects"]["floor"]["shape"].clone());
+        shape.extend(keys(encoded["objects"]["post"]["shape"].clone()));
+        assert_eq!(shape, fact_keys(SHAPE));
+        assert_eq!(keys(encoded["objects"]["floor"]["keys"][0].clone()), fact_keys(KEYS));
+        assert_eq!(keys(encoded["probes"][0].clone()), fact_keys(PROBE));
+        let anchor = json!({"face":"+y","point":[0,0]});
+        let parsed: Anchor = serde_json::from_value(anchor.clone()).unwrap();
+        assert_eq!(keys(serde_json::to_value(parsed).unwrap()), fact_keys(ANCHOR));
+        assert!(Target::new(Some(&scene),"floor",&anchor,"test",1.).is_ok());
+        for g in field_groups() { for f in g.fields {
+            assert!(!f.fact.is_empty());
+            if let Some(example) = f.example { serde_json::from_str::<Value>(example).unwrap(); }
+        } }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -145,13 +223,14 @@ impl Shape {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Target { pub name:String, object:Object, anchor:V3, normal:V3, metres_per_unit:f64 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Anchor { face:String, point:[f64;2] }
+
 impl Target {
     pub fn new(scene:Option<&Environment>,id:&str,at:&Value,path:&str,metres_per_unit:f64)->Result<Self> {
         let scene=scene.with_context(||format!("{path}: declare a scene to hold scene:{id}"))?;
         let object=scene.objects.get(id).with_context(||format!("{path}.to: unknown scene object {id:?}; have {:?}",scene.objects.keys().collect::<Vec<_>>()))?;
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Anchor { face:String, point:[f64;2] }
         let Anchor{face,point}=serde_json::from_value(at.clone()).with_context(||format!(r#"{path}.at: expected {{"face":"+y","point":[u,v]}}"#))?;
         let (anchor,normal,_)=object.shape.surface(&face,point).with_context(||format!("{path}.at.face/point"))?;
         ensure!(metres_per_unit.is_finite()&&metres_per_unit>0.,"{path}: scene holds need positive metresPerUnit");

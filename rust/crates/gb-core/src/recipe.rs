@@ -27,16 +27,138 @@ pub const VERSION: u64 = 1;
 /// a recipe in it is refused rather than guessed at.
 const OLD_FORMAT: &str = "globberator3js.recipe";
 
-/// Top-level fields of a recipe. `presets` says where copied pieces came from.
-pub const TOP_LEVEL_KEYS: [&str; 26] = ["format", "version", "name", "notes", "clay", "scale", "spine",
-    "rig", "body", "limbs", "parts", "motion", "skin", "anatomy", "expectations", "sockets", "presets", "skeleton", "sculpt", "shapes", "loose", "material", "cages", "pads", "soft", "physics"];
+use crate::field_fact::{FieldFact as RootFact, FieldGroup as RootGroup};
+/// Top-level fields, in the parser's existing accepted-key order.
+pub const ROOT_FIELDS: [RootFact; 26] = [
+    RootFact::with_example("format", "Required literal globberator.recipe. Older format names are refused, not guessed.", r#""globberator.recipe""#),
+    RootFact::with_example("version", "Optional unsigned recipe version; the only accepted value is 1.", "1"),
+    RootFact::with_example("name", "Creature name string; absent or nonstring uses creature.", r#""creature""#),
+    RootFact::new("notes", "Optional annotation metadata; the root parser does not constrain its contents."),
+    RootFact::new("clay", "Mesh construction settings in recipe units, including voxel resolution, smoothing and local detail."),
+    RootFact::new("scale", "Optional conversion from recipe units to metres, by explicit factor or measured feature; absent uses one metre per unit."),
+    RootFact::new("spine", "Ordered stations defining the axial curve and cross sections; at least two for an axial body. Consecutive centers must differ by >=1e-6 recipe units; turns over 150 degrees between chords are refused (spine.reversal). Omit for a spineless body."),
+    RootFact::new("rig", "Authored rig settings and per-joint constraints, links, pivots, glides and export metadata."),
+    RootFact::new("body", "Selected body generator and its parameters."),
+    RootFact::new("limbs", "Array of limb chains; every limb needs a unique uid across limbs and parts."),
+    RootFact::new("parts", "Array of attached parts; each has a generator and a uid unique across limbs and parts."),
+    RootFact::new("motion", "Authored clips, tracks, operations, pose drivers, corrections and review intent. Clip names never choose movement."),
+    RootFact::new("skin", "Optional skin weight painting, diffusion, transfer and rings."),
+    RootFact::new("anatomy", "Declared anatomy measurements used for review; not shape generation."),
+    RootFact::new("expectations", "Declared clip and deformation review requirements; does not author motion."),
+    RootFact::new("sockets", "Array of named attachment sockets on bones."),
+    RootFact::new("presets", "Tool-recorded provenance of copied pieces; not a modeling generator."),
+    RootFact::new("skeleton", "Optional authored joints and their skin/contact and constraint declarations."),
+    RootFact::new("sculpt", "Ordered rest-geometry edits and protected regions."),
+    RootFact::new("shapes", "Named morph shape definitions, authored independently of the rest asset."),
+    RootFact::new("loose", "Named loose-skin regions for secondary deformation."),
+    RootFact::new("material", "Ordered named procedural material layers; baked game GLB color, roughness, AO and normal maps, distinct from plain clay preview. Native recipes do not embed imported image textures."),
+    RootFact::new("cages", "Named deformation cages, applied after other rest geometry; each samples pre-cage rest and their displacements add. Move skin, joint positions, contacts and morphs, not joint axes. Incompatible with rig.glides."),
+    RootFact::new("pads", "Named deformable support pads."),
+    RootFact::new("soft", "Named soft deformation regions and materials."),
+    RootFact::new("physics", "Density and part mass properties for the physics export."),
+];
+pub const TOP_LEVEL_KEYS: [&str; 26] = crate::field_fact::keys(&ROOT_FIELDS);
+
+pub fn root_field_groups() -> Vec<RootGroup> {
+    vec![RootGroup::new("", &ROOT_FIELDS)]
+}
 
 // Numeric metadata shares these existing key inventories.
-pub use crate::recipe_numeric::{LIMB_KEYS, PART_KEYS, MOUNT_KEYS, TIP_KEYS, BLOB_PARAM_KEYS};
-/// Fields of a limb or part `connect`.
-pub const CONNECT_KEYS: [&str; 3] = ["mode", "to", "gap"];
-/// Fields of a spine station.
-pub const STATION_KEYS: [&str; 13] = ["id", "x", "y", "z", "w", "h", "roll", "left", "right", "dorsal", "ventral", "exponent", "contour"];
+pub use crate::recipe_numeric::{LIMB_KEYS, PART_KEYS, MOUNT_KEYS, TIP_KEYS, BLOB_PARAM_KEYS, PRIMS_SWEEP_KEYS, PRIMS_PLATE_KEYS, PRIMS_PART_EXTRA_KEYS};
+use crate::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
+
+/// Shared structural field facts. The original public key arrays remain in
+/// parser order, derived from the same rows.
+pub const CONNECT_FIELDS: [FieldFact; 3] = [
+    FieldFact::with_example("mode", "Required for explicit connect: weld (shared mesh; seam ratio 0.25..4 vs adjacent skin), overlap (within one voxel or inside/crossing target), clear (separate with gap). Omitted means weld, or overlap for independent/separate; implied failures advisory.", r#""clear""#),
+    FieldFact::with_example("to", "Limb, part, authored joint tree or body UID, or nonempty list. Absent uses host (including socket tree), paired uses same side, unpaired both. Cannot name itself.", r#""body""#),
+    FieldFact::with_example("gap", "Finite nonnegative minimum distance in recipe units; clear only, default one voxel. Crossing, inside or enclosing the target is no gap.", r#"0.01"#),
+];
+pub const CONNECT_KEYS: [&str; 3] = fact_keys(&CONNECT_FIELDS);
+pub const STATION_FIELDS: [FieldFact; 13] = [
+    FieldFact::with_example("id", "Required unique nonempty station name.", r#""mid""#),
+    FieldFact::new("x", "Finite lateral midpoint coordinate, recipe units; default 0; +X creature left."),
+    FieldFact::new("y", "Finite vertical midpoint coordinate, recipe units; default 0; +Y up."),
+    FieldFact::new("z", "Finite fore-aft midpoint coordinate, recipe units; default 0; +Z forward."),
+    FieldFact::new("w", "Positive half-width in recipe units; required unless lateral extents or contour supply both sides. Explicit side extents take precedence."),
+    FieldFact::new("h", "Positive half-height in recipe units; required unless vertical extents or contour supply both sides. Explicit side extents take precedence."),
+    FieldFact::new("roll", "Degrees about the transported trunk tangent; positive turns the left side up. Default 0."),
+    FieldFact::new("left", "Positive left half-extent; absent uses contour reach or w."),
+    FieldFact::new("right", "Positive right half-extent; absent uses contour reach or w."),
+    FieldFact::new("dorsal", "Positive upward half-extent; absent uses contour reach or h."),
+    FieldFact::new("ventral", "Positive downward half-extent; absent uses contour reach or h."),
+    FieldFact::new("exponent", "Superellipse exponent 1..16; default 2 (ellipse)."),
+    FieldFact::with_example("contour", "Closed 2D points [lateral,up] in recipe units, at least three, enclosing the origin without self-crossing; affects the loft, frames and mounts.", r#"[[0.2,0],[0,0.12],[-0.2,0],[0,-0.12]]"#),
+];
+pub const STATION_KEYS: [&str; 13] = fact_keys(&STATION_FIELDS);
+
+// Also consumed by the nested strict structural parser in gb-rig.
+pub const CLAY_FIELDS: [FieldFact; 5] = [
+    FieldFact::with_example("voxel", "Base clay cell size, recipe units; default 0.008. Build-time voxel overrides recipe.", r#"0.008"#),
+    FieldFact::new("smoothing", "Number of mesh smoothing rounds; default 3. Build-time smoothing overrides recipe."),
+    FieldFact::new("weightFalloff", "Skin weight blending band in recipe units; default 0.012."),
+    FieldFact::new("detail", "Map of named finer-clay regions or finite masks; refinement occurs in powers of two below base cell size. Refinement cannot reopen a gap closed by geometry or smooth union."),
+    FieldFact::with_example("joinFloor", "Map of exact resolved join-root bone names to distal fillet radius, finite nonnegative recipe units; list both sides explicitly. Zero hard union. Default two base cells capped by root blend. Explicit radius stays fixed across preview resolutions.", r#"{"fore_0_L":0.004}"#),
+];
+pub const SCALE_FIELDS: [FieldFact; 3] = [
+    FieldFact::with_example("measure", "Landmark: withers (default, requires foreleg mounted on the spine), height (ground to maximum Y), or length (Z span). Used only without metersPerUnit.", r#""height""#),
+    FieldFact::new("meters", "Positive finite target landmark size in metres; default 1. Divided by measured recipe units."),
+    FieldFact::with_example("metersPerUnit", "Positive finite metres per recipe unit; overrides landmark scaling. No scale object means 1 m/unit.", r#"0.36"#),
+];
+pub const BODY_FIELDS: [FieldFact; 2] = [
+    FieldFact::with_example("part", "Generator id: spine_body, profile_body or radial_body. Axial bodies need a spine; radial has a core and sockets.", r#""spine_body""#),
+    FieldFact::new("params", "Generator-specific object. Select the actual body.part in the lookup path; describe --part ID lists its construction card."),
+];
+pub const SPINE_BODY_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("samples", "Number of interpolated trunk rings, integer 2..4096; default 64."),
+    FieldFact::new("caps", "End-cap mode or specification object, default taper; separate start/end in authored order."),
+    FieldFact::new("blend", "Fillet radius in recipe units; default 0."),
+];
+pub const PROFILE_BODY_FIELDS: [FieldFact; 3] = [
+    FieldFact::new("samples", "Number of interpolated profile rings; default 82."),
+    FieldFact::with_example("profile", "At least two rear-to-front rows [dorsalY,dorsalZ,ventralY,ventralZ,halfBreadth] in recipe units; shapes the clay, not joints.", r#"[[0.4,-0.1,0.2,-0.1,0.1],[0.4,0.1,0.2,0.1,0.1]]"#),
+    FieldFact::new("blend", "Fillet radius in recipe units; default 0."),
+];
+pub const RADIAL_BODY_FIELDS: [FieldFact; 10] = [
+    FieldFact::new("arms", "Number of evenly spaced socket directions, whole 2..64; default 5. First faces +Z (two face left/right)."),
+    FieldFact::new("armName", "Nonempty socket/bone prefix, default arm; e.g. arm_0."),
+    FieldFact::new("rigid", "Boolean default false; true uses one core bone, false adds bone per direction."),
+    FieldFact::new("shapes", "Prims shape array surrounding the origin; closed clay only, no kept mesh or plate."),
+    FieldFact::new("blend", "Smooth-union radius in recipe units; same as prims."),
+    FieldFact::new("tone", "Albedo tone (0..1), as in prims."),
+    FieldFact::new("offset", "Local [x,y,z] offset in recipe units; shapes must still surround the origin."),
+    FieldFact::new("pitch", "Shape frame pitch in degrees; same convention as prims."),
+    FieldFact::new("yaw", "Shape frame yaw in degrees; same convention as prims."),
+    FieldFact::new("roll", "Shape frame roll in degrees; same convention as prims."),
+];
+const BODY_VARIANTS: [FieldFact; 3] = [
+    FieldFact::new("spine_body", "Continuous trunk loft through the spine stations. Section fold ratio (curvature times reach toward bend) >=1 warns, >=1.5 is refused (spine.foldover)."),
+    FieldFact::new("profile_body", "Trunk loft through a traced side profile and half-breadths."),
+    FieldFact::new("radial_body", "Spineless core with radial sockets; shape the clay directly."),
+];
+
+/// Exact groups for structural recipes; root envelope is registered separately.
+pub fn structural_field_groups() -> Vec<FieldGroup> {
+    let mut groups = vec![
+        FieldGroup::new("spine", &STATION_FIELDS).rows(),
+        FieldGroup::new("limbs.connect", &CONNECT_FIELDS).optional_rows(),
+        FieldGroup::new("clay", &CLAY_FIELDS),
+        FieldGroup::new("scale", &SCALE_FIELDS),
+        FieldGroup::new("body", &BODY_FIELDS),
+        FieldGroup::new("body.params", &BODY_VARIANTS).variants(),
+        FieldGroup::new("body.params.spine_body", &SPINE_BODY_FIELDS),
+        FieldGroup::new("body.params.profile_body", &PROFILE_BODY_FIELDS),
+        FieldGroup::new("body.params.radial_body", &RADIAL_BODY_FIELDS),
+    ];
+    groups.extend(crate::recipe_numeric::field_groups());
+    groups.extend(crate::row::field_groups());
+    groups
+}
+pub fn structural_field_aliases() -> Vec<FieldAlias> {
+    let mut aliases = crate::recipe_numeric::field_aliases();
+    aliases.push(FieldAlias::new("parts.connect", "limbs.connect").optional_rows());
+    aliases
+}
 
 /// An unknown field inside a limb, part, mount, tip or fixed params block.
 struct Unknown { id: String, path: String, what: &'static str, key: String, allowed: &'static [&'static str] }

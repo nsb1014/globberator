@@ -1,0 +1,7 @@
+{
+  "name": "globberator",
+  "description": "Optional modeling, rigging, animation, reference matching and review skills for Globberator.",
+  "version": "0.3.0",
+  "repository": "https://github.com/nsb1014/globberator",
+  "license": "MIT"
+}

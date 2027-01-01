@@ -41,3 +41,34 @@ pub use asset::{assemble, assemble_layout, volume_pivot, Asset, Bone, AssembleOp
 
 pub const CLAY_TONE: f64 = 0.55;
 pub const MAX_INFLUENCES: usize = 4;
+
+/// Structural field lookups are supplied by the actual declaration owners.
+pub fn structural_field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
+    let mut groups=params::structural_field_groups();
+    groups.extend(anchor::field_groups());
+    groups.extend(features::field_groups());
+    groups.extend(detail::field_groups());
+    groups.extend(asset::field_groups());
+    groups.extend(diffusion::field_groups());
+    groups.extend(glide::field_groups());
+    groups.extend(joint_limits::field_groups());
+    groups.extend(layer::field_groups());
+    groups.extend(layout::field_groups());
+    groups.extend(links::field_groups());
+    groups.extend(paint::field_groups());
+    groups.extend(skeleton::field_groups());
+    groups.extend(sculpt::field_groups());
+    groups.extend(cage::field_groups());
+    groups.extend(pads::field_groups());
+    groups.extend(loose::field_groups());
+    groups.extend(soft::field_groups());
+    groups.extend(material::field_groups());
+    groups.extend(mass::field_groups());
+    groups
+}
+
+pub fn structural_field_aliases() -> Vec<gb_core::field_fact::FieldAlias> {
+    let mut aliases=anchor::field_aliases();
+    aliases.extend(sculpt::field_aliases());
+    aliases
+}

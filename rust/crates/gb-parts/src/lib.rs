@@ -66,3 +66,23 @@ pub fn implemented() -> Vec<&'static str> {
 pub fn missing(kind: &str, id: &str, table: &[&str]) -> anyhow::Error {
     anyhow::anyhow!("there is no {kind} \"{id}\". The built-in {kind}s are {}. The part library was removed: build other shapes from prims (describe --part prims), or bring in a model with import", table.join(", "))
 }
+
+/// Parser-owned structural lookup facts; generator code remains their owner.
+pub fn field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
+    let mut groups=body::field_groups();
+    groups.extend(prims::field_groups());
+    groups.extend(sweep::field_groups());
+    groups.extend(sections::field_groups());
+    groups.extend(paw::field_groups());
+    groups.extend(articulation::field_groups());
+    groups.extend(mesh_shape::field_groups());
+    groups
+}
+
+pub fn field_aliases() -> Vec<gb_core::field_fact::FieldAlias> {
+    let mut aliases=body::field_aliases();
+    aliases.extend(prims::field_aliases());
+    aliases.push(gb_core::field_fact::FieldAlias::new(
+        "body.params.radial_body.shapes.mesh.mesh", "parts.params.prims.shapes.mesh.mesh"));
+    aliases
+}

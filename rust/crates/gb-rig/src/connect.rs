@@ -12,7 +12,7 @@ use anyhow::Result;
 use gb_core::{diagnostic::Diagnostic, json, recipe::Recipe};
 use serde_json::Value;
 
-pub const KEYS: &[&str] = &["mode", "to", "gap"];
+pub const KEYS: &[&str] = &gb_core::recipe::CONNECT_KEYS;
 pub const MODES: &[&str] = &["weld", "overlap", "clear"];
 
 /// A connection as authored, or as implied by `surface`.

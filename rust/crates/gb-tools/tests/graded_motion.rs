@@ -131,7 +131,7 @@ fn malformed_blend_fields_name_exact_path_and_discovery_points_to_fields() {
         } else { assert!(format!("{e:#}").contains(&format!("motion.clips.middle.{field}")),"{e:#}"); }
     }
     let found=cli(&["find","blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight"]).unwrap();
-    assert!(found.to_string().contains("motion-controls#grade-between-two-authored-actions"),"{found}");
+    assert!(found.to_string().contains("motion.clips.blend"),"{found}");
 }
 
 #[test]

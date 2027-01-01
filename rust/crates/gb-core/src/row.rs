@@ -17,7 +17,26 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 
 /// Fields of a part's `row`.
-pub const ROW_KEYS: [&str; 5] = ["count", "to", "vary", "clump", "seed"];
+use crate::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+const ROW_FIELDS: [FieldFact; 5] = [
+    FieldFact::with_example("count", "Whole number 1..200; generated pieces are UID_1, UID_2, etc. A part mounted on a row must name one actual piece, not the base row UID.", r#"8"#),
+    FieldFact::new("to", "Object of edits at final piece or array of {t,...edits}; only existing numeric values may change. Base at t=0; each number interpolates linearly between stops naming it."),
+    FieldFact::new("vary", "Map/array matching existing numeric fields, amplitudes varied by deterministic seed; null or 0 leaves array member alone."),
+    FieldFact::new("clump", "Group spacing: size and by."),
+    FieldFact::new("seed", "Unsigned integer for deterministic variation; default 0."),
+];
+pub const ROW_KEYS: [&str; 5] = fact_keys(&ROW_FIELDS);
+const STOP_TIME: [FieldFact; 1] = [FieldFact::new("t", "Stop fraction strictly increasing above previous stop, from above 0 through 1; base is 0.")];
+const CLUMP_FIELDS: [FieldFact; 2] = [
+    FieldFact::new("size", "Required integer pieces per group, at least 2."),
+    FieldFact::new("by", "Clumping strength 0..0.9; default 0.5. Moves each piece's interpolation fraction toward the group midpoint, affecting every field in to, not just placement."),
+];
+const CLUMP_KEYS: [&str; 2] = fact_keys(&CLUMP_FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.row", &ROW_FIELDS),
+         FieldGroup::new("parts.row.to", &STOP_TIME).rows(),
+         FieldGroup::new("parts.row.clump", &CLUMP_FIELDS)]
+}
 pub const MAX_PIECES: usize = 200;
 
 /// The UID of piece `k`, counted from 0.
@@ -156,7 +175,7 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
         if let Some(stops) = to.as_array() {
             for (i, stop) in stops.iter().enumerate() {
                 let at = format!("{path}/to/{i}");
-                crate::numeric::field(stop, uid, &at, "t", crate::numeric::Kind::Number)?;
+                crate::numeric::field(stop, uid, &at, STOP_TIME[0].key, crate::numeric::Kind::Number)?;
                 authored_numbers(&base, stop, uid, &at, false)?;
             }
         } else { authored_numbers(&base, to, uid, &format!("{path}/to"), false)?; }
@@ -181,7 +200,7 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     let clump = match row.get("clump") {
         None => None,
         Some(c) => {
-            if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !["size", "by"].contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), "Use size and by")); }
+            if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !CLUMP_KEYS.contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), "Use size and by")); }
             let (size, by) = (c["size"].as_u64().filter(|s| *s >= 2), c.get("by").map_or(Some(0.5), Value::as_f64).filter(|b| (0.0..=0.9).contains(b)));
             let (Some(size), Some(by)) = (size, by) else { return Err(fail("/clump".into(), "clump needs a size of 2 or more pieces, and by from 0 to 0.9".into(), "Write {\"size\": 3, \"by\": 0.5}")) };
             Some((size as usize, by))

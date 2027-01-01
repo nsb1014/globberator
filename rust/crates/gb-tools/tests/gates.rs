@@ -147,14 +147,15 @@ fn renders_the_body() {
     assert!(frac > 0.08 && frac < 0.6, "clay covers {frac} of the frame");
 }
 
-/// The range-of-motion sweep runs unless a build is told only to build: the surface is closed (its
+/// An explicitly requested range-of-motion sweep checks a closed surface (its
 /// volume is exact), every joint that moves skin is swept, rest keeps its
 /// volume, and a clean joint (the elbow) is not flagged while
 /// a joint that folds its skin is.
 #[test]
-fn range_of_motion_runs_on_every_build() {
+fn requested_range_of_motion_sweeps_every_joint() {
     let recipe = measured("walker");
-    let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4, ..Default::default() };
+    let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4,
+        checks: gb_tools::checks::Plan::of(Some(vec!["bend".into()]), false).unwrap(), ..Default::default() };
     let res = gb_tools::build_asset(&recipe, &opts).unwrap();
     let rom = &res.report["rom"];
     assert_eq!(rom["openEdges"], 0, "the clay surface must be closed");

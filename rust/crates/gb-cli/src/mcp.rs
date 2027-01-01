@@ -63,7 +63,7 @@ fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
     });
     let result = match gb_core::file_access::denied() { Some(message) => Err(anyhow::anyhow!(message)), None => result };
     match result {
-        Ok(v) if ["guide", "help"].contains(&name) => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
+        Ok(v) if name == "help" => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
         Ok(v) => {
             let text = gb_tools::jsfmt::pretty(&v);
             inline_pictures(text, &picture_paths(&v), id, budget)
@@ -202,7 +202,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Neutral-clay creature builder for game assets. Call find with what you want or what looks wrong to get the tool for it, help for what an action takes, and guide with topic start for the loop. In short: new -> try (look at the sheet, edit, repeat until nothing you can improve matters to the brief) -> keep (saves the exact export without checks) -> deliver the file keep exported. Choose check --only NAME or keep --check NAME,... if a diagnosis would help; deliver reports what was and was not tested. Checks find broken files; they do not show that the creature fits the brief or looks good.",
+            "instructions": format!("Globberator modeling, rigging and animation. find discovers tools and fields; help COMMAND describes arguments and listed sections (results for report meanings); describe with field gives exact recipe facts. Optional skills: skills with an exact name reads one.\n{}", gb_tools::skills::mcp_descriptions()),
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -425,8 +425,8 @@ mod tests {
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "check"));
-        assert!(call("guide", &json!({"topic": "start"}))["content"][0]["text"].as_str().unwrap().starts_with("# Build a creature"));
-        assert!(call("guide", &json!({}))["content"][0]["text"].as_str().unwrap().contains("rows"));
+        assert!(call("guide", &json!({"topic": "start"}))["isError"].as_bool().unwrap());
+        assert!(call("help", &json!({"command": "motion fit"}))["content"][0]["text"].as_str().unwrap().contains("--observations"));
         let err = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "describe", "arguments": {"part": "no_such_part"}}})).unwrap();
         assert_eq!(err["result"]["isError"], true);
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);
@@ -441,19 +441,24 @@ mod tests {
     }
     /// The table that makes the tools is tested beside it. This asks the server.
     #[test]
-    fn a_problem_leads_to_a_call_that_works() {
+    fn a_problem_leads_to_help_and_an_explicit_call_that_work() {
         let list = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         for command in gb_tools::actions::commands() { assert!(command == "mcp" || list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == command), "no tool for {command}"); }
         let read = |v: &Value| v["content"][0]["text"].as_str().unwrap().to_string();
         let found: Value = serde_json::from_str(&read(&call("find", &json!({"query": "is the creature balanced"})))).unwrap();
-        assert_eq!(found["found"][0]["call"]["arguments"]["action"], "mass", "{found}");
-        // As told, with the recipe's own path.
+        let chosen = &found["found"][0];
+        assert_eq!(chosen["action"], "rig mass", "{found}");
+        assert_eq!(chosen["call"], json!({"tool":"help","arguments":{"command":"rig mass"}}), "{found}");
+        assert_eq!(chosen["run"], "globberator help rig mass", "{found}");
+        assert_eq!(chosen["syntax"], "globberator rig mass RECIPE", "{found}");
+        let help = call("help", &chosen["call"]["arguments"]);
+        assert_eq!(help["isError"], false, "{help}");
+        assert!(read(&help).contains("--columns N"), "{help}");
+        // The actual operation has explicit caller-provided input.
         let path = std::env::temp_dir().join(format!("gb-mcp-find-{}.json", std::process::id()));
         std::fs::write(&path, crate::bodies::walker("found").to_string()).unwrap();
-        let mut args = found["found"][0]["call"]["arguments"].clone();
-        args["recipe"] = json!(path);
-        args["columns"] = json!(60);
-        let answer = call(found["found"][0]["call"]["tool"].as_str().unwrap(), &args);
+        let args = json!({"action":"mass","recipe":path,"columns":60});
+        let answer = call("rig", &args);
         assert!(answer["isError"] == false && read(&answer).contains("\"kg\""), "{answer}");
         std::fs::remove_file(path).unwrap();
         assert!(read(&call("help", &json!({"command": "motion mend"}))).contains("--bone BONE"));

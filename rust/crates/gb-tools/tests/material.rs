@@ -413,6 +413,6 @@ fn ao_only_layers_blend_masks_protect_and_stack_like_roughness() {
 fn ao_strength_is_findable_from_shadow_language() {
     for query in ["dark patch AO shadow", "ambient occlusion", "aoStrength"] {
         let found=gb_tools::actions::find(query,5,None,None).unwrap();
-        assert!(found["found"].as_array().unwrap().iter().any(|v|v["page"]=="material#soften-a-dark-ao-patch"),"{query}: {found}");
+        assert!(found["found"].as_array().unwrap().iter().any(|v|v["recipeField"]=="material.aoStrength"),"{query}: {found}");
     }
 }

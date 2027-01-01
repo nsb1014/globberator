@@ -186,3 +186,19 @@ pub(super) fn report(fit:&Fit,spec:&Spec,before:&Clip,after:&Clip)->Result<Value
         "byDirection":by_pair,"angleSamples":rows,"sourcePointSpeedM":point_speed,
         "inputAdvisory":"Lengths and adjacent positive-confidence source speeds are observations, not gates. Missing gaps are not bridged for speed. No automatic rescaling, outlier rejection or smoothing."}))
 }
+
+pub(super) const DIRECTION_FIELDS: &[super::FileField] = &[
+    ("from", "First landmark name."),
+    ("to", "Distinct second landmark; target-rest separation >1e-9m."),
+    ("weight", "0.001–100 default 1; residual unit-vector difference × target-rest lever; confidence=min endpoints × weight."),
+];
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_strict_parser() {
+        crate::capture_observations::assert_file_fields::<DirectionSpec>(&[DIRECTION_FIELDS]);
+    }
+}

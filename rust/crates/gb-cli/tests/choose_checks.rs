@@ -99,8 +99,15 @@ fn some_checks_are_not_a_pass_and_a_full_check_repeats_none_of_them() {
 fn an_edit_runs_again_only_what_it_touched() {
     let p = Project::new("edit");
     p.write(9.0, 0.12);
+    let missing=p.check(&["--list"]);
+    assert_eq!(missing["checks"]["bend"]["result"],"not run");
+    assert!(!p.0.join(".globberator/checks").is_dir() || p.stored().is_empty());
     p.check(&["--out", "a"]);
+    let before:std::collections::BTreeSet<_>=p.stored().into_iter().collect();
     let same = p.check(&["--list"]);
+    let after:std::collections::BTreeSet<_>=p.stored().into_iter().collect();
+    assert_eq!(before,after,"the cache-status lookup did not run another check");
+    assert_eq!(reused(&same,"bend"),"1 of 1");
     assert!(["clips", "ground", "pieces", "overlap", "stretch", "bend"].iter().all(|n| same["checks"][*n]["result"] == "passed"), "{same}");
     // One clip.
     p.write(14.0, 0.12);
@@ -166,6 +173,15 @@ fn a_partial_check_that_failed_is_no_baseline_either() {
     assert_eq!(p.check(&["--out", "all"])["pass"], false);
     let again = p.check(&["--against", "all", "--out", "x"]);
     assert_eq!(again["changes"]["gates"]["newlyFailing"], json!([]), "{again}");
+    assert_eq!(again["changes"]["uncomparedChecks"],json!(["bend"]));
+    // The same comparison can explicitly request all ordinary checks plus
+    // bend, so both sides' measured bend evidence can actually be compared.
+    let named=p.check(&["--against","all","--only","clips,ground,pieces,overlap,stretch,bend","--out","named"]);
+    assert_ne!(named["checks"]["bend"]["result"],"not run");
+    assert!(named["changes"].get("uncomparedChecks").is_none(),"{named}");
+    assert_eq!(named["changes"]["gates"]["newlyFailing"],json!([]));
+    let err=p.run(&["check","r.json","--against","all","--only","clips,pieces,overlap,stretch,bend","--out","subset"]).unwrap_err();
+    assert!(err.contains("all five ordinary checks")&&!p.0.join("subset").exists(),"{err}");
     // A report that doesn't say it is complete is not taken to be.
     let report = p.0.join("all/chosen.report.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();

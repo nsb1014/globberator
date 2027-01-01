@@ -5,6 +5,49 @@ use crate::{diagnostic::{Diagnostic,pointer},json as j,math::*};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
+use crate::field_fact::{FieldFact, FieldGroup, keys};
+
+const TYPE: FieldFact = FieldFact::new("type", "fixed, hinge, swing or free; omit for translation/scale only. No declaration means no rotation authority.");
+const INNER_TYPE: FieldFact = FieldFact::new("type", "fixed, hinge, swing, free; indexed inner joints also accept legacy ball or geometric bend with hinge/omitted type. Incomplete rows do not unlock rotation.");
+const AXIS: FieldFact = FieldFact::new("axis", "Required nonzero [x,y,z] normalized in declaration frame for hinge/swing; geometric inner bend axis cannot run along bone. Missing legacy axis is unresolved.");
+const MIN: FieldFact = FieldFact::new("min", "Hinge minimum signed degrees; <=max, interval relative to reference within ±180°. Required for authority; omitted legacy -180 unresolved.");
+const MAX: FieldFact = FieldFact::new("max", "Hinge maximum signed degrees; >=min, interval relative to reference within ±180°. Required for authority; omitted legacy 180 unresolved.");
+const REF: FieldFact = FieldFact::new("reference", "Hinge rest reference degrees, default 0; forbidden for swing (rest-relative).");
+const FORWARD: FieldFact = FieldFact::new("forward", "Free rotation frame: nonzero direction, not collinear with up; missing legacy field unresolved.");
+const UP: FieldFact = FieldFact::new("up", "Swing/free frame: nonzero direction, not collinear with axis/forward. Missing legacy field unresolved.");
+const CONE: FieldFact = FieldFact::new("cone", "Swing cone degrees 0..180; required for authority, omitted legacy 45 unresolved.");
+const TWIST: FieldFact = FieldFact::new("twist", "Swing signed ordered [min,max] degrees within ±180; required, omitted legacy [0,0] unresolved.");
+const BEND: FieldFact = FieldFact::new("bend", "Indexed inner limb joint only: geometric signed [min,max] bend degrees measured between actual adjacent spans, not Euler rotation. Explicit nonzero axis required for authority; legacy ball bend is unresolved.");
+const TRANSLATION: FieldFact = FieldFact::with_example("translation", "Three ordered finite [min,max] intervals for x,y,z in declaration-frame recipe units; absent [0,0] each.", "[[-0.1,0.1],[0,0],[0,0]]");
+const SCALE: FieldFact = FieldFact::with_example("scale", "Three ordered finite positive [min,max] scale factors in declaration frame; absent [1,1] each.", "[[1,1],[0.8,1.2],[1,1]]");
+const FIXED: [FieldFact;3] = [TYPE, TRANSLATION, SCALE];
+const FIXED_KEYS: [&str;3] = keys(&FIXED);
+const HINGE: [FieldFact;7] = [TYPE, AXIS, MIN, MAX, REF, TRANSLATION, SCALE];
+const HINGE_KEYS: [&str;7] = keys(&HINGE);
+const SWING: [FieldFact;8] = [TYPE, AXIS, UP, CONE, TWIST, REF, TRANSLATION, SCALE];
+const SWING_KEYS: [&str;8] = keys(&SWING);
+const FREE: [FieldFact;5] = [TYPE, FORWARD, UP, TRANSLATION, SCALE];
+const FREE_KEYS: [&str;5] = keys(&FREE);
+const GEOMETRIC: [FieldFact;5] = [INNER_TYPE, BEND, AXIS, TRANSLATION, SCALE];
+const GEOMETRIC_KEYS: [&str;5] = keys(&GEOMETRIC);
+const BALL: [FieldFact;6] = [INNER_TYPE, BEND, FORWARD, UP, TRANSLATION, SCALE];
+const BALL_KEYS: [&str;6] = keys(&BALL);
+const INNER_UNTYPED: [FieldFact;3] = [AXIS, TRANSLATION, SCALE];
+const INNER_UNTYPED_KEYS: [&str;3] = keys(&INNER_UNTYPED);
+const UNTYPED: [FieldFact;2] = [TRANSLATION, SCALE];
+const UNTYPED_KEYS: [&str;2] = keys(&UNTYPED);
+const DECL: &[FieldFact] = &[TYPE, AXIS, MIN, MAX, REF, FORWARD, UP, CONE, TWIST, TRANSLATION, SCALE];
+const INNER_DECL: &[FieldFact] = &[INNER_TYPE, AXIS, MIN, MAX, REF, FORWARD, UP, CONE, TWIST, BEND, TRANSLATION, SCALE];
+
+/// A flat union at every actual declaration owner; inner bends/ball are
+/// documented only on the indexed articulation-joint owner.
+pub fn field_groups() -> Vec<FieldGroup> {
+    let mut out: Vec<_> = ["rig.constraints.NAME", "rig.constraintGroups.constraint",
+        "skeleton.joints.constraint", "limbs.articulation.each", "limbs.articulation.first",
+        "limbs.articulation.last"].into_iter().map(|p| FieldGroup::new(p, DECL)).collect();
+    out.push(FieldGroup::new("limbs.articulation.joints", INNER_DECL).rows());
+    out
+}
 
 pub type BoxRange=[[f64;2];3];
 #[derive(Clone,Debug,Serialize,PartialEq)]
@@ -83,16 +126,16 @@ pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
         return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),"Use a free rotation with explicit forward/up, or a signed hinge"));
     }
     let allowed:&[&str]=match(kind,is_bend){
-        (Some("fixed"),false)=>&["type","translation","scale"],
-        (Some("hinge")|None,true)=>&["type","bend","axis","translation","scale"],
-        (Some("hinge"),false)=>&["type","axis","min","max","reference","translation","scale"],
-        (Some("swing"),false)=>&["type","axis","up","cone","twist","reference","translation","scale"],
-        (Some("free"),false)=>&["type","forward","up","translation","scale"],
+        (Some("fixed"),false)=>&FIXED_KEYS,
+        (Some("hinge")|None,true)=>&GEOMETRIC_KEYS,
+        (Some("hinge"),false)=>&HINGE_KEYS,
+        (Some("swing"),false)=>&SWING_KEYS,
+        (Some("free"),false)=>&FREE_KEYS,
         // An old ball row with only a bend magnitude lacks an explicit
         // orientation plane. Preserve its provenance but not an unlock.
-        (Some("ball"),_) if inner=>&["type","bend","forward","up","translation","scale"],
-        (None,false) if inner=>&["axis","translation","scale"],
-        (None,false)=>&["translation","scale"],
+        (Some("ball"),_) if inner=>&BALL_KEYS,
+        (None,false) if inner=>&INNER_UNTYPED_KEYS,
+        (None,false)=>&UNTYPED_KEYS,
         _=>return Err(err("recipe.invalidField",id,format!("{path}/type"),"unknown or inapplicable rotation type".into(),"Use fixed, hinge, swing or free; indexed inner joints may use bend")),
     };
     for k in o.keys(){if !allowed.contains(&k.as_str()){return Err(err("recipe.unknownField",id,format!("{path}/{}",pointer(k)),format!("{k:?} is not a field here"),&format!("Use {}",allowed.join(", "))));}}
@@ -167,6 +210,18 @@ pub fn mirrored(d:&Declaration)->Declaration{
 mod tests{
     use super::*;
     use serde_json::json;
+    #[test]
+    fn lookup_covers_actual_declaration_union_keys() {
+        for fields in [FIXED.as_slice(), HINGE.as_slice(), SWING.as_slice(), FREE.as_slice(), UNTYPED.as_slice()] {
+            for f in fields { assert!(DECL.iter().any(|x| x.key == f.key)); }
+        }
+        for fields in [GEOMETRIC.as_slice(), BALL.as_slice(), INNER_UNTYPED.as_slice()] {
+            for f in fields { assert!(INNER_DECL.iter().any(|x| x.key == f.key)); }
+        }
+        assert!(read(&json!({"type":"hinge","axis":[1,0,0],"bend":[0,20]}),"j","/j",false).is_err());
+        assert!(read(&json!({"type":"hinge","axis":[1,0,0],"bend":[0,20]}),"j","/j",true).is_ok());
+        assert!(read(&json!({"type":"swing","reference":0}),"j","/j",false).unwrap_err().to_string().contains("measured from rest"));
+    }
     #[test]
     fn typed_declarations_retain_missing_fields_and_mirror_polar_ranges(){
         let d=read(&json!({"type":"hinge","axis":[0,1,0],"min":20,"max":40,

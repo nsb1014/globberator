@@ -7,6 +7,61 @@ use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::math::*;
 use gb_rig::Asset;
 use serde_json::{json, Value};
+use gb_core::field_fact::{FieldFact, FieldGroup};
+
+const CORRECTION_FIELDS: &[FieldFact] = &[
+    FieldFact::new("id", "Required nonempty unique correction id."),
+    FieldFact::new("clip", "Required declared clip name. Corrections apply to the named baked clip in list order before links, shapes and loose skin, without editing its source tracks."),
+    FieldFact::with_example("bones", "Map of bone names to additive rotation curves; required unless nonempty glides or moves field supplied. Rotation vector along parent axes, magnitude in degrees, not Euler angles.", r#"{"tail":[[0,0,0,0],[0.5,0,10,0],[1,0,0,0]]}"#),
+    FieldFact::with_example("glides", "Optional map of the limb's first bone named in rig.glides to additive along/across recipe-unit distances; clamped to declared glide range. Spineless clips cannot glide.", r#"{"leg_L":[[0,0,0],[1,0.01,0]]}"#),
+    FieldFact::with_example("moves", "Optional map of bone names to additive translation curves along parent axes, in recipe units. Uses actual declared translation/slide authority.", r#"{"core":[[0,0,0,0],[1,0,0.01,0]]}"#),
+    FieldFact::new("amount", "Scale all curves by number 0..1, default 1."),
+    FieldFact::new("note", "Optional annotation; accepted and not evaluated."),
+];
+const BONE_ROWS: &[FieldFact] = &[
+    FieldFact::with_example("NAME", "Exact bone name (not glide carrier). Nonempty finite [[seconds,x,y,z],...] rotation-vector rows in degrees; increasing nonnegative times, last <=clip duration (clock tolerance 1e-4*max(duration,1) s). Full-span looping curves require matching end values within 1e-6. Smooth cubic between keys; holds endpoints outside keyed span. Actual joint rotation authority applies.", "[[0,0,0,0],[1,0,0,0]]"),
+];
+const GLIDE_ROWS: &[FieldFact] = &[
+    FieldFact::with_example("NAME", "Exact first bone named in rig.glides, not its carrier. Nonempty finite [[seconds,along,across],...] recipe-unit additive distances; same timing, interpolation and full-loop endpoint limits as bones.NAME. Clamps declared glide range; zero-range coordinates must not move.", "[[0,0,0],[1,0,0]]"),
+];
+const MOVE_ROWS: &[FieldFact] = &[
+    FieldFact::with_example("NAME", "Exact bone name, not glide carrier. Nonempty finite [[seconds,x,y,z],...] recipe-unit additive translation along parent axes; same timing, interpolation and full-loop endpoint limits as bones.NAME. Must respect declared translation range or linear slide axis; final joint authority checked.", "[[0,0,0,0],[1,0,0,0]]"),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![
+        FieldGroup::new("motion.corrections", CORRECTION_FIELDS),
+        FieldGroup::new("motion.corrections.bones", BONE_ROWS),
+        FieldGroup::new("motion.corrections.glides", GLIDE_ROWS),
+        FieldGroup::new("motion.corrections.moves", MOVE_ROWS),
+    ]
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    #[test]
+    fn correction_lookup_matches_accepted_keys_and_rows() {
+        let recipe = gb_core::Recipe(json!({"motion":{"corrections":[{
+            "id":"c","clip":"walk","bones":{"tail":[[0,0,0,0],[1,0,1,0]]},
+            "glides":{"leg_L":[[0,0,0],[1,0.01,0]]},"moves":{"core":[[0,0,0,0],[1,0,0.01,0]]},
+            "amount":0.5,"note":"test"
+        }]}}));
+        let fields = &recipe.0["motion"]["corrections"][0];
+        assert_eq!(fields.as_object().unwrap().len(), CORRECTION_FIELDS.len());
+        assert!(CORRECTION_FIELDS.iter().all(|f| fields.get(f.key).is_some()));
+        let c = read(&recipe).unwrap();
+        assert_eq!(c[0].bones[0].1[1], [1.,0.,1.,0.]);
+        assert_eq!(c[0].glides[0].1[1], [1.,0.01,0.,0.]);
+        assert_eq!(c[0].moves[0].1[1], [1.,0.,0.01,0.]);
+        let mut invalid = recipe.clone();
+        invalid.0["motion"]["corrections"][0]["unknown"] = json!(true);
+        assert!(read(&invalid).unwrap_err().to_string().contains("not a field of a correction"));
+        for group in field_groups() { for field in group.fields {
+            assert!(!field.fact.is_empty());
+            if let Some(example) = field.example { serde_json::from_str::<Value>(example).unwrap(); }
+        } }
+    }
+}
 
 /// How far a joint is turned over time: a vector along the axis it turns about,
 /// as long as the turn, at a few times. It passes smoothly through each.
@@ -57,7 +112,7 @@ pub fn read(recipe: &gb_core::Recipe) -> anyhow::Result<Vec<Correction>> {
         let id = row["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| wrong("corrections", format!("{path}/id"), "a correction needs an id", "Give it a name of its own"))?;
         if out.iter().any(|c| c.id == id) { return Err(wrong(id, format!("{path}/id"), "two corrections have this id", "Give each its own")); }
         for k in row.as_object().unwrap().keys() {
-            if !["id", "clip", "bones", "glides", "moves", "amount", "note"].contains(&k.as_str()) { return Err(wrong(id, format!("{path}/{}", pointer(k)), format!("{k:?} is not a field of a correction"), "Use id, clip, bones, glides, moves, amount and note")); }
+            if !CORRECTION_FIELDS.iter().any(|f| f.key == k.as_str()) { return Err(wrong(id, format!("{path}/{}", pointer(k)), format!("{k:?} is not a field of a correction"), "Use id, clip, bones, glides, moves, amount and note")); }
         }
         let clip = row["clip"].as_str().ok_or_else(|| wrong(id, format!("{path}/clip"), "a correction names its clip", "Write the clip's name"))?;
         let amount = match row.get("amount") { None => 1.0, Some(a) => a.as_f64().filter(|a| (0.0..=1.0).contains(a)).ok_or_else(|| wrong(id, format!("{path}/amount"), "amount goes from 0 to 1", "Use 1 for all of it and 0 for none"))? };
@@ -198,7 +253,7 @@ pub fn apply(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> any
                     for (t,v) in k.times.iter().zip(&k.keys){
                         let angle=len(*v);
                         anyhow::ensure!(angle.to_degrees()<=1e-4,
-                            "motion.jointIntent {}: clip {} correction {} requests nonzero rotation of {} at {}s with zero allowed rotation",
+                            "motion.jointIntent {}: clip {} correction {} requests nonzero rotation of {} at {}s with zero allowed rotation; per-bone rotation declarations are in rig.constraints.BONE",
                             crate::intent::rotation_path(row),clip.name,c.id,row.name,t);
                     }
                 }

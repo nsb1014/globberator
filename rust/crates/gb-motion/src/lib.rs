@@ -32,3 +32,13 @@ pub mod heading;
 pub mod capability;
 pub mod core_body;
 pub mod environment;
+
+/// Facts for the motion schemas, supplied by their accepting parsers.
+pub fn field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
+    let mut groups=anim::field_groups();
+    groups.extend(reuse::field_groups());
+    groups.extend(graded::field_groups());
+    groups.extend(correct::field_groups());
+    groups.extend(touch::field_groups());
+    groups
+}

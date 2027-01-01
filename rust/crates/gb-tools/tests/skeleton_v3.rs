@@ -76,7 +76,7 @@ fn unknown_nested_fields_are_refused_at_their_pointer() {
     }
 }
 
-/// The template, the test bodies and every `describe --examples` recipe
+/// The template, the test bodies and every anatomy ops fixture
 /// have no field the engine doesn't read.
 #[test]
 fn templates_bodies_and_examples_validate_strictly() {
@@ -87,7 +87,7 @@ fn templates_bodies_and_examples_validate_strictly() {
     for body in [bodies::walker("walker"), authored_bodies::six_legs("six_legs"), bodies::flyer("flyer"), bodies::swimmer("swimmer")] {
         sources.push(save(&tmp, &format!("{}.json", body["name"].as_str().unwrap()), &body));
     }
-    let examples = cli(&["describe", "--examples"]).unwrap();
+    let examples: Value = serde_json::from_str(include_str!("fixtures/anatomy_ops.json")).unwrap();
     for ex in examples["examples"].as_array().unwrap() {
         let mut r = gb_tools::ops::new_recipe("Example", "blank").unwrap();
         let ops = save(&tmp, "ops.json", &ex["ops"]);

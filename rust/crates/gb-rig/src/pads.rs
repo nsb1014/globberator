@@ -18,7 +18,25 @@ use gb_core::{json, math::*};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-pub const KEYS: [&str; 11] = ["depth", "mask", "frame", "radius", "falloff", "protect", "bulge", "count", "down", "pair", "note"];
+use gb_core::field_fact::{keys, FieldFact, FieldGroup};
+
+const FIELDS: [FieldFact; 11] = [
+    FieldFact::new("depth", "Required maximum compression, recipe units 1e-6..10; refuses >0.4 of measured pad thickness."),
+    FieldFact::new("mask", "Optional spatial mask; default {region:body}. Must cover at least three core clay vertices."),
+    FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
+    FieldFact::new("radius", "Fallback mask radius, recipe units 1e-6..10; default 2 voxels."),
+    FieldFact::new("falloff", "Mask fade distance, recipe units 1e-6..10; default max(6 voxels,2*depth)."),
+    FieldFact::new("protect", "Optional protected zones, shared sculpt protection grammar."),
+    FieldFact::new("bulge", "Unitless amount of flattened volume pushed beside pad, 0..2; default 1."),
+    FieldFact::new("count", "Integer morph targets along pad, 1..16; default 4."),
+    FieldFact::with_example("down", "Nonzero rest direction facing ground, normalized; default [0,-1,0]. Right pair flips X.", "[0,-1,0]"),
+    FieldFact::new("pair", "Literal true resolves paired _L/_R copies with mirrored frame; otherwise one."),
+    FieldFact::new("note", "Optional metadata, unused."),
+];
+pub const KEYS: [&str; 11] = keys(&FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("pads", &FIELDS).named()]
+}
 /// A pad deeper than this share of the skin it is on would fold it.
 const MOST: f64 = 0.4;
 /// Skin that is more than this much a part of the pad carries weight. Where the

@@ -30,7 +30,30 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet};
 pub const SHARE: f64 = 0.5;
 /// Further than this share of the falloff, the skin around the area folds over.
 const MOST: f64 = 0.6;
-pub const KEYS: [&str; 16] = ["frame", "mask", "protect", "radius", "falloff", "host", "pair", "freq", "damping", "inertia", "gravity", "max", "along", "links", "speed", "note"];
+use gb_core::field_fact::{keys, FieldFact, FieldGroup};
+
+const FIELDS: [FieldFact; 16] = [
+    FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
+    FieldFact::new("mask", "Required spatial mask with nonempty finite bounds; defines skin influence."),
+    FieldFact::new("protect", "Optional protected zones, shared sculpt protection grammar."),
+    FieldFact::new("radius", "Fallback mask radius, recipe units 1e-6..10; default 2 voxels."),
+    FieldFact::new("falloff", "Recipe-unit fade distance along skin, 2 voxels..10; default 6 voxels."),
+    FieldFact::new("host", "Optional exact bone or side-suffixed fallback the area hangs on. Required if no frame/along; incompatible with along."),
+    FieldFact::new("pair", "Literal true resolves paired _L/_R copies with mirrored frame; otherwise one."),
+    FieldFact::new("freq", "Natural spring frequency Hz, 0.2..12; default 3."),
+    FieldFact::new("damping", "Dimensionless damping ratio, 0.05..2; default 0.3."),
+    FieldFact::new("inertia", "Dimensionless response to body acceleration, 0..10; default 1."),
+    FieldFact::new("gravity", "Dimensionless gravity response, 0..10; default 1."),
+    FieldFact::new("max", "Maximum skin displacement in recipe units, 1e-6..10 and <=0.6*falloff (+1e-9). Default 0.5*falloff. With along also <=0.6*patch spacing; omitted then capped at 0.3*spacing."),
+    FieldFact::with_example("along", "Optional array of at least two existing bone names in path order, successive positions differ >=1e-6. No host with along; creates linked patches.", "[\"pelvis\",\"chest\"]"),
+    FieldFact::new("links", "Along only: integer linked patches 2..12, default 5."),
+    FieldFact::new("speed", "Along only: propagation speed in recipe units per second, 1e-6..1000; default path length * freq."),
+    FieldFact::new("note", "Optional metadata, unused."),
+];
+pub const KEYS: [&str; 16] = keys(&FIELDS);
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("loose", &FIELDS).named()]
+}
 
 #[derive(Clone)]
 pub struct Area {

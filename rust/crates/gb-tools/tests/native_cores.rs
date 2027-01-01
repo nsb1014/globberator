@@ -231,7 +231,7 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
     assert_eq!(common::digest(&p),common::digest(&q),"explicit root path must export once and repeat byte-identically");
     let bad=tmp.join("refused");
     let e=cli(&["build",recipe.to_str().unwrap(),"--out",bad.to_str().unwrap(),"--root-motion"]).unwrap_err().to_string();
-    assert!(e.contains("rootMotion") && e.contains("guide walks"),"{e}");
+    assert!(e.contains("rootMotion") && e.contains("describe --field motion.clips.rootMotion"),"{e}");
     assert!(!bad.exists());
     let meta=common::glb_json(&p);
     let clip_meta=|name:&str| &meta["animations"].as_array().unwrap().iter().find(|a|a["name"]==name).unwrap()["extras"]["globberator"];

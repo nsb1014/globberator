@@ -14,31 +14,26 @@ For a source build, from the repository root:
 
 ```sh
 cargo build --locked --release --manifest-path rust/Cargo.toml -p gb-cli
-./rust/target/release/globberator guide start
+./rust/target/release/globberator help
 ```
 
 For asset work, call that binary directly from your writable project folder,
 using its absolute path or adding its directory to PATH. If you set
 `CARGO_TARGET_DIR`, use the matching release binary there. Recipe edits do
-not require another Cargo invocation. The guides use `globberator` for this
-executable. Rebuild after changing engine source. Separate Python/Blender
+not require another Cargo invocation. Rebuild after changing engine source. Separate Python/Blender
 commands provide the [handoff and additive-control baking](../docs/local-handoff.md).
 
 For engine development, run `cargo test --locked --release --workspace` from
 this directory.
 
-To find the tool for a problem, run `globberator find "feet slide"`.
-For how to do anything with it, run `globberator guide`. It prints the pages in
-[`docs`](docs/start.md), which are built into the program.
-To see an edit in seconds while you work, use [`try`](docs/try.md). To save a
-version and its exact export without checks, use [`keep`](docs/keep.md); optionally request named diagnostics.
-To check a GLB that has no recipe, use [`check --glb`](docs/check-glb.md).
+For command, field and optional skill lookup, see [Documentation](../README.md#documentation).
+Quality checks are optional; `check --glb` checks an existing GLB without a recipe.
 
 **Motion recipe migration (source-built versions):** the automatic support-schedule
 gait generator has been removed. Legacy `motion.clips.NAME.supportSchedule` and
 former gait controls such as `style` and `wholeBody` are rejected at their paths.
 Author the trajectory and timing with explicit tracks, ops/holds and `rootMotion`
-where needed. See [locomotion migration](docs/walks.md#migrate-an-old-recipe).
+where needed.
 Previously exported GLB animation remains playable; this change concerns recipe authoring.
 
 Cargo downloads crates on first build. Video export uses ffmpeg. For Khronos GLB validation beyond the

@@ -5,11 +5,22 @@
 //! `{"vertices": base64 of little-endian f32 x, y, z, "triangles": base64 of
 //! little-endian u32 indices}`
 use anyhow::{bail, ensure, Result};
-use gb_core::{json, math::*};
+use gb_core::{field_fact::{keys, FieldFact, FieldGroup}, json, math::*};
 use serde_json::{json as j, Value};
 use std::collections::HashMap;
 
-pub const MESH_KEYS: &[&str] = &["vertices", "triangles", "source"];
+pub const MESH_FIELDS: [FieldFact; 3] = [
+    FieldFact::with_example("vertices", "Required standard base64 bytes, consecutive little-endian f32 xyz triplets (12 bytes per vertex) in local recipe units, before shape size/rotation/center and mount. All positions finite.", r#""AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/""#),
+    FieldFact::with_example("triangles", "Required standard base64 bytes, consecutive little-endian u32 index triplets (12 bytes per triangle), zero-based indices within vertices. 1..200,000 triangles. Closed opposite-wound edges required for clay; keep true accepts open surfaces.", r#""AAAAAAIAAAABAAAAAAAAAAEAAAADAAAAAAAAAAMAAAACAAAAAQAAAAIAAAADAAAA""#),
+    FieldFact::with_example("source", "Optional provenance written by import as source file basename; not a path read at build time. Geometry only; imported texture, rig and motion data are not stored here.", r#""model.obj""#),
+];
+
+pub const MESH_KEYS: &[&str] = &keys(&MESH_FIELDS);
+
+/// Payload shared by each mesh shape consumer; aliases map here.
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("parts.params.prims.shapes.mesh.mesh", &MESH_FIELDS)]
+}
 /// Largest mesh a recipe carries.
 pub const MAX_TRIANGLES: usize = 200_000;
 
@@ -152,6 +163,23 @@ mod tests {
             d[key] = j!(bad);
             assert!(MeshShape::from_json(&d).is_err(), "{key} {bad}");
         }
+    }
+
+    #[test]
+    fn mesh_fact_payload_example_is_a_closed_tetrahedron() {
+        let value=Value::Object(MESH_FIELDS.iter().map(|f|(
+            f.key.to_owned(), serde_json::from_str::<Value>(f.example.unwrap()).unwrap()
+        )).collect());
+        let mesh=MeshShape::from_json(&value).unwrap();
+        assert_eq!(mesh.verts,tetra().verts);
+        assert_eq!(mesh.tris,tetra().tris);
+        assert_eq!(mesh.open_edges(),0);
+        let mut invalid=value.clone();
+        invalid["texture"]=j!("unread.png");
+        assert!(MeshShape::from_json(&invalid).err().unwrap().to_string().contains("texture"));
+        invalid=value.clone();
+        invalid["triangles"]=j!(encode(&[0u32,1,4].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()));
+        assert!(MeshShape::from_json(&invalid).err().unwrap().to_string().contains("outside"));
     }
 
     #[test]

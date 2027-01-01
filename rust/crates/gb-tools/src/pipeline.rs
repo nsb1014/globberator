@@ -543,3 +543,21 @@ fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
     }
     Some(out)
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "build" | "check" => &[
+            ("assemble", "Milliseconds for assembly, including nested field/mesh/skin timings; do not add those to assemble again."),
+            ("connectionInputs", "Milliseconds to seal geometry/motion inputs for deferred pieces review."),
+            ("connectionCoverage", "Console summary of authored/implied connection coverage; report stores connections.coverage. A not-run or null measurement is not clearance."),
+            ("buriedCoverage", "Coverage of pieces completely enclosed in other skin; measured by pieces review, not ordinary build."),
+            ("clayJoinFloors", "When override map is present, effective distal join fillet (floor capped by rootBlend), rootBlend and rootReach in recipe units per resolved join bone, plus explicit override marker."),
+            ("finerClay", "Actual detail patch voxel and bounding box in recipe units, cell grid and sample count; requested size is rounded down by halving the base cell."),
+            ("denseVertices", "Candidate contact vertices before LOD simplification using the same >50% dominant-weight rule as vertices after simplification."),
+            ("notApplicable", "Contact sampling row with no grounded samples; advisory, not failure or clearance."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

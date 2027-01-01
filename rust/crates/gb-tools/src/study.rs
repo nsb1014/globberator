@@ -59,6 +59,17 @@ struct Observation {
     note: Option<String>,
 }
 
+#[cfg(test)]
+const STUDY_EXAMPLE: &str = r#"{"clip":"walk","view":"side","origin":"pelvis","scale":["pelvis","chest"],"segments":[{"name":"trunk","from":"pelvis","to":"chest"}],"references":[{"source":"frame 12","phase":0.4,"points":{"chest":[0.8,0.1]}}]}"#;
+
+/// Input file format for the study command, next to its strict readers.
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "study" { return vec![]; }
+    vec![("", format!(r#"--spec STUDY.json (one object; unknown fields refused).
+Required: clip (declared clip name), view (side/front/top), origin (exact bone name; follows its moving position), scale ([two exact rest bone names]; their projected distance must be >1e-9), segments (nonempty array of {{name:NAME,from:BONE,to:BONE}} with distinct resolved endpoint bones and nonempty name).
+Optional references (default []): array of {{source:TEXT,phase:FRACTION,points:{{BONE:[X,Y]}},origin?:[PX,PY],scale?:NUMBER,note?:TEXT}}. source is nonempty provenance text; phase 0..1 is fraction of clip duration; points is a nonempty map exact bone name -> [x,y]. Without origin/scale, points are already normalized (screen right/up). For pixel observations give origin [px,py] AND positive scale in pixels per reference baseline; converts to [(px-ox)/scale, -(py-oy)/scale]. note is optional text. The study origin itself is excluded from the fit cost. Optional research: arbitrary metadata.
+Projection: side [-Z,Y], front [X,Y], top [X,Z]; divide projected offsets from moving origin by the fixed projected rest scale. Preview includes baked key times and reference phases, not a mesh check. --draft uses approximate rig layout; full mode uses assembled mesh rig."#))]
+}
 fn distance(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -323,3 +334,33 @@ mod tests {
         assert_eq!(angle(p, [-1., 0.]), Some(-90.));
     }
 }
+
+#[cfg(test)]
+mod study_file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_example_uses_reader_and_reference_alignment() -> Result<()> {
+        let mut study: Study=serde_json::from_str(STUDY_EXAMPLE)?;
+        assert_eq!(study.clip,"walk");
+        assert_eq!(study.segments.len(),1);
+        study.references[0].align()?;
+        assert_eq!(study.references[0].points["chest"],[0.8,0.1]);
+        let mut raw: Value=serde_json::from_str(STUDY_EXAMPLE)?;
+        raw["references"][0]["extra"]=json!(true);
+        assert!(serde_json::from_value::<Study>(raw).is_err());
+        assert_eq!(file_help("study").len(),1);
+        assert!(file_help("other").is_empty());
+        assert!(file_help("study")[0].1.len()<4000);
+        Ok(())
+    }
+}
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "study" => &[("meanDistance", "Mean observed point error in rest spans, excluding origin; null with no measured points. Draft is an approximation.")],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

@@ -13,7 +13,7 @@ const RESOLVER: f64 = 1e-5;
 const GLB: f64 = 1e-4;
 /// The integration slice's station move.
 const DX: f64 = 0.35;
-/// The sail's chain, as `describe --examples` writes it.
+/// The sail's chain in the anatomy regression fixture.
 const CHAIN: [V3; 3] = [[0.0, 0.0, 0.0], [0.0, 0.12, 0.0], [0.0, 0.22, 0.0]];
 
 /// The integration slice swimmer: the blank template with station `mid` and

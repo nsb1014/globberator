@@ -17,10 +17,28 @@ use anyhow::{bail, ensure, Result};
 use gb_core::{json as j,joint_intent::{self,Declaration}};
 use serde_json::{json, Map, Value};
 
-const KEYS: [&str; 7] = ["root", "joints", "poses", "sweptFlight","each","first","last"];
-/// When the animator asks for each pose: standing, moving on the ground,
-/// put away, flying, and swimming.
-pub const POSES: [&str; 5] = ["stand", "move", "stowed", "air", "water"];
+use gb_core::field_fact::{FieldFact,FieldGroup,keys};
+const FIELDS: [FieldFact;7] = [
+    FieldFact::new("root", "Legacy ordered [min,max] degree root bend metadata; not explicit local joint authority."),
+    FieldFact::new("joints", "One declaration or null per indexed inner joint (segment count minus one); null inherits each. Inner-only bend/legacy ball accepted."),
+    FieldFact::new("poses", "Legacy named bend metadata, not automatic movement. Values rest, another pose name, flank for wing, or one degree number per inner joint. Alias cycles refused."),
+    FieldFact::new("sweptFlight", "Legacy Boolean, default false; validated metadata, not automatic flight."),
+    FieldFact::new("each", "Shared flat joint declaration applied to every chain bone; null means no declaration; must be explicit and complete."),
+    FieldFact::new("first", "Overrides entire each declaration on first bone; null inherits."),
+    FieldFact::new("last", "Overrides entire each declaration on terminal bone; null inherits."),
+];
+const POSE_FIELDS: [FieldFact;5] = [
+    FieldFact::new("stand", "Wing-only legacy pose name, rest/flank/alias or inner bend degrees."),
+    FieldFact::new("move", "Wing-only legacy pose name, same shape as stand."),
+    FieldFact::new("stowed", "Legacy pose; must be named by another pose. Rest/flank (wing only), alias or inner bend degrees."),
+    FieldFact::new("air", "Legacy pose; wing accepts only rest. Other limbs accept rest, alias or inner degree bends."),
+    FieldFact::new("water", "Legacy pose, rest/flank (wing only), alias or inner degree bends."),
+];
+const KEYS: [&str;7] = keys(&FIELDS);
+pub const POSES: [&str;5] = keys(&POSE_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("limbs.articulation",&FIELDS),FieldGroup::new("limbs.articulation.poses",&POSE_FIELDS)]
+}
 
 fn only(v: &Value, keys: &[&str], what: &str) -> Result<()> {
     let Some(o) = v.as_object() else { bail!("{what} must be an object") };

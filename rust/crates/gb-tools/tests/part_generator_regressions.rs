@@ -85,13 +85,23 @@ fn blob_roll_turns_anisotropic_geometry_and_mirrors() {
 }
 
 #[test]
-fn profile_body_describe_example_builds() {
+fn profile_body_fixture_builds_and_fields_resolve() {
     let card = gb_tools::cmd::dispatch(&["describe".into(), "--part".into(), "profile_body".into()]).unwrap();
     assert_eq!(card["id"], "profile_body");
-    for key in ["profile", "samples", "blend"] { assert!(card["params"][key].is_string(), "{key}"); }
+    assert_eq!(card["fields"], "describe --field body.params.profile_body");
+    for key in ["profile", "samples", "blend"] {
+        let path = format!("body.params.profile_body.{key}");
+        let fact = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), path.clone()]).unwrap();
+        assert_eq!(fact["field"], path);
+        assert!(fact["fact"].is_string(), "{fact}");
+    }
     let mut r = blank("described-profile");
-    r["body"] = card["example"].clone();
+    r["body"] = serde_json::from_str(include_str!("fixtures/profile_body.json")).unwrap();
     assert!(!bin(&build(r)).is_empty());
     let blob = gb_tools::ops::describe_part("blob").unwrap();
-    assert!(blob["params"]["pitch, yaw, roll"].is_string());
+    assert_eq!(blob["fields"], "describe --field parts.params.blob");
+    for key in ["pitch","yaw","roll"] {
+        let fact = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), format!("parts.params.blob.{key}")]).unwrap();
+        assert!(fact["fact"].as_str().unwrap().contains("degrees"), "{fact}");
+    }
 }

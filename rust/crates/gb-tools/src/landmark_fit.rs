@@ -1342,3 +1342,103 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
     gb_core::file_access::write_new(&report_out,serde_json::to_string_pretty(&report)?+"\n")?;
     Ok(report)
 }
+
+use crate::capture_observations::{FileField, file_fields};
+
+const SPEC_FIELDS: &[FileField] = &[
+    ("units", "meters, pixels or normalized (u/W,v/H). No mixed metric/image objective."),
+    ("frame", "recipeWorld: +Y up,+Z forward, remove actual floor lift before converting to metres."),
+    ("clip", "Existing independent direct-rest clip, explicit length (0,60]s; tracks required ({} allowed), direct bone rotation/translation only. ground:false or true with contactAnchors; no copied/blended/driven dependencies/corrections/touches."),
+    ("interval", "Exactly [0,clip.length] seconds."),
+    ("rotations", "Distinct non-root bone names with declared usable joint limits; ≤48 total DOFs (hinge=1/free=3/root=3)."),
+    ("rootTranslation", "Boolean false by default; one-shot only, no existing yaw path when changing translation. Loop retains authored rootMotion."),
+    ("landmarks", "Named mappings, 1–32 (zero for contact-only)."),
+    ("samples", "0–128 distinct increasing times in interval; ≥1 unless grounded. Missing targets allowed; image camera-landmark-time slots ≤8192; bounded FK/solver work."),
+    ("iterations", "Integer 1–40, default 24."),
+    ("huberM", "Metre mode only, 0.001–10, default 0.04."),
+    ("huberSigma", "Image mode only, 0.1–100, default 3 (sigma units)."),
+    ("poseWeight", "Dimensionless prior weight: metric 0–1 default 0.0001; image 0–100 default 4."),
+    ("warmWeight", "Previous-pose continuity weight, same range/default as poseWeight."),
+    ("cameras", "Image mode only: 1–4 named fixed calibrated cameras."),
+    ("contactAnchors", "Metric grounded only: 1–16 entries keyed by every plant op ID (not release)."),
+    ("directions", "Metric only: 1–32 named two-landmark unit direction constraints."),
+];
+const MAPPING_FIELDS: &[FileField] = &[
+    ("bone", "Existing non-root bone."),
+    ("offsetM", "Bone-local vec3 metres, ±10000; default [0,0,0]."),
+    ("fitPosition", "Boolean true default; false requires participation in directions."),
+];
+const SAMPLE_FIELDS: &[FileField] = &[
+    ("time", "Seconds within interval (grounded times distinct in float32 glTF too)."),
+    ("points", "Metric only; required named map, {} allowed; absent/null observations missing."),
+    ("views", "Image only; required camera→landmark map, {} allowed; absent/null missing."),
+];
+const POINT_FIELDS: &[FileField] = &[
+    ("position", "Vec3 recipeWorld metres, finite ±10000 per component."),
+    ("confidence", "0–1 default 1; zero removes target."),
+];
+const IMAGE_FIELDS: &[FileField] = &[
+    ("position", "[u,v] pixels or normalized; continuous in image bounds."),
+    ("sigmaPx", "Required positive uncertainty in pixels even normalized; 0.001–100000."),
+    ("confidence", "0–1 default 1; zero removes target."),
+];
+
+pub(crate) fn file_help() -> Vec<(&'static str, String)> {
+    let mut out = String::from("Strict JSON observations (1 MB max). Explicit scale.metersPerUnit required. Fit writes landmark_fit.json plus editable recipe.json only if selected limits and existing typed contacts hold. No overwrite. No active secondary contact dynamics, glide/link/pad/loose/soft/cage interactions.\n");
+    file_fields(&mut out, "Root", SPEC_FIELDS);
+    file_fields(&mut out, "landmarks.<name>", MAPPING_FIELDS);
+    file_fields(&mut out, "samples[]", SAMPLE_FIELDS);
+    file_fields(&mut out, "samples[].points.<name>", POINT_FIELDS);
+    file_fields(&mut out, "samples[].views.<camera>.<name>", IMAGE_FIELDS);
+    let mut extra = String::new();
+    file_fields(&mut extra, "cameras.<name> (calibration always pixels)", camera::CAMERA_FIELDS);
+    extra.push_str("Contact anchors require axial typed plant/release supports, measured/anatomical sole patches; no other ops or mesh-dependent stretch pulls.\n");
+    file_fields(&mut extra, "contactAnchors.<plantId>", contact::ANCHOR_FIELDS);
+    file_fields(&mut extra, "directions.<name>", direction::DIRECTION_FIELDS);
+    vec![("", out), ("constraints", extra)]
+}
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+    use crate::capture_observations::assert_file_fields;
+
+    #[test]
+    fn observations_help_matches_strict_parser() {
+        assert_file_fields::<Spec>(&[SPEC_FIELDS]);
+        assert_file_fields::<Mapping>(&[MAPPING_FIELDS]);
+        assert_file_fields::<Sample>(&[SAMPLE_FIELDS]);
+        assert_file_fields::<Observation>(&[POINT_FIELDS]);
+        assert_file_fields::<ImageObservation>(&[IMAGE_FIELDS]);
+        let sections = file_help();
+        assert_eq!(sections.iter().map(|(name, _)| *name).collect::<Vec<_>>(), vec!["", "constraints"]);
+        assert!(sections.iter().all(|(_, text)| text.len() < 4000));
+        let spec: Spec = serde_json::from_value(json!({
+            "units":"meters","frame":"recipeWorld","clip":"turn","interval":[0,1],
+            "rotations":["neck"],"landmarks":{"eye":{"bone":"head"}},
+            "samples":[{"time":0.5,"points":{"eye":{"position":[0,0.5,0]}}}]
+        })).unwrap();
+        assert_eq!(spec.iterations, 24);
+        assert!(!spec.root_translation);
+        assert!(spec.landmarks["eye"].fit_position);
+        assert_eq!(spec.samples[0].points.as_ref().unwrap()["eye"].as_ref().unwrap().confidence, 1.);
+    }
+}
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion fit" => &[
+            ("activeLimits", "Per-solve bone/constraint rows identifying active resolved limits at that observed time or contact target."),
+            ("contactConstraints", "Before/after sampled plant anchor height, lateral position error and lateral drift (m), with worst times (s). Samples baked keys, midpoints and exact plant/release boundaries; anchor bounds use 1% of limb length vertically, 5% laterally. Records existing typed-contact verification separately from anchor agreement. Does not measure whole-mesh clearance."),
+            ("directionConstraints", "Observed-time direction angle residuals (degrees), effective confidence weights, target rest lever length and source length comparisons (m), and adjacent observed position/angular speeds (m/s, degrees/s). Gaps are not bridged; no synthetic midpoint direction errors."),
+            ("periodicBoundary", "Endpoint observation and constraint coverage, common fitted local boundary pose, measured local quaternion closure and adjacent baked-key angular velocities (degrees/s); separate retained root lap (translation in m, yaw in degrees). Finite secants are not exact derivatives or motion-quality assessments."),
+            ("selectedLimitCheck", "Active selected rotations with resolved constraints: sample count, per-bone actual local limits, worst limit excess in degrees and tolerance 0.05°. Free or unobserved rotations are not newly verified; geometric hinge bending is reported separately."),
+            ("targetRestLeverM", "Target rest endpoint separation in meters. Multiplies source/target unit-vector chord difference to obtain a meter residual."),
+            ("withinTolerance", "SelectedLimitCheck: sampled active resolved limits meet 0.05° tolerance; null when none were measured. Direction constraints do not define a limit pass. ContactConstraints: sampled named anchors meet vertical and lateral tolerances; independent of whole-mesh or typed-contact verdict."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

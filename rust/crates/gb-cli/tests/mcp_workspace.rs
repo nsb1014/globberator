@@ -110,7 +110,7 @@ fn project_setup_and_nested_reference() {
     let p = d.project(); let r = d.references();
     // The synthetic home stands in for a client with a broad startup directory.
     let mut s = Server::run(&d.0, &[], Some(&d.0));
-    s.ok("guide", json!({"topic":"start"}));
+    s.ok("help", json!({"command":"describe"}));
     s.ok("find", json!({"query":"preview"}));
     s.refused("new", json!({"out":"model.json"}));
     assert!(!d.0.join("model.json").exists());
@@ -123,7 +123,7 @@ fn project_setup_and_nested_reference() {
     fs::copy(p.join("references").join(rendered["image"].as_str().unwrap()), r.join("reference.png")).unwrap();
     fs::write(p.join("measure.json"), json!({"image":r.join("reference.png"),"view":"side"}).to_string()).unwrap();
     s.refused("reference", json!({"action":"measure","spec":"measure.json"}));
-    s.ok("guide", json!({"topic":"start"}));
+    s.ok("help", json!({"command":"describe"}));
     drop(s);
     let mut s = Server::run(&d.0, &["--project",p.to_str().unwrap(),"--read-root",r.to_str().unwrap()], Some(&d.0));
     s.ok("reference", json!({"action":"measure","spec":"measure.json"}));
@@ -173,7 +173,7 @@ fn kept_worker_and_reference_pictures() {
         std::os::unix::fs::symlink(&saved_picture, &sheet).unwrap();
         assert_eq!(pictures(&s.ok("reference", json!({"action":"use","name":"standard"}))), 0);
     }
-    s.ok("guide", json!({"topic":"start"}));
+    s.ok("help", json!({"command":"describe"}));
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn kept_reference_scope_survives_restart() {
     let checked = data(&s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true})));
     assert_eq!(checked["check"], "error", "{checked}");
     assert!(checked["error"].as_str().unwrap().contains("MCP file access refused"));
-    s.ok("guide", json!({"topic":"start"}));
+    s.ok("help", json!({"command":"describe"}));
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn simultaneous_servers_keep_separate_check_outputs() {
     assert_eq!(fs::read(file(&ordinary)).unwrap(), fs::read(&a_glb).unwrap());
     assert_eq!(data(&second.ok("check", list))["checks"]["clips"]["reused"], "1 of 1");
     assert_eq!(fs::read_dir(p.join(".globberator/tmp")).unwrap().count(), 3);
-    first.ok("guide", json!({"topic":"start"}));
+    first.ok("help", json!({"command":"describe"}));
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn final_outputs_rerender_without_changing_scope_or_refusals() {
     assert_eq!(refusal["isError"], true);
     assert_eq!(fs::read(p.join("viewer.html")).unwrap(), b"do not overwrite");
     s.refused("new", json!({"out":d.references().join("outside.json")}));
-    s.ok("guide", json!({"topic":"start"}));
+    s.ok("help", json!({"command":"describe"}));
 }
 
 #[test]
@@ -601,14 +601,23 @@ fn check_discovery_runs_nothing_and_explicit_all_preserves_full_saved_measuremen
     }
     assert!(one.get("gates").is_none()&&one.get("diagnostics").is_none());
     let all=cli_ok(&p,&["check","model.json","--only","all","--dense","--no-anim","--fresh","--out","all"]);
-    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch,bend,rebuild","--dense","--no-anim","--fresh","--out","named"]);
+    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch","--dense","--no-anim","--fresh","--out","named"]);
     let (all_saved,named_saved)=(exact_report(&p,&all),exact_report(&p,&named));
     assert_eq!(all["pass"],true,"{all}");
     assert_eq!(all["pass"],named["pass"]);
-    for name in ["clips","ground","pieces","overlap","stretch","bend","rebuild"] {
+    for name in ["clips","ground","pieces","overlap","stretch"] {
         assert_ne!(all_saved["checks"][name]["result"],"not run");
         assert_eq!(all_saved["checks"][name]["result"],named_saved["checks"][name]["result"]);
     }
+    for name in ["bend","rebuild"] {
+        assert_eq!(all_saved["checks"][name]["result"],"not run");
+        assert_eq!(named_saved["checks"][name]["result"],"not run");
+    }
+    let special=cli_ok(&p,&["check","model.json","--only","bend,rebuild","--dense","--no-anim","--fresh","--out","special"]);
+    let special=exact_report(&p,&special);
+    for name in ["bend","rebuild"] { assert_ne!(special["checks"][name]["result"],"not run"); }
+    for name in ["clips","ground","pieces","overlap","stretch"] { assert_eq!(special["checks"][name]["result"],"not run"); }
+    assert!(special["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="deterministic build"));
     assert_eq!(all_saved["gates"],named_saved["gates"]);
     fn without_timing(v:&Value)->Value{
         let mut v=v.clone();

@@ -1,11 +1,33 @@
 //! Recipe intent is scoped to one measured event, never an entire bone or clip.
 //! All regions use the assembled rest pose in recipe units, even in a scaled build.
 use anyhow::{ensure, Context, Result};
-use gb_core::{math::*, Recipe};
+use gb_core::{field_fact::{FieldFact, FieldGroup}, math::*, Recipe};
 use gb_motion::Clip;
 use gb_rig::Asset;
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+const EXPECTATION_FIELDS: [FieldFact; 3] = [
+    FieldFact::with_example("clips", "Array of exact clip names required in the export by the clips gate; does not create animation.", r#"["idle","walk"]"#),
+    FieldFact::new("views", "Legacy accepted metadata key; no runtime expectation measurement consumes it."),
+    FieldFact::with_example("deformations", "Array of scoped limits (one exact clip, bone, rest sphere and kind per row). Only measured matching events qualify; omitted clip or sampler is not tested. Overlapping rules use the lowest limit, then first equal rule; an unresolved shadowed peak is not a pass.", r#"[{"clip":"walk","bone":"fore_lower_L","region":{"center":[0,0.4,0],"radius":0.05},"kind":"compression","limit":0.2}]"#),
+];
+const RULE_FIELDS: [FieldFact; 5] = [
+    FieldFact::with_example("clip", "Required exact declared/built clip name; nonempty, no wildcard *. An excluded clip has no measured outcome.", r#""walk""#),
+    FieldFact::with_example("bone", "Required exact resolved bone name, matched to the sampled event.", r#""fore_lower_L""#),
+    FieldFact::with_example("region", "Required sphere in assembled rest recipe units (not posed or metre-scaled export coordinates). Only sampled event's rest anchor inside sphere can match.", r#"{"center":[0,0.4,0],"radius":0.05}"#),
+    FieldFact::with_example("kind", "Required compression (maximum area loss), stretch (maximum principal stretch ratio), or fold (maximum separated ray depth). Compression/stretch use stretch check; fold uses overlap.", r#""compression""#),
+    FieldFact::with_example("limit", "Required finite limit. Compression: maximum area loss in [0,1). Stretch: maximum principal stretch ratio >=1. Fold: maximum separated ray depth in metres >=0. Matching measured value <= limit passes; exceeding it is blocking.", "0.2"),
+];
+const REGION_FIELDS: [FieldFact; 2] = [
+    FieldFact::with_example("center", "Required finite [x,y,z] center in assembled rest recipe coordinates.", "[0,0.4,0]"),
+    FieldFact::with_example("radius", "Required finite positive radius in recipe units; inclusive sphere boundary.", "0.05"),
+];
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("expectations", &EXPECTATION_FIELDS),
+        FieldGroup::new("expectations.deformations", &RULE_FIELDS).rows(),
+        FieldGroup::new("expectations.deformations.region", &REGION_FIELDS)]
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,6 +250,23 @@ pub fn summary<'a>(flags: impl Iterator<Item = &'a Value>) -> Value {
 mod tests {
     use super::*;
     #[test]
+    fn deformation_field_facts_use_the_typed_rule_and_region_reader() {
+        assert_eq!(EXPECTATION_FIELDS.map(|f|f.key).as_slice(), &gb_rig::params::EXPECTATION_KEYS[..]);
+        assert_eq!(RULE_FIELDS.map(|f|f.key).as_slice(), &gb_rig::params::DEFORMATION_KEYS[..]);
+        assert_eq!(REGION_FIELDS.map(|f|f.key).as_slice(), &gb_rig::params::DEFORMATION_REGION_KEYS[..]);
+        let value=|fields:&[FieldFact]| Value::Object(fields.iter().map(|f|
+            (f.key.into(),serde_json::from_str(f.example.unwrap()).unwrap())).collect());
+        let mut row=value(&RULE_FIELDS);
+        row["region"]=value(&REGION_FIELDS);
+        assert!(serde_json::from_value::<Rule>(row.clone()).is_ok());
+        row["region"]["raduis"]=json!(0.1);
+        assert!(serde_json::from_value::<Rule>(row).is_err());
+        let mut row=value(&RULE_FIELDS);
+        row["limit_extra"]=json!(0.0);
+        assert!(serde_json::from_value::<Rule>(row).is_err());
+    }
+
+    #[test]
     fn overlapping_limits_use_the_actual_anchor_and_never_assume_hidden_peaks_pass() {
         let rule = |center, radius, limit| Rule {
             clip:"tuck".into(),kind:"compression".into(),bone:"paw_L".into(),
@@ -296,3 +335,15 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "inspect" | "check" => &[
+            ("expected", "Finding within the declared deformation limit; retained as evidence, not a fault or unsampled-clear guarantee."),
+            ("evidenceEvent", "Zero-based index into saved declared-deformation events array supporting a failure or unresolved overlapping rule."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

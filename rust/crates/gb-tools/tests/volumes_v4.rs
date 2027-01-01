@@ -689,9 +689,16 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         case["parts"] = json!([]);
     }
     for part in ["spine_body","volume"] {
+        let prefix = if part == "spine_body" { "body.params.spine_body.caps" } else { "parts.params.volume.caps" };
         let card = gb_tools::ops::describe_part(part).unwrap();
-        let caps = card["params"]["caps"].as_str().unwrap();
-        assert!(caps.contains("\"round\"") && caps.contains("\"flat\"") && caps.contains("taper") && caps.contains("default") && caps.contains("start, end"), "{card}");
+        assert!(card["fields"].is_string(), "{card}");
+        let caps = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), format!("{prefix}.mode")]).unwrap();
+        let fact = caps["fact"].as_str().unwrap();
+        assert!(fact.contains("round") && fact.contains("flat") && fact.contains("taper") && fact.contains("default"), "{caps}");
+        for end in ["start","end"] {
+            let field = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), format!("{prefix}.{end}")]).unwrap();
+            assert!(field["fact"].as_str().unwrap().contains("taper"), "{field}");
+        }
     }
 }
 

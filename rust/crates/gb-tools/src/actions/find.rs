@@ -35,8 +35,8 @@ fn stem(word: &str) -> String {
 }
 fn stems(text: &str) -> Vec<String> { text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(stem).collect() }
 
-/// One row of the index: a use of an action, or a page about a field of a recipe.
-enum Row { Use(&'static Action, &'static Way), Field(&'static str, &'static str, String) }
+/// One row of the index: a use of an action, or an exact field/help lookup.
+enum Row { Use(&'static Action, &'static Way), Lookup(String, String, bool) }
 
 struct Entry { row: Row, /// Each word and how much it says here: a name most, then the words for the problem, then the rest.
     words: HashMap<String, f64> }
@@ -54,7 +54,16 @@ fn entries() -> &'static (Vec<Entry>, HashMap<String, BTreeSet<usize>>) {
             let args = a.args().map(|x| format!("{} ", x.name)).collect::<String>();
             for w in a.ways { out.push(make(Row::Use(a, w), &[(a.name, 3.0), (w.words, 3.0), (w.does, 3.0), (a.does, 1.5), (a.gives, 1.0), (a.reads, 0.5), (&args, 0.7), (a.needs, 2.0)])); }
         }
-        for (page, field, words) in FIELDS { let goal = crate::guide::goal(page); out.push(make(Row::Field(page, field, goal.clone()), &[(field, 3.0), (page, 2.5), (words, 3.0), (&goal, 2.5)])); }
+        for (target, terms, words) in FIELDS {
+            let is_help = target.starts_with("help");
+            let route = if is_help { target.to_string() } else {
+                // Every indexed field must resolve to an actual parser-owned path.
+                let Some(path) = crate::fields::canonical(target).ok().flatten() else { continue };
+                path
+            };
+            out.push(make(Row::Lookup(route, terms.to_string(), is_help),
+                &[(target, 3.0), (terms, 2.5), (words, 3.0)]));
+        }
         let mut alike: HashMap<String, BTreeSet<usize>> = HashMap::new();
         for (i, group) in ALIKE.iter().enumerate() { for w in stems(group) { alike.entry(w).or_default().insert(i); } }
         (out, alike)
@@ -66,8 +75,8 @@ fn takes(what: &str, reads: Option<&str>) -> bool {
     reads.is_none_or(|x| match x { "glb" => what.contains("GLB"), "image" => what.contains("PNG") || what.contains("image"), x => what.contains(x) })
 }
 
-/// A page about a field is for editing it. The others are to read.
-fn page_kind(field: &str) -> &'static str { if field.is_empty() { "start" } else { "edit" } }
+/// Lookup rows retain their edit/task discovery categories.
+fn lookup_kind(help: bool) -> &'static str { if help { "start" } else { "edit" } }
 
 /// How well one word of the question fits an entry: the word itself, or one like it for a little over half.
 fn fits(word: &str, e: &Entry, alike: &HashMap<String, BTreeSet<usize>>) -> f64 {
@@ -89,7 +98,7 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
     // A word that few entries have says more.
     let rare: Vec<f64> = (0..asked.len()).map(|k| (1.0 + all.len() as f64 / (1.0 + fit.iter().map(|f| f[k] / 3.0).sum::<f64>())).ln()).collect();
     let wanted = |row: &Row| {
-        let (k, r) = match row { Row::Use(a, _) => (a.kind.name(), a.reads), Row::Field(_, field, _) => (page_kind(field), "a recipe") };
+        let (k, r) = match row { Row::Use(a, _) => (a.kind.name(), a.reads), Row::Lookup(_, _, help) => (lookup_kind(*help), if *help { "nothing" } else { "a recipe" }) };
         kind.is_none_or(|x| x == k) && takes(r, reads)
     };
     let mut ranked: Vec<(f64, usize)> = all.iter().enumerate().filter(|(_, e)| wanted(&e.row)).map(|(i, e)| {
@@ -105,38 +114,54 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
     let mut out: Vec<Value> = vec![];
     let mut had: Vec<String> = vec![];
     let mut add = |row: &Row, out: &mut Vec<Value>| {
-        let name = match row { Row::Use(a, _) => a.name, Row::Field(p, ..) => p };
+        let name = match row { Row::Use(a, _) => a.name, Row::Lookup(p, ..) => p.as_str() };
         if had.iter().any(|h| h == name) || out.len() >= most { return; }
         had.push(name.into());
         out.push(tell(row));
     };
     for (score, i) in &ranked {
         if *score < 0.35 * best || out.len() >= most { break; }
-        // What shows the problem goes ahead of what repairs it.
-        if let Row::Use(a, _) = &all[*i].row { if a.name != "help" && *score < 1000.0 {
-            for f in a.first { if let Some((_, k)) = ranked.iter().find(|r| matches!(&all[r.1].row, Row::Use(b, _) if b.name == *f)) { add(&all[*k].row, &mut out); } }
-        } }
         add(&all[*i].row, &mut out);
     }
     out
 }
 
+fn field_route(path: &str) -> Value {
+    json!({"run":format!("globberator describe --field {path}"),"call":{"tool":"describe","arguments":{"field":path}}})
+}
+
 fn tell(row: &Row) -> Value {
     match row {
         Row::Use(a, w) => {
-            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(), "run": format!("globberator {}", w.run), "takes": a.reads, "gives": a.gives, "writes": a.way_writes(w).name(), "time": a.way_time(w), "guide": a.guide});
-            if let Some(c) = as_call(w.run) { v["call"] = c; }
+            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(),
+                "lookup": "command help", "run": format!("globberator help {}", a.name),
+                "call": {"tool":"help","arguments":{"command":a.name}},
+                "syntax": format!("globberator {}", way_syntax(a, w.run)),
+                "takes": a.reads, "gives": a.gives, "writes": a.way_writes(w).name(), "time": a.way_time(w)});
             if let Some(why) = cli_only(a, w.run) { v["cliOnly"] = json!(why); }
             if !a.limits.is_empty() { v["limits"] = json!(a.limits); }
             if !a.way_needs(w).is_empty() { v["needs"] = json!(a.way_needs(w)); }
-            if !a.first.is_empty() { v["measureFirst"] = json!(a.first); }
             v
         }
-        Row::Field(page, field, goal) => {
-            let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "writes": "nothing", "time": "instant", "call": {"tool": "guide", "arguments": {"topic": page}}});
-            // The Blender handoff uses Python/Blender and the compiled engine.
-            if *page == "blender" { v["alsoRun"] = json!("python3 blender_tools.py handoff RECIPE --out DIR"); v["cliOnly"] = json!("the handoff is a Python/Blender action in a checkout, not a globberator command"); v["needs"] = json!("Blender and a compiled globberator executable"); }
-            if !field.is_empty() { v["recipeField"] = json!(field); }
+        Row::Lookup(route, terms, help) => {
+            if *help {
+                let command = route.strip_prefix("help ").unwrap_or("");
+                let mut v = json!({"goal": format!("Command help: {}", if command.is_empty() { "all commands" } else { command }), "kind": "start", "run": format!("globberator {route}"), "call": {"tool": "help", "arguments": {"command": command}}, "writes": "nothing", "time": "instant"});
+                if command.is_empty() { v["call"]["arguments"] = json!({}); }
+                if terms.contains("Blender") {
+                    v["alsoRun"] = json!("python3 blender_tools.py handoff RECIPE --out DIR");
+                    v["cliOnly"] = json!("the handoff is a Python/Blender action in a checkout, not a globberator command");
+                    v["needs"] = json!("Blender and a compiled globberator executable");
+                }
+                return v;
+            }
+            let mut v = field_route(route);
+            v["goal"] = json!(terms);
+            v["kind"] = json!("edit");
+            v["recipeField"] = json!(route);
+            v["writes"] = json!("nothing");
+            v["time"] = json!("instant");
+            v["fieldLookup"] = field_route(route);
             v
         }
     }
@@ -149,10 +174,23 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
     if !(1..=50).contains(&most) { bail!("--most is 1 to 50, got {most}"); }
     if query.trim().is_empty() {
         let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k && takes(a.reads, reads)).map(|a| a.name).collect::<Vec<_>>()})).filter(|g| !g["actions"].as_array().unwrap().is_empty()).collect();
-        return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes, and guide lists a page for each task, with what a recipe can hold."}));
+        return Ok(json!({"index": groups, "next": "find QUERY: tools and fields; help COMMAND: arguments and sections; describe --field PATH: exact recipe facts; skills: optional skills."}));
+    }
+    // An exact schema path is not a fuzzy search. Keep ordinary word searches
+    // (including "motion") and task help routes unchanged.
+    let path=query.trim();
+    if (path.contains('.') || path.starts_with('/') || path.contains('['))
+        && kind.is_none_or(|k|k=="look") && reads.is_none_or(|r|r=="recipe") {
+        if let Some(field)=crate::fields::canonical(path)? {
+            let mut hit=field_route(&field);
+            hit["action"]=json!("describe"); hit["recipeField"]=json!(field);
+            hit["goal"]=json!("Look up one exact recipe field"); hit["kind"]=json!("look");
+            hit["gives"]=json!("what it takes, units, defaults and limits"); hit["writes"]=json!("nothing"); hit["time"]=json!("instant");
+            return Ok(json!({"query":query,"found":[hit],"next":"Exact field lookup."}));
+        }
     }
     let found = rows(query, most, kind, reads);
-    let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes." };
+    let next = if found.is_empty() { "Nothing fits those words. find alone lists the index." } else { "help ACTION says all that one takes; describe --field PATH gives exact field facts." };
     Ok(json!({"query": query, "found": found, "next": next}))
 }
 
@@ -167,16 +205,43 @@ pub fn find_text(v: &Value) -> String {
         out += &format!("{}\n  {}\n", s(&g["for"]), wrap(&names, 2, 2, 100));
     }
     for (i, r) in v["found"].as_array().into_iter().flatten().enumerate() {
-        let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else if r["page"].is_string() { "a guide page".into() } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
-        out += &format!("{}. {} ({what})\n   {}\n", i + 1, s(&r["goal"]), s(&r["run"]));
-        if r["alsoRun"].is_string() { out += &format!("   {}\n", s(&r["alsoRun"])); }
+        let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
+        out += &format!("{}. {} ({what})\n", i + 1, s(&r["goal"]));
+        if let Some(syntax) = r["syntax"].as_str() {
+            out += &format!("   Syntax: {syntax}\n   Help: {}\n", s(&r["run"]));
+        } else {
+            out += &format!("   {}\n", s(&r["run"]));
+        }
+        if r["alsoRun"].is_string() { out += &format!("   External syntax: {}\n", s(&r["alsoRun"])); }
+        if r["fieldLookup"]["run"].is_string() && r["fieldLookup"]["run"] != r["run"] { out += &format!("   Field: {}\n", s(&r["fieldLookup"]["run"])); }
         for (k, say) in [("needs", "Needs"), ("cliOnly", "Only in the command line:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
         if r["action"].is_string() {
-            out += &format!("   Gives {}\n", wrap(&s(&r["gives"]), 9, 3, 110));
-            if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   It {}\n", w.says()); }
+            out += &format!("   Action gives {}\n", wrap(&s(&r["gives"]), 16, 3, 110));
+            if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   Action {}\n", w.says()); }
             for (k, say) in [("limits", "Limits:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
-            out += &format!("   More: globberator guide {}\n", s(&r["guide"]));
         }
     }
     out + &format!("\n{}\n", s(&v["next"]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_discovery_reports_its_own_description_in_json_and_text() {
+        // These are two distinct established field hits, not the exact-path
+        // shortcut. The discovery label must come from the matching row.
+        let mut goals = BTreeSet::new();
+        for (query, path) in [("hollow cheeks", "sculpt"), ("hollow body", "parts.params.prims.shapes")] {
+            let found = find(query, 5, None, None).unwrap();
+            let field = found["found"].as_array().unwrap().iter()
+                .find(|v| v["recipeField"] == path).unwrap_or_else(|| panic!("{query}: {found}"));
+            let goal = field["goal"].as_str().unwrap();
+            assert!(FIELDS.iter().any(|(target, terms, _)| *target == path && *terms == goal), "{query}: {field}");
+            assert!(find_text(&found).contains(goal), "{query}: {field}");
+            assert!(goals.insert(goal.to_owned()), "{query}: {field}");
+        }
+        assert_eq!(goals.len(), 2);
+    }
 }

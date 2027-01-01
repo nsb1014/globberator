@@ -9,7 +9,16 @@ use gb_core::{json, math::*};
 use serde_json::Value;
 use std::sync::Arc;
 
-pub const KEYS: [&str; 5] = ["at", "front", "back", "out", "in"];
+use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
+const SECTION_FIELDS: [FieldFact; 5] = [
+    FieldFact::new("at", "Fractional joint number, -1 through terminal index. 0 first joint, 1 next joint; negative extends opposite first segment. Rows must strictly increase by more than 1e-6."),
+    FieldFact::new("front", "Positive extent toward section front in recipe units; absent uses interpolated circular radius."),
+    FieldFact::new("back", "Positive extent toward section back in recipe units; absent uses interpolated circular radius."),
+    FieldFact::new("out", "Positive extent away from body in section frame, recipe units; absent uses interpolated radius."),
+    FieldFact::new("in", "Positive extent toward body in section frame, recipe units; absent uses interpolated radius."),
+];
+pub const KEYS: [&str; 5] = fact_keys(&SECTION_FIELDS);
+pub fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("limbs.sections", &SECTION_FIELDS).rows()] }
 const STEPS: usize = 48;
 
 /// What is wrong, where, and what to do about it.

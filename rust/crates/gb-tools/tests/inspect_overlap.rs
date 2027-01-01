@@ -40,7 +40,7 @@ fn paired(dir: &Path, r: &Value) -> (Value, Value, GlbAsset) {
         "--out",dir.join("inspect").to_str().unwrap()]).unwrap();
     let inspect=read_json(&dir.join("inspect/inspect.json"));
     let mut expected:Vec<_>=check["flags"].as_array().unwrap().iter().filter(|v|ordinary(v)).cloned().collect();
-    for flag in &mut expected { flag.as_object_mut().unwrap().shift_remove("guide"); }
+    for flag in &mut expected { flag.as_object_mut().unwrap().shift_remove("help"); }
     assert_eq!(inspect["overlapFindings"],json!(expected),
         "same findings, including every field and importance order, regardless of the picture budget");
     // Command JSON uses jsfmt's number normalization (e.g. 1.0 -> 1).

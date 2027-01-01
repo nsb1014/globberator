@@ -3,9 +3,8 @@
 This page is for changing Globberator itself. To make a creature, run `globberator`
 from your project folder instead.
 
-Globberator gives AI agents tools to model, rig and animate any creature. The agent
-makes the creative choices. The tool does the mechanics quickly and accurately, so
-the agent can edit, look and edit again. Useful visual review is the purpose.
+Globberator provides modeling, rigging, animation and visual review tools. Agents
+make the creative choices.
 
 ## What we build
 
@@ -23,7 +22,7 @@ the agent can edit, look and edit again. Useful visual review is the purpose.
 
 ## Review and checks
 
-Optional checks run only when an agent asks. Keep essential validity errors.
+Quality checks run only when explicitly called. Keep essential structural validity errors.
 
 - Add a check only if the answer would change what an agent does, and no picture or
   existing check already shows it.
@@ -36,22 +35,29 @@ Optional checks run only when an agent asks. Keep essential validity errors.
 
 Agents should read very little, and only when they need it.
 
-- **Skills** say how to approach a job, what the choices cost and what good looks like.
-  Their one-line descriptions are always visible, so use the words people say.
-  Skills offer useful judgment, not required workflows.
+- **Skills** offer optional command routes and explain tool behavior and its consequences.
+  Their one-line descriptions are always visible. State what a setting does; never
+  recommend a design or movement.
 - **Commands and fields** explain themselves when looked up: what it does, what it takes,
-  units, default, limits. Keep that text beside the code it describes.
+  units, default, limits; report meanings belong in `help COMMAND results`. Keep
+  that text beside the code it describes.
 - **Errors** name the recipe path and the fix.
-- Prefer one working example to paragraphs. Offer choices without steering toward one.
-- Before adding text, look for text to remove. The guides in `rust/docs` are being
-  replaced by lookups and skills; don't grow them.
+- All agent-facing text (documentation, skills, help, fields, discovery labels,
+  errors, warnings and report suggestions/metadata) must be factual and agnostic
+  to model, design, anatomy, motion and workflow. Describe capability, types,
+  defaults, ranges, limits and observable effects, not a preference or creative
+  sequence. Explicit fixes for technical validity errors remain appropriate.
+- No public built-in examples. Syntax uses argument metavariables; literal input
+  values belong only in internal regression fixtures.
+- Keep technical facts in command help or field lookup and optional skills separate.
+  No guide pages or replacement walkthroughs.
 
 ## Prove it
 
 - Test the exported file at every detail level and on both sides. Don't trust
   the report of the code you're testing.
-- Passing tests don't mean it looks right. Look at it in motion: the body and limbs should
-  move together, and joints should look grown, not assembled. The owner judges looks.
+- Passing tests do not prove visual quality. Review the result in motion and from
+  useful angles against the requested asset. The owner judges looks.
 - Compare creative trials fairly: same task, model/effort, time and comparable references;
   separate first install, build/review, authoring, and final quality.
 - Never skip or loosen a test to get a pass. Exports and recipes may change before 1.0;

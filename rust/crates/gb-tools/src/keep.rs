@@ -676,3 +676,20 @@ fn restore(recipe: &Path, dir: &Path, root: &Path) -> Result<Value> {
     s["replacedRecipe"] = saved;
     Ok(s)
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "keep" | "kept" => &[
+            ("gates", "Comparison of earlier/current evidence: newly failing, still failing or fixed measured gates; untested rules are not fixed."),
+            ("pending", "Export or requested diagnostic has no current result and a worker is active or starting."),
+            ("interrupted", "Export or current diagnostic result is missing and no active/starting worker can finish it."),
+            ("stale", "Saved diagnostic evidence is from another engine/file or is damaged; no trusted verdict, even if the export remains ready."),
+            ("notRun", "Unrequested applicable diagnostics and unmeasured authored intent; null pass is not pass."),
+            ("artifactReady", "Valid immutable export with matching hashes, independent of optional checks."),
+            ("finished", "Artifact ready and not rejected; valid artifacts can be delivered even with disclosed diagnostic failures."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

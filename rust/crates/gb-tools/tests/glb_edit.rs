@@ -504,7 +504,7 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     assert_eq!(info["selfContained"], true);
     assert_eq!(info["geometryValid"], false);
 
-    // Texture-multiply notes for metallicRoughnessTexture & emissiveTexture + previewNote + help --spec example.
+    // Texture-multiply notes for metallicRoughnessTexture & emissiveTexture + previewNote + help --spec fields.
     let mut tex_mat = Glb::parse(&base).unwrap().json;
     tex_mat["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"] = json!({"index": 0});
     tex_mat["materials"][0]["emissiveTexture"] = json!({"index": 0});
@@ -524,7 +524,7 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     assert!(rep.warnings.iter().any(|w| w.contains("render --glb does not shade")));
 
     let help_txt = gb_tools::actions::help(&["glb", "edit"]).unwrap();
-    assert!(help_txt.contains("\"material\":0") && help_txt.contains("\"baseColor\""), "{help_txt}");
+    assert!(help_txt.contains("\"material\"") && help_txt.contains("\"baseColor\"") && help_txt.contains("\"emissive\"") && !help_txt.contains("\"material\":0"), "{help_txt}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -4,7 +4,7 @@ mod common;
 use serde_json::{json, Value};
 use std::path::Path;
 
-const NOTE: &str = "No feet are marked, so foot slide wasn't measured. If this creature has feet, mark them:";
+const NOTE: &str = "No feet are marked, so foot slide wasn't measured. For authored custom supports, declare the heel/toe points; see globberator describe --field skeleton.joints.contacts.";
 
 fn body() -> Value {
     let mut r = common::blank(&[[0.2,-0.3,0.12,0.1],[0.25,0.,0.14,0.12],[0.3,0.3,0.09,0.08]], &["base","chest","head"]);

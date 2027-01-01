@@ -153,7 +153,7 @@ fn tell(row: &Row) -> Value {
                 return v;
             }
             let mut v = field_route(route);
-            v["goal"] = json!("Look up one exact recipe field");
+            v["goal"] = json!(terms);
             v["kind"] = json!("edit");
             v["recipeField"] = json!(route);
             v["writes"] = json!("nothing");
@@ -214,4 +214,26 @@ pub fn find_text(v: &Value) -> String {
         }
     }
     out + &format!("\n{}\n", s(&v["next"]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_discovery_reports_its_own_description_in_json_and_text() {
+        // These are two distinct established field hits, not the exact-path
+        // shortcut. The discovery label must come from the matching row.
+        let mut goals = BTreeSet::new();
+        for (query, path) in [("hollow cheeks", "sculpt"), ("hollow body", "parts.params.prims.shapes")] {
+            let found = find(query, 5, None, None).unwrap();
+            let field = found["found"].as_array().unwrap().iter()
+                .find(|v| v["recipeField"] == path).unwrap_or_else(|| panic!("{query}: {found}"));
+            let goal = field["goal"].as_str().unwrap();
+            assert!(FIELDS.iter().any(|(target, terms, _)| *target == path && *terms == goal), "{query}: {field}");
+            assert!(find_text(&found).contains(goal), "{query}: {field}");
+            assert!(goals.insert(goal.to_owned()), "{query}: {field}");
+        }
+        assert_eq!(goals.len(), 2);
+    }
 }

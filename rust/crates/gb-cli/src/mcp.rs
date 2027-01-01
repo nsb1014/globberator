@@ -64,6 +64,8 @@ fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
     let result = match gb_core::file_access::denied() { Some(message) => Err(anyhow::anyhow!(message)), None => result };
     match result {
         Ok(v) if name == "help" => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
+        Ok(v) if name == "validate" && crate::validation_failed(&v) =>
+            json!({"content": [{"type": "text", "text": gb_tools::jsfmt::pretty(&v)}], "isError": true}),
         Ok(v) => {
             let text = gb_tools::jsfmt::pretty(&v);
             inline_pictures(text, &picture_paths(&v), id, budget)
@@ -472,22 +474,15 @@ mod tests {
         let bytes = b"not a GLB";
         std::fs::write(&path, bytes).unwrap();
         let args = json!({"glb":path, "clips":"idle"});
-        let cli = gb_tools::cmd::dispatch(&to_argv("validate", &args));
+        let cli = gb_tools::cmd::dispatch(&to_argv("validate", &args)).unwrap();
         let mcp = call("validate", &args);
-        match cli {
-            Ok(cli) => {
-                assert_eq!(mcp["isError"], false, "{mcp}");
-                let result: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
-                assert_eq!(result["validation"], cli["validation"]);
-                assert!(result["validation"]["errors"].as_u64().is_some_and(|n| n>0), "{result}");
-            }
-            Err(e) => {
-                assert_eq!(mcp["isError"], true, "{mcp}");
-                let reported: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
-                assert!(reported["error"].as_str().unwrap().contains(&format!("{e}")), "{mcp}");
-            }
-        }
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(mcp["isError"], true, "{mcp}");
+        let result: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(result["validation"], cli["validation"]);
+        assert_eq!(result["valid"], false, "{result}");
+        assert_eq!(result["requiredClipsReadable"], false, "{result}");
+        assert!(result["validation"]["errors"].as_u64().is_some_and(|n| n>0), "{result}");
+        assert_eq!(std::fs::read(&path).unwrap().as_slice(), bytes);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 

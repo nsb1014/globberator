@@ -188,7 +188,7 @@ pub(crate) fn floor(src: &Source, _rest: &Scene, posed: &Scene, _clip: Option<&s
         summary["peakParts"] = json!(parts);
     }
     Ok(Measurement { values: r.values, priority: r.deepest, peak: r.peak,
-        summary, units: unit(src).to_owned() })
+        summary, units: unit(src).to_owned(), cover: None })
 }
 
 struct Dsu {
@@ -360,7 +360,7 @@ pub(crate) fn pieces(src: &Source, rest: &Scene, posed: &Scene, _clip: Option<&s
         summary["peakComponent"] = json!(id + 1);
     }
     Ok(Measurement { values:r.values, priority:count as f64, peak,
-        summary, units:"component ID".into() })
+        summary, units:"component ID".into(), cover:None })
 }
 
 #[cfg(test)]

@@ -254,7 +254,7 @@ impl ShowRest {
                 "minimumPrincipalRatio":lo,"maximumPrincipalRatio":hi,"log2Ratio":value
             }))
         });
-        Ok(crate::show::Measurement { values, priority, peak, summary, units:"log2 ratio".into() })
+        Ok(crate::show::Measurement { values, priority, peak, summary, units:"log2 ratio".into(), cover:None })
     }
 }
 

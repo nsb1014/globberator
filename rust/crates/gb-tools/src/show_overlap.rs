@@ -108,6 +108,7 @@ pub(crate) struct Prepared {
     offsets: Vec<usize>,
     pairs: Vec<NamedPair>,
     names: Vec<String>,
+    faces: BTreeMap<String,Vec<usize>>,
     scope: String,
     units: String,
 }
@@ -144,7 +145,7 @@ impl Prepared {
             pair:Pair::new(&mesh,patches[&a].clone(),(a!=b).then(||patches[&b].clone()),None,&|_,_|false),
         }).collect();
         let units=match src { Source::Asset{..}=>"recipe units", Source::Glb{..}=>"m" }.to_owned();
-        Ok(Self{mesh,offsets:flat.offsets,pairs,names,scope,units})
+        Ok(Self{mesh,offsets:flat.offsets,pairs,names,faces:named,scope,units})
     }
 
     fn local(&self,face:usize)->Option<(usize,usize)> {
@@ -209,7 +210,42 @@ impl Prepared {
             "uncertainPairs":doubt_count,"uncertainExamples":uncertain,"largestPairEstimate":estimated_depth,
             "largestSeparateSeatFoldDepth":seat,"touchTolerance":enough,"units":self.units,
             "coverage":"raw sampled inside distances, no rest/intent filter; a corner sample colors its incident same-patch faces. Shared seats and sheet-through pair estimates are separate measurements. A gray triangle has no localized positive sample, not proven clear."});
+        let mut cover=None;
         let (priority,peak_face)=if let Some((i,s))=peak {
+            let names=&self.pairs[i].names;
+            let has=|name:&String,face|self.faces.get(name).is_some_and(|row|row.binary_search(&face).is_ok());
+            // A cover is the *other* measured patch, independent of pair
+            // order. Only omit it when the two witness faces identify
+            // opposite, disjoint patches; never remove source skin on an
+            // ambiguous or self-contact.
+            let opposite=if names[0]==names[1] {None} else {
+                match ([has(&names[0],s.source.face),has(&names[1],s.source.face)],
+                       [has(&names[0],s.target.face),has(&names[1],s.target.face)]) {
+                    ([true,false],[false,true])=>Some((&names[0],&names[1])),
+                    ([false,true],[true,false])=>Some((&names[1],&names[0])),
+                    _=>None
+                }
+            };
+            let mut witness_parts=None;
+            if let Some((source_part,other))=opposite {
+                let source_faces=&self.faces[source_part];
+                let hidden_faces=&self.faces[other];
+                if !source_faces.iter().any(|f|hidden_faces.binary_search(f).is_ok()) {
+                    let mask:Vec<Vec<bool>>=self.offsets.windows(2)
+                        .map(|r|(r[0]..r[1]).map(|f|has(other,f)).collect()).collect();
+                    let count=mask.iter().flatten().filter(|&&hide|hide).count();
+                    if count==hidden_faces.len() && count>0 {
+                        summary["hiddenCover"]=json!({"part":other,"triangles":count});
+                        witness_parts=Some((source_part,other));
+                        cover=Some(mask);
+                    }
+                }
+            }
+            if cover.is_none() {
+                summary["coverNote"]=json!(if names[0]==names[1] {
+                    "self-contact has no separately identified covering patch"
+                } else {"covering-patch identity is ambiguous; no skin omitted"});
+            }
             let source=self.local(s.source.face).unwrap();
             let target=self.local(s.target.face).unwrap();
             let mut parts=self.pairs[i].names.clone();
@@ -222,10 +258,14 @@ impl Prepared {
             summary["peakDepth"]=json!(s.depth);
             summary["peakWitness"]=json!({"source":{"mesh":source.0,"triangle":source.1,"barycentric":s.source.share,"point":s.source_point},
                 "target":{"mesh":target.0,"triangle":target.1,"barycentric":s.target.share,"point":s.target_point},"estimated":s.estimated});
+            if let Some((source_part,other))=witness_parts {
+                summary["peakWitness"]["source"]["part"]=json!(source_part);
+                summary["peakWitness"]["target"]["part"]=json!(other);
+            }
             (s.depth,Some(source))
         } else { summary["peakDepth"]=Value::Null;(0.0,None) };
         let values=self.offsets.windows(2).map(|r|values[r[0]..r[1]].to_vec()).collect();
-        Ok(Measurement{values,priority,peak:peak_face,summary,units:self.units.clone()})
+        Ok(Measurement{values,priority,peak:peak_face,summary,units:self.units.clone(),cover})
     }
 }
 
@@ -263,10 +303,15 @@ mod tests {
         let boundary=f.offsets[1];
         let mesh=Mesh::new(f.positions,f.indices);
         let pair=Pair::new(&mesh,Arc::new(Patch::new(&mesh,&|f|f<boundary)),Some(Arc::new(Patch::new(&mesh,&|f|f>=boundary))),None,&|_,_|false);
-        let prepared=Prepared{mesh,offsets:f.offsets,pairs:vec![NamedPair{names:["moving".into(),"body".into()],pair}],
-            names:vec!["moving".into(),"body".into()],scope:"test".into(),units:"m".into()};
+        let faces=BTreeMap::from([
+            ("moving".to_string(),(0..boundary).collect()),
+            ("body".to_string(),(boundary..f.offsets[2]).collect())
+        ]);
+        let mut prepared=Prepared{mesh,offsets:f.offsets,pairs:vec![NamedPair{names:["moving".into(),"body".into()],pair}],
+            names:vec!["moving".into(),"body".into()],faces,scope:"test".into(),units:"m".into()};
         let clear=prepared.measure(&rest,None,0.).unwrap();
         assert!(clear.values.iter().flatten().all(|c|c.is_none()) && clear.peak.is_none());
+        assert!(clear.cover.is_none());
         let result=prepared.measure(&posed,Some("act"),0.2).unwrap();
         let (mi,face)=result.peak.unwrap();
         assert!((result.values[mi][face].unwrap()-0.1).abs()<1e-5);
@@ -281,5 +326,28 @@ mod tests {
         };
         assert!((len(sub(pos("source"),pos("target")))-result.priority).abs()<1e-5);
         assert!(result.summary["localDepthSamples"].as_u64().unwrap()>0);
+        let target_mesh=witness["target"]["mesh"].as_u64().unwrap() as usize;
+        let target_face=witness["target"]["triangle"].as_u64().unwrap() as usize;
+        assert_ne!(mi,target_mesh);
+        let mask=result.cover.as_ref().expect("disjoint measured other part has a cover mask");
+        assert!(!mask[mi][face] && mask[target_mesh][target_face]);
+        assert!(mask[mi].iter().all(|&x|!x));
+        assert!(mask[target_mesh].iter().all(|&x|x));
+        let actual_names=["moving","body"];
+        assert_eq!(witness["source"]["part"],actual_names[mi]);
+        assert_eq!(witness["target"]["part"],actual_names[target_mesh]);
+        assert_eq!(result.summary["hiddenCover"]["part"],actual_names[target_mesh]);
+        assert_eq!(result.summary["hiddenCover"]["triangles"],mask[target_mesh].len());
+        // Even ambiguity elsewhere in the two groups must not hide any
+        // of the source patch. Preserve the actual measured witness.
+        let source_global=prepared.offsets[mi]+face;
+        let group=prepared.faces.get_mut(actual_names[target_mesh]).unwrap();
+        group.push(source_global);
+        group.sort_unstable();
+        let ambiguous=prepared.measure(&posed,Some("act"),0.2).unwrap();
+        assert!(ambiguous.cover.is_none());
+        assert_eq!(ambiguous.peak,result.peak);
+        assert_eq!(ambiguous.priority,result.priority);
+        assert_eq!(ambiguous.values,result.values);
     }
 }

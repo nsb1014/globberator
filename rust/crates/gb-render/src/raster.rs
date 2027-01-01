@@ -176,7 +176,7 @@ impl ShadowMap {
         for (mi, m) in meshes.iter().enumerate() {
             for (ti, t) in m.indices.chunks_exact(3).enumerate() {
                 let (a, b, c) = (proj[mi][t[0] as usize], proj[mi][t[1] as usize], proj[mi][t[2] as usize]);
-                if !DIAGNOSTIC && signed_area(a, b, c) >= 0.0 { continue; }
+                if signed_area(a, b, c) >= 0.0 { continue; }
                 let (lo, hi) = (a[1].min(b[1]).min(c[1]) - fy, a[1].max(b[1]).max(c[1]) - fy);
                 if hi < 0.0 || lo > rh as f64 { continue; }
                 let b0 = (lo.max(0.0) as usize / band).min(nb - 1);
@@ -485,7 +485,7 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         for (ti, t) in m.indices.chunks_exact(3).enumerate() {
             let (a, b, c) = (sc[t[0] as usize], sc[t[1] as usize], sc[t[2] as usize]);
             if a[2] < cam.near || b[2] < cam.near || c[2] < cam.near { continue; }
-            if signed_area(a, b, c) >= 0.0 { continue; }
+            if !DIAGNOSTIC && signed_area(a, b, c) >= 0.0 { continue; }
             let (lo, hi) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
             if hi < 0.0 || lo > h as f64 { continue; }
             if a[0].max(b[0]).max(c[0]) < 0.0 || a[0].min(b[0]).min(c[0]) > w as f64 { continue; }

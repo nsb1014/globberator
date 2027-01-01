@@ -14,6 +14,13 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
     result
 }
 
+/// Only file integrity and explicitly requested readable clips determine the
+/// diagnostic command's failure. Valid files unsupported by the renderer are
+/// distinct from malformed files.
+fn validation_failed(report: &serde_json::Value) -> bool {
+    report["valid"] != true || report["requiredClipsReadable"] != true
+}
+
 /// What `help` and `find` print, and `--help` after any command. It opens no file.
 fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
     use gb_tools::{actions, cmd::Args};
@@ -68,9 +75,11 @@ fn main() {
     }
     match gb_tools::cmd::dispatch(&argv) {
         Ok(v) => {
+            let invalid = argv[0] == "validate" && validation_failed(&v);
             if argv[0]=="check" && v["report"].is_string() && v["findings"].is_null() {
                 stdout_line(gb_tools::jsfmt::normalize(v).to_string());
             } else { stdout_line(gb_tools::jsfmt::pretty(&v)); }
+            if invalid { std::process::exit(1); }
         },
         Err(e) => {
             eprintln!("{}", error_json(&e));

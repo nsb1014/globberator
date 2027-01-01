@@ -285,12 +285,32 @@ mod tests {
         let expected=vec!["missing".into()];
         let result=validate_file(&path,&expected).unwrap();
         assert_eq!(result["validation"]["errors"],0,"{result}");
+        assert_eq!(result["valid"],true,"{result}");
+        assert_eq!(result["requiredClipsReadable"],false,"{result}");
         assert_eq!(result["missingRequiredClips"],json!(["missing"]));
         assert_eq!(result["readCompatibility"]["status"],"supported","{result}");
         assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        let no_required = validate_file(&path,&[]).unwrap();
+        assert_eq!(no_required["valid"],true,"{no_required}");
+        assert_eq!(no_required["requiredClipsReadable"],true,"{no_required}");
+        let mut nonfinite = triangle();
+        nonfinite.meshes[0].normals[0] = f32::NAN;
+        let bad_glb = nonfinite.to_glb().unwrap();
+        std::fs::write(&path,&bad_glb).unwrap();
+        let bad_data = validate_file(&path,&[]).unwrap();
+        assert_eq!(bad_data["valid"],false,"{bad_data}");
+        assert!(bad_data["validation"]["errors"].as_u64().unwrap()>0,"{bad_data}");
+        assert!(bad_data["validation"]["messages"].as_array().unwrap().iter()
+            .any(|m|m.as_str().is_some_and(|m|m.contains("nonfinite value"))),"{bad_data}");
+        assert_eq!(bad_data["readCompatibility"]["status"],"not assessed");
+        assert_eq!(std::fs::read(&path).unwrap(),bad_glb);
         std::fs::write(&path,b"not a glb").unwrap();
         let bad=validate_file(&path,&expected).unwrap();
         assert!(bad["validation"]["errors"].as_u64().unwrap()>0,"{bad}");
+        assert_eq!(bad["valid"],false,"{bad}");
+        assert_eq!(bad["requiredClipsReadable"],false,"{bad}");
+        assert_eq!(bad["validation"]["validator"],"structural only (Khronos not run: invalid GLB container)");
+        assert_eq!(bad["validation"]["messages"],json!(["GLB header: not a GLB file"]));
         assert_eq!(bad["readCompatibility"]["status"],"not assessed");
         assert_eq!(bad["unmeasuredRequiredClips"],json!(["missing"]));
         assert!(ensure_valid(&bad["validation"]).is_err());
@@ -473,12 +493,16 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
     let glb = match Glb::parse(&bytes) {
         Ok(glb) => glb,
         Err(e) => {
-            let validation = validation_report(&bytes,&name,vec![e.to_string()]);
-            return Ok(json!({"glb":path.display().to_string(),"validation":validation,
+            // The Rust container reader already has the precise error.
+            // Calling Node/Khronos on non-GLB bytes only adds a crash trace.
+            let validation = json!({"validator":"structural only (Khronos not run: invalid GLB container)",
+                "errors":1,"warnings":0,"infos":0,"messages":[e.to_string()]});
+            return Ok(json!({"glb":path.display().to_string(),"valid":false,"validation":validation,
                 "readCompatibility":{"status":"not assessed","reason":"invalid GLB container"},
-                "expectedClips":expected,"missingRequiredClips":[],"unplayableRequiredClips":[],
+                "expectedClips":expected,"requiredClipsReadable":expected.is_empty(),
+                "missingRequiredClips":[],"unplayableRequiredClips":[],
                 "readableRequiredClips":[],"unmeasuredRequiredClips":expected,
-                "unmeasuredAccessors":[],"coverage":scope}));
+                "unmeasuredAccessors":[],"coverage":"GLB container only; native reader and Khronos not run because the container is invalid."}));
         }
     };
     let (mut issues, mut unmeasured) = structural_glb(&glb,true);
@@ -505,8 +529,10 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
             (compatibility,readable,vec![])
         } else { (compatibility,vec![],readable) }
     };
-    Ok(json!({"glb":path.display().to_string(),"validation":validation,
-        "readCompatibility":compatibility,"expectedClips":expected,"missingRequiredClips":missing,
+    let valid = validation["errors"].as_u64() == Some(0);
+    let required_readable = missing.is_empty() && unplayable.is_empty() && unmeasured_clips.is_empty();
+    Ok(json!({"glb":path.display().to_string(),"valid":valid,"validation":validation,
+        "readCompatibility":compatibility,"expectedClips":expected,"requiredClipsReadable":required_readable,"missingRequiredClips":missing,
         "unplayableRequiredClips":unplayable,"readableRequiredClips":measured,
         "unmeasuredRequiredClips":unmeasured_clips,
         "unmeasuredAccessors":unmeasured,"coverage":scope}))

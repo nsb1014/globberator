@@ -64,9 +64,9 @@ fn owners(asset: &Asset, carried: &[Option<usize>]) -> Vec<Option<usize>> {
 
 /// The same per-face object partition used by the exporter. Review keeps
 /// explicitly separate objects distinct when welding positional seams.
-fn face_owners(indices: &[u32], region: &[u32], owner: &[Option<usize>]) -> Vec<Option<usize>> {
+fn face_owners<R: Copy + Into<u32>>(indices: &[u32], region: &[R], owner: &[Option<usize>]) -> Vec<Option<usize>> {
     indices.chunks_exact(3).map(|t| {
-        let [a, b, c] = [0, 1, 2].map(|k| owner[region[t[k] as usize] as usize]);
+        let [a, b, c] = [0, 1, 2].map(|k| owner[region[t[k] as usize].into() as usize]);
         if b == c { b } else { a }
     }).collect()
 }

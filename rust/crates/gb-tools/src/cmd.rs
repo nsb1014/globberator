@@ -78,7 +78,7 @@ pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::S
     if command == "try" {
         need(a.get("paths").is_none() && a.get("hold-still").is_none(), "--show cannot be combined with --paths or --hold-still")?;
         need(!a.flag("compare") && a.get("against").is_none() && !a.flag("clock"),
-            "--show does not compare versions; use the same explicit --time in separate views")?;
+            "--show cannot be combined with --compare, --against or --clock; use the same explicit --time in separate views")?;
     } else if command == "render" {
         need(a.get("bone").is_none() && !a.flag("wire"), "--show is a distinct view mode; omit --bone and --wire")?;
         need(a.get("glb").is_none() || a.pos.is_empty(), "--show takes a recipe or --glb, not both")?;

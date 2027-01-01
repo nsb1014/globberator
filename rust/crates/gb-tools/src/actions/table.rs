@@ -13,9 +13,9 @@ const SPEC: Arg = opt("spec", "FILE.json", "what to do, as JSON. The fields are 
 const OUT: Arg = opt("out", "DIR", "folder to write to").need();
 
 const SHOW: &[Arg] = &[
-    opt("show", "stretch|overlap|floor|pieces", "color actual measured skin by the selected property; with a clip, find the worst sampled pose unless --time is supplied"),
-    num("time", "SECONDS", "with show and clip: measure this time in the clip"),
-    opt("between", "A,B", "with --show overlap: restrict measurement to these two named parts"),
+    opt("show", "stretch|overlap|floor|pieces", "color a metric; choose the worst sampled clip pose"),
+    num("time", "SECONDS", "with show: exact clip seconds"),
+    opt("between", "A,B", "overlap only: two named parts"),
 ];
 
 /// What a build takes, and so what `check` and `keep` take as well.
@@ -65,8 +65,8 @@ pub const ACTIONS: &[Action] = &[
             way("describe --motion RECIPE", "See the authored rig: clips, joints, limbs and contact points", "available joint axes range limits limb supports animation")], ..NONE },
 
     // Looking.
-    Action { name: "try", writes: Files, does: "Draw a recipe or edit; optionally color a selected measured property", kind: Look, reads: "a recipe, and an edit if you have one", gives: "a numbered recipe and a sheet of pictures", time: "seconds; selected clip measurements may take longer",
-        limits: "Coarse clay unless --fine; diagnostic overlays are opt-in via --show",
+    Action { name: "try", writes: Files, does: "Draw a recipe or edit", kind: Look, reads: "a recipe, and an edit if you have one", gives: "a numbered recipe and a sheet of pictures", time: "seconds; selected clip measurements may take longer",
+        limits: "Coarse clay unless --fine; overlays opt-in",
         args: &[&[RECIPE, pos("ops", "OPS.json", "optional edit JSON (see globberator help apply); omit to draw the recipe"), flag("compare", "also draw the version before the edit, above it"), opt("against", "RECIPE", "another recipe to draw above it"), opt("views", "VIEW,VIEW,...", "views to draw (default side,three_quarter); part:UID and joint:BONE look closely at one thing"),
             opt("clip", "NAME", "draw this clip in place of the rest pose"), opt("paths", "NAME,...", "with clip: the whole clip in one picture, with the path of each limb, part or bone over ghosts. NAME:top, :side or :front follows a marker held off the point, which shows a turn"),
             opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths)"), flag("fine", "full clay in place of coarse"), VOXEL,
@@ -79,7 +79,7 @@ pub const ACTIONS: &[Action] = &[
             way("try RECIPE --watch", "Redraw each time you save", "live automatic reload watch file").takes("stays open"),
             way("try RECIPE --show stretch", "Color actual skin by directional deformation", "preview show stretch compression directional strain color triangles"),
             way("try RECIPE --show overlap", "Color selected overlap depth", "preview show contact overlap depth visual evidence"),
-            way("try RECIPE --show floor", "Color skin below the floor plane", "preview show floor penetration depth"),
+            way("try RECIPE --show floor", "Color skin below the reference plane", "preview show below ground plane penetration depth"),
             way("try RECIPE --show pieces", "Color disconnected mesh components", "preview show disconnected components separate color")], ..NONE },
     Action { name: "render", writes: Files, does: "Draw a recipe or a GLB from several sides; optionally color a selected measured property", kind: Look, reads: "a recipe or a GLB", gives: "pictures and a contact sheet", time: "seconds; selected clip measurements may take longer",
         args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe","RECIPE","explicit scene reference for GLB clip review"), index("lod", "N", "detail level of the GLB"), OUT, opt("views", "VIEW,VIEW,...", "side, front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), opt("clip", "NAME", "draw frames of this clip"), num("frames", "N", "frames of the clip"),
@@ -90,7 +90,7 @@ pub const ACTIONS: &[Action] = &[
             way("render --glb FILE.glb --lod 2 --wire --out DIR", "See the triangles of a detail level", "wireframe topology polygons lod low poly mesh"),
             way("render --glb FILE.glb --show stretch --out DIR", "Color exported skin by directional deformation", "visual evidence directional strain stretch compression ratio color faces"),
             way("render --glb FILE.glb --show overlap --between A,B --out DIR", "Color measured overlap depth", "visual evidence selected pair overlap depth"),
-            way("render --glb FILE.glb --show floor --out DIR", "Color skin below the floor plane", "visual evidence floor penetration depth"),
+            way("render --glb FILE.glb --show floor --out DIR", "Color skin below the reference plane", "visual evidence below ground plane penetration depth"),
             way("render --glb FILE.glb --show pieces --out DIR", "Color disconnected mesh components", "visual evidence disconnected components separate color")], ..NONE },
     Action { name: "lod review", writes: Files, does: "Compare actual exported LODs in identical orthographic frames", kind: Look, reads: "a GLB", gives: "matched pictures, silhouette loss and actual triangle, vertex and region counts", time: "seconds",
         limits: "No rebuild or quality score; absent an explicit reference GLB the baseline is LOD0, not dense. Does not measure 3D correspondence.",
@@ -350,7 +350,7 @@ pub const ACTIONS: &[Action] = &[
             way("build RECIPE --lods 39000 --texture 2048 --out DIR", "Export one textured detail level, for a game or for Blender", "textured editable single mesh blender handoff uv one tier single lod import game export texture"),
             way("build RECIPE --texture 4096 --texture-padding 4 --out DIR", "Export with specified texture size and UV padding", "uv atlas padding gutter packing cannot pack blurry texture tiny islands charts sharper texels bleed Try a tighter UV margin if fine markings are blurry; compare distant seams")], ..NONE },
     Action { name: "validate", does: "Inspect the file integrity and playback compatibility of an existing GLB", kind: Measure, reads: "a GLB", gives: "structural errors and warnings, reader compatibility and explicitly requested clip availability", time: "seconds",
-        limits: "Read-only; build and keep validate file integrity automatically. Structural validity is distinct from drawing compatibility and artistic quality.",
+        limits: "Read-only; build and keep validate file integrity automatically. Structural validity is distinct from drawing compatibility and artistic quality; invalid files or unreadable required clips return a failure status with the report.",
         args: &[&[opt("glb", "FILE", "existing exported GLB").need(), opt("clips", "NAMES", "require these comma-separated named clips to exist and be playable")]],
         ways: &[way("validate --glb FILE.glb", "Inspect file-format errors and reader compatibility", "integrity corrupt glb malformed index weights accessor incompatible file format read validation"),
             way("validate --glb FILE.glb --clips NAMES", "Inspect required named clip availability", "missing animation unavailable playback clip file validity")], ..NONE },

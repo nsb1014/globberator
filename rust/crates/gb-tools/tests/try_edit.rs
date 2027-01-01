@@ -110,7 +110,8 @@ fn tries_are_numbered_reopened_and_leave_the_recipe_alone() {
     let before = std::fs::read(&r).unwrap();
     let (r, ops) = (r.to_str().unwrap(), ops.to_str().unwrap());
     let first = run(&["try", r, ops, "--compare", "--views", "side,part:bump", "--voxel", "0.02", "--size", "240x160"]);
-    assert_eq!((first["try"].as_u64(), first["checked"].as_bool()), (Some(1), Some(false)));
+    assert_eq!(first["try"].as_u64(), Some(1));
+    assert!(first.get("checked").is_none());
     assert!(first["changedPixels"]["side"].as_f64().unwrap() > 0.0);
     let saved = first["recipe"].as_str().unwrap();
     assert_eq!(folder(Path::new(saved)), d.join("tries"));
@@ -220,10 +221,7 @@ fn a_traveling_clip_fits_each_drawn_pose_in_one_camera() {
             let (l, h) = src.scene(*c, *t, None).unwrap().bounds();
             for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
         }
-        let pad = scale(sub(hi, lo), 0.06);
         let aspect = a.width as f64 / a.height as f64;
-        let lo = sub(lo, pad);
-        let hi = add(hi, pad);
         let mut cam = gb_render::camera_for("side", lo, hi, None, None, aspect);
         let dir = norm(sub(cam.eye, cam.target));
         let fill = (1.0 - 48.0 / a.height as f64).clamp(0.05, 0.92);
@@ -291,4 +289,33 @@ fn try_rejects_unknown_view_names_instead_of_drawing_another_view() {
     }
     let a = TryArgs { views: vec!["joint:chest".into(), "low_side".into()], ..args(None) };
     Bench::default().draw(None, &r, &a, false).unwrap();
+}
+
+#[test]
+fn ordinary_try_material_color_is_opt_out_and_never_mutates_cached_clay() {
+    let base = recipe(10.0);
+    let mut painted = base.clone();
+    painted["material"] = json!({"accent":{"color":[1,0,0]}});
+    let mut a = args(Some("nod"));
+    a.frames = 2;
+    let mut bench = Bench::default();
+    let bare = bench.draw(None, &base, &a, false).unwrap();
+    assert!(bare.report.get("previewColor").is_none() && bare.report.get("checked").is_none());
+    a.clay = true;
+    let bare_clay = bench.draw(None, &base, &a, false).unwrap();
+    assert_eq!(bare.sheet.px, bare_clay.sheet.px);
+    a.clay = false;
+    let colored = bench.draw(None, &painted, &a, false).unwrap();
+    assert!(colored.report["previewColor"].as_str().unwrap().contains("fine tiled"));
+    assert!(colored.report.get("checked").is_none());
+    let red = |p: &[u8;3]| p[0] > p[1].saturating_add(45) && p[0] > p[2].saturating_add(45);
+    assert!(colored.sheet.px.iter().filter(|p|red(p)).count() > 100);
+    a.clay = true;
+    let clay = bench.draw(None, &painted, &a, false).unwrap();
+    assert_eq!(clay.report["reusedCreature"], true);
+    assert!(clay.report.get("previewColor").is_none());
+    assert_eq!(clay.sheet.px, bare.sheet.px, "preview color leaked into cached asset");
+    a.clay = false;
+    let again = bench.draw(None, &painted, &a, false).unwrap();
+    assert_eq!(again.sheet.px, colored.sheet.px);
 }

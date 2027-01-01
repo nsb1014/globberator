@@ -13,3 +13,6 @@ gb-tools.workspace = true
 gb-core.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+gb-render.workspace = true

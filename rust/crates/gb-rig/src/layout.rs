@@ -428,8 +428,8 @@ fn preflight_authored_triangles(recipe:&Recipe, limit:usize) -> Result<()> {
             };
             let path=format!("{path}/{i}");
             total=n.checked_mul(sides).and_then(|n|total.checked_add(n))
-                .ok_or_else(||anyhow!("{path}: estimated authored mesh/plate triangles exceed integer range; limit {limit}"))?;
-            ensure!(total<=limit,"{path}: estimated {total} authored mesh/plate triangles; limit {limit}");
+                .ok_or_else(||anyhow!("{path}: estimated authored mesh/plate triangles exceed integer range; limit {limit}; use fewer mesh triangles, lower plate segments, or lower row.count"))?;
+            ensure!(total<=limit,"{path}: estimated {total} authored mesh/plate triangles; limit {limit}; use fewer mesh triangles, lower plate segments, or lower row.count");
         }
         Ok(())
     };
@@ -1282,6 +1282,6 @@ mod expanded_triangle_budget_tests {
         let exact_upper=one*6;
         assert!(preflight_authored_triangles(&expanded,exact_upper).is_ok());
         let error=preflight_authored_triangles(&expanded,exact_upper-1).unwrap_err().to_string();
-        assert!(error.contains("/parts/2/params/shapes/0") && error.contains(&format!("estimated {exact_upper}")), "{error}");
+        assert!(error.contains("/parts/2/params/shapes/0") && error.contains(&format!("estimated {exact_upper}")) && error.contains("lower plate segments"), "{error}");
     }
 }

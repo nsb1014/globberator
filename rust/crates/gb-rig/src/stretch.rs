@@ -97,6 +97,34 @@ pub fn thickness_weight(by:f64,volume:f64,w:f64)->f64 {
     if full==0. {w} else {(f(w)/full).clamp(0.,1.)}
 }
 
+/// Volume the stretched skin has at `w` of the authored weight, over its rest
+/// volume, read off the finished surface. The body it joins is left out: what
+/// is stretched is what the length change alone adds, over how much longer it is.
+pub fn volume_ratio(asset:&Asset,name:&str,w:f64)->Option<f64> {
+    let i=asset.layout.shapes.iter().position(|s|s.name==name)?;
+    let s=asset.layout.shapes[i].stretch.as_ref()?;
+    let radial=asset.shapes.iter().find(|t|t.name==thickness_name(name));
+    let split=pull_components(&asset.bones,s).ok()?;
+    let mut carried=vec![([0.;3],[0.;3]);asset.bones.len()];
+    for b in 0..asset.bones.len(){
+        let own=split.iter().find(|p|p.0==b).map_or(([0.;3],[0.;3]),|p|(p.1,p.2));
+        let up=asset.bones[b].parent.map_or(([0.;3],[0.;3]),|p|carried[p]);
+        carried[b]=(add(own.0,up.0),add(own.1,up.1));
+    }
+    let volume=|long:f64,thick:f64|->f64 {
+        let at:Vec<V3>=(0..asset.vertex_count()).map(|v|{
+            let mut p=[0,1,2].map(|k|(asset.positions[3*v+k]-asset.positions[k]) as f64+long*asset.shapes[i].moves[v][k] as f64
+                +radial.map_or(0.,|r|thick*r.moves[v][k] as f64));
+            for k in 0..4 {let (l,r)=carried[asset.skin_index[4*v+k] as usize];
+                p=add(p,scale(add(scale(l,long),scale(r,thick)),asset.skin_weight[4*v+k] as f64));}
+            p}).collect();
+        asset.indices.chunks_exact(3).map(|f|dot(at[f[0] as usize],cross(at[f[1] as usize],at[f[2] as usize]))/6.).sum()
+    };
+    let rest=volume(0.,0.);
+    let held=(volume(1.,0.)-rest)/(s.by-1.);
+    (held>0.).then(||1.+(volume(w,thickness_weight(s.by,s.volume,w))-rest)/held)
+}
+
 /// How much longer, and how much thicker, each stretched bone's skin gets at
 /// full strength, as shares of what it was.
 pub fn gains(bones: &[Bone], s: &Stretch) -> Vec<(usize, [f64; 2])> {

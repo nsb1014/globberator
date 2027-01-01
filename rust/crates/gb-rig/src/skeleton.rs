@@ -290,20 +290,16 @@ fn expansion_count(authored: &[Authored<'_>], limit: usize, depth_limit: usize) 
         let a = &authored[k];
         visited[k] = true;
         let path = format!("/skeleton/joints/{}",a.index);
-        anyhow::ensure!(depth <= depth_limit, "{path}/parent: estimated authored tree depth {depth}; limit {depth_limit}");
-        if a.mirror && by_id.contains_key(a.parent.as_str()) {
-            return Err(err("rig.invalidMirror", &a.id, format!("{path}/mirror"),
-                "only the top joint of a tree can mirror it".into(), "Set mirror on the joint whose parent is a generated bone, or make this branch its own tree"));
-        }
+        anyhow::ensure!(depth <= depth_limit, "{path}/parent: estimated authored tree depth {depth}; limit {depth_limit}; reduce skeleton.joints parent-chain depth");
         // Every parent's repetition includes each child subtree, and a
         // root mirror duplicates every node/marker, not just that root.
         let copies = parent_copies.checked_mul(a.repeat.map_or(1, |r|r.0))
             .and_then(|n| n.checked_mul(if a.mirror { 2 } else { 1 }))
-            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}"))?;
+            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
         let contacts = a.raw["contacts"].as_object().map_or(0, |c|c.len());
         total = contacts.checked_add(1).and_then(|n|n.checked_mul(copies)).and_then(|n|total.checked_add(n))
-            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}"))?;
-        anyhow::ensure!(total <= limit, "{path}/repeat: estimated {total} expanded joints and contact markers; limit {limit}");
+            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
+        anyhow::ensure!(total <= limit, "{path}/repeat: estimated {total} expanded joints and contact markers; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count");
         // The checked total includes every joint; this sum cannot exceed it.
         joints += copies;
         for &c in &children[k] {
@@ -560,7 +556,7 @@ mod tests {
             "id":format!("j{i}"), "parent":if i==0 {"root".into()} else {format!("j{}",i-1)}, "repeat":{"count":64}
         })).collect::<Vec<_>>()}}));
         let error=preflight(&huge).unwrap_err().to_string();
-        assert!(error.contains("estimated 4160") && error.contains("limit 4096"),"{error}");
+        assert!(error.contains("estimated 4160") && error.contains("limit 4096") && error.contains("lower repeat.count"),"{error}");
         assert!(expansion_count(&authored,80,1).unwrap_err().to_string().contains("estimated authored tree depth 2; limit 1"));
         assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS).is_ok());
         assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS+1).is_err());

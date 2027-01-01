@@ -81,7 +81,7 @@ fn volume(g:&GlbAsset,lod:usize,name:&str,clip:Option<&str>,time:f64)->f64{
     let posed=g.render_scene(lod,clip,time,false).unwrap();
     let parts=g.review_mesh_parts(lod).unwrap();
     let j=&g.glb.json;
-    let id=j["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap().iter().position(|v|v==name).unwrap() as f64;
+    let id=(name!="*").then(||j["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap().iter().position(|v|v==name).unwrap() as f64);
     let mut weld=BTreeMap::<[i64;3],usize>::new();
     let mut edges=BTreeMap::<(usize,usize),(usize,i32)>::new();
     let mut sum=0.;let mut origin=None;let mut faces=0;
@@ -95,7 +95,7 @@ fn volume(g:&GlbAsset,lod:usize,name:&str,clip:Option<&str>,time:f64)->f64{
         let at=|positions:&[f32],v:u32|[0,1,2].map(|k|positions[3*v as usize+k] as f64);
         assert_eq!(own.len()*3,a.positions.len());
         for t in a.indices.chunks_exact(3){
-            if !t.iter().all(|&v|own[v as usize]==id){continue;}
+            if id.is_some_and(|id|!t.iter().all(|&v|own[v as usize]==id)){continue;}
             let v=[t[0],t[1],t[2]];
             let p=v.map(|v|at(&b.positions,v));
             let o=*origin.get_or_insert(p[0]);
@@ -172,5 +172,91 @@ fn attached_branch_keeps_its_closed_volume_when_its_host_stretches(){
                 assert!((ratio-1.).abs()<0.10,"{side} LOD{lod} t={t}: {ratio}");
             }
         }
+    }
+}
+
+
+/// Query the actual CLI replies, not a direct call to the estimator. The
+/// exported dense file is a normal GLB with posed skin; the earlier tests
+/// independently cover differences among decimated LODs.
+fn reported_export(r:&Value,tag:&str,show_try:bool)->(GlbAsset,Value){
+    let d=common::scratch(tag);
+    let src=d.join("recipe.json");common::write_json(&src,r);
+    let build=common::cli(&["build",src.to_str().unwrap(),"--dense","--out",d.join("build").to_str().unwrap()]).unwrap();
+    let rows=build["stretchVolumes"].as_array().expect("build reply must contain stretchVolumes");
+    assert_eq!(rows.len(),1,"{build}");
+    let row=rows[0].clone();
+    assert_eq!(row["shape"],r["shapes"].as_object().unwrap().keys().next().unwrap().as_str());
+    assert_eq!(row["source"],"assembledMeshAffectedVolumeEstimate");
+    assert_eq!(row["clips"],json!(["act"]));
+    if show_try{
+        let preview=common::cli(&["try",src.to_str().unwrap(),"--clip","act","--fine","--frames","2","--views","side","--size","160x120","--out",d.join("try").to_str().unwrap()]).unwrap();
+        let p=&preview["stretchVolumes"][0];
+        assert_eq!(p["shape"],row["shape"]);assert_eq!(p["source"],row["source"]);assert_eq!(p["clips"],row["clips"]);
+        for key in ["halfRatio","fullRatio"]{
+            assert!((p[key].as_f64().unwrap()-row[key].as_f64().unwrap()).abs()<0.06,"{p} {row}");
+        }
+    }
+    let glb=GlbAsset::load(&std::fs::read(build["glb"].as_str().unwrap()).unwrap()).unwrap();
+    std::fs::remove_dir_all(d).unwrap();
+    (glb,row)
+}
+
+fn report_recipe(mut r:Value,bones:Vec<String>,by:f64,v:f64)->Value{
+    r["shapes"]=json!({"measure":{"stretch":{"bones":bones,"by":by,"volume":v}}});
+    r["motion"]=json!({"fps":30,"include":["act"],"clips":{"act":{"from":"rest","length":2,"loop":false,"ground":false,
+        "tracks":{"shape:measure":[[0,0],[0.5,0.5],[1,1],[1.5,0.5],[2,0]]}}}});
+    r["expectations"]["clips"]=json!(["act"]);
+    let rest=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    for (b,by) in gb_rig::stretch::pulls(&rest.bones,rest.layout.shapes[0].stretch.as_ref().unwrap()).unwrap(){
+        let n=2.*len(by)+0.01;
+        common::intent(&mut r,&rest.bones[b].name,json!({"translation":[[-n,n],[-n,n],[-n,n]]}));
+    }
+    r
+}
+
+#[test]
+fn replies_measure_a_separate_closed_stretched_part(){
+    let r=report_recipe(recipe(false),["nose","nose_1","nose_2","nose_3"].map(str::to_owned).to_vec(),0.4,1.);
+    let (g,row)=reported_export(&r,"stretch-volume-report-separate",true);
+    let rest=volume(&g,0,"nose",None,0.);
+    assert_eq!(row["volume"],1.0); assert_eq!(row["by"],0.4);
+    for (t,key) in [(0.5,"halfRatio"),(1.,"fullRatio")] {
+        let actual=volume(&g,0,"nose",Some("act"),t)/rest;
+        let estimated=row[key].as_f64().unwrap();
+        println!("separate {key}: reported {estimated:.4}, actual closed exported part {actual:.4}");
+        assert!((estimated-actual).abs()<=0.06,"{row}: {actual}");
+    }
+}
+
+#[path="common/bodies.rs"]
+mod bodies;
+#[test]
+fn replies_measure_stretch_joined_to_a_closed_body(){
+    // A tail fused into the trunk. A triangle cut at its region boundary
+    // would not be watertight. Instead measure the entire closed exported
+    // surface, and derive the affected rest volume from a second exported
+    // axial-only stretch. This removes the unstretched trunk contribution,
+    // using actual vertices rather than the production estimator.
+    let mut r=bodies::walker("joined tail volume regression");
+    r["parts"]=json!([]);
+    r["limbs"].as_array_mut().unwrap().retain(|p|p["uid"]=="tail");
+    r["motion"]=json!({"include":["act"],"clips":{"act":{"from":"rest","length":2,"loop":false,"ground":false,"tracks":{}}}});
+    r["expectations"]["clips"]=json!(["act"]);
+    let rest=gb_rig::assemble(&Recipe::from_value(r.clone()).unwrap(),&Default::default()).unwrap();
+    let bones:Vec<_>=rest.bones.iter().filter(|b|b.name.starts_with("tail")&&!b.leaf).map(|b|b.name.clone()).collect();
+    assert!(!bones.is_empty());
+    let (g,row)=reported_export(&report_recipe(r.clone(),bones.clone(),2.,1.),"stretch-volume-report-joined",true);
+    let (axial,_)=reported_export(&report_recipe(r,bones,2.,0.),"stretch-volume-report-joined-axial",false);
+    let rest=volume(&g,0,"*",None,0.);
+    let axial_rest=volume(&axial,0,"*",None,0.);
+    assert!((rest-axial_rest).abs()/rest<1e-6,"unequal exported bind geometry");
+    let affected=volume(&axial,0,"*",Some("act"),1.)-axial_rest;
+    assert!(affected>0.&&affected<rest,"actual affected volume {affected}; whole rest {rest}");
+    for (t,key) in [(0.5,"halfRatio"),(1.,"fullRatio")]{
+        let actual=1.+(volume(&g,0,"*",Some("act"),t)-rest)/affected;
+        let estimated=row[key].as_f64().unwrap();
+        println!("joined {key}: reported {estimated:.4}, actual equivalent affected exported volume {actual:.4}");
+        assert!((estimated-actual).abs()<=0.06,"{row}: {actual}");
     }
 }

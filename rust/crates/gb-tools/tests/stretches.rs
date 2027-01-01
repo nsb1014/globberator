@@ -114,7 +114,7 @@ fn it_grows_longer_and_thinner_and_scales_no_bone() {
 
 #[test]
 fn one_authored_weight_bakes_nonlinear_thickness_on_each_exported_lod() {
-    for (by,volume) in [(2.0f64,1.0f64),(0.4,1.),(2.,0.5),(2.,0.)] {
+    for (by,volume) in [(2.0f64,1.0f64),(0.4,1.),(2.,0.5),(2.,2.),(2.,0.)] {
         let mut r=recipe(json!({"long":{"stretch":{"bones":nose(),"by":by,"volume":volume}}}), turn_on("long"));
         r["motion"]["fps"]=json!(32);
         let b=build(r).unwrap();
@@ -195,7 +195,7 @@ fn mistakes_are_named() {
         ("by is how many times as long", of(json!({"stretch": {"bones": nose(), "by": 1}}))),
         ("by is how many times as long", of(json!({"stretch": {"bones": nose(), "by": 9}}))),
         ("bones is a list of bone names", of(json!({"stretch": {"bones": "nose", "by": 1.5}}))),
-        ("volume is how much of it to keep", of(json!({"stretch": {"bones": nose(), "by": 1.5, "volume": 2}}))),
+        ("volume is how much to thin or thicken it", of(json!({"stretch": {"bones": nose(), "by": 1.5, "volume": 2.1}}))),
         ("needs ops or a stretch", of(json!({"ops": []}))),
     ] {
         let e = format!("{:#}", build(r).err().unwrap_or_else(|| panic!("{want}: built")));

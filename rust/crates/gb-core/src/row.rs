@@ -48,7 +48,13 @@ pub const MAX_AUTHORED_MESH_TRIANGLES: usize = 2_000_000;
 const MAX_EXPANDED_MESH_TEXT_BYTES: usize = 256 * 1024 * 1024;
 
 fn resource_limit(path: &str, count: usize, limit: usize, what: &str) -> anyhow::Error {
-    anyhow::anyhow!("{path}: estimated {count} {what}; limit {limit}")
+    let fix = match what {
+        "expanded instances" => "use fewer parts/limbs or lower row.count (mirrored copies also count)",
+        "authored mesh triangles" => "use fewer mesh triangles in shapes[].mesh.triangles or lower row.count",
+        "expanded mesh payload bytes" => "use smaller shapes[].mesh.vertices/triangles payloads or lower row.count",
+        _ => "reduce the estimated input size",
+    };
+    anyhow::anyhow!("{path}: estimated {count} {what}; limit {limit}; {fix}")
 }
 
 // Count only. No cloning or generating shapes, and no interpolation of row
@@ -372,7 +378,7 @@ mod tests {
         })).collect::<Vec<_>>()}));
         let many = make(100);
         let error = many.expanded().unwrap_err().to_string();
-        assert!(error.contains("/parts/40") && error.contains("8200") && error.contains("8192"), "{error}");
+        assert!(error.contains("/parts/40") && error.contains("8200") && error.contains("8192") && error.contains("lower row.count"), "{error}");
         assert_eq!(preflight(&make(2),400,100,100).unwrap().0,400);
         assert!(preflight(&make(2),399,100,100).is_err());
         let pair = Recipe(json!({"parts":[{"uid":"row","mirror":true,"row":{"count":64}}]}));
@@ -385,7 +391,7 @@ mod tests {
         let r = Recipe(json!({"parts":[{"uid":"row","mirror":false,"row":{"count":3},
             "params":{"shapes":[{"type":"mesh","mesh":{"triangles":"AAAAAAAAAAAAAAAA","vertices":"AAAAAAAAAAAAAAAA"}}]}}]}));
         assert_eq!(preflight(&r,3,3,96).unwrap(),(3,3));
-        assert!(preflight(&r,3,2,96).unwrap_err().to_string().contains("estimated 3 authored mesh triangles; limit 2"));
+        assert!(preflight(&r,3,2,96).unwrap_err().to_string().contains("estimated 3 authored mesh triangles; limit 2; use fewer mesh triangles"));
         assert!(preflight(&r,3,3,95).unwrap_err().to_string().contains("estimated 96 expanded mesh payload bytes; limit 95"));
     }
 

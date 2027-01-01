@@ -149,7 +149,7 @@ pub struct Posed {
     pub n: Vec<f32>,
     all: OnceLock<Bvh>,
     wraps: OnceLock<Winding>,
-    crossed: OnceLock<Vec<(u32, u32)>>,
+    crossed: OnceLock<HashMap<u32, Vec<u32>>>,
     /// The tree of each part and the box around it, by the part's key.
     trees: Mutex<HashMap<u64, Arc<Bvh>>>,
     boxes: Mutex<HashMap<u64, (V3, V3)>>,
@@ -172,7 +172,9 @@ impl Posed {
                 let own = mesh.own(f as u32);
                 if !mesh.own(g as u32).iter().any(|v| own.contains(v)) && cuts(&tree.corners(f), &tree.corners(g)) { out.push((f as u32, g as u32)); }
             });
-            out
+            let mut by: HashMap<u32, Vec<u32>> = HashMap::new();
+            for (f, g) in out { by.entry(f).or_default().push(g); by.entry(g).or_default().push(f); }
+            by
         });
     }
 
@@ -260,6 +262,11 @@ impl Patch {
     fn face_at(&self, mesh: &Mesh, v: u32) -> u32 { *mesh.around[v as usize].iter().find(|f| self.has(**f)).unwrap() }
 
     fn has(&self, f: u32) -> bool { self.faces.binary_search(&f).is_ok() }
+    // A shared face belongs to the second side, exactly as in the original
+    // whole-mesh sides mask. A local tree alone cannot distinguish that case.
+    fn closest_side(&self, tree: &Bvh, sides: &[u8], side: u8, q: V3) -> Option<gb_core::bvh::Hit> {
+        tree.closest(q, f64::INFINITY, |f, _| sides[self.faces[f] as usize] == side)
+    }
     fn review_area(&self, mesh: &Mesh) -> &(f64, HashMap<u32, f64>) {
         self.review_area.get_or_init(|| {
             let mut area = HashMap::new();
@@ -356,6 +363,11 @@ struct Review<'a> {
 }
 
 impl Review<'_> {
+    /// Already buried at rest, so nothing about this pose can matter.
+    fn known(&self, side: usize, v: Option<u32>, source: Spot) -> bool {
+        let key = v.map_or_else(|| ReviewPoint::Interior(source.face, source.share.map(|x| (4. * x).round() as u8)), ReviewPoint::Corner);
+        self.rest.is_some_and(|r| r.0[side].contains(&key))
+    }
     // None means do not count this point: already buried at rest, or within
     // the declared contact. Some(None) is ordinary overlap, Some(Some(limit))
     // is overlap beyond an authored touch. Keep its own witness.
@@ -444,11 +456,22 @@ impl Pair {
             own.sort_unstable();
             return own;
         };
-        let mut own: Vec<(u32, u32)> = all.iter().filter_map(|&(f, g)| {
-            let Some(b) = &self.b else { return (self.a.has(f) && self.a.has(g)).then_some((f, g)) };
-            if self.a.has(f) && b.has(g) { Some((f, g)) } else if self.a.has(g) && b.has(f) { Some((g, f)) } else { None }
-        }).collect();
+        let b = self.other();
+        let flip = b.faces.len() < self.a.faces.len();
+        let (from, to) = if flip { (b, &*self.a) } else { (&*self.a, b) };
+        let mut own: Vec<(u32, u32)> = vec[];
+        for &f in &from.faces { if let Some(met) = all.get(&f) { for &g in met {
+            if !to.has(g) { continue; }
+            if self.b.is_none() {
+                if f < g { own.push((f, g)); }
+            } else {
+                // Match the original canonical order even for overlapping patches.
+                let (lo, hi) = (f.min(g), f.max(g));
+                own.push(if self.a.has(lo) && b.has(hi) { (lo, hi) } else { (hi, lo) });
+            }
+        } } }
         own.sort_unstable();
+        own.dedup();
         own
     }
 
@@ -502,6 +525,7 @@ impl Pair {
             let mut covered = 0.;
             let mut deep = |q: V3, spot: &dyn Fn() -> Spot, seated: Option<f64>, v: Option<u32>| -> bool {
                 if !boxed(q) { return false; }
+                if seated.is_none() && review.is_some_and(|r| r.known(side, v, spot())) { return false; }
                 let w = wraps.at(tree, q);
                 if w <= 0.5 { return false; }
                 let Some(h) = tree.closest(q, f64::INFINITY, |_, _| true) else { return false };
@@ -775,11 +799,18 @@ impl Pair {
             }
         }
         r.crosses = !starts[0].is_empty();
+        let trees = self.b.as_ref().map(|b| [&**b, &*self.a].map(|p| { let t = pose.tree(p); (pose.winding(p, &t), t) }));
         // Back out is the nearest skin of the other part. In one part, skin close by
         // that faces the same way only carries on, and the far side of the same limb
         // was as near, and behind, all along.
         let near = std::cell::RefCell::new(near);
         let through = |q: V3, up: V3, was: V3, start: &[u32], side: u8| {
+            if let Some(t) = &trees {
+                let to: &Patch = if side == 2 { self.other() } else { &self.a };
+                let mut h = to.closest_side(&t[2 - side as usize].1, sides, side, q)?;
+                h.face = to.faces[h.face] as usize;
+                return Some(h);
+            }
             // Only looked for once it makes a difference.
             let found = std::cell::OnceCell::new();
             tree.closest(q, f64::INFINITY, |f, up_f| {
@@ -797,7 +828,6 @@ impl Pair {
         };
         // Skin that is in some third part says nothing of these two. The other part goes
         // around what is in it, though not all the way where it has its hole.
-        let trees = self.b.as_ref().map(|b| [&**b, &*self.a].map(|p| { let t = pose.tree(p); (pose.winding(p, &t), t) }));
         // One part alone goes around all of its own skin. There, what is in a third part
         // comes out through that one. That skin came to it: at rest it was further off, and not over it.
         let elsewhere = |q: V3, was: V3, by: f64| tree.closest(q, by, |f, up_f| {
@@ -807,6 +837,12 @@ impl Pair {
             let off = sub(was, middle(d));
             len(off) > 2.0 * len(sub(q, middle(c))) && dot(off, normal(d)) > -0.25 * len(off)
         }).is_some();
+        // Same answer as `keep`, without asking the whole skin first.
+        let outside = |i: usize, q: V3| trees.as_ref().is_some_and(|t| {
+            let to = if i == 0 { self.other() } else { &*self.a };
+            let Some(h) = to.closest_side(&t[i].1, sides, 2 - i as u8, q) else { return false };
+            h.t > enough && (dot(sub(q, h.point), normal(t[i].1.corners(h.face))) > 1e-3 * h.t || t[i].0.at(&t[i].1, q) < 0.4)
+        });
         for (i, from) in [&self.a, self.other()].into_iter().enumerate() {
             let area = floor.map(|_| from.review_area(mesh));
             let mut covered = 0.;
@@ -846,6 +882,7 @@ impl Pair {
             while let Some(v) = todo.pop() {
                 let q = vertex(p, v as usize);
                 let up = vertex(&pose.n, v as usize);
+                if !self.seat.contains(&v) && outside(i, q) { continue; }
                 if !buried(q, up) { continue; }
                 if !self.seat.contains(&v) {
                     let f = from.face_at(mesh, v) as usize;
@@ -862,7 +899,8 @@ impl Pair {
                         let s = Spot { face: f as usize, share: [a as f64 / 4.0, b as f64 / 4.0, (4 - a - b) as f64 / 4.0] };
                         let q = mesh.at(p, s);
                         let up = norm(mesh.at(&pose.n, s));
-                        if !s.share.contains(&1.0) && buried(q, up) { keep(q, up, mesh.at(&mesh.rest, s), &own(f as usize), s, None); }
+                        if s.share.contains(&1.0) || review.is_some_and(|r| r.known(i, None, s)) { continue; }
+                        if !outside(i, q) && buried(q, up) { keep(q, up, mesh.at(&mesh.rest, s), &own(f as usize), s, None); }
                     } }
                 }
             }
@@ -1119,6 +1157,27 @@ mod tests {
         pair.measure(&mesh, &Posed::new(p.clone(), p), 1e-3)
     }
     fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-5 }
+
+    #[test]
+    fn local_nearest_preserves_the_shared_face_side_mask() {
+        let points = vec![0., 0., 0., 1., 0., 0., 0., 1., 0.,
+                          0., 0., 1., 1., 0., 1., 0., 1., 1.];
+        let mesh = Mesh::new(points.clone(), vec![0, 1, 2, 3, 4, 5]);
+        let a = Patch::new(&mesh, &|_| true);
+        let b = Patch::new(&mesh, &|f| f == 0);
+        let sides = [2, 1]; // face zero is in both patches; B takes precedence
+        let q = [0.2, 0.2, 0.1];
+        let all = Bvh::new(&points, &mesh.indices);
+        let unfiltered = a.tree.closest(q, f64::INFINITY, |_, _| true).unwrap();
+        assert_eq!(a.faces[unfiltered.face], 0);
+        for (patch, side) in [(&a, 1), (&b, 2)] {
+            let old = all.closest(q, f64::INFINITY, |f, _| sides[f] == side).unwrap();
+            let new = patch.closest_side(&patch.tree, &sides, side, q).unwrap();
+            assert_eq!(patch.faces[new.face] as usize, old.face);
+            assert_eq!(new.t, old.t);
+            assert_eq!(new.point, old.point);
+        }
+    }
 
     #[test]
     fn clear_touching_crossing_and_contained_are_told_apart() {

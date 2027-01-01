@@ -87,15 +87,17 @@ pub(crate) fn measure_selected(glb: &GlbAsset, recipe: Option<&Recipe>, only: Op
             };
             let rolling = foot.rolling();
             let points = foot.anchors();
-            let (mut slide, mut sink) = (0f64, 0f64);
-            let (mut slide_frame,mut sink_frame)=(0,0);
+            let mut slide: Option<(f64,usize)> = None;
+            let mut lowest: Option<(f64,usize)> = None;
+            let mut ground_samples=0;
             // Group samples by window, anchor each point at the window's middle sample.
             // Each time on the ground has its own anchors.
             let mut groups: Vec<((usize, usize), Vec<usize>)> = vec![];
             for (i, &t) in times.iter().enumerate() {
                 let ph = t / d.max(1e-9);
                 let Some(span) = j::ground_span(meta, t) else { continue };
-                for m in foot.sole.iter().chain(&points) { if let Some(p) = samples[i].get(m) { if p[1]<sink { sink=p[1]; sink_frame=i; } } }
+                ground_samples+=1;
+                for m in foot.sole.iter().chain(&points) { if let Some(p) = samples[i].get(m) { if lowest.is_none_or(|(y,_)| p[1]<y) { lowest=Some((p[1],i)); } } }
                 let Some(w) = window_of(ph).map(|w| (w, span)) else { continue };
                 match groups.last_mut() { Some(g) if g.0 == w && *g.1.last().unwrap() + 1 == i => g.1.push(i), _ => groups.push((w, vec![i])) }
             }
@@ -106,16 +108,18 @@ pub(crate) fn measure_selected(glb: &GlbAsset, recipe: Option<&Recipe>, only: Op
                 for &i in idx {
                     let t = times[i];
                     let s = points.iter().zip(&anchors).filter_map(|(m, a)| Some(len(sub(ground(*samples[i].get(m)?, t), (*a)?)))).fold(f64::INFINITY, f64::min);
-                    if s.is_finite() && s>slide { slide=s; slide_frame=i; }
+                    if s.is_finite() && slide.is_none_or(|(max,_)|s>max) { slide=Some((s,i)); }
                 }
             }
             clip.insert(key.to_string(), json!({"measured":ground_sampled,"groundSampled":ground_sampled,
-                "slide": (!groups.is_empty()).then(||round_dp(slide,5)), "sink":ground_sampled.then(||round_dp(-sink,5)), "rolling":rolling,
+                "slide":slide.map(|(v,_)|round_dp(v,5)), "sink":lowest.map(|(y,_)|round_dp((-y).max(0.),5)), "rolling":rolling,
+                "groundSamples":ground_samples,"slideSamples":groups.iter().map(|(_,idx)|idx.len()).sum::<usize>(),
+                "stanceSource":if has_events {"declared footfall windows"} else {"stationary assumption"},
                 "markers":points,"sole":foot.sole,"units":"m",
-                "slideFrame":(!groups.is_empty()).then_some(slide_frame),"sinkFrame":ground_sampled.then_some(sink_frame),
-                "slideTime":(!groups.is_empty()).then_some(times[slide_frame]),"sinkTime":ground_sampled.then_some(times[sink_frame]),
+                "slideFrame":slide.map(|(_,i)|i),"sinkFrame":lowest.map(|(_,i)|i),
+                "slideTime":slide.map(|(_,i)|times[i]),"sinkTime":lowest.map(|(_,i)|times[i]),
                 "intervalSeconds":d/n as f64}));
-            if groups.is_empty() {
+            if slide.is_none() {
                 clip[key]["note"] = json!("no measured support window; slide unmeasured");
             }
         }
@@ -177,6 +181,9 @@ mod tests {
         let good=stepping(false,json!([[0.803,0.809]]));
         let g=&good["clips"]["haul"]["fore_L"];
         assert!(g["slide"].as_f64().unwrap()<=0.01&&g["sink"].as_f64().unwrap()<=0.01,"{g}");
+        // Even a stationary support has actual witness time in the measured span.
+        for k in ["slideTime","sinkTime"] { assert!((0.803..=0.809).contains(&g[k].as_f64().unwrap()),"{g}"); }
+        assert!(g["groundSamples"].as_u64().unwrap()>0 && g["slideSamples"].as_u64().unwrap()>0);
         // Two times on the ground, in two places. Neither slides.
         let two = stepping(false, json!([[0.803, 0.809], [1.203, 1.209]]));
         assert!(two["clips"]["haul"]["fore_L"]["slide"].as_f64().unwrap()<=0.01,"{two}");

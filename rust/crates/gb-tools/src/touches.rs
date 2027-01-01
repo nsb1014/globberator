@@ -764,7 +764,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
     let named: Vec<(String, String)> = if a.between.is_empty() { like.into_iter().flat_map(receipt_pairs).filter_map(|p| Some((p["between"][0].as_str()?.to_string(), p["between"][1].as_str()?.to_string()))).fold(vec![], |mut v, p| { if !v.contains(&p) { v.push(p); } v }) }
         else { a.between.iter().map(|b| b.split_once(',').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).with_context(|| format!("--between is two parts, A,B: got {b:?}"))).collect::<Result<_>>()? };
     let scan = named.is_empty();
-    let (mut found, mut lods, mut clear, mut cleared, mut enough) = (vec![], vec![], 0usize, vec![], 0.0);
+    let (mut found, mut lods, mut sampled_pairs, mut enough) = (vec![], vec![], 0usize, 0.0);
     let mut comparison = vec![];
     let mut folds: Vec<(f64, Value)> = vec![];
     let mut drawn: Vec<Level> = vec![];
@@ -847,6 +847,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                     if keep[i] { kept[i].push(m); } else { tracks.entry(i).or_default().add(&built[i].judge, 32 * k + n, m); }
                 } }
             }
+            sampled_pairs += built.len();
             let (mut added, mut cut) = (0, false);
             for (i, b) in built.iter().enumerate() {
                 let (track, cover) = if keep[i] {
@@ -865,7 +866,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                 if let Some(f) = track.as_ref().filter(|t| scan && !t.inside && !t.wrong).and_then(|t| t.fold.as_ref()) { folds.push((f.deep, fold_row(&l, &b.sides, clip, f))); }
                 match track.filter(|t| !scan || t.inside || t.wrong) {
                     Some(track) => found.push(row(&shown, &l, b, clip, track, &cover, &still)?),
-                    None => { clear += 1; if cleared.len() <= 12 { cleared.push(json!([b.sides[0].name, b.sides[1].name, clip])); } }
+                    None => {}
                 }
             }
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
@@ -901,10 +902,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         if !j::arr(&report, "estimates").is_empty() {
             report["estimateNote"] = json!("These depths are estimates, not verified inside measurements. Each worst.estimate says why. They are listed separately from local measured pairs.");
         }
-        report["pairsWithoutInsideOrDeclaredViolation"] = json!(clear);
-        if found.iter().all(|f| f.level == levels[0]) && clear <= 12 {
-            report["sampledPairsWithoutInsideOrDeclaredViolation"] = json!(cleared);
-        }
+        report["sampledPairMeasurements"] = json!(sampled_pairs);
     }
     if let Some(before) = like {
         for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
@@ -1184,7 +1182,7 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("gapM", "Separation of surfaces in metres, excluding the join seat for joined parts."),
             ("intentChanged", "Earlier and current declared contact intent differ."),
             ("ranOut", "Adaptive close-pass sampling budget exhausted; coverage is incomplete."),
-            ("pairsWithoutInsideOrDeclaredViolation", "Sampled pairs without a positive inside finding beyond tolerance or an actual declared contact deviation; not a clearance guarantee."),
+            ("sampledPairMeasurements", "Number of sampled pair/clip/LOD combinations, including pairs without a retained row."),
             ("pictureScope", "The single row actually illustrated and count of other rows with witnesses."),
             ("rigidSamples", "Number of actual samples reused for a pair with constant relative rigid geometry, not every posed time measured individually."),
             ("samePlaces", "Earlier witness locations are stale when mesh changed, rather than valid correspondence."),

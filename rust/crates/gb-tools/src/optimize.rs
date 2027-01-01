@@ -193,13 +193,17 @@ impl Score {
 
 /// Both optimizers reject changes to required anatomy before scoring any other objective.
 pub(crate) fn check_anatomy(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
-    let report = crate::anatomy::validate(recipe, asset)?;
+    Ok(check_anatomy_with_cost(recipe, asset)?.0)
+}
+
+fn check_anatomy_with_cost(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<(Value, Option<f64>)> {
+    let (report, cost) = crate::anatomy::evaluate(recipe, asset)?;
     ensure!(
-        report["pass"] == true,
+        report["checks"].as_array().is_none_or(|rows| rows.iter().all(|r| r["required"] != true || r["pass"] == true)),
         "required anatomy check failed: {}",
         report["checks"]
     );
-    Ok(report)
+    Ok((report, cost))
 }
 
 fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
@@ -209,7 +213,7 @@ fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
         asset.vertex_count() > 0 && !asset.indices.is_empty(),
         "empty geometry"
     );
-    let anatomy = check_anatomy(recipe, &asset)?;
+    let (_, anatomy_cost) = check_anatomy_with_cost(recipe, &asset)?;
     let needed = |m| objectives.iter().any(|o| o.metric == m);
     let ratios = needed(Ratio)
         .then(|| diag::proportions(&asset))
@@ -252,7 +256,7 @@ fn measure(recipe: &Recipe, objectives: &[Objective]) -> Result<Score> {
     for o in objectives {
         let name = o.name.as_str();
         let measured = match o.metric {
-            Anatomy => anatomy["cost"].as_f64(),
+            Anatomy => anatomy_cost,
             Study => {
                 let spec = o.study.as_ref().context("unresolved study objective")?;
                 let cost =

@@ -115,7 +115,7 @@ fn small_bodies_export_declared_contracts_and_measurements() {
             }
         }
         let anatomy = &report["anatomy"];
-        assert_eq!(anatomy["pass"], true, "{name}: {anatomy}");
+        assert!(anatomy.get("pass").is_none(), "{name}: {anatomy}");
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 4 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
         assert!(report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{report}");
@@ -255,7 +255,8 @@ fn required_proportions_find_seeded_defects() {
         }
         let asset = gb_rig::assemble(&recipe, &Default::default()).unwrap();
         let report = gb_tools::anatomy::validate(&recipe, &asset).unwrap();
-        assert_eq!(report["pass"], false, "{name}");
+        assert!(report.get("pass").is_none(), "{name}");
+        assert!(report["checks"].as_array().unwrap().iter().any(|c| c["required"] == true && c["pass"] == false), "{name}");
         for &key in missing {
             assert!(report["checks"].as_array().unwrap().iter().any(|c| c["name"] == key && c["pass"] == false), "{name} missed {key}: {}", report["checks"]);
         }

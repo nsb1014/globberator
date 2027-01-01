@@ -51,7 +51,7 @@ fn an_empty_selection_is_a_no_op_in_both_modes() {
     for mode in ["bounded", "dense"] {
         let (got, summary)=build(&path,mode,mode);
         same_export_except_source(&want,&got);
-        assert_eq!(summary["validation"]["errors"],0);
+        common::assert_published_integrity(&summary);
         let recipe=Recipe::load(&path).unwrap();
         let repair=measured_repair(&recipe,Some(0.01),if mode=="dense"{SculptMode::Dense}else{SculptMode::Bounded});
         assert_eq!(repair["faults"],json!([]),"{repair}");

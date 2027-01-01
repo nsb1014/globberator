@@ -360,7 +360,7 @@ fn volume_anchors_follow_remaps_and_report_displacement() {
         assert!(len(sub(v.anchors[2].point, joint(&lay, &format!("fin_a{s}")).0)) < 1e-9);
     }
     let res = cli(&["build", out.to_str().unwrap(), "--out", tmp.join("glb").to_str().unwrap()]).unwrap();
-    assert_eq!(res["validation"]["errors"], 0, "{res}");
+    common::assert_published_integrity(&res);
     eprintln!("evidence: volume remap fin_b -> fin_a rewrote {}", anchors);
 
     // keep: local moves fin_b out along fin_a. The brace's anchors on fin_b
@@ -721,7 +721,7 @@ fn explicit_cap_extent_changes_surface_but_not_authored_binds() {
         let src = save(&dir, &format!("{key}.json"), v);
         let out = dir.join(key);
         let b = cli(&["build",src.to_str().unwrap(),"--out",out.to_str().unwrap(),"--voxel","0.012","--lods","6000,2400,1200","--texture","64"]).unwrap();
-        assert_eq!(b["validation"]["errors"],0,"{b}");
+        common::assert_published_integrity(&b);
         PathBuf::from(b["glb"].as_str().unwrap())
     };
     let rears = |p: &Path, region: &str| glb_skinned(p).meshes.iter().map(|m| m.positions.iter().zip(&m.regions)

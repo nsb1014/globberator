@@ -137,7 +137,7 @@ fn standalone_and_export_share_unscaled_observations_and_pin_only_explicit_targe
         let path=tmp.join(format!("{name}.json")); write_json(&path,&v);
         let standalone=cli(&["anatomy","validate",path.to_str().unwrap()]).unwrap();
         assert_eq!(standalone["configured"],false);
-        assert_eq!(standalone["checks"],json!([]));
+        for key in ["checks","pass","cost"] { assert!(standalone.get(key).is_none(), "{standalone}"); }
         same_measurements(&standalone["proportions"],&expected);
         let out=tmp.join(format!("{name}-build"));
         let res=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
@@ -169,7 +169,8 @@ fn standalone_and_export_share_unscaled_observations_and_pin_only_explicit_targe
             let report=&raw.report;
             same_measurements(&report["restProportions"],&expected);
             same_measurements(&report["anatomy"]["checks"],&obs["checks"]);
-            let required=obs["pass"].as_bool().unwrap();
+            assert!(obs.get("pass").is_none() && obs.get("cost").is_none());
+            let required=obs["checks"].as_array().unwrap().iter().all(|r| r["required"]!=true || r["pass"]==true);
             assert_eq!(report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty),required);
             assert_eq!(obs["checks"][1]["pass"],true);
             let published=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();

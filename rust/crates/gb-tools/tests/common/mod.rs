@@ -37,6 +37,21 @@ pub fn write_json(path: &Path, v: &Value) {
     std::fs::write(path, gb_tools::jsfmt::pretty(v) + "\n").unwrap();
 }
 
+/// Publication still enforces integrity; the full saved report is the evidence.
+pub fn assert_published_integrity(summary: &Value) {
+    let report = read_json(Path::new(summary["report"].as_str().unwrap()));
+    assert_eq!(report["validation"]["errors"].as_f64(), Some(0.0), "{report}");
+    let validation = &report["validation"];
+    if validation["warnings"].as_f64().is_some_and(|n| n > 0.0) {
+        assert_eq!(summary["validation"]["warnings"].as_f64(), validation["warnings"].as_f64());
+        assert_eq!(summary["validation"]["messages"], validation["messages"]);
+        assert_eq!(summary["validation"]["validator"], validation["validator"]);
+        assert!(summary["validation"].get("errors").is_none(), "{summary}");
+    } else {
+        assert!(summary.get("validation").is_none(), "{summary}");
+    }
+}
+
 /// The JSON chunk of a binary glTF file, parsed from the container bytes.
 pub fn glb_json(path: &Path) -> Value {
     let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -66,7 +81,7 @@ pub fn build(recipe: &Path, out: &Path) -> PathBuf {
         "--voxel", "0.016", "--lods", "3000",
     ])
     .unwrap_or_else(|e| panic!("build {}: {e:#}", recipe.display()));
-    assert_eq!(r["validation"]["errors"], 0, "{r}");
+    assert_published_integrity(&r);
     PathBuf::from(r["glb"].as_str().unwrap())
 }
 

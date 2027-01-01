@@ -12,7 +12,7 @@ const ALIKE: &[&str] = &[
     "lose loss", "inflate puff swell bulge blow", "face cheek snout muzzle mouth jaw", "ground floor", "many count budget number", "collapse flat flatten pinch thin cave crush crumple", "tear rip split hole crack", "stretch distort warp deform deformation", "gap float detach disconnect hover", "differ mismatch difference match compare against",
     "silhouette outline profile contour", "reference photo photograph footage image picture drawing concept", "undo revert restore recover rollback back previous earlier", "fast quick rapid speed slow instant", "export deliver ship send",
     "show see look view draw render preview", "measure test inspect audit examine", "fix repair correct improve", "wobble jiggle swing bounce sway flop", "joint bone skeleton rig", "video movie film record", "heavy weigh weight mass", "balance stand topple",
-    "clip animation motion movement action", "loop cycle seam", "bend rotate turn angle", "drag pull tug", "tuck fold close", "squat crouch kneel sink", "stand upright", "location place position target spot", "rubber elastic stretch", "belly stomach torso trunk body trunk", "color colour paint", "shape form", "size scale big bigger small smaller", "reuse share copy", "list available", "check validate verify", "horn spike antler", "mount attach attachment", "version save snapshot", "lod triangle polygon poly", "shoulder hip", "elbow knee wrist ankle",
+    "clip animation motion movement action", "loop cycle seam", "bend rotate turn angle", "drag pull tug", "tuck fold close", "squat crouch kneel sink", "stand upright", "location place position target spot", "rubber elastic stretch", "belly stomach torso trunk body trunk", "color colour paint", "shape form", "size scale big bigger small smaller", "reuse share copy", "list available", "horn spike antler", "mount attach attachment", "version save snapshot", "lod triangle polygon poly", "shoulder hip", "elbow knee wrist ankle",
 ];
 
 /// A word without its ending, so that `slides`, `sliding` and `slide` are one.
@@ -227,6 +227,23 @@ pub fn find_text(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_distinguishes_asset_appearance_from_file_integrity() {
+        for (query, expected) in [
+            ("verify the animation", "try"),
+            ("check my model looks right", "render"),
+            ("is this GLB file corrupt or unreadable", "validate"),
+            ("inspect appearance of the exported model", "render"),
+            ("is anything broken in this export", "render"),
+        ] {
+            let found = find(query, 5, None, None).unwrap();
+            assert_eq!(found["found"][0]["action"], expected, "{query}: {found}");
+            if query == "is anything broken in this export" {
+                assert_eq!(found["found"][1]["action"], "validate", "{query}: {found}");
+            }
+        }
+    }
 
     #[test]
     fn field_discovery_reports_its_own_description_in_json_and_text() {

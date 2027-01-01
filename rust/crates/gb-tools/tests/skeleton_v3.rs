@@ -1287,7 +1287,7 @@ fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     assert_eq!(read_json(&out)["expectations"]["deformations"][0]["bone"], "crest");
     let built=cli(&["build",out.to_str().unwrap(),"--out",tmp.join("build").to_str().unwrap(),"--voxel","0.016","--lods","3000","--no-anim"])
         .unwrap_or_else(|e|panic!("remapped recipe: {e:#}"));
-    assert_eq!(built["validation"]["errors"],0,"{built}");
+    common::assert_published_integrity(&built);
     let report=read_json(Path::new(built["report"].as_str().unwrap()));
     let rule=&report["authoredContracts"]["deformations"]["rules"][0];
     assert_eq!((rule["bone"].as_str(),rule["clip"].as_str(),rule["kind"].as_str()),(Some("crest"),Some("flap"),Some("fold")));

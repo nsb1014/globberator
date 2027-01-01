@@ -185,8 +185,8 @@ def handoff(args):
     if run.returncode:
         return run.returncode
     summary = json.loads(run.stdout)
-    validation = summary["validation"]
-    if validation["errors"] or summary["missingClips"]:
+    validation = json.loads(Path(summary["report"]).read_text())["validation"]
+    if validation["errors"] or summary.get("missingClips", []):
         raise glb_import.Failure(f"Invalid GLB or missing recipe clips ({validation['validator']}). See {summary['report']}")
     if info:
         result = glb_import.import_glb(summary["glb"], out / "edit", rig, args.fps, rig_sha256=info["glbSha256"])

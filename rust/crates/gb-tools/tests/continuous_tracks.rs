@@ -26,7 +26,7 @@ fn build(v:&Value,base:&Path,name:&str)->PathBuf {
     let recipe=base.join(format!("{name}.json")); write_json(&recipe,v);
     let out=base.join(name);
     let r=cli(&["build",recipe.to_str().unwrap(),"--out",out.to_str().unwrap(),"--lods","3000,1500,700","--texture","64"]).unwrap();
-    assert_eq!(r["validation"]["errors"],0,"{r}");
+    common::assert_published_integrity(&r);
     PathBuf::from(r["glb"].as_str().unwrap())
 }
 

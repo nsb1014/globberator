@@ -100,8 +100,11 @@ def main():
         out = parent / "flyer handoff"
         game = parent / "game"
         summary = json.loads(engine("build", recipe, "--name", "flyer", "--out", game, "--texture", "256"))
-        validator = summary["validation"]["validator"]
-        assert validator and validator == json.loads((game / "flyer.report.json").read_text())["validation"]["validator"]
+        validation = json.loads(Path(summary["report"]).read_text())["validation"]
+        validator = validation["validator"]
+        assert validator and validation["errors"] == 0
+        if not validation["warnings"]:
+            assert "validation" not in summary
         args = ["handoff", recipe, "--out", out, "--check-rig", game / "flyer.glb"]
         output = run_blender_tools(*args)
         assert validator in output, output

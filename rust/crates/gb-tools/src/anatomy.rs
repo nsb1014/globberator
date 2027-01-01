@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 const ANATOMY_FIELDS: [FieldFact; 1] = [
-    FieldFact::new("checks", "Nonempty array of rest-geometry or rig measurements. No anatomy object means no assertions. Every row contributes absolute error divided by tolerance to cost."),
+    FieldFact::new("checks", "Nonempty array of rest-geometry or rig measurements. No anatomy object means no assertions. An explicit anatomy optimization objective uses the sum of absolute differences divided by tolerance."),
 ];
 const CHECK_FIELDS: [FieldFact; 7] = [
     FieldFact::with_example("name", "Required nonempty unique check name.", r#""shoulder spacing""#),
@@ -322,8 +322,13 @@ impl Measurements<'_> {
 }
 
 pub fn validate(recipe: &Recipe, asset: &Asset) -> Result<Value> {
+    Ok(evaluate(recipe, asset)?.0)
+}
+
+/// The scalar objective is internal to explicitly requested optimization, not a review verdict.
+pub(crate) fn evaluate(recipe: &Recipe, asset: &Asset) -> Result<(Value, Option<f64>)> {
     let Some(raw) = recipe.0.get("anatomy") else {
-        return Ok(json!({"pass":true,"cost":0.0,"checks":[]}));
+        return Ok((json!({}), None));
     };
     let spec: Spec = serde_json::from_value(raw.clone()).context("invalid anatomy")?;
     ensure!(!spec.checks.is_empty(), "anatomy needs checks");
@@ -334,7 +339,6 @@ pub fn validate(recipe: &Recipe, asset: &Asset) -> Result<Value> {
     };
     let mut names = HashSet::new();
     let mut rows = Vec::new();
-    let mut pass = true;
     let mut cost = 0.;
     for c in spec.checks {
         ensure!(
@@ -352,13 +356,13 @@ pub fn validate(recipe: &Recipe, asset: &Asset) -> Result<Value> {
         let actual = data
             .value(&c.metric)
             .with_context(|| format!("anatomy check {}", c.name))?;
-        let error = (actual - c.target).abs() / c.tolerance;
+        let difference = actual - c.target;
+        let error = difference.abs() / c.tolerance;
         cost += error;
         ensure!(cost.is_finite(), "invalid measurement in {}", c.name);
-        pass &= !c.required || error <= 1.;
-        rows.push(json!({"name":c.name,"source":c.source,"confidence":c.confidence,"target":c.target,"tolerance":c.tolerance,"required":c.required,"actual":actual,"pass":error<=1.}));
+        rows.push(json!({"name":c.name,"source":c.source,"confidence":c.confidence,"target":c.target,"tolerance":c.tolerance,"required":c.required,"actual":actual,"difference":difference,"pass":error<=1.}));
     }
-    Ok(json!({"pass":pass,"cost":cost,"checks":rows}))
+    Ok((json!({"checks":rows}), Some(cost)))
 }
 
 pub fn inspect(recipe: &Recipe, views: Vec<String>) -> Result<Value> {
@@ -411,24 +415,33 @@ mod tests {
         let mut recipe = Recipe::from_value(crate::bodies::walker("anatomy"))?;
         recipe.0["clay"]["voxel"] = json!(0.025);
         let a = gb_rig::assemble(&recipe, &Default::default())?;
+        assert_eq!(evaluate(&recipe, &a)?, (json!({}), None));
         let mut check = json!({"metric":"distance","name":"shoulder spacing","bones":["fore_upper_L","fore_upper_R"],"target":10.0,"tolerance":0.1,"confidence":"design","source":"fixture"});
-        let mut evaluate = |check: &Value| {
+        let mut evaluate_check = |check: &Value| {
             recipe.0["anatomy"] = json!({"checks":[check]});
-            validate(&recipe, &a)
+            evaluate(&recipe, &a)
         };
-        assert_eq!(evaluate(&check)?["pass"], false);
+        let (required, required_cost) = evaluate_check(&check)?;
+        assert!(required.get("pass").is_none() && required.get("cost").is_none());
+        assert_eq!(required["checks"][0]["required"], true);
+        assert_eq!(required["checks"][0]["pass"], false);
+        let row = &required["checks"][0];
+        assert_eq!(row["difference"].as_f64().unwrap(), row["actual"].as_f64().unwrap()-row["target"].as_f64().unwrap());
+        assert_eq!(required_cost.unwrap(), (row["actual"].as_f64().unwrap()-row["target"].as_f64().unwrap()).abs()/row["tolerance"].as_f64().unwrap());
         check["required"] = json!(false);
-        let v = evaluate(&check)?;
-        assert_eq!(v["pass"], true);
+        let (v, advisory_cost) = evaluate_check(&check)?;
+        assert_eq!(required_cost, advisory_cost);
+        assert!(v.get("pass").is_none() && v.get("cost").is_none());
+        assert_eq!(v["checks"][0]["required"], false);
         assert_eq!(v["checks"][0]["pass"], false);
         check["bones"][1] = json!("absent");
-        assert!(evaluate(&check).is_err());
+        assert!(evaluate_check(&check).is_err());
         check["tolerance"] = json!(0);
         check["bones"][1] = json!("fore_upper_R");
-        assert!(evaluate(&check).is_err());
+        assert!(evaluate_check(&check).is_err());
         check["tolerance"] = json!(1);
         check["reqired"] = json!(true);
-        assert!(evaluate(&check).is_err());
+        assert!(evaluate_check(&check).is_err());
         Ok(())
     }
 }

@@ -1,24 +1,8 @@
-//! Plan locomotion in the trunk's heading.
-//!
-//! The walk solver plans ground travel and footprints along world +Z. A
-//! trunk may face another way. Instead of teaching every plan about
-//! a heading, the clip is baked on a canonical copy of the asset turned about
-//! the vertical axis to face +Z, then every track and travel sample is turned
-//! back. Bones carry no rest rotation, so a turn about Y conjugates each local
-//! rotation and turns each local translation; nothing else changes.
-//!
-//! The copy is used only when it reproduces the asset: the canonical recipe's
-//! layout must equal the asset's layout turned back, bone for bone. Otherwise
-//! (a trunk with world-frame mounts, say) the clip is baked as before and the
-//! plan keeps its `motion.trunkHeading` warning.
-use crate::clip::{Channel, Clip};
+//! Explicit geometric rotation helpers for turning a rig and its authored coordinate frames.
 use anyhow::Result;
 use gb_core::{math::*, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
-
-/// Below this the trunk counts as facing +Z.
-pub const MIN_YAW_DEG: f64 = 1.0;
 
 /// Turn `p` about the vertical axis through the origin by `yaw` radians
 /// (positive carries +Z toward +X).
@@ -33,18 +17,6 @@ pub fn asset_yaw(asset: &Asset) -> Option<f64> {
     let (a, b) = (asset.bone(names.first()?)?, asset.bone(names.last()?)?);
     let d = sub(b.rest, a.rest);
     (d[0].hypot(d[2]) > 1e-9).then(|| d[0].atan2(d[2]))
-}
-
-fn has_legs(asset: &Asset) -> bool {
-    asset.layout.limbs.iter().any(|(_, l)| l.role.to_ascii_lowercase().contains("leg"))
-}
-
-/// The asset and recipe turned to face +Z, and the turn that undoes it.
-pub struct Canonical {
-    pub asset: Asset,
-    pub recipe: Recipe,
-    /// The trunk's heading in radians, from +Z toward +X.
-    pub yaw: f64,
 }
 
 /// The asset and recipe turned about the vertical axis by `angle` radians
@@ -163,64 +135,3 @@ pub fn turn_asset(asset: &Asset, recipe: &Recipe, angle: f64) -> Result<(Asset, 
     };
     Ok((out, turned))
 }
-
-/// The trunk's heading when it turns and has legs to plan.
-fn heading_of(asset: &Asset) -> Option<f64> {
-    let yaw = asset_yaw(asset)?;
-    (yaw.to_degrees().abs() > MIN_YAW_DEG && has_legs(asset)).then_some(yaw)
-}
-
-/// The heading in degrees a turned trunk is planned in, `Ok(None)` when it
-/// faces +Z or has no legs. An error names why it cannot be.
-pub fn planned(asset: &Asset, recipe: &Recipe) -> Result<Option<f64>> {
-    Ok(canonical(asset, recipe)?.map(|c| c.yaw.to_degrees()))
-}
-
-/// Turn the asset to face +Z. `Ok(None)` when it already does, or has no legs.
-/// An error names why the copy cannot stand in for the asset.
-pub fn canonical(asset: &Asset, recipe: &Recipe) -> Result<Option<Canonical>> {
-    let Some(yaw) = heading_of(asset) else { return Ok(None) };
-    let (asset, recipe) = turn_asset(asset, recipe, -yaw)?;
-    Ok(Some(Canonical { asset, recipe, yaw }))
-}
-
-impl Canonical {
-    /// Turn a clip baked on the canonical copy back to the trunk's heading.
-    /// Fails when a scale track is not uniform: it cannot turn with the bones.
-    pub fn restore(&self, clip: &mut Clip) -> Result<()> {
-        for t in &mut clip.tracks {
-            match &mut t.channel {
-                Channel::Rotation(v) => for q in v {
-                    let r = turn([q[0] as f64, q[1] as f64, q[2] as f64], self.yaw);
-                    *q = [r[0] as f32, r[1] as f32, r[2] as f32, q[3]];
-                },
-                Channel::Translation(v) => for p in v {
-                    *p = turn([p[0] as f64, p[1] as f64, p[2] as f64], self.yaw).map(|x| x as f32);
-                },
-                Channel::Scale(v) => anyhow::ensure!(v.iter().all(|s| (s[0] - s[1]).abs() < 1e-6 && (s[1] - s[2]).abs() < 1e-6),
-                    "clip {} scales a bone unevenly, which does not turn with the trunk", clip.name),
-            }
-        }
-        let explicit = clip.report["authoredRootMotion"] == true;
-        if let Some(rows) = clip.report.get_mut("travel").and_then(Value::as_array_mut) {
-            for row in rows {
-                let n = gb_core::json::nums(row);
-                if n.len() == 4 {
-                    let p = turn([n[0], n[1], n[2]], self.yaw);
-                    // The yaw column is a rotation about Y of the body's own points:
-                    // they already face the heading, so it stays as recorded.
-                    *row = if explicit { json!([p[0],p[1],p[2],n[3]]) } else { json!([round6(p[0]), round6(p[1]), round6(p[2]), n[3]]) };
-                }
-            }
-        }
-        // Bones have no turn of their own at rest, so a place in one turns with the trunk.
-        for h in clip.report["holds"].as_array_mut().into_iter().flatten() {
-            for p in h.get_mut(crate::follow::SKIN).and_then(|s| s["aim"].as_array_mut()).into_iter().flatten() { if let Some(at) = gb_core::json::v3(&p[1]) { p[1] = json!(turn(at, self.yaw)); } }
-            if let Some(g) = h.get_mut(crate::follow::SKIN).and_then(|s| s.get_mut("grip")) { if let Some(p) = gb_core::json::v3(g) { *g = json!(turn(p, self.yaw)); } }
-        }
-        clip.report["heading"] = json!(round6(self.yaw.to_degrees()));
-        Ok(())
-    }
-}
-
-fn round6(x: f64) -> f64 { (x * 1e6).round() / 1e6 }

@@ -16,7 +16,6 @@ const OUT: Arg = opt("out", "DIR", "folder to write to").need();
 const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
-    flag("root-motion", "export nominal procedural root travel; explicit authored rootMotion is always exported"),
     flag("dense", "all of the clay, with no smaller detail levels"),
     opt("lods", "20000,8000,3000", "triangles in each detail level"),
     num("texture", "PX", "texture size (1024)"),
@@ -173,11 +172,11 @@ pub const ACTIONS: &[Action] = &[
         ways: &[way("anatomy validate RECIPE", "Check that proportions still hold", "proportion ratio leg length head size landmark drifted anatomy wrong")], ..NONE },
 
     // Motion.
-    Action { name: "motion list", does: "List the recipe's declared clips and plan status", kind: Look, reads: "a recipe", gives: "available, provisional and blocked authored clips", time: "seconds", guide: "gaits#see-what-a-rig-can-do",
+    Action { name: "motion list", does: "List the recipe's declared clips and plan status", kind: Look, reads: "a recipe", gives: "available and blocked authored clips", time: "seconds", guide: "motion-controls#select-authored-clips",
         args: &[&[RECIPE]], ways: &[way("motion list RECIPE", "See which declared clips a creature can play", "animations available walk run idle fly swim attack names clip missing")], ..NONE },
-    Action { name: "motion plan", does: "How each clip will be made, before it is", kind: Look, reads: "a recipe", gives: "for each declared clip the route, authored support schedule, ops and unused inputs", time: "seconds", guide: "gaits#routes",
+    Action { name: "motion plan", does: "How each clip will be made, before it is", kind: Look, reads: "a recipe", gives: "for each declared clip the route, authored ops and unused inputs", time: "seconds", guide: "motion-controls#select-authored-clips",
         args: &[&[RECIPE, opt("clips", "a,b", "only these clips"), flag("strict", "fail when a clip has input that nothing uses")]],
-        ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands schedule footfall which feet down support ignored setting has no effect route engine ops order")], ..NONE },
+        ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands contact timing footfall which feet down support ignored setting has no effect route engine ops order")], ..NONE },
     Action { name: "motion bvh-inspect", does: "Inspect BVH capture joints, channels and sample clock", kind: Look, reads: "a BVH capture", gives: "indexed hierarchy, end sites, offsets, ordered channels and frame timing", time: "seconds", guide: "motion-fit#import-bvh-observations",
         limits: "BVH does not declare physical units, up/forward axes or handedness; inspect reports these unknown.",
         args: &[&[pos("bvh", "FILE.bvh", "source motion capture").need()]],
@@ -409,8 +408,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("motion-controls#say-when-a-clip-is-on-the-ground", "motion.clips.ground", "floating in the air hover sinks into floor jump leaves the ground swim fly clip ground contact"),
     ("motion-controls#grade-between-two-authored-actions", "motion.clips.blend", "blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight graded animation speed gradient transition phase alignment"),
     ("motion-controls#reuse-a-clip", "motion.clips", "mirror a clip other side reverse copy animation left right"),
-    ("gaits", "motion.clips.supportSchedule", "author support groups touchdown timing stance duty period stride which feet move together trot pace amble tripod six legs footfall order"),
-    ("walks", "motion.clips.supportSchedule", "walk looks wrong gallop run stride lift bob stiff walk cycle timing fin stroke swim speed shoulder travel"),
+    ("walks", "motion.clips.ops", "author contact timing footfall order stance duty stride which feet move together trot pace amble tripod six legs walk looks wrong gallop run lift stiff walk cycle body travel"),
     ("motion-ops", "motion.clips.ops", "wave tail lash whip twist curl undulate slither snake follow through oscillate procedural move distribute forearm wrist roll pronation supination candy wrapper across chain"),
     ("holds", "motion.clips.ops", "grip hold bar rope branch perch climb hand stays on prop carry hang grab object palm sole orientation turn follow moving target bone animated helper joint relative facing rotation prevent roll flat foot planting face direction pointing forward follow a drawn path aim facing aligned"),
     ("holds#steer-position-and-facing-with-a-helper-joint", "motion.clips.ops", "hand palm foot sole face ground downward facing direction orientation through motion animate moving target helper joint steer position and facing"),

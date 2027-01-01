@@ -43,7 +43,7 @@ def kept_delivery(parent):
     source.write_text(json.dumps(control))
     kept, delivery = parent / "kept", parent / "delivery"
     result = json.loads(engine("keep", source, "--out", kept, "--wait", "--check", "clips,ground,pieces,overlap,stretch,bend", "--clips", "walk",
-                               "--root-motion", "--voxel", "0.023", "--smoothing", "1", "--sculpt", "off",
+                               "--voxel", "0.023", "--smoothing", "1", "--sculpt", "off",
                                "--lods", "5000,2500", "--texture", "64", "--ao-rays", "4"))
     assert result["finished"] and result["check"] == "passed", result
     engine("kept", source, "--out", kept, "--deliver", delivery, "--no-video")
@@ -51,7 +51,7 @@ def kept_delivery(parent):
     info = json.loads(manifest.read_text())
     game = delivery / info["files"]["glb"]["file"]
 
-    # The old recipe-only rebuild cannot infer the kept clip subset or root travel.
+    # The recipe-only rebuild cannot infer the kept clip subset.
     plain = parent / "plain"
     assert "does not match the rig" in run_blender_tools("handoff", source, "--check-rig", game, "--out", plain, success=False)
     assert not (plain / "edit/creature.blend").exists()
@@ -68,7 +68,7 @@ def kept_delivery(parent):
     assert provenance["glbSha256"] == hashlib.sha256(game.read_bytes()).hexdigest() == info["files"]["glb"]["sha256"]
     assert provenance["engineSourceDigest"] == info["engine"]
     assert provenance["options"] == info["options"]
-    assert provenance["forwardedOptions"] == ["--root-motion", "--voxel", "0.023", "--smoothing", "1",
+    assert provenance["forwardedOptions"] == ["--voxel", "0.023", "--smoothing", "1",
                                               "--clips", "walk", "--sculpt", "off"]
     from globberator.glb import Glb
     refs = [Glb(game), Glb(out / "dense/creature.glb")]

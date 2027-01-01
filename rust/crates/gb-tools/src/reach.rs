@@ -578,7 +578,7 @@ pub fn track_euler(q: Quat) -> V3 {
 }
 
 /// The posed joints as direct bone keys (`bone:NAME.rotation`), ready for a
-/// clip's `tracks` or `overlay`, so a reached or limit pose can be baked.
+/// clip's `tracks`, so a reached or limit pose can be baked.
 fn tracks(body: &Body, pose: &Pose) -> Value {
     let mut out = serde_json::Map::new();
     for (i, q) in pose.q.iter().enumerate() {

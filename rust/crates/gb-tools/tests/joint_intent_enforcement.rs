@@ -122,6 +122,10 @@ mod bodies;
 #[test]
 fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths(){
     let mut r=bodies::walker("missing procedural authority");
+    for (name,length) in [("walk",1.1),("run",0.65)] {
+        r["motion"]["clips"][name]=json!({"from":"rest","length":length,"loop":true,"ground":true,
+            "tracks":{"crouch":[[0,0.],[length*0.5,0.35],[length,0.]]}});
+    }
     r["limbs"][0].as_object_mut().unwrap().remove("articulation");
     r["limbs"][1]["articulation"]["joints"]=json!([{"bend":[-30,80]},null]);
     r["motion"]["clips"]["neutral"]=json!({"from":"rest","ground":false,"length":0.5,"tracks":{}});
@@ -147,6 +151,8 @@ fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths
 #[test]
 fn procedural_explicit_fixed_and_narrow_rotation_are_intentional_constraints(){
     let mut r=bodies::walker("deliberate constrained stance");
+    r["motion"]["clips"]["walk"]=json!({"from":"rest","length":1.1,"loop":true,"ground":true,
+        "tracks":{"crouch":[[0,0.],[0.55,0.1],[1.1,0.]]}});
     // Only these existing controls are constrained; remaining walker authority
     // is unchanged. A missed procedural foot target remains measured, not a
     // missing declaration and not a reason to unlock an intended fixed joint.

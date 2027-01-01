@@ -48,7 +48,7 @@ A model made elsewhere can join a recipe through
 
 Each step sees what the ones before it left. A later one never moves what an earlier one measured, except where it says so.
 
-1. **Pose:** the gait or your tracks, drivers, `ops` and holds, planted feet, then [corrections](../rust/docs/clear.md).
+1. **Pose:** your authored tracks, drivers, `ops` and holds, planted feet, then [corrections](../rust/docs/clear.md).
 2. **Roots and loops:** [glides](../rust/docs/glides.md) put each limb's root on the body, then [links](../rust/docs/links.md) close.
 3. **Shapes that follow a bend,** with every turn final.
 4. **[Loose skin](../rust/docs/loose.md),** thrown by that motion.

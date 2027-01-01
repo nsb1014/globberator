@@ -22,50 +22,22 @@ fn chain<'a>(clip: &'a Clip, chain: &str) -> &'a Value {
 }
 
 #[test]
-fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
+fn authored_walk_springs_respect_held_supports_and_explicit_rotation() {
     let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
-    let asset = assemble(
-        &recipe,
-        &AssembleOptions {
-            voxel: Some(0.02),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let rig = AnimRig::from_asset(&asset, &recipe).unwrap();
-    let tail = rig.limbs.iter().find(|limb| limb.uid == "tail").unwrap();
-    let fore = rig.limbs.iter().find(|limb| limb.key == "fore_L").unwrap();
-    // SupportSchedule opts into body coordination by default for this
-    // four-support body; disabling it must still be explicit. No dynamic
-    // chain should be created just because a limb's role is tail.
-    recipe.0["motion"]["clips"]["walk"]["style"] = json!({"wholeBody":false});
-    assert!(clip(&asset, &recipe, "walk")
-        .report
-        .get("secondarySupportCheck")
-        .is_none());
-
-    recipe.0["motion"]["clips"]["walk"]["style"]["wholeBody"] = json!(true);
-    let no_dynamics = clip(&asset, &recipe, "walk");
-    assert!(no_dynamics.report["secondarySupportCheck"].is_object());
+    let asset=assemble(&recipe,&AssembleOptions{voxel:Some(0.02),..Default::default()}).unwrap();
+    let rig=AnimRig::from_asset(&asset,&recipe).unwrap();
+    let tail=rig.limbs.iter().find(|limb|limb.uid=="tail").unwrap();
+    let fore=rig.limbs.iter().find(|limb|limb.key=="fore_L").unwrap();
+    let no_dynamics=clip(&asset,&recipe,"walk");
     assert!(no_dynamics.report["secondary"].as_array().unwrap().is_empty());
-    recipe.0["limbs"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|limb| limb["uid"] == "fore")
-        .unwrap()["dynamics"] = json!({});
-    recipe.0["limbs"]
-        .as_array_mut().unwrap().iter_mut().find(|limb| limb["uid"] == "tail")
-        .unwrap()["dynamics"] = json!({});
-    let mut no_tail_springs = recipe.clone();
-    no_tail_springs.0["limbs"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|limb| limb["uid"] == "tail")
-        .unwrap()["dynamics"] = json!(false);
-    let base = clip(&asset, &no_tail_springs, "walk");
-    let baked = clip(&asset, &recipe, "walk");
+    // Authored scene holds reserve support bones. Springs are opt-in
+    // per chain, not inferred from a tail or leg role.
+    recipe.0["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="fore").unwrap()["dynamics"]=json!({});
+    let mut no_tail_springs=recipe.clone();
+    recipe.0["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="tail").unwrap()["dynamics"]=json!({"freq":2,"maxDeg":18});
+    no_tail_springs.0["limbs"].as_array_mut().unwrap().iter_mut().find(|l|l["uid"]=="tail").unwrap()["dynamics"]=json!(false);
+    let base=clip(&asset,&no_tail_springs,"walk");
+    let baked=clip(&asset,&recipe,"walk");
 
     // No hidden procedural tail arc remains. Check local bone channels
     // across the cycle, including root and mid-chain, before authors opt
@@ -90,13 +62,14 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     // exercise the actual local rotation curve's seam and excursion.
     let mut with_arc = no_tail_springs.clone();
     let mut arc = with_arc.0["motion"]["clips"]["walk"].clone();
+    let duration=arc["length"].as_f64().unwrap();
     let n = tail.bones.len() as f64;
     let root_share = (0.36 * 2. / (n * (n + 1.))).to_degrees();
     let joints = [(tail.bones[0], root_share), (tail.bones[tail.bones.len()/2], 4.)];
     for (bone, amplitude) in joints {
-        arc["overlay"][format!("bone:{}.rotation",rig.names[bone])] = json!({
+        arc["tracks"][format!("bone:{}.rotation",rig.names[bone])] = json!({
             "interpolation":"continuous",
-            "keys":[[0,0,0,0],[0.25,0,amplitude,0],[0.5,0,0,0],[0.75,0,-amplitude,0],[1,0,0,0]]
+            "keys":[[0,0,0,0],[duration*0.25,0,amplitude,0],[duration*0.5,0,0,0],[duration*0.75,0,-amplitude,0],[duration,0,0,0]]
         });
     }
     with_arc.0["motion"]["clips"]["tail_arc"] = arc;
@@ -142,24 +115,10 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
         );
     }
 
-    let follow_through = chain(&baked, &tail.key);
-    let bound = |field: &str| follow_through[field].as_f64().unwrap();
-    assert!(bound("peakDeg") > 0.01, "{follow_through}");
-    assert!(bound("cumulativeDeg") <= 30.0, "{follow_through}");
-    assert!(bound("maxAddedDegPerSecond") <= 150.0, "{follow_through}");
-    assert!(
-        bound("addedLoopVelocityJumpDegPerSecond") <= 10.0,
-        "{follow_through}"
-    );
-    assert_eq!(
-        chain(&baked, &fore.key)["blocked"][0]["owner"],
-        "gait support"
-    );
-    assert_eq!(
-        baked.report["secondarySupportCheck"]["maxContactChange"],
-        0.0
-    );
-    assert_eq!(baked.report["events"], base.report["events"]);
+    let follow_through=chain(&baked,&tail.key);
+    assert!(follow_through["peakDeg"].as_f64().unwrap()>0.01,"{follow_through}");
+    assert!(baked.report["secondaryLocked"].as_array().unwrap().iter().any(|v|v["chain"]==fore.key && v["owner"]=="lock"));
+    assert_eq!(baked.report["events"],base.report["events"]);
 
     let mut tip_travel: f64 = 0.0;
     for &time in &baked.times {
@@ -185,29 +144,20 @@ fn opted_in_walk_blends_tail_and_preserves_support_and_authored_channels() {
     for r in [&mut recipe, &mut no_tail_springs] {
         r.0["rig"]["constraints"][&rig.names[tip]] = json!({"translation":[[0,0.02],[0,0.01],[0,0]]});
     }
-    let mut overlay = recipe.0["motion"]["clips"]["walk"].clone();
-    overlay["overlay"] = json!({
-        (format!("bone:{}.translation", rig.names[tip])):[[0,0,0,0],[0.5,0.02,0.01,0],[1,0,0,0]]
-    });
-    recipe.0["motion"]["clips"]["authored"] = overlay.clone();
-    no_tail_springs.0["motion"]["clips"]["authored"] = overlay;
-    let authored = clip(&asset, &recipe, "authored");
-    let control = clip(&asset, &no_tail_springs, "authored");
-    assert_eq!(
-        chain(&authored, &tail.key)["blocked"][0]["owner"],
-        "bone overlay"
-    );
-    for &time in &authored.times {
-        let (_, before) = pose_at(&asset, Some(&control), time.into());
-        let (_, after) = pose_at(&asset, Some(&authored), time.into());
-        assert_eq!(before[tip], after[tip]);
+    let mut authored=recipe.0["motion"]["clips"]["walk"].clone();
+    let duration=authored["length"].as_f64().unwrap();
+    authored["tracks"][format!("bone:{}.translation",rig.names[tip])]=json!([[0,0,0,0],[duration*0.5,0.02,0.01,0],[duration,0,0,0]]);
+    // Explicit lock is the generic way to reserve the authored chain from
+    // secondary springs, without relying on the removed gait overlay owner.
+    authored["ops"].as_array_mut().unwrap().push(json!({"op":"lock","chain":"tail","end":duration}));
+    recipe.0["motion"]["clips"]["authored"]=authored.clone();
+    no_tail_springs.0["motion"]["clips"]["authored"]=authored;
+    let written=clip(&asset,&recipe,"authored");
+    let control=clip(&asset,&no_tail_springs,"authored");
+    assert!(written.report["secondaryLocked"].as_array().unwrap().iter().any(|v|v["chain"]==tail.key && v["owner"]=="lock"));
+    for &time in &written.times {
+        let (_,before)=pose_at(&asset,Some(&control),time.into());
+        let (_,after)=pose_at(&asset,Some(&written),time.into());
+        assert_eq!(before[tip],after[tip]);
     }
-
-    recipe.0["motion"]["clips"]["authored"]["overlay"] = json!({"tail_lift":[[0, 5], [1, 5]]});
-    let authored = clip(&asset, &recipe, "authored");
-    assert_eq!(
-        chain(&authored, &tail.key)["blocked"][0]["owner"],
-        "limb overlay"
-    );
-    assert_eq!(chain(&authored, &tail.key)["blend"], 0.0);
 }

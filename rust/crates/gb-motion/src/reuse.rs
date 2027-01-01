@@ -73,120 +73,6 @@ impl Copy {
     /// How many times as fast it runs, if that is the same all through.
     fn even(&self, lasts: f64) -> Option<f64> { match &self.pace { Pace::Even(x) => Some(*x), Pace::Lasting(x) => Some(lasts / x), Pace::Curve(_) => None } }
 
-    /// Describe a full-cycle even copy without reusing the source planner's
-    /// predicted balance, reach or feasibility claims. A drawn clock may
-    /// trim, pause, reverse locally or span multiple laps: it has no single
-    /// gait period. Preserve its source only as provenance.
-    pub(crate) fn retime_support_schedule(&self, asset: &Asset, report: &mut Value, lasts: Option<f64>, actual_speed: Option<f64>) {
-        // Match the same support-name mapping used by baked contact events.
-        let twins = (self.mirror && report["supportSchedule"].is_object()).then(|| {
-            let size = asset.bones.iter().map(|b|len(sub(b.rest,asset.bones[0].rest))).fold(0.,f64::max);
-            opposites(asset,0.01*size)
-        });
-        let mirror_name = |key: &str| -> Option<String> {
-            if let Some(n) = other(key) {
-                if asset.layout.limbs.iter().any(|l|l.0 == n) || asset.bone_index.contains_key(&n) { Some(n) }
-                else { None }
-            } else if let (Some((map,unsure)),Some(&bone))=(&twins,asset.bone_index.get(key)) {
-                (!unsure.contains(&bone)).then(||asset.bones[map[bone]].name.clone())
-            } else { Some(key.to_owned()) }
-        };
-        self.retime_support_report(report,lasts,actual_speed,mirror_name);
-    }
-
-    fn retime_support_report(&self, report:&mut Value, lasts:Option<f64>, actual_speed:Option<f64>, mirror_name:impl Fn(&str)->Option<String>) {
-        let source = report.as_object_mut().unwrap().shift_remove("supportSchedule").filter(Value::is_object);
-        let plan = report.as_object_mut().unwrap().shift_remove("schedule").filter(Value::is_object);
-        // If this source itself was a retimed copy, these resolved quantities
-        // are already expressed on its clock. Keep only actual criterion
-        // inputs, not the original planner margin or feasibility.
-        let source_froude = report.as_object_mut().unwrap().shift_remove("stabilityFroude").and_then(|v|v.as_f64())
-            .or_else(||plan.as_ref().and_then(|p| {
-                let f=p["stability"]["froude"].as_f64()?;
-                // A baker may resolve a different actual speed from the
-                // planner. Keep the same height reference, but use its speed.
-                let ratio=actual_speed.zip(p["speed"].as_f64()).filter(|(_,s)|s.abs()>1e-12).map_or(1.,|(a,s)|a/s);
-                Some(f*ratio*ratio)
-            }));
-        let source_threshold = report.as_object_mut().unwrap().shift_remove("stabilityDynamicThreshold").and_then(|v|v.as_f64())
-            .or_else(||plan.as_ref().and_then(|p|p["stability"]["dynamicThreshold"].as_f64()));
-        report.as_object_mut().unwrap().shift_remove("stabilityCriterion");
-        let Some(mut schedule)=source else { return };
-        if report.get("sourceSupportSchedule").is_none() {
-            report["sourceSupportSchedule"]=json!({"clip":self.of,"schedule":schedule.clone()});
-        }
-        let unavailable = |report:&mut Value, why:&str| { report["supportTiming"]=json!(why); };
-        let Some(lasts)=lasts.filter(|t|*t>0.&&t.is_finite()) else {
-            unavailable(report,"source duration is not resolved"); return
-        };
-        let Some(rate)=self.even(lasts).filter(|x|x.is_finite()&&x.abs()>0.) else {
-            unavailable(report,"drawn timing: use the retimed contact events, not a single periodic support schedule"); return
-        };
-        let duration=self.duration(lasts);
-        if !duration.is_finite() || duration<=0. {
-            unavailable(report,"copy duration is not resolved"); return
-        }
-        let Some(source_speed)=actual_speed.filter(|x|x.is_finite())
-            .or_else(||plan.as_ref().and_then(|p|p["speed"].as_f64()))
-            .or_else(||(schedule["pattern"]=="copied").then(||schedule["stride"].as_f64()).flatten().map(|d|d/lasts*if schedule["travelDirection"]=="reverse"{-1.}else{1.})) else {
-            unavailable(report,"source travel speed is not resolved"); return
-        };
-        let speed=source_speed*rate;
-        if !speed.is_finite() { unavailable(report,"retimed speed is not finite"); return }
-        let Some(duty)=schedule["duty"].as_f64() else {
-            unavailable(report,"source support duty is not resolved"); return
-        };
-        if self.mirror {
-            let Some(groups) = schedule["groups"].as_array_mut() else {
-                unavailable(report,"source support groups are not resolved"); return
-            };
-            for group in groups.iter_mut() {
-                let Some(keys) = group.as_array_mut() else {
-                    unavailable(report,"source support groups are not resolved"); return
-                };
-                for key in keys {
-                    let Some(name)=key.as_str().and_then(&mirror_name) else {
-                        unavailable(report,"copied support has no verified mirror partner; inspect the actual contact events"); return
-                    };
-                    *key=json!(name);
-                }
-            }
-        }
-        if rate<0. {
-            // Playback reverse turns the source's lift-off into touchdown.
-            // Contact durations remain fractions of the same cycle.
-            let Some(phases)=schedule["touchdownPhases"].as_array() else {
-                unavailable(report,"source touchdown phases are not resolved"); return
-            };
-            let wrap = |x:f64| { let p=x.rem_euclid(1.); if (1.-p).abs()<1e-12 || p.abs()<1e-12 {0.}else{p} };
-            let phases: Vec<_>=phases.iter().filter_map(Value::as_f64).map(|p|wrap(-(p+duty))).collect();
-            schedule["phases"]=json!(phases.iter().map(|&p|wrap(-p)).collect::<Vec<_>>());
-            schedule["touchdownPhases"]=json!(phases);
-            for key in ["aerialIntervals","lowSupportIntervals"] {
-                if let Ok(mut spans)=serde_json::from_value::<Vec<[f64;2]>>(schedule[key].clone()) {
-                    spans.reverse();
-                    schedule[key]=json!(spans.into_iter().map(|[a,b]|[1.-b,1.-a]).collect::<Vec<_>>());
-                }
-            }
-        }
-        schedule["frequencyHz"]=json!(1./duration);
-        schedule["stride"]=json!(speed.abs()*duration);
-        schedule["travelDirection"]=json!(if speed<0.{"reverse"}else{"forward"});
-        schedule["timingBasis"]=json!("retimed source support intent; actual baked contact events are authoritative");
-        schedule["pattern"]=json!("copied");
-        schedule.as_object_mut().unwrap().shift_remove("naturalFrequencyHz");
-        report["supportSchedule"]=schedule;
-        report["supportTiming"]=json!("even full-cycle copy, not replanned");
-        if let (Some(froude),Some(threshold))=(source_froude,source_threshold) {
-            let froude=froude*rate*rate;
-            if froude.is_finite()&&threshold.is_finite() {
-                report["stabilityFroude"]=json!(froude);
-                report["stabilityDynamicThreshold"]=json!(threshold);
-                report["stabilityCriterion"]=json!(if froude>=threshold {"predictedCaptureRegion"}else{"slowSupportRegion"});
-            }
-        }
-    }
-
     /// The source's time at time `t` here, before a loop is wrapped, on row `i`
     /// and the way to the next.
     fn on(c: &[(f64, f64)], i: usize, t: f64) -> f64 {
@@ -294,8 +180,23 @@ impl Copy {
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
         let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };
-        ensure!(from.report["authoredRootMotion"] != true || !j::arr(&from.report,"holds").iter().any(|h| h["holds"] == "scene"),
-            "{at}: copying scene-fixed holds over an explicit root journey needs reauthoring their world anchors; author the destination clip's holds");
+        // A floor hold was solved in the source bake. Copy the baked motion and
+        // journey, not the old world-space targets or their measured errors.
+        let source_scene_holds = if from.report["authoredRootMotion"] == true {
+            let rows: Vec<&Value> = j::arr(&from.report, "holds").iter().filter(|h| h["holds"] == "scene").collect();
+            if !rows.is_empty() {
+                let spans: Vec<_> = rows.iter().map(|h| carried(&pairs(&h["firmKeys"]), &keys, lasts, source_loops)).collect();
+                let rows: Vec<&Value> = rows.iter().map(|h| &h["id"]).collect();
+                Some(json!({"sourceClip":from.name,"holds":rows,"mappedSourceFirmSpans":spans}))
+            } else {
+                from.report.get("sourceSceneHolds").cloned().map(|mut source| {
+                    let spans: Vec<_> = j::arr(&source, "mappedSourceFirmSpans").iter()
+                        .map(|h| carried(&pairs(h), &keys, lasts, source_loops)).collect();
+                    source["mappedSourceFirmSpans"] = json!(spans);
+                    source
+                })
+            }
+        } else { None };
         let mut clip = match self.even(lasts) {
             Some(x) => {
                 let mut c = from.clone();
@@ -325,7 +226,17 @@ impl Copy {
         let rate = (last - first) / duration;
         let mut notes = vec![];
         self.retell(&mut clip.report, from, &keys, looped, rate, &mut notes);
+        if source_scene_holds.is_some() {
+            let report = clip.report.as_object_mut().unwrap();
+            if let Some(rows) = report.get_mut("holds").and_then(Value::as_array_mut) {
+                rows.retain(|h| h["holds"] != "scene");
+                if rows.is_empty() { report.shift_remove("holds"); }
+            }
+            // Keep the original source's measured rows out of mirror's remapping.
+            report.shift_remove("sourceSceneHolds");
+        }
         if self.mirror { mirror(asset, &mut clip, &mut notes); }
+        if let Some(source) = source_scene_holds { clip.report["sourceSceneHolds"] = source; }
         // Unlike the destination pose labels, failed source-authoring requests
         // identify the actual source bake's joint indices, clip and clock.
         if let Some(requests)=from.report.get("missingIkRotationRequests") {
@@ -439,7 +350,10 @@ fn carried(firm: &[(f64, f64)], keys: &[(f64, f64)], lasts: f64, loops: bool) ->
     let mut spans: Vec<[f64; 2]> = vec![];
     for w in keys.windows(2) {
         let ((t0, a), (t1, b)) = (w[0], w[1]);
-        for l in laps(a, b, lasts, loops) {
+        // In the order that this step meets them: a later lap comes first when it runs backwards.
+        let mut round: Vec<i64> = laps(a, b, lasts, loops).collect();
+        if b < a { round.reverse(); }
+        for l in round {
             for f in firm {
                 let (lo, hi) = (f.0 + l as f64 * lasts, f.1 + l as f64 * lasts);
                 // The part of this step the grip is firm for.
@@ -470,6 +384,11 @@ fn laps(a: f64, b: f64, lasts: f64, loops: bool) -> std::ops::RangeInclusive<i64
 fn moments(from: &Clip) -> Vec<f64> {
     let mut m: Vec<f64> = j::arr(&from.report, "events").iter().filter_map(|e| e["time"].as_f64()).collect();
     for h in j::arr(&from.report, "holds") { for k in j::arr(h, "firmKeys") { m.extend(j::nums(k)); } }
+    // Preserve the retimed source hold boundaries as sampling markers for
+    // copies of copies, without treating them as newly measured holds.
+    for h in j::arr(&from.report["sourceSceneHolds"], "mappedSourceFirmSpans") {
+        for k in h.as_array().into_iter().flatten() { m.extend(j::nums(k)); }
+    }
     m.sort_by(f64::total_cmp);
     m.dedup_by(|a, b| *a - *b < 1e-7);
     m
@@ -767,82 +686,5 @@ mod clock_tests {
         assert!(source_clock(0.2, &[0., 0.2, 0.2]).is_err());
         assert!(source_clock(0.2, &[-0.0001, 0.2]).is_err());
         assert!(source_clock(0.2, &[0., f32::NAN, 0.2]).is_err());
-    }
-}
-
-#[cfg(test)]
-mod support_copy_tests {
-    use super::*;
-
-    fn source_report() -> Value {
-        json!({"supportSchedule":{"groups":[["leg_L"],["leg_R"]],"touchdownPhases":[0.0,0.6],
-            "phases":[0.0,0.4],"duty":0.45,"frequencyHz":2.0/3.0,"stride":1.0,
-            "naturalFrequencyHz":1.2,"aerialIntervals":[[0.45,0.6]],"lowSupportIntervals":[[0.45,0.6]],
-            "strideUnits":"grounded recipe units per cycle"},
-            "schedule":{"speed":0.6,"wholeBody":true,"stability":{"froude":0.36,"dynamicThreshold":0.25,"margin":0.1}}})
-    }
-    fn close(a:f64,b:f64) { assert!((a-b).abs()<1e-10, "{a} != {b}"); }
-
-    #[test]
-    fn slower_support_copy_retains_timing_but_does_not_inherit_balance_claims() {
-        let copy=Copy::read("slow",&json!({"copy":"source","speed":0.5})).unwrap();
-        let mut report=source_report();
-        copy.retime_support_report(&mut report,Some(1.5),None, |s|Some(s.into()));
-        let g=&report["supportSchedule"];
-        close(g["frequencyHz"].as_f64().unwrap(),1./3.);
-        // Use actual resolved speed, not the source's requested stride 1.0.
-        close(g["stride"].as_f64().unwrap(),0.9);
-        close(g["duty"].as_f64().unwrap(),0.45);
-        assert_eq!(g["touchdownPhases"],json!([0.,0.6]));
-        assert_eq!(report["stabilityCriterion"],"slowSupportRegion");
-        close(report["stabilityFroude"].as_f64().unwrap(),0.09);
-        assert!(report.get("schedule").is_none()); // no stale predicted margin
-        assert_eq!(report["sourceSupportSchedule"]["clip"],"source");
-        assert_eq!(report["sourceSupportSchedule"]["schedule"]["stride"],1.0);
-    }
-
-    #[test]
-    fn reverse_mirror_retimes_touchdowns_and_nested_reverse_restores_them() {
-        let copy=Copy::read("back",&json!({"copy":"source","speed":-2.0,"mirror":true})).unwrap();
-        let mut report=source_report();
-        copy.retime_support_report(&mut report,Some(1.5),None,other);
-        let g=&report["supportSchedule"];
-        close(g["frequencyHz"].as_f64().unwrap(),1./0.75);
-        assert_eq!(g["groups"],json!([["leg_R"],["leg_L"]]));
-        close(g["touchdownPhases"][0].as_f64().unwrap(),0.55);
-        close(g["touchdownPhases"][1].as_f64().unwrap(),0.95);
-        assert_eq!(g["travelDirection"],"reverse");
-        close(g["aerialIntervals"][0][0].as_f64().unwrap(),0.4);
-        close(g["aerialIntervals"][0][1].as_f64().unwrap(),0.55);
-        assert_eq!(report["stabilityCriterion"],"predictedCaptureRegion");
-        close(report["stabilityFroude"].as_f64().unwrap(),1.44);
-        let reverse=Copy::read("back_again",&json!({"copy":"back","speed":-0.5,"mirror":true})).unwrap();
-        reverse.retime_support_report(&mut report,Some(0.75),None,other);
-        let g=&report["supportSchedule"];
-        assert_eq!(g["groups"],json!([["leg_L"],["leg_R"]]));
-        assert_eq!(g["travelDirection"],"forward");
-        close(g["touchdownPhases"][0].as_f64().unwrap(),0.);
-        close(g["touchdownPhases"][1].as_f64().unwrap(),0.6);
-        close(g["frequencyHz"].as_f64().unwrap(),1./1.5);
-        close(report["stabilityFroude"].as_f64().unwrap(),0.36);
-        assert_eq!(report["sourceSupportSchedule"]["clip"],"source");
-    }
-
-    #[test]
-    fn drawn_timing_and_unpaired_mirror_keep_only_source_intent() {
-        for spec in [
-            json!({"copy":"source","timing":[[0,0],[0.4,0.2],[1.5,1.5]]}),
-            json!({"copy":"source","timing":[[0,0.2],[0.5,0.7]]}),
-            json!({"copy":"source","mirror":true})
-        ] {
-            let copy=Copy::read("changed",&spec).unwrap();
-            let mut report=source_report();
-            copy.retime_support_report(&mut report,Some(1.5),None, |_|None);
-            assert!(report.get("supportSchedule").is_none());
-            assert!(report.get("stabilityCriterion").is_none());
-            assert!(report.get("schedule").is_none());
-            assert!(report["sourceSupportSchedule"]["schedule"].is_object());
-            assert!(report["supportTiming"].is_string());
-        }
     }
 }

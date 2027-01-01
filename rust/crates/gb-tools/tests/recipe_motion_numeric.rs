@@ -24,14 +24,13 @@ fn bad_at(base: &Value, at: &str, value: Value) {
 fn actual_stock_recipe_rejects_unselected_numeric_motion_before_layout() {
     let r = walker();
     gb_rig::layout(&Recipe::from_value(r.clone()).unwrap()).unwrap();
-    for at in ["/motion/fps","/motion/clips/walk/supportSchedule/duty","/motion/clips/walk/supportSchedule/period","/motion/clips/walk/supportSchedule/touchdownPhases/1","/motion/clips/unused~1~0wave/ops/0/amp","/motion/clips/unused~1~0wave/ops/0/wavelength","/limbs/2/dynamics/freq","/limbs/2/dynamics/damping","/limbs/2/dynamics/maxDeg","/limbs/0/articulation/each/cone","/limbs/0/articulation/each/axis/1"] {
+    for at in ["/motion/fps","/motion/clips/walk/length","/motion/clips/walk/rootMotion/1/3","/motion/clips/walk/ops/0/at/1/2","/motion/clips/unused~1~0wave/ops/0/amp","/motion/clips/unused~1~0wave/ops/0/wavelength","/limbs/2/dynamics/freq","/limbs/2/dynamics/damping","/limbs/2/dynamics/maxDeg","/limbs/0/articulation/each/cone","/limbs/0/articulation/each/axis/1"] {
         for bad in [json!(r.pointer(at).unwrap().to_string()), Value::Null, json!(true), json!([0.1])] { bad_at(&r,at,bad); }
     }
     let mut empty = r.clone(); empty["motion"]["include"] = json!([]);
     bad_at(&empty,"/motion/clips/unused~1~0wave/ops/0/amp",json!("8"));
-    let mut frequency = r.clone(); frequency["motion"]["clips"]["walk"]["supportSchedule"].as_object_mut().unwrap().shift_remove("period");
-    frequency["motion"]["clips"]["walk"]["supportSchedule"]["frequencyHz"] = json!(1.0 / 1.1);
-    gb_rig::layout(&Recipe::from_value(frequency).unwrap()).unwrap();
+    let mut altered = r.clone(); altered["motion"]["clips"]["walk"]["rootMotion"][1][3] = json!(0.10);
+    gb_rig::layout(&Recipe::from_value(altered).unwrap()).unwrap();
 }
 #[test]
 fn warm_native_try_refuses_bad_motion_without_losing_valid_geometry_cache() {

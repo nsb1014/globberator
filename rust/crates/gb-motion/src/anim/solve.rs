@@ -3,7 +3,6 @@
 use super::animator::*;
 use super::m3::*;
 use gb_core::math::*;
-use std::f64::consts::PI;
 
 pub type Trunk = Vec<(V3, V3, f64, f64)>;
 
@@ -86,60 +85,16 @@ impl Animator {
     pub fn arm_info(&mut self, si: usize) -> ArmInfo {
         if let Some(c) = &self.st[si].clear { return c.clone(); }
         let st = self.st[si].clone();
-        let l = self.limb(si).clone();
-        let (len_, rj) = (st.length, &st.rest_j);
-        let hand = l.radii.last().copied().unwrap_or(0.05 * len_);
+        let rj = &st.rest_j;
         let trunk = self.trunk(false);
-        let (rest_gap, _) = Self::trunk_gap(&trunk, *rj.last().unwrap());
-        let radii = if l.radii.is_empty() { vec![0.05 * len_; rj.len()] } else { l.radii.clone() };
-        let mut clearance = vec![];
-        for k in 0..rj.len() - 1 {
-            for fraction in [0.5, 1.0] {
-                let p = lerp3(rj[k], rj[k + 1], fraction);
-                let radius = (1.0 - fraction) * radii.get(k).copied().unwrap_or(0.0) + fraction * radii.get(k + 1).copied().unwrap_or(0.0);
-                let (gap, _) = Self::trunk_gap(&trunk, p);
-                clearance.push((k, fraction, radius.min(gap)));
-            }
-        }
         let (_, out) = Self::trunk_gap(&trunk, rj[0]);
         let out = out.unwrap_or(if st.side != 0.0 { [st.side, 0.0, 0.0] } else { UPV });
-        let stand = rj.last().unwrap()[1] - if self.humanoid { 0.0 } else { self.walk_settle };
         let info = ArmInfo {
-            hand: (hand + 0.15 * len_).min(rest_gap).max(0.0),
-            span_clearance: clearance,
-            floor: stand.min(0.5 * len_).max(0.0).max(l.hand_reach / 0.75),
             curl: Self::curl_table(rj),
             out,
         };
         self.st[si].clear = Some(info.clone());
         info
-    }
-
-    fn clear_arm_spans(&mut self, si: usize, joints: Vec<V3>) -> Vec<V3> {
-        let trunk = self.trunk(true);
-        let root = joints[0];
-        let info = self.arm_info(si);
-        let mut joints = joints;
-        let length = self.st[si].length;
-        let pb = self.limb(si).parent_bone;
-        for _ in 0..4 {
-            let mut worst = 0.0001 * length;
-            let mut correction = None;
-            for &(k, fraction, required) in &info.span_clearance {
-                let point = lerp3(joints[k], joints[k + 1], fraction);
-                let (gap, out) = Self::trunk_gap(&trunk, point);
-                if required - gap <= worst { continue; }
-                let out = out.unwrap_or_else(|| self.g[pb].b.mv(info.out));
-                let axis = cross(sub(point, root), out);
-                if len(axis) > 0.001 * length {
-                    worst = required - gap;
-                    correction = Some(rot(axis, (worst / len(axis)).min(15f64.to_radians())));
-                }
-            }
-            let Some(c) = correction else { break };
-            joints = joints.iter().map(|p| add(root, c.mv(sub(*p, root)))).collect();
-        }
-        joints
     }
 
     pub fn swing_toward(&self, si: usize, target: V3, goal: V3, weight: f64) -> V3 {
@@ -163,27 +118,6 @@ impl Animator {
         if len2(tangent) < 1e-12 { tangent = sub(UPV, scale(out, dot(UPV, out))); }
         let direction = add(scale(out, least), scale(unit(tangent), (1.0 - least * least).sqrt()));
         add(root, scale(direction, len(offset)))
-    }
-
-    pub fn clear_hand(&mut self, si: usize, t: V3) -> V3 {
-        let info = self.arm_info(si);
-        let trunk = self.trunk(true);
-        let mut t = t;
-        for _ in 0..3 {
-            let (gap, out) = Self::trunk_gap(&trunk, t);
-            if gap >= info.hand - 1e-6 { break; }
-            let out = out.unwrap_or_else(|| unit(self.g[self.limb(si).parent_bone].b.mv(info.out)));
-            t = add(t, scale(out, info.hand - gap));
-        }
-        let mut world = self.world.apply(t);
-        let stand = info.floor;
-        let drop = self.ground_at(world)[1] + stand - world[1];
-        if drop > 0.0 && stand > 1e-6 {
-            let band = 0.25 * stand;
-            world[1] += drop - band * (1.0 - (-drop / band).exp());
-            t = self.world.inv().apply(world);
-        }
-        t
     }
 
     // ------------------------------------------------------------ arm chains
@@ -270,15 +204,6 @@ impl Animator {
         let flat = |v: V3| sub(v, scale(side, dot(v, side)));
         let (a, b) = (flat(rest_line), flat(line));
         let turn = if len2(a) > 1e-14 && len2(b) > 1e-14 { rot(side, follow * dot(cross(a, b), side).atan2(dot(a, b))) } else { I3 };
-        let turn = if self.correction.active && self.legs.contains(&si) {
-            let st = &self.st[si];
-            let phase = clamp(st.stance_t, 0.0, 1.0);
-            let pressure = if st.swinging { 0.0 } else { (PI * phase).sin().powi(2) };
-            let propulsion = pressure * (phase - 0.5);
-            let speed = clamp(self.speed / self.walk_speed.max(0.01), -1.0, 1.0);
-            let load_turn = pressure * 0.035 * speed.abs() + 0.075 * propulsion * speed * self.move_dir[2];
-            rot(side, load_turn).mul(&turn)
-        } else { turn };
         self.set(gb, X::new(turn.mul(&carried.b), carried.o));
     }
 
@@ -288,12 +213,12 @@ impl Animator {
         if let Some(basis) = st.knuckle_level {
             return (sub(contact, basis.mv(st.knuckle_local.unwrap())), basis, None);
         }
-        let (pitch, pivot) = self.foot_roll(si, None, None);
+        let (pitch, pivot) = (0.0, ZERO);
         let basis = self.foot_basis(si, pitch);
         (add(sub(contact, st.sole_local), sub(pivot, basis.mv(pivot))), basis, Some(pivot))
     }
 
-    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool,clear_flank:bool){
+    pub fn solve(&mut self,si:usize,target:V3,is_leg:bool){
         self.follow_girdle(si, target);
         let pb = self.limb(si).parent_bone;
         let gp = self.g[pb];
@@ -382,7 +307,6 @@ impl Animator {
                 j = j.iter().map(|p| add(root, swing.mv(sub(*p, root)))).collect();
             }
         }
-        if clear_flank { j = self.clear_arm_spans(si, j); }
         // Authored swivel: turn the inner joints about the root-to-end line
         // (positive takes a joint that points forward outward and one that points back
         // inward, mirrored per side).
@@ -428,9 +352,6 @@ impl Animator {
                 let m = if side < 0.0 { -1.0 } else { 1.0 };
                 end_b = end_b.mul(&euler(-wp.unwrap_or(0.0).to_radians(), m * wy.unwrap_or(0.0).to_radians(), -m * wr.unwrap_or(0.0).to_radians()));
             }
-        } else if self.st[si].knuckle_level.is_some() && self.st[si].swinging {
-            let follow = (PI * clamp(self.st[si].swing_t, 0.0, 1.0)).sin();
-            end_b = mix(&end_b, &prev, follow);
         }
         seed_world.push(end_b);
         // A geometric helper may choose a different bend for an already
@@ -536,73 +457,14 @@ impl Animator {
         basis
     }
 
-    pub fn foot_roll(&self, si: usize, stance_phase: Option<f64>, profile: Option<&str>) -> (f64, V3) {
-        let (pitch, mut pivot) = self.roll_profile(si, stance_phase, profile);
-        if let Some(surface) = &self.st[si].pad_roll_surface {
-            if pitch.abs() > 1e-5 {
-                let local_up = self.foot_basis(si, pitch).t().mv(UPV);
-                let response = sub(UPV, local_up);
-                if len2(response) > 1e-12 {
-                    let rise = self.st[si].sole_local[1] - surface.iter().map(|p| dot(*p, local_up)).fold(f64::INFINITY, f64::min);
-                    pivot = add(pivot, scale(response, (rise - dot(pivot, response)) / len2(response)));
-                }
-            }
-        }
-        (pitch, pivot)
-    }
-
-    fn roll_profile(&self, si: usize, stance_phase: Option<f64>, profile: Option<&str>) -> (f64, V3) {
-        let st = &self.st[si];
-        let contacts = st.contacts.as_ref();
-        let stance = self.limb(si).stance.as_deref();
-        let moving = stance_phase.is_some() || self.moving();
-        let strike = if stance == Some("plantigrade") { 12f64.to_radians() } else { 0.0 };
-        let toe_off_deg = match stance { Some("plantigrade") => 30.0, Some("digitigrade") => 22.0, Some("unguligrade") => 15.0, _ => 0.0 };
-        let mut roll_weight = if profile == Some("walk") { 0.6 } else { 1.0 };
-        if stance_phase.is_none() && matches!(self.profile.as_str(), "walk" | "run") { roll_weight = 0.6 + 0.4 * self.run_weight(); }
-        let strike = strike * self.rig.style.foot_roll;
-        let toe_off = (toe_off_deg as f64).to_radians() * roll_weight * self.rig.style.foot_roll;
-        let clearance = if self.humanoid { 0.20 } else { 0.35 };
-        if stance_phase.is_none() && st.swinging {
-            let s = clamp(st.swing_t, 0.0, 1.0);
-            let mut ang = -clearance * (PI * s).sin();
-            if let (Some(c), true) = (contacts, moving) {
-                let fade = 1.0 - smooth(clamp(s / 0.35, 0.0, 1.0));
-                let landing = if strike != 0.0 { smooth(clamp((s - 0.6) / 0.4, 0.0, 1.0)) } else { 0.0 };
-                ang += toe_off * fade - strike * landing;
-                let toe = add(sub(c.toe, c.sole), st.sole_local);
-                let heel = add(sub(c.heel, c.sole), st.sole_local);
-                return (ang, add(scale(toe, fade), scale(heel, landing)));
-            }
-            return (ang, ZERO);
-        }
-        let Some(c) = contacts else { return (0.0, ZERO) };
-        if !moving { return (0.0, ZERO); }
-        let t = stance_phase.unwrap_or_else(|| clamp(st.stance_t, 0.0, 1.0));
-        if t < 0.15 && strike != 0.0 { return (-strike * (1.0 - smooth(t / 0.15)), add(sub(c.heel, c.sole), st.sole_local)); }
-        if t > 0.6 && toe_off != 0.0 { return (toe_off * smooth((t - 0.6) / 0.4), add(sub(c.toe, c.sole), st.sole_local)); }
-        (0.0, ZERO)
-    }
-
     fn hock_chain(&self, si: usize, gp: &X, root: V3, target: V3) -> Vec<V3> {
         let st = &self.st[si];
         let (rj, lens) = (&st.rest_j, &st.lengths);
         let (a, b, c) = (lens[0], lens[1], lens[2]);
-        let mut target = target;
-        let mut line = sub(target, root);
+        let line = sub(target, root);
         let lean = Self::lean(gp, rj, line);
         let rest_lower = unit(lean.mv(gp.b.mv(sub(rj[3], rj[2]))));
         let straight = if len2(line) > 1e-12 { unit(line) } else { rest_lower };
-        if st.swinging && len(sub(sub(target, scale(rest_lower, c)), root)) > a + b - 1e-4 {
-            let (mut near, mut far) = (0.0, len(line));
-            for _ in 0..30 {
-                let mid = (near + far) * 0.5;
-                if len(sub(add(root, scale(straight, mid)), add(scale(rest_lower, c), root))) > a + b - 1e-4 { far = mid; } else { near = mid; }
-            }
-            target = add(root, scale(straight, near));
-            line = sub(target, root);
-        }
-        let _ = line;
         let mut hock = sub(target, scale(rest_lower, c));
         let mut blend = 0.0;
         for _ in 0..24 {

@@ -1,5 +1,8 @@
-//! Generated clips: pace from the creature's real size and stated speed.
+//! Authored clips: explicit timing, travel and contact across different rigs.
 mod common;
+#[path = "common/bodies.rs"] mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use gb_core::Recipe;
 use serde_json::{json, Value};
 
@@ -30,10 +33,6 @@ fn walker(pairs: usize, scale: Value, motion: Value) -> Value {
     r
 }
 
-fn schedule(pairs:usize,stride:f64,hz:f64)->Value {
-    let groups=(0..2).map(|k|(0..pairs).map(|i|format!("leg{i}_{}",if (i+k)%2==0 {"L"}else{"R"})).collect::<Vec<_>>()).collect::<Vec<_>>();
-    json!({"groups":groups,"touchdownPhases":[0,0.5],"duty":0.65,"frequencyHz":hz,"stride":stride})
-}
 
 fn clip(r: Value, name: &str) -> gb_motion::clip::Clip {
     let r = Recipe::from_value(r).unwrap();
@@ -44,9 +43,14 @@ fn clip(r: Value, name: &str) -> gb_motion::clip::Clip {
 #[test]
 fn explicit_rate_and_distance_are_not_replaced_by_stock_size_heuristics() {
     for meters in [0.04,0.4,4.] {
-        let c=clip(walker(3,json!({"metersPerUnit":meters}),json!({"clips":{"pace":{"supportSchedule":schedule(3,0.14,1.2)}}})),"pace");
-        assert!((c.duration-1./1.2).abs()<1e-6,"{}",c.report);
-        assert!((c.report["speed"].as_f64().unwrap()-0.168).abs()<1e-6,"{}",c.report);
+        let duration=1./1.2;
+        let r=walker(3,json!({"metersPerUnit":meters}),json!({"clips":{"pace":{"from":"rest","length":duration,"loop":true,"ground":false,"tracks":{},"rootMotion":[[0,0,0,0,0],[duration,0,0,0.14,0]]}}}));
+        let c=clip(r.clone(),"pace");
+        assert!((c.duration-duration).abs()<1e-6,"{}",c.report);
+        let b=gb_tools::build_asset(&Recipe::from_value(r).unwrap(),&gb_tools::BuildOptions{dense:true,..Default::default()}).unwrap();
+        let g=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+        let root=|t|g.joint_positions(Some("pace"),t).unwrap().iter().find(|(n,_)|n=="root").unwrap().1;
+        assert!(((root(duration)[2]-root(0.)[2])/meters/duration-0.168).abs()<1e-6,"{}",c.report);
     }
 }
 
@@ -61,44 +65,6 @@ fn a_body_on_many_legs_moves_by_explicit_track_and_rest_stays_still() {
     };
     let (on, off) = (ride(0.05), ride(0.0));
     assert!(on > 0.012 && off < 0.002, "{on} {off}");
-}
-
-/// Explicit support travel supersedes redundant legacy style stride. The
-/// planner reports the ignored control rather than creating hidden motion.
-#[test]
-fn support_schedule_stride_precedence_is_informational_not_unused() {
-    let gait = schedule(3,0.14,1.2);
-    let plan = |gait: Value, style: Value, inherited: Value| {
-        // Three support pairs keep the slow alternating gait feasible, so
-        // strict planning tests the diagnostic independently of support gaps.
-        let r = Recipe::from_value(walker(3, Value::Null, json!({"style":inherited,
-            "clips":{"walk":{"supportSchedule":gait,"style":style}}}))).unwrap();
-        let asset = gb_rig::assemble(&r, &Default::default()).unwrap();
-        let p = gb_motion::dispatch::plan(&asset, &r, None, true).unwrap();
-        let c = &p["clips"][0];
-        assert_eq!(c["unused"], json!([]), "{c}");
-        c["diagnostics"].as_array().unwrap().iter().filter(|d|
-            d["code"] == "motion.supportScheduleOverridesStyle" && d["path"].as_str().is_some_and(|p| p.ends_with("/stride")))
-            .cloned().collect::<Vec<_>>()
-    };
-    for (local, inherited, want) in [
-        (json!({"stride":0.4}), json!({}), Some("/motion/clips/walk/style/stride")),
-        (json!({}), json!({"stride":0.4}), Some("/motion/style/stride")),
-        (json!({"stride":0.4}), json!({"stride":0.8}), Some("/motion/clips/walk/style/stride")),
-        (json!({"lift":0.4,"bob":0}), json!({}), None),
-        (json!({}), json!({}), None),
-    ] {
-        let notes = plan(gait.clone(), local, inherited);
-        match want {
-            Some(path) => {
-                assert_eq!(notes.len(), 1, "{notes:?}");
-                assert_eq!(notes[0]["path"], path);
-                assert_eq!(notes[0]["severity"], "info");
-                assert!(notes[0]["message"].as_str().unwrap().contains("style.stride is ignored for this support schedule"));
-            }
-            None => assert!(notes.is_empty(), "{notes:?}"),
-        }
-    }
 }
 
 #[test]
@@ -150,7 +116,6 @@ fn on_long_feet(motion: Value) -> Value {
     // by approximately half the two 0.25-unit leg spans. That is body
     // crouch, not stretching the articulated legs.
     r["rig"]["constraints"]["pelvis"]["translation"][1][0] = json!(-0.26);
-    r["motion"]["style"]["footRoll"] = json!(0);
     let tip = &mut r["limbs"][0]["tip"]["params"];
     tip["contacts"] = json!({"heel": [0, -0.09, 0.1], "sole": [0, -0.09, 0.3], "toe": [0, -0.09, 0.45]});
     tip["shapes"][0] = json!({"type": "ellipsoid", "center": [0, -0.055, 0.2], "radii": [0.045, 0.035, 0.26]});
@@ -172,10 +137,23 @@ fn stance(r: Value) -> (Value, Value) {
 fn feet_stay_planted_for_explicit_timing_on_unlike_support_rigs() {
     for (name, pairs, make) in [("two",1,&(|m| upright(m)) as &dyn Fn(Value) -> Value), ("soles",1,&|m| on_soles(m)), ("long feet",1,&|m| on_long_feet(m)), ("four",2,&|m| walker(2,json!({"metersPerUnit":0.3}),m)), ("eight",4,&|m| walker(4,json!({"metersPerUnit":0.3}),m))] {
         for hz in [0.8,1.2] {
-            let mut timing=schedule(pairs,0.08,hz);
-            if pairs==1 {timing["groups"]=json!([["leg_L"],["leg_R"]]);}
-            timing["footRoll"]=json!(0);
-            let (c,feet)=stance(make(json!({"clips":{"walk":{"supportSchedule":timing}}})));
+            let mut r=make(json!({"clips":{}}));
+            let names:Vec<_>=(0..pairs).flat_map(|i|["L","R"].into_iter().enumerate().map(move |(k,s)|{
+                (if pairs==1 {format!("leg_{s}")}else{format!("leg{i}_{s}")},if (i+k)%2==0{0.}else{0.5})
+            })).collect();
+            let feet:Vec<_>=names.iter().map(|(f,p)|(f.as_str(),*p)).collect();
+            let clip=authored_bodies::authored_cycle(&r,&feet,1./hz,0.65,[0.,0.,0.08],0.035,-0.06,true);
+            // A planted hold is a rest-frame sole point, not an ankle target
+            // shifted by the height of an unrelated contact. Keep one hold
+            // for every support; the exported gate below checks the actual feet.
+            let holds:Vec<_>=clip["ops"].as_array().unwrap().iter().filter(|o|o["op"]=="hold").collect();
+            assert_eq!(holds.len(),feet.len(),"{name}: {clip}");
+            for (foot,_) in &feet {
+                let hold=holds.iter().find(|o|o["limb"].as_str()==Some(*foot)).unwrap();
+                assert!(gb_core::json::v3(&hold["point"]).is_some(),"{name} {foot}: {hold}");
+            }
+            r["motion"]=json!({"include":["walk"],"clips":{"walk":clip}});
+            let (c,feet)=stance(r);
             assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");
             assert!((c["duration"].as_f64().unwrap()-1./hz).abs()<1e-6,"{name}: {c}");
         }

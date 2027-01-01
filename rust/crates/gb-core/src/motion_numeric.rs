@@ -6,27 +6,11 @@ use serde_json::Value;
 
 // These are numeric leaves only, not a second grammar/unknown-key table.
 const DYNAMICS: &[&str] = &["freq", "damping", "inertia", "drag", "stiffen", "maxDeg", "gravity"];
-const STYLE: &[&str] = &["stride", "lift", "frequency", "bob", "settle", "footRoll", "speed"];
-const SCHEDULE: &[&str] = &["duty", "frequencyHz", "period", "stride", "footRoll"];
 const OP_COMMON: &[&str] = &["start", "end", "ramp", "weight", "priority"];
 
 fn field(v: &Value, id: &str, path: &str, key: &str, kind: Kind) -> Result<(), Diagnostic> { numeric::field(v, id, path, key, kind) }
 fn list(v: &Value, id: &str, path: &str, key: &str) -> Result<(), Diagnostic> { field(v, id, path, key, Kind::List) }
 fn rows(v: &Value, id: &str, path: &str, key: &str) -> Result<(), Diagnostic> { field(v, id, path, key, Kind::Rows(0)) }
-fn phase_pair(v: &Value, id: &str, path: &str) -> Result<(), Diagnostic> {
-    if v.is_object() { numeric::numbers(v, id, path, &["walk", "run"]) }
-    else { numeric::check(v, id, path, Kind::Number) }
-}
-fn style(v: &Value, id: &str, path: &str) -> Result<(), Diagnostic> {
-    numeric::numbers(v, id, path, STYLE)?;
-    if let Some(duty) = v.get("duty") { phase_pair(duty, id, &format!("{path}/duty"))?; }
-    for (name, phase) in v["offsets"].as_object().into_iter().flatten() { phase_pair(phase, id, &format!("{path}/offsets/{}", pointer(name)))?; }
-    Ok(())
-}
-fn schedule(v: &Value, id: &str, path: &str) -> Result<(), Diagnostic> {
-    numeric::numbers(v, id, path, SCHEDULE)?;
-    list(v, id, path, "touchdownPhases")
-}
 /// Names and null are automatic/named directions as in named_axis. A supplied
 /// vector must have numeric members; the existing reader owns its length.
 fn named_axis(v: &Value, id: &str, path: &str, key: &str) -> Result<(), Diagnostic> {
@@ -135,9 +119,7 @@ fn clip(v: &Value, name: &str, path: &str) -> Result<(), Diagnostic> {
     numeric::numbers(v, name, path, &["length"])?;
     rows(v, name, path, "rootMotion")?;
     if let Some(g) = v.get("ground").filter(|g| !g.is_boolean()) { numeric::check(g, name, &format!("{path}/ground"), Kind::Rows(0))?; }
-    style(&v["style"], name, &format!("{path}/style"))?;
-    schedule(&v["supportSchedule"], name, &format!("{path}/supportSchedule"))?;
-    for f in ["tracks", "overlay"] { tracks(&v[f], name, &format!("{path}/{f}"))?; }
+    tracks(&v["tracks"], name, &format!("{path}/tracks"))?;
     ops(&v["ops"], name, &format!("{path}/ops"))?;
     for (k, drift) in v["drift"].as_object().into_iter().flatten() {
         let p = format!("{path}/drift/{}", pointer(k));
@@ -175,9 +157,30 @@ fn articulation(limb: &Value, id: &str, path: &str) -> Result<(), Diagnostic> {
 }
 pub(crate) fn validate(recipe: &Value, id: &str) -> Result<(), Diagnostic> {
     let motion = &recipe["motion"];
-    numeric::numbers(motion, id, "/motion", &["fps", "walkSpeed"])?;
+    // Migration errors precede numeric validation, even for unselected clips
+    // and declarations with malformed obsolete controls.
+    for (name, spec) in motion["clips"].as_object().into_iter().flatten() {
+        if spec.get("supportSchedule").is_some() { return Err(crate::diagnostic::removed_support_schedule(name)); }
+    }
+    let retired = |v: &Value, who: &str, ptr: &str, dot: &str, keys: &[&str]| -> Result<(), Diagnostic> {
+        for key in keys {
+            if let Some(value)=v.get(*key) {
+                let (path, dotted)=if *key=="style" {
+                    if let Some((field,_))=value.as_object().and_then(|o|o.iter().next()) {
+                        (format!("{ptr}/style/{}",pointer(field)),format!("{dot}.style.{field}"))
+                    } else { (format!("{ptr}/{key}"),format!("{dot}.{key}")) }
+                } else { (format!("{ptr}/{key}"),format!("{dot}.{key}")) };
+                return Err(crate::diagnostic::removed_gait_control(who,&path,&dotted));
+            }
+        }
+        Ok(())
+    };
+    retired(motion,id,"/motion","motion",&["style","wholeBody","walkSpeed"])?;
+    for (name,spec) in motion["clips"].as_object().into_iter().flatten() {
+        retired(spec,name,&format!("/motion/clips/{}",pointer(name)),&format!("motion.clips.{name}"),&["style","overlay","wholeBody","walkSpeed","trunkFlexibility"])?;
+    }
+    numeric::numbers(motion, id, "/motion", &["fps"])?;
     list(motion, id, "/motion", "massCenter")?;
-    style(&motion["style"], id, "/motion/style")?;
     for key in ["tail", "appendage"] { numeric::numbers(&motion["dynamics"][key], id, &format!("/motion/dynamics/{key}"), DYNAMICS)?; }
     for (name, spec) in motion["clips"].as_object().into_iter().flatten() { clip(spec, name, &format!("/motion/clips/{}", pointer(name)))?; }
     drivers(&motion["drivers"], id, "/motion/drivers")?;
@@ -213,12 +216,10 @@ mod tests {
     // with its authored numeric leaves, independent of rig applicability.
     fn types() -> Value {
         serde_json::from_str(r#"{"motion":{
-            "fps":12,"walkSpeed":0.2,"massCenter":[0.1,0.2,0.3],
-            "style":{"stride":1.1,"lift":0.8,"frequency":1.2,"bob":0.1,"settle":0,"footRoll":0.5,"speed":0.2,"wholeBody":true,"duty":{"walk":0.75,"run":0.45},"offsets":{"fore/~L":0.25,"hind":{"walk":0.5,"run":0.6}}},
+            "fps":12,"massCenter":[0.1,0.2,0.3],
             "dynamics":{"tail":{"freq":1.2,"damping":0.75,"inertia":0.6,"drag":1,"stiffen":1,"maxDeg":10,"gravity":0},"appendage":{"freq":3.5,"damping":0.5,"inertia":0.8,"drag":0.4,"stiffen":1,"maxDeg":15,"gravity":0}},
             "clips":{
-                "walk/~": {"supportSchedule":{"groups":[["fore_L"]],"touchdownPhases":[0],"duty":0.75,"period":1.1,"stride":0.16,"footRoll":0},"style":{"duty":0.7,"offsets":{"fore":0}},"overlay":{"bone:head.rotation":[[0,0,0,0],[1,5,0,0]]}},
-                "rate": {"supportSchedule":{"duty":0.7,"frequencyHz":1.25}},
+                "walk/~": {"tracks":{"bone:head.rotation":[[0,0,0,0],[1,5,0,0]]},"rootMotion":[[0,0,0,0,0],[1,0,0,0.16,0]]},
                 "direct/~": {"length":1.5,"ground":[[0,0.5],[1,1.5]],"rootMotion":[[0,0,0,0,0],[1.5,0,0,0.2,0]],
                     "tracks":{"body_pitch":[[0,0],[1,3]],"fore.hand":[[0,0.1,0.2,0.3]],"fore.weight":[[0,0.5]],"bone:chest.rotation":{"keys":[[0,0,0,0],[1,6,0,0]],"chain":["head"],"delay":0.1},"bone:head.translation":[[0,0,0,0]],"bone:slider.slide":[[0,0.02]],"bone:glider.glide":[[0,0.02],[1,0.03,0.02]],"driver:turn/~":[[0,0],[1,1]],"shape:blink":[[0,0.5]]},
                     "ops":[
@@ -264,14 +265,14 @@ mod tests {
     #[test]
     fn numeric_non_types_and_deliberate_motion_unions() {
         let v = types();
-        for path in ["/motion/fps", "/motion/massCenter/2", "/motion/clips/walk~1~0/supportSchedule/duty", "/motion/clips/direct~1~0/ops/1/axis/1", "/motion/clips/direct~1~0/ops/15/keys/1/1/1/2", "/motion/drivers/turn~1~0/moves/pose:fore/1/from", "/limbs/0/dynamics/maxDeg", "/limbs/0/articulation/each/axis/2", "/limbs/0/bendLimits/1/1"] {
+        for path in ["/motion/fps", "/motion/massCenter/2", "/motion/clips/walk~1~0/rootMotion/1/3", "/motion/clips/direct~1~0/ops/1/axis/1", "/motion/clips/direct~1~0/ops/15/keys/1/1/1/2", "/motion/drivers/turn~1~0/moves/pose:fore/1/from", "/limbs/0/dynamics/maxDeg", "/limbs/0/articulation/each/axis/2", "/limbs/0/bendLimits/1/1"] {
             for bad in [Value::Null, json!(true), json!([0.1])] { bad_at(&v, path, bad); }
         }
         let mut s = v.clone(); s["motion"]["clips"]["direct/~"]["ground"] = json!(false);
         s["motion"]["clips"]["direct/~"]["ops"][1]["axis"] = Value::Null;
         s["motion"]["clips"]["direct/~"]["ops"][4]["aim"] = json!("side");
         s["motion"]["clips"]["direct/~"]["drift"]["body_pitch"]["by"] = json!([0.4]);
-        s["motion"]["style"] = Value::Null; s["limbs"][0]["dynamics"] = json!(false);
+        s["limbs"][0]["dynamics"] = json!(false);
         s["parts"][0]["params"]["dynamics"] = Value::Null;
         s["limbs"][0]["articulation"]["each"] = Value::Null;
         validate(&s,"probe").unwrap();

@@ -1,8 +1,8 @@
-//! Procedural motion: posing, IK, quadruped gaits, idle, sniff, ear springs,
+//! Procedural motion: posing, IK, idle, sniff, ear springs,
 //! baking to keyframes, clip sampling and skinning.
 pub mod pose;
 pub mod clip;
-pub mod quadruped;
+pub mod bake;
 pub mod skinning;
 pub mod dynamics;
 pub mod contact;
@@ -24,7 +24,7 @@ pub mod intent;
 pub use pose::{Poser, align_quat, two_bone, euler_xyz};
 pub use clip::{Clip, Track, Channel, Went};
 pub use follow::{grips, Grip};
-pub use quadruped::{build_clips, finish_clips, posed_clips, dynamic_chains};
+pub use bake::{build_clips, finish_clips, posed_clips, dynamic_chains};
 pub use skinning::{posed_skin, skin_vertices, pose_at};
 
 pub mod dispatch;

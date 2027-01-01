@@ -36,7 +36,7 @@ impl Environment {
     pub fn new(name:&str,raw:&Value)->Result<Option<Self>> {
         let Some(v)=raw.get("scene") else {return Ok(None)};
         let at=format!("motion.clips.{name}.scene");
-        ensure!(raw.get("copy").is_none() && raw.get("blend").is_none() && raw.get("supportSchedule").is_none(), "{at}: author the scene and holds directly in a timed clip, not a copy, blend or schedule");
+        ensure!(raw.get("copy").is_none() && raw.get("blend").is_none(), "{at}: author the scene and holds directly in a timed clip, not a copy or blend");
         let length=raw["length"].as_f64().filter(|x|x.is_finite()&&*x>0.).with_context(||format!("{at}: declare positive clip length in seconds"))?;
         let s:Self=serde_json::from_value(v.clone()).with_context(||format!("{at}: invalid scene declaration"))?;
         ensure!(!s.objects.is_empty()&&s.objects.len()<=32&&s.probes.len()<=32,"{at}: use 1–32 objects and at most 32 probes");

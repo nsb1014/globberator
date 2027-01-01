@@ -189,7 +189,7 @@ fn without(given: &mut Value, ids: &[String], asked: &Value, most: usize) -> Res
 /// Take tracks of shapes out of the clips, of all of them or but one.
 fn untrack(given: &mut Value, clip: Option<&str>, gone: &dyn Fn(&str) -> bool) {
     for (_, c) in given.pointer_mut("/motion/clips").and_then(Value::as_object_mut).into_iter().flatten().filter(|c| clip.is_none_or(|n| n == c.0)) {
-        for f in ["tracks", "overlay"] { if let Some(t) = c.get_mut(f).and_then(Value::as_object_mut) { t.retain(|k, _| !k.strip_prefix("shape:").is_some_and(gone)); } }
+        if let Some(t) = c.get_mut("tracks").and_then(Value::as_object_mut) { t.retain(|k, _| !k.strip_prefix("shape:").is_some_and(gone)); }
     }
 }
 
@@ -326,17 +326,16 @@ impl Compared<'_> {
 }
 
 /// Write what was found into a copy of the recipe.
-fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[String], asked: &Value, firm: &[Value], duration: f64) {
+fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[String], asked: &Value, firm: &[Value]) {
     if given.get("shapes").is_none() { given["shapes"] = json!({}); }
     for (n, m) in names.iter().zip(&f.made) { given["shapes"][n] = m.value(scope, a.bone.as_deref(), asked, firm); }
     if scope != Scope::Clip { return; }
     if !given["motion"]["clips"].is_object() { given["motion"]["clips"] = json!({}); }
     let spec = &mut given["motion"]["clips"][a.clip.as_str()];
     if !spec.is_object() { *spec = json!({}); }
-    // An overlay counts in shares of the clip, and tracks in seconds.
-    let (field, by) = if spec.get("supportSchedule").is_some() { ("overlay", 1.0 / duration) } else { ("tracks", 1.0) };
-    if spec.get(field).is_none() { spec[field] = json!({}); }
-    for (n, m) in names.iter().zip(&f.made) { spec[field][format!("shape:{n}")] = json!(m.track.iter().map(|[t, w]| json!([round_dp(t * by, 5), round_dp(*w, 4)])).collect::<Vec<_>>()); }
+    // Authored track times are seconds.
+    if spec.get("tracks").is_none() { spec["tracks"] = json!({}); }
+    for (n, m) in names.iter().zip(&f.made) { spec["tracks"][format!("shape:{n}")] = json!(m.track.iter().map(|[t, w]| json!([round_dp(*t, 5), round_dp(*w, 4)])).collect::<Vec<_>>()); }
 }
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
@@ -400,7 +399,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 "clip-specific correction cannot add tracks to a copy: mend its declared source or author an independent clip");
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("blend").is_none(),
                 "clip-specific correction cannot add tracks to a blend: mend its declared sources or author an independent clip");
-            write_in(&mut given, a, &f, scope, &names, &asked, &firm, clip.duration);
+            write_in(&mut given, a, &f, scope, &names, &asked, &firm);
             let now = build(&Recipe::from_value(given.clone())?, a)?;
             let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();
             let two = Compared { was: &was, now: &now, new, limit: f.limit, enough, form: f.form };

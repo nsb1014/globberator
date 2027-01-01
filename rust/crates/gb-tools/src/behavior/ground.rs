@@ -216,7 +216,7 @@ pub(super) fn report(
     duration: f64,
     feet: &[Foot],
     mass_center: Option<(usize, V3, &str)>,
-    scheduled_support: bool,
+    timed_support: bool,
 ) -> Value {
     if meta["grounded"] == false || feet.is_empty() {
         return json!({"status":"inapplicable","reason": if feet.is_empty() {"no fitted foot markers"} else {"clip is airborne or aquatic"}});
@@ -339,7 +339,7 @@ pub(super) fn report(
     }
 
     let leg_length = feet.iter().map(|f| f.length).sum::<f64>() / feet.len() as f64;
-    let support = mass_center.filter(|_| scheduled_support).map(|(carrier, offset, source)| {
+    let support = mass_center.filter(|_| timed_support).map(|(carrier, offset, source)| {
         let dynamic = meta["stabilityCriterion"] == "predictedCaptureRegion";
         let trajectory: Vec<_> = frames.iter().enumerate().map(|(i, frame)| {
             let joint = &frame[carrier];
@@ -411,7 +411,7 @@ pub(super) fn report(
     });
     json!({"status":"measured","space":"travel-compensated ground plane","travelSource":ground.source(),
         "feet":rows,"support":support.unwrap_or_else(||json!({"status":"unavailable","reason":
-            if scheduled_support {"no mass center or carrier"} else {"no explicit support schedule; use motion balance for this action"}})),
+            if timed_support {"no mass center or carrier"} else {"no measured support timing; use motion balance for this action"}})),
         "findings":findings})
 }
 

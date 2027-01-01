@@ -55,7 +55,15 @@ lowest point. For example, on the terminal joint:
 Use the support's exact terminal joint name for `plant` and `release` in a
 [grounded clip](motion-controls.md#say-when-a-clip-is-on-the-ground). A `prims`
 part using `params.joints` can follow this chain. Plain `params.chain` parts and
-ordinary sockets do not by themselves establish foot support. See [motion audit](motion-audit.md).
+ordinary sockets do not by themselves establish foot support. A joint with
+contacts but without a supported heel-to-toe branch is reported as
+`authoredContacts` with `support:false` in `motion plan`.
+
+GLB markers use `socket_KEY` for the sole, `contact_KEY_heel` and
+`contact_KEY_toe`. Additional authored patch points (alphanumeric contact
+names) export as `contact_KEY_NAME`; these give the patch width for observing
+roll about the heel-toe line and are audited as `markerDrift`, not solved
+automatically. See [motion audit](motion-audit.md).
 
 ### Station and parent
 

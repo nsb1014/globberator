@@ -5,6 +5,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
+#[path = "common/legacy_motion.rs"]
+mod legacy_motion;
 mod common;
 
 /// A body with a pair of arms and a tail, and one arm that strikes. Nothing here is any one animal.
@@ -153,24 +157,76 @@ fn add_turn(r:&mut Value){
 #[test]
 fn a_walk_keeps_its_footing_when_it_is_copied() {
     let mut r = bodies::walker("walker");
+    r["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     add_turn(&mut r);
     let new_clips = json!({"stroll": {"copy": "walk", "speed": 0.7}, "mirrored": {"copy": "walk", "mirror": true}, "later": {"copy": "walk", "timing": [[0, 0.2], [1, 1.2]]},
         "turn_R": {"copy": "turn_left_90", "mirror": true}, "return": {"copy": "turn_left_90", "speed": -1}});
     for (name,v) in new_clips.as_object().unwrap(){r["motion"]["clips"][name]=v.clone();}
+    let source = r["motion"]["clips"]["walk"].clone();
     let walk = { let mut p = r.clone(); p["motion"]["include"] = json!(["walk"]); build(p).unwrap().lasts("walk") };
     r["motion"]["clips"]["later"]["timing"] = json!([[0, 0.25 * walk], [walk, 1.25 * walk]]);
-    r["motion"]["include"] = json!(["walk", "stroll", "mirrored", "later", "turn_left_90", "turn_R", "return"]);
+    let d = source["length"].as_f64().unwrap();
+    let uneven = [[0., 0.], [0.3, 0.2*d], [0.311, 0.22*d],
+        [0.317, 0.22*d], [0.323, 0.25*d], [0.35, 0.27*d], [d+1., d]];
+    r["motion"]["clips"]["backward"] = json!({"copy":"walk","speed":-1});
+    r["motion"]["clips"]["uneven"] = json!({"copy":"walk","timing":uneven});
+    r["motion"]["clips"]["twoLaps"] = json!({"copy":"walk","timing":[[0.,0.],[2.*d,2.*d]]});
+    r["motion"]["include"] = json!(["walk", "stroll", "mirrored", "later", "turn_left_90", "turn_R", "return", "backward", "uneven", "twoLaps"]);
     let b = build(r).unwrap();
     let meta = |c: &str| b.glb.glb.json["animations"].as_array().unwrap().iter().find(|a| a["name"] == c).unwrap()["extras"]["globberator"].clone();
     let (w, s, m, l) = (meta("walk"), meta("stroll"), meta("mirrored"), meta("later"));
-    let speed = |v: &Value| v["speed"].as_f64().unwrap();
-    assert!(speed(&w) > 0.0 && (speed(&s) / speed(&w) - 0.7).abs() < 1e-3 && speed(&m) == speed(&w) && speed(&l) == speed(&w));
+    let speed = |name:&str| {
+        let length=b.lasts(name);
+        let a=b.pose(name,0.)["root"];let z=b.pose(name,length)["root"];
+        len(sub(z,a))/length
+    };
+    let ws=speed("walk");
+    assert!(ws>0.0 && (speed("stroll")/ws-0.7).abs()<1e-3 && (speed("mirrored")-ws).abs()<1e-6 && (speed("later")-ws).abs()<1e-6);
+    assert!(!w["events"].as_array().unwrap().is_empty());
     for v in [&s, &m, &l] { assert_eq!(v["loop"], true); assert_eq!(v["events"].as_array().unwrap().len(), w["events"].as_array().unwrap().len(), "{v}"); }
     // Each footfall lands where the walk has it: later in seconds, on the other foot, or earlier in the cycle.
     for e in w["events"].as_array().unwrap() {
         let (ph, foot) = (e["phase"].as_f64().unwrap(), e["foot"].as_str().unwrap());
         for (v, foot, ph) in [(&s, foot.to_string(), ph), (&m, swapped(foot), ph), (&l, foot.to_string(), ph - 0.25)] {
             assert!(v["events"].as_array().unwrap().iter().any(|x| { let d = (x["phase"].as_f64().unwrap() - ph).rem_euclid(1.0); x["type"] == e["type"] && x["foot"] == foot.as_str() && d.min(1.0 - d) < 1e-3 }), "{foot} {ph} {v}");
+        }
+    }
+    // The paw fixture has actual anatomical sole sockets: read them from the
+    // destination GLB at keys and midpoints, not the copied source report.
+    let baseline = planted_slip(&b, "walk", &source, &CopyClock {
+        name: "walk", start: 0., end: d, duration: d, mirror: false, timing: &[],
+    }, true);
+    assert!(baseline < 0.005, "source sole slip {baseline}");
+    for clock in [
+        CopyClock { name:"stroll", start:0., end:d, duration:d/0.7, mirror:false, timing:&[] },
+        CopyClock { name:"mirrored", start:0., end:d, duration:d, mirror:true, timing:&[] },
+        CopyClock { name:"later", start:0.25*d, end:1.25*d, duration:d, mirror:false, timing:&[] },
+        CopyClock { name:"backward", start:d, end:0., duration:d, mirror:false, timing:&[] },
+        CopyClock { name:"uneven", start:0., end:d, duration:1.+d, mirror:false, timing:&uneven },
+        CopyClock { name:"twoLaps", start:0., end:2.*d, duration:2.*d, mirror:false, timing:&[] },
+    ] {
+        source_floor_holds(&b, "walk", clock.name);
+        let error = planted_slip(&b, "walk", &source, &clock, true);
+        assert!(error < 0.005 && error <= baseline + 0.0015,
+            "{}: sole slip {error} vs original {baseline}", clock.name);
+    }
+    let (reverse, twice) = (meta("backward"), meta("twoLaps"));
+    for event in w["events"].as_array().unwrap() {
+        let phase = event["phase"].as_f64().unwrap();
+        let opposite = match event["type"].as_str().unwrap() {
+            "footdown" => "footup", "footup" => "footdown", _ => continue,
+        };
+        let near = |x: &Value, want: f64| {
+            let gap = (x["phase"].as_f64().unwrap() - want).rem_euclid(1.);
+            gap.min(1. - gap) < 1e-3
+        };
+        assert!(reverse["events"].as_array().unwrap().iter().any(|e|
+            e["foot"] == event["foot"] && e["type"] == opposite && near(e, 1.-phase)),
+            "reverse event {event}");
+        for lap in [0., 1.] {
+            assert!(twice["events"].as_array().unwrap().iter().any(|e|
+                e["foot"] == event["foot"] && e["type"] == event["type"] && near(e, (lap+phase)/2.)),
+                "two-lap event {event} on {lap}");
         }
     }
     // A turn goes the other way in the mirror, and back again in reverse, from where it stands.
@@ -181,6 +237,279 @@ fn a_walk_keeps_its_footing_when_it_is_copied() {
     let names = ["walk", "stroll", "mirrored", "later", "turn_left_90", "turn_R", "return"].map(String::from);
     let gates = gb_tools::gates::export_clip_gates(&b.glb, &names).unwrap();
     for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{n}: {}", gates["clips"][n]); }
+}
+
+/// Read the actual exported animation clocks, including the points halfway
+/// between keys where a copied pose and its travel can interpolate differently.
+fn copied_samples(b: &Built, clip: &str) -> Vec<(f64, BTreeMap<String, V3>)> {
+    let glb = &b.glb.glb;
+    let anim = glb.json["animations"].as_array().unwrap().iter()
+        .find(|a| a["name"] == clip).unwrap();
+    let mut inputs = std::collections::BTreeSet::new();
+    let mut times = Vec::new();
+    for sampler in anim["samplers"].as_array().unwrap() {
+        let input = sampler["input"].as_u64().unwrap() as usize;
+        if !inputs.insert(input) { continue; }
+        let (keys, n) = glb.read(input).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(keys.first(), Some(&0.));
+        assert!((keys.last().unwrap() - b.lasts(clip)).abs() < 1e-5);
+        assert!(keys.windows(2).all(|w| w[0].is_finite() && w[1] > w[0]), "{clip}");
+        times.extend(keys.iter().copied());
+        times.extend(keys.windows(2).map(|w| (w[0] + w[1]) * 0.5));
+    }
+    times.sort_by(f64::total_cmp);
+    times.dedup_by(|a, c| (*a - *c).abs() < 1e-9);
+    assert!(times.len() >= 129, "{clip}: need both baked keys and between-key samples");
+    times.into_iter().map(|t| (t, b.pose(clip, t))).collect()
+}
+
+/// Floor-hold source measurements are provenance, not destination solve
+/// results. In particular a mirror must not rewrite the source goal/limb.
+fn source_floor_holds(b: &Built, source: &str, copy: &str) {
+    let original: Vec<Value> = b.row(source)["holds"].as_array().unwrap().iter()
+        .filter(|h| h["holds"] == "scene").cloned().collect();
+    assert!(!original.is_empty(), "{source}: no source floor holds");
+    let row = b.row(copy);
+    assert!(row["holds"].as_array().is_none_or(|hs| hs.iter().all(|h| h["holds"] != "scene")),
+        "{copy}: source goals masquerade as active destination holds: {row}");
+    let saved = &row["sourceSceneHolds"];
+    assert_eq!(saved["sourceClip"], source, "{copy}");
+    assert_eq!(saved["holds"], json!(original.iter().map(|h| &h["id"]).collect::<Vec<_>>()), "{copy}: source holds");
+    let spans = saved["mappedSourceFirmSpans"].as_array().unwrap();
+    assert_eq!(spans.len(), original.len(), "{copy}");
+    let lasts = row["duration"].as_f64().unwrap();
+    for (h, mapped) in original.iter().zip(spans) {
+        let got: Vec<[f64; 2]> = serde_json::from_value(mapped.clone()).unwrap();
+        assert!(got.iter().all(|[a, z]| a.is_finite() && z.is_finite() &&
+            *a >= -1e-6 && *z >= *a && *z <= lasts + 1e-6), "{copy}: {mapped}");
+        assert!(got.windows(2).all(|w| w[0][1] <= w[1][0] + 1e-6), "{copy}: {mapped}");
+        // These moving paths hold for the entire source clip. Their mapped
+        // spans must still cover the entire destination, including two laps.
+        let firm: Vec<[f64; 2]> = serde_json::from_value(h["firmKeys"].clone()).unwrap();
+        if firm.len() == 1 && firm[0][0].abs() < 1e-6 &&
+            (firm[0][1] - b.row(source)["duration"].as_f64().unwrap()).abs() < 1e-6 {
+            assert_eq!(got.len(), 1, "{copy}: {mapped}");
+            assert!(got[0][0].abs() < 1e-6 && (got[0][1] - lasts).abs() < 1e-6, "{copy}: {mapped}");
+        }
+    }
+}
+
+/// A test clock is specified independently of the clip's report. For the
+/// uneven case, check its authored timing knots against the exported root
+/// and use that actual root's progress to identify planted intervals between
+/// knots; do not reimplement the copy solver's interpolation.
+struct CopyClock<'a> {
+    name: &'a str,
+    start: f64,
+    end: f64,
+    duration: f64,
+    mirror: bool,
+    timing: &'a [[f64; 2]],
+}
+
+fn planted_slip(
+    b: &Built, source: &str, c: &Value, clock: &CopyClock<'_>, named_sole: bool,
+) -> f64 {
+    let length = c["length"].as_f64().unwrap();
+    let src_start = b.pose(source, 0.)["root"];
+    let src_end = b.pose(source, length)["root"];
+    let stride = src_end[2] - src_start[2];
+    assert!(stride > 0.01, "{source}: source did not travel");
+    assert!((b.lasts(clock.name) - clock.duration).abs() < 1e-5, "{}", clock.name);
+    assert_eq!(b.glb.animation_loops(clock.name), Some(true), "{}", clock.name);
+    let root = |t: f64| b.pose(clock.name, t)["root"];
+    let home = root(0.);
+    let travel = |t: f64| root(t)[2] - home[2];
+    let want = |s: f64| (s - clock.start) / length * stride;
+    assert!((travel(clock.duration) - want(clock.end)).abs() < 1e-5, "{}", clock.name);
+    for &[t, s] in clock.timing {
+        assert!((travel(t) - want(s)).abs() < 1e-5, "{}: root at authored retime knot {t}", clock.name);
+    }
+    let samples = copied_samples(b, clock.name);
+    let mut clocked = Vec::new();
+    let mut previous = clock.start;
+    for (t, pose) in &samples {
+        let d = sub(pose["root"], home);
+        assert!(d[0].abs() < 1e-5 && d[1].abs() < 1e-5, "{}: unexpected root at {t}: {d:?}", clock.name);
+        let s = if clock.timing.is_empty() {
+            let s = clock.start + (clock.end - clock.start) * (t / clock.duration).clamp(0., 1.);
+            assert!((d[2] - want(s)).abs() < 1e-5, "{}: root at {t}", clock.name);
+            s
+        } else {
+            // Source travel is a straight line at constant pace. Reading its
+            // inverse here is an independent observation of destination progress.
+            clock.start + d[2] / stride * length
+        };
+        let sign = (clock.end - clock.start).signum();
+        assert!(sign * (s - previous) >= -1e-5, "{}: time ran the wrong way at {t}", clock.name);
+        assert!(s >= clock.start.min(clock.end) - 1e-5 &&
+            s <= clock.start.max(clock.end) + 1e-5, "{}: time outside copy at {t}", clock.name);
+        previous = s;
+        let s = s.clamp(clock.start.min(clock.end), clock.start.max(clock.end));
+        // At an exact displaced seam either adjacent representation agrees.
+        let lap = (s / length).floor();
+        clocked.push((lap, s - lap * length, pose));
+    }
+    let mut worst: f64 = 0.;
+    let mut feet = 0;
+    for op in c["ops"].as_array().unwrap().iter().filter(|op| op["op"] == "hold") {
+        let foot = op["limb"].as_str().unwrap();
+        let point = if named_sole {
+            // The real anatomical sole marker exported for a paw.
+            format!("socket_{foot}")
+        } else {
+            // The public #287 examples have bare terminal supports rather
+            // than named soles. Measure their authored support point itself.
+            let (uid, side) = foot.rsplit_once('_').unwrap();
+            format!("{uid}_end_{side}")
+        };
+        let other = if clock.mirror { swapped(&point) } else { point.clone() };
+        let rows = op["at"].as_array().unwrap();
+        let mut measured = 0;
+        let mut low = f64::INFINITY;
+        let mut high = -f64::INFINITY;
+        for (_, _, pose) in &clocked {
+            let y = pose[&other][1];
+            low = low.min(y); high = high.max(y);
+        }
+        assert!(high - low > 0.01, "{}: {other} never lifts", clock.name);
+        for w in rows.windows(2) {
+            let (lo, hi) = (w[0].as_array().unwrap(), w[1].as_array().unwrap());
+            if lo[1..] != hi[1..] { continue; } // authored passing point, not stance
+            let (a, z) = (lo[0].as_f64().unwrap(), hi[0].as_f64().unwrap());
+            // Bare #287 footpoints have unit-metre coordinates and known
+            // absolute goals. The paw fixture has measured scaling/fitting:
+            // its actual exported sole at the start of this stance is the
+            // reference, not a hold report or presumed ankle position.
+            let target: V3 = if named_sole {
+                b.pose(source, a)[&point]
+            } else { std::array::from_fn(|k| lo[k + 1].as_f64().unwrap()) };
+            for (lap, s, pose) in &clocked {
+                if *s < a || *s > z { continue; }
+                let mut want = add(target, [0., 0., (lap - clock.start / length) * stride]);
+                if clock.mirror { want[0] = -want[0]; }
+                let error = len(sub(pose[&other], want));
+                worst = worst.max(error);
+                measured += 1;
+            }
+        }
+        assert!(measured >= 12, "{}: {other} no meaningful planted coverage", clock.name);
+        feet += 1;
+    }
+    assert!(feet >= 4, "{}: no authored multi-foot stance", clock.name);
+    worst
+}
+
+/// The #287 authored four- and six-legged examples have actual translating
+/// floor holds, not a procedural walk. They also exercise a plant at the
+/// displaced seam and a passing foot at that seam respectively.
+#[test]
+fn authored_floor_holds_copy_real_exported_footing_and_travel() {
+    for fixture in [
+        include_str!("fixtures/hold_loop_four_planted.json"),
+        include_str!("fixtures/hold_loop_six_cross.json"),
+    ] {
+        let mut r: Value = serde_json::from_str(fixture).unwrap();
+        let source = r["motion"]["clips"]["walk"].clone();
+        let d = source["length"].as_f64().unwrap();
+        let uneven = [[0., 0.], [0.3, 0.2*d], [0.311, 0.22*d],
+            [0.317, 0.22*d], [0.323, 0.25*d], [0.35, 0.27*d], [d+1., d]];
+        let copies = json!({
+            "slow":{"copy":"walk","speed":0.6},
+            "mirror":{"copy":"walk","mirror":true},
+            "quarter":{"copy":"walk","timing":[[0.,0.25*d],[d,1.25*d]]},
+            "back":{"copy":"walk","speed":-1},
+            "uneven":{"copy":"walk","timing":uneven},
+            "twoLaps":{"copy":"walk","timing":[[0.,0.],[2.*d,2.*d]]},
+            "mirrorTwice":{"copy":"mirror","mirror":true}
+        });
+        for (name, v) in copies.as_object().unwrap() {
+            r["motion"]["clips"][name] = v.clone();
+        }
+        r["motion"]["include"] = json!(["walk","slow","mirror","quarter","back","uneven","twoLaps","mirrorTwice"]);
+        let b = build(r).unwrap();
+        let baseline = planted_slip(&b, "walk", &source, &CopyClock {
+            name: "walk", start: 0., end: d, duration: d, mirror: false, timing: &[],
+        }, false);
+        assert!(baseline < 0.003, "original #287 stance {baseline}");
+        let stride = source["rootMotion"][1][3].as_f64().unwrap();
+        assert!((b.pose("walk", d)["root"][2] - b.pose("walk", 0.)["root"][2] - stride).abs() < 1e-5);
+        let clocks = [
+            CopyClock { name:"slow", start:0., end:d, duration:d/0.6, mirror:false, timing:&[] },
+            CopyClock { name:"mirror", start:0., end:d, duration:d, mirror:true, timing:&[] },
+            CopyClock { name:"quarter", start:0.25*d, end:1.25*d, duration:d, mirror:false, timing:&[] },
+            CopyClock { name:"back", start:d, end:0., duration:d, mirror:false, timing:&[] },
+            CopyClock { name:"uneven", start:0., end:d, duration:1.+d, mirror:false, timing:&uneven },
+            CopyClock { name:"twoLaps", start:0., end:2.*d, duration:2.*d, mirror:false, timing:&[] },
+            CopyClock { name:"mirrorTwice", start:0., end:d, duration:d, mirror:false, timing:&[] },
+        ];
+        for clock in &clocks {
+            source_floor_holds(&b, "walk", clock.name);
+            let error = planted_slip(&b, "walk", &source, clock, false);
+            // Same absolute 3 mm plant bound as the #287 source fixture,
+            // plus a comparison to its own measured exported original.
+            // Reviewer's most uneven copy added about 1.35 mm.
+            assert!(error < 0.003 && error <= baseline + 0.0015,
+                "{}: exported plant error {error} m vs source {baseline} m", clock.name);
+        }
+        // The exported sampler clock is shared by every skin; no LOD has
+        // an independent, stale foot trajectory.
+        let nodes = b.glb.glb.json["nodes"].as_array().unwrap();
+        let meshes: Vec<_> = nodes.iter().filter(|n| n["mesh"].is_u64()).collect();
+        assert_eq!(meshes.len(), 3);
+        assert!(meshes.iter().all(|n| n["skin"] == meshes[0]["skin"]));
+    }
+}
+
+/// For a partial floor hold the mapped spans really move to the copy clock,
+/// even though the measured goal/limb/error rows remain the original's.
+#[test]
+fn source_floor_hold_spans_are_remapped_through_nested_copies() {
+    let mut r: Value = serde_json::from_str(include_str!("fixtures/hold_loop_four_planted.json")).unwrap();
+    let source = &mut r["motion"]["clips"]["walk"];
+    let length = source["length"].as_f64().unwrap();
+    source["loop"] = json!(false);
+    source["ops"][0]["start"] = json!(0.2);
+    source["ops"][0]["end"] = json!(0.6);
+    r["motion"]["clips"]["slow"] = json!({"copy":"walk","speed":0.5});
+    r["motion"]["clips"]["back"] = json!({"copy":"slow","speed":-1,"mirror":true});
+    r["motion"]["include"] = json!(["walk","slow","back"]);
+    let b = build(r).unwrap();
+    for name in ["slow", "back"] { source_floor_holds(&b, "walk", name); }
+    let floors: Vec<_> = b.row("walk")["holds"].as_array().unwrap().iter()
+        .filter(|h| h["holds"] == "scene").collect();
+    let i = floors.iter().position(|h| h["id"] == "hind_L")
+        .unwrap_or_else(|| panic!("missing partial hind_L row: {floors:?}"));
+    let source_spans: Vec<[f64; 2]> = serde_json::from_value(floors[i]["firmKeys"].clone()).unwrap();
+    assert_eq!(source_spans.len(), 1);
+    let [a, z] = source_spans[0];
+    assert!(a > 0. && z < length && z > a);
+    for (name, want) in [("slow", [2.*a, 2.*z]), ("back", [2.*(length-z), 2.*(length-a)])] {
+        let got: Vec<[f64;2]> = serde_json::from_value(
+            b.row(name)["sourceSceneHolds"]["mappedSourceFirmSpans"][i].clone()).unwrap();
+        assert_eq!(got.len(), 1, "{name}: {got:?}");
+        assert!((got[0][0]-want[0]).abs() < 2e-6 && (got[0][1]-want[1]).abs() < 2e-6,
+            "{name}: {got:?} vs {want:?}");
+    }
+}
+
+#[test]
+fn copying_a_named_scene_object_hold_still_requires_direct_authoring() {
+    let mut r: Value = serde_json::from_str(include_str!("fixtures/hold_loop_four_planted.json")).unwrap();
+    let c = &mut r["motion"]["clips"]["walk"];
+    c["scene"] = json!({"objects":{"platform":{
+        "shape":{"type":"box","size":[1.,0.2,1.]},
+        "keys":[{"time":0.,"position":[0.,-0.1,0.]}]
+    }}});
+    c["ops"][0]["to"] = json!("scene:platform");
+    c["ops"][0]["at"] = json!({"face":"+y","point":[0.,0.]});
+    // Valid named-object source schema; the copy itself remains prohibited.
+    gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap();
+    r["motion"]["clips"]["objectCopy"] = json!({"copy":"walk","mirror":true});
+    r["motion"]["include"] = json!(["objectCopy"]);
+    let error = format!("{:#}", build(r).err().expect("named object copy was accepted"));
+    assert!(error.contains("motion.clips.objectCopy") && error.contains("author the scene and holds directly"), "{error}");
 }
 
 #[test]
@@ -275,18 +604,19 @@ fn a_turn_retimes_with_crowded_keys() {
 #[test]
 fn nonlinear_in_place_retime_reports_its_actual_stance_slip() {
     let mut r=bodies::walker("crowded support clock");
+    r["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&r,&[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
     let mut one=r.clone();one["motion"]["include"]=json!(["walk"]);
     let length=build(one).unwrap().lasts("walk");
     r["motion"]["clips"]["uneven"]=json!({"copy":"walk","timing":[[0,0],[0.3,0.2*length],[0.311,0.22*length],[0.317,0.22*length],[0.323,0.25*length],[0.35,0.27*length],[1.0+length,length]]});
     r["motion"]["include"]=json!(["walk","uneven"]);
-    let b=build(r).unwrap();
+    let mut b=build(r).unwrap();
+    legacy_motion::legacy_in_place(&mut b.glb);
     let names=["walk","uneven"].map(String::from);
     let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
     assert_eq!(gates["clips"]["walk"]["pass"],true);
     assert_eq!(gates["clips"]["uneven"]["pass"],false);
     assert!(gates["clips"]["uneven"]["failures"].as_array().unwrap().iter().any(|f|
         f["gate"]=="planted feet neither slide nor sink"&&f["detail"]["slide"].as_f64().is_some_and(|v|v>0.005)));
-    assert!(b.row("uneven")["dispatch"]["diagnostics"].as_array().unwrap().iter().any(|d|d["code"]=="motion.unevenPace"));
 }
 
 /// A known-answer scene journey: the root translates, the body carries an

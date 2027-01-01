@@ -180,10 +180,12 @@ fn an_intended_press_is_not_an_inspect_fault() {
 
 
 #[test]
-fn stock_walk_warns_before_overlap_notes() {
-    let mut r=bodies::walker("inspect walk priority");
-    r["motion"]["include"]=json!(["walk"]);
-    r["expectations"]["clips"]=json!(["walk"]);
+fn a_strain_warning_comes_before_overlap_notes() {
+    let mut r=bodies::walker("inspect strain priority");
+    r["motion"]=json!({"fps":30,"include":["reach"],"clips":{
+        "reach":clip("fore_upper_L",json!([[0,0,0,0],[0.5,-98,0,0],[1,0,0,0]]))
+    }});
+    r["expectations"]["clips"]=json!(["reach"]);
     let dir=scratch("inspect-walk-priority");
     let path=dir.join("recipe.json");
     write_json(&path,&r);

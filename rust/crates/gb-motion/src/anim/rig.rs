@@ -88,103 +88,8 @@ pub struct PartInfo {
     pub slide: Option<(V3, [f64; 2])>,
 }
 
-/// Authored gait style (recipe motion.style, or a custom clip's style):
-/// multipliers on the planned gait and phase offsets per limb.
-#[derive(Clone, Debug)]
-pub struct Style {
-    pub stride: f64, pub lift: f64, pub frequency: f64, pub bob: f64, pub settle: f64,
-    /// The recipe set the frequency, so a stated speed leaves it alone.
-    pub paced: bool,
-    pub duty_walk: Option<f64>, pub duty_run: Option<f64>,
-    /// Phase offsets by limb key (fore_L) or uid (both sides): (walk, run).
-    pub offsets: HashMap<String, (Option<f64>, Option<f64>)>,
-    /// Requested walk speed in grounded recipe units per second. It replaces
-    /// motion.walkSpeed for one clip; the walk plan may still reduce it.
-    pub speed: Option<f64>,
-    /// Scale on heel strike and toe-off roll (1 = the runtime's roll).
-    pub foot_roll: f64,
-    /// Per-clip override of motion.wholeBody (coordinated support planning).
-    pub whole_body: Option<bool>,
-}
-impl Default for Style {
-    fn default() -> Self { Style { stride: 1.0, lift: 1.0, frequency: 1.0, paced: false, bob: 1.0, settle: 0.0, duty_walk: None, duty_run: None, offsets: HashMap::new(), speed: None, foot_roll: 1.0, whole_body: None } }
-}
-impl Style {
-    /// Overlay a JSON style ({stride, lift, frequency, bob, settle, duty: {walk, run}, offsets: {limb: phase | {walk, run}}}).
-    pub fn with(self, v: &Value) -> Style {
-        self.read(v, |_, _| {})
-    }
-
-    /// Report each supplied leaf at the point of conversion, including
-    /// unrecognized names and values that fall back to inherited settings.
-    pub(crate) fn read(mut self, v: &Value, mut record: impl FnMut(&[&str], bool)) -> Style {
-        let Some(fields) = v.as_object() else {
-            if !v.is_null() { record(&[], false); }
-            return self;
-        };
-        for (key, value) in fields {
-            let target = match key.as_str() {
-                "stride" => &mut self.stride,
-                "lift" => &mut self.lift,
-                "frequency" => &mut self.frequency,
-                "bob" => &mut self.bob,
-                "settle" => &mut self.settle,
-                "footRoll" => &mut self.foot_roll,
-                "wholeBody" => {
-                    record(&[key], value.is_boolean());
-                    if let Some(b) = value.as_bool() { self.whole_body = Some(b); }
-                    continue;
-                }
-                "speed" => {
-                    let ok = value.as_f64().is_some_and(|v| v.is_finite() && v > 0.);
-                    record(&[key], ok);
-                    if ok { self.speed = value.as_f64(); }
-                    continue;
-                }
-                "duty" => {
-                    let (walk, run) = phase_pair(value, |field, ok| match field {
-                        Some(k) => record(&[key, k], ok),
-                        None => record(&[key], ok),
-                    });
-                    self.duty_walk = walk.or(self.duty_walk);
-                    self.duty_run = run.or(self.duty_run);
-                    continue;
-                }
-                "offsets" if value.is_object() => {
-                    for (limb, phase) in value.as_object().unwrap() {
-                        let pair = phase_pair(phase, |field, ok| match field {
-                            Some(k) => record(&[key, limb, k], ok),
-                            None => record(&[key, limb], ok),
-                        });
-                        self.offsets.insert(limb.clone(), pair);
-                    }
-                    continue;
-                }
-                _ => { record(&[key], false); continue; }
-            };
-            record(&[key], value.is_number());
-            if let Some(x) = value.as_f64() { *target = x; self.paced |= key == "frequency"; }
-        }
-        self
-    }
-}
-
-fn phase_pair(value: &Value, mut record: impl FnMut(Option<&str>, bool)) -> (Option<f64>, Option<f64>) {
-    if let Some(fields) = value.as_object() {
-        for (k, v) in fields {
-            record(Some(k), matches!(k.as_str(), "walk" | "run") && v.is_number());
-        }
-        (j::fo(value, "walk"), j::fo(value, "run"))
-    } else {
-        let both = value.as_f64();
-        record(None, both.is_some());
-        (both, both)
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct AnimRig {
-    pub style: Style,
     pub rest: Vec<V3>,
     /// Animator hierarchy: the spine radiates from the hub (-1 = none).
     pub parents: Vec<isize>,
@@ -193,12 +98,8 @@ pub struct AnimRig {
     pub hub: usize,
     pub parts: Vec<PartInfo>,
     pub limbs: Vec<LimbInfo>,
-    pub whole_body: bool,
-    pub mass: super::gait::MassEstimate,
-    pub requested_walk_speed: Option<f64>,
+    pub mass: super::mass::MassEstimate,
     pub meters_per_unit: f64,
-    /// Metres per unit when the recipe says how big the creature is.
-    pub sized: Option<f64>,
     pub rigid_trunk: bool,
     pub leg_len: f64,
     pub body_len: f64,
@@ -461,21 +362,15 @@ impl AnimRig {
                 jaws, u: sp.project(at(p)) / body_len.max(1e-9), span: None, stows: vec![],
             });
         }
-        let mass = super::gait::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
+        let mass = super::mass::MassEstimate::from_asset(asset, j::v3k(motion, "massCenter"), rest[spine[hub]]);
         let sized = Some(recipe.get("scale")).filter(|s| !s.is_null()).and_then(|_| gb_rig::scale::resolve_scale(asset, recipe, None).ok())
             .map(|scale| scale.meters_per_unit).filter(|scale| scale.is_finite() && *scale > 0.);
-        // Physical scale is a property of this asset, not a property of the
-        // global motion switch. A per-clip support schedule can enable the
-        // whole-body planner later. It is the only consumer of this field;
-        // direct poses and independently authored dynamics keep their path.
+        // Physical scale belongs to the asset; authored scene and skin holds
+        // use metres_per_unit for their real-world target and error units.
         let meters_per_unit = sized.unwrap_or(1.);
         Ok(AnimRig {
-            style: Style::default().with(motion.get("style").unwrap_or(&Value::Null)),
-            whole_body: motion["wholeBody"] == true,
             mass,
-            requested_walk_speed: j::fo(motion, "walkSpeed").filter(|v| v.is_finite() && *v > 0.),
             meters_per_unit,
-            sized,
             rigid_trunk: motion["trunkFlexibility"]=="rigid",
             rest, parents, names, hub, parts, leg_len, body_len, body_w,
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),

@@ -49,7 +49,7 @@ globberator rig resolve walker.json --limb fore --tip hoof --revision REVISION -
 Omit `--out` to preview changes on both sides. `--tip` also takes a JSON file with
 [your own shapes](tips-and-hinges.md). Review changed bones, contacts and affected clips.
 See [topology edits](topology-edits.md) for larger changes or stale tracks and
-[explicit support coordination](walks.md#coordinate-a-walk-to-the-body) for support schedules.
+[authored locomotion](walks.md) for foot trajectories and contact.
 
 ## Seat a part on the surface
 

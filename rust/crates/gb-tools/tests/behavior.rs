@@ -1,6 +1,10 @@
 //! Faults are introduced after baking and then exported through the GLB writer.
 #[path = "common/bodies.rs"]
 mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
+#[path = "common/legacy_motion.rs"]
+mod legacy_motion;
 use gb_core::{math::*, Recipe};
 use gb_gltf::{Document, Material, MeshData};
 use gb_motion::{Channel, Clip, Track};
@@ -14,7 +18,11 @@ fn walk() -> (Recipe, &'static BuildResult) {
     let (recipe, output) = FIXTURE.get_or_init(|| {
         let mut recipe = Recipe::from_value(bodies::walker("walker")).unwrap();
         recipe.0["motion"]["trunkFlexibility"] = json!("flexible");
-        recipe.0["motion"]["clips"]["walk"]["overlay"]=json!({"bone:tail_0.rotation":[[0,0,0,0],[0.5,0,12,0],[1,0,0,0]]});
+        let feet=[("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)];
+        let mut clip=authored_bodies::authored_cycle(&recipe.0,&feet,1.1,0.75,[0.,0.,0.16],0.062,-0.045,true);
+        clip["tracks"]["bone:tail_0.rotation"]=json!([[0,0,0,0],[0.55,0,12,0],[1.1,0,0,0]]);
+        clip["tracks"]["bone:spine2.rotation"]=json!([[0,0,0,0],[0.275,0,4,0],[0.825,0,-4,0],[1.1,0,0,0]]);
+        recipe.0["motion"]["clips"]["walk"]=clip;
         let opts = BuildOptions {
             dense: true,
             clips: Some(vec!["walk".to_owned()]),
@@ -544,19 +552,20 @@ fn compare_contact_screens_on_exported_controls() {
         let mut v = bodies::walker("control");
         v["clay"]["voxel"] = json!(0.019);
         v["motion"]["include"]=json!(["walk"]);
-        v["motion"]["clips"]["walk"]["style"]["wholeBody"]=json!(true);
         if pairs == 3 {
             let mut mid = v["limbs"][0].clone();
             mid["uid"] = json!("middle");
             mid["mount"]["bind"] = json!(["r3", "r4", 0.1]);
             v["limbs"].as_array_mut().unwrap().push(mid);
-            v["motion"]["clips"]["walk"]["supportSchedule"]=json!({"groups":[["fore_L"],["fore_R"],["hind_L"],["hind_R"],["middle_L"],["middle_R"]],
-                "touchdownPhases":[0.2389561,0.5620943,0.4053503,0.9062504,0.0690431,0.7336450],"duty":0.7610439,"frequencyHz":1.8013124,"stride":1.2144445/1.8013124});
         }
-        if brisk {
-            v["motion"]["clips"]["walk"]["supportSchedule"]=json!({"groups":[["fore_L"],["fore_R"],["hind_L"],["hind_R"]],
-                "touchdownPhases":[0.3354220952594509,0.596785782570079,0.8419548806743777,0.1035981551367934],"duty":0.6645779047405491,"frequencyHz":3.6993613538371766,"stride":1.4/3.6993613538371766});
-        }
+        let (feet,period,duty,stride) = if pairs==3 {
+            (vec![("fore_L",0.2389561),("fore_R",0.5620943),("hind_L",0.4053503),("hind_R",0.9062504),("middle_L",0.0690431),("middle_R",0.7336450)],1./1.8013124,0.7610439,1.2144445/1.8013124)
+        } else if brisk {
+            (vec![("fore_L",0.3354220952594509),("fore_R",0.596785782570079),("hind_L",0.8419548806743777),("hind_R",0.1035981551367934)],1./3.6993613538371766,0.6645779047405491,1.4/3.6993613538371766)
+        } else {
+            (vec![("fore_L",0.),("hind_R",0.),("fore_R",0.5),("hind_L",0.5)],1.1,0.75,0.16)
+        };
+        v["motion"]["clips"]["walk"]=authored_bodies::authored_cycle(&v,&feet,period,duty,[0.,0.,stride],0.062,-0.045,true);
         let recipe = Recipe::from_value(v).unwrap();
         let build = pipeline::build_asset(
             &recipe,
@@ -567,7 +576,23 @@ fn compare_contact_screens_on_exported_controls() {
         )
         .unwrap();
         if brisk {
-            let observed = measure(&build.glb, &recipe);
+            // Exercise the old explicit diagnostic on real authored motion.
+            // A finite written journey is not extrapolated past its final
+            // key, even when the pose loops; its late horizon is unknown.
+            let mut legacy=GlbAsset::load(&build.glb).unwrap();
+            legacy.glb.json["animations"][0]["extras"]["globberator"]["stabilityCriterion"]=json!("predictedCaptureRegion");
+            let explicit=measure(&legacy_motion::glb_bytes(&legacy),&recipe);
+            let support=&explicit["ground"]["support"];
+            assert_eq!(support["criterion"],"predictedCaptureRegion");
+            let samples=support["samples"].as_array().unwrap();
+            assert!(samples.iter().any(|s|s["horizonComplete"]==true&&s["marginM"].is_number()),"{support}");
+            let last=samples.last().unwrap();
+            assert!(last["horizonComplete"]==false&&last["marginM"].is_null(),"{last}");
+            // The same linear journey, expressed as historical in-place
+            // playback with its measured forward speed, can borrow next-lap
+            // footfalls. Keep the traveling build for the seeded screens.
+            legacy_motion::legacy_in_place(&mut legacy);
+            let observed = measure(&legacy_motion::glb_bytes(&legacy), &recipe);
             let support = &observed["ground"]["support"];
             assert_eq!(support["criterion"], "predictedCaptureRegion");
             let samples = support["samples"].as_array().unwrap();

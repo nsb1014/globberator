@@ -3,6 +3,10 @@
 //! ball under each creature bulges everywhere, so how deep something is in it
 //! follows from the planes of its own faces.
 mod common;
+#[path = "common/bodies.rs"]
+mod bodies;
+#[path = "common/authored_bodies.rs"]
+mod authored_bodies;
 use common::{cli, scratch, write_json};
 use gb_core::math::*;
 use gb_core::Recipe;
@@ -71,7 +75,21 @@ fn walker() -> Value {
         "chest":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":40,"twist":[-35,35]}
     });
     r["parts"] = ball(0.5, [0.0, 0.07, 0.0], [0.27, 0.08, 0.14]);
-    r["motion"] = json!({"include": ["walk"], "clips": {"walk": {"supportSchedule": {"groups": [["hind_L","mid_R","fore_L"],["hind_R","mid_L","fore_R"]], "touchdownPhases":[0,0.5], "duty": 0.6, "frequencyHz": 1.0, "stride": 0.24}}}});
+    let mut clip=authored_bodies::authored_cycle_on_lowest_limb_skin(&r,&[("hind_L",0.),("mid_R",0.),("fore_L",0.),("hind_R",0.5),("mid_L",0.5),("fore_R",0.5)],1.,0.6,[0.,0.,0.24],0.075,-0.065,true);
+    // Author the middle feet closer to the trunk. The stance anchors are
+    // fixed laterally; both passing poses come closer still. That route
+    // puts the mid shins into the ball while the other four paths stay as
+    // written. Keep the helper's fitted sole point, height and travel.
+    for op in clip["ops"].as_array_mut().unwrap() {
+        let sign=match op["id"].as_str() { Some("path_mid_L")=>1., Some("path_mid_R")=>-1., _=>continue };
+        for key in op["at"].as_array_mut().unwrap() {
+            let t=key[0].as_f64().unwrap();
+            let passing=if sign>0. {0.3} else {0.8};
+            let x=if (t-passing).abs()<1e-9 {0.25} else {0.30};
+            key[1]=json!(sign*x);
+        }
+    }
+    r["motion"] = json!({"include":["walk"],"clips":{"walk":clip}});
     r
 }
 /// Off the ground, two arms fold down onto a ball and come up again.
@@ -191,7 +209,7 @@ fn a_walk_keeps_its_feet_and_its_other_legs() {
     let file = save(&dir, "r.json", &source);
     let out = dir.join("out");
     let report = clear(&file, "walk", &["--between", "mid,ball", "--gap", "0.004", "--out", out.to_str().unwrap()]).unwrap();
-    assert!(report["cleared"] == true, "{report}");
+    assert!(report["cleared"] == true && report["changed"] == true, "{report}");
     let (a, b) = (File::export(&source, "walk"), File::export(&common::read_json(&out.join("recipe.json")), "walk"));
     for side in ["L", "R"] {
         let leg = format!("mid_{side}");
@@ -549,7 +567,7 @@ fn a_sole_that_a_shape_moves_with_the_joint_is_measured_as_it_is_drawn() {
             let measured=v["discardedTrialPlantViolations"].as_array().is_some_and(|rows|rows.iter().any(|r|
                 r["kept"]=="the plant of mid_L" && num(&r["offM"])>num(&r["mostM"]) && r["sourceVertex"].is_number()
                     && r["sourcePositionM"].as_array().is_some_and(|p|p.len()==3) && r["trialPositionM"].as_array().is_some_and(|p|p.len()==3)));
-            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&(v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")||measured)&&num(&v["residual"]["byM"])>0.002,"{v:#}");
+            assert!(swells&&v["changed"]==false&&v["cleared"]==false&&(v["residual"]["heldBackBy"].to_string().contains("the plant of mid_L")||v["residual"]["heldBackBy"].to_string().contains("the hold path_mid_L")||measured)&&num(&v["residual"]["byM"])>0.002,"{v:#}");
             assert!((0..40).map(|i|0.12*i as f64/40.).any(|t|low(&a,t)<0.008),"actual baseline plants its sole");
             assert_eq!(std::fs::read(&path).unwrap(),source);
             return (v,None);

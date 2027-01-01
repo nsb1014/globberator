@@ -484,7 +484,7 @@ fn format_pointer(prefix: Option<(&str, usize)>, segs: &[Seg]) -> String {
 }
 
 /// Prevent legacy dot-paths from silently splitting a literal dotted key
-/// (such as `bone:tail_1.rotation` inside `overlay` or `tracks`) into a nested sub-object,
+/// (such as `bone:tail_1.rotation` inside `tracks`) into a nested sub-object,
 /// even if earlier segments used escapes or a stray nested key already exists.
 fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, segs: &[Seg]) -> Result<()> {
     let mut cur: Option<&Value> = Some(target);
@@ -501,7 +501,7 @@ fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, segs: &[Seg])
                 bail!("dot-path split existing literal key {joined:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead");
             }
             let prev = i.checked_sub(1).and_then(|j| segs[j].as_str());
-            let in_track_map = matches!(prev, Some("overlay" | "tracks"));
+            let in_track_map = matches!(prev, Some("tracks"));
             let looks_like_track = a.starts_with("bone:") || matches!(b, "rotation" | "translation" | "hand" | "weight" | "swivel");
             if in_track_map && looks_like_track {
                 bail!("dot-path split track key {joined:?} inside {prev:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead", prev = prev.unwrap_or(""));
@@ -547,7 +547,7 @@ fn fresh_container(prefix: Option<(&str, usize)>, parent_segs: &[Seg], next_seg:
             let is_known_map = matches!(
                 (prev, last),
                 (Some("motion"), Some("clips"))
-                    | (_, Some("overlay" | "tracks" | "offsets" | "landmarks" | "ratios"))
+                    | (_, Some("tracks" | "offsets" | "landmarks" | "ratios"))
                     | (Some("offsets"), Some(_))
             );
             if is_known_map {

@@ -278,7 +278,7 @@ fn diagnostic(clip:&str,row:&Row,path:&str,t:f64,value:Value,ex:Excess)->Value{
         "valueUnits":if path=="rotation"{"unit quaternion xyzw"}else{units},
         "limitUnits":if path=="rotation"{"radians"}else{units},"excessUnits":units,
         "maxExcess":ex.amount,"tolerance":ex.tolerance,"blocking":!ex.passes()});
-    if !ex.passes(){v["class"]=json!("structural");v["code"]=json!("motion.jointLimit");v["severity"]=json!("error");v["next"]=json!("Revise the actual local channel or the explicit joint declaration and rebuild.");}
+    if !ex.passes(){v["class"]=json!("structural");v["code"]=json!("motion.jointLimit");v["severity"]=json!("error");v["reason"]=json!("the actual local channel exceeds the explicitly declared joint range");}
     v
 }
 fn malformed(clip:&str,e:impl std::fmt::Display)->Value{

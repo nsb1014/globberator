@@ -69,10 +69,11 @@ fn patterns_make_bumps_that_plain_covers_and_a_tint_keeps() {
 }
 
 #[test]
-fn a_pattern_too_fine_for_the_texture_is_told() {
+fn material_reports_actual_texel_width() {
     let b = build(&recipe(json!({"fine": {"pattern": "scales", "size": 0.006}, "fit": {"pattern": "scales", "size": 0.2}}))).unwrap();
-    let flags = gb_tools::gates::material_flags(&b.report["game"]["material"]);
-    assert!(flags.len() == 1 && flags[0]["piece"] == "fine" && flags[0]["severity"] == "warning", "{flags:?}");
+    let layers=b.report["game"]["material"]["layers"].as_array().unwrap();
+    let width=|n:&str|layers.iter().find(|l|l["name"]==n).unwrap()["texelsAcross"].as_f64().unwrap();
+    assert!(width("fine")<4. && width("fit")>=4., "{layers:?}");
 }
 
 #[test]
@@ -234,7 +235,7 @@ fn ao_body(eye: bool) -> Value {
 fn ao_build(r: &Value, texture: usize) -> BuildResult {
     gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(),
         &gb_tools::BuildOptions { texture, triangles:vec![10000,5000,2000], anim:false,
-            ao_rays:32, checks:gb_tools::checks::Plan::none(), ..Default::default() }).unwrap()
+            ao_rays:32, ..Default::default() }).unwrap()
 }
 
 fn image_payload<'a>(g: &'a Glb, texture: &Value) -> &'a [u8] {

@@ -127,7 +127,7 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
         let want = deepest(&glb, lod, side, t);
         assert!(want > 0.01 * unit, "the fixture does press in: {want}");
         assert!((num(&row["worst"]["depthM"]) - want).abs() < 0.002 * unit, "{side} {lod}: {want} {}", row["worst"]);
-        assert!((t - 0.5).abs() < 0.02 && row["worst"]["wrong"] == "overlap", "{}", row["worst"]);
+        assert!((t - 0.5).abs() < 0.02 && row["worst"]["state"] == "inside" && row["worst"]["wrong"].is_null(), "{}", row["worst"]);
         // It begins and ends where the file does, to within the closest look.
         let span = &row["spans"][0];
         assert_eq!(row["spans"].as_array().unwrap().len(), 1);
@@ -151,7 +151,7 @@ fn a_joint_that_only_bends_is_not_an_overlap_and_a_hand_held_clear_says_how_far(
     r["motion"]["clips"]["press"] = swing([1.0, 1.0], 5.0);
     let file = export(&dir, "a.glb", &r);
     let scan = touch(&file, &["--lod", "all"]).unwrap();
-    assert!(scan["asMeant"] == true && scan["pairs"] == json!([]), "{scan}");
+    assert!(scan.get("asMeant").is_none() && scan["pairs"] == json!([]), "{scan}");
     let named = touch(&file, &["--between", "arm_L,body"]).unwrap();
     let row = pair(&named, "arm_L", "body").unwrap();
     assert!(row["joined"] == true && row["worst"]["state"] == "apart", "{row}");
@@ -226,14 +226,14 @@ fn what_a_recipe_means_decides_what_is_wrong() {
     };
     let at = [0.45, 0.55];
     let row = |kind: &str, more: Value| { let mut v = json!({"between": ["body", "arm"], "as": kind, "start": at[0], "end": at[1]}); for (k, x) in more.as_object().unwrap() { v[k] = x.clone(); } v };
-    // Outside the time that it is meant, the overlap is still wrong, but less.
+    // Outside the declared interval the raw overlap remains measurable, but is not a declared discrepancy.
     let press = with(json!([row("press", json!({"depth": deep + 0.002}))]));
-    assert!(press["wrong"] == "overlap" && num(&press["byM"]) < deep, "{press}");
+    assert!(press["outsideDeclaredContactWindow"] == true && press["wrong"].is_null() && num(&press["depthM"]) > 0.0 && num(&press["depthM"]) < deep, "{press}");
     let all = json!({"start": 0.0, "end": 1.0});
     let shallow = with(json!([{"between": ["arm", "body"], "as": "press", "depth": 0.5 * deep}]));
     assert!(shallow["wrong"] == "too deep" || shallow["wrong"] == "does not touch", "{shallow}");
     let short = with(json!([row("press", json!({"depth": 0.5 * deep, "clips": ["press"]}))]));
-    assert!(num(&short["byM"]) > 0.4 * deep, "{short}");
+    assert!(short["byM"].as_f64().unwrap_or_else(|| {assert_eq!(short["outsideDeclaredContactWindow"],true);num(&short["depthM"])}) > 0.4 * deep, "{short}");
     assert_eq!(with(json!([row("rest", json!({}))]))["wrong"], "goes in");
     let clear = with(json!([row("clear", json!({"gap": 0.5, "start": 0.0, "end": 0.1}))]));
     assert_eq!(clear["wrong"], "too close", "{clear}");
@@ -290,7 +290,9 @@ fn a_shape_that_fills_the_flank_is_named_as_what_brings_it_there() {
         let s = &w["shapes"].as_array().unwrap_or_else(|| panic!("{w}"))[0];
         assert!(s["shape"] == "fed" && num(&s["movesM"]) > 0.03, "{s}");
     }
-    assert_eq!(touch(&file, &["--between", "arm_L,body", "--to", "0"]).unwrap()["asMeant"], true, "clear before it swells");
+    let rest=touch(&file,&["--between","arm_L,body","--to","0"]).unwrap();
+    let w=&pair(&rest,"arm_L","body").unwrap()["worst"];
+    assert!(w["depthM"].as_f64().unwrap_or(0.)==0. && w["wrong"].is_null(),"clear before it swells: {rest}");
 }
 
 #[test]
@@ -372,13 +374,13 @@ fn a_scan_does_not_leave_out_a_touch_that_is_missing_or_a_space_that_is_too_smal
         (json!({"between": ["arm_L", "body"], "as": "clear", "gap": 0.5 * gap / unit}), ["arm_L", "body"], None),
     ] {
         let [scan, named] = both(&meant(&r, json!([row])), &names.join(","));
-        assert!(scan["asMeant"] == wrong.is_none() && named["asMeant"] == wrong.is_none(), "{row}: {scan}");
+        assert!(scan.get("asMeant").is_none() && named.get("asMeant").is_none(), "{row}: {scan}");
         let (one, two) = (pair(&scan, names[0], names[1]).or(pair(&scan, names[1], names[0])), pair(&named, names[0], names[1]).unwrap());
-        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); assert_eq!(one["reviewPriority"],"authoredViolation","{one}"); assert!(two.get("reviewPriority").is_none()); } None => assert!(one.is_none(), "{scan}") }
+        match wrong { Some(w) => { let one = one.unwrap_or_else(|| panic!("{row}: {scan}")); assert!(one["worst"]["wrong"] == w && one["worst"]["byM"] == two["worst"]["byM"], "{one} {two}"); assert!(one.get("reviewPriority").is_none() && two.get("reviewPriority").is_none()); } None => assert!(one.is_none() && two["worst"]["wrong"].is_null(), "{scan} {two}") }
     }
     // Two that share skin can't be measured, so nobody knows.
     let [scan, _] = both(&meant(&r, json!([{"between": ["bone:arm_2_L", "arm_L"], "as": "rest"}])), "arm_L,body");
-    assert!(scan["asMeant"].is_null() && scan["unmeasured"][0]["path"] == "/motion/touches/0" && scan["unmeasured"][0]["why"].as_str().unwrap().contains("share skin"), "{scan}");
+    assert!(scan.get("asMeant").is_none() && scan["unmeasured"][0]["path"] == "/motion/touches/0" && scan["unmeasured"][0]["why"].as_str().unwrap().contains("share skin"), "{scan}");
 }
 
 /// A hold is only a limb resting on a part while it is firm, in seconds, and without a gap.
@@ -397,12 +399,12 @@ fn a_hold_counts_as_a_touch_only_where_it_says_so_of_the_whole_limb() {
     };
     let firm = with(json!({}), json!({}));
     let row = pair(&firm, "arm_L", "body").or(pair(&firm, "body", "arm_L")).unwrap_or_else(|| panic!("{firm}"));
-    assert!(firm["asMeant"] == false && row["worst"]["wrong"] == "does not touch", "{row}");
-    assert_eq!(row["reviewPriority"],"authoredViolation","{row}");
+    assert!(firm.get("asMeant").is_none() && row["worst"]["wrong"] == "does not touch" && row["worst"]["byM"].as_f64().unwrap()>0., "{row}");
+    assert!(row.get("reviewPriority").is_none());
     for s in row["spans"].as_array().unwrap() { assert!(num(&s["from"]) >= 0.3 - 1e-6 && num(&s["to"]) <= 0.7 + 1e-6, "only while it is firm: {row}"); }
     for (more, why) in [(json!({"gap": 0.02}), "gap"), (json!({"ramp": 0.3}), "firm"), (json!({"weight": 0.5}), "firm")] {
         let v = with(more, json!({}));
-        assert!(v["asMeant"].is_null() && v["unmeasured"][0]["path"] == "/motion/clips/press/ops/0" && v["unmeasured"][0]["why"].as_str().unwrap().contains(why), "{v}");
+        assert!(v.get("asMeant").is_none() && v["unmeasured"][0]["path"] == "/motion/clips/press/ops/0" && v["unmeasured"][0]["why"].as_str().unwrap().contains(why), "{v}");
     }
 }
 
@@ -434,7 +436,7 @@ fn an_overlap_that_was_there_from_the_start_is_wrong_unless_one_was_built_onto_t
             // A ball of few triangles is smaller than the ball it stands for. The seed's corners are 0.02 from its middle.
             let got = num(&row["worst"]["depthM"]) / unit + if b == "seed" { 0.02 } else { 0.0 };
             assert!(got < deep + 0.003 && got > deep * if lod == 0 { 0.75 } else { 0.5 }, "{got} {deep} {row}");
-            assert!(row["worst"]["wrong"] == "overlap" && num(&row["atRestM"]) > 0.0 && row["next"].as_str().unwrap().contains("at rest"), "{row}");
+            assert!(row["worst"]["wrong"].is_null() && num(&row["atRestM"]) > 0.0 && num(&row["depthChangeFromRestM"]).abs()<0.001*unit, "{row}");
             assert_eq!(row["worst"].get("wholly").is_some(), b == "seed", "{row}");
         }
     } }
@@ -549,8 +551,9 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     assert!(scan["pairs"].as_array().unwrap().len()>12,"not enough real pairs to exercise the limit");
     assert_eq!(gb_tools::jsfmt::normalize(shown["pairs"].clone()),json!(&scan["pairs"].as_array().unwrap()[..12]));
     assert_eq!(shown["pairCount"],scan["pairs"].as_array().unwrap().len());
-    assert_eq!(shown["reviewCounts"]["estimates"],scan["estimates"].as_array().unwrap().len());
-    assert!(shown.get("estimates").is_none());
+    let estimates=scan["estimates"].as_array().unwrap();
+    assert_eq!(shown["estimateCount"],estimates.len());
+    assert_eq!(gb_tools::jsfmt::normalize(shown["estimates"].clone()),json!(&estimates[..estimates.len().min(12)]));
     assert_eq!(gb_tools::jsfmt::normalize(shown["lods"].clone()),scan["lods"]);
     assert!(shown.to_string().len()<scan.to_string().len());
     assert!(shown["reviewOutput"].as_str().unwrap().contains("touch.json"));
@@ -564,7 +567,7 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     assert!(e.contains("Showing 6 of 43") && e.contains("--list") && e.len()<500,"{e}");
     // The error is bounded; all omitted names remain available in JSON.
     assert!(groups.iter().skip(6).any(|g|!e.contains(g["name"].as_str().unwrap())),"{e}");
-    assert_eq!(rows + scan["clear"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
+    assert_eq!(rows + scan["pairsWithoutInsideOrDeclaredViolation"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
     for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
     // Every pair by name, which keeps every moment of each.
     let all: Vec<String> = (0..names.len()).flat_map(|a| (a..names.len()).map(move |b| (a, b))).map(|(a, b)| format!("{},{}", names[a], names[b])).collect();
@@ -613,7 +616,7 @@ fn skin_that_a_bend_buries_beside_a_mount_is_seen_and_held_to_what_was_asked() {
             let (all, more) = (0..=10).map(|i| deep(Some(0.05 * i as f64))).fold((0.0f64, 0.0f64), |(a, m), now| (now.iter().copied().fold(a, f64::max), now.iter().zip(&was).map(|(x, y)| x - y).fold(m, f64::max)));
             let v = lod.to_string();
             let scan = touch(&file, &["--lod", &v]).unwrap();
-            assert!(pair(&scan, "body", "post").is_none() && scan["asMeant"] == true, "nothing was asked: {scan}");
+            assert!(pair(&scan, "body", "post").is_none() && scan.get("asMeant").is_none(), "nothing was asked: {scan}");
             let fold = scan["seatFolds"]["deepest"].as_array().unwrap().iter().find(|f| f["between"] == json!(["body", "post"])).unwrap_or_else(|| panic!("{scan}"));
             assert!((num(&fold["seatM"]) - more).abs() < 0.003 * unit && fold["places"][1]["part"] == "post", "{more} {fold}");
             if lod == 0 { seats.push((all, more)); }
@@ -624,8 +627,9 @@ fn skin_that_a_bend_buries_beside_a_mount_is_seen_and_held_to_what_was_asked() {
                     let mut args = vec!["--lod", &v, "--recipe", p.to_str().unwrap()];
                     args.extend(named);
                     let got = touch(&file, &args).unwrap();
-                    assert_eq!(got["asMeant"], !wrong, "{name} {lod} {allowed}: {got}");
-                    if wrong && name == "bent" && lod == 0 { assert!(got["pairs"][0]["next"].as_str().unwrap().contains("turn one of the joints"), "the bend did it: {got}"); }
+                    let measured=pair(&got,"body","post").or(pair(&got,"post","body"));
+                    assert_eq!(measured.is_some_and(|p|p["worst"]["wrong"].is_string()),wrong,"{name} {lod} {allowed}: {got}");
+                    if wrong && name=="bent" && lod==0 {assert!(measured.unwrap()["worst"]["byM"].as_f64().unwrap()>0.,"{got}");}
                 }
             }
         }

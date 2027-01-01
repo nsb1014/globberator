@@ -14,7 +14,7 @@ Pillow, or through a regular Blender with
 | `python3 tests/blender/test_asset_validation.py` | Likeness and section gate scoring |
 | `python3 -m unittest tests.test_surface_strain tests.test_handoff_cli` | Surface strain and Blender handoff routing/failures |
 
-## Checking a finished asset
+## Reviewing a finished asset
 
 Choose probes that match the asset and run them against the delivered files.
 Use the actual mesh names, moving regions, clip names, contact schedule and
@@ -24,7 +24,7 @@ measuring. Keep the frame with the worst result so a reviewer can reproduce it.
 | Output question | Starting point | What to adapt or inspect |
 | --- | --- | --- |
 | Does the creature keep its proportions and joint thickness? | `globberator/asset_validation.py` | Use target landmarks and cross-sections. Compare rest, loaded and recovery poses in a consistent local frame. |
-| Does the skin hold together? | `python3 blender_tools.py audit GLB --surface-strain`, `globberator motion deform GLB` | Look at the worst frames. At joins on separate pieces, inspect both sides through the bend. |
+| Does the skin hold together? | `python3 blender_tools.py audit GLB --surface-strain`, `globberator render --glb GLB --show stretch --clip CLIP --out DIR` | Look at selected or worst sampled frames. At joins on separate pieces, inspect both sides through the bend. |
 | Are supports planted and joints bending plausibly? | `globberator motion audit GLB` | Read slip, ground contact and joint limits per clip. |
 | Do other actions accomplish their purpose? | `globberator motion samples GLB` | Choose a measurable outcome, such as a tip reaching its target or a wing unfolding. Then watch the clip boundary in playback. |
 
@@ -56,14 +56,14 @@ LOD count, time sample count and maximum error. This is playback parity,
 not a check of artistic quality, GPU rendering or anatomical joint limits.
 
 With the development dependency installed, the test
-`small_bodies_pass_the_hard_gates` also runs this check on the walker, flyer
+`small_bodies_export_declared_contracts_and_measurements` also runs this check on the walker, flyer
 and swimmer it builds, and verifies on the walker that a
 deliberate 1 cm skinned-vertex error is rejected. Otherwise the Rust suite
 remains Node-independent for this check. To run that test explicitly:
 
 ```sh
 npm ci --prefix rust/tools --include=dev
-cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates small_bodies_pass_the_hard_gates -- --exact --nocapture
+cargo test --locked --release --manifest-path rust/Cargo.toml -p gb-tools --test gates small_bodies_export_declared_contracts_and_measurements -- --exact --nocapture
 ```
 
 It should say that 1 test passed, with no line about skipping Three.js.

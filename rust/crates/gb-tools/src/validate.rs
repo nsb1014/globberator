@@ -1,5 +1,8 @@
 //! GLB validation: a structural check in Rust, plus the Khronos validator
 //! when Node and tools/node_modules are available.
+use crate::import::{harmless, list, worlds};
+use anyhow::{bail, ensure, Context, Result};
+use gb_core::json as j;
 use gb_gltf::Glb;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -139,6 +142,18 @@ fn reference_errors(doc: &Value) -> Vec<String> {
         for (k,p) in list(m,"primitives").iter().enumerate() {
             if p.get("indices").is_some_and(|v| !within(v,"accessors")) {
                 issues.push(format!("mesh {i} primitive {k}: indices reference is outside accessors"));
+            }
+            // Additional influences are valid when both attributes of each
+            // set exist. A lone JOINTS_n or WEIGHTS_n is a malformed
+            // association, independently of the four-influence reader limit.
+            if let Some(attrs)=p["attributes"].as_object() {
+                for name in attrs.keys() {
+                    let other=name.strip_prefix("JOINTS_").map(|n|format!("WEIGHTS_{n}"))
+                        .or_else(||name.strip_prefix("WEIGHTS_").map(|n|format!("JOINTS_{n}")));
+                    if let Some(other)=other.filter(|a|!attrs.contains_key(a)) {
+                        issues.push(format!("mesh {i} primitive {k}: {name} has no matching {other} attribute"));
+                    }
+                }
             }
             for attrs in std::iter::once(&p["attributes"]).chain(list(p,"targets").iter()) {
                 for (key,v) in attrs.as_object().into_iter().flatten() {
@@ -430,11 +445,13 @@ pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
 /// One native export prepublication report. No quality or pose scan.
 /// Reuse the parsed container for the native reader's structural preflight.
 pub fn validate_export_bytes(bytes: &[u8], name: &str) -> Value {
+    let mut joint_motion = Value::Null;
     let issues = match Glb::parse(bytes) {
         Err(e) => vec![e.to_string()],
         Ok(glb) => {
             let mut issues = structural_glb(&glb, false).0;
             issues.extend(reference_errors(&glb.json));
+            issues.extend(socket_findings_doc(&glb.json).into_iter().map(|f| f.to_string()));
             if issues.is_empty() {
                 // Every clip we actually serialized must be readable. This
                 // is not a declaration that unselected recipe clips must exist.
@@ -444,15 +461,29 @@ pub fn validate_export_bytes(bytes: &[u8], name: &str) -> Value {
                 if issues.is_empty() {
                     // Keep previously checked native object/skin associations,
                     // including separately stored meshes and shape channels.
-                    if let Err(e) = gb_render::GlbAsset::from_glb(glb) {
-                        issues.push(format!("exported GLB cannot be read: {e:#}"));
+                    let has_joint_authority = j::arr(&glb.json["scenes"][0]["extras"]["globberator"]["jointMotionContract"],"rows").iter().any(|row|
+                        row["intent"]["rotation"]["status"] != "undeclared" ||
+                        row["intent"]["translation"]["source"].is_string() ||
+                        row["intent"]["scale"]["source"].is_string() ||
+                        row.get("linearSlide").is_some() || row.get("surfaceGlide").is_some() ||
+                        row.get("nativeLoose").is_some());
+                    match gb_render::GlbAsset::from_glb(glb) {
+                        Ok(asset) if has_joint_authority && !asset.animation_names().is_empty() => {
+                            // Actual author-declared local channel limits,
+                            // using the reader already loaded for integrity.
+                            joint_motion = crate::behavior::declared_joint_motion(&asset, None, None);
+                        }
+                        Ok(_) => {}
+                        Err(e) => issues.push(format!("exported GLB cannot be read: {e:#}")),
                     }
                 }
             }
             issues
         }
     };
-    validation_report(bytes, name, issues)
+    let mut report = validation_report(bytes, name, issues);
+    if !joint_motion.is_null() { report["declaredJointMotion"] = joint_motion; }
+    report
 }
 
 /// Refuse an invalid generated file before any artifact is published.
@@ -463,6 +494,97 @@ pub fn ensure_valid(report: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Refuse what the reader would get wrong, and any reference to something the
+/// file does not hold, before anything is measured.
+pub(crate) fn readable(g: &Glb) -> Result<()> {
+    let doc = &g.json;
+    if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
+        bail!("the file needs {x}, which native review cannot read; export it without compression or extensions");
+    }
+    let index = |v: &Value, of: &str| -> Result<usize> {
+        v.as_u64().map(|i| i as usize).filter(|&i| i < list(doc, of).len()).with_context(|| format!("the file points to {of} entry {v}, which it does not have"))
+    };
+    let nodes = list(doc,"nodes");
+    // Reader compatibility: do not render geometry native review does not
+    // understand. Actual accessor shape, range and joint validity are shared
+    // with ordinary native playback (including the structured error case).
+    for n in nodes {
+        for c in list(n,"children"){index(c,"nodes")?;}
+        if let Some(mi)=n.get("mesh"){index(mi,"meshes")?;}
+        let name=n["name"].as_str().unwrap_or("a mesh");
+        if n["extensions"].get("EXT_mesh_gpu_instancing").is_some(){bail!("{name} is drawn many times with EXT_mesh_gpu_instancing, which native review cannot read; export real copies");}
+        for p in list(&doc["meshes"][n["mesh"].as_u64().unwrap_or(u64::MAX) as usize],"primitives"){
+            ensure!(p["mode"].as_u64().unwrap_or(4)==4,"{name} holds points, lines or triangle strips; export plain triangles");
+            ensure!(p["attributes"].get("JOINTS_1").is_none(),"{name} has more than four bone weights per vertex; limit weights to four and export again");
+            if let Some(v)=p.get("indices"){index(v,"accessors")?;}
+            if n.get("skin").is_some(){ensure!(p["attributes"].get("JOINTS_0").is_some()&&p["attributes"].get("WEIGHTS_0").is_some(),"{name} has a skeleton but no skin weights");}
+        }
+    }
+    ensure!(nodes.iter().any(|n| n.get("mesh").is_some()), "the file has no mesh to draw");
+    worlds(doc)?;
+    Ok(())
+}
+
+/// Why a clip cannot be played by native review, if it cannot.
+pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
+    let (accessors, samplers) = (list(doc, "accessors"), list(clip, "samplers"));
+    if list(clip, "channels").is_empty() { return Some("it moves nothing".into()); }
+    for c in list(clip, "channels") {
+        match c["target"]["path"].as_str() {
+            Some("translation" | "rotation" | "scale") => {}
+            Some("weights") => {
+                let node = c["target"]["node"].as_u64().unwrap_or(u64::MAX) as usize;
+                let targets = doc["nodes"][node]["mesh"].as_u64().map_or(0, |m| list(&doc["meshes"][m as usize]["primitives"][0], "targets").len());
+                let s = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize));
+                let count = |k: &str| s.and_then(|s| s[k].as_u64()).and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0) as usize;
+                let each = if s.is_some_and(|s| s["interpolation"] == "CUBICSPLINE") { 3 } else { 1 };
+                if targets == 0 || count("input") == 0 || count("input").checked_mul(targets).and_then(|v|v.checked_mul(each)) != Some(count("output")) { return Some("it moves morph targets its mesh does not have".into()); }
+                continue;
+            }
+            _ => return Some("it animates something other than bones".into()),
+        }
+        let node = c["target"]["node"].as_u64().map(|n| n as usize);
+        if node.is_none_or(|n| n >= list(doc, "nodes").len()) { return Some("it moves a node the file does not have".into()); }
+        if doc["nodes"][node.unwrap()].get("matrix").is_some() { return Some("it moves a node with a fixed matrix".into()); }
+        let Some(s) = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize)) else { return Some("a track has no keys".into()) };
+        let count = |k: &str| s[k].as_u64().and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0);
+        let each = if s["interpolation"] == "CUBICSPLINE" { 3 } else { 1 };
+        if count("input") == 0 || count("input").checked_mul(each) != Some(count("output")) { return Some("a track's keys and values do not match".into()); }
+    }
+    None
+}
+
+
+/// Promised native socket identities and parent relations, not an art measure.
+pub fn socket_findings(glb: &gb_render::GlbAsset) -> Vec<Value> { socket_findings_doc(&glb.glb.json) }
+
+fn socket_findings_doc(json: &Value) -> Vec<Value> {
+    let nodes = j::arr(json, "nodes");
+    let scene = json["scene"].as_u64().unwrap_or(0) as usize;
+    let metadata = &json["scenes"][scene]["extras"]["globberator"];
+    let mut findings = Vec::new();
+    for socket in j::arr(metadata, "sockets") {
+        let (Some(name), Some(host)) = (j::s(socket, "name"), j::s(socket, "bone")) else { continue };
+        let mut matching = nodes.iter().enumerate().filter(|(_,n)|n["name"] == name);
+        let node = matching.next().map(|(i,_)|i);
+        let problem = if node.is_none() {
+            Some("export.missingSocket")
+        } else if matching.next().is_some() {
+            Some("export.ambiguousSocket")
+        } else if !nodes.iter().any(|p|p["name"] == host &&
+            j::arr(p,"children").iter().any(|c| c.as_u64().map(|i|i as usize) == node)) {
+            Some("export.socketHost")
+        } else {
+            None
+        };
+        if let Some(code) = problem {
+            findings.push(json!({"code":code,"bone":name,"expectedParent":host,"class":"structural","blocking":true}));
+        }
+    }
+    findings
+}
+
+
 fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, Vec<String>) {
     let mut missing = vec![];
     let mut unplayable = vec![];
@@ -472,7 +594,7 @@ fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, V
         let mut candidates = animations.iter().filter(|a| a["name"].as_str()==Some(name.as_str()));
         let Some(clip) = candidates.next() else { missing.push(name.clone()); continue; };
         let reason = if candidates.next().is_some() { Some("more than one animation has this name".into()) }
-            else { crate::check_file::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
+            else { self::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
         if let Some(why) = reason {
             unplayable.push(json!({"clip":name,"why":why}));
         } else { readable.push(name.clone()); }
@@ -507,6 +629,7 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
     };
     let (mut issues, mut unmeasured) = structural_glb(&glb,true);
     issues.extend(reference_errors(&glb.json));
+    issues.extend(socket_findings_doc(&glb.json).into_iter().map(|f| f.to_string()));
     // The canonical native geometry preflight checks referenced attribute
     // widths/counts, skin joint indices and other conventional associations.
     // It accepts non-triangle primitive modes and additional influence sets.
@@ -541,7 +664,7 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
 fn reader_preflight(mut glb: Glb, requested: &[String]) -> Value {
     // Existing review support restrictions are deliberately not file errors.
     let rejected = |why: String| json!({"status":"unsupported","reason":why});
-    if let Err(e) = crate::check_file::readable(&glb) { return rejected(e.to_string()); }
+    if let Err(e) = readable(&glb) { return rejected(e.to_string()); }
     // Foreign geometry review accepts conventional triangles, with the
     // explicitly supported material extension. Native LODs use native rules.
     let doc=&glb.json;
@@ -586,3 +709,72 @@ fn validation_report(bytes: &[u8], name: &str, issues: Vec<String>) -> Value {
         None => json!({"validator": format!("structural only (Khronos validator unavailable: {})", tools.as_ref().err().map(String::as_str).unwrap_or("could not run Node validation")), "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
     }
 }
+
+#[cfg(test)]
+mod contract_validation_tests {
+    use super::*;
+    use gb_gltf::{Animation, Channel, Document, Joint, Material, MeshData, Track};
+
+    #[test]
+    fn required_clip_reader_keeps_an_unrequested_unsupported_animation_isolated() {
+        let animation = |name: &str| Animation {
+            name:name.into(),weights:None,extras:None,
+            tracks:vec![Track { joint:0,times:vec![0.,0.25],
+                channel:Channel::Translation(vec![[0.,0.,0.],[0.,0.,0.]]) }],
+        };
+        let doc=Document {
+            scene_name:"isolated clips".into(),
+            joints:vec![Joint{name:"root".into(),parent:None,rest:[0.;3]}],
+            meshes:vec![MeshData{name:"test".into(),positions:vec![-0.05,0.,0.,0.,0.05,0.05,0.05,0.,0.],
+                normals:[0.,1.,0.].repeat(3),joints:vec![0;12],weights:[1.,0.,0.,0.].repeat(3),
+                indices:vec![0,1,2],..Default::default()}],
+            animations:vec![animation("walk"),animation("other")],
+            material:Material::Clay{name:"test".into(),roughness:0.5},scene_extras:None,
+        };
+        let mut glb=Glb::parse(&doc.to_glb().unwrap()).unwrap();
+        let names=vec!["walk".to_string(),"other".to_string()];
+        assert_eq!(required_clips(&glb,&names),(vec![],vec![],names.clone()));
+        glb.json["animations"][1]["channels"][0]["target"]["path"]=json!("pointer");
+        let (missing, unplayable, readable)=required_clips(&glb,&names);
+        assert!(missing.is_empty());
+        assert_eq!(unplayable.len(),1);
+        assert_eq!(unplayable[0]["clip"],"other");
+        assert_eq!(readable,vec!["walk".to_string()]);
+        let (missing, unplayable, selected)=required_clips(&glb,&["walk".into()]);
+        assert!(missing.is_empty()&&unplayable.is_empty());
+        assert_eq!(reader_preflight(glb,&selected)["status"],"supported");
+    }
+
+    #[test]
+    fn promised_socket_names_and_parents_are_structural_facts() {
+        let mut doc=json!({"scenes":[{"extras":{"globberator":{"sockets":[{"name":"socket_grip","bone":"body"}]}}}],
+            "nodes":[{"name":"body","children":[1]},{"name":"socket_grip"}]});
+        assert!(socket_findings_doc(&doc).is_empty());
+        doc["nodes"][0]["children"]=json!([]);
+        assert_eq!(socket_findings_doc(&doc)[0]["code"],"export.socketHost");
+        doc["nodes"][1]["name"]=json!("renamed");
+        assert_eq!(socket_findings_doc(&doc)[0]["code"],"export.missingSocket");
+        doc["nodes"][1]["name"]=json!("socket_grip");
+        doc["nodes"].as_array_mut().unwrap().push(json!({"name":"socket_grip"}));
+        assert_eq!(socket_findings_doc(&doc)[0]["code"],"export.ambiguousSocket");
+    }
+}
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str,&'static str)] {
+    match command {
+        "validate" => &[
+            ("valid", "No file-format errors found in the stated validation coverage."),
+            ("validation", "Validator scope, counts and diagnostic messages, independent of artistic quality."),
+            ("readCompatibility", "Native reader support or the reason it could not be assessed."),
+            ("requiredClipsReadable", "Whether every explicitly requested clip was found and readable."),
+            ("missingRequiredClips", "Explicit names absent from the file."),
+            ("unplayableRequiredClips", "Explicit names found but not readable, with a reason."),
+            ("readableRequiredClips", "Explicit names whose playback data the reader could inspect."),
+            ("unmeasuredRequiredClips", "Explicit names not assessed due to validity or reader limits."),
+            ("unmeasuredAccessors", "Accessor or geometry data outside the inspected coverage."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

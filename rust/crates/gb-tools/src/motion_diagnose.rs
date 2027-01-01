@@ -1,12 +1,12 @@
 //! One deformation fault, diagnosed for an agent: the clip, interval, worst
 //! sample, LOD, chain and mesh region; matched crops of the rest surface, the
 //! weight overlay and the worst baked pose with its neighbouring samples; and
-//! the indicators that separate a weight, geometry or motion cause.
+//! the measured weight, geometry and motion quantities at those poses.
 //!
 //! `--like` repeats an earlier diagnosis on another export of the same rig:
 //! the same clip, sample times, LOD, rest-space region and camera, so one
 //! edit, and its undo, can be measured against the baseline.
-use crate::motion_audit::{audit, key_times, lod_skin, Tolerance};
+use crate::motion_audit::{key_times, lod_skin};
 use anyhow::{bail, Context, Result};
 use gb_core::{math::*, Recipe};
 use gb_render::scene::{GlbAsset, Scene};
@@ -40,10 +40,6 @@ fn quantile(mut v: Vec<f64>, q: f64) -> f64 {
     }
     v.sort_by(f64::total_cmp);
     v[((v.len() - 1) as f64 * q).round() as usize]
-}
-
-fn base_name(bone: &str) -> &str {
-    bone.strip_suffix("_L").or_else(|| bone.strip_suffix("_R")).unwrap_or(bone)
 }
 
 /// Pixel of a world point in a render made with `cam` (same model as the rasterizer).
@@ -335,36 +331,17 @@ pub fn diagnose(
     let (r_rest, r_prev, r_worst, r_next) = (rot(None)?, rot(Some(times[prev]))?, rot(Some(times[worst_i]))?, rot(Some(times[next]))?);
     let from_rest = angle_between(&r_rest, &r_worst);
     let step = angle_between(&r_prev, &r_worst).max(angle_between(&r_worst, &r_next));
-    let mut chain = Value::Null;
-    let mut chain_findings = vec![];
-    if let Some(recipe) = recipe {
-        let rig = gb_rig::assemble(recipe, &Default::default())?;
-        if let Some((k, _)) = rig.layout.limbs.iter().find(|(_, l)| l.bones.iter().any(|x| x == &bone)) {
-            chain = json!(k);
-        }
-        let report = audit(glb, Some(recipe), Some(vec![clip.clone()]), &Tolerance::default())?;
-        for f in report["findings"].as_array().into_iter().flatten() {
-            if !chain.is_null() && f["chain"] == chain && matches!(f["kind"].as_str(), Some("reversedAxis" | "jointLimit")) {
-                chain_findings.push(f.clone());
-            }
+    let mut chain=Value::Null;
+    if let Some(recipe)=recipe {
+        let whole=recipe.expanded()?;
+        let layout=gb_rig::layout::layout(&whole)?;
+        if let Some((k,_))=layout.limbs.iter().find(|(_,l)|l.bones.iter().any(|x|x==&bone)) {
+            chain=json!(k);
         }
     }
-    let scores = [
-        ("weights", region_jump / 0.35),
-        ("geometry", region_aspect / (3. * mesh_aspect)),
-        ("motion", if chain_findings.is_empty() { step / 45. } else { 1.5f64.max(step / 45.) }),
-    ];
-    let likely = scores.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
-    let control = match likely {
-        "weights" => json!({"path":"skin.paint","bone":base_name(&bone),
-            "edit":{"op":"smooth","bone":base_name(&bone),"iterations":40,"strength":1.0,"region":{"within":0.9}},
-            "note":"Start from this smoothing stroke; narrow region.within (bone lengths) if neighbouring limbs change."}),
-        "motion" => json!({"path":format!("motion.clips.{clip}"),"bone":bone,
-            "note":"Revise the ops or bone tracks that write this bone, or its limits under the limb's bendLimits. If the pose is meant, motion mend works out a shape for its skin.",
-            "mend":format!("motion mend RECIPE --clip {clip} --bone {bone} --out DIR")}),
-        _ => json!({"path":"parts / sculpt","restCenter":center,
-            "note":"Rebuild the surface near the region: the owning part's shape controls, or a sculpt stroke."}),
-    };
+    let limits=crate::behavior::declared_joint_motion(glb,recipe,Some(&[clip.clone()]));
+    let declared_joint_rows:Vec<_>=gb_core::json::arr(&limits["clips"][&clip],"rows").iter()
+        .filter(|r|r["bone"].as_str()==Some(bone.as_str())).cloned().collect();
     // Crops: one camera on the region at the worst pose, outside the limb.
     let posed_center = {
         let cs: Vec<V3> = region.iter().map(|&i| centroid(&posed_worst, &lod.tris[i])).collect();
@@ -446,11 +423,9 @@ pub fn diagnose(
         "region": {"restCenter": center.map(|x| round_dp(x, 5)), "restRadius": round_dp(radius, 5), "triangles": region.len(),
             "posedCenter": posed_center.map(|x| round_dp(x, 5)), "weights": mix.iter().take(5).map(|(n, w)| json!([n, round_dp(*w, 3)])).collect::<Vec<_>>()},
         "indicators": {
-            "weights": {"regionEdgeJump": round_dp(region_jump, 4), "boneEdgeJump": round_dp(bone_jump, 4), "score": round_dp(scores[0].1, 3)},
-            "geometry": {"regionAspect": round_dp(region_aspect, 3), "meshAspect": round_dp(mesh_aspect, 3), "score": round_dp(scores[1].1, 3)},
-            "motion": {"fromRestDeg": round_dp(from_rest, 2), "maxStepDeg": round_dp(step, 2), "chainFindings": chain_findings, "score": round_dp(scores[2].1, 3)}},
-        "likely": likely,
-        "control": control,
+            "weights": {"regionEdgeJump": round_dp(region_jump, 4), "boneEdgeJump": round_dp(bone_jump, 4)},
+            "geometry": {"regionAspect": round_dp(region_aspect, 3), "meshAspect": round_dp(mesh_aspect, 3)},
+            "motion": {"fromRestDeg": round_dp(from_rest, 2), "maxStepDeg": round_dp(step, 2), "declaredJointRows":declared_joint_rows}},
         "camera": {"eye": cam.eye, "target": cam.target, "fov": cam.fov_deg, "near": cam.near, "far": cam.far},
         "crops": files, "sheet": sheet,
     });

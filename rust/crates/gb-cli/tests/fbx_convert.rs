@@ -175,16 +175,15 @@ fn unique_basename_only_missing_ambiguity_and_actual_glb_review() {
     assert_eq!(info["clips"][0]["name"], "Wave");
     assert!(info["clips"][0]["unsupported"].is_null());
 
-    // In #289 checks are explicitly opt-in. Inspect the actual saved check.
-    let list = p.ok(&["check", "--glb", "unique.glb"]);
-    assert!(list["checks"]["clips"].is_string() && list.get("report").is_none());
-    let checked = p.ok(&["check", "--glb", "unique.glb", "--only", "clips,ground", "--clips", "Wave", "--out", "checks"]);
-    let full_check = p.report(&checked);
-    assert_eq!(full_check["requestedChecks"], json!(["clips", "ground"]));
-    assert_eq!(full_check["validation"]["errors"], 0, "{full_check}");
-    assert_eq!(full_check["clips"], json!(["Wave"]));
-    assert_eq!(full_check["unplayedClips"], json!([]));
-    assert!(full_check["gates"].as_array().unwrap().iter().any(|g| g["gate"] == "valid GLB" && g["pass"] == true));
+    // File integrity and the explicit required clip are independent of artistic review.
+    let validated = p.ok(&["validate", "--glb", "unique.glb", "--clips", "Wave"]);
+    assert_eq!(validated["validation"]["errors"], 0, "{validated}");
+    assert_eq!(validated["valid"], true);
+    assert_eq!(validated["requiredClipsReadable"], true);
+    assert_eq!(validated["expectedClips"], json!(["Wave"]));
+    assert_eq!(validated["readableRequiredClips"], json!(["Wave"]));
+    assert_eq!(validated["missingRequiredClips"], json!([]));
+    assert_eq!(validated["unplayableRequiredClips"], json!([]));
 
     // A second same basename in a different folder is ambiguous, even if the
     // relative path exactly matches one file or the case differs.

@@ -113,8 +113,7 @@ fn missing_support(key: &str, level: usize, source: &str, dense_count: usize, lo
         ("insufficientLodSupport", "Raise the triangle budget or inspect support weights retained after LOD simplification.")
     };
     json!({"limb":key,"lod":level,"state":"unavailable","vertices":lod_count,"denseVertices":dense_count,
-        "source":source,"reason":reason,"code":"game.missingSupport","severity":"warning","class":"physical","blocking":false,
-        "fix":fix})
+        "source":source,"reason":reason,"code":"game.missingSupport","class":"physical","blocking":false,"fix":fix})
 }
 
 #[cfg(test)]
@@ -124,9 +123,13 @@ mod tests {
     fn missing_support_names_the_stage_that_lost_coverage() {
         let dense = missing_support("foot", 0, "terminalHostProxy", 2, 1);
         assert_eq!(dense["reason"], "insufficientDenseSupport");
+        assert_eq!(dense["denseVertices"], 2);
+        assert_eq!(dense["fix"], "Inspect the support weights or tip exposure; use a finer clay voxel if appropriate.");
         assert!(!dense["fix"].as_str().unwrap().contains("triangle budget"));
         let lod = missing_support("foot", 2, "terminalHostProxy", 10, 2);
         assert_eq!(lod["reason"], "insufficientLodSupport");
+        assert_eq!(lod["denseVertices"], 10);
+        assert_eq!(lod["vertices"], 2);
         assert!(lod["fix"].as_str().unwrap().contains("triangle budget"));
         assert_eq!(lod["blocking"], false);
     }

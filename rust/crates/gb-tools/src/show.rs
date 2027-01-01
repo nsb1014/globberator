@@ -32,8 +32,8 @@ fn sample_times(src:&Source, clip:Option<&str>, show:&ShowArgs)->Result<Samples>
     ensure!(["stretch","overlap","floor","pieces"].contains(&show.mode.as_str()),
         "unknown --show {:?}; use stretch, overlap, floor or pieces",show.mode);
     if let Some([a,b])=&show.between {
-        ensure!(show.mode=="overlap" && !a.is_empty() && !b.is_empty() && a!=b,
-            "--between requires --show overlap and two distinct part names");
+        ensure!(show.mode=="overlap" && !a.is_empty() && !b.is_empty(),
+            "--between requires --show overlap and two part names (use the same name for self-overlap)");
     }
     let Some(clip)=clip else {
         ensure!(show.time.is_none(),"--time requires --clip");
@@ -125,6 +125,10 @@ fn check_measure(s:&Scene,m:&Measurement)->Result<()> {
     Ok(())
 }
 
+// Depth labels use five decimal places in the source units. A smaller
+// value is below that display resolution: retain exact measurements, but
+// don't turn floating-point floor contact into a full red heat map.
+const DEPTH_DISPLAY_MIN:f64=0.000005;
 const UNKNOWN:[u8;3]=[168,172,178];
 const ZERO:[u8;3]=[228,228,226];
 const WARM:[u8;3]=[224,30,34];
@@ -146,7 +150,8 @@ impl Palette {
     fn new(mode:&str,m:&Measurement)->Self {
         // Stretch has one fixed scale, half to double, so that one sliver can't wash out the
         // rest and two edits can be compared by eye.
-        let max=if mode=="stretch" {1.} else {m.values.iter().flatten().flatten().map(|v|v.abs()).fold(0.,f64::max)};
+        let raw=m.values.iter().flatten().flatten().map(|v|v.abs()).fold(0.,f64::max);
+        let max=if mode=="stretch"{1.}else if matches!(mode,"floor"|"overlap")&&raw<DEPTH_DISPLAY_MIN{0.}else{raw};
         Self{mode:mode.into(),max,units:m.units.clone()}
     }
     fn color(&self,v:Option<f64>)->[u8;3] {
@@ -163,7 +168,8 @@ impl Palette {
                 "saturatedBeyondEndpoints":true,"shading":"view-oriented brightness; hue encodes measured magnitude"}),
             "pieces"=>json!({"kind":"categorical component ID","units":self.units,"unknown":UNKNOWN,"shading":"view-oriented brightness"}),
             _=>json!({"kind":"depth","minimum":0.0,"maximum":self.max,"units":self.units,
-                "unknown":UNKNOWN,"zero":ZERO,"maximumColor":WARM,"shading":"view-oriented brightness"})
+                "unknown":UNKNOWN,"zero":ZERO,"maximumColor":WARM,"shading":"view-oriented brightness",
+                "depthDisplayMinimum":DEPTH_DISPLAY_MIN})
         }
     }
     fn stops(&self, peak:Option<f64>)->Vec<([u8;3],String)> {
@@ -258,6 +264,42 @@ fn without(s:&Scene,colors:&[Vec<[u8;3]>],cover:Option<&Vec<Vec<bool>>>)->(Scene
         out[i]=(0..n).filter(keep).map(|f|colors[i][f]).collect();
     }}
     (Scene{meshes,joints:s.joints.clone()},out)
+}
+
+/// When a stretch witness is buried from every useful angle, keep a
+/// small exact topological neighborhood of that posed face. This is an
+/// explicitly isolated view, not a claim that the surrounding skin is absent.
+/// Rest-position welds keep duplicated UV seam corners together.
+fn local_patch(rest:&Scene,posed:&Scene,colors:&[Vec<[u8;3]>],peak:(usize,usize),rings:usize)
+    ->(Scene,Vec<Vec<[u8;3]>>,usize,(V3,V3)) {
+    let (mi,fi)=peak;
+    let mut keep=HashSet::from([fi]);
+    let r=&rest.meshes[mi];
+    let p=&posed.meshes[mi];
+    if r.indices==p.indices&&r.positions.len()==p.positions.len() {
+        let key=|v:u32|[0,1,2].map(|k|{
+            let x=r.positions[3*v as usize+k];if x==0.{0}else{x.to_bits()}
+        });
+        for _ in 0..rings {
+            let corners:HashSet<_>=keep.iter().flat_map(|&f|r.indices[3*f..3*f+3].iter().copied()).map(|v|key(v)).collect();
+            let mut next=keep.clone();
+            for (f,tri) in r.indices.chunks_exact(3).enumerate() {
+                if tri.iter().any(|&v|corners.contains(&key(v))){next.insert(f);}
+                if next.len()>=512{break;}
+            }
+            if next.len()==keep.len(){break;}
+            keep=next;
+        }
+    }
+    let mut cover:Vec<Vec<bool>>=posed.meshes.iter().map(|m|vec![true;m.indices.len()/3]).collect();
+    let mut lo=[f64::INFINITY;3];let mut hi=[f64::NEG_INFINITY;3];
+    for &f in &keep {
+        cover[mi][f]=false;
+        for v in face_points(p,f) {for k in 0..3{lo[k]=lo[k].min(v[k]);hi[k]=hi[k].max(v[k]);}}
+    }
+    let pad=(len(sub(hi,lo))*0.08).max(1e-6);
+    let (patch,colors)=without(posed,colors,Some(&cover));
+    (patch,colors,keep.len(),(sub(lo,[pad;3]),add(hi,[pad;3])))
 }
 
 fn auto_camera(s:&Scene,tri:Option<[V3;3]>,frame:Option<(V3,V3)>,anchor:Option<V3>,aspect:f64,floor:bool)->Result<(Camera,bool)> {
@@ -362,6 +404,23 @@ fn wrap(lines:&[String],max:usize)->Vec<String> {
     }
     out
 }
+fn plain_ratio(v:f64)->String {
+    if v==0.{return "0".into()}
+    if v<0.1{return "LESS THAN 0.1".into()}
+    if v>=1000.{return "OVER 1000".into()}
+    format!("{v:.1}")
+}
+// Use the same absolute log-ratio comparison as the face measurement.
+fn triangle_ratio_label(lo:f64,hi:f64)->String {
+    let ratio=if hi.log2().abs()>=lo.log2().abs(){hi}else{lo};
+    if ratio<1. {
+        format!("WORST TRIANGLE: SQUEEZED TO {}X",plain_ratio(ratio))
+    }else if ratio>1. {
+        format!("WORST TRIANGLE: STRETCHED TO {}X",plain_ratio(ratio))
+    }else{
+        "WORST TRIANGLE: 1.0X (UNCHANGED LENGTH)".into()
+    }
+}
 fn label_panels(panels:Vec<Panel>,meta:&[String],palette:&Palette,peak:Option<f64>)->Result<Vec<(String,Image)>> {
     let w=panels[0].image.w;let h=panels[0].image.h;
     let scale=if w>=480 {2}else{1};let line_h=8*scale+2;let cols=(w.saturating_sub(12)/(6*scale)).max(1);
@@ -430,12 +489,17 @@ pub(crate) fn draw(src:&Source,a:&RenderArgs,show:&ShowArgs)->Result<Drawing> {
     let colors:Vec<Vec<[u8;3]>>=m.values.iter().map(|row|row.iter().map(|&v|palette.color(v)).collect()).collect();
     let (source_detail,lod)=detail(src);
     let names=peak_names(src,&posed,&m);
-    let has_peak=m.peak.filter(|_|m.priority>0.||show.mode=="pieces");
-    let witness=has_peak.map(|p|witness(&posed,&m,&show.mode,p));
-    let at=witness.map(|w|w.0);
+    let raw_peak=m.peak.filter(|_|m.priority>0.||show.mode=="pieces");
+    let sub_resolution=matches!(show.mode.as_str(),"floor"|"overlap")&&m.priority>0.&&m.priority<DEPTH_DISPLAY_MIN;
+    let has_peak=raw_peak.filter(|_|!sub_resolution);
+    let raw_witness=raw_peak.map(|p|witness(&posed,&m,&show.mode,p));
+    let raw_value=raw_peak.and_then(|(i,j)|m.values[i][j]);
+    let raw_peak_report=raw_peak.map(|(mesh,face)|json!({"mesh":mesh,"face":face,"value":raw_value,
+        "point":raw_witness.map(|w|w.0),"pointKind":raw_witness.map(|w|w.1),"partNames":names}));
+    let at=has_peak.and_then(|_|raw_witness.map(|w|w.0));
     let counterpart=has_peak.filter(|_|show.mode=="overlap").and_then(|_|json_point(&m.summary["peakWitness"]["target"]["point"]));
-    let peak_value=has_peak.and_then(|(i,j)|m.values[i][j]);
-    let peak=has_peak.map(|(mesh,face)|json!({"mesh":mesh,"face":face,"value":peak_value,"point":at,"pointKind":witness.map(|w|w.1),"partNames":names}));
+    let peak_value=has_peak.and_then(|_|raw_value);
+    let peak=if sub_resolution{None}else{raw_peak_report.clone()};
     let n=1+usize::from(has_peak.is_some())+a.views.len();
     gb_render::picture_size::sheet(a.width,a.height,n,n.min(2),false)?;
     let aspect=a.width as f64/a.height as f64;let floor=show.mode=="floor";
@@ -443,9 +507,8 @@ pub(crate) fn draw(src:&Source,a:&RenderArgs,show:&ShowArgs)->Result<Drawing> {
     let (cam,visible)=auto_camera(&posed,tri,None,at,aspect,floor)?;
     let opts=Options{width:a.width,height:a.height,ground:false,shadows:false,..Default::default()};
     let (bare,bare_colors)=without(&posed,&colors,m.cover.as_ref());
-    let hidden_count=m.cover.as_ref().map_or(0,|rows|rows.iter().flatten().filter(|&&hide|hide).count());
-    let context=|cam:&Camera,level_floor:bool,close:bool|->Result<Image>{
-        let (s,c)=if close {(&bare,&bare_colors)}else{(&posed,&colors)};
+    let hidden_count=if has_peak.is_some(){m.cover.as_ref().map_or(0,|rows|rows.iter().flatten().filter(|&&hide|hide).count())}else{0};
+    let draw_on=|s:&Scene,c:&[Vec<[u8;3]>],cam:&Camera,level_floor:bool|->Result<Image>{
         let mut img=gb_render::raster::render_face_colors(&s.meshes,cam,&opts,&lit(s,c,cam))?;
         // The auto floor camera is level with y=0: the dashed line is the
         // exact projected reference plane, not an opaque floor that hides skin.
@@ -454,18 +517,43 @@ pub(crate) fn draw(src:&Source,a:&RenderArgs,show:&ShowArgs)->Result<Drawing> {
         if let Some(p)=at {crate::inspect::ring(&mut img,cam,p,[255,241,95]);}
         Ok(img)
     };
+    let context=|cam:&Camera,level_floor:bool,close:bool|->Result<Image>{
+        let (s,c)=if close {(&bare,&bare_colors)}else{(&posed,&colors)};
+        draw_on(s,c,cam,level_floor)
+    };
+    let mut isolation=Value::Null;
     let mut panels=vec![Panel{label:if at.is_some()&&!visible{"auto context - ring is see-through".into()}else{"auto context".into()},
         image:context(&cam,floor,false)?}];
-    if let (Some(p),Some(_))=(at,has_peak) {
+    if let (Some(p),Some(peak_face))=(at,has_peak) {
         let (lo,hi)=posed.bounds();let r=(len(sub(hi,lo))*0.09).max(1e-6);
         let (cam,seen)=auto_camera(&bare,tri,Some((sub(p,[r;3]),add(p,[r;3]))),at,aspect,false)?;
         let mut label="close-up".to_owned();
         if hidden_count>0 {
             let name=m.summary["hiddenCover"]["part"].as_str().unwrap_or("covering surface");
-            label.push_str(&format!(" - {name} hidden ({hidden_count} faces)"));
+            if let Some(id)=m.summary["hiddenCover"]["component"].as_u64(){
+                label.push_str(&format!(" - component {id} of {name} hidden ({hidden_count} faces)"));
+            }else{label.push_str(&format!(" - {name} hidden ({hidden_count} faces)"));}
         }
-        if !seen{label.push_str(" - ring is see-through");}
-        panels.push(Panel{label,image:context(&cam,false,true)?});
+        if !seen&&show.mode=="stretch" {
+            // Do not leave a ring on the wrong side of an opaque head.
+            // First isolate a small real rest-topology patch, aiming at its
+            // posed faces. If folded even within the patch, isolate only the
+            // selected triangle and label that fact.
+            let (mut patch,mut pc,mut count,mut frame)=local_patch(&rest,&posed,&colors,peak_face,3);
+            let (mut local_cam,mut local_seen)=auto_camera(&patch,tri,Some(frame),at,aspect,false)?;
+            if !local_seen&&count>1 {
+                (patch,pc,count,frame)=local_patch(&rest,&posed,&colors,peak_face,0);
+                (local_cam,local_seen)=auto_camera(&patch,tri,Some(frame),at,aspect,false)?;
+            }
+            let mut label=format!("close-up - isolated {count} neighboring face(s); other skin omitted");
+            if !local_seen{label.push_str(" - ring is see-through");}
+            isolation=json!({"faces":count,"peakVisible":local_seen,"reason":"full posed witness occluded",
+                "scope":"actual neighboring posed triangles; all other geometry omitted in this close-up only"});
+            panels.push(Panel{label,image:draw_on(&patch,&pc,&local_cam,false)?});
+        }else{
+            if !seen{label.push_str(" - ring is see-through");}
+            panels.push(Panel{label,image:context(&cam,false,true)?});
+        }
     }
     let (lo,hi)=posed.bounds();
     for v in &a.views {
@@ -486,30 +574,29 @@ pub(crate) fn draw(src:&Source,a:&RenderArgs,show:&ShowArgs)->Result<Drawing> {
     if has_peak.is_some() {
         meta.push(format!("WORST AT: {}",if names.is_empty(){"SELECTED SURFACE".into()}else{names.join(", ").to_uppercase()}));
     }
-    if show.mode=="stretch" {
+    if show.mode=="stretch"&&has_peak.is_some() {
         if let Some(mean)=m.summary["patchSelection"]["averageAbsLog2Ratio"].as_f64() {
-            meta.push(format!("patch mean |log2 ratio| {mean:.4} (area weighted, cap 4)"));
+            meta.push(format!("PATCH: ABOUT {}X CHANGE MAGNITUDE",plain_ratio(2f64.powf(mean))));
         }
-        if let Some(v)=m.summary["patchSelection"]["selectedTriangleDisplayRatio"].as_f64(){
-            meta.push(format!("selected single triangle ratio {v:.4e}x (color saturates at 0.5x/2x)"));
-        }
-        if let (Some(lo),Some(hi))=(m.summary["minimumPrincipalRatio"].as_f64(),m.summary["maximumPrincipalRatio"].as_f64()){
-            meta.push(format!("raw directional extrema {lo:.4e}x to {hi:.4e}x at selected pose"));
+        let r=&m.summary["worstSingleTriangle"]["rawRatios"];
+        if let (Some(lo),Some(hi))=(r["minimumPrincipalRatio"].as_f64(),r["maximumPrincipalRatio"].as_f64()) {
+            meta.push(triangle_ratio_label(lo,hi));
         }
     }
     if floor{meta.push("depth below world Y=0; dashed floor line in auto context".into());}
     if counterpart.is_some(){meta.push("yellow source ring; orange other witness; both see-through".into());}
     if m.summary["peakWitness"]["estimated"]==true {meta.push("peak witness includes an estimate; see measurement details".into());}
-    if counts.0==0 {meta.push("no measured faces at selected pose; gray is unmeasured".into());}
+    if sub_resolution {meta.push(format!("NO DEPTH AT DISPLAY RESOLUTION (0.00001 {}); raw measurement in reply",m.units));}
+    else if counts.0==0 {meta.push("no measured faces at selected pose; gray is unmeasured".into());}
     else if m.priority==0.&&show.mode!="pieces"{meta.push("no nonzero value in the selected measurements".into());}
     let views=panels.iter().map(|p|p.label.clone()).collect::<Vec<_>>();
     let tiles=label_panels(panels,&meta,&palette,peak_value)?;
     let report=json!({"metric":show.mode,"sourceDetail":source_detail,"lod":lod,"clip":clip,"time":time,
         "sampling":{"method":spec.method,"candidateCount":spec.candidates,"sampledCount":spec.times.len(),
             "omittedCount":spec.candidates-spec.times.len(),"times":spec.times,"measuredSamples":measured_samples},
-        "units":m.units,"peak":peak,"peakPointVisibleInContext":visible,
+        "units":m.units,"peak":peak,"rawPeak":raw_peak_report,"belowDepthDisplayResolution":sub_resolution,"peakPointVisibleInContext":visible,
         "measuredFaces":counts.0,"unmeasuredFaces":counts.1,
-        "measurement":m.summary,"scale":palette.report(),"views":views,"closeUpHiddenFaces":hidden_count,
+        "measurement":m.summary,"scale":palette.report(),"views":views,"closeUpHiddenFaces":hidden_count,"closeUpIsolation":isolation,
         "sceneryMeasured":false,"between":show.between});
     Ok(Drawing{tiles,report})
 }
@@ -590,6 +677,38 @@ mod tests {
         assert!(check_measure(&scene,&m).is_err(),"cannot remove the selected measured face");
         m.cover=Some(vec![vec![false]]);
         assert!(check_measure(&scene,&m).is_err(),"mask must preserve exact row dimensions");
+    }
+
+    #[test]
+    fn hidden_stretch_witness_isolates_real_neighboring_faces() {
+        let selected=RenderMesh{positions:vec![-0.8,-0.8,0.,0.8,-0.8,0.,0.8,0.8,0.,-0.8,0.8,0.],
+            normals:[0.,0.,1.].repeat(4),indices:vec![0,1,2,0,2,3],..Default::default()};
+        let scene=Scene{meshes:vec![selected,triangle(0.45),triangle(-0.45)],joints:vec![]};
+        let colors=vec![vec![WARM,COOL],vec![UNKNOWN],vec![UNKNOWN]];
+        let (patch,pc,count,_)=local_patch(&scene,&scene,&colors,(0,0),3);
+        assert_eq!(count,2);
+        assert_eq!(patch.meshes[0].indices,scene.meshes[0].indices);
+        assert_eq!(pc[0],colors[0]);
+        assert!(patch.meshes[1].indices.is_empty()&&patch.meshes[2].indices.is_empty());
+        let at=center(face_points(&scene.meshes[0],0));
+        let cam=Camera{eye:add(at,[0.,0.,4.]),target:at,fov_deg:30.,near:0.04,far:40.};
+        let opts=Options{width:128,height:128,ground:false,shadows:false,..Default::default()};
+        let mut image=gb_render::raster::render_face_colors(&patch.meshes,&cam,&opts,&lit(&patch,&pc,&cam)).unwrap();
+        crate::inspect::ring(&mut image,&cam,at,[255,241,95]);
+        let mut red=0;
+        for y in 58..71 {for x in 58..71 {let [r,g,b]=image.get(x,y);
+            if r as i16-g as i16>40&&r as i16-b as i16>40{red+=1;}
+        }}
+        assert!(red>80,"selected posed neighboring faces should be visible inside the ring");
+    }
+
+    #[test]
+    fn extreme_triangle_label_distinguishes_squeeze_and_stretch() {
+        assert_eq!(triangle_ratio_label(0.08,6.6),"WORST TRIANGLE: SQUEEZED TO LESS THAN 0.1X");
+        assert_eq!(triangle_ratio_label(0.2,10.),"WORST TRIANGLE: STRETCHED TO 10.0X");
+        assert_eq!(triangle_ratio_label(0.,20.),"WORST TRIANGLE: SQUEEZED TO 0X");
+        assert_eq!(triangle_ratio_label(0.5,2.),"WORST TRIANGLE: STRETCHED TO 2.0X");
+        assert_eq!(triangle_ratio_label(1.,1.),"WORST TRIANGLE: 1.0X (UNCHANGED LENGTH)");
     }
 
     #[test]

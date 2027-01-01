@@ -124,7 +124,7 @@ fn observations_use_actual_regions_and_instance_pivots_without_trunk_normalizati
 }
 
 #[test]
-fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_targets() {
+fn standalone_and_export_share_unscaled_observations_and_pin_only_explicit_targets() {
     let tmp=scratch("rest-proportions");
     for (name,v) in [("vertical",vertical()),("core",core())] {
         let a=asset(v.clone());
@@ -139,22 +139,15 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
         assert_eq!(standalone["configured"],false);
         assert_eq!(standalone["checks"],json!([]));
         same_measurements(&standalone["proportions"],&expected);
-        for action in ["build","check"] {
-            let out=tmp.join(format!("{name}-{action}"));
-            let mut args=vec![action,path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"];
-            if action=="check" {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
-            let res=cli(&args).unwrap();
-            let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
-            assert_eq!(report["metersPerUnit"],json!(0.37));
-            same_measurements(&report["restProportions"],&expected);
-            if action=="check" {
-                assert!(res.get("diagnostics").is_none());
-                assert!(res.get("observationsInReport").is_none());
-                assert!(res["report"].is_string());
-                same_measurements(&report["diagnostics"]["proportions"],&expected);
-                assert!(!report["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="required anatomy"));
-            }
-        }
+        let out=tmp.join(format!("{name}-build"));
+        let res=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
+        let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
+        assert_eq!(report["metersPerUnit"],json!(0.37));
+        same_measurements(&report["restProportions"],&expected);
+        assert!(res.get("diagnostics").is_none() && res.get("observationsInReport").is_none());
+        assert!(res["report"].is_string());
+        assert!(report.get("gates").is_none() && report.get("diagnostics").is_none());
+        assert!(report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
         // A deliberate legacy lock on a well-defined baseline still has
         // authority. Also make an exact joint-pair lock on the actual rig.
         let ratio=expected["ratios"]["body_depth"]["ratio"].as_f64().unwrap();
@@ -170,13 +163,26 @@ fn standalone_build_and_check_share_unscaled_observations_and_pin_only_explicit_
             let obs=cli(&["anatomy","validate",path.to_str().unwrap()]).unwrap();
             same_measurements(&obs["proportions"],&expected);
             let out=tmp.join(format!("{name}-{label}"));
-            let res=cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
-            let report=read_json(&std::path::Path::new(res["glb"].as_str().unwrap()).with_extension("report.json"));
-            same_measurements(&report["diagnostics"]["proportions"],&expected);
-            let gate=report["gates"]["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="required anatomy").unwrap();
-            assert_eq!(gate["pass"],obs["pass"]);
+            let r=Recipe::from_value(v.clone()).unwrap();
+            let opts=gb_tools::BuildOptions {anim:false,triangles:vec![3000],texture:64,..Default::default()};
+            let raw=gb_tools::build_asset(&r,&opts).unwrap();
+            let report=&raw.report;
+            same_measurements(&report["restProportions"],&expected);
+            same_measurements(&report["anatomy"]["checks"],&obs["checks"]);
+            let required=obs["pass"].as_bool().unwrap();
+            assert_eq!(report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty),required);
             assert_eq!(obs["checks"][1]["pass"],true);
-            obs["pass"].as_bool().unwrap()
+            let published=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
+            assert!(std::path::Path::new(published["glb"].as_str().unwrap()).is_file());
+            let saved=read_json(std::path::Path::new(published["report"].as_str().unwrap()));
+            same_measurements(&saved["restProportions"],&expected);
+            same_measurements(&saved["anatomy"]["checks"],&obs["checks"]);
+            assert_eq!(saved["authoredContracts"]["violations"],report["authoredContracts"]["violations"]);
+            if !required {
+                let violations=saved["authoredContracts"]["violations"].as_array().unwrap();
+                assert!(violations.iter().any(|v|v["code"]=="anatomy.required" && v.to_string().contains("fixed depth")),"{violations:?}");
+            }
+            required
         };
         assert!(check(ratio,"pass"));
         assert!(!check(ratio+0.2,"fail"));

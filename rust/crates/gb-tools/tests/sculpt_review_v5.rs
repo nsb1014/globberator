@@ -22,6 +22,17 @@ fn write(dir: &Path, name: &str, r: &Value) -> PathBuf {
 
 fn s(p: &Path) -> String { p.to_str().unwrap().to_string() }
 
+fn measured_repair(recipe:&Recipe, voxel:Option<f64>, mode:SculptMode)->Value {
+    let asset=assemble(recipe,&AssembleOptions {voxel,sculpt:mode,..Default::default()}).unwrap();
+    gb_tools::sculpt::repair(recipe,&asset,voxel,None).unwrap().unwrap()
+}
+
+fn measured_build(value:&Value)->gb_tools::BuildResult {
+    gb_tools::build_asset(&Recipe::from_value(value.clone()).unwrap(),&gb_tools::BuildOptions {
+        anim:false, triangles:vec![40000,1600,700],..Default::default()
+    }).unwrap()
+}
+
 /// Disjoint bounded masks intersect to nothing: a no-op in both modes.
 #[test]
 fn an_empty_selection_is_a_no_op_in_both_modes() {
@@ -33,16 +44,18 @@ fn an_empty_selection_is_a_no_op_in_both_modes() {
     let path = write(&tmp, "empty", &r);
     let build = |p: &Path, out: &str, mode: &str| -> (PathBuf, Value) {
         let o = tmp.join(out);
-        let v = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(p), "--out", &s(&o), "--no-anim", "--voxel", "0.01", "--lods", "4000,1600,700", "--sculpt", mode]).unwrap();
-        (o.join("swimmer.glb"), v)
+        let v = cli(&["build",&s(p),"--out",&s(&o),"--no-anim","--voxel","0.01","--lods","4000,1600,700","--sculpt",mode]).unwrap();
+        (o.join("swimmer.glb"),v)
     };
     let (want, _) = build(&base, "base", "bounded");
     for mode in ["bounded", "dense"] {
-        let (got, check) = build(&path, mode, mode);
+        let (got, summary)=build(&path,mode,mode);
         same_export_except_source(&want,&got);
-        let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
-        assert_eq!(gate["pass"], true, "{gate}");
-        assert_eq!(gate["detail"]["warnings"][0]["code"], "sculpt.noEffect", "{gate}");
+        assert_eq!(summary["validation"]["errors"],0);
+        let recipe=Recipe::load(&path).unwrap();
+        let repair=measured_repair(&recipe,Some(0.01),if mode=="dense"{SculptMode::Dense}else{SculptMode::Bounded});
+        assert_eq!(repair["faults"],json!([]),"{repair}");
+        assert_eq!(repair["noEffectOps"][0]["code"],"sculpt.noEffect","{repair}");
     }
     eprintln!("evidence: disjoint intersected spheres (x -0.1 and +0.1, r 0.02, falloff 0.01, voxel 0.01) build the baseline GLB {} in bounded and dense mode, with sculpt.noEffect", &digest(&want)[..12]);
 }
@@ -99,7 +112,7 @@ fn removed_protected_surface_is_reported() {
     let mut a = assemble(&recipe, &AssembleOptions::default()).unwrap();
     let base = a.unsculpted.take().unwrap();
     let clean = gb_tools::sculpt::compare(&recipe, &a, &base, None);
-    assert_eq!(clean["pass"], true, "{clean}");
+    assert_eq!(clean["faults"], json!([]), "{clean}");
     // Push every vertex in the protected zone into the clay, out of the zone.
     let zones = a.layout.sculpt[0].op.protect.clone();
     let mut pushed = 0;
@@ -156,23 +169,23 @@ fn an_envelope_does_not_excuse_other_damage() {
     let envelope = json!({"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016, "iterations": 2});
     let pinch = json!({"id": "pinch", "op": "deflate", "mask": {"sphere": [0.37, 0.45, -0.13]}, "radius": 0.035, "falloff": 0.01, "strength": 0.05});
     r["sculpt"] = json!({"ops": [envelope]});
-    let alone = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&write(&tmp, "alone", &r)), "--out", &s(&tmp.join("alone")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
-    assert_eq!(alone["pass"], true, "{}", alone["gates"]);
+    write(&tmp,"alone",&r);
+    let alone=measured_repair(&Recipe::from_value(r.clone()).unwrap(),None,SculptMode::Bounded);
+    assert_eq!(alone["faults"],json!([]),"{alone}");
+    assert!(measured_build(&r).report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     r["sculpt"]["ops"].as_array_mut().unwrap().push(pinch);
-    let both = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&write(&tmp, "both", &r)), "--out", &s(&tmp.join("both")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
-    let gate = both["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
-    assert_eq!(gate["pass"], false);
-    let topo: Vec<&Value> = gate["detail"]["faults"].as_array().unwrap().iter().filter(|f| f["code"] == "sculpt.topologyChanged").collect();
+    write(&tmp,"both",&r);
+    let both=measured_repair(&Recipe::from_value(r.clone()).unwrap(),None,SculptMode::Bounded);
+    let topo: Vec<&Value> = both["faults"].as_array().unwrap().iter().filter(|f| f["code"] == "sculpt.topologyChanged").collect();
     assert_eq!(topo.len(), 1, "{topo:?}");
     assert_eq!((&topo[0]["op"], &topo[0]["path"]), (&json!("pinch"), &json!("/sculpt/ops/1")), "{}", topo[0]);
-    eprintln!("evidence: envelope alone passes; envelope + pinch: one sculpt.topologyChanged, naming pinch at /sculpt/ops/1 (pieces {})", topo[0]["pieces"]);
+    eprintln!("evidence: envelope alone has no measured faults; envelope + pinch changes topology at /sculpt/ops/1 (pieces {})", topo[0]["pieces"]);
 }
 
-/// A sculpt that passes its own repair checks but pulls the body away from
-/// the overlapping plate fails the connections gate, and a run will not
-/// promote it.
+/// A sculpt can preserve its own mask/topology measurements while missing
+/// the plate's declared connection. The exported observation stays visible.
 #[test]
-fn a_seam_only_failure_is_not_promoted() {
+fn a_seam_only_miss_is_visible_in_the_saved_artifact() {
     let tmp = scratch("v5-review-seam");
     let start = slice_swimmer();
     let lay = gb_rig::layout(&Recipe::from_value(start.clone()).unwrap()).unwrap();
@@ -182,16 +195,30 @@ fn a_seam_only_failure_is_not_promoted() {
     let mut r = start.clone();
     r["sculpt"] = json!({"ops": [{"id": "hollow", "op": "deflate", "target": "body", "mask": {"sphere": c}, "radius": 0.07, "falloff": 0.016, "strength": 0.04}]});
     let bad = write(&tmp, "hollow", &r);
-    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&bad), "--out", &s(&tmp.join("check")), "--no-anim", "--lods", "40000,1600,700"]).unwrap();
-    let gate = |n: &str| check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == n).cloned().unwrap();
-    assert_eq!(gate("sculpt")["pass"], true, "the stack itself passes: {}", gate("sculpt"));
-    assert_eq!(gate("connections")["pass"], false, "{}", gate("connections"));
-    // Kept, it isn't finished, and the good version before it stays the one to compare with.
-    let live = write(&tmp, "live", &start);
-    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", &s(&live), "--wait", "--check","clips,ground,pieces,overlap,stretch,bend","--no-anim", "--lods", "40000,1600,700", "--project", &s(&tmp)]).unwrap() };
-    let first = keep(&start);
-    assert_eq!(first["finished"], true, "{first}");
-    let hollow = keep(&r);
-    assert_eq!((&hollow["check"], &hollow["finished"], &hollow["against"]), (&json!("failed"), &json!(true), &first["id"]));
-    assert!(hollow["failures"].as_array().unwrap().iter().any(|g| g["gate"] == "connections" && g.to_string().contains("plate")), "{}", hollow["failures"]);
+    let repair=measured_repair(&Recipe::from_value(r.clone()).unwrap(),None,SculptMode::Bounded);
+    assert_eq!(repair["faults"],json!([]),"the stack itself: {repair}");
+    let built=measured_build(&r);
+    let v=built.report["authoredContracts"]["violations"].as_array().unwrap();
+    assert!(v.iter().any(|g|g["code"]=="connection.declared" && g.to_string().contains("plate")),"{v:?}");
+    let out=tmp.join("observed");
+    let exported=cli(&["build",&s(&bad),"--out",&s(&out),"--no-anim","--lods","40000,1600,700"]).unwrap();
+    let report=read_json(Path::new(exported["report"].as_str().unwrap()));
+    assert!(report["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|g|g["code"]=="connection.declared"&&g.to_string().contains("plate")));
+    // The miss remains a measurable property of its own artifact, never
+    // an approval verdict or an edit to the previous saved bytes.
+    let live=write(&tmp,"live",&start);
+    let keep=|r:&Value| {write(&tmp,"live",r);cli(&["keep",&s(&live),"--no-anim","--lods","40000,1600,700","--project",&s(&tmp)])};
+    let first=keep(&start).unwrap();
+    assert_eq!(first["artifactReady"],true,"{first}");
+    let before=std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap();
+    let next=keep(&r).unwrap();
+    assert_eq!(next["artifactReady"],true,"{next}");
+    let saved=read_json(Path::new(next["files"]["report"].as_str().unwrap()));
+    assert!(saved["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|g|g["code"]=="connection.declared"&&g.to_string().contains("plate")));
+    let prior=cli(&["kept",&s(&live),"--id","0001"]).unwrap();
+    assert_eq!(prior["artifactReady"],true,"{prior}");
+    assert_eq!(prior["id"],first["id"]);
+    assert_eq!(std::fs::read(prior["files"]["glb"].as_str().unwrap()).unwrap(),before);
 }

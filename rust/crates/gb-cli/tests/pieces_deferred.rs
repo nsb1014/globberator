@@ -1,5 +1,5 @@
-//! #265: optional broad connection and hidden-piece review must not slow
-//! every export. The same exact kept file can be reviewed later.
+//! Explicit connection measurements stay factual; independent components can
+//! be viewed on the actual immutable exported file without automatic grades.
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, process::Command};
 
@@ -51,59 +51,48 @@ fn many_pieces(count: usize) -> Value {
     r
 }
 
-#[test]
-fn build_declared_only_then_pieces_rechecks_exact_frozen_export() {
-    let d = Temp::new("many");
-    fs::write(d.path("r.json"), many_pieces(16).to_string()).unwrap();
-    let plain = run(&d, &[&["build","r.json","--out","build"][..],&OPTIONS].concat());
-    let b = report(&d,&plain["report"]);
-    assert_eq!(plain["connectionCoverage"]["implied"]["status"],"not run");
-    assert_eq!(plain["buriedCoverage"],"not run");
-    assert!(b["connections"]["implied"].is_null());
-    assert!(b["buried"].is_null());
-    assert_eq!(b["connections"]["connections"].as_array().unwrap().len(),2);
-    assert_eq!(b["connections"]["gated"],json!(["loose"]));
-    let rows=b["connections"]["connections"].as_array().unwrap();
-    assert!(rows.iter().any(|c|c["name"]=="hidden"&&c["pass"]==true));
-    let t = &b["timings"];
-    let sum: u64=["assemble","sculptRepair","rom","motion","lod","bake","layers","connections","buried","connectionInputs","export","other"]
-        .iter().map(|k|t[*k].as_u64().unwrap_or(0)).sum();
-    assert_eq!(sum,t["build"].as_u64().unwrap());
-    assert_eq!(t["buried"],0);
-    let checked=run(&d,&[&["check","r.json","--only","pieces","--fresh","--out","check"][..],&OPTIONS].concat());
-    let c=report(&d,&checked["report"]);
-    assert_eq!(file(&d,&plain["glb"]),file(&d,&checked["glb"]),"optional review cannot change the GLB");
-    assert_eq!(c["connections"]["coverage"]["implied"]["status"],"measured");
-    assert_eq!(c["buriedCoverage"],"measured");
-    assert!(c["buried"].as_array().unwrap().iter().any(|v|v=="hidden"),"{}",c["buried"]);
-    assert_eq!(c["connections"]["gated"],b["connections"]["gated"]);
-    assert_eq!(checked["pass"],false);
-    assert!(c["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="connections"&&g["pass"]==false));
 
+#[test]
+fn declared_attachment_and_independent_piece_are_visual_evidence() {
+    let d=Temp::new("many");
+    let recipe=many_pieces(16);
+    fs::write(d.path("r.json"),recipe.to_string()).unwrap();
+    // A declared connection miss remains an observation on a valid export.
+    // Both the intended hidden overlap and the loose counterexample are visible.
+    let plain=run(&d,&[&["build","r.json","--out","build"][..],&OPTIONS].concat());
+    let b=report(&d,&plain["report"]);
+    let rows=b["connections"]["connections"].as_array().unwrap();
+    assert_eq!(rows.len(),2,"{b}");
+    assert!(rows.iter().any(|c|c["name"]=="hidden"&&c["pass"]==true));
+    assert!(rows.iter().any(|c|c["name"]=="loose"&&c["pass"]==false));
+    assert!(b["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|v|v["code"]=="connection.declared"&&v.to_string().contains("loose")));
+    assert!(b["buried"].is_null());assert!(b.get("gates").is_none());assert!(b.get("flags").is_none());
+    assert!(b["timings"]["buried"].as_u64().unwrap_or(0)==0);
+    let bytes=file(&d,&plain["glb"]);
+    let glb=plain["glb"].as_str().unwrap();
+    let show=run(&d,&["render","--glb",glb,"--show","pieces","--out","shown"]);
+    assert!(d.path(show["contactSheet"].as_str().unwrap()).is_file());
+    assert!(show["show"]["measurement"]["components"].as_u64().unwrap()>1,"{show}");
+    assert!(show.get("pass").is_none());assert_eq!(file(&d,&plain["glb"]),bytes);
     let first=run(&d,&[&["keep","r.json"][..],&OPTIONS].concat());
     let before_glb=file(&d,&first["files"]["glb"]);
     let before_report=file(&d,&first["files"]["report"]);
-    let saved:Value=serde_json::from_slice(&before_report).unwrap();
-    assert_eq!(saved["buriedCoverage"],"not run");
-    let reviewed=run(&d,&[&["keep","r.json","--check","pieces","--wait"][..],&OPTIONS].concat());
-    assert_eq!(reviewed["id"],first["id"]);
-    assert_eq!(reviewed["checks"]["pieces"]["result"],"failed","{reviewed}");
-    assert_eq!(file(&d,&reviewed["files"]["glb"]),before_glb);
-    assert_eq!(file(&d,&reviewed["files"]["report"]),before_report);
-    assert_eq!(before_glb,file(&d,&plain["glb"]));
-    let evidence=report(&d,&reviewed["files"]["checkReport"]);
-    assert_eq!(evidence["connections"],c["connections"],"deferred and immediate review use the same measurements");
-    assert_eq!(evidence["buried"],c["buried"]);
-    assert!(evidence["pieceCheckTimings"]["connections"].is_number());
+    assert_eq!(before_glb,bytes);
+    let shown=run(&d,&["render","--glb",first["files"]["glb"].as_str().unwrap(),"--show","pieces","--out","kept-shown"]);
+    assert_eq!(shown["show"]["measurement"]["components"],show["show"]["measurement"]["components"]);
+    assert_eq!(file(&d,&first["files"]["glb"]),before_glb);
+    assert_eq!(file(&d,&first["files"]["report"]),before_report);
+    assert!(!d.path(first["folder"].as_str().unwrap()).join("check.json").exists());
 }
 
 #[test]
-fn stock_build_and_only_pieces_export_the_same_glb() {
+fn ordinary_build_and_visual_piece_review_use_the_same_glb() {
     let d=Temp::new("stock");
     fs::write(d.path("r.json"),include_str!("../../gb-tools/tests/fixtures/bodies/walker.json")).unwrap();
     let plain=run(&d,&[&["build","r.json","--out","build"][..],&OPTIONS].concat());
-    let reviewed=run(&d,&[&["check","r.json","--only","pieces","--fresh","--out","check"][..],&OPTIONS].concat());
-    assert_eq!(file(&d,&plain["glb"]),file(&d,&reviewed["glb"]));
-    assert_eq!(plain["connectionCoverage"]["implied"]["status"],"not run");
-    assert_eq!(report(&d,&reviewed["report"])["connections"]["coverage"]["implied"]["status"],"measured");
+    let bytes=file(&d,&plain["glb"]);let before=file(&d,&plain["report"]);
+    let shown=run(&d,&["render","--glb",plain["glb"].as_str().unwrap(),"--show","pieces","--out","shown"]);
+    assert!(shown["show"]["measurement"]["components"].as_u64().unwrap()>0);
+    assert_eq!(file(&d,&plain["glb"]),bytes);assert_eq!(file(&d,&plain["report"]),before);
 }

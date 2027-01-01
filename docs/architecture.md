@@ -1,8 +1,8 @@
 # Architecture
 
-The Rust engine in [`rust/`](../rust/README.md) builds, rigs, animates, checks
-and exports a creature from a recipe. Blender takes over after a
-[verified handoff](local-handoff.md) for detail work and animation cleanup.
+The Rust engine in [`rust/`](../rust/README.md) builds, rigs, animates, reviews
+and exports a creature from a recipe. An optional
+[verified handoff](local-handoff.md) supports further editing in Blender.
 
 ```
 reference ─► globberator (recipe ─► parts ─► rig ─► clips) ─► game GLB, review MP4
@@ -23,8 +23,10 @@ A model made elsewhere can join a recipe through
   couldn't fold, and a wing built from general tools did both. So a new need becomes a general tool. Parts worth reusing are
   saved in the project that needs them.
 - **Edits name things.** An edit names a part, a place or a bone, never a vertex, so it survives a rebuild.
-- **Looking is free, checking is asked for.** `try` runs no checks. `keep` saves
-  a version and its exact export; named checks are optional and can run in the background. Passing checks does not mean it looks natural.
+- **Looking and measuring are separate.** Ordinary `try` and `render` do not scan for
+  issues. The `--show` overlays display selected measurements; `keep` saves the
+  version and exact export. File integrity is enforced before publication. Unmet declared targets remain
+  measured evidence, not a refusal or a verdict about appearance or movement.
 - **Everything is baked.** Contact, soft skin, springs and holds are worked out when a clip is built, and repeat exactly.
   The game plays joints and morph targets, which any glTF player supports.
 - **Nothing is on by default.** A recipe that doesn't use a feature builds the same file as before.

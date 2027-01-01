@@ -462,7 +462,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             }
             if let Some(u) = uneven.filter(|_| f.form) { report["offClay"]["unevenDeg"] = json!(u.map(|x| round_dp(x, 1))); }
             if f.form { report["leaves"] = json!({"share": round_dp(f.hidden, 2), "look": "This much of the skin round the joint lies in the crease, or where limb and body are one, and is left to the bones. The shape gives the rest the form of the clay."}); }
-            else if off.flatten().is_some_and(|o| o.now > LOST * enough) { report["formToo"] = json!("The skin is sounder with this shape, but what shows is still off the form it was built with (offClay). To give it that instead, run this again with --form."); }
+            else if off.flatten().is_some_and(|o| o.now > LOST * enough) { report["formToo"] = json!("The measured visible patch still differs from its built form (offClay). The solver's form objective was not selected."); }
             report["shapes"] = json!(names.iter().zip(&f.made).map(|(n, m)| { let v = &given["shapes"][n]; let mut row = json!({"shape": n, "places": m.at.len(), "reachM": r(m.reach * unit), "offM": r(m.off * unit)}); if v.get("follow").is_some() { row["follow"] = v["follow"].clone(); } else { row["keys"] = json!(m.track.len()); } row }).collect::<Vec<_>>());
             report["mostM"] = json!(r(f.most * unit));
             report["plays"] = json!(match scope { Scope::Both => "in every clip that bends it, on both sides", Scope::Side => "in every clip that bends it", Scope::Clip => "in this clip only" });
@@ -517,12 +517,13 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if !left.is_empty() { report["checked"]["not"] = json!(left); }
             if good && harm.is_none() {
                 report["id"] = json!(id);
-                if !deeper.is_empty() { report["foldsDeeper"] = json!({"pairs": deeper, "next": "Their skin folds deeper beside their join. Look there in the pictures, and take out the places round it if it shows."}); }
+                if !deeper.is_empty() { report["foldsDeeper"] = json!({"pairs": deeper, "reason":"measured fold depth beside the joined seat increased"}); }
                 if let Some(l) = within.iter().filter(|l| l.now.into > 2.0 * enough).max_by(|a, b| a.now.into.total_cmp(&b.now.into)) {
-                    report["stillInto"] = json!({"byM": r(l.now.into * unit), "time": r(l.t), "look": if a.bone.is_some() { "Other joints press this skin into other skin in this clip. See motion touch, then motion clear, or motion mend with --between" } else { "The rest is too much for a shape. Turn the joints a little with motion clear" }});
+                    report["stillInto"] = json!({"byM": r(l.now.into * unit), "time": r(l.t), "reason":"the candidate retains measured inside depth above the solver tolerance"});
                 }
                 report["fits"] = json!(true);
-                report["next"] = json!(if out.is_some() { "Look at the pictures, then draw the clip with try. The shape is in the candidate's shapes: move, remove or add places, or change how it comes on." } else { "Add --out DIR to save this as a copy of the recipe with pictures of both." });
+                report["reason"]=json!("candidateWithinSolverTolerance");
+                report["candidateSaved"]=json!(out.is_some());
                 let worst = worst.t;
                 break 'work (report, given, now, f, worst);
             }
@@ -547,11 +548,13 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 }
                 report["plays"] = json!("nowhere");
                 if harm.is_none() { report["because"] = json!(because); }
-                report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator describe --field shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
+                report["reason"]=json!("noCandidateWithinConstraints");
+                report["solverLimitation"]=json!({"maxPlaces":if f.form {FORMED}else{PLACES},
+                    "targetAttained":good,"otherScopeConflict":harm.is_some()});
                 report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
                 return Ok(report);
             }
-            report["narrowed"] = json!({"from": if scope == Scope::Both { "both sides" } else { "every clip" }, "because": harm, "next": "It does harm there, so it is kept from there. To have it there too, put that clip or that side right first and run this again."});
+            report["narrowed"] = json!({"from": if scope == Scope::Both { "both sides" } else { "every clip" }, "because": harm, "reason":"measured adverse change outside the narrowed candidate scope"});
             report.as_object_mut().unwrap().remove("worseAt");
         }
         unreachable!("the last scope returns or goes on");
@@ -583,7 +586,7 @@ struct Found { held: usize, made: Vec<Made>, site: Site, /// The same on the oth
     twin: Option<Site>, free: Vec<f64>, other: Vec<f64>, /// The share of the bend up to which it holds.
     limit: f64, half: f64, most: f64, look: String, /// The clay it was cut from, where that can be bent, whether the shape is for what shows
     /// alone, and how much of the skin doesn't.
-    clay: Option<mend::Clay>, form: bool, hidden: f64, instead: &'static str }
+    clay: Option<mend::Clay>, form: bool, hidden: f64 }
 
 struct Case<'a> { a: &'a Args, asset: &'a Asset, clip: &'a Clip, recipe: &'a Recipe, times: &'a [f64], enough: f64, unit: f64, /// How many steps can be put right for all of the skin, once that is known.
     all: std::sync::OnceLock<usize> }
@@ -753,7 +756,8 @@ impl Case<'_> {
             ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. Turn the limb less, or leave --form out");
             let off = off.unwrap_or(0.0);
             if a.form && off <= LOST * self.enough {
-                report["next"] = json!(format!("What shows of the skin round {name} is within {} m of the form of the clay at its furthest bend, so there is nothing to put right.", r(off * self.unit)));
+                report["reason"]=json!("withinMeasuredForm");
+                report["offMeasuredFormM"]=json!(r(off*self.unit));
                 return Ok(None);
             }
             if off > LOST * self.enough {
@@ -781,15 +785,16 @@ let all = free.iter().sum::<f64>().max(1e-9);
             if form { report["stopped"]["leaves"] = json!(round_dp(hidden, 2)); }
         } }
         let bent = |k: usize| scale(by, k as f64 / STEPS as f64);
-        if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) && lost[good - 1] <= LOST * self.enough { report["before"] = told(w, self.unit); report["next"] = json!(format!("The skin round {name} is sound at its furthest bend, so there is nothing to put right.")); return Ok(None); } }
+        if let Some((w, _)) = seen.last().filter(|_| good == STEPS) { if !spoiled(w, self.enough) && lost[good - 1] <= LOST * self.enough { report["before"] = told(w, self.unit); report["reason"]=json!("withinSolverTolerance"); return Ok(None); } }
         if good < STEPS { report["holdsTo"] = json!({"deg": round_dp(len(bent(good)).to_degrees(), 1), "of": round_dp(len(by).to_degrees(), 1)}); }
         if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
             let far = len(bent(good)).to_degrees();
             let because = report["stopped"]["because"].as_array().map_or("unknown".into(), |w| w.iter().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(", and "));
-            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator describe --field shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
+            report["reason"]=json!("noCandidateWithinConstraints");
+            report["solverLimitation"]=json!({"furthestSolvedDegrees":round_dp(far,1),"because":because});
             return Ok(None);
         }
-        if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "look": "the bones all but flatten some of this skin, so a small move at rest is a large one here. A wider weight blend is a better cure"}); }
+        if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "reason":"the blended transform has little remaining thickness; rest displacement is amplified in this pose"}); }
         let most = needs.iter().flatten().map(|v| len(*v)).fold(0.0, f64::max);
         let (knots, off) = steps(&needs, (0.12 * most).max(0.5 * self.enough), a.shapes);
         report["betweenM"] = json!(r(off * self.unit));
@@ -812,7 +817,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
             let shaped = |n: &str| asset.layout.shapes.iter().filter(|s| s.follow.as_ref().is_some_and(|f| f.bones.iter().any(|b| b == n))).count();
             let odd = if apart > within || shaped(name) != shaped(&n) { Some(q) } else { mend::unlike(asset, &patch, &there, &needs[needs.len() - 1].iter().map(|v| len(*v)).collect::<Vec<_>>(), within) };
             match odd {
-                Some(at) => report["otherSide"] = json!({"bone": n, "at": at.map(r), "look": format!("{n} isn't the mirror image of {name} there, so it gets no shape. Run this again with --bone {n}")}),
+                Some(at) => report["otherSide"] = json!({"bone": n, "at": at.map(r), "reason":format!("{n} is not the mirror image of {name} at the measured witness; no mirrored correction")}),
                 None => { let own = around_joint(asset, o).1; twin = Some(Site { bone: Some(o), by: [by[0], -by[1], -by[2]], patch: Patch::new(asset, &there, move |a, b| own[a] > 0.5 && own[b] > 0.5), seat: vec![] }); }
             }
         }
@@ -826,7 +831,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         }).collect();
         let limit = good as f64 / STEPS as f64;
         let half = (0..turns.len()).min_by(|p, q| (share(&turns[*p]) - 0.5 * limit).abs().total_cmp(&(share(&turns[*q]) - 0.5 * limit).abs())).map(|i| self.times[i]).unwrap();
-        Ok(Some(Found { held: good, made, site: Site { bone: Some(b), by, patch, seat: vec![] }, twin, free: area, other: beyond, limit, half, most, look: name.into(), clay, form, hidden, instead: "Bend the joint less, or share the bend with the ones beside it." }))
+        Ok(Some(Found { held: good, made, site: Site { bone: Some(b), by, patch, seat: vec![] }, twin, free: area, other: beyond, limit, half, most, look: name.into(), clay, form, hidden }))
     }
 
     /// The skin of two parts where they press together in this clip.
@@ -846,7 +851,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         // Where any skin of one is in the other, a few poses at a time.
         let deep: Vec<(Vec<usize>, f64)> = meeting(asset, self.clip, keys, &side, 0.5 * self.enough);
         let bad: Vec<usize> = (0..keys.len()).filter(|i| deep[*i].1 > self.enough).collect();
-        let Some(&worst) = bad.iter().max_by(|x, y| deep[**x].1.total_cmp(&deep[**y].1)) else { report["next"] = json!("They don't go into each other then, so there is nothing to put right."); return Ok(None) };
+        let Some(&worst) = bad.iter().max_by(|x, y| deep[**x].1.total_cmp(&deep[**y].1)) else { report["reason"]=json!("noOverlapAtSamples"); return Ok(None) };
         let deepest = deep[worst].1;
         let mut from: Vec<usize> = bad.iter().flat_map(|i| deep[*i].0.iter().copied()).collect();
         from.sort_unstable();
@@ -890,7 +895,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         }).collect();
         let spot = *deep[worst].0.first().unwrap();
         let look = l.names[lead(&l.joints[spot], &l.weights[spot])].clone();
-        Ok(Some(Found { held: 0, made, site: Site { bone: None, by: [0.0; 3], patch, seat }, twin: None, other: vec![0.0; free.len()], free: area, limit: 1.0, half: keys[bad[0]], most, look, clay: None, form: false, hidden: 0.0, instead: "Turn the joints a little first with motion clear, or let the skin of one give with soft." }))
+        Ok(Some(Found { held: 0, made, site: Site { bone: None, by: [0.0; 3], patch, seat }, twin: None, other: vec![0.0; free.len()], free: area, limit: 1.0, half: keys[bad[0]], most, look, clay: None, form: false, hidden: 0.0 }))
     }
 }
 

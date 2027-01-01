@@ -1,6 +1,6 @@
 ---
 name: globberator-shape
-description: Use when modeling or refining geometry, proportions, wings, attachments or surface detail, not diagnosing motion.
+description: Edit geometry and materials. Use when modeling proportions, wings, attachments, surfaces or fine details.
 ---
 
 # Shape

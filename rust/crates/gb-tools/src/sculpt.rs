@@ -1,14 +1,14 @@
-//! Repair checks for the sculpt stack.
+//! Measured changes made by the sculpt stack.
 //!
 //! The sculpted build is compared with the same recipe built with every
 //! operation off. Both are taken back to rest space (each build's own ground
 //! shift removed). A vertex the stack did not touch keeps its exact position,
 //! so only moved vertices need a look. Each finding names the operation
 //! responsible: the last enabled op, in stack order, whose reach (mask, then
-//! falloff, then the transition band) holds the finding. It also suggests a
-//! smaller edit and gives the bounds involved.
+//! falloff, then the transition band) holds the finding, with its actual bounds.
 //!
-//! The faults are listed below. Findings that only need review go in `notes`.
+//! Each code records a measured change; only an explicit authored constraint
+//! determines whether that change is disallowed.
 //!
 //! - `sculpt.leak`: a vertex moved more than `tolerance` outside every op's
 //!   reach.
@@ -21,7 +21,7 @@
 //! - `sculpt.contactChanged`: the ground shift moved.
 //! - `sculpt.weightsEscaped`: a vertex outside every reach changed its skin.
 use anyhow::Result;
-use gb_core::{json as j, math::*, Recipe};
+use gb_core::{math::*, Recipe};
 use gb_rig::{Asset, AssembleOptions, SculptMode};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -105,21 +105,6 @@ impl Box3 {
     fn json(&self) -> Value { json!({"min": self.min.map(|x| round_dp(x, 5)), "max": self.max.map(|x| round_dp(x, 5)), "count": self.n}) }
 }
 
-/// The smaller edit to try: half the strength, or for a leak a tighter
-/// falloff.
-fn suggestion(recipe: &Recipe, asset: &Asset, i: usize, code: &str) -> Value {
-    let s = &asset.layout.sculpt[i];
-    let v = &recipe.0["sculpt"]["ops"][s.index];
-    let path = format!("/sculpt/ops/{}", s.index);
-    if code == "sculpt.leak" {
-        return json!({"op": "sculptSet", "id": s.id, "field": "falloff", "value": round_dp(s.op.falloff * 0.5, 5), "path": format!("{path}/falloff")});
-    }
-    match v.get("strength").and_then(Value::as_f64) {
-        Some(x) => json!({"op": "sculptSet", "id": s.id, "field": "strength", "value": round_dp(x * 0.5, 5), "path": format!("{path}/strength")}),
-        None => json!({"op": "sculptSet", "id": s.id, "field": "radius", "value": round_dp(j::f(v, "radius", 0.0).max(1e-4) * 0.5, 5), "path": format!("{path}/radius")}),
-    }
-}
-
 /// Pieces and Euler characteristic of each field's triangles (direct meshes
 /// excluded).
 fn topology(asset: &Asset) -> (usize, i64) {
@@ -181,7 +166,7 @@ pub fn repair(recipe: &Recipe, asset: &Asset, voxel: Option<f64>, smoothing: Opt
 /// stack mixes envelopes with other ops, is the build with the envelopes
 /// alone: their merges are checked against `base`, and the other ops'
 /// changes against it.
-pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&Asset>) -> Value {
+pub fn compare(_recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&Asset>) -> Value {
     let voxel = asset.report["voxel"].as_f64().unwrap_or(0.008);
     let tol = TOLERANCE_VOXELS * voxel;
     let ops = Ops { asset, band: BAND_VOXELS * voxel };
@@ -295,7 +280,7 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&
     for ((code, op), b) in &findings {
         let s = &asset.layout.sculpt[*op];
         let (code, regions) = match code.strip_prefix("sculpt.bridged:") { Some(rest) => ("sculpt.bridged", Some(rest.split(':').collect::<Vec<_>>())), None => (code.as_str(), None) };
-        let mut f = json!({"code": code, "op": s.name, "path": format!("/sculpt/ops/{}", s.index), "bounds": b.json(), "suggest": suggestion(recipe, asset, *op, code)});
+        let mut f = json!({"code": code, "op": s.name, "path": format!("/sculpt/ops/{}", s.index), "bounds": b.json()});
         if let Some(r) = regions { f["regions"] = json!(r); }
         faults.push(f);
     }
@@ -311,7 +296,7 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&
     let mut topo_fault = |op: usize, from: (usize, i64), to: (usize, i64)| {
         let s = &asset.layout.sculpt[op];
         faults.push(json!({"code": "sculpt.topologyChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index),
-            "pieces": [from.0, to.0], "euler": [from.1, to.1], "bounds": moved.json(), "suggest": suggestion(recipe, asset, op, "sculpt.topologyChanged")}));
+            "pieces": [from.0, to.0], "euler": [from.1, to.1], "bounds": moved.json()}));
     };
     let merge_ok = |from: (usize, i64), to: (usize, i64)| to.0 <= from.0 && genus(to) <= genus(from);
     if moved.n > 0 {
@@ -335,8 +320,7 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&
         if let Some(op) = ops.responsible(now) {
             let s = &asset.layout.sculpt[op];
             faults.push(json!({"code": "sculpt.contactChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index), "contact": name,
-                "rest": [was.map(|x| round_dp(x, 5)), now.map(|x| round_dp(x, 5))], "height": [round_dp(q[1], 5), round_dp(p[1], 5)],
-                "suggest": suggestion(recipe, asset, op, "sculpt.contactChanged")}));
+                "rest": [was.map(|x| round_dp(x, 5)), now.map(|x| round_dp(x, 5))], "height": [round_dp(q[1], 5), round_dp(p[1], 5)]}));
         }
     }
     if (ga - gb).abs() > tol {
@@ -344,7 +328,7 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&
         if let Some(op) = ops.responsible(low) {
             let s = &asset.layout.sculpt[op];
             faults.push(json!({"code": "sculpt.contactChanged", "op": s.name, "path": format!("/sculpt/ops/{}", s.index), "groundShift": [round_dp(gb, 5), round_dp(ga, 5)],
-                "lowest": low.map(|x| round_dp(x, 5)), "suggest": suggestion(recipe, asset, op, "sculpt.contactChanged")}));
+                "lowest": low.map(|x| round_dp(x, 5))}));
         }
     }
     let ops_out: Vec<Value> = asset.layout.sculpt.iter().zip(&per_op).map(|(s, (b, d))| json!({"name": s.name, "movedVertices": b.n, "maxDisplacement": round_dp(*d, 6),
@@ -353,12 +337,11 @@ pub fn compare(recipe: &Recipe, asset: &Asset, base: &Asset, envelopes: Option<&
         "ops": o.iter().map(|(&i, &n)| json!({"name": asset.layout.sculpt[i].name, "path": format!("/sculpt/ops/{}", asset.layout.sculpt[i].index), "vertices": n})).collect::<Vec<_>>()}))).collect();
     // An op that moved no surface is usually a mask inside the clay or off
     // it: say so, without failing the build.
-    let warnings: Vec<Value> = asset.layout.sculpt.iter().zip(&per_op).filter(|(_, (b, _))| b.n == 0).map(|(s, _)| json!({"code": "sculpt.noEffect", "op": s.name,
-        "path": format!("/sculpt/ops/{}", s.index), "message": format!("{} moved no surface by more than {:.5}", s.name, tol),
-        "fix": "Check the mask against the surface with `surface X Y Z` and `sculpt preview`: station w and h are half-extents"})).collect();
+    let no_effect: Vec<Value> = asset.layout.sculpt.iter().zip(&per_op).filter(|(_, (b, _))| b.n == 0).map(|(s, _)| json!({"code": "sculpt.noEffect", "op": s.name,
+        "path": format!("/sculpt/ops/{}", s.index), "message": format!("{} moved no surface by more than {:.5}", s.name, tol)})).collect();
     json!({
-        "regions": regions, "warnings": warnings,
-        "pass": faults.is_empty(), "faults": faults, "tolerance": tol, "band": ops.band,
+        "regions": regions, "noEffectOps": no_effect,
+        "faults": faults, "tolerance": tol, "band": ops.band,
         "movedVertices": moved.n, "maxDisplacement": round_dp(max_move, 6), "maxLeak": round_dp(max_leak, 6),
         "movedBounds": (moved.n > 0).then(|| moved.json()), "ops": ops_out,
         "topology": {"pieces": [te.0, tp.0], "euler": [te.1, tp.1]},

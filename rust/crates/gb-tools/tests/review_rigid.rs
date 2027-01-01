@@ -60,7 +60,7 @@ fn rigid_overlap_reuse_spans_full_clip_and_keeps_actual_witness() {
     assert_eq!(row["spans"][0]["to"],1.);
     assert_eq!(row["times"],3);
     assert_eq!(broad["lods"][0]["coverage"][0]["keysAndMiddles"],5);
-    assert_eq!(row["reviewPriority"],"existing");
+    assert!(row["atRestM"].as_f64().unwrap()>0. && row["depthChangeFromRestM"].as_f64().unwrap().abs()<0.000011,"{row}");
     assert!(row["worst"]["places"].is_array());
     assert!(pair(&broad,"outer","shared").is_none_or(|r|r["rigidSamples"].is_null()));
     let named=cli(&["motion","touch",p,"--between","outer,inner"]).unwrap();

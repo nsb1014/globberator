@@ -310,7 +310,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let twist = |x: &Now| len(x.left.about(x.middle).turn);
     let mut report = json!({"recipe": path, "clip": a.clip, "units": {"mass": "kg", "time": "s", "force": "N", "turn": "Nm"}, "kg": r(whole), "weightN": r(load), "heightM": r(high),
         "overS": round_dp((2 * half - 1) as f64 / fps, 3), "friction": friction, "metersPerUnit": s});
-    let mut next: Vec<String> = vec![];
     if scene.is_some() {
         let mut max_gap=0f64; let mut max_slip=0f64; let mut pairs=0usize;
         for f in &frames { for c in &f.surfaces {max_gap=max_gap.max(c.gap.abs());} }
@@ -354,7 +353,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let past = |f: usize| on[f].lean.is_some_and(|l| l.0 < -LEANS * high);
         let side = toward(if least < 0.0 { sub(p, edge) } else { sub(edge, p) }, f);
         report["footing"] = json!({"leastInsideM": r(least), "feetChange": on[f].changes, "time": round_dp(times[f], 3), "toward": side, "pastItsFeet": runs(&past).iter().take(12).collect::<Vec<_>>()});
-        if past(f) { next.push(format!("At {} s the required support lies {} m outside the effective support area toward the {side}.", round_dp(times[f], 3), r(-least))); }
     }
     let rub = |x: &Now| if x.need.force[1] > PRESSES * load && !x.who.is_empty() && x.who.iter().all(|w| w.0) { if scene.is_none(){x.need.force[0].hypot(x.need.force[2]) / x.need.force[1]}
         else if let Some(n)=x.normals.first().filter(|n| x.normals.iter().all(|a|dot(**n,*a)>0.9999)) {
@@ -370,18 +368,19 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["gripNeeded"] = json!({"friction": r(slides), "time": round_dp(times[at], 3), "toward": toward(direction, at)});
         if scene.is_some() {
             if len(direction)<=1e-8*load {report["gripNeeded"]["toward"]=Value::Null;}
-            if slides>friction {next.push(format!("At {} s the scene contacts need friction {} but have {friction}; their friction-limited forces cannot match the authored motion.",round_dp(times[at],3),r(slides)));}
-        } else if slides > friction { next.push(format!("At {} s the required friction is {}, above the specified {friction}.", round_dp(times[at], 3), r(slides))); }
+        }
+        report["gripNeeded"]["availableFriction"]=json!(friction);
     }
     // In the air only weight acts. That is looked at from the first frame with nothing under it to the last, and in no mean that the
     // ground has a part in.
     let ups: Vec<bool> = (0..count).map(now_up).collect();
     report["support"] = json!({"shareOfClip": round_dp(ups.iter().filter(|u| **u).count() as f64 / count as f64, 3), "changingShare": round_dp(told.iter().filter(|x| x.changes).count() as f64 / count as f64, 3)});
     if ups.iter().all(|u| !u) {
-        if scene.is_some() && frames.iter().any(|f|!f.deep.is_empty()) {
-            next.push("No usable support was found. Deeply intersecting skin is not a standing contact: see sceneSupport objects.".into());
-        } else {next.push("No ground or held support was measured. Missing is the unaccounted load; external holds can be represented with --held.".into());}
+        report["support"]["status"]=json!(if scene.is_some() && frames.iter().any(|f|!f.deep.is_empty()) {
+            "noUsableSupportMeasured"
+        } else {"noSupportMeasured"});
     } else {
+        report["support"]["status"]=json!("measured");
         let whole_middle = |x: &Frame| scale(heavy.iter().fold([0.0; 3], |s, b| add(s, scale(x.middles[*b], weights.bones[*b].mass))), 1.0 / whole);
         let path: Vec<V3> = frames[..count].iter().map(whole_middle).collect();
         let at = |k: usize| if k < count { path[k] } else { add(quat_rotate(lap.0, path[k - count]), lap.1) };
@@ -395,11 +394,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let whole_jump = looped || k > 0 && end + 1 < count;
             air.push(flight(&(k..=end).map(at).collect::<Vec<_>>(), fps, half, k as f64 / fps, whole_jump));
             k = end + 1;
-        }
-        for f in air.iter().filter(|f| f.off.is_some_and(|o| o.0 > SOME * GRAVITY)).take(3) {
-            let (off, when) = f.off.unwrap();
-            next.push(format!("From {} to {} s no support was measured; centre-of-mass acceleration differs from gravity-only ballistic motion by {} m/s² at {} s. {}External hold evidence can be represented with --held.", round_dp(f.from, 3), round_dp(f.to, 3), r(off), round_dp(when % d, 3),
-                f.higher.map_or(String::new(), |h| format!("For fixed timing, the matching gravity-only rise above the departure-to-landing line scales by {}. ", r(h)))));
         }
         if !air.is_empty() { report["air"] = json!(air.iter().take(12).map(|f| { let mut v = json!({"from": round_dp(f.from, 3), "to": round_dp(f.to, 3)}); match f.off { Some((o, t)) => { v["offMPerS2"] = json!(r(o)); v["time"] = json!(round_dp(t % d, 3)); } None => v["offMPerS2"] = Value::Null } if let Some(h) = f.higher { v["riseTimes"] = json!(r(h)); } v }).collect::<Vec<_>>()); }
     }
@@ -423,8 +417,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["joints"] = json!(joints.iter().map(|x| &x.1).collect::<Vec<_>>());
     if sure < count { report["jointsAt"] = json!({"shareOfClip": round_dp(sure as f64 / count as f64, 2), "why": "where something is missing, which joints it would load isn't known"}); }
     let unknown: Vec<&str> = (0..asset.bones.len()).filter(|b| weights.known(&asset, *b).is_err()).map(name).collect();
-    if !unknown.is_empty() { report["weightNotSure"] = json!(unknown); next.push(format!("The weight of {} isn't sure. globberator rig mass {} says why.", unknown.join(", "), path.display())); }
-    if !next.is_empty() { report["next"] = json!(next.join(" ")); }
+    if !unknown.is_empty() {report["weightNotSure"]=json!(unknown);}
     report["note"] = json!("Weights are estimates, and pushes are means over overS seconds, so a hard landing is harder for a moment. A foot that is down for any part of that time counts for all of it, so feetChange and changingShare say where a foot comes or goes. Several feet can share a load in many ways, and this is the one with the least push. missing is what the clip has and nothing in it gives.");
     if let Some(dir) = out {
         gb_core::file_access::create_dir_all(dir)?;

@@ -23,8 +23,6 @@ pub mod clear;
 pub mod fluid;
 pub mod mend;
 pub mod swing;
-#[path = "touches/overlap_review.rs"]
-pub(crate) mod overlap_review;
 
 pub const USAGE: &str = "motion touch GLB|RECIPE [--list | --between A,B ...] [--clips a,b] [--from S] [--to S] [--lod N|all] [--recipe RECIPE] [--seat M] [--tolerance M] [--voxel V] [--like TOUCH.json] [--out DIR] [--video]. For multiple pairs, repeat --between A,B --between C,D";
 
@@ -223,14 +221,6 @@ impl Shown {
         Ok(Posed::new(p, n))
     }
 
-    // Ordinary exported overlap only needs posed geometry. The shared GLB
-    // evaluator leaves positions/normals unchanged and omits appearance.
-    fn geometry_pose(&self,level:usize,at:Option<(&str,f64)>)->Result<Posed>{
-        let From::File(g)=&self.from else {return self.pose(level,at)};
-        let (p,n,_)=one(&g.geometry_scene(level,at.map(|a|a.0),at.map_or(0.,|a|a.1))?.meshes);
-        Ok(Posed::new(p,n))
-    }
-
     /// Where every bone is, in the order of `bones`.
     fn skeleton(&self, at: Option<(&str, f64)>) -> Result<Vec<V3>> {
         Ok(match &self.from {
@@ -394,7 +384,7 @@ impl Judge<'_> {
     /// Whether a fold beside the join is deeper than what is meant allows, and wasn't judged.
     fn unsure(&self, m: &Moment) -> bool { self.shared && m.meant.is_some() && m.r.seat > self.allowed(m) + self.enough.max(MILD * self.reach) }
     fn allowed(&self, m: &Moment) -> f64 { m.meant.map_or(0.0, |i| self.meant[i].depth * self.unit) }
-    /// What is wrong, and by how many metres.
+    /// Internal correction objective (explicit repair tools may ask to remove overlap).
     fn wrong(&self, m: &Moment) -> Option<(&'static str, f64)> {
         let row = m.meant.map(|i| self.meant[i]);
         let over = self.depth(m) - self.allowed(m);
@@ -404,6 +394,11 @@ impl Judge<'_> {
             Some(_) if self.state(m) == State::Apart => Some(("does not touch", m.r.gap.unwrap_or(0.0))),
             _ => None,
         }
+    }
+    /// A measured deviation is an intent violation only when the author
+    /// actually declared an applicable contact row.
+    fn declared_wrong(&self,m:&Moment)->Option<(&'static str,f64)>{
+        m.meant.and_then(|_|self.wrong(m))
     }
 }
 
@@ -451,7 +446,8 @@ fn tell(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip
     let mut v = json!({"time": r(m.t), "state": match judge.state(m) { State::Apart => "apart", State::Touching => "touching", State::Inside => "inside" }, "depthM": r(m.r.depth)});
     if let Some(g) = m.r.gap { v["gapM"] = json!(r(g)); }
     if let Some(i) = m.meant { v["meant"] = json!({"as": judge.meant[i].kind.name(), "limitM": r(if judge.meant[i].kind == Kind::Clear { judge.meant[i].gap * judge.unit } else { judge.allowed(m) }), "path": judge.meant[i].path}); }
-    if let Some((what, by)) = judge.wrong(m) { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
+    else if judge.meant.iter().any(|w|w.clips.is_empty()||w.clips.iter().any(|c|c==clip)) {v["outsideDeclaredContactWindow"]=json!(true);}
+    if let Some((what, by)) = judge.declared_wrong(m) { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
     if m.r.set > 0.0 { v["setInM"] = json!(r(m.r.set)); }
     if m.r.seat > judge.enough { v["seatM"] = json!(r(m.r.seat)); }
     if m.r.inside > 0 { v["placesInside"] = json!(m.r.inside); }
@@ -469,12 +465,12 @@ fn tell(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip
     let bone = |sp: Spot| { let i = l.mesh.indices[3 * sp.face + (0..3).max_by(|&a, &b| sp.share[a].total_cmp(&sp.share[b])).unwrap()] as usize; s.bones.iter().position(|b| b.name == l.names[lead(&l.joints[i], &l.weights[i])]) };
     let up = |b: Option<usize>| std::iter::successors(b, |&b| s.bones[b].parent).collect::<Vec<_>>();
     let chains = spots.map(|x| up(bone(x)));
-    let need = judge.wrong(m).map_or(m.r.depth, |w| w.1);
+    let need = judge.declared_wrong(m).map_or(m.r.depth, |w| w.1);
     if need <= judge.enough { return Ok(v); }
     let mut turns: Vec<(f64, Value)> = vec![];
     for k in 0..2 {
         // Away from the other, or back to it where they should touch.
-        let way = scale(m.r.out, if k == 0 { 1.0 } else { -1.0 } * if judge.wrong(m).is_some_and(|w| w.0 == "does not touch") { -1.0 } else { 1.0 });
+        let way = scale(m.r.out, if k == 0 { 1.0 } else { -1.0 } * if judge.declared_wrong(m).is_some_and(|w| w.0 == "does not touch") { -1.0 } else { 1.0 });
         for &b in chains[k].iter().take_while(|b| !chains[1 - k].contains(b)).filter(|b| !s.built.carriers.contains(&s.bones[**b].name)) {
             let (per, axis) = lever(skeleton[b], m.r.points[k], way);
             // More than this is another pose, not a correction.
@@ -495,40 +491,7 @@ fn place(l: &Level, s: Spot, posed: V3, part: &str) -> Value {
     json!({"part": part, "at": at(posed), "restAt": at(l.mesh.at(&l.mesh.rest, s)), "triangle": s.face, "share": s.share.map(|x| round_dp(x, 6)), "bones": on.iter().map(|(b, w)| json!([l.names[*b], round_dp(*w, 3)])).collect::<Vec<_>>()})
 }
 
-/// What to change, and where, once it is known what is wrong.
-fn next_step(clip: &str, names: [&str; 2], what: &str, built: bool) -> Value {
-    json!(match what {
-        "overlap" | "goes in" | "too deep" if built => format!("They are already that far into each other at rest, so no clip can fix it. Move one in the recipe, or say how {} and {} should meet in motion.touches. If one is mounted on the other, name it in its mount or connect.", names[0], names[1]),
-        "does not touch" => format!("Bring them together in motion.clips.{clip}, or change when the touch is meant."),
-        "folds into itself" => format!("Turn the joints less in motion.clips.{clip}, share the bend among more of them, or change how the skin blends there (skin.paint)."),
-        "too close" => format!("Turn one of the joints away in motion.clips.{clip}, or lower the gap."),
-        _ => format!("Look at the skeleton first. If the pose is wrong, turn one of the joints in motion.clips.{clip}. If {} should rest on or press into {}, say so in motion.touches.", names[0], names[1]),
-    })
-}
-
-/// Review ordering is not a measurement or a new verdict. In a wide scan,
-/// a confirmed new overlap or an actual authored violation merits attention
-/// before an overlap already there at rest. Uncertain depth estimates are
-/// kept together at the end, not compared against observed depths.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReviewKind { NewOrWorsened, AuthoredViolation, Existing, AsMeant, Estimate }
-impl ReviewKind {
-    fn group(self) -> u8 { match self { Self::NewOrWorsened | Self::AuthoredViolation => 0, Self::Existing => 1, Self::AsMeant => 2, Self::Estimate => 3 } }
-    fn name(self) -> &'static str { match self { Self::NewOrWorsened => "newOrWorsened", Self::AuthoredViolation => "authoredViolation", Self::Existing => "existing", Self::AsMeant => "asMeant", Self::Estimate => "estimate" } }
-}
-struct ReviewRank { kind: ReviewKind, amount: f64, worsening: Option<f64> }
-fn review_rank(estimated: bool, wrong: Option<(&str, f64)>, authored: bool, depth: f64, at_rest: f64, tolerance: f64) -> ReviewRank {
-    let by = wrong.map_or(0., |w| w.1);
-    let worsening = (depth - at_rest).max(0.);
-    let (kind, amount) = if estimated { (ReviewKind::Estimate, by) }
-        else if wrong.is_none() { (ReviewKind::AsMeant, depth) }
-        else if authored { (ReviewKind::AuthoredViolation, by) }
-        else if worsening > tolerance { (ReviewKind::NewOrWorsened, worsening) }
-        else { (ReviewKind::Existing, by) };
-    ReviewRank { kind, amount, worsening: (!estimated && !authored && wrong.is_some()).then_some(worsening) }
-}
-
-struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, review: ReviewRank, row: Value }
+struct Found { names: [String; 2], clip: String, level: usize, peak: f64, wrong: Option<(&'static str, f64)>, estimated: bool, row: Value }
 
 /// A stretch of time that two parts touch or are wrong, and its worst moment.
 struct Span { from: f64, to: f64, last: usize, peak: (f64, f64, Option<(&'static str, f64)>) }
@@ -543,7 +506,7 @@ struct Fold { t: f64, deep: f64, at: Option<([Spot; 2], [V3; 2])> }
 impl Track {
     /// Take in the moment that is number `i` in time. Those left out were clear.
     fn add(&mut self, judge: &Judge, i: usize, m: Moment) {
-        let (state, wrong) = (judge.state(&m), judge.wrong(&m));
+        let (state, wrong) = (judge.state(&m), judge.declared_wrong(&m));
         self.count += 1;
         self.inside |= state == State::Inside;
         self.wrong |= wrong.is_some();
@@ -559,7 +522,10 @@ impl Track {
                 None => self.spans.push(Span { from: m.t, to: m.t, last: i, peak: now }),
             }
         }
-        let worse = self.worst.as_ref().is_none_or(|w| by(&wrong).total_cmp(&by(&judge.wrong(w))).then(m.r.depth.total_cmp(&w.r.depth)).then(gap(w).total_cmp(&gap(&m))).is_gt());
+        // Preserve the original selected peak: a raw overlap outside a declared contact
+        // window is still measured, but is not labelled an intent violation.
+        let select = |w:&Moment| judge.wrong(w).map_or(0.0,|w|w.1);
+        let worse = self.worst.as_ref().is_none_or(|w| select(&m).total_cmp(&select(w)).then(m.r.depth.total_cmp(&w.r.depth)).then(gap(w).total_cmp(&gap(&m))).is_gt());
         if worse { self.worst = Some(m); }
     }
 }
@@ -893,7 +859,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
                 cut |= cover.cut;
                 if let Some(t) = track.as_ref().filter(|t| t.unsure) {
                     let f = t.fold.as_ref().unwrap();
-                    unmeasured.push(json!({"between": [b.sides[0].name, b.sides[1].name], "clip": clip, "lod": index, "path": b.judge.meant.last().map(|m| m.path.clone()), "why": format!("their skin folds {} m deep beside their join at {} s. They are one skin there, so it can't be told from a bend. Look at it", r(f.deep), r(f.t))}));
+                    unmeasured.push(json!({"between": [b.sides[0].name, b.sides[1].name], "clip": clip, "lod": index, "path": b.judge.meant.last().map(|m| m.path.clone()), "why": format!("their skin folds {} m deep beside their join at {} s. They are one skin there, so the depth is not a distinct part-to-part measurement", r(f.deep), r(f.t))}));
                 }
                 // A pair that only folds beside its join is told of, though it isn't wrong.
                 if let Some(f) = track.as_ref().filter(|t| scan && !t.inside && !t.wrong).and_then(|t| t.fold.as_ref()) { folds.push((f.deep, fold_row(&l, &b.sides, clip, f))); }
@@ -909,59 +875,51 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
-    // Named measurements retain their previous actual-violation ordering.
-    // For a scan, order the same measured rows/witnesses by review priority.
+    // Largest actual measured depth first. Estimates stay separately
+    // labeled in a broad scan. Explicit pair reports select the largest
+    // declared discrepancy first when one exists.
     found.sort_by(|x: &Found, y: &Found| {
-        let actual = || y.wrong.map_or(0.0, |w| w.1).total_cmp(&x.wrong.map_or(0.0, |w| w.1)).then(y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0)));
-        if scan { x.review.kind.group().cmp(&y.review.kind.group()).then(y.review.amount.total_cmp(&x.review.amount)).then_with(actual) }
-        else { actual() }
+        let depth=||y.row["worst"]["depthM"].as_f64().unwrap_or(0.0).total_cmp(&x.row["worst"]["depthM"].as_f64().unwrap_or(0.0));
+        if scan { x.estimated.cmp(&y.estimated).then_with(depth) }
+        else { y.wrong.map_or(0.0,|w|w.1).total_cmp(&x.wrong.map_or(0.0,|w|w.1)).then_with(depth) }
     });
-    if scan {
-        for f in &mut found {
-            f.row["reviewPriority"] = json!(f.review.kind.name());
-            if let Some(w) = f.review.worsening { f.row["worsenedByM"] = json!(r(w)); }
-            if f.review.kind == ReviewKind::NewOrWorsened && f.row.get("atRestM").is_some() {
-                f.row["next"] = json!(format!("They overlap at rest, and this clip makes it worse. Move one in the recipe if the rest pose is wrong, and look at the turns in motion.clips.{} to reduce the added overlap.", f.clip));
-            }
-        }
-    }
     let mut report = json!({"file": path.display().to_string(), "units": {"length": "m", "time": "s"}, "toleranceM": r(enough), "lods": lods,
-        // Nobody knows while something that is meant wasn't measured.
-        "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
-        "pairs": found.iter().filter(|f| !scan || f.review.kind != ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>(),
-        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is the intent violation, atRestM is existing overlap, setInM is mounting seat depth. asMeant:null means incomplete. Joint degrees are linear single-joint estimates ignoring limits; >45 degrees omitted."});
+        "pairs": found.iter().filter(|f| !scan || !f.estimated).map(|f| f.row.clone()).collect::<Vec<_>>(),
+        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is the intent violation only for an actual declared contact, atRestM is rest overlap above tolerance, setInM is mounting seat depth. Joint degrees are linear single-joint displacement estimates ignoring limits; >45 degrees omitted."});
     if j::arr(&report, "lods").iter().any(|l| j::arr(l, "coverage").iter().any(|c| c.get("rigidPairs").is_some())) {
         report["rigidNote"] = json!("rigidSamples/rigidPairs: three agreeing real samples on constant relative rigid geometry; each depth agrees with the first within 0.00001 m. Not a separate measurement at every frame; named pairs use full sampling.");
     }
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
-    if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
+    if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other; separate skin overlaps at rest are measured."); }
     if !folds.is_empty() {
         folds.sort_by(|a, b| b.0.total_cmp(&a.0));
         report["seatFolds"] = json!({"count": folds.len(), "deepest": folds.into_iter().take(8).map(|f| f.1).collect::<Vec<_>>(),
-            "note": "These fold deeper beside their join than at rest. A little is normal where a joint bends. They aren't counted as clear of it, or as wrong. If one looks bad, bend it less, share the bend among more joints, or change how the skin blends there (skin.paint)."});
+            "note": "Depth beside the joined seat above its rest value; not a distinct-part overlap measurement."});
     }
     if scan {
-        report["reviewOrder"] = json!("Observed new or worsened overlap (increase over rest greater than tolerance) and authored violations (actual byM) first; existing overlap and as-meant contact next.");
-        report["estimates"] = json!(found.iter().filter(|f| f.review.kind == ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>());
+        report["estimates"] = json!(found.iter().filter(|f| f.estimated).map(|f| f.row.clone()).collect::<Vec<_>>());
         if !j::arr(&report, "estimates").is_empty() {
-            report["estimateNote"] = json!("These depths are estimates, not verified inside measurements. Each worst.estimate says why. They are not ranked against the measured pairs.");
+            report["estimateNote"] = json!("These depths are estimates, not verified inside measurements. Each worst.estimate says why. They are listed separately from local measured pairs.");
         }
-        report["clear"] = json!(clear);
-        report["next"] = json!("This looked for parts inside each other, at the keys and between them. Name two with --between A,B to see when they meet, how near they come and what moves them.");
-        if found.iter().all(|f| f.level == levels[0]) && clear <= 12 { report["clearPairs"] = json!(cleared); }
+        report["pairsWithoutInsideOrDeclaredViolation"] = json!(clear);
+        if found.iter().all(|f| f.level == levels[0]) && clear <= 12 {
+            report["sampledPairsWithoutInsideOrDeclaredViolation"] = json!(cleared);
+        }
     }
     if let Some(before) = like {
         for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
         report["comparison"] = json!(comparison);
-        report["comparisonNote"] = json!("sameTime/changeM compares the old worst time; worstNow/worstChangeM compares each run's worst. Negative change is better. Changed intent/coverage makes readings incomparable as-is; samePlaces is stale if the mesh changed.");
+        report["comparisonNote"] = json!("sameTime/changeM compares the earlier worst time; worstNow/worstChangeM compares sampled extrema. comparisonMetric identifies raw depth or same declared contact discrepancy. Changed intent/coverage limits comparisons; samePlaces is stale if the mesh changed.");
     }
     if let Some(dir) = out {
         gb_core::file_access::create_dir_all(dir)?;
-        if let Some(f) = found.first().filter(|f| !f.row["worst"]["places"].is_null()) {
+        if let Some(f) = found.iter().find(|f| !f.row["worst"]["places"].is_null()) {
             let l = drawn.iter().find(|l| l.index == f.level).unwrap();
             let sheet = dir.join("touch.png");
             draw(&shown, l, f)?.save(&sheet)?;
             report["sheet"] = json!(sheet);
+            report["pictureScope"]=json!({"between":f.names,"clip":f.clip,"lod":f.level,"time":f.peak,
+                "otherRowsWithWitness":found.iter().filter(|r| !r.row["worst"]["places"].is_null()).count().saturating_sub(1)});
             if a.video { let to = dir.join("touch.mp4"); film(&shown, l, f, &to)?; report["video"] = json!(to); }
         }
         report["report"] = json!(dir.join("touch.json"));
@@ -981,25 +939,24 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
         if let Some((what, by)) = x.peak.2 { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
         v
     }).collect();
-    let wrong = judge.wrong(worst);
+    let wrong = judge.declared_wrong(worst);
     let mut out = json!({"between": names, "clip": clip, "lod": l.index, "joined": pair.joined, "spans": spans, "worst": tell(s, l, pair, names, judge, clip, worst)?, "times": track.count});
     if track.rigid_samples > 0 { out["rigidSamples"] = json!(track.rigid_samples); }
     if let Some(f) = &track.fold { out["seatFold"] = fold_row(l, sides, clip, f); }
     if pair.joined { out["seatReachM"] = json!(r(pair.reach)); }
     if cover.cut { out["ranOut"] = json!("not every close pass was looked into. Narrow it with --from and --to"); }
     if worst.r.spots.is_none() { out["note"] = json!("Nothing past their seat comes near."); }
-    let mut at_rest = 0.;
-    if let Some((what, _)) = wrong {
-        // How they were built, which no clip changes.
+    if worst.r.depth>judge.enough || wrong.is_some() || worst.meant.is_some() {
         if still.get().is_none() { let _ = still.set(s.pose(l.index, None)?); }
         let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
-        at_rest = was.depth;
-        let was = if worst.meant.is_some() { was.depth.max(was.set) } else { was.depth };
-        if was > judge.enough { out["atRestM"] = json!(r(was)); }
-        out["next"] = next_step(clip, names, what, was > judge.allowed(worst) + judge.enough);
+        let rest_depth=if worst.meant.is_some() {was.depth.max(was.set)} else {was.depth};
+        if rest_depth > judge.enough {out["atRestM"]=json!(r(rest_depth));}
+        if was.doubt.is_none() && worst.r.doubt.is_none() {
+            out["depthChangeFromRestM"]=json!(r(judge.depth(worst)-rest_depth));
+        }
     }
-    let review = review_rank(worst.r.doubt.is_some(), wrong, worst.meant.is_some(), worst.r.depth, at_rest, judge.enough);
-    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong, review, row: out })
+    Ok(Found { names: names.map(String::from), clip: clip.into(), level: l.index, peak: worst.t, wrong,
+        estimated:worst.r.doubt.is_some(), row: out })
 }
 
 /// Where the skin of two parts folds deepest beside their join, beyond the rest pose.
@@ -1013,9 +970,16 @@ fn fold_row(l: &Level, sides: &[Side; 2], clip: &str, f: &Fold) -> Value {
 /// then, and at what is worst now, which can be another time.
 #[allow(clippy::too_many_arguments)]
 fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, before: &Value, now: &Value, found: &[Found], enough: f64, out: &mut Vec<Value>) -> Result<()> {
-    // How far a moment is from what was meant, which is what an edit should bring down.
-    let brief = |w: &Value| { let mut v = json!({"time": w["time"], "depthM": w["depthM"], "byM": w["byM"].as_f64().unwrap_or(0.0)}); for k in ["gapM", "setInM", "wrong"] { if !w[k].is_null() { v[k] = w[k].clone(); } } v };
-    let intent = |w: &Value| w["meant"]["as"].as_str().map_or("nothing".to_string(), |k| format!("{k} {}", w["meant"]["limitM"]));
+    // Retain raw depth and only compare a declaration's disagreement
+    // when both measurements have the same actual contact intent.
+    let brief = |w: &Value| {
+        let mut v=json!({"time":w["time"],"depthM":w["depthM"]});
+        if w["meant"].is_object() {v["byM"]=json!(w["byM"].as_f64().unwrap_or(0.0));v["meant"]=w["meant"].clone();}
+        for k in ["gapM","setInM"] {if !w[k].is_null(){v[k]=w[k].clone();}}
+        if w["meant"].is_object() && !w["wrong"].is_null(){v["wrong"]=w["wrong"].clone();}
+        v
+    };
+    let same_intent = |a:&Value,b:&Value| a["meant"]["as"]==b["meant"]["as"] && a["meant"]["limitM"].as_f64()==b["meant"]["limitM"].as_f64();
     let old = before["lods"].as_array().into_iter().flatten().find(|b| b["lod"] == l.index);
     let looked = |lod: Option<&Value>, clip: &str| lod.and_then(|b| j::arr(b, "coverage").iter().find(|c| c["clip"] == clip)).cloned().unwrap_or(Value::Null);
     for p in receipt_pairs(before).filter(|p| p["lod"] == l.index) {
@@ -1029,17 +993,22 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
         let pose = s.pose(l.index, Some((clip, t)))?;
         let after = tell(s, l, &pair, [x, y], &judge, clip, &look(l, &pair, &judge, clip, t, &pose, false))?;
         let (was, is) = (brief(&p["worst"]), brief(&after));
-        let by = |v: &Value| v["byM"].as_f64().unwrap_or(0.0);
-        v["changeM"] = json!(r(by(&is) - by(&was)));
+        let metric=|a:&Value,b:&Value| if a["meant"].is_object() && same_intent(a,b) {"byM"} else {"depthM"};
+        let field=metric(&was,&is);
+        let value=|v:&Value,k:&str|v[k].as_f64().unwrap_or(0.0);
+        v["changeM"]=json!(r(value(&is,field)-value(&was,field)));
+        v["comparisonMetric"]=json!(field);
         (v["before"], v["sameTime"]) = (was.clone(), is);
         if let Some(f) = found.iter().find(|f| f.level == l.index && f.clip == clip && f.names == [x, y]) {
             let peak = brief(&f.row["worst"]);
-            v["worstChangeM"] = json!(r(by(&peak) - by(&was)));
+            let field=metric(&was,&peak);
+            v["worstChangeM"]=json!(r(value(&peak,field)-value(&was,field)));
+            v["worstComparisonMetric"]=json!(field);
             v["worstNow"] = peak;
             let folded = [p, &f.row].map(|p| p["seatFold"]["seatM"].as_f64().unwrap_or(0.0));
             if folded != [0.0; 2] { v["seatFoldM"] = json!({"before": folded[0], "now": folded[1]}); }
         }
-        if intent(&p["worst"]) != intent(&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
+        if !same_intent(&p["worst"],&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
         let (c, d) = (looked(old, clip), looked(Some(now), clip));
         if ["from", "to", "keysAndMiddles"].iter().any(|k| c[k].as_f64() != d[k].as_f64()) { v["coverageChanged"] = json!({"before": c, "now": d}); }
         // A triangle's number means nothing on another mesh.
@@ -1148,7 +1117,7 @@ fn draw(s: &Shown, l: &Level, f: &Found) -> Result<Image> {
         (format!("after {to:.2}s"), shot(to, &near.cam, &two, false)?),
     ];
     let depth = f.row["worst"]["depthM"].as_f64().unwrap_or(0.0);
-    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{}{:.1} mm deep", if f.row["reviewPriority"] == "estimate" {"estimated "} else {""}, 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
+    let title = format!("{} (pink) and {} (blue) in {}: {}", f.names[0], f.names[1], f.clip, if depth > 0.0 { format!("{}{:.1} mm deep", if f.estimated {"estimated "} else {""}, 1000.0 * depth) } else { format!("{:.1} mm apart", 1000.0 * f.row["worst"]["gapM"].as_f64().unwrap_or(0.0)) });
     contact_sheet(&tiles, 3, Some(&title))
 }
 
@@ -1191,33 +1160,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn review_priority_does_not_replace_an_authored_violation_with_rest_change() {
-        let rest = review_rank(false, Some(("overlap", 0.08)), false, 0.08, 0.08, 0.001);
-        let worse = review_rank(false, Some(("overlap", 0.06)), false, 0.06, 0.02, 0.001);
-        let new = review_rank(false, Some(("overlap", 0.03)), false, 0.03, 0., 0.001);
-        let estimate = review_rank(true, Some(("overlap", 0.3)), false, 0.3, 0.05, 0.001);
-        let tiny = review_rank(false, Some(("overlap", 0.0805)), false, 0.0805, 0.08, 0.001);
-        let permitted = review_rank(false, None, true, 0.03, 0., 0.001);
-        assert_eq!(rest.kind, ReviewKind::Existing);
-        assert_eq!(tiny.kind, ReviewKind::Existing);
-        assert_eq!(worse.kind, ReviewKind::NewOrWorsened);
-        assert_eq!(new.kind, ReviewKind::NewOrWorsened);
-        assert!((worse.amount - 0.04).abs() < 1e-12);
-        assert!(worse.amount > new.amount);
-        assert_eq!(estimate.kind, ReviewKind::Estimate);
-        assert_eq!(estimate.worsening, None);
-        assert_eq!(permitted.kind, ReviewKind::AsMeant);
-        assert!(worse.kind.group() < rest.kind.group() && rest.kind.group() < estimate.kind.group());
-        for what in ["too close", "too deep", "does not touch", "goes in"] {
-            let authored = review_rank(false, Some((what, 0.07)), true, 0.08, 0.08, 0.001);
-            assert_eq!(authored.kind, ReviewKind::AuthoredViolation);
-            assert_eq!(authored.amount, 0.07);
-            assert_eq!(authored.worsening, None);
-            assert_eq!(authored.kind.group(), worse.kind.group());
-        }
-    }
-
-    #[test]
     fn only_pieces_of_a_row_are_one_part() {
         let parts = ["body", "scutes_1_L", "scutes_2_L", "scutes_1_R", "scutes_2_R", "scutes_9_L", "arm_1", "arm_2", "fin2"].map(String::from);
         let of = |rows: &BTreeMap<String, usize>| grouped(&parts, rows).into_iter().map(|g| (g.0, g.1.len())).collect::<Vec<_>>();
@@ -1232,16 +1174,18 @@ mod tests {
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
         "motion touch" => &[
-            ("asMeant", "True when sampled declared/implicit intent is met; false if measured violation; null if remaining intent is unmeasured and no measured violation."),
-            ("atRestM", "At-rest overlap depth in metres; includes full mount set-in when intent is declared."),
+            ("atRestM", "At-rest overlap depth above tolerance in metres; includes full mount set-in when intent is declared."),
+            ("outsideDeclaredContactWindow", "This sampled time is outside a declared contact's applicable interval in this clip; raw overlap is measured without an intent violation."),
             ("byM", "Magnitude of disagreement with contact intent, in metres."),
-            ("changeM", "Change in byM at the earlier report's worst time, new minus old (m)."),
+            ("changeM", "Measured change at the earlier report's selected time (m): raw depth unless the same contact intent is declared."),
+            ("comparisonMetric", "Quantity used for changeM: depthM or declared byM."),
+            ("worstComparisonMetric", "Quantity used for worstChangeM: depthM or declared byM."),
             ("coverageChanged", "Earlier and current sampling interval/key-and-midpoint count differ; not equivalent comparisons."),
             ("gapM", "Separation of surfaces in metres, excluding the join seat for joined parts."),
             ("intentChanged", "Earlier and current declared contact intent differ."),
             ("ranOut", "Adaptive close-pass sampling budget exhausted; coverage is incomplete."),
-            ("reviewCounts", "Count of all measured review-priority groups and uncertain estimates, including omitted console rows."),
-            ("reviewPriority", "Broad measured pair classification: newOrWorsened, authoredViolation, existing or asMeant; uncertain estimates separately. New/worsened means depth increased beyond tolerance."),
+            ("pairsWithoutInsideOrDeclaredViolation", "Sampled pairs without a positive inside finding beyond tolerance or an actual declared contact deviation; not a clearance guarantee."),
+            ("pictureScope", "The single row actually illustrated and count of other rows with witnesses."),
             ("rigidSamples", "Number of actual samples reused for a pair with constant relative rigid geometry, not every posed time measured individually."),
             ("samePlaces", "Earlier witness locations are stale when mesh changed, rather than valid correspondence."),
             ("samePlacesApartM", "Distance between identical earlier mesh witness locations now, in metres."),
@@ -1249,8 +1193,8 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("seatFold", "Deepened overlap beside the joined seat beyond rest; witness and time, depth in metres."),
             ("seatFolds", "Count and worst rows of overlaps confined to joined seats; deep fused skin can remain unmeasured."),
             ("seatM", "Measured overlap confined to a join seat (m); inside seatFold the reported depth is increase beyond rest."),
-            ("worsenedByM", "Increase in new overlap depth over rest, in metres."),
-            ("worstChangeM", "New worst byM minus earlier worst byM (m), which may occur at another time."),
+            ("depthChangeFromRestM", "Signed change in measured inside depth from rest, in metres; omitted where depth is uncertain."),
+            ("worstChangeM", "New sampled extremum minus earlier one (m), using comparisonMetric; may occur at another time."),
             ("worstNow", "Current worst contact measurement (time in seconds, depth/gap/violation in metres)."),
             ("restAt", "Rest coordinates of the same surface witness, in metres; not the current posed point."),
         ],

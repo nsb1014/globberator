@@ -105,9 +105,11 @@ fn compatible_support_landmarks_preserve_world_contact() {
     }).fold(0.,f64::max);
     eprintln!("phase-aligned blended export anchor drift {peak:.6} m");
     assert!(peak<0.002,"{peak}m");
-    let gate=gb_tools::gates::check_some(&b.glb,&Recipe::from_value(v.clone()).unwrap(),&b.report["validation"],None,&["ground"]).unwrap();
-    let planted=&gate["gates"][1]["detail"]["clips"]["middle"]["fore_L"];
-    assert_eq!(planted["pass"],true,"{planted}");
+    let contact=gb_tools::support_measurements::measure(&glb,Some(&Recipe::from_value(v.clone()).unwrap()),Some("middle")).unwrap();
+    let planted=&contact["clips"]["middle"]["fore_L"];
+    let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+    let limit=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+    assert!(planted["slide"].as_f64().unwrap()<=limit && planted["sink"].as_f64().unwrap()<=limit,"{planted}");
     assert!(planted["slide"].as_f64().unwrap()<0.002,"{planted}");
     let invalid=|mut value:Value| {
         value["motion"]["clips"]["b"]["ops"]=json!([]);

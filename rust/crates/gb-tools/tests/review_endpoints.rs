@@ -1,11 +1,25 @@
-//! A serious collision at the terminal pose can be hidden by a view and by
-//! a sampler which stops at the last interval instead of the last pose.
+//! One-shot terminal poses and actual sampled moments, without the retired
+//! interval-persistence heuristic, quality warning threshold or check cache.
 mod common;
-#[path = "common/bodies.rs"]
+#[path="common/bodies.rs"]
 mod bodies;
-use common::{cli, scratch, write_json};
-use serde_json::{json, Value};
-
+use common::{cli,scratch,write_json};
+use serde_json::{json,Value};
+use std::path::Path;
+fn build(dir:&Path,r:&Value,extra:&[&str])->Value{
+    let p=dir.join("walker.json");write_json(&p,r);
+    let out=dir.join("built");
+    let mut args=vec!["build",p.to_str().unwrap(),"--dense","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()];
+    args.extend_from_slice(extra);cli(&args).unwrap()
+}
+fn show(dir:&Path,b:&Value,name:&str,mode:&str,clip:Option<&str>,time:Option<f64>)->Value {
+    let out=dir.join(name);let time=time.map(|t|t.to_string());
+    let mut args=vec!["render","--glb",b["glb"].as_str().unwrap(),"--show",mode,"--size","160x120","--out",out.to_str().unwrap()];
+    if mode=="overlap"&&name!="mild-overlap"{args.extend(["--between","body,hind_L"]);}
+    if let Some(c)=clip{args.extend(["--clip",c]);}if let Some(t)=&time{args.extend(["--time",t]);}
+    let r=cli(&args).unwrap();assert!(r.get("pass").is_none()&&r["show"].get("pass").is_none(),"{r}");r["show"].clone()
+}
+fn depth(s:&Value)->f64{s["measurement"]["peakDepth"].as_f64().unwrap_or(0.)}
 fn walker() -> Value {
     let mut r = bodies::walker("review endpoints");
     // Same stock real body and same legal hind swing at the held and final
@@ -26,98 +40,66 @@ fn walker() -> Value {
 }
 
 #[test]
-fn one_shot_endpoints_are_reviewed_without_crediting_extra_persistence() {
-    let dir = scratch("review-endpoints");
-    let path = dir.join("walker.json");
-    write_json(&path, &walker());
-    let out = dir.join("checked");
-    let result = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--texture","128","--ao-rays","4","--fresh","--out",out.to_str().unwrap()]).unwrap();
-    assert!(result["pass"].is_null(),"partial check, not a clearance");
-    let saved: Value = serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
-    let clips = &saved["diagnostics"]["clipping"]["clips"];
-    // This reply is deliberately concise; exact counts, endpoint events
-    // and frames are in the complete saved evidence below.
-    assert!(result.get("diagnostics").is_none());
-    for clip in ["held","endpoint","loop","mild"] {
-        assert!(clips[clip]["events"].is_array());
-        assert!(clips[clip]["frames"].is_number());
-    }
-    assert_eq!(clips["held"]["frames"],31);
-    assert_eq!(clips["endpoint"]["frames"],31);
-    assert_eq!(clips["loop"]["frames"],30);
-    assert_eq!(clips["clear"]["frames"],31);
-    assert_eq!(clips["held"]["declaredIntervals"],15);
-    // The shipped final skin is identical. Do not equate dense buried vertex
-    // counts or ray depths with exported contact measurements.
-    let glb = gb_render::scene::GlbAsset::load(&std::fs::read(result["glb"].as_str().unwrap()).unwrap()).unwrap();
-    let pose = |clip| glb.scene(0,Some(clip),1.0,false).unwrap().meshes.remove(0).positions;
+fn actual_endpoints_remain_measured_without_persistence_claims() {
+    let dir=scratch("review-endpoints");let b=build(&dir,&walker(),&[]);
+    let glb=gb_render::scene::GlbAsset::load(&std::fs::read(b["glb"].as_str().unwrap()).unwrap()).unwrap();
+    let pose=|clip|glb.scene(0,Some(clip),1.,false).unwrap().meshes.remove(0).positions;
     let (held,end)=(pose("held"),pose("endpoint"));
-    assert!(held.iter().zip(&end).all(|(a,b)| (a-b).abs()<1e-5));
-    assert!(!clips["held"]["events"].as_array().unwrap().is_empty(),"the real held pose penetrates");
-    let events = clips["endpoint"]["events"].as_array().unwrap();
-    assert!(!events.is_empty(),"the final-pose collision must not disappear");
-    for e in events.iter().filter(|e| e["kind"]=="collision") {
-        assert_eq!(e["peakTime"],1.0);
-        assert_eq!(e["from"],1.0);
-        assert_eq!(e["to"],1.0);
-        assert_eq!(e["broadSampleSeconds"],0.0);
-        assert_eq!(e["separatedSampleSeconds"],0.0);
-        assert_eq!(e["broadSampleShare"],0.0);
-        assert_eq!(e["separatedSampleShare"],0.0);
+    let loop_keys=common::glb_clip_times(Path::new(b["glb"].as_str().unwrap()),"loop");
+    assert!(!loop_keys.is_empty());
+    assert!(held.iter().zip(&end).all(|(a,b)|(a-b).abs()<1e-5));
+    let final_view=show(&dir,&b,"endpoint-overlap","overlap",Some("endpoint"),None);
+    assert_eq!(final_view["time"],1.0);
+    assert_eq!(final_view["sampling"]["times"].as_array().unwrap().last().unwrap(),&json!(1.));
+    assert!(final_view["sampling"]["sampledCount"].as_u64().unwrap()>=31);
+    assert!(depth(&final_view)>0.,"actual final skin penetrates: {final_view}");
+    let held_view=show(&dir,&b,"held-overlap","overlap",Some("held"),Some(1.));
+    assert!((depth(&held_view)-depth(&final_view)).abs()<1e-5,"identical final poses: {held_view} {final_view}");
+    let loop_view=show(&dir,&b,"loop-overlap","overlap",Some("loop"),Some(0.));
+    assert!(depth(&loop_view)>0.,"actual loop start is the penetrated pose");
+    let loop_auto=show(&dir,&b,"loop-samples","overlap",Some("loop"),None);
+    let samples=loop_auto["sampling"]["times"].as_array().unwrap();
+    assert!(loop_keys.iter().all(|key|samples.iter().any(|t|(t.as_f64().unwrap()-key).abs()<1e-6)),
+        "inspect actual loop keys rather than a theoretical persistence interval");
+    let mild=show(&dir,&b,"mild-overlap","overlap",Some("mild"),Some(1.));
+    let rest=show(&dir,&b,"rest-overlap","overlap",None,None);
+    let clear=show(&dir,&b,"clear-overlap","overlap",Some("clear"),Some(1.));
+    assert!((depth(&clear)-depth(&rest)).abs()<1e-5,"identical rest skin has the same raw measurement");
+    assert_eq!(mild["sampling"]["sampledCount"],1);
+    assert!(depth(&mild)>0.||mild["measurement"]["largestPairEstimate"].as_f64().unwrap()>0.,
+        "a light actual sampled contact must not vanish: {mild}");
+    for r in [&final_view,&held_view,&loop_view,&mild,&clear] {
+        assert!(r.get("pass").is_none()&&r["measurement"].get("severity").is_none());
+        assert!(r["measurement"].get("broadSampleSeconds").is_none());
     }
-    // Below the ordinary 5%-height depth threshold, a qualifying final
-    // collision gets a warning without assuming any extra duration.
-    let flags = saved["flags"].as_array().unwrap();
-    let clipping = |clip: &'static str| flags.iter().filter(move |f| f["source"]=="clipping" && f["clip"]==clip).collect::<Vec<_>>();
-    assert!(clipping("endpoint").iter().any(|f| f["severity"]=="warning" &&
-        f["atEnd"]==true && f["depthOfHeight"].as_f64().unwrap()<0.05));
-    assert!(clipping("held").iter().any(|f| f["severity"]=="warning"));
-    assert!(clipping("loop").iter().all(|f| f.get("atEnd").is_none()));
-    let mild = clipping("mild");
-    assert!(!mild.is_empty(), "a light actual contact should still be reported");
-    assert!(mild.iter().all(|f| f["severity"]=="info" && f.get("atEnd").is_none()));
-    assert!(clipping("clear").is_empty());
-    assert!(clips["clear"]["events"].as_array().unwrap().is_empty());
-    let stretch = &saved["diagnostics"]["deformation"]["clips"];
-    assert_eq!(stretch["endpoint"]["frames"],7);
-    assert_eq!(stretch["loop"]["frames"],6);
-    assert!(stretch["endpoint"]["maxStretch"]["ratio"].as_f64().unwrap()>1.0);
-    assert_eq!(stretch["endpoint"]["maxStretch"]["time"],1.0);
-    assert_eq!(stretch["endpoint"]["maxStretch"]["ratio"],stretch["held"]["maxStretch"]["ratio"]);
-    assert_eq!(stretch["endpoint"]["maxPinch"]["time"],1.0);
-    assert!(stretch["endpoint"]["maxPinch"]["ratio"].as_f64().unwrap()<0.95);
-    // The held clip travels through more poses; its worst pinch may occur
-    // on the way to the final pose, rather than in the held pose itself.
-    assert_eq!(stretch["clear"]["maxStretch"]["ratio"],1.0);
-    assert!(saved["coverage"].as_str().unwrap().contains("LOD0 154 moments"));
-    assert!(saved["coverage"].as_str().unwrap().contains("lower levels only LOD0 peaks"));
-    let coverage = saved["reviewCoverage"]["clips"].as_array().unwrap();
-    let row = |n: &str| coverage.iter().find(|x| x["clip"]==n).unwrap();
-    assert_eq!(row("endpoint")["overlapTimes"].as_array().unwrap().last().unwrap().as_f64(),Some(1.0));
-    assert_eq!(row("endpoint")["stretchSummaryTimes"].as_array().unwrap().last().unwrap().as_f64(),Some(1.0));
-    assert!(row("loop")["overlapTimes"].as_array().unwrap().iter().all(|t| t.as_f64().unwrap()<1.0));
-    // Same actual project cache path must retain the new measurements.
-    let again = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()]).unwrap();
-    let repeated:Value=serde_json::from_slice(&std::fs::read(again["report"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(repeated["checks"]["overlap"]["reused"],"5 of 5");
-    assert_eq!(repeated["checks"]["stretch"]["reused"],"5 of 5");
-    assert_eq!(repeated["diagnostics"]["clipping"],saved["diagnostics"]["clipping"]);
-    assert_eq!(repeated["coverage"],saved["coverage"]);
+    let stretch=show(&dir,&b,"final-stretch","stretch",Some("endpoint"),None);
+    assert_eq!(stretch["time"],1.0);assert_eq!(stretch["sampling"]["times"].as_array().unwrap().last().unwrap(),&json!(1.));
+    let end=show(&dir,&b,"end-stretch","stretch",Some("endpoint"),Some(1.));
+    let held=show(&dir,&b,"held-stretch","stretch",Some("held"),Some(1.));
+    let max=|s:&Value|s["measurement"]["maximumPrincipalRatio"].as_f64().unwrap();
+    let min=|s:&Value|s["measurement"]["minimumPrincipalRatio"].as_f64().unwrap();
+    assert!(max(&end)>1.&&min(&end)<0.95,"real final skin stretch and squeeze: {end}");
+    assert!((max(&end)-max(&held)).abs()<1e-5&&(min(&end)-min(&held)).abs()<1e-5);
+    let clear=show(&dir,&b,"clear-stretch","stretch",Some("clear"),Some(1.));
+    assert!((max(&clear)-1.).abs()<1e-5&&(min(&clear)-1.).abs()<1e-5,"{clear}");
+    // The same selected query is deterministic; there is no quality-result
+    // cache or aggregate clearance to re-test.
+    let again=show(&dir,&b,"repeated-end","overlap",Some("endpoint"),Some(1.));
+    assert_eq!(again["measurement"],show(&dir,&b,"other-end","overlap",Some("endpoint"),Some(1.))["measurement"]);
 }
 
 #[test]
-fn static_partial_check_does_not_claim_clip_clearance() {
-    let dir = scratch("review-no-clips");
-    let path = dir.join("walker.json");
-    write_json(&path, &walker());
-    let out = dir.join("checked");
-    let result = cli(&["check",path.to_str().unwrap(),"--only","overlap,stretch",
-        "--dense","--texture","128","--ao-rays","4","--no-anim","--out",out.to_str().unwrap()]).unwrap();
-    let saved:Value=serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(saved["checks"]["overlap"]["result"],"not applicable");
-    assert_eq!(saved["checks"]["stretch"]["result"],"not applicable");
-    assert!(result["pass"].is_null());
-    assert!(saved["coverage"].as_str().unwrap().contains("no clips built"));
+fn static_selected_views_do_not_claim_clip_clearance() {
+    let dir=scratch("review-no-clips");let mut r=walker();r.as_object_mut().unwrap().remove("expectations");
+    let b=build(&dir,&r,&["--no-anim"]);
+    let g=gb_render::scene::GlbAsset::load(&std::fs::read(b["glb"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(g.animation_names().is_empty());
+    for metric in ["overlap","stretch"]{
+        let v=show(&dir,&b,metric,metric,None,None);
+        assert_eq!(v["sampling"]["method"],"rest");assert_eq!(v["sampling"]["sampledCount"],1);
+        assert!(v["clip"].is_null()&&v.get("pass").is_none());
+    }
+    let e=cli(&["render","--glb",b["glb"].as_str().unwrap(),"--show","stretch","--clip","endpoint",
+        "--out",dir.join("missing").to_str().unwrap()]).unwrap_err();
+    assert!(e.to_string().contains("endpoint"),"{e}");
 }

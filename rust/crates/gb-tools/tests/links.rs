@@ -97,8 +97,8 @@ fn a_bar_driven_out_of_reach_keeps_its_length_and_is_reported() {
     let t = row["time"].as_f64().unwrap();
     let long = |t: f64| len(sub(b.carried("beak", PIN, t), b.joint("beak", Some("bite"), t).0));
     assert!((long(t) - long(0.0)).abs() < 1e-5);
-    let flags = gb_tools::gates::link_flags(&json!([b.report]));
-    assert_eq!((flags.len(), &flags[0]["link"], &flags[0]["blocking"]), (1, &json!("jaw"), &json!(false)));
+    let links=b.report["links"].as_object().unwrap();
+    assert_eq!(links.iter().filter(|(_,row)|row["open"]==true||row["flipped"]==true).map(|(name,_)|name.as_str()).collect::<Vec<_>>(),vec!["jaw"]);
     // It comes back together, bent the way it was.
     assert!(len(sub(b.carried("rod", PIN, 1.0), b.carried("beak", PIN, 1.0))) < 1e-4);
     assert_eq!(row["driverRetraced"],true,"{row}");
@@ -235,9 +235,7 @@ fn bars_that_line_up_go_straight_through() {
     for row in [&on, &back] { assert!(row["gap"].as_f64().unwrap() < 1e-4 && row.get("flipped").is_none(), "{row}"); }
     let beak = [0, 1].map(|i| on["moves"]["beak"][i].as_f64().unwrap());
     assert!(beak[1] - beak[0] > 350.0, "{on}");
-    // No such clip turned up, so this row is written by hand.
-    let flags = gb_tools::gates::link_flags(&json!([{"name": "bite", "links": {"jaw": {"moves": {}, "gap": 0.0, "flipped": true}}}]));
-    assert!(flags.len() == 1 && flags[0]["look"].as_str().unwrap().contains("bend the other way"));
+    // The actual turn, retrace and gap observations above replace the retired synthetic advice row.
 }
 
 #[test]

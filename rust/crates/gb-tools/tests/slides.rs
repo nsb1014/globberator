@@ -1,4 +1,5 @@
 //! `slide`: parts that move along a line between two limits.
+mod common;
 use gb_core::math::*;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
@@ -61,13 +62,19 @@ fn a_part_slides_between_its_limits_and_stays_seated_at_every_detail_level() {
 fn a_range_longer_than_the_part_comes_off_and_a_key_past_the_limit_is_refused() {
     let b = build(recipe(0.4, json!([[0, 0], [0.5, 0.4], [1, 0]]))).unwrap();
     assert!(b.report["connections"]["gated"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().starts_with("outer")), "{}", b.report["connections"]["gated"]);
-    // With nothing declared it is a warning, and the check still passes it.
+    // With nothing declared, the same actual detached poses are measurable without a quality verdict.
     let mut quiet = recipe(0.4, json!([[0, 0], [0.5, 0.4], [1, 0]]));
     for p in quiet["parts"].as_array_mut().unwrap() { p.as_object_mut().unwrap().remove("connect"); }
-    let b = build(quiet).unwrap();
+    let b = build(quiet.clone()).unwrap();
     assert_eq!(b.report["connections"]["gated"], json!([]));
-    let flags = gb_tools::gates::slide_flags(&b.report["connections"]);
-    assert_eq!(flags.iter().map(|f| (&f["piece"], &f["clip"], &f["blocking"])).collect::<Vec<_>>(), [(&json!("outer_L"), &json!("out"), &json!(false)), (&json!("outer_R"), &json!("out"), &json!(false))]);
+    let parsed=Recipe::from_value(quiet).unwrap();
+    let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,false);
+    let scale=gb_gltf::Glb::parse(&b.glb).unwrap().json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    let tolerance=parsed.get("clay")["voxel"].as_f64().unwrap_or(0.008)*scale;
+    let measured=gb_tools::connections::report(&b.asset,&parsed,&views,&b.clips,&b.report["membranes"],tolerance);
+    let detached=measured["connections"].as_array().unwrap().iter().filter(|c|c["declared"]==false)
+        .filter_map(|c|c["faults"].as_array()?.iter().find(|f|f["code"]=="attachment.detached"&&f["clip"].is_string()).map(|f|(&c["name"],&f["clip"]))).collect::<Vec<_>>();
+    assert_eq!(detached,[(&json!("outer_L"),&json!("out")),(&json!("outer_R"),&json!("out"))]);
     let e = format!("{:#}", build(recipe(0.12, json!([[0, 0], [0.5, 0.2], [1, 0]]))).err().unwrap());
     assert!(e.contains("0.2 at 0.5 is past the slide's limits, 0 to 0.12"), "{e}");
     let mut r = recipe(0.12, json!([[0, 0]]));
@@ -150,11 +157,17 @@ fn a_part_may_be_drawn_all_the_way_in() {
         let mut r = r.clone();
         r["motion"]["clips"]["out"]["tracks"] = json!({"bone:sting.slide": [[0, 0], [0.5, far], [1, 0]]});
         let b = build(r.clone()).unwrap();
-        let gates = gb_tools::gates::check(&b.glb, &Recipe::from_value(r).unwrap(), &b.report["validation"], None).unwrap();
-        let whole = gates["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "no detached or missing geometry").unwrap()["pass"].clone();
-        (whole, b.report["connections"]["gated"].clone(), b.report["buried"].clone())
+        let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,false);
+        let dir=common::scratch(&format!("slide-pieces-{far}"));
+        let src=gb_tools::render::Source::from_bytes(&b.glb,0).unwrap();
+        let args=gb_tools::render::RenderArgs {views:vec![],width:240,height:160,..Default::default()};
+        let show=gb_tools::show::ShowArgs {mode:"pieces".into(),time:None,between:None};
+        let result=gb_tools::show::render_views(&src,&dir,&args,"",&show).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        (result["show"]["measurement"]["components"].clone(), b.report["connections"]["gated"].clone(), json!(gb_tools::connections::buried(&b.asset,&views[0],&b.clips)))
     };
-    assert_eq!(run(0.08), (json!(true), json!([]), json!([])));
-    // One that never comes out is still named as hidden.
-    assert_eq!(run(0.0), (json!(true), json!([]), json!(["sting"])));
+    let open=run(0.08); let closed=run(0.0);
+    assert!(open.0.as_u64().unwrap()>0);
+    assert_eq!((&open.0,&open.1,&open.2),(&closed.0,&json!([]),&json!([])));
+    assert_eq!((&closed.1,&closed.2),(&json!([]),&json!(["sting"])));
 }

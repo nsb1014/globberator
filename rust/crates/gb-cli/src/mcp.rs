@@ -426,7 +426,16 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "globberator");
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
-        assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "check"));
+        assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "validate"));
+        assert!(!list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"]=="check" || t["name"]=="inspect"));
+        for (tool,args,word) in [("check",json!({"glb":"not-opened.glb"}),"validate --glb FILE"),
+            ("inspect",json!({"recipe":"not-opened.json","out":"d"}),"--show"),
+            ("keep",json!({"check":"d"}),"--check has been removed"),
+            ("kept",json!({"recipe":"r","override":true}),"--override has been removed")] {
+            let refused = call(tool,&args);
+            assert_eq!(refused["isError"],true);
+            assert!(refused["content"][0]["text"].as_str().unwrap().contains(word),"{refused}");
+        }
         assert!(call("guide", &json!({"topic": "start"}))["isError"].as_bool().unwrap());
         assert!(call("help", &json!({"command": "motion fit"}))["content"][0]["text"].as_str().unwrap().contains("--observations"));
         let err = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "describe", "arguments": {"part": "no_such_part"}}})).unwrap();
@@ -517,7 +526,7 @@ mod tests {
         assert!(answer["isError"] == false && read(&answer).contains("\"kg\""), "{answer}");
         std::fs::remove_file(path).unwrap();
         assert!(read(&call("help", &json!({"command": "motion mend"}))).contains("--bone BONE"));
-        for (tool, args, says) in [("motion", json!({"action": "mend", "recipe": "r"}), "needs clip"), ("motion", json!({"action": "fly"}), "It has list"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "user's decision"),
+        for (tool, args, says) in [("motion", json!({"action": "mend", "recipe": "r"}), "needs clip"), ("motion", json!({"action": "fly"}), "It has list"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "--override has been removed"),
             ("kept", json!({"recipe": ["r", "--override"], "id": "1", "note": "x"}), "recipe must be text"), ("kept", json!({"recipe": "r", "id": "1", "note": "--override"}), "not start with --"), ("rig", json!({"action": "mass", "recipe": "r", "columns": "many"}), "columns must be a number")] {
             let answer = call(tool, &args);
             assert!(answer["isError"] == true && read(&answer).contains(says), "{answer}");
@@ -572,7 +581,10 @@ mod tests {
         let (sampled, pictures) = ok("preset", json!({"action": "sample", "recipe": at("to.json"), "preset": at("stalk.json"), "uid": "horn", "lods": "1500,600,300", "renders": at("looks"), "views": "side",
             "out": at(".globberator/presets/component-stalk.json")}));
         assert_eq!((sampled["samples"].as_array().unwrap().len(), pictures), (3, 3), "{sampled}");
-        assert_eq!(sampled["inputs"]["tall"]["tested"]["range"], json!([0.15, 0.25]), "{sampled}");
+        assert_eq!(sampled["inputs"]["tall"]["range"], json!([0.15, 0.25]), "{sampled}");
+        let points=sampled["samples"].as_array().unwrap();
+        assert_eq!(points.iter().map(|r|r["value"].clone()).collect::<Vec<_>>(),json!([0.15,0.2,0.25]).as_array().unwrap().clone(),"{sampled}");
+        assert!(points.iter().all(|r|r["built"]==true) && sampled["inputs"]["tall"].get("tested").is_none(),"{sampled}");
         for (extra, found) in [(json!({"socket": "bud", "fits": "tall=0.2"}), true), (json!({"socket": "claw"}), false), (json!({"fits": "tall=0.4"}), false)] {
             let mut args = json!({"action": "search", "term": "stalk", "project": project});
             args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -588,8 +600,10 @@ mod tests {
         assert_eq!(incompatible["isError"],true,"{incompatible}");
         assert!(incompatible["content"][0]["text"].as_str().unwrap().contains("--list only discovers names"),"{incompatible}");
         let broad=ok("motion",json!({"action":"touch","recipe":at("walker.json"),"clips":"walk","voxel":0.04})).0;
-        assert!(broad["reviewCounts"].is_object() && broad["pairs"].as_array().unwrap().len()<=12,"{broad}");
-        assert!(broad.get("estimates").is_none() && broad["reviewOutput"].as_str().unwrap().contains("--out DIR"),"{broad}");
+        let shown=broad["pairs"].as_array().unwrap().len();
+        assert!(shown<=12 && broad["pairCount"].as_u64().unwrap()>=shown as u64 && broad["shownPairs"]==shown,"{broad}");
+        assert!(broad.get("reviewCounts").is_none() && broad["reviewOutput"].as_str().unwrap().contains("--out DIR"),"{broad}");
+        if let Some(estimates)=broad["estimates"].as_array(){assert!(estimates.len()<=12,"{broad}");}
         let measured = |args: Value| { let mut a = json!({"action": "touch", "recipe": at("walker.json"), "clips": "walk", "between": ["fore_L,body"]}); a.as_object_mut().unwrap().extend(args.as_object().unwrap().clone()); ok("motion", a).0 };
         let (small, large) = (measured(json!({"voxel": 0.04, "seat": 0.01})), measured(json!({"voxel": 0.04, "seat": 0.3})));
         assert_ne!(small["pairs"][0]["seatReachM"], large["pairs"][0]["seatReachM"], "{small}");
@@ -680,11 +694,12 @@ mod tests {
         assert_eq!(to_argv("preset",&json!({"action":"update","recipe":"r","uid":"horn","out":"o"})),["preset","update","r","--uid","horn","--out","o"]);
         assert_eq!(to_argv("preset",&json!({"action":"apply","preset":"p","recipe":"r","inputs":{"length":0.1}})),["preset","apply","r","p","--inputs","{\"length\":0.1}"]);
         assert_eq!(to_argv("reference",&json!({"action":"promote","name":"v1","dir":"out"})),["reference","promote","v1","--dir","out"]);
-        assert_eq!(to_argv("inspect",&json!({"recipe":"r","out":"o"})),["inspect","r","--out","o"]);
+        assert!(super::to_argv("inspect",&json!({"recipe":"r","out":"o"})).unwrap_err().to_string().contains("--show"));
+        assert_eq!(to_argv("render",&json!({"recipe":"r","show":"overlap","between":"arm,body","out":"o"})),["render","r","--show","overlap","--between","arm,body","--out","o"]);
         assert_eq!(to_argv("study",&json!({"recipe":"r","spec":"s","out":"o","draft":true})),["study","r","--spec","s","--out","o","--draft"]);
         assert_eq!(to_argv("optimize",&json!({"recipe":"r","spec":"s","out":"o"})),["optimize","r","--spec","s","--out","o"]);
         assert_eq!(to_argv("surface", &json!({"recipe": "r.json", "x": 0, "y": 1.5, "z": -0.2})), ["surface", "r.json", "0", "1.5", "-0.2"]);
-        assert_eq!(to_argv("keep",&json!({"recipe":"r.json","check":"ground,overlap"})),["keep","r.json","--check","ground,overlap"]);
+        assert_eq!(to_argv("keep",&json!({"recipe":"r.json","note":"saved"})),["keep","r.json","--note","saved"]);
         assert_eq!(to_argv("kept", &json!({"recipe": "r.json", "deliver": "out", "no_video": true})), ["kept", "r.json", "--deliver", "out", "--no-video"]);
         assert_eq!(to_argv("build", &json!({"recipe": "r", "out": "o", "no_anim": true, "dense": false})), ["build", "r", "--out", "o", "--no-anim"]);
     }

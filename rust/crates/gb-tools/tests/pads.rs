@@ -29,7 +29,7 @@ fn pitch(min: f64,max: f64,y: [f64;2],z: [f64;2]) -> Value {
     json!({"type":"hinge","axis":[1,0,0],"min":min,"max":max,"translation":[[0,0],y,z]})
 }
 
-struct Built { glb: GlbAsset, bytes: Vec<u8>, recipe: Recipe, report: Value, validation: Value, scale: f64 }
+struct Built { glb: GlbAsset, report: Value, scale: f64 }
 
 fn build(r: Value) -> anyhow::Result<Built> {
     let recipe = Recipe::from_value(r)?;
@@ -38,7 +38,7 @@ fn build(r: Value) -> anyhow::Result<Built> {
     let glb = GlbAsset::load(&b.glb)?;
     let scale = glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
     let report = b.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "act").unwrap().clone();
-    Ok(Built { validation: b.report["validation"].clone(), bytes: b.glb, glb, recipe, report, scale })
+    Ok(Built { glb, report, scale })
 }
 
 impl Built {
@@ -46,7 +46,10 @@ impl Built {
         self.glb.scene(lod, clip, t, false).unwrap().meshes[0].positions.chunks_exact(3).map(|p| [p[0], p[1], p[2]].map(|x| x as f64 / self.scale)).collect()
     }
     fn lowest(&self, lod: usize, t: f64) -> f64 { self.skin(lod, Some("act"), t).iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) }
-    fn ground(&self) -> Value { gb_tools::gates::check_some(&self.bytes, &self.recipe, &self.validation, None, &["ground"]).unwrap()["gates"][1].clone() }
+    fn ground(&self) -> f64 {
+        let floor=gb_tools::floor_measurements::measure(&self.glb,Some("act")).unwrap();
+        floor["clips"].as_array().unwrap().iter().filter_map(|c|c["thirdDepthM"].as_f64()).fold(0.,f64::max)
+    }
 }
 
 /// How far the trunk of `blank` rests above the ground.
@@ -62,9 +65,9 @@ fn drop(pads: Value, by: f64, ground: bool) -> Value {
 #[test]
 fn skin_pressed_into_the_ground_goes_flat_and_bulges_at_every_detail_level() {
     let b = build(drop(belly(), 0.5 * DEPTH, true)).unwrap();
-    assert_eq!(b.ground()["pass"], true, "{}", b.ground());
+    assert!(b.ground() <= 0.003, "{}", b.ground());
     let bare = build(drop(json!({}), 0.5 * DEPTH, true)).unwrap();
-    assert!(bare.ground()["pass"] == false, "without the pad it sinks in");
+    assert!(bare.ground()>0.003, "without the pad it sinks in");
     let up = clearance();
     for lod in 0..3 {
         assert!(b.lowest(lod, 1.0).abs() < 0.002, "lod {lod}: {}", b.lowest(lod, 1.0));
@@ -82,7 +85,7 @@ fn skin_pressed_into_the_ground_goes_flat_and_bulges_at_every_detail_level() {
 fn pressing_deeper_than_the_pad_still_fails_and_a_clip_off_the_ground_is_left_alone() {
     let b = build(drop(belly(), 2.0 * DEPTH, true)).unwrap();
     assert!((b.report["pads"]["belly"]["stillUnder"]["by"].as_f64().unwrap() - DEPTH).abs() < 0.1 * DEPTH, "{}", b.report["pads"]);
-    assert_eq!(b.ground()["pass"], false);
+    assert!(b.ground()>0.003);
     let b = build(drop(belly(),0.5 * DEPTH,false)).unwrap();
     assert_eq!(b.report["pads"]["belly"]["pressed"], 0.0);
     assert!((b.lowest(0, 1.0) + 0.5 * DEPTH).abs() < 0.002);
@@ -97,7 +100,7 @@ fn a_body_settles_from_any_height_and_tilts_until_both_ends_rest() {
     // The explicit high pose descends and may pitch about the middle
     // of the pad (hence the bounded longitudinal carrier shift).
     let b = build(moving(belly(),clip(true),pitch(-30.,30.,[-0.25,0.3],[-0.15,0.15]))).unwrap();
-    assert_eq!(b.ground()["pass"], true, "{}", b.ground());
+    assert!(b.ground() <= 0.003, "{}", b.ground());
     assert!(low(&b, true) < 0.002 && low(&b, false) < 0.002, "{} {}", low(&b, true), low(&b, false));
     assert!(b.report["settled"][0]["tiltDeg"].as_f64().unwrap().abs() > 5.0, "{}", b.report["settled"]);
     // Only down: one end stays up, as posed.
@@ -141,7 +144,7 @@ fn a_flank_pad_carries_a_body_lying_on_its_side() {
     let pads = json!({"flank": {"depth": DEPTH, "down": [1, 0, 0]}});
     let b = build(moving(pads,json!({"from":"rest","length": 1, "ground": true, "tracks": {"bone:pelvis.rotation": [[0, 0, 0, -90]]}, "ops": [{"op": "settle", "id": "lie", "on": "flank", "press": 1}]}),
         json!({"type":"hinge","axis":[0,0,1],"min":-90,"max":0,"translation":[[0,0],[-0.3,0.3],[0,0]]}))).unwrap();
-    assert_eq!(b.ground()["pass"], true, "{}", b.ground());
+    assert!(b.ground() <= 0.003, "{}", b.ground());
     assert!(b.lowest(0, 0.5).abs() < 0.002, "{}", b.lowest(0, 0.5));
     let flat = b.skin(0, Some("act"), 0.5).iter().filter(|p| p[1] < 0.003).count();
     assert!(flat > 20, "{flat} vertices on the ground");
@@ -196,9 +199,9 @@ fn a_rolled_bent_body_with_another_shape_on_stays_out_of_the_ground() {
         build(r).unwrap()
     };
     let b = made(belly(), true);
-    assert_eq!(b.ground()["pass"], true, "{}\n{}", b.ground(), b.report["pads"]);
+    assert!(b.ground() <= 0.003, "{}\n{}", b.ground(), b.report["pads"]);
     for i in 0..=20 { let t = i as f64 / 10.0; assert!(b.lowest(0, t).abs() < 0.004, "{t}: {}", b.lowest(0, t)); }
-    assert_eq!(made(json!({}), true).ground()["pass"], false);
+    assert!(made(json!({}), true).ground()>0.003);
     assert_eq!(made(belly(), false).report["pads"]["belly"]["pressed"], 0.0);
 }
 
@@ -245,7 +248,7 @@ fn pads_that_overlap_lift_shared_skin_only_as_far_as_the_ground() {
     let rock = json!({"length": 2, "ground": true, "loop": false, "tracks": {"bone:pelvis.rotation": [[0, 4, 0, 0], [1, -4, 0, 0], [2, 4, 0, 0]], "bone:pelvis.translation": [[0, 0, y, 0]]}, "ops": [{"op": "settle", "id": "rest", "press": 0.5}]});
     let b = build(moving(json!({"fore": half(0.05), "aft": half(-0.05)}),rock,
         pitch(-4.,4.,[(y-0.15).min(0.),(y+0.15).max(0.)],[0.,0.]))).unwrap();
-    assert_eq!(b.ground()["pass"], true, "{}\n{}", b.ground(), b.report["pads"]);
+    assert!(b.ground() <= 0.003, "{}\n{}", b.ground(), b.report["pads"]);
     let mut last = b.lowest(0, 0.0);
     for i in 0..=40 {
         let y = b.lowest(0, i as f64 / 20.0);

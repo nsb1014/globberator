@@ -1255,7 +1255,7 @@ fn j3(v: &Value) -> V3 { [v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].a
 /// Review of phase 3: deformation declarations are live references. A joint
 /// named only by `/expectations/deformations/*/bone` cannot be removed
 /// without an explicit remap; with one, the declaration follows and the
-/// recipe still checks.
+/// recipe can export without the unselected clip.
 #[test]
 fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     let tmp = scratch("v3-deformation-remap");
@@ -1280,14 +1280,21 @@ fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     assert!(!out.exists());
     assert_eq!(digest(&src), digest0);
 
-    // With a remap the declaration follows to crest, and the recipe checks.
+    // With a remap the declaration follows to crest; omitting its clip leaves the measurement untested.
     let p = preview(&src, &json!([{"op": "removeJoint", "joint": "crest_tip", "remap": {"crest_tip": "crest"}}]), Some(&out)).unwrap();
     assert_eq!(p["applicable"], true, "{}", p["diagnostics"]);
     assert_eq!(p["changes"][0]["remapped"], json!(["/expectations/deformations/0/bone"]));
     assert_eq!(read_json(&out)["expectations"]["deformations"][0]["bone"], "crest");
-    let checked = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", out.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap(), "--voxel", "0.016", "--lods", "3000", "--no-anim"])
-        .unwrap_or_else(|e| panic!("remapped recipe: {e:#}"));
-    assert!(checked.get("pass").is_some(), "{checked}");
+    let built=cli(&["build",out.to_str().unwrap(),"--out",tmp.join("build").to_str().unwrap(),"--voxel","0.016","--lods","3000","--no-anim"])
+        .unwrap_or_else(|e|panic!("remapped recipe: {e:#}"));
+    assert_eq!(built["validation"]["errors"],0,"{built}");
+    let report=read_json(Path::new(built["report"].as_str().unwrap()));
+    let rule=&report["authoredContracts"]["deformations"]["rules"][0];
+    assert_eq!((rule["bone"].as_str(),rule["clip"].as_str(),rule["kind"].as_str()),(Some("crest"),Some("flap"),Some("fold")));
+    assert_eq!(rule["limit"],0.01);
+    assert_eq!(rule["status"],"not tested","{rule}");
+    assert!(rule["pass"].is_null() && rule["samples"].is_null(),"omitted clip is not a measured deformation: {rule}");
+    assert!(report["authoredContracts"]["violations"].as_array().unwrap().is_empty(),"{report}");
 }
 
 /// Review of phase 3: an explicit remap is applied before the candidate is

@@ -4,7 +4,7 @@ mod common;
 use serde_json::{json, Value};
 use std::path::Path;
 
-const NOTE: &str = "No feet are marked, so foot slide wasn't measured. For authored custom supports, declare the heel/toe points; see globberator describe --field skeleton.joints.contacts.";
+const NOTE: &str = "No feet are marked, so foot slide wasn't measured.";
 
 fn body() -> Value {
     let mut r = common::blank(&[[0.2,-0.3,0.12,0.1],[0.25,0.,0.14,0.12],[0.3,0.3,0.09,0.08]], &["base","chest","head"]);
@@ -20,11 +20,11 @@ fn body() -> Value {
     r
 }
 
-fn check(r:&Value, label:&str)->Value {
+fn build(r:&Value,label:&str)->Value {
     let dir=common::scratch(label);
     let path=dir.join("recipe.json"); common::write_json(&path,r);
     let out=dir.join("out");
-    common::check_saved(&["check",path.to_str().unwrap(),"--only","ground","--fresh","--out",out.to_str().unwrap(),"--lods","3000","--texture","64"]).unwrap()
+    common::cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--lods","3000","--texture","64"]).unwrap()
 }
 fn audit(glb:&str, clips:&str)->Value {
     common::cli(&["motion","audit",glb,"--clips",clips]).unwrap()
@@ -37,28 +37,20 @@ fn bytes_with(js:&Value, bin:&[u8])->Vec<u8> {
     bytes.extend(b"JSON");bytes.extend(js);bytes.extend((bin.len() as u32).to_le_bytes());
     bytes.extend(b"BIN\0");bytes.extend(bin);bytes
 }
-fn ground_gate(report:&Value)->&Value {
-    report["gates"]["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="planted feet neither slide nor sink").unwrap()
-}
 
 #[test]
 fn legless_ground_is_not_a_measured_foot_or_a_floor_failure() {
-    let v=check(&body(),"unmarked-legless");
-    assert_eq!(v["checks"]["ground"]["result"],"passed","{v}");
-    let coverage=v["coverage"].as_str().unwrap();
-    assert_eq!(coverage.matches(NOTE).count(),1,"{v}");
-    assert!(coverage.contains("stand")&&coverage.contains("short")&&coverage.contains("travel"),"{v}");
-    let affected=coverage.rsplit_once("(Clips: ").unwrap().1.trim_end_matches(".)");
-    assert_eq!(affected.split(", ").collect::<std::collections::BTreeSet<_>>(),["short","stand","travel"].into_iter().collect(),"{v}");
-    let full=common::read_json(Path::new(v["report"].as_str().unwrap()));
-    let gate=ground_gate(&full);
-    assert_eq!(gate["pass"],true);
-    assert_eq!(gate["detail"]["wholeMeshGround"]["pass"],true);
-    assert_eq!(v["behavior"]["clips"]["stand"]["ground"]["status"],"unmeasured");
-    assert_eq!(v["behavior"]["clips"]["air"]["ground"]["status"],"inapplicable");
+    let value=body();
+    let v=build(&value,"unmarked-legless");
     let glb=v["glb"].as_str().unwrap();
+    let g=gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
+    let floor=gb_tools::floor_measurements::measure(&g,None).unwrap();
+    assert!(floor["clips"].as_array().unwrap().iter().all(|r|r["grounded"]==false||r["thirdDepthM"].as_f64().unwrap()<=0.003),"{floor}");
+    let behavior=gb_tools::behavior::report(&g,&gb_core::Recipe::from_value(value).unwrap()).unwrap();
+    assert_eq!(behavior["clips"]["stand"]["ground"]["status"],"unmeasured");
+    assert_eq!(behavior["clips"]["air"]["ground"]["status"],"inapplicable");
     let a=audit(glb,"stand,short,travel,air,unsaid");
-    assert!(a["clean"].is_null(),"{a}");
+    assert!(a.get("clean").is_none(),"{a}");
     let absent=a["unmeasuredSupportClips"].as_array().unwrap();
     assert_eq!(absent.len(),3,"{a}");
     for name in ["stand","short","travel"] { assert!(absent.contains(&json!(name)),"{a}"); }
@@ -68,10 +60,12 @@ fn legless_ground_is_not_a_measured_foot_or_a_floor_failure() {
     assert!(clip("short")["stride"]["measured"].is_null());
     assert!(clip("travel")["rootTravel"].as_f64().unwrap()>0.);
     assert!(clip("travel")["speed"]["measured"].as_f64().unwrap()>0.);
-    assert_eq!(audit(glb,"air")["clean"],true);
-    assert_eq!(audit(glb,"unsaid")["clean"],true);
-    let file=common::check_saved(&["check","--glb",glb,"--only","all"]).unwrap();
-    assert_eq!(file["coverage"].as_str().unwrap().matches(NOTE).count(),1);
+    for name in ["air","unsaid"] {
+        let a=audit(glb,name);
+        assert!(a["findings"].as_array().unwrap().is_empty()&&a.get("unmeasuredSupportClips").is_none(),"{a}");
+    }
+    let file=gb_tools::validate::validate_file(Path::new(glb),&[]).unwrap();
+    assert_eq!(file["valid"],true,"{file}");
     // Outside files do not inherit native ground intent from an absent field.
     let mut external=gb_gltf::Glb::parse(&std::fs::read(glb).unwrap()).unwrap();
     let scene=external.json["scene"].as_u64().unwrap_or(0) as usize;
@@ -85,7 +79,7 @@ fn legless_ground_is_not_a_measured_foot_or_a_floor_failure() {
     external.json["animations"].as_array_mut().unwrap().iter_mut().find(|a|a["name"]=="stand").unwrap()["extras"]["globberator"]["grounded"]=json!(true);
     let known=gb_render::scene::GlbAsset::load(&bytes_with(&external.json,&external.bin)).unwrap();
     let a=gb_tools::motion_audit::audit(&known,None,Some(vec!["stand".into()]),&Default::default()).unwrap();
-    assert!(a["clean"].is_null(),"{a}");
+    assert!(a.get("clean").is_none(),"{a}");
     assert_eq!(a["unmeasuredSupportClips"],json!(["stand"]));
 }
 
@@ -105,21 +99,17 @@ fn unmarked_custom_chain_slide_and_measured_floor_fault_are_distinct() {
             "tracks":{"bone:post.translation":[[0,0,0,0],[1,0,-0.12,0]]}},
         "air":{"from":"rest","length":1,"loop":false,"ground":false,"tracks":{}}
     }});
-    let v=check(&r,"unmarked-custom-chain");
-    assert_eq!(v["checks"]["ground"]["result"],"failed","{v}");
-    assert_eq!(v["coverage"].as_str().unwrap().matches(NOTE).count(),1);
+    let v=build(&r,"unmarked-custom-chain");
     let glb=v["glb"].as_str().unwrap();
     let doc=common::glb_json(Path::new(glb));
     let scene=doc["scene"].as_u64().unwrap_or(0) as usize;
     assert_eq!(doc["scenes"][scene]["extras"]["globberator"]["groundSupports"],json!([]));
-    let full=common::read_json(Path::new(v["report"].as_str().unwrap()));
-    let gate=ground_gate(&full);
-    assert_eq!(gate["pass"],false);
-    let floor=&gate["detail"]["wholeMeshGround"]["clips"];
-    assert!(floor.as_array().unwrap().iter().any(|c|c["clip"]=="sink"&&c["pass"]==false),"{floor}");
-    assert!(floor.as_array().unwrap().iter().any(|c|c["clip"]=="slide"&&c["pass"]==true),"{floor}");
+    let g=gb_render::scene::GlbAsset::load(&std::fs::read(glb).unwrap()).unwrap();
+    let floor=gb_tools::floor_measurements::measure(&g,None).unwrap();
+    assert!(floor["clips"].as_array().unwrap().iter().any(|c|c["clip"]=="sink"&&c["thirdDepthM"].as_f64().unwrap()>0.003),"{floor}");
+    assert!(floor["clips"].as_array().unwrap().iter().any(|c|c["clip"]=="slide"&&c["thirdDepthM"].as_f64().unwrap()<=0.003),"{floor}");
     let a=audit(glb,"slide,sink,air");
-    assert!(a["clean"].is_null(),"{a}");
+    assert!(a.get("clean").is_none(),"{a}");
     assert_eq!(a["unmeasuredSupportClips"],json!(["slide","sink"]));
     assert!(a["findings"].as_array().unwrap().iter().any(|f|f["clip"]=="sink"),"{a}");
 }

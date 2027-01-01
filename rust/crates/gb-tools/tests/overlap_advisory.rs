@@ -1,4 +1,4 @@
-//! Confirm the overlap advisory against two independently exported solids.
+//! Confirm selected raw overlap against two independently exported solids.
 //! A coarse global voxel must not hide genuinely shallow penetration.
 mod common;
 use common::{cli,scratch,write_json};
@@ -70,62 +70,71 @@ fn overlap(g:&GlbAsset,t:Option<f64>) -> f64 {
     bounds[0][1].min(bounds[1][1])-bounds[0][0].max(bounds[1][0])
 }
 
+
+fn build(dir:&std::path::Path,name:&str,r:&Value)->Value{
+    let path=dir.join(format!("{name}.json"));write_json(&path,r);
+    let out=dir.join(format!("{name}-built"));
+    cli(&["build",path.to_str().unwrap(),"--dense","--out",out.to_str().unwrap()]).unwrap()
+}
+fn show(dir:&std::path::Path,name:&str,b:&Value,time:&str)->Value{
+    let out=dir.join(format!("{name}-show"));
+    let r=cli(&["render","--glb",b["glb"].as_str().unwrap(),"--show","overlap","--between","left,right",
+        "--clip","press","--time",time,"--size","160x120","--out",out.to_str().unwrap()]).unwrap();
+    assert!(r.get("pass").is_none()&&r.get("findings").is_none());
+    r["show"].clone()
+}
+
 #[test]
-fn sub_voxel_clipping_is_reported_once_per_pair() {
-    let dir=scratch("overlap-advisory");
+fn sub_voxel_clipping_keeps_raw_pair_depth_and_actual_geometry() {
+    let dir=scratch("overlap-sub-voxel");
     for (kept,broad,travel) in [(false,false,0.032),(true,false,0.042),(true,true,0.035),(false,false,0.)] {
-        let r=recipe(kept,broad,travel);
-        let path=dir.join(format!("r-{kept}-{travel}.json"));write_json(&path,&r);
-        let out=dir.join(format!("out-{kept}-{travel}"));
-        let report=cli(&["check",path.to_str().unwrap(),"--only","overlap","--dense","--out",out.to_str().unwrap()]).unwrap();
-        let glb=GlbAsset::load(&std::fs::read(report["glb"].as_str().unwrap()).unwrap()).unwrap();
-        assert!(overlap(&glb,None) < -0.01);
-        let depth=overlap(&glb,Some(0.5));
-        let saved=common::read_json(std::path::Path::new(report["report"].as_str().unwrap()));
-        let events=saved["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
-        println!("kept={kept}, travel={travel}: export overlap {depth}, events={events:?}");
-        if travel==0. {assert!(depth<0.&&events.is_empty());continue;}
-        assert!((0.005..0.025).contains(&depth),"{depth}");
-        let touch=cli(&["motion","touch",report["glb"].as_str().unwrap(),"--between","left,right"]).unwrap();
+        let r=recipe(kept,broad,travel);let name=format!("{kept}-{travel}");
+        let built=build(&dir,&name,&r);
+        let glb=GlbAsset::load(&std::fs::read(built["glb"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(overlap(&glb,None)< -0.01);
+        let actual=overlap(&glb,Some(0.5));
+        let v=show(&dir,&name,&built,"0.5");
+        let m=&v["measurement"];
+        assert_eq!(v["between"],json!(["left","right"]));
+        assert_eq!(m["pairsAttempted"],1);assert_eq!(v["sampling"]["sampledCount"],1);
+        if travel==0. {assert!(actual<0.&&m["peakDepth"].is_null(),"{v}");continue;}
+        assert!((0.005..0.025).contains(&actual),"{actual}");
+        let touch=cli(&["motion","touch",built["glb"].as_str().unwrap(),"--between","left,right"]).unwrap();
         let worst=&touch["pairs"][0]["worst"];
-        assert_eq!(worst["wrong"],"overlap");
         assert_eq!(worst["crosses"],true);
         assert!((0.005..0.025).contains(&worst["depthM"].as_f64().unwrap()),"{worst}");
-        assert_eq!(events.len(),1,"{events:?}");
-        // The event count above is measured from the saved exact rows.
-        // The concise reply must not repeat the diagnostics object.
-        assert!(report.get("diagnostics").is_none());
-        let e=&events[0];
-        assert_eq!(e["between"],json!(["left","right"]));
-        assert!(e["depth"].as_f64().unwrap()>0.&&e["depth"].as_f64().unwrap()<0.025,"{e}");
-        let flag=saved["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
-        assert_eq!(flag["blocking"],false);
-        assert!(e["affectedSurfaceShare"].as_f64().unwrap()>0.);
-        let broad=e["broadSampleSeconds"].as_f64().unwrap()>=0.1 && e["broadSampleShare"].as_f64().unwrap()>=0.1;
-        assert_eq!(flag["severity"],"warning","disconnected persistent intersections must warn even if small: {e}");
-        assert!(e["separatedSampleSeconds"].as_f64().unwrap()>=0.1);
-        assert!(e["separatedSampleShare"].as_f64().unwrap()>=0.1);
-        if kept && travel==0.035 {assert!(broad,"broad exact mesh must warn: {e}");}
-
+        assert!(worst.get("wrong").is_none(),"unrequested artistic verdict: {worst}");
+        let depth=m["peakDepth"].as_f64().unwrap();
+        assert!(depth>0.&&depth<0.025,"{m}");
+        assert!(m["trianglesWithDepth"].as_u64().unwrap()>0);
+        assert!(m["localDepthSamples"].as_u64().unwrap()>0);
+        // Directly verify actual sustained shallow contact, without giving
+        // sampled intervals a heuristic duration warning.
+        for t in [0.25,0.75]{assert!((0.005..0.025).contains(&overlap(&glb,Some(t))));}
+        if kept&&travel==0.035 {
+            let before=show(&dir,"broad-start",&built,"0.25");let after=show(&dir,"broad-end",&built,"0.75");
+            for q in [&before,&after] {
+                assert!(q["measurement"]["peakDepth"].as_f64().unwrap()>0.);
+                assert!(q["measurement"]["trianglesWithDepth"].as_u64().unwrap()>0);
+            }
+        }
     }
 }
 
 #[test]
-fn a_fold_declaration_cannot_excuse_real_sub_voxel_clipping() {
+fn a_fold_declaration_cannot_erase_raw_sub_voxel_clipping() {
     let dir=scratch("overlap-fold-proof");
-    let mut r=recipe(true,true,0.035);
+    let mut r=recipe(true,true,0.035);let baseline=build(&dir,"base",&r);
+    let old=show(&dir,"base",&baseline,"0.5");
     r["expectations"]["deformations"]=json!(["left","right"].map(|bone|json!({
         "clip":"press","bone":bone,"region":{"center":[0.,0.5,0.],"radius":2.},
         "kind":"fold","limit":1.
     })));
-    let path=dir.join("r.json");write_json(&path,&r);
-    let out=dir.join("out");
-    let report=cli(&["check",path.to_str().unwrap(),"--only","overlap","--dense","--out",out.to_str().unwrap()]).unwrap();
-    let saved=common::read_json(std::path::Path::new(report["report"].as_str().unwrap()));
-    let events=saved["diagnostics"]["clipping"]["clips"]["press"]["events"].as_array().unwrap();
-    assert_eq!(events.len(),1,"{events:?}");
-    assert!(events[0].get("declaration").is_none(),"{events:?}");
-    let flag=saved["flags"].as_array().unwrap().iter().find(|x|x["source"]=="clipping").unwrap();
-    assert_eq!(flag["severity"],"warning");
-    assert_eq!(flag["blocking"],false);
+    let built=build(&dir,"declared",&r);
+    let v=show(&dir,"declared",&built,"0.5");
+    let m=&v["measurement"];
+    assert!(m["peakDepth"].as_f64().unwrap()>0.);
+    assert_eq!(old["measurement"]["peakDepth"],m["peakDepth"]);
+    assert_eq!(old["measurement"]["peakWitness"],m["peakWitness"]);
+    assert!(m.get("declaration").is_none()&&m.get("blocking").is_none());
 }

@@ -118,7 +118,7 @@ fn it_tips_where_the_weight_is_past_the_feet() {
     let (left, right, back) = (run(0.26, 0.0, false), run(-0.26, 0.0, false), run(0.0, -0.3, true));
     for (v, side) in [(&left, "left"), (&right, "right"), (&back, "back")] {
         println!("{side} {}", v["footing"]);
-        assert!(v["footing"]["toward"] == side && n(&v["footing"]["leastInsideM"]) < 0.0 && v["next"].as_str().unwrap().contains(&format!("outside the effective support area toward the {side}")), "{v}");
+        assert!(v["footing"]["toward"] == side && n(&v["footing"]["leastInsideM"]) < 0.0, "{v}");
         assert!(v["footing"]["pastItsFeet"].as_array().unwrap().last().unwrap()[1] == 1.5 && v.get("missing").is_some(), "{v}");
         // The warning is a moment about the support, not a false positive
         // caused by the original feet losing reach.
@@ -156,15 +156,14 @@ fn a_jump_falls_as_a_ball_does() {
     assert!((0.38..0.5).contains(&n(&air["from"])) && (0.7..0.82).contains(&n(&air["to"])), "{first}");
     assert!(n(&first["support"]["changingShare"]) > 0.05 && n(&first["support"]["shareOfClip"]) < 0.8, "{first}");
     let right = 9.81 * 0.4 * 0.4 / 8.0 / s;
-    let words = first["next"].as_str().unwrap();
-    let times: f64 = words.split("departure-to-landing line scales by ").nth(1).unwrap().split(' ').next().unwrap().trim_end_matches('.').parse().unwrap();
-    println!("{times} for {}: {words}", right / 0.2);
+    let times=n(&air["riseTimes"]);
+    println!("{times} for {}",right/0.2);
     near(times, right / 0.2, 0.15 * times, "how much higher");
     assert!(n(&first["missing"]["way"][1]) > 0.3 * n(&first["weightN"]), "{first}");
     let v = balance(&dir, &hop(right), &["--clip", "act"]).unwrap();
     // Clear of the ground by the time a mean is taken over.
     assert!(v.get("missing").is_none() || n(&v["missing"]["timesItsWeight"]) < 0.15, "{v}");
-    assert!(!v["next"].as_str().unwrap_or("").contains("no support was measured") && n(&v["air"][0]["offMPerS2"]) < 1.0, "{v}");
+    assert!(v["support"]["status"]=="measured" && n(&v["air"][0]["offMPerS2"]) < 1.0, "{v}");
     // While it is up the ground gives nothing, so it gave more before and after.
     assert!(n(&carry(&v, "fore_L")["timesItsWeight"]) > 0.6, "{v}");
 }
@@ -197,7 +196,7 @@ fn what_is_held_carries_the_rest() {
     let r = bodies::swimmer("bal-held");
     let free = balance(&dir, &r, &["--clip", "cruise"]).unwrap();
     near(n(&free["heldUpBy"]["nothing"]), 1.0, 0.01, "water");
-    assert!(free["joints"] == json!([]) && free["next"].as_str().unwrap().contains("No ground or held support was measured"), "{free}");
+    assert!(free["joints"] == json!([]) && free["support"]["status"]=="noSupportMeasured", "{free}");
     let held = balance(&dir, &r, &["--clip", "cruise", "--held", "fin", "--out", dir.join("out").to_str().unwrap()]).unwrap();
     near(n(&held["heldUpBy"]["held"]), 1.0, 0.01, "fins");
     assert!(held.get("missing").is_none() && held.get("footing").is_none(), "{held}");
@@ -253,7 +252,7 @@ fn ground_for_a_moment_hides_nothing() {
     let air = v["air"].as_array().unwrap();
     assert_eq!(air.len(), 2, "{v}");
     for a in air { near(n(&a["offMPerS2"]), 9.81, 0.3, "it hangs in the air"); }
-    assert!(v["next"].as_str().unwrap().contains("no support was measured"), "{v}");
+    assert!(n(&v["support"]["shareOfClip"])>0.0 && v.get("next").is_none(),"{v}");
 }
 
 /// What rests on its elbow spares the hand: below the ground's push a joint carries only what hangs on it.

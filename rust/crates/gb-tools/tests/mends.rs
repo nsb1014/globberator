@@ -231,7 +231,7 @@ fn it_adds_to_what_is_there_and_leaves_what_is_protected() {
     if let Some(held) = held {
         let h = build(&held).at("press", 0, 1.0);
         assert!(s.moved(|q| len(sub(q, p)) < 0.025) > 0.01 && h.moved(|q| len(sub(q, p)) < 0.025) < 1e-4);
-    } else { assert!(v["next"].as_str().unwrap().len() > 40); }
+    } else { assert!(v["reason"].is_string() || v["because"].is_string() || v["worseAt"].is_object(),"{v}"); }
     // Half as much of every move is half the shape.
     let mut half = plain.clone();
     for (_, s) in half["shapes"].as_object_mut().unwrap() { for row in s["moves"]["at"].as_array_mut().unwrap() { for k in 3..6 { row[k] = json!(row[k].as_f64().unwrap() * 0.5); } } }
@@ -324,15 +324,15 @@ fn it_says_when_a_shape_is_not_the_answer() {
     let mut r = elbow();
     clip(&mut r, json!({"bone:fin_1_L.rotation": press(0.0, 0.0, 25.0)}));
     let (v, made) = mend("sound", &r, &["--clip", "press", "--bone", "fin_1_L"]);
-    assert!(made.is_none() && v["next"].as_str().unwrap().contains("sound"), "{v}");
+    assert!(made.is_none() && v["reason"]=="withinSolverTolerance", "{v}");
     let (v, made) = mend("apart", &r, &["--clip", "press", "--between", "fin_L,body"]);
-    assert!(made.is_none() && v["next"].as_str().unwrap().contains("don't go into each other"), "{v}");
+    assert!(made.is_none() && v["reason"]=="noOverlapAtSamples", "{v}");
     // Folded back right through the body: a shape would have to move the body out of the way.
     // The deliberately extreme Y turn is part of this negative geometry test.
     r["limbs"][0]["articulation"]["first"]=common::swing([1.,0.,0.],[0.,1.,0.],110.,[-60.,60.]);
     clip(&mut r, json!({"bone:fin_0_L.rotation": press(0.0, 110.0, 0.0)}));
     let (v, made) = mend("through", &r, &["--clip", "press", "--between", "fin_L,body"]);
-    assert!(made.is_none() && v["fits"] == false && v["next"].as_str().unwrap().contains("motion clear"), "{v}");
+    assert!(made.is_none() && v["fits"] == false && v["reason"]=="noCandidateWithinConstraints", "{v}");
     // Past the limit of the joint the clip is wrong, and it says that first.
     let mut r = elbow();
     // One explicit signed authority source per joint: the narrow local hinge below.
@@ -386,7 +386,7 @@ fn a_side_that_is_not_alike_gets_a_shape_of_its_own() {
     if let Some(two) = two {
         assert!(one["shapes"].as_object().unwrap().iter().all(|(k, s)| two["shapes"][k] == *s) && two["shapes"].as_object().unwrap().keys().any(|k| k.starts_with("mend_fin_1_R")));
         assert!(build(&two).at("press", 0, 1.0).moved(|p| len(sub(p, [j[0], j[1] - 0.05, j[2]])) < 0.04) < 1e-4);
-    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["next"].as_str().unwrap().contains("no acceptable shape was found"), "{v}"); }
+    } else { assert!(v["because"].is_string() || v["worseAt"].is_object() || v["reason"]=="noCandidateWithinConstraints", "{v}"); }
 }
 
 /// A shape that comes on with a bend would come on in every clip. Where that pushes skin into
@@ -431,7 +431,7 @@ fn it_sees_between_the_keys_and_over_the_ends_of_a_loop() {
     let was = hard.overlap("press", "fin_L", "body", 0, mid);
     assert!(was > 0.015, "{was}");
     let whole = mend("past", &r, &["--clip", "press", "--between", "fin_L,body"]).0;
-    assert!(!whole["next"].as_str().unwrap().contains("don't go into each other"), "{whole}");
+    assert!(whole["reason"]!="noOverlapAtSamples", "{whole}");
     let (v, made) = mend("past-span", &r, &["--clip", "press", "--between", "fin_L,body", "--from", "1.01", "--to", "1.02"]);
     let now = build(&made.unwrap()).overlap("press", "fin_L", "body", 0, mid);
     println!("{was} {now}");

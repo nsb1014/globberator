@@ -12,7 +12,7 @@ fn blank(name: &str) -> Value {
 fn build(v: Value) -> Vec<u8> {
     let a = build_asset(&Recipe::from_value(v).unwrap(), &BuildOptions {
         anim: false, dense: true, triangles: vec![6000], texture: 64, ao_rays: 2,
-        checks: gb_tools::checks::Plan::none(), ..Default::default()
+        ..Default::default()
     }).unwrap();
     assert_eq!(&a.glb[..4], b"glTF");
     a.glb

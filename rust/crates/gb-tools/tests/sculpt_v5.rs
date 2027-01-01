@@ -53,15 +53,31 @@ fn write(dir: &Path, name: &str, r: &Value) -> PathBuf {
     path
 }
 
-/// Build (or check) without clips; the GLB and report.
-fn built(dir: &Path, name: &str, r: &Value, extra: &[&str], check: bool) -> (PathBuf, Value, Value) {
-    let path = write(dir, name, r);
-    let out = dir.join(name);
-    let mut args = vec![if check { "check" } else { "build" }, path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--no-anim", "--lods", LODS];
-    args.extend_from_slice(extra);
-    if check {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
-    let v = if check {common::check_saved(&args).unwrap()} else {cli(&args).unwrap()};
-    (out.join("swimmer.glb"), read_json(&out.join("swimmer.report.json")), v)
+/// Generate without clips. The test can explicitly measure a sculpt without
+/// imposing that extra measurement on ordinary build. Raw test GLBs allow
+/// checking the exact geometry and authored measurements.
+fn built(dir: &Path, name: &str, r: &Value, extra: &[&str], measure_repair: bool) -> (PathBuf, Value, Value) {
+    write(dir,name,r);
+    let recipe=gb_core::Recipe::from_value(r.clone()).unwrap();
+    let mut argv=vec!["--no-anim".to_owned(),"--lods".to_owned(),LODS.to_owned()];
+    argv.extend(extra.iter().map(|s|s.to_string()));
+    let opts=gb_tools::cmd::build_options(&gb_tools::cmd::Args::parse(&argv)).unwrap();
+    let built=gb_tools::build_asset(&recipe,&opts).unwrap();
+    let mut report=built.report.clone();
+    assert_eq!(report["validation"]["errors"],0);
+    if measure_repair && !report["sculpt"]["repair"].is_object() {
+        let original=gb_rig::assemble(&recipe,&gb_rig::AssembleOptions{
+            voxel:opts.voxel,smoothing:opts.smoothing,sculpt:opts.sculpt,..Default::default()
+        }).unwrap();
+        let repair=gb_tools::sculpt::repair(&recipe,&original,opts.voxel,opts.smoothing).unwrap().unwrap();
+        gb_tools::sculpt::annotate_connections(&mut report["connections"],&repair);
+        report["sculpt"]["repair"]=repair;
+    }
+    let out=dir.join(name);
+    std::fs::create_dir_all(&out).unwrap();
+    let glb=out.join("swimmer.glb");
+    std::fs::write(&glb,&built.glb).unwrap();
+    (glb,report,built.report)
 }
 
 /// LOD0 in rest space: positions without the ground shift, regions, triangles.
@@ -128,13 +144,11 @@ fn repair_regions(report: &Value) -> BTreeMap<String, BTreeSet<String>> {
 fn ridge_groove_and_smooth_stay_in_their_masks_with_the_web_protected() {
     let tmp = scratch("v5-sculpt-protect");
     let (base_glb, base_report, _) = built(&tmp, "base", &slice_swimmer(), &[], false);
-    let (glb, report, check) = built(&tmp, "sculpted", &sculpted(true), &[], true);
-    assert_eq!(check["pass"], true, "{}", check["gates"]);
-    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").expect("a sculpt gate");
-    assert_eq!(gate["pass"], true);
+    let (glb, report, contract)=built(&tmp,"sculpted",&sculpted(true),&[],true);
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     let repair = &report["sculpt"]["repair"];
     assert_eq!(repair["faults"], json!([]));
-    assert_eq!(repair["warnings"], json!([]));
+    assert_eq!(repair["noEffectOps"], json!([]));
     // The skeleton is the unsculpted build's: every joint, centred pivots included.
     let (wa, wb) = (glb_world_at(&base_glb, None, 0.0), glb_world_at(&glb, None, 0.0));
     assert_eq!(wa.keys().collect::<Vec<_>>(), wb.keys().collect::<Vec<_>>());
@@ -351,8 +365,9 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     let tmp = scratch("v5-sculpt-seam");
     let mut r = slice_swimmer();
     r["sculpt"] = json!({"ops": [{"id": "pinch", "op": "deflate", "mask": {"sphere": [0.37, 0.45, -0.13]}, "radius": 0.035, "falloff": 0.01, "strength": 0.05}]});
-    let (_, report, check) = built(&tmp, "pinched", &r, &[], true);
-    assert_eq!(check["pass"], false);
+    let (_, report, contract)=built(&tmp,"pinched",&r,&[],true);
+    let violations=contract["authoredContracts"]["violations"].as_array().unwrap();
+    assert!(violations.iter().any(|v|v["code"]=="connection.declared" && v.to_string().contains("barbel_b")),"{violations:?}");
     // The weld: barbel_b's surface is cut off from the body on every LOD,
     // and the fault names the op that moved it.
     let conn = report["connections"]["connections"].as_array().unwrap().iter().find(|c| c["name"] == "barbel_b").unwrap();
@@ -368,37 +383,51 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     // The bounds hold the cut.
     let b = &own["bounds"];
     assert!((0..3).all(|k| b["min"][k].as_f64().unwrap() <= [0.37, 0.45, -0.13][k] + 0.01 && b["max"][k].as_f64().unwrap() >= [0.37, 0.45, -0.13][k] - 0.01), "{b}");
-    // The sculpt gate: the clay gained a piece, attributed with a smaller edit.
-    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
-    assert_eq!(gate["pass"], false);
-    let topo = gate["detail"]["faults"].as_array().unwrap().iter().find(|f| f["code"] == "sculpt.topologyChanged").expect("topology fault");
+    // The explicitly requested sculpt measurement attributes the additional
+    // component to the operation; the authored weld is a separate requirement.
+    let topo=report["sculpt"]["repair"]["faults"].as_array().unwrap().iter().find(|f|f["code"]=="sculpt.topologyChanged").expect("topology observation");
     assert_eq!((&topo["op"], &topo["path"], &topo["pieces"]), (&json!("pinch"), &json!("/sculpt/ops/0"), &json!([7, 8])), "{topo}");
-    assert_eq!(topo["suggest"], json!({"op": "sculptSet", "id": "pinch", "field": "strength", "value": 0.025, "path": "/sculpt/ops/0/strength"}));
-    let failed: Vec<&str> = check["gates"].as_array().unwrap().iter().filter(|g| g["pass"] != true).map(|g| g["gate"].as_str().unwrap()).collect();
-    eprintln!("evidence: pinch at barbel_b's root fails {failed:?}: {} on LOD0-2 ({} loose vertices on LOD0) naming pinch, moved bounds {}; sculpt fault {} pieces {} with suggestion {}",
-        faults[0]["code"], faults[0]["value"], b, topo["code"], topo["pieces"], topo["suggest"]);
+    assert!(topo.get("suggest").is_none());
+    assert!(!violations.iter().any(|v|v.to_string().contains("sculpt.topologyChanged")), "topology observations do not themselves block publication");
+    eprintln!("evidence: pinch at barbel_b's root violates its declared weld: {} on LOD0-2 ({} loose vertices on LOD0) naming pinch, moved bounds {}; sculpt observation {} pieces {}",
+        faults[0]["code"], faults[0]["value"], b, topo["code"], topo["pieces"]);
     // A gentler pinch keeps the weld.
     let pinched = r.clone();
     r["sculpt"]["ops"][0]["strength"] = json!(0.01);
-    let (_, _, gentle) = built(&tmp, "gentle", &r, &[], true);
-    assert_eq!(gentle["pass"], true, "{}", gentle["gates"]);
+    let (_, gentle_report, gentle)=built(&tmp,"gentle",&r,&[],true);
+    assert!(gentle["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
+    assert_eq!(gentle_report["sculpt"]["repair"]["faults"],json!([]));
 
-    // Kept, the failing stack is never finished, and the version before it goes back.
-    let live = write(&tmp, "live", &slice_swimmer());
-    let s = live.to_str().unwrap();
-    let keep = |r: &Value| { write(&tmp, "live", r); cli(&["keep", s, "--wait", "--check","clips,ground,pieces,overlap,stretch,bend","--no-anim", "--lods", "8000", "--project", tmp.to_str().unwrap()]).unwrap() };
-    let start = keep(&slice_swimmer());
-    assert_eq!(start["finished"], true, "{start}");
-    let text = std::fs::read(&live).unwrap();
-    let bad = keep(&pinched);
-    assert_eq!((&bad["check"], &bad["finished"]), (&json!("failed"), &json!(true)));
-    let failed = bad["failures"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
-    assert!(failed.to_string().contains("sculpt.topologyChanged"), "{failed}");
-    let accepted=cli(&["kept", s, "--deliver", tmp.join("out").to_str().unwrap(),"--no-video"]).unwrap();
-    assert_eq!(accepted["check"],"failed");
-    cli(&["kept", s, "--id", "0001", "--restore"]).unwrap();
-    assert!(std::fs::read(&live).unwrap() == text, "its own bytes come back");
-    assert_eq!(keep(&r)["finished"], true);
+    // The missed weld is measured on the saved export, not a gate on
+    // publishing. Either version remains available until explicitly rejected.
+    let live=write(&tmp,"live",&slice_swimmer());
+    let s=live.to_str().unwrap();
+    let project=tmp.to_str().unwrap();
+    let keep=|r:&Value| {write(&tmp,"live",r);cli(&["keep",s,"--no-anim","--lods","8000","--project",project])};
+    let start=keep(&slice_swimmer()).unwrap();
+    assert_eq!(start["artifactReady"],true,"{start}");
+    let text=std::fs::read(&live).unwrap();
+    let previous_bytes=std::fs::read(start["files"]["glb"].as_str().unwrap()).unwrap();
+    let bad=keep(&pinched).unwrap();
+    assert_eq!(bad["artifactStatus"],"ready","{bad}");
+    assert_eq!(bad["artifactReady"],true,"{bad}");
+    let observed=read_json(Path::new(bad["files"]["report"].as_str().unwrap()));
+    assert!(observed["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|v|v["code"]=="connection.declared"&&v.to_string().contains("barbel_b")));
+    let out=tmp.join("out");
+    let delivered=cli(&["kept",s,"--id","0002","--deliver",out.to_str().unwrap(),"--no-video"]).unwrap();
+    assert_eq!(std::fs::read(delivered["files"]["glb"].as_str().unwrap()).unwrap(),
+        std::fs::read(bad["files"]["glb"].as_str().unwrap()).unwrap());
+    cli(&["kept",s,"--id","0002","--reject"]).unwrap();
+    let denied=tmp.join("rejected");
+    assert!(cli(&["kept",s,"--id","0002","--deliver",denied.to_str().unwrap(),"--no-video"]).is_err());
+    assert!(!denied.exists());
+    let previous=cli(&["kept",s,"--id","0001"]).unwrap();
+    assert_eq!(previous["artifactReady"],true,"{previous}");
+    assert_eq!(std::fs::read(previous["files"]["glb"].as_str().unwrap()).unwrap(),previous_bytes);
+    cli(&["kept",s,"--id","0001","--restore"]).unwrap();
+    assert_eq!(std::fs::read(&live).unwrap(),text,"its own bytes come back");
+    assert_eq!(keep(&r).unwrap()["artifactReady"],true);
 }
 
 /// Pieces of one region's triangles on each LOD, welded by position (the
@@ -427,22 +456,22 @@ fn an_envelope_joins_a_group_into_one_continuous_surface() {
         "params": {"chain": [[0, 0, 0], [0, 0.1, 0]], "shapes": shapes}}));
     let (base_glb, _, _) = built(&tmp, "bumps", &r, &[], false);
     r["sculpt"] = json!({"ops": [{"id": "skin", "op": "envelope", "group": ["crest"], "strength": 0.018, "falloff": 0.016, "iterations": 2}]});
-    let (glb, report, check) = built(&tmp, "enveloped", &r, &[], true);
+    let (glb, report, contract) = built(&tmp, "enveloped", &r, &[], true);
     let before = region_pieces(&base_glb, "crest");
     let after = region_pieces(&glb, "crest");
     assert_eq!(before[..2], [3, 3], "the bumps start apart: {before:?}");
     // One continuous surface, and the region is listed on every LOD.
     assert_eq!(after, vec![1, 1, 1], "{after:?}");
-    assert_eq!(check["pass"], true, "{}", check["gates"]);
-    let repair = &report["sculpt"]["repair"];
-    assert_eq!(repair["pass"], true, "{repair}");
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
+    let repair=&report["sculpt"]["repair"];
+    assert_eq!(repair["faults"],json!([]),"{repair}");
     assert_eq!(repair["regions"].as_object().unwrap().keys().collect::<Vec<_>>(), ["body", "crest"]);
     // Every joint transform is kept.
     let (a, b) = (glb_world_at(&base_glb, None, 0.0), glb_world_at(&glb, None, 0.0));
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     let worst = a.iter().map(|(n, p)| len(sub(p.0, b[n].0)).max((0..3).map(|i| len(sub(p.1[i], b[n].1[i]))).fold(0.0, f64::max))).fold(0.0, f64::max);
     assert!(worst < 1e-9, "a joint moved by {worst:.2e}");
-    eprintln!("evidence: envelope round crest: crest pieces per LOD {before:?} -> {after:?}; {} joints unchanged (max {worst:.1e}); repair moved {} vertices, max {}, regions {:?}; check passes",
+    eprintln!("evidence: envelope round crest: crest pieces per LOD {before:?} -> {after:?}; {} joints unchanged (max {worst:.1e}); repair moved {} vertices, max {}, regions {:?}; declared requirements satisfied",
         a.len(), repair["movedVertices"], repair["maxDisplacement"], repair["regions"].as_object().unwrap().keys().collect::<Vec<_>>());
 }
 
@@ -480,9 +509,10 @@ fn sculpt_faults_fail_at_their_pointer() {
     // An op buried in the clay moves nothing: a warning, not a failure.
     let mut r = slice_swimmer();
     r["sculpt"] = json!({"ops": [{"id": "buried", "op": "inflate", "frame": {"station": "mid"}, "mask": {"sphere": [0, 0, 0]}, "radius": 0.02, "strength": 0.01}]});
-    let (_, _, check) = built(&tmp, "buried", &r, &[], true);
-    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "sculpt").unwrap();
-    assert_eq!(gate["pass"], true);
-    assert_eq!(gate["detail"]["warnings"][0]["code"], "sculpt.noEffect", "{gate}");
-    assert_eq!(gate["detail"]["warnings"][0]["path"], "/sculpt/ops/0");
+    let (_,report,contract)=built(&tmp,"buried",&r,&[],true);
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
+    let repair=&report["sculpt"]["repair"];
+    assert_eq!(repair["faults"],json!([]));
+    assert_eq!(repair["noEffectOps"][0]["code"],"sculpt.noEffect","{repair}");
+    assert_eq!(repair["noEffectOps"][0]["path"],"/sculpt/ops/0");
 }

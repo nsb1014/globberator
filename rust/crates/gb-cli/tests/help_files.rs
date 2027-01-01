@@ -23,7 +23,7 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
         ("motion fit constraints", "contactAnchors.<plantId>"),
         ("build results", "firmKeys"),
         ("motion swing results", "passThroughAsThin"),
-        ("check results", "uncomparedChecks"),
+        ("validate results", "requiredClipsReadable"),
         ("motion bvh-observations", "targetOriginM"),
         ("motion c3d-observations", "targetOriginM"),
         ("motion glb-observations", "sourceTimes"),

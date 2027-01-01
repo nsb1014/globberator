@@ -268,39 +268,6 @@ pub fn buried(asset: &Asset, v: &View, clips: &[Clip]) -> Vec<String> {
     left.iter().map(|&g| asset.regions[g as usize].clone()).collect()
 }
 
-/// Seal exactly the input geometry and motions used for attachment review.
-/// The kept report and GLB are already protected by their artifact hashes.
-/// An explicit later pieces check can reconstruct the original LOD inputs
-/// without baking or exporting; refuse a mismatch rather than measure a
-/// different version under the saved artifact's name.
-pub(crate) fn inputs_key(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip]) -> String {
-    use sha2::{Digest, Sha256};
-    let shape = crate::checks::shape_key(asset, recipe);
-    let mut h = Sha256::new();
-    h.update(shape.as_bytes());
-    for c in clips { h.update(crate::checks::clip_key(&shape, c).as_bytes()); }
-    for v in views {
-        h.update((v.name.len() as u64).to_le_bytes());
-        h.update(v.name.as_bytes());
-        for n in [v.positions.len(), v.indices.len(), v.skin_index.len(), v.skin_weight.len(), v.region.len()] {
-            h.update((n as u64).to_le_bytes());
-        }
-        for x in v.positions { h.update(x.to_le_bytes()); }
-        for x in v.indices { h.update(x.to_le_bytes()); }
-        for x in v.skin_index { h.update(x.to_le_bytes()); }
-        for x in v.skin_weight { h.update(x.to_le_bytes()); }
-        for x in &v.region { h.update(x.to_le_bytes()); }
-        match v.source {
-            None => h.update([0]),
-            Some(source) => {
-                h.update([1]);
-                h.update((source.len() as u64).to_le_bytes());
-                for x in source { h.update(x.to_le_bytes()); }
-            }
-        }
-    }
-    format!("{:x}", h.finalize())
-}
 
 /// How far a gripping limb's skin is from the skin of the bone it holds, when
 /// the grip is first firm: 0 where they cross. `None` when the held bone has no
@@ -405,8 +372,8 @@ pub fn report(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], me
     report_scope(asset, recipe, views, clips, membranes, tolerance, true)
 }
 
-/// On a normal build only authored connections are needed. Implied
-/// attachments (including sliding pieces) are observations for the pieces check.
+/// Normal publication measures only authored connections. Implied
+/// attachment observations are available for an explicitly selected review.
 pub(crate) fn report_scope(asset: &Asset, recipe: &Recipe, views: &[View], clips: &[Clip], membranes: &Value, tolerance: f64, include_implied: bool) -> Value {
     let all = plan(asset, recipe);
     let implied_count = all.iter().filter(|c| !c.spec.declared).count();
@@ -612,7 +579,7 @@ pub(crate) fn report_scope(asset: &Asset, recipe: &Recipe, views: &[View], clips
         if let Some(g) = c.spec.gap { row["gap"] = json!(g); }
         rows.push(row);
     }
-    // A membrane's connection is its rails: the membranes report checks them.
+    // A membrane's connection is its rails; the report records their offsets.
     for m in membranes.as_array().into_iter().flatten() {
         let mut faults: Vec<Value> = m["rest"]["faults"].as_array().cloned().unwrap_or_default();
         for (clip, c) in m["clips"].as_object().into_iter().flatten() {
@@ -625,14 +592,19 @@ pub(crate) fn report_scope(asset: &Asset, recipe: &Recipe, views: &[View], clips
             "targets": anchors, "maxRootGap": m["maxRootGap"], "faults": faults, "pass": m["pass"]}));
     }
     let failed: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == true).map(|c| c["name"].clone()).collect();
-    // The connections gate covers authored connect; the membranes gate covers rails.
+    // Track explicitly authored connect rows separately from membrane rails.
     let gated: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == true && c["membrane"] != true).map(|c| c["name"].clone()).collect();
     let warnings: Vec<Value> = rows.iter().filter(|c| c["pass"] == false && c["declared"] == false).map(|c| c["name"].clone()).collect();
     let implied_status = if implied_count == 0 { "not applicable" } else if include_implied { "measured" } else { "not run" };
-    json!({"connections": rows, "pass": failed.is_empty(), "failed": failed, "gated": gated,
+    let has_explicit = rows.iter().any(|c| c["declared"] == true && c["membrane"] != true);
+    let mut report = json!({"connections": rows, "failed": failed, "gated": gated,
         "implied": if implied_status == "not run" { Value::Null } else { json!(warnings) },
         "coverage": {"declared": {"status": if declared_count == 0 {"not applicable"} else {"measured"}, "count": declared_count},
-            "implied": {"status": implied_status, "count": implied_count}}})
+            "implied": {"status": implied_status, "count": implied_count}}});
+    // Only the explicit weld/overlap/clear declaration has a verdict. A
+    // collection of observed implied pieces is not an approval.
+    if has_explicit { report["pass"] = json!(gated.is_empty()); }
+    report
 }
 
 #[cfg(test)]

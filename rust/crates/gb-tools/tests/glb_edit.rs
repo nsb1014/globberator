@@ -233,7 +233,6 @@ fn preserve_first_edit_on_two_unlike_rigged_glbs() {
     let built = gb_tools::build_asset(&recipe, &gb_tools::BuildOptions {
         texture: 256,
         triangles: vec![4000, 1500],
-        checks: gb_tools::checks::Plan::none(),
         ..Default::default()
     }).unwrap();
     let src_b = dir.join("walker.glb");
@@ -289,9 +288,9 @@ fn preserve_first_edit_on_two_unlike_rigged_glbs() {
         ]);
         assert_eq!(Glb::parse(&edited_bytes).unwrap().json, expected_json, "{label} unexpected JSON diff");
 
-        // Independent check passes and renders visibly change.
-        let chk = gb_tools::check_file::check(&edited_out, &[]).unwrap();
-        assert_eq!(chk["pass"], true, "{label} check failed: {chk}");
+        // Independent file integrity and renders visibly change.
+        let chk = gb_tools::validate::validate_file(&edited_out, &[]).unwrap();
+        assert_eq!(chk["valid"], true, "{label} invalid file: {chk}");
 
         let r_before = dir.join(format!("{label}_before"));
         let r_after = dir.join(format!("{label}_after"));

@@ -60,7 +60,7 @@ fn straight_bent_and_close_aligned_lofts_export_measured_width() {
     ] {
         let r = recipe(params(rings));
         let built = build_asset(&Recipe::from_value(r).unwrap(), &BuildOptions {
-            anim:false, dense:true, checks:gb_tools::checks::Plan::none(), ..Default::default()
+            anim:false, dense:true, ..Default::default()
         }).unwrap();
         let file = root.join(format!("{name}.glb"));
         std::fs::write(&file, built.glb).unwrap();

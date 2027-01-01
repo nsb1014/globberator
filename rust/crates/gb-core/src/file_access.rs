@@ -1,4 +1,4 @@
-//! File authority for a local MCP session (and its keep worker). No scope is
+//! File authority for a local MCP session. No scope is
 //! installed for the ordinary CLI. This is an application path guard, not an
 //! OS sandbox: it does not defend against concurrent changes to the filesystem.
 use std::{ffi::OsString, fs, io, path::{Component, Path, PathBuf}, sync::{Mutex, OnceLock}};
@@ -10,7 +10,6 @@ struct Scope {
 }
 static SCOPE: OnceLock<Scope> = OnceLock::new();
 const PROJECT_HINT: &str = "Set GLOBBERATOR_PROJECT to the absolute project folder (or launch globberator mcp --project DIR). Extra read-only folders can be configured at launch with --read-root DIR or GLOBBERATOR_READ_ROOTS.";
-const WORKER: &str = "GLOBBERATOR_INTERNAL_MCP_WORKER";
 
 fn invalid(message: impl Into<String>) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message.into()) }
 fn directory(path: &Path) -> io::Result<PathBuf> {
@@ -50,21 +49,6 @@ pub fn initialize_mcp(args: &[String]) -> io::Result<()> {
     };
     let read_roots = extra.iter().map(|p| directory(p).map_err(|e| invalid(format!("MCP read-only folder {}: {e}. {PROJECT_HINT}", p.display())))).collect::<io::Result<Vec<_>>>()?;
     install(project, read_roots)
-}
-
-/// The parent server passes the already-resolved policy to its own worker.
-/// The normal CLI never reads this internal value except on the worker route.
-pub fn worker_command(command: &mut std::process::Command) -> io::Result<()> {
-    if let Some(scope) = SCOPE.get() {
-        let encoded = serde_json::to_string(&(&scope.project, &scope.read_roots)).map_err(|e| invalid(e.to_string()))?;
-        command.env(WORKER, encoded);
-    } else { command.env_remove(WORKER); }
-    Ok(())
-}
-pub fn initialize_worker() -> io::Result<()> {
-    let Some(value) = std::env::var_os(WORKER) else { return Ok(()) };
-    let (project, reads): (Option<PathBuf>, Vec<PathBuf>) = serde_json::from_str(&value.to_string_lossy()).map_err(|e| invalid(e.to_string()))?;
-    install(project.as_deref().map(directory).transpose()?, reads.iter().map(|p| directory(p)).collect::<io::Result<_>>()?)
 }
 
 pub fn scoped() -> bool { SCOPE.get().is_some() }

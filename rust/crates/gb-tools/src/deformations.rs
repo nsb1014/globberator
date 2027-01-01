@@ -8,15 +8,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const EXPECTATION_FIELDS: [FieldFact; 3] = [
-    FieldFact::with_example("clips", "Array of exact clip names required in the export by the clips gate; does not create animation.", r#"["idle","walk"]"#),
+    FieldFact::with_example("clips", "Array of exact clip names required in the export; does not create animation.", r#"["idle","walk"]"#),
     FieldFact::new("views", "Legacy accepted metadata key; no runtime expectation measurement consumes it."),
-    FieldFact::with_example("deformations", "Array of scoped limits (one exact clip, bone, rest sphere and kind per row). Only measured matching events qualify; omitted clip or sampler is not tested. Overlapping rules use the lowest limit, then first equal rule; an unresolved shadowed peak is not a pass.", r#"[{"clip":"walk","bone":"fore_lower_L","region":{"center":[0,0.4,0],"radius":0.05},"kind":"compression","limit":0.2}]"#),
+    FieldFact::with_example("deformations", "Array of scoped limits (one exact clip, bone, rest sphere and kind per row). Only measured matching events qualify; omitted clip or sampler is not tested. Overlapping rules use the lowest limit, then first equal rule; an unresolved shadowed peak has no measured verdict.", r#"[{"clip":"walk","bone":"fore_lower_L","region":{"center":[0,0.4,0],"radius":0.05},"kind":"compression","limit":0.2}]"#),
 ];
 const RULE_FIELDS: [FieldFact; 5] = [
     FieldFact::with_example("clip", "Required exact declared/built clip name; nonempty, no wildcard *. An excluded clip has no measured outcome.", r#""walk""#),
     FieldFact::with_example("bone", "Required exact resolved bone name, matched to the sampled event.", r#""fore_lower_L""#),
     FieldFact::with_example("region", "Required sphere in assembled rest recipe units (not posed or metre-scaled export coordinates). Only sampled event's rest anchor inside sphere can match.", r#"{"center":[0,0.4,0],"radius":0.05}"#),
-    FieldFact::with_example("kind", "Required compression (maximum area loss), stretch (maximum principal stretch ratio), or fold (maximum separated ray depth). Compression/stretch use stretch check; fold uses overlap.", r#""compression""#),
+    FieldFact::with_example("kind", "Required compression (maximum area loss), stretch (maximum principal stretch ratio), or fold (maximum separated ray depth). A selected build measures only the declared kinds.", r#""compression""#),
     FieldFact::with_example("limit", "Required finite limit. Compression: maximum area loss in [0,1). Stretch: maximum principal stretch ratio >=1. Fold: maximum separated ray depth in metres >=0. Matching measured value <= limit passes; exceeding it is blocking.", "0.2"),
 ];
 const REGION_FIELDS: [FieldFact; 2] = [
@@ -113,13 +113,11 @@ impl Rules {
     /// diagnostic, no declaration has been sampled, even if a clip exists.
     pub(crate) fn unmeasured(recipe: &Recipe, names: &[String]) -> Value {
         let rows: Vec<_> = gb_core::json::arr(recipe.get("expectations"), "deformations").iter().enumerate().map(|(i,r)| {
-            let check = if r["kind"] == "fold" { "overlap" } else { "stretch" };
+            let sampler = if r["kind"] == "fold" { "separated ray depth" } else { "directional strain" };
             let clip = r["clip"].as_str().unwrap_or("");
             let built = names.iter().any(|n| n == clip);
-            let action = if built { format!("run {check}") } else { format!("build clip {clip} and run {check}") };
-            json!({"index":i,"clip":r["clip"],"bone":r["bone"],"kind":r["kind"],"limit":r["limit"],"check":check,
-                "samples":null,"status":"not tested","pass":null,"reason":if built {"required check has no result for this clip"} else {"clip not built"},
-                "look":format!("{} on {} in {clip}: not tested, {action}",r["kind"].as_str().unwrap_or(""),r["bone"].as_str().unwrap_or(""))})
+            json!({"index":i,"clip":r["clip"],"bone":r["bone"],"kind":r["kind"],"limit":r["limit"],"sampler":sampler,
+                "samples":null,"status":"not tested","pass":null,"reason":if built {"declared measurement absent from this export"} else {"clip not built"}})
         }).collect();
         json!({"pass":if rows.is_empty(){json!(true)}else{Value::Null},"events":[],"rules":rows})
     }
@@ -164,17 +162,13 @@ impl Rules {
             let pass = if verdict == Some(false) { Some(false) } else { count.and(verdict) };
             let status = match pass { Some(true) => "passed", Some(false) => "failed", None => "not tested" };
             let mut row = json!({"index":i,"clip":r.clip,"bone":r.bone,"kind":r.kind,"limit":r.limit,
-                "check":check,"samples":count,"sampleScope":"whole clip poses; matching qualifying events, not region coverage","status":status,"pass":pass});
+                "sampler":if r.kind=="fold" {"separated ray depth"} else {"directional strain"},"samples":count,"sampleScope":"whole clip poses; matching qualifying events, not region coverage","status":status,"pass":pass});
             if let Some(index) = evidence { row["evidenceEvent"] = json!(index); }
             if pass.is_none() {
                 let shadowed = count.is_some() && verdict.is_none();
                 row["reason"] = json!(if clip.is_none() { "clip not built" }
                     else if shadowed { "a higher-priority overlapping declaration may hide other peaks in this region" }
-                    else { "required check has no result for this clip" });
-                let action = if clip.is_none() { format!("build clip {} and run {check}", r.clip) }
-                    else if shadowed { format!("review the overlapping regions and their measured peaks with {check}") }
-                    else { format!("run {check}") };
-                row["look"] = json!(format!("{} on {} in {}: not tested, {action}", r.kind, r.bone, r.clip));
+                    else { "declared measurement absent for this clip" });
             }
             row
         }).collect();
@@ -185,6 +179,12 @@ impl Rules {
         }
         result["rules"] = json!(rows);
         result
+    }
+
+    pub fn is_empty(&self) -> bool { self.rules.is_empty() }
+
+    pub fn has_strain(&self, clip: &str) -> bool {
+        self.rules.iter().any(|r| r.clip==clip && matches!(r.kind.as_str(),"compression"|"stretch"))
     }
 
     pub fn has_fold(&self, clip: &str) -> bool {
@@ -329,9 +329,11 @@ mod tests {
             let mut flag =
                 json!({"kind":"collision","bone":"paw_L","depthOfHeight":0.1,"depth":depth});
             rules.mark(&mut flag, i, depth);
-            let flags = crate::gates::clipping_flags(&json!({"clips":{"tuck":{"events":[flag]}}}));
-            assert_eq!(flags[0]["severity"], level);
-            assert_eq!(summary(flags.iter())["pass"], level == "expected");
+            // Evaluate the explicitly declared limit, not the retired
+            // aggregate clipping classifier.
+            assert_eq!(flag["severity"], level);
+            assert_eq!(flag["declaration"]["measured"],depth);
+            assert_eq!(summary(std::iter::once(&flag))["pass"], level == "expected");
         }
     }
 }
@@ -339,8 +341,7 @@ mod tests {
 // BEGIN RESULT FACTS
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
-        "inspect" | "check" => &[
-            ("expected", "Finding within the declared deformation limit; retained as evidence, not a fault or unsampled-clear guarantee."),
+        "build" | "keep" => &[
             ("evidenceEvent", "Zero-based index into saved declared-deformation events array supporting a failure or unresolved overlapping rule."),
         ],
         _ => &[],

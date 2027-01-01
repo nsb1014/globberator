@@ -158,7 +158,7 @@ mod tests {
                     let words: Vec<_> = argv.iter().skip(1).map(String::as_str).collect();
                     crate::actions::help(&words).unwrap_or_else(|e| panic!("{name}: {command}: {e}"));
                 } else if argv[0] == "describe" && argv.get(1).is_some_and(|a| a == "--field") {
-                    assert!(crate::fields::known(&argv[2]).unwrap(), "{name}: {command}");
+                    assert!(crate::fields::canonical(&argv[2]).unwrap().is_some(), "{name}: {command}");
                 }
                 count += 1;
             }

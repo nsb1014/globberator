@@ -3,7 +3,7 @@
 mod bodies;
 use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
-use gb_tools::{gates, motion_audit::{self, Tolerance}};
+use gb_tools::{behavior, floor_measurements, support_measurements, validate, motion_audit::{self, Tolerance}};
 use serde_json::{json, Value};
 
 fn probe() -> Value {
@@ -99,8 +99,23 @@ fn seeded_slip(glb:&mut GlbAsset){
     }
 }
 
-fn checks(glb: &GlbAsset, names:&[&str]) -> Value {
-    gates::export_clip_gates(glb, &names.iter().map(|n|n.to_string()).collect::<Vec<_>>()).unwrap()
+fn measurements(glb:&GlbAsset,names:&[&str])->Value {
+    let mut clips=serde_json::Map::new();
+    for name in names {
+        let measured=support_measurements::measure(glb,None,Some(name)).unwrap();
+        clips.insert(name.to_string(),measured["clips"][name].clone());
+    }
+    Value::Object(clips)
+}
+fn limit(glb:&GlbAsset)->f64 {
+    let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+    0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6)
+}
+fn small_motion(rows:&Value,bound:f64)->bool {
+    rows.as_object().unwrap().values().all(|r|r["measured"]!=false && r["slide"].as_f64().is_none_or(|v|v<=bound)&&r["sink"].as_f64().is_some_and(|v|v<=bound))
+}
+fn floor_clear(glb:&GlbAsset)->bool {
+    floor_measurements::measure(glb,None).unwrap()["clips"].as_array().unwrap().iter().all(|r|r["grounded"]==false||r["thirdDepthM"].as_f64().unwrap()<=0.003)
 }
 
 #[test]
@@ -121,26 +136,24 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
     let rest = glb.joint_positions(None,0.).unwrap();
     let sole = rest.iter().find(|(n,_)|n=="socket_probe").unwrap().1;
     assert!((sole[0]-0.01).abs()<1e-6,"coordinate override changed: {sole:?}");
-    let clean=checks(&glb,&["control","gesture","slip"]);
-    assert_eq!(clean["clips"]["slip"]["pass"],true,"{clean}");
+    let bound=limit(&glb);
+    let initial=measurements(&glb,&["control","gesture","slip"]);
+    assert!(small_motion(&initial["slip"],bound),"{initial}");
     seeded_slip(&mut glb);
-    let check = checks(&glb,&["control","gesture","slip"]);
-    assert_eq!(check["clips"]["control"]["pass"], true, "{check}");
-    assert_eq!(check["clips"]["gesture"]["pass"], true, "{check}");
-    let failures = check["clips"]["slip"]["failures"].as_array().unwrap();
-    assert_eq!(failures.len(),1,"{check}");
-    assert_eq!(failures[0]["foot"],"probe");
-    assert_eq!(failures[0]["gate"],"planted feet neither slide nor sink");
-    assert!(failures[0]["detail"]["slide"].as_f64().unwrap()>0.10,"{failures:?}");
+    let measured=measurements(&glb,&["control","gesture","slip"]);
+    assert!(small_motion(&measured["control"],bound) && small_motion(&measured["gesture"],bound),"{measured}");
+    let moved:Vec<_>=measured["slip"].as_object().unwrap().iter().filter(|(_,r)|
+        r["slide"].as_f64().is_some_and(|v|v>bound)||r["sink"].as_f64().is_some_and(|v|v>bound)).collect();
+    assert_eq!(moved.len(),1,"{measured}");
+    assert_eq!(moved[0].0,"probe");
+    assert!(moved[0].1["slide"].as_f64().unwrap()>0.10,"{moved:?}");
     // The actual exported geometry was deliberately not moved into the floor.
-    let full = gates::check(&bytes_with(&glb.glb.json,&glb.glb.bin),&r,&built.report["validation"],None).unwrap();
-    let ground = &full["gates"][2]["detail"];
-    assert_eq!(ground["wholeMeshGround"]["pass"],true,"{ground}");
-    assert!(ground["clips"]["gesture"].get("hand_L").is_none());
+    assert!(floor_clear(&glb));
+    assert!(measured["gesture"].get("hand_L").is_none());
 
     let audit = motion_audit::audit(&glb,None,None,&Tolerance::default()).unwrap();
     assert!(audit.get("unmeasuredSupportClips").is_none(),"{audit}");
-    assert_eq!(audit["clean"],false,"{audit}");
+    assert!(audit.get("clean").is_none(),"{audit}");
     for clip in audit["clips"].as_array().unwrap() {
         let supports = clip["supports"].as_object().unwrap();
         assert_eq!(supports.len(),5,"{clip}");
@@ -150,9 +163,9 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
     // External files may not carry our metadata. A heel/toe pair still
     // identifies the central support, but the unrelated hand remains unknown.
     glb.glb.json["scenes"][0]["extras"]["globberator"].as_object_mut().unwrap().remove("groundSupports");
-    let check = checks(&glb,&["gesture","slip"]);
-    assert_eq!(check["clips"]["gesture"]["pass"],true,"{check}");
-    assert_eq!(check["clips"]["slip"]["pass"],false,"{check}");
+    let measured=measurements(&glb,&["gesture","slip"]);
+    assert!(small_motion(&measured["gesture"],bound),"{measured}");
+    assert!(measured["slip"]["probe"]["slide"].as_f64().unwrap()>bound,"{measured}");
     // Model an external clip that explicitly declares a central footfall,
     // and an event-only foot (no heel/toe markers). Non-footfall and invalid
     // phase events must not turn hand sockets into feet.
@@ -192,8 +205,7 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
     let built = gb_tools::build_asset(&r, &gb_tools::BuildOptions { triangles:vec![3000],texture:64,ao_rays:1,..Default::default() }).unwrap();
     let mut original = GlbAsset::load(&built.glb).unwrap();
     seeded_slip(&mut original);
-    let baseline = gates::check(&built.glb,&r,&built.report["validation"],None).unwrap();
-    let names = baseline["gates"].as_array().unwrap().iter().map(|g|g["gate"].clone()).collect::<Vec<_>>();
+    assert!(validate::socket_findings(&GlbAsset::load(&built.glb).unwrap()).is_empty());
     let bytes_with = |json: &Value| {
         let mut js=serde_json::to_vec(json).unwrap();
         while js.len()%4!=0 {js.push(b' ');}
@@ -216,24 +228,23 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         slip["extras"]["globberator"]["events"]=json!([{"foot":"probe","phase":0.0,"time":0.0,"type":"footdown"}]);
         let bytes=bytes_with(&js);
         let glb=GlbAsset::load(&bytes).unwrap();
-        let checked=gates::check(&bytes,&r,&built.report["validation"],None).unwrap();
-        assert_eq!(checked["pass"],false);
-        assert_eq!(checked["gates"].as_array().unwrap().iter().map(|g|g["gate"].clone()).collect::<Vec<_>>(), names);
-        let findings=checked["gates"][0]["detail"]["findings"].as_array().unwrap();
+        let findings=validate::socket_findings(&glb);
         assert!(findings.iter().any(|f|f["code"]=="export.missingSocket" && f["bone"]==marker),"{findings:?}");
-        let ground=&checked["gates"][2]["detail"];
+        let ground=support_measurements::measure(&glb,Some(&r),None).unwrap();
         let row=&ground["clips"]["slip"]["fore_L"];
         assert_eq!(row["measured"],false,"{row}");
         assert_eq!(row["missingMarkers"],json!([marker]));
         for k in ["slide","sink","slideOfLeg","sinkOfLeg"] {assert!(row[k].is_null(),"{k}: {row}");}
-        assert_eq!(row["pass"],false);
-        assert_eq!(row["blocking"],true);
+        assert_eq!(row["groundSampled"],true);
+        assert!(row.get("pass").is_none()&&row.get("blocking").is_none());
         assert!(ground["clips"]["slip"]["probe"]["slide"].as_f64().unwrap()>0.10,"{ground}");
-        assert_eq!(ground["clips"]["control"]["hind_L"]["pass"],true);
-        assert_eq!(ground["wholeMeshGround"]["pass"],true);
+        let hind=&ground["clips"]["control"]["hind_L"];
+        assert!(hind["slide"].as_f64().is_none_or(|v|v<=limit(&glb))&&hind["sink"].as_f64().unwrap()<=limit(&glb),"{hind}");
+        assert!(floor_clear(&glb));
         assert!(ground["supportClassification"]["control"]["supports"].as_array().unwrap().iter().any(|v|v=="fore_L"));
         assert_eq!(ground["supportClassification"]["control"]["unmeasuredSupports"],json!([{"key":"fore_L","missingMarkers":[marker]}]));
-        let behavior=&checked["behavior"]["clips"]["control"]["ground"];
+        let report=behavior::report(&glb,&r).unwrap();
+        let behavior=&report["clips"]["control"]["ground"];
         let br=behavior["feet"].as_array().unwrap().iter().find(|f|f["foot"]=="fore_L").unwrap();
         assert_eq!(br["measured"],false,"{br}");
         assert!(br["peakHorizontalSlip"].is_null() && br["peakGroundPenetration"].is_null() && br["peakSwingClearance"].is_null());
@@ -241,12 +252,11 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         assert_eq!(behavior["status"], "partial");
         assert!(behavior["supportNote"].as_str().unwrap().contains("unmeasured"));
         assert!(behavior["feet"].as_array().unwrap().iter().any(|f|f["foot"]=="hind_L"&&f["peakGroundPenetration"].is_object()));
-        let file = gates::check_file(&bytes, GlbAsset::load(&bytes).unwrap(), &[], &built.report["validation"]).unwrap();
-        assert_eq!(file["pass"],false);
-        assert_eq!(file["gates"][2]["detail"]["clips"]["control"]["fore_L"]["measured"],false);
-        let clips=checks(&glb,&["control","slip"]);
-        assert_eq!(clips["clips"]["control"]["pass"],false);
-        assert!(clips["clips"]["slip"]["failures"].as_array().unwrap().iter().any(|f|f["foot"]=="probe"));
+        let file=support_measurements::measure(&glb,None,Some("control")).unwrap();
+        assert_eq!(file["clips"]["control"]["fore_L"]["measured"],false);
+        let clips=measurements(&glb,&["control","slip"]);
+        assert_eq!(clips["control"]["fore_L"]["measured"],false);
+        assert!(clips["slip"]["probe"]["slide"].as_f64().unwrap()>0.10);
         let audit=motion_audit::audit(&glb,None,Some(vec!["slip".into()]),&Tolerance::default()).unwrap();
         let supports=&audit["clips"][0]["supports"];
         assert_eq!(supports["fore_L"]["measured"],false,"{supports}");
@@ -259,20 +269,20 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         let anim=js["animations"].as_array_mut().unwrap().iter_mut().find(|a|a["name"]=="control").unwrap();
         anim["extras"]["globberator"]["grounded"]=json!(false);
         let air=GlbAsset::load(&bytes_with(&js)).unwrap();
-        let clips=checks(&air,&["control"]);
-        assert_eq!(clips["clips"]["control"]["pass"],false,"{clips}");
-        assert!(clips["clips"]["control"]["failures"].as_array().unwrap().iter().all(|f|f["class"]=="structural"),"{clips}");
-        assert!(clips["clips"]["control"]["failures"].as_array().unwrap().iter().any(|f|f["gate"]=="declared joint motion"),"{clips}");
-        assert_eq!(clips["clips"]["control"]["supportClassification"]["unmeasuredSupports"],json!([{"key":"fore_L","missingMarkers":[marker]}]));
-        assert!(clips["structure"].as_array().unwrap().iter().any(|f|f["code"]=="export.missingSocket" && f["bone"]==marker));
+        let support=support_measurements::measure(&air,None,Some("control")).unwrap();
+        assert_eq!(support["clips"]["control"]["grounded"],false);
+        assert_eq!(support["supportClassification"]["control"]["unmeasuredSupports"],json!([{"key":"fore_L","missingMarkers":[marker]}]));
+        let limits=behavior::declared_joint_motion(&air,None,Some(&["control".into()]));
+        assert_eq!(limits["blocking"],true,"{limits}");
+        assert!(validate::socket_findings(&air).iter().any(|f|f["code"]=="export.missingSocket"&&f["bone"]==marker));
     }
     // An extra (non-anchor) contact is still part of the named patch. Its
     // absence cannot silently turn the complete patch into two anchors.
     let mut extra=original.glb.json.clone();
     extra["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n["name"]=="contact_probe_outer").unwrap()["name"]=json!("damaged_outer");
     let bytes=bytes_with(&extra);let glb=GlbAsset::load(&bytes).unwrap();
-    let checked=gates::check(&bytes,&r,&built.report["validation"],None).unwrap();
-    let row=&checked["gates"][2]["detail"]["clips"]["control"]["probe"];
+    let checked=support_measurements::measure(&glb,Some(&r),Some("control")).unwrap();
+    let row=&checked["clips"]["control"]["probe"];
     assert_eq!(row["measured"],false);
     assert_eq!(row["missingMarkers"],json!(["contact_probe_outer"]));
     assert!(row["slide"].is_null() && row["sink"].is_null());
@@ -289,9 +299,9 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         }
     }
     let bytes=bytes_with(&none);let g=GlbAsset::load(&bytes).unwrap();
-    let checked=gates::check(&bytes,&r,&built.report["validation"],None).unwrap();
-    assert_eq!(checked["pass"],false);
-    assert_eq!(checked["behavior"]["clips"]["control"]["ground"]["status"],"unmeasured");
+    assert!(!validate::socket_findings(&g).is_empty());
+    let report=behavior::report(&g,&r).unwrap();
+    assert_eq!(report["clips"]["control"]["ground"]["status"],"unmeasured");
     let audit=motion_audit::audit(&g,None,Some(vec!["control".into()]),&Tolerance::default()).unwrap();
     assert!(audit["clips"][0]["speed"]["measured"].is_null() && audit["clips"][0]["stride"]["measured"].is_null());
     assert_eq!(audit["clips"][0]["supportClassification"]["unmeasuredSupports"].as_array().unwrap().len(),5);
@@ -302,7 +312,7 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
         js["scenes"][0]["extras"]["globberator"]["groundSupports"]=malformed;
         let bytes=bytes_with(&js);
         let g=GlbAsset::load(&bytes).unwrap();
-        assert!(gates::check(&bytes,&r,&built.report["validation"],None).unwrap_err().to_string().contains("groundSupports"));
+        assert!(support_measurements::measure(&g,Some(&r),None).unwrap_err().to_string().contains("groundSupports"));
         assert!(motion_audit::audit(&g,None,None,&Tolerance::default()).unwrap_err().to_string().contains("groundSupports"));
     }
 }

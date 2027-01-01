@@ -119,6 +119,24 @@ fn body_transfer(
         "drift": "removed: first-to-last travel (root motion or in-place gait)"}))
 }
 
+/// Selected body-transfer evidence from one exported clip, without an
+/// aggregate playback inspection or quality judgment.
+pub fn body_transfer_clip(
+    glb: &gb_render::GlbAsset,
+    recipe: &Recipe,
+    name: &str,
+    file: &Path,
+) -> Result<Value> {
+    let d=glb.animation_duration(name).ok_or_else(||anyhow::anyhow!("no clip {name:?}"))?;
+    let (lo,hi)=glb.scene(0,None,0.,false)?.bounds();
+    let meta=&glb.glb.json["scenes"][0]["extras"]["globberator"]["clips"][name];
+    let events=gb_core::json::arr(meta,"events");
+    let mut feet:Vec<_>=events.iter().filter_map(|e|e["foot"].as_str()).collect();
+    feet.sort();
+    feet.dedup();
+    body_transfer(glb,recipe,name,d,events,&feet,lo,hi,file)
+}
+
 pub fn inspect(
     recipe: &Recipe,
     path: &Path,

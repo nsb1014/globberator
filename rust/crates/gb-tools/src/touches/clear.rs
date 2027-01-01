@@ -283,8 +283,7 @@ fn superseded(report: &mut Value, was_there: bool, id: &str, given: &Value, out:
     if !was_there { return Ok(()); }
     report["changed"] = json!(true);
     report["removed"] = json!(id);
-    let why = format!("The correction {id} was worked out for an earlier clip, so what is said here is without it. {}", if out.is_some() { "The candidate leaves it out." } else { "Add --out DIR to save the recipe without it, or delete the row." });
-    report["next"] = json!(match report["next"].as_str() { Some(n) => format!("{why} {n}"), None => why });
+    report["superseded"]=json!({"id":id,"reason":"this measurement excludes the earlier correction","candidateSaved":out.is_some()});
     if let Some(dir) = out { save(dir, given, report)?; }
     Ok(())
 }
@@ -412,11 +411,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if (!named || report["changed"] != false || sides.iter().any(shares)) && report["cleared"] == true { report["cleared"] = Value::Null; }
             lists.entry("unmeasured").or_default().push(u.clone());
         }
-        for (key, next) in [("seatTooDeep", "Past the limit in the seat where one is mounted on the other. motion clear can't mend that. Bend the part less, mount it less deep, or allow more depth in motion.touches."),
-            ("apart", "They are meant to touch and are apart. motion clear only moves parts away. Use a hold or reach op to bring them together."),
-            ("alreadyWrong", "These weren't as motion.touches says before this either. Name them with --between to clear them."),
-            ("unmeasured", "Nobody can say if these are as they were meant. Look at them.")] {
-            if let Some(rows) = lists.remove(key) { report[key] = json!({"pairs": rows, "next": next}); }
+        for (key,reason) in [("seatTooDeep","declared seat depth exceeds limit; this solver does not reshape the mount"),
+            ("apart","declared contact is separated; the solver only moves apart"),
+            ("alreadyWrong","declared discrepancy was also present in the source"),
+            ("unmeasured","declared contact could not be measured")] {
+            if let Some(rows)=lists.remove(key){report[key]=json!({"pairs":rows,"reason":reason});}
         }
     };
     // Short of its room, by more than what is close enough.
@@ -424,7 +423,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let bad: Vec<(usize, usize)> = (0..times.len()).flat_map(|t| (0..own.len()).map(move |i| (t, i))).filter(|&(t, i)| short(i, times[t], &first[t][i]) > enough).collect();
     let most_short = bad.iter().map(|&(t, i)| short(i, times[t], &first[t][i])).fold(0.0, f64::max);
         let mut report = json!({"recipe": path.display().to_string(), "clip": a.clip, "id": id, "units": {"length": "m", "time": "s", "turn": "deg"}, "toleranceM": mm(enough)});
-    if !built_in.is_empty() { report["overlapAtRest"] = json!({"pairs": built_in, "next": "No clip can fix these for certain. Move one part of each in the recipe, or say how they should meet in motion.touches. To try to pose them apart, name them with --between."}); }
+    if !built_in.is_empty() { report["overlapAtRest"] = json!({"pairs": built_in, "reason":"overlap present in the source rest geometry; this solver changes selected poses, not their rest geometry"}); }
     if bad.is_empty() {
         report["changed"] = json!(false);
         report["cleared"] = json!(built_in.is_empty());
@@ -875,7 +874,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     for (hold, why) in &no_grip { let row = json!({"kept": format!("the hold {hold}"), "why": why}); if report["unmeasuredHolds"].is_null() { report["unmeasuredHolds"] = json!([]); } report["unmeasuredHolds"].as_array_mut().unwrap().push(row); }
     if !no_grip.is_empty() && report["cleared"] == true { report["cleared"] = Value::Null; }
     let names = |i: usize| [every[i].sides[0].name.clone(), every[i].sides[1].name.clone()];
-    if !folds.is_empty() { report["foldsDeeper"] = json!({"pairs": folds.iter().map(|f| json!({"between": names(f.pair), "time": r(f.t), "beforeM": mm(f.was), "afterM": mm(f.now)})).collect::<Vec<_>>(), "next": "The change bends these further, so their skin folds deeper beside their join. Look there. To bend them less, lower that joint's budget in --joints."}); }
+    if !folds.is_empty() { report["foldsDeeper"] = json!({"pairs": folds.iter().map(|f| json!({"between": names(f.pair), "time": r(f.t), "beforeM": mm(f.was), "afterM": mm(f.now)})).collect::<Vec<_>>(), "reason":"sampled fold depth beside the joint increased in the candidate"}); }
     if !others.is_empty() { report["madeWorse"] = json!(others.iter().map(|w| json!({"between": names(w.pair), "time": r(w.t), "wrong": w.what, "beforeM": mm(w.was), "afterM": mm(w.now)})).collect::<Vec<_>>()); }
     if !broken.is_empty() { report["broken"] = json!(broken.iter().map(|s| s.row(&mm)).collect::<Vec<_>>()); }
     // The limits are only told of when they are passed.
@@ -910,7 +909,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if (ends[0] && t < window.0 + 0.1) || (ends[1] && t > window.1 - 0.1) { blocks.push(if looped { "the poses where the change starts and ends".into() } else { "the clip's first and last pose, which --ends free lets change".to_string() }); }
         if case.joints.is_empty() { blocks.push("no joint between the two may turn".into()); }
         report["residual"] = json!({"between": [own[worst.1].0[0].name, own[worst.1].0[1].name], "time": r(t), "byM": mm(short(worst.1, t, &last[worst.0][worst.1])), "heldBackBy": blocks});
-        report["next"] = json!("It isn't clear. What it would take is under residual.heldBackBy. Change the pose or the timing in the clip, let more joints turn or turn further (--joints, --most), give it longer (--ease), change the shape or its skin, or say in motion.touches that they may press.");
+        report["reason"]=json!("residual selected separation objective; see residual.heldBackBy");
         if curves.is_empty()&&!trial_plants.is_empty(){
             // No nonzero change was retained. These are actual evaluated
             // violations on discarded trials, not inferred causal blockers
@@ -920,13 +919,12 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 "sourceVertex":v.vertex,"vertexSpace":"assembled clay","sourcePositionM":v.source.map(mm),"trialPositionM":v.candidate.map(mm),
                 "offM":mm(v.off),"mostM":mm(kept::STAYS*enough)
             })).collect::<Vec<_>>());
-            report["next"]=json!("No correction was retained. The measured discardedTrialPlantViolations show actual material points moved in attempted changes, not the cause of every residual. Review the source stance and shape, or change the authored motion or permitted joints.");
+            report["reason"]=json!("no correction retained; discardedTrialPlantViolations measures material points moved in evaluated trials, not every residual cause");
         }
     }
     if cleared && report["cleared"] == false && curves.len() > 0 && (!others.is_empty() || !broken.is_empty()) {
-        report["next"] = json!("The two are clear, but something that had to stay as it was didn't: see madeWorse and broken. The candidate is there to look at and edit. Let other joints turn (--joints), give it longer (--ease), or change the clip.");
+        report["reason"]=json!("selected separation attained but other authored or retained constraints changed; see madeWorse and broken");
     }
-    let cleared = report["cleared"] == true;
     if curves.is_empty() { superseded(&mut report, slot.is_some(), &id, &given, out)?; report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2)); return Ok(report); }
     report["correction"] = rows.last().unwrap().clone();
     if slot.is_some_and(|i| i + 1 < rows.len()) { report["order"] = json!(format!("{id} is now the last of motion.corrections, after what it was worked out on top of.")); }
@@ -941,9 +939,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let two = super::command(&next, None, &t, Some(&one), Some(&dir.join("after")))?;
         report["pictures"] = json!({"before": one["sheet"], "after": two["sheet"]});
         if a.video { report["videos"] = json!({"before": one["video"], "after": two["video"]}); }
-        if cleared { report["next"] = json!(format!("Look at both pictures, then draw the whole clip with try RECIPE {} --clip {} --compare. Keep the candidate if the motion still looks right.", dir.join("ops.json").display(), a.clip)); }
         write("clear.json", &report)?;
-    } else if cleared { report["next"] = json!("Add --out DIR to save this as a copy of the recipe with pictures of both, then look at the clip."); }
+    } else { report["candidateSaved"]=json!(false); }
     report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
     Ok(report)
 }

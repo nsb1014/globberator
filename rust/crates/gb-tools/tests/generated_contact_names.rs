@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 fn build(r: &Recipe) -> gb_tools::pipeline::BuildResult {
     gb_tools::build_asset(r, &gb_tools::BuildOptions {
-        anim: false, texture: 128, ao_rays: 1, triangles: vec![3000], checks: gb_tools::checks::Plan::none(), ..Default::default()
+        anim: false, texture: 128, ao_rays: 1, triangles: vec![3000], ..Default::default()
     }).unwrap()
 }
 

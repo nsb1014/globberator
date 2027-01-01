@@ -237,7 +237,7 @@ impl Copy {
         // The mean pace carries a walk's ground speed with it.
         let rate = (last - first) / duration;
         let mut notes = vec![];
-        self.retell(&mut clip.report, from, &keys, looped, rate, &mut notes);
+        self.retell(&mut clip.report, from, &keys, looped, rate);
         if source_scene_holds.is_some() {
             let report = clip.report.as_object_mut().unwrap();
             if let Some(rows) = report.get_mut("holds").and_then(Value::as_array_mut) {
@@ -261,7 +261,7 @@ impl Copy {
     }
 
     /// Bring the report's times over, and leave out what describes the source's own making.
-    fn retell(&self, report: &mut Value, from: &Clip, keys: &[(f64, f64)], looped: bool, rate: f64, notes: &mut Vec<Value>) {
+    fn retell(&self, report: &mut Value, from: &Clip, keys: &[(f64, f64)], looped: bool, rate: f64) {
         let (duration, lasts) = (keys[keys.len() - 1].0, from.duration);
         let r = report.as_object_mut().unwrap();
         // These were measured/solved for the source; the destination support
@@ -272,13 +272,6 @@ impl Copy {
         let speed = j::f(&from.report, "speed", 0.);
         if speed != 0. {
             report["speed"] = json!(speed * rate);
-            if let Pace::Curve(c) = &self.pace {
-                let paces: Vec<f64> = c.windows(2).map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0)).collect();
-                if paces.iter().any(|p| (p - rate).abs() > 0.05 * rate.abs().max(1e-9)) {
-                    notes.push(json!({"code": "motion.unevenPace", "severity": "warning",
-                        "next": "The body travels at one speed, so planted feet slide where this timing runs faster or slower than its mean. Use speed or length for an even pace."}));
-                }
-            }
         }
         report["duration"] = json!(duration);
         report["frames"] = json!(keys.len());
@@ -660,15 +653,15 @@ fn mirror(asset: &Asset, clip: &mut Clip, notes: &mut Vec<Value>) {
     // `skin:PART` names a part of the skin.
     let skin = |s: &str| s.strip_prefix("skin:").and_then(other).filter(|n| asset.regions.contains(n)).map(|n| format!("skin:{n}"));
     swap(&mut clip.report, &|s| skin(s).or_else(|| known(s)));
-    for (names, code, next) in [
-        (told, "motion.mirrorAmbiguous", "More than one joint could stand opposite these, so they keep their own motion, turned the other way. Name the pairs with _L and _R."),
-        (lost, "motion.mirrorNoPartner", "These have no partner on the other side, so their motion is left out. Author it on what the copy should move instead."),
-        (uneven, "motion.mirrorUneven", "These are not placed as a mirror image of their partners. They turn by the same angles, so contacts and grips may miss; look at the clip."),
+    for (names, code, reason) in [
+        (told, "motion.mirrorAmbiguous", "More than one joint matched; each retained its own mirrored rotation."),
+        (lost, "motion.mirrorNoPartner", "No opposite partner was identified; this motion was omitted."),
+        (uneven, "motion.mirrorUneven", "Rest joint placements are not mirrored; the same angle is applied to the corresponding joint."),
     ] {
         let mut names: Vec<String> = names;
         names.sort();
         names.dedup();
-        if !names.is_empty() { notes.push(json!({"code": code, "severity": "warning", "names": names, "next": next})); }
+        if !names.is_empty() { notes.push(json!({"code":code,"names":names,"reason":reason})); }
     }
 }
 

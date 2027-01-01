@@ -10,11 +10,11 @@ use serde_json::{json, Map, Value};
 
 /// What an action is for. Looking and measuring change nothing.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Start, Look, Measure, Edit, Repair, Check, Share }
+pub enum Kind { Start, Look, Measure, Edit, Repair, Share }
 impl Kind {
-    pub const ALL: [(Kind, &'static str, &'static str); 7] = [
+    pub const ALL: [(Kind, &'static str, &'static str); 6] = [
         (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure"), (Kind::Edit, "edit", "Edit"),
-        (Kind::Repair, "repair", "Repair or search"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
+        (Kind::Repair, "repair", "Repair or search"), (Kind::Share, "share", "Export and share")];
     pub fn name(self) -> &'static str { Self::ALL.iter().find(|k| k.0 == self).unwrap().1 }
 }
 
@@ -267,12 +267,10 @@ fn file_help(command: &str) -> Vec<(&'static str, String)> {
 type ResultFact = (&'static str, &'static str);
 type ResultReader = fn(&str) -> &'static [ResultFact];
 const RESULT_READERS: &[ResultReader] = &[
-    crate::check_file::result_facts,
     crate::pipeline::result_facts,
-    crate::inspect::result_facts,
+    crate::validate::result_facts,
     crate::deformations::result_facts,
     crate::keep::result_facts,
-    crate::delta::result_facts,
     crate::try_edit::result_facts,
     crate::connections::result_facts,
     gb_rig::mass::result_facts,
@@ -324,12 +322,11 @@ fn technical_help(command: &str) -> &'static str {
         "rig mass" => "Own and descendant mass are distinct; inertia order xx yy zz xy yz zx. Open surfaces are excluded, overlaps counted once. Material declarations affect mass estimates, not the build.",
         "motion clear" => "Candidate measurement uses sampled full clay, not continuous clearance. First/last pose preserved unless --ends free; ease may extend outside from/to. Input unchanged; null clearance is unmeasured, not success.",
         "motion mend" => "Named bone form uses follow shapes; between-parts mode uses a clip shape. Same id replaces its earlier shape. Measurements sample times/levels, not continuous clearance.",
-        "check" => "For a recipe, ordinary checks are clips,ground,pieces,overlap,stretch. Overlap and stretch need built clips. For --against, omit --only, use --only all alone, or name all five plus optional bend/rebuild.",
-        "kept" => "Same inputs reuse the saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
+        "kept" => "Same inputs reuse the saved export by identity. Restore copies exact recipe bytes; deliver copies exact saved files without rebuilding.",
         "preset derive" => "A user-authored reusable fragment, not a bundled preset: local-part, limb, clip or component. Project-local copies record provenance.",
         "preset apply" => "Copies into a self-contained recipe; matching --uid replaces. Explicit remapping uses exact IDs.",
         "preset update" => "Three-way comparison: own, offered and both; model wins conflicts. Placement is not offered.",
-        "preset sample" => "Component inputs specify target JSON pointers, units (recipe|ratio|deg|count), range and value. Samples low/middle/high; membrane and authored connections checked at all levels. Tested range is advisory.",
+        "preset sample" => "Component inputs specify target JSON pointers, units (recipe|ratio|deg|count), range and value. Samples low/middle/high; declared membrane and connection requirements are measured at every detail level. Tested range is advisory.",
         _ => "",
     }
 }
@@ -391,7 +388,35 @@ fn help_one(a: &Action) -> String {
 }
 
 /// What to say about a command or an action that isn't there.
+const RETIRED_CHECK: &str = "check has been removed. Use validate --glb FILE for file integrity, try or render --show stretch|overlap|floor|pieces for visual measures, motion touch for selected contacts, or motion audit for motion evidence.";
+const RETIRED_INSPECT: &str = "inspect has been removed. Use try or render --show stretch|overlap|floor|pieces for visual measures, or motion touch --between A,B --out DIR for a selected contact. Use video for playback.";
+const RETIRED_KIND: &str = "find --kind check has been removed. Use --kind measure or --kind look, or omit --kind.";
+
+fn retired_option(command: &str, name: &str) -> Option<&'static str> {
+    match (command,name) {
+        ("build"|"keep","check") => Some("--check has been removed. File integrity is automatic; use try or render --show, motion touch or motion audit for visual and motion evidence."),
+        ("keep"|"kept","wait") => Some("--wait has been removed. keep saves the export directly; kept reports the artifact identity and availability."),
+        ("kept","override") => Some("--override has been removed. kept delivers the exact saved artifact; no quality verdict is recorded."),
+        _ => None,
+    }
+}
+
+fn retired_mcp_options(action: &Action, args: &Value) -> Result<()> {
+    for name in ["check","wait","override"] {
+        if args.get(name).is_some_and(|v| !v.is_null()) {
+            if let Some(message) = retired_option(action.name,name) { bail!("{message}"); }
+        }
+    }
+    if action.name=="find" && args["kind"]=="check" { bail!("{RETIRED_KIND}"); }
+    Ok(())
+}
+
 fn unknown(words: &[&str]) -> String {
+    match words[0] {
+        "check" => return RETIRED_CHECK.to_owned(),
+        "inspect" => return RETIRED_INSPECT.to_owned(),
+        _ => {}
+    }
     let all = of(words[0]);
     if all.is_empty() {
         // A slip of the keys, or a word for what it does.
@@ -416,18 +441,15 @@ fn apart(a: &str, b: &str) -> usize {
     row[b.chars().count()]
 }
 
-/// For the engine itself, and not in the help. In particular, build's
-/// public --check is a switch, while keep's worker must be given a directory.
-const QUIET: [Arg; 3] = [
+/// For the engine itself, and not in the help.
+const QUIET: [Arg; 2] = [
     num("ao-rays", "N", "ambient occlusion samples"),
-    opt("check", "DIR", "kept version for its own worker"),
     // Read solely to emit the migration error, not allowed by quiet_arg.
     flag("root-motion", "removed automatic gait option"),
 ];
 fn quiet_arg(a: &Action, name: &str) -> Option<&'static Arg> {
     QUIET.iter().find(|x| name == x.name && match x.name {
-        "check" => a.name == "keep",
-        "ao-rays" => matches!(a.name, "build" | "check" | "keep"),
+        "ao-rays" => matches!(a.name, "build" | "keep"),
         _ => false,
     })
 }
@@ -476,6 +498,10 @@ pub(crate) fn known(argv: &[String]) -> Result<()> {
 pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the automatic gait generator; author /motion/clips/NAME/rootMotion (globberator describe --field motion.clips.rootMotion). Explicit rootMotion is always exported.";
 
 fn known_args(action: &Action, a: &Args) -> Result<()> {
+    for name in a.kv.keys().chain(&a.flags) {
+        if let Some(message) = retired_option(action.name,name) { bail!("{message}"); }
+    }
+    if action.name=="find" && a.get("kind")==Some("check") { bail!("{RETIRED_KIND}"); }
     if a.flag("root-motion") || a.get("root-motion").is_some() { bail!("{REMOVED_ROOT_MOTION}"); }
     if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| option_arg(action, o).is_none()) {
         let mut takes: Vec<&str> = action.args().filter(|x| !x.placed()).map(|x| x.name).collect();
@@ -522,8 +548,6 @@ fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
 }
 
 fn needs(action: &Action, taken: usize, a: &Args) -> Result<()> {
-    // How a kept version checks itself.
-    if action.name == "keep" && a.pos.is_empty() && a.kv.len()==1 && a.flags.is_empty() && a.all("check").len()==1 { return Ok(()); }
     let given = a.pos.len() + 1 - taken;
     let has = |name: &str| a.get(name).is_some() || a.flag(name);
     let mut which = "";
@@ -600,6 +624,7 @@ fn called(tool: &str, args: &Value) -> Result<&'static Action> {
 /// Refuse an MCP call that lacks what its action needs, by the names the tool gives them.
 pub fn complete(tool: &str, args: &Value) -> Result<()> {
     let a = called(tool, args)?;
+    retired_mcp_options(a,args)?;
     let there = |k: &str| k.split('|').any(|k| args.get(under(k)).is_some_and(|v| !v.is_null() && *v != json!(false)));
     let mut which = "";
     let mut missing: Vec<String> = a.args().filter(|x| x.needed && !there(x.name)).map(|x| under(x.name).replace('|', " or ")).collect();
@@ -611,6 +636,7 @@ pub fn complete(tool: &str, args: &Value) -> Result<()> {
 /// MCP arguments as a command line. What an action doesn't take, or only the user can ask for, is refused.
 pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     let a = called(tool, args)?;
+    retired_mcp_options(a,args)?;
     if !a.user_only.is_empty() { bail!("{} is not an MCP tool: {}", a.name, a.user_only); }
     let empty = Map::new();
     let given = args.as_object().unwrap_or(&empty);
@@ -771,7 +797,7 @@ mod tests {
 
     #[test]
     fn show_and_validate_arguments_are_precise_in_cli_and_mcp() {
-        for run in ["try r --show stretch", "try r edit.json --show overlap --between A,B",
+        for run in ["try r --show stretch", "try r edit.json --show overlap --between A,B", "try r --show overlap --between A,A",
             "render --glb g --out d --lod 2 --show pieces", "render r --out d --show floor --clip pose --time 0.25",
             "validate --glb g", "validate --glb g --clips idle,walk"] {
             accept(&argv(run)).unwrap_or_else(|e| panic!("{run}: {e}"));
@@ -787,7 +813,6 @@ mod tests {
             ("render r --out d --show floor --time 1", "--clip"),
             ("render r --out d --show stretch --clip pose --time -1", "--time"),
             ("try r --show overlap --between A", "--between"),
-            ("try r --show overlap --between A,A", "--between"),
             ("try r --show overlap --between A,,B", "--between"),
             ("try r --show pieces --between A,B", "--between"),
             ("try r --show floor --frames 2", "--frames"),
@@ -820,9 +845,43 @@ mod tests {
     }
 
     #[test]
+    fn retired_quality_routes_explain_migration_and_are_not_discoverable() {
+        for (run,words) in [
+            ("check --glb file", "validate --glb FILE"),
+            ("check recipe --only overlap", "--show"),
+            ("inspect recipe --out dir", "--show"),
+            ("build recipe --out dir --check", "--check has been removed"),
+            ("keep --check dir", "--check has been removed"),
+            ("keep recipe --wait", "--wait has been removed"),
+            ("kept recipe --override", "--override has been removed"),
+            ("kept recipe --wait", "--wait has been removed"),
+            ("find --kind check", "--kind measure"),
+        ] {
+            assert!(accept(&argv(run)).unwrap_err().to_string().contains(words), "{run}");
+        }
+        for (tool,args,words) in [
+            ("check", json!({"glb":"file"}), "validate --glb FILE"),
+            ("inspect", json!({"recipe":"r","out":"d"}), "--show"),
+            ("build", json!({"recipe":"r","out":"d","check":true}), "--check has been removed"),
+            ("keep", json!({"check":"d"}), "--check has been removed"),
+            ("kept", json!({"recipe":"r","wait":true}), "--wait has been removed"),
+            ("kept", json!({"recipe":"r","override":true}), "--override has been removed"),
+            ("find", json!({"kind":"check"}), "--kind measure"),
+        ] {
+            assert!(complete(tool,&args).and_then(|_|to_argv(tool,&args)).unwrap_err().to_string().contains(words), "{tool} {args}");
+        }
+        let listed=tools();
+        assert!(!listed.iter().any(|t| t["name"]=="check" || t["name"]=="inspect"));
+        for (tool, flags) in [("build",&["check"][..]), ("keep",&["check","wait"][..]), ("kept",&["wait","override"][..])] {
+            let properties=&listed.iter().find(|t|t["name"]==tool).unwrap()["inputSchema"]["properties"];
+            for flag in flags { assert!(properties.get(*flag).is_none()); }
+        }
+    }
+
+    #[test]
     fn retired_root_motion_is_only_recognized_for_its_migration_error() {
         for run in ["build r --out d --root-motion", "build r --out d --root-motion true",
-            "keep r --root-motion", "check r --root-motion"] {
+            "keep r --root-motion"] {
             assert_eq!(accept(&argv(run)).unwrap_err().to_string(), REMOVED_ROOT_MOTION, "{run}");
         }
         let (build, _) = action(&["build"]).unwrap();
@@ -884,7 +943,7 @@ mod tests {
                 let words = target.split_whitespace().skip(1).collect::<Vec<_>>();
                 assert!(help(&words).is_ok(), "{target}");
             } else {
-                assert!(crate::fields::known(target).unwrap(), "{target}");
+                assert!(crate::fields::canonical(target).unwrap().is_some(), "{target}");
             }
         }
     }
@@ -899,10 +958,10 @@ mod tests {
         }
         assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
         assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
-        let check = help(&["check"]).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-        for fact in ["clips,ground,pieces,overlap,stretch", "bend and rebuild by name", "help check results"] { assert!(check.contains(fact), "{fact}"); }
-        let results = help(&["check", "results"]).unwrap();
-        for fact in ["changes.uncomparedChecks", "changes.notCompared"] { assert!(results.contains(fact) && !check.contains(fact), "{fact}"); }
+        assert!(help(&["check"]).unwrap_err().to_string().contains("validate --glb FILE"));
+        assert!(help(&["inspect"]).unwrap_err().to_string().contains("--show"));
+        for fact in ["--glb FILE", "Structural", "required clips"] { assert!(help(&["validate"]).unwrap().contains(fact), "{fact}"); }
+        for action in ["try","render"] { assert!(help(&[action]).unwrap().contains("--show stretch|overlap|floor|pieces")); }
     }
 
     #[test]
@@ -950,35 +1009,18 @@ mod tests {
                 include_str!("../../../gb-rig/src/rings.rs"),
                 include_str!("../cmd.rs"),
                 include_str!("../connections.rs"),
+                include_str!("../deformations.rs"),
                 include_str!("../membranes.rs"),
                 include_str!("../pipeline.rs"),
                 include_str!("../reference.rs"),
             ],
-            "check" => &[
-                include_str!("../../../gb-game/src/contacts.rs"),
-                include_str!("../../../gb-rig/src/asset.rs"),
-                include_str!("../check_file.rs"),
-                include_str!("../cmd.rs"),
-                include_str!("../deformations.rs"),
-                include_str!("../delta.rs"),
-                include_str!("../gates.rs"),
-                include_str!("../pipeline.rs"),
-            ],
-            "inspect" => &[
-                include_str!("../deformations.rs"),
-                include_str!("../inspect.rs"),
-            ],
-            "keep" => &[
-                include_str!("../delta.rs"),
-                include_str!("../keep.rs"),
-            ],
-            "kept" => &[
-                include_str!("../delta.rs"),
-                include_str!("../keep.rs"),
-            ],
+            "keep" | "kept" => &[include_str!("../keep.rs"), include_str!("../deformations.rs")],
             "motion audit" => &[
                 include_str!("../motion_audit.rs"),
                 include_str!("../pipeline.rs"),
+            ],
+            "validate" => &[
+                include_str!("../validate.rs"),
             ],
             "motion balance" => &[
                 include_str!("../touches/balance.rs"),
@@ -1129,7 +1171,7 @@ mod tests {
         let call = |tool: &str, args: Value| complete(tool, &args).and_then(|_| to_argv(tool, &args)).unwrap_err().to_string();
         assert!(call("motion", json!({"action": "mend", "recipe": "r"})).contains("needs clip, bone or between. Name the joint that bends"));
         assert!(call("motion", json!({"action": "audit", "glb": "a.glb", "gap": 1})).contains("motion audit has no argument gap. It takes glb"));
-        assert!(call("kept", json!({"recipe": "r", "id": "1", "override": true})).contains("the user's decision"));
+        assert!(call("kept", json!({"recipe": "r", "id": "1", "override": true})).contains("--override has been removed"));
         assert!(call("try", json!({"recipe": "r", "watch": true})).contains("never returns"));
         assert!(call("motion", json!({"action": "samples", "glb": "a", "out": "b"})).contains("not an MCP tool"));
         assert_eq!(to_argv("surface", &json!({"recipe": "r", "x": 2.0, "y": -0.5, "z": 0})).unwrap(), ["surface", "r", "2", "-0.5", "0"]);
@@ -1158,7 +1200,6 @@ mod tests {
             ("build r --out d --voxel .01 --voxel", "--voxel"),
             ("build r --out d --voxel --voxel .01", "--voxel"),
             ("build r --out d --ao-rays", "--ao-rays"),
-            ("check r --ao-rays", "--ao-rays"),
             ("keep r --ao-rays", "--ao-rays"),
             ("keep --check", "--check"),
             ("build r --check kept --out d", "--check"),
@@ -1169,7 +1210,7 @@ mod tests {
             let e = accept(&argv(run)).unwrap_err().to_string();
             assert!(e.contains(setting), "{run}: {e}");
         }
-        for run in ["build true --out d --dense --check --ao-rays 1", "keep --check some-dir",
+        for run in ["build true --out d --dense --ao-rays 1", "keep r --ao-rays 1",
             "build false --out d --voxel 1e-2", "surface r -1.5 0 1e-4",
             "attach r shape --out n --theta -90", "video --glb file --out v.mp4 --seconds 0",
             "motion touch r --lod all --between a,b --between c,d"] {
@@ -1249,7 +1290,7 @@ mod tests {
     #[test]
     fn a_problem_leads_to_its_tool() {
         for (q, tool) in [("shoulder goes flat", "rig pose"), ("feet drift in stance", "motion audit"), ("flipper intersects body", "motion touch"), ("silhouette differs from the photo", "reference compare"), ("mesh tears", "motion deform"),
-            ("need to inspect a joint", "rig inspect"), ("recover a kept version", "kept"), ("the horn is buried in the head", "mount review"), ("loop pops at the seam", "inspect"), ("preview is too slow", "try"), ("too many triangles", "build"),
+            ("need to inspect a joint", "rig inspect"), ("recover a kept version", "kept"), ("the horn is buried in the head", "mount review"), ("loop pops at the seam", "video"), ("preview is too slow", "try"), ("too many triangles", "build"),
             ("make the belly jiggle", "loose"), ("fit landmarks from a photo", "rig fit"), ("see which clips it can play", "motion list"), ("list generators", "describe"), ("sculpt fur in blender", "globberator help build"), ("record an mp4", "video")] {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");

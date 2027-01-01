@@ -47,7 +47,7 @@ pub(crate) struct Supports {
     pub unresolved_events: Vec<String>,
 }
 
-pub(crate) const NO_FEET_NOTE: &str = "No feet are marked, so foot slide wasn't measured. For authored custom supports, declare the heel/toe points; see globberator describe --field skeleton.joints.contacts.";
+pub(crate) const NO_FEET_NOTE: &str = "No feet are marked, so foot slide wasn't measured.";
 
 impl Supports {
     /// Native files omit grounded:true; their full clip metadata and frozen
@@ -63,17 +63,6 @@ impl Supports {
     pub fn unmeasured(&self) -> Vec<Value> {
         self.feet.iter().filter(|f| !f.measured()).map(|f| json!({"key":f.key,"missingMarkers":f.missing_markers})).collect()
     }
-}
-
-/// Add one compact coverage line for all affected clips, without a new gate.
-pub(crate) fn foot_coverage(coverage: &str, gates: &Value) -> String {
-    let names: Vec<&str> = j::arr(gates, "gates").iter()
-        .find(|g| g["gate"] == "planted feet neither slide nor sink")
-        .and_then(|g| g["detail"]["supportClassification"].as_object())
-        .into_iter().flatten().filter(|(_, c)| c["status"] == "unmeasured")
-        .map(|(name, _)| name.as_str()).collect();
-    if names.is_empty() { coverage.to_owned() }
-    else { format!("{coverage} {NO_FEET_NOTE} (Clips: {}.)", names.join(", ")) }
 }
 
 pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) -> Result<Supports> {

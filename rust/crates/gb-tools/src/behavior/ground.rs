@@ -224,12 +224,11 @@ pub(super) fn report(
     let steps = frames.len() - 1;
     let dt = duration / steps as f64;
     if !(0..=steps).any(|i| j::on_ground(meta, i as f64 * dt)) {
-        return json!({"status":"inapplicable","reason":"the clip's ground times fall between these samples; see the ground gate"});
+        return json!({"status":"inapplicable","reason":"the clip's declared ground times fall between these samples"});
     }
     let ground = GroundFrame::new(meta);
     let mut supports = vec![Vec::new(); frames.len()];
     let mut rows = Vec::with_capacity(feet.len());
-    let mut findings = Vec::new();
     for foot in feet {
         let on = |i: usize| j::on_ground(meta, i as f64 * dt);
         let mut phase = phases(meta, &foot.key, steps);
@@ -312,28 +311,11 @@ pub(super) fn report(
         let penetration = record(penetration.0, penetration.1, penetration.2);
         let min_clearance = low_swing.map(|(v, i, k)| record(v, i, k));
         let peak_clearance = high_swing.map(|(v, i, k)| record(v, i, k));
-        for (code, sample, limit, view) in [
-            ("motion.stanceSlip", slip.as_ref(), 0.08, "three_quarter"),
-            ("motion.groundPenetration", Some(&penetration), 0.08, "side"),
-        ] {
-            if let Some(sample) = sample.filter(|s| j::f(s, "ofLegLength", 0.0) > limit) {
-                let mut finding = sample.clone();
-                finding["code"] = json!(code);
-                finding["class"] = json!("physical");
-                finding["blocking"] = json!(false);
-                finding["units"] = json!("m");
-                finding["reference"] = Value::Null;
-                finding["view"] = json!(view);
-                finding["foot"] = json!(foot.key);
-                finding["screenAtOfLegLength"] = json!(limit);
-                findings.push(finding);
-            }
-        }
         rows.push(json!({"foot":foot.key,"legLengthM":foot.length,"stanceSamples":stance_count,
             "schedule": if phase.iter().all(|s| matches!(s, Phase::Unknown)) {"unknown"}
                 else if j::arr(meta, "events").iter().any(|e| e["foot"] == foot.key) {"exported events"}
                 else {"stationary assumption"},
-            "markers":contacts.iter().map(|&k| &rest[k].name).collect::<Vec<_>>(),
+            "markers":contacts.iter().map(|&k| &rest[k].name).collect::<Vec<_>>(), "sole":rest[foot.sole].name,
             "peakHorizontalSlip":slip,"peakGroundPenetration":penetration,
             "minSwingClearance":min_clearance,"peakSwingClearance":peak_clearance}));
     }
@@ -407,12 +389,11 @@ pub(super) fn report(
             "meanLegLengthM":leg_length,"airborneOrUnknownSamples":empty,
             "touchdownWeighting":dynamic.then_some("exponential capture time"),
             "worstMargin":worst.map(|(m,i)|point_record(m,i,&rest[carrier].name,leg_length,dt,steps)),
-            "samples":samples,"reference":null,"blocking":false})
+            "samples":samples,"reference":null})
     });
     json!({"status":"measured","space":"travel-compensated ground plane","travelSource":ground.source(),
         "feet":rows,"support":support.unwrap_or_else(||json!({"status":"unavailable","reason":
-            if timed_support {"no mass center or carrier"} else {"no measured support timing; use motion balance for this action"}})),
-        "findings":findings})
+            if timed_support {"no mass center or carrier"} else {"no measured support timing"}}))})
 }
 
 #[cfg(test)]

@@ -328,6 +328,19 @@ fn source_groups(src: &Source, rest: &Scene, names: &[(usize, usize, String)])
     }
 }
 
+/// Exact one-based rest-welded face component IDs, shared by pieces review
+/// and overlap close-up masks. Groups preserve independently placed objects.
+pub(crate) fn rest_component_ids(src:&Source,rest:&Scene)->Result<Vec<Vec<usize>>> {
+    let names=scene_parts(src,rest)?;
+    let (groups,_)=source_groups(src,rest,&names)?;
+    component_ids_for_groups(rest,&groups)
+}
+pub(crate) fn component_ids_for_groups(rest:&Scene,groups:&[Vec<usize>])->Result<Vec<Vec<usize>>> {
+    let r=connected_pieces(rest,rest,groups)?;
+    Ok(r.values.into_iter().map(|row|row.into_iter().map(|v|
+        v.expect("connected pieces assigns every indexed face") as usize).collect()).collect())
+}
+
 pub(crate) fn pieces(src: &Source, rest: &Scene, posed: &Scene, _clip: Option<&str>,
     _t: f64, between: Option<(&str, &str)>) -> Result<Measurement> {
     ensure!(between.is_none(), "--between selects part pairs only for --show overlap");
@@ -366,6 +379,29 @@ pub(crate) fn pieces(src: &Source, rest: &Scene, posed: &Scene, _clip: Option<&s
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_near_strip_fixture_is_three_independent_components_in_either_order() {
+        // Former detached-distance grade treated near strips differently
+        // depending on whether a chain reached the body. Preserve the exact
+        // geometry and verify the factual connectivity, not the retired grade.
+        for strips in [
+            [[0.,1.,0.],[0.9,1.5,0.005],[1.4,2.,0.01]],
+            [[0.,1.,0.],[1.4,2.,0.01],[0.9,1.5,0.005]],
+            [[0.,1.,0.],[1.2,1.6,0.],[1.5,2.,0.005]]
+        ] {
+            let positions:Vec<f32>=strips.iter().enumerate().flat_map(|(i,&[a,b,y])|{
+                let z=if i==0{0.2}else{0.1};let m=(a+b)/2.;
+                if i==0{vec![a,y,-z,m,y,-z,b,y,-z,a,y,z,m,y,z,b,y,z]}
+                else{vec![a,y,-z,b,y,-z,a,y,z,b,y,z]}
+            }).collect();
+            let mut indices=vec![0,3,1,1,3,4,1,4,2,2,4,5];
+            for i in 1..strips.len() as u32{let k=6+4*(i-1);indices.extend([k,k+2,k+1,k+1,k+2,k+3]);}
+            let scene=Scene{meshes:vec![RenderMesh{positions,indices,..Default::default()}],joints:vec![]};
+            let r=connected_pieces(&scene,&scene,&[vec![0;8]]).unwrap();
+            assert_eq!(r.components.len(),3);
+            assert_eq!(r.values[0],vec![Some(1.),Some(1.),Some(1.),Some(1.),Some(2.),Some(2.),Some(3.),Some(3.)]);
+        }
+    }
     fn mesh(points: &[[f32; 3]], indices: &[u32]) -> RenderMesh {
         RenderMesh { positions: points.iter().flatten().copied().collect(),
             indices: indices.to_vec(), ..Default::default() }

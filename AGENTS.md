@@ -9,8 +9,7 @@ make the creative choices.
 ## What we build
 
 - **Tools, not answers.** No stock parts, preset gaits, or anything else that picks the
-  design or movement. Even as an option, agents settle for it. A tool may solve what the
-  author asked for, such as bending a leg to reach a foot path.
+  design or movement. Even as an option, agents settle for it. A tool may solve an explicitly authored constraint.
 - **For any creature and any agent.** Try a change on at least three different bodies.
   Don't tune it to one asset or AI model.
 - **Based on how it really works.** Look up the anatomy, compare a few methods before
@@ -20,16 +19,16 @@ make the creative choices.
   Minimize tool discovery, waits and retries, not creative refinement.
 - **No bigger than needed.** Improve or remove something before adding another.
 
-## Review and checks
+## Visual review and validity
 
-Quality checks run only when explicitly called. Keep essential structural validity errors.
-
-- Add a check only if the answer would change what an agent does, and no picture or
-  existing check already shows it.
-- Review in color from useful angles and during motion. Show local visual evidence
-  and exact affected regions when a diagnostic finds a problem.
-- A pass takes a line. A problem says what, where, how bad and what to change, worst first.
+- Review in color from useful angles and during motion.
+- Review tools display actual geometry, poses, measurements and their coverage. A
+  selected overlay shows the affected region and sample time; it has no overall
+  creative verdict. Ordinary previews do not scan for issues.
+- File integrity is enforced before export. Report unmet explicit author-declared
+  targets as measured evidence, so the author can inspect and refine the export.
 - Refuse only what the tool can't do, never over taste or quality.
+- Do not turn generic design preferences into a gate, warning or required workflow.
 
 ## Documentation
 
@@ -83,5 +82,5 @@ cargo test --locked --release --workspace                  # everything, slow
 
 Code is in `rust/crates`: `gb-core` (recipe format), `gb-parts` and `gb-clay` (shape),
 `gb-rig`, `gb-motion`, `gb-physics`, `gb-gltf` and `gb-game` (files), `gb-render`,
-`gb-tools` (commands and checks) and `gb-cli`. [Architecture](docs/architecture.md) says
+`gb-tools` (commands and review) and `gb-cli`. [Architecture](docs/architecture.md) says
 why it works this way. Python tests are listed in [tests](tests/README.md).

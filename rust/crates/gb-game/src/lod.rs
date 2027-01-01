@@ -245,6 +245,14 @@ pub fn cover_stats(cover: &[gb_rig::CoverPiece], indices: &[u32], source: Option
 }
 
 pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>, cover: &[gb_rig::CoverPiece]) -> Result<(Vec<Lod>, Atlas)> {
+    build_cover_lods_with_budget(dense, targets, resolution, padding, cover, true)
+}
+
+/// With an explicit target, body and complete pieces compete for a single
+/// triangle budget. Otherwise targets describe the body alone and a spatial
+/// prefix of the authored cover is added on top.
+pub fn build_cover_lods_with_budget(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>,
+    cover: &[gb_rig::CoverPiece], hard_limit: bool) -> Result<(Vec<Lod>, Atlas)> {
     validate_texture_size(resolution as usize)?;
     if let Some(p) = padding { validate_padding(resolution as usize, p)?; }
     let explicit = padding.is_some();
@@ -256,15 +264,29 @@ pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, paddi
         bail!("LOD triangle targets must be positive");
     }
     let covered = !cover.is_empty();
+    // Assembly already bounds all generated triangles; preserve that bound
+    // even when the default cover allowance sits on top of the body target.
+    if covered && dense.indices.len()/3 > gb_core::row::MAX_AUTHORED_MESH_TRIANGLES {
+        bail!("covered mesh exceeds the {} triangle resource limit",gb_core::row::MAX_AUTHORED_MESH_TRIANGLES);
+    }
+    if covered && cover.len() > gb_core::row::MAX_EXPANDED_INSTANCES {
+        bail!("cover exceeds the {} instance resource limit",gb_core::row::MAX_EXPANDED_INSTANCES);
+    }
     let host_end = cover.first().map_or(dense.indices.len(), |p| p.indices.start);
     let host_vertices = cover.first().map_or(usize::MAX, |p| p.vertices.start);
     let host_indices = &dense.indices[..host_end];
     let mut order = piece_order(cover);
     let body_budget = |total: usize, host: usize, available: &[usize]| {
-        if !covered { return total; }
+        if !covered || !hard_limit { return total; }
         let initial = host.min(total.saturating_mul(BODY_SHARE)/100).max(1).min(total);
         let (_, pieces) = select_pieces(cover, available, total-initial);
         total-pieces
+    };
+    let fraction_count = |target:usize| {
+        // Round to nearest whole piece; widen first so the multiplication
+        // cannot overflow, even for direct callers' usize targets.
+        let n=(cover.len() as u128)*(target.min(base_target) as u128);
+        ((n+(base_target as u128)/2)/(base_target as u128)) as usize
     };
     let ringed = !dense.rings.on.is_empty();
     let area: f64 = if !ringed { 0.0 } else { host_indices.chunks_exact(3).map(|t| {
@@ -276,7 +298,7 @@ pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, paddi
     let mut rings = kept(base_body);
     let mut lod0 = simplify_locked(host_indices, dense.positions, dense.normals, base_body,
         None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes, ringed.then(|| Kept::new(dense.rings, &rings, None)).as_ref());
-    if covered {
+    if covered && hard_limit {
         if lod0.len()/3>base_target { bail!("body cannot fit the requested LOD triangle budget {base_target}"); }
         let (mut selected, _) = select_pieces(cover, &order, base_target-lod0.len()/3);
         let before=selected.len();
@@ -293,6 +315,10 @@ pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, paddi
             }
         }
         order=selected;
+    }
+    // Default LOD0 always includes the complete authored coat. Explicit
+    // budgets retain only the selected whole pieces.
+    if covered {
         for &i in &order { lod0.extend_from_slice(&dense.indices[cover[i].indices.clone()]); }
     }
     let (base_idx, base_remap) = compact(&lod0);
@@ -348,7 +374,7 @@ pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, paddi
         let on = ringed.then(|| Kept::new(dense.rings, &rings, Some(&full.source)));
         let mut idx = simplify_locked(&host_full, &full.positions, &full.normals, body,
             Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes, on.as_ref());
-        if covered {
+        if covered && hard_limit {
             if idx.len()/3>t {bail!("body cannot fit the requested LOD triangle budget {t}");}
             let (mut selected, _) = select_pieces(cover,&order,t-idx.len()/3);
             let before=selected.len();
@@ -365,6 +391,16 @@ pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, paddi
                 }
             }
             order=selected;
+        } else if covered {
+            // Lower default levels retain the body share of the original
+            // piece count, never reintroducing a piece omitted earlier.
+            let count=fraction_count(t);
+            order.truncate(count);
+            // Only certainly disconnected pieces get omitted, with omission
+            // counted in the cover report; original anchor survival is irrelevant.
+            attached(cover,&mut order,dense,&full.positions,&idx);
+        }
+        if covered {
             for &i in &order {idx.extend_from_slice(&piece_full[i]);}
         }
         let (ci, remap) = compact(&idx);

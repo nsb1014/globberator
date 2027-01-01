@@ -106,7 +106,10 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     o.voxel = a.num("voxel")?;
     o.smoothing = a.num("smoothing")?.map(|v| gb_rig::asset::validate_smoothing(v, "--smoothing")).transpose()?;
     o.clips = a.list("clips");
-    if let Some(l) = a.list("lods") { o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?; }
+    if let Some(l) = a.list("lods") {
+        o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?;
+        o.lods_explicit = true;
+    }
     if let Some(t) = a.num("texture")? {
         need(t.is_finite() && t.fract()==0.0 && t >= 1.0 && t <= gb_game::lod::MAX_TEXTURE_SIZE as f64,
             &format!("--texture requested {t} px per side; limit is {} whole px per side (at least 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
@@ -698,9 +701,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let recipe = Recipe::load(Path::new(&a.pos[1]))?;
                 let preset = read_json(&a.pos[2])?;
                 need(preset["kind"] == "component", "preset sample takes a component preset")?;
-                let tris = a.list("lods").map(|l| l.iter().map(|t| t.parse::<usize>()).collect::<std::result::Result<Vec<_>, _>>()).transpose()?
-                    .unwrap_or_else(|| vec![20000, 8000, 3000]);
-                let (sampled, mut rows) = crate::components::sample(&recipe, &preset, a.get("uid"), &tris)?;
+                let tris = a.list("lods").map(|l| l.iter().map(|t| t.parse::<usize>()).collect::<std::result::Result<Vec<_>, _>>()).transpose()?;
+                let explicit = tris.is_some();
+                let tris = tris.unwrap_or_else(|| crate::pipeline::DEFAULT_LOD_TARGETS.to_vec());
+                let (sampled, mut rows) = crate::components::sample_with_budget(&recipe, &preset, a.get("uid"), &tris, explicit)?;
                 // Comparison renders: each sample that applies, in the same views,
                 // one folder per input value.
                 if let Some(dir) = a.get("renders") {

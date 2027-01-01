@@ -6,7 +6,7 @@ use serde_json::{json as j, Value};
 use std::{collections::{BTreeMap, HashMap}, ops::Range};
 
 const FIELDS: [FieldFact; 13] = [
-    FieldFact::new("params", "Required prims parameters; only plate and mesh with keep true. Prototype local origin is the attachment point; no own bones, chains, offsets or hinges."),
+    FieldFact::new("params", "Required prims parameters; only plate and mesh with keep true. Prototype local origin is the attachment point; no own bones, chains, offsets or hinges. Pitch tilts the prototype relative to the skin; with tangential flow and a +Y tip, negative pitch lifts it and positive pitch tilts it into the skin."),
     FieldFact::new("spacing", "Required finite approximate root spacing >=1e-6 in recipe units; samples weighted by host triangle area."),
     FieldFact::new("count", "Required maximum number of pieces, whole number 1..8192; aggregate instance and geometry resource limits apply."),
     FieldFact::new("on", "Region name or array, same region selection as material.on; absent or empty selects all host regions."),
@@ -30,7 +30,7 @@ pub fn field_groups() -> Vec<FieldGroup> {
 }
 const PARAM_FIELDS:[FieldFact;6]=[
     FieldFact::new("shapes","Nonempty array of plate or mesh with keep true; other shapes and shape bone/hinge/subtract/intersect are refused."),
-    FieldFact::new("pitch","Prototype local rotation in degrees."),FieldFact::new("yaw","Prototype local rotation in degrees."),
+    FieldFact::new("pitch","Prototype rotation around local X in degrees (default 0). For tangential flow, local +Z follows the outward surface normal: with yaw and roll zero, negative pitch rotates +Y toward +Z (away from skin) and positive pitch toward -Z (into skin). With no tangent, +Y follows the normal instead."),FieldFact::new("yaw","Prototype local rotation in degrees."),
     FieldFact::new("roll","Prototype local rotation in degrees."),FieldFact::new("tone","Prototype tone, inherited unless overridden by a shape."),
     FieldFact::new("tag","Optional generator tag."),
 ];

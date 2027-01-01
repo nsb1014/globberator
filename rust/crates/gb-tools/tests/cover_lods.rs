@@ -107,3 +107,42 @@ fn uncapped_spacing_density_stays_close_in_coarse_try_and_full_build() {
     println!("uncapped cover density: try {preview} build {count}");
     assert!(preview.abs_diff(count) <= (count/10).max(2),"coarse and full surface spacing count: {preview} vs {count}");
 }
+
+#[test]
+fn default_full_coat_and_explicit_default_numbers_are_distinct() {
+    let mut raw=sample(192);
+    // Enough authored triangles that the explicit numbers visibly select
+    // fewer pieces than the default full coat, on the same dense body.
+    raw["cover"]["sample"]["params"]["shapes"][0]["segments"]=json!([12,12]);
+    let dir=common::scratch("cover-default-vs-explicit-lods");
+    let path=dir.join("recipe.json");
+    common::write_json(&path,&raw);
+    let default_out=dir.join("default");
+    let explicit_out=dir.join("explicit");
+    let automatic=common::cli(&["build",path.to_str().unwrap(),"--out",default_out.to_str().unwrap(),
+        "--texture","1024","--ao-rays","1","--no-anim"]).unwrap();
+    let all=automatic["cover"]["pieces"].as_u64().unwrap();
+    let rows=automatic["cover"]["lods"].as_array().unwrap();
+    assert_eq!(rows.len(),3);
+    assert!(all>0);
+    assert_eq!(rows[0]["retainedPieces"],all,"default LOD0 has the full coat: {automatic}");
+    assert_eq!(rows[0]["omittedPieces"],0);
+    assert!(automatic["lods"][0].as_u64().unwrap()>20_000);
+    for (row,share) in rows[1..].iter().zip([40u64,15]) {
+        let intended=(all*share+50)/100;
+        assert_eq!(row["retainedPieces"],intended,"default density share: {row}");
+        assert_eq!(row["omittedPieces"],all-intended);
+    }
+    // MCP and CLI share argument translation. Pass the same default numbers
+    // explicitly through the MCP schema and actual command dispatcher.
+    let args=json!({"recipe":path,"out":explicit_out,"lods":"20000,8000,3000",
+        "texture":1024,"ao_rays":1,"no_anim":true});
+    gb_tools::actions::complete("build",&args).unwrap();
+    let argv=gb_tools::actions::to_argv("build",&args).unwrap();
+    let explicit=gb_tools::cmd::dispatch(&argv).unwrap();
+    assert_eq!(explicit["cover"]["pieces"],all);
+    for (actual,limit) in explicit["lods"].as_array().unwrap().iter().zip([20_000u64,8_000,3_000]) {
+        assert!(actual.as_u64().unwrap()<=limit,"explicit hard total: {actual} > {limit}");
+    }
+    assert!(explicit["cover"]["lods"][0]["omittedPieces"].as_u64().unwrap()>0);
+}

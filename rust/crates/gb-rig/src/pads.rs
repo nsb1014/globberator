@@ -121,7 +121,7 @@ pub(crate) fn carried(asset: &Asset, moving: &[usize], clay: usize, near: f64, o
 /// The shapes of each pad on a finished asset, in the order they run along the body.
 pub fn shapes(asset: &Asset) -> Vec<(&Pad, std::ops::Range<usize>)> {
     if asset.shapes.is_empty() { return vec![]; }
-    let mut at = asset.layout.shapes.len();
+    let mut at = crate::stretch::authored_target_count(asset);
     asset.layout.pads.iter().map(|p| { at += p.count; (p, at - p.count..at) }).collect()
 }
 

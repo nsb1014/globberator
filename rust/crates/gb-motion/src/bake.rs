@@ -62,6 +62,7 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
     let mut posed = posed_unchecked(asset, recipe, only,table)?;
     let mut clips = posed.clone();
     let off = answer(asset, recipe, &mut clips,table)?;
+    crate::budget::actual(asset,&clips)?;
     let again: Vec<usize> = (0..clips.len()).filter(|&i| off[i].iter().any(|o| o.shows())).collect();
     if again.is_empty() { for (c, o) in clips.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); } crate::intent::require_baked_table(asset,table,&clips)?; return Ok(clips); }
     // Dents, pads and shapes that follow a bend have moved skin that something holds. Pose those
@@ -91,6 +92,7 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
     let names: Vec<String> = again.iter().map(|&i| clips[i].name.clone()).collect();
     for c in posed_unchecked(&known, recipe, Some(&names),table)? { if let Some(k) = posed.iter().position(|p| p.name == c.name) { posed[k] = Clip { pressed: clips[k].pressed.clone(), ..c }; } }
     let off = answer(asset, recipe, &mut posed,table)?;
+    crate::budget::actual(asset,&posed)?;
     for (c, o) in posed.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); }
     crate::intent::require_baked_table(asset,table,&posed)?;
     Ok(posed)
@@ -99,7 +101,9 @@ pub fn build_clips_with_table(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&
 /// What answers to a posed clip.
 pub fn finish_clips(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> Result<()> {
     let table=gb_rig::joint_limits::JointTable::new(asset,recipe)?;
+    crate::budget::actual(asset,clips)?;
     let off = answer(asset, recipe, clips,&table)?;
+    crate::budget::actual(asset,clips)?;
     for (c, o) in clips.iter_mut().zip(&off) { crate::anim::grip::tell(c, o); }
     crate::intent::require_baked_table(asset,&table,clips)?;
     Ok(())
@@ -174,8 +178,10 @@ pub fn posed_clips(asset: &Asset, recipe: &gb_core::Recipe, only: Option<&[Strin
 }
 fn posed_unchecked(asset:&Asset,recipe:&gb_core::Recipe,only:Option<&[String]>,table:&gb_rig::joint_limits::JointTable)->Result<Vec<Clip>>{
     let mut clips=raw_clips(asset,recipe,only,table)?;
+    crate::budget::actual(asset,&clips)?;
     require_procedural_authority(asset,recipe,table,&clips)?;
     crate::correct::apply(asset,recipe,&mut clips)?;
+    crate::budget::actual(asset,&clips)?;
     Ok(clips)
 }
 

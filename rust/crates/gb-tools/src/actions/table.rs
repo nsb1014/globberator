@@ -24,10 +24,10 @@ const BUILD: &[Arg] = &[
     opt("clips", "a,b", "only these clips"),
     flag("dense", "all of the clay, with no smaller detail levels"),
     opt("lods", "N,N,...", "triangles in each detail level (default 20000,8000,3000)"),
-    num("texture", "PX", "texture size (1024)"),
+    num("texture", "PX", "texture size in pixels per side, 1–8192 (1024)"),
     index("texture-padding", "PX", "optional chart margin, 1–128 pixels; smaller gives sharper detail up close but may bleed at a distance"),
     VOXEL,
-    num("smoothing", "N", "rounds of smoothing on the clay"),
+    num("smoothing", "N", "whole rounds of smoothing on the clay, 0–100"),
     opt("sculpt", "bounded|dense|off", "how the sculpt stack is worked out: in each op's own box, over every cell, or not at all"),
 ];
 
@@ -103,7 +103,7 @@ pub const ACTIONS: &[Action] = &[
         ways: &[way("lod review FILE.glb --out DIR", "See where lower detail levels lose shape and regions", "lod lower level detail quality decimation silhouette shape missing parts compare polygons"),
             way("lod review FILE.glb --clip walk --times 0,0.5 --out DIR", "Compare exported skin in matched poses", "lod lower tier posed animation deformation mesh quality reference")], ..NONE },
     Action { name: "video", writes: Files, does: "Record clips at their real speed", kind: Look, reads: "a recipe or a GLB", gives: "an MP4", time: "seconds", needs: "ffmpeg",
-        args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe", "RECIPE", "with GLB: reference scene and declared travel"), opt("out", "FILE.mp4", "film to write").need(), opt("clips", "a,b", "clips to record, all by default"), opt("view", "VIEW", "side (default), front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), num("seconds", "S", "seconds for each clip (3)"), num("fps", "N", "frames a second (30)"),
+        args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe", "RECIPE", "with GLB: reference scene and declared travel"), opt("out", "FILE.mp4", "film to write").need(), opt("clips", "a,b", "clips to record, all by default"), opt("view", "VIEW", "side (default), front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), num("seconds", "S", "minimum seconds per clip (3); at most 18000 frames across all clips"), num("fps", "N", "frames a second (30)"),
             opt("size", "WxH", "picture size (960x540)"), flag("no-label", "leave out the clip names"), index("lod", "N", "detail level of the GLB"), VOXEL]],
         either: &["recipe", "glb"],
         ways: &[way("video RECIPE --clips walk --out walk.mp4", "Watch a clip at normal speed", "movie film mp4 record playback animation looks unnatural stiff watch loop pops jump seam")], ..NONE },

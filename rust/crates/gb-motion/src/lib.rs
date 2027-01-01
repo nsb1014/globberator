@@ -3,6 +3,7 @@
 pub mod pose;
 pub mod clip;
 pub mod bake;
+mod budget;
 pub mod skinning;
 pub mod dynamics;
 pub mod contact;

@@ -159,6 +159,16 @@ pub fn build_lods(dense: &Dense, targets: &[usize], resolution: u32) -> Result<(
     build_lods_with_padding(dense, targets, resolution, None)
 }
 
+/// Resource limit per side of an allocated texture atlas.
+pub const MAX_TEXTURE_SIZE: usize = 8192;
+
+pub fn validate_texture_size(resolution: usize) -> Result<()> {
+    if !(1..=MAX_TEXTURE_SIZE).contains(&resolution) {
+        bail!("--texture requested {resolution} px per side; limit is {MAX_TEXTURE_SIZE} px per side (minimum 1)");
+    }
+    Ok(())
+}
+
 /// Validate an explicit per-chart gutter (pixels in the final atlas).
 pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
     if !(1..=128).contains(&padding) || 2 * padding as usize >= resolution {
@@ -168,6 +178,7 @@ pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
 }
 
 pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>) -> Result<(Vec<Lod>, Atlas)> {
+    validate_texture_size(resolution as usize)?;
     if let Some(p) = padding { validate_padding(resolution as usize, p)?; }
     let explicit = padding.is_some();
     let padding = padding.unwrap_or_else(|| (resolution as f64 / 256.0).round().max(2.0) as u32);

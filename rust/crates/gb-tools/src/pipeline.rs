@@ -46,6 +46,27 @@ pub struct BuildResult {
 
 fn r(v: f64, d: i32) -> f64 { round_dp(v, d) }
 
+/// Estimate the affected assembled surface's volume relative to rest for
+/// isolated half/full authored stretch, not the actual posed clip or its LODs.
+/// Only selected clips with nonzero baked author weight contribute a row.
+pub(crate) fn stretch_volumes(asset: &Asset, clips: &[Clip]) -> Value {
+    let mut rows = Vec::new();
+    if clips.is_empty() { return json!(rows); }
+    for (index, shape) in asset.layout.shapes.iter().enumerate() {
+        let Some(stretch) = shape.stretch.as_ref() else { continue };
+        let uses: Vec<_> = clips.iter().filter(|c| c.shapes.iter().any(|(i, weights)|
+            *i == index && weights.iter().any(|w| *w != 0.0))).map(|c| &c.name).collect();
+        if uses.is_empty() { continue; }
+        let ratio = |w| gb_rig::stretch::volume_ratio(asset, &shape.name, w)
+            .filter(|v| v.is_finite()).map(|v| r(v, 4));
+        rows.push(json!({"shape": shape.name, "clips": uses,
+            "halfRatio": ratio(0.5), "fullRatio": ratio(1.0),
+            "volume": stretch.volume, "by": stretch.by,
+            "source": "assembledMeshAffectedVolumeEstimate"}));
+    }
+    json!(rows)
+}
+
 pub fn gl_animations(asset: &Asset, clips: &[Clip], meta: &Map<String, Value>) -> Vec<gl::Animation> {
     clips.iter().map(|c| gl::Animation {
         name: c.name.clone(),
@@ -68,6 +89,8 @@ pub fn joints(asset: &Asset) -> Vec<gl::Joint> {
 }
 
 pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
+    gb_game::lod::validate_texture_size(opts.texture)?;
+    gb_game::bake::validate_ao_rays(opts.ao_rays)?;
     if let Some(padding) = opts.texture_padding {
         anyhow::ensure!(!opts.dense, "--texture-padding requires a textured build, not --dense; omit the padding or --dense");
         gb_game::lod::validate_padding(opts.texture, padding)?;
@@ -136,6 +159,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
     let mut clips = if opts.anim { gb_motion::bake::build_clips_with_table(&asset, plan_recipe, opts.clips.as_deref(), &joint_table)? } else { vec![] };
     gb_motion::soft::adopt(&mut asset, &mut clips);
     let t_motion = tm.elapsed().as_millis() as u64;
+    let stretch_measurements = if review_geometry { Value::Null } else { stretch_volumes(&asset, &clips) };
     let scale = gb_game::resolve_scale(&asset, recipe, opts.scale.as_ref())?;
     let s = scale.meters_per_unit;
     // Membranes on the unscaled skin, at rest and through every clip,
@@ -219,7 +243,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             let tb = std::time::Instant::now();
             let surface = bake::surfaces(&asset);
             let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache);
+            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache)?;
             let t_bake = tb.elapsed().as_millis() as u64;
             let tex = |kind: &str| format!("{name}_{kind}");
             let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
@@ -338,6 +362,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
+    if stretch_measurements.as_array().is_some_and(|a| !a.is_empty()) { report["stretchVolumes"] = stretch_measurements; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections.is_object() { report["connections"] = connections; }
     if !objects.is_null() { report["objects"] = objects; }
@@ -617,6 +642,7 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
         "build" => &[
             ("assemble", "Milliseconds for assembly, including nested field/mesh/skin timings; do not add those to assemble again."),
             ("authoredMisses", "Measured misses against authored declarations, excluding separate missedHolds and missingClips fields; omitted when none. Full measurements are in the saved report under authoredContracts."),
+            ("stretchVolumes", "Per selected animated stretch: estimated affected assembled-mesh volume relative to rest at isolated authored weights 0.5 and 1. Null when unavailable; root/end fade and actual posed or LOD geometry can differ."),
             ("connectionCoverage", "Report stores declared connection coverage; implied geometry is not inspected during ordinary builds."),
             ("clayJoinFloors", "When override map is present, effective distal join fillet (floor capped by rootBlend), rootBlend and rootReach in recipe units per resolved join bone, plus explicit override marker."),
             ("finerClay", "Actual detail patch voxel and bounding box in recipe units, cell grid and sample count; requested size is rounded down by halving the base cell."),

@@ -433,7 +433,30 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
     Ok(fitted_contacts)
 }
 
+/// Upper bound on explicitly requested smoothing iterations. Zero disables smoothing.
+pub const MAX_SMOOTHING: usize = 100;
+
+pub fn validate_smoothing(value: f64, path: &str) -> Result<usize> {
+    ensure!(value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= MAX_SMOOTHING as f64,
+        "{path} requested {value} smoothing rounds; limit is {MAX_SMOOTHING} whole rounds (minimum 0)");
+    Ok(value as usize)
+}
+
+fn smoothing_rounds(recipe: &Recipe, opts: &AssembleOptions) -> Result<usize> {
+    if let Some(n) = opts.smoothing {
+        ensure!(n <= MAX_SMOOTHING, "--smoothing requested {n} rounds; limit is {MAX_SMOOTHING} (minimum 0)");
+        return Ok(n);
+    }
+    let clay = recipe.get("clay");
+    match clay.get("smoothing") {
+        Some(value) => validate_smoothing(value.as_f64().with_context(||
+            format!("clay.smoothing requested {value}; limit is {MAX_SMOOTHING} whole rounds (minimum 0)"))?, "clay.smoothing"),
+        None => Ok(3),
+    }
+}
+
 pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
+    smoothing_rounds(recipe, opts)?;
     let t_layout = std::time::Instant::now();
     let recipe = &*recipe.expanded()?;
     let lay = layout(recipe)?;
@@ -465,7 +488,7 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
     let t0 = std::time::Instant::now();
     let clay = recipe.get("clay");
     let voxel = opts.voxel.unwrap_or_else(|| json::f(clay, "voxel", 0.008));
-    let smoothing = opts.smoothing.unwrap_or_else(|| json::f(clay, "smoothing", 3.0) as usize);
+    let smoothing = smoothing_rounds(recipe, opts)?;
     let falloff = opts.falloff.unwrap_or_else(|| json::f(clay, "weightFalloff", 0.012));
 
     // Sculpting edits the clay, never the skeleton: joints are fitted to the

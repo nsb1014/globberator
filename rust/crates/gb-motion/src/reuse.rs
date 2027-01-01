@@ -82,6 +82,22 @@ impl Copy {
 
     pub fn duration(&self, lasts: f64) -> f64 { match &self.pace { Pace::Even(x) => lasts / x.abs(), Pace::Lasting(x) => *x, Pace::Curve(c) => c.last().unwrap().0 } }
 
+    /// Count an upper clock bound and repeated source marks without building
+    /// the retimed keys. Even retiming preserves the original key count.
+    pub(crate) fn budget_keys(&self, source: crate::budget::Footprint, fps:f64, name:&str)->Result<(u64,u64)> {
+        let Pace::Curve(rows)=&self.pace else{return Ok((source.keys,source.marks));};
+        let duration=self.duration(source.duration);
+        let source_hz=(source.keys.saturating_sub(1)) as f64/source.duration;
+        let grid=(duration*fps.max(source_hz)-1e-6).ceil().max(2.);
+        let laps=rows.windows(2).map(|w|((w[1].1-w[0].1).abs()/source.duration).ceil()+2.).sum::<f64>();
+        let markers=laps*source.marks as f64;
+        // The actual insertion rule rejects keys closer than gap(duration)
+        // including keys at timing-row boundaries.
+        let bound=(grid+1.+rows.len() as f64+laps*source.keys as f64+markers)
+            .min((duration/gap(duration)).ceil()+1.);
+        Ok((crate::budget::count(bound,name)?,crate::budget::count(markers,name)?))
+    }
+
     /// How many times as fast it runs, if that is the same all through.
     fn even(&self, lasts: f64) -> Option<f64> { match &self.pace { Pace::Even(x) => Some(*x), Pace::Lasting(x) => Some(lasts / x), Pace::Curve(_) => None } }
 

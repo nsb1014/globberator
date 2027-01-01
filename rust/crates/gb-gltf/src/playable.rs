@@ -61,7 +61,10 @@ impl Glb{
                 if let Some(max)=skin{
                     if let (Some(js),Some(ws))=(attrs.get("JOINTS_0"),attrs.get("WEIGHTS_0")){
                         let id=index(js,&loc)?;self.require_unsigned(id,&loc)?;
-                        let weights=self.read(index(ws,&loc)?)?.0;
+                        let wi=index(ws,&loc)?;
+                        let bytes=self.decoded_bytes(id)?.checked_add(self.decoded_bytes(wi)?).ok_or_else(||err(&loc,"decoded skin byte count overflow"))?;
+                        if bytes>crate::MAX_DECODED_BYTES{return Err(err(&loc,&format!("decoded skin requires {bytes} bytes; limit is {} bytes",crate::MAX_DECODED_BYTES)));}
+                        let weights=self.read(wi)?.0;
                         if self.read(id)?.0.iter().zip(weights).any(|(&v,w)|w!=0. && v as usize>=max){return Err(err(&loc,"vertex joint outside skin"));}
                     }
                 }

@@ -264,10 +264,77 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
     Ok(out)
 }
 
+// Authored joints feed several pairwise layout routines and each marker
+// adds work to sampling/export. Count aggregate instantiated nodes before
+// the recursive placer (which constructs and mirrors full subtrees).
+pub const MAX_AUTHORED_JOINT_ITEMS: usize = 4_096;
+pub const MAX_AUTHORED_TREE_DEPTH: usize = 128;
+pub const MAX_SKIN_JOINTS: usize = u16::MAX as usize + 1;
+
+fn expansion_count(authored: &[Authored<'_>], limit: usize, depth_limit: usize) -> Result<(usize,usize)> {
+    use std::collections::VecDeque;
+    let by_id: HashMap<&str, usize> = authored.iter().enumerate().map(|(k,a)| (a.id.as_str(),k)).collect();
+    let mut children = vec![Vec::new(); authored.len()];
+    let mut pending = VecDeque::new();
+    for (k,a) in authored.iter().enumerate() {
+        if let Some(&parent) = by_id.get(a.parent.as_str()) {
+            children[parent].push(k);
+        } else {
+            pending.push_back((k, 1usize, 1usize));
+        }
+    }
+    let mut total = 0usize;
+    let mut joints = 0usize;
+    let mut visited = vec![false; authored.len()];
+    while let Some((k,parent_copies,depth)) = pending.pop_front() {
+        let a = &authored[k];
+        visited[k] = true;
+        let path = format!("/skeleton/joints/{}",a.index);
+        anyhow::ensure!(depth <= depth_limit, "{path}/parent: estimated authored tree depth {depth}; limit {depth_limit}; reduce skeleton.joints parent-chain depth");
+        // Every parent's repetition includes each child subtree, and a
+        // root mirror duplicates every node/marker, not just that root.
+        let copies = parent_copies.checked_mul(a.repeat.map_or(1, |r|r.0))
+            .and_then(|n| n.checked_mul(if a.mirror { 2 } else { 1 }))
+            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
+        let contacts = a.raw["contacts"].as_object().map_or(0, |c|c.len());
+        total = contacts.checked_add(1).and_then(|n|n.checked_mul(copies)).and_then(|n|total.checked_add(n))
+            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
+        anyhow::ensure!(total <= limit, "{path}/repeat: estimated {total} expanded joints and contact markers; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count");
+        // The checked total includes every joint; this sum cannot exceed it.
+        joints += copies;
+        for &c in &children[k] {
+            pending.push_back((c,copies,depth+1));
+        }
+    }
+    // Every authored tree must have an external root; disconnected cycles
+    // cannot enter the queue. No recursive ancestry walk or quadratic scan.
+    if let Some(k) = visited.iter().position(|v| !*v) {
+        let a=&authored[k];
+        return Err(err("rig.cycle", &a.id, format!("/skeleton/joints/{}/parent", a.index),
+            format!("joint {} is its own ancestor", a.id), "Reparent one joint of the loop outside it"));
+    }
+    Ok((joints,total))
+}
+
+/// Count-only before the layout generates its body, limbs or sockets. The
+/// generated-parent existence is checked by build once that rig is known.
+pub(crate) fn preflight(recipe: &Recipe) -> Result<()> {
+    expansion_count(&read(recipe)?,MAX_AUTHORED_JOINT_ITEMS,MAX_AUTHORED_TREE_DEPTH)?;
+    Ok(())
+}
+
+pub fn ensure_skin_joint_count(path: &str, actual: usize) -> Result<()> {
+    anyhow::ensure!(actual <= MAX_SKIN_JOINTS,
+        "{path}: estimated {actual} skin joints; u16 joint-index limit {MAX_SKIN_JOINTS}");
+    Ok(())
+}
+
 /// Resolve the authored joints against the generated bones.
 pub fn build(recipe: &Recipe, generated: &Generated) -> Result<Skeleton> {
     let authored = read(recipe)?;
     if authored.is_empty() { return Ok(Skeleton::default()); }
+    let (joints, _) = expansion_count(&authored, MAX_AUTHORED_JOINT_ITEMS, MAX_AUTHORED_TREE_DEPTH)?;
+    ensure_skin_joint_count("/skeleton/joints", generated.bones.len().checked_add(joints).ok_or_else(|| anyhow::anyhow!("/skeleton/joints: estimated skin joints exceed integer range; limit {MAX_SKIN_JOINTS}"))?)?;
     let by_id: HashMap<&str, usize> = authored.iter().enumerate().map(|(k, a)| (a.id.as_str(), k)).collect();
     let generated_names: HashSet<&str> = generated.bones.iter().map(|b| b.name.as_str()).collect();
     for a in &authored {
@@ -288,18 +355,6 @@ pub fn build(recipe: &Recipe, generated: &Generated) -> Result<Skeleton> {
             sp.station(st).map_err(|_| err("rig.unknownStation", &a.id, format!("{path}/station"), format!("no station {st}"), "Name a spine station id"))?;
         } else if a.station.is_some() {
             return Err(err("rig.unknownStation", &a.id, format!("{path}/station"), "the body has no spine".into(), "Remove station"));
-        }
-    }
-    // Cycles among authored parents, independent of declaration order.
-    for a in &authored {
-        let mut seen = HashSet::new();
-        let mut cur = a.id.as_str();
-        while let Some(&k) = by_id.get(cur) {
-            if !seen.insert(cur) {
-                return Err(err("rig.cycle", &a.id, format!("/skeleton/joints/{}/parent", a.index),
-                    format!("joint {} is its own ancestor", a.id), "Reparent one joint of the loop outside it"));
-            }
-            cur = authored[k].parent.as_str();
         }
     }
     let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -487,6 +542,26 @@ pub fn euler_between(parent: &[V3; 3], own: &[V3; 3]) -> V3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nested_tree_budget_counts_mirrors_repeats_markers_without_placement() {
+        let recipe=Recipe(serde_json::json!({"skeleton":{"joints":[
+            {"id":"base","mirror":true,"repeat":{"count":4}},
+            {"id":"tip","parent":"base","repeat":{"count":3},"contacts":{"heel":[0,0,0],"toe":[0,0,0]}}
+        ]}}));
+        let authored=read(&recipe).unwrap();
+        assert_eq!(expansion_count(&authored,80,10).unwrap(),(32,80));
+        let error=expansion_count(&authored,79,10).unwrap_err().to_string();
+        assert!(error.contains("/skeleton/joints/1/repeat") && error.contains("estimated 80") && error.contains("limit 79"),"{error}");
+        let huge=Recipe(serde_json::json!({"skeleton":{"joints":(0..5).map(|i| serde_json::json!({
+            "id":format!("j{i}"), "parent":if i==0 {"root".into()} else {format!("j{}",i-1)}, "repeat":{"count":64}
+        })).collect::<Vec<_>>()}}));
+        let error=preflight(&huge).unwrap_err().to_string();
+        assert!(error.contains("estimated 4160") && error.contains("limit 4096") && error.contains("lower repeat.count"),"{error}");
+        assert!(expansion_count(&authored,80,1).unwrap_err().to_string().contains("estimated authored tree depth 2; limit 1"));
+        assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS).is_ok());
+        assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS+1).is_err());
+    }
+
     #[test]
     fn euler_between_inverts_rotated() {
         let parent = rotated(IDENTITY, [12.0, -30.0, 47.0]);

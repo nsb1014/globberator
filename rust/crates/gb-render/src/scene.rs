@@ -67,6 +67,39 @@ fn m_trs(t: V3, q: Quat, s: V3) -> M4 {
 fn m_point(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) }
 fn m_dir(m: &M4, p: V3) -> V3 { [0, 1, 2].map(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2]) }
 
+/// Numeric buffers retained by the selected scene, plus each primitive's
+/// peak transient materialization. Reused accessors cost only their current
+/// copy; already emitted meshes cost their actual retained buffers.
+struct SceneBudget { retained: usize, limit: usize }
+impl SceneBudget {
+    fn new()->Self{Self{retained:0,limit:gb_gltf::MAX_DECODED_BYTES}}
+    fn check(&self,temporary:usize,loc:&str)->Result<()> {
+        let bytes=self.retained.checked_add(temporary).context("decoded scene byte count overflow")?;
+        anyhow::ensure!(bytes<=self.limit,"{loc}: decoded scene needs {bytes} bytes; limit is {} bytes",self.limit);
+        Ok(())
+    }
+    fn retain(&mut self,bytes:usize,loc:&str)->Result<()> {
+        self.check(bytes,loc)?;
+        self.retained+=bytes;
+        Ok(())
+    }
+}
+fn numeric_bytes(count:usize,width:usize)->Result<usize>{
+    count.checked_mul(width).context("decoded scene byte count overflow")
+}
+fn add_bytes(total:&mut usize,bytes:usize)->Result<()>{
+    *total=total.checked_add(bytes).context("decoded scene byte count overflow")?;
+    Ok(())
+}
+fn mesh_bytes(m:&RenderMesh)->Result<usize>{
+    let mut total=0;
+    for n in [m.positions.len(),m.normals.len(),m.colors.len(),m.indices.len(),
+              m.uvs.as_ref().map_or(0,Vec::len),m.tangents.as_ref().map_or(0,Vec::len)]{
+        add_bytes(&mut total,numeric_bytes(n,4)?)?;
+    }
+    Ok(total)
+}
+
 /// A loaded GLB: node hierarchy, skin, meshes and animations.
 pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, order: Vec<usize>, names: Vec<String>, strict_capture: bool, checked_clips: ClipChecks, source_path: Option<std::path::PathBuf>, tex_cache: std::sync::Mutex<std::collections::HashMap<(u64,bool,bool), Option<Arc<Textures>>>> }
 
@@ -456,7 +489,7 @@ impl GlbAsset {
         let mesh_nodes = self.mesh_nodes();
         let (node, _) = *mesh_nodes.get(lod).ok_or_else(|| anyhow!("GLB has {} mesh nodes; no LOD {lod}", mesh_nodes.len()))?;
         let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
-        let meshes = self.node_meshes(node, &worlds, &morph, textures, geometry_only, false, native_paint)?;
+        let meshes = self.node_meshes(node, &worlds, &morph, textures, geometry_only, false, native_paint, &mut SceneBudget::new())?;
         let jp = self.names.iter().zip(&worlds).map(|(n, m)| (n.clone(), [m[12], m[13], m[14]])).collect();
         Ok(Scene { meshes, joints: jp })
     }
@@ -471,9 +504,10 @@ impl GlbAsset {
         let (locals, mut set) = self.pose(anim, t)?;
         let worlds = self.worlds(&locals);
         let mut meshes = vec![];
+        let mut budget=SceneBudget::new();
         for node in nodes {
             let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
-            meshes.extend(self.node_meshes(node, &worlds, &morph, textures, false, true, false)?);
+            meshes.extend(self.node_meshes(node, &worlds, &morph, textures, false, true, false,&mut budget)?);
         }
         let joints = self.names.iter().zip(&worlds).zip(selected).filter_map(|((n,m),on)| on.then(|| (n.clone(), [m[12],m[13],m[14]]))).collect();
         Ok(Scene { meshes, joints })
@@ -683,11 +717,16 @@ impl GlbAsset {
         (!result.is_empty()).then_some(result)
     }
 
-    fn node_meshes(&self, node: usize, worlds: &[M4], morph: &[f64], textures: bool, geometry_only: bool, foreign: bool, native_paint: bool) -> Result<Vec<RenderMesh>> {
+    fn node_meshes(&self, node: usize, worlds: &[M4], morph: &[f64], textures: bool, geometry_only: bool, foreign: bool, native_paint: bool, budget: &mut SceneBudget) -> Result<Vec<RenderMesh>> {
         let j = &self.glb.json;
         let nd = &j["nodes"][node];
         let mesh = &j["meshes"][nd["mesh"].as_u64().unwrap() as usize];
         let skin = nd["skin"].as_u64().map(|s| &j["skins"][s as usize]);
+        let skin_count=skin.map_or(1,|s|s["joints"].as_array().map_or(0,Vec::len));
+        let skin_bytes=numeric_bytes(skin_count,128)?;
+        let mut skin_peak=skin_bytes;
+        if skin.is_some(){add_bytes(&mut skin_peak,skin_bytes)?;add_bytes(&mut skin_peak,numeric_bytes(skin_count,std::mem::size_of::<usize>())?)?;}
+        budget.check(skin_peak,&format!("node {node} skin"))?;
         let skin_mats: Vec<M4> = match skin {
             Some(s) => {
                 let joints: Vec<usize> = s["joints"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
@@ -697,7 +736,9 @@ impl GlbAsset {
             None => vec![worlds[node]],
         };
         let mut meshes = vec![];
-        for prim in mesh["primitives"].as_array().into_iter().flatten() {
+        for (pi,prim) in mesh["primitives"].as_array().into_iter().flatten().enumerate() {
+            let loc=format!("node {node} primitive {pi}");
+            self.primitive_budget(prim,morph,geometry_only,foreign,native_paint,skin_bytes,budget,&loc)?;
             if foreign { anyhow::ensure!(prim.get("mode").is_none_or(|m| m == 4), "external GLB review requires triangle primitives (mode 4)"); }
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
             let pos = attr("POSITION")?.ok_or_else(|| anyhow!("primitive without POSITION"))?;
@@ -781,12 +822,64 @@ impl GlbAsset {
                     let n=norm(cross(sub(at(1),at(0)),sub(at(2),at(0)))).map(|c|c as f32);
                     [n,n,n].into_iter().flatten()
                 }).collect();
-                meshes.push(RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None });
+                let rendered=RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None };
+                budget.retain(mesh_bytes(&rendered)?,&loc)?;
+                meshes.push(rendered);
                 continue;
             }
-            meshes.push(RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None });
+            let rendered=RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None };
+            budget.retain(mesh_bytes(&rendered)?,&loc)?;
+            meshes.push(rendered);
         }
         Ok(meshes)
+    }
+
+    fn primitive_budget(&self,prim:&serde_json::Value,morph:&[f64],geometry_only:bool,foreign:bool,
+        native_paint:bool,skin_bytes:usize,budget:&SceneBudget,loc:&str)->Result<()>{
+        let attrs=&prim["attributes"];
+        let bytes=|v:&serde_json::Value|->Result<usize>{
+            v.as_u64().map_or(Ok(0),|a|self.glb.decoded_bytes(a as usize))
+        };
+        let pos=attrs["POSITION"].as_u64().context("primitive without POSITION")?;
+        let (nv,_)=self.glb.shape(pos as usize)?;
+        let mut base=skin_bytes;
+        for name in ["POSITION","NORMAL","JOINTS_0","WEIGHTS_0"] {
+            let n=if name=="NORMAL"&&attrs.get(name).is_none(){numeric_bytes(nv,24)?}else{bytes(&attrs[name])?};
+            add_bytes(&mut base,n)?;
+        }
+        if !geometry_only {add_bytes(&mut base,bytes(&attrs["TANGENT"])?)?;}
+        // A morph delta is consumed and dropped before the next delta.
+        let mut delta=0;
+        for (target,w) in prim["targets"].as_array().into_iter().flatten().zip(morph) {
+            if *w==0. {continue;}
+            for name in ["POSITION","NORMAL","TANGENT"] {
+                if geometry_only&&name=="TANGENT" {continue;}
+                delta=delta.max(bytes(&target[name])?);
+            }
+        }
+        let mut morph_peak=base;add_bytes(&mut morph_peak,delta)?;
+        budget.check(morph_peak,loc)?;
+        let ni=if let Some(i)=prim["indices"].as_u64(){self.glb.shape(i as usize)?.0}else{nv};
+        let colors=!geometry_only&&(attrs.get("COLOR_0").is_some()||foreign||native_paint);
+        let uvs=!geometry_only&&attrs.get("TEXCOORD_0").is_some();
+        let tangents=!geometry_only&&attrs.get("TANGENT").is_some();
+        let vertex_width=24+if colors{12}else{0}+if uvs{8}else{0}+if tangents{16}else{0};
+        // Skinning output and decoded base coexist. Appearance and index
+        // reads are sequential; only the largest transient needs a charge.
+        let mut output=numeric_bytes(nv,vertex_width)?;
+        add_bytes(&mut output,numeric_bytes(ni,4)?)?;
+        let mut peak=base;add_bytes(&mut peak,output)?;
+        let transient=bytes(&prim["indices"])?.max(if geometry_only{0}else{bytes(&attrs["COLOR_0"])?.max(bytes(&attrs["TEXCOORD_0"])? )});
+        add_bytes(&mut peak,transient)?;
+        budget.check(peak,loc)?;
+        if foreign&&attrs.get("NORMAL").is_none(){
+            // Flat shading emits one vertex per triangle corner and copies
+            // the already-produced shared-vertex data before dropping it.
+            let mut flat=base;add_bytes(&mut flat,output)?;
+            add_bytes(&mut flat,numeric_bytes(ni,28+if colors{12}else{0}+if uvs{8}else{0})?)?;
+            budget.check(flat,loc)?;
+        }
+        Ok(())
     }
 
     fn base_factor(&self, material: Option<u64>, foreign: bool) -> Result<[f64;3]> {
@@ -900,6 +993,18 @@ impl GlbAsset {
 mod geometry_tests {
     use super::*;
     use gb_gltf::{Animation,Channel,Document,Joint,Material,MeshData,Target,Track};
+
+    #[test]
+    fn cumulative_scene_budget_counts_output_copies_not_released_transients(){
+        let mut b=SceneBudget{retained:0,limit:64};
+        b.check(48,"primitive 0").unwrap();
+        b.retain(16,"primitive 0").unwrap();
+        b.check(48,"primitive 1").unwrap();
+        b.retain(16,"primitive 1").unwrap();
+        let e=b.check(48,"primitive 2").unwrap_err().to_string();
+        assert!(e.contains("80")&&e.contains("64")&&e.contains("primitive 2"),"{e}");
+        assert!(numeric_bytes(usize::MAX,24).is_err());
+    }
 
     #[test]
     fn geometry_scene_is_exact_with_skin_morphs_and_appearance() {

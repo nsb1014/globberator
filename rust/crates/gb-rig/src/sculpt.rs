@@ -119,7 +119,7 @@ const FOLLOW_FIELDS: [FieldFact; 3] = [
 const STRETCH_FIELDS: [FieldFact; 3] = [
     FieldFact::new("bones", "Required nonempty bone-name list; not scene root. Each needs a usable longitudinal axis; ambiguous opposing child directions refused."),
     FieldFact::new("by", "Required length ratio 0.3..3, not 1. Adds morph moves to skin and shifts child joints; not bone scale."),
-    FieldFact::new("volume", "Fraction of volume retained, 0..1; default 1. Cross-section linear thickness ratio = by^(-0.5*volume)."),
+    FieldFact::new("volume", "Volume compensation amount, 0..2; default 1. At authored weight w, length ratio L=1+w*(by-1); unfaded cross-section linear thickness ratio=L^(-0.5*volume). Above 1 increases radial compensation. The radial change eases near the root and any joined end, so the actual volume is not constant. For used stretches, try and build report an estimate of the affected skin's volume ratio at isolated half and full shape weight, relative to rest; unstretched skin is excluded. This is not a volume measurement of a whole posed clip or a quality verdict. The export bakes an internal thickness morph alongside the authored shape; between baked samples or crossfading baked poses, interpolation is linear rather than a new thickness solve."),
 ];
 const MEND_FIELDS: [FieldFact; 1] = [
     FieldFact::new("bone", "Joint named by motion mend for its corrective follow; metadata, optional."),
@@ -831,7 +831,7 @@ fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
     let names: Vec<String> = v["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
     let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("by is how many times as long the skin gets, from 0.3 to 3"))?;
-    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=1.0).contains(x)).ok_or_else(|| bad("volume is how much of it to keep, from 0 to 1"))? };
+    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=2.0).contains(x)).ok_or_else(|| bad("volume is how much to thin or thicken it, from 0 to 2"))? };
     Ok(Some(Stretch { bones: names, by, volume }))
 }
 

@@ -12,6 +12,7 @@ pub struct Selection {
     pub copy: Option<crate::reuse::Copy>,
     pub blend: Option<crate::graded::Blend>,
     pub report: Value,
+    pub(crate) footprint: crate::budget::Footprint,
 }
 
 fn pointer(name: &str) -> String {
@@ -116,6 +117,7 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
         ensure!(motion["clips"].get(name).is_some(), "motion.unavailable: no declared clip {name:?}; author motion.clips.{name} first");
         crate::reuse::check_chain(recipe, name)?;
     }
+    crate::budget::check_depth(recipe,&names)?;
     Ok(names)
 }
 
@@ -136,7 +138,9 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
     let motion = recipe.get("motion");
     let specs = &motion["clips"];
     let names = selected_names(recipe, only)?;
-    let mut selections = vec![];
+    let mut selections:Vec<Selection> = vec![];
+    let cost=crate::budget::Cost::new(asset)?;
+    let mut budget=crate::budget::Budget::default();
     let fps = j::f_or(motion, "fps", 30.);
     ensure!(
         fps.is_finite() && fps > 0.,
@@ -147,10 +151,12 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         let raw = &specs[&name];
         if raw.get("blend").is_some() {
             let blend=crate::graded::Blend::read(recipe,&name,raw)?;
-            let a=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),strict,&rig.joint_intents)?.1.remove(0).report;
-            let b=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),strict,&rig.joint_intents)?.1.remove(0).report;
-            let report=blend.plan(&name,recipe,[a,b],fps)?;
-            selections.push(Selection { name, custom:None, copy:None, blend:Some(blend), report });
+            let a=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[0])),strict,&rig.joint_intents)?.1.remove(0);
+            let b=select_with_table(asset,recipe,Some(std::slice::from_ref(&blend.sources[1])),strict,&rig.joint_intents)?.1.remove(0);
+            let report=blend.plan(&name,recipe,[a.report,b.report],fps)?;
+            let footprint=crate::budget::blend(cost,&name,report["duration"].as_f64().unwrap(),fps,a.footprint,b.footprint,raw)?;
+            budget.add(&name,footprint)?;
+            selections.push(Selection { name, custom:None, copy:None, blend:Some(blend), report, footprint });
             continue;
         }
         if raw.get("copy").is_some() {
@@ -160,13 +166,18 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
             // Some clips only know their length once they are recorded.
             let lasts = from.report["duration"].as_f64();
             let copy = crate::reuse::Copy::read(&name, raw)?;
+            let source_footprint=from.footprint;
             let mut report = from.report;
             for k in ["ops", "controls", "defaults", "selectedFields", "unused"] { report.as_object_mut().unwrap().shift_remove(k); }
             report["name"] = json!(name);
             report["reason"] = json!(format!("copy of {}", copy.of));
             report["duration"] = json!(lasts.map(|t| copy.duration(t)));
             report["source"] = json!(format!("/motion/clips/{}", pointer(&name)));
-            selections.push(Selection { name, custom: None, copy: Some(copy), blend:None, report });
+            let (keys,marks)=copy.budget_keys(source_footprint,fps,&name)?;
+            let dependencies=if selections.iter().any(|s| s.name==copy.of){0}else{source_footprint.peak()?};
+            let footprint=cost.footprint(&name,report["duration"].as_f64().context("copy duration unresolved")?,keys,marks,dependencies)?;
+            budget.add(&name,footprint)?;
+            selections.push(Selection { name, custom: None, copy: Some(copy), blend:None, report, footprint });
             continue;
         }
         let route = crate::capability::route(&name, raw)?;
@@ -193,12 +204,16 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         if spec.get("rootMotion").is_some() {report["authoredRootMotion"]=json!(true);}
         let continuous = record::continuous_tracks(spec);
         if !continuous.is_empty() { report["continuousTracks"] = json!(continuous); }
+        let keys=crate::budget::direct_keys(&name,seconds,fps,raw)?;
+        let footprint=cost.footprint(&name,seconds,keys,crate::budget::marks(raw,keys)?,0)?;
+        budget.add(&name,footprint)?;
         selections.push(Selection {
             name,
             custom: Some(Value::Object(inputs.read)),
             copy: None,
             blend: None,
             report,
+            footprint,
         });
     }
     Ok((rig, selections))

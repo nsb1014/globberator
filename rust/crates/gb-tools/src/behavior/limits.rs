@@ -278,7 +278,13 @@ fn diagnostic(clip:&str,row:&Row,path:&str,t:f64,value:Value,ex:Excess)->Value{
         "valueUnits":if path=="rotation"{"unit quaternion xyzw"}else{units},
         "limitUnits":if path=="rotation"{"radians"}else{units},"excessUnits":units,
         "maxExcess":ex.amount,"tolerance":ex.tolerance,"blocking":!ex.passes()});
-    if !ex.passes(){v["class"]=json!("structural");v["code"]=json!("motion.jointLimit");v["severity"]=json!("error");v["reason"]=json!("the actual local channel exceeds the explicitly declared joint range");}
+    if !ex.passes(){
+        v["class"]=json!("structural");v["code"]=json!("motion.jointLimit");v["severity"]=json!("error");
+        if path=="translation" && status=="undeclared" {
+            v["path"]=json!(format!("/rig/constraints/{}/translation",gb_core::diagnostic::pointer(&row.name)));
+            v["reason"]=json!("the actual local translation exceeds the default zero range; a nonzero translation range is declared under rig.constraints.BONE.translation (or the resolved template/group)");
+        } else {v["reason"]=json!("the actual local channel exceeds its effective joint range");}
+    }
     v
 }
 fn malformed(clip:&str,e:impl std::fmt::Display)->Value{

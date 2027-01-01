@@ -38,12 +38,92 @@ pub(crate) fn field_groups() -> Vec<FieldGroup> {
          FieldGroup::new("parts.row.clump", &CLUMP_FIELDS)]
 }
 pub const MAX_PIECES: usize = 200;
+// Each placed instance participates in multiple anatomy/attachment/skin
+// tables; some are pairwise. Bound the aggregate before expanding recipe
+// rows (including both sides), rather than each individual row alone.
+pub const MAX_EXPANDED_INSTANCES: usize = 8_192;
+// Encoded mesh triangles are duplicated by row expansion and then decoded.
+// This is a source/working-set bound, not the requested export LOD budget.
+pub const MAX_AUTHORED_MESH_TRIANGLES: usize = 2_000_000;
+const MAX_EXPANDED_MESH_TEXT_BYTES: usize = 256 * 1024 * 1024;
+
+fn resource_limit(path: &str, count: usize, limit: usize, what: &str) -> anyhow::Error {
+    let fix = match what {
+        "expanded instances" => "use fewer parts/limbs or lower row.count (mirrored copies also count)",
+        "authored mesh triangles" => "use fewer mesh triangles in shapes[].mesh.triangles or lower row.count",
+        "expanded mesh payload bytes" => "use smaller shapes[].mesh.vertices/triangles payloads or lower row.count",
+        _ => "reduce the estimated input size",
+    };
+    anyhow::anyhow!("{path}: estimated {count} {what}; limit {limit}; {fix}")
+}
+
+// Count only. No cloning or generating shapes, and no interpolation of row
+// values. Only numeric row fields can vary; mesh payload strings cannot.
+pub fn max_instance_sides(recipe: &Recipe, group: &str, item: &Value) -> usize {
+    let paired_limb = item["onLimb"].as_str().is_some_and(|uid| recipe.limbs().iter().any(|l| l["uid"].as_str() == Some(uid) && l["mirror"] != false));
+    let paired = item["mirror"] != false && (group == "limbs" || item["mirror"] == true ||
+        item["on"].is_string() || paired_limb || item["mount"]["socket"].is_string());
+    if paired { 2 } else { 1 }
+}
+
+fn preflight(recipe: &Recipe, instance_limit: usize, triangle_limit: usize, text_limit: usize) -> Result<(usize, usize)> {
+    let mut instances = 0usize;
+    let mut triangles = 0usize;
+    let mut mesh_text = 0usize;
+    for (group, items) in [("limbs", recipe.limbs()), ("parts", recipe.parts())] {
+        for (i, item) in items.iter().enumerate() {
+            let path = format!("/{group}/{i}");
+            let copies = if item.get("row").is_some() {
+                count(item).filter(|n| (1..=MAX_PIECES).contains(n))
+                    .ok_or_else(|| Diagnostic::error("recipe.invalidRow", json::s(item, "uid").unwrap_or(""),
+                        format!("{path}/row/count"), format!("count must be a whole number from 1 to {MAX_PIECES}"), "Supply a count within the supported range"))?
+            } else { 1 };
+            // Socket sides require the resolved rig to know exactly; charge
+            // both possible sides before generating it.
+            let placed = copies.checked_mul(max_instance_sides(recipe, group, item))
+                .ok_or_else(|| resource_limit(&path, usize::MAX, instance_limit, "expanded instances"))?;
+            instances = instances.checked_add(placed)
+                .ok_or_else(|| resource_limit(&path, usize::MAX, instance_limit, "expanded instances"))?;
+            if instances > instance_limit {
+                return Err(resource_limit(&path, instances, instance_limit, "expanded instances"));
+            }
+            // Encoded triangles are 12 bytes each, or 16 base64 characters.
+            // All uses count, including meshes sampled into clay, because
+            // those payloads must also be decoded during construction.
+            for (prefix, list) in [
+                ("params/shapes", json::arr(&item["params"], "shapes")),
+                ("shapes", json::arr(item, "shapes")),
+                ("tip/params/shapes", json::arr(&item["tip"]["params"], "shapes")),
+            ] {
+                for (j, shape) in list.iter().enumerate().filter(|(_, s)| s["type"] == "mesh") {
+                    let path = format!("{path}/{prefix}/{j}/mesh");
+                    let encoded_tri = shape["mesh"]["triangles"].as_str().map_or(0, str::len);
+                    let encoded_vert = shape["mesh"]["vertices"].as_str().map_or(0, str::len);
+                    let n = encoded_tri.div_ceil(16);
+                    triangles = n.checked_mul(placed).and_then(|n| triangles.checked_add(n))
+                        .ok_or_else(|| resource_limit(&path, usize::MAX, triangle_limit, "authored mesh triangles"))?;
+                    if triangles > triangle_limit {
+                        return Err(resource_limit(&path, triangles, triangle_limit, "authored mesh triangles"));
+                    }
+                    mesh_text = encoded_tri.checked_add(encoded_vert).and_then(|n| n.checked_mul(placed))
+                        .and_then(|n| mesh_text.checked_add(n))
+                        .ok_or_else(|| resource_limit(&path, usize::MAX, text_limit, "expanded mesh payload bytes"))?;
+                    if mesh_text > text_limit {
+                        return Err(resource_limit(&path, mesh_text, text_limit, "expanded mesh payload bytes"));
+                    }
+                }
+            }
+        }
+    }
+    Ok((instances, triangles))
+}
+
 
 /// The UID of piece `k`, counted from 0.
 pub fn piece(uid: &str, k: usize) -> String { format!("{uid}_{}", k + 1) }
 
 /// How many pieces a part stands for, when it is a row.
-pub fn count(part: &Value) -> Option<usize> { part["row"]["count"].as_u64().map(|n| n as usize) }
+pub fn count(part: &Value) -> Option<usize> { part["row"]["count"].as_u64().and_then(|n| usize::try_from(n).ok()) }
 
 /// `base` at `t`, given the stops that name it, in order.
 fn blend(base: &Value, stops: &[(f64, &Value)], t: f64, path: &str) -> std::result::Result<Value, (String, String)> {
@@ -203,7 +283,7 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
             if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !CLUMP_KEYS.contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), "Use size and by")); }
             let (size, by) = (c["size"].as_u64().filter(|s| *s >= 2), c.get("by").map_or(Some(0.5), Value::as_f64).filter(|b| (0.0..=0.9).contains(b)));
             let (Some(size), Some(by)) = (size, by) else { return Err(fail("/clump".into(), "clump needs a size of 2 or more pieces, and by from 0 to 0.9".into(), "Write {\"size\": 3, \"by\": 0.5}")) };
-            Some((size as usize, by))
+            Some((usize::try_from(size).unwrap_or(usize::MAX).min(n.max(2)), by))
         }
     };
     (0..n).map(|k| {
@@ -229,6 +309,7 @@ impl Recipe {
     /// This recipe with every row written out as parts. A recipe without rows
     /// is returned as it is.
     pub fn expanded(&self) -> Result<Cow<'_, Recipe>> {
+        preflight(self, MAX_EXPANDED_INSTANCES, MAX_AUTHORED_MESH_TRIANGLES, MAX_EXPANDED_MESH_TEXT_BYTES)?;
         if self.parts().iter().all(|p| p.get("row").is_none()) { return Ok(Cow::Borrowed(self)); }
         let mut parts = self.parts().to_vec();
         let mut rows: Vec<(String, Vec<String>)> = vec![];
@@ -289,6 +370,30 @@ mod tests {
             {"uid": "eye", "part": "prims"}]}))
     }
     fn why(row: Value) -> String { format!("{:#}", recipe(row).expanded().unwrap_err()) }
+
+    #[test]
+    fn aggregate_row_count_is_checked_before_expansion() {
+        let make = |n| Recipe(json!({"parts": (0..n).map(|i| json!({
+            "uid":format!("row{i}"),"part":"prims","mirror":false,"row":{"count":200}
+        })).collect::<Vec<_>>()}));
+        let many = make(100);
+        let error = many.expanded().unwrap_err().to_string();
+        assert!(error.contains("/parts/40") && error.contains("8200") && error.contains("8192") && error.contains("lower row.count"), "{error}");
+        assert_eq!(preflight(&make(2),400,100,100).unwrap().0,400);
+        assert!(preflight(&make(2),399,100,100).is_err());
+        let pair = Recipe(json!({"parts":[{"uid":"row","mirror":true,"row":{"count":64}}]}));
+        assert_eq!(preflight(&pair,128,100,100).unwrap().0,128);
+        assert!(preflight(&pair,127,100,100).is_err());
+    }
+
+    #[test]
+    fn expanded_mesh_triangle_and_text_counts_do_not_decode_or_clone() {
+        let r = Recipe(json!({"parts":[{"uid":"row","mirror":false,"row":{"count":3},
+            "params":{"shapes":[{"type":"mesh","mesh":{"triangles":"AAAAAAAAAAAAAAAA","vertices":"AAAAAAAAAAAAAAAA"}}]}}]}));
+        assert_eq!(preflight(&r,3,3,96).unwrap(),(3,3));
+        assert!(preflight(&r,3,2,96).unwrap_err().to_string().contains("estimated 3 authored mesh triangles; limit 2; use fewer mesh triangles"));
+        assert!(preflight(&r,3,3,95).unwrap_err().to_string().contains("estimated 96 expanded mesh payload bytes; limit 95"));
+    }
 
     #[test]
     fn numeric_row_errors_use_the_authored_pointer_even_for_unused_stops() {

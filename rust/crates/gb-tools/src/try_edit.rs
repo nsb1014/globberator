@@ -52,6 +52,18 @@ pub struct Bench { built: Vec<Built> }
 
 pub struct Drawing { pub sheet: Image, pub report: Value }
 
+/// Bench::source builds only the selected clip. Measurements therefore describe
+/// the candidate's actual preview geometry and motion, never an unbuilt clip
+/// or the previous version in a comparison.
+fn preview_stretch_volumes(src: &Source, report: &mut Value) {
+    let Source::Asset { asset, clips, .. } = src else { return; };
+    if clips.is_empty() || !asset.layout.shapes.iter().any(|s|s.stretch.is_some()) { return; }
+    let volumes = crate::pipeline::stretch_volumes(asset, clips);
+    if volumes.as_array().is_some_and(|rows| !rows.is_empty()) {
+        report["stretchVolumes"] = volumes;
+    }
+}
+
 impl Bench {
     /// The creature for a recipe, and whether it was already built.
     fn asset(&mut self, recipe: &Value, voxel: f64) -> Result<(Arc<gb_rig::Asset>, bool)> {
@@ -119,8 +131,11 @@ impl Bench {
             let ra=RenderArgs { views:a.views.clone(), width:a.width,height:a.height,clip:a.clip.clone(),..Default::default() };
             let drawing=crate::show::draw(&src,&ra,show)?;
             let sheet=crate::show::sheet(&drawing.tiles,false)?;
-            return Ok(Drawing { sheet, report:json!({"voxel":size,"reusedCreature":reused,
-                "seconds":{"build":build,"total":t0.elapsed().as_secs_f64()},"show":drawing.report}) });
+            let mut report=json!({"voxel":size,"reusedCreature":reused,
+                "seconds":{"build":build,"total":t0.elapsed().as_secs_f64()},"show":drawing.report});
+            preview_stretch_volumes(&src, &mut report);
+            if report.get("stretchVolumes").is_some() { report["seconds"]["total"]=json!(t0.elapsed().as_secs_f64()); }
+            return Ok(Drawing { sheet, report });
         }
         gb_render::picture_size::raster(a.width,a.height,2)?;
         anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
@@ -287,6 +302,8 @@ impl Bench {
             if let Some(w) = was { report["pathsBefore"] = w.report(); }
         }
         if !notes.is_empty() { report["notes"] = json!(notes); }
+        preview_stretch_volumes(&new, &mut report);
+        if report.get("stretchVolumes").is_some() { report["seconds"]["total"]=json!(t0.elapsed().as_secs_f64()); }
         Ok(Drawing { sheet, report })
     }
 }
@@ -377,6 +394,7 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("clipSeconds", "Compared clip lengths in seconds; default comparison uses equal fractions, --clock equal elapsed seconds."),
             ("normalRetry", "A coarse independent surface had no triangles; both versions were retried once at normal resolution. Reports affected surface and coarse/base finest sampled voxel sizes in recipe units."),
             ("pathsBefore", "Previous version's path report: followed point ranges and path length in recipe units, and timing in seconds. Bone markers, not skin samples."),
+            ("stretchVolumes", "Estimated stretched skin volume relative to rest at half and full authored shape weight; only stretch shapes used in the selected candidate clip, measured on preview geometry."),
         ],
         _ => &[],
     }

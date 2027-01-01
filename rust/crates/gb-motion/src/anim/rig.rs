@@ -88,6 +88,39 @@ pub struct PartInfo {
     pub slide: Option<(V3, [f64; 2])>,
 }
 
+/// Export-only radial channel for one authored stretch.
+#[derive(Clone, Debug)]
+pub struct StretchThickness {
+    pub shape:usize,
+    pub by:f64,
+    pub volume:f64,
+    pub pulls:Vec<(usize,V3)>,
+}
+
+/// Convert authored shape declarations to the actual physical pull channels.
+/// Both axial and spineless recorders use this mapping.
+pub(crate) fn stretch_channels(asset:&Asset)->Result<(Vec<Vec<(usize,V3)>>,Vec<Option<StretchThickness>>)>{
+    // The authored indices are stable. Radial targets, when present,
+    // follow them in the finished asset. Resolve by exact name rather
+    // than assuming an offset in a draft or an imported asset.
+    let mut pulls=Vec::with_capacity(asset.layout.shapes.len());
+    let mut thickness=Vec::with_capacity(asset.layout.shapes.len());
+    for shape in &asset.layout.shapes {
+        let radial=shape.stretch.as_ref().and_then(|s|asset.shapes.iter().position(|t|
+            t.name==gb_rig::stretch::thickness_name(&shape.name)).map(|i|(s,i)));
+        if let Some((s,i))=radial {
+            let split=gb_rig::stretch::pull_components(&asset.bones,s)?;
+            pulls.push(split.iter().map(|&(i,l,_)|(i,l)).filter(|p|len(p.1)>1e-9).collect());
+            thickness.push(Some(StretchThickness{shape:i,by:s.by,volume:s.volume,
+                pulls:split.iter().map(|&(i,_,r)|(i,r)).filter(|p|len(p.1)>1e-9).collect()}));
+        } else {
+            pulls.push(shape.stretch.as_ref().and_then(|s|gb_rig::stretch::pulls(&asset.bones,s).ok()).unwrap_or_default());
+            thickness.push(None);
+        }
+    }
+    Ok((pulls,thickness))
+}
+
 #[derive(Clone, Debug)]
 pub struct AnimRig {
     pub rest: Vec<V3>,
@@ -114,6 +147,8 @@ pub struct AnimRig {
     pub pulls: Vec<Vec<(usize, V3)>>,
     /// How much each shape lengthens and thickens the bones it stretches.
     pub gains: Vec<Vec<(usize, [f64; 2])>>,
+    /// Indexed by authored shape. The appended morph is not a track name.
+    pub thickness:Vec<Option<StretchThickness>>,
     /// Pieces that lie over one another, lowest first.
     pub layers: Vec<super::layer::Piece>,
     /// Limits authored on the skeleton's joints, by bone.
@@ -375,6 +410,7 @@ impl AnimRig {
         // Physical scale belongs to the asset; authored scene and skin holds
         // use metres_per_unit for their real-world target and error units.
         let meters_per_unit = sized.unwrap_or(1.);
+        let (pulls,thickness)=stretch_channels(asset)?;
         Ok(AnimRig {
             mass,
             meters_per_unit,
@@ -383,7 +419,7 @@ impl AnimRig {
             body_h: spine_radii.get(hub).map(|r| r.1).unwrap_or(0.1),
             spine_radii, spine,
             shapes: asset.layout.shapes.iter().map(|s| s.name.clone()).collect(),
-            pulls: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().and_then(|s| gb_rig::stretch::pulls(&asset.bones, s).ok()).unwrap_or_default()).collect(),
+            pulls,thickness,
             gains: asset.layout.shapes.iter().map(|s| s.stretch.as_ref().map(|s| gb_rig::stretch::gains(&asset.bones, s)).unwrap_or_default()).collect(),
             layers: super::layer::pieces(asset),
             joint_limits: resolved_limits.rows.iter().enumerate().filter_map(|(i,r)|{

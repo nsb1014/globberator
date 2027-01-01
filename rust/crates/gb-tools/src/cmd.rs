@@ -104,17 +104,22 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     o.dense = a.flag("dense");
     need(!a.flag("root-motion") && a.get("root-motion").is_none(), crate::actions::REMOVED_ROOT_MOTION)?;
     o.voxel = a.num("voxel")?;
-    o.smoothing = a.num("smoothing")?.map(|v| v as usize);
+    o.smoothing = a.num("smoothing")?.map(|v| gb_rig::asset::validate_smoothing(v, "--smoothing")).transpose()?;
     o.clips = a.list("clips");
     if let Some(l) = a.list("lods") { o.triangles = l.iter().map(|s| s.parse()).collect::<Result<_, _>>()?; }
-    if let Some(t) = a.num("texture")? { o.texture = t as usize; }
+    if let Some(t) = a.num("texture")? {
+        need(t.is_finite() && t.fract()==0.0 && t >= 1.0 && t <= gb_game::lod::MAX_TEXTURE_SIZE as f64,
+            &format!("--texture requested {t} px per side; limit is {} whole px per side (at least 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
+        o.texture = t as usize;
+    }
     if let Some(p) = a.get("texture-padding") {
         o.texture_padding = Some(crate::actions::index_value(p).filter(|p| (1..=128).contains(p))
             .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
     }
     crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? {
-        need(r.is_finite() && r >= 1.0, &format!("--ao-rays needs a finite number at least 1, got {r}"))?;
+        need(r.is_finite() && r.fract()==0.0 && r >= 1.0 && r <= gb_game::bake::MAX_AO_RAYS as f64,
+            &format!("--ao-rays requested {r} rays per vertex; limit is {} whole rays (at least 1)", gb_game::bake::MAX_AO_RAYS))?;
         o.ao_rays = r as usize;
     }
     o.sculpt = match a.get("sculpt") {
@@ -200,6 +205,7 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
     if let Some(v) = report["timings"].get("buildCache") { summary["buildCache"] = v.clone(); }
     let misses = authored_misses(&report);
     if !misses.is_empty() { summary["authoredMisses"] = json!(misses); }
+    if let Some(v) = report.get("stretchVolumes") { summary["stretchVolumes"] = v.clone(); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
     if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
@@ -1084,11 +1090,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
         }
         "video" => {
             let out = a.get("out").ok_or_else(|| anyhow!("video needs --out FILE.mp4"))?;
+            let seconds = a.num("seconds")?.unwrap_or(3.0);
+            let fps = a.num("fps")?.unwrap_or(30.0);
+            crate::render::validate_video_request(seconds, fps)?;
             let src = source(&a, true)?;
             let clips = a.list("clips").unwrap_or_else(|| src.clip_names());
             if clips.is_empty() { bail!("no clips to record"); }
             let (w, h) = a.size((960, 540))?;
-            render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), a.num("seconds")?.unwrap_or(3.0), a.num("fps")?.unwrap_or(30.0), w, h, !a.flag("no-label"))
+            render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), seconds, fps, w, h, !a.flag("no-label"))
         }
         "skills" => match a.pos.as_slice() {
             [] => crate::skills::lookup(None),

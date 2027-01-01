@@ -3,6 +3,17 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use std::{error::Error, fmt, sync::OnceLock};
 
+/// Maximum decoded numeric/geometry working set for one materialization.
+/// Raw GLB bytes and decoded f64 components have different widths.
+pub const MAX_DECODED_BYTES: usize = crate::MAX_GLB_BYTES;
+
+fn component_bytes(count: usize, comps: usize, loc: &str, limit: usize) -> Result<usize> {
+    let bytes=count.checked_mul(comps).and_then(|n|n.checked_mul(std::mem::size_of::<f64>()))
+        .ok_or_else(||bad(loc,"decoded accessor byte count overflow"))?;
+    if bytes>limit {return Err(bad(loc,format!("decoded accessor requires {bytes} bytes; limit is {limit} bytes")));}
+    Ok(bytes)
+}
+
 /// An input problem, distinct from I/O errors. The location is relative to the file.
 #[derive(Debug)]
 pub struct ReadError { pub location: String, pub reason: String }
@@ -59,6 +70,9 @@ pub fn chunks(bytes:&[u8])->Result<Chunks<'_>> {
 impl Glb {
     pub fn parse(bytes:&[u8])->Result<Self>{Self::from_chunks(chunks(bytes)?)}
     pub fn from_chunks(c:Chunks<'_>)->Result<Self>{
+        let bytes=20usize.checked_add(c.json.len()).and_then(|n|n.checked_add(c.bin.map_or(0,|b|b.len().saturating_add(8))))
+            .ok_or_else(||bad("GLB","embedded chunk byte count overflow"))?;
+        if bytes>crate::MAX_GLB_BYTES{return Err(bad("GLB",format!("embedded chunks require {bytes} bytes; limit is {} bytes",crate::MAX_GLB_BYTES)));}
         let json:Value=serde_json::from_slice(c.json).map_err(|e|bad("GLB JSON chunk",e.to_string()))?;
         let bin=c.bin.unwrap_or_default().to_vec();
         let layouts=(0..json["accessors"].as_array().map_or(0,Vec::len)).map(|_|OnceLock::new()).collect();
@@ -101,7 +115,7 @@ impl Glb {
         let comps=match a["type"].as_str(){Some("SCALAR")=>1,Some("VEC2")=>2,Some("VEC3")=>3,Some("VEC4")=>4,Some("MAT4")=>16,_=>return Err(bad(&loc,"unknown accessor type"))};
         let ct=integer(&a["componentType"],&loc)?;
         component_size(ct,&loc)?;
-        let length=count.checked_mul(comps).ok_or_else(||bad(&loc,"component count overflow"))?;
+        count.checked_mul(comps).ok_or_else(||bad(&loc,"component count overflow"))?;
         let storage=|at:&Value, ct:usize, count:usize, comps:usize|->Result<Storage>{
             let size=component_size(ct,&loc)?;
             let view=integer(&at["bufferView"],&loc)?;
@@ -118,7 +132,7 @@ impl Glb {
             Ok(Storage{at,span,stride,width,size,ct})
         };
         let base=if a.get("bufferView").is_some(){Some(storage(a,ct,count,comps)?)}
-            else {if length>1<<27{return Err(bad(&loc,"accessor is too large"));}None};
+            else {None};
         let sparse=if let Some(sp)=a.get("sparse") {
             let n=integer(&sp["count"],&loc)?;
             if n>count{return Err(bad(&loc,"sparse count exceeds its accessor count"));}
@@ -131,28 +145,39 @@ impl Glb {
         }else{None};
         Ok(Layout{base,sparse,normalized,count,comps})
     }
+    /// Actual bytes needed for this accessor's returned f64 values, including
+    /// zero-filled or sparse accessors. Shape lookup alone does not allocate.
+    pub fn decoded_bytes(&self,accessor:usize)->Result<usize>{
+        let l=self.layout(accessor)?;
+        component_bytes(l.count,l.comps,&format!("accessor {accessor}"),MAX_DECODED_BYTES)
+    }
+
     pub fn read(&self,accessor:usize)->Result<(Vec<f64>,usize)> {
         let l=self.layout(accessor)?;
-        let values=|s:&Storage|->Result<Vec<f64>>{
-            let data=self.bin.get(s.at..).and_then(|d|d.get(..s.span)).context("embedded buffer changed after load")?;
-            let mut out=Vec::new();
-            out.try_reserve_exact(data.len().div_ceil(s.stride)*(s.width/s.size)).context("decoded accessor does not fit in memory")?;
-            for elem in data.chunks(s.stride) { for b in elem[..s.width].chunks_exact(s.size) {
-                out.push(match s.ct {
-                    5126=>f32::from_le_bytes(b.try_into()?) as f64,5125=>u32::from_le_bytes(b.try_into()?) as f64,
-                    5123=>u16::from_le_bytes(b.try_into()?) as f64,5122=>i16::from_le_bytes(b.try_into()?) as f64,
-                    5121=>b[0] as f64,_=>b[0] as i8 as f64,
-                });
-            }}
-            Ok(out)
+        let loc=format!("accessor {accessor}");
+        let count=self.decoded_bytes(accessor)? / std::mem::size_of::<f64>();
+        let component=|b:&[u8],ct:usize|->Result<f64>{Ok(match ct {
+            5126=>f32::from_le_bytes(b.try_into()?) as f64,5125=>u32::from_le_bytes(b.try_into()?) as f64,
+            5123=>u16::from_le_bytes(b.try_into()?) as f64,5122=>i16::from_le_bytes(b.try_into()?) as f64,
+            5121=>b[0] as f64,_=>b[0] as i8 as f64,
+        })};
+        let data=|s:&Storage|->Result<&[u8]>{
+            self.bin.get(s.at..).and_then(|d|d.get(..s.span)).context("embedded buffer changed after load")
         };
-        let mut out=match &l.base{Some(base)=>values(base)?,None=>vec![0.;l.count*l.comps]};
+        let mut out=Vec::new();
+        out.try_reserve_exact(count).with_context(||format!("{loc}: decoded accessor does not fit in memory"))?;
+        if let Some(base)=&l.base {
+            for elem in data(base)?.chunks(base.stride) {
+                for b in elem[..base.width].chunks_exact(base.size) {out.push(component(b,base.ct)?);}
+            }
+        }else{out.resize(count,0.);}
+        // Decode sparse rows directly into their destination. Never retain an
+        // expanded f64 copy of both the indices and values beside the base.
         if let Some((at,to))=&l.sparse{
-            let (at,to)=(values(at)?,values(to)?);
-            for (target,vals) in at.iter().zip(to.chunks_exact(l.comps)){
-                let i=*target as usize;
-                if i>=l.count{return Err(bad(&format!("accessor {accessor}"),format!("sparse accessor {accessor} overrides element {i} of {}",l.count)));}
-                out[i*l.comps..(i+1)*l.comps].copy_from_slice(vals);
+            for (idx,vals) in data(at)?.chunks(at.stride).zip(data(to)?.chunks(to.stride)){
+                let i=component(&idx[..at.size],at.ct)? as usize;
+                if i>=l.count{return Err(bad(&loc,format!("sparse accessor {accessor} overrides element {i} of {}",l.count)));}
+                for (k,b) in vals[..to.width].chunks_exact(to.size).enumerate() {out[i*l.comps+k]=component(b,to.ct)?;}
             }
         }
         if let Some(most)=l.normalized {for v in &mut out{*v=(*v/most).max(-1.);}}
@@ -208,7 +233,7 @@ mod tests{
                            {"buffer":0,"byteOffset":9,"byteLength":1},{"buffer":0,"byteOffset":10,"byteLength":2}],
             "accessors":[{"componentType":5120,"normalized":true,"type":"VEC2","count":3,"bufferView":0,
                 "sparse":{"count":1,"indices":{"componentType":5121,"bufferView":1},"values":{"bufferView":2}}}]});
-        let g=Glb::parse(&crate::pack(&json,&bytes)).unwrap();
+        let g=Glb::parse(&crate::pack(&json,&bytes).unwrap()).unwrap();
         assert_eq!(g.read(0).unwrap(),(vec![1.,0.,0.,1.,-1.,1.],2));
         assert_eq!(g.view_bytes(2).unwrap(),[128,127]);
         assert!(g.shape(1).unwrap_err().is::<ReadError>());
@@ -217,10 +242,22 @@ mod tests{
     fn view_boundary_and_external_policy_are_local_to_the_consumed_view(){
         let j=json!({"buffers":[{"byteLength":3},{"uri":"unused.bin","byteLength":9}],
           "bufferViews":[{"buffer":0,"byteOffset":2,"byteLength":1},{"buffer":0,"byteOffset":3,"byteLength":1},{"buffer":1,"byteLength":1}]});
-        let g=Glb::parse(&crate::pack(&j,&[1,2,3])).unwrap();
+        let g=Glb::parse(&crate::pack(&j,&[1,2,3]).unwrap()).unwrap();
         assert_eq!(g.view_bytes(0).unwrap(),[3]);
         assert!(g.view_bytes(1).unwrap_err().is::<ReadError>());
         assert!(g.view_bytes(2).unwrap_err().is::<ReadError>());
+    }
+    #[test]
+    fn small_metadata_cannot_allocate_a_huge_decoded_accessor() {
+        let j=json!({"accessors":[{"type":"MAT4","componentType":5126,"count":4_194_305}]});
+        let g=Glb::parse(&crate::pack(&j,&[]).unwrap()).unwrap();
+        assert_eq!(g.shape(0).unwrap(),(4_194_305,16));
+        let e=g.read(0).unwrap_err().to_string();
+        assert!(e.contains("536871040") && e.contains("536870912") && e.contains("accessor 0"),"{e}");
+        // Count-only boundary tests exercise byte width without allocating.
+        assert_eq!(component_bytes(2,4,"accessor",64).unwrap(),64);
+        assert!(component_bytes(3,4,"accessor",64).is_err());
+        assert!(component_bytes(usize::MAX,16,"accessor",64).is_err());
     }
     #[test]
     fn ordinary_depth_and_capture_depth_are_separate(){
@@ -235,12 +272,12 @@ mod tests{
         let j=json!({"buffers":[{}],"bufferViews":[{"byteLength":3}],
             "accessors":[{"bufferView":0,"type":"SCALAR","componentType":5126,"count":1}]});
         let f=2.5f32.to_le_bytes();
-        let g=Glb::parse(&crate::pack(&j,&f)).unwrap();
+        let g=Glb::parse(&crate::pack(&j,&f).unwrap()).unwrap();
         assert_eq!(g.read(0).unwrap(),(vec![2.5],1));
         assert_eq!(g.view_bytes(0).unwrap(),&f[..3]);
-        assert!(Glb::parse(&crate::pack(&j,&f[..3])).unwrap().shape(0).unwrap_err().is::<ReadError>());
+        assert!(Glb::parse(&crate::pack(&j,&f[..3]).unwrap()).unwrap().shape(0).unwrap_err().is::<ReadError>());
         let mut j=j;j["bufferViews"][0].as_object_mut().unwrap().remove("byteLength");
-        let g=Glb::parse(&crate::pack(&j,&f)).unwrap();
+        let g=Glb::parse(&crate::pack(&j,&f).unwrap()).unwrap();
         assert_eq!(g.read(0).unwrap(),(vec![2.5],1));
         assert!(g.view_bytes(0).unwrap_err().is::<ReadError>());
     }

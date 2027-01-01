@@ -120,7 +120,7 @@ fn default_full_coat_and_explicit_default_numbers_are_distinct() {
     let default_out=dir.join("default");
     let explicit_out=dir.join("explicit");
     let automatic=common::cli(&["build",path.to_str().unwrap(),"--out",default_out.to_str().unwrap(),
-        "--texture","1024","--ao-rays","1","--no-anim"]).unwrap();
+        "--texture","1024","--no-anim"]).unwrap();
     let all=automatic["cover"]["pieces"].as_u64().unwrap();
     let rows=automatic["cover"]["lods"].as_array().unwrap();
     assert_eq!(rows.len(),3);
@@ -136,7 +136,7 @@ fn default_full_coat_and_explicit_default_numbers_are_distinct() {
     // MCP and CLI share argument translation. Pass the same default numbers
     // explicitly through the MCP schema and actual command dispatcher.
     let args=json!({"recipe":path,"out":explicit_out,"lods":"20000,8000,3000",
-        "texture":1024,"ao_rays":1,"no_anim":true});
+        "texture":1024,"no_anim":true});
     gb_tools::actions::complete("build",&args).unwrap();
     let argv=gb_tools::actions::to_argv("build",&args).unwrap();
     let explicit=gb_tools::cmd::dispatch(&argv).unwrap();

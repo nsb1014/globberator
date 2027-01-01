@@ -23,7 +23,7 @@ const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
     flag("dense", "all of the clay, with no smaller detail levels"),
-    opt("lods", "N,N,...", "with cover, explicit hard total triangle limits; absent: body targets 20000,8000,3000 plus cover pieces at 100%,40%,15%"),
+    opt("lods", "N,N,...", "explicit hard total triangle limits; default 20000,8000,3000 body targets plus cover pieces at 100%,40%,15%"),
     num("texture", "PX", "texture size in pixels per side, 1–8192 (1024)"),
     index("texture-padding", "PX", "optional chart margin, 1–128 pixels; smaller gives sharper detail up close but may bleed at a distance"),
     VOXEL,

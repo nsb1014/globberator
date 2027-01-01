@@ -332,7 +332,7 @@ fn crossing_regions(mesh: &Mesh, p: &[f32], crossed: &[(u32, u32)]) -> Option<Ve
                 for x in -1i64..=1 { for y in -1i64..=1 { for z in -1i64..=1 {
                     let key = [cell[0].saturating_add(x),cell[1].saturating_add(y),cell[2].saturating_add(z)];
                     for &(q,j,node) in nearby.get(&key).into_iter().flatten() {
-                        if len2(sub(at,q)) <= eps*eps {
+                        if len(sub(at,q)) <= eps {
                             if matched.is_some_and(|n|n!=node) { return None; }
                             let (a,b) = (root(&mut parents,i),root(&mut parents,j));
                             parents[a.max(b)] = a.min(b);
@@ -578,7 +578,7 @@ impl Pair {
         let b = self.other();
         let flip = b.faces.len() < self.a.faces.len();
         let (from, to) = if flip { (b, &*self.a) } else { (&*self.a, b) };
-        let mut own: Vec<(u32, u32)> = vec[];
+        let mut own: Vec<(u32, u32)> = vec![];
         for &f in &from.faces { if let Some(met) = all.get(&f) { for &g in met {
             if !to.has(g) { continue; }
             if self.b.is_none() {

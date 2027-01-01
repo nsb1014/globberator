@@ -80,7 +80,7 @@ fn generator_card(id: &str) -> Option<Value> {
             "frame":"The local axes turn with the trunk; on a straight upright trunk local Y points back and Z up. mount.frame world retains world-axis segment and offset directions.",
             "fields":"describe --field limbs",
             "sections":"describe --field limbs.sections",
-            "shapes":"describe --field limbs.shapes",
+            "shapes":"describe --part prims; describe --field limbs.shapes; describe --field limbs.tip.params.prims",
             "source":"crates/gb-parts/src/limb.rs"
         }),
         "radial_body" => json!({
@@ -118,11 +118,13 @@ pub fn describe_skin() -> Value {
 pub fn describe_part(id: &str) -> Result<Value> {
     if let Some(mut card) = generator_card(id) {
         let roots: &[(&str, bool)] = match id {
-            "prims" => &[("parts", false), ("parts.mount", true), ("parts.params.prims", true),
-                ("parts.connect", true), ("parts.layer", true)],
+            "prims" => &[("parts", false), ("parts.mount", true), ("parts.params.prims", false), ("parts.params.prims.hinges", true),
+                ("parts.params.prims.slide", true), ("parts.params.prims.shapes", false), ("parts.params.prims.shapes.ellipsoid", true),
+                ("parts.params.prims.shapes.cone", true), ("parts.params.prims.shapes.loft", true), ("parts.params.prims.shapes.sweep", true),
+                ("parts.params.prims.shapes.plate", true)],
             "chain" => &[("limbs", false), ("limbs.mount", true), ("limbs.sections", true),
-                ("limbs.shapes", true), ("limbs.articulation", true), ("limbs.tip", false),
-                ("limbs.tip.params.prims", true), ("limbs.dynamics", true), ("limbs.connect", true)],
+                ("limbs.articulation", false), ("limbs.articulation.each", true), ("limbs.tip", false),
+                ("limbs.tip.params.prims", false)],
             _ => &[],
         };
         if !roots.is_empty() { card["fieldFacts"] = crate::fields::generator_facts(roots)?; }

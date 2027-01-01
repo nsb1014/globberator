@@ -481,12 +481,16 @@ mod tests {
     fn generator_cards_expand_exact_relevant_parser_facts_without_examples() {
         for (id, needed) in [
             ("prims", &["parts.params.prims.shapes.cone.r", "parts.params.prims.hinges", "limbs.mount.frame"][..]),
-            ("chain", &["limbs.sections", "limbs.tip.params.prims.hinges", "parts.params.prims.shapes.cone.r", "limbs.articulation"][..]),
+            ("chain", &["limbs.sections", "limbs.tip.params.prims.hinges", "limbs.articulation", "limbs.articulation.each"][..]),
         ] {
             let card = crate::ops::describe_part(id).unwrap();
             let facts = card["fieldFacts"]["facts"].as_object().unwrap();
             assert!(facts.len() < 300, "{id}: {} unrelated facts", facts.len());
             for path in needed { assert!(facts.contains_key(*path), "{id} lacks {path}"); }
+            if id == "chain" {
+                assert!(!facts.contains_key("parts.params.prims.shapes.cone.r"));
+                assert!(card["shapes"].as_str().unwrap().contains("describe --part prims"));
+            }
             for (path, fact) in facts {
                 assert_eq!(*fact, describe(path).unwrap()["fact"], "{id}: {path}");
                 assert!(fact.is_string() && !path.starts_with("motion."), "{id}: {path}");

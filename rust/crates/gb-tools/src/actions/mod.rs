@@ -13,8 +13,8 @@ use serde_json::{json, Map, Value};
 pub enum Kind { Start, Look, Measure, Edit, Repair, Check, Share }
 impl Kind {
     pub const ALL: [(Kind, &'static str, &'static str); 7] = [
-        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure what is wrong"), (Kind::Edit, "edit", "Edit"),
-        (Kind::Repair, "repair", "Repair or search, after measuring"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
+        (Kind::Start, "start", "Start and find out"), (Kind::Look, "look", "Look at it"), (Kind::Measure, "measure", "Measure"), (Kind::Edit, "edit", "Edit"),
+        (Kind::Repair, "repair", "Repair or search"), (Kind::Check, "check", "Check and keep versions"), (Kind::Share, "share", "Export and share")];
     pub fn name(self) -> &'static str { Self::ALL.iter().find(|k| k.0 == self).unwrap().1 }
 }
 
@@ -153,8 +153,6 @@ pub struct Action {
     either: &'static [&'static str],
     /// How to choose between them, for whoever named none.
     which: &'static str,
-    /// What to measure with before it.
-    pub first: &'static [&'static str],
     /// Why it isn't an MCP tool.
     pub user_only: &'static str,
     pub ways: &'static [Way],
@@ -233,7 +231,11 @@ pub fn usage() -> String {
 /// Help for the words after `help`: one action, a command with several, or everything.
 pub fn help(words: &[&str]) -> Result<String> {
     if words.is_empty() { return Ok(usage()); }
-    if let Some((a, n)) = action(words) { return help_action(a, &words[n..], file_help(a.name)); }
+    if let Some((a, n)) = action(words) {
+        let mut sections = file_help(a.name);
+        if let Some(text) = result_help(a.name) { sections.push(("results", text)); }
+        return help_action(a, &words[n..], sections);
+    }
     let all = of(words[0]);
     if all.is_empty() || words.len() > 1 { bail!("{}", unknown(words)); }
     let mut out = format!("globberator {} ACTION\n\n", words[0]);
@@ -261,6 +263,51 @@ fn file_help(command: &str) -> Vec<(&'static str, String)> {
     readers.iter().flat_map(|read| read(command)).collect()
 }
 
+// Report meanings belong to their producer modules; help joins the selected command's facts.
+type ResultFact = (&'static str, &'static str);
+type ResultReader = fn(&str) -> &'static [ResultFact];
+const RESULT_READERS: &[ResultReader] = &[
+    crate::check_file::result_facts,
+    crate::pipeline::result_facts,
+    crate::inspect::result_facts,
+    crate::deformations::result_facts,
+    crate::keep::result_facts,
+    crate::delta::result_facts,
+    crate::try_edit::result_facts,
+    crate::connections::result_facts,
+    gb_rig::mass::result_facts,
+    crate::rig_inspect::result_facts,
+    crate::rig_pose::result_facts,
+    crate::rig_fit::result_facts,
+    crate::reach::result_facts,
+    crate::resolve::result_facts,
+    crate::reference::result_facts,
+    crate::silhouette::result_facts,
+    crate::landmark_fit::result_facts,
+    crate::study::result_facts,
+    crate::touches::result_facts,
+    crate::touches::balance::result_facts,
+    crate::motion_audit::result_facts,
+    crate::touches::clear::result_facts,
+    crate::touches::fluid::result_facts,
+    crate::touches::mend::result_facts,
+    crate::touches::swing::result_facts,
+];
+
+fn result_facts(command: &str) -> Vec<ResultFact> {
+    let mut facts: Vec<_> = RESULT_READERS.iter().flat_map(|read| read(command).iter().copied()).collect();
+    facts.sort_by_key(|f| f.0);
+    facts
+}
+
+fn result_help(command: &str) -> Option<String> {
+    let facts = result_facts(command);
+    if facts.is_empty() { return None; }
+    let mut out = format!("{command} report fields and units:\n");
+    for (name, meaning) in facts { out += &format!("{name}: {meaning}\n"); }
+    Some(out)
+}
+
 /// Additional command contracts that describe what the tool actually measures or writes.
 fn technical_help(command: &str) -> &'static str {
     match command {
@@ -268,16 +315,15 @@ fn technical_help(command: &str) -> &'static str {
         "render" | "video" => "Picture limit: 50,331,648 pixels per image/frame (render contact sheet also bounded).",
         "lod review" => "Difference images mark absent silhouette red, excess blue and shared gray. Up to eight levels and eight times, distinct side/front/top views, 128–1200 pixels per axis. No automatic cross-file alignment; named joint transforms provide authored pose alignment.",
         "anatomy validate" => "Measures grounded dense rest geometry in recipe units, before export scale. Legacy ratios use trunk Z span; null or ambiguous evidence is not zero. Limb spans use measured joint heads/lengths without tips or girdles.",
-        "rig pose" => "maxStretch/maxPinch are largest/smallest edge length ratios (1 is neutral; edges shorter than 1/4 median excluded). AtRest is an edge midpoint, newlyBuriedVertices uses normal-ray exits including creases. Displacements use recipe units, GLB meters; signed volume change is null for open or degenerate split seams.",
         "rig optimize" => "Volume normalized by smaller side joint volume; folds are reversed-normal area fraction; stretch is area-weighted RMS relative edge length.",
-        "study" => "Viewer angles are measured downward toward the right. meanDistance is observed point error in rest spans, excluding origin; draft is an approximation.",
-        "reference compare" => "IoU is 1 for complete overlap; contour P95 is normalized; region labels are optional.",
+        "study" => "Viewer angles are measured downward toward the right. Draft is an approximation.",
+        "reference compare" => "Region labels are optional.",
         "motion balance" => "Standing support is within 1% of height. Forces (N) and moments (Nm) are averaged estimates; effective support can include feet down during the averaging window.",
         "rig mass" => "Own and descendant mass are distinct; inertia order xx yy zz xy yz zx. Open surfaces are excluded, overlaps counted once. Material declarations affect mass estimates, not the build.",
         "motion clear" => "Candidate measurement uses sampled full clay, not continuous clearance. First/last pose preserved unless --ends free; ease may extend outside from/to. Input unchanged; null clearance is unmeasured, not success.",
         "motion mend" => "Named bone form uses follow shapes; between-parts mode uses a clip shape. Same id replaces its earlier shape. Measurements sample times/levels, not continuous clearance.",
-        "check" => "For a recipe, gates.complete covers clips,ground,pieces,overlap,stretch, not visual review; pass is null if incomplete and none failed. Overlap and stretch need built clips. For --against, omit --only, use --only all alone, or name all five plus optional bend/rebuild. Optional diagnostics measured on only one side appear in changes.uncomparedChecks, not as new or fixed. Omitted clips do not clear earlier findings; an incomplete new report gives changes.notCompared.",
-        "kept" => "artifactReady means saved hashes are valid; finished means ready and not rejected. Failed optional checks do not prohibit a valid delivery; pass:null is not a pass. Same inputs reuse saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
+        "check" => "For a recipe, ordinary checks are clips,ground,pieces,overlap,stretch. Overlap and stretch need built clips. For --against, omit --only, use --only all alone, or name all five plus optional bend/rebuild.",
+        "kept" => "Same inputs reuse the saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
         "preset derive" => "A user-authored reusable fragment, not a bundled preset: local-part, limb, clip or component. Project-local copies record provenance.",
         "preset apply" => "Copies into a self-contained recipe; matching --uid replaces. Explicit remapping uses exact IDs.",
         "preset update" => "Three-way comparison: own, offered and both; model wins conflicts. Placement is not offered.",
@@ -306,7 +352,11 @@ fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>)
         out.push('\n');
     }
     for (name, _) in sections.iter().filter(|s| !s.0.is_empty()) {
-        out += &format!("  globberator help {} {}\n", a.name, name);
+        if *name == "results" {
+            out += &format!("  globberator help {} results  (report fields and units)\n", a.name);
+        } else {
+            out += &format!("  globberator help {} {}\n", a.name, name);
+        }
     }
     Ok(out)
 }
@@ -325,7 +375,6 @@ fn help_one(a: &Action) -> String {
     out += &format!("\nTakes {}. Gives {}. It {}. Time: {}.\n", a.reads, a.gives, a.writes.says(), a.time);
     if !a.limits.is_empty() { out += &format!("Limits: {}.\n", a.limits); }
     if !a.needs.is_empty() { out += &format!("Needs {} installed.\n", a.needs); }
-    if !a.first.is_empty() { out += &format!("Measure first with {}.\n", a.first.join(" or ")); }
     if !a.user_only.is_empty() { out += &format!("Not an MCP tool: {}.\n", a.user_only); }
     out += "\nFor example\n";
     for w in a.ways {
@@ -708,9 +757,17 @@ mod tests {
     }
 
     #[test]
+    fn retired_example_surface_is_not_a_command_option() {
+        assert!(accept(&argv("describe --examples")).is_err());
+        assert!(!help(&["describe"]).unwrap().contains("--examples"));
+        assert!(to_argv("describe", &json!({"examples": true})).is_err());
+        let schema = tools().into_iter().find(|t| t["name"] == "describe").unwrap();
+        assert!(schema["inputSchema"]["properties"].get("examples").is_none());
+    }
+
+    #[test]
     fn every_example_runs_and_every_lookup_resolves() {
         for a in ACTIONS {
-            for f in a.first { assert!(ACTIONS.iter().any(|b| b.name == *f && b.kind == Kind::Measure || b.name == *f && b.kind == Kind::Check), "{} {f}", a.name); }
             for e in a.either { assert!(a.args().any(|x| x.name == *e), "{} {e}", a.name); }
             assert!(!a.ways.is_empty() && !a.reads.is_empty() && !a.gives.is_empty() && !a.time.is_empty(), "{}", a.name);
             for w in a.ways {
@@ -746,7 +803,9 @@ mod tests {
         assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
         assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
         let check = help(&["check"]).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
-        for fact in ["clips,ground,pieces,overlap,stretch", "bend and rebuild by name", "changes.uncomparedChecks", "changes.notCompared"] { assert!(check.contains(fact), "{fact}"); }
+        for fact in ["clips,ground,pieces,overlap,stretch", "bend and rebuild by name", "help check results"] { assert!(check.contains(fact), "{fact}"); }
+        let results = help(&["check", "results"]).unwrap();
+        for fact in ["changes.uncomparedChecks", "changes.notCompared"] { assert!(results.contains(fact) && !check.contains(fact), "{fact}"); }
     }
 
     #[test]
@@ -763,6 +822,181 @@ mod tests {
             assert!(e.contains("Sections: points"), "{e}");
         }
         assert!(help(&["motion", "mend", "not-a-section"]).is_err());
+    }
+
+    // Report names must still exist as exact string literals in a producer for
+    // this command, excluding all newly added result-help tables themselves.
+    fn result_sources(command: &str) -> &'static [&'static str] {
+        match command {
+            "build" => &[
+                include_str!("../../../gb-game/src/contacts.rs"),
+                include_str!("../../../gb-game/src/material.rs"),
+                include_str!("../../../gb-game/src/meta.rs"),
+                include_str!("../../../gb-motion/src/anim/glide.rs"),
+                include_str!("../../../gb-motion/src/anim/grip.rs"),
+                include_str!("../../../gb-motion/src/anim/hold.rs"),
+                include_str!("../../../gb-motion/src/anim/layer.rs"),
+                include_str!("../../../gb-motion/src/anim/ops.rs"),
+                include_str!("../../../gb-motion/src/anim/record.rs"),
+                include_str!("../../../gb-motion/src/anim/settle.rs"),
+                include_str!("../../../gb-motion/src/bake.rs"),
+                include_str!("../../../gb-motion/src/dynamics.rs"),
+                include_str!("../../../gb-motion/src/glides.rs"),
+                include_str!("../../../gb-motion/src/graded.rs"),
+                include_str!("../../../gb-motion/src/links.rs"),
+                include_str!("../../../gb-motion/src/loose.rs"),
+                include_str!("../../../gb-motion/src/pads.rs"),
+                include_str!("../../../gb-motion/src/reuse.rs"),
+                include_str!("../../../gb-motion/src/soft.rs"),
+                include_str!("../../../gb-rig/src/asset.rs"),
+                include_str!("../../../gb-rig/src/glide.rs"),
+                include_str!("../../../gb-rig/src/rings.rs"),
+                include_str!("../cmd.rs"),
+                include_str!("../connections.rs"),
+                include_str!("../membranes.rs"),
+                include_str!("../pipeline.rs"),
+                include_str!("../reference.rs"),
+            ],
+            "check" => &[
+                include_str!("../../../gb-game/src/contacts.rs"),
+                include_str!("../../../gb-rig/src/asset.rs"),
+                include_str!("../check_file.rs"),
+                include_str!("../cmd.rs"),
+                include_str!("../deformations.rs"),
+                include_str!("../delta.rs"),
+                include_str!("../gates.rs"),
+                include_str!("../pipeline.rs"),
+            ],
+            "inspect" => &[
+                include_str!("../deformations.rs"),
+                include_str!("../inspect.rs"),
+            ],
+            "keep" => &[
+                include_str!("../delta.rs"),
+                include_str!("../keep.rs"),
+            ],
+            "kept" => &[
+                include_str!("../delta.rs"),
+                include_str!("../keep.rs"),
+            ],
+            "motion audit" => &[
+                include_str!("../motion_audit.rs"),
+                include_str!("../pipeline.rs"),
+            ],
+            "motion balance" => &[
+                include_str!("../touches/balance.rs"),
+            ],
+            "motion clear" => &[
+                include_str!("../touches/clear.rs"),
+            ],
+            "motion deform" => &[
+                include_str!("../motion_audit.rs"),
+                include_str!("../motion_diagnose.rs"),
+            ],
+            "motion fit" => &[
+                include_str!("../landmark_fit.rs"),
+                include_str!("../landmark_fit/direction.rs"),
+            ],
+            "motion fluid" => &[
+                include_str!("../touches/fluid.rs"),
+            ],
+            "motion mend" => &[
+                include_str!("../touches/mend.rs"),
+            ],
+            "motion plan" => &[
+                include_str!("../../../gb-motion/src/capability.rs"),
+            ],
+            "motion swing" => &[
+                include_str!("../touches/swing.rs"),
+                include_str!("../touches/swing/hits.rs"),
+            ],
+            "motion touch" => &[
+                include_str!("../cmd.rs"),
+                include_str!("../touches.rs"),
+            ],
+            "mount review" => &[
+                include_str!("../mount_review.rs"),
+            ],
+            "reference compare" => &[
+                include_str!("../reference.rs"),
+            ],
+            "reference measure" => &[
+                include_str!("../silhouette.rs"),
+            ],
+            "reference propose" => &[
+                include_str!("../reference.rs"),
+            ],
+            "rig fit" => &[
+                include_str!("../rig_fit.rs"),
+            ],
+            "rig inspect" => &[
+                include_str!("../rig_inspect.rs"),
+                include_str!("../spine_report.rs"),
+            ],
+            "rig mass" => &[
+                include_str!("../../../gb-rig/src/mass.rs"),
+            ],
+            "rig pose" => &[
+                include_str!("../rig_pose.rs"),
+            ],
+            "rig reach" => &[
+                include_str!("../reach.rs"),
+            ],
+            "rig resolve" => &[
+                include_str!("../resolve.rs"),
+            ],
+            "sculpt preview" => &[
+                include_str!("../reference.rs"),
+            ],
+            "study" => &[
+                include_str!("../study.rs"),
+            ],
+            "try" => &[
+                include_str!("../try_edit.rs"),
+            ],
+            _ => &[],
+        }
+    }
+
+    fn without_result_facts(source: &str) -> String {
+        let mut parts = source.split("// BEGIN RESULT FACTS");
+        let mut out = parts.next().unwrap_or("").to_owned();
+        for part in parts {
+            let (_, original) = part.split_once("// END RESULT FACTS").expect("unclosed result facts");
+            out.push_str(original);
+        }
+        out
+    }
+
+    #[test]
+    fn result_sections_are_reachable_and_names_come_from_actual_writers() {
+        let mut sections = 0;
+        for a in ACTIONS {
+            let facts = result_facts(a.name);
+            let root_words: Vec<_> = a.name.split_whitespace().collect();
+            let mut words = root_words.clone();
+            words.push("results");
+            if facts.is_empty() {
+                assert!(help(&words).is_err(), "{}", a.name);
+                continue;
+            }
+            sections += 1;
+            let sources: Vec<_> = result_sources(a.name).iter().map(|s| without_result_facts(s)).collect();
+            assert!(!sources.is_empty(), "missing writer sources: {}", a.name);
+            let root = help(&root_words).unwrap();
+            let pointer = format!("  globberator help {} results  (report fields and units)", a.name);
+            assert_eq!(root.lines().filter(|line| *line == pointer.as_str()).count(), 1, "{}", a.name);
+            let output = help(&words).unwrap();
+            assert_eq!(output, result_help(a.name).unwrap());
+            let mut seen = BTreeSet::new();
+            for (name, meaning) in facts {
+                assert!(seen.insert(name) && !meaning.is_empty() && !meaning.contains('\n'), "{} {name}", a.name);
+                assert!(output.lines().any(|line| line.starts_with(&format!("{name}: "))), "{} {name}", a.name);
+                let literal = format!("\"{name}\"");
+                assert!(sources.iter().any(|source| source.contains(&literal)), "{}: {name} no longer occurs in its report writer", a.name);
+            }
+        }
+        assert!(sections > 0);
     }
 
     #[test]
@@ -938,13 +1172,19 @@ mod tests {
         // The query discovers both trunk and swept-volume fields.
         let f = found("caps taper");
         assert!(f.iter().take(3).any(|p| p == "spine") && f.iter().take(3).any(|p| p == "parts.params.prims.shapes"), "{f:?}");
-        // Named, it comes first. What measures comes ahead of what repairs.
+        // A named command comes first, and action rankings have no prerequisite insertion.
         for a in ACTIONS { assert_eq!(found(a.name)[0], a.name); }
         let f = found("collapsed shoulder");
         let at = |n: &str| f.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n} in {f:?}"));
         assert!(at("rig pose") < at("motion mend") && at("motion deform") < at("motion mend"));
         let f = found("push the limb out of the body");
-        assert!(f.iter().position(|x| x == "motion touch") < f.iter().position(|x| x == "motion clear"), "{f:?}");
+        assert_eq!(f.first().map(String::as_str), Some("motion clear"), "{f:?}");
+        assert!(f.iter().any(|x| x == "motion touch"), "{f:?}");
+        for (q, repair) in [("collapsed shoulder", "motion mend"), ("push the limb out of the body", "motion clear")] {
+            let v = find(q, 5, None, None).unwrap();
+            assert!(v["found"].as_array().unwrap().iter().all(|r| r.get("measureFirst").is_none()), "{v}");
+            assert!(!help(&repair.split_whitespace().collect::<Vec<_>>()).unwrap().contains("Measure first"));
+        }
         // Nothing fits, or too little is said.
         let v = find("zebra quantum", 5, None, None).unwrap();
         assert!(v["found"].as_array().unwrap().is_empty() && v["next"].as_str().unwrap().contains("Nothing fits"));

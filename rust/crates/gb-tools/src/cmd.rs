@@ -549,7 +549,7 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
         "build" => first,
         "check" if a.get("glb").is_none() && (a.flag("list") || a.get("only").is_some() || a.get("against").is_some() || a.get("references").is_some()) => first,
         "render" if a.get("glb").is_none() => first,
-        "describe" if a.get("field").is_none() && a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") && !a.flag("examples") => first.or_else(|| a.get("motion").map(String::from)),
+        "describe" if a.get("field").is_none() && a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") => first.or_else(|| a.get("motion").map(String::from)),
         "rig" if a.pos.first().map(String::as_str) == Some("resolve") => a.pos.get(1).cloned(),
         "apply" => a.get("out").map(String::from),
         _ => None,
@@ -1070,7 +1070,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(path) = a.get("field") { return crate::fields::describe(path); }
             if a.flag("generators") { return Ok(ops::generator_list()); }
             if a.flag("skin") { return Ok(ops::describe_skin()); }
-            if a.flag("examples") { return Ok(ops::describe_examples()); }
             if let Some(p) = a.get("part") { return ops::describe_part(p); }
             if let Some(r) = a.get("motion") {
                 let recipe = Recipe::load(Path::new(r))?;

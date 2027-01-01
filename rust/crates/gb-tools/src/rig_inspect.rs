@@ -727,3 +727,20 @@ mod tests {
         gb_core::file_access::remove_dir_all(out).unwrap();
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig inspect" => &[
+            ("groundedRest", "Assembled rest joint head after grounding, in recipe units; +X left, +Y up, +Z forward. The rest field subtracts groundShift; caged positions remain post-cage."),
+            ("contactSheet", "Path to skeleton.png: one-based joint IDs and parent links in orthographic front/side/top views; orange labels select joints."),
+            ("claySheet", "Path to clay.png: rest clay in the same equal-scale orthographic views without joint labels."),
+            ("weightSheet", "Path to weights.png: each selected bone’s own skin influence, not descendants; blue 0, green 0.5, red 1."),
+            ("articulationSheet", "Path to articulation.png: selected joints in rest and isolated positive/negative bend, side and twist test poses. Angles are degrees relative to rest; not actual clip frames."),
+            ("limitSheet", "Path to limits.png: skeleton-only axes, authored hinge arcs and swing cones; orange X, teal Y, ink Z. Null if the limit model could not be resolved."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

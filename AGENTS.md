@@ -3,9 +3,8 @@
 This page is for changing Globberator itself. To make a creature, run `globberator`
 from your project folder instead.
 
-Globberator gives AI agents tools to model, rig and animate any creature. The agent
-makes the creative choices. The tool does the mechanics quickly and accurately, so
-the agent can edit, look and edit again. Useful visual review is the purpose.
+Globberator provides modeling, rigging, animation and visual review tools. Agents
+make the creative choices.
 
 ## What we build
 
@@ -40,9 +39,11 @@ Agents should read very little, and only when they need it.
   Their one-line descriptions are always visible. State what a setting does; never
   recommend a design or movement.
 - **Commands and fields** explain themselves when looked up: what it does, what it takes,
-  units, default, limits. Keep that text beside the code it describes.
+  units, default, limits; report meanings belong in `help COMMAND results`. Keep
+  that text beside the code it describes.
 - **Errors** name the recipe path and the fix.
-- Prefer a small command example to paragraphs. State facts and limits without steering.
+- Command examples show syntax, not stock design or movement. State facts and limits
+  without steering.
 - Keep technical facts in command help or field lookup and optional skills separate.
   No guide pages or replacement walkthroughs.
 

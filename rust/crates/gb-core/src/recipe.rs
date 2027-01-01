@@ -97,7 +97,7 @@ pub const CLAY_FIELDS: [FieldFact; 5] = [
     FieldFact::with_example("voxel", "Base clay cell size, recipe units; default 0.008. Build-time voxel overrides recipe.", r#"0.008"#),
     FieldFact::new("smoothing", "Number of mesh smoothing rounds; default 3. Build-time smoothing overrides recipe."),
     FieldFact::new("weightFalloff", "Skin weight blending band in recipe units; default 0.012."),
-    FieldFact::new("detail", "Map of named finer-clay regions or finite masks; refinement occurs in powers of two below base cell size."),
+    FieldFact::new("detail", "Map of named finer-clay regions or finite masks; refinement occurs in powers of two below base cell size. Refinement cannot reopen a gap closed by geometry or smooth union."),
     FieldFact::with_example("joinFloor", "Map of exact resolved join-root bone names to distal fillet radius, finite nonnegative recipe units; list both sides explicitly. Zero hard union. Default two base cells capped by root blend. Explicit radius stays fixed across preview resolutions.", r#"{"fore_0_L":0.004}"#),
 ];
 pub const SCALE_FIELDS: [FieldFact; 3] = [

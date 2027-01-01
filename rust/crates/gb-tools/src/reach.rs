@@ -628,3 +628,18 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig reach" => &[
+            ("activeLimits", "Joint/limit/source rows for constraints met during the iterative or closed-form solve."),
+            ("beyondReach", "Proof of unreachable target: root-to-target distance exceeds the upper reach bound plus tolerance (recipe units)."),
+            ("insideFold", "Proof of unreachable target: root-to-target distance is below the lower reach bound minus tolerance (recipe units)."),
+            ("reachRange", "Minimum and maximum attainable radial span from the chain root, in recipe units; exact=false means conservative bounds, not a directional reach guarantee."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

@@ -410,3 +410,17 @@ mod tests {
         Ok(())
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig fit" => &[
+            ("afterAssembled", "Assembled candidate joint position in ungrounded recipe units, only when assembled=true; actual skin-based centering may differ from draft."),
+            ("afterAssembledPixels", "Distance from that assembled joint to the measured landmark, using only observed axes and supplied calibration; pixels."),
+            ("assemblyDelta", "Assembled joint position minus fitted draft position, XYZ in recipe units. The assembly measurement does not refit or pin the candidate."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

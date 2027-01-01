@@ -1227,3 +1227,34 @@ mod tests {
         assert_eq!(row, want.map(|(n, k)| (n.to_string(), k)));
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion touch" => &[
+            ("asMeant", "True when sampled declared/implicit intent is met; false if measured violation; null if remaining intent is unmeasured and no measured violation."),
+            ("atRestM", "At-rest overlap depth in metres; includes full mount set-in when intent is declared."),
+            ("byM", "Magnitude of disagreement with contact intent, in metres."),
+            ("changeM", "Change in byM at the earlier report's worst time, new minus old (m)."),
+            ("coverageChanged", "Earlier and current sampling interval/key-and-midpoint count differ; not equivalent comparisons."),
+            ("gapM", "Separation of surfaces in metres, excluding the join seat for joined parts."),
+            ("intentChanged", "Earlier and current declared contact intent differ."),
+            ("ranOut", "Adaptive close-pass sampling budget exhausted; coverage is incomplete."),
+            ("reviewCounts", "Count of all measured review-priority groups and uncertain estimates, including omitted console rows."),
+            ("reviewPriority", "Broad measured pair classification: newOrWorsened, authoredViolation, existing or asMeant; uncertain estimates separately. New/worsened means depth increased beyond tolerance."),
+            ("rigidSamples", "Number of actual samples reused for a pair with constant relative rigid geometry, not every posed time measured individually."),
+            ("samePlaces", "Earlier witness locations are stale when mesh changed, rather than valid correspondence."),
+            ("samePlacesApartM", "Distance between identical earlier mesh witness locations now, in metres."),
+            ("sameTime", "Current contact measure at earlier report's worst time (seconds)."),
+            ("seatFold", "Deepened overlap beside the joined seat beyond rest; witness and time, depth in metres."),
+            ("seatFolds", "Count and worst rows of overlaps confined to joined seats; deep fused skin can remain unmeasured."),
+            ("seatM", "Measured overlap confined to a join seat (m); inside seatFold the reported depth is increase beyond rest."),
+            ("worsenedByM", "Increase in new overlap depth over rest, in metres."),
+            ("worstChangeM", "New worst byM minus earlier worst byM (m), which may occur at another time."),
+            ("worstNow", "Current worst contact measurement (time in seconds, depth/gap/violation in metres)."),
+            ("restAt", "Rest coordinates of the same surface witness, in metres; not the current posed point."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

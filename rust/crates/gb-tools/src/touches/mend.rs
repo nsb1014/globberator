@@ -927,3 +927,36 @@ fn thin(rows: &[[f64; 2]]) -> Vec<[f64; 2]> {
     out.extend(thin(&rows[k..]));
     out
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion mend" => &[
+            ("because", "Rejection/stop explanation; no acceptable correction for measured criteria, not proof no authored solution exists."),
+            ("betweenM", "Maximum fit error between authored corrective-shape knots (m)."),
+            ("deepestM", "Deepest single measured penetration (m), including held skin."),
+            ("elsewhereM", "Maximum unintended movement outside selected repair region (m)."),
+            ("flattened", "Remaining movement authority fraction: combined weights nearly flatten mapped skin, so small rest edits can become large posed changes."),
+            ("foldsDeeper", "Worsened folds next to joins after candidate repair."),
+            ("formToo", "Corrective result has improved deformation measures but visible contour remains off reconstructed clay (offClay)."),
+            ("heldBack", "Some skin was excluded from correction to preserve contact or avoid new penetration."),
+            ("holdsTo", "Bend magnitude where correction saturates, and maximum requested bend, in degrees; clip field may show held angular interval."),
+            ("intoM", "Measured penetration depth (m); --form excludes worst hundredth and held skin."),
+            ("narrowed", "Scope restricted from all clips or both sides because wider application harms another case."),
+            ("offClay", "Distances from reconstructed clay before/after fit (m), pose angle (degrees), facing evidence."),
+            ("offM", "Fit approximation error for generated corrective shape (m)."),
+            ("otherSide", "Opposite bone lacks matching mirrored skin, no mirrored correction generated; point is recipe coordinates."),
+            ("pastIt", "Worst sampled bend beyond saturation, with time (s) and before/after deformation measures."),
+            ("pressedTo", "Area fraction retained by most compressed skin, dimensionless; 1 unchanged."),
+            ("pulledTo", "Maximum relative stretch, dimensionless; 1 unchanged."),
+            ("stillInto", "Remaining overlap after corrective shape, measured depth (m) and time (s)."),
+            ("stopped", "First bend with no acceptable fit, degrees and rejection/deformation measurements."),
+            ("turnedAway", "Fraction of skin facing into crease relative to reconstructed contour."),
+            ("turnedOver", "Fraction of skin folded over, dimensionless."),
+            ("unevenDeg", "Worst tenth of local normal-angle variation, degrees."),
+            ("worseAt", "Sampled case where candidate produces harmful deformation, reason for rejection."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

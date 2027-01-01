@@ -140,7 +140,7 @@ mod tests {
 
     /// The examples available to an author must name actual commands,
     /// options and technical lookup paths. The field registry validates
-    /// its JSON examples; the grounded animation example is built below.
+    /// its JSON examples; the short clip and historical walk fixture are built below.
     #[test]
     fn published_skill_command_examples_resolve() {
         for name in NAMES {
@@ -165,13 +165,10 @@ mod tests {
         }
     }
 
-    /// Exercise the exact JSON shipped in the skill, not a separate version
-    /// that can silently diverge from what an author sees.
+    /// Preserve the previously validated grounded walk as an internal fixture.
     #[test]
-    fn hand_authored_skill_walk_verifies_all_plants_and_holds() {
-        let skill = include_str!("../../../../plugins/globberator/skills/globberator-animate/SKILL.md").replace("\r\n", "\n");
-        let (_, after) = skill.split_once("```json\n").expect("walk JSON example");
-        let (clip, _) = after.split_once("\n```").expect("end walk JSON example");
+    fn grounded_walk_fixture_verifies_all_plants_and_holds() {
+        let clip = include_str!("../tests/fixtures/skill_grounded_walk.json");
         let mut rig: Value = serde_json::from_str(include_str!("../tests/fixtures/hold_loop_four_planted.json")).unwrap();
         rig["motion"]["clips"]["walk"] = serde_json::from_str(clip).unwrap();
         rig["motion"]["include"] = json!(["walk"]);
@@ -193,6 +190,35 @@ mod tests {
             let hold = holds.iter().find(|h| h["id"] == limb).unwrap_or_else(|| panic!("missing hold {limb}: {holds:?}"));
             assert_eq!(hold["reached"], true, "{hold}");
         }
+    }
+
+    /// Build the literal short clip exposed in the skill. No inferred gait.
+    #[test]
+    fn published_skill_clip_has_one_of_each_construct_and_builds() {
+        let skill = include_str!("../../../../plugins/globberator/skills/globberator-animate/SKILL.md").replace("\r\n", "\n");
+        let (_, after) = skill.split_once("```json\n").expect("clip JSON");
+        let (clip, _) = after.split_once("\n```").expect("end clip JSON");
+        let clip: Value = serde_json::from_str(clip).unwrap();
+        assert_eq!(clip["tracks"].as_object().unwrap().len(), 1);
+        assert_eq!(clip["rootMotion"].as_array().unwrap().len(), 2);
+        let ops = clip["ops"].as_array().unwrap();
+        assert_eq!(ops.len(), 3);
+        assert_eq!(ops[0]["op"], "hold");
+        assert_eq!(ops[0]["at"].as_array().unwrap().len(), 2);
+        assert_eq!(ops[1]["op"], "plant");
+        assert_eq!(ops[2]["op"], "release");
+        let mut rig: Value = serde_json::from_str(include_str!("../tests/fixtures/hold_loop_four_planted.json")).unwrap();
+        rig["motion"]["clips"]["syntax"] = clip;
+        rig["motion"]["include"] = json!(["syntax"]);
+        let built = crate::pipeline::build_asset(
+            &gb_core::Recipe::from_value(rig).unwrap(),
+            &crate::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() },
+        ).unwrap();
+        assert_eq!(built.report["validation"]["errors"], 0);
+        let row = built.report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "syntax").unwrap();
+        assert_eq!(row["holds"].as_array().unwrap().len(), 1, "{row}");
+        let contacts = row["typedContacts"].as_array().unwrap();
+        assert!(contacts.iter().any(|c| c["type"] == "plant"), "{row}");
     }
 
     #[test]

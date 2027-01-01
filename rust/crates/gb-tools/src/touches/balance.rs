@@ -340,7 +340,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
 
     // Which way, as the creature faces then.
     let toward = |v: V3, f: usize| { let v = quat_rotate(quat_conj(way[f].0), v); if v[2].abs() > v[0].abs() { if v[2] > 0.0 { "front" } else { "back" } } else if v[0] > 0.0 { "left" } else { "right" } };
-    let opposite = |s: &str| match s { "front" => "back", "back" => "front", "left" => "right", _ => "left" };
     let short = |x: &Now| len(x.left.force) > SOME * load || twist(x) > SOME * load * high;
     let lacking = runs(&|f| short(&on[f]));
     if !lacking.is_empty() {
@@ -355,7 +354,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let past = |f: usize| on[f].lean.is_some_and(|l| l.0 < -LEANS * high);
         let side = toward(if least < 0.0 { sub(p, edge) } else { sub(edge, p) }, f);
         report["footing"] = json!({"leastInsideM": r(least), "feetChange": on[f].changes, "time": round_dp(times[f], 3), "toward": side, "pastItsFeet": runs(&past).iter().take(12).collect::<Vec<_>>()});
-        if past(f) { next.push(format!("At {} s it would tip to the {side}: its weight, with how it moves, presses {} m past what stands. Shift the body to the {} by that, slow it there, or put a foot down on that side.", round_dp(times[f], 3), r(-least), opposite(side))); }
+        if past(f) { next.push(format!("At {} s the required support lies {} m outside the effective support area toward the {side}.", round_dp(times[f], 3), r(-least))); }
     }
     let rub = |x: &Now| if x.need.force[1] > PRESSES * load && !x.who.is_empty() && x.who.iter().all(|w| w.0) { if scene.is_none(){x.need.force[0].hypot(x.need.force[2]) / x.need.force[1]}
         else if let Some(n)=x.normals.first().filter(|n| x.normals.iter().all(|a|dot(**n,*a)>0.9999)) {
@@ -371,8 +370,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         report["gripNeeded"] = json!({"friction": r(slides), "time": round_dp(times[at], 3), "toward": toward(direction, at)});
         if scene.is_some() {
             if len(direction)<=1e-8*load {report["gripNeeded"]["toward"]=Value::Null;}
-            if slides>friction {next.push(format!("At {} s the scene contacts need friction {} but have {friction}; their friction-limited forces cannot match the authored motion. Try a less steep surface, different body motion or support, or a physically rougher material.",round_dp(times[at],3),r(slides)));}
-        } else if slides > friction { next.push(format!("At {} s its feet would slip: it needs a friction of {}, and has {friction}. Let it speed up or stop over a longer time, or give --friction for a rougher ground.", round_dp(times[at], 3), r(slides))); }
+            if slides>friction {next.push(format!("At {} s the scene contacts need friction {} but have {friction}; their friction-limited forces cannot match the authored motion.",round_dp(times[at],3),r(slides)));}
+        } else if slides > friction { next.push(format!("At {} s the required friction is {}, above the specified {friction}.", round_dp(times[at], 3), r(slides))); }
     }
     // In the air only weight acts. That is looked at from the first frame with nothing under it to the last, and in no mean that the
     // ground has a part in.
@@ -380,8 +379,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["support"] = json!({"shareOfClip": round_dp(ups.iter().filter(|u| **u).count() as f64 / count as f64, 3), "changingShare": round_dp(told.iter().filter(|x| x.changes).count() as f64 / count as f64, 3)});
     if ups.iter().all(|u| !u) {
         if scene.is_some() && frames.iter().any(|f|!f.deep.is_empty()) {
-            next.push("No usable support was found. Deeply intersecting skin is not a standing contact: see sceneSupport objects and revise the pose or surface.".into());
-        } else {next.push("Nothing touches the ground or is held. That is right for something that swims, flies or hangs from what isn't in the recipe: missing says what the water, the air or the rope gives. Name what is held with --held.".into());}
+            next.push("No usable support was found. Deeply intersecting skin is not a standing contact: see sceneSupport objects.".into());
+        } else {next.push("No ground or held support was measured. Missing is the unaccounted load; external holds can be represented with --held.".into());}
     } else {
         let whole_middle = |x: &Frame| scale(heavy.iter().fold([0.0; 3], |s, b| add(s, scale(x.middles[*b], weights.bones[*b].mass))), 1.0 / whole);
         let path: Vec<V3> = frames[..count].iter().map(whole_middle).collect();
@@ -399,8 +398,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         }
         for f in air.iter().filter(|f| f.off.is_some_and(|o| o.0 > SOME * GRAVITY)).take(3) {
             let (off, when) = f.off.unwrap();
-            next.push(format!("From {} to {} s nothing holds it, and it doesn't move as a thrown thing does: by {} m/s² at {} s, where only the 9.81 of its weight should act. {}If it holds on to something then, name that with --held.", round_dp(f.from, 3), round_dp(f.to, 3), r(off), round_dp(when % d, 3),
-                f.higher.map_or(String::new(), |h| format!("Its middle goes up and down as a ball's does but the wrong amount for that time: make it rise {} times as far above the straight line from where it leaves to where it lands, or change how long it is up. ", r(h)))));
+            next.push(format!("From {} to {} s no support was measured; centre-of-mass acceleration differs from gravity-only ballistic motion by {} m/s² at {} s. {}External hold evidence can be represented with --held.", round_dp(f.from, 3), round_dp(f.to, 3), r(off), round_dp(when % d, 3),
+                f.higher.map_or(String::new(), |h| format!("For fixed timing, the matching gravity-only rise above the departure-to-landing line scales by {}. ", r(h)))));
         }
         if !air.is_empty() { report["air"] = json!(air.iter().take(12).map(|f| { let mut v = json!({"from": round_dp(f.from, 3), "to": round_dp(f.to, 3)}); match f.off { Some((o, t)) => { v["offMPerS2"] = json!(r(o)); v["time"] = json!(round_dp(t % d, 3)); } None => v["offMPerS2"] = Value::Null } if let Some(h) = f.higher { v["riseTimes"] = json!(r(h)); } v }).collect::<Vec<_>>()); }
     }
@@ -545,3 +544,21 @@ mod tests {
         assert!(flight(&jump(0.5, 0.0, &|_| 0.0)[..3], FPS, 3, 0.0, true).off.is_none());
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion balance" => &[
+            ("feetChange", "Whether supports changed within the averaging window at the worst footing time."),
+            ("footing", "Flat-ground only: least signed distance from effective support area (m); negative outside, toward and time localize it. Supports can be down for any part of the averaging window."),
+            ("gripNeeded", "Peak required dimensionless friction, time (s), direction; finite scene surfaces need common normals."),
+            ("heldUpBy", "Estimated weight shares supported by ground, external holds and unaccounted support, dimensionless ratios."),
+            ("jointsAt", "Fraction of sampled clip whose joint torque could be estimated; unavailable where external loads are unaccounted."),
+            ("pastItsFeet", "Intervals beyond effective support area by over 2% of height, times in seconds."),
+            ("riseTimes", "Factor on rise above straight departure-to-landing line for gravity-only ballistic motion at fixed timing, when evaluable; not a requirement."),
+            ("sceneSupport", "Sampled finite-surface contact counts, actual height ranges, deep intersections, matched-sample local slip and near-skin gap (m); null for unavailable evidence."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

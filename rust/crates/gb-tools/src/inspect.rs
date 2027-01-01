@@ -724,3 +724,16 @@ mod tests {
     }
 
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "inspect" => &[
+            ("peakTime", "Seconds into the clip at the measured peak."),
+            ("overlapFindings", "Ordinary exported overlap findings in check's priority order; inspect sheet may show only a subset."),
+            ("restAt", "Dense event rest location in recipe units for matching a deformation region; exported overlap witnesses retain metres and LOD identity. Build-report dense locations are in metres."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

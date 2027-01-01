@@ -675,3 +675,16 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig resolve" => &[
+            ("jointIntents", "Actual assembled joint motion contract, with sources and effective rotation, slide, glide, loose and actuator channels. Local parent-relative rotation bounds in radians; translation in recipe units; scale as a factor. Undeclared rotation/translation have zero range; undeclared scale is one."),
+            ("validatedClips", "Names of selected candidate clips that baked successfully after the topology edit; empty for a valid geometry-only candidate."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

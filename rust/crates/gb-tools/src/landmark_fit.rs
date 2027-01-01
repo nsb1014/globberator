@@ -1424,3 +1424,21 @@ mod file_help_tests {
         assert_eq!(spec.samples[0].points.as_ref().unwrap()["eye"].as_ref().unwrap().confidence, 1.);
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion fit" => &[
+            ("activeLimits", "Per-solve bone/constraint rows identifying active resolved limits at that observed time or contact target."),
+            ("contactConstraints", "Before/after sampled plant anchor height, lateral position error and lateral drift (m), with worst times (s). Samples baked keys, midpoints and exact plant/release boundaries; anchor bounds use 1% of limb length vertically, 5% laterally. Records existing typed-contact verification separately from anchor agreement. Does not measure whole-mesh clearance."),
+            ("directionConstraints", "Observed-time direction angle residuals (degrees), effective confidence weights, target rest lever length and source length comparisons (m), and adjacent observed position/angular speeds (m/s, degrees/s). Gaps are not bridged; no synthetic midpoint direction errors."),
+            ("periodicBoundary", "Endpoint observation and constraint coverage, common fitted local boundary pose, measured local quaternion closure and adjacent baked-key angular velocities (degrees/s); separate retained root lap (translation in m, yaw in degrees). Finite secants are not exact derivatives or motion-quality assessments."),
+            ("selectedLimitCheck", "Active selected rotations with resolved constraints: sample count, per-bone actual local limits, worst limit excess in degrees and tolerance 0.05°. Free or unobserved rotations are not newly verified; geometric hinge bending is reported separately."),
+            ("targetRestLeverM", "Target rest endpoint separation in meters. Multiplies source/target unit-vector chord difference to obtain a meter residual."),
+            ("withinTolerance", "SelectedLimitCheck: sampled active resolved limits meet 0.05° tolerance; null when none were measured. Direction constraints do not define a limit pass. ContactConstraints: sampled named anchors meet vertical and lateral tolerances; independent of whole-mesh or typed-contact verdict."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

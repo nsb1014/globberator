@@ -7,16 +7,14 @@ directory to PATH. From the extracted directory you can also substitute
 ## Commands, fields and skills
 
 Work in a writable project directory. Use `globberator help` for the command list,
-`globberator help COMMAND` for arguments, `globberator find QUERY` for discovery,
+`globberator help COMMAND` for arguments and sections (`results` for report meanings),
+`globberator find QUERY` for discovery,
 and `globberator describe --field PATH` for exact recipe facts.
 `globberator skills` lists five optional skills by name and description;
 `globberator skills NAME` reads one. Skill hosts can register the same folders in
 `plugins/globberator/skills`.
 
-`try` previews an edit and reports the resulting recipe path. `keep RECIPE` saves
-an export and sheet. Quality checks run only when explicitly called; hard structural
-validity errors still apply. There are no stock parts, preset gaits or design or
-movement recommendations.
+Quality checks run only when explicitly called; structural validity errors still apply.
 
 ## Runtime and MCP
 

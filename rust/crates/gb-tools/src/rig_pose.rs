@@ -382,3 +382,21 @@ mod tests {
         assert!(rows(&spec).is_err());
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig pose" => &[
+            ("maxStretch", "Largest posed/rest edge length ratio; 1 unchanged, ignores edges shorter than a quarter of the median."),
+            ("maxPinch", "Smallest posed/rest edge length ratio; 1 unchanged, same edge selection as maxStretch."),
+            ("maxStretchAtRest", "Rest edge midpoint witnessing maxStretch; recipe units for dense clay, metres for GLB."),
+            ("maxPinchAtRest", "Rest edge midpoint witnessing maxPinch; recipe units for dense clay, metres for GLB."),
+            ("newlyBuriedVertices", "Count of vertices newly inside using normal-ray exits, including creases."),
+            ("maxDisplacement", "Largest vertex displacement from rest in recipe units for dense clay or meters for a GLB."),
+            ("volumeChange", "Fractional change in whole-mesh signed volume relative to rest; negative means volume loss. Null for open or degenerate rest meshes."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

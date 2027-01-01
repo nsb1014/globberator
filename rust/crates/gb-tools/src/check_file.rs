@@ -247,3 +247,24 @@ pub(crate) fn check_selected(path: &Path, expected: &[String], only: &[&str]) ->
         "coverage": crate::support_markers::foot_coverage("Exported file only. Body overlap and stretch were not sampled; rest, clip and detail-level intersections were not measured.", &result),
     }))
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "check" => &[
+            ("gates", "Structural validity and selected declared diagnostic contracts; equal loop endpoints are not smoothness evidence. In comparisons these list newly/still failing or fixed gates."),
+            ("complete", "Recipe gates.complete covers clips,ground,pieces,overlap,stretch; not visual review. Nonapplicable checks have an outcome."),
+            ("pass", "False if a measured gate fails; null if incomplete, untested applicable checks/intent remain; not a visual verdict."),
+            ("groundAssumed", "Native clip with no explicit ground declaration; floor findings are advisory, not a ground failure."),
+            ("jointLimitContract", "Exported local rotation/translation/scale at keys, midpoints and held endpoints; missing frozen ranges are unmeasured, not proof of compliance."),
+            ("partlyDeclaredClips", "Clips declaring only one of loop closure or ground intent, the other half advisory."),
+            ("undeclaredClips", "Clips declaring neither loop closure nor ground intent; corresponding measurements are advisory."),
+            ("unplayedClips", "Clips that cannot be played, with reasons; if explicitly required, the clips check fails."),
+            ("skipped", "GLB-only review omits recipe-dependent checks and physical checks blocked by invalid structure."),
+            ("validation", "Structural validator errors and messages; invalid GLB fails before further physical checks."),
+            ("crowded", "Glide needs more intervening skin than available for movement without folding; may refer to one glide or two nearby glides."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

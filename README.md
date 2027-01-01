@@ -1,8 +1,8 @@
 # Globberator
 
-Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, supports optional diagnostics and exports a game GLB. Blender takes over for detail work and animation cleanup through a [verified handoff](docs/local-handoff.md). Globberator is not tied to a particular game engine.
+Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, supports optional diagnostics and exports a game GLB. An optional [Blender handoff](docs/local-handoff.md) supports further editing. Globberator is not tied to a particular game engine.
 
-**To build or animate a creature with Globberator,** run `globberator help`. Use `globberator find "feet slide"` to discover tools, `globberator help COMMAND` for arguments, and `globberator describe --field PATH` for exact recipe fields. Current source builds include five optional skills: `globberator skills` lists them and `globberator skills NAME` reads one. Native GLB/OBJ import can bring existing shapes into a recipe. Blender is an optional downstream editor. **To change Globberator itself,** see [AGENTS.md](AGENTS.md).
+**Command and field lookup:** see [Documentation](#documentation). Native GLB/OBJ import brings existing shapes into a recipe. **Engine development:** see [AGENTS.md](AGENTS.md).
 
 ## Install
 
@@ -76,9 +76,9 @@ Review video needs ffmpeg. Optional Khronos GLB validation needs Node and the ma
 
 ## Documentation
 
-- `globberator help COMMAND` describes a command and its inputs.
+- `globberator help` lists commands; `globberator help COMMAND` gives inputs and listed sections (`results` for report meanings).
 - `globberator describe --field PATH` describes exact recipe fields; `globberator find QUERY` discovers commands and fields.
-- `globberator skills` lists optional skills on current source builds.
+- `globberator skills` lists five optional skills on current source builds; `globberator skills NAME` reads one.
 - [Architecture](docs/architecture.md) · [Rust engine](rust/README.md) · [Tests](tests/README.md)
 
 ## License

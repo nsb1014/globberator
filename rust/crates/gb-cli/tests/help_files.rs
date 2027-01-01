@@ -21,6 +21,9 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
 
     let cases = [
         ("motion fit constraints", "contactAnchors.<plantId>"),
+        ("build results", "firmKeys"),
+        ("motion swing results", "passThroughAsThin"),
+        ("check results", "uncomparedChecks"),
         ("motion bvh-observations", "targetOriginM"),
         ("motion c3d-observations", "targetOriginM"),
         ("motion glb-observations", "sourceTimes"),
@@ -77,7 +80,7 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
         assert_eq!(reply["isError"], false, "{reply}");
         assert_eq!(reply["content"][0]["text"].as_str().unwrap().trim_end(), cli.trim_end(), "{topic}");
     }
-    for wrong in ["motion fit constraint", "motion fit constraints extra", "motion mend constraints", "try sculpt"] {
+    for wrong in ["motion fit constraint", "motion fit constraints extra", "motion mend constraints", "try sculpt", "motion swing result", "apply results"] {
         let args = std::iter::once("help").chain(wrong.split_whitespace()).collect::<Vec<_>>();
         let cli = run(&args);
         assert!(!cli.status.success(), "{wrong}");

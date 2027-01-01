@@ -48,7 +48,7 @@ fn skills_are_discoverable_without_loading_all_bodies_over_cli_and_mcp() {
     let instructions = init["result"]["instructions"].as_str().unwrap();
     let descriptions = skills.iter().map(|s| format!("{}: {}", s["name"].as_str().unwrap(), s["description"].as_str().unwrap())).collect::<Vec<_>>().join("\n");
     assert!(instructions.ends_with(&descriptions), "{instructions}");
-    assert!(instructions.contains("new -> try (look, edit, repeat) -> keep"), "{instructions}");
+    assert!(instructions.contains("help COMMAND") && instructions.contains("results for report meanings") && !instructions.contains("new -> try"), "{instructions}");
     assert_eq!(descriptions.lines().count(), NAMES.len());
     assert!(descriptions.chars().count() <= 800 && !instructions.contains("# Animate"), "{instructions}");
 

@@ -335,3 +335,15 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "inspect" | "check" => &[
+            ("expected", "Finding within the declared deformation limit; retained as evidence, not a fault or unsampled-clear guarantee."),
+            ("evidenceEvent", "Zero-based index into saved declared-deformation events array supporting a failure or unresolved overlapping rule."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

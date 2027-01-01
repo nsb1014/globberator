@@ -1714,3 +1714,19 @@ mod manifest_file_help_tests {
         Ok(())
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "reference compare" | "reference propose" => &[
+            ("iou", "Foreground intersection/union fraction; 1 is complete overlap, null without a union."),
+            ("contourP95", "Contour 95th percentile distance normalized by locked span; saved under contour.p95 for the comparison."),
+            ("gapOpened", "A model silhouette hole of at least 12 pixels, entirely within valid comparison area and at least 50% filled by reference foreground. Includes areaPx (pixels), covered fraction, bounds, center in pixels and nearby region."),
+            ("owner", "Attributed model regions, recipe-instance JSON Pointers, up to eight matching bone names and mapped sculpt-operation IDs/paths. With GLB-only input, recipe pointers are unavailable."),
+            ("suggest", "Numeric recipe controls associated with a shape or gap discrepancy: JSON Pointer, current value and search bounds (same units as field). Uses declared design limits or default ±25% of nonzero value, ±0.05 at zero. Candidate variables, not a validated correction."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

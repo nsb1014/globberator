@@ -383,3 +383,16 @@ mod tests {
         assert_eq!(t[62], 0.);
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "reference measure" => &[
+            ("foregroundPixels", "Count of pixels classified as foreground by the requested mask."),
+            ("warnings", "Image-mask coverage limitations: foreground reaches image edge, or fewer than 32 pixels across the silhouette. These are advisory observations."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

@@ -967,3 +967,34 @@ mod tests {
         }
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion audit" => &[
+            ("affectedChains", "Per floor finding, deepest sampled vertex and dominant bone per affected chain, depth and worst time; count affected keys (or one midpoint), not vertices."),
+            ("againstRoot", "World-space slip distance relative to root travel (dimensionless ratio and direction cosine)."),
+            ("betweenKeyCrossing", "Grounded LOD0 midpoint below crossing tolerance while both bounding keys are clear; not continuous clearance."),
+            ("clean", "True only when no measured findings; false with findings; null when requested support/chain evidence is unmeasured, including with other findings."),
+            ("conflict", "Multiple ambiguous recipe operation/track writes reported from recipe analysis, even if build refuses them."),
+            ("doubledRoot", "At least two planted supports travel with root, direction cosine >0.9 and ratio >=0.6 and <1.4, beyond slip tolerance. This is evidence, not proof of cause."),
+            ("groundSupports", "Exported support metadata identifies actual leg/heel-toe chains and points; older/external files can infer from usable timed footfall or paired heel/toe evidence, not arbitrary sockets."),
+            ("hypothesis", "Possible cause from a single support showing root-like slip; not confirmed doubled-root classification."),
+            ("jointLimit", "Signed hinge bend outside authored range by more than limitDeg (degrees)."),
+            ("keyPenetration", "Run of grounded LOD0 animation keys deeper than floor crossing tolerance (depth m, time s)."),
+            ("reversedAxis", "One-sided signed hinge bends opposite declared direction beyond limitDeg degrees."),
+            ("unmeasuredRecipeChains", "Recipe declares chain absent from export; coverage missing, not clear."),
+            ("unmeasuredSupportClips", "Ground-support clips lack usable support-marker evidence; root travel still measured, stride/speed unmeasured."),
+            ("markerDrift", "Per-marker maximum measured support drift (m) during firm support; null without measured coverage."),
+        ],
+        "motion deform" => &[
+            ("p01Compression", "First percentile of sqrt(posed triangle area/rest area) by owning bone at GLB keys, dimensionless; 1 unchanged, <1 compression."),
+            ("p99Stretch", "99th percentile of sqrt(posed triangle area/rest area) by owning bone at keys, dimensionless; 1 unchanged, >1 stretch (not directional edge strain)."),
+            ("weightChange", "With --against, rest-position matching of LOD vertices; changed count if sum of absolute bone-weight differences >0.001; bone totals of differences >0.001."),
+            ("likely", "With --diagnose, strongest heuristic indicator among geometry, weights, motion; not proven causal or a gate."),
+            ("maxTimeShift", "With --like, largest absolute time difference (seconds) between earlier diagnosis keys and matched current samples."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

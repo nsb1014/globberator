@@ -404,3 +404,16 @@ mod tests {
         assert!(d["cleared"].as_array().unwrap().len() == 1 && d["cleared"][0].as_str().unwrap().starts_with("a is"));
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "check" | "keep" | "kept" => &[
+            ("notCompared", "changes.notCompared indicates the new report is incomplete, so absent evidence cannot count as fixed."),
+            ("uncomparedChecks", "changes.uncomparedChecks lists optional bend/rebuild measured on only one side; their findings are not new or fixed. Omitted clips do not clear earlier findings."),
+            ("skeletonChanged", "Compared skeletons differ by named bones, parents or skin binding; renumbered bones alone do not count. Local clips can change when the skeleton changes."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

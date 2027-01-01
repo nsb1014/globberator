@@ -356,3 +356,12 @@ mod study_file_help_tests {
         Ok(())
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "study" => &[("meanDistance", "Mean observed point error in rest spans, excluding origin; null with no measured points. Draft is an approximation.")],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

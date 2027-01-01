@@ -26,11 +26,8 @@ commands provide the [handoff and additive-control baking](../docs/local-handoff
 For engine development, run `cargo test --locked --release --workspace` from
 this directory.
 
-Use `globberator find QUERY` to discover commands and fields, `globberator help COMMAND`
-for command arguments, and `globberator describe --field PATH` for exact recipe
-facts. `globberator skills` lists optional skills; `globberator skills NAME` reads one.
-`try` previews an edit without quality checks. `keep` saves the exact export; named
-diagnostics are optional. `check --glb` checks an existing GLB without a recipe.
+For command, field and optional skill lookup, see [Documentation](../README.md#documentation).
+Quality checks are optional; `check --glb` checks an existing GLB without a recipe.
 
 **Motion recipe migration (source-built versions):** the automatic support-schedule
 gait generator has been removed. Legacy `motion.clips.NAME.supportSchedule` and

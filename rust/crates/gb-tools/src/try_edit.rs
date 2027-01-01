@@ -353,3 +353,17 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "try" => &[
+            ("changedPixels", "Fraction (0..1, rounded to four decimals) of compared pixels differing per view; compares the creature without path lines."),
+            ("clipSeconds", "Compared clip lengths in seconds; default comparison uses equal fractions, --clock equal elapsed seconds."),
+            ("normalRetry", "A coarse independent surface had no triangles; both versions were retried once at normal resolution. Reports affected surface and coarse/base finest sampled voxel sizes in recipe units."),
+            ("pathsBefore", "Previous version's path report: followed point ranges and path length in recipe units, and timing in seconds. Bone markers, not skin samples."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

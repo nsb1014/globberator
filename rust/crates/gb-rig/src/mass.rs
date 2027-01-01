@@ -667,3 +667,20 @@ mod tests {
         assert!(m.body(&a, 2, 1.0).is_err() && m.body(&a, 3, 1.0).is_ok());
     }
 }
+
+// BEGIN RESULT FACTS
+/// Field meanings for the command’s emitted report.
+pub fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "rig mass" => &[
+            ("notCounted", "Excluded open skin regions: area in m² and why their enclosed volume could not be measured."),
+            ("unreliable", "Approximate mass estimate when a shared skin edge has ambiguous ownership or a sampled column enters but does not exit. Lists affected bones, one location in recipe units and cause; a bone row is flagged true."),
+            ("volumeM3", "Measured enclosed volume assigned to this bone, in m³."),
+            ("weighNothing", "Bones assigned zero own mass. Descendants may still have mass."),
+            ("weightTurnsNm", "Magnitude of gravitational torque from the bone and all descendants about its joint, in N·m. Ignores external support; no torque direction."),
+            ("withAllBelowKg", "Mass of this bone and every descendant, in kg."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

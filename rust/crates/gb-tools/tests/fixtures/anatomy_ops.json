@@ -1,0 +1,444 @@
+{
+  "examples": [
+    {
+      "id": "limb_chain",
+      "bones": [
+        "fin_0_L",
+        "fin_1_L",
+        "fin_end_L",
+        "fin_0_R",
+        "fin_1_R",
+        "fin_end_R"
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "to": "limbs",
+          "item": {
+            "uid": "fin",
+            "generator": "chain",
+            "role": "fin",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.6
+              ],
+              "theta": -10,
+              "depth": 0.9
+            },
+            "segments": [
+              [
+                0.12,
+                -0.03,
+                0.0
+              ],
+              [
+                0.1,
+                -0.02,
+                -0.03
+              ]
+            ],
+            "radii": [
+              0.035,
+              0.025,
+              0.012
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "haunch",
+      "bones": [
+        "hind_0_L",
+        "hind_1_L",
+        "hind_end_L",
+        "hind_0_R",
+        "hind_1_R",
+        "hind_end_R"
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "to": "limbs",
+          "item": {
+            "uid": "hind",
+            "generator": "chain",
+            "role": "leg",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.3
+              ],
+              "theta": -25,
+              "depth": 0.7
+            },
+            "segments": [
+              [
+                0.04,
+                -0.13,
+                0.05
+              ],
+              [
+                0.0,
+                -0.15,
+                -0.05
+              ]
+            ],
+            "radii": [
+              0.05,
+              0.032,
+              0.022
+            ],
+            "sections": [
+              {
+                "at": -0.4,
+                "front": 0.055,
+                "back": 0.07,
+                "out": 0.035
+              },
+              {
+                "at": 0.3,
+                "front": 0.06,
+                "back": 0.085,
+                "out": 0.04
+              },
+              {
+                "at": 1,
+                "back": 0.038
+              },
+              {
+                "at": 1.3,
+                "front": 0.026,
+                "back": 0.038
+              }
+            ],
+            "skinSpread": 0.7
+          }
+        }
+      ]
+    },
+    {
+      "id": "primitive_chain",
+      "bones": [
+        "sail",
+        "sail_1",
+        "sail_end"
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "to": "parts",
+          "item": {
+            "uid": "sail",
+            "part": "prims",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.5
+              ],
+              "theta": 90,
+              "depth": 0.15
+            },
+            "params": {
+              "chain": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0.12,
+                  0
+                ],
+                [
+                  0,
+                  0.22,
+                  0
+                ]
+              ],
+              "shapes": [
+                {
+                  "type": "cone",
+                  "a": [
+                    0,
+                    -0.05,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    0.22,
+                    0
+                  ],
+                  "r": [
+                    0.07,
+                    0.015
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "spine_mount",
+      "bones": [],
+      "ops": [
+        {
+          "op": "add",
+          "to": "parts",
+          "item": {
+            "uid": "hump",
+            "part": "blob",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.4
+              ],
+              "theta": 90,
+              "depth": 0.8
+            },
+            "params": {
+              "radii": [
+                0.08,
+                0.06,
+                0.12
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "horn",
+      "bones": [],
+      "ops": [
+        {
+          "op": "add",
+          "to": "parts",
+          "item": {
+            "uid": "horn",
+            "part": "prims",
+            "mirror": true,
+            "orient": "face",
+            "inset": 0.01,
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.85
+              ],
+              "theta": 60
+            },
+            "params": {
+              "blend": 0.015,
+              "shapes": [
+                {
+                  "type": "loft",
+                  "rings": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0.032,
+                      0.032
+                    ],
+                    [
+                      0,
+                      0.07,
+                      -0.01,
+                      0.026,
+                      0.026
+                    ],
+                    [
+                      0,
+                      0.14,
+                      -0.045,
+                      0.017,
+                      0.017
+                    ],
+                    [
+                      0,
+                      0.19,
+                      -0.1,
+                      0.005,
+                      0.005
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "ear",
+      "bones": [
+        "ear_L",
+        "ear_1_L",
+        "ear_end_L",
+        "ear_R",
+        "ear_1_R",
+        "ear_end_R"
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "to": "parts",
+          "item": {
+            "uid": "ear",
+            "part": "prims",
+            "mirror": true,
+            "orient": "face",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                0.9
+              ],
+              "theta": 35
+            },
+            "params": {
+              "blend": 0.015,
+              "chain": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0.08,
+                  0
+                ],
+                [
+                  0,
+                  0.17,
+                  0
+                ]
+              ],
+              "shapes": [
+                {
+                  "type": "loft",
+                  "rings": [
+                    [
+                      0,
+                      -0.01,
+                      0,
+                      0.03,
+                      0.02
+                    ],
+                    [
+                      0,
+                      0.08,
+                      0,
+                      0.045,
+                      0.016
+                    ],
+                    [
+                      0,
+                      0.17,
+                      0,
+                      0.012,
+                      0.01
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "jaw",
+      "bones": [
+        "snout",
+        "snout_jaw"
+      ],
+      "ops": [
+        {
+          "op": "add",
+          "to": "parts",
+          "item": {
+            "uid": "snout",
+            "part": "prims",
+            "mount": {
+              "bind": [
+                "r0",
+                "r1",
+                1.0
+              ],
+              "theta": 90,
+              "depth": 0.1
+            },
+            "params": {
+              "blend": 0.02,
+              "hinges": {
+                "jaw": {
+                  "pivot": [
+                    0,
+                    -0.02,
+                    0.06
+                  ],
+                  "axis": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "angle": 28,
+                  "role": "jaw"
+                }
+              },
+              "shapes": [
+                {
+                  "type": "cone",
+                  "a": [
+                    0,
+                    0.02,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    0.01,
+                    0.26
+                  ],
+                  "r": [
+                    0.07,
+                    0.035
+                  ]
+                },
+                {
+                  "type": "cone",
+                  "hinge": "jaw",
+                  "blend": 0.0,
+                  "a": [
+                    0,
+                    -0.055,
+                    0.08
+                  ],
+                  "b": [
+                    0,
+                    -0.06,
+                    0.24
+                  ],
+                  "r": [
+                    0.035,
+                    0.018
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

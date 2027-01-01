@@ -121,10 +121,6 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
     };
     for (score, i) in &ranked {
         if *score < 0.35 * best || out.len() >= most { break; }
-        // What shows the problem goes ahead of what repairs it.
-        if let Row::Use(a, _) = &all[*i].row { if a.name != "help" && *score < 1000.0 {
-            for f in a.first { if let Some((_, k)) = ranked.iter().find(|r| matches!(&all[r.1].row, Row::Use(b, _) if b.name == *f)) { add(&all[*k].row, &mut out); } }
-        } }
         add(&all[*i].row, &mut out);
     }
     out
@@ -142,7 +138,6 @@ fn tell(row: &Row) -> Value {
             if let Some(why) = cli_only(a, w.run) { v["cliOnly"] = json!(why); }
             if !a.limits.is_empty() { v["limits"] = json!(a.limits); }
             if !a.way_needs(w).is_empty() { v["needs"] = json!(a.way_needs(w)); }
-            if !a.first.is_empty() { v["measureFirst"] = json!(a.first); }
             v
         }
         Row::Lookup(route, terms, help) => {
@@ -176,7 +171,7 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
     if !(1..=50).contains(&most) { bail!("--most is 1 to 50, got {most}"); }
     if query.trim().is_empty() {
         let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k && takes(a.reads, reads)).map(|a| a.name).collect::<Vec<_>>()})).filter(|g| !g["actions"].as_array().unwrap().is_empty()).collect();
-        return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes; describe --field PATH gives exact field facts; skills lists optional skills."}));
+        return Ok(json!({"index": groups, "next": "find QUERY: tools and fields; help COMMAND: arguments and sections; describe --field PATH: exact recipe facts; skills: optional skills."}));
     }
     // An exact schema path is not a fuzzy search. Keep ordinary word searches
     // (including "motion") and task help routes unchanged.
@@ -188,11 +183,11 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
             hit["action"]=json!("describe"); hit["recipeField"]=json!(field);
             hit["goal"]=json!("Look up one exact recipe field"); hit["kind"]=json!("look");
             hit["gives"]=json!("what it takes, units, defaults and limits"); hit["writes"]=json!("nothing"); hit["time"]=json!("instant");
-            return Ok(json!({"query":query,"found":[hit],"next":"Run the exact field lookup."}));
+            return Ok(json!({"query":query,"found":[hit],"next":"Exact field lookup."}));
         }
     }
     let found = rows(query, most, kind, reads);
-    let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes; describe --field PATH gives exact field facts." };
+    let next = if found.is_empty() { "Nothing fits those words. find alone lists the index." } else { "help ACTION says all that one takes; describe --field PATH gives exact field facts." };
     Ok(json!({"query": query, "found": found, "next": next}))
 }
 

@@ -947,3 +947,26 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
     Ok(report)
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
+    match command {
+        "motion clear" => &[
+            ("alreadyWrong", "Contact-intent violations present before the candidate, not newly created by it."),
+            ("broken", "Constraints or contacts not preserved (including feet, holds, limits or floor), reported with remaining excess in metres or degrees."),
+            ("cleared", "True if sampled targeted pairs clear, no known worsened pairs or broken constraints and no rest overlap; false with measured failure; null if otherwise clear but evidence unmeasured."),
+            ("foldsDeeper", "Pairs with deeper folds beside joins after correction, before/after depths in metres and time in seconds."),
+            ("goesM", "Maximum measured glide correction length (m)."),
+            ("heldBackBy", "Residual violation's limiting factors at worst sampled time."),
+            ("leftOut", "Joints omitted from solution and reason."),
+            ("madeWorse", "Other pairs whose overlap worsened, contact was lost or gap shrank, with before/after metres and time."),
+            ("mayGoM", "Permitted glide correction length in metres."),
+            ("mayTurn", "Maximum permitted joint correction in degrees."),
+            ("overlapAtRest", "Existing rest overlaps outside the targeted corrections; posing does not change rest geometry."),
+            ("seatTooDeep", "Mounted pair beyond declared permitted contact depth inside its seat."),
+            ("unmeasuredHolds", "Holds whose preservation could not be assessed; null clearance if no measured failure."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

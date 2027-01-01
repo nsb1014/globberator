@@ -13,7 +13,7 @@ These are optional routes for measuring and comparing supplied evidence. Unobser
 4. **Fit inputs.** For skeletal landmarks, `globberator help rig fit` and `globberator rig fit RECIPE --spec FIT.json --out DIR`; for observed joint motion, `globberator help motion fit` and `globberator motion fit RECIPE --observations OBS.json --out DIR`. The capture adapters have their own help. These constrain selected coordinates, not every artistic choice.
 5. **Compare the actual candidate.** `globberator reference compare --glb FILE.glb --lock LOCK.json --against BEFORE_COMPARISON.json --out DIR` reuses the calibration. `globberator reference overlay --fit FIT_REPORT.json --image VIEW.png --view NAME --out annotated.png` can show saved fit landmarks against their source image. A held-out view or sample measures behavior beyond fitted observations. Colored views and playback reveal visible differences beyond the fitted coordinates.
 
-**Mistakes to avoid**
+**Result distinctions**
 - A single image underdetermines hidden depth, and unobserved points do not establish a measurement.
 - Changing calibration changes the coordinate frame, so scores from differently calibrated observations are not directly comparable.
 - Low landmark residuals do not prove visual likeness or natural motion; missing or conflicting observations limit the comparison.

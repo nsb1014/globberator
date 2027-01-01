@@ -13,7 +13,7 @@ These are optional routes for geometry work; the author determines the form, rep
 4. **Detail controls.** `globberator describe --field clay.detail` and `globberator describe --field material` explain local resolution and baked appearance. A kept mesh retains its geometry; a thin plate has a defined surface. Finer clay samples smaller detail and costs more work. `globberator try RECIPE --fine --views side,front` shows whether the actual detail survives.
 5. **Review the intended output.** `globberator keep RECIPE` saves an exact export; `globberator lod review FILE.glb --out DIR` compares its detail levels. Bent poses and other colored views can reveal seams a rest silhouette hides.
 
-**Mistakes to avoid**
-- Treating baked material detail as geometry, or a good fine-resolution silhouette as proof that smaller features survive lower LODs.
+**Result distinctions**
+- Baked material detail is not geometry; the fine-resolution silhouette does not establish that features survive lower LODs.
 - `joined` and `continuous` share the host shell; skin across the root stretches, and nearby clay can fuse at rest. `independent` has a separate surface without cross-root skin stretch; a moving gap or overlap can appear.
-- Expecting geometry-only import to preserve external rigging/motion; `globberator help import` and `globberator help glb convert` distinguish these tasks.
+- Geometry-only import does not preserve external rigging/motion; `globberator help import` and `globberator help glb convert` distinguish these tasks.

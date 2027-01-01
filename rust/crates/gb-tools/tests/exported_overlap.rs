@@ -298,3 +298,105 @@ fn a_firm_skin_hold_uses_the_same_rest_intent_as_touch() {
         assert!(!row.get("wrong").is_some_and(|w|w=="does not touch"));
     }
 }
+
+
+/// A two-triangle kept shell, with a deliberately long free edge. The two
+/// corners of that edge must remain outside the ball even when the middle
+/// slides in. This differs from a solid going through the middle of a web.
+fn sliding_open_shell() -> Value {
+    let mut r=gb_tools::ops::new_recipe("open shell sliding into a ball","blank").unwrap();
+    r["scale"]=json!({"metersPerUnit":1});
+    r["clay"]["voxel"]=json!(0.012);
+    let sheet=gb_parts::mesh_shape::MeshShape {
+        verts:vec![[-0.24,0.,-0.25],[0.,0.,-0.25],[0.,0.,0.25],[-0.24,0.,0.25]],
+        tris:vec![[0,2,1],[0,3,2]],
+    };
+    assert_eq!(sheet.open_edges(),4);
+    r["parts"]=json!([
+        {"uid":"ball","part":"prims","surface":"separate","orient":"native","mount":{"bind":["r0","r1",0.5]},
+         "params":{"offset":[0.,0.9,0.],"shapes":[{"type":"ellipsoid","center":[0.,0.,0.],"radii":[0.12,0.12,0.12]}]}},
+        {"uid":"sheet","part":"prims","surface":"separate","orient":"native","mount":{"bind":["r0","r1",0.5]},
+         "params":{"offset":[-0.28,0.9,0.],"shapes":[{"type":"mesh","keep":true,"mesh":sheet.to_json()}]}}
+    ]);
+    r["rig"]["constraints"]=json!({"sheet":{"translation":[[0.,0.21],[0.,0.],[0.,0.]]}});
+    let slide=|x:f64|json!({"from":"rest","length":1,"loop":false,"ground":false,
+        "tracks":{"bone:sheet.translation":[[0.,0.,0.,0.],[0.5,x,0.,0.],[1.,x,0.,0.]]}});
+    r["motion"]=json!({"fps":12,"include":["still","slide"],"clips":{"still":slide(0.),"slide":slide(0.21)}});
+    r
+}
+
+#[test]
+fn open_sheet_rim_sliding_into_ball_reports_sheet_depth_on_each_exported_lod() {
+    let d=scratch("exported-overlap-open-rim");
+    let report=check(&d,"open-rim",&sliding_open_shell(),true);
+    let glb=file(&report);
+    let pair=|row:&Value| row["between"]==json!(["ball","sheet"]) || row["between"]==json!(["sheet","ball"]);
+    let nearest=|q:V3, tris:&[[V3;3]]| tris.iter().map(|[a,b,c]|common::point_triangle(q,*a,*b,*c)).fold(f64::INFINITY,f64::min);
+    let bounds=|tris:&[[V3;3]]| tris.iter().flatten().fold(([f64::INFINITY;3],[f64::NEG_INFINITY;3]),
+        |(lo,hi),p|([0,1,2].map(|k|lo[k].min(p[k])),[0,1,2].map(|k|hi[k].max(p[k]))));
+    let check_depth=|lod:usize,time:f64,depth:f64,places:&Value| {
+        let sheet=region(&glb,lod,"sheet",Some("slide"),time);
+        let ball=region(&glb,lod,"ball",Some("slide"),time);
+        assert!(crossing(&sheet,&ball)>0,"LOD{lod} actual surfaces cross at {time}");
+        let (lo,hi)=bounds(&ball);
+        let center=scale(add(lo,hi),0.5);
+        let (_,sheet_hi)=bounds(&sheet);
+        // Find the actual long leading edge in the delivered triangles, not
+        // a synthetic sampling point unrelated to the exported topology.
+        let [a,b]=sheet.iter().flat_map(|t|[[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]])
+            .filter(|[a,b]|(a[0]-sheet_hi[0]).abs()<1e-5&&(b[0]-sheet_hi[0]).abs()<1e-5)
+            .max_by(|[a,b],[c,e]|len(sub(*a,*b)).total_cmp(&len(sub(*c,*e))))
+            .expect("export retains the leading free edge");
+        assert!(a[2].max(b[2])>hi[2]&&a[2].min(b[2])<lo[2],
+            "LOD{lod}: both corners remain outside the ball: {a:?} {b:?}, ball {lo:?} {hi:?}");
+        let mid=scale(add(a,b),0.5);
+        let reference=nearest(mid,&ball);
+        let radius=ball.iter().flatten().map(|q|len(sub(*q,center))).fold(f64::INFINITY,f64::min);
+        assert!(len(sub(mid,center))<radius-0.01 && (0.015..0.075).contains(&reference),
+            "LOD{lod}: the actual edge midpoint is inside: {mid:?}, center {center:?}, nearest {reference}");
+        // Nearest-surface distance is measured on the actual exported ball,
+        // independently of the overlap finder. A far side of the ball is not
+        // a depth of this shell; the deepest point is near its edge midpoint.
+        assert!((depth-reference).abs()<0.012,
+            "LOD{lod} at {time}: depth {depth}, midpoint-to-ball {reference} ({places})");
+        let at=|name:&str|->V3 {
+            let w=places.as_array().unwrap().iter().find(|w|w["part"]==name).unwrap();
+            assert!(w["triangle"].is_u64()&&w["share"].is_array(),"{w}");
+            serde_json::from_value(w["at"].clone()).unwrap()
+        };
+        let a=at("sheet");let b=at("ball");
+        assert!(nearest(a,&sheet)<0.002&&nearest(b,&ball)<0.002,
+            "LOD{lod}: witnesses are on their exported triangles");
+        assert!((nearest(a,&ball)-depth).abs()<0.004&&(len(sub(a,b))-depth).abs()<0.004,
+            "LOD{lod}: nearest exit from shell witness {a:?} to {b:?}: measured {depth}");
+    };
+    for lod in 0..3 {
+        let sheet=region(&glb,lod,"sheet",None,0.);
+        let ball=region(&glb,lod,"ball",None,0.);
+        assert_eq!(crossing(&sheet,&ball),0,"LOD{lod}: separated bind pose");
+        assert!(bounds(&sheet).1[0]<bounds(&ball).0[0],"LOD{lod}: no preexisting burial");
+    }
+    let checked=|clip:&str| &report["diagnostics"]["clipping"]["clips"][clip]["events"];
+    assert!(checked("still").as_array().unwrap().iter().all(|e|!pair(e)||e["metric"]!="exported touch maximum"),
+        "the clear control needs no report: {}",checked("still"));
+    let event=checked("slide").as_array().unwrap().iter().find(|e|pair(e)&&e["metric"]=="exported touch maximum")
+        .expect("selected overlap records the new shell crossing");
+    let witnesses=event["witnesses"].as_array().unwrap();
+    assert_eq!(witnesses.len(),3,"one actual peak per exported LOD: {event}");
+    for lod in 0..3 {
+        let hit=witnesses.iter().find(|e|e["lod"]==json!(lod)).unwrap();
+        assert_eq!(hit["crosses"],true,"{hit}");
+        check_depth(lod,hit["peakTime"].as_f64().unwrap(),hit["depth"].as_f64().unwrap(),&hit["places"]);
+    }
+    // The independently requested diagnostic must agree with the saved check.
+    let review=cli(&["motion","touch",report["glb"].as_str().unwrap(),"--between","ball,sheet","--clips","slide",
+        "--lod","all","--recipe",d.join("recipe.json").to_str().unwrap()]).unwrap();
+    let rows:Vec<_>=review["pairs"].as_array().unwrap().iter().filter(|row|pair(row)).collect();
+    assert_eq!(rows.len(),3,"one named touch per level: {review}");
+    for lod in 0..3 {
+        let touch=rows.iter().find(|row|row["lod"]==json!(lod)).unwrap();
+        let worst=&touch["worst"];
+        assert_eq!(worst["crosses"],true,"{touch}");
+        check_depth(lod,worst["time"].as_f64().unwrap(),worst["depthM"].as_f64().unwrap(),&worst["places"]);
+    }
+}
